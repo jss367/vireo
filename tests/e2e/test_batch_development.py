@@ -123,9 +123,14 @@ def test_geometry_preset_merges_with_unsaved_edits(live_server, page, batch_phot
     page.wait_for_function('editorState.recipe.rotation === 90')
     expect(page.locator('#exposureRange')).to_have_value('2.3')
     assert live_server['db'].get_photo_edit_recipe(pid)['adjustments']['exposure'] == -.5
-    page.locator('#saveBtn').click()
+    recipe_url = f"{live_server['url']}/api/photos/{pid}/edit-recipe"
+    with page.expect_response(lambda r: r.url == recipe_url and r.request.method == 'PUT') as save:
+        page.locator('#saveBtn').click()
+    assert save.value.ok
     expect(page.locator('#saveBtn')).to_be_disabled()
-    assert live_server['db'].get_photo_edit_recipe(pid)['rotation'] == 90
+    saved = live_server['db'].get_photo_edit_recipe(pid)
+    assert saved['rotation'] == 90
+    assert saved['adjustments']['exposure'] == 2.3
 
 
 def test_batch_preset_changes_only_its_saved_fields(live_server, page, batch_photos):
