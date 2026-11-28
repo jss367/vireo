@@ -3171,8 +3171,9 @@ def test_review_apply_preserves_untouched_algorithmic_pick(live_server, page, ra
     view = "rapid-review" if rapid else "review"
     page.goto(f"{live_server['url']}/pipeline/{view}?enc=0&burst=0")
     apply = page.locator("#applyBtn" if rapid else "#grmApplyBtn")
-    expect(apply).to_be_enabled()
     if rapid:
+        page.wait_for_function("rapid.seeded")
+        expect(apply).to_be_disabled()
         expect(page.locator("#pickCount")).to_have_text("0")
     else:
         expect(page.locator("#grmCandidates .grm-card")).to_have_count(2)
@@ -3181,6 +3182,7 @@ def test_review_apply_preserves_untouched_algorithmic_pick(live_server, page, ra
         page.locator(".decision-btn.pick").click()
     else:
         page.keyboard.press("p")
+    expect(apply).to_be_enabled()
     with page.expect_response("**/api/pipeline/group/apply") as posted:
         apply.click()
     assert posted.value.ok
