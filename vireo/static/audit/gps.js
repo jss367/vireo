@@ -33,10 +33,15 @@ function findingRow(f) {
     evidence.textContent = 'The original sequence has changed.';
     preview.textContent = 'Saved catalog correction: ' + coordinates(f.suggested);
   }
+  const fromTrack = f.key?.startsWith('gpx:');
+  if (fromTrack) {
+    evidence.textContent = 'These photos were geotagged from a GPX track.';
+    preview.textContent = 'Remove this import to restore their previous catalog locations.';
+  }
   const button = document.createElement('button');
   button.className = 'btn';
   button.disabled = f.conflict;
-  button.textContent = f.conflict ? 'Conflicting GPS review' : f.reviewed ? 'Restore camera GPS' : 'Use suggested coordinates';
+  button.textContent = f.conflict ? 'Conflicting GPS review' : fromTrack ? 'Remove GPX coordinates' : f.reviewed ? 'Restore camera GPS' : 'Use suggested coordinates';
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
