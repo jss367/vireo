@@ -17,6 +17,7 @@ import math
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
+import gpx
 import location_review
 import places
 from flask import Blueprint, current_app, g, jsonify, request
@@ -304,6 +305,56 @@ def create_locations_blueprint(
     """
     blueprint = Blueprint("locations", __name__)
 
+    @blueprint.post("/api/location-review/gpx/<action>")
+    def review_gpx(action: str) -> ResponseReturnValue:
+        if action not in {"preview", "apply"}:
+            return json_error("Unknown GPX action", 404)
+        request.max_content_length = 2 * gpx.MAX_TRACK_BYTES
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected a GPX review request", 400)
+        gap = body.get("max_gap_seconds", 300)
+        if type(gap) is not int or not 1 <= gap <= 86400:
+            return json_error("Maximum gap must be between 1 and 86400 seconds.", 400)
+        offset = body.get("fallback_offset")
+        fallback = gpx.parse_offset_minutes(offset)
+        if offset not in (None, "") and fallback is None:
+            return json_error("Enter the camera UTC offset as +HH:MM or -HH:MM.", 400)
+        try:
+            track = gpx.Track(body.get("track"))
+        except ValueError as exc:
+            return json_error(str(exc), 400)
+        db = get_db()
+
+        def review() -> ResponseReturnValue:
+            eligible = set(db.photos.get_ids(location_status="none"))
+            if body.get("scope") == "all":
+                if "photo_ids" in body or "collection_id" in body:
+                    return json_error("Choose a single photo source.", 400)
+            else:
+                ids, error = bulk_gps_location_source_ids(db, body)
+                if error is not None:
+                    return error
+                eligible.intersection_update(ids or [])
+            result = gpx.preview(db.photos.gpx_capture_rows(sorted(eligible)), track, gap,
+                                 fallback, db.require_workspace_id())
+            if action == "preview":
+                return jsonify(result)
+            if result["token"] != body.get("token"):
+                return json_error("The matches changed. Preview the track again.", 409)
+            selected, error = normalize_photo_id_list(body.get("selected"))
+            if error is not None:
+                return error
+            matches = {m["id"]: m for m in result["matches"]}
+            if not selected or not set(selected).issubset(matches):
+                return json_error("Select photos from the current preview.", 400)
+            for pid in selected:
+                match = matches[pid]
+                db.audit.apply_gps_review([pid], "gpx:" + result["token"], match["latitude"], match["longitude"])
+            return jsonify({"applied": len(selected)})
+
+        return run_atomic_edit(db, review, immediate=action == "apply")
+
     @blueprint.route("/api/location-review/preview", methods=["POST"])
     def api_location_review_preview() -> ResponseReturnValue:
         """Preview coordinate, capture-time, or GPS discrepancy groups without edits."""
@@ -364,6 +415,11 @@ def create_locations_blueprint(
             for photo_id in photo_ids
             if photo_id not in assigned_ids
         ]
+        effective = db.locations.get_effective([photo["id"] for photo in review_photos], verify_workspace=False)
+        for index, photo in enumerate(review_photos):
+            point = effective.get(photo["id"])
+            if point and point["source"] == "reviewed_gps":
+                review_photos[index] = dict(photo, latitude=point["latitude"], longitude=point["longitude"])
         if mode == "time":
             groups = location_review.time_review_groups(review_photos, gap_minutes)
             unresolved = []

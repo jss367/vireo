@@ -248,6 +248,18 @@ class PhotoRepository:
             )
         return found
 
+    def gpx_capture_rows(self, ids):
+        """Read only capture fields needed to match workspace-filtered missing-GPS photos."""
+        for chunk in self._chunks(ids):
+            placeholders = ",".join("?" for _ in chunk)
+            yield from self.conn.execute(
+                f"""SELECT id, filename, timestamp, CASE WHEN json_valid(exif_data) THEN
+                    COALESCE(json_extract(exif_data, '$.EXIF.OffsetTimeOriginal'),
+                             json_extract(exif_data, '$.EXIF.OffsetTime'),
+                             json_extract(exif_data, '$.EXIF.OffsetTimeDigitized')) END AS offset
+                    FROM photos WHERE id IN ({placeholders}) ORDER BY id""", chunk,
+            )
+
     def capture_time_states(self, photo_ids):
         states = []
         for chunk in self._chunks(photo_ids):

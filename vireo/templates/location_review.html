@@ -510,6 +510,11 @@ body {
 #locationReviewDistance { width: 95px; }
 #locationReviewDiscrepancySummary { line-height: 1.6; }
 .location-review-time-tools[hidden], .time-only[hidden], #locationReviewSuggestionMode[hidden] { display: none; }
+#gpxDialog { width: min(44rem, 90vw); max-height: 85vh; overflow: auto; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-primary); border-radius: 8px; }
+#gpxDialog::backdrop { background: rgba(0, 0, 0, .55); }
+#gpxDialog fieldset { display: grid; gap: .8rem; border: 0; padding: 0; }
+#gpxMatches { max-height: 38vh; overflow-y: auto; }
+#gpxMatches label { display: block; padding: .3rem 0; }
 </style>
 </head>
 <body>
@@ -540,6 +545,7 @@ body {
   </header>
 
   <div class="location-review-options">
+    <button class="location-review-button" type="button" id="gpxOpen">Geotag from GPX…</button>
     <label for="locationReviewMode">Review</label>
     <select id="locationReviewMode">
       <option value="coordinates">Existing GPS · name locations</option>
@@ -665,6 +671,21 @@ body {
     <button class="location-review-button discrepancy-only" hidden type="button" onclick="openSyncPreview()">Review queued metadata changes</button>
     <button class="location-review-button" id="locationReviewEmptyBack" type="button">Return to Browse</button>
   </section>
+  <dialog id="gpxDialog" aria-labelledby="gpxHeading">
+    <h2 id="gpxHeading">Geotag from a GPX track</h2>
+    <p id="gpxSource"></p>
+    <fieldset id="gpxControls">
+      <label>Track file <input id="gpxFile" type="file" accept=".gpx,application/gpx+xml"></label>
+      <label>Camera UTC offset for photos missing one <input id="gpxOffset" placeholder="e.g. -07:00" size="8"></label>
+      <label>Maximum time between track points (seconds) <input id="gpxGap" type="number" value="300" min="1" max="86400" required></label>
+      <button class="location-review-button" id="gpxPreview" type="button">Preview matches</button>
+    </fieldset>
+    <p id="gpxStatus" role="status"></p>
+    <div id="gpxMatches"></div>
+    <p>Approved coordinates are saved in the catalog and included in location-enabled exports. Original files and XMP sidecars stay unchanged.</p>
+    <button class="location-review-button" id="gpxApply" type="button" disabled>Save selected coordinates</button>
+    <button class="location-review-button" id="gpxClose" type="button">Close</button>
+  </dialog>
 </main>
 
 <script defer src="/static/location-review/state.js"></script>
@@ -678,6 +699,7 @@ body {
 <script defer src="/static/location-review/suggestions.js"></script>
 <script defer src="/static/location-review/discrepancies.js"></script>
 <script defer src="/static/location-review/initialize.js"></script>
+<script defer src="/static/location-review/gpx.js"></script>
 <script defer src="/static/location-review/boot.js"></script>
 </body>
 </html>

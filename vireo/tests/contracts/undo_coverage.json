@@ -326,6 +326,7 @@
     "routes": [
       "POST /api/audit/gps-jumps",
       "POST /api/duplicates/same-shot/review",
+      "POST /api/location-review/gpx/<action>",
       "PUT /api/photos/<int:photo_id>/mask-review",
       "PUT /api/v1/photos/<int:photo_id>/mask-review"
     ]

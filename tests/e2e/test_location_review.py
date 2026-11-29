@@ -2272,3 +2272,20 @@ def test_browse_opens_time_review_for_selected_photos(live_server, page):
     page.locator("#locationReviewGap").select_option("15")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     expect(page.locator("#locationReviewCollection")).to_have_value("__selection__")
+
+
+def test_gpx_track_preview_and_save(live_server, page):
+    db = live_server['db']
+    pid = live_server['data']['photos'][0]
+    db.conn.execute("UPDATE photos SET latitude=NULL, longitude=NULL, timestamp=? WHERE id=?",
+                    ('2024-05-01T09:00:00+00:00', pid))
+    db.commit()
+    page.goto(f"{live_server['url']}/locations/review")
+    page.get_by_role('button', name='Geotag from GPX…').click()
+    track = b'<gpx><trk><trkseg><trkpt lat="12" lon="34"><time>2024-05-01T09:00:00Z</time></trkpt></trkseg></trk></gpx>'
+    page.locator('#gpxFile').set_input_files(dict(name='walk.gpx', mimeType='application/gpx+xml', buffer=track))
+    page.get_by_role('button', name='Preview matches').click()
+    expect(page.locator('#gpxMatches')).to_contain_text('12.000000, 34.000000 (exact)')
+    page.get_by_role('button', name='Save selected coordinates').click()
+    expect(page.locator('#gpxStatus')).to_contain_text('Saved coordinates for 1')
+    assert db.locations.get_effective([pid])[pid]['latitude'] == 12
