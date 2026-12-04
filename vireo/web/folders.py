@@ -10,6 +10,8 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
+from threading import Lock
 from typing import TYPE_CHECKING
 
 from burst_evidence import (
@@ -34,6 +36,7 @@ from web.background_jobs import make_background_job
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
+    from repositories.folders import FolderCheckProgress
     from services.service_types import JsonError
     from web.background_jobs import JobLaunch
     from web.web_types import BuildScanWork, CleanupCachedFiles, GetDb, GetRunner, InvalidateMissingOriginals
@@ -105,9 +108,45 @@ def create_folders_blueprint(
         db.rollback()
         return response
 
+    # Entries exist only for the lifetime of an interactive POST. A second
+    # tab can run its own check without overwriting the first tab's progress.
+    checks: dict[tuple[int, str], tuple[int, int, int, str | None, float] | None] = {}
+    checks_lock = Lock()
+
+    @blueprint.get("/api/folders/check-health/<check_id>")
+    def api_folder_check_progress(check_id: str) -> ResponseReturnValue:
+        key = (get_db().require_workspace_id(), check_id)
+        with checks_lock:
+            snapshot = checks.get(key)
+        if snapshot is None:
+            return jsonify(None)
+        checked, total, missing, path, started = snapshot
+        return jsonify(checked=checked, total=total, missing=missing, path=path,
+                       seconds=int(time.monotonic() - started))
+
     @blueprint.route("/api/folders/check-health", methods=["POST"])
     def api_folders_check_health() -> ResponseReturnValue:
         db = get_db()
+        check_id = request.headers.get("X-Vireo-Check-Id")
+        if not check_id:
+            return run_folder_check(db)
+        key = (db.require_workspace_id(), check_id)
+        with checks_lock:
+            if key in checks:
+                return json_error("Folder check already running", 409)
+            checks[key] = None
+
+        def report(checked: int, total: int, missing: int, path: str | None) -> None:
+            with checks_lock:
+                checks[key] = checked, total, missing, path, time.monotonic()
+
+        try:
+            return run_folder_check(db, report)
+        finally:
+            with checks_lock:
+                del checks[key]
+
+    def run_folder_check(db: Database, progress: FolderCheckProgress | None = None) -> ResponseReturnValue:
         # ``folders.check_health()`` scans every folder in the DB and returns a
         # global change count, but the client needs to know whether the
         # ACTIVE workspace's missing set changed. Snapshot the workspace-
@@ -117,7 +156,7 @@ def create_folders_blueprint(
         # flip — which must NOT reset the active Browse — from a real
         # active-workspace transition that still needs to notify Browse.
         ws_missing_before = {f["id"] for f in db.folders.missing()}
-        changed = workspace_folders.check_folder_health(db)
+        changed = workspace_folders.check_folder_health(db, progress=progress)
         # A folder flipping ok→missing turns every one of its photos into a
         # ghost, and missing→ok resurrects them. Either transition would
         # otherwise be masked by a ready /api/photos/missing cache until the

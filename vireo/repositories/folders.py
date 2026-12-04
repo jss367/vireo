@@ -23,6 +23,8 @@ from repositories.folder_subtrees import folder_subtree_ids
 from repositories.photo_row_deletion import photo_row_deletion
 from repositories.photo_visibility import remap_photo_visibility
 
+FolderCheckProgress = Callable[[int, int, int, str | None], None]
+
 
 class OriginalPathReturned(ValueError):
     """A missing folder's own path is back on disk, so it is not relocated.
@@ -408,7 +410,8 @@ class FolderRepository:
         )
         return updates
 
-    def check_health(self, *, checkpoint: Callable[[], object] = lambda: None) -> int:
+    def check_health(self, *, checkpoint: Callable[[], object] = lambda: None,
+                     progress: FolderCheckProgress | None = None) -> int:
         """Refresh folder status (no commit); return the number changed.
 
         Probes run before the first write, so under the caller's lazily begun
@@ -421,18 +424,33 @@ class FolderRepository:
         updates = []
         changed = 0
         newly_missing_paths = []
-        for row in rows:
+        # The check is catalog-wide. Only expose paths and missing counts
+        # from the active workspace to an interactive caller.
+        visible = set()
+        missing = 0
+        if progress:
+            visible = {r[0] for r in self.conn.execute(
+                "SELECT folder_id FROM workspace_visible_folders WHERE workspace_id = ?",
+                (self.workspace_id,),
+            )}
+        for checked, row in enumerate(rows):
             checkpoint()
+            if progress:
+                progress(checked, len(rows), missing, row["path"] if row["id"] in visible else None)
             exists = os.path.exists(row["path"])
             checkpoint()
             if not exists:
                 new_status = "missing"
+                if row["id"] in visible:
+                    missing += 1
             elif row["status"] == "partial":
                 new_status = "partial"
             else:
                 new_status = "ok"
             if new_status != row["status"]:
                 updates.append((new_status, row["id"], row["path"], row["status"]))
+        if progress:
+            progress(len(rows), len(rows), missing, None)
         # A folder going missing frees its stored path to be reused by an
         # unrelated mount without a corresponding row-delete: the folder row
         # stays put in case the same content comes back, but a different

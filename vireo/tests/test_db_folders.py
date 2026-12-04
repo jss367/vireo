@@ -534,6 +534,22 @@ def test_folder_health_does_not_overwrite_a_concurrently_relocated_folder(db, tm
     ).fetchone()[0] == gone
 
 
+def test_folder_check_progress_scopes_paths_and_missing_count(db, tmp_path):
+    visible = str(tmp_path / "visible")
+    workspace_folders.add_folder(db, visible)
+    _raw_folder(db, str(tmp_path / "hidden"), status="ok")
+    db.commit()
+    updates = []
+
+    def record(checked, total, missing, path):
+        updates.append((checked, total, missing, path))
+
+    assert workspace_folders.check_folder_health(db, progress=record) == 2
+    assert [row[0] for row in updates] == [0, 1, 2]
+    assert {row[3] for row in updates[:-1]} == {None, visible}
+    assert updates[-1] == (2, 2, 1, None)
+
+
 def test_check_folder_health_chunks_provenance_clear(db, tmp_path):
     n = db_module._SQLITE_PARAM_CHUNK_SIZE + 3
     db.conn.executemany(

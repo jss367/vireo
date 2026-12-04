@@ -1,3 +1,8 @@
+import os
+import re
+from threading import Event
+
+from flask import has_request_context, request
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
@@ -69,3 +74,26 @@ def test_remove_all_failure_refreshes_remaining_folders(live_server, page):
     button.click()
     expect(page.locator("#missingFoldersList")).to_have_text("✓All folders are accounted for.")
     expect(button).to_be_hidden()
+
+
+def test_slow_folder_reports_live_progress(live_server, page, monkeypatch):
+    release = Event()
+    real_exists = os.path.exists
+
+    def wait_for_yard(path):
+        if path == "/photos/yard" and has_request_context() and request.endpoint == "folders.api_folders_check_health":
+            assert release.wait(15)
+        return real_exists(path)
+
+    monkeypatch.setattr(os.path, "exists", wait_for_yard)
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("void openMissingFoldersModal()")
+    dialog = page.locator("#missingFoldersList")
+    try:
+        expect(dialog).to_contain_text("Checked 1 of 2 folders · 1 missing in this workspace")
+        expect(dialog.get_by_role("progressbar")).to_have_attribute("value", "1")
+        expect(dialog).to_contain_text(re.compile(r"Checking /photos/yard · waiting [1-9]\d* seconds"))
+    finally:
+        release.set()
+    expect(dialog.locator(".missing-folder-row")).to_have_count(2)
+    expect(dialog.get_by_role("progressbar")).to_have_count(0)

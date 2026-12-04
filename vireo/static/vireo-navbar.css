@@ -1798,6 +1798,14 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .ws-menu-action:hover { background: var(--bg-tertiary); }
 
 /* ---------- Missing Folders ---------- */
+#missingFoldersList progress { width: 100%; }
+.folder-check-detail {
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: 13px;
+  margin-top: 6px;
+}
+
 .missing-folder-row {
   display: flex;
   align-items: center;
