@@ -136,6 +136,7 @@ def main():
         sys.executable, "-m", "PyInstaller",
         "--onefile",
         "--name", "vireo-server",
+        "--runtime-hook", os.path.join(repo_root, "scripts", "pyinstaller_hooks", "startup.py"),
         "--additional-hooks-dir", os.path.join(repo_root, "scripts", "pyinstaller_hooks"),
         "--paths", vireo_dir,
         "--paths", repo_root,

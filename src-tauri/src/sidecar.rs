@@ -457,6 +457,7 @@ fn process_is_alive(_pid: u32) -> bool {
 
 /// Spawn the Python sidecar and wait for it to be ready.
 pub fn start_sidecar(app: &AppHandle) -> Result<SidecarState, SidecarStartError> {
+    log::info!("Startup: checking for an existing backend");
     let attach_start = std::time::Instant::now();
     while let Some(runtime) = existing_runtime() {
         log::info!(
@@ -496,7 +497,10 @@ pub fn start_sidecar(app: &AppHandle) -> Result<SidecarState, SidecarStartError>
         cmd = cmd.env("PATH", &extended_path);
     }
 
+    log::info!("Startup: launching bundled server on port {port}");
+    let spawn_start = std::time::Instant::now();
     let (mut rx, child) = cmd
+        .env("VIREO_LOG_BUNDLE_STARTUP", "1")
         .args([
             "--port",
             &port.to_string(),
@@ -507,6 +511,8 @@ pub fn start_sidecar(app: &AppHandle) -> Result<SidecarState, SidecarStartError>
         ])
         .spawn()
         .map_err(|e| SidecarStartError::Generic(format!("Failed to spawn sidecar: {}", e)))?;
+
+    log::info!("Startup: spawned bundled server (pid {})", child.pid());
 
     // Shared slot the supervisor task fills when the sidecar gives up
     // before /api/health responds. `wait_for_health` polls this in
@@ -576,6 +582,10 @@ pub fn start_sidecar(app: &AppHandle) -> Result<SidecarState, SidecarStartError>
         ));
     };
 
+    log::info!(
+        "Startup: bundled server ready after {:.2}s",
+        spawn_start.elapsed().as_secs_f64()
+    );
     Ok(SidecarState::owned(child, port, runtime.token))
 }
 

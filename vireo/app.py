@@ -15,6 +15,7 @@ import secrets
 import sys
 import time
 import webbrowser
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import id_conflicts
@@ -100,6 +101,15 @@ from working_copy_cache import (
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 log = logging.getLogger(__name__)
+
+
+@contextmanager
+def _startup_phase(name):
+    """Leave a breadcrumb even if startup stalls inside this operation."""
+    log.info("Startup: starting %s", name)
+    started = time.monotonic()
+    yield
+    log.info("Startup: finished %s in %.2fs", name, time.monotonic() - started)
 
 
 # Stable ordering and labels for the palette + nav rendering.
@@ -665,12 +675,17 @@ def create_app(db_path, thumb_cache_dir=None, api_token=None, *, trash=None):
     # Schema creation and migrations are startup work, never request work.
     # `:memory:` is the development exception because each SQLite connection
     # owns a distinct database and therefore must initialize itself.
-    ensure_schema(db_path)
+    with _startup_phase("catalog schema check and migrations"):
+        ensure_schema(db_path)
 
-    _migrate_legacy_preview_cache(app)
-    _migrate_edit_math_render_caches(app)
-    _sweep_abandoned_transient_originals(app)
-    _enforce_working_copy_cache_quota_at_startup(app)
+    with _startup_phase("legacy preview cache scan"):
+        _migrate_legacy_preview_cache(app)
+    with _startup_phase("render cache version check"):
+        _migrate_edit_math_render_caches(app)
+    with _startup_phase("temporary original cleanup"):
+        _sweep_abandoned_transient_originals(app)
+    with _startup_phase("working copy cache cleanup and quota check"):
+        _enforce_working_copy_cache_quota_at_startup(app)
 
     # Request hooks live in web.app_hooks; ``_get_db`` is the per-request
     # catalog connection every blueprint factory receives.
@@ -707,7 +722,8 @@ def create_app(db_path, thumb_cache_dir=None, api_token=None, *, trash=None):
     # Missing Originals is built here, before the shared services below:
     # FolderMoves, build_scan_work and PipelineChain capture
     # ``missing_originals.invalidate`` at construction.
-    init_db, missing_originals = _start_app_runtime(app, db_path)
+    with _startup_phase("catalog repairs and background job setup"):
+        init_db, missing_originals = _start_app_runtime(app, db_path)
 
     wiring = _build_shared_services(
         app,
@@ -1700,6 +1716,7 @@ def _open_browser_when_ready(port):
 
 def main():
     """Start the selected server mode and publish its runtime identity."""
+    log.info("Startup: Python application imports complete")
     args = _parse_main_args()
     if args.migrate_storage:
         from services.storage_migration import run_cli
@@ -1736,8 +1753,10 @@ def main():
         write_runtime_json,
     )
 
-    _reserve_single_instance_or_exit()
-    _apply_pending_catalog_restore(args.db, args.thumb_dir)
+    with _startup_phase("single-instance reservation"):
+        _reserve_single_instance_or_exit()
+    with _startup_phase("pending catalog restore check"):
+        _apply_pending_catalog_restore(args.db, args.thumb_dir)
 
     api_token = generate_token()
     mode = "headless" if args.headless else "gui"
