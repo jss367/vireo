@@ -70,6 +70,7 @@ GET          /api/folders
 GET          /api/folders/<int:folder_id>
 GET          /api/folders/<int:folder_id>/bursts
 GET          /api/folders/<int:folder_id>/workspaces
+GET          /api/folders/check-health/<check_id>
 GET          /api/folders/missing
 GET          /api/health
 GET          /api/highlights

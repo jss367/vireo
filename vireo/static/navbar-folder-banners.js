@@ -1102,12 +1102,55 @@ function _renderMissingFolderRows(container, folders) {
   });
 }
 
+/** @param {HTMLElement} container @param {string} checkId */
+function showFolderCheckProgress(container, checkId) {
+  const summary = document.createElement('p');
+  summary.textContent = 'Checking folders…';
+  const bar = document.createElement('progress');
+  bar.setAttribute('aria-label', 'Folders checked');
+  const detail = document.createElement('p');
+  detail.className = 'folder-check-detail';
+  container.replaceChildren(summary, bar, detail);
+  const controller = new AbortController();
+  let timer = window.setTimeout(poll, 400);
+  async function poll() {
+    if (!container.contains(bar) || !container.closest('.modal-overlay.open')) return;
+    try {
+      const response = await fetch('/api/folders/check-health/' + checkId, {
+        signal: controller.signal, cache: 'no-store',
+      });
+      if (response.ok) {
+        /** @type {{checked: number, total: number, missing: number, path: string | null, seconds: number} | null} */
+        const status = await response.json();
+        if (status) {
+          summary.textContent = `Checked ${status.checked} of ${status.total} folders · ${status.missing} missing in this workspace`;
+          bar.max = Math.max(1, status.total);
+          bar.value = status.checked;
+          if (status.checked === status.total) {
+            detail.textContent = 'Finishing check…';
+          } else {
+            const folder = status.path || 'another workspace’s folder';
+            const wait = status.seconds >= 2 ? ` · waiting ${status.seconds} seconds` : '';
+            detail.textContent = `Checking ${folder}${wait}`;
+          }
+        }
+      }
+    } catch { /* The original POST still reports the final result. */ }
+    if (!controller.signal.aborted) timer = window.setTimeout(poll, 1000);
+  }
+  return () => {
+    window.clearTimeout(timer);
+    controller.abort();
+  };
+}
+
 export async function loadMissingFolders() {
   if (_missingFoldersRemoving) return;
   _missingFoldersRows = [];
   /** @type {HTMLButtonElement} */ (document.getElementById('missingFoldersRemoveAllBtn')).style.display = 'none';
   const container = /** @type {HTMLElement} */ (document.getElementById('missingFoldersList'));
-  container.innerHTML = '<p style="color:var(--text-secondary);">Checking folders…</p>';
+  const checkId = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
+  const stopProgress = showFolderCheckProgress(container, checkId);
   // Own mutation gen (POST-vs-POST supersession) and in-flight counter —
   // the shared observation gen the GET poll uses is deliberately NOT
   // bumped here: a POST that started earlier must not be discarded just
@@ -1117,7 +1160,7 @@ export async function loadMissingFolders() {
   const myMutationGen = ++missingFolders.mutationGen;
   missingFolders.mutationInFlight++;
   try {
-    const resp = await fetch('/api/folders/check-health', { method: 'POST' });
+    const resp = await fetch('/api/folders/check-health', { method: 'POST', headers: { 'X-Vireo-Check-Id': checkId } });
     if (!resp.ok) throw new Error('check failed');
     /** @type {{missing: NavMissingFolder[]; folder_health_version?: number; changed?: number; workspace_changed?: number}} */ const data = await resp.json();
     if (!_adoptFolderHealthCheck(data, myMutationGen)) return;
@@ -1147,6 +1190,7 @@ export async function loadMissingFolders() {
     // no request to update the snapshot until the ten-minute interval.
     _scheduleMissingFoldersRecovery();
   } finally {
+    stopProgress();
     // Decrement + bump epoch in the finally so any GET whose ``await``
     // straddled this POST — start OR end — sees the change and defers.
     missingFolders.mutationInFlight--;

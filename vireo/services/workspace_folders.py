@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from db import Database
+    from repositories.folders import FolderCheckProgress
     from services.service_types import JsonDict
 
 
@@ -380,7 +381,8 @@ def add_folder(
     return folder_id
 
 
-def check_folder_health(db: Database, *, checkpoint: Callable[[], object] | None = None) -> int:
+def check_folder_health(db: Database, *, checkpoint: Callable[[], object] | None = None,
+                        progress: FolderCheckProgress | None = None) -> int:
     """Refresh every folder's ok/missing status in one unit; return how many changed.
 
     The filesystem probes run before the unit's first write, so no writer
@@ -389,8 +391,8 @@ def check_folder_health(db: Database, *, checkpoint: Callable[[], object] | None
     """
     with db.transaction():
         if checkpoint is None:
-            return db.folders.check_health()
-        return db.folders.check_health(checkpoint=checkpoint)
+            return db.folders.check_health(progress=progress)
+        return db.folders.check_health(checkpoint=checkpoint, progress=progress)
 
 
 def _move_folders_unit(
