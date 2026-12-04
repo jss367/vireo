@@ -635,6 +635,18 @@ def _sweep_abandoned_transient_originals(app):
         )
 
 
+def _run_startup_cache_maintenance(app):
+    """Migrate and clean the on-disk caches, logging each phase's duration."""
+    with _startup_phase("legacy preview cache scan"):
+        _migrate_legacy_preview_cache(app)
+    with _startup_phase("render cache version check"):
+        _migrate_edit_math_render_caches(app)
+    with _startup_phase("temporary original cleanup"):
+        _sweep_abandoned_transient_originals(app)
+    with _startup_phase("working copy cache cleanup and quota check"):
+        _enforce_working_copy_cache_quota_at_startup(app)
+
+
 @dataclass
 class _AppWiring:
     """The per-app objects ``create_app`` builds and hands to the blueprints."""
@@ -678,14 +690,7 @@ def create_app(db_path, thumb_cache_dir=None, api_token=None, *, trash=None):
     with _startup_phase("catalog schema check and migrations"):
         ensure_schema(db_path)
 
-    with _startup_phase("legacy preview cache scan"):
-        _migrate_legacy_preview_cache(app)
-    with _startup_phase("render cache version check"):
-        _migrate_edit_math_render_caches(app)
-    with _startup_phase("temporary original cleanup"):
-        _sweep_abandoned_transient_originals(app)
-    with _startup_phase("working copy cache cleanup and quota check"):
-        _enforce_working_copy_cache_quota_at_startup(app)
+    _run_startup_cache_maintenance(app)
 
     # Request hooks live in web.app_hooks; ``_get_db`` is the per-request
     # catalog connection every blueprint factory receives.
