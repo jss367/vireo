@@ -128,7 +128,16 @@ jobs:
           echo "codesign version: $(codesign --version 2>&1 || true)"
           echo "::endgroup::"
 
+      - name: Import macOS certificate for bundled Python libraries
+        if: runner.os == 'macOS'
+        uses: apple-actions/import-codesign-certs@63fff01cd422d4b7b855d40ca1e9d34d2de9427d # v3
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
       - name: Build sidecar binary
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
         run: python scripts/build_sidecar.py --ci
 
       - name: Check sidecar signing status
@@ -139,7 +148,7 @@ jobs:
           SIDECAR="src-tauri/binaries/vireo-server-${TRIPLE}"
           echo "::group::Sidecar signature"
           echo "Sidecar: $SIDECAR ($(du -h "$SIDECAR" | cut -f1))"
-          codesign --display --verbose=2 "$SIDECAR" 2>&1 || echo "Not signed (expected — Tauri will sign during bundling)"
+          codesign --display --verbose=2 "$SIDECAR" 2>&1
           echo "::endgroup::"
 
       - name: Smoke-test bundled ExifTool
@@ -148,7 +157,11 @@ jobs:
         run: |
           TRIPLE=$(rustc --print host-tuple)
           SIDECAR="src-tauri/binaries/vireo-server-${TRIPLE}"
-          if [ "$RUNNER_OS" = "Windows" ]; then SIDECAR="${SIDECAR}.exe"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            SIDECAR="dist/macos-sidecar/vireo-server.app/Contents/MacOS/vireo-server"
+          else
+            SIDECAR="${SIDECAR}.exe"
+          fi
           # Windows Python's print() emits CRLF and bash command
           # substitution strips only the trailing LF, leaving a stray \r
           # that would break the exact string comparison below.
@@ -162,6 +175,8 @@ jobs:
           TRIPLE=$(rustc --print host-tuple)
           if [ "$RUNNER_OS" = "Windows" ]; then
             SIDECAR="src-tauri/binaries/vireo-server-${TRIPLE}.exe"
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            SIDECAR="dist/macos-sidecar/vireo-server.app/Contents/MacOS/vireo-server"
           else
             SIDECAR="src-tauri/binaries/vireo-server-${TRIPLE}"
           fi
@@ -276,8 +291,6 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -320,7 +333,8 @@ jobs:
           codesign --display --verbose=2 "$APP" 2>&1
           echo ""
           echo "--- Deep verification ---"
-          codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 && echo "PASS" || echo "::warning::FAIL"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          test "$("$APP/Contents/MacOS/vireo-server" --check-exiftool)" = "13.59"
           echo "::endgroup::"
 
           echo "::group::Sidecar signature (inside bundle)"
