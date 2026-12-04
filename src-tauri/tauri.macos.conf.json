@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "macOS": {
+      "files": {
+        "Frameworks": "../dist/macos-sidecar/vireo-server.app/Contents/Frameworks",
+        "Resources": "../dist/macos-sidecar/vireo-server.app/Contents/Resources"
+      }
+    }
+  }
+}

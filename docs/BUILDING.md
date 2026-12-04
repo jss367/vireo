@@ -34,7 +34,11 @@ cargo tauri build                   # Build Vireo.app and .dmg
 The sidecar build downloads the pinned ExifTool portable distribution,
 verifies its SHA-256 checksum, and bundles the runtime and upstream license
 README. Release CI runs the finished sidecar's `--check-exiftool` smoke check
-before packaging the app.
+before packaging the app. On macOS, PyInstaller stages the server as a
+console executable with its libraries and data under
+`dist/macos-sidecar/vireo-server.app/Contents/`. Tauri copies that layout into
+Vireo.app so each launch can load libraries directly. To test the server before
+bundling, run `dist/macos-sidecar/vireo-server.app/Contents/MacOS/vireo-server --help`.
 
 Output:
 - `src-tauri/target/release/bundle/macos/Vireo.app`

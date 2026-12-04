@@ -4,7 +4,8 @@
 Usage:
     python scripts/build_sidecar.py [--ci]
 
-Produces: src-tauri/binaries/vireo-server-<target-triple>
+Produces src-tauri/binaries/vireo-server-<target-triple> and, on macOS,
+the matching Frameworks and Resources under dist/macos-sidecar/.
 """
 import argparse
 import os
@@ -107,6 +108,38 @@ def write_build_commit(repo_root):
     return destination
 
 
+def build_macos_sidecar(repo_root, pyinstaller_args):
+    """Stage a console server with signed libraries and resources for the outer app."""
+    python_module = [sys.executable, "-m"]
+    # BUNDLE builds Apple's Frameworks/Resources layout and the relative
+    # links between them. Generate a console spec so the server keeps
+    # its CLI, stdio MCP transport, and subprocess behavior.
+    staging = repo_root / "dist" / "macos-sidecar"
+    spec_args = ["--specpath", str(staging)]
+    identity = os.environ.get("APPLE_SIGNING_IDENTITY")
+    if identity:
+        spec_args.extend(["--codesign-identity", identity])
+    subprocess.run(
+        [*python_module, "PyInstaller.utils.cliutils.makespec", *spec_args, *pyinstaller_args],
+        cwd=repo_root, check=True,
+    )
+    spec = staging / "vireo-server.spec"
+    with spec.open("a", encoding="utf-8") as stream:
+        stream.write("\napp = BUNDLE(coll, name='vireo-server.app', bundle_identifier='com.vireo.server')\n")
+    subprocess.run(
+        [*python_module, "PyInstaller", "--noconfirm", "--distpath", str(staging),
+         "--workpath", str(staging / "work"), str(spec)],
+        cwd=repo_root, check=True,
+    )
+    contents = staging / "vireo-server.app" / "Contents"
+    src = contents / "MacOS" / "vireo-server"
+    if not any((contents / "Frameworks" / "vireo").glob("_native_detail.*.so")):
+        raise RuntimeError("The sidecar is missing vireo._native_detail")
+    if any(contents.rglob("*encounter_eval*")) or any(contents.rglob("*encounter-evaluation*")):
+        raise RuntimeError("Developer evaluation code leaked into the sidecar bundle")
+    return src
+
+
 def main():
     """Bundle and sign the server with the synchronized release manifest."""
     parser = argparse.ArgumentParser(description="Build sidecar binary")
@@ -132,9 +165,9 @@ def main():
 
     build_commit = write_build_commit(repo_root)
 
+    is_macos = platform.system() == "Darwin"
     pyinstaller_args = [
-        sys.executable, "-m", "PyInstaller",
-        "--onefile",
+        "--onedir" if is_macos else "--onefile",
         "--name", "vireo-server",
         "--runtime-hook", os.path.join(repo_root, "scripts", "pyinstaller_hooks", "startup.py"),
         "--additional-hooks-dir", os.path.join(repo_root, "scripts", "pyinstaller_hooks"),
@@ -215,7 +248,7 @@ def main():
     if platform.system() in {"Windows", "Darwin"}:
         # ExifTool is the metadata backbone, not an optional integration.  A
         # desktop install cannot assume it exists on PATH, so include the
-        # pinned, checksum-verified official distribution in the one-file
+        # pinned, checksum-verified official distribution in the bundled
         # sidecar on Windows and macOS. metadata.py resolves it from
         # PyInstaller's _MEIPASS.
         from fetch_exiftool import fetch
@@ -246,16 +279,14 @@ def main():
 
     pyinstaller_args.append(os.path.join(repo_root, "vireo", "app.py"))
 
-    # Run PyInstaller
-    subprocess.run(pyinstaller_args, cwd=repo_root, check=True)
-
-    # Copy to Tauri binaries directory with target triple suffix
-    src = os.path.join(repo_root, "dist", "vireo-server")
-    if platform.system() == "Windows":
-        src += ".exe"
+    if is_macos:
+        src = build_macos_sidecar(Path(repo_root), pyinstaller_args)
+    else:
+        subprocess.run([sys.executable, "-m", "PyInstaller", *pyinstaller_args], cwd=repo_root, check=True)
+        src = Path(repo_root) / "dist" / ("vireo-server.exe" if platform.system() == "Windows" else "vireo-server")
+        assert_native_detail_bundled(src)
 
     assert_no_evaluation_modules(src)
-    assert_native_detail_bundled(src)
 
     dest_dir = os.path.join(repo_root, "src-tauri", "binaries")
     os.makedirs(dest_dir, exist_ok=True)

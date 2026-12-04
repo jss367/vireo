@@ -37,6 +37,7 @@ def test_sidecar_bundles_synchronized_release_manifest(monkeypatch, tmp_path, pl
         build_sidecar.main()
 
     command, = commands
+    assert ("--onedir" if platform == "Darwin" else "--onefile") in command
     separator = ";" if platform == "Windows" else ":"
     data = [command[i + 1] for i, arg in enumerate(command) if arg == "--add-data"]
     manifest, = [item for item in data if "pyproject.toml" in item]
