@@ -3500,6 +3500,8 @@ def test_import_new_workspace_shows_target_default_in_after_import_display(
 
     page.route("**/api/config", config_route)
     page.route("**/api/workspaces/active", active_workspace_route)
+    models = {"active_id": None}
+    page.route("**/api/models", lambda route: route.fulfill(json=models))
     page.goto(f"{url}/import")
 
     # Before touching workspaceNew, the dropdown reflects the CURRENT
@@ -3507,7 +3509,10 @@ def test_import_new_workspace_shows_target_default_in_after_import_display(
     # signal that this fix addresses.
     expect(page.locator("#afterImportSelect")).to_have_value(str(quick_look_id))
 
+    warning = page.locator("#importClassifierWarning")
+    expect(warning).to_be_hidden()
     page.locator("#workspaceNew").check()
+    expect(warning).to_be_visible()
 
     # After switching to new-workspace mode, the visible selection swaps
     # to a placeholder that names the GLOBAL default (Identify birds) —
@@ -3522,7 +3527,14 @@ def test_import_new_workspace_shows_target_default_in_after_import_display(
     # dropdown restores the current workspace's default rather than
     # sticking on the placeholder.
     page.locator("#workspaceCurrent").check()
+    expect(warning).to_be_hidden()
     expect(page.locator("#afterImportSelect")).to_have_value(str(quick_look_id))
+
+    page.locator("#afterImportSelect").select_option(str(identify_id))
+    expect(warning).to_be_visible()
+    models["active_id"] = "bioclip-2"
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(warning).to_be_hidden()
 
 
 def test_import_browse_button_opens_folder_browser_fallback(live_server, page):
