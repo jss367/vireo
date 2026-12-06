@@ -5255,7 +5255,7 @@ def test_import_processes_in_managed_storage_then_moves_to_mount(
     response = client.post("/api/jobs/import-photos", json={
         "sources": [card], "destination": str(destination),
         "folder_template": template, "local_processing": True,
-        "after_import": _process_id(db, "Cull-ready"),
+        "after_import": _process_id(db, "Quick look"),
     })
     assert response.status_code == 200, response.get_json()
     imported = wait_for_job_via_client(client, response.get_json()["job_id"])
@@ -5301,7 +5301,7 @@ def test_managed_import_preserves_originals_on_transfer_failure(app_and_db, tmp_
     monkeypatch.setattr(move.folder_transfer, "_run_rsync_streamed", transfer)
     response = client.post("/api/jobs/import-photos", json={
         "sources": [card], "destination": str(tmp_path / "NAS" / "trip"),
-        "local_processing": True, "after_import": _process_id(db, "Cull-ready"),
+        "local_processing": True, "after_import": _process_id(db, "Quick look"),
     })
     imported = wait_for_job_via_client(client, response.get_json()["job_id"])
     processed = wait_for_job_via_client(client, imported["result"]["process_job_id"])
@@ -5344,7 +5344,7 @@ def test_managed_import_preserves_originals_when_mount_replaced(app_and_db, tmp_
     response = client.post("/api/jobs/import-photos", json={
         "sources": [_import_card(tmp_path)], "destination": str(tmp_path / "NAS" / "trip"),
         "folder_template": "", "local_processing": True, "defer_nas_transfer": deferred,
-        "after_import": _process_id(db, "Cull-ready"),
+        "after_import": _process_id(db, "Quick look"),
     })
     assert response.status_code == 200, response.get_json()
     imported = wait_for_job_via_client(client, response.get_json()["job_id"])
@@ -5444,7 +5444,7 @@ def test_automatic_staged_transfer_reserves_workspace_after_processing(app_and_d
     response = client.post("/api/jobs/import-photos", json={
         "sources": [_import_card(tmp_path)], "destination": str(tmp_path / "NAS" / "trip"),
         "folder_template": "", "local_processing": True, "defer_nas_transfer": False,
-        "after_import": _process_id(db, "Cull-ready"),
+        "after_import": _process_id(db, "Quick look"),
     })
     try:
         imported = wait_for_job_via_client(client, response.get_json()["job_id"])
@@ -5506,7 +5506,7 @@ def test_managed_import_retry_reuses_staging_and_freezes_destination(app_and_db,
     monkeypatch.setattr(import_job, "run_import_job", fail_after_copy)
     body = {
         "sources": [_import_card(tmp_path)], "destination": str(tmp_path / "NAS" / "trip"),
-        "local_processing": True, "after_import": _process_id(db, "Cull-ready"),
+        "local_processing": True, "after_import": _process_id(db, "Quick look"),
     }
     response = client.post("/api/jobs/import-photos", json=body)
     parent = wait_for_job_via_client(client, response.get_json()["job_id"])
@@ -5617,7 +5617,7 @@ def test_disk_space_failure_can_retry_but_finished_retry_takes_over(
     Image.new("RGB", (16, 16), "blue").save(Path(card) / "excluded.jpg")
     body = {
         "sources": [card], "destination": str(tmp_path / "NAS" / "trip"),
-        "local_processing": True, "after_import": _process_id(db, "Cull-ready"),
+        "local_processing": True, "after_import": _process_id(db, "Quick look"),
         "defer_nas_transfer": deferred,
         "include_paths": [str(tmp_path / "import-card" / "selected.jpg")],
         "previewed_count": 2, "checked_count": 1,
@@ -5802,7 +5802,7 @@ def test_managed_import_to_ssh_target_preserves_final_subpath(app_and_db, tmp_pa
     response = client.post("/api/jobs/import-photos", json={
         "sources": [_import_card(tmp_path)], "remote_target_id": "nas1",
         "remote_subpath": "Raw Files/USA/2026", "folder_template": "",
-        "local_processing": True, "after_import": _process_id(db, "Cull-ready"),
+        "local_processing": True, "after_import": _process_id(db, "Quick look"),
     })
     assert response.status_code == 200, response.get_json()
     imported = wait_for_job_via_client(client, response.get_json()["job_id"])
@@ -5836,7 +5836,7 @@ def _import_for_review(app, db, tmp_path, monkeypatch, *, process_fails=False, r
     response = client.post("/api/jobs/import-photos", json={
         "sources": [card], **destination,
         "folder_template": "", "local_processing": True, "defer_nas_transfer": True,
-        "after_import": _process_id(db, "Cull-ready"),
+        "after_import": _process_id(db, "Quick look"),
     })
     assert response.status_code == 200, response.get_json()
     imported = wait_for_job_via_client(client, response.get_json()["job_id"])
@@ -5995,7 +5995,7 @@ def test_import_runs_while_another_import_is_sent_to_nas(app_and_db, tmp_path, m
         response = client.post("/api/jobs/import-photos", json={
             "sources": [str(second_card)], "destination": str(tmp_path / "NAS" / "day-two"),
             "folder_template": "", "local_processing": True, "defer_nas_transfer": True,
-            "after_import": _process_id(db, "Cull-ready"),
+            "after_import": _process_id(db, "Quick look"),
         })
         assert response.status_code == 200, response.get_json()
         second = wait_for_job_via_client(client, response.get_json()["job_id"])
@@ -7167,13 +7167,13 @@ def test_after_process_move_rejects_destination_under_mount(app_and_db, tmp_path
     current["remote_targets"] = [target]
     cfg.save(current)
     card = _import_card(tmp_path)
-    cull_ready_id = _process_id(db := app_and_db[1], "Cull-ready")
+    quick_look_id = _process_id(db := app_and_db[1], "Quick look")
     client = app_and_db[0].test_client()
 
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card],
         "destination": str(root / "NAS" / "staging"),
-        "after_import": cull_ready_id,
+        "after_import": quick_look_id,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 400, resp.get_json()
@@ -7182,7 +7182,7 @@ def test_after_process_move_rejects_destination_under_mount(app_and_db, tmp_path
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card],
         "destination": str(root / "staging"),
-        "after_import": cull_ready_id,
+        "after_import": quick_look_id,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -7215,14 +7215,14 @@ def test_after_process_move_rejects_template_landing_under_mount(
     current["remote_targets"] = [target]
     cfg.save(current)
     card = _import_card(tmp_path)
-    cull_ready_id = _process_id(db := app_and_db[1], "Cull-ready")
+    quick_look_id = _process_id(db := app_and_db[1], "Quick look")
     client = app_and_db[0].test_client()
 
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card],
         "destination": str(root),
         "folder_template": "NAS/%Y",
-        "after_import": cull_ready_id,
+        "after_import": quick_look_id,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 400, resp.get_json()
@@ -7234,7 +7234,7 @@ def test_after_process_move_rejects_template_landing_under_mount(
         "sources": [card],
         "destination": str(root),
         "folder_template": "shoots/%Y",
-        "after_import": cull_ready_id,
+        "after_import": quick_look_id,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -7786,12 +7786,12 @@ def test_after_process_move_allows_root_destination_with_dated_template(
     local_root.mkdir()
     _save_nas_target(tmp_path, local_root=local_root)
     card = _import_card(tmp_path)
-    cull_ready_id = _process_id(db, "Cull-ready")
+    quick_look_id = _process_id(db, "Quick look")
 
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card],
         "destination": str(local_root),
-        "after_import": cull_ready_id,
+        "after_import": quick_look_id,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -7869,13 +7869,13 @@ def stub_move(monkeypatch):
     return calls
 
 
-def _run_chained_import(client, tmp_path, cull_ready_id):
+def _run_chained_import(client, tmp_path, process_id):
     card = _import_card(tmp_path)
     dest = str(tmp_path / "archive")
     _save_nas_target(tmp_path, local_root=dest)
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card], "destination": dest,
-        "after_import": cull_ready_id, "trust_likely_duplicates": True,
+        "after_import": process_id, "trust_likely_duplicates": True,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -7885,9 +7885,8 @@ def _run_chained_import(client, tmp_path, cull_ready_id):
 def test_chain_happy_path_enqueues_moves(app_and_db, tmp_path, stub_move):
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
-    import_job = _run_chained_import(client, tmp_path, cull_ready_id)
+    quick_look_id = _process_id(db, "Quick look")
+    import_job = _run_chained_import(client, tmp_path, quick_look_id)
     assert import_job["status"] == "completed"
     process_job = wait_for_job_via_client(
         client, import_job["result"]["process_job_id"])
@@ -7934,9 +7933,8 @@ def test_chain_moves_even_when_process_raises(app_and_db, tmp_path, stub_move, m
     monkeypatch.setattr(pipeline_job, "run_pipeline_job", boom)
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
-    import_job = _run_chained_import(client, tmp_path, cull_ready_id)
+    quick_look_id = _process_id(db, "Quick look")
+    import_job = _run_chained_import(client, tmp_path, quick_look_id)
     assert import_job["status"] == "completed"
     process_job = wait_for_job_via_client(
         client, import_job["result"]["process_job_id"])
@@ -8021,9 +8019,8 @@ def test_chain_skips_move_on_cancelled_process(app_and_db, tmp_path, stub_move, 
                         lambda *a, **k: {"cancelled": True, "stages": {}})
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
-    import_job = _run_chained_import(client, tmp_path, cull_ready_id)
+    quick_look_id = _process_id(db, "Quick look")
+    import_job = _run_chained_import(client, tmp_path, quick_look_id)
     assert import_job["status"] == "completed"
     process_job = wait_for_job_via_client(
         client, import_job["result"]["process_job_id"])
@@ -8051,15 +8048,14 @@ def test_chain_root_level_import_reports_honest_skip(app_and_db, tmp_path, stub_
     not a bare "no folders to move"."""
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
+    quick_look_id = _process_id(db, "Quick look")
     card = _import_card(tmp_path)
     dest = str(tmp_path / "archive")
     _save_nas_target(tmp_path, local_root=dest)
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card], "destination": dest,
         "folder_template": "./.",
-        "after_import": cull_ready_id, "trust_likely_duplicates": True,
+        "after_import": quick_look_id, "trust_likely_duplicates": True,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -8132,8 +8128,7 @@ def test_chain_accepts_case_alias_destination(app_and_db, tmp_path, stub_move):
 
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
+    quick_look_id = _process_id(db, "Quick look")
     card = _import_card(tmp_path)
     local_root = tmp_path / "Archive"
     local_root.mkdir()
@@ -8143,7 +8138,7 @@ def test_chain_accepts_case_alias_destination(app_and_db, tmp_path, stub_move):
 
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card], "destination": alias_dest,
-        "after_import": cull_ready_id, "trust_likely_duplicates": True,
+        "after_import": quick_look_id, "trust_likely_duplicates": True,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -8171,9 +8166,8 @@ def test_chain_move_enqueue_failure_surfaces_as_step(app_and_db, tmp_path, monke
 
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
-    import_job = _run_chained_import(client, tmp_path, cull_ready_id)
+    quick_look_id = _process_id(db, "Quick look")
+    import_job = _run_chained_import(client, tmp_path, quick_look_id)
     assert import_job["status"] == "completed"
     process_job = wait_for_job_via_client(
         client, import_job["result"]["process_job_id"])
@@ -8215,8 +8209,7 @@ def test_chain_cancel_while_waiting_for_serialize_lock(app_and_db, tmp_path, mon
 
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
+    quick_look_id = _process_id(db, "Quick look")
 
     # Two photos whose (mtime-derived) dates differ land in two archive
     # folders, producing two chained move jobs that share the batch lock.
@@ -8228,7 +8221,7 @@ def test_chain_cancel_while_waiting_for_serialize_lock(app_and_db, tmp_path, mon
     _save_nas_target(tmp_path, local_root=dest)
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card], "destination": dest,
-        "after_import": cull_ready_id, "trust_likely_duplicates": True,
+        "after_import": quick_look_id, "trust_likely_duplicates": True,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -8300,8 +8293,7 @@ def test_chain_cancel_landing_between_lock_release_and_post_check(
 
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
+    quick_look_id = _process_id(db, "Quick look")
 
     card = _import_card(tmp_path, ("DSC_0001.jpg", "DSC_0002.jpg"))
     Image.new("RGB", (16, 16), "blue").save(os.path.join(card, "DSC_0002.jpg"))
@@ -8311,7 +8303,7 @@ def test_chain_cancel_landing_between_lock_release_and_post_check(
     _save_nas_target(tmp_path, local_root=dest)
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card], "destination": dest,
-        "after_import": cull_ready_id, "trust_likely_duplicates": True,
+        "after_import": quick_look_id, "trust_likely_duplicates": True,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -8421,8 +8413,7 @@ def test_chain_cancel_late_thread_skips_wait_loop_entirely(
 
     app, db = app_and_db
     client = app.test_client()
-    cull_ready_id = next(p["id"] for p in db.processes.list_all()
-                         if p["name"] == "Cull-ready")
+    quick_look_id = _process_id(db, "Quick look")
 
     card = _import_card(tmp_path, ("DSC_0001.jpg", "DSC_0002.jpg"))
     Image.new("RGB", (16, 16), "blue").save(os.path.join(card, "DSC_0002.jpg"))
@@ -8432,7 +8423,7 @@ def test_chain_cancel_late_thread_skips_wait_loop_entirely(
     _save_nas_target(tmp_path, local_root=dest)
     resp = client.post("/api/jobs/import-photos", json={
         "sources": [card], "destination": dest,
-        "after_import": cull_ready_id, "trust_likely_duplicates": True,
+        "after_import": quick_look_id, "trust_likely_duplicates": True,
         "after_process_move": {"remote_target_id": "nas1"},
     })
     assert resp.status_code == 200, resp.get_json()
@@ -13565,24 +13556,21 @@ def test_duplicates_only_import_skips_chaining(app_and_db, tmp_path):
         assert "collection_id" not in res
 
 
-def test_chained_run_surfaces_model_warning(app_and_db, tmp_path):
-    """cull_ready needs a classifier; with none downloaded the chained run
-    still enqueues (auto-skipped) and the import result carries the same
-    model_warning the manual pipeline route surfaces."""
-    from wait import wait_for_job_via_client
+def test_chained_run_blocks_missing_classifier(app_and_db, tmp_path, monkeypatch, stub_move):
+    import models
 
     app, db = app_and_db
-    cull_ready_id = next(
-        pr["id"] for pr in db.processes.list_all() if pr["name"] == "Cull-ready")
-    card = _chain_card(tmp_path)
+    monkeypatch.setattr(models, "get_active_model", lambda: None)
     with app.test_client() as client:
-        job_id = _post_import(client, card, tmp_path / "arch", cull_ready_id)
-        job = wait_for_job_via_client(client, job_id)
+        job = _run_chained_import(client, tmp_path, _process_id(db, "Cull-ready"))
         res = job["result"]
-        assert res.get("process_job_id"), res
-        assert "model_warning" in res
-        pj = client.get(f"/api/jobs/{res['process_job_id']}").get_json()
-        assert pj["config"]["skip_classify"] is True  # auto-skip applied
+        assert job["status"] == "completed"
+        assert res["collection_id"]
+        assert "classifier" in res["after_import_skipped"]
+        assert "process_job_id" not in res
+        move_id, = res["move_job_ids"]
+        assert wait_for_job_via_client(client, move_id)["status"] == "completed"
+        assert stub_move
 
 
 def test_chained_process_snapshot_survives_mid_import_edit(

@@ -1,11 +1,8 @@
 """Launching pipeline runs: request-time helpers and the after-import chain.
 
-``apply_no_model_auto_skip`` and ``resolve_remote_archive_target`` are the
-checks the pipeline and import routes share so a chained run degrades the
-same way a manually-started one does. ``PipelineChain`` is the job-thread
-side: it enqueues the process run an import asked for and, when that run
-ends, the NAS moves chained off it. It never touches ``request`` or the
-request database — every dependency is passed in explicitly.
+Manual Process runs can skip classification when a model is unavailable.
+An import checks the saved process's prerequisites before enqueuing it.
+``PipelineChain`` runs on the job thread and schedules the requested NAS moves.
 """
 
 from __future__ import annotations
@@ -45,9 +42,7 @@ def apply_no_model_auto_skip(params: PipelineParams) -> str | None:
 
     Mutates ``params`` (skip_classify/skip_extract_masks/skip_regroup)
     and returns the user-facing warning string, or None when a model
-    resolved. One implementation shared by ``api_job_pipeline`` and the
-    after-import chaining hook, so chained runs degrade identically to
-    manually-started ones.
+    resolved. Used by the manual Process route.
     """
     if params.skip_classify:
         return None
@@ -228,34 +223,40 @@ def _process_pipeline_params(collection_id: int, expanded: JsonDict) -> Pipeline
     )
 
 
-def _missing_labels_blocker(thread_db: Database, params: PipelineParams, process_id: int) -> str | None:
-    """Return the pause message when Classify has no species list, else None."""
-    if not params.skip_classify:
-        from classify_job import _load_labels
-        from models import get_active_model
+def _chained_classification_blocker(thread_db: Database, params: PipelineParams, process_id: int) -> str | None:
+    """Identify a missing prerequisite for the saved classification step."""
+    if params.skip_classify:
+        return None
 
-        model = get_active_model()
-        if model is not None:
-            try:
-                _load_labels(
-                    model.get("model_type", "bioclip"),
-                    model.get("model_str", ""),
-                    None,
-                    None,
-                    db=thread_db,
-                    model_dir=model.get("weights_path"),
-                )
-            except RuntimeError:
-                saved_process = thread_db.processes.get(process_id)
-                process_name = (
-                    saved_process["name"] if saved_process
-                    else "the selected process"
-                )
-                return (
-                    "paused — Classify needs a species list. Download one "
-                    "in Settings › Labels, then run "
-                    f"{process_name} on this import collection."
-                )
+    from classify_job import _load_labels
+    from models import get_active_model
+
+    model = get_active_model()
+    if model is None:
+        return (
+            "Species identification requires a classifier. Download and select "
+            "a classifier in Settings, then run the selected process on this import collection."
+        )
+    try:
+        _load_labels(
+            model.get("model_type", "bioclip"),
+            model.get("model_str", ""),
+            None,
+            None,
+            db=thread_db,
+            model_dir=model.get("weights_path"),
+        )
+    except RuntimeError:
+        saved_process = thread_db.processes.get(process_id)
+        process_name = (
+            saved_process["name"] if saved_process
+            else "the selected process"
+        )
+        return (
+            "paused — Classify needs a species list. Download one "
+            "in Settings › Labels, then run "
+            f"{process_name} on this import collection."
+        )
     return None
 
 
@@ -417,9 +418,8 @@ class PipelineChain:
 
         The after-import chaining hook's path into the pipeline. Runs on a
         job thread — no request context: takes an explicit thread-local
-        ``Database`` and never touches ``request``/``_get_db``. Applies the
-        same process expansion and no-model auto-skip as ``api_job_pipeline``
-        so a chained run degrades identically to a manual one. Returns
+        ``Database`` and never touches ``request``/``_get_db``. Checks classification
+        prerequisites before enqueuing the requested stages. Returns
         ``(job_id, model_warning, process_blocker)``. A non-null blocker
         means prerequisites are missing and no doomed job was enqueued.
 
@@ -442,15 +442,9 @@ class PipelineChain:
         if expanded is None:
             expanded = saved_processes.resolve_process(thread_db, process_id)
         params = _process_pipeline_params(collection_id, expanded)
-        model_warning = apply_no_model_auto_skip(params)
-
-        # Chained imports bypass the Process page's missing-label Start gate.
-        # Resolve the active label mode with the pipeline's own loader before
-        # reserving a queue slot, so missing regional labels pause cleanly
-        # instead of producing a guaranteed model_loader failure.
-        blocker = _missing_labels_blocker(thread_db, params, process_id)
+        blocker = _chained_classification_blocker(thread_db, params, process_id)
         if blocker is not None:
-            return None, model_warning, blocker
+            return None, None, blocker
 
         work_units = runtime_warning_work_units(
             "pipeline collection",
@@ -502,4 +496,4 @@ class PipelineChain:
             # after-import choice, grouped under that import.
             lineage=JobLineage.following(chained_from),
         )
-        return job_id, model_warning, None
+        return job_id, None, None

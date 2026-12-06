@@ -1,6 +1,6 @@
 {
   "vireo/static/duplicates/cleanup.js:bulkResolveByFolder": 126,
-  "vireo/static/import/after-import.js:updateAfterMoveUI": 141,
+  "vireo/static/import/after-import.js:updateAfterMoveUI": 139,
   "vireo/static/import/destinations.js:renderDestStructure": 130,
   "vireo/static/import/jobs.js:retryBodyFromFinishedJob": 103,
   "vireo/static/import/jobs.js:startImport": 135,

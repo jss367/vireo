@@ -10,7 +10,7 @@ async function loadAfterImportProcesses() {
   try {
     const resp = await fetch('/api/processes');
     if (!resp.ok) return;
-    /** @type {{id: string; name: string}[]} */ const procs = await resp.json();
+    /** @type {{id: string; name: string; skip_classify: boolean}[]} */ const procs = await resp.json();
     Array.from(/** @type {NodeListOf<HTMLElement>} */ (sel.querySelectorAll('option[data-process]'))).forEach(
       (o) => o.remove());
     (procs || []).forEach((p) => {
@@ -18,9 +18,29 @@ async function loadAfterImportProcesses() {
       opt.value = String(p.id);
       opt.textContent = p.name;
       opt.dataset.process = '1';
+      opt.dataset.classifies = String(!p.skip_classify);
       sel.appendChild(opt);
     });
   } catch (e) { /* leave with just "None — import only" */ }
+}
+
+let importClassifierMissing = false;
+
+async function refreshImportClassifier() {
+  try {
+    const response = await fetch('/api/models');
+    if (response.ok) importClassifierMissing = (await response.json()).active_id === null;
+  } catch (e) { /* The import chain checks the model again when it starts. */ }
+  updateImportClassifierWarning();
+}
+
+function updateImportClassifierWarning() {
+  const select = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
+  const option = select.selectedOptions[0];
+  const processId = option?.dataset.maskedValue ?? select.value;
+  const process = Array.from(select.options).find(o => o.value === processId);
+  const warning = /** @type {HTMLElement} */ (document.getElementById('importClassifierWarning'));
+  warning.hidden = !(importClassifierMissing && process?.dataset.classifies === 'true');
 }
 
 function selectedAfterImport() {
@@ -233,6 +253,7 @@ function deferNasTransferRequest() {
 }
 
 function updateAfterMoveUI() {
+  updateImportClassifierWarning();
   const localAvailable = localProcessingAvailable();
   /** @type {HTMLElement} */ (document.getElementById('localProcessingRow')).style.display = localAvailable ? '' : 'none';
   /** @type {HTMLElement} */ (document.getElementById('deferNasTransferRow')).style.display = localProcessingRequest() ? '' : 'none';
@@ -248,10 +269,7 @@ function updateAfterMoveUI() {
     unavailable.style.display = 'none';
     preview.style.display = 'none';
   };
-  // The chained move only exists for local-disk archive copies that chain
-  // a processing run — everything else hides the row entirely, and a
-  // hidden row means startImport() sends after_process_move: null no
-  // matter what the (stale) checkbox says.
+  // Only local archive copies with a chained process offer a NAS move.
   if (localAvailable || selectedImportMode() !== 'copy' || importRemoteTargetId()
       || !afterImportChainsProcess()) {
     hideAll();
@@ -473,6 +491,7 @@ function updateAdvancedImportOptions() {
 // against a stale root would only be caught by the server rejecting Start.
 const _afterMoveOnReturn = () => {
   if (document.hidden) return;
+  refreshImportClassifier();
   if (importRemoteTargets.length) refreshAfterMoveTargets();
   updateAfterMoveUI();
 };
@@ -528,6 +547,7 @@ let _afterImportUserTouched = false;
 /** @type {string | number | null} */ let _workspaceDefaultProcessId = null;
 
 function bindAfterImportEvents() {
+  refreshImportClassifier();
   window.addEventListener('focus', _afterMoveOnReturn);
   window.addEventListener('pageshow', _afterMoveOnReturn);
   document.addEventListener('visibilitychange', _afterMoveOnReturn);
