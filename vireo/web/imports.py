@@ -68,6 +68,22 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
+def _remember_import_destination(body: JsonDict) -> None:
+    import config as cfg
+
+    target_id = (body.get("remote_target_id") or "").strip()
+    if target_id:
+        choice = {"remote_target_id": target_id, "remote_subpath": body["remote_subpath"]}
+    else:
+        choice = {"destination": body["destination"]}
+    with cfg.settings_write_lock:
+        raw = cfg.read_raw_config_file()
+        ingest = raw.get("ingest")
+        if not isinstance(ingest, dict):
+            ingest = raw["ingest"] = {}
+        ingest["last_import_destination"] = choice
+        cfg.save(raw)
+
 
 # Adaptive flush cadence for the duplicate-check SSE stream. Byte-for-byte
 # hashes on slow cards spend far more than this per file, so each check ends
@@ -1363,7 +1379,13 @@ def create_imports_blueprint(
     @blueprint.post("/api/jobs/import-photos")
     def api_job_import_photos() -> ResponseReturnValue:
         body = request.get_json(silent=True) or {}
-        return import_response(imports.import_photos(get_db(), body))
+        result = imports.import_photos(get_db(), body)
+        if not isinstance(result, ImportFailure) and not body.get("parent_import_job_id"):
+            try:
+                _remember_import_destination(body)
+            except OSError:
+                log.warning("Could not remember the accepted import destination", exc_info=True)
+        return import_response(result)
 
     @blueprint.get("/api/import/<job_id>/recovery-options")
     def api_import_recovery_options(job_id: str) -> ResponseReturnValue:

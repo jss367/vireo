@@ -82,6 +82,32 @@ function renderRecentDestinations(recents) {
   section.style.display = recents.length ? '' : 'none';
 }
 
+let importDestinationEdited = false;
+
+/** @param {string} targetId @param {string} subpath */
+function selectImportSshDestination(targetId, subpath) {
+  const mode = /** @type {HTMLSelectElement} */ (document.getElementById('destMode'));
+  mode.value = 'remote:' + targetId;
+  /** @type {HTMLInputElement} */ (document.getElementById('remoteSubpath')).value = subpath;
+  mode.dispatchEvent(new Event('change', {bubbles: true}));
+}
+
+/** @param {ImportRequest | undefined} choice @param {Promise<void>} targetsReady */
+async function restoreImportDestination(choice, targetsReady) {
+  if (!choice) return;
+  if (choice.remote_target_id) {
+    await targetsReady;
+    if (importDestinationEdited || typeof choice.remote_subpath !== 'string') return;
+    const sub = normalizeRemoteSubpath(choice.remote_subpath);
+    if (sub.error || !sub.value || !importRemoteTargets.some(t => t.id === choice.remote_target_id)) return;
+    selectImportSshDestination(choice.remote_target_id, sub.value);
+  } else if (!importDestinationEdited && typeof choice.destination === 'string' && importIsAbsolutePath(choice.destination)) {
+    const input = /** @type {HTMLInputElement} */ (document.getElementById('destInput'));
+    input.value = choice.destination;
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+}
+
 function wireDestStructureInvalidation() {
   [
     'chkRecursive', 'fileTypePreset', 'destMode', 'remoteSubpath',
@@ -92,6 +118,7 @@ function wireDestStructureInvalidation() {
     const el = /** @type {HTMLElement} */ (document.getElementById(id));
     if (!el) return;
     const onPreviewOptionChange = () => {
+      if (['destMode', 'destInput', 'remoteSubpath'].includes(id)) importDestinationEdited = true;
       hideDestStructure();
       scheduleImportPreview();
       updateAfterMoveUI();
@@ -234,30 +261,39 @@ function remoteArchiveSelectionReady() {
 function updateDestinationModeHint() {
   const hint = /** @type {HTMLElement} */ (document.getElementById('destModeHint'));
   if (!hint) return;
+  const destination =
+    (/** @type {HTMLInputElement} */ (document.getElementById('destInput'))?.value || '').trim();
+  const matches = importRemoteTargetId() ? [] : importRemoteTargets.filter(t => {
+    const mount = afterMoveNormPath(t.mount_path);
+    const path = afterMoveNormPath(destination);
+    return mount && (path === mount || path.startsWith(mount + '/'));
+  });
+  const mountedTarget = matches.length === 1 ? matches[0] : null;
+  const target = importRemoteTarget();
   if (localProcessingRequest()) {
     hint.textContent = deferNasTransferRequest()
       ? 'This is the final NAS destination. Photos stay on this computer for processing and review until you choose Send to NAS.'
       : 'This is the final NAS destination. Photos are imported and processed in temporary storage on this computer, then transferred here.';
-    return;
-  }
-  const target = importRemoteTarget();
-  if (target) {
+  } else if (target) {
     hint.textContent = 'Direct SSH transfer to ' + target.remote_path +
       '. Your connection to the NAS sets the transfer pace. Enter the destination folder below.';
-    return;
+  } else {
+    hint.textContent = mountedTarget
+      ? 'Using ' + mountedTarget.name + ' through its Finder-mounted path ' + mountedTarget.mount_path + '. Your connection to the NAS sets the copy and verification pace.'
+      : 'Use this for folders on this Mac and NAS volumes mounted in Finder. For a NAS, your connection sets the copy and verification pace.';
   }
-  const destination =
-    (/** @type {HTMLInputElement} */ (document.getElementById('destInput'))?.value || '').trim();
-  const mountedTarget = importRemoteTargets.find((item) => {
-    const mount = String(item.mount_path || '').replace(/\/+$/, '');
-    return mount && (
-      destination === mount || destination.indexOf(mount + '/') === 0
-    );
-  });
-  hint.textContent = mountedTarget
-    ? 'Using ' + mountedTarget.name + ' through its Finder-mounted path ' +
-      mountedTarget.mount_path + '. Your connection to the NAS sets the copy and verification pace.'
-    : 'Use this for folders on this Mac and NAS volumes mounted in Finder. For a NAS, your connection sets the copy and verification pace.';
+  if (!mountedTarget || !importRsyncAvailable || !importSshAvailable) return;
+  // A backslash in a POSIX filename is literal; SSH subpaths treat it as a separator.
+  if (destination.startsWith('/') && destination.includes('\\')) return;
+  const mount = afterMoveNormPath(mountedTarget.mount_path);
+  const sub = normalizeRemoteSubpath(afterMoveNormPath(destination).slice(mount.length + 1));
+  if (sub.error || !sub.value) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn';
+  button.textContent = 'Use ' + mountedTarget.name + ' over SSH';
+  button.onclick = () => selectImportSshDestination(mountedTarget.id, sub.value);
+  hint.append(' ', button);
 }
 
 function onImportDestModeChange() {

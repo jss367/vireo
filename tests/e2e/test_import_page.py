@@ -2645,6 +2645,37 @@ def test_mounted_nas_offers_managed_local_processing(live_server, page):
     assert page.evaluate("localProcessingRequest()") is False
 
 
+def test_import_restores_destination_and_offers_ssh_for_matching_mount(live_server, page):
+    choice = {"destination": "/Volumes/Photography/Raw Files/Brazil"}
+    page.route("**/api/config", lambda route: route.fulfill(json={
+        "ingest": {"last_import_destination": choice},
+    }))
+    page.route("**/api/remote-targets", lambda route: route.fulfill(json={
+        "rsync_available": True, "ssh_available": True,
+        "targets": [{"id": "nas1", "name": "Photography", "host": "nas", "user": "photo",
+                     "remote_path": "/volume1/Photography", "mount_path": "/Volumes/Photography"}],
+    }))
+    page.goto(live_server["url"] + "/import?mode=copy")
+    expect(page.locator("#destInput")).to_have_value(choice["destination"])
+    process_id = next(p["id"] for p in live_server["db"].processes.list_all()
+                      if p["name"] == "Identify birds")
+    page.locator("#afterImportSelect").select_option(str(process_id))
+    expect(page.locator("#destMode")).to_have_value("local")
+    switch = page.get_by_role("button", name="Use Photography over SSH")
+    page.locator("#destInput").fill("/Volumes/Photography-other/Brazil")
+    expect(switch).to_have_count(0)
+    page.locator("#destInput").fill(choice["destination"])
+    switch.click()
+    expect(page.locator("#destMode")).to_have_value("remote:nas1")
+    expect(page.locator("#remoteSubpath")).to_have_value("Raw Files/Brazil")
+    assert page.evaluate("localProcessingRequest()") is True
+
+    choice = {"remote_target_id": "nas1", "remote_subpath": "Raw Files/Brazil"}
+    page.reload()
+    expect(page.locator("#destMode")).to_have_value("remote:nas1")
+    expect(page.locator("#remoteSubpath")).to_have_value("Raw Files/Brazil")
+
+
 @pytest.mark.parametrize("path", ["/browse", "/import", "/jobs", "/dashboard", "/storage"])
 def test_pending_archive_panel_sends_remembered_destination(live_server, page, path):
     state = {"sent": False}
