@@ -241,6 +241,7 @@ DEFAULTS = {
         "skip_duplicates": True,
         "file_types": "both",
         "recent_destinations": [],
+        "last_import_destination": None,
     },
     "numbered_navigation_mode": "tab_order",
     "keyboard_shortcuts": {

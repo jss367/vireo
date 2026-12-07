@@ -15,7 +15,7 @@ async function initImportPage() {
   // the metadata-repair count below can take a long time, and starting the
   // target request afterward would leave the destination picker with only
   // its static local-path option for the entire scan.
-  loadImportRemoteTargets();
+  const targetsReady = loadImportRemoteTargets();
   // Metadata readiness is advisory startup work: the import endpoint still
   // verifies ExifTool when a job starts, and loadImportReadiness() owns the
   // eventual form-gate update.  Do not hold snapshot deep links (or the rest
@@ -79,19 +79,7 @@ async function initImportPage() {
       + ' places you have tagged before. You review every location before importing.';
   }
 
-  const recents = Array.isArray(ingestCfg.recent_destinations)
-    ? ingestCfg.recent_destinations.filter((destination) => typeof destination === 'string')
-    : [];
-  const dl = /** @type {HTMLElement} */ (document.getElementById('recentDestinationOptions'));
-  recents.forEach((d) => {
-    const opt = document.createElement('option');
-    opt.value = d;
-    dl.appendChild(opt);
-  });
-  renderRecentDestinations(recents);
-  if (typeof ingestCfg.folder_template === 'string') {
-    setFolderTemplate(ingestCfg.folder_template);
-  }
+  applyImportDestinationDefaults(ingestCfg, targetsReady);
 
   // Populate the dropdown from the saved-process library before resolving
   // any default id into a selected option.
@@ -151,4 +139,23 @@ async function initImportPage() {
       null, '', window.location.pathname + (qs ? '?' + qs : ''));
     browseForSource();
   }
+}
+
+
+/** @param {NonNullable<ImportConfig['ingest']>} ingestCfg @param {Promise<void>} targetsReady */
+function applyImportDestinationDefaults(ingestCfg, targetsReady) {
+  const recents = Array.isArray(ingestCfg.recent_destinations)
+    ? ingestCfg.recent_destinations.filter((destination) => typeof destination === 'string')
+    : [];
+  const dl = /** @type {HTMLElement} */ (document.getElementById('recentDestinationOptions'));
+  recents.forEach((d) => {
+    const opt = document.createElement('option');
+    opt.value = d;
+    dl.appendChild(opt);
+  });
+  renderRecentDestinations(recents);
+  if (typeof ingestCfg.folder_template === 'string') {
+    setFolderTemplate(ingestCfg.folder_template);
+  }
+  void restoreImportDestination(ingestCfg.last_import_destination, targetsReady);
 }

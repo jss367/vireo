@@ -5196,6 +5196,7 @@ def test_import_photos_happy_path(app_and_db, tmp_path):
     job_id = resp.get_json()["job_id"]
     assert job_id.startswith("import-")
 
+    assert client.get("/api/config").get_json()["ingest"]["last_import_destination"] == {"destination": dest}
     config = _job_config(client, job_id)
     assert config["sources"] == [card]
     assert config["destination"] == dest
@@ -11500,6 +11501,9 @@ def test_import_photos_remote_happy_path(app_and_db, tmp_path, monkeypatch):
     job_id = resp.get_json()["job_id"]
     assert job_id.startswith("import-")
 
+    assert client.get("/api/config").get_json()["ingest"]["last_import_destination"] == {
+        "remote_target_id": "nas1", "remote_subpath": "2026/trip",
+    }
     config = _job_config(client, job_id)
     assert config["remote_target_id"] == "nas1"
     assert config["remote_subpath"] == "2026/trip"

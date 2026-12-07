@@ -16,6 +16,7 @@ import math
 EXCLUDED = (
     "setup_complete",
     "ingest.recent_destinations",
+    "ingest.last_import_destination",
     "keyboard_shortcuts",
     # Legacy single-editor field; superseded by `external_editors`. Hidden
     # from the schema-rendered settings UI but still read by config.get_editors
