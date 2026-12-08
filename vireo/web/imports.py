@@ -307,6 +307,8 @@ class _RecoveryPlan:
     destination: str
     folder_template: str
     sources: tuple[str, ...] | None
+    remote_view: RemoteDestination | None = None
+    """The NAS of a remote-target import, read over SSH instead of the share."""
 
 
 @dataclass(frozen=True)
@@ -359,13 +361,12 @@ class _DuplicateCheckStream:
         source_capture_timestamps: Callable[[list[Path]], dict[Path, datetime]],
         build_destination_path: Callable[..., str],
         compute_file_hash: Callable[[str], str],
-        remote_view: RemoteDestination | None = None,
     ) -> None:
         self.db_path = db_path
         # A remote-target import's destination is read over SSH only: the
         # listings and hashes below never open the share, which may be
         # stale. ``nas_unchecked`` records that the NAS could not be read.
-        self.remote_view = remote_view
+        self.remote_view = recovery_plan.remote_view
         self.nas_unchecked = False
         self.remote_names: dict[str, dict[str, str]] = {}
         self.paths = paths
@@ -1986,6 +1987,7 @@ def create_imports_blueprint(
             skip_duplicates=skip_duplicates,
             recovery_plan=_RecoveryPlan(
                 recovery_base, folder_template, tuple(sources) if sources is not None else None,
+                remote_view=_preview_remote_view(body.get("remote_target_id")),
             ),
             catalog_index=CatalogIndex,
             duplicate_checker=DuplicateChecker,
@@ -1993,7 +1995,6 @@ def create_imports_blueprint(
             source_capture_timestamps=source_capture_timestamps,
             build_destination_path=build_destination_path,
             compute_file_hash=compute_file_hash,
-            remote_view=_preview_remote_view(body.get("remote_target_id")),
         )
         return Response(
             stream.generate(),

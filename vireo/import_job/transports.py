@@ -346,36 +346,17 @@ class _RsyncTransport:
     """Byte transport for a remote (SSH) archive destination.
 
     ``enqueue`` reserves a destination basename and queues the file on
-    ``batch_st.to_transfer``; ``flush_batch`` moves the queued bytes with
-    the per-batch rsync (flat batch + per-file renamed transfers +
-    optional ``remote_verify_files``) and books the outcomes. Transfers
-    go to ``remote_path/subpath/<rel>`` over SSH (``move.remote`` plumbing);
-    photos are cataloged at ``mount_path/subpath/<rel>`` —
-    ``params.destination`` is the local mount base, so ``scan()`` walks
-    the just-rsynced files exactly as it would a local copy. The mount
-    is also what makes the shared duplicate gate honest here: a
-    duplicate skip is only honest when the cataloged twin's bytes are
-    confirmed at the destination, and the twin's file is locally
-    readable through the mount, so the gate's on-disk re-hash contract
-    applies unchanged.
+    ``batch_st.to_transfer``; ``flush_batch`` stages the queued bytes on
+    the NAS with rsync, checks them with NAS-side hashes, publishes them
+    under their final names and books the outcomes. Transfers go to
+    ``remote_path/subpath/<rel>`` over SSH; photos are cataloged at
+    ``mount_path/subpath/<rel>`` from the NAS listing and the card
+    files, so the share is never read (see ``import_job.dest_fs``).
 
-    Verification honesty contract: rsync's own transfer integrity by
-    default; a ``--checksum`` dry-run (``move.remote_verify_files``)
-    only when ``params.verify_by_hash``. Catalog rows get
-    ``hash_status='ok'`` + ``hash_checked_at`` ONLY on the checksum
-    path; otherwise both stay NULL (no invented status values).
-    Consequently a remote import without ``verify_by_hash`` honestly
-    reports ``safe_to_format=False`` with the reason
-    ``"enable verify_by_hash for remote verification"`` — the card is
-    off-loaded but its landing wasn't independently hash-confirmed.
-    Each ``_LandedFile`` carries the card-side hash so the shared
-    stamping loop can cross-check the scanned MOUNT row against the
-    hash confirmed on the NAS: without that carry-through, a stale or
-    misconfigured mount base already containing ``<folder>/<filename>``
-    would let scan() populate the row from unrelated bytes (or an
-    unmounted base would leave no catalog trail at all) while blind
-    stamping flipped ``safe_to_format`` green over storage this run
-    never touched.
+    Every landing's NAS digest is compared with the hash read from the
+    card at enqueue, in both ``verify_by_hash`` settings, so
+    ``attests_bytes`` is always True: each cataloged landing gets
+    ``hash_status='ok'`` and the run can be safe to format.
 
     All ``move`` seams are resolved at call time as
     ``move_mod.<name>(...)`` (the package's re-exports), so tests can
@@ -716,24 +697,6 @@ class _RsyncTransport:
     def _rsync_extra_args(self) -> list[str]:
         """The rsync flags every transfer of this run passes."""
         remote = self._remote
-        # ``--ignore-existing`` protects against basename-race overwrites:
-        # two remote import jobs (or a job racing another writer) that
-        # both passed the earlier mount-side os.path.exists check for
-        # DSC_0001.jpg would otherwise both rsync to the same NAS name
-        # with plain ``rsync -a``, and the second writer would clobber
-        # the first's already-verified bytes. ``--ignore-existing`` tells
-        # rsync's receiver to skip files that already exist there, so
-        # the first landing's bytes stay put. On the verify path, the
-        # subsequent ``rsync -an --checksum`` step then detects the
-        # mismatch between the second writer's card bytes and the
-        # first-writer bytes on the NAS and fails that specific file
-        # honestly; without verification the honesty gate already
-        # reports safe_to_format=False for the whole run, so a masked
-        # race can't quietly flip the pill green. Crash-recovery already
-        # avoids re-transferring files it saw on the mount (hash match
-        # -> skip; hash mismatch -> advance to a suffix that doesn't
-        # exist), so no legitimate flow relies on rsync overwriting an
-        # existing destination file.
         extra_args = [
             "-e", self._move_mod._ssh_rsh_string(remote),
             # The stage is private to this job, so rsync may update a
@@ -745,11 +708,9 @@ class _RsyncTransport:
             # symlink. The base command is ``rsync -a``, which preserves
             # symlinks; without ``-L`` a curated card folder that
             # symlinks to ``/Volumes/Card/DCIM/IMG_0001.JPG`` would send
-            # the symlink itself to the NAS. With ``verify_by_hash``
-            # the mount-side scan follows the symlink through the local
-            # mount, so ``safe_to_format`` can still go green — and
-            # then formatting/unmounting the card breaks the archived
-            # copy. Card-local symlinks aren't legitimately preserved
+            # the symlink itself to the NAS, and formatting the card
+            # would then break the archived copy. Card-local symlinks
+            # aren't legitimately preserved
             # by an archive of the card contents, and the local path's
             # ingest reads the referenced file bytes too.
             "--copy-links",
@@ -898,8 +859,8 @@ def _make_transport(
     """Pick the run's byte transport from ``params.remote_target``.
 
     Local: every file is copied and hash-verified inside ``enqueue``.
-    Rsync (SSH): ``enqueue`` reserves and queues; ``flush_batch`` moves
-    the batch's bytes.
+    Rsync (SSH): ``enqueue`` reserves and queues; ``flush_batch`` stages,
+    checks and publishes the batch's bytes on the NAS.
     """
     return (
         _RsyncTransport(job, runner, params, ctx)

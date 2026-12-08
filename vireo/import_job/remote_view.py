@@ -34,6 +34,7 @@ the NAS as ``remote_path/<sub>/<name>``. ``nas_path`` and
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -43,6 +44,7 @@ import posixpath
 import secrets
 import selectors
 import shlex
+import stat
 import subprocess
 import time
 from dataclasses import dataclass
@@ -688,9 +690,18 @@ def _connection_reuse_args() -> list[str]:
     if not os.path.isdir("/tmp"):
         return []
     folder = f"/tmp/vireo-ssh-{os.getuid()}"
+    with contextlib.suppress(FileExistsError, OSError):
+        os.mkdir(folder, 0o700)
+    # ``/tmp`` is shared: another user could create this folder first and
+    # plant a socket there. Share connections only through a real folder
+    # this user owns that nobody else can open.
     try:
-        os.makedirs(folder, mode=0o700, exist_ok=True)
+        st = os.lstat(folder)
     except OSError:
+        return []
+    if (not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid()
+            or stat.S_IMODE(st.st_mode) != 0o700):
+        log.warning("Not sharing SSH connections: %s is not a private folder", folder)
         return []
     # Keepalives end a shared connection that went dead within about 45 s,
     # so the next call reconnects instead of waiting on it.

@@ -221,12 +221,12 @@ def _preview(tmp_path, target, card, monkeypatch=None):
     stream = _DuplicateCheckStream(
         db_path, [str(p) for p in sorted(card.iterdir())],
         verify_by_hash=False, include_capture_dates=False, skip_duplicates=True,
-        recovery_plan=_RecoveryPlan(target["mount_base"], "%Y/%Y-%m-%d", (str(card),)),
+        recovery_plan=_RecoveryPlan(target["mount_base"], "%Y/%Y-%m-%d", (str(card),),
+                                    remote_view=_preview_remote_view("nas1")),
         catalog_index=CatalogIndex, duplicate_checker=DuplicateChecker,
         recover_companion_identities=recover_companion_identities,
         source_capture_timestamps=source_capture_timestamps,
         build_destination_path=build_destination_path, compute_file_hash=compute_file_hash,
-        remote_view=_preview_remote_view("nas1"),
     )
     frames = [json.loads(line[6:]) for line in "".join(stream.generate()).split("\n\n")
               if line.startswith("data: ")]

@@ -89,8 +89,7 @@ def run_import_job(job: JobDict, runner: JobRunner, db_path: str, workspace_id: 
             deselected=0, vanished_paths=set(), appeared=0,
             remote_unverified=False,
         )
-    if ctx.fs.remote is not None:
-        _check_nas_tools(ctx.fs.remote, runner, job)
+    _check_nas_tools(ctx.fs.remote, runner, job)
     with timed(state, FIND):
         plan = _plan_import(db, params, _emit, state, ctx.fs)
     # The source snapshots gate a resume's drift check (a different card
@@ -130,7 +129,7 @@ def run_import_job(job: JobDict, runner: JobRunner, db_path: str, workspace_id: 
     )
 
 
-def _check_nas_tools(view: RemoteDestination, runner: JobRunner, job: JobDict) -> None:
+def _check_nas_tools(view: RemoteDestination | None, runner: JobRunner, job: JobDict) -> None:
     """Run the NAS self-test before anything is copied.
 
     A missing tool, a refused login or an unreachable NAS stops the job
@@ -138,6 +137,8 @@ def _check_nas_tools(view: RemoteDestination, runner: JobRunner, job: JobDict) -
     """
     from import_job.remote_view import DestinationUnavailable, RemoteToolError
 
+    if view is None:
+        return
     runner.update_step(job["id"], "import", current_file="Checking the NAS over SSH")
     try:
         view.self_test()

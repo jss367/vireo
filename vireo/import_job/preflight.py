@@ -114,13 +114,9 @@ def _batch_preflight(
             state.emitted, queued,
         )
         return None
-    if ctx.fs.remote is not None:
-        # Nothing is written through the mount, so no shadow tree can
-        # appear under it: the folder is created on the NAS over SSH.
+    if ctx.fs.remote is not None:  # nothing is written through the mount
         return _create_remote_dest_folder(
-            state, emit, db, rel=rel, batch=batch, queued=queued,
-            dest_folder=dest_folder, ctx=ctx,
-        )
+            state, emit, db, rel=rel, batch=batch, queued=queued, dest_folder=dest_folder, ctx=ctx)
     if _refuse_unmounted_archive(
         state, emit, rel=rel, batch=batch, queued=queued, ctx=ctx,
         missing_root_check=missing_root_check,
