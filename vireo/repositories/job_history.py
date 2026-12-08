@@ -153,6 +153,17 @@ class JobHistoryRepository:
             "UPDATE job_history SET result = ? WHERE id = ?", (result_json, job_id),
         )
 
+    def set_running_config(self, job_id: str, config_json: str) -> None:
+        """Replace the stored ``config`` JSON of a running ``job_id`` (no commit).
+
+        Only a running row changes, so a late write can never rewrite the
+        config of a job that already finished.
+        """
+        self.conn.execute(
+            "UPDATE job_history SET config = ? WHERE id = ? AND status = 'running'",
+            (config_json, job_id),
+        )
+
     def parent_import_row(self, parent_id: str) -> sqlite3.Row | None:
         return self.conn.execute(
             "SELECT type, status, workspace_id, config, result, started_at "
