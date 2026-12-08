@@ -41,8 +41,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
 import remote_setup
-from image_loader import ScanCancelled
 from proc import no_window_kwargs
+from scan_cancelled import ScanCancelled
 
 if TYPE_CHECKING:
     from pathlib import Path
