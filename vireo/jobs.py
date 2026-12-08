@@ -627,12 +627,12 @@ class JobRunner:
             defer_transfer_check=defer_transfer_check,
         )
 
-    def wait_for_workspace_transfer(self, job_id):
+    def wait_for_workspace_transfer(self, job_id, on_blocked=None):
         """Reserve an automatic transfer batch after its producing jobs finish.
 
         See ``WorkspaceReservations.wait_for_workspace_transfer``.
         """
-        return self._reservations.wait_for_workspace_transfer(job_id)
+        return self._reservations.wait_for_workspace_transfer(job_id, on_blocked=on_blocked)
 
     def storage_transfer_active(self):
         """Whether a transfer currently needs priority over background I/O.

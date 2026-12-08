@@ -292,6 +292,45 @@ def test_workspace_transfer_reservation_covers_pipeline_persistence(monkeypatch)
     runner.shutdown()
 
 
+def test_waiting_transfer_names_the_jobs_it_waits_for():
+    """A chained NAS move says which job holds it back, and stops saying so once admitted."""
+    from jobs import JobRunner
+
+    runner = JobRunner()
+    scan_release = threading.Event()
+    phrases = []
+    waiting_seen = []
+    admitted = threading.Event()
+    scan = runner.start("scan", lambda job: scan_release.wait(synchronization_timeout(10)), workspace_id=1)
+
+    def move(job):
+        def report(phrase):
+            phrases.append(phrase)
+            waiting_seen.append(list(job["waiting_on"]))
+
+        if runner.wait_for_workspace_transfer(job["id"], on_blocked=report):
+            admitted.set()
+            return {"waiting_on_after": job.get("waiting_on")}
+        return None
+
+    move_id = runner.start("move-folder", move, workspace_id=1, workspace_transfer_batch="b")
+    try:
+        assert not admitted.wait(0.3)
+        assert phrases == ["the scan job (running)"]
+        assert waiting_seen == [[{"id": scan, "type": "scan", "status": "running"}]]
+        scan_release.set()
+        finished = wait_for_job_via_runner(runner, move_id)
+        assert finished["status"] == "completed"
+        assert finished["result"] == {"waiting_on_after": None}
+        assert "waiting_on" not in finished
+        # The phrase is published once per change, not on every poll.
+        assert phrases == ["the scan job (running)"]
+    finally:
+        scan_release.set()
+        wait_for_job_via_runner(runner, scan)
+        runner.shutdown()
+
+
 def test_automatic_transfer_batches_wait_and_hold_reservation_between_siblings():
     from jobs import JobRunner, WorkspaceBusyError
 

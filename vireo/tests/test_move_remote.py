@@ -800,8 +800,15 @@ def test_remote_move_refuses_when_ssh_probe_fails(remote_env, monkeypatch):
         called["rsync"] = True
         return (0, "", False)
 
+    probes = []
+
+    def failing_probe(r, p):
+        probes.append(p)
+        return None
+
     # None == "probe couldn't conclude" — caller must refuse, not assume False.
-    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda r, p: None)
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", failing_probe)
+    monkeypatch.setattr(move_mod.folder_target, "PROBE_RETRY_DELAYS", (0, 0))
     monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed", fake_rsync)
     monkeypatch.setattr(move_mod.folder_transfer, "_remote_verify_complete",
                         lambda *a, **k: None)
@@ -811,13 +818,72 @@ def test_remote_move_refuses_when_ssh_probe_fails(remote_env, monkeypatch):
         remote=env["remote"])
 
     assert result["moved"] == 0
-    assert any("ssh" in e.lower() or "probe" in e.lower()
+    assert any("ssh" in e.lower() and "3 tries" in e
                for e in result["errors"])
+    # Every try ran before the move gave up.
+    assert len(probes) == 3
     # Crucially: rsync was NOT invoked. The transient probe failure must not
     # be silently treated as "fresh transfer ok".
     assert called["rsync"] is False
     # Source untouched.
     assert (env["src"] / "a.nef").exists()
+
+
+def test_remote_move_retries_an_inconclusive_ssh_probe(remote_env, monkeypatch):
+    """One dropped SSH session must not fail a move: an inconclusive probe
+    (None) is repeated, and the move goes ahead on the first real answer."""
+    env = remote_env
+    answers = [None, None, False]
+    called = {"rsync": False}
+
+    def flaky_probe(r, p):
+        return answers.pop(0)
+
+    def fake_rsync(*a, **k):
+        called["rsync"] = True
+        return (0, "", False)
+
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", flaky_probe)
+    monkeypatch.setattr(move_mod.folder_target, "PROBE_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed", fake_rsync)
+
+    move_mod.move_folder(
+        db=env["db"], folder_id=env["fid"], destination="",
+        remote=env["remote"])
+
+    assert answers == []
+    assert called["rsync"] is True
+
+
+def test_remote_probe_retry_stops_at_a_cancel(remote_env, monkeypatch):
+    """A cancel requested while the probe waits to retry ends the move at the
+    job's checkpoint, before another SSH session starts."""
+    from job_runner.work_control import JobCancelled
+
+    env = remote_env
+    probes = []
+
+    class CancelledControl:
+        def checkpoint(self):
+            # The cancel arrives after the first probe has failed.
+            if probes:
+                raise JobCancelled("cancelled")
+
+    def failing_probe(r, p):
+        probes.append(p)
+        return None
+
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", failing_probe)
+    monkeypatch.setattr(move_mod.folder_target, "PROBE_RETRY_DELAYS", (0, 0))
+
+    target = move_mod.folder_target._FolderMoveTarget(
+        env["db"], env["fid"], str(env["src"]), "trip", merge=True,
+        remote=env["remote"], reject_tracked_ancestor=False,
+        allow_tracked_merge=False, control=CancelledControl())
+    target.transfer_dest = "/volume1/Photography/trip"
+    with pytest.raises(JobCancelled):
+        target.probe_destination()
+    assert len(probes) == 1
 
 
 def test_remote_move_creates_subpath_parents_before_rsync(remote_env, monkeypatch):
