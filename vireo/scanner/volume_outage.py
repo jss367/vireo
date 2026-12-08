@@ -28,6 +28,7 @@ cycle and this module stays out of it.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import logging
 import os
@@ -35,11 +36,12 @@ import posixpath
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
 import remote_setup
+from image_loader import ScanCancelled
 from proc import no_window_kwargs
 
 if TYPE_CHECKING:
@@ -205,14 +207,47 @@ class _VolumeOutageWait:
     def __init__(
         self, root_path: Path, signals: _ScanSignals, *, share: NetworkShare | None,
         max_wait_secs: float, probes: ShareProbes,
+        cancel_only_check: Callable[[], object] | None = None,
     ) -> None:
         self.root_path = root_path
         self.signals = signals
         self.share = share
         self.probes = probes
         self.max_wait_secs = max_wait_secs
+        # The caller's NON-parking cancel probe (``ScanControl.cancel_only_check``).
+        self.cancel_only_check = cancel_only_check
+        # Set while the hasher holds its CPU lease and process pool (see
+        # ``inside_lease``); the wait must not park there.
+        self._inside_lease = False
         # Outages the scan waited through and recovered from.
         self.outages = 0
+
+    @contextlib.contextmanager
+    def inside_lease(self) -> Iterator[None]:
+        """Wait without parking while the hasher holds its CPU lease.
+
+        The caller's ``cancel_check`` may park for a whole pause, and
+        inside ``_claim_worker_count`` that would hold the pool and its
+        CPU permits for the pause. In this mode the wait polls only the
+        non-parking ``cancel_only_check``: a cancel still stops it, and a
+        pause takes effect once the share is back, at the hasher's next
+        pause boundary, which releases the lease before it parks. With no
+        ``cancel_only_check`` the parking probe is used as before (the
+        fallback ``ScanControl.cancel_only_check`` describes).
+        """
+        previous = self._inside_lease
+        self._inside_lease = True
+        try:
+            yield
+        finally:
+            self._inside_lease = previous
+
+    def _check_cancelled(self) -> None:
+        if self._inside_lease and self.cancel_only_check is not None:
+            if self.cancel_only_check():
+                raise ScanCancelled("scan cancelled")
+            return
+        self.signals.check_cancelled()
 
     @property
     def enabled(self) -> bool:
@@ -279,7 +314,8 @@ class _VolumeOutageWait:
     ) -> bool:
         """Block until the share answers again; raises ``ScanVolumeOffline``
         after ``max_wait_secs`` counted from ``started`` (default: now).
-        Cancel and pause stay live while waiting.
+        Cancel and pause stay live while waiting, except that inside
+        ``inside_lease`` a pause waits for the share (see there).
 
         Returns ``True`` when the share was unreachable at least once and
         came back, ``False`` when it answered on the first check.
@@ -293,7 +329,7 @@ class _VolumeOutageWait:
         next_remount = time.monotonic()
         waited_once = False
         while True:
-            self.signals.check_cancelled()
+            self._check_cancelled()
             if share_answers(share, self.root_path, self.probes.probe_root):
                 if not waited_once:
                     return False
@@ -332,8 +368,8 @@ class _VolumeOutageWait:
     def _sleep(self, seconds: float) -> None:
         deadline = time.monotonic() + seconds
         while True:
-            self.signals.check_cancelled()
-            remaining = deadline - time.monotonic()
+            self._check_cancelled()
+            remaining =deadline - time.monotonic()
             if remaining <= 0:
                 return
             time.sleep(min(1.0, remaining))

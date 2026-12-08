@@ -276,6 +276,7 @@ class _ScanRun:
             ),
             max_wait_secs=options.volume_outage_wait_secs,
             probes=ShareProbes(is_offline_error, probe_root),
+            cancel_only_check=control.cancel_only_check,
         )
         self.tally = _ScanTally(
             counts,
@@ -465,15 +466,18 @@ class _ScanRun:
         )
         groups.track_companion_groups(files_to_process)
         try:
-            for image_path, (phash, file_hash) in self.hasher.iter_features(
-                files_to_process, paths_to_extract,
-            ):
-                if file_hash is None and self.outage.root_offline():
-                    phash, file_hash = self._rehash_after_outage(image_path)
-                waiting = indexer.index_file(image_path, phash, file_hash)
-                if waiting is not None:
-                    groups.wait_for_group(waiting)
-                groups.mark_group_member_seen(image_path)
+            # The loop body runs while ``iter_features`` is suspended inside
+            # its CPU lease, so an outage wait there must not park on a pause.
+            with self.outage.inside_lease():
+                for image_path, (phash, file_hash) in self.hasher.iter_features(
+                    files_to_process, paths_to_extract,
+                ):
+                    if file_hash is None and self.outage.root_offline():
+                        phash, file_hash = self._rehash_after_outage(image_path)
+                    waiting = indexer.index_file(image_path, phash, file_hash)
+                    if waiting is not None:
+                        groups.wait_for_group(waiting)
+                    groups.mark_group_member_seen(image_path)
             groups.resolve_remaining_groups()
         except BaseException:
             # broad: any interruption, cancel included, marks the folders partial and re-raises.
@@ -514,7 +518,9 @@ class _ScanRun:
         A hashing worker reports an unreadable file as a ``None`` hash
         instead of raising, so a share that drops while files are being
         hashed shows up here as ``None`` with the scan root gone. The pool
-        keeps its CPU lease while the scan waits.
+        keeps its CPU lease while the scan waits, so the wait runs in the
+        outage's ``inside_lease`` mode: cancel stops it, and a pause takes
+        effect at the hasher's next boundary once the share is back.
         """
         self.outage.wait_for_share(image_path)
         path_str = str(image_path)

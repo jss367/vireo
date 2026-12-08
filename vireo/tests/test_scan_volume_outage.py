@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from image_loader import ScanCancelled
 from PIL import Image
-from scanner import ScanOptions, scan, volume_outage
+from scanner import ScanControl, ScanOptions, scan, volume_outage
 from scanner.volume_outage import NetworkShare, ScanVolumeOffline, ShareProbes, _VolumeOutageWait
 from volume_reachability import is_offline_error
 
@@ -343,6 +343,82 @@ def test_scan_rehashes_a_file_the_outage_hid_from_the_hasher(tmp_path, monkeypat
     assert stored == hashlib.sha256((root / "b.jpg").read_bytes()).hexdigest()
     # One check finds the share hung, the next finds it back.
     assert on_share == [root, root]
+
+
+def test_an_outage_wait_while_hashing_never_parks_inside_the_lease(tmp_path, monkeypatch, on_share):
+    import scanner.features as features
+    import scanner.scan_run as scan_run
+    from db import Database
+
+    root = tmp_path / "photos"
+    _make_photos(root, ["a.jpg", "b.jpg"])
+    monkeypatch.setattr(
+        scan_run, "extract_metadata", lambda paths, **_kwargs: {p: {"File": {}} for p in paths},
+    )
+    real_features = features._compute_file_features
+    hidden = []
+
+    def flaky_features(path, verified=None):
+        if path.endswith("b.jpg") and not hidden:
+            hidden.append(path)
+            return None, None
+        return real_features(path, verified)
+
+    monkeypatch.setattr(features, "_compute_file_features", flaky_features)
+    outage = {"active": False}
+    answers = iter([False])
+
+    def share_answers(share, root_path, _probe):
+        on_share.append(root_path)
+        answered = next(answers, True)
+        outage["active"] = not answered
+        return answered
+
+    monkeypatch.setattr(volume_outage, "share_answers", share_answers)
+    parked_during_outage = []
+    cancel_only_calls = []
+
+    def cancel_check():
+        # The caller's parking probe; it would park here on a pause.
+        if outage["active"]:
+            parked_during_outage.append(True)
+        return False
+
+    def cancel_only_check():
+        cancel_only_calls.append(outage["active"])
+        return False
+
+    db = Database(str(tmp_path / "test.db"))
+    scan(
+        str(root), db,
+        control=ScanControl(cancel_check=cancel_check, cancel_only_check=cancel_only_check),
+    )
+    assert parked_during_outage == []
+    assert True in cancel_only_calls
+    stored = db.conn.execute(
+        "SELECT file_hash FROM photos WHERE filename = 'b.jpg'",
+    ).fetchone()["file_hash"]
+    assert stored == hashlib.sha256((root / "b.jpg").read_bytes()).hexdigest()
+
+
+def test_inside_lease_cancel_uses_the_non_parking_probe(tmp_path, monkeypatch, clock):
+    monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: False)
+    monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
+    signals = _Signals()
+    polls = []
+    waiter = _VolumeOutageWait(
+        Path(tmp_path), signals, share=SHARE, max_wait_secs=3600,
+        probes=ShareProbes(is_offline_error, lambda _root: True),
+        cancel_only_check=lambda: polls.append(1) or len(polls) > 3,
+    )
+    with waiter.inside_lease(), pytest.raises(ScanCancelled):
+        waiter.wait_for_share(tmp_path / "a.NEF")
+    assert signals.checks == 0
+    # Outside the lease the caller's own probe is used again.
+    signals.cancel_after = 0
+    with pytest.raises(ScanCancelled):
+        waiter.wait_for_share(tmp_path / "a.NEF")
+    assert signals.checks == 1
 
 
 def _share_answers_after_one_miss(monkeypatch, checks):
