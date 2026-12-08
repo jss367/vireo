@@ -2633,7 +2633,7 @@ def test_remote_import_wc_identity_captured_before_transfer(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
     ])
@@ -2645,11 +2645,11 @@ def test_remote_import_wc_identity_captured_before_transfer(
 
     def mutating_rsync(*args, **kw):
         rc = base_fake(*args, **kw)
-        # The source changes while/just after the batch is on the wire:
-        # append a byte and bump mtime. Decision-time capture must not
-        # see this.
-        with open(src, "ab") as fh:
-            fh.write(b"x")
+        # The source is touched while/just after the batch is on the wire:
+        # its mtime moves and its bytes stay the same, so the scan can
+        # still catalog the landing from the card file (other bytes would
+        # fail it against the NAS digest). Decision-time capture must not
+        # see the new mtime.
         os.utime(src, ns=(pre_mtime_ns + 5_000_000_000,
                           pre_mtime_ns + 5_000_000_000))
         return rc
@@ -4813,7 +4813,7 @@ def test_remote_zero_byte_reimport_invalidates_derived_caches(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Pre-existing zero-byte row at the template dest path; the mount
     # file itself is deliberately ABSENT (precondition b).
@@ -5390,21 +5390,23 @@ def test_restricted_scan_does_not_link_unrelated_archive_subtrees(tmp_path):
 # --------------------------------------------------------------------------
 # Task 2.7: Remote (SSH) archive destination.
 #
-# The card is rsynced to ``remote_path/subpath`` over SSH and cataloged at
-# ``mount_path/subpath`` (resolve_remote_archive's mapping). The SSH/rsync
-# transport seams are monkeypatched — the fake rsync writes the batch's
-# files into the local mount (standing in for the NAS as seen through the
-# SMB mount), so ``scan()`` catalogs them at the mount path exactly as it
-# would against a real mounted NAS. No network is touched.
+# The card is rsynced into a private stage folder under ``remote_path/subpath``
+# over SSH, hashed and published on the NAS, and cataloged at
+# ``mount_path/subpath`` (resolve_remote_archive's mapping). The fake NAS is
+# a local directory: ``remote_path`` and ``mount_path`` both name it, the
+# fake ``ssh`` from ``fake_nas`` runs the NAS program against it, and the
+# fake rsync below copies each batch's files into the stage folder its dest
+# spec names. No network is touched.
 # --------------------------------------------------------------------------
 
-def _remote_archive_for(tmp_path, subpath="2026/2026-07-03"):
+def _remote_archive_for(tmp_path, subpath="2026/2026-07-03", *, mount_base=None):
     """Build a resolved remote-archive dict (resolve_remote_archive shape)
-    plus the local mount base. The mount is a real tmp_path dir so scan()
-    can walk the cataloged files after the fake rsync lands them there."""
+    plus the local mount base. The mount (``tmp_path/"mount"`` unless
+    ``mount_base`` names another folder) is a real dir that also stands in
+    for the NAS, so the fake ssh and the fake rsync both reach it."""
     from move import build_remote_move_spec
 
-    mount_base = tmp_path / "mount"
+    mount_base = Path(mount_base) if mount_base is not None else tmp_path / "mount"
     mount_base.mkdir(exist_ok=True)
     # The fake NAS IS the mount directory: the fake ssh runs NAS commands
     # locally, so ``remote_path`` names the same folder ``mount_path`` does.
@@ -5426,38 +5428,57 @@ def _remote_archive_for(tmp_path, subpath="2026/2026-07-03"):
     }
 
 
-def _install_fake_remote_rsync(monkeypatch, calls, *, verify=None):
+def _stage_of(dest_spec):
+    """``(destination folder, stage folder name)`` of an rsync dest spec.
+
+    Every import rsync targets the job's private ``.vireo-import-<token>``
+    stage inside the destination folder (or a file inside that stage, for a
+    renamed transfer), never a final name.
+    """
+    path = dest_spec.split(":", 1)[1]
+    while not os.path.basename(path).startswith(".vireo-import-"):
+        parent = os.path.dirname(path)
+        assert parent != path, f"rsync dest {dest_spec!r} is not inside a stage folder"
+        path = parent
+    return os.path.dirname(path), os.path.basename(path)
+
+
+def _install_fake_remote_rsync(monkeypatch, calls, *, write=None):
     """Monkeypatch move's transport seams so a remote import never touches
     the network. The fake rsync copies the explicit source files into the
-    local mount dir derived from the SSH dest path, recording every
-    invocation in ``calls`` (list of dicts). ``verify`` overrides
-    _remote_verify_complete's return (None == fully verified)."""
+    local folder its SSH dest path names (the NAS stage), recording every
+    invocation in ``calls``. ``write(src, dst)`` replaces the byte copy, so
+    a test can stage other bytes than the card's.
+
+    ``move.remote_verify_files`` is replaced by a counter: an import checks
+    staged bytes with NAS-side hashes and never runs rsync's checksum dry
+    run, so ``calls["verify"]`` stays 0."""
     import os as _os
     import shutil as _shutil
 
     import move as _move
 
+    copy = write or _shutil.copy2
+
     def fake_rsync(src_path, dest_spec, rsync_flags, total_files,
                    progress_cb, rsync_bin="rsync", extra_args=None,
                    src_specs=None, src_specs_dest_is_dir=True, **kw):
-        # dest_spec is ``user@host:/volume1/Photography/2026/2026-07-03``
-        # (a NAS dir) or, for a collision-renamed single file,
-        # ``user@host:/.../DSC_0001_1.jpg`` (a NAS FILE). Map the NAS path
-        # back to the local mount by swapping the SSH base prefix.
+        # dest_spec is ``user@host:<nas folder>/.vireo-import-<token>`` (a
+        # stage dir) or, for a collision-renamed single file,
+        # ``user@host:<stage>/DSC_0001_1.jpg`` (a file in the stage). Map
+        # the NAS path back to the local mount by swapping the SSH base.
         ssh_path = dest_spec.split(":", 1)[1]
+        rel = _os.path.relpath(ssh_path, calls["_ssh_base"])
         if src_specs_dest_is_dir:
-            rel = _os.path.relpath(ssh_path, calls["_ssh_base"])
             mount_dir = _os.path.join(calls["_mount_base"], rel)
             _os.makedirs(mount_dir, exist_ok=True)
             for s in src_specs:
-                _shutil.copy2(
-                    s, _os.path.join(mount_dir, _os.path.basename(s)))
+                copy(s, _os.path.join(mount_dir, _os.path.basename(s)))
         else:
             # File dest: exactly one source, landing under the chosen name.
-            rel = _os.path.relpath(ssh_path, calls["_ssh_base"])
             mount_file = _os.path.join(calls["_mount_base"], rel)
             _os.makedirs(_os.path.dirname(mount_file), exist_ok=True)
-            _shutil.copy2(src_specs[0], mount_file)
+            copy(src_specs[0], mount_file)
         calls["rsync"].append({
             "src_specs": list(src_specs), "dest_spec": dest_spec,
             "rsync_bin": rsync_bin, "extra_args": list(extra_args or []),
@@ -5469,23 +5490,22 @@ def _install_fake_remote_rsync(monkeypatch, calls, *, verify=None):
     monkeypatch.setattr(_move, "_run_rsync_streamed", fake_rsync)
     monkeypatch.setattr(_move, "_remote_mkdir_p", lambda r, p: (True, ""))
 
-    # Card -> NAS verification seam (Task 2.7 FIX 1). ``verify`` may be a
-    # plain return value, or a callable ``fn(src_specs) -> return`` so a
-    # test can fail one specific card file by basename.
-    def fake_verify_files(rsync_bin, src_specs, rsync_target, remote,
-                          **kw):
+    def fake_verify_files(*_a, **_kw):
         calls["verify"] += 1
-        calls["verify_src_specs"].append(list(src_specs))
-        if callable(verify):
-            return verify(src_specs)
-        return verify
 
     monkeypatch.setattr(_move, "remote_verify_files", fake_verify_files)
 
 
+def _wrong_bytes(color):
+    """A fake-rsync ``write`` that stages a ``color`` JPEG instead of the card's bytes."""
+    def write(_src, dst):
+        Image.new("RGB", (16, 16), color).save(dst, format="JPEG")
+    return write
+
+
 def _remote_calls(remote_archive):
     return {
-        "rsync": [], "verify": 0, "verify_src_specs": [],
+        "rsync": [], "verify": 0,
         "_ssh_base": remote_archive["ssh_base"],
         "_mount_base": remote_archive["mount_base"],
     }
@@ -5493,7 +5513,7 @@ def _remote_calls(remote_archive):
 
 def _run_remote_import(root, monkeypatch, params_kwargs, *, runner=None):
     """Remote counterpart to ``_run_import``, for tests that only need the
-    happy-path transport seams (fake rsync, verification always OK).
+    happy-path transport seams (fake rsync copying the card's bytes).
 
     Builds a fake NAS target under ``root`` (mount at ``root/mount``),
     installs the transport seams, and runs the job against a fresh db at
@@ -5502,9 +5522,9 @@ def _run_remote_import(root, monkeypatch, params_kwargs, *, runner=None):
     ``params_kwargs`` (each would collide); ``params_kwargs`` supplies
     ``sources`` and everything else.
 
-    ``verify_by_hash`` is forced True because with it off
-    ``remote_unverified`` makes both card-safety verdicts False for free, and
-    every safety assertion built on this helper would pass vacuously.
+    ``verify_by_hash`` is True so the run takes the same path as a
+    verified local import; a remote import hash-checks every landing on the
+    NAS in either setting.
 
     RETURN SHAPE DIFFERS FROM ``_run_import``, deliberately and visibly:
     this returns ``(result, calls)``; ``_run_import`` returns
@@ -5518,7 +5538,7 @@ def _run_remote_import(root, monkeypatch, params_kwargs, *, runner=None):
 
     ra = _remote_archive_for(root)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
     db_path = str(root / "test.db")
     db = Database(db_path)
     result = run_import_job(
@@ -5539,14 +5559,15 @@ def _summaries(runner):
 
 def test_remote_import_rsyncs_to_remote_and_catalogs_at_mount(
         tmp_path, monkeypatch):
-    """A remote destination rsyncs the card into ``remote_path/subpath`` and
-    catalogs the resulting rows at ``mount_path/subpath`` — the catalog
-    paths are the local mount, never the NAS path."""
+    """A remote destination rsyncs the card into a private stage folder
+    inside ``remote_path/subpath``, publishes the files there, and catalogs
+    the rows at ``mount_path/subpath``. The stage is removed once every
+    file is published."""
     from import_job import ImportParams, run_import_job
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -5566,23 +5587,24 @@ def test_remote_import_rsyncs_to_remote_and_catalogs_at_mount(
 
     assert result["failed"] == 0
     assert result["copied"] == 2
-    # rsync addressed the SSH target with the NAS-side path.
+    mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
+    # rsync addressed the SSH target with the stage inside the NAS folder.
     assert calls["rsync"], "no rsync invocation captured"
-    dests = {c["dest_spec"] for c in calls["rsync"]}
-    assert dests == {"me@nas:/volume1/Photography/2026/2026-07-03"}
     for c in calls["rsync"]:
+        assert c["dest_spec"].startswith("me@nas:"), c["dest_spec"]
+        assert _stage_of(c["dest_spec"])[0] == mount_dir, c["dest_spec"]
         assert c["rsync_bin"] == "/usr/bin/rsync"
+    # The published files are on the NAS and the emptied stage is gone.
+    assert sorted(os.listdir(mount_dir)) == ["DSC_0001.jpg", "DSC_0002.jpg"]
+    assert result["nas_staging_folders"] == {}
 
     # Catalog rows point at the LOCAL MOUNT path, not the NAS path.
     rows = _photo_rows(db)
     row_paths = {os.path.join(r["folder_path"], r["filename"]) for r in rows}
-    mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
     assert row_paths == {
         os.path.join(mount_dir, "DSC_0001.jpg"),
         os.path.join(mount_dir, "DSC_0002.jpg"),
     }
-    for r in row_paths:
-        assert "/volume1/Photography" not in r
     # The mount folder is linked to the active workspace.
     assert mount_dir in _ws_visible_folder_paths(db, ws_id)
 
@@ -5594,7 +5616,7 @@ def test_remote_import_per_batch_rsync_invocation(tmp_path, monkeypatch):
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Two distinct template folders -> two batches -> two rsync calls.
     card = _make_card(tmp_path, [
@@ -5613,29 +5635,26 @@ def test_remote_import_per_batch_rsync_invocation(tmp_path, monkeypatch):
         ),
     )
 
-    dests = sorted(c["dest_spec"] for c in calls["rsync"])
-    assert dests == [
-        "me@nas:/volume1/Photography/2026/2026-07-03",
-        "me@nas:/volume1/Photography/2026/2026-07-04",
+    folders = sorted(_stage_of(c["dest_spec"])[0] for c in calls["rsync"])
+    assert folders == [
+        os.path.join(ra["mount_base"], "2026", "2026-07-03"),
+        os.path.join(ra["mount_base"], "2026", "2026-07-04"),
     ]
 
 
-def test_remote_import_without_verify_leaves_hashes_null_and_unsafe(
+def test_remote_import_without_verify_still_hash_checks_every_landing(
         tmp_path, monkeypatch):
-    """Without verify_by_hash the transfer relies on rsync's own integrity
-    checking only: catalog rows keep NULL hash_status/hash_checked_at (no
-    invented status values) and the run honestly reports safe_to_format
-    False with the exact remote-verification reason."""
+    """A remote import hashes each staged copy on the NAS and compares it
+    with the card hash before publishing, whatever ``verify_by_hash`` says.
+    With the toggle off (its default) the rows still get
+    ``hash_status='ok'`` and the run may report ``safe_to_format`` True."""
     from import_job import ImportParams, run_import_job
 
-    # verify_by_hash=False below is also the DEFAULT: an operator who never
-    # touches the toggle gets this honesty gate, so the default must stay
-    # False for the pin to cover default runs.
     assert ImportParams(sources=[], destination="x").verify_by_hash is False
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -5652,34 +5671,29 @@ def test_remote_import_without_verify_leaves_hashes_null_and_unsafe(
         ),
     )
 
-    assert result["failed"] == 0
-    assert result["copied"] == 1
-    # No checksum verification ran.
+    assert result["failed"] == 0, result
+    assert result["copied"] == 1, result
+    assert result["verified"] == 1, result
     assert calls["verify"] == 0
-    # Rows have NULL hash_status / hash_checked_at (not a fabricated value).
     rows = _photo_rows(db)
     assert rows
     for r in rows:
-        assert r["hash_status"] is None
-        assert r["hash_checked_at"] is None
-    # Honest pill: not safe to format, exact reason string.
-    assert result["safe_to_format"] is False
-    assert any(
-        u["reason"] == "enable verify_by_hash for remote verification"
-        for u in result["unsafe_files"]
-    ), result["unsafe_files"]
+        assert r["hash_status"] == "ok"
+        assert r["hash_checked_at"] is not None
+    assert result["safe_to_format"] is True, result
+    assert result["unsafe_files"] == []
 
 
 def test_remote_import_with_verify_stamps_ok_and_can_be_safe(
         tmp_path, monkeypatch):
-    """With verify_by_hash a card->NAS --checksum dry-run runs; when it
-    confirms every file, rows get hash_status='ok' and the run may report
+    """With verify_by_hash every staged copy matches the card hash on the
+    NAS, so rows get hash_status='ok' and the run may report
     safe_to_format True."""
     from import_job import ImportParams, run_import_job
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -5699,8 +5713,9 @@ def test_remote_import_with_verify_stamps_ok_and_can_be_safe(
 
     assert result["failed"] == 0
     assert result["copied"] == 2
-    # The checksum dry-run ran (at least once).
-    assert calls["verify"] >= 1
+    # The staged copies are checked with NAS-side hashes, not rsync's
+    # checksum dry run.
+    assert calls["verify"] == 0
     rows = _photo_rows(db)
     assert rows
     for r in rows:
@@ -5711,70 +5726,30 @@ def test_remote_import_with_verify_stamps_ok_and_can_be_safe(
     assert result["unsafe_files"] == []
 
 
-def test_remote_verify_checks_card_files_not_mount(tmp_path, monkeypatch):
-    """FIX 1: verification must be genuinely card -> NAS. The verify seam's
-    source args must be the CARD file paths, never the local mount folder
-    (which is the same physical storage as the NAS, making that comparison
-    tautological)."""
-    from import_job import ImportParams, run_import_job
+@pytest.mark.parametrize("verify_by_hash", [False, True])
+def test_remote_import_staged_mismatch_fails_specific_file(
+        tmp_path, monkeypatch, verify_by_hash):
+    """When the copy staged on the NAS does not hash to the card's bytes,
+    only THAT file fails: its staged copy is removed, nothing is published
+    under its name, and safe_to_format is False. A sibling in the same
+    batch whose staged copy matches is published and stamped ok."""
+    import shutil
 
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-        ("DSC_0002.jpg", datetime(2026, 7, 3, 11, 0, 0), "green"),
-    ])
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra, verify_by_hash=True,
-        ),
-    )
-
-    assert calls["verify_src_specs"], "verify seam was never called"
-    verified_sources = {
-        os.path.realpath(s)
-        for batch in calls["verify_src_specs"] for s in batch
-    }
-    expected_card = {
-        os.path.realpath(str(card / "DSC_0001.jpg")),
-        os.path.realpath(str(card / "DSC_0002.jpg")),
-    }
-    assert verified_sources == expected_card, verified_sources
-    # And NOT the mount folder / mount files.
-    for s in verified_sources:
-        assert ra["mount_base"] not in s
-
-
-def test_remote_import_verify_failure_fails_specific_file(
-        tmp_path, monkeypatch):
-    """FIX 1: when the card->NAS verify reports a specific card file
-    missing/different at the NAS, only THAT file fails (no hash_status='ok'
-    row for it) and safe_to_format is False; a sibling that verified is
-    stamped ok."""
     from import_job import ImportParams, run_import_job
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
 
-    def verify_fn(src_specs):
-        # Report DSC_0001.jpg as still differing/absent at the NAS.
-        for s in src_specs:
-            if os.path.basename(s) == "DSC_0001.jpg":
-                return ("DSC_0001.jpg", None)
-        return None
+    def write(src, dst):
+        if os.path.basename(src) == "DSC_0001.jpg":
+            _wrong_bytes("yellow")(src, dst)
+        else:
+            shutil.copy2(src, dst)
 
-    _install_fake_remote_rsync(monkeypatch, calls, verify=verify_fn)
+    _install_fake_remote_rsync(monkeypatch, calls, write=write)
 
     # Both files land in the SAME date folder -> one batch, so the batch's
-    # verify sees both and reports one bad.
+    # NAS-side check sees both and fails one.
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
         ("DSC_0002.jpg", datetime(2026, 7, 3, 10, 5, 0), "green"),
@@ -5787,24 +5762,25 @@ def test_remote_import_verify_failure_fails_specific_file(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra, verify_by_hash=True,
+            remote_target=ra, verify_by_hash=verify_by_hash,
         ),
     )
 
-    assert result["failed"] == 1
-    # The sibling that verified still lands and counts as copied.
+    assert result["failed"] == 1, result
+    # The sibling that matched still lands and counts as copied.
     assert result["copied"] == 1, result
     assert result["safe_to_format"] is False
-    assert any(
-        "DSC_0001.jpg" in u["path"] or "DSC_0001.jpg" in u["reason"]
-        for u in result["unsafe_files"]
-    ), result["unsafe_files"]
+    [unsafe] = result["unsafe_files"]
+    assert unsafe["path"] == str(card / "DSC_0001.jpg"), unsafe
+    assert "does not match the card" in unsafe["reason"], unsafe
+    # Nothing was published under the failed file's name, and its staged
+    # copy did not stay behind on the NAS.
+    mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
+    assert sorted(os.listdir(mount_dir)) == ["DSC_0002.jpg"]
+    assert result["nas_staging_folders"] == {}
 
-    # The failed file must NOT carry an 'ok' hash verdict; the sibling that
-    # verified must.
     rows = {r["filename"]: r for r in _photo_rows(db)}
-    if "DSC_0001.jpg" in rows:
-        assert rows["DSC_0001.jpg"]["hash_status"] != "ok"
+    assert "DSC_0001.jpg" not in rows
     assert rows["DSC_0002.jpg"]["hash_status"] == "ok"
 
 
@@ -5816,7 +5792,7 @@ def test_remote_import_same_basename_collision_parity(tmp_path, monkeypatch):
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Same basename, different content, in two card subdirs, same mtime
     # (same date folder). Distinct colors -> distinct bytes.
@@ -5875,7 +5851,7 @@ def test_remote_import_source_card_twin_does_not_back_duplicate_skip(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -5919,23 +5895,20 @@ def test_remote_import_source_card_twin_does_not_back_duplicate_skip(
     assert os.path.join(mount_dir, "DSC_0001.jpg") in row_paths, row_paths
 
 
-def test_remote_import_no_verify_fails_uncataloged_landings(
-        tmp_path, monkeypatch):
-    """Without ``verify_by_hash`` the row-presence check still runs — a
-    remote rsync that returns success without actually populating the local
-    mount (unmounted/misconfigured mount base) must not report
-    ``copied``/NULL for a file with no catalog row. It fails and
-    ``safe_to_format`` cannot flip green off a ghost success."""
+@pytest.mark.parametrize("verify_by_hash", [False, True])
+def test_remote_import_fails_files_rsync_reports_but_never_stages(
+        tmp_path, monkeypatch, verify_by_hash):
+    """An rsync that returns success without writing anything to the NAS
+    must not book ``copied`` for a file that is not there: the NAS-side
+    check of the stage finds no matching copy, the file fails, nothing is
+    published, and ``safe_to_format`` cannot flip green off a ghost
+    success. Holds with or without ``verify_by_hash``."""
     import move as _move
     from import_job import ImportParams, run_import_job
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
 
-    # Fake rsync that pretends to succeed but writes nothing to the local
-    # mount — simulates a real rsync succeeding at the NAS while the local
-    # mount base points at an unmounted / wrong path so scan() sees no
-    # landed files.
     def fake_rsync_no_write(src_path, dest_spec, rsync_flags, total_files,
                             progress_cb, rsync_bin="rsync", extra_args=None,
                             src_specs=None, src_specs_dest_is_dir=True, **kw):
@@ -5959,83 +5932,50 @@ def test_remote_import_no_verify_fails_uncataloged_landings(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra, verify_by_hash=False,
+            remote_target=ra, verify_by_hash=verify_by_hash,
         ),
     )
 
-    # The file "landed" per rsync's return but scan() found nothing on the
-    # mount, so it must be failed instead of counted as copied.
+    assert calls["rsync"], "the batch was never sent"
     assert result["copied"] == 0, result
     assert result["failed"] == 1, result
     assert any(
-        "not cataloged" in u["reason"]
+        "does not match the card" in u["reason"]
         for u in result["unsafe_files"]
     ), result["unsafe_files"]
     assert result["safe_to_format"] is False
+    mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
+    assert os.listdir(mount_dir) == []
+    assert _photo_rows(db) == []
 
 
-def test_remote_import_verify_fails_uncataloged_landings(
+def test_remote_import_never_overwrites_a_file_that_appears_at_the_final_name(
         tmp_path, monkeypatch):
-    """Parity check: the ``verify_by_hash=True`` path also fails a landed
-    file with no catalog row (it did before this fix; the refactor must
-    preserve that)."""
-    import move as _move
+    """Another writer can put a file at a final name after the collision
+    walk chose it and before the batch publishes. rsync only writes the
+    job's stage, and publishing links the staged copy to its final name,
+    which refuses an existing entry. An occupant with other bytes is left
+    untouched and its card file fails; an occupant with the card's bytes
+    counts as that file's landing. Either way the stage is emptied."""
+    import shutil
+
     from import_job import ImportParams, run_import_job
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
+    other = {}
 
-    def fake_rsync_no_write(src_path, dest_spec, rsync_flags, total_files,
-                            progress_cb, rsync_bin="rsync", extra_args=None,
-                            src_specs=None, src_specs_dest_is_dir=True, **kw):
-        calls["rsync"].append({"src_specs": list(src_specs or [])})
-        return (0, "", False)
+    def write(src, dst):
+        shutil.copy2(src, dst)
+        final = os.path.join(os.path.dirname(os.path.dirname(dst)),
+                             os.path.basename(dst))
+        if os.path.basename(src) == "DSC_0001.jpg":
+            _wrong_bytes("yellow")(src, final)
+            other["bytes"] = Path(final).read_bytes()
+        else:
+            shutil.copy2(src, final)
 
-    monkeypatch.setattr(_move, "_run_rsync_streamed", fake_rsync_no_write)
-    monkeypatch.setattr(_move, "_remote_mkdir_p", lambda r, p: (True, ""))
-    monkeypatch.setattr(
-        _move, "remote_verify_files",
-        lambda *a, **kw: None,
-    )
-
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-    ])
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra, verify_by_hash=True,
-        ),
-    )
-
-    assert result["copied"] == 0, result
-    assert result["failed"] == 1, result
-    assert any(
-        "not cataloged" in u["reason"]
-        for u in result["unsafe_files"]
-    ), result["unsafe_files"]
-
-
-def test_remote_import_rsync_uses_ignore_existing_to_survive_basename_races(
-        tmp_path, monkeypatch):
-    """Two remote import jobs (or a job racing another writer) that plan to
-    land different bytes under the same basename would both pass the earlier
-    mount-side ``os.path.exists`` collision check. Plain ``rsync -a`` would
-    then let the second writer clobber the first's already-verified NAS
-    bytes; ``--ignore-existing`` on the transfer flag list stops rsync
-    from overwriting the receiver-side file, and the verify step still
-    catches the mismatch. Regression: the transport flags must include
-    ``--ignore-existing`` on every rsync call the remote import issues."""
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls, write=write)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -6045,7 +5985,7 @@ def test_remote_import_rsync_uses_ignore_existing_to_survive_basename_races(
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     ws_id = db._active_workspace_id
-    run_import_job(
+    result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
@@ -6054,11 +5994,18 @@ def test_remote_import_rsync_uses_ignore_existing_to_survive_basename_races(
     )
 
     assert calls["rsync"], "no rsync invocation captured"
-    for c in calls["rsync"]:
-        assert "--ignore-existing" in c["extra_args"], (
-            "rsync invocation missing --ignore-existing "
-            f"race-guard: {c['extra_args']}"
-        )
+    assert result["failed"] == 1, result
+    assert result["copied"] == 1, result
+    assert result["safe_to_format"] is False, result
+    [unsafe] = result["unsafe_files"]
+    assert unsafe["path"] == str(card / "DSC_0001.jpg"), unsafe
+    assert "appeared on the NAS with other bytes" in unsafe["reason"], unsafe
+    mount_dir = Path(ra["mount_base"]) / "2026" / "2026-07-03"
+    assert (mount_dir / "DSC_0001.jpg").read_bytes() == other["bytes"]
+    assert ((mount_dir / "DSC_0002.jpg").read_bytes()
+            == (card / "DSC_0002.jpg").read_bytes())
+    assert sorted(os.listdir(mount_dir)) == ["DSC_0001.jpg", "DSC_0002.jpg"]
+    assert result["nas_staging_folders"] == {}
 
 
 def test_remote_import_rsync_dereferences_symlinked_source_files(
@@ -6078,7 +6025,7 @@ def test_remote_import_rsync_dereferences_symlinked_source_files(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     if not hasattr(os, "symlink"):
         pytest.skip("symlinks not available on this platform")
@@ -6118,93 +6065,6 @@ def test_remote_import_rsync_dereferences_symlinked_source_files(
         )
 
 
-def test_remote_import_fails_when_mount_row_hash_disagrees_with_verified_card(
-        tmp_path, monkeypatch):
-    """``remote_verify_files`` runs card -> NAS (``ssh_base``); ``scan()``
-    reads under the local mount. If the mount base is stale/misconfigured
-    but happens to already contain the same ``<folder>/<filename>`` we
-    transferred, scan populates the row from unrelated bytes. Stamping
-    ``hash_status='ok'`` on that row would flip ``safe_to_format`` green
-    over storage we never touched. This exercises the cross-check: the
-    landed file is failed rather than stamped ok, and safe_to_format
-    stays False."""
-    import move as _move
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-    ])
-
-    # Fake rsync that "lands" the file under the destination BUT with
-    # wrong bytes — the scenario Codex flagged: the NAS is fine (verify
-    # step below reports OK), but the mount base points at different
-    # storage whose bytes at ``<folder>/<filename>`` don't match the
-    # card. scan() will pick up the wrong-storage hash; the cross-check
-    # must fail this file rather than stamp ``hash_status='ok'``.
-    def fake_rsync_writes_wrong_bytes(
-            src_path, dest_spec, rsync_flags, total_files,
-            progress_cb, rsync_bin="rsync", extra_args=None,
-            src_specs=None, src_specs_dest_is_dir=True, **kw):
-        calls["rsync"].append({
-            "src_specs": list(src_specs or []),
-            "dest_spec": dest_spec,
-            "extra_args": list(extra_args or []),
-        })
-        # Map the SSH dest_spec back to the mount side and write a file
-        # with DIFFERENT bytes than the card — the wrong-storage stand-in.
-        ssh_path = dest_spec.split(":", 1)[1]
-        if src_specs_dest_is_dir:
-            rel = os.path.relpath(ssh_path, ra["ssh_base"])
-            mount_dir = os.path.join(ra["mount_base"], rel)
-            os.makedirs(mount_dir, exist_ok=True)
-            from PIL import Image as _Image
-            for s in src_specs:
-                _Image.new("RGB", (16, 16), "green").save(
-                    os.path.join(mount_dir, os.path.basename(s)))
-        else:
-            rel = os.path.relpath(ssh_path, ra["ssh_base"])
-            mount_file = os.path.join(ra["mount_base"], rel)
-            os.makedirs(os.path.dirname(mount_file), exist_ok=True)
-            from PIL import Image as _Image
-            _Image.new("RGB", (16, 16), "green").save(mount_file)
-        return (0, "", False)
-
-    monkeypatch.setattr(_move, "_run_rsync_streamed",
-                        fake_rsync_writes_wrong_bytes)
-    monkeypatch.setattr(_move, "_remote_mkdir_p", lambda r, p: (True, ""))
-    # NAS-side card verification succeeds (the card bytes DID make it to
-    # the NAS in this scenario). The mount just doesn't show them.
-    monkeypatch.setattr(_move, "remote_verify_files",
-                        lambda *a, **kw: None)
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra, verify_by_hash=True,
-        ),
-    )
-
-    assert result["copied"] == 0, result
-    assert result["failed"] == 1, result
-    assert result["safe_to_format"] is False, result
-    assert any(
-        "scanned mount row hash" in u["reason"]
-        for u in result["unsafe_files"]
-    ), result["unsafe_files"]
-    rows = {r["filename"]: r for r in _photo_rows(db)}
-    # The row must NOT carry an 'ok' verdict.
-    if "DSC_0001.jpg" in rows:
-        assert rows["DSC_0001.jpg"]["hash_status"] != "ok", dict(
-            rows["DSC_0001.jpg"])
-
-
 def test_remote_import_promotes_missing_destination_folder_to_ok(
         tmp_path, monkeypatch):
     """A remote import that lands into a folder whose ``folders`` row is
@@ -6218,7 +6078,7 @@ def test_remote_import_promotes_missing_destination_folder_to_ok(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -6274,7 +6134,7 @@ def test_remote_import_promotes_missing_folder_preserves_partial(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0002.jpg", datetime(2026, 7, 3, 10, 0, 0), "blue"),
@@ -6328,7 +6188,7 @@ def test_remote_import_accepts_paired_jpeg_companion_row(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Seed an existing RAW file at the destination + its catalog row.
     mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
@@ -6410,7 +6270,7 @@ def test_remote_import_invalidates_derived_caches_on_content_change(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
     os.makedirs(mount_dir, exist_ok=True)
@@ -6518,7 +6378,7 @@ def test_remote_import_invalidates_derived_caches_when_pre_row_had_null_hash(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
     os.makedirs(mount_dir, exist_ok=True)
@@ -6593,7 +6453,7 @@ def test_remote_import_invalidates_raw_caches_when_new_jpeg_pairs(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     vireo_dir = tmp_path / "vireo_data"
     (vireo_dir / "working").mkdir(parents=True)
@@ -6715,7 +6575,7 @@ def test_remote_import_invalidates_raw_caches_when_adopted_jpeg_pairs(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     vireo_dir = tmp_path / "vireo_data"
     (vireo_dir / "working").mkdir(parents=True)
@@ -6800,15 +6660,13 @@ def test_remote_import_invalidates_raw_caches_when_adopted_jpeg_pairs(
         )
 
 
-def test_remote_import_paired_jpeg_verify_fails_on_mount_hash_mismatch(
-        tmp_path, monkeypatch):
-    """Cross-check parity: when the paired JPEG's mount bytes disagree
-    with the source hash confirmed on the NAS (stale/misconfigured
-    mount), the ``verify_by_hash`` branch must fail the JPEG instead of
-    silently accepting it via the companion row. Same guard the non-
-    companion branch runs; the pair-merged JPEG can't be exempt from
-    it."""
-    import move as _move
+@pytest.mark.parametrize("verify_by_hash", [False, True])
+def test_remote_import_paired_jpeg_fails_on_staged_mismatch(
+        tmp_path, monkeypatch, verify_by_hash):
+    """A JPEG whose RAW is already cataloged on the NAS gets the same
+    staged-copy check as any other file: when the staged bytes differ from
+    the card, the JPEG fails before it is published, so the scan's
+    pair-merge never records it as the RAW's companion."""
     from import_job import ImportParams, run_import_job
 
     ra = _remote_archive_for(tmp_path)
@@ -6825,34 +6683,7 @@ def test_remote_import_paired_jpeg_verify_fails_on_mount_hash_mismatch(
     with open(raw_path, "wb") as f:
         f.write(raw_bytes)
 
-    # Fake rsync that "lands" the JPEG at the mount but with WRONG bytes
-    # (the wrong-storage stand-in). NAS-side card verify still succeeds.
-    def fake_rsync_wrong_bytes(
-            src_path, dest_spec, rsync_flags, total_files,
-            progress_cb, rsync_bin="rsync", extra_args=None,
-            src_specs=None, src_specs_dest_is_dir=True, **kw):
-        calls["rsync"].append({
-            "src_specs": list(src_specs or []),
-            "extra_args": list(extra_args or []),
-        })
-        ssh_path = dest_spec.split(":", 1)[1]
-        rel = os.path.relpath(ssh_path, ra["ssh_base"])
-        if src_specs_dest_is_dir:
-            mount_dst = os.path.join(ra["mount_base"], rel)
-            os.makedirs(mount_dst, exist_ok=True)
-            for s in src_specs:
-                Image.new("RGB", (16, 16), "yellow").save(
-                    os.path.join(mount_dst, os.path.basename(s)))
-        else:
-            mount_file = os.path.join(ra["mount_base"], rel)
-            os.makedirs(os.path.dirname(mount_file), exist_ok=True)
-            Image.new("RGB", (16, 16), "yellow").save(mount_file)
-        return (0, "", False)
-
-    monkeypatch.setattr(_move, "_run_rsync_streamed", fake_rsync_wrong_bytes)
-    monkeypatch.setattr(_move, "_remote_mkdir_p", lambda r, p: (True, ""))
-    monkeypatch.setattr(_move, "remote_verify_files",
-                        lambda *a, **kw: None)
+    _install_fake_remote_rsync(monkeypatch, calls, write=_wrong_bytes("yellow"))
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
@@ -6876,7 +6707,7 @@ def test_remote_import_paired_jpeg_verify_fails_on_mount_hash_mismatch(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
             sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra, verify_by_hash=True,
+            remote_target=ra, verify_by_hash=verify_by_hash,
         ),
     )
 
@@ -6884,9 +6715,14 @@ def test_remote_import_paired_jpeg_verify_fails_on_mount_hash_mismatch(
     assert result["failed"] == 1, result
     assert result["safe_to_format"] is False, result
     assert any(
-        "paired companion mount bytes" in u["reason"]
+        "does not match the card" in u["reason"]
         for u in result["unsafe_files"]
     ), result["unsafe_files"]
+    assert sorted(os.listdir(mount_dir)) == ["DSC_0800.NEF"]
+    row = db.conn.execute(
+        "SELECT companion_path FROM photos WHERE filename = 'DSC_0800.NEF'"
+    ).fetchone()
+    assert row["companion_path"] is None
 
 
 def test_remote_import_rejects_dest_folder_under_source(
@@ -6914,26 +6750,9 @@ def test_remote_import_rejects_dest_folder_under_source(
     # Build a remote-archive dict whose mount_base points at the card
     # itself. rsync should never be invoked in this scenario because the
     # batch is rejected before makedirs.
-    from move import build_remote_move_spec
-    target = {
-        "id": "nas1", "name": "NAS", "host": "nas", "user": "me",
-        "port": 22, "ssh_key": "", "bwlimit_kbps": 0,
-        "remote_path": "/volume1/Photography",
-        "mount_path": str(card),
-    }
-    spec = build_remote_move_spec(target, "", "/usr/bin/rsync")
-    ra = {
-        "target": target,
-        "rsync_bin": "/usr/bin/rsync",
-        "remote": spec,
-        "ssh_base": target["remote_path"],
-        "mount_base": str(card),
-    }
-    calls = {
-        "rsync": [], "verify": 0, "verify_src_specs": [],
-        "_ssh_base": ra["ssh_base"], "_mount_base": ra["mount_base"],
-    }
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    ra = _remote_archive_for(tmp_path, mount_base=card)
+    calls = _remote_calls(ra)
+    _install_fake_remote_rsync(monkeypatch, calls)
     # A stat-refusing OSError never needed: the guard runs before any
     # duplicate-adopt hashing that would touch cand_mount.
 
@@ -6981,23 +6800,18 @@ def test_remote_import_rejects_dest_folder_under_source(
     ), result["unsafe_files"]
 
 
-def test_remote_import_rejects_dest_file_symlinked_into_source(
+def test_remote_import_never_adopts_a_symlink_at_the_dest_name(
         tmp_path, monkeypatch):
-    """Spec decision 12: the per-file dest-safety guard runs on the remote
-    path too. Geometry: the template ``dest_file`` on the mount is a
-    SYMLINK pointing back into the card. The folder-level batch guard
-    passes (``dest_folder`` is a normal mount directory, not under any
-    source), but without the per-file guard the collision walk hashes the
-    symlink's target — the card file itself — byte-matches it, and adopts
-    it as ``skipped_duplicate``; with ``verify_by_hash=True``
-    ``safe_to_format`` can then go green over bytes that exist nowhere but
-    the card. The guard (ported from the local path) must fail the file
-    instead: ``os.path.samefile`` sees through the link at file level,
-    where the folder guard only realpaths the folder."""
+    """Spec decision 12 on the remote path. Geometry: the template
+    ``dest_file`` is a SYMLINK pointing back into the card. A remote import
+    reads the NAS listing, which reports the entry as a symlink, and never
+    follows or hashes it: the card file lands under the next free name, so
+    no ``skipped_duplicate`` can rest on bytes that exist only on the card,
+    and the symlink is left as it was."""
     card = _make_card(tmp_path, [
         ("DSC_0031.jpg", datetime(2026, 7, 3, 10, 0, 0), "navy"),
     ])
-    # Pre-create the day dir on the mount and plant a symlink at the
+    # Pre-create the day dir on the NAS and plant a symlink at the
     # primary dest name, resolving back into the card.
     mount_day = tmp_path / "mount" / "2026" / "2026-07-03"
     mount_day.mkdir(parents=True)
@@ -7008,23 +6822,22 @@ def test_remote_import_rejects_dest_file_symlinked_into_source(
         dict(sources=[str(card)], skip_duplicates=False),
     )
 
-    assert result["failed"] == 1, result
+    assert result["failed"] == 0, result
     assert result["skipped_duplicate"] == 0, result
-    assert result["copied"] == 0, result
-    assert result["safe_to_format"] is False, result
-    assert any(
-        "resolves inside a source directory" in u["reason"]
-        for u in result["unsafe_files"]
-    ), result["unsafe_files"]
+    assert result["copied"] == 1, result
+    assert result["safe_to_format"] is True, result
+    assert os.readlink(mount_day / "DSC_0031.jpg") == str(card / "DSC_0031.jpg")
+    landed = mount_day / "DSC_0031_1.jpg"
+    assert not landed.is_symlink()
+    assert landed.read_bytes() == (card / "DSC_0031.jpg").read_bytes()
 
 
 def test_local_import_rejects_dest_file_symlinked_into_source(tmp_path):
-    """Local half of decision 12's cross-transport symmetry: the exact
-    symlinked-``dest_file`` geometry the remote test above pins. The local
-    per-file guard has always caught this (``os.path.samefile`` resolves
-    the symlink to the card file's inode), so this test is GREEN before
-    the decision-12 port — it exists so both transports pin the same
-    geometry with the same assertions."""
+    """Local half of decision 12: the symlinked-``dest_file`` geometry the
+    remote test above pins. The local import can follow the link, so it
+    fails the file instead of landing it under another name: the per-file
+    guard's ``os.path.samefile`` resolves the symlink to the card file's
+    inode."""
     from import_job import ImportParams
 
     card = _make_card(tmp_path, [
@@ -7085,81 +6898,6 @@ def test_local_import_dest_under_source_refusal_reports_progress(
                for d in events), [d["phase"] for d in events]
 
 
-def test_remote_import_no_verify_fails_on_mount_hash_mismatch(
-        tmp_path, monkeypatch):
-    """Catalog-integrity guard on the no-verify path: when
-    ``verify_by_hash=False`` and the mount base is stale/misconfigured
-    (or an ``--ignore-existing``-blocked race left a different file at
-    the same mount path), the row-presence check alone would let
-    ``run_import_job`` return ``copied`` while the catalog row points
-    at the wrong bytes. The scanned row's ``file_hash`` must be
-    cross-checked against ``src_hash`` regardless of ``verify_by_hash``,
-    with only the ``hash_status='ok'`` stamp still gated on the
-    checksum-verification path. See PR #1113 review."""
-    import move as _move
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-
-    def fake_rsync_writes_wrong_bytes(
-            src_path, dest_spec, rsync_flags, total_files,
-            progress_cb, rsync_bin="rsync", extra_args=None,
-            src_specs=None, src_specs_dest_is_dir=True, **kw):
-        calls["rsync"].append({
-            "src_specs": list(src_specs or []),
-            "extra_args": list(extra_args or []),
-        })
-        ssh_path = dest_spec.split(":", 1)[1]
-        rel = os.path.relpath(ssh_path, ra["ssh_base"])
-        if src_specs_dest_is_dir:
-            mount_dst = os.path.join(ra["mount_base"], rel)
-            os.makedirs(mount_dst, exist_ok=True)
-            for s in src_specs:
-                Image.new("RGB", (16, 16), "yellow").save(
-                    os.path.join(mount_dst, os.path.basename(s)))
-        else:
-            mount_file = os.path.join(ra["mount_base"], rel)
-            os.makedirs(os.path.dirname(mount_file), exist_ok=True)
-            Image.new("RGB", (16, 16), "yellow").save(mount_file)
-        return (0, "", False)
-
-    monkeypatch.setattr(_move, "_run_rsync_streamed",
-                        fake_rsync_writes_wrong_bytes)
-    monkeypatch.setattr(_move, "_remote_mkdir_p", lambda r, p: (True, ""))
-
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-    ])
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra, verify_by_hash=False,
-        ),
-    )
-
-    # The mismatch must be detected even without verify_by_hash — the
-    # catalog cannot silently point at unrelated bytes.
-    assert result["copied"] == 0, result
-    assert result["failed"] == 1, result
-    assert result["safe_to_format"] is False, result
-    assert any(
-        "scanned mount row hash" in u["reason"]
-        for u in result["unsafe_files"]
-    ), result["unsafe_files"]
-    # No hash_status='ok' stamp on the no-verify path even if the row
-    # survived — that stamp remains gated on the checksum path.
-    rows = {r["filename"]: r for r in _photo_rows(db)}
-    if "DSC_0001.jpg" in rows:
-        assert rows["DSC_0001.jpg"]["hash_status"] != "ok", dict(
-            rows["DSC_0001.jpg"])
-
-
 def test_remote_import_dup_only_batch_does_not_scan_mount(
         tmp_path, monkeypatch):
     """A remote duplicate-only batch neither transfers nor scans files.
@@ -7172,7 +6910,7 @@ def test_remote_import_dup_only_batch_does_not_scan_mount(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Card holds one file whose bytes already exist on the archive at a
     # pre-seeded twin folder — the duplicate gate will match and skip.
@@ -7241,7 +6979,7 @@ def test_remote_import_links_verified_twin_folder_in_other_layout(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Card holds one photo whose bytes ALREADY exist under the mount base
     # in an "unsorted" sub-folder — an older layout the run's %Y/%Y-%m-%d
@@ -7312,7 +7050,7 @@ def test_remote_import_direct_dup_link_does_not_read_unchanged_twins(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -7362,7 +7100,7 @@ def test_remote_import_dup_only_batch_does_not_read_dest_folder_twins(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -7429,7 +7167,7 @@ def test_remote_import_landing_refreshes_stale_row_with_matching_mtime(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Stale row: seed the destination path with red bytes and catalog
     # them, then delete the file so the fresh landing goes through the
@@ -7502,7 +7240,7 @@ def test_remote_import_scans_adopted_duplicate_in_mixed_batch(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Both files belong to the same destination batch (same date), so
     # they share a single fresh scan call.
@@ -7568,7 +7306,7 @@ def test_remote_adopted_only_scan_failure_counts_each_file_once(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -7618,7 +7356,7 @@ def test_remote_import_result_carries_imported_photo_ids(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -7673,7 +7411,7 @@ def test_remote_import_null_scan_hash_but_mount_matches_still_ok(
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
     # Fake rsync copies card -> mount with matching bytes.
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -7731,7 +7469,7 @@ def test_remote_import_null_scan_hash_with_stale_mount_fails(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -7800,7 +7538,7 @@ def test_remote_import_backfills_file_hash_when_scan_left_null(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -7893,100 +7631,6 @@ def test_local_import_backfills_file_hash_when_scan_left_null(
     row = rows["DSC_0001.jpg"]
     assert row["hash_status"] == "ok", dict(row)
     assert row["file_hash"] == compute_file_hash(str(dest_file)), dict(row)
-
-
-def test_remote_import_paired_jpeg_no_verify_fails_on_mount_mismatch(
-        tmp_path, monkeypatch):
-    """Companion parity with the non-companion branch: without
-    ``verify_by_hash`` the non-companion path still cross-checks the
-    scanned row's ``file_hash`` against ``src_hash`` as a stale-mount
-    catalog-integrity guard. Paired JPEGs (whose own row is deleted by
-    pair-merge) must get the same protection — otherwise a stale/
-    misconfigured mount with same-named but different JPEG bytes would
-    be enqueued for after-import processing against the wrong companion
-    even in no-verify mode. See PR #1113 review."""
-    import move as _move
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-
-    # Seed an existing RAW at the mount + catalog row so scan()'s
-    # pair-merge will fold the just-landed JPEG into the RAW's
-    # companion_path.
-    mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
-    os.makedirs(mount_dir, exist_ok=True)
-    raw_seed = os.path.join(mount_dir, "_seed.jpg")
-    Image.new("RGB", (16, 16), "red").save(raw_seed)
-    raw_bytes = open(raw_seed, "rb").read() + b"RAW-SENSOR-DATA"
-    os.unlink(raw_seed)
-    raw_path = os.path.join(mount_dir, "DSC_0800.NEF")
-    with open(raw_path, "wb") as f:
-        f.write(raw_bytes)
-
-    # Fake rsync writes WRONG bytes for the JPEG at the mount (the
-    # stale/misconfigured-mount stand-in Codex called out).
-    def fake_rsync_wrong_bytes(
-            src_path, dest_spec, rsync_flags, total_files,
-            progress_cb, rsync_bin="rsync", extra_args=None,
-            src_specs=None, src_specs_dest_is_dir=True, **kw):
-        calls["rsync"].append({
-            "src_specs": list(src_specs or []),
-            "extra_args": list(extra_args or []),
-        })
-        ssh_path = dest_spec.split(":", 1)[1]
-        rel = os.path.relpath(ssh_path, ra["ssh_base"])
-        if src_specs_dest_is_dir:
-            mount_dst = os.path.join(ra["mount_base"], rel)
-            os.makedirs(mount_dst, exist_ok=True)
-            for s in src_specs:
-                Image.new("RGB", (16, 16), "yellow").save(
-                    os.path.join(mount_dst, os.path.basename(s)))
-        else:
-            mount_file = os.path.join(ra["mount_base"], rel)
-            os.makedirs(os.path.dirname(mount_file), exist_ok=True)
-            Image.new("RGB", (16, 16), "yellow").save(mount_file)
-        return (0, "", False)
-
-    monkeypatch.setattr(_move, "_run_rsync_streamed", fake_rsync_wrong_bytes)
-    monkeypatch.setattr(_move, "_remote_mkdir_p", lambda r, p: (True, ""))
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    fid = db.conn.execute(
-        "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
-        (mount_dir, os.path.basename(mount_dir)),
-    ).lastrowid
-    db.conn.execute(
-        "INSERT INTO photos (folder_id, filename, extension, file_size,"
-        " file_hash) VALUES (?, ?, '.nef', ?, ?)",
-        (fid, "DSC_0800.NEF", len(raw_bytes), "deadbeef" * 8),
-    )
-    db.conn.commit()
-
-    card = _make_card(tmp_path, [
-        ("DSC_0800.jpg", datetime(2026, 7, 3, 10, 0, 0), "green"),
-    ])
-
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra, verify_by_hash=False,
-        ),
-    )
-
-    # Even without verify_by_hash, the companion-branch mount-hash
-    # cross-check must fire — same guard the non-companion branch runs.
-    assert result["copied"] == 0, result
-    assert result["failed"] == 1, result
-    assert result["safe_to_format"] is False, result
-    assert any(
-        "paired companion mount bytes" in u["reason"]
-        and "hash this import recorded" in u["reason"]
-        for u in result["unsafe_files"]
-    ), result["unsafe_files"]
 
 
 def test_result_carries_imported_photo_ids(tmp_path):
@@ -8147,7 +7791,7 @@ def test_remote_import_links_alias_spelled_twin_folder(tmp_path, monkeypatch):
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Card holds one photo whose bytes ALREADY exist under the real mount
     # base in an "unsorted" folder.
@@ -8250,7 +7894,7 @@ def test_remote_import_links_case_only_twin_folder(tmp_path, monkeypatch):
     upper_root.mkdir(exist_ok=True)
     ra = _remote_archive_for(lower_root)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -8329,7 +7973,7 @@ def test_remote_import_records_landings_in_intra_run_checker(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Two files, same bytes (same color -> same PIL-encoded JPEG), same
     # date (same batch), different basenames.
@@ -8388,7 +8032,7 @@ def test_remote_import_queues_both_when_skip_duplicates_disabled(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Two files, same bytes, same date (same batch), different basenames.
     card = _make_card(tmp_path, [
@@ -8439,17 +8083,13 @@ def test_remote_import_queues_both_when_skip_duplicates_disabled(
     assert result["safe_to_format"] is True, result
 
 
-def test_remote_import_refuses_when_mount_root_absent(tmp_path, monkeypatch):
-    """When a saved remote target's local mount root (``/Volumes/NAS``,
-    ``/mnt/NAS``, ``/media/user/NAS``) is not currently mounted, the
-    remote import must fail before ``os.makedirs(dest_folder)`` creates a
-    local shadow of the mount tree on the internal disk. The SSH rsync
-    could still push to the NAS, but the batch scan then reads the empty
-    shadow and leaves the import uncataloged; on macOS/Linux the shadow
-    root can also prevent the real share from remounting. Mirrors the
-    pipeline path's ``_missing_archive_mount_root`` preflight. See PR
-    #1113 review."""
-    import move as _move
+def test_remote_import_works_when_mount_root_absent(tmp_path, monkeypatch):
+    """A remote import reaches the NAS only over SSH, so a saved target
+    whose local mount root (``/Volumes/NAS``) is not mounted still imports:
+    the files land on the NAS, are cataloged at their mount paths, and no
+    local shadow of the mount tree is created on the internal disk (which
+    would read as an empty archive and, on macOS/Linux, can keep the real
+    share from mounting there)."""
     import pipeline_job as _pj
     from import_job import ImportParams, run_import_job
 
@@ -8458,54 +8098,19 @@ def test_remote_import_refuses_when_mount_root_absent(tmp_path, monkeypatch):
         ("DSC_0002.jpg", datetime(2026, 7, 3, 11, 0, 0), "green"),
     ])
 
-    # Build a resolved-archive dict whose mount base sits under a
-    # (simulated) unmounted volume. The pipeline helper only fires for
-    # the specific ``/Volumes/*`` / ``/mnt/*`` / ``/media/*/*`` shapes,
-    # so monkeypatch it to report our fake mount base as missing —
-    # analogous to how test_pipeline_api's
-    # ``test_pipeline_local_processing_rejects_missing_archive_mount_root``
-    # stubs the helper.
-    fake_mount_base = str(tmp_path / "Volumes_NAS_Photos")
-    target = {
-        "id": "nas1", "name": "NAS", "host": "nas", "user": "me",
-        "port": 22, "ssh_key": "", "bwlimit_kbps": 0,
-        "remote_path": "/volume1/Photography",
-        "mount_path": fake_mount_base,
-    }
-    from move import build_remote_move_spec
-    spec = build_remote_move_spec(target, "", "/usr/bin/rsync")
-    ra = {
-        "target": target,
-        "rsync_bin": "/usr/bin/rsync",
-        "remote": spec,
-        "ssh_base": target["remote_path"],
-        "mount_base": fake_mount_base,
-    }
-
+    # The NAS is ``tmp_path/"mount"`` (reached by the fake ssh and rsync);
+    # the mount path the catalog uses does not exist.
+    ra = _remote_archive_for(tmp_path)
+    nas_base = ra["ssh_base"]
+    absent_mount = str(tmp_path / "Volumes_NAS_Photos")
+    ra["target"]["mount_path"] = absent_mount
+    ra["mount_base"] = absent_mount
+    calls = _remote_calls(ra)
+    calls["_mount_base"] = nas_base
+    _install_fake_remote_rsync(monkeypatch, calls)
     monkeypatch.setattr(
         _pj, "_missing_archive_mount_root",
-        lambda path: (
-            "/Volumes/NAS"
-            if path.startswith(fake_mount_base) else None
-        ),
-    )
-
-    # rsync must NEVER run — the batch is rejected before makedirs and
-    # before any transport call.
-    def _refuse_rsync(*a, **kw):
-        raise AssertionError(
-            "rsync should not run when the mount root is absent"
-        )
-
-    monkeypatch.setattr(_move, "_run_rsync_streamed", _refuse_rsync)
-    monkeypatch.setattr(_move, "_remote_mkdir_p", lambda r, p: (True, ""))
-    monkeypatch.setattr(
-        _move, "remote_verify_files",
-        lambda *a, **kw: (
-            (_ for _ in ()).throw(
-                AssertionError("verify should not run either")
-            )
-        ),
+        lambda path: "/Volumes/NAS" if path.startswith(absent_mount) else None,
     )
 
     db_path = str(tmp_path / "test.db")
@@ -8514,80 +8119,24 @@ def test_remote_import_refuses_when_mount_root_absent(tmp_path, monkeypatch):
     result = run_import_job(
         _make_job(), FakeRunner(), db_path, ws_id,
         ImportParams(
-            sources=[str(card)], destination=ra["mount_base"],
+            sources=[str(card)], destination=absent_mount,
             remote_target=ra, verify_by_hash=True,
         ),
     )
 
-    # Every discovered card file lands in ``failed`` with the
-    # mount-root reason; the guarded ``os.makedirs`` never ran, so no
-    # shadow tree exists under the fake mount base.
-    assert result["failed"] == 2, result
-    assert result["copied"] == 0, result
-    assert result["skipped_duplicate"] == 0, result
-    assert result["safe_to_format"] is False, result
-    # Filter out the ``<remote>`` honesty-gate marker so a regression that
-    # drops the per-file mount-root reason (or funnels everything into a
-    # ``<remote>`` entry) does not make the ``all()`` below vacuously true
-    # over an empty generator; assert the filtered subset is non-empty first.
-    non_remote = [
-        u for u in result["unsafe_files"] if u["path"] != "<remote>"
-    ]
-    assert non_remote, result["unsafe_files"]
-    assert all(
-        "/Volumes/NAS" in u["reason"] and "not available" in u["reason"]
-        for u in non_remote
-    ), result["unsafe_files"]
-    assert not os.path.exists(fake_mount_base), (
-        f"shadow directory was created at {fake_mount_base}: "
-        "the preflight failed to prevent os.makedirs"
+    assert result["failed"] == 0, result
+    assert result["copied"] == 2, result
+    assert result["safe_to_format"] is True, result
+    nas_dir = os.path.join(nas_base, "2026", "2026-07-03")
+    assert sorted(os.listdir(nas_dir)) == ["DSC_0001.jpg", "DSC_0002.jpg"]
+    rows = _photo_rows(db)
+    assert {os.path.join(r["folder_path"], r["filename"]) for r in rows} == {
+        os.path.join(absent_mount, "2026", "2026-07-03", "DSC_0001.jpg"),
+        os.path.join(absent_mount, "2026", "2026-07-03", "DSC_0002.jpg"),
+    }
+    assert not os.path.exists(absent_mount), (
+        f"shadow directory was created at {absent_mount}"
     )
-
-
-def test_remote_import_missing_mount_root_emits_archive_unavailable(
-        tmp_path, monkeypatch):
-    """Spec decision 3: the missing-mount-root batch refusal must emit
-    the specific ``"{rel}: archive unavailable"`` phase (the local
-    path's honest signal) instead of the generic copied/present summary
-    the remote path historically reused for this failure."""
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-    ])
-    # Same stub shape as ``test_remote_import_refuses_when_mount_root_absent``:
-    # report the mount root missing only for paths under this run's mount
-    # base (the import is a run-time function-level import in the remote
-    # body, so patching the pipeline_job module attribute intercepts it).
-    monkeypatch.setattr(
-        _pj, "_missing_archive_mount_root",
-        lambda path: (
-            "/Volumes/GoneShare"
-            if path.startswith(ra["mount_base"]) else None
-        ),
-    )
-
-    runner = FakeRunner()
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
-        ImportParams(sources=[str(card)], destination=ra["mount_base"],
-                     remote_target=ra, verify_by_hash=True))
-
-    assert result["failed"] == 1, result
-    assert "is not available" in result["unsafe_files"][0]["reason"]
-    phases = [d["phase"] for _, kind, d in runner.events
-              if kind == "progress"]
-    assert any(p.endswith(": archive unavailable") for p in phases), phases
-    # Guard against a refactor emitting both the honest refusal phase
-    # and the generic copied/present summary for the same batch.
-    assert not any("already present" in p for p in phases), phases
-    assert calls["rsync"] == []
 
 
 def test_remote_import_case_only_basename_collision_on_ci_destination(
@@ -8632,7 +8181,7 @@ def test_remote_import_case_only_basename_collision_on_ci_destination(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Two DIFFERENT-content files whose basenames differ only by case,
     # same date (same batch). Distinct colors -> distinct bytes so the
@@ -8717,7 +8266,7 @@ def test_remote_import_cancel_mid_batch_does_not_start_rsync(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Two files in the SAME batch (same date -> same rel folder) so the
     # per-file queue loop iterates twice within one batch: file 1 gets
@@ -8792,7 +8341,7 @@ def test_remote_import_stop_kills_in_flight_rsync_batch(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -8868,7 +8417,7 @@ def test_remote_import_stop_between_renamed_transfers_keeps_completed_files(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Same capture date -> same batch; distinct colors -> distinct bytes.
     card = _make_card(tmp_path, [
@@ -8951,7 +8500,7 @@ def test_remote_import_stop_after_flat_batch_keeps_flat_outcomes(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Same capture date -> same batch. DSC_0001 (no collision) goes down
     # the flat path; DSC_0002 collides and goes down the renamed path.
@@ -9043,7 +8592,7 @@ def test_remote_import_rsync_watchdog_does_not_block_on_pause(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -9131,7 +8680,7 @@ def test_remote_import_reports_per_file_transfer_progress(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Two sources carrying the SAME basename with different capture times
     # in the same date folder: the second queues as a collision-renamed
@@ -10011,7 +9560,7 @@ def test_remote_import_honors_include_paths_and_card_safety(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -10057,10 +9606,7 @@ def test_remote_deselected_then_vanished_is_unsafe(tmp_path, monkeypatch):
     from import_job import ImportParams, run_import_job
 
     ra = _remote_archive_for(tmp_path)
-    # verify=None is the "verified OK" sentinel. Any non-None value is treated
-    # as a (name, detail) failure tuple and unpacked, so verify=True raises
-    # TypeError instead of failing an assertion.
-    _install_fake_remote_rsync(monkeypatch, _remote_calls(ra), verify=None)
+    _install_fake_remote_rsync(monkeypatch, _remote_calls(ra))
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -10464,7 +10010,7 @@ def test_remote_progress_total_covers_the_batch_guard_emits(
     ra = _remote_archive_for(tmp_path)
     ra["mount_base"] = str(card)          # destination inside the source
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     runner = FakeRunner()
@@ -10479,69 +10025,6 @@ def test_remote_progress_total_covers_the_batch_guard_emits(
         ),
     )
     assert result["failed"] == 2, "the guard did not fire"
-    events = [d for _, kind, d in runner.events if kind == "progress"]
-    copy_totals = [d["total"] for d in events
-                   if d["phase"] != "Discovering files"]
-    assert copy_totals, "no copy-loop progress was emitted at all"
-    assert set(copy_totals) == {2}
-
-
-def test_remote_progress_total_covers_the_mount_root_guard_emit(
-        tmp_path, monkeypatch):
-    """The mount-root-absent batch guard has its own ``_emit``, and it is the
-    fourth and last copy-loop site.
-
-    Nothing else reaches it — the guard fires before makedirs and before any
-    transport call — so without this test that one denominator can stay sized
-    against the whole card while the other three are fixed. Setup lifted from
-    ``test_remote_import_refuses_when_mount_root_absent``.
-    """
-    import move as _move
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-    from move import build_remote_move_spec
-
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-        ("DSC_0002.jpg", datetime(2026, 7, 3, 11, 0, 0), "green"),
-        ("DSC_0003.jpg", datetime(2026, 7, 3, 12, 0, 0), "blue"),
-    ])
-    fake_mount_base = str(tmp_path / "Volumes_NAS_Photos")
-    target = {
-        "id": "nas1", "name": "NAS", "host": "nas", "user": "me",
-        "port": 22, "ssh_key": "", "bwlimit_kbps": 0,
-        "remote_path": "/volume1/Photography",
-        "mount_path": fake_mount_base,
-    }
-    ra = {
-        "target": target, "rsync_bin": "/usr/bin/rsync",
-        "remote": build_remote_move_spec(target, "", "/usr/bin/rsync"),
-        "ssh_base": target["remote_path"], "mount_base": fake_mount_base,
-    }
-    monkeypatch.setattr(
-        _pj, "_missing_archive_mount_root",
-        lambda path: (
-            "/Volumes/NAS" if path.startswith(fake_mount_base) else None
-        ),
-    )
-    monkeypatch.setattr(_move, "_remote_mkdir_p", lambda r, p: (True, ""))
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    runner = FakeRunner()
-    result = run_import_job(
-        _make_job(), runner, db_path, db._active_workspace_id,
-        ImportParams(
-            sources=[str(card)], destination=fake_mount_base,
-            remote_target=ra, verify_by_hash=True,
-            include_paths={str(card / "DSC_0001.jpg"),
-                           str(card / "DSC_0002.jpg")},
-            previewed_count=3, checked_count=2,
-        ),
-    )
-    # Only the two SELECTED files reach the guard — the deselected one was
-    # never queued.
-    assert result["failed"] == 2, result
     events = [d for _, kind, d in runner.events if kind == "progress"]
     copy_totals = [d["total"] for d in events
                    if d["phase"] != "Discovering files"]
@@ -10799,7 +10282,7 @@ def _run_remote_behavior_case(root, monkeypatch, specs, *, seed=None,
     card = _make_card(root, specs)
     ra = _remote_archive_for(root)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
     db_path = str(root / "test.db")
     db = Database(db_path)
     if seed is not None:
@@ -11120,48 +10603,6 @@ def test_remote_adoption_gets_card_side_wc_override(tmp_path, monkeypatch):
     assert (src_size, src_mtime_ns) == (st.st_size, st.st_mtime_ns)
 
 
-def test_remote_adopted_file_scan_mismatch_fails_with_mount_subject(
-        tmp_path, monkeypatch):
-    """Flip 3 of the PR 5a fold: an adopted file whose mount bytes no
-    longer match at catalog-scan time is failed with the MOUNT dest
-    path as the ``unsafe_files`` subject and the landed stamping loop's
-    wording — pre-fold, the separate ``adopted_paths`` validation pass
-    reported the CARD source path with adoption-specific wording."""
-    import scanner as _scanner
-
-    real_scan = _scanner.scan
-    mutated = {}
-
-    def mutating_scan(*args, **kwargs):
-        # The mount file is swapped between adoption's hash check and
-        # the catalog scan (stale/misbehaving share).
-        adopted = (tmp_path / "mount" / "2026" / "2026-07-03"
-                   / "DSC_0001.jpg")
-        if not mutated and adopted.exists():
-            Image.new("RGB", (16, 16), "blue").save(str(adopted))
-            mutated["done"] = True
-        return real_scan(*args, **kwargs)
-
-    monkeypatch.setattr(_scanner, "scan", mutating_scan)
-
-    _name, specs, seed, pkw = next(
-        s for s in _BEHAVIOR_PARITY_SCENARIOS
-        if s[0] == "adoption_uncataloged_dest_twin")
-    obs = _run_remote_behavior_case(
-        tmp_path, monkeypatch, specs, seed=seed, params_kwargs=pkw)
-
-    assert mutated, "the scan wrapper never saw the adopted file"
-    # Rolled back exactly once (0, never -1) and reported as failed.
-    assert obs["skipped_duplicate"] == 0, obs
-    assert obs["failed"] == 1, obs
-    assert obs["safe_to_format"] is False, obs
-    adopted_dest = str(
-        tmp_path / "mount" / "2026" / "2026-07-03" / "DSC_0001.jpg")
-    reasons = {p: r for p, r in obs["unsafe"]}
-    assert adopted_dest in reasons, obs["unsafe"]
-    assert "scanned mount row hash does not match" in reasons[adopted_dest]
-
-
 def test_remote_zero_byte_adoption_revalidates_before_stamping(
         tmp_path, monkeypatch):
     """A zero-byte adopted file whose mount copy vanishes between the
@@ -11203,7 +10644,7 @@ def test_remote_zero_byte_adoption_revalidates_before_stamping(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Seed the destination with a matching zero-byte file at the
     # template path so the collision walk adopts it as
@@ -11280,7 +10721,7 @@ def test_remote_zero_byte_adopted_companion_revalidates_before_stamping(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Cataloged RAW at the mount, standalone (no companion_path yet).
     mount_dir = os.path.join(ra["mount_base"], "2026", "2026-07-03")
@@ -11526,7 +10967,7 @@ def test_remote_zero_byte_accept_leaves_file_hash_null(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     mount_base = Path(ra["mount_base"])
     seed_folder = mount_base / "2026" / "2026-07-03"
@@ -12013,50 +11454,6 @@ def test_local_import_stops_when_mount_disappears_mid_run(
     ), result["unsafe_files"]
 
 
-def test_remote_import_stops_when_mount_disappears_mid_run(
-        tmp_path, monkeypatch):
-    """Same mid-run re-check for the remote path, whose guard was also
-    computed once outside the batch loop."""
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-        ("DSC_0002.jpg", datetime(2026, 7, 4, 9, 0, 0), "blue"),
-    ])
-
-    probes = {"n": 0}
-
-    def flaky_mount(path):
-        probes["n"] += 1
-        return None if probes["n"] == 1 else "/Volumes/NAS"
-
-    monkeypatch.setattr(_pj, "_missing_archive_mount_root", flaky_mount)
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra,
-        ),
-    )
-
-    assert probes["n"] >= 2, (
-        "remote mount root was checked once for the whole job; a mid-run "
-        "unmount can never be detected"
-    )
-    assert result["copied"] == 1, result
-    assert result["failed"] == 1, result
-    assert result["safe_to_format"] is False, result
-
-
 def test_local_import_mount_loss_still_advances_progress(tmp_path, monkeypatch):
     """A batch rejected by the mount guard must still count its files as
     emitted.
@@ -12233,63 +11630,6 @@ def test_local_import_allows_a_plain_directory_that_looks_mount_shaped(
     assert result["failed"] == 0, result
 
 
-def test_remote_import_stops_when_mount_point_persists_after_unmount(
-        tmp_path, monkeypatch):
-    """Same persistent-unmount guard on the remote path.
-
-    Worse here than locally: rsync keeps succeeding against the NAS while
-    the per-batch scan reads the empty local shadow, so the bytes land
-    remotely and the catalog records nothing.
-    """
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-        ("DSC_0002.jpg", datetime(2026, 7, 4, 9, 0, 0), "blue"),
-    ])
-    mount_base = ra["mount_base"]
-
-    monkeypatch.setattr(
-        _pj, "_archive_mount_root_candidates",
-        lambda path: [mount_base] if str(path).startswith(mount_base) else [],
-    )
-    real_ismount = os.path.ismount
-    first_landed = os.path.join(
-        mount_base, "2026", "2026-07-03", "DSC_0001.jpg")
-
-    def fake_ismount(p):
-        if str(p) != mount_base:
-            return real_ismount(p)
-        # Detaches once the first batch has landed. Keyed on observable
-        # state rather than a probe count so the test can't be retimed by
-        # a probe being added elsewhere.
-        return not os.path.exists(first_landed)
-
-    monkeypatch.setattr(os.path, "ismount", fake_ismount)
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=mount_base, remote_target=ra,
-        ),
-    )
-
-    assert result["copied"] == 1, result
-    assert result["failed"] == 1, result
-    assert result["safe_to_format"] is False, result
-    assert any(
-        "no longer mounted" in u["reason"] for u in result["unsafe_files"]
-    ), result["unsafe_files"]
-
-
 def test_local_import_takes_mount_baseline_before_discovery(
         tmp_path, monkeypatch):
     """The baseline must predate discovery, not follow it.
@@ -12344,71 +11684,6 @@ def test_local_import_takes_mount_baseline_before_discovery(
     assert result["safe_to_format"] is False, result
     assert all(
         "no longer mounted" in u["reason"] for u in result["unsafe_files"]
-    ), result["unsafe_files"]
-
-
-def test_remote_import_takes_mount_baseline_before_discovery(
-        tmp_path, monkeypatch):
-    """Remote path takes its baseline before discovery too.
-
-    Same disarming window as the local path — Codex flagged both in
-    PR #1396 review (P1 r3687336684).
-    """
-    import import_job as _ij
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-
-    card = _make_card(tmp_path, [
-        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-        ("DSC_0002.jpg", datetime(2026, 7, 4, 9, 0, 0), "blue"),
-    ])
-    mount_base = ra["mount_base"]
-
-    monkeypatch.setattr(
-        _pj, "_archive_mount_root_candidates",
-        lambda path: [mount_base] if str(path).startswith(mount_base) else [],
-    )
-    state = {"mounted": True}
-    real_ismount = os.path.ismount
-    monkeypatch.setattr(
-        os.path, "ismount",
-        lambda p: state["mounted"] if str(p) == mount_base else real_ismount(p),
-    )
-
-    real_discover = _ij.planning.discover_source_files
-
-    def discover_then_detach(*a, **kw):
-        result = list(real_discover(*a, **kw))
-        state["mounted"] = False
-        return result
-
-    monkeypatch.setattr(_ij.planning, "discover_source_files", discover_then_detach)
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=mount_base, remote_target=ra,
-        ),
-    )
-
-    assert result["copied"] == 0, result
-    assert result["failed"] == 2, result
-    assert result["safe_to_format"] is False, result
-    # Drop the ``<remote>`` honesty-gate marker (verify_by_hash advice) so
-    # the mount reason is asserted over a non-empty set rather than
-    # vacuously — same filtering as
-    # ``test_remote_import_refuses_when_mount_root_absent``.
-    non_remote = [u for u in result["unsafe_files"] if u["path"] != "<remote>"]
-    assert non_remote, result["unsafe_files"]
-    assert all(
-        "no longer mounted" in u["reason"] for u in non_remote
     ), result["unsafe_files"]
 
 
@@ -12778,314 +12053,6 @@ def test_local_import_mount_loss_is_sticky_across_batches(
     assert result["safe_to_format"] is False, result
 
 
-def test_remote_import_invalidates_duplicate_skips_when_mount_detaches(
-        tmp_path, monkeypatch):
-    """The remote path needs the local path's duplicate-skip rollback.
-
-    A twin-verified skip increments ``skipped_duplicate``, never enters
-    ``landed``, and can be satisfied by a shadow file
-    left on the persistent mount stub by an earlier failed import — so
-    rsync is skipped entirely and ``copied + skipped_duplicate ==
-    discovered`` holds against bytes that are not on the NAS. With
-    ``verify_by_hash`` on, the ``<remote>`` honesty gate stops masking it
-    and safe_to_format can go true over a card that is the only real
-    copy. See PR #1396 review (Codex P1 r3688498501 / r3688501706).
-    """
-    import shutil
-
-    import import_job as _ij
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-    from scanner import compute_file_hash
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-    mount_base = ra["mount_base"]
-
-    # A shadow twin sitting on the mount stub, already cataloged — what an
-    # earlier failed import would have left behind.
-    twin_dir = os.path.join(mount_base, "2026", "2026-07-03")
-    os.makedirs(twin_dir, exist_ok=True)
-    twin_file = os.path.join(twin_dir, "IMG_0100.jpg")
-    Image.new("RGB", (16, 16), "red").save(twin_file)
-    ts = datetime(2026, 7, 3, 10, 0, 0).timestamp()
-    os.utime(twin_file, (ts, ts))
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    fid = db.conn.execute(
-        "INSERT INTO folders (path, name, status) VALUES (?, ?, 'ok')",
-        (twin_dir, "2026-07-03"),
-    ).lastrowid
-    db.conn.execute(
-        "INSERT INTO photos (folder_id, filename, extension, file_size,"
-        " file_hash) VALUES (?, ?, '.jpg', ?, ?)",
-        (fid, "IMG_0100.jpg", os.path.getsize(twin_file),
-         compute_file_hash(twin_file)),
-    )
-    db.conn.commit()
-
-    card = tmp_path / "card"
-    card.mkdir()
-    shutil.copy2(twin_file, str(card / "IMG_0100.jpg"))
-
-    monkeypatch.setattr(
-        _pj, "_archive_mount_root_candidates",
-        lambda path: [mount_base] if str(path).startswith(mount_base) else [],
-    )
-    state = {"mounted": True}
-    real_ismount = os.path.ismount
-    monkeypatch.setattr(
-        os.path, "ismount",
-        lambda p: (
-            state["mounted"] if str(p) == mount_base else real_ismount(p)
-        ),
-    )
-
-    # Detach while the duplicate gate consults the twin — i.e. after the
-    # batch-boundary probe has already passed.
-    def _detach_after(fn):
-        def wrapper(*a, **kw):
-            rows = fn(*a, **kw)
-            state["mounted"] = False
-            return rows
-        return wrapper
-
-    patch_import_job(
-        monkeypatch, "_key_twin_rows", _detach_after(_ij.twins._key_twin_rows))
-    patch_import_job(
-        monkeypatch, "_hash_twin_rows", _detach_after(_ij.twins._hash_twin_rows))
-
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id, ImportParams(
-            sources=[str(card)], destination=mount_base,
-            remote_target=ra, verify_by_hash=True,
-        ),
-    )
-
-    assert result["copied"] == 0, result
-    assert result["skipped_duplicate"] == 0, (
-        "a duplicate accepted against a detached archive still counted as "
-        f"safely already-present: {result}"
-    )
-    assert result["failed"] == 1, result
-    assert result["safe_to_format"] is False, result
-
-
-def test_remote_import_mount_loss_is_sticky_across_batches(
-        tmp_path, monkeypatch):
-    """Mount loss must be sticky for the rest of the run.
-
-    A batch's mount-detach rollback undoes ``dup_skips`` / ``to_transfer``
-    / the ``landed`` ledger (fresh and adopted entries) but not the identities the same batch already
-    installed in the job-wide checker (and in ``run_dest_folders`` /
-    ``run_verified_hashes``) via ``_record_checker`` — and
-    ``DuplicateChecker`` exposes no removal API, so those entries cannot
-    be surgically undone. If the share remounts before a later batch, a
-    byte-identical card file in that later batch would hit the intra-run
-    fast path at line 1237 and be counted as a duplicate of an adopted
-    or queued file whose archive claim was rolled back, with no backing
-    NAS copy. Refusing every remaining batch keeps the stale cache from
-    being consulted. See PR #1400 review (Codex P2 r3688614624).
-    """
-    import shutil
-
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-    mount_base = ra["mount_base"]
-
-    # Adopted twin already at the batch 1 destination (crash-recovery
-    # shape). The adopt branch matches its bytes and calls
-    # ``_record_checker`` with dest_folder + hash — populating both the
-    # job-wide checker's ``_seen_hashes`` and the intra-run
-    # ``run_dest_folders`` / ``run_verified_hashes``. Those are the
-    # entries the fix has to keep unreachable after the rollback.
-    day1_dir = os.path.join(mount_base, "2026", "2026-07-03")
-    os.makedirs(day1_dir)
-    twin_path = os.path.join(day1_dir, "IMG_0100.jpg")
-    Image.new("RGB", (16, 16), "red").save(twin_path)
-    ts1 = datetime(2026, 7, 3, 10, 0, 0).timestamp()
-    os.utime(twin_path, (ts1, ts1))
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-
-    card = tmp_path / "card"
-    card.mkdir()
-    # Batch 1 (2026-07-03): matches the adopted twin.
-    file_a = card / "IMG_0100.jpg"
-    shutil.copy2(twin_path, str(file_a))
-    os.utime(str(file_a), (ts1, ts1))
-    # Batch 2 (2026-07-04): BYTE-IDENTICAL to A. Without the sticky fix
-    # this hits the intra-run fast path against A's stale entry in
-    # ``run_dest_folders`` and is counted as ``skipped_duplicate`` even
-    # though A's landing was rolled back and the NAS holds nothing for
-    # it. With the fix, batch 2 is refused at the top of the loop.
-    file_b = card / "IMG_0200.jpg"
-    shutil.copy2(twin_path, str(file_b))
-    ts2 = datetime(2026, 7, 4, 10, 0, 0).timestamp()
-    os.utime(str(file_b), (ts2, ts2))
-
-    monkeypatch.setattr(
-        _pj, "_archive_mount_root_candidates",
-        lambda path: [mount_base] if str(path).startswith(mount_base) else [],
-    )
-
-    # Baseline captured at job start uses ismount — leave the mount root
-    # reporting live so the baseline is True. The per-batch detach/remount
-    # timing is driven through ``_unmounted_since_baseline`` below.
-    real_ismount = os.path.ismount
-    monkeypatch.setattr(
-        os.path, "ismount",
-        lambda p: True if str(p) == mount_base else real_ismount(p),
-    )
-
-    # Sequence the mount-probe returns so batch 1 detaches AFTER the
-    # per-file loop (post the adopt-branch _record_checker) and batch 2
-    # would see a REMOUNTED share at its batch-boundary probe. Without
-    # the sticky fix, batch 2 then reaches the dup gate and consults the
-    # stale intra-run cache; with it, ``mount_ever_lost`` already fired
-    # in batch 1 and batch 2's per-file fail loop runs before any probe.
-    #
-    # Call sites (remote path):
-    #   batch 1: batch-boundary, per-file (1x), post-loop
-    #   batch 2 without the fix: batch-boundary, per-file (1x), post-loop
-    seq = iter([None, None, mount_base, None, None, None])
-
-    def fake_unmounted(baseline):
-        try:
-            return next(seq)
-        except StopIteration:
-            return None
-
-    monkeypatch.setattr(_pj, "_unmounted_since_baseline", fake_unmounted)
-
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id, ImportParams(
-            sources=[str(card)], destination=mount_base,
-            remote_target=ra, verify_by_hash=True,
-        ),
-    )
-
-    # File A was adopted in batch 1 then rolled back on detach; file B
-    # in batch 2 must NOT be counted as skipped_duplicate against A's
-    # stale intra-run cache entry. Both end up failed.
-    assert result["copied"] == 0, result
-    assert result["skipped_duplicate"] == 0, (
-        "file B in batch 2 was counted as a duplicate of A's rolled-back "
-        f"adopt via the stale intra-run cache: {result}"
-    )
-    assert result["failed"] == 2, result
-    assert result["safe_to_format"] is False, result
-
-    # No rsync happened either — both batches short-circuited before the
-    # transfer step.
-    assert calls["rsync"] == [], calls["rsync"]
-
-
-def test_remote_import_mount_detach_after_adoption_rolls_back_once(
-        tmp_path, monkeypatch):
-    """An adoption's mount-detach rollback must decrement exactly once.
-
-    Pre-fold, a remote adoption was booked in ``dup_skips`` (plus the
-    since-deleted ``adopted_paths`` dict); the PR 5a fold moved it into
-    ``landed`` with origin ``"skipped_duplicate"`` and added a
-    mount-lost ``landed`` rollback. Had the fold kept the adoption
-    branch's ``dup_skips.append``, the same file would be rolled back
-    by BOTH blocks and ``skipped_duplicate`` would read -1 on a detach
-    after an adoption. This test pinned the single decrement across
-    that refactor: exactly 0, never negative.
-
-    Geometry: one 2-file batch (same capture date). File A has a
-    byte-identical, uncataloged twin pre-seeded at its mount destination
-    (crash-recovery shape -> the collision walk adopts it); file B is
-    fresh and gets queued for rsync. The probe spy stays healthy through
-    the batch-boundary probe and both per-file probes, then reports a
-    detach from the POST-LOOP probe onward — after both files were
-    decided, before transfer/catalog.
-    """
-    import shutil
-
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-    mount_base = ra["mount_base"]
-
-    card = _make_card(tmp_path, [
-        ("DSC_0100.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-        ("DSC_0101.jpg", datetime(2026, 7, 3, 11, 0, 0), "green"),
-    ])
-
-    # Byte-identical twin already at file A's mount destination,
-    # uncataloged (no DB rows) — the duplicate gate finds nothing, the
-    # collision walk hashes the on-disk twin and adopts it.
-    day_dir = os.path.join(mount_base, "2026", "2026-07-03")
-    os.makedirs(day_dir)
-    shutil.copy2(str(card / "DSC_0100.jpg"),
-                 os.path.join(day_dir, "DSC_0100.jpg"))
-
-    probe_calls = {"count": 0}
-
-    def spy_unmounted(baseline):
-        probe_calls["count"] += 1
-        # Healthy for batch-boundary (1) and the per-file probes for A
-        # (2) and B (3); detached from the post-loop probe (4) onward.
-        if probe_calls["count"] >= 4:
-            return "/Volumes/NAS"
-        return None
-
-    monkeypatch.setattr(_pj, "_unmounted_since_baseline", spy_unmounted)
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    result = run_import_job(
-        _make_job(), FakeRunner(), db_path, ws_id, ImportParams(
-            sources=[str(card)], destination=mount_base,
-            remote_target=ra, verify_by_hash=True,
-        ),
-    )
-
-    # The per-file loop completed (both files decided) and the detach
-    # was first seen at the post-loop probe — not earlier, not at a
-    # next-batch boundary (there is no next batch).
-    assert probe_calls["count"] == 4, (
-        f"expected 4 mount probes (batch-boundary + 2x per-file + "
-        f"post-loop) but got {probe_calls['count']}"
-    )
-    # THE pin: adopted file A's skipped_duplicate is rolled back exactly
-    # once. A double rollback (dup_skips AND landed, post-fold) yields -1.
-    assert result["skipped_duplicate"] == 0, result
-    assert result["copied"] == 0, result
-    assert result["failed"] == 2, result
-    assert result["safe_to_format"] is False, result
-    # Detach was observed before the transfer step ever ran.
-    assert calls["rsync"] == [], calls["rsync"]
-    # Reason wording proves WHICH block failed each file: the post-loop
-    # rollback blocks, not the per-file probe (whose wording is
-    # "detached while this batch was in progress").
-    # Flip 3 (PR 5a fold): adopted A now rolls back via the mount-lost
-    # ``landed`` block — MOUNT dest path subject + the local path's
-    # "local shadow" wording (pre-fold it went through ``dup_skips``
-    # with the card path and "cannot be confirmed"). Fresh B still rolls
-    # back via ``to_transfer`` with the card path, unchanged.
-    reason_a = _unsafe_reason(
-        result, os.path.join(day_dir, "DSC_0100.jpg"))
-    assert "local shadow" in reason_a, reason_a
-    reason_b = _unsafe_reason(result, str(card / "DSC_0101.jpg"))
-    assert "detached before this file was transferred" in reason_b, reason_b
-
-
 def test_local_import_mount_detach_after_adoption_rolls_back_once(
         tmp_path, monkeypatch):
     """Local mirror of the remote adoption single-rollback pin.
@@ -13370,7 +12337,7 @@ def test_remote_import_cancel_interrupts_stuck_twin_hash(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = tmp_path / "card"
     card.mkdir()
@@ -13422,42 +12389,30 @@ def test_remote_import_cancel_interrupts_stuck_twin_hash(
     assert calls["rsync"] == [], calls["rsync"]
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="os.mkfifo is POSIX-only; FIFO stands in for a dead SMB mount.",
-)
 def test_remote_import_cancel_interrupts_stuck_collision_hash(
         tmp_path, monkeypatch):
-    """Remote-path mirror of the twin-hash cancel, but for the OTHER
-    destination-side hash on this path: the collision/adopt loop.
+    """Stop while the collision walk waits for a NAS-side hash of a
+    candidate must leave both the candidate loop and the source-file loop:
+    the walk does not go on to hash the next suffix, nothing reaches rsync,
+    and the file is neither copied nor failed.
 
-    Scenario: a file already sits at the collision candidate path on the
-    mount (crash-recovery shape — landed by an earlier run before catalog)
-    but is NOT cataloged, so the twin-hash branch above finds nothing and
-    execution reaches the ``os.path.exists(cand_mount)`` -> ``_hash_dest_file``
-    branch. That mount is wedged (FIFO). Before the fix, ``DestReadCancelled``
-    was swallowed as ``on_disk = None`` and the ``while True`` loop advanced
-    to the next suffix, calling ``os.path.exists`` / ``_hash_dest_file`` on
-    the same dead mount again. Stop must now leave both the candidate loop
-    and the source-file loop the moment cancellation is observed, so nothing
-    reaches rsync and no further mount work happens."""
-    import threading
-    from datetime import datetime
-
+    Geometry: two NOT-cataloged NAS files at consecutive suffixes, each the
+    card file's size with other bytes (crash-recovery shape), so the walk
+    must hash the primary candidate before it can decide. Stop arrives
+    while that hash is running; ``RemoteDestination`` observes it in its
+    read loop and raises ``DestReadCancelled``.
+    """
     from import_job import ImportParams, run_import_job
+    from import_job.remote_view import RemoteDestination
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = tmp_path / "card"
     card.mkdir()
     card_file = card / "IMG_0300.jpg"
     Image.new("RGB", (16, 16), "red").save(str(card_file))
-    # Pin the card file's mtime so the folder-template resolves to a
-    # deterministic dest_folder. Fixed local-time date so the collision
-    # FIFO below sits at the exact ``cand_mount`` path the import job
-    # computes for this file.
     fixed_dt = datetime(2026, 1, 15, 12, 0, 0)
     ts = fixed_dt.timestamp()
     os.utime(str(card_file), (ts, ts))
@@ -13465,207 +12420,52 @@ def test_remote_import_cancel_interrupts_stuck_collision_hash(
     dest_dir = Path(ra["mount_base"]) / fixed_dt.strftime("%Y") / \
         fixed_dt.strftime("%Y-%m-%d")
     dest_dir.mkdir(parents=True)
-    # Two NOT-cataloged mount files at consecutive suffixes — the primary
-    # candidate blocks the collision hash; the second exists so that
-    # advancing past the primary would re-enter ``os.path.exists`` /
-    # ``_hash_dest_file`` on the same wedged mount. This is the "next
-    # iteration" behavior Codex flagged — leaving the candidate loop on
-    # cancel means the second suffix is never touched.
+    card_bytes = card_file.read_bytes()
+    other_bytes = card_bytes[:-1] + bytes([card_bytes[-1] ^ 0xFF])
     collision = dest_dir / "IMG_0300.jpg"
-    os.mkfifo(str(collision))
     next_collision = dest_dir / "IMG_0300_1.jpg"
-    os.mkfifo(str(next_collision))
+    collision.write_bytes(other_bytes)
+    next_collision.write_bytes(other_bytes)
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
     ws_id = db._active_workspace_id
 
-    # FIXTURE ADAPTATION (PR 7b). The walk screens candidates on their
-    # stat before reading them — a size match (flip B) and a regular-file
-    # check (CodeRabbit review of #1450) — and a FIFO fails BOTH: it
-    # reports size 0 and mode S_IFIFO. Without this stub the wedged
-    # candidates would be advanced past without ever being read and every
-    # assertion below would pass vacuously.
-    #
-    # A real wedged SMB candidate is a REGULAR file of the expected size
-    # whose READ blocks; that blocking read is the only property this
-    # test needs a FIFO for, and its mode and 0 size are artifacts of the
-    # simulation. So present the two FIFOs as regular files of the
-    # source's size and let the genuine blocking open() still happen —
-    # the fixture is what the screening invalidates, not the property
-    # under test.
-    import stat as _stat
-    _card_size = os.path.getsize(str(card_file))
-    _fifo_paths = {str(collision), str(next_collision)}
-    _real_stat = os.stat
-
-    def _stat_with_live_fifos(path, *args, **kwargs):
-        st = _real_stat(path, *args, **kwargs)
-        if str(path) in _fifo_paths:
-            return os.stat_result((
-                (st.st_mode & ~_stat.S_IFMT(st.st_mode)) | _stat.S_IFREG,
-                st.st_ino, st.st_dev, st.st_nlink, st.st_uid, st.st_gid,
-                _card_size,
-                int(st.st_atime), int(st.st_mtime), int(st.st_ctime),
-            ))
-        return st
-
-    monkeypatch.setattr(os, "stat", _stat_with_live_fifos)
-
-    # Spy on the collision-candidate probe. ``os.path.exists`` gets called
-    # once per candidate iteration, so without the inner break Codex asked
-    # for, cancelling on the primary FIFO's hash would fall through to the
-    # counter+=1/continue path and probe (then hash) the second FIFO on
-    # the same dead mount before the outer ``if cancelled: break`` check
-    # fires.
-    import import_job as _ij
-    real_hash_dest_file = _ij.copy_verify._hash_dest_file
+    runner = FakeRunner()
+    job = _make_job()
+    real_hash_files = RemoteDestination.hash_files
     hashed_paths = []
 
-    def spy_hash_dest_file(path, cancel_check, **kw):
-        hashed_paths.append(path)
-        return real_hash_dest_file(path, cancel_check, **kw)
+    def stop_during_hash(self, paths, *, stop_requested=None):
+        paths = list(paths)
+        candidates = [p for p in paths if p.startswith(str(dest_dir) + os.sep)]
+        if candidates:
+            # Stop arrives while the NAS is hashing a candidate (the NAS
+            # self-test hashes its own scratch file first).
+            hashed_paths.extend(candidates)
+            runner.cancelled_ids.add(job["id"])
+        return real_hash_files(self, paths, stop_requested=stop_requested)
 
-    patch_import_job(monkeypatch, "_hash_dest_file", spy_hash_dest_file)
+    monkeypatch.setattr(RemoteDestination, "hash_files", stop_during_hash)
 
-    runner = CancelOnImportingRunner()
-    job = _make_job()
-    result_box = {}
+    result = run_import_job(
+        job, runner, db_path, ws_id,
+        ImportParams(
+            sources=[str(card)], destination=ra["mount_base"],
+            remote_target=ra, verify_by_hash=True,
+        ),
+    )
 
-    def _run():
-        result_box["result"] = run_import_job(
-            job, runner, db_path, ws_id,
-            ImportParams(
-                sources=[str(card)], destination=ra["mount_base"],
-                remote_target=ra, verify_by_hash=True,
-            ),
-        )
-
-    worker = threading.Thread(target=_run, daemon=True)
-    worker.start()
-    try:
-        worker.join(timeout=synchronization_timeout(15.0))
-        assert not worker.is_alive(), (
-            "Stop did not interrupt the collision hash read blocked on "
-            "the dead-mount candidate"
-        )
-    finally:
-        _release_fifo(collision)
-        _release_fifo(next_collision)
-        worker.join(timeout=synchronization_timeout(5.0))
-
-    result = result_box["result"]
     assert result["cancelled"] is True
     assert result["failed"] == 0, result
     assert result["copied"] == 0, result
     assert calls["rsync"] == [], calls["rsync"]
-    # After the primary candidate's hash raised DestReadCancelled, the
-    # inner break must exit the candidate loop — no second dead-mount
-    # candidate should have been hashed. Without the fix, the code would
-    # advance to ``IMG_0300_1.jpg`` and hash it too before observing
-    # cancellation at the outer batch boundary.
-    dest_hashes = [p for p in hashed_paths if str(dest_dir) in str(p)]
-    assert len(dest_hashes) == 1, (
-        f"the collision loop must hash EXACTLY ONE dead-mount candidate "
-        f"on cancel: more than one means it advanced past the wedged "
-        f"primary instead of leaving the loop; zero means the walk never "
-        f"reached the read this test exists to interrupt (any candidate "
-        f"screening that filters the FIFO out before the read — the size "
-        f"gate, the regular-file check — looks like that) — {dest_hashes}"
-    )
-
-
-@pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="os.mkfifo is POSIX-only; FIFO stands in for a dead SMB mount.",
-)
-def test_remote_import_cancel_skips_post_loop_mount_probe(
-        tmp_path, monkeypatch):
-    """After Stop interrupts a destination-side hash on the remote path,
-    the post-loop ``_unmounted_since_baseline`` probe MUST NOT fire. On a
-    real wedged mount that probe would block for the mount's own timeout,
-    pinning the job in "cancelling" — exactly the behavior this PR set out
-    to eliminate.
-
-    Spy on the probe: it may run once (the per-file check that ran before
-    the twin-hash cancel), but the second call — post-loop — must be
-    suppressed by the ``not cancelled`` gate.
-
-    Geometry matches the local mirror: the twin lives OFF the template
-    path so only the duplicate-gate twin re-hash can reach it — a
-    template-shaped twin would let the collision/adopt walk satisfy this
-    test with the gate broken."""
-    import threading
-
-    import pipeline_job as _pj
-    from import_dedup import compute_file_hash
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-
-    card = tmp_path / "card"
-    card.mkdir()
-    card_file = card / "IMG_0300.jpg"
-    Image.new("RGB", (16, 16), "red").save(str(card_file))
-
-    dest_dir = Path(ra["mount_base"]) / "old"
-    dest_dir.mkdir(parents=True)
-    twin = dest_dir / "IMG_0300.jpg"
-    os.mkfifo(str(twin))
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    _catalog_twin_row(
-        db, dest_dir, "IMG_0300.jpg",
-        os.path.getsize(str(card_file)), compute_file_hash(str(card_file)),
-    )
-
-    probe_calls = {"count": 0}
-
-    def spy_unmounted(baseline):
-        probe_calls["count"] += 1
-        return None
-
-    monkeypatch.setattr(_pj, "_unmounted_since_baseline", spy_unmounted)
-
-    runner = CancelOnImportingRunner()
-    job = _make_job()
-    result_box = {}
-
-    def _run():
-        result_box["result"] = run_import_job(
-            job, runner, db_path, ws_id,
-            ImportParams(
-                sources=[str(card)], destination=ra["mount_base"],
-                remote_target=ra, verify_by_hash=True,
-            ),
-        )
-
-    worker = threading.Thread(target=_run, daemon=True)
-    worker.start()
-    try:
-        worker.join(timeout=synchronization_timeout(15.0))
-        assert not worker.is_alive()
-    finally:
-        _release_fifo(twin)
-        worker.join(timeout=synchronization_timeout(5.0))
-
-    result = result_box["result"]
-    assert result["cancelled"] is True
-    # Exactly two calls are expected on this single-file, single-batch
-    # cancel path: pre-batch (once per batch, before the for-source_file
-    # loop) + per-file (once at the top of the loop, before the twin-hash
-    # break). ``== 2`` catches BOTH regressions: a third call would mean
-    # the post-loop probe fired (unconditional before this PR's fix), and
-    # a count below 2 would mean the per-file or pre-batch probe was
-    # accidentally removed.
-    assert probe_calls["count"] == 2, (
-        f"expected exactly 2 mount probes (pre-batch + per-file) but got "
-        f"{probe_calls['count']}"
-    )
+    # Exactly the primary candidate was hashed: more means the walk went
+    # on to the next suffix after the cancel; none means the walk never
+    # reached the read this test interrupts.
+    assert [os.path.basename(p) for p in hashed_paths] == ["IMG_0300.jpg"], hashed_paths
+    assert collision.read_bytes() == other_bytes
+    assert next_collision.read_bytes() == other_bytes
 
 
 @pytest.mark.skipif(
@@ -13814,63 +12614,6 @@ def test_local_import_plain_stop_still_runs_post_loop_mount_probe(
     ), result["unsafe_files"]
 
 
-def test_remote_import_plain_stop_still_runs_post_loop_mount_probe(
-        tmp_path, monkeypatch):
-    """Remote-path mirror of the local plain-Stop probe-firing test.
-    An earlier file in the same batch was queued for rsync as a fresh
-    copy; the share then detaches; a plain Stop breaks the loop. The
-    post-loop probe MUST fire so ``to_transfer`` is rolled back rather
-    than trusted."""
-    import pipeline_job as _pj
-    from import_job import ImportParams, run_import_job
-
-    ra = _remote_archive_for(tmp_path)
-    calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
-
-    card = _make_card(tmp_path, [
-        ("DSC_0100.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
-        ("DSC_0101.jpg", datetime(2026, 7, 3, 11, 0, 0), "green"),
-    ])
-
-    probe_calls = {"count": 0}
-
-    def spy_unmounted(baseline):
-        probe_calls["count"] += 1
-        if probe_calls["count"] >= 3:
-            return "/Volumes/NAS"
-        return None
-
-    monkeypatch.setattr(_pj, "_unmounted_since_baseline", spy_unmounted)
-
-    db_path = str(tmp_path / "test.db")
-    db = Database(db_path)
-    ws_id = db._active_workspace_id
-    result = run_import_job(
-        _make_job(), CancelOnImportingRunner(), db_path, ws_id,
-        ImportParams(
-            sources=[str(card)], destination=ra["mount_base"],
-            remote_target=ra,
-        ),
-    )
-
-    assert result["cancelled"] is True
-    assert probe_calls["count"] == 3, (
-        f"expected 3 mount probes (pre-batch + per-file + post-loop) "
-        f"but got {probe_calls['count']}"
-    )
-    # File one was queued for rsync; the post-loop probe must roll it
-    # back to failed. rsync itself is gated on ``not cancelled`` and so
-    # never runs (``copied == 0`` alone doesn't prove the probe fired;
-    # the failed-with-detach reason does).
-    assert result["copied"] == 0, result
-    assert result["failed"] == 1, result
-    assert result["safe_to_format"] is False, result
-    assert any(
-        "detached" in u["reason"] for u in result["unsafe_files"]
-    ), result["unsafe_files"]
-
-
 # --------------------------------------------------------------------------
 # The ``_stop_requested`` closures threaded into ``_hash_dest_file`` supervise
 # the watchdog thread that bounds every mount-side hash read. Import jobs are
@@ -13980,7 +12723,7 @@ def test_remote_import_hash_watchdog_does_not_block_on_pause(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = tmp_path / "card"
     card.mkdir()
@@ -14180,7 +12923,7 @@ def test_remote_import_dest_read_cancel_skips_catalog_scan(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = tmp_path / "card"
     card.mkdir()
@@ -14451,7 +13194,7 @@ def test_remote_import_dest_read_cancel_skips_catalog_scan_fresh_transfer(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = tmp_path / "card"
     card.mkdir()
@@ -14573,7 +13316,7 @@ def test_remote_same_basename_identical_sibling_is_dup_skipped(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     # Same basename AND same bytes, in two card subdirs, same date folder.
     card = tmp_path / "card"
@@ -14627,7 +13370,7 @@ def test_remote_intra_batch_content_dedup_skips_renamed_twin(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -14817,7 +13560,7 @@ def test_remote_zero_byte_twin_at_primary_adopts_with_checker(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card, _src = _make_zero_byte_card(tmp_path)
     mount_dir = Path(ra["mount_base"]) / "2026" / "2026-07-03"
@@ -14905,7 +13648,7 @@ def test_remote_size_mismatched_candidate_not_hashed(tmp_path, monkeypatch):
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = _make_card(tmp_path, [
         ("IMG_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
@@ -15164,7 +13907,7 @@ def test_remote_source_backed_suffix_candidate_not_adopted(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     mount_dir = Path(ra["mount_base"]) / "2026" / "2026-07-03"
     card, card_file, link, _target = _card_symlink_geometry(
@@ -15281,6 +14024,26 @@ def _candidate_probe_spy(monkeypatch, dest_dir, name_prefix):
     return probed
 
 
+def _remote_candidate_probe_spy(monkeypatch, dest_dir, name_prefix):
+    """``_candidate_probe_spy`` for a remote import, whose walk asks
+    ``RemoteDestFS.lexists`` (answered from the NAS listing) instead of
+    ``os.path.lexists``."""
+    from import_job.dest_fs import RemoteDestFS
+
+    probed = []
+    real = RemoteDestFS.lexists
+
+    def spy(self, path):
+        p = str(path)
+        if (os.path.dirname(p) == str(dest_dir)
+                and os.path.basename(p).startswith(name_prefix)):
+            probed.append(p)
+        return real(self, path)
+
+    monkeypatch.setattr(RemoteDestFS, "lexists", spy)
+    return probed
+
+
 def test_local_walk_observes_stop_while_advancing_candidates(
         tmp_path, monkeypatch):
     """Stop must be observed while advancing a size-mismatched collision
@@ -15350,7 +14113,7 @@ def test_remote_walk_observes_stop_while_advancing_candidates(
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card = tmp_path / "card"
     card.mkdir()
@@ -15366,7 +14129,7 @@ def test_remote_walk_observes_stop_while_advancing_candidates(
     # A is already on the mount byte-identical and uncataloged, so it is
     # adopted into ``landed`` before B's Stop.
     (mount_dir / "A_0400.jpg").write_bytes((card / "A_0400.jpg").read_bytes())
-    probed = _candidate_probe_spy(monkeypatch, mount_dir, "B_0400")
+    probed = _remote_candidate_probe_spy(monkeypatch, mount_dir, "B_0400")
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
@@ -15505,13 +14268,13 @@ def test_symlinked_offcard_candidate_is_adopted(tmp_path):
 # anything at all — so it needs an explicit re-stat.
 
 def _grow_source_mid_walk(monkeypatch, src_path, cand_path,
-                          payload=b"late bytes"):
+                          payload=b"late bytes", *, remote=False):
     """Make ``src_path`` gain bytes DURING the collision walk.
 
-    Hooks ``os.path.lexists`` on the specific candidate path: that is the
-    walk's own first probe of a candidate, so it lands strictly inside the
-    window between ``enqueue``'s opening source stat and the adopt
-    decision.
+    Hooks ``os.path.lexists`` (``RemoteDestFS.lexists`` when ``remote``)
+    on the specific candidate path: that is the walk's own first probe of
+    a candidate, so it lands strictly inside the window between
+    ``enqueue``'s opening source stat and the adopt decision.
 
     Do NOT hook ``_is_source_backed_dest`` for this — it is also called by
     ``_reject_source_backed_dest`` from the orchestrator BEFORE
@@ -15529,7 +14292,18 @@ def _grow_source_mid_walk(monkeypatch, src_path, cand_path,
             fired.append(str(path))
         return real(path)
 
-    monkeypatch.setattr(os.path, "lexists", growing)
+    if remote:
+        # A remote walk probes candidates through the NAS listing.
+        from import_job.dest_fs import RemoteDestFS
+        real_remote = RemoteDestFS.lexists
+
+        def growing_remote(self, path):
+            growing(path)
+            return real_remote(self, path)
+
+        monkeypatch.setattr(RemoteDestFS, "lexists", growing_remote)
+    else:
+        monkeypatch.setattr(os.path, "lexists", growing)
     # Returned so every caller can ASSERT the injection actually
     # happened. Without that, a path-spelling change (macOS realpaths
     # /var -> /private/var, and the destination is normalized) would
@@ -15577,25 +14351,23 @@ def test_remote_zero_byte_source_that_grows_is_not_adopted(
 
     The rsync transport hashes the source eagerly, before any bytes move
     (spec decision 7: a source that changes mid-transfer must not look
-    clean). So when the source grows during the walk, the identity this
-    run recorded is the empty one, the transferred bytes are the new
-    ones, and the post-scan stamping loop correctly refuses to reconcile
-    them — the file is failed and ``safe_to_format`` stays False. The
-    local transport instead verifies at copy time through
+    clean). So when the source grows during the walk, the hash this run
+    recorded is the empty one, the staged bytes are the new ones, and the
+    NAS-side check of the stage refuses to publish them: the file is
+    failed, its staged copy removed, and ``safe_to_format`` stays False.
+    The local transport instead verifies at copy time through
     ``copy_and_hash_verify``, which reads the source fresh, so it lands
     the file cleanly.
 
     Both outcomes are safe; neither claims the card is formattable over
     bytes it does not have. Only the adoption was unsafe, and that is
-    what this fix removes. (This remote outcome is also pre-existing:
-    before flip A the zero-byte source simply never matched an empty
-    candidate, advanced, and hit the same stale-hash refusal.)
+    what this fix removes.
     """
     from import_job import ImportParams, run_import_job
 
     ra = _remote_archive_for(tmp_path)
     calls = _remote_calls(ra)
-    _install_fake_remote_rsync(monkeypatch, calls, verify=None)
+    _install_fake_remote_rsync(monkeypatch, calls)
 
     card, src = _make_zero_byte_card(tmp_path)
     mount_dir = Path(ra["mount_base"]) / "2026" / "2026-07-03"
@@ -15603,7 +14375,7 @@ def test_remote_zero_byte_source_that_grows_is_not_adopted(
     (mount_dir / "IMG_0001.jpg").touch()
 
     fired = _grow_source_mid_walk(
-        monkeypatch, src, mount_dir / "IMG_0001.jpg")
+        monkeypatch, src, mount_dir / "IMG_0001.jpg", remote=True)
 
     db_path = str(tmp_path / "test.db")
     db = Database(db_path)
@@ -15617,16 +14389,17 @@ def test_remote_zero_byte_source_that_grows_is_not_adopted(
 
     assert fired, "the source never grew — the injection point missed"
     assert src.stat().st_size > 0
-    # THE FIX: the empty mount file is not adopted for a source that now
+    # THE FIX: the empty NAS file is not adopted for a source that now
     # has bytes. That adoption was the data-loss shape.
     assert result["skipped_duplicate"] == 0, result
-    # The honest remainder: identity was captured before transfer, so the
-    # run refuses to attest what it moved rather than guessing.
+    # The honest remainder: the staged bytes do not match the hash
+    # recorded before the transfer, so nothing is published.
     assert result["failed"] == 1, result
     assert result["safe_to_format"] is False, result
-    # The real bytes did reach the mount at the next free slot, and the
-    # pre-existing empty file was left alone.
-    assert (mount_dir / "IMG_0001_1.jpg").read_bytes() == b"late bytes"
+    assert any("does not match the card" in u["reason"]
+               for u in result["unsafe_files"]), result["unsafe_files"]
+    # The pre-existing empty file was left alone and nothing else landed.
+    assert sorted(os.listdir(mount_dir)) == ["IMG_0001.jpg"]
     assert (mount_dir / "IMG_0001.jpg").stat().st_size == 0
 
 
@@ -15675,8 +14448,8 @@ def test_file_type_import_matches_preview_and_recovers_existing_files(
             assert (destination / folder / "2026/2026-07-03" / source.name).read_bytes() == source.read_bytes()
         assert not list(destination.rglob("*_1.*"))
         if remote:
-            assert {c["dest_spec"] for c in calls["rsync"]} == {
-                "me@nas:/volume1/Photography/JPEG/2026/2026-07-03",
+            assert {_stage_of(c["dest_spec"])[0] for c in calls["rsync"]} == {
+                str(destination / "JPEG/2026/2026-07-03"),
             }
 
 

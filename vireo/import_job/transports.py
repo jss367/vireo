@@ -95,10 +95,8 @@ def _unescape_rsync_name(name: str) -> str:
 class _SentBytes:
     """Counts the bytes of the files rsync finished sending.
 
-    Counted from the names rsync prints, not from its exit code:
-    ``--ignore-existing`` lets it succeed without sending a file another
-    writer already put there, and a batch that fails partway still sent the
-    files before the failure. rsync prints a name when it STARTS that file,
+    Counted from the names rsync prints, not from its exit code: a batch
+    that fails partway still sent the files before the failure. rsync prints a name when it STARTS that file,
     so a named file is credited only once rsync moves on to the next name
     or exits cleanly (``settle``); the file a Stop, a stall or an error
     interrupted is not counted. Each file counts once, at its full size:
@@ -540,9 +538,9 @@ class _RsyncTransport:
     ) -> None:
         """Send the queued files to a private stage on the NAS, check, publish and book them.
 
-        rsync never writes a final name: ``--ignore-existing`` is checked
-        when rsync considers a file, so a file that appeared at that name
-        during the transfer would be replaced. The batch instead runs:
+        rsync never writes a final name: rsync replaces whatever is at a name
+        when it finishes a file, so a file that appeared there during the
+        transfer would be lost. The batch instead runs:
 
         1. Stage: rsync sends the files into the job's
            ``.vireo-import-<token>`` folder inside the destination folder
@@ -622,7 +620,10 @@ class _RsyncTransport:
         staged = {nas_full: (sf, bn, sh, sz, mt) for sf, bn, sh, sz, mt, nas_full in transferred}
         if not staged:
             return
-        digests = view.hash_files(list(staged), stop_requested=self._stop_requested)
+        # No Stop probe from here on: the bytes are already on the NAS, and
+        # checking and publishing them takes seconds, so a Stop now lets the
+        # batch finish and be cataloged like any landed batch.
+        digests = view.hash_files(list(staged))
         pairs, bad = [], []
         for spath, (sf, bn, sh, _sz, _mt) in staged.items():
             if digests[spath].sha256 != (sh if sh is not None else EMPTY_FILE_SHA256):
@@ -653,8 +654,7 @@ class _RsyncTransport:
             else:
                 fail(info[0], f"could not publish {info[1]} on the NAS ({outcome.result}: {outcome.detail})")
         if occupied:
-            occupants = view.hash_files([final for _s, final, _i in occupied],
-                                        stop_requested=self._stop_requested)
+            occupants = view.hash_files([final for _s, final, _i in occupied])
             for _spath, final, info in occupied:
                 sf, bn, sh, _sz, _mt = info
                 if occupants[final].sha256 == (sh if sh is not None else EMPTY_FILE_SHA256):
@@ -690,9 +690,6 @@ class _RsyncTransport:
                 src_size=sz, src_mtime_ns=mt,
             ))
             _record_checker(state, checker, sf, dest_folder, sh)
-
-    def _stop_requested(self) -> bool:
-        return self._runner.cancellation_requested(self._job["id"])
 
     def _rsync_extra_args(self) -> list[str]:
         """The rsync flags every transfer of this run passes."""
