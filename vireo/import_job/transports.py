@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import collections
 import functools
+import logging
 import os
 import posixpath
 import re
@@ -12,6 +14,7 @@ from import_dedup import compute_file_hash
 from import_job.adoption import _WALK_CANCELLED, _WALK_HANDLED, _CardFile, _resolve_dest_collision
 from import_job.copy_verify import DestReadCancelled, copy_and_hash_verify
 from import_job.progress import _IMPORT_ETA_PROGRESS_KEYS
+from import_job.remote_view import DestinationUnavailable, RemoteToolError, new_stage_token
 from import_job.state import _counts, _fail, _LandedFile, _record_checker
 from import_job.timing import live_copy_rate
 from job_contract import progress_event
@@ -24,6 +27,8 @@ if TYPE_CHECKING:
     from import_dedup import DuplicateChecker
     from import_job.destination import _DestContext
     from import_job.import_types import StopCheck
+    from import_job.dest_fs import RemoteDestFS
+    from import_job.remote_view import RemoteDestination
     from import_job.state import ImportParams, _ImportBatchState, _ImportRunState
     from jobs import JobRunner
     from services.service_types import JobDict
@@ -41,6 +46,8 @@ if TYPE_CHECKING:
 # (the file reached a terminal bucket or an adopted landing inside the
 # transport); _ENQ_QUEUED also advances to the next file — the bytes move
 # later, in ``flush_batch``.
+log = logging.getLogger(__name__)
+
 _ENQ_HANDLED = "handled"
 
 
@@ -395,13 +402,13 @@ class _RsyncTransport:
         self._rsync_bin = rsync_bin
         self._ssh_base = ssh_base
         self._move_mod = move_mod
+        self._stage_token = new_stage_token()
 
     @property
     def attests_bytes(self) -> bool:
-        # A landed file carries a destination-attested hash only when
-        # ``params.verify_by_hash`` made the independent card->NAS check
-        # (rsync alone attests nothing).
-        return self._params.verify_by_hash
+        # Every landing is hashed on the NAS and compared with the hash the
+        # import read from the card, in both ``verify_by_hash`` settings.
+        return True
 
     def _emit_transfer(self, state: _ImportRunState, rel: str, transfer_current: int, transfer_total: int,
                        current_file: str) -> None:
@@ -550,42 +557,161 @@ class _RsyncTransport:
         self, state: _ImportRunState, batch_st: _ImportBatchState, *, rel: str,
         checker: DuplicateChecker | None,
     ) -> None:
-        # The remote path's transfer phase: the ``to_transfer``/``cancelled``
-        # guard, then the ``_transfer_queued`` / ``_book_transferred``
-        # steps below.
-        remote = self._remote
-        move_mod = self._move_mod
-        ssh_dest = (
-            posixpath.join(self._ssh_base, *rel.split("/")) if rel != "."
-            else self._ssh_base
+        """Send the queued files to a private stage on the NAS, check, publish and book them.
+
+        rsync never writes a final name: ``--ignore-existing`` is checked
+        when rsync considers a file, so a file that appeared at that name
+        during the transfer would be replaced. The batch instead runs:
+
+        1. Stage: rsync sends the files into the job's
+           ``.vireo-import-<token>`` folder inside the destination folder
+           (same filesystem, so a hard link can publish them).
+        2. Check: one NAS-side ``hash_files`` call; a staged file whose
+           digest differs from the card hash recorded at enqueue is removed
+           and its card file booked failed.
+        3. Publish: ``link(2)`` each staged file to its final name, which
+           refuses any existing entry.
+        4. Reconcile: an occupant of a final name with the card's digest is
+           a landing (a publish whose answer was lost, or a copy made by
+           hand); other bytes are left untouched and the card file fails.
+        5. List: one listing gives every landing's size and time for the
+           catalog, and catches a name that differs only by case.
+
+        Honors a Stop observed before the transfer: queued files that never
+        reach the NAS stay on the card for the next run.
+        """
+        if not batch_st.to_transfer or state.cancelled:
+            return
+        view = cast("RemoteDestination", self._ctx.fs.remote)
+        nas_folder = view.nas_path(batch_st.dest_folder)
+        try:
+            stage = self._open_stage(view, nas_folder)
+        except (OSError, RemoteToolError) as e:
+            for sf, _bn, _sh, _sz, _mt in batch_st.to_transfer:
+                _fail(state, rel, sf, f"could not prepare the NAS folder {nas_folder}: {e}")
+            return
+        transferred = self._transfer_queued(
+            state, batch_st, rel=rel, ssh_dest=stage,
+            rsync_target=self._move_mod.rsync_dest_spec(self._remote, stage),
+            extra_args=self._rsync_extra_args(),
         )
-        # Honor cancellation before any network transfer starts. The break
-        # inside the per-file queue-building loop above sets ``cancelled``
-        # and exits the loop, but ``to_transfer`` still holds files that
-        # were queued (decided but not yet sent). Without this guard the
-        # rsync block below would start copying a partial batch after Stop
-        # was requested. Queued files that never rsync stay on the card
-        # and will be picked up by the next run; adopted ``landed``
-        # entries for files already visible on the mount are still
-        # cataloged by the batch-scan block below.
-        if batch_st.to_transfer and not state.cancelled:
-            extra_args = self._rsync_extra_args()
-            rsync_target = move_mod.rsync_dest_spec(remote, ssh_dest)
-            # rsync creates the leaf itself but not intermediate parents.
-            ok_mkdir, mkdir_detail = move_mod._remote_mkdir_p(remote, ssh_dest)
-            if not ok_mkdir:
-                for sf, _bn, _sh, _sz, _mt in batch_st.to_transfer:
-                    _fail(state, rel, sf,
-                          f"remote mkdir failed for {ssh_dest}: {mkdir_detail}")
+        booked: set[str] = set()
+        try:
+            self._check_publish_and_book(
+                state, batch_st, rel=rel, checker=checker, view=view,
+                nas_folder=nas_folder, transferred=transferred, booked=booked,
+            )
+        except DestinationUnavailable as e:
+            for sf, *_rest in transferred:
+                if str(sf) not in booked:
+                    _fail(state, rel, sf, f"the NAS stopped answering after this file was sent: {e}")
+        self._close_stage(state, view, stage)
+
+    def _open_stage(self, view: RemoteDestination, nas_folder: str) -> str:
+        """The job's staging folder inside ``nas_folder``, created if needed."""
+        stage = view.open_stage(nas_folder, self._stage_token)
+        if stage is None:
+            # Something else holds that name: never reuse or clean it.
+            self._stage_token = new_stage_token()
+            stage = view.open_stage(nas_folder, self._stage_token)
+        if stage is None:
+            raise OSError(f"no private staging folder could be created in {nas_folder}")
+        return stage
+
+    def _close_stage(self, state: _ImportRunState, view: RemoteDestination, stage: str) -> None:
+        """Remove an emptied stage; a stage still holding files is kept and reported."""
+        try:
+            left = view.close_stage(stage)
+        except (OSError, RemoteToolError):
+            log.warning("Could not inspect NAS staging folder %s", stage, exc_info=True)
+            left = ["(unknown)"]
+        if left:
+            state.nas_stage_leftovers[view.catalog_path(stage)] = sorted(left)
+
+    def _check_publish_and_book(
+        self, state: _ImportRunState, batch_st: _ImportBatchState, *, rel: str,
+        checker: DuplicateChecker | None, view: RemoteDestination, nas_folder: str,
+        transferred: list[_TransferredFile], booked: set[str],
+    ) -> None:
+        """Steps 2 to 5 of ``flush_batch`` for the files rsync staged."""
+        def fail(sf: Path, reason: str) -> None:
+            booked.add(str(sf))
+            _fail(state, rel, sf, reason)
+
+        staged = {nas_full: (sf, bn, sh, sz, mt) for sf, bn, sh, sz, mt, nas_full in transferred}
+        if not staged:
+            return
+        digests = view.hash_files(list(staged), stop_requested=self._stop_requested)
+        pairs, bad = [], []
+        for spath, (sf, bn, sh, _sz, _mt) in staged.items():
+            if digests[spath].sha256 != (sh if sh is not None else EMPTY_FILE_SHA256):
+                bad.append(spath)
+                fail(sf, "the copy staged on the NAS does not match the card; it was removed and "
+                         "nothing was published")
             else:
-                transferred = self._transfer_queued(
-                    state, batch_st, rel=rel, ssh_dest=ssh_dest,
-                    rsync_target=rsync_target, extra_args=extra_args,
-                )
-                self._book_transferred(
-                    state, batch_st, rel=rel, checker=checker,
-                    transferred=transferred, rsync_target=rsync_target,
-                )
+                pairs.append((spath, posixpath.join(nas_folder, bn)))
+        view.unlink(bad)
+        landed = self._publish_staged(view, pairs, staged, fail)
+        self._book_published(state, batch_st, rel=rel, checker=checker, landed=landed, fail=fail,
+                             booked=booked)
+
+    def _publish_staged(
+        self, view: RemoteDestination, pairs: list[tuple[str, str]],
+        staged: dict[str, tuple[Path, str, str | None, int, int]], fail: Callable[[Path, str], None],
+    ) -> list[tuple[Path, str, str | None, int, int]]:
+        """Publish ``pairs`` and reconcile refused names; return what landed."""
+        results = view.publish(pairs)
+        landed, occupied = [], []
+        for spath, final in pairs:
+            info = staged[spath]
+            outcome = results[final]
+            if outcome.result == "published":
+                landed.append(info)
+            elif outcome.result == "exists":
+                occupied.append((spath, final, info))
+            else:
+                fail(info[0], f"could not publish {info[1]} on the NAS ({outcome.result}: {outcome.detail})")
+        if occupied:
+            occupants = view.hash_files([final for _s, final, _i in occupied],
+                                        stop_requested=self._stop_requested)
+            for _spath, final, info in occupied:
+                sf, bn, sh, _sz, _mt = info
+                if occupants[final].sha256 == (sh if sh is not None else EMPTY_FILE_SHA256):
+                    landed.append(info)
+                else:
+                    fail(sf, f"{bn} appeared on the NAS with other bytes while this batch was "
+                             "copying; it was left untouched, and a retry imports the card file "
+                             "under a new name")
+            view.unlink([spath for spath, _f, _i in occupied])
+        return landed
+
+    def _book_published(
+        self, state: _ImportRunState, batch_st: _ImportBatchState, *, rel: str,
+        checker: DuplicateChecker | None, landed: list[tuple[Path, str, str | None, int, int]],
+        fail: Callable[[Path, str], None], booked: set[str],
+    ) -> None:
+        """Book each published file as copied, after one listing of the folder."""
+        dest_folder = batch_st.dest_folder
+        fs = cast("RemoteDestFS", self._ctx.fs)
+        fs.forget(dest_folder)
+        listing = fs.listing(dest_folder)
+        folded = collections.Counter(name.casefold() for name in listing)
+        for sf, bn, sh, sz, mt in landed:
+            if folded[bn.casefold()] > 1:
+                fail(sf, f"{bn} differs only by letter case from another file in the folder, which "
+                         "the share cannot tell apart; both files were left on the NAS")
+                continue
+            booked.add(str(sf))
+            _book_copied(state, rel, self.attests_bytes)
+            batch_st.landed.append(_landed_copied(
+                sf, dest_path=os.path.join(dest_folder, bn),
+                verified_hash=sh if sh is not None else EMPTY_FILE_SHA256,
+                src_size=sz, src_mtime_ns=mt,
+            ))
+            _record_checker(state, checker, sf, dest_folder, sh)
+
+    def _stop_requested(self) -> bool:
+        return self._runner.cancellation_requested(self._job["id"])
 
     def _rsync_extra_args(self) -> list[str]:
         """The rsync flags every transfer of this run passes."""
@@ -610,8 +736,10 @@ class _RsyncTransport:
         # existing destination file.
         extra_args = [
             "-e", self._move_mod._ssh_rsh_string(remote),
+            # The stage is private to this job, so rsync may update a
+            # staged file left by an interrupted attempt; final names are
+            # written only by ``publish``.
             "--partial-dir=.rsync-partial",
-            "--ignore-existing",
             # ``--copy-links`` dereferences symlinked source files so
             # the NAS receives their referenced bytes instead of a
             # symlink. The base command is ``rsync -a``, which preserves
@@ -762,70 +890,6 @@ class _RsyncTransport:
                 # renamed files' transfer counter.
                 _emit_transfer(rel, len(transferred), batch_size, bn)
         return transferred
-
-    def _book_transferred(
-        self, state: _ImportRunState, batch_st: _ImportBatchState, *, rel: str,
-        checker: DuplicateChecker | None, transferred: list[_TransferredFile], rsync_target: str,
-    ) -> None:
-        """Verify (under ``verify_by_hash``) and book each transferred file."""
-        remote = self._remote
-        rsync_bin = self._rsync_bin
-        move_mod = self._move_mod
-        attests_bytes = self.attests_bytes
-        dest_folder = batch_st.dest_folder
-        for sf, bn, src_hash, sz, mt, nas_full in transferred:
-            dest_path = os.path.join(dest_folder, bn)
-            # Independent verification (Task 2.7 FIX 1): card -> NAS,
-            # opt-in behind ``verify_by_hash`` (it reads every NAS
-            # byte; same knob the local path uses). This compares the
-            # actual CARD file against its NAS counterpart — the only
-            # check that confirms the card's bytes landed intact;
-            # comparing the SMB mount view against the NAS would be
-            # near-tautological (same physical storage). By default
-            # the transfer relies on rsync's own integrity checking
-            # and the run reports ``safe_to_format=False`` (honesty
-            # gate below) because no independent hash was made.
-            if self._params.verify_by_hash:
-                if bn == sf.name:
-                    v = move_mod.remote_verify_files(
-                        rsync_bin, [str(sf)], rsync_target,
-                        remote, dest_is_dir=True)
-                else:
-                    # Collision-renamed: verify against the explicit
-                    # NAS name (file->file), not the card basename.
-                    v = move_mod.remote_verify_files(
-                        rsync_bin, [str(sf)],
-                        move_mod.rsync_dest_spec(remote, nas_full),
-                        remote, dest_is_dir=False)
-                if v is not None:
-                    name, detail = v
-                    reason = (
-                        f"remote verification failed "
-                        f"({detail or name})"
-                        if name == "__ERROR__"
-                        else f"remote verification: '{name}' missing "
-                             f"or differs at destination"
-                    )
-                    _fail(state, rel, sf, reason)
-                    continue
-            _book_copied(state, rel, attests_bytes)
-            batch_st.landed.append(_landed_copied(
-                sf, dest_path=dest_path,
-                # checker.content_hash returns None for size-0;
-                # the ledger convention is EMPTY, scan's row
-                # convention is NULL — normalize here, once,
-                # instead of in every consumer. Do NOT
-                # normalize ``src_hash`` itself: the
-                # intra-batch dedup maps
-                # (claimed_basenames/queued_src_hashes), the
-                # adopt gate, and ``_record_checker`` rely on
-                # the None convention.
-                verified_hash=src_hash
-                if src_hash is not None
-                else EMPTY_FILE_SHA256,
-                src_size=sz, src_mtime_ns=mt,
-            ))
-            _record_checker(state, checker, sf, dest_folder, src_hash)
 
 
 def _make_transport(

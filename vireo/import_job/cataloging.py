@@ -5,22 +5,27 @@ deferred working-copy extraction.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
-from typing import TYPE_CHECKING
+import tempfile
+from typing import TYPE_CHECKING, cast
 
 from import_job.copy_verify import DestReadCancelled, _rehash_dest_or_none
 from import_job.progress import _make_working_copy_status
 from import_job.state import _reclassify_landed_failed
 from import_job.timing import WORKING_COPIES, timed
 from scanner import EMPTY_FILE_SHA256, ScanControl, ScanHooks, ScanOptions
+from scanner.file_source import FileSource, RemoteFile, using_source
 
 if TYPE_CHECKING:
     import sqlite3
     from collections.abc import Callable
 
     from db import Database
+    from import_job.dest_fs import DestFS, RemoteDestFS
     from import_job.import_types import ScanFunction, StopCheck
+    from import_job.remote_view import RemoteDestination
     from import_job.state import ImportParams, _ImportBatchState, _ImportRunState, _LandedFile
     from jobs import JobRunner
     from services.service_types import JobDict
@@ -48,7 +53,7 @@ def _invalidate_new_images(db: Database, root: str) -> None:
 def _catalog_scan_and_prescan(
     state: _ImportRunState, batch_st: _ImportBatchState, db: Database, params: ImportParams,
     scan: ScanFunction, destination: str, rel: str, attests_bytes: bool, *,
-    runner: JobRunner | None = None, job: JobDict | None = None,
+    runner: JobRunner | None = None, job: JobDict | None = None, fs: DestFS | None = None,
 ) -> dict[str, str | None]:
     """Run the restricted per-batch catalog scan for everything in
     ``batch_st.landed`` (fresh copies/transfers AND adoptions), capturing
@@ -104,7 +109,7 @@ def _catalog_scan_and_prescan(
     try:
         _run_preservation_scan(
             scan, destination, db, batch_st, landed_paths, params,
-            runner=runner, job=job, sidecar_error=state.sidecar_failures.record,
+            runner=runner, job=job, sidecar_error=state.sidecar_failures.record, fs=fs,
         )
     except Exception as e:  # broad: any scan failure fails the whole batch, each file recorded as failed
         log.warning("Catalog scan failed for import batch %s", rel, exc_info=True)
@@ -132,11 +137,14 @@ def _catalog_scan_and_prescan(
 def _run_preservation_scan(
     scan: ScanFunction, destination: str, db: Database, batch_st: _ImportBatchState,
     landed_paths: set[str], params: ImportParams, *, runner: JobRunner | None, job: JobDict | None,
-    sidecar_error: Callable[[str, str, str], None] | None = None,
+    sidecar_error: Callable[[str, str, str], None] | None = None, fs: DestFS | None = None,
 ) -> None:
     """The restricted per-batch ``scan()`` behind
     ``_catalog_scan_and_prescan``: runs to completion even after Stop,
     with only the PAUSE probe wired (see the comments below).
+
+    A remote import scans from the NAS listing and the card files
+    (``ScanOptions.remote_files``), so the share is never read.
     """
     # ``vireo_dir`` / ``thumb_cache_dir`` are threaded through
     # so ``_pair_raw_jpeg_companions`` has cache context: when
@@ -186,12 +194,18 @@ def _run_preservation_scan(
     scan_pause_check, scan_park_only_check = _preservation_scan_probes(
         runner, job,
     )
-    with bind_resource_cancel_check(None):
+    with contextlib.ExitStack() as scratch, bind_resource_cancel_check(None):
+        remote_files = None
+        if fs is not None and fs.remote is not None:
+            remote_files = _remote_scan_files(
+                fs, batch_st, scratch.enter_context(tempfile.TemporaryDirectory(prefix="vireo-xmp-")))
         scan(
             destination, db,
             options=ScanOptions(
                 restrict_dirs=[batch_st.dest_folder],
-                restrict_files=landed_paths,
+                restrict_files=landed_paths if remote_files is None else list(remote_files),
+                discovered_files=None if remote_files is None else sorted(remote_files),
+                remote_files=remote_files,
                 verified_destinations=batch_st.verified_destinations,
                 vireo_dir=params.vireo_dir,
                 thumb_cache_dir=params.thumb_cache_dir,
@@ -213,6 +227,58 @@ def _run_preservation_scan(
                 cancel_only_check=lambda: False,
             ),
         )
+
+
+def _remote_scan_files(fs: DestFS, batch_st: _ImportBatchState, scratch: str) -> dict[str, RemoteFile]:
+    """What the scan needs for each landing of a remote batch.
+
+    Size and time come from the NAS listing (time truncated to the share's
+    unit), the digest is the one the NAS confirmed, and the bytes are read
+    from the card file. A destination sidecar is fetched only when the
+    listing shows ``<stem>.xmp``. A landing missing from the listing gets
+    no entry, so the scan writes no row and the landing is booked failed.
+    """
+    view = cast("RemoteDestination", fs.remote)
+    listing = cast("RemoteDestFS", fs).listing(batch_st.dest_folder)
+    folded = {name.casefold(): entry for name, entry in listing.items()}
+    unit = view.time_unit_ns
+
+    def truncate(ns: int) -> int:
+        return ns - ns % unit if unit > 1 else ns
+
+    out: dict[str, RemoteFile] = {}
+    for landed in batch_st.landed:
+        name = os.path.basename(landed.dest_path)
+        listed = listing.get(name)
+        if listed is None or listed.type != "f":
+            continue
+        sidecar = folded.get((os.path.splitext(name)[0] + ".xmp").casefold())
+        sidecar_path = sidecar_ns = None
+        if sidecar is not None and sidecar.type == "f":
+            sidecar_path = os.path.join(scratch, f"{len(out)}.xmp")
+            view.fetch(view.nas_path(os.path.join(batch_st.dest_folder, sidecar.name)), sidecar_path)
+            sidecar_ns = truncate(sidecar.mtime_ns)
+        out[landed.dest_path] = RemoteFile(
+            size=listed.size, mtime_ns=truncate(listed.mtime_ns), sha256=landed.verified_hash,
+            content_path=landed.source_path, sidecar_path=sidecar_path, sidecar_mtime_ns=sidecar_ns,
+        )
+    return out
+
+
+def _rehash_landing(path: str, stop_requested: StopCheck, fs: DestFS | None) -> str | None:
+    """Re-read a landing's digest; None when it cannot be read.
+
+    A remote landing is hashed on the NAS; an unreachable NAS reads as
+    unreadable here, which books the landing failed and a retry adopts it.
+    """
+    if fs is None or fs.remote is None:
+        return _rehash_dest_or_none(path, stop_requested)
+    try:
+        return fs.hash(path, stop_requested)
+    except DestReadCancelled:
+        raise
+    except OSError:
+        return None
 
 
 def _preservation_scan_probes(
@@ -252,6 +318,7 @@ def _preservation_scan_probes(
 def _stamp_landed_and_validate_catalog(
     state: _ImportRunState, batch_st: _ImportBatchState, db: Database, params: ImportParams,
     rel: str, *, attests_bytes: bool, dest_noun: str, stop_requested: StopCheck,
+    fs: DestFS | None = None,
 ) -> set[int]:
     """Cross-check every landed file against what scan() cataloged and
     stamp the integrity verdicts; returns the RAW photo ids whose
@@ -297,15 +364,15 @@ def _stamp_landed_and_validate_catalog(
                 state, batch_st, db, rel, entry,
                 raw_companion_invalidations,
                 attests_bytes=attests_bytes, dest_noun=dest_noun,
-                stop_requested=stop_requested,
+                stop_requested=stop_requested, fs=fs,
             ):
                 break
             continue
         if not _stamp_cataloged_landing(
             state, batch_st, db, rel, entry, row,
             attests_bytes=attests_bytes, dest_noun=dest_noun,
-            stop_requested=stop_requested,
-        ):
+            stop_requested=stop_requested, fs=fs,
+            ):
             break
     return raw_companion_invalidations
 
@@ -313,7 +380,7 @@ def _stamp_landed_and_validate_catalog(
 def _validate_rowless_landing(
     state: _ImportRunState, batch_st: _ImportBatchState, db: Database, rel: str, entry: _LandedFile,
     raw_companion_invalidations: set[int], *, attests_bytes: bool, dest_noun: str,
-    stop_requested: StopCheck,
+    stop_requested: StopCheck, fs: DestFS | None = None,
 ) -> bool:
     """Validate a landed file that scan() left without a photo row of
     its own; returns False when a Stop interrupted the destination
@@ -353,8 +420,7 @@ def _validate_rowless_landing(
     # companion whose file vanished cannot be
     # confused with a legitimately empty one.
     try:
-        actual = _rehash_dest_or_none(
-            dest_path, stop_requested)
+        actual = _rehash_landing(dest_path, stop_requested, fs)
     except DestReadCancelled:
         state.cancelled = True
         return False
@@ -395,7 +461,7 @@ def _validate_rowless_landing(
 
 def _stamp_cataloged_landing(
     state: _ImportRunState, batch_st: _ImportBatchState, db: Database, rel: str, entry: _LandedFile,
-    row: sqlite3.Row, *, attests_bytes: bool, dest_noun: str, stop_requested: StopCheck,
+    row: sqlite3.Row, *, attests_bytes: bool, dest_noun: str, stop_requested: StopCheck, fs: DestFS | None = None,
 ) -> bool:
     """Cross-check a landed file's own photo ``row`` and stamp it; returns
     False when a Stop interrupted the destination re-read
@@ -422,8 +488,7 @@ def _stamp_cataloged_landing(
         # ``hash_status='ok'`` with ``safe_to_format``
         # green.
         try:
-            actual = _rehash_dest_or_none(
-                dest_path, stop_requested)
+            actual = _rehash_landing(dest_path, stop_requested, fs)
         except DestReadCancelled:
             state.cancelled = True
             return False
@@ -576,6 +641,7 @@ def _fill_wc_overrides(state: _ImportRunState, batch_st: _ImportBatchState, para
 
 def _extract_deferred_working_copies(
     state: _ImportRunState, params: ImportParams, runner: JobRunner, job: JobDict, db: Database,
+    fs: DestFS | None = None,
 ) -> None:
     """One working-copy extraction pass over every folder this run
     touched, after all batches have landed and been paired. Shared
@@ -601,8 +667,15 @@ def _extract_deferred_working_copies(
         # and committed per-photo failures would silently stay as 24h
         # catalog entries the user never sees.
         state.wc_failed_paths = []
+        # A remote import reads working-copy sources from the card only:
+        # nothing under the share is opened, and a photo without a card
+        # copy waits for a pass that can read the share.
+        source = (
+            FileSource(remote_root=fs.remote.mount_root)
+            if fs is not None and fs.remote is not None else FileSource()
+        )
         try:
-            with timed(state, WORKING_COPIES):
+            with timed(state, WORKING_COPIES), using_source(source):
                 _extract_working_copies(
                     db, params.vireo_dir,
                     scope=[(d, "exact") for d in sorted(state.wc_dest_folders)],

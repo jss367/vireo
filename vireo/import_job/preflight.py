@@ -114,6 +114,13 @@ def _batch_preflight(
             state.emitted, queued,
         )
         return None
+    if ctx.fs.remote is not None:
+        # Nothing is written through the mount, so no shadow tree can
+        # appear under it: the folder is created on the NAS over SSH.
+        return _create_remote_dest_folder(
+            state, emit, db, rel=rel, batch=batch, queued=queued,
+            dest_folder=dest_folder, ctx=ctx,
+        )
     if _refuse_unmounted_archive(
         state, emit, rel=rel, batch=batch, queued=queued, ctx=ctx,
         missing_root_check=missing_root_check,
@@ -255,6 +262,35 @@ def _create_dest_folder(
     db.imports.promote_missing_folder_at(dest_folder)
     db.commit()
 
+    return dest_folder
+
+
+def _create_remote_dest_folder(
+    state: _ImportRunState, emit: Emit, db: Database, *, rel: str, batch: list[Path],
+    queued: int, dest_folder: str, ctx: _DestContext,
+) -> str | None:
+    """Create ``dest_folder`` on the NAS over SSH and promote its folder row.
+
+    A NAS that cannot be reached fails the batch's files with that reason;
+    nothing was copied, so a retry copies them.
+    """
+    from import_job.remote_view import DestinationUnavailable
+
+    view = ctx.fs.remote
+    assert view is not None
+    try:
+        view.mkdir_p(view.nas_path(dest_folder))
+    except DestinationUnavailable as e:
+        _fail_whole_batch(state, rel, batch, f"the NAS could not be reached over SSH: {e}")
+        emit(f"{rel}: NAS unreachable", state.emitted, queued)
+        return None
+    except OSError as e:
+        _fail_whole_batch(state, rel, batch, f"could not create destination folder {dest_folder} on the NAS: {e}")
+        emit(f"{rel}: destination unavailable", state.emitted, queued)
+        return None
+    ctx.fs.begin_batch()
+    db.imports.promote_missing_folder_at(dest_folder)
+    db.commit()
     return dest_folder
 
 

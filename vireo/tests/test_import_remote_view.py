@@ -7,10 +7,10 @@ program against a local directory standing in for the NAS.
 
 import hashlib
 import os
-import stat
 import sys
 
 import pytest
+from fake_nas import write_fake_ssh
 from import_job.remote_view import (
     STAGE_MARKER,
     STAGE_MARKER_MAGIC,
@@ -23,36 +23,15 @@ from import_job.remote_view import (
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the fake NAS needs a POSIX shell")
 
-FAKE_SSH = """#!{python}
-import os, sys
-a = sys.argv[1:]
-while a and a[0].startswith("-"):
-    a = a[2:] if a[0] in ("-o", "-p", "-i", "-l") else a[1:]
-mode = os.environ.get("FAKE_SSH_MODE", "")
-if mode == "down":
-    sys.stderr.write("ssh: connect to host nas port 22: Connection timed out\\n")
-    sys.exit(255)
-if mode == "denied":
-    sys.stderr.write("me@nas: Permission denied (publickey).\\n")
-    sys.exit(255)
-if mode == "truncate":
-    import subprocess
-    out = subprocess.run(["sh", "-c", a[1]], capture_output=True, stdin=sys.stdin).stdout
-    sys.stdout.buffer.write(out.rsplit(b'{{"end": true}}', 1)[0])
-    sys.exit(0)
-os.execvp("sh", ["sh", "-c", a[1]])
-"""
 
 
 @pytest.fixture
 def nas(tmp_path):
-    ssh = tmp_path / "fake_ssh"
-    ssh.write_text(FAKE_SSH.format(python=sys.executable))
-    ssh.chmod(ssh.stat().st_mode | stat.S_IEXEC)
+    ssh = write_fake_ssh(tmp_path)
     root = tmp_path / "nas"
     root.mkdir()
     view = RemoteDestination(
-        {"host": "nas", "user": "me", "ssh_bin": str(ssh)},
+        {"host": "nas", "user": "me", "ssh_bin": ssh},
         remote_root=str(root), mount_root=str(tmp_path / "mount"), time_unit_ns=1,
         idle_timeout=20,
     )

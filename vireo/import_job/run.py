@@ -21,6 +21,7 @@ from import_job.timing import FIND, timed
 from import_job.transports import _make_transport
 
 if TYPE_CHECKING:
+    from import_job.remote_view import RemoteDestination
     from import_job.state import ImportParams
     from jobs import JobRunner
     from services.service_types import JobDict, JsonDict
@@ -88,8 +89,10 @@ def run_import_job(job: JobDict, runner: JobRunner, db_path: str, workspace_id: 
             deselected=0, vanished_paths=set(), appeared=0,
             remote_unverified=False,
         )
+    if ctx.fs.remote is not None:
+        _check_nas_tools(ctx.fs.remote, runner, job)
     with timed(state, FIND):
-        plan = _plan_import(db, params, _emit, state)
+        plan = _plan_import(db, params, _emit, state, ctx.fs)
     # The source snapshots gate a resume's drift check (a different card
     # at the same path), so they must be on the row before any copy.
     if not _publish_resume_scope(
@@ -111,9 +114,9 @@ def run_import_job(job: JobDict, runner: JobRunner, db_path: str, workspace_id: 
     )
     loop.run(plan.batches)
 
-    _recover_parent_landings(state, params, db)
+    _recover_parent_landings(state, params, db, ctx.fs)
     _add_carried_working_copy_folders(state, params, db)
-    _extract_deferred_working_copies(state, params, runner, job, db)
+    _extract_deferred_working_copies(state, params, runner, job, db, ctx.fs)
 
     # ``remote_unverified`` is the honesty gate — only a transport that
     # independently confirms bytes at the destination may leave it
@@ -125,3 +128,20 @@ def run_import_job(job: JobDict, runner: JobRunner, db_path: str, workspace_id: 
         job, runner, db, state, params, plan,
         remote_unverified=not loop.attests_bytes,
     )
+
+
+def _check_nas_tools(view: RemoteDestination, runner: JobRunner, job: JobDict) -> None:
+    """Run the NAS self-test before anything is copied.
+
+    A missing tool, a refused login or an unreachable NAS stops the job
+    here with the reason, instead of failing every file of a long copy.
+    """
+    from import_job.remote_view import DestinationUnavailable, RemoteToolError
+
+    runner.update_step(job["id"], "import", current_file="Checking the NAS over SSH")
+    try:
+        view.self_test()
+    except RemoteToolError as e:
+        raise RuntimeError(f"The NAS cannot be used for this import: {e}") from e
+    except DestinationUnavailable as e:
+        raise RuntimeError(f"The NAS could not be reached over SSH: {e}") from e

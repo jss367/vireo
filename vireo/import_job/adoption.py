@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from import_job.collision import Adoption, candidate_adoption, collision_candidates
-from import_job.copy_verify import _hash_dest_file
+from import_job.remote_view import DestinationUnavailable
 from import_job.siblings import _companion_key, _sibling_blocks_slot
 from import_job.state import _counts, _LandedFile, _record_checker
 
@@ -146,7 +146,7 @@ def _resolve_dest_collision(
                 ):
                     return _WALK_HANDLED, None
                 continue
-        if os.path.lexists(cand_path):
+        if ctx.fs.lexists(cand_path):
             # ``lexists``, not ``exists``: a DANGLING symlink is a
             # directory entry that this walk must not treat as a free
             # slot. ``exists`` follows the link and reports False, so the
@@ -247,13 +247,16 @@ def _existing_candidate_adoption(
 ) -> Adoption | None:
     """Probe one occupied entry; a failed stat advances rather than frees it."""
     try:
-        cand_stat = os.stat(cand_path)
+        cand_stat = ctx.fs.stat(cand_path)
+    except DestinationUnavailable:
+        raise
     except OSError:
         return None
     return candidate_adoption(
         src.file, cand_path, cand_stat, source_size=src.size,
         source_hash=src.hash_fn, path_under_any_source=ctx.path_under_any_source,
-        hash_candidate=lambda path: _hash_dest_file(path, stop_requested),
+        hash_candidate=lambda path: ctx.fs.hash(path, stop_requested),
+        same_file=ctx.fs.same_file,
     )
 
 

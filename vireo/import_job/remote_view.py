@@ -217,6 +217,10 @@ elif op == "unlink":
 elif op == "unstage":
     d = dec(sys.argv[2])
     try:
+        try:
+            os.rmdir(os.path.join(d, b".rsync-partial"))
+        except OSError:
+            pass
         left = [enc(n) for n in os.listdir(d) if n != b".vireo-stage"]
         if not left:
             os.unlink(os.path.join(d, b".vireo-stage"))

@@ -1,0 +1,41 @@
+"""A fake ``ssh`` for tests of remote-target imports.
+
+The script drops ssh's options and the ``user@host`` target and runs the
+remote command locally with ``sh -c``, so ``RemoteDestination`` runs its
+real NAS program against a local directory standing in for the NAS.
+``FAKE_SSH_MODE`` makes it fail the way a real ssh does: ``down`` (a
+connection timeout, exit 255), ``denied`` (a refused key) or
+``truncate`` (an answer cut off before its end line).
+"""
+
+import stat
+import sys
+from pathlib import Path
+
+FAKE_SSH = """#!{python}
+import os, sys
+a = sys.argv[1:]
+while a and a[0].startswith("-"):
+    a = a[2:] if a[0] in ("-o", "-p", "-i", "-l") else a[1:]
+mode = os.environ.get("FAKE_SSH_MODE", "")
+if mode == "down":
+    sys.stderr.write("ssh: connect to host nas port 22: Connection timed out\\n")
+    sys.exit(255)
+if mode == "denied":
+    sys.stderr.write("me@nas: Permission denied (publickey).\\n")
+    sys.exit(255)
+if mode == "truncate":
+    import subprocess
+    out = subprocess.run(["sh", "-c", a[1]], capture_output=True, stdin=sys.stdin).stdout
+    sys.stdout.buffer.write(out.rsplit(b'{{"end": true}}', 1)[0])
+    sys.exit(0)
+os.execvp("sh", ["sh", "-c", a[1]])
+"""
+
+
+def write_fake_ssh(folder: Path) -> str:
+    """Write the fake ``ssh`` into ``folder`` and return its path."""
+    ssh = Path(folder) / "fake_ssh"
+    ssh.write_text(FAKE_SSH.format(python=sys.executable))
+    ssh.chmod(ssh.stat().st_mode | stat.S_IEXEC)
+    return str(ssh)

@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from fake_nas import write_fake_ssh
 from testing.waits import synchronization_timeout
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -5405,11 +5406,14 @@ def _remote_archive_for(tmp_path, subpath="2026/2026-07-03"):
 
     mount_base = tmp_path / "mount"
     mount_base.mkdir(exist_ok=True)
+    # The fake NAS IS the mount directory: the fake ssh runs NAS commands
+    # locally, so ``remote_path`` names the same folder ``mount_path`` does.
     target = {
         "id": "nas1", "name": "NAS", "host": "nas", "user": "me",
         "port": 22, "ssh_key": "", "bwlimit_kbps": 0,
-        "remote_path": "/volume1/Photography",
+        "remote_path": str(mount_base),
         "mount_path": str(mount_base),
+        "ssh_bin": write_fake_ssh(tmp_path),
     }
     spec = build_remote_move_spec(target, "", "/usr/bin/rsync")
     return {
@@ -5418,6 +5422,7 @@ def _remote_archive_for(tmp_path, subpath="2026/2026-07-03"):
         "remote": spec,  # host/user/port/ssh_key/bwlimit/ssh_dest_base/...
         "ssh_base": target["remote_path"],
         "mount_base": str(mount_base),
+        "time_unit_ns": 1,
     }
 
 

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from import_job.copy_verify import DestReadCancelled
 from import_job.destination import _is_source_backed_path
+from import_job.remote_view import DestinationUnavailable
 from import_job.siblings import _slot_for
 from scanner import EMPTY_FILE_SHA256
 
@@ -54,6 +55,7 @@ def candidate_adoption(
     source_size: int, source_hash: Callable[[], str | None],
     path_under_any_source: Callable[[str | Path], bool],
     hash_candidate: Callable[[str], str | None],
+    same_file: Callable[[str, str], bool] | None = None,
 ) -> Adoption | None:
     """Verify a regular off-source candidate, using caller-supplied metadata.
 
@@ -66,7 +68,9 @@ def candidate_adoption(
     candidate_size = candidate_stat.st_size
     if not stat.S_ISREG(candidate_stat.st_mode) or candidate_size != source_size:
         return None
-    if _is_source_backed_path(source_file, candidate_path, path_under_any_source):
+    if _is_source_backed_path(
+        source_file, candidate_path, path_under_any_source, same_file=same_file,
+    ):
         log.warning("Destination candidate %s resolves to source media; skipping it", candidate_path)
         return None
     if source_size == 0 and candidate_size == 0:
@@ -80,7 +84,9 @@ def candidate_adoption(
         return candidate_path, EMPTY_FILE_SHA256, EMPTY_FILE_SHA256
     try:
         candidate_hash = hash_candidate(candidate_path)
-    except DestReadCancelled:
+    except (DestReadCancelled, DestinationUnavailable):
+        # An unreachable NAS is not an unreadable file: advancing to a
+        # suffixed name would copy the photo a second time.
         raise
     except OSError:
         candidate_hash = None

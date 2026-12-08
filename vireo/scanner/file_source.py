@@ -70,8 +70,11 @@ def ns_to_st_mtime(mtime_ns: int) -> float:
 class FileSource:
     """Answers a scan's file questions, from disk or from ``remote_files``."""
 
-    def __init__(self, remote_files: Mapping[str, RemoteFile] | None = None) -> None:
+    def __init__(
+        self, remote_files: Mapping[str, RemoteFile] | None = None, *, remote_root: str | None = None,
+    ) -> None:
         self._remote = dict(remote_files or {})
+        self._remote_root = os.path.normpath(remote_root) if remote_root else None
         self._remote_dirs = {os.path.dirname(p) for p in self._remote}
         self._remote_ancestors: set[str] = set()
         for d in self._remote_dirs:
@@ -84,7 +87,7 @@ class FileSource:
 
     @property
     def remote(self) -> bool:
-        return bool(self._remote)
+        return bool(self._remote) or self._remote_root is not None
 
     def entry(self, path: StrPath) -> RemoteFile | None:
         return self._remote.get(str(path))
@@ -160,7 +163,14 @@ class FileSource:
         bundle, and every such folder exists on the NAS.
         """
         p = os.path.normpath(str(path))
-        return p in self._remote or p in self._remote_ancestors
+        if p in self._remote or p in self._remote_ancestors:
+            return True
+        root = self._remote_root
+        return root is not None and (p == root or p.startswith(root.rstrip(os.sep) + os.sep))
+
+    def isfile(self, path: StrPath) -> bool:
+        """``os.path.isfile``, but False without I/O for a path under the remote share."""
+        return not self.covers(path) and os.path.isfile(path)
 
 
 
