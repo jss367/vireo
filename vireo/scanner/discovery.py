@@ -21,6 +21,7 @@ from image_loader import (
     safe_scan_walk,
 )
 from scanner.file_source import current_source
+from scanner.volume_outage import ShareOutage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
@@ -39,16 +40,23 @@ class _Discovery:
         signals: _ScanSignals, restrict_dirs: Iterable[StrPath] | None,
         restrict_files: Iterable[StrPath] | None, skip_paths: Collection[StrPath] | None,
         recursive: bool, permission_error_callback: Callable[[str], object] | None,
+        is_outage: Callable[[OSError], bool] | None = None,
     ) -> None:
         self.root = root
         self.root_path = root_path
         self.frozen_files = frozen_files
         self.signals = signals
         self.restrict_dirs = restrict_dirs
-        self.restrict_files = restrict_files
+        # Kept as a tuple: an outage restarts the walk, and a one-shot
+        # iterable would be empty the second time.
+        self.restrict_files = None if restrict_files is None else tuple(restrict_files)
         self.skip_paths = skip_paths
         self.recursive = recursive
         self.permission_error_callback = permission_error_callback
+        # Whether a walk error means the network share went away; such an
+        # error stops the walk so the scan can wait and walk again, instead
+        # of carrying on with a partial file list.
+        self.is_outage = is_outage
         self.image_files = []
         self.excluded_frozen = 0
         self.effective_restrict_dirs = []
@@ -150,6 +158,11 @@ class _Discovery:
                 self.permission_error_callback(denied)
                 return
             raise err
+        elif self.is_outage is not None and self.is_outage(err):
+            # Carry the judgment made now, while the root is gone: by the
+            # time ``_VolumeOutageWait.call`` sees the error the root may
+            # be back, and a bare ENOENT would then look like a bad folder.
+            raise ShareOutage.from_error(err)
         else:
             log.warning("os.walk error at %s: %s", err.filename, err)
 

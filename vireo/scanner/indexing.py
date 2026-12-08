@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from scanner.folders import _ScanFolders
     from scanner.run_state import _ScanTally
     from scanner.scan_types import ExifMetadata, StrPath
+    from scanner.volume_outage import _VolumeOutageWait
 
 log = logging.getLogger(__name__)
 
@@ -149,9 +150,13 @@ class _FileIndexer:
         folders: _ScanFolders, keeper: _KnownCompanionKeeper, fills: _CompanionFills,
         collections: _CollectionMembership, allow_photo_inserts: bool, extract_full_metadata: bool,
         vireo_dir: StrPath | None, thumb_cache_dir: StrPath | None,
+        outage: _VolumeOutageWait | None = None,
     ) -> None:
         self.db = db
         self.metadata_map = metadata_map
+        # Waits out a dropped network share around the stat calls that
+        # come before this file's first catalog write.
+        self.outage = outage
         self.tally = tally
         self.folders = folders
         self.keeper = keeper
@@ -182,6 +187,23 @@ class _FileIndexer:
             masks_dir=catalog_masks_directory(db._db_path),
         )
 
+    def _stat(self, path: Path, image_path: Path) -> os.stat_result:
+        """``path``'s stat from the scan's file source, waiting out an
+        outage of the network share."""
+        source = current_source()
+        if self.outage is None:
+            return source.stat(path)
+        return self.outage.call(lambda: source.stat(path), image_path)
+
+    def _sidecar(self, image_path: Path) -> tuple[Path, float | None]:
+        """The scan source's ``.xmp`` path and mtime for ``image_path``,
+        waiting out an outage of the network share. A missing sidecar
+        is ``None``; other errors reach the outage wait."""
+        source = current_source()
+        if self.outage is None:
+            return source.sidecar(image_path)
+        return self.outage.call(lambda: source.sidecar(image_path), image_path)
+
     def index_file(self, image_path: Path, phash: str | None, file_hash: str | None) -> _IndexedFile | None:
         """Catalog one hashed file: row, metadata, caches, keywords.
 
@@ -193,7 +215,7 @@ class _FileIndexer:
         # deleted/renamed between discovery and here must skip, not
         # abort the scan and flag every folder in scope 'partial'.
         try:
-            stat = current_source().stat(image_path)
+            stat = self._stat(image_path, image_path)
         except OSError:
             log.info("File vanished during scan, skipping: %s", image_path)
             self.tally.skip_file("vanished")
@@ -215,7 +237,7 @@ class _FileIndexer:
             )
 
         # XMP sidecar
-        xmp_path, xmp_mtime = current_source().sidecar(image_path)
+        xmp_path, xmp_mtime = self._sidecar(image_path)
 
         meta = self._read_file_metadata(image_path)
 

@@ -25,7 +25,7 @@ from scanner.hashing import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import Generator
     from concurrent.futures import Future
     from pathlib import Path
 
@@ -78,7 +78,7 @@ class _FeatureHasher:
             return
         self.signals.check_cancelled()
 
-    def iter_features(self, files_to_process: list[Path], paths_to_extract: list[str]) -> Iterator[_HashedFile]:
+    def iter_features(self, files_to_process: list[Path], paths_to_extract: list[str]) -> Generator[_HashedFile]:
         """Yield ``(image_path, (phash, file_hash))`` in queue order.
 
         Computes phash + file_hash in parallel across all files that need

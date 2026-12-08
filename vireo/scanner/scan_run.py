@@ -14,6 +14,8 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import sqlite3
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -33,7 +35,15 @@ from scanner.options import ScanControl, ScanHooks, ScanOptions
 from scanner.run_state import _ScanSignals, _ScanTally
 from scanner.status import _status_callback_supports_phase
 from scanner.triage import _incremental_photo_index, _IncrementalTriage
+from scanner.volume_outage import (
+    ScanVolumeOffline,
+    ShareLostInsideLease,
+    ShareProbes,
+    _VolumeOutageWait,
+    find_network_share,
+)
 from scanner.working_copies import _extract_working_copies
+from volume_reachability import is_offline_error, network_root_reachable, probe_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
@@ -270,6 +280,19 @@ class _ScanRun:
             control.cancel_check, hooks.status,
             _status_callback_supports_phase(hooks.status),
         )
+        # A remote-target import reads its files over SSH and from local
+        # copies, never through the share, so it has no outage to wait out
+        # (and probing a stale share would stall it for nothing).
+        self.outage = _VolumeOutageWait(
+            resolved.root_path, self.signals,
+            share=(
+                find_network_share(resolved.root_path)
+                if options.volume_outage_wait_secs > 0 and not options.remote_files
+                else None
+            ),
+            max_wait_secs=options.volume_outage_wait_secs,
+            probes=ShareProbes(is_offline_error, probe_root, network_root_reachable),
+        )
         self.tally = _ScanTally(
             counts,
             progress_callback=hooks.progress,
@@ -286,6 +309,7 @@ class _ScanRun:
             skip_paths=resolved.skip_paths,
             recursive=options.recursive,
             permission_error_callback=hooks.permission_error,
+            is_outage=self.outage.is_outage,
         )
         self.hasher = _FeatureHasher(
             verified_destinations=options.verified_destinations,
@@ -295,7 +319,9 @@ class _ScanRun:
         )
 
     def run(self) -> None:
-        self.discovery.discover_files()
+        # Discovery keeps no state between attempts, so an outage mid-walk
+        # restarts the walk once the share is back.
+        self.outage.call(self.discovery.discover_files, self.root_path)
         self._count_discovered()
         self._load_catalog_state()
         files_to_process = self.triage.triage_files()
@@ -364,6 +390,7 @@ class _ScanRun:
             reprocessed_row_ids=reprocessed_row_ids,
             incremental=options.incremental,
             repair_missing_metadata=options.repair_missing_metadata,
+            outage=self.outage,
         )
 
     # -- metadata ----------------------------------------------------
@@ -399,7 +426,37 @@ class _ScanRun:
         if source.remote:
             metadata_map = source.catalog_metadata(files_to_process, metadata_map)
         self.signals.check_cancelled()
+        self._reextract_after_outage(paths_to_extract, metadata_map)
         return paths_to_extract, metadata_map
+
+    def _reextract_after_outage(self, paths: list[str], metadata_map: dict[str, ExifMetadata]) -> None:
+        """Read again the files ExifTool could not reach while the share was down.
+
+        ExifTool leaves an unreadable file out of its answer rather than
+        failing the batch, so a share that drops mid-extraction shows up
+        as missing entries with the scan root gone. All re-reads share one
+        wait deadline, so a share that keeps dropping cannot hold the scan
+        past ``volume_outage_wait_secs``.
+        """
+        missing = [path for path in paths if path not in metadata_map]
+        started = time.monotonic()
+        try:
+            while missing and self.outage.root_offline():
+                self.outage.wait_for_share(Path(missing[0]), started=started)
+                metadata_map.update(extract_metadata(
+                    missing,
+                    progress_callback=self._metadata_progress,
+                    checkpoint=self.signals.check_cancelled,
+                ))
+                missing = [path for path in missing if path not in metadata_map]
+        except ScanVolumeOffline:
+            # The pre-pass may already have committed work in this scope;
+            # flag it partial so the folders do not read as fully scanned.
+            try:
+                self.folders.update_folder_status("partial", only_from_partial=False)
+            except sqlite3.Error:
+                log.exception("Failed to flag folders partial after the share stayed away")
+            raise
 
     def _metadata_progress(self, current: int, total: int) -> None:
         self.signals.emit_status(
@@ -428,6 +485,7 @@ class _ScanRun:
             extract_full_metadata=options.extract_full_metadata,
             vireo_dir=options.vireo_dir,
             thumb_cache_dir=options.thumb_cache_dir,
+            outage=self.outage,
         )
         groups = _CompanionGroups(
             self.db,
@@ -440,21 +498,7 @@ class _ScanRun:
         )
         groups.track_companion_groups(files_to_process)
         try:
-            for image_path, (phash, file_hash) in self.hasher.iter_features(
-                files_to_process, paths_to_extract,
-            ):
-                if not current_source().hash_matches(image_path, file_hash):
-                    # The card file no longer holds the bytes the NAS
-                    # holds, so its metadata would describe other bytes.
-                    # No row: the import books the landing failed.
-                    log.warning("Local copy of %s changed since it was copied; not cataloged", image_path)
-                    self.tally.skip_file("vanished")
-                    groups.mark_group_member_seen(image_path)
-                    continue
-                waiting = indexer.index_file(image_path, phash, file_hash)
-                if waiting is not None:
-                    groups.wait_for_group(waiting)
-                groups.mark_group_member_seen(image_path)
+            self._hash_and_index(files_to_process, paths_to_extract, indexer, groups)
             groups.resolve_remaining_groups()
         except BaseException:
             # broad: any interruption, cancel included, marks the folders partial and re-raises.
@@ -488,6 +532,58 @@ class _ScanRun:
             except Exception:  # broad: the scan succeeded; a stale partial flag only prompts a rescan
                 log.exception("Failed to clear partial flag after scan success")
         return indexer
+
+    def _hash_and_index(
+        self, files: list[Path], paths: list[str], indexer: _FileIndexer,
+        groups: _CompanionGroups,
+    ) -> None:
+        """Hash and catalog ``files`` in order, starting again at the file
+        an outage of the share stopped.
+
+        The loop body runs while ``iter_features`` holds the CPU lease and
+        its worker pool, so the scan never waits for the share there. A
+        share that stops answering raises ``ShareLostInsideLease``
+        instead: closing the hasher stops its workers and releases the
+        lease, the wait runs outside it (where a pause parks as usual), and
+        hashing starts again at the file that failed. Results the old
+        workers had already queued are dropped and computed again, so
+        every file that failed during one outage is retried, not only the
+        first. Outages that keep stopping the same file share one deadline.
+        """
+        source = current_source()
+        start = 0
+        lost_at: tuple[int, float] | None = None
+        while True:
+            features = self.hasher.iter_features(files[start:], paths[start:])
+            try:
+                with self.outage.inside_lease():
+                    for image_path, (phash, file_hash) in features:
+                        # A worker reports an unreadable file as a ``None``
+                        # hash instead of raising.
+                        if file_hash is None and self.outage.root_offline():
+                            raise ShareLostInsideLease(image_path, None)
+                        if not source.hash_matches(image_path, file_hash):
+                            # The card file no longer holds the bytes the NAS
+                            # holds, so its metadata would describe other bytes.
+                            # No row: the import books the landing failed.
+                            log.warning("Local copy of %s changed since it was copied; not cataloged", image_path)
+                            self.tally.skip_file("vanished")
+                            groups.mark_group_member_seen(image_path)
+                            start += 1
+                            continue
+                        waiting = indexer.index_file(image_path, phash, file_hash)
+                        if waiting is not None:
+                            groups.wait_for_group(waiting)
+                        groups.mark_group_member_seen(image_path)
+                        start += 1
+                return
+            except ShareLostInsideLease as lost:
+                features.close()
+                started = lost_at[1] if lost_at is not None and lost_at[0] == start else time.monotonic()
+                lost_at = (start, started)
+                self.outage.wait_for_share(lost.path, lost.cause, started=started)
+            finally:
+                features.close()
 
     # -- post-processing ---------------------------------------------
 

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from scanner.companions import _KnownCompanions
     from scanner.folders import _ScanFolders
     from scanner.run_state import _ScanSignals, _ScanTally
+    from scanner.volume_outage import _VolumeOutageWait
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +59,7 @@ class _IncrementalTriage:
         folders: _ScanFolders, keeper: _KnownCompanionKeeper,
         existing_by_path: dict[str, sqlite3.Row], known_companions: _KnownCompanions,
         reprocessed_row_ids: set[int], incremental: bool, repair_missing_metadata: bool,
+        outage: _VolumeOutageWait | None = None,
     ) -> None:
         self.db = db
         self.image_files = image_files
@@ -71,6 +73,8 @@ class _IncrementalTriage:
         self.reprocessed_row_ids = reprocessed_row_ids
         self.incremental = incremental
         self.repair_missing_metadata = repair_missing_metadata
+        # Waits out a dropped network share around each file's stat calls.
+        self.outage = outage
         # Companion JPEGs the incremental pre-pass found unchanged by stat,
         # as ``(image_path, owner_id)``; settled once the pre-pass knows
         # which RAW rows it is re-reading (see ``_settle_stat_unchanged_companions``).
@@ -107,18 +111,23 @@ class _IncrementalTriage:
 
     def _needs_processing(self, image_path: Path) -> bool:
         """``False`` when the pre-pass already disposed of ``image_path``."""
-        try:
-            stat = current_source().stat(image_path)
-        except OSError:
+        source = current_source()
+        if source.entry(image_path) is not None:
+            # A remote-target file: the NAS listing answers both stats and
+            # the share is never read, so there is no outage to wait out.
+            xmp_path, remote_xmp_mtime = source.sidecar(image_path)
+            stats = source.stat(image_path), remote_xmp_mtime
+        else:
+            xmp_path = image_path.with_suffix(".xmp")
+            stats = self._stat_with_sidecar(image_path, xmp_path)
+        if stats is None:
             # File deleted/renamed between discovery and this pass —
             # skip it instead of aborting the whole scan (the discovery
             # walk has the same guard for broken symlinks).
             log.info("File vanished during scan, skipping: %s", image_path)
             self.tally.skip_file("vanished")
             return False
-        # Covers both "no sidecar" and a sidecar deleted between
-        # exists() and stat() — same outcome either way.
-        xmp_path, xmp_mtime = current_source().sidecar(image_path)
+        stat, xmp_mtime = stats
 
         if self.incremental:
             full_path_str = str(image_path)
@@ -137,6 +146,37 @@ class _IncrementalTriage:
                     )
                     return False
         return True
+
+    def _stat_with_sidecar(self, image_path: Path, xmp_path: Path) -> tuple[os.stat_result, float | None] | None:
+        """The image's stat and its sidecar's mtime, or ``None`` when the
+        image cannot be read.
+
+        When the sidecar's stat waited out an outage, both are read again:
+        the image may have changed or gone while the share was away, and
+        its earlier stat would credit the old row.
+        """
+        while True:
+            outages = self.outage.outages if self.outage is not None else 0
+            try:
+                stat = self._stat(image_path, image_path)
+            except OSError:
+                return None
+            try:
+                xmp_mtime = self._stat(xmp_path, image_path).st_mtime
+            except (FileNotFoundError, NotADirectoryError):
+                # Covers both "no sidecar" and a sidecar deleted between
+                # exists() and stat() — same outcome either way.
+                xmp_mtime = None
+            if self.outage is None or self.outage.outages == outages:
+                return stat, xmp_mtime
+
+    def _stat(self, path: Path, image_path: Path) -> os.stat_result:
+        """``path``'s stat from the scan's file source, waiting out an
+        outage of the network share."""
+        source = current_source()
+        if self.outage is None:
+            return source.stat(path)
+        return self.outage.call(lambda: source.stat(path), image_path)
 
     def _settle_stat_unchanged_companions(self, files_to_process: list[Path]) -> bool:
         """Credit unchanged companions, or re-read them beside a re-read RAW.

@@ -128,6 +128,9 @@ def test_restricted_generator_survives_discovery_for_empty_leaf_status(leaves):
         "_ScanSignals": lambda *a: object(), "_ScanTally": lambda *a, **k: object(),
         "_status_callback_supports_phase": lambda _: False,
         "_Discovery": discovery, "_FeatureHasher": lambda **k: object(),
+        "_VolumeOutageWait": lambda *a, **k: SimpleNamespace(is_outage=None),
+        "find_network_share": lambda _root: None, "ShareProbes": lambda *a: object(),
+        "is_offline_error": object(), "probe_root": object(), "network_root_reachable": object(),
     }, "_ScanRun")
     subject = SimpleNamespace()
     resolved = SimpleNamespace(root_path=PurePosixPath("/invented/root"),
@@ -138,7 +141,8 @@ def test_restricted_generator_survives_discovery_for_empty_leaf_status(leaves):
     control = SimpleNamespace(cancel_check=None, pause_check=None, cancel_only_check=None)
     ns["__init__"](subject, "/invented/root", resolved, object(), {},
                    catalog_folder_path=object(), catalog_folder_aliases=object(),
-                   options=SimpleNamespace(recursive=True, verified_destinations=None), hooks=hooks, control=control)
+                   options=SimpleNamespace(recursive=True, verified_destinations=None,
+                                           volume_outage_wait_secs=0), hooks=hooks, control=control)
     assert observed == leaves
     assert tuple(subject.restrict_dirs) == tuple(leaves)
     registered, stamps, stats = [], [], []
