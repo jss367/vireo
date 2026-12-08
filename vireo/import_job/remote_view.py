@@ -1,0 +1,675 @@
+"""The NAS side of a remote-target import, read and written over SSH only.
+
+A remote-target import copies with rsync over SSH, and every other look
+at the destination goes through ``RemoteDestination`` too: listing a
+folder, hashing files, creating folders, staging a batch and publishing
+it under final names. Nothing here touches the SMB mount, so an import
+keeps working when the share is stale or unmounted.
+
+Each call runs one ``ssh`` command. The command runs a small Python
+program on the NAS (``_REMOTE_PROGRAM``) that reads its requests as JSON
+lines on stdin and answers with JSON lines on stdout, ending with an
+``{"end": true}`` line. JSON keeps any file name intact, including names
+with tabs, newlines, leading dashes or bytes that are not UTF-8
+(``surrogateescape`` on both ends). A reply without the end line is an
+error, never a short answer, so a dropped connection can never read as
+"this name is free".
+
+Failures fall in three classes because each leads somewhere else:
+
+- ``DestinationUnavailable``: the connection failed, timed out, or went
+  quiet for longer than the call's idle deadline. Retrying later can fix
+  it.
+- A per-path result (missing, not a regular file, permission denied) is
+  part of the answer, and the caller treats it as it treats the same
+  answer from a local disk.
+- ``RemoteToolError``: the NAS lacks ``python3``, rejected the login or
+  the host key, or answered something unparseable. Waiting cannot fix
+  it, so the import stops with the message.
+
+Paths: the catalog spells a remote photo as ``mount_path/<sub>/<name>``,
+the NAS as ``remote_path/<sub>/<name>``. ``nas_path`` and
+``catalog_path`` translate between the two without touching either.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import ntpath
+import os
+import posixpath
+import secrets
+import selectors
+import shlex
+import subprocess
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
+
+from import_job.copy_verify import DestReadCancelled
+from proc import no_window_kwargs
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping
+
+log = logging.getLogger(__name__)
+
+STAGE_PREFIX = ".vireo-import-"
+"""Name prefix of a batch's staging folder inside its destination folder."""
+
+STAGE_MARKER = ".vireo-stage"
+"""File inside a staging folder holding the token of the job that owns it.
+
+Scanner discovery and the new-images walk skip a folder named with
+``STAGE_PREFIX`` only when this marker is a regular file whose contents
+start with ``STAGE_MARKER_MAGIC``, so a user folder that merely shares
+the prefix stays visible.
+"""
+
+STAGE_MARKER_MAGIC = "vireo-import-stage\n"
+
+SMB_TIME_UNIT_NS = 100
+"""SMB carries file times in 100 ns units.
+
+A catalog row's ``file_mtime`` must equal what ``os.stat`` through the
+share reports later, so NAS times are truncated to this unit first.
+"""
+
+_CONNECT_ERRORS = (
+    "connection timed out", "connection refused", "connection reset",
+    "network is unreachable", "no route to host", "broken pipe",
+    "could not resolve hostname", "operation timed out",
+    "connection closed", "kex_exchange_identification",
+)
+_ACCESS_ERRORS = (
+    "permission denied (publickey", "host key verification failed",
+    "remote host identification has changed", "too many authentication failures",
+)
+
+# The program ``python3 -c`` runs on the NAS. Python 3.6 or later
+# (DSM 7 ships 3.8). One operation per call; requests are JSON lines on
+# stdin, answers JSON lines on stdout, flushed per line so the caller's
+# idle deadline restarts while a long hash makes progress.
+_REMOTE_PROGRAM = r'''
+import hashlib, json, os, stat, sys
+def dec(s):
+    return os.fsencode(s)
+def enc(b):
+    return os.fsdecode(b)
+def out(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+def err(e):
+    return {"error": type(e).__name__, "errno": getattr(e, "errno", None), "detail": str(e)}
+def kind(m):
+    if stat.S_ISREG(m): return "f"
+    if stat.S_ISDIR(m): return "d"
+    if stat.S_ISLNK(m): return "l"
+    return "o"
+def entry(name, st):
+    return {"name": name, "type": kind(st.st_mode), "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+def requests():
+    for line in sys.stdin:
+        line = line.strip()
+        if line:
+            yield json.loads(line)
+op = sys.argv[1]
+if op == "list":
+    d = dec(sys.argv[2])
+    try:
+        names = os.listdir(d)
+    except FileNotFoundError:
+        out({"missing": True})
+        names = None
+    except OSError as e:
+        out(err(e))
+        names = None
+    for n in names or ():
+        try:
+            out(entry(enc(n), os.lstat(os.path.join(d, n))))
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            r = err(e); r["name"] = enc(n); out(r)
+elif op == "stat":
+    for req in requests():
+        try:
+            r = entry(req["path"], os.lstat(dec(req["path"])))
+        except FileNotFoundError:
+            r = {"missing": True}
+        except OSError as e:
+            r = err(e)
+        r["path"] = req["path"]; out(r)
+elif op == "hash":
+    for req in requests():
+        p = dec(req["path"])
+        r = {"path": req["path"]}
+        try:
+            st = os.lstat(p)
+            if not stat.S_ISREG(st.st_mode):
+                r["type"] = kind(st.st_mode)
+            else:
+                h = hashlib.sha256()
+                with open(p, "rb") as f:
+                    while True:
+                        b = f.read(1048576)
+                        if not b: break
+                        h.update(b)
+                r.update(entry(req["path"], st)); r["sha256"] = h.hexdigest()
+        except FileNotFoundError:
+            r["missing"] = True
+        except OSError as e:
+            r.update(err(e))
+        out(r)
+elif op == "mkdir":
+    try:
+        os.makedirs(dec(sys.argv[2]), exist_ok=True)
+        out({"ok": True})
+    except OSError as e:
+        out(err(e))
+elif op == "stage":
+    d, token, magic = dec(sys.argv[2]), sys.argv[3], sys.argv[4]
+    marker = os.path.join(d, b".vireo-stage")
+    try:
+        os.mkdir(d)
+        with open(marker, "x") as f:
+            f.write(magic + token + "\n")
+        out({"stage": "created"})
+    except FileExistsError:
+        try:
+            st = os.lstat(d)
+            with open(marker) as f:
+                owned = stat.S_ISDIR(st.st_mode) and f.read() == magic + token + "\n"
+        except OSError:
+            owned = False
+        out({"stage": "reused" if owned else "foreign"})
+    except OSError as e:
+        out(err(e))
+elif op == "publish":
+    for req in requests():
+        s, t = dec(req["staged"]), dec(req["final"])
+        r = {"final": req["final"]}
+        try:
+            if not stat.S_ISREG(os.lstat(s).st_mode):
+                r["result"] = "not_regular"
+            else:
+                os.link(s, t)
+                r["result"] = "published"
+                os.unlink(s)
+        except FileExistsError:
+            r["result"] = "exists"
+        except FileNotFoundError:
+            r["result"] = "staged_missing"
+        except OSError as e:
+            r.update(err(e)); r["result"] = "error"
+        out(r)
+elif op == "unlink":
+    for req in requests():
+        try:
+            os.unlink(dec(req["path"])); r = {"ok": True}
+        except FileNotFoundError:
+            r = {"missing": True}
+        except OSError as e:
+            r = err(e)
+        r["path"] = req["path"]; out(r)
+elif op == "unstage":
+    d = dec(sys.argv[2])
+    try:
+        left = [enc(n) for n in os.listdir(d) if n != b".vireo-stage"]
+        if not left:
+            os.unlink(os.path.join(d, b".vireo-stage"))
+            os.rmdir(d)
+        out({"left": left})
+    except FileNotFoundError:
+        out({"left": []})
+    except OSError as e:
+        out(err(e))
+elif op == "cat":
+    sys.stdout.flush()
+    with open(dec(sys.argv[2]), "rb") as f:
+        while True:
+            b = f.read(1048576)
+            if not b: break
+            sys.stdout.buffer.write(b)
+    sys.stdout.buffer.flush()
+    sys.exit(0)
+else:
+    sys.stderr.write("unknown operation " + op + "\n"); sys.exit(3)
+out({"end": True})
+'''
+
+
+class DestinationUnavailable(OSError):
+    """The NAS could not be reached, or stopped answering mid-call.
+
+    Subclasses OSError so a caller with no special handling treats it like
+    an unreadable destination file: the file is never assumed absent.
+    """
+
+
+class RemoteToolError(RuntimeError):
+    """The NAS answered in a way no retry can fix.
+
+    Raised when ``python3`` is missing, the login or host key is refused,
+    or a reply cannot be parsed. The import stops with this message.
+    """
+
+
+@dataclass(frozen=True)
+class RemoteEntry:
+    """One directory entry as ``lstat`` on the NAS reports it."""
+
+    name: str
+    type: str
+    """``f`` regular file, ``d`` directory, ``l`` symlink, ``o`` anything else."""
+    size: int
+    mtime_ns: int
+
+
+@dataclass(frozen=True)
+class RemoteHash:
+    """The NAS's answer for one path of a ``hash_files`` call."""
+
+    path: str
+    sha256: str | None
+    """The digest, or None when the path is missing, not a regular file, or unreadable."""
+    size: int | None = None
+    mtime_ns: int | None = None
+    missing: bool = False
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class PublishResult:
+    """The NAS's answer for one staged file of a ``publish`` call."""
+
+    final: str
+    result: str
+    """``published``, ``exists``, ``staged_missing``, ``not_regular`` or ``error``."""
+    detail: str = ""
+
+
+def classify_ssh_failure(returncode: int, stderr: str) -> type[OSError] | type[RemoteToolError]:
+    """Which failure class an ssh exit belongs to.
+
+    ssh exits 255 when the session itself failed: a connection problem
+    is temporary, a refused key or host key is not. 127 means the remote
+    shell found no ``python3``.
+    """
+    low = stderr.lower()
+    if any(text in low for text in _ACCESS_ERRORS):
+        return RemoteToolError
+    if returncode == 127 or "python3: not found" in low or "command not found" in low:
+        return RemoteToolError
+    if returncode == 255 or any(text in low for text in _CONNECT_ERRORS):
+        return DestinationUnavailable
+    return RemoteToolError
+
+
+def smb_mtime(mtime_ns: int, unit_ns: int = SMB_TIME_UNIT_NS) -> float:
+    """The ``st_mtime`` float ``os.stat`` through the share returns for ``mtime_ns``.
+
+    Truncates to the share's time unit, then converts with the same
+    arithmetic CPython uses for ``st_mtime`` (seconds plus nanoseconds
+    times 1e-9), so a later incremental scan's exact float comparison
+    accepts the row.
+    """
+    ns = mtime_ns - (mtime_ns % unit_ns) if unit_ns > 1 else mtime_ns
+    seconds, nanos = divmod(ns, 1_000_000_000)
+    return seconds + nanos * 1e-9
+
+
+class RemoteDestination:
+    """The destination of one remote-target import, reached over SSH.
+
+    ``remote`` is the ``build_remote_move_spec`` dict without a subpath
+    folded in (host, user, port, ssh_key, ssh_bin). ``remote_root`` and
+    ``mount_root`` are the target's configured ``remote_path`` and
+    ``mount_path``: the pair every catalog path under the target maps
+    through, including twins and carried photos in sibling subpaths.
+    """
+
+    def __init__(
+        self, remote: Mapping[str, Any], *, remote_root: str, mount_root: str,
+        time_unit_ns: int = SMB_TIME_UNIT_NS, idle_timeout: float = 120.0,
+    ) -> None:
+        self._remote = dict(remote)
+        self.remote_root = posixpath.normpath(remote_root)
+        self.mount_root = os.path.normpath(mount_root) if mount_root else ""
+        self.time_unit_ns = time_unit_ns
+        self.idle_timeout = idle_timeout
+
+    # -- paths ---------------------------------------------------------
+
+    def covers(self, catalog_path: str) -> bool:
+        """True when ``catalog_path`` lies under the target's mount path (lexically)."""
+        if not self.mount_root:
+            return False
+        p = os.path.normpath(catalog_path)
+        return p == self.mount_root or p.startswith(self.mount_root.rstrip(os.sep) + os.sep)
+
+    def nas_path(self, catalog_path: str) -> str:
+        """The NAS path of a catalog path under the mount. Raises ValueError otherwise."""
+        if not self.covers(catalog_path):
+            raise ValueError(f"{catalog_path} is not under {self.mount_root}")
+        rel = os.path.relpath(os.path.normpath(catalog_path), self.mount_root)
+        if rel == ".":
+            return self.remote_root
+        parts = rel.split(os.sep)
+        if os.sep != "/":
+            parts = [p for chunk in parts for p in chunk.split(ntpath.altsep or "/")]
+        return posixpath.join(self.remote_root, *parts)
+
+    def catalog_path(self, nas_path: str) -> str:
+        """The catalog path of a NAS path under the remote root."""
+        rel = posixpath.relpath(posixpath.normpath(nas_path), self.remote_root)
+        if rel == ".":
+            return self.mount_root
+        if rel.startswith(".."):
+            raise ValueError(f"{nas_path} is not under {self.remote_root}")
+        return os.path.join(self.mount_root, *rel.split("/"))
+
+    def catalog_mtime(self, mtime_ns: int) -> float:
+        """The ``file_mtime`` a mount scan would store for a NAS ``mtime_ns``."""
+        return smb_mtime(mtime_ns, self.time_unit_ns)
+
+    # -- operations ----------------------------------------------------
+
+    def list_dir(self, folder: str) -> dict[str, RemoteEntry] | None:
+        """The immediate entries of NAS ``folder`` by exact name; None if it does not exist."""
+        records = self._call("list", [folder])
+        if records and records[0].get("missing"):
+            return None
+        entries: dict[str, RemoteEntry] = {}
+        for r in records:
+            if "error" in r and "name" not in r:
+                raise DestinationUnavailable(f"could not list {folder}: {r.get('detail')}")
+            if "name" not in r:
+                continue
+            if "error" in r:
+                # An entry that cannot be inspected still occupies its name.
+                entries[r["name"]] = RemoteEntry(r["name"], "o", 0, 0)
+                continue
+            entries[r["name"]] = RemoteEntry(r["name"], r["type"], int(r["size"]), int(r["mtime_ns"]))
+        return entries
+
+    def stat_paths(self, paths: Iterable[str]) -> dict[str, RemoteEntry | None]:
+        """``lstat`` of each NAS path; None for a missing one."""
+        paths = list(paths)
+        if not paths:
+            return {}
+        out: dict[str, RemoteEntry | None] = {}
+        for r in self._call("stat", [], [{"path": p} for p in paths]):
+            if r.get("missing"):
+                out[r["path"]] = None
+            elif "error" in r:
+                out[r["path"]] = RemoteEntry(posixpath.basename(r["path"]), "o", 0, 0)
+            else:
+                out[r["path"]] = RemoteEntry(r["name"], r["type"], int(r["size"]), int(r["mtime_ns"]))
+        self._require_all(paths, out, "stat")
+        return out
+
+    def hash_files(
+        self, paths: Iterable[str], *, stop_requested: Callable[[], bool] | None = None,
+    ) -> dict[str, RemoteHash]:
+        """sha256 of each NAS path, computed on the NAS.
+
+        Every requested path comes back with a digest or the reason it has
+        none. The idle deadline restarts whenever a digest arrives, so a
+        long healthy hash never trips it.
+        """
+        paths = list(dict.fromkeys(paths))
+        if not paths:
+            return {}
+        out: dict[str, RemoteHash] = {}
+        for r in self._call("hash", [], [{"path": p} for p in paths], stop_requested=stop_requested):
+            p = r["path"]
+            if r.get("missing"):
+                out[p] = RemoteHash(p, None, missing=True)
+            elif "error" in r:
+                out[p] = RemoteHash(p, None, error=r.get("detail") or r["error"])
+            elif "sha256" not in r:
+                out[p] = RemoteHash(p, None, error=f"not a regular file ({r.get('type')})")
+            else:
+                out[p] = RemoteHash(p, r["sha256"], size=int(r["size"]), mtime_ns=int(r["mtime_ns"]))
+        self._require_all(paths, out, "hash")
+        return out
+
+    def mkdir_p(self, folder: str) -> None:
+        """Create NAS ``folder`` and its parents. Raises OSError on a refusal."""
+        records = self._call("mkdir", [folder])
+        if not records or "error" in records[0]:
+            detail = records[0].get("detail") if records else "no answer"
+            raise OSError(f"could not create {folder} on the NAS: {detail}")
+
+    def open_stage(self, folder: str, token: str) -> str | None:
+        """Create or reopen the staging folder owned by ``token`` inside ``folder``.
+
+        Returns its NAS path, or None when something else occupies that
+        name (a user folder, a symlink, another job's stage); the caller
+        then allocates a fresh token.
+        """
+        stage = posixpath.join(folder, STAGE_PREFIX + token)
+        records = self._call("stage", [stage, token, STAGE_MARKER_MAGIC])
+        if not records or "error" in records[0]:
+            detail = records[0].get("detail") if records else "no answer"
+            raise OSError(f"could not create staging folder {stage}: {detail}")
+        return stage if records[0]["stage"] in ("created", "reused") else None
+
+    def publish(self, pairs: Iterable[tuple[str, str]]) -> dict[str, PublishResult]:
+        """Hard-link each staged file to its final name without replacing anything.
+
+        ``link(2)`` refuses an existing name of any type (file, directory,
+        symlink), so a file that appeared at the final name is never
+        replaced and no entry is created inside a directory there. The
+        staged name is removed only after its link succeeded.
+        """
+        pairs = list(pairs)
+        if not pairs:
+            return {}
+        out: dict[str, PublishResult] = {}
+        for r in self._call("publish", [], [{"staged": s, "final": f} for s, f in pairs]):
+            out[r["final"]] = PublishResult(r["final"], r["result"], r.get("detail") or "")
+        self._require_all([f for _s, f in pairs], out, "publish")
+        return out
+
+    def unlink(self, paths: Iterable[str]) -> None:
+        """Remove NAS files (staged copies only). Missing files are fine."""
+        paths = list(paths)
+        if paths:
+            self._call("unlink", [], [{"path": p} for p in paths])
+
+    def close_stage(self, stage: str) -> list[str]:
+        """Remove ``stage`` if it holds nothing but its marker; return what it still holds."""
+        records = self._call("unstage", [stage])
+        if not records or "error" in records[0]:
+            detail = records[0].get("detail") if records else "no answer"
+            raise OSError(f"could not inspect staging folder {stage}: {detail}")
+        return list(records[0]["left"])
+
+    def fetch(self, nas_path: str, local_path: str) -> None:
+        """Copy one NAS file to ``local_path`` (a private temporary file)."""
+        argv = self._argv("cat", [nas_path])
+        with open(local_path, "wb") as out:
+            try:
+                proc = subprocess.run(argv, stdout=out, stderr=subprocess.PIPE,
+                                      timeout=max(self.idle_timeout, 600), check=False,
+                                      **no_window_kwargs())
+            except subprocess.TimeoutExpired as exc:
+                raise DestinationUnavailable(f"fetching {nas_path} timed out") from exc
+            except OSError as exc:
+                raise DestinationUnavailable(f"could not run ssh: {exc}") from exc
+        if proc.returncode != 0:
+            stderr = proc.stderr.decode("utf-8", "replace")
+            if proc.returncode == 1 and "FileNotFoundError" in stderr:
+                raise FileNotFoundError(f"{nas_path} is not on the NAS")
+            raise classify_ssh_failure(proc.returncode, stderr)(
+                f"could not fetch {nas_path}: {stderr.strip()[-300:]}")
+
+    def self_test(self) -> None:
+        """Prove the NAS can do what an import asks before the first copy.
+
+        Creates an awkward file name in a private folder under the
+        remote root, lists and hashes it, checks that ``publish`` refuses
+        an existing file, a directory and a symlink to a directory, and
+        removes everything. Raises ``RemoteToolError`` when an answer is
+        wrong and ``DestinationUnavailable`` when the NAS cannot be
+        reached.
+        """
+        token = "selftest-" + secrets.token_hex(6)
+        stage = self.open_stage(self.remote_root, token)
+        if stage is None:
+            raise RemoteToolError(f"could not create a test folder in {self.remote_root}")
+        try:
+            self._self_test_body(stage, posixpath.join(stage, "-a b\tcé.txt"))
+        finally:
+            self._remove_tree_quietly(stage)
+
+    # -- internals -----------------------------------------------------
+
+    def _self_test_body(self, stage: str, path: str) -> None:
+        """Run the self-test's checks inside the private ``stage`` folder."""
+        cmd = (f"printf vireo > {shlex.quote(path)} && mkdir {shlex.quote(stage + '/dir')}"
+               f" && ln -s dir {shlex.quote(stage + '/link')}"
+               f" && printf x > {shlex.quote(stage + '/file')}"
+               f" && printf y > {shlex.quote(stage + '/staged')}")
+        self._shell(cmd)
+        listing = self.list_dir(stage) or {}
+        if posixpath.basename(path) not in listing:
+            raise RemoteToolError("the NAS listing lost a file name with spaces, tabs or accents")
+        if self.hash_files([path])[path].sha256 != hashlib.sha256(b"vireo").hexdigest():
+            raise RemoteToolError("the NAS computed a wrong sha256 for a test file")
+        staged = posixpath.join(stage, "staged")
+        results = self.publish([(staged, posixpath.join(stage, n)) for n in ("file", "dir", "link")])
+        if any(r.result != "exists" for r in results.values()):
+            raise RemoteToolError("publishing on the NAS replaced or linked into an existing name")
+        after = self.list_dir(stage) or {}
+        if "staged" not in after or after["dir"].type != "d":
+            raise RemoteToolError("publishing on the NAS changed a refused staged file or directory")
+
+    def _remove_tree_quietly(self, stage: str) -> None:
+        """Best-effort removal of the self-test folder; a failure is only logged."""
+        try:
+            self._shell(f"rm -rf -- {shlex.quote(stage)}")
+        except (OSError, RemoteToolError):
+            log.warning("Could not remove the NAS self-test folder %s", stage, exc_info=True)
+
+    def _shell(self, command: str) -> None:
+        """Run a plain shell command on the NAS (self-test setup only)."""
+        argv = self._ssh_prefix() + [command]
+        try:
+            proc = subprocess.run(argv, capture_output=True, text=True, timeout=60,
+                                  check=False, **no_window_kwargs())
+        except subprocess.TimeoutExpired as exc:
+            raise DestinationUnavailable("the NAS did not answer within 60 s") from exc
+        except OSError as exc:
+            raise DestinationUnavailable(f"could not run ssh: {exc}") from exc
+        if proc.returncode != 0:
+            raise classify_ssh_failure(proc.returncode, proc.stderr)(proc.stderr.strip()[-300:])
+
+    def _ssh_prefix(self) -> list[str]:
+        """``ssh <options> user@host``, from the same helpers rsync's ``-e`` uses."""
+        from move import remote as move_remote
+        remote = self._remote
+        return ([move_remote._ssh_command(remote)] + move_remote.ssh_base_args(remote)
+                + [move_remote._ssh_target(remote)])
+
+    def _argv(self, op: str, args: list[str]) -> list[str]:
+        """The ssh argv that runs ``_REMOTE_PROGRAM`` for ``op``."""
+        remote_cmd = shlex.join(["python3", "-c", _REMOTE_PROGRAM, op, *args])
+        return self._ssh_prefix() + [remote_cmd]
+
+    def _call(
+        self, op: str, args: list[str], requests: list[dict[str, str]] | None = None, *,
+        stop_requested: Callable[[], bool] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Run one operation and return its answer lines (without the end line)."""
+        payload = "".join(json.dumps(r) + "\n" for r in requests or ())
+        lines, returncode, stderr = self._run(self._argv(op, args), payload, stop_requested)
+        if returncode != 0:
+            raise classify_ssh_failure(returncode, stderr)(
+                f"NAS {op} failed (exit {returncode}): {stderr.strip()[-300:]}")
+        records: list[dict[str, Any]] = []
+        for line in lines:
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise RemoteToolError(f"unreadable answer from the NAS ({op}): {line[:200]!r}") from exc
+        if not records or records[-1] != {"end": True}:
+            raise DestinationUnavailable(f"the NAS answer to {op} was cut off")
+        return records[:-1]
+
+    def _run(
+        self, argv: list[str], payload: str, stop_requested: Callable[[], bool] | None,
+    ) -> tuple[list[str], int, str]:
+        """Run ``argv``, feed ``payload``, and collect stdout lines under the idle deadline."""
+        try:
+            proc = cast(
+                "subprocess.Popen[bytes]",
+                subprocess.Popen(
+                    argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    **no_window_kwargs()),
+            )
+        except OSError as exc:
+            raise DestinationUnavailable(f"could not run ssh: {exc}") from exc
+        try:
+            return self._pump(proc, payload, stop_requested)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+    def _pump(
+        self, proc: subprocess.Popen[bytes], payload: str,
+        stop_requested: Callable[[], bool] | None,
+    ) -> tuple[list[str], int, str]:
+        """Write the requests and read the answer until EOF, a stop, or the idle deadline."""
+        assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+        try:
+            proc.stdin.write(payload.encode("utf-8", "surrogateescape"))
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        sel = selectors.DefaultSelector()
+        sel.register(proc.stdout, selectors.EVENT_READ, "out")
+        sel.register(proc.stderr, selectors.EVENT_READ, "err")
+        out_buf, err_buf = bytearray(), bytearray()
+        last = time.monotonic()
+        open_streams = 2
+        while open_streams:
+            if stop_requested is not None and stop_requested():
+                raise DestReadCancelled("stopped while waiting for the NAS")
+            if time.monotonic() - last > self.idle_timeout:
+                raise DestinationUnavailable(
+                    f"the NAS did not answer for {int(self.idle_timeout)} s")
+            for key, _mask in sel.select(timeout=0.5):
+                chunk = os.read(key.fileobj.fileno(), 65536)  # type: ignore[union-attr]
+                if not chunk:
+                    sel.unregister(key.fileobj)
+                    open_streams -= 1
+                    continue
+                (out_buf if key.data == "out" else err_buf).extend(chunk)
+                if key.data == "out":
+                    last = time.monotonic()
+        sel.close()
+        returncode = proc.wait()
+        text = out_buf.decode("utf-8", "surrogateescape")
+        return [ln for ln in text.split("\n") if ln.strip()], returncode, err_buf.decode("utf-8", "replace")
+
+    @staticmethod
+    def _require_all(requested: Iterable[str], answered: Mapping[str, object], op: str) -> None:
+        """A reply that skipped a requested path is cut off, never "absent"."""
+        missing = [p for p in requested if p not in answered]
+        if missing:
+            raise DestinationUnavailable(
+                f"the NAS answer to {op} left out {len(missing)} of the requested paths")
+
+
+def new_stage_token() -> str:
+    """A fresh opaque identifier for a staging folder."""
+    return secrets.token_hex(8)
