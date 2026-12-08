@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from image_loader import RAW_EXTENSIONS
 from scanner.companions import _companion_stat_unchanged
+from scanner.file_source import current_source
 from scanner.hashing import EMPTY_FILE_SHA256
 from scanner.keywords import UNREADABLE_SIDECAR_REASON, _import_keywords_for_photo
 from services import duplicate_resolution
@@ -107,7 +108,7 @@ class _IncrementalTriage:
     def _needs_processing(self, image_path: Path) -> bool:
         """``False`` when the pre-pass already disposed of ``image_path``."""
         try:
-            stat = image_path.stat()
+            stat = current_source().stat(image_path)
         except OSError:
             # File deleted/renamed between discovery and this pass —
             # skip it instead of aborting the whole scan (the discovery
@@ -115,13 +116,9 @@ class _IncrementalTriage:
             log.info("File vanished during scan, skipping: %s", image_path)
             self.tally.skip_file("vanished")
             return False
-        xmp_path = image_path.with_suffix(".xmp")
-        try:
-            xmp_mtime = xmp_path.stat().st_mtime
-        except (FileNotFoundError, NotADirectoryError):
-            # Covers both "no sidecar" and a sidecar deleted between
-            # exists() and stat() — same outcome either way.
-            xmp_mtime = None
+        # Covers both "no sidecar" and a sidecar deleted between
+        # exists() and stat() — same outcome either way.
+        xmp_path, xmp_mtime = current_source().sidecar(image_path)
 
         if self.incremental:
             full_path_str = str(image_path)
