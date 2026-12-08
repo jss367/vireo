@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import os
 import posixpath
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -167,6 +168,11 @@ class StagedTransfer:
     mount_identities: Mapping[str, Any] | None = None
     """Those mounts' identities, as ``import_staging`` records them.
     Any: JSON round-trips turn the identity tuples into lists."""
+
+    archive_target: Mapping[str, Any] | None = None
+    """The move target the import snapshotted (``plan_staged_import``).
+    When the move does not finish, the photos left in staging are offered in
+    Send to NAS with this target. Any: its keys vary by transport."""
 
 
 class FolderMoves:
@@ -316,13 +322,22 @@ class FolderMoves:
         staging = staging or StagedTransfer()
 
         def work(job: JobDict) -> JsonDict:
+            finished = False
             try:
-                return self._run_move_job(
-                    runner, job, workspace_id, request, chain, staging,
-                )
-            except JobNotStarted:
-                return {"ok": False, "moved": 0, "errors": [],
-                        "summary": "Cancelled before transfer started"}
+                try:
+                    result = self._run_move_job(
+                        runner, job, workspace_id, request, chain, staging,
+                    )
+                except JobNotStarted:
+                    result = {"ok": False, "moved": 0, "errors": [],
+                              "summary": "Cancelled before transfer started"}
+                finished = True
+            finally:
+                if not finished:
+                    # The move raised; its photos are still in staging.
+                    self._retain_unsent_staging(
+                        workspace_id, staging, "The automatic move to NAS stopped with an error.")
+            return self._offer_unsent_staging(workspace_id, staging, result)
 
         job_config = _move_job_config(request)
         managed_staging_root = staging.managed_staging_root
@@ -341,7 +356,8 @@ class FolderMoves:
                 })
 
             if not runner.wait_for_workspace_transfer(job["id"], on_blocked=report_blockers):
-                return {"ok": False, "moved": 0, "errors": [], "summary": "Cancelled before transfer started"}
+                return self._offer_unsent_staging(workspace_id, staging, {
+                    "ok": False, "moved": 0, "errors": [], "summary": "Cancelled before transfer started"})
             return work(job)
 
         # The two trees a move touches. A staged transfer reserves them once
@@ -444,6 +460,8 @@ class FolderMoves:
         _record_move_outcome(result)
         if result.get("ok") and managed_staging_root:
             _remove_empty_staging_parents(request.source_path, managed_staging_root)
+            from pending_archives import complete_if_sent
+            complete_if_sent(thread_db, managed_staging_root)
         # A partial move already rewrote the catalog for the photos that
         # moved, so cached missing-original entries are stale either way.
         if result.get("ok") or result.get("moved"):
@@ -455,6 +473,47 @@ class FolderMoves:
                     "after move-folder job",
                 )
         return result
+
+    def _offer_unsent_staging(
+        self, workspace_id: int | None, staging: StagedTransfer, result: JsonDict,
+    ) -> JsonDict:
+        """Point a chained move that did not finish at Send to NAS.
+
+        A move out of import staging that ends without ``ok`` leaves photos
+        that exist only on this computer (and perhaps the card). They are
+        recorded as a pending NAS transfer, and the result says so.
+        """
+        if result.get("ok") or result.get("needs_merge"):
+            return result
+        summary = str(result.get("summary") or "; ".join(result.get("errors") or [])
+                      or "Move failed").rstrip(". ")
+        archive_id = self._retain_unsent_staging(
+            workspace_id, staging, f"The automatic move to NAS did not finish: {summary}.")
+        if archive_id:
+            result["pending_archive_id"] = archive_id
+            result["summary"] = (
+                f"{summary}. The photos are still on this computer; use Send to NAS to move them."
+            )
+        return result
+
+    def _retain_unsent_staging(
+        self, workspace_id: int | None, staging: StagedTransfer, reason: str,
+    ) -> str | None:
+        """Record a staged move's leftovers as a pending NAS transfer; return its id."""
+        if not staging.managed_staging_root or staging.archive_target is None or workspace_id is None:
+            return None
+        from pending_archives import retain_unsent_staging
+
+        target = dict(staging.archive_target)
+        try:
+            with Database(self._db_path) as db:
+                db.set_active_workspace(workspace_id)
+                return retain_unsent_staging(db, target, reason)
+        except (OSError, sqlite3.Error, KeyError):
+            # The move's own result still reports the failure; only the
+            # banner entry is missing.
+            log.exception("Could not offer %s in Send to NAS", staging.managed_staging_root)
+            return None
 
     def enqueue_job(
         self, thread_db: Database, runner: JobRunner,
@@ -510,6 +569,7 @@ class FolderMoves:
                     managed_staging_root=target.get("managed_staging_root"),
                     mount_baseline=target.get("mount_baseline"),
                     mount_identities=target.get("mount_identities"),
+                    archive_target=target,
                 ),
             )
         return self.start_job(
@@ -521,6 +581,7 @@ class FolderMoves:
             chain=chain,
             staging=StagedTransfer(
                 managed_staging_root=target.get("managed_staging_root"),
+                archive_target=target,
             ),
         )
 
