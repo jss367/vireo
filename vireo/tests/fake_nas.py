@@ -5,7 +5,8 @@ remote command locally with ``sh -c``, so ``RemoteDestination`` runs its
 real NAS program against a local directory standing in for the NAS.
 ``FAKE_SSH_MODE`` makes it fail the way a real ssh does: ``down`` (a
 connection timeout, exit 255), ``denied`` (a refused key) or
-``truncate`` (an answer cut off before its end line).
+``truncate`` (an answer cut off before its end line) or ``hang`` (a NAS
+that never answers).
 """
 
 import stat
@@ -24,6 +25,10 @@ if mode == "down":
 if mode == "denied":
     sys.stderr.write("me@nas: Permission denied (publickey).\\n")
     sys.exit(255)
+if mode == "hang":
+    import time
+    time.sleep(600)
+    sys.exit(0)
 if mode == "truncate":
     import subprocess
     out = subprocess.run(["sh", "-c", " ".join(a[1:])], capture_output=True, stdin=sys.stdin).stdout

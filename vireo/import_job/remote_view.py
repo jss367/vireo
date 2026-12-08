@@ -42,13 +42,13 @@ import ntpath
 import os
 import posixpath
 import secrets
-import selectors
 import shlex
 import stat
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import IO, TYPE_CHECKING, Any, cast
 
 from image_loader import IMPORT_STAGE_MAGIC, IMPORT_STAGE_MARKER, IMPORT_STAGE_PREFIX
 from import_job.copy_verify import DestReadCancelled
@@ -635,35 +635,59 @@ class RemoteDestination:
         self, proc: subprocess.Popen[bytes], payload: str,
         stop_requested: Callable[[], bool] | None,
     ) -> tuple[list[str], int, str]:
-        """Write the requests and read the answer until EOF, a stop, or the idle deadline."""
+        """Write the requests and read the answer until EOF, a stop, or the idle deadline.
+
+        The pipes are read on threads, not with ``selectors``: on Windows
+        ``select()`` takes only sockets, never subprocess pipes.
+        """
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
+        out_buf, err_buf = bytearray(), bytearray()
+        last = [time.monotonic()]
+
+        def read(stream: IO[bytes], buf: bytearray, is_out: bool) -> None:
+            fd = stream.fileno()
+            while True:
+                try:
+                    chunk = os.read(fd, 65536)
+                except (OSError, ValueError):
+                    return
+                if not chunk:
+                    return
+                buf.extend(chunk)
+                if is_out:
+                    last[0] = time.monotonic()
+
+        readers = [
+            threading.Thread(target=read, args=(proc.stdout, out_buf, True), daemon=True),
+            threading.Thread(target=read, args=(proc.stderr, err_buf, False), daemon=True),
+        ]
+        for reader in readers:
+            reader.start()
         try:
             proc.stdin.write(payload.encode("utf-8", "surrogateescape"))
             proc.stdin.close()
-        except BrokenPipeError:
+        except OSError:  # BrokenPipeError, or EINVAL on Windows when ssh already exited
             pass
-        sel = selectors.DefaultSelector()
-        sel.register(proc.stdout, selectors.EVENT_READ, "out")
-        sel.register(proc.stderr, selectors.EVENT_READ, "err")
-        out_buf, err_buf = bytearray(), bytearray()
-        last = time.monotonic()
-        open_streams = 2
-        while open_streams:
-            if stop_requested is not None and stop_requested():
-                raise DestReadCancelled("stopped while waiting for the NAS")
-            if time.monotonic() - last > self.idle_timeout:
-                raise DestinationUnavailable(
-                    f"the NAS did not answer for {int(self.idle_timeout)} s")
-            for key, _mask in sel.select(timeout=0.5):
-                chunk = os.read(key.fileobj.fileno(), 65536)  # type: ignore[union-attr]
-                if not chunk:
-                    sel.unregister(key.fileobj)
-                    open_streams -= 1
-                    continue
-                (out_buf if key.data == "out" else err_buf).extend(chunk)
-                if key.data == "out":
-                    last = time.monotonic()
-        sel.close()
+        try:
+            while any(reader.is_alive() for reader in readers):
+                if stop_requested is not None and stop_requested():
+                    raise DestReadCancelled("stopped while waiting for the NAS")
+                if time.monotonic() - last[0] > self.idle_timeout:
+                    raise DestinationUnavailable(
+                        f"the NAS did not answer for {int(self.idle_timeout)} s")
+                for reader in readers:
+                    if reader.is_alive():
+                        reader.join(timeout=0.5)
+                        break
+        except BaseException:
+            # Kill ssh so the readers see EOF and finish before the caller
+            # closes the pipes under them.
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            for reader in readers:
+                reader.join(timeout=1)
+            raise
         returncode = proc.wait()
         text = out_buf.decode("utf-8", "surrogateescape")
         return [ln for ln in text.split("\n") if ln.strip()], returncode, err_buf.decode("utf-8", "replace")
@@ -687,7 +711,7 @@ def _connection_reuse_args() -> list[str]:
     named by ssh's hash of the connection: a Unix socket path must stay
     under about 100 bytes, which macOS's per-user temporary folder exceeds.
     """
-    if not os.path.isdir("/tmp"):
+    if os.name == "nt" or not hasattr(os, "getuid") or not os.path.isdir("/tmp"):
         return []
     folder = f"/tmp/vireo-ssh-{os.getuid()}"
     with contextlib.suppress(FileExistsError, OSError):

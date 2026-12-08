@@ -8,9 +8,11 @@ program against a local directory standing in for the NAS.
 import hashlib
 import os
 import sys
+import time
 
 import pytest
 from fake_nas import write_fake_ssh
+from import_job.copy_verify import DestReadCancelled
 from import_job.remote_view import (
     STAGE_MARKER,
     STAGE_MARKER_MAGIC,
@@ -154,6 +156,43 @@ def test_cut_off_answer_is_never_read_as_absent(nas, monkeypatch):
         view.list_dir(str(root))
     with pytest.raises(DestinationUnavailable):
         view.hash_files([str(root / "a.NEF")])
+
+
+def test_pipes_are_read_without_selectors(nas, monkeypatch):
+    # On Windows ``select()`` rejects subprocess pipes (WinError 10038).
+    import selectors
+
+    class SocketsOnly:
+        def __init__(self, *a, **k):
+            pass
+
+        def register(self, *a, **k):
+            raise OSError(10038, "An operation was attempted on something that is not a socket")
+
+    monkeypatch.setattr(selectors, "DefaultSelector", SocketsOnly)
+    view, root = nas
+    (root / "a.NEF").write_bytes(b"abc")
+    assert set(view.list_dir(str(root))) == {"a.NEF"}
+    view.self_test()
+
+
+def test_silent_nas_times_out_and_is_killed(nas, monkeypatch):
+    view, root = nas
+    view.idle_timeout = 1
+    monkeypatch.setenv("FAKE_SSH_MODE", "hang")
+    start = time.monotonic()
+    with pytest.raises(DestinationUnavailable, match="did not answer"):
+        view.list_dir(str(root))
+    assert time.monotonic() - start < 30
+
+
+def test_stop_ends_a_waiting_call(nas, monkeypatch):
+    view, root = nas
+    monkeypatch.setenv("FAKE_SSH_MODE", "hang")
+    start = time.monotonic()
+    with pytest.raises(DestReadCancelled):
+        view._call("list", [str(root)], stop_requested=lambda: time.monotonic() - start > 0.5)
+    assert time.monotonic() - start < 30
 
 
 def test_catalog_and_nas_paths_map_through_the_configured_roots(nas, tmp_path):
