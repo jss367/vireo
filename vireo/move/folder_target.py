@@ -2,6 +2,7 @@
 
 import os
 import posixpath
+import time
 
 from .paths import (
     _destination_overlaps_source,
@@ -12,6 +13,12 @@ from .paths import (
 )
 from .remote import _remote_dir_exists, rsync_dest_spec
 from .verify import _find_content_conflict, _find_remote_content_conflict
+
+# Seconds to wait before each repeat of an SSH destination probe that could
+# not run. A NAS reached through a slow tunnel drops single SSH sessions now
+# and then; one dropped probe should not fail a move that waited an hour for
+# its turn. Three tries over about 20 seconds, plus up to 30 seconds each.
+PROBE_RETRY_DELAYS = (5, 15)
 
 
 class _FolderMoveTarget:
@@ -257,21 +264,41 @@ class _FolderMoveTarget:
                 self.catalog_path, ancestor["path"])
         return None
 
+    def _probe_remote_destination(self):
+        """``_remote_dir_exists`` for the transfer destination, retried.
+
+        Only an inconclusive probe (None) is repeated: True and False are
+        answers. A cancel or pause requested between tries is honored at the
+        job's checkpoint before the next probe.
+        """
+        probe = _remote_dir_exists(self.remote, self.transfer_dest)
+        for delay in PROBE_RETRY_DELAYS:
+            if probe is not None:
+                break
+            time.sleep(delay)
+            if self.control:
+                self.control.checkpoint()
+            probe = _remote_dir_exists(self.remote, self.transfer_dest)
+        return probe
+
     def probe_destination(self):
         remote = self.remote
         transfer_dest = self.transfer_dest
         if remote:
-            probe = _remote_dir_exists(remote, transfer_dest)
+            probe = self._probe_remote_destination()
             if probe is None:
                 # Refuse rather than proceed as a fresh transfer: a transient SSH
                 # failure on a real existing destination would otherwise omit
                 # --ignore-existing and let rsync overwrite same-name files before
                 # the post-transfer --checksum verify could preserve the originals.
+                tries = len(PROBE_RETRY_DELAYS) + 1
                 return {"moved": 0, "errors": [
-                    f"Couldn't probe remote destination via SSH: "
+                    f"Couldn't probe remote destination via SSH "
+                    f"({tries} tries): "
                     f"{rsync_dest_spec(remote, transfer_dest)}. "
                     f"Refusing the move so a transient SSH error isn't confused "
-                    f"with an absent destination."
+                    f"with an absent destination. Nothing was copied or removed; "
+                    f"check the connection to the NAS and run the move again."
                 ]}
             self.dest_exists = probe
         else:

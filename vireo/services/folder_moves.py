@@ -333,7 +333,14 @@ class FolderMoves:
                 "current": 0, "total": 0, "current_file": "",
                 "phase": "Waiting for workspace jobs to finish before sending to NAS",
             })
-            if not runner.wait_for_workspace_transfer(job["id"]):
+
+            def report_blockers(blockers: str) -> None:
+                runner.push_event(job["id"], "progress", {
+                    "current": 0, "total": 0, "current_file": "",
+                    "phase": f"Waiting for {blockers} to finish before sending to NAS",
+                })
+
+            if not runner.wait_for_workspace_transfer(job["id"], on_blocked=report_blockers):
                 return {"ok": False, "moved": 0, "errors": [], "summary": "Cancelled before transfer started"}
             return work(job)
 

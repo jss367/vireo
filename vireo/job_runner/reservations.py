@@ -47,13 +47,17 @@ def format_duration(seconds):
     return f"{hours} h {minutes} min" if minutes else f"{hours} h"
 
 
-def describe_job(job):
-    """Name a job for a busy message, e.g. "the export job (running for 4 min)"."""
+def describe_job(job, *, elapsed=True):
+    """Name a job for a busy message, e.g. "the export job (running for 4 min)".
+
+    With ``elapsed=False`` a running job is only "(running)", for text that
+    is published once and must not go stale.
+    """
     kind = str(job.get("type") or "unknown").replace("-", " ").replace("_", " ")
     kind = " ".join("NAS" if word.lower() == "nas" else word for word in kind.split())
     status = job.get("status") or "running"
     started = job.get("_start_time")
-    if status == "running" and isinstance(started, (int, float)):
+    if elapsed and status == "running" and isinstance(started, (int, float)):
         status = f"running for {format_duration(time.time() - started)}"
     return f"the {kind} job ({status})"
 
@@ -161,48 +165,85 @@ class WorkspaceReservations:
                 log.warning("Workspace %s reservation for %s was held for %s",
                             workspace_id, holder["label"], format_duration(held))
 
-    def wait_for_workspace_transfer(self, job_id):
+    def wait_for_workspace_transfer(self, job_id, on_blocked=None):
         """Reserve an automatic transfer batch after its producing jobs finish.
 
         All batch members register while their parent is still live. The first
         move claims every live sibling, so the reservation survives between
         serialized moves. Other waiting batches do not deadlock each other;
         registration order chooses the next batch once existing work drains.
+
+        While the transfer waits, ``job["waiting_on"]`` lists the jobs it waits
+        for and ``on_blocked(phrase)`` is called, under the runner lock, each
+        time the phrase naming them changes ("the scan job (running)"), so the
+        user sees what holds the transfer back.
         """
         with self._pause_condition:
-            while True:
-                job = self._jobs[job_id]
-                if job_id in self._control.cancelled or self._workers.shutting_down:
-                    return False
-                # No filesystem work or reservation is held yet. Publish a
-                # genuine pause even while waiting for the producing jobs.
-                if self._control.wait_if_paused(job_id, publish_paused=True):
-                    return False
-                workspace_id = job["workspace_id"]
-                batch = job.get("workspace_transfer_batch")
-                if not batch:
-                    raise ValueError("Automatic transfer batch is required")
-                live = [j for j in self._jobs.values()
-                        if j.get("workspace_id") == workspace_id
-                        and j.get("status") in ("running", "queued", "pausing", "paused")
-                        and j.get("blocks_local_transitions", True)]
-                first_batch = next((j.get("workspace_transfer_batch") for j in live
-                                    if j.get("workspace_transfer_batch") and j.get("exclusive_workspace")), None)
-                if first_batch is None:
+            job = self._jobs[job_id]
+            last_phrase = None
+            try:
+                while True:
+                    if job_id in self._control.cancelled or self._workers.shutting_down:
+                        return False
+                    # No filesystem work or reservation is held yet. Publish a
+                    # genuine pause even while waiting for the producing jobs.
+                    if self._control.wait_if_paused(job_id, publish_paused=True):
+                        return False
+                    workspace_id = job["workspace_id"]
+                    batch = job.get("workspace_transfer_batch")
+                    if not batch:
+                        raise ValueError("Automatic transfer batch is required")
+                    live = [j for j in self._jobs.values()
+                            if j.get("workspace_id") == workspace_id
+                            and j.get("status") in ("running", "queued", "pausing", "paused")
+                            and j.get("blocks_local_transitions", True)]
                     first_batch = next((j.get("workspace_transfer_batch") for j in live
-                                        if j.get("workspace_transfer_batch")), None)
-                busy = any(j.get("workspace_transfer_batch") != batch
-                           and (not j.get("workspace_transfer_batch") or j.get("exclusive_workspace"))
-                           for j in live)
-                if (not busy and first_batch == batch
-                        and not self._queue.admissions.get(workspace_id)
-                        and not self.mutations.get(workspace_id)
-                        and not any(c.get("workspace_id") == workspace_id for c in self._queue.queued.values())):
-                    for sibling in live:
-                        if sibling.get("workspace_transfer_batch") == batch:
-                            sibling["exclusive_workspace"] = True
-                    return True
-                self._pause_condition.wait(timeout=0.1)
+                                        if j.get("workspace_transfer_batch") and j.get("exclusive_workspace")), None)
+                    if first_batch is None:
+                        first_batch = next((j.get("workspace_transfer_batch") for j in live
+                                            if j.get("workspace_transfer_batch")), None)
+                    blocking = [j for j in live
+                                if j.get("workspace_transfer_batch") != batch
+                                and (not j.get("workspace_transfer_batch") or j.get("exclusive_workspace"))]
+                    if (not blocking and first_batch == batch
+                            and not self._queue.admissions.get(workspace_id)
+                            and not self.mutations.get(workspace_id)
+                            and not any(c.get("workspace_id") == workspace_id for c in self._queue.queued.values())):
+                        for sibling in live:
+                            if sibling.get("workspace_transfer_batch") == batch:
+                                sibling["exclusive_workspace"] = True
+                        return True
+                    if first_batch != batch:
+                        # An earlier transfer batch goes first, even before
+                        # it holds the workspace.
+                        blocking += [j for j in live if j.get("workspace_transfer_batch") == first_batch
+                                     and j not in blocking]
+                    phrase = self._transfer_blockers_locked(workspace_id, blocking)
+                    if phrase != last_phrase:
+                        last_phrase = phrase
+                        job["waiting_on"] = [{"id": j.get("id"), "type": j.get("type"), "status": j.get("status")}
+                                             for j in blocking]
+                        if on_blocked is not None:
+                            on_blocked(phrase)
+                    self._pause_condition.wait(timeout=0.1)
+            finally:
+                job.pop("waiting_on", None)
+
+    def _transfer_blockers_locked(self, workspace_id, jobs):
+        """Name what a waiting transfer waits for, as one phrase.
+
+        Lists each blocking job, each synchronous request holding the
+        workspace, and the pipelines queued or being queued for it. It names
+        no durations, so it changes only when the blockers do.
+        """
+        parts = [describe_job(j, elapsed=False) for j in jobs]
+        parts += [h["label"] for h in self.mutations.get(workspace_id, [])]
+        queued = sum(1 for c in self._queue.queued.values() if c.get("workspace_id") == workspace_id)
+        if queued:
+            parts.append("a queued pipeline" if queued == 1 else f"{queued} queued pipelines")
+        if self._queue.admissions.get(workspace_id):
+            parts.append("a pipeline being added to the queue")
+        return _join_blockers(parts) or "other work in this workspace"
 
     def check_admission_locked(self, workspace_id, blocking=True, exclusive=False,
                                paths=None, defer_transfer_check=False, mutation_label=None):
