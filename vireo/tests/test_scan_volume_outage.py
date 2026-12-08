@@ -525,6 +525,7 @@ def test_a_share_that_came_back_somewhere_else_fails_the_wait_at_once(tmp_path, 
     assert clock.now == 1000.0
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX mount points; only macOS mount tables are read")
 def test_share_answers_reads_the_mount_table_after_the_file_checks(tmp_path, monkeypatch):
     calls = []
     rows = [{"source": SHARE.source, "mount_point": SHARE.mount_point, "fs_type": "smbfs"}]
