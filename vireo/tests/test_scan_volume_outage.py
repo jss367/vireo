@@ -318,23 +318,34 @@ def test_scan_rehashes_a_file_the_outage_hid_from_the_hasher(tmp_path, monkeypat
         scan_run, "extract_metadata", lambda paths, **_kwargs: {p: {"File": {}} for p in paths},
     )
     real_features = features._compute_file_features
-    monkeypatch.setattr(
-        features, "_compute_file_features",
-        lambda path, verified=None: (
-            (None, None) if path.endswith("b.jpg") else real_features(path, verified)
-        ),
-    )
-    offline = iter([True])
-    monkeypatch.setattr(
-        _VolumeOutageWait, "root_offline", lambda self: next(offline, False),
-    )
+    hidden = []
+
+    def flaky_features(path, verified=None):
+        if path.endswith("b.jpg") and not hidden:
+            hidden.append(path)
+            return None, None
+        return real_features(path, verified)
+
+    monkeypatch.setattr(features, "_compute_file_features", flaky_features)
+    _share_answers_after_one_miss(monkeypatch, on_share)
     db = Database(str(tmp_path / "test.db"))
     scan(str(root), db)
     stored = db.conn.execute(
         "SELECT file_hash FROM photos WHERE filename = 'b.jpg'",
     ).fetchone()["file_hash"]
     assert stored == hashlib.sha256((root / "b.jpg").read_bytes()).hexdigest()
-    assert on_share == [root]
+    # One check finds the share hung, the next finds it back.
+    assert on_share == [root, root]
+
+
+def _share_answers_after_one_miss(monkeypatch, checks):
+    """The share is hung for one check, then answers; ``isdir`` stays True
+    throughout, as it does from cached attributes on a hung SMB mount."""
+    answers = iter([False])
+    monkeypatch.setattr(
+        volume_outage, "share_answers",
+        lambda share, root, _probe: checks.append(root) or next(answers, True),
+    )
 
 
 def test_scan_rereads_metadata_exiftool_missed_during_an_outage(tmp_path, monkeypatch, on_share):
@@ -352,13 +363,10 @@ def test_scan_rereads_metadata_exiftool_missed_during_an_outage(tmp_path, monkey
         return {p: {"File": {}} for p in paths}
 
     monkeypatch.setattr(scan_run, "extract_metadata", extract)
-    offline = iter([True])
-    monkeypatch.setattr(
-        _VolumeOutageWait, "root_offline", lambda self: next(offline, False),
-    )
+    _share_answers_after_one_miss(monkeypatch, on_share)
     scan(str(root), Database(str(tmp_path / "test.db")))
     assert calls == [["a.jpg", "b.jpg"], ["b.jpg"]]
-    assert on_share == [root]
+    assert on_share == [root, root]
 
 
 def test_scan_fails_with_the_share_named_when_it_never_returns(tmp_path, monkeypatch, clock):

@@ -219,8 +219,17 @@ class _VolumeOutageWait:
         return self.share is not None and self.max_wait_secs > 0
 
     def root_offline(self) -> bool:
-        """``True`` when the scan root is on the share and cannot be reached."""
-        return self.enabled and not os.path.isdir(self.root_path)
+        """``True`` when the scan root is on the share and cannot be reached.
+
+        Uses the bounded share probe rather than ``os.path.isdir`` alone:
+        a mounted but hung SMB/NFS share can answer ``isdir`` from cached
+        attributes while every read fails.
+        """
+        share = self.share
+        return (
+            self.enabled and share is not None
+            and not share_answers(share, self.root_path, self.probes.probe_root)
+        )
 
     def is_outage(self, exc: BaseException) -> bool:
         """Whether ``exc`` came from the share going away, not from one file.
