@@ -40,7 +40,16 @@ os.execvp("sh", ["sh", "-c", " ".join(a[1:])])
 
 
 def write_fake_ssh(folder: Path) -> str:
-    """Write the fake ``ssh`` into ``folder`` and return its path."""
+    """Write the fake ``ssh`` into ``folder`` and return its path.
+
+    Skips the calling test on Windows: the script is run through its
+    shebang and hands NAS commands to ``sh``, so Windows can't execute it
+    and ``resolve_ssh_bin`` would fall back to the real ``ssh``.
+    """
+    if sys.platform == "win32":
+        import pytest
+
+        pytest.skip("the fake NAS needs a POSIX shell")
     ssh = Path(folder) / "fake_ssh"
     ssh.write_text(FAKE_SSH.format(python=sys.executable))
     ssh.chmod(ssh.stat().st_mode | stat.S_IEXEC)
