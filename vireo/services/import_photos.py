@@ -11,6 +11,7 @@ import path_guard
 from app_paths import media_root
 from config import config_value
 from db import Database
+from import_job.remote_view import DestinationUnavailable
 from job_contract import progress_event
 from services import saved_processes
 from services.imports import ImportFailure, import_photos_ok
@@ -21,6 +22,7 @@ from services.pipeline_launch import resolve_remote_archive_target
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from import_job.remote_view import RemoteDestination
     from jobs import JobRunner
     from services.imports import ImportService
     from services.service_types import JobDict, JsonDict
@@ -1163,6 +1165,19 @@ class ImportRetryRefused(RuntimeError):
     """A recovery retry's carried photos or sources changed since its parent ran."""
 
 
+def _remote_view_for(remote_target: JsonDict | None) -> RemoteDestination | None:
+    """The NAS view of a direct remote-target import, or None."""
+    if remote_target is None:
+        return None
+    from import_job.remote_view import RemoteDestination
+
+    return RemoteDestination(
+        remote_target["remote"],
+        remote_root=remote_target.get("remote_root") or remote_target["ssh_base"],
+        mount_root=remote_target.get("mount_root") or remote_target["mount_base"],
+    )
+
+
 class _RetryChecks:
     """The file checks a recovery retry runs in its job before any copy.
 
@@ -1216,6 +1231,9 @@ class _RetryChecks:
         self.file_types = request.file_types
         self.recursive = request.recursive
         self.relocated = False
+        # A remote-target retry checks carried photos on the NAS over SSH,
+        # never through the share.
+        self.remote = _remote_view_for(request.remote_transport())
 
     def _descendant_ids(self) -> set[str]:
         fingerprints = self.takeover.get("descendant_photo_fingerprints")
@@ -1265,9 +1283,12 @@ class _RetryChecks:
         before = dict(self.takeover.get("descendant_landed_files") or {})
         if self._descendant_ids():
             self.takeover.setdefault("descendant_landed_files", {})
-        current = self.service._recover_relocated_descendant_landings(
-            db, self.takeover, self.expected, on_file,
-        )
+        try:
+            current = self.service._recover_relocated_descendant_landings(
+                db, self.takeover, self.expected, on_file, self.remote,
+            )
+        except DestinationUnavailable as e:
+            return f"the NAS could not be reached over SSH to check the carried photos: {e}"
         moved = {
             path: identity
             for path, identity in (self.takeover.get("descendant_landed_files") or {}).items()

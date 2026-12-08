@@ -7,7 +7,6 @@ own connections; snapshot admission locks are shared across launches in the app.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import os
@@ -30,6 +29,7 @@ from services.import_locations import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
+    from import_job.remote_view import RemoteDestination
     from jobs import JobRunner
     from services.service_types import JobDict, JsonDict
 
@@ -1175,7 +1175,7 @@ class ImportService:
 
     def _capture_photo_fingerprints_for_ids(
         self, db: Database, ids: Iterable[object] | None,
-        on_file: Callable[[str], None] | None = None,
+        on_file: Callable[[str], None] | None = None, remote: RemoteDestination | None = None,
     ) -> dict[int, str]:
         """Return the current fingerprint string for each ID.
 
@@ -1206,9 +1206,12 @@ class ImportService:
         so only the import job calls this, never a request.
         ``on_file(path)`` runs before each file is read; it reports
         progress and may raise to stop the capture (cancel).
+
+        ``remote`` is the NAS of a remote-target retry: a photo under its
+        share is hashed on the NAS over SSH, in batches, and never read
+        through the share. ``DestinationUnavailable`` propagates.
         """
         from import_job import _fingerprint_for_row
-        from scanner import compute_file_hash
 
         cleaned = []
         for pid in ids or []:
@@ -1221,42 +1224,17 @@ class ImportService:
         # that and mirrors the sibling helper in import_job.
         for start in range(0, len(cleaned), 500):
             chunk = cleaned[start:start + 500]
-            rows = db.photo_visibility.fingerprint_rows(chunk)
-            for row in rows:
-                folder_path = row["folder_path"] or ""
-                filename = row["filename"] or ""
-                if not folder_path or not filename:
-                    continue
-                file_path = os.path.join(folder_path, filename)
-                if on_file is not None:
-                    on_file(file_path)
-                current_size = None
-                current_hash = ""
-                # Missing / unreadable file falls through with
-                # empty size + hash so the fingerprint won't
-                # match the parent's stored value.
-                with contextlib.suppress(OSError):
-                    current_size = os.path.getsize(file_path)
-                if current_size is not None:
-                    # Match the scanner's empty-file convention: a zero-byte
-                    # file's stored ``file_hash`` is NULL (rendered as
-                    # ``h=`` in ``_fingerprint_for_row``), not the SHA-256
-                    # of empty content. Hashing it here would produce a
-                    # different fingerprint from the parent's and stall
-                    # an otherwise-valid retry of an import that had
-                    # successfully landed a zero-byte image; the scanner
-                    # resets ``file_hash`` on
-                    # ``size == 0 and hash == EMPTY_FILE_SHA256``.
-                    if current_size == 0:
-                        current_hash = ""
-                    else:
-                        try:
-                            current_hash = compute_file_hash(file_path)
-                        except OSError:
-                            current_hash = ""
+            rows = [
+                row for row in db.photo_visibility.fingerprint_rows(chunk)
+                if row["folder_path"] and row["filename"]
+            ]
+            paths = [os.path.join(row["folder_path"], row["filename"]) for row in rows]
+            identities = _current_identities(paths, on_file, remote)
+            for row, file_path in zip(rows, paths, strict=True):
+                current_size, current_hash = identities[file_path]
                 fp = _fingerprint_for_row({
-                    "folder_path": folder_path,
-                    "filename": filename,
+                    "folder_path": row["folder_path"],
+                    "filename": row["filename"],
                     "file_size": current_size,
                     "file_hash": current_hash,
                 })
@@ -1534,7 +1512,7 @@ class ImportService:
 
     def _recover_relocated_descendant_landings(
         self, db: Database, takeover: JsonDict, allowed_fingerprints: dict[int, str] | None = None,
-        on_file: Callable[[str], None] | None = None,
+        on_file: Callable[[str], None] | None = None, remote: RemoteDestination | None = None,
     ) -> dict[int, str]:
         """Keep a moved descendant's scope only when its bytes still match.
 
@@ -1565,7 +1543,7 @@ class ImportService:
         if not all_pids:
             return {}
         current = self._capture_photo_fingerprints_for_ids(
-            db, list(all_pids), on_file,
+            db, list(all_pids), on_file, remote,
         )
         for pid, fingerprint in current.items():
             new_parts = fingerprint.rsplit("|s=", 1)
@@ -2271,3 +2249,53 @@ class ImportService:
             log.exception("import collection creation failed")
             result["collection_error"] = str(e)
             return None, None
+
+
+_REMOTE_HASH_BATCH = 25
+"""Carried photos hashed per SSH call: few enough that progress and Stop
+stay responsive, enough to spread the connection cost."""
+
+
+def _current_identities(
+    paths: list[str], on_file: Callable[[str], None] | None, remote: RemoteDestination | None,
+) -> dict[str, tuple[int | None, str]]:
+    """``(size, hash)`` of each file as it is right now.
+
+    A missing or unreadable file gets ``(None, "")`` so its fingerprint
+    cannot match the parent's. A zero-byte file gets an empty hash, the
+    scanner's convention (its stored ``file_hash`` is NULL). A file on a
+    remote share is hashed on the NAS; a file on another network volume
+    without that share is not read and reads as missing.
+    """
+    from scanner import compute_file_hash
+
+    out: dict[str, tuple[int | None, str]] = {}
+    nas_batch: list[str] = []
+
+    def flush() -> None:
+        if not nas_batch or remote is None:
+            return
+        answers = remote.hash_files([remote.nas_path(p) for p in nas_batch])
+        for p in nas_batch:
+            answer = answers[remote.nas_path(p)]
+            if answer.sha256 is None:
+                out[p] = (None, "")
+            else:
+                out[p] = (answer.size, "" if answer.size == 0 else answer.sha256)
+        nas_batch.clear()
+
+    for path in paths:
+        if on_file is not None:
+            on_file(path)
+        if remote is not None and remote.covers(path):
+            nas_batch.append(path)
+            if len(nas_batch) >= _REMOTE_HASH_BATCH:
+                flush()
+            continue
+        try:
+            size = os.path.getsize(path)
+            out[path] = (size, "" if size == 0 else compute_file_hash(path))
+        except OSError:
+            out[path] = (None, "")
+    flush()
+    return out

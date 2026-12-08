@@ -256,3 +256,30 @@ def test_preview_says_when_the_nas_could_not_be_checked(tmp_path, target, monkey
     assert done["done"] is True
     assert done["recovered_count"] == 0
     assert done["nas_unchecked"] is True
+
+
+def test_retry_check_hashes_carried_photos_on_the_nas(tmp_path, target, monkeypatch):
+    import hashlib
+
+    from services.imports import _current_identities
+
+    nas_day = Path(target["ssh_base"]) / "2026"
+    nas_day.mkdir()
+    (nas_day / "a.NEF").write_bytes(b"raw bytes")
+    (nas_day / "empty.NEF").write_bytes(b"")
+    view = RemoteDestination(target["remote"], remote_root=target["ssh_base"],
+                             mount_root=target["mount_base"], time_unit_ns=1)
+    mount_day = os.path.join(target["mount_base"], "2026")
+    paths = [os.path.join(mount_day, n) for n in ("a.NEF", "empty.NEF", "gone.NEF")]
+    seen: list[str] = []
+    touched = _trap_mount(monkeypatch, target["mount_base"])
+
+    identities = _current_identities(paths, seen.append, view)
+
+    assert touched == []
+    assert seen == paths
+    assert identities == {
+        paths[0]: (9, hashlib.sha256(b"raw bytes").hexdigest()),
+        paths[1]: (0, ""),
+        paths[2]: (None, ""),
+    }
