@@ -25,9 +25,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from import_dedup import DuplicateChecker
+    from import_job.dest_fs import RemoteDestFS
     from import_job.destination import _DestContext
     from import_job.import_types import StopCheck
-    from import_job.dest_fs import RemoteDestFS
     from import_job.remote_view import RemoteDestination
     from import_job.state import ImportParams, _ImportBatchState, _ImportRunState
     from jobs import JobRunner

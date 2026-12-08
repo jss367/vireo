@@ -265,6 +265,9 @@ def _build_destination_context(db: Database, params: ImportParams) -> _DestConte
         _record_known_mount_roots,
     )
 
+    if params.remote_target is not None:
+        # Built without a realpath or mount probe: the share may be stale.
+        return _remote_destination_context(params)
     destination = _normalize_destination(params)
 
     # Which of the destination's mount-root candidates are live mounts.
@@ -290,8 +293,6 @@ def _build_destination_context(db: Database, params: ImportParams) -> _DestConte
     # mount-side scan reads a fresh local shadow). Cross-run history
     # closes that hole; a hand-made local dir is never observed as a
     # live mount and stays out of the known-set.
-    if params.remote_target is not None:
-        return _remote_destination_context(params)
     known_mount_roots = _load_known_mount_roots(db)
     mount_baseline = _archive_mount_baseline(destination, known_mount_roots)
     _record_known_mount_roots(db, mount_baseline)
@@ -335,8 +336,9 @@ def _remote_destination_context(params: ImportParams) -> _DestContext:
     target = rt.get("target") or {}
     view = RemoteDestination(
         rt["remote"],
-        remote_root=target.get("remote_path") or rt["ssh_base"],
-        mount_root=target.get("mount_path") or rt.get("mount_base") or str(params.destination),
+        remote_root=rt.get("remote_root") or target.get("remote_path") or rt["ssh_base"],
+        mount_root=(rt.get("mount_root") or target.get("mount_path") or rt.get("mount_base")
+                    or str(params.destination)),
         time_unit_ns=int(rt.get("time_unit_ns") or SMB_TIME_UNIT_NS),
     )
     destination = os.path.normpath(os.path.abspath(str(params.destination)))

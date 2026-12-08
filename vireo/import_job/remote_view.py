@@ -48,6 +48,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
+from image_loader import IMPORT_STAGE_MAGIC, IMPORT_STAGE_MARKER, IMPORT_STAGE_PREFIX
 from import_job.copy_verify import DestReadCancelled
 from proc import no_window_kwargs
 
@@ -56,10 +57,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-STAGE_PREFIX = ".vireo-import-"
+STAGE_PREFIX = IMPORT_STAGE_PREFIX
 """Name prefix of a batch's staging folder inside its destination folder."""
 
-STAGE_MARKER = ".vireo-stage"
+STAGE_MARKER = IMPORT_STAGE_MARKER
 """File inside a staging folder holding the token of the job that owns it.
 
 Scanner discovery and the new-images walk skip a folder named with
@@ -68,7 +69,7 @@ start with ``STAGE_MARKER_MAGIC``, so a user folder that merely shares
 the prefix stays visible.
 """
 
-STAGE_MARKER_MAGIC = "vireo-import-stage\n"
+STAGE_MARKER_MAGIC = IMPORT_STAGE_MAGIC
 
 SMB_TIME_UNIT_NS = 100
 """SMB carries file times in 100 ns units.

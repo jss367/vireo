@@ -120,7 +120,7 @@ def _admit_import_job(service: ImportService, db: Database, request: _ImportPhot
         if failure is not None:
             return failure
         conflict = _local_copy_conflict(
-            runner, db, request.conflict_paths,
+            runner, db, request.conflict_paths, share_root=request.share_root(),
         )
         if conflict:
             return ImportFailure(conflict, 409)
@@ -135,7 +135,9 @@ def _admit_import_job(service: ImportService, db: Database, request: _ImportPhot
         )
 
 
-def _local_copy_conflict(runner: JobRunner | None, db: Database, paths: Sequence[str]) -> str | None:
+def _local_copy_conflict(
+    runner: JobRunner | None, db: Database, paths: Sequence[str], *, share_root: str | None = None,
+) -> str | None:
     """Return the local-copy conflict for ``paths``; hold ``stage_boundary_lock``."""
     pending_sources = stage_pending_source_paths(
         runner.list_jobs if runner is not None else None,
@@ -145,6 +147,7 @@ def _local_copy_conflict(runner: JobRunner | None, db: Database, paths: Sequence
         db, paths,
         active_workspace_id=db.active_workspace_id,
         pending_stage_sources=pending_sources,
+        share_root=share_root,
     )
 
 
@@ -391,7 +394,7 @@ class _ImportPhotosRequest:
         # fs_is_case_insensitive() docstring for the full rationale.
         destination = self.destination
         try:
-            dest_real = os.path.realpath(destination)
+            dest_real = self._resolve_destination(destination)
         except OSError as e:
             return ImportFailure(f"destination cannot be resolved: {e}")
         for s in self.sources:
@@ -430,6 +433,7 @@ class _ImportPhotosRequest:
         with stage_boundary_lock():
             conflict = _local_copy_conflict(
                 card_runner, db_for_conflict, [self.destination],
+                share_root=self.share_root(),
             )
         if conflict:
             return ImportFailure(conflict, 409)
@@ -955,7 +959,7 @@ class _ImportPhotosRequest:
         """
         written = (self.managed_staging["destination"] if self.managed_staging
                    else self.destination)
-        return [os.path.realpath(path) for path in [*self.sources, written]]
+        return [os.path.realpath(path) for path in self.sources] + [self._resolve_destination(written)]
 
     def remote_transport(self) -> JsonDict | None:
         """Snapshot the resolved remote transport at enqueue time so a
@@ -973,13 +977,36 @@ class _ImportPhotosRequest:
                 remote_archive_config["subpath"],
                 self.rsync_bin,
             )
+            target = remote_archive_config["target"]
             remote_target = {
                 "rsync_bin": self.rsync_bin,
                 "remote": spec,
                 "ssh_base": remote_archive_config["ssh_final"],
                 "mount_base": remote_archive_config["mount_final"],
+                # The configured roots, so the job maps catalog paths in
+                # every subpath of the target (twins, carried photos) to
+                # the NAS, not only the selected one.
+                "remote_root": target["remote_path"],
+                "mount_root": target.get("mount_path") or "",
             }
         return remote_target
+
+    def share_root(self) -> str | None:
+        """The mount path of a direct remote-target import, which the request never reads."""
+        config = self.remote_archive_config
+        if config is None or self.local_processing:
+            return None
+        return (config["target"].get("mount_path") or "") or None
+
+    def _resolve_destination(self, path: str) -> str:
+        """``realpath`` of a local destination; a remote one as spelled.
+
+        A remote-target import writes over SSH, and resolving its catalog
+        path would read the share, which may be stale.
+        """
+        if self.share_root() is not None:
+            return os.path.normpath(os.path.abspath(path))
+        return os.path.realpath(path)
 
     def job_config(self) -> JsonDict:
         include_paths = self.include_paths

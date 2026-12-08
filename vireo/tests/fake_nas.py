@@ -26,10 +26,11 @@ if mode == "denied":
     sys.exit(255)
 if mode == "truncate":
     import subprocess
-    out = subprocess.run(["sh", "-c", a[1]], capture_output=True, stdin=sys.stdin).stdout
+    out = subprocess.run(["sh", "-c", " ".join(a[1:])], capture_output=True, stdin=sys.stdin).stdout
     sys.stdout.buffer.write(out.rsplit(b'{{"end": true}}', 1)[0])
     sys.exit(0)
-os.execvp("sh", ["sh", "-c", a[1]])
+# ssh joins the remote command's words with spaces, as rsync relies on.
+os.execvp("sh", ["sh", "-c", " ".join(a[1:])])
 """
 
 

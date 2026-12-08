@@ -35,6 +35,7 @@ import contextlib
 import io
 import logging
 import os
+import stat
 import sys
 import tempfile
 import threading
@@ -236,6 +237,32 @@ _EXCLUDED_DIR_SUFFIXES = (
     ".migratedaplibrary",
 )
 _EXCLUDED_DIR_NAMES = frozenset({"photo booth library"})
+
+
+IMPORT_STAGE_PREFIX = ".vireo-import-"
+"""Name prefix of a remote import's staging folder on the NAS."""
+
+IMPORT_STAGE_MARKER = ".vireo-stage"
+IMPORT_STAGE_MAGIC = "vireo-import-stage\n"
+
+
+def is_import_stage_dir(path):
+    """True when ``path`` is a staging folder a remote import created.
+
+    A stage left by a cancelled or crashed import holds complete photos
+    under their real names; a scan or the new-images walk that descended
+    into it would catalog them a second time. Only a folder whose marker
+    file is a regular file starting with ``IMPORT_STAGE_MAGIC`` counts, so
+    a user folder that merely shares the name prefix stays visible.
+    """
+    marker = os.path.join(path, IMPORT_STAGE_MARKER)
+    try:
+        if not stat.S_ISREG(os.lstat(marker).st_mode):
+            return False
+        with open(marker, encoding="utf-8", errors="replace") as f:
+            return f.read(len(IMPORT_STAGE_MAGIC)) == IMPORT_STAGE_MAGIC
+    except OSError:
+        return False
 
 
 def is_excluded_scan_dir(name):
@@ -556,6 +583,9 @@ def _read_walk_entries(
                     onerror(exc)
                 entry_is_dir = False
             if entry_is_dir:
+                if name.startswith(IMPORT_STAGE_PREFIX) and is_import_stage_dir(
+                        getattr(entry, "path", "")):
+                    continue
                 dirs.append(name)
             else:
                 nondirs.append(name)

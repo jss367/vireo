@@ -429,7 +429,9 @@ def _resolve_physical(path: str) -> str | None:
         return None
 
 
-def _load_staged_source_index(db: Database) -> list[tuple[int, str, str | None]]:
+def _load_staged_source_index(
+    db: Database, resolve: Callable[[str], str | None] | None = None,
+) -> list[tuple[int, str, str | None]]:
     """Snapshot of ``(root_folder_id, source_path, physical_source_path)``.
 
     Cached per call so a snapshot import that passes every frozen file path
@@ -441,7 +443,7 @@ def _load_staged_source_index(db: Database) -> list[tuple[int, str, str | None]]
         source = row["source_path"]
         if not source:
             continue
-        entries.append((int(row["root_folder_id"]), source, _resolve_physical(source)))
+        entries.append((int(row["root_folder_id"]), source, (resolve or _resolve_physical)(source)))
     return entries
 
 
@@ -661,8 +663,14 @@ def local_copy_scan_conflict(
     include_descendants: bool = True,
     active_workspace_id: int | None = None,
     pending_stage_sources: Iterable[str] | None = None,
+    share_root: str | None = None,
 ) -> str | None:
     """User-facing refusal when scanning ``paths`` would re-add staged photos.
+
+    ``share_root`` names a remote share the caller must not read (a
+    remote-target import's mount). A path under it is compared as
+    spelled, case-folded, without ``realpath``, which would block on a
+    stale share.
 
     Loads the staged-source index once and reuses each source's resolved
     physical spelling across every candidate ``path``, so a snapshot
@@ -682,16 +690,17 @@ def local_copy_scan_conflict(
     that window. Entries from :func:`stage_pending_source_paths` carry the
     job's workspace and status, and the refusal states both.
     """
-    staged = _load_staged_source_index(db)
+    resolve = _share_aware_resolver(share_root)
+    staged = _load_staged_source_index(db, resolve)
     pending: list[str] = []
     for source in pending_stage_sources or []:
         if source:
             pending.append(source)
-    pending_physical = [(source, _resolve_physical(source)) for source in pending]
+    pending_physical = [(source, resolve(source)) for source in pending]
     for path in paths:
         if not path:
             continue
-        path_physical = _resolve_physical(path)
+        path_physical = resolve(path)
         for root_id, source, source_physical in staged:
             if _path_overlaps_source(
                 path, path_physical, source, source_physical,
@@ -719,6 +728,22 @@ def local_copy_scan_conflict(
                     path, source, active_workspace_id,
                 )
     return None
+
+
+def _share_aware_resolver(share_root: str | None) -> Callable[[str], str | None]:
+    """``_resolve_physical``, but lexical for paths under ``share_root``."""
+    if not share_root:
+        return _resolve_physical
+    root = os.path.normpath(os.path.abspath(share_root)).casefold()
+
+    def resolve(path: str) -> str | None:
+        p = os.path.normpath(os.path.abspath(path))
+        folded = p.casefold()
+        if folded == root or folded.startswith(root.rstrip(os.sep) + os.sep):
+            return p
+        return _resolve_physical(path)
+
+    return resolve
 
 
 def folder_has_local_copy(db: Database, folder_id: int) -> bool:
