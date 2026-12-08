@@ -1495,6 +1495,9 @@ def test_preview_and_import_recovery_agree(
         archive = tmp_path / "mount"
         _install_fake_remote_rsync(monkeypatch, _remote_calls(remote_target))
         monkeypatch.setattr("config.get_remote_target", lambda _id: remote_target["target"])
+        # The preview resolves ssh from Settings → Paths / discovery, never
+        # from the stored target, so point discovery at the fake NAS ssh.
+        monkeypatch.setenv("VIREO_SSH_BIN", remote_target["target"]["ssh_bin"])
         # A NAS symlink is occupied but never adopted, and a NAS path is
         # compared with the sources as spelled.
         expected = _REMOTE_RECOVERY.get(geometry, expected)
