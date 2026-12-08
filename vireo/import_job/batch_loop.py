@@ -19,6 +19,7 @@ from import_job.preflight import (
     _drop_queued_transfers,
     _rollback_on_mount_loss,
 )
+from import_job.remote_view import DestinationUnavailable
 from import_job.resume import _publish_resume_scope, _record_landed_files
 from import_job.siblings import _companion_siblings
 from import_job.state import _fail, _ImportBatchState, _reclassify_landed_failed
@@ -202,7 +203,7 @@ class _ImportBatchLoop:
         # the local transport) and the queued rsync transfer.
         with timed(state, COPY):
             for source_file in batch:
-                if not self._feed_file(batch_st, rel, dest_folder, source_file):
+                if not self._feed_file_or_fail(batch_st, rel, dest_folder, source_file):
                     break
 
             self._recheck_mount_and_roll_back(batch_st, rel)
@@ -224,6 +225,23 @@ class _ImportBatchLoop:
             )
             self._publish_batch_scope(batch_st)
         return state.cancelled
+
+    def _feed_file_or_fail(
+        self, batch_st: _ImportBatchState, rel: str, dest_folder: str, source_file: Path,
+    ) -> bool:
+        """``_feed_file``, booking the file failed when the NAS cannot be reached.
+
+        Only a remote import raises ``DestinationUnavailable``. Treating it
+        as an absent or unreadable destination file would copy the photo
+        under a suffixed name or a second time, so the file is failed with
+        the reason instead and a retry imports it.
+        """
+        try:
+            return self._feed_file(batch_st, rel, dest_folder, source_file)
+        except DestinationUnavailable as e:
+            _fail(state=self._state, rel=rel, source_file=source_file,
+                  reason=f"the NAS could not be reached over SSH: {e}")
+            return True
 
     def _feed_file(self, batch_st: _ImportBatchState, rel: str, dest_folder: str, source_file: Path) -> bool:
         """Gate and enqueue one card file; return False to stop the batch."""
@@ -373,7 +391,7 @@ class _ImportBatchLoop:
             return
         pre_scan_hashes = _catalog_scan_and_prescan(
             state, batch_st, db, params, self._scan, self._ctx.destination,
-            rel, attests_bytes, runner=self._runner, job=self._job,
+            rel, attests_bytes, runner=self._runner, job=self._job, fs=self._ctx.fs,
         )
 
         # RAW rows whose derived caches need invalidation because a
@@ -399,7 +417,7 @@ class _ImportBatchLoop:
             state, batch_st, db, params, rel,
             attests_bytes=attests_bytes,
             dest_noun=self._transport.dest_noun,
-            stop_requested=self._stop_requested,
+            stop_requested=self._stop_requested, fs=self._ctx.fs,
         )
 
         # Invalidate derived caches for any landed row whose bytes
@@ -442,7 +460,7 @@ class _ImportBatchLoop:
             batch_st.landed and not batch_st.dest_read_cancelled
             and not _record_landed_files(
                 self._job, self._db, state, batch_st, self._source_snapshots,
-                self._runner,
+                self._runner, fs=self._ctx.fs,
             )
         ):
             # Stopped while waiting to record the landings. Never catalog

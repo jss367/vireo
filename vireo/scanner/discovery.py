@@ -20,6 +20,7 @@ from image_loader import (
     safe_iter_dir,
     safe_scan_walk,
 )
+from scanner.file_source import current_source
 from scanner.volume_outage import ShareOutage
 
 if TYPE_CHECKING:
@@ -88,7 +89,7 @@ class _Discovery:
             # do not enumerate those directories a second time.
             self.effective_restrict_dirs = [
                 d for d in (self.restrict_dirs or [])
-                if not is_excluded_scan_path(Path(d))
+                if current_source().covers(d) or not is_excluded_scan_path(Path(d))
             ]
         elif self.restrict_dirs is not None:
             self._discover_restricted()
@@ -114,7 +115,7 @@ class _Discovery:
         # Called by ``discover_files`` only when a manifest was supplied.
         for path in cast("list[StrPath]", self.frozen_files):
             candidate = Path(path)
-            if is_excluded_scan_path(candidate):
+            if not current_source().covers(candidate) and is_excluded_scan_path(candidate):
                 self.excluded_frozen += 1
                 continue
             self.image_files.append(candidate)

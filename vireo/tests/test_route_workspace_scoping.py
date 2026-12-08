@@ -814,9 +814,9 @@ def test_scan_conflict_loads_mappings_once_per_call(staged, monkeypatch):
     calls = {"count": 0}
     real_load = sf._load_staged_source_index
 
-    def counting_load(target_db):
+    def counting_load(target_db, resolve=None):
         calls["count"] += 1
-        return real_load(target_db)
+        return real_load(target_db, resolve)
 
     monkeypatch.setattr(sf, "_load_staged_source_index", counting_load)
     paths = [os.path.join(staged["archive"], f"day-{i:04d}") for i in range(50)]

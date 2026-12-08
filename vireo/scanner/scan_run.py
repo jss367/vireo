@@ -28,6 +28,7 @@ from scanner.companion_keep import _CompanionFills, _KnownCompanionKeeper
 from scanner.companions import _KnownCompanions, _pair_raw_jpeg_companions
 from scanner.discovery import _Discovery
 from scanner.features import _FeatureHasher
+from scanner.file_source import FileSource, current_source, using_source
 from scanner.folders import _ScanFolders
 from scanner.indexing import _CollectionMembership, _FileIndexer
 from scanner.options import ScanControl, ScanHooks, ScanOptions
@@ -125,23 +126,24 @@ def scan(
     # exception) or a fresh one; either way start from a known shape.
     counts = {} if counts is None else counts
     counts.update(_EMPTY_SCAN_COUNTS)
-    resolved = _resolve_scan_root(
-        root, db, options.restrict_dirs, options.restrict_files,
-        options.skip_paths, options.discovered_files,
-    )
-    if resolved is None:
-        return counts
-    from file_identity import catalog_folder_aliases, catalog_folder_path
+    with using_source(FileSource(options.remote_files)):
+        resolved = _resolve_scan_root(
+            root, db, options.restrict_dirs, options.restrict_files,
+            options.skip_paths, options.discovered_files,
+        )
+        if resolved is None:
+            return counts
+        from file_identity import catalog_folder_aliases, catalog_folder_path
 
-    _ScanRun(
-        root, resolved, db, counts,
-        catalog_folder_path=catalog_folder_path,
-        catalog_folder_aliases=catalog_folder_aliases,
-        options=options,
-        hooks=hooks,
-        control=control,
-        reported_photo_identities=reported_photo_identities,
-    ).run()
+        _ScanRun(
+            root, resolved, db, counts,
+            catalog_folder_path=catalog_folder_path,
+            catalog_folder_aliases=catalog_folder_aliases,
+            options=options,
+            hooks=hooks,
+            control=control,
+            reported_photo_identities=reported_photo_identities,
+        ).run()
     return counts
 
 
@@ -173,7 +175,8 @@ def _resolve_scan_root(
     # callers can total up ``indexed`` across roots without special-casing
     # the roots that never ran. See the summary block in
     # ``_ScanTally.log_summary``.
-    if is_excluded_scan_path(root_path):
+    source = current_source()
+    if not source.covers(root_path) and is_excluded_scan_path(root_path):
         log.info(
             "Skipping other-app data bundle as scan root: %s", root_path,
         )
@@ -181,7 +184,9 @@ def _resolve_scan_root(
     from file_identity import catalog_scan_root
 
     original_root = os.path.abspath(root_path)
-    root_path = Path(catalog_scan_root(db, original_root))
+    # A remote-file scan names its root by catalog path already, and
+    # mapping an alias would lstat the share.
+    root_path = Path(original_root if source.remote else catalog_scan_root(db, original_root))
     if str(root_path) != original_root:
         restrict_dirs, restrict_files, skip_paths, discovered_files = (
             _rebase_scan_inputs(
@@ -195,7 +200,7 @@ def _resolve_scan_root(
     frozen_files = (
         None if discovered_files is None else list(discovered_files)
     )
-    if not root_path.is_dir():
+    if not (source.covers(root_path) or root_path.is_dir()):
         # A frozen manifest promised these files exist; the missing root
         # is a source-level failure the caller must see (an SD card
         # ejected between discovery and scan, or a network mount that
@@ -275,11 +280,15 @@ class _ScanRun:
             control.cancel_check, hooks.status,
             _status_callback_supports_phase(hooks.status),
         )
+        # A remote-target import reads its files over SSH and from local
+        # copies, never through the share, so it has no outage to wait out
+        # (and probing a stale share would stall it for nothing).
         self.outage = _VolumeOutageWait(
             resolved.root_path, self.signals,
             share=(
                 find_network_share(resolved.root_path)
-                if options.volume_outage_wait_secs > 0 else None
+                if options.volume_outage_wait_secs > 0 and not options.remote_files
+                else None
             ),
             max_wait_secs=options.volume_outage_wait_secs,
             probes=ShareProbes(is_offline_error, probe_root, network_root_reachable),
@@ -391,8 +400,11 @@ class _ScanRun:
 
         Returns the paths it was asked for and the metadata map.
         """
-        # Batch extract metadata via ExifTool only for files that need processing
-        paths_to_extract = [str(ip) for ip in files_to_process]
+        # Batch extract metadata via ExifTool only for files that need
+        # processing. A remote file is read from its local copy, and its
+        # results are keyed back to the catalog path.
+        source = current_source()
+        paths_to_extract = [source.content(ip) for ip in files_to_process]
         if paths_to_extract and self.signals.status_callback:
             metadata_total = len(paths_to_extract)
             self.signals.emit_status(
@@ -411,6 +423,8 @@ class _ScanRun:
             )
             if paths_to_extract else {}
         )
+        if source.remote:
+            metadata_map = source.catalog_metadata(files_to_process, metadata_map)
         self.signals.check_cancelled()
         self._reextract_after_outage(paths_to_extract, metadata_map)
         return paths_to_extract, metadata_map
@@ -536,6 +550,7 @@ class _ScanRun:
         every file that failed during one outage is retried, not only the
         first. Outages that keep stopping the same file share one deadline.
         """
+        source = current_source()
         start = 0
         lost_at: tuple[int, float] | None = None
         while True:
@@ -547,6 +562,15 @@ class _ScanRun:
                         # hash instead of raising.
                         if file_hash is None and self.outage.root_offline():
                             raise ShareLostInsideLease(image_path, None)
+                        if not source.hash_matches(image_path, file_hash):
+                            # The card file no longer holds the bytes the NAS
+                            # holds, so its metadata would describe other bytes.
+                            # No row: the import books the landing failed.
+                            log.warning("Local copy of %s changed since it was copied; not cataloged", image_path)
+                            self.tally.skip_file("vanished")
+                            groups.mark_group_member_seen(image_path)
+                            start += 1
+                            continue
                         waiting = indexer.index_file(image_path, phash, file_hash)
                         if waiting is not None:
                             groups.wait_for_group(waiting)

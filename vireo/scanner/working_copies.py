@@ -10,6 +10,7 @@ from image_loader import (
     RAW_EXTENSIONS,
     is_excluded_scan_path,
 )
+from scanner.file_source import current_source
 from scanner.working_copy_batch import _FAILURE_RETRY_AFTER, _working_copy_quota_mb, _WorkingCopyBatch
 
 if TYPE_CHECKING:
@@ -193,7 +194,7 @@ def _extract_working_copies(
     if wc_cache_max_mb <= 0:
         return []
 
-    rows = _working_copy_candidate_rows(db, wc_max_size, scope)
+    rows = _working_copy_candidate_rows(db, wc_max_size, scope, source_paths)
     if not rows:
         return []
 
@@ -291,6 +292,7 @@ def _working_copy_scope_clause(db: Database, scope: Iterable[WorkingCopyScopeEnt
 
 def _working_copy_candidate_rows(
     db: Database, wc_max_size: int | None, scope: Iterable[WorkingCopyScopeEntry] | None,
+    source_paths: SourcePaths | None = None,
 ) -> list[sqlite3.Row]:
     """Snapshot the rows this pass should extract, newest import first."""
     # Candidate criteria (NULL working_copy_path + RAW or oversized JPEG +
@@ -312,9 +314,17 @@ def _working_copy_candidate_rows(
     # request was validated but before this deferred extraction pass begins.
     # Filtering here keeps every caller from following stale folder rows into
     # another app's managed bundle.
+    #
+    # A photo on a remote share is read only from its card copy: without
+    # one in ``source_paths`` it waits for a pass that can read the share.
+    source = current_source()
     return [
         row for row in rows
-        if not is_excluded_scan_path(row["folder_path"])
+        if (
+            os.path.join(row["folder_path"], row["filename"]) in (source_paths or {})
+            if source.covers(row["folder_path"])
+            else not is_excluded_scan_path(row["folder_path"])
+        )
     ]
 
 

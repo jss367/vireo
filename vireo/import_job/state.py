@@ -161,6 +161,12 @@ class _ImportRunState:
     run_verified_hashes: dict[DupToken, str | None] = field(default_factory=dict)
     wc_source_paths: WorkingCopySources = field(default_factory=dict)
     wc_dest_folders: set[str] = field(default_factory=set)
+    nas_stage_leftovers: dict[str, list[str]] = field(default_factory=dict)
+    """Remote imports: NAS staging folders (by catalog path) still holding
+    files after their batch, kept for a retry and named in the result."""
+    remote_working_copies_deferred: int = 0
+    """Remote imports: photos whose working copy waits until the share can
+    be read, because the card holds no copy of them."""
     # What the deferred working-copy pass could not do, for the result's
     # notice: the photos it failed (cataloged paths) and the error that
     # stopped the whole pass, if one did.

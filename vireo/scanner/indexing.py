@@ -32,6 +32,7 @@ from preview_cache import (
 from scanner.cache_invalidation import _invalidate_derived_caches
 from scanner.companions import _COMPANION_JPEG_EXTENSIONS
 from scanner.exif_fields import _extract_dimensions, _extract_timestamp
+from scanner.file_source import current_source
 from scanner.hashing import EMPTY_FILE_SHA256
 from scanner.keywords import (
     UNREADABLE_SIDECAR_REASON,
@@ -187,10 +188,21 @@ class _FileIndexer:
         )
 
     def _stat(self, path: Path, image_path: Path) -> os.stat_result:
-        """``path.stat()``, waiting out an outage of the network share."""
+        """``path``'s stat from the scan's file source, waiting out an
+        outage of the network share."""
+        source = current_source()
         if self.outage is None:
-            return path.stat()
-        return self.outage.call(path.stat, image_path)
+            return source.stat(path)
+        return self.outage.call(lambda: source.stat(path), image_path)
+
+    def _sidecar(self, image_path: Path) -> tuple[Path, float | None]:
+        """The scan source's ``.xmp`` path and mtime for ``image_path``,
+        waiting out an outage of the network share. A missing sidecar
+        is ``None``; other errors reach the outage wait."""
+        source = current_source()
+        if self.outage is None:
+            return source.sidecar(image_path)
+        return self.outage.call(lambda: source.sidecar(image_path), image_path)
 
     def index_file(self, image_path: Path, phash: str | None, file_hash: str | None) -> _IndexedFile | None:
         """Catalog one hashed file: row, metadata, caches, keywords.
@@ -225,11 +237,7 @@ class _FileIndexer:
             )
 
         # XMP sidecar
-        xmp_path = image_path.with_suffix(".xmp")
-        try:
-            xmp_mtime = self._stat(xmp_path, image_path).st_mtime
-        except (FileNotFoundError, NotADirectoryError):
-            xmp_mtime = None
+        xmp_path, xmp_mtime = self._sidecar(image_path)
 
         meta = self._read_file_metadata(image_path)
 
@@ -360,11 +368,11 @@ class _FileIndexer:
                     if ext in RAW_EXTENSIONS:
                         import rawpy
 
-                        with rawpy.imread(str(image_path)) as raw:
+                        with rawpy.imread(current_source().content(image_path)) as raw:
                             width = raw.sizes.width
                             height = raw.sizes.height
                     else:
-                        with Image.open(str(image_path)) as img:
+                        with Image.open(current_source().content(image_path)) as img:
                             width, height = img.size
                     dimensions_read = True
                 finally:

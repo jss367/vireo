@@ -345,6 +345,7 @@ def _import_result_fields(
             f"{u['path']}: {u['reason']}" for u in state.unsafe_files
         ] + sidecar_failures,
         "sidecar_failures": sidecar_failures,
+        "nas_staging_folders": state.nas_stage_leftovers,
     }
 
 

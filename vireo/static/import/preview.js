@@ -96,12 +96,34 @@ function endImportPreviewFlight(requestSeq) {
   updateStartGate();
 }
 
+/** Whether the latest duplicate check could not read the NAS over SSH. */
+let importNasUnchecked = false;
+
+/**
+ * Collect a duplicate-check frame's recovered paths and its NAS flag.
+ * @param {ImportDuplicateFrame} d @param {string[]} recoveredPaths
+ */
+function noteRecoveryFrame(d, recoveredPaths) {
+  if (d.recovered) recoveredPaths.push(...d.recovered);
+  if (d.nas_unchecked) importNasUnchecked = true;
+}
+
+/** The summary's note when the NAS could not be checked, or ''. */
+function nasUncheckedNote() {
+  return importNasUnchecked
+    ? ' (the NAS could not be checked over SSH, so this may include files already there;' +
+      ' the import checks them and does not copy them again)'
+    : '';
+}
+
 /**
  * @param {ImportPreviewFile[]} files
  * @param {string} destination
  * @param {boolean} [skipDuplicates]
  */
 function importDuplicateCheckBody(files, destination, skipDuplicates = true) {
+  importNasUnchecked = false;
+  const remoteTargetId = typeof importRemoteTargetId === 'function' ? importRemoteTargetId() : '';
   return JSON.stringify({
     paths: files.map(file => file.path),
     verify_by_hash: /** @type {HTMLInputElement} */ (document.getElementById('chkVerifyByHash')).checked,
@@ -111,6 +133,9 @@ function importDuplicateCheckBody(files, destination, skipDuplicates = true) {
       sources: sources.slice(),
       destination,
       folder_template: selectedFolderTemplate(),
+      // A remote-target import's destination is checked over SSH, never
+      // through the share, which may be stale.
+      ...(remoteTargetId ? { remote_target_id: remoteTargetId } : {}),
     } : {}),
   });
 }
@@ -451,7 +476,7 @@ async function previewImport(opts) {
           /** @type {ImportDuplicateFrame} */ const d = JSON.parse(m[1] || '');
           applyCaptureDates(d.capture_dates);
           if (d.duplicates) duplicatePaths.push(...d.duplicates);
-          if (d.recovered) recoveredPaths.push(...d.recovered);
+          noteRecoveryFrame(d, recoveredPaths);
           if (requestSeq !== importPreviewSeq || importPreviewSignatureChanged(requestSignature)) continue;
           if (d.clock_problems) renderImportClockProblems(d.clock_problems);
           const progress = duplicateStreamProgressText(d, files.length);
@@ -484,7 +509,7 @@ async function previewImport(opts) {
       (recCount ? recCount +
         ' already at destination from an interrupted import' +
         ' (verified & adopted on import, not re-copied) · ' : '') +
-      (files.length - dupCount - recCount) + ' to copy';
+      (files.length - dupCount - recCount) + ' to copy' + nasUncheckedNote();
     importDupStreamPending = false;
     renderImportPreviewGrid(files, duplicatePaths, null);
     updateImportSelectionUI();

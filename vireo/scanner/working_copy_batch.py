@@ -8,6 +8,7 @@ copy while keeping the cache under its quota. The SQL lives in
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import functools
 import logging
 import os
@@ -29,6 +30,7 @@ from PIL import Image
 from render_source import is_undersized
 from resource_ledger import ResourceWaitCancelled
 from scanner.exif_fields import _oriented_dimensions, _scaled_dimensions
+from scanner.file_source import current_source
 from scanner.hashing import _claim_worker_count
 from scanner.status import _call_status_callback, _status_callback_supports_phase
 
@@ -390,10 +392,13 @@ class _WorkingCopyBatch:
         with ThreadPoolExecutor(max_workers=len(rows)) as pool:
             pending = {}
             for row in rows:
-                if not _snapshot_row_still_current(self.db, row) or is_excluded_scan_path(row["folder_path"]):
+                if not _snapshot_row_still_current(self.db, row) or _excluded_folder(row["folder_path"]):
                     continue
                 path = os.path.join(scratch, f"{row['id']}.jpg")
-                pending[row["id"]] = (path, pool.submit(self._extract_row, row, path))
+                # Each worker runs in a copy of this thread's context so it sees
+                # the same file source (a remote import never reads its share).
+                pending[row["id"]] = (
+                    path, pool.submit(contextvars.copy_context().run, self._extract_row, row, path))
             return {
                 photo_id: (path, future.result())
                 for photo_id, (path, future) in pending.items()
@@ -430,7 +435,7 @@ class _WorkingCopyBatch:
 
         # Close the remaining gap between candidate selection and this file
         # read in case an alias is swapped while earlier rows are processed.
-        if is_excluded_scan_path(row["folder_path"]):
+        if _excluded_folder(row["folder_path"]):
             log.warning(
                 "Skipping working-copy extraction inside excluded bundle: %s",
                 row["folder_path"],
@@ -532,7 +537,7 @@ class _WorkingCopyBatch:
             candidate, companion_override_used = self._card_override(
                 catalog_companion,
             )
-            if os.path.isfile(candidate):
+            if current_source().isfile(candidate):
                 companion_path = candidate
         return _RowSources(
             catalog_primary=catalog_primary,
@@ -651,7 +656,7 @@ class _WorkingCopyBatch:
                 not ok
                 and src.companion_override_used
                 and src.catalog_companion
-                and os.path.isfile(src.catalog_companion)
+                and current_source().isfile(src.catalog_companion)
             ):
                 log.info(
                     "Card-side companion extraction failed for photo %s "
@@ -682,7 +687,7 @@ class _WorkingCopyBatch:
             retry_source = src.catalog_primary
         elif source == src.companion_path and src.companion_override_used:
             retry_source = src.catalog_companion
-        if retry_source and os.path.isfile(retry_source):
+        if retry_source and current_source().isfile(retry_source):
             log.info(
                 "Card-side working-copy extraction failed for photo "
                 "%s (%s); retrying from archive %s",
@@ -1612,3 +1617,8 @@ class _WorkingCopyBatch:
             # the scan result and retry enforcement at startup or on the
             # next config/cache write.
             log.exception("Working-copy quota enforcement failed")
+
+
+def _excluded_folder(folder: str) -> bool:
+    """``is_excluded_scan_path``, answered without I/O for a folder on a remote share."""
+    return not current_source().covers(folder) and is_excluded_scan_path(folder)

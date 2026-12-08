@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from db import Database
+    from import_job.dest_fs import DestFS
     from import_job.import_types import LandedIdentity, SourceSnapshot
     from import_job.state import ImportParams, _ImportBatchState, _ImportRunState
     from jobs import JobRunner
@@ -34,6 +35,7 @@ def _landed_identity(path: str) -> list[int] | None:
 
 def _is_parent_landing(
     folder: str, name: str | None, file_hash: str | None, landed: Mapping[str, LandedIdentity],
+    fs: DestFS | None = None,
 ) -> bool:
     """Whether ``folder/name`` still holds bytes the parent landed.
 
@@ -56,15 +58,18 @@ def _is_parent_landing(
         # Recorded without a stat (see ``_record_landed_files``) and no
         # cataloged hash to compare (a merged companion): read the bytes.
         try:
+            if fs is not None and fs.remote is not None:
+                return bool(recorded_hash) and fs.hash(path, lambda: False) == recorded_hash
             return bool(recorded_hash) and compute_file_hash(path) == recorded_hash
         except OSError:
             return False
-    return _landed_identity(path) == list(identity[:2])
+    current = fs.identity(path) if fs is not None and fs.remote is not None else _landed_identity(path)
+    return current == list(identity[:2])
 
 
 def _record_landed_files(
     job: JobDict, db: Database, state: _ImportRunState, batch_st: _ImportBatchState,
-    source_snapshots: dict[str, SourceSnapshot], runner: JobRunner,
+    source_snapshots: dict[str, SourceSnapshot], runner: JobRunner, fs: DestFS | None = None,
 ) -> bool:
     """Record this batch's landed files before cataloging it.
 
@@ -79,7 +84,9 @@ def _record_landed_files(
         # A stat that fails right now (a network archive hiccup) must not
         # drop the landing from the record; the verified hash alone still
         # lets a resume match the cataloged row.
-        identity = _landed_identity(path) or [-1, -1]
+        identity = (
+            fs.identity(path) if fs is not None and fs.remote is not None else _landed_identity(path)
+        ) or [-1, -1]
         state.landed_files[path] = identity + [landed.verified_hash]
     return _publish_resume_scope(
         job, db, state, source_snapshots, runner=runner, require_flush=True,
@@ -153,7 +160,9 @@ def _publish_resume_scope(
     return True
 
 
-def _recover_parent_landings(state: _ImportRunState, params: ImportParams, db: Database) -> None:
+def _recover_parent_landings(
+    state: _ImportRunState, params: ImportParams, db: Database, fs: DestFS | None = None,
+) -> None:
     """Find the catalog rows an interrupted parent import landed.
 
     A resume skips (or, with duplicate skipping off, adopts) the parent's
@@ -170,8 +179,8 @@ def _recover_parent_landings(state: _ImportRunState, params: ImportParams, db: D
     for folder in folders:
         rows = db.imports.folder_photo_identities(folder)
         for row in rows:
-            if (_is_parent_landing(folder, row["filename"], row["file_hash"], landed)
-                    or _is_parent_landing(folder, row["companion_path"], None, landed)):
+            if (_is_parent_landing(folder, row["filename"], row["file_hash"], landed, fs)
+                    or _is_parent_landing(folder, row["companion_path"], None, landed, fs)):
                 state.recovered_photo_ids.add(row["id"])
 
 

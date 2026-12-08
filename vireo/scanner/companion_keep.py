@@ -20,6 +20,7 @@ from scanner.companions import (
     _fill_primary_metadata_gaps,
     _read_metadata_transfer_rows,
 )
+from scanner.file_source import current_source
 from scanner.keywords import (
     UNREADABLE_SIDECAR_REASON,
     _import_embedded_keywords_for_photo,
@@ -200,8 +201,8 @@ class _KnownCompanionKeeper:
         pending removals. Runs in the caller's unit of work, which commits
         the imported keywords.
         """
-        xmp_path = image_path.with_suffix(".xmp")
-        if not xmp_path.exists():
+        xmp_path, xmp_mtime = current_source().sidecar(image_path)
+        if xmp_mtime is None:
             return
         try:
             imported = _import_keywords_for_photo(

@@ -1443,6 +1443,14 @@ def test_check_duplicates_rejects_invalid_source_roots(app_and_db, tmp_path, sou
     assert "sources" in response.json["error"]
 
 
+_REMOTE_RECOVERY = {
+    "offcard_link": "copied",
+    "offcard_suffix_link": "copied",
+    "other_source_primary_link": "recovered",
+}
+"""Remote outcomes that differ from a local destination's."""
+
+
 @pytest.mark.parametrize("remote", [False, True])
 @pytest.mark.parametrize("geometry,expected", [
     ("match", "recovered"),
@@ -1486,6 +1494,13 @@ def test_preview_and_import_recovery_agree(
         remote_target = _remote_archive_for(tmp_path)
         archive = tmp_path / "mount"
         _install_fake_remote_rsync(monkeypatch, _remote_calls(remote_target))
+        monkeypatch.setattr("config.get_remote_target", lambda _id: remote_target["target"])
+        # The preview resolves ssh from Settings → Paths / discovery, never
+        # from the stored target, so point discovery at the fake NAS ssh.
+        monkeypatch.setenv("VIREO_SSH_BIN", remote_target["target"]["ssh_bin"])
+        # A NAS symlink is occupied but never adopted, and a NAS path is
+        # compared with the sources as spelled.
+        expected = _REMOTE_RECOVERY.get(geometry, expected)
     folder = archive / "2026" / "2026-07-03"
     folder.mkdir(parents=True)
     primary = folder / source.name
@@ -1536,7 +1551,7 @@ def test_preview_and_import_recovery_agree(
             primary.symlink_to(target)
     response = app.test_client().post("/api/import/check-duplicates", json={
         "paths": [str(source)], "sources": roots, "destination": str(archive),
-        "skip_duplicates": False,
+        "skip_duplicates": False, **({"remote_target_id": "nas1"} if remote else {}),
     })
     assert response.status_code == 200
     events = parse_sse_events(response.data)
@@ -1625,9 +1640,9 @@ def test_recovery_lists_each_folder_once_and_hashes_only_size_matches(
         hashes.append(Path(path))
         return real_hash(path)
 
-    def guard(source, candidate, under_source):
+    def guard(source, candidate, under_source, **kwargs):
         guard_probes.append(Path(candidate))
-        return real_guard(source, candidate, under_source)
+        return real_guard(source, candidate, under_source, **kwargs)
 
     monkeypatch.setattr(collision, "_is_source_backed_path", guard)
     monkeypatch.setattr(imports.os, "scandir", scandir)

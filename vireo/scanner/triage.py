@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from image_loader import RAW_EXTENSIONS
 from scanner.companions import _companion_stat_unchanged
+from scanner.file_source import current_source
 from scanner.hashing import EMPTY_FILE_SHA256
 from scanner.keywords import UNREADABLE_SIDECAR_REASON, _import_keywords_for_photo
 from services import duplicate_resolution
@@ -110,8 +111,15 @@ class _IncrementalTriage:
 
     def _needs_processing(self, image_path: Path) -> bool:
         """``False`` when the pre-pass already disposed of ``image_path``."""
-        xmp_path = image_path.with_suffix(".xmp")
-        stats = self._stat_with_sidecar(image_path, xmp_path)
+        source = current_source()
+        if source.entry(image_path) is not None:
+            # A remote-target file: the NAS listing answers both stats and
+            # the share is never read, so there is no outage to wait out.
+            xmp_path, remote_xmp_mtime = source.sidecar(image_path)
+            stats = source.stat(image_path), remote_xmp_mtime
+        else:
+            xmp_path = image_path.with_suffix(".xmp")
+            stats = self._stat_with_sidecar(image_path, xmp_path)
         if stats is None:
             # File deleted/renamed between discovery and this pass —
             # skip it instead of aborting the whole scan (the discovery
@@ -163,10 +171,12 @@ class _IncrementalTriage:
                 return stat, xmp_mtime
 
     def _stat(self, path: Path, image_path: Path) -> os.stat_result:
-        """``path.stat()``, waiting out an outage of the network share."""
+        """``path``'s stat from the scan's file source, waiting out an
+        outage of the network share."""
+        source = current_source()
         if self.outage is None:
-            return path.stat()
-        return self.outage.call(path.stat, image_path)
+            return source.stat(path)
+        return self.outage.call(lambda: source.stat(path), image_path)
 
     def _settle_stat_unchanged_companions(self, files_to_process: list[Path]) -> bool:
         """Credit unchanged companions, or re-read them beside a re-read RAW.

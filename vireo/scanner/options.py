@@ -6,7 +6,7 @@ pause probes). Each field documents itself.
 """
 
 import os
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -95,6 +95,10 @@ class ScanOptions:
     has an edit recipe. Passing ``vireo_dir=None`` to suppress extraction
     would also silently drop those masks. See PR #1107 review."""
 
+    remote_files: Mapping[str, Any] | None = None
+    """Per catalog path, a ``scanner.file_source.RemoteFile``: a file the
+    scan catalogs from the NAS listing and a local copy of its bytes,
+    without touching the catalog path (see ``scanner.file_source``)."""
     verified_destinations: dict[str, tuple[str, int, int]] | None = None
     """Read-back digest, size, and nanosecond mtime from this import batch."""
 

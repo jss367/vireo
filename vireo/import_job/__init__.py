@@ -63,6 +63,10 @@ re-exports the names callers outside the package import):
 - ``preflight`` — the per-batch guard chain and the mount-loss rollback.
 - ``duplicate_gate`` / ``twins`` — the duplicate gate, catalog twins, and
   linking duplicate-matched folders.
+- ``remote_view`` / ``dest_fs`` — the NAS of a remote-target import,
+  reached over SSH only (list, hash, stage, publish), and the
+  destination questions every step asks, answered from the local disk or
+  from that NAS view.
 - ``transports`` / ``adoption`` / ``siblings`` — the local and rsync
   transports, destination collision resolution and crash-recovery
   adoption, and RAW+JPEG companion slots.

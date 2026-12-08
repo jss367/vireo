@@ -10,6 +10,7 @@ import contextlib
 import json
 import logging
 import os
+import stat
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Iterator
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
 
     from flask.typing import ResponseReturnValue
     from import_dedup import CatalogIndex, DuplicateChecker
+    from import_job.remote_view import RemoteDestination
     from jobs import JobRunner
     from scanner import SidecarFailures
     from services.service_types import JobDict, JsonDict, JsonError
@@ -305,6 +307,8 @@ class _RecoveryPlan:
     destination: str
     folder_template: str
     sources: tuple[str, ...] | None
+    remote_view: RemoteDestination | None = None
+    """The NAS of a remote-target import, read over SSH instead of the share."""
 
 
 @dataclass(frozen=True)
@@ -359,6 +363,12 @@ class _DuplicateCheckStream:
         compute_file_hash: Callable[[str], str],
     ) -> None:
         self.db_path = db_path
+        # A remote-target import's destination is read over SSH only: the
+        # listings and hashes below never open the share, which may be
+        # stale. ``nas_unchecked`` records that the NAS could not be read.
+        self.remote_view = recovery_plan.remote_view
+        self.nas_unchecked = False
+        self.remote_names: dict[str, dict[str, str]] = {}
         self.paths = paths
         self.verify_by_hash = verify_by_hash
         self.include_capture_dates = include_capture_dates
@@ -407,7 +417,11 @@ class _DuplicateCheckStream:
         yield from self._prepare_metadata(total)
         yield from self._clock_check()
         yield from self._check_paths(total)
-        yield f"data: {json.dumps({'done': True, 'duplicate_count': self.duplicate_count, 'recovered_count': self.recovered_count, 'checked': total, 'total': total})}\n\n"
+        done = {'done': True, 'duplicate_count': self.duplicate_count,
+                'recovered_count': self.recovered_count, 'checked': total, 'total': total}
+        if self.nas_unchecked:
+            done['nas_unchecked'] = True
+        yield f"data: {json.dumps(done)}\n\n"
 
     def _index_catalog(self) -> Iterator[str]:
         """Index the catalog before any per-file work. Companion
@@ -423,7 +437,7 @@ class _DuplicateCheckStream:
         with Database(
             self.db_path, initialize_schema=(self.db_path == ":memory:"),
         ) as index_db:
-            for checked, missing in self.recover_companion_identities(index_db):
+            for checked, missing in self._companion_recovery(index_db):
                 yield f"data: {json.dumps({'catalog_recovery': {'checked': checked, 'total': missing}})}\n\n"
             self.checker = self.duplicate_checker(
                 self.catalog_index.from_db(index_db, recover_companions=False),
@@ -569,6 +583,17 @@ class _DuplicateCheckStream:
                 batch_recovered = []
                 last_flush = now
 
+    def _companion_recovery(self, db: Database) -> Iterable[tuple[int, int]]:
+        """Companion-identity recovery; a remote preview reads only local companions."""
+        if self.remote_view is None:
+            return self.recover_companion_identities(db)
+        from import_dedup import recover_companion_identities
+        from import_job.dest_fs import RemoteDestFS
+        from import_job.planning import _companion_readable
+
+        return recover_companion_identities(
+            db, readable=_companion_readable(RemoteDestFS(self.remote_view)))
+
     def _recovery_checkpoint(self) -> Iterator[str]:
         """Let WSGI observe disconnects during a long listing or suffix walk."""
         now = time.monotonic()
@@ -578,6 +603,10 @@ class _DuplicateCheckStream:
 
     def _planned_folder_listing(self, folder: str) -> Iterator[str]:
         if folder in self.dir_listings:
+            return
+        if self.remote_view is not None:
+            self.dir_listings[folder] = self._remote_listing(folder)
+            yield from self._recovery_checkpoint()
             return
         entries: dict[str, _RecoveryEntry] = {}
         try:
@@ -595,6 +624,48 @@ class _DuplicateCheckStream:
         except OSError:
             pass  # An unreadable or missing folder cannot prove recovery.
         self.dir_listings[folder] = entries
+
+    def _remote_listing(self, folder: str) -> dict[str, _RecoveryEntry]:
+        """One NAS listing of ``folder``, keyed by casefolded name as the share compares.
+
+        Empty when the NAS cannot be read; the done frame then says so.
+        """
+        from import_job.remote_view import DestinationUnavailable, RemoteToolError
+
+        view = cast("RemoteDestination", self.remote_view)
+        names: dict[str, str] = {}
+        self.remote_names[folder] = names
+        if self.nas_unchecked:
+            return {}
+        try:
+            listing = view.list_dir(view.nas_path(folder)) or {}
+        except (DestinationUnavailable, RemoteToolError, ValueError):
+            log.warning("Import preview could not list %s on the NAS", folder, exc_info=True)
+            self.nas_unchecked = True
+            return {}
+        entries = {}
+        for name, entry in listing.items():
+            metadata = None
+            if entry.type == "f":
+                metadata = os.stat_result((stat.S_IFREG | 0o644, 0, 0, 1, 0, 0, entry.size, 0, 0, 0))
+            entries[name.casefold()] = _RecoveryEntry(metadata, entry.type == "l")
+            names[name.casefold()] = name
+        return entries
+
+    def _hash_candidate(self, path: str) -> str | None:
+        """sha256 of a destination candidate: on the NAS for a remote preview."""
+        view = self.remote_view
+        if view is None:
+            return self.compute_file_hash(path)
+        from import_job.remote_view import DestinationUnavailable, RemoteToolError
+
+        nas = view.nas_path(path)
+        try:
+            return view.hash_files([nas])[nas].sha256
+        except (DestinationUnavailable, RemoteToolError):
+            log.warning("Import preview could not hash %s on the NAS", path, exc_info=True)
+            self.nas_unchecked = True
+            return None
 
     def _planned_folder(self, source_file: Path) -> str | None:
         """Folder planning mirrors ingest._source_file_timestamps: EXIF
@@ -620,6 +691,10 @@ class _DuplicateCheckStream:
             else os.path.join(self.recovery_base, rel_folder)
         )
 
+    def _listed(self, listing: dict[str, _RecoveryEntry], folder: str, name: str) -> bool:
+        """Whether ``name`` is occupied in ``folder``; casefolded on a remote share."""
+        return (name.casefold() if self.remote_view is not None else name) in listing
+
     def _recovery_candidate(self, path: str) -> Generator[str, None, bool]:
         """Use the importer's read-only traversal and adoption policy.
 
@@ -638,27 +713,36 @@ class _DuplicateCheckStream:
             return False
         yield from self._planned_folder_listing(folder)
         listing = self.dir_listings[folder]
+        view = self.remote_view
         if self.path_under_any_source is None:
             # Legacy clients lack complete root context. Keep their regular-file
             # recovery checks, but stop at the first candidate symlink rather
             # than silently advancing past one the importer may reject.
-            self.path_under_any_source = _build_source_root_guard(self.source_roots or ())
+            self.path_under_any_source = _build_source_root_guard(
+                self.source_roots or (), lexical=view.covers if view is not None else None)
         source_guard = self.path_under_any_source
         if self.source_roots and not source_guard(source_file):
             return False  # Incomplete/mismatched roots cannot establish recovery.
         primary = os.path.join(folder, source_file.name)
-        if source_file.name in listing and _is_source_backed_path(source_file, primary, source_guard):
+        # A NAS path is never the card file itself; compare it as spelled.
+        same_file = (lambda a, b: os.path.normpath(a) == os.path.normpath(b)) if view is not None else None
+        if self._listed(listing, folder, source_file.name) and _is_source_backed_path(
+                source_file, primary, source_guard, same_file=same_file):
             # The import's preflight rejects a source-backed PRIMARY outright;
             # only source-backed suffixes may be advanced past.
             return False
         source = _RecoverySource(source_file, self.compute_file_hash)
         for candidate in collision_candidates(source_file, folder):
             yield from self._recovery_checkpoint()
-            if candidate.name not in listing:
+            if not self._listed(listing, folder, candidate.name):
                 return False
-            entry = listing[candidate.name]
+            entry = listing[candidate.name.casefold() if view is not None else candidate.name]
             metadata = entry.metadata
+            if view is not None and self.remote_names[folder].get(candidate.name.casefold()) != candidate.name:
+                continue  # Differs only by case: occupied on the share, never adopted.
             if entry.symlink:
+                if view is not None:
+                    continue  # A NAS symlink is occupied and never adopted.
                 if not self.source_roots:
                     # Without complete source roots we cannot tell whether this
                     # link resolves to the source card. The importer's per-file
@@ -674,10 +758,35 @@ class _DuplicateCheckStream:
             if candidate_adoption(
                 source_file, candidate.path, metadata, source_size=size,
                 source_hash=source._src_hash, path_under_any_source=source_guard,
-                hash_candidate=self.compute_file_hash,
+                hash_candidate=self._hash_candidate, same_file=same_file,
             ) is not None:
                 return True
         raise AssertionError("collision candidate traversal must not end")
+
+
+def _preview_remote_view(target_id: object, db: Any) -> RemoteDestination | None:
+    """The SSH view of the remote target an import preview checks, if any.
+
+    The Import page sends the target id when the import goes to a remote
+    target; the preview then reads that NAS over SSH instead of the share.
+    An unknown or incomplete target falls back to no destination check.
+    The rsync and ssh executables come from the effective Settings → Paths
+    config, the same way the import itself resolves them.
+    """
+    if not isinstance(target_id, str) or not target_id:
+        return None
+    import config as cfg
+    from import_job.remote_view import RemoteDestination
+    from move import build_remote_move_spec, resolve_rsync_bin, resolve_ssh_bin
+
+    target = cfg.get_remote_target(target_id)
+    if not target or not target.get("mount_path"):
+        return None
+    effective_cfg = db.get_effective_config(cfg.load())
+    rsync_bin = resolve_rsync_bin(effective_cfg.get("rsync_bin", "") or "") or "rsync"
+    ssh_bin = resolve_ssh_bin(effective_cfg.get("ssh_bin", "") or "") or ""
+    spec = build_remote_move_spec(target, "", rsync_bin, ssh_bin)
+    return RemoteDestination(spec, remote_root=target["remote_path"], mount_root=target["mount_path"])
 
 
 @dataclass
@@ -1883,6 +1992,7 @@ def create_imports_blueprint(
             skip_duplicates=skip_duplicates,
             recovery_plan=_RecoveryPlan(
                 recovery_base, folder_template, tuple(sources) if sources is not None else None,
+                remote_view=_preview_remote_view(body.get("remote_target_id"), get_db()),
             ),
             catalog_index=CatalogIndex,
             duplicate_checker=DuplicateChecker,

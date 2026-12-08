@@ -9,11 +9,13 @@ from typing import TYPE_CHECKING
 from import_dedup import compute_file_hash
 from import_job.copy_verify import DestReadCancelled, _hash_dest_file
 from import_job.destination import _is_source_backed_dest
+from import_job.remote_view import DestinationUnavailable
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from import_dedup import DuplicateChecker
+    from import_job.dest_fs import DestFS
     from import_job.destination import _DestContext
     from import_job.import_types import CompanionKey, StopCheck
     from import_job.state import _ImportBatchState
@@ -90,12 +92,15 @@ def _sibling_blocks_slot(batch_st: _ImportBatchState, source_file: Path, stem: s
                     return True
                 continue
         path = os.path.join(batch_st.dest_folder, name)
+        fs = ctx.fs if ctx is not None else None
         try:
-            dest_stat = os.stat(path)
+            dest_stat = fs.stat(path) if fs is not None else os.stat(path)
         except FileNotFoundError:
-            if os.path.lexists(path):
+            if fs.lexists(path) if fs is not None else os.path.lexists(path):
                 return True  # dangling symlink: the sibling must advance
             continue
+        except DestinationUnavailable:
+            raise
         except OSError:
             return True
         if not stat_mod.S_ISREG(dest_stat.st_mode):
@@ -120,7 +125,7 @@ def _sibling_blocks_slot(batch_st: _ImportBatchState, source_file: Path, stem: s
             # Zero-byte↔zero-byte: the sibling walk's zero-byte adopt
             # takes the slot, not a rename. See _resolve_dest_collision.
             continue
-        if _sibling_bytes_differ(path, sibling, checker, stop_requested):
+        if _sibling_bytes_differ(path, sibling, checker, stop_requested, fs=fs):
             return True
     return False
 
@@ -151,6 +156,7 @@ def _claim_blocks_sibling(claimed_hash: str | None, sibling: Path, checker: Dupl
 
 def _sibling_bytes_differ(
     path: str, sibling: Path, checker: DuplicateChecker | None, stop_requested: StopCheck | None,
+    *, fs: DestFS | None = None,
 ) -> bool:
     """True unless the same-sized regular file at ``path`` holds exactly
     the sibling's bytes; any read failure counts as differing.
@@ -162,11 +168,13 @@ def _sibling_bytes_differ(
     # stalled network mount are observed the same way the sibling's
     # own walk would observe them.
     try:
-        if stop_requested is not None:
+        if fs is not None and fs.remote is not None:
+            cand_hash = fs.hash(path, stop_requested or (lambda: False))
+        elif stop_requested is not None:
             cand_hash = _hash_dest_file(path, stop_requested)
         else:
             cand_hash = compute_file_hash(path)
-    except DestReadCancelled:
+    except (DestReadCancelled, DestinationUnavailable):
         raise
     except OSError:
         return True
