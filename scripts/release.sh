@@ -244,6 +244,17 @@ if ! $PUBLISH; then
         echo "See docs/nikon-high-efficiency.md for prerequisites." >&2
         exit 1
     fi
+    # The Rust filters are optional for source installs, so pip skips them
+    # without an error when Rust is missing or the build fails, and a stale
+    # editable install never had them. build_sidecar.py refuses to bundle
+    # without them; check here so that refusal comes before the E2E suite.
+    echo "==> Verifying native detail filters..."
+    if ! python -c "from vireo._native_detail import Filters; Filters(1)"; then
+        echo "" >&2
+        echo "ERROR: The native detail filters (vireo._native_detail) are required to build the sidecar." >&2
+        echo "Build them with the Rust toolchain installed: python -m pip install --no-deps -e ." >&2
+        exit 1
+    fi
     echo ""
 fi
 

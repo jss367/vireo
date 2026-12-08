@@ -207,6 +207,17 @@ def test_release_e2e_reruns_flakes_like_the_ci_release_gate():
     assert "--reruns 2" in e2e
 
 
+def test_local_build_checks_native_filters_before_e2e():
+    """build_sidecar.py refuses to bundle without vireo._native_detail, and
+    pip skips that optional extension without an error, so the local build
+    must find out before the ~47-minute E2E suite."""
+    lines = _code_lines()
+    check = _sole_index(lines, r"from vireo\._native_detail import Filters; Filters\(1\)")
+    e2e = _sole_index(lines, r"^\s*python -m pytest tests/e2e/")
+    sidecar = _sole_index(lines, r"^\s*python scripts/build_sidecar\.py")
+    assert check < e2e < sidecar
+
+
 def _git(repo, *args):
     return subprocess.run(
         ["git", "-C", str(repo), *args], check=True,
