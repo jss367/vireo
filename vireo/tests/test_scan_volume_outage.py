@@ -200,7 +200,7 @@ def test_an_unmounted_share_is_remounted_with_growing_gaps(tmp_path, monkeypatch
     waiter = _waiter(tmp_path, signals, max_wait_secs=10 * 60)
     with pytest.raises(ScanVolumeOffline):
         waiter.wait_for_share(tmp_path / "a.NEF")
-    gaps = [later - earlier for earlier, later in zip(remounts, remounts[1:])]
+    gaps = [later - earlier for earlier, later in zip(remounts, remounts[1:], strict=False)]
     assert gaps == [60.0, 120.0, 240.0]
     assert "Reconnecting /Volumes/Photography..." in signals.statuses
 
@@ -306,10 +306,17 @@ def test_scan_waits_out_a_sidecar_timeout_and_catalogs_every_file(tmp_path, monk
 
 def test_scan_rehashes_a_file_the_outage_hid_from_the_hasher(tmp_path, monkeypatch, on_share):
     import scanner.features as features
+    import scanner.scan_run as scan_run
     from db import Database
 
     root = tmp_path / "photos"
     _make_photos(root, ["a.jpg", "b.jpg"])
+    # ExifTool answers for every file, so the only gap the outage leaves
+    # is b.jpg's hash (without ExifTool the metadata re-read would take
+    # the single offline answer meant for the hasher).
+    monkeypatch.setattr(
+        scan_run, "extract_metadata", lambda paths, **_kwargs: {p: {"File": {}} for p in paths},
+    )
     real_features = features._compute_file_features
     monkeypatch.setattr(
         features, "_compute_file_features",
