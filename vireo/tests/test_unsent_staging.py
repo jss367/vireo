@@ -143,3 +143,42 @@ def test_a_skipped_chained_move_offers_its_photos_in_send_to_nas(staged):
         runner.shutdown()
     row = staged["db"].pending_archives.get("import-abc")
     assert row["error"] == "The automatic move to NAS did not run: no folders to move."
+
+
+def test_a_process_run_cancelled_while_queued_offers_its_photos_in_send_to_nas(staged):
+    import threading
+
+    from jobs import SLOT_CAP, JobRunner
+    from services.pipeline_launch import PipelineChain
+
+    runner = JobRunner()
+    workspace_id = staged["db"].require_workspace_id()
+    chain = PipelineChain(get_runner=lambda: runner, db_path=staged["db_path"], config={},
+                          invalidate_missing_originals=lambda: None,
+                          enqueue_move_folder_job=lambda *a, **k: pytest.fail("no move expected"))
+    release = threading.Event()
+    started = [threading.Event() for _ in range(SLOT_CAP)]
+    try:
+        for event in started:
+            runner.enqueue_pipeline(
+                lambda job, _event=event: (_event.set(), release.wait(synchronization_timeout(60)), {})[2],
+                config={}, workspace_id=workspace_id)
+        for event in started:
+            assert event.wait(synchronization_timeout(10))
+        expanded = {"skip_classify": True, "skip_extract_masks": True, "skip_eye_keypoints": True,
+                    "skip_regroup": True, "miss_enabled": False, "review_mode": "none"}
+        job_id, _, blocker = chain.enqueue_process_job(
+            staged["db"], runner, workspace_id, collection_id=1, process_id=1, expanded=expanded,
+            after_move={"target": staged["target"], "folders": [{"folder_id": 1, "subpath": "Brazil"}]})
+        assert blocker is None
+        assert runner.get(job_id)["status"] == "queued"
+        assert staged["db"].pending_archives.get("import-abc") is None
+
+        assert runner.cancel_job(job_id)
+    finally:
+        release.set()
+        runner.shutdown()
+    row = staged["db"].pending_archives.get("import-abc")
+    assert row["state"] == "pending"
+    assert row["error"] == (
+        "The automatic move to NAS did not run: processing was cancelled before it started.")

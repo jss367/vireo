@@ -525,5 +525,12 @@ class PipelineChain:
             # Provenance for the Jobs page: started by an import's
             # after-import choice, grouped under that import.
             lineage=JobLineage.following(chained_from),
+            # A run cancelled while queued never reaches ``work``'s finally.
+            on_never_started=(
+                (lambda: self._retain_unsent_staging(
+                    workspace_id, after_move,
+                    "The automatic move to NAS did not run: processing was cancelled before it started."))
+                if after_move else None
+            ),
         )
         return job_id, None, None
