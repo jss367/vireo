@@ -737,7 +737,7 @@ class ImportService:
 
         snapshot = {}
         config, _, _, _, parent_resume, failure = self._validate_parent_import_job(
-            job_id, db.active_workspace_id, db, relocate_landings=False, snapshot_out=snapshot,
+            job_id, db.active_workspace_id, db, snapshot_out=snapshot,
         )
         if failure is not None:
             if failure.status == 409:
@@ -1173,7 +1173,10 @@ class ImportService:
             "local_archive_root": target.get("local_archive_root", ""),
         }
 
-    def _capture_photo_fingerprints_for_ids(self, db: Database, ids: Iterable[object] | None) -> dict[int, str]:
+    def _capture_photo_fingerprints_for_ids(
+        self, db: Database, ids: Iterable[object] | None,
+        on_file: Callable[[str], None] | None = None,
+    ) -> dict[int, str]:
         """Return the current fingerprint string for each ID.
 
         Same shape as ``import_job._capture_photo_fingerprints`` (which
@@ -1198,6 +1201,11 @@ class ImportService:
         yields empty size/hash so the fingerprint won't match the
         parent's and the retry fails-closed. Missing IDs are simply
         absent from the result — the caller decides how to treat that.
+
+        Reading every carried file can take minutes on a network share,
+        so only the import job calls this, never a request.
+        ``on_file(path)`` runs before each file is read; it reports
+        progress and may raise to stop the capture (cancel).
         """
         from import_job import _fingerprint_for_row
         from scanner import compute_file_hash
@@ -1220,6 +1228,8 @@ class ImportService:
                 if not folder_path or not filename:
                     continue
                 file_path = os.path.join(folder_path, filename)
+                if on_file is not None:
+                    on_file(file_path)
                 current_size = None
                 current_hash = ""
                 # Missing / unreadable file falls through with
@@ -1257,7 +1267,7 @@ class ImportService:
 
     def _validate_parent_import_job(
         self, parent_id: str, active_ws: int | None, db: Database, *,
-        relocate_landings: bool = True, snapshot_out: JsonDict | None = None,
+        snapshot_out: JsonDict | None = None,
     ) -> _ParentImportScope:
         """Resolve a retry's parent_import_job_id into the scope this
         retry is allowed to inherit.
@@ -1311,7 +1321,9 @@ class ImportService:
         if error is not None:
             return None, None, None, None, None, error
         if snapshot_out is not None:
-            # Freeze the cheap evidence before any disk-based path recovery.
+            # Catalog and job-history evidence only. The checks that read
+            # files (``_recover_relocated_descendant_landings`` and the
+            # carried-photo fingerprints) run in the import job.
             snapshot_out.update({
                 "parent_result": parent_result,
                 "takeover": json.loads(json.dumps(takeover)),
@@ -1321,10 +1333,6 @@ class ImportService:
                     and not (takeover or {}).get("descendants_started")
                 ),
             })
-        if takeover and relocate_landings:
-            self._recover_relocated_descendant_landings(
-                db, takeover, allowed_fingerprints,
-            )
         parent_resume = self._interrupted_parent_resume(
             parent_config, parent_result, takeover,
         )
@@ -1526,7 +1534,8 @@ class ImportService:
 
     def _recover_relocated_descendant_landings(
         self, db: Database, takeover: JsonDict, allowed_fingerprints: dict[int, str] | None = None,
-    ) -> None:
+        on_file: Callable[[str], None] | None = None,
+    ) -> dict[int, str]:
         """Keep a moved descendant's scope only when its bytes still match.
 
         Also rebases ``allowed_fingerprints`` (the parent-carried IDs'
@@ -1538,7 +1547,9 @@ class ImportService:
         carry as stale and strand the remaining processing work after
         the move. Point ``allowed_fingerprints`` at the current path so
         the carry re-validates. Both lookups share one fingerprint
-        capture; this hashing already runs outside the admission lock.
+        capture, which is returned so the caller can compare the carried
+        photos without reading them again. It reads every file, so only
+        the import job runs it (``services.import_retry_checks``).
         """
         descendant_expected = {}
         for key, fingerprint in takeover.get("descendant_photo_fingerprints", {}).items():
@@ -1552,8 +1563,10 @@ class ImportService:
         if allowed_fingerprints:
             all_pids.update(allowed_fingerprints)
         if not all_pids:
-            return
-        current = self._capture_photo_fingerprints_for_ids(db, list(all_pids))
+            return {}
+        current = self._capture_photo_fingerprints_for_ids(
+            db, list(all_pids), on_file,
+        )
         for pid, fingerprint in current.items():
             new_parts = fingerprint.rsplit("|s=", 1)
             if len(new_parts) != 2 or "|h=" not in new_parts[1]:
@@ -1591,6 +1604,7 @@ class ImportService:
                         and file_hash
                     ):
                         allowed_fingerprints[pid] = fingerprint
+        return current
 
     def _read_import_recovery_row(self, db: Database, job_id: str, workspace_id: int | None) -> JobDict | None:
         row = self.get_runner().get(job_id)

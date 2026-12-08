@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from typing import TYPE_CHECKING, cast
@@ -10,6 +11,7 @@ import path_guard
 from app_paths import media_root
 from config import config_value
 from db import Database
+from job_contract import progress_event
 from services import saved_processes
 from services.imports import ImportFailure, import_photos_ok
 from services.local_folder import local_copy_scan_conflict, stage_pending_source_paths
@@ -554,7 +556,7 @@ class _ImportPhotosRequest:
         parent_id_raw = cast("str", self.parent_id_raw)
         *_, failure = self.service._validate_parent_import_job(
             parent_id_raw.strip(), self.active_ws, self.db,
-            relocate_landings=False, snapshot_out=fresh,
+            snapshot_out=fresh,
         )
         if failure is not None:
             return failure
@@ -625,43 +627,10 @@ class _ImportPhotosRequest:
                 "carry_photo_ids contains IDs the parent import did "
                 f"not land or inherit: {invalid[:5]}"
             )
-        # Stable-identity re-check for each carried ID. ``photos.id``
-        # is a bare ``INTEGER PRIMARY KEY`` — SQLite reuses freed IDs
-        # on the next insert, so an ID that legitimately named one of
-        # the parent's imports at parent-run time can, after a delete,
-        # name an unrelated photo by retry-run time. Compare each
-        # carried ID's CURRENT ``folder_path/filename`` against the
-        # fingerprint recorded when the parent landed it; refuse a
-        # mismatch rather than letting the after-import chain (and
-        # any ``after_process_move``) sweep up the unrelated row.
-        # Parents that recorded no fingerprints (empty dict) are
-        # exempted — refusing every such failed job's retry would cost
-        # more than the narrow race window this protects.
-        parent_allowed_fingerprints = self.parent_allowed_fingerprints
-        if parent_allowed_fingerprints:
-            current_fingerprints = self.service._capture_photo_fingerprints_for_ids(
-                self.db, carry_raw,
-            )
-            stale = []
-            for pid in carry_raw:
-                expected = parent_allowed_fingerprints.get(pid)
-                if expected is None:
-                    # Parent tracked fingerprints for some IDs but not
-                    # this one — an ID the parent's ``allowed_ids``
-                    # blessed but never fingerprinted (e.g. inherited
-                    # from a legacy grandparent). Accept, matching
-                    # the same rationale as the empty-dict case above.
-                    continue
-                current = current_fingerprints.get(pid)
-                if current != expected:
-                    stale.append(pid)
-            if stale:
-                return ImportFailure(
-                    "carry_photo_ids no longer matches the files the "
-                    "parent import landed (the numeric IDs now point "
-                    "at different photos, likely because the parent's "
-                    f"photos were deleted and re-imported): {stale[:5]}"
-                )
+        # Each carried ID's current file is compared with the fingerprint
+        # the parent recorded, because SQLite reuses a deleted photo's ID.
+        # That reads every carried file, so the import job does it before
+        # it copies anything (``_RetryChecks``), not this request.
         # Preserve caller order but deduplicate — the chain does not
         # need repeats and a giant duplicated list wastes work.
         seen_carry = set()
@@ -695,16 +664,17 @@ class _ImportPhotosRequest:
         size check; discovery-time capture keeps a card ejected
         mid-copy from stamping ``-1`` sizes that would refuse a
         legitimate reinsert-and-retry recovery. Here we recompute
-        the current signature for every retry source that shares a
-        path with a parent source and refuse the retry when any
-        signature has drifted. A parent without snapshots is not
-        checked.
+        the current signature for every retry source and refuse the
+        retry when any signature has drifted. A parent without
+        snapshots is not checked.
+
+        The request refuses a retry whose set of sources differs from
+        the parent's. Comparing the signatures reads the sources, so the
+        import job does that in ``_RetryChecks`` before any copy.
         """
         parent_source_snapshots = self.parent_source_snapshots
         if not parent_source_snapshots:
             return None
-        from import_job import _capture_source_snapshots
-        from ingest import discover_source_files
 
         sources = self.sources
         # Fail-closed on retry sources the parent never enumerated:
@@ -739,40 +709,8 @@ class _ImportPhotosRequest:
                 "sources, or start a new import instead of retrying."
             )
 
-        drifted_sources = []
-        for src in sources:
-            # Every source is in ``parent_sources``, so its snapshot is a dict.
-            parent_snap = cast("JsonDict", parent_source_snapshots.get(src))
-            # Reuse the same discovery + snapshot helpers the parent
-            # ran through so a mismatch here reflects a genuine
-            # source change, not a difference in enumeration logic.
-            try:
-                current_files = discover_source_files(
-                    src, self.file_types, recursive=self.recursive,
-                )
-            except Exception:
-                log.exception(
-                    "Failed to re-enumerate source for retry snapshot "
-                    "check: %s", src,
-                )
-                drifted_sources.append(src)
-                continue
-            current_snap = _capture_source_snapshots(
-                current_files, [src],
-            ).get(src) or {}
-            if current_snap.get("signature") != parent_snap.get(
-                "signature",
-            ):
-                drifted_sources.append(src)
-        if drifted_sources:
-            return ImportFailure(
-                "The source contents have changed since the original "
-                "import (a different SD card at the same path, or new "
-                "or missing files). Retrying would import files the "
-                "original run never saw. Verify the source, then "
-                "start a new import instead of retrying: "
-                f"{drifted_sources[:3]}"
-            )
+        # The signature comparison walks every source, which on a stalled
+        # card can take minutes; the import job runs it (``_RetryChecks``).
         return None
 
     def check_retry_remote_target(self) -> ImportFailure | None:
@@ -1190,6 +1128,207 @@ class _ImportPhotosRequest:
         }
 
 
+class _RetryCheckStopped(Exception):
+    """Cancel reached ``_RetryChecks`` before the import started."""
+
+
+class ImportRetryRefused(RuntimeError):
+    """A recovery retry's carried photos or sources changed since its parent ran."""
+
+
+class _RetryChecks:
+    """The file checks a recovery retry runs in its job before any copy.
+
+    A retry inherits photos its parent landed (``carry_photo_ids``) and
+    the parent's record of its sources. Confirming them reads files:
+    each carried photo is hashed where it sits now, often on a NAS share,
+    and each source is walked again. A request that did this held the
+    workspace reservation for as long as the share took (over half an
+    hour on a stalled share), so the job runs these checks in its first
+    step, where Pause and Cancel reach them. Nothing is copied, tagged,
+    processed or moved until they pass. A failure ends the job with
+    ``import_not_started``, so its parent keeps its retry.
+
+    The checks, in order:
+
+    - a photo a later run moved (``after_process_move``) keeps its scope
+      under its new path when its bytes still match
+      (``ImportService._recover_relocated_descendant_landings``);
+    - each carried photo's current path, size and hash must equal the
+      fingerprint its parent recorded, because SQLite reuses the ID of a
+      deleted photo;
+    - each source's signature must equal the parent's snapshot, so a
+      different card at the same path is not imported as a retry.
+    """
+
+    CARRY_LABEL = "Checking the photos this retry carries over"
+    SOURCE_LABEL = "Checking the sources have not changed"
+
+    def __init__(self, request: _ImportPhotosRequest) -> None:
+        self.service = request.service
+        self.carry_photo_ids = list(request.carry_photo_ids or [])
+        carried = set(self.carry_photo_ids)
+        # Only carried IDs are compared and persisted, so only their
+        # files are read.
+        self.expected = {
+            pid: fingerprint
+            for pid, fingerprint in (request.parent_allowed_fingerprints or {}).items()
+            if pid in carried
+        }
+        takeover = request.parent_takeover_snapshot.get("takeover")
+        # A private copy: the relocation check adds the moved paths to it.
+        self.takeover: JsonDict = (
+            json.loads(json.dumps(takeover)) if isinstance(takeover, dict) else {}
+        )
+        parent_resume = request.parent_resume
+        self.landed_files: dict[str, list[int | str]] | None = (
+            dict(parent_resume["landed_files"]) if parent_resume else None
+        )
+        self.sources = list(request.sources)
+        self.source_snapshots: JsonDict = request.parent_source_snapshots or {}
+        self.file_types = request.file_types
+        self.recursive = request.recursive
+        self.relocated = False
+
+    def _descendant_ids(self) -> set[str]:
+        fingerprints = self.takeover.get("descendant_photo_fingerprints")
+        return set(fingerprints) if isinstance(fingerprints, dict) else set()
+
+    def needed(self) -> bool:
+        return bool(self.expected or self.source_snapshots or self._descendant_ids())
+
+    def run(self, job: JobDict, runner: JobRunner, db: Database) -> str | None:
+        """Return why the retry must not start, or None when it may.
+
+        Raises ``_RetryCheckStopped`` when the job is cancelled.
+        """
+        job_id = job["id"]
+        runner.set_steps(job_id, [{"id": "retry-check", "label": "Check the retry"}])
+        runner.update_step(job_id, "retry-check", status="running")
+        error = self._check_carried_photos(job, runner, db) or self._check_sources(job, runner)
+        if error is not None:
+            runner.update_step(job_id, "retry-check", status="failed", error=error)
+        else:
+            runner.update_step(job_id, "retry-check", status="completed")
+        return error
+
+    def _progress(self, job: JobDict, runner: JobRunner, label: str, done: int, total: int, name: str) -> None:
+        job["progress"].update({
+            "current": done, "total": total, "current_file": name, "phase_label": label,
+        })
+        runner.update_step(
+            job["id"], "retry-check", current_file=name,
+            progress={"current": done, "total": total, "phase_label": label},
+        )
+        runner.push_event(job["id"], "progress", progress_event(label, done, total, name))
+
+    def _check_carried_photos(self, job: JobDict, runner: JobRunner, db: Database) -> str | None:
+        if not (self.expected or self._descendant_ids()):
+            return None
+        total = len(self._descendant_ids() | {str(pid) for pid in self.expected})
+        done = 0
+
+        def on_file(path: str) -> None:
+            nonlocal done
+            if runner.is_cancelled(job["id"]):
+                raise _RetryCheckStopped
+            done += 1
+            self._progress(job, runner, self.CARRY_LABEL, done, total, os.path.basename(path))
+
+        before = dict(self.takeover.get("descendant_landed_files") or {})
+        if self._descendant_ids():
+            self.takeover.setdefault("descendant_landed_files", {})
+        current = self.service._recover_relocated_descendant_landings(
+            db, self.takeover, self.expected, on_file,
+        )
+        moved = {
+            path: identity
+            for path, identity in (self.takeover.get("descendant_landed_files") or {}).items()
+            if path not in before
+        }
+        if moved and self.landed_files is not None:
+            self.landed_files.update(moved)
+            self.relocated = True
+        stale = [
+            pid for pid in self.carry_photo_ids
+            if pid in self.expected and current.get(pid) != self.expected[pid]
+        ]
+        if stale:
+            return (
+                "carry_photo_ids no longer matches the files the "
+                "parent import landed (the numeric IDs now point "
+                "at different photos, likely because the parent's "
+                f"photos were deleted and re-imported): {stale[:5]}"
+            )
+        return None
+
+    def _check_sources(self, job: JobDict, runner: JobRunner) -> str | None:
+        if not self.source_snapshots:
+            return None
+        from import_job import _capture_source_snapshots
+        from ingest import discover_source_files
+
+        drifted_sources = []
+        for index, src in enumerate(self.sources):
+            if runner.is_cancelled(job["id"]):
+                raise _RetryCheckStopped
+            self._progress(job, runner, self.SOURCE_LABEL, index, len(self.sources), src)
+            # The request admitted only sources the parent snapshotted.
+            parent_snap = cast("JsonDict", self.source_snapshots.get(src) or {})
+            # Reuse the same discovery + snapshot helpers the parent
+            # ran through so a mismatch here reflects a genuine
+            # source change, not a difference in enumeration logic.
+            try:
+                current_files = discover_source_files(
+                    src, self.file_types, recursive=self.recursive,
+                )
+            except Exception:  # broad: an unreadable source refuses the retry, logged with its traceback
+                log.exception(
+                    "Failed to re-enumerate source for retry snapshot "
+                    "check: %s", src,
+                )
+                drifted_sources.append(src)
+                continue
+            current_snap = _capture_source_snapshots(
+                current_files, [src],
+            ).get(src) or {}
+            if current_snap.get("signature") != parent_snap.get("signature"):
+                drifted_sources.append(src)
+        if drifted_sources:
+            return (
+                "The source contents have changed since the original "
+                "import (a different SD card at the same path, or new "
+                "or missing files). Retrying would import files the "
+                "original run never saw. Verify the source, then "
+                "start a new import instead of retrying: "
+                f"{drifted_sources[:3]}"
+            )
+        return None
+
+    def publish(self, job: JobDict, db: Database) -> None:
+        """Save the scope the checks settled on the job's config.
+
+        A resume of this job reads its saved config, so the moved paths
+        and the carried photos' current fingerprints must be there before
+        anything is copied, not only on the final row.
+        """
+        updates: JsonDict = {
+            "carry_photo_fingerprints": {
+                str(pid): self.expected[pid]
+                for pid in self.carry_photo_ids if pid in self.expected
+            },
+        }
+        if self.landed_files is not None:
+            updates["recover_landed_files"] = self.landed_files
+        config = job.get("config") or {}
+        if all(config.get(key) == value for key, value in updates.items()):
+            return
+        # Replaced whole: a poll may be serializing the old dict.
+        job["config"] = {**config, **updates}
+        with db.transaction(retry_busy=True):
+            db.job_history.set_running_config(job["id"], json.dumps(job["config"]))
+
+
 class _ImportPhotosJob:
     """The background work for one admitted import-photos request.
 
@@ -1228,6 +1367,7 @@ class _ImportPhotosJob:
         self.carry_photo_ids = request.carry_photo_ids
         self.parent_resume = request.parent_resume
         self.source_snapshots = request.parent_source_snapshots
+        self.retry_checks = _RetryChecks(request) if request.parent_config is not None else None
         # Admission refused the request unless a workspace resolved.
         self.active_ws = cast("int", request.active_ws)
 
@@ -1236,6 +1376,9 @@ class _ImportPhotosJob:
 
         service = self.service
         runner = self.runner
+        stopped = self._run_retry_checks(job)
+        if stopped is not None:
+            return stopped
         parent_resume = self.parent_resume
         try:
             import_destination = self._prepare_import_destination()
@@ -1327,6 +1470,44 @@ class _ImportPhotosJob:
                     "Failed to invalidate missing-originals cache "
                     "after import-photos job",
                 )
+
+    def _run_retry_checks(self, job: JobDict) -> JsonDict | None:
+        """Run a retry's file checks; return the result of a cancelled run.
+
+        Raises ``ImportRetryRefused`` when the carried photos or the
+        sources changed since the parent ran.
+        """
+        checks = self.retry_checks
+        if checks is None or not checks.needed():
+            return None
+        if self.source_snapshots:
+            # The checks can run for a long time (hashing carried photos on
+            # a slow share). If Vireo stops meanwhile, the startup sweep
+            # keeps this checkpoint on the interrupted row, so a retry of
+            # this run still compares its sources with the card the
+            # original import saw. The import's own checkpoints replace it.
+            job["partial_result"] = {"source_snapshots": self.source_snapshots}
+            self.runner.flush_partial_result(job)
+        db = Database(self.service.db_path)
+        try:
+            db.set_active_workspace(self.active_ws)
+            try:
+                error = checks.run(job, self.runner, db)
+            except _RetryCheckStopped:
+                return {"ok": False, "cancelled": True, "import_not_started": True}
+            if error is None:
+                checks.publish(job, db)
+                if self.parent_resume is not None and checks.landed_files is not None:
+                    self.parent_resume["landed_files"] = checks.landed_files
+                return None
+        finally:
+            db.close()
+        # Nothing was copied, tagged or processed, as when preparing the
+        # destination fails below; the parent keeps its retry.
+        job["result"] = {"ok": False, "error": error, "import_not_started": True}
+        if self.source_snapshots:
+            job["result"]["source_snapshots"] = self.source_snapshots
+        raise ImportRetryRefused(error)
 
     def _prepare_import_destination(self) -> str:
         """Return where this run copies to, preparing local staging if used."""

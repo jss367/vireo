@@ -5787,8 +5787,7 @@ def test_initial_disk_space_failure_preserves_card_snapshot_for_retry(
     if direct:
         body.update(local_processing=False, retry_direct_to_nas=True)
     rejected = client.post("/api/jobs/import-photos", json=body)
-    assert rejected.status_code == 400, rejected.get_json()
-    assert "source contents have changed" in rejected.get_json()["error"]
+    _assert_retry_refused_by_job(client, rejected, "source contents have changed")
     assert not (tmp_path / "staging").exists()
     assert not (tmp_path / "NAS").exists()
 
@@ -10890,9 +10889,9 @@ def test_import_photos_retry_refuses_source_content_change(
             "after_import": None,
             "parent_import_job_id": parent_id,
         })
-        assert resp.status_code == 400, resp.get_json()
-        error = resp.get_json()["error"]
-        assert "source contents have changed" in error
+        _assert_retry_refused_by_job(client, resp, "source contents have changed")
+        assert not os.path.exists(tmp_path / "archive" / "IMG_NEW.jpg")
+        assert not list((tmp_path / "archive").rglob("IMG_NEW.jpg"))
 
 
 def test_import_photos_retry_accepts_unchanged_source(
@@ -11094,8 +11093,7 @@ def test_import_photos_retry_refuses_same_size_replacement(
             "after_import": None,
             "parent_import_job_id": parent_id,
         })
-        assert resp.status_code == 400, resp.get_json()
-        assert "source contents have changed" in resp.get_json()["error"]
+        _assert_retry_refused_by_job(client, resp, "source contents have changed")
 
 
 def test_import_photos_carry_photo_ids_validation_400s(app_and_db, tmp_path):
@@ -11932,6 +11930,22 @@ def _chain_card(tmp_path, n=2, name="chain-card"):
         ts = _dt.datetime(2026, 7, 3, 10, i).timestamp()
         os.utime(str(p), (ts, ts))
     return card
+
+
+def _assert_retry_refused_by_job(client, resp, phrase):
+    """The retry's job refused it before copying anything.
+
+    Checks that read files (carried photos, the card) run in the job, so a
+    refused retry is a failed job whose result says the import never
+    started, which leaves its parent retryable.
+    """
+    assert resp.status_code == 200, resp.get_json()
+    job = wait_for_job_via_client(client, resp.get_json()["job_id"], wait_for_history=True)
+    assert job["status"] == "failed", job
+    assert job["result"]["import_not_started"] is True, job["result"]
+    assert phrase in job["result"]["error"], job["result"]
+    assert not job["result"].get("photo_ids"), job["result"]
+    return job
 
 
 def _post_import(client, card, archive, after_import="omit"):
@@ -12787,6 +12801,190 @@ def _tagged_count(db, photo_ids):
     ).fetchone()[0]
 
 
+def _untag(db, photo_ids):
+    """Remove the tags, as a restart before the parent's tag pass leaves them."""
+    db.conn.execute(
+        "DELETE FROM photo_keywords WHERE photo_id IN (%s)" % ",".join("?" * len(photo_ids)),
+        photo_ids,
+    )
+    db.conn.commit()
+
+
+def _block_carried_photo_check(monkeypatch):
+    """Hold the retry job inside its carried-photo check until released.
+
+    Returns ``(entered, release, threads)``; ``threads`` names the thread
+    of each call.
+    """
+    from services.imports import ImportService
+
+    original = ImportService._capture_photo_fingerprints_for_ids
+    entered, release, threads = threading.Event(), threading.Event(), []
+
+    def blocking_capture(service, catalog, ids, on_file=None):
+        threads.append(threading.current_thread().name)
+        entered.set()
+        assert release.wait(synchronization_timeout(10))
+        return original(service, catalog, ids, on_file)
+
+    monkeypatch.setattr(ImportService, "_capture_photo_fingerprints_for_ids", blocking_capture)
+    return entered, release, threads
+
+
+def test_retry_request_returns_before_its_job_reads_the_carried_photos(
+    app_and_db, tmp_path, monkeypatch,
+):
+    """On 2026-12-07 a retry request hashed 903 carried photos through a
+    stalled NAS share before it created a job, and held the workspace
+    for 33 to 44 minutes. The request must return a job id at once and
+    leave that reading to the job, where Pause and Cancel reach it."""
+    app, db = app_and_db
+    with app.test_client() as client:
+        parent_id, own = _interrupted_tagged_import(app, db, client, tmp_path, "trip")
+        body = _resume_body(client, parent_id)
+        _untag(db, own)
+        entered, release, threads = _block_carried_photo_check(monkeypatch)
+        try:
+            resp = client.post("/api/jobs/import-photos", json=body)
+            assert resp.status_code == 200, resp.get_json()
+            job_id = resp.get_json()["job_id"]
+            assert entered.wait(synchronization_timeout(10))
+            live = client.get(f"/api/jobs/{job_id}").get_json()
+            assert live["status"] == "running", live
+            assert [step["id"] for step in live["steps"]] == ["retry-check"]
+        finally:
+            release.set()
+        finished = wait_for_job_via_client(client, job_id, wait_for_history=True)
+        assert finished["status"] == "completed", finished
+        assert threading.current_thread().name not in threads
+        assert _tagged_count(db, own) == len(own)
+
+
+def test_retry_job_refuses_a_carried_photo_whose_bytes_changed(app_and_db, tmp_path):
+    """A carried photo overwritten at its path since the parent ran is
+    refused by the job before it tags, copies or processes anything, and
+    the parent can still be retried."""
+    app, db = app_and_db
+    with app.test_client() as client:
+        parent_id, own = _interrupted_tagged_import(app, db, client, tmp_path, "trip")
+        body = _resume_body(client, parent_id)
+        _untag(db, own)
+        folder, filename = db.conn.execute(
+            "SELECT f.path, p.filename FROM photos p JOIN folders f ON f.id = p.folder_id WHERE p.id = ?",
+            (own[0],),
+        ).fetchone()
+        Image.new("RGB", (24, 24), "green").save(os.path.join(folder, filename))
+
+        job = _assert_retry_refused_by_job(
+            client, client.post("/api/jobs/import-photos", json=body),
+            "carry_photo_ids no longer matches",
+        )
+        assert str(own[0]) in job["result"]["error"]
+        assert job["steps"][0]["status"] == "failed"
+        assert _tagged_count(db, own) == 0
+        with app._job_runner.admission_guard():
+            app._job_runner._jobs.pop(job["id"], None)
+        again = client.post("/api/jobs/import-photos", json=body)
+        assert again.status_code == 200, again.get_json()
+        wait_for_job_via_client(client, again.get_json()["job_id"], wait_for_history=True)
+
+
+def test_retry_job_cancelled_while_checking_carried_photos_starts_nothing(
+    app_and_db, tmp_path, monkeypatch,
+):
+    app, db = app_and_db
+    with app.test_client() as client:
+        parent_id, own = _interrupted_tagged_import(app, db, client, tmp_path, "trip")
+        body = _resume_body(client, parent_id)
+        _untag(db, own)
+        entered, release, _ = _block_carried_photo_check(monkeypatch)
+        try:
+            resp = client.post("/api/jobs/import-photos", json=body)
+            assert resp.status_code == 200, resp.get_json()
+            job_id = resp.get_json()["job_id"]
+            assert entered.wait(synchronization_timeout(10))
+            cancel = client.post(f"/api/jobs/{job_id}/cancel")
+            assert cancel.status_code == 200, cancel.get_json()
+        finally:
+            release.set()
+        job = wait_for_job_via_client(client, job_id, wait_for_history=True)
+        assert job["status"] == "cancelled", job
+        assert job["result"]["import_not_started"] is True
+        assert _tagged_count(db, own) == 0
+
+
+def test_retry_stopped_by_a_restart_while_checking_keeps_the_card_snapshot(
+    app_and_db, tmp_path, monkeypatch,
+):
+    """A restart during Check the retry leaves only the running row's last
+    checkpoint. That row must already hold the card snapshot the retry
+    inherited, or a retry of the interrupted retry skips the source check
+    and imports a different card mounted at the same path."""
+    app, db = app_and_db
+    with app.test_client() as client:
+        parent_id, own = _interrupted_tagged_import(app, db, client, tmp_path, "trip")
+        parent_snapshots = next(
+            h for h in client.get("/api/jobs/history").get_json() if h["id"] == parent_id
+        )["result"]["source_snapshots"]
+        body = _resume_body(client, parent_id)
+        _untag(db, own)
+        entered, release, _ = _block_carried_photo_check(monkeypatch)
+        try:
+            resp = client.post("/api/jobs/import-photos", json=body)
+            assert resp.status_code == 200, resp.get_json()
+            retry_id = resp.get_json()["job_id"]
+            assert entered.wait(synchronization_timeout(10))
+            row = db.conn.execute(
+                "SELECT status, result FROM job_history WHERE id = ?", (retry_id,),
+            ).fetchone()
+            assert row["status"] == "running"
+            held = json.loads(row["result"])
+            assert held["source_snapshots"] == parent_snapshots, held
+        finally:
+            release.set()
+        # Replay a restart that stopped the retry while it was held.
+        _interrupt_import_row(app, db, retry_id, held)
+
+        card = Path(body["sources"][0])
+        Image.new("RGB", (16, 16), "blue").save(str(card / "IMG_NEW.jpg"))
+        again = dict(body, parent_import_job_id=retry_id)
+        again.pop("carry_photo_ids")
+        _assert_retry_refused_by_job(
+            client, client.post("/api/jobs/import-photos", json=again),
+            "source contents have changed",
+        )
+        assert not list(Path(body["destination"]).rglob("IMG_NEW.jpg"))
+
+
+def test_retry_checks_save_the_relocated_scope_on_the_running_row(app_and_db):
+    """A resume of a retry reads the retry's saved config, so the scope its
+    checks settled (moved landings, rebased fingerprints) is written to
+    the running row before the import starts, not only at the end."""
+    from services.import_photos import _RetryChecks
+
+    _, db = app_and_db
+    config = {"carry_photo_fingerprints": {"7": "/old/a.jpg|s=1|h=x"}, "recover_landed_files": {}}
+    db.conn.execute(
+        "INSERT INTO job_history (id, type, status, started_at, config, workspace_id) "
+        "VALUES ('retry-1', 'import', 'running', '2026-12-08T00:00:00', ?, ?)",
+        (json.dumps(config), db.active_workspace_id),
+    )
+    db.conn.commit()
+    checks = object.__new__(_RetryChecks)
+    checks.carry_photo_ids = [7]
+    checks.expected = {7: "/new/a.jpg|s=1|h=x"}
+    checks.landed_files = {"/new/a.jpg": [1, 2, "x"]}
+    job = {"id": "retry-1", "config": dict(config)}
+
+    checks.publish(job, db)
+
+    saved = json.loads(db.conn.execute(
+        "SELECT config FROM job_history WHERE id = 'retry-1'").fetchone()[0])
+    assert saved["carry_photo_fingerprints"] == {"7": "/new/a.jpg|s=1|h=x"}
+    assert saved["recover_landed_files"] == {"/new/a.jpg": [1, 2, "x"]}
+    assert job["config"] == saved
+
+
 def test_resume_refuses_a_parent_its_finished_resume_took_over(
     app_and_db, tmp_path,
 ):
@@ -13201,8 +13399,7 @@ def test_resume_preparation_failure_keeps_source_snapshot_for_next_retry(
     Image.new("RGB", (16, 16), "blue").save(changed_path)
     body["parent_import_job_id"] = failed["id"]
     rejected = client.post("/api/jobs/import-photos", json=body)
-    assert rejected.status_code == 400, rejected.get_json()
-    assert "source contents have changed" in rejected.get_json()["error"]
+    _assert_retry_refused_by_job(client, rejected, "source contents have changed")
     assert not list((tmp_path / "arch").rglob("new-file.jpg"))
 
 
@@ -14275,13 +14472,11 @@ def test_resume_rechecks_takeover_after_request_validation(app_and_db, tmp_path,
         parent_id, _ = _interrupted_tagged_import(app, db, client, tmp_path, "trip")
         body = _resume_body(client, parent_id)
         from services.imports import ImportService
-        original_capture = ImportService._capture_photo_fingerprints_for_ids
 
-        def capture_without_admission_lock(service, catalog, ids):
-            assert not service.get_runner()._lock._is_owned()
-            return original_capture(service, catalog, ids)
+        def capture_in_request(service, catalog, ids, on_file=None):
+            raise AssertionError("a retry request read the carried photos; only its job may")
 
-        monkeypatch.setattr(ImportService, "_capture_photo_fingerprints_for_ids", capture_without_admission_lock)
+        monkeypatch.setattr(ImportService, "_capture_photo_fingerprints_for_ids", capture_in_request)
         original = _ImportPhotosRequest.prepare_workspace
 
         def finish_descendant(request):
