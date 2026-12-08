@@ -579,7 +579,7 @@ class RemoteDestination:
         from move import remote as move_remote
         remote = self._remote
         return ([move_remote._ssh_command(remote)] + move_remote.ssh_base_args(remote)
-                + [move_remote._ssh_target(remote)])
+                + _connection_reuse_args() + [move_remote._ssh_target(remote)])
 
     def _argv(self, op: str, args: list[str]) -> list[str]:
         """The ssh argv that runs ``_REMOTE_PROGRAM`` for ``op``."""
@@ -673,6 +673,30 @@ class RemoteDestination:
         if missing:
             raise DestinationUnavailable(
                 f"the NAS answer to {op} left out {len(missing)} of the requested paths")
+
+
+def _connection_reuse_args() -> list[str]:
+    """ssh options that share one connection across an import's NAS calls.
+
+    An import makes several small calls per batch; over a slow link each
+    new connection costs seconds of handshake. The first call starts a
+    master connection that later calls reuse for a minute after the last
+    one. The socket lives in a private folder (mode 0700) under ``/tmp``,
+    named by ssh's hash of the connection: a Unix socket path must stay
+    under about 100 bytes, which macOS's per-user temporary folder exceeds.
+    """
+    if not os.path.isdir("/tmp"):
+        return []
+    folder = f"/tmp/vireo-ssh-{os.getuid()}"
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+    except OSError:
+        return []
+    # Keepalives end a shared connection that went dead within about 45 s,
+    # so the next call reconnects instead of waiting on it.
+    return ["-o", "ControlMaster=auto", "-o", f"ControlPath={folder}/%C",
+            "-o", "ControlPersist=60", "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=3"]
 
 
 def new_stage_token() -> str:
