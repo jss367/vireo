@@ -206,6 +206,28 @@ def test_scan_skips_a_marked_staging_folder_but_not_a_lookalike(tmp_path):
     assert folders == {str(lookalike)}
 
 
+class _SettingsDb:
+    """A db whose effective config holds the Settings → Paths executables."""
+
+    def __init__(self, paths):
+        self.paths = paths
+
+    def get_effective_config(self, base):
+        return {**base, **self.paths}
+
+
+def _settings_preview_view(target, monkeypatch):
+    """``_preview_remote_view`` for a target whose ssh is set only in Settings → Paths."""
+    from web.imports import _preview_remote_view
+
+    # config.get_remote_target never carries the executables.
+    stored = {k: v for k, v in target["target"].items() if k != "ssh_bin"}
+    monkeypatch.setattr("config.get_remote_target", lambda _id: stored)
+    monkeypatch.setattr("config.load", lambda: {})
+    return _preview_remote_view("nas1", _SettingsDb(
+        {"ssh_bin": target["target"]["ssh_bin"], "rsync_bin": target["rsync_bin"]}))
+
+
 def _preview(tmp_path, target, card, monkeypatch=None):
     """Run the Import page's duplicate preview for ``card`` against the remote target."""
     import json
@@ -213,16 +235,15 @@ def _preview(tmp_path, target, card, monkeypatch=None):
     from import_dedup import CatalogIndex, DuplicateChecker, recover_companion_identities, source_capture_timestamps
     from ingest import build_destination_path
     from scanner import compute_file_hash
-    from web.imports import _DuplicateCheckStream, _preview_remote_view, _RecoveryPlan
+    from web.imports import _DuplicateCheckStream, _RecoveryPlan
 
     db_path = str(tmp_path / "preview.db")
     Database(db_path).close()
-    monkeypatch.setattr("config.get_remote_target", lambda _id: target["target"])
     stream = _DuplicateCheckStream(
         db_path, [str(p) for p in sorted(card.iterdir())],
         verify_by_hash=False, include_capture_dates=False, skip_duplicates=True,
         recovery_plan=_RecoveryPlan(target["mount_base"], "%Y/%Y-%m-%d", (str(card),),
-                                    remote_view=_preview_remote_view("nas1")),
+                                    remote_view=_settings_preview_view(target, monkeypatch)),
         catalog_index=CatalogIndex, duplicate_checker=DuplicateChecker,
         recover_companion_identities=recover_companion_identities,
         source_capture_timestamps=source_capture_timestamps,
@@ -245,6 +266,17 @@ def test_preview_finds_files_already_on_the_nas_without_the_share(tmp_path, targ
     assert touched == []
     assert done["recovered_count"] == 1
     assert "nas_unchecked" not in done
+
+
+def test_preview_uses_the_ssh_set_in_settings_paths(tmp_path, target, monkeypatch):
+    # No ssh anywhere Vireo would discover it on its own.
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
+    monkeypatch.delenv("VIREO_SSH_BIN", raising=False)
+
+    view = _settings_preview_view(target, monkeypatch)
+
+    assert view._remote["ssh_bin"] == os.path.abspath(target["target"]["ssh_bin"])
+    assert view._remote["rsync_bin"] == target["rsync_bin"]
 
 
 def test_preview_says_when_the_nas_could_not_be_checked(tmp_path, target, monkeypatch):

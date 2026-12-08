@@ -764,23 +764,28 @@ class _DuplicateCheckStream:
         raise AssertionError("collision candidate traversal must not end")
 
 
-def _preview_remote_view(target_id: object) -> RemoteDestination | None:
+def _preview_remote_view(target_id: object, db: Any) -> RemoteDestination | None:
     """The SSH view of the remote target an import preview checks, if any.
 
     The Import page sends the target id when the import goes to a remote
     target; the preview then reads that NAS over SSH instead of the share.
     An unknown or incomplete target falls back to no destination check.
+    The rsync and ssh executables come from the effective Settings → Paths
+    config, the same way the import itself resolves them.
     """
     if not isinstance(target_id, str) or not target_id:
         return None
     import config as cfg
     from import_job.remote_view import RemoteDestination
-    from move import build_remote_move_spec, resolve_rsync_bin
+    from move import build_remote_move_spec, resolve_rsync_bin, resolve_ssh_bin
 
     target = cfg.get_remote_target(target_id)
     if not target or not target.get("mount_path"):
         return None
-    spec = build_remote_move_spec(target, "", resolve_rsync_bin(target.get("rsync_bin", "")) or "rsync")
+    effective_cfg = db.get_effective_config(cfg.load())
+    rsync_bin = resolve_rsync_bin(effective_cfg.get("rsync_bin", "") or "") or "rsync"
+    ssh_bin = resolve_ssh_bin(effective_cfg.get("ssh_bin", "") or "") or ""
+    spec = build_remote_move_spec(target, "", rsync_bin, ssh_bin)
     return RemoteDestination(spec, remote_root=target["remote_path"], mount_root=target["mount_path"])
 
 
@@ -1987,7 +1992,7 @@ def create_imports_blueprint(
             skip_duplicates=skip_duplicates,
             recovery_plan=_RecoveryPlan(
                 recovery_base, folder_template, tuple(sources) if sources is not None else None,
-                remote_view=_preview_remote_view(body.get("remote_target_id")),
+                remote_view=_preview_remote_view(body.get("remote_target_id"), get_db()),
             ),
             catalog_index=CatalogIndex,
             duplicate_checker=DuplicateChecker,
