@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from scanner.companions import _KnownCompanions
     from scanner.folders import _ScanFolders
     from scanner.run_state import _ScanSignals, _ScanTally
+    from scanner.volume_outage import _VolumeOutageWait
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,7 @@ class _IncrementalTriage:
         folders: _ScanFolders, keeper: _KnownCompanionKeeper,
         existing_by_path: dict[str, sqlite3.Row], known_companions: _KnownCompanions,
         reprocessed_row_ids: set[int], incremental: bool, repair_missing_metadata: bool,
+        outage: _VolumeOutageWait | None = None,
     ) -> None:
         self.db = db
         self.image_files = image_files
@@ -70,6 +72,8 @@ class _IncrementalTriage:
         self.reprocessed_row_ids = reprocessed_row_ids
         self.incremental = incremental
         self.repair_missing_metadata = repair_missing_metadata
+        # Waits out a dropped network share around each file's stat calls.
+        self.outage = outage
         # Companion JPEGs the incremental pre-pass found unchanged by stat,
         # as ``(image_path, owner_id)``; settled once the pre-pass knows
         # which RAW rows it is re-reading (see ``_settle_stat_unchanged_companions``).
@@ -107,7 +111,7 @@ class _IncrementalTriage:
     def _needs_processing(self, image_path: Path) -> bool:
         """``False`` when the pre-pass already disposed of ``image_path``."""
         try:
-            stat = image_path.stat()
+            stat = self._stat(image_path, image_path)
         except OSError:
             # File deleted/renamed between discovery and this pass —
             # skip it instead of aborting the whole scan (the discovery
@@ -117,7 +121,7 @@ class _IncrementalTriage:
             return False
         xmp_path = image_path.with_suffix(".xmp")
         try:
-            xmp_mtime = xmp_path.stat().st_mtime
+            xmp_mtime = self._stat(xmp_path, image_path).st_mtime
         except (FileNotFoundError, NotADirectoryError):
             # Covers both "no sidecar" and a sidecar deleted between
             # exists() and stat() — same outcome either way.
@@ -140,6 +144,12 @@ class _IncrementalTriage:
                     )
                     return False
         return True
+
+    def _stat(self, path: Path, image_path: Path) -> os.stat_result:
+        """``path.stat()``, waiting out an outage of the network share."""
+        if self.outage is None:
+            return path.stat()
+        return self.outage.call(path.stat, image_path)
 
     def _settle_stat_unchanged_companions(self, files_to_process: list[Path]) -> bool:
         """Credit unchanged companions, or re-read them beside a re-read RAW.

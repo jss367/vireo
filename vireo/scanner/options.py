@@ -98,6 +98,11 @@ class ScanOptions:
     verified_destinations: dict[str, tuple[str, int, int]] | None = None
     """Read-back digest, size, and nanosecond mtime from this import batch."""
 
+    volume_outage_wait_secs: float = 6 * 60 * 60
+    """How long the scan waits for a dropped network share to come back
+    before it fails (see ``scanner.volume_outage``). ``0`` fails on the
+    first outage."""
+
 
 @dataclass(frozen=True)
 class ScanHooks:

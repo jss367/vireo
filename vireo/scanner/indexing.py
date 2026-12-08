@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from scanner.folders import _ScanFolders
     from scanner.run_state import _ScanTally
     from scanner.scan_types import ExifMetadata, StrPath
+    from scanner.volume_outage import _VolumeOutageWait
 
 log = logging.getLogger(__name__)
 
@@ -148,9 +149,13 @@ class _FileIndexer:
         folders: _ScanFolders, keeper: _KnownCompanionKeeper, fills: _CompanionFills,
         collections: _CollectionMembership, allow_photo_inserts: bool, extract_full_metadata: bool,
         vireo_dir: StrPath | None, thumb_cache_dir: StrPath | None,
+        outage: _VolumeOutageWait | None = None,
     ) -> None:
         self.db = db
         self.metadata_map = metadata_map
+        # Waits out a dropped network share around the stat calls that
+        # come before this file's first catalog write.
+        self.outage = outage
         self.tally = tally
         self.folders = folders
         self.keeper = keeper
@@ -181,6 +186,12 @@ class _FileIndexer:
             masks_dir=catalog_masks_directory(db._db_path),
         )
 
+    def _stat(self, path: Path, image_path: Path) -> os.stat_result:
+        """``path.stat()``, waiting out an outage of the network share."""
+        if self.outage is None:
+            return path.stat()
+        return self.outage.call(path.stat, image_path)
+
     def index_file(self, image_path: Path, phash: str | None, file_hash: str | None) -> _IndexedFile | None:
         """Catalog one hashed file: row, metadata, caches, keywords.
 
@@ -192,7 +203,7 @@ class _FileIndexer:
         # deleted/renamed between discovery and here must skip, not
         # abort the scan and flag every folder in scope 'partial'.
         try:
-            stat = image_path.stat()
+            stat = self._stat(image_path, image_path)
         except OSError:
             log.info("File vanished during scan, skipping: %s", image_path)
             self.tally.skip_file("vanished")
@@ -216,7 +227,7 @@ class _FileIndexer:
         # XMP sidecar
         xmp_path = image_path.with_suffix(".xmp")
         try:
-            xmp_mtime = xmp_path.stat().st_mtime
+            xmp_mtime = self._stat(xmp_path, image_path).st_mtime
         except (FileNotFoundError, NotADirectoryError):
             xmp_mtime = None
 

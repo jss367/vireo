@@ -38,6 +38,7 @@ class _Discovery:
         signals: _ScanSignals, restrict_dirs: Iterable[StrPath] | None,
         restrict_files: Iterable[StrPath] | None, skip_paths: Collection[StrPath] | None,
         recursive: bool, permission_error_callback: Callable[[str], object] | None,
+        is_outage: Callable[[OSError], bool] | None = None,
     ) -> None:
         self.root = root
         self.root_path = root_path
@@ -48,6 +49,10 @@ class _Discovery:
         self.skip_paths = skip_paths
         self.recursive = recursive
         self.permission_error_callback = permission_error_callback
+        # Whether a walk error means the network share went away; such an
+        # error stops the walk so the scan can wait and walk again, instead
+        # of carrying on with a partial file list.
+        self.is_outage = is_outage
         self.image_files = []
         self.excluded_frozen = 0
         self.effective_restrict_dirs = []
@@ -148,6 +153,8 @@ class _Discovery:
             if self.permission_error_callback is not None:
                 self.permission_error_callback(denied)
                 return
+            raise err
+        elif self.is_outage is not None and self.is_outage(err):
             raise err
         else:
             log.warning("os.walk error at %s: %s", err.filename, err)

@@ -27,12 +27,15 @@ from scanner.companions import _KnownCompanions, _pair_raw_jpeg_companions
 from scanner.discovery import _Discovery
 from scanner.features import _FeatureHasher
 from scanner.folders import _ScanFolders
+from scanner.hashing import _compute_file_features
 from scanner.indexing import _CollectionMembership, _FileIndexer
 from scanner.options import ScanControl, ScanHooks, ScanOptions
 from scanner.run_state import _ScanSignals, _ScanTally
 from scanner.status import _status_callback_supports_phase
 from scanner.triage import _incremental_photo_index, _IncrementalTriage
+from scanner.volume_outage import ShareProbes, _VolumeOutageWait, find_network_share
 from scanner.working_copies import _extract_working_copies
+from volume_reachability import is_offline_error, probe_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
@@ -265,6 +268,15 @@ class _ScanRun:
             control.cancel_check, hooks.status,
             _status_callback_supports_phase(hooks.status),
         )
+        self.outage = _VolumeOutageWait(
+            resolved.root_path, self.signals,
+            share=(
+                find_network_share(resolved.root_path)
+                if options.volume_outage_wait_secs > 0 else None
+            ),
+            max_wait_secs=options.volume_outage_wait_secs,
+            probes=ShareProbes(is_offline_error, probe_root),
+        )
         self.tally = _ScanTally(
             counts,
             progress_callback=hooks.progress,
@@ -281,6 +293,7 @@ class _ScanRun:
             skip_paths=resolved.skip_paths,
             recursive=options.recursive,
             permission_error_callback=hooks.permission_error,
+            is_outage=self.outage.is_outage,
         )
         self.hasher = _FeatureHasher(
             verified_destinations=options.verified_destinations,
@@ -290,7 +303,9 @@ class _ScanRun:
         )
 
     def run(self) -> None:
-        self.discovery.discover_files()
+        # Discovery keeps no state between attempts, so an outage mid-walk
+        # restarts the walk once the share is back.
+        self.outage.call(self.discovery.discover_files, self.root_path)
         self._count_discovered()
         self._load_catalog_state()
         files_to_process = self.triage.triage_files()
@@ -359,6 +374,7 @@ class _ScanRun:
             reprocessed_row_ids=reprocessed_row_ids,
             incremental=options.incremental,
             repair_missing_metadata=options.repair_missing_metadata,
+            outage=self.outage,
         )
 
     # -- metadata ----------------------------------------------------
@@ -389,7 +405,25 @@ class _ScanRun:
             if paths_to_extract else {}
         )
         self.signals.check_cancelled()
+        self._reextract_after_outage(paths_to_extract, metadata_map)
         return paths_to_extract, metadata_map
+
+    def _reextract_after_outage(self, paths: list[str], metadata_map: dict[str, ExifMetadata]) -> None:
+        """Read again the files ExifTool could not reach while the share was down.
+
+        ExifTool leaves an unreadable file out of its answer rather than
+        failing the batch, so a share that drops mid-extraction shows up
+        as missing entries with the scan root gone.
+        """
+        missing = [path for path in paths if path not in metadata_map]
+        while missing and self.outage.root_offline():
+            self.outage.wait_for_share(Path(missing[0]))
+            metadata_map.update(extract_metadata(
+                missing,
+                progress_callback=self._metadata_progress,
+                checkpoint=self.signals.check_cancelled,
+            ))
+            missing = [path for path in missing if path not in metadata_map]
 
     def _metadata_progress(self, current: int, total: int) -> None:
         self.signals.emit_status(
@@ -418,6 +452,7 @@ class _ScanRun:
             extract_full_metadata=options.extract_full_metadata,
             vireo_dir=options.vireo_dir,
             thumb_cache_dir=options.thumb_cache_dir,
+            outage=self.outage,
         )
         groups = _CompanionGroups(
             self.db,
@@ -433,6 +468,8 @@ class _ScanRun:
             for image_path, (phash, file_hash) in self.hasher.iter_features(
                 files_to_process, paths_to_extract,
             ):
+                if file_hash is None and self.outage.root_offline():
+                    phash, file_hash = self._rehash_after_outage(image_path)
                 waiting = indexer.index_file(image_path, phash, file_hash)
                 if waiting is not None:
                     groups.wait_for_group(waiting)
@@ -470,6 +507,20 @@ class _ScanRun:
             except Exception:  # broad: the scan succeeded; a stale partial flag only prompts a rescan
                 log.exception("Failed to clear partial flag after scan success")
         return indexer
+
+    def _rehash_after_outage(self, image_path: Path) -> tuple[str | None, str | None]:
+        """Hash ``image_path`` again once the share that hid it is back.
+
+        A hashing worker reports an unreadable file as a ``None`` hash
+        instead of raising, so a share that drops while files are being
+        hashed shows up here as ``None`` with the scan root gone. The pool
+        keeps its CPU lease while the scan waits.
+        """
+        self.outage.wait_for_share(image_path)
+        path_str = str(image_path)
+        return _compute_file_features(
+            path_str, (self.options.verified_destinations or {}).get(path_str),
+        )
 
     # -- post-processing ---------------------------------------------
 
