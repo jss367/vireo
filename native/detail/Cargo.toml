@@ -17,6 +17,10 @@ rayon = "1.11"
 [profile.release]
 codegen-units = 1
 lto = "thin"
+# Cargo strips debug info from release builds by default. On macOS 27 the
+# stripped extension fails to load ("mis-aligned LINKEDIT string pool"), and
+# Vireo then uses the slower NumPy filters, with only a warning in the log.
+strip = false
 
 [lints.rust]
 unsafe_code = "forbid"
