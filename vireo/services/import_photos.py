@@ -1480,6 +1480,14 @@ class _ImportPhotosJob:
         checks = self.retry_checks
         if checks is None or not checks.needed():
             return None
+        if self.source_snapshots:
+            # The checks can run for a long time (hashing carried photos on
+            # a slow share). If Vireo stops meanwhile, the startup sweep
+            # keeps this checkpoint on the interrupted row, so a retry of
+            # this run still compares its sources with the card the
+            # original import saw. The import's own checkpoints replace it.
+            job["partial_result"] = {"source_snapshots": self.source_snapshots}
+            self.runner.flush_partial_result(job)
         db = Database(self.service.db_path)
         try:
             db.set_active_workspace(self.active_ws)

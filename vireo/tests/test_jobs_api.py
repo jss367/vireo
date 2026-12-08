@@ -12913,6 +12913,49 @@ def test_retry_job_cancelled_while_checking_carried_photos_starts_nothing(
         assert _tagged_count(db, own) == 0
 
 
+def test_retry_stopped_by_a_restart_while_checking_keeps_the_card_snapshot(
+    app_and_db, tmp_path, monkeypatch,
+):
+    """A restart during Check the retry leaves only the running row's last
+    checkpoint. That row must already hold the card snapshot the retry
+    inherited, or a retry of the interrupted retry skips the source check
+    and imports a different card mounted at the same path."""
+    app, db = app_and_db
+    with app.test_client() as client:
+        parent_id, own = _interrupted_tagged_import(app, db, client, tmp_path, "trip")
+        parent_snapshots = next(
+            h for h in client.get("/api/jobs/history").get_json() if h["id"] == parent_id
+        )["result"]["source_snapshots"]
+        body = _resume_body(client, parent_id)
+        _untag(db, own)
+        entered, release, _ = _block_carried_photo_check(monkeypatch)
+        try:
+            resp = client.post("/api/jobs/import-photos", json=body)
+            assert resp.status_code == 200, resp.get_json()
+            retry_id = resp.get_json()["job_id"]
+            assert entered.wait(synchronization_timeout(10))
+            row = db.conn.execute(
+                "SELECT status, result FROM job_history WHERE id = ?", (retry_id,),
+            ).fetchone()
+            assert row["status"] == "running"
+            held = json.loads(row["result"])
+            assert held["source_snapshots"] == parent_snapshots, held
+        finally:
+            release.set()
+        # Replay a restart that stopped the retry while it was held.
+        _interrupt_import_row(app, db, retry_id, held)
+
+        card = Path(body["sources"][0])
+        Image.new("RGB", (16, 16), "blue").save(str(card / "IMG_NEW.jpg"))
+        again = dict(body, parent_import_job_id=retry_id)
+        again.pop("carry_photo_ids")
+        _assert_retry_refused_by_job(
+            client, client.post("/api/jobs/import-photos", json=again),
+            "source contents have changed",
+        )
+        assert not list(Path(body["destination"]).rglob("IMG_NEW.jpg"))
+
+
 def test_retry_checks_save_the_relocated_scope_on_the_running_row(app_and_db):
     """A resume of a retry reads the retry's saved config, so the scope its
     checks settled (moved landings, rebased fingerprints) is written to
