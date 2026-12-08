@@ -220,6 +220,7 @@ def test_remount_url_comes_from_the_smb_mount_source():
     assert NetworkShare("/Volumes/x", '//me@nas/a"b', "smbfs").remount_url() is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX mount points; only macOS mount tables are read")
 def test_find_network_share_picks_the_deepest_network_mount(monkeypatch):
     monkeypatch.setattr(volume_outage, "read_mount_table", lambda: [
         {"source": "/dev/disk3s1", "mount_point": "/", "fs_type": "apfs"},
