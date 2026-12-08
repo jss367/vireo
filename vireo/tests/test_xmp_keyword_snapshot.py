@@ -13,6 +13,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
+from scanner.file_source import FileSource
+
 VIREO = Path(__file__).resolve().parents[1]
 
 
@@ -67,7 +69,9 @@ def _namespace(*, ownership="hier", failure_at=None, initial_error=None):
     ns["UNREADABLE_SIDECAR_REASON"] = "invented unreadable reason"
     ns["_import_keyword_lists"] = lambda db, pid, flat, hier: imported.append((set(flat), list(hier)))
     ns["_import_photo_versions"] = lambda db, pid, path: None
-    db = SimpleNamespace(
+    # An ordinary (local) scan: stats and sidecars are read at the path.
+    ns["current_source"] = FileSource
+    db =SimpleNamespace(
         locations=SimpleNamespace(has_pending_change=lambda photo_id: True),
         pending_changes=SimpleNamespace(keyword_removal_keys=lambda *args, **kwargs: set()),
     )
@@ -239,6 +243,9 @@ def test_deleted_sidecar_still_clears_its_previous_acknowledgement():
 class _MemorySidecar:
     def exists(self):
         return True
+
+    def stat(self):
+        return SimpleNamespace(st_mtime=9)
 
     def __str__(self):
         return "invented-memory://photo.xmp"

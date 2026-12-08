@@ -1642,9 +1642,13 @@ def test_sibling_blocks_slot_rejects_source_backed_candidate(tmp_path):
     key = (str(card), "img_0001")
     batch_st.companion_siblings[key] = [raw, jpg]
 
+    from import_job.dest_fs import LocalDestFS
+
     class _Ctx:
         def __init__(self, card_root):
             self._card_root = os.path.realpath(str(card_root))
+            # A local destination, as ``_DestContext.fs`` defaults to.
+            self.fs = LocalDestFS()
 
         fold_basename = staticmethod(lambda name: name.casefold())
 

@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from db import Database
+from metadata import find_exiftool
 from PIL import Image
 from scanner import ScanOptions, scan
 from scanner.file_source import FileSource, RemoteFile, current_source, using_source
@@ -100,13 +101,32 @@ def test_remote_scan_matches_an_ordinary_scan(tmp_path, nas_and_card, monkeypatc
     assert touched == []
     rows_a = _rows(db_a)
     assert rows_a["DSC_0000.jpg"]["keywords"] == ["Toucan"]
-    assert rows_a["DSC_0001.jpg"]["exif"]["File"]["FileModifyDate"]
     assert _rows(db_b) == rows_a
     folders = {r["path"] for r in db_b.conn.execute("SELECT path FROM folders")}
     assert str(folder) in folders
-    exif_b = db_b.conn.execute("SELECT exif_data FROM photos WHERE filename='DSC_0001.jpg'").fetchone()[0]
-    assert '"FileName": "DSC_0001.jpg"' in exif_b
-    assert str(folder) in exif_b
+    if find_exiftool() is not None:
+        # Only ExifTool reports the ``File`` group the remote scan rewrites
+        # from the card copy to the catalog path.
+        assert rows_a["DSC_0001.jpg"]["exif"]["File"]["FileModifyDate"]
+        exif_b = db_b.conn.execute("SELECT exif_data FROM photos WHERE filename='DSC_0001.jpg'").fetchone()[0]
+        assert '"FileName": "DSC_0001.jpg"' in exif_b
+        assert str(folder) in exif_b
+
+
+def test_remote_scan_rewrites_the_exiftool_file_group(tmp_path, nas_and_card):
+    """Without ExifTool on the runner the comparison above cannot see the
+    ``File`` group; check the rewrite of ExifTool's results directly."""
+    nas, card, names = nas_and_card
+    folder = tmp_path / "Volumes" / "Photography" / "2026-12-06"
+    n = names[1]
+    st = os.stat(nas / n)
+    entry = RemoteFile(size=st.st_size, mtime_ns=st.st_mtime_ns, sha256=None,
+                       content_path=str(card / n))
+    src = FileSource({str(folder / n): entry})
+    out = src.catalog_metadata(
+        [folder / n], {str(card / n): {"File": {"FileName": n, "Directory": str(card)}}})
+    assert out[str(folder / n)]["File"]["FileName"] == n
+    assert out[str(folder / n)]["File"]["Directory"] == str(folder)
 
 
 def test_changed_local_copy_is_not_cataloged(tmp_path, nas_and_card):

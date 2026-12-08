@@ -668,6 +668,7 @@ class RemoteDestination:
             proc.stdin.close()
         except OSError:  # BrokenPipeError, or EINVAL on Windows when ssh already exited
             pass
+        finished = False
         try:
             while any(reader.is_alive() for reader in readers):
                 if stop_requested is not None and stop_requested():
@@ -679,15 +680,16 @@ class RemoteDestination:
                     if reader.is_alive():
                         reader.join(timeout=0.5)
                         break
-        except BaseException:
-            # Kill ssh so the readers see EOF and finish before the caller
-            # closes the pipes under them.
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-            for reader in readers:
-                reader.join(timeout=1)
-            raise
+            finished = True
+        finally:
+            if not finished:
+                # Kill ssh so the readers see EOF and finish before the
+                # caller closes the pipes under them; the error propagates.
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                for reader in readers:
+                    reader.join(timeout=1)
         returncode = proc.wait()
         text = out_buf.decode("utf-8", "surrogateescape")
         return [ln for ln in text.split("\n") if ln.strip()], returncode, err_buf.decode("utf-8", "replace")
