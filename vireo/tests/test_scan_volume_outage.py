@@ -281,10 +281,17 @@ def on_share(monkeypatch, clock):
 
 
 def test_scan_waits_out_a_sidecar_timeout_and_catalogs_every_file(tmp_path, monkeypatch, on_share):
+    import scanner.scan_run as scan_run
     from db import Database
 
     root = tmp_path / "photos"
     _make_photos(root, ["a.jpg", "b.jpg", "c.jpg"])
+    # ExifTool answers for every file, so the only share check is the one
+    # the sidecar timeout causes (without ExifTool every file looks missing
+    # from the metadata batch, which triggers its own outage check).
+    monkeypatch.setattr(
+        scan_run, "extract_metadata", lambda paths, **_kwargs: {p: {"File": {}} for p in paths},
+    )
     real_stat = pathlib.Path.stat
     timed_out = []
 
