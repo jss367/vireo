@@ -46,17 +46,18 @@ from file_replace import replace_file
 from frame_identity import LegacyFrame, SourceState, frame_identity, source_generation
 from PIL import Image, ImageOps
 
-# ``ScanCancelled`` is defined in ``scan_cancelled`` (not in scanner) so
-# lower-level walkers like :func:`safe_scan_walk` can raise cancellation
-# without importing scanner and creating a cycle. It is re-exported here
-# for existing ``from image_loader import ScanCancelled`` callers, and
-# ``scanner.ScanCancelled`` is the same class.
-from scan_cancelled import ScanCancelled
-
 if TYPE_CHECKING:
     from float_image import FloatImage
 
 log = logging.getLogger(__name__)
+
+
+class ScanCancelled(RuntimeError):
+    """Raised when a directory walker's ``cancel_check`` callable returns
+    truthy. Defined here (not in scanner) so lower-level walkers like
+    :func:`safe_scan_walk` can raise cancellation without importing
+    scanner and creating a cycle. ``scanner.ScanCancelled`` is an alias
+    for this class."""
 
 
 RAW_EXTENSIONS = {".nef", ".cr2", ".cr3", ".arw", ".raf", ".dng", ".rw2", ".orf"}

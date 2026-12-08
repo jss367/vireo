@@ -100,8 +100,10 @@ class ScanOptions:
 
     volume_outage_wait_secs: float = 6 * 60 * 60
     """How long the scan waits for a dropped network share to come back
-    before it fails (see ``scanner.volume_outage``). ``0`` fails on the
-    first outage."""
+    before it fails (see ``scanner.volume_outage``). ``0`` turns off the
+    waiting and remounting: an outage error is then handled as any other
+    file error (an unreadable photo is counted as vanished and the scan
+    goes on; other errors fail the scan)."""
 
 
 @dataclass(frozen=True)

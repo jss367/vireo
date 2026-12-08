@@ -129,7 +129,7 @@ def test_restricted_generator_survives_discovery_for_empty_leaf_status(leaves):
         "_Discovery": discovery, "_FeatureHasher": lambda **k: object(),
         "_VolumeOutageWait": lambda *a, **k: SimpleNamespace(is_outage=None),
         "find_network_share": lambda _root: None, "ShareProbes": lambda *a: object(),
-        "is_offline_error": object(), "probe_root": object(),
+        "is_offline_error": object(), "probe_root": object(), "network_root_reachable": object(),
     }, "_ScanRun")
     subject = SimpleNamespace()
     resolved = SimpleNamespace(root_path=PurePosixPath("/invented/root"),

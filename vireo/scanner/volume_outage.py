@@ -20,8 +20,8 @@ starts get this treatment; a missing file on a local disk stays a missing
 file. The mount table is read on macOS only, so elsewhere the scan fails
 on the first outage as before.
 
-The volume checks (``volume_reachability.is_offline_error`` and
-``probe_root``) are passed in by the scan as ``ShareProbes`` rather than
+The volume checks (``volume_reachability.is_offline_error``,
+``probe_root`` and ``network_root_reachable``) are passed in by the scan as ``ShareProbes`` rather than
 imported, because ``volume_reachability`` sits in the catalog's import
 cycle and this module stays out of it.
 """
@@ -42,7 +42,6 @@ from typing import TYPE_CHECKING, TypeVar
 
 import remote_setup
 from proc import no_window_kwargs
-from scan_cancelled import ScanCancelled
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -76,6 +75,35 @@ class ScanVolumeOffline(RuntimeError):
     """The scan's share stayed unreachable for longer than the scan waits."""
 
 
+class ShareOutage(OSError):
+    """An ``OSError`` already judged to come from the share going away.
+
+    Discovery raises it from its walk-error callback so the judgment made
+    while the root was gone survives to ``_VolumeOutageWait.call``, which
+    would otherwise judge the same error again after the root returned.
+    """
+
+    @classmethod
+    def from_error(cls, err: OSError) -> ShareOutage:
+        outage = cls(err.errno, err.strerror, err.filename)
+        outage.__cause__ = err
+        return outage
+
+
+class ShareLostInsideLease(Exception):  # noqa: N818 - a signal, not an error
+    """The share stopped answering while the hasher held its CPU lease.
+
+    ``_VolumeOutageWait`` raises it there instead of waiting, so the
+    caller can close the hasher (which stops its workers and releases the
+    lease), wait with ``wait_for_share``, and hash again from ``path``.
+    """
+
+    def __init__(self, path: Path, cause: BaseException | None) -> None:
+        super().__init__(f"share lost while reading {path}")
+        self.path = path
+        self.cause = cause
+
+
 @dataclass(frozen=True)
 class ShareProbes:
     """The volume checks a scan uses to tell an outage from a bad file."""
@@ -85,6 +113,9 @@ class ShareProbes:
 
     probe_root: Callable[[str], bool]
     """Whether a mount root answers a listing within a time limit."""
+
+    is_dir: Callable[[str], bool]
+    """Whether a path on the share is a directory, checked within a time limit."""
 
 
 @dataclass(frozen=True)
@@ -147,27 +178,36 @@ def find_network_share(root_path: Path) -> NetworkShare | None:
 
 def share_mounted(share: NetworkShare) -> bool:
     """Whether the mount table lists ``share`` at its mount point again."""
-    return any(
-        posixpath.normpath(row.get("mount_point") or "") == share.mount_point
-        and (row.get("source") or "") == share.source
+    return share.mount_point in share_mount_points(share)
+
+
+def share_mount_points(share: NetworkShare) -> list[str]:
+    """Every mount point where the mount table lists ``share``'s source."""
+    return [
+        posixpath.normpath(row.get("mount_point") or "")
         for row in read_mount_table()
-    )
+        if (row.get("source") or "") == share.source
+    ]
 
 
-def share_answers(share: NetworkShare, root_path: Path, probe_root: Callable[[str], bool]) -> bool:
-    """Whether the share is mounted, its server answers, and the root is there.
+def share_answers(share: NetworkShare, root_path: Path, probes: ShareProbes) -> bool:
+    """Whether the share's server answers, the root is there, and the
+    mount table still lists the share at its mount point.
 
-    ``probe_root`` lists the mount root in a subprocess with a time limit,
-    so a share that is mounted but hung cannot hold the scan thread.
+    Both file checks run in a subprocess with a time limit, so a share
+    that is mounted but hung cannot hold the scan thread. The mount table
+    is read last, so a different share mounted at the same path while the
+    checks ran is not taken for this one.
     """
+    root = posixpath.normpath(os.path.abspath(root_path))
     return (
-        share_mounted(share)
-        and probe_root(share.mount_point)
-        and os.path.isdir(root_path)
+        probes.probe_root(share.mount_point)
+        and (root == share.mount_point or probes.is_dir(root))
+        and share_mounted(share)
     )
 
 
-def remount_share(share: NetworkShare) -> bool:
+def remount_share(share: NetworkShare, timeout: float = REMOUNT_TIMEOUT_SECS) -> bool:
     """Ask macOS to mount ``share`` again; ``True`` when the command succeeded."""
     url = share.remount_url()
     if url is None or sys.platform != "darwin":
@@ -175,7 +215,7 @@ def remount_share(share: NetworkShare) -> bool:
     try:
         result = subprocess.run(
             ["/usr/bin/osascript", "-e", f'mount volume "{url}"'],
-            capture_output=True, text=True, timeout=REMOUNT_TIMEOUT_SECS,
+            capture_output=True, text=True, timeout=timeout,
             **no_window_kwargs(),
         )
     except (OSError, subprocess.SubprocessError) as exc:
@@ -207,33 +247,28 @@ class _VolumeOutageWait:
     def __init__(
         self, root_path: Path, signals: _ScanSignals, *, share: NetworkShare | None,
         max_wait_secs: float, probes: ShareProbes,
-        cancel_only_check: Callable[[], object] | None = None,
     ) -> None:
         self.root_path = root_path
         self.signals = signals
         self.share = share
         self.probes = probes
         self.max_wait_secs = max_wait_secs
-        # The caller's NON-parking cancel probe (``ScanControl.cancel_only_check``).
-        self.cancel_only_check = cancel_only_check
         # Set while the hasher holds its CPU lease and process pool (see
-        # ``inside_lease``); the wait must not park there.
+        # ``inside_lease``); the scan must not wait there.
         self._inside_lease = False
         # Outages the scan waited through and recovered from.
         self.outages = 0
 
     @contextlib.contextmanager
     def inside_lease(self) -> Iterator[None]:
-        """Wait without parking while the hasher holds its CPU lease.
+        """Raise ``ShareLostInsideLease`` instead of waiting.
 
-        The caller's ``cancel_check`` may park for a whole pause, and
-        inside ``_claim_worker_count`` that would hold the pool and its
-        CPU permits for the pause. In this mode the wait polls only the
-        non-parking ``cancel_only_check``: a cancel still stops it, and a
-        pause takes effect once the share is back, at the hasher's next
-        pause boundary, which releases the lease before it parks. With no
-        ``cancel_only_check`` the parking probe is used as before (the
-        fallback ``ScanControl.cancel_only_check`` describes).
+        The hasher holds the process-wide CPU lease and its worker pool
+        while the scan consumes its results, and a wait of up to
+        ``max_wait_secs`` there would keep those permits from every other
+        job. In this mode a share that does not answer raises at once, so
+        the caller can close the hasher, wait outside the lease (where a
+        pause parks as usual), and hash again from the file it stopped on.
         """
         previous = self._inside_lease
         self._inside_lease = True
@@ -241,13 +276,6 @@ class _VolumeOutageWait:
             yield
         finally:
             self._inside_lease = previous
-
-    def _check_cancelled(self) -> None:
-        if self._inside_lease and self.cancel_only_check is not None:
-            if self.cancel_only_check():
-                raise ScanCancelled("scan cancelled")
-            return
-        self.signals.check_cancelled()
 
     @property
     def enabled(self) -> bool:
@@ -263,37 +291,39 @@ class _VolumeOutageWait:
         share = self.share
         return (
             self.enabled and share is not None
-            and not share_answers(share, self.root_path, self.probes.probe_root)
+            and not share_answers(share, self.root_path, self.probes)
         )
 
     def is_outage(self, exc: BaseException) -> bool:
         """Whether ``exc`` came from the share going away, not from one file.
 
-        A missing file counts only when the scan root is missing too: an
-        unmounted share takes the whole tree with it, while a deleted
-        photo or an absent sidecar leaves the root in place.
+        A missing file counts only when the share's tree is gone too: an
+        unmounted share takes the scan root with it, or leaves only an
+        empty mount-point folder that is no longer a mount, while a
+        deleted photo or an absent sidecar leaves both in place.
         """
-        if not self.enabled or not isinstance(exc, OSError):
+        share = self.share
+        if not self.enabled or share is None or not isinstance(exc, OSError):
             return False
-        if self.probes.is_offline_error(exc):
+        if isinstance(exc, ShareOutage) or self.probes.is_offline_error(exc):
             return True
         if exc.errno in _MISSING_ERRNOS:
-            return not os.path.isdir(self.root_path)
+            return not os.path.isdir(self.root_path) or not os.path.ismount(share.mount_point)
         return False
 
-    def call(self, fn: Callable[[], _T], path: Path) -> _T:
+    def call(self, fn: Callable[[], _T], path: Path, *, started: float | None = None) -> _T:
         """``fn()``, retried after the share returns when an outage stops it.
 
         ``path`` is the file the call reads, named in the waiting status.
         Errors that are not an outage propagate unchanged.
 
-        All retries of one call share a single ``max_wait_secs`` deadline.
-        When the share answers at once, the error belongs to the file (a
-        bad block, a per-file server error) rather than to an outage: the
-        call is retried once in case the error was a brief blip, and a
-        second such failure propagates instead of retrying forever.
+        All retries of one call share a single ``max_wait_secs`` deadline,
+        counted from ``started`` when the caller passes one. When the share
+        answers at once, the error belongs to the file (a bad block, a
+        per-file server error) rather than to an outage: the call is
+        retried once in case the error was a brief blip, and a second such
+        failure propagates instead of retrying forever.
         """
-        started: float | None = None
         retried_without_wait = False
         while True:
             try:
@@ -312,10 +342,14 @@ class _VolumeOutageWait:
         self, path: Path, cause: BaseException | None = None, *,
         started: float | None = None,
     ) -> bool:
-        """Block until the share answers again; raises ``ScanVolumeOffline``
-        after ``max_wait_secs`` counted from ``started`` (default: now).
-        Cancel and pause stay live while waiting, except that inside
-        ``inside_lease`` a pause waits for the share (see there).
+        """Block until the share answers again.
+
+        Raises ``ScanVolumeOffline`` once ``max_wait_secs`` have passed
+        since ``started`` (default: now), checked before every probe, so a
+        caller that passes the same ``started`` to repeated waits gets one
+        deadline for all of them. Cancel and pause stay live while
+        waiting. Inside ``inside_lease`` it never waits: a share that does
+        not answer raises ``ShareLostInsideLease``.
 
         Returns ``True`` when the share was unreachable at least once and
         came back, ``False`` when it answered on the first check.
@@ -325,12 +359,16 @@ class _VolumeOutageWait:
             raise ScanVolumeOffline(f"{self.root_path} is unreachable") from cause
         if started is None:
             started = time.monotonic()
+        deadline = started + self.max_wait_secs
         remount_delay = REMOUNT_FIRST_DELAY_SECS
         next_remount = time.monotonic()
         waited_once = False
         while True:
-            self._check_cancelled()
-            if share_answers(share, self.root_path, self.probes.probe_root):
+            if not self._inside_lease:
+                self.signals.check_cancelled()
+            if time.monotonic() >= deadline:
+                raise self._gave_up(share, path, time.monotonic() - started, cause)
+            if share_answers(share, self.root_path, self.probes):
                 if not waited_once:
                     return False
                 self.outages += 1
@@ -339,37 +377,66 @@ class _VolumeOutageWait:
                     share.mount_point, _duration(time.monotonic() - started), path,
                 )
                 return True
+            if self._inside_lease:
+                raise ShareLostInsideLease(path, cause)
             if not waited_once:
                 waited_once = True
                 log.warning(
                     "Scan lost %s while reading %s (%s); waiting up to %s for it to return",
                     share.mount_point, path, cause, _duration(self.max_wait_secs),
                 )
-            now = time.monotonic()
-            waited = now - started
-            if waited >= self.max_wait_secs:
-                raise ScanVolumeOffline(
-                    f"{share.mount_point} stayed unreachable for {_duration(waited)}, "
-                    f"so the scan stopped at {path.name}. Reconnect the share and "
-                    f"scan the folder again; files already cataloged are kept."
-                ) from cause
-            if now >= next_remount and not share_mounted(share):
-                self.signals.emit_status(f"Reconnecting {share.mount_point}...")
-                remount_share(share)
-                next_remount = time.monotonic() + remount_delay
-                remount_delay = min(remount_delay * 2, REMOUNT_MAX_DELAY_SECS)
-                continue
+            if not share_mounted(share):
+                self._fail_if_moved(share, path, cause)
+                if time.monotonic() >= next_remount:
+                    self.signals.emit_status(f"Reconnecting {share.mount_point}...")
+                    remount_share(share, timeout=max(1.0, min(
+                        REMOUNT_TIMEOUT_SECS, deadline - time.monotonic(),
+                    )))
+                    next_remount = time.monotonic() + remount_delay
+                    remount_delay = min(remount_delay * 2, REMOUNT_MAX_DELAY_SECS)
+                    continue
             self.signals.emit_status(
                 f"Waiting for {share.mount_point} to reconnect "
-                f"({_duration(waited)} so far). The scan will continue at {path.name}."
+                f"({_duration(time.monotonic() - started)} so far). "
+                f"The scan will continue at {path.name}."
             )
-            self._sleep(POLL_SECS)
+            self._sleep(min(POLL_SECS, deadline - time.monotonic()))
+
+    def _gave_up(
+        self, share: NetworkShare, path: Path, waited: float, cause: BaseException | None,
+    ) -> ScanVolumeOffline:
+        error = ScanVolumeOffline(
+            f"{share.mount_point} stayed unreachable for {_duration(waited)}, "
+            f"so the scan stopped at {path.name}. Reconnect the share and "
+            f"scan the folder again; files already cataloged are kept."
+        )
+        error.__cause__ = cause
+        return error
+
+    def _fail_if_moved(self, share: NetworkShare, path: Path, cause: BaseException | None) -> None:
+        """Fail at once when the share came back at a different mount point.
+
+        ``mount volume`` cannot choose the mount point, and macOS mounts a
+        share at ``/Volumes/<name>-1`` when the old folder is still there.
+        The scan's paths all live under the old mount point, so waiting
+        could never succeed.
+        """
+        moved_to = [point for point in share_mount_points(share) if point != share.mount_point]
+        if not moved_to:
+            return
+        error = ScanVolumeOffline(
+            f"{share.mount_point} came back at {moved_to[0]} instead, so the scan "
+            f"stopped at {path.name}. Scan the folder at its new location, or "
+            f"eject it and reconnect so it mounts at {share.mount_point} again."
+        )
+        error.__cause__ = cause
+        raise error
 
     def _sleep(self, seconds: float) -> None:
         deadline = time.monotonic() + seconds
         while True:
-            self._check_cancelled()
-            remaining =deadline - time.monotonic()
+            self.signals.check_cancelled()
+            remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return
             time.sleep(min(1.0, remaining))

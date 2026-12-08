@@ -110,22 +110,16 @@ class _IncrementalTriage:
 
     def _needs_processing(self, image_path: Path) -> bool:
         """``False`` when the pre-pass already disposed of ``image_path``."""
-        try:
-            stat = self._stat(image_path, image_path)
-        except OSError:
+        xmp_path = image_path.with_suffix(".xmp")
+        stats = self._stat_with_sidecar(image_path, xmp_path)
+        if stats is None:
             # File deleted/renamed between discovery and this pass —
             # skip it instead of aborting the whole scan (the discovery
             # walk has the same guard for broken symlinks).
             log.info("File vanished during scan, skipping: %s", image_path)
             self.tally.skip_file("vanished")
             return False
-        xmp_path = image_path.with_suffix(".xmp")
-        try:
-            xmp_mtime = self._stat(xmp_path, image_path).st_mtime
-        except (FileNotFoundError, NotADirectoryError):
-            # Covers both "no sidecar" and a sidecar deleted between
-            # exists() and stat() — same outcome either way.
-            xmp_mtime = None
+        stat, xmp_mtime = stats
 
         if self.incremental:
             full_path_str = str(image_path)
@@ -144,6 +138,29 @@ class _IncrementalTriage:
                     )
                     return False
         return True
+
+    def _stat_with_sidecar(self, image_path: Path, xmp_path: Path) -> tuple[os.stat_result, float | None] | None:
+        """The image's stat and its sidecar's mtime, or ``None`` when the
+        image cannot be read.
+
+        When the sidecar's stat waited out an outage, both are read again:
+        the image may have changed or gone while the share was away, and
+        its earlier stat would credit the old row.
+        """
+        while True:
+            outages = self.outage.outages if self.outage is not None else 0
+            try:
+                stat = self._stat(image_path, image_path)
+            except OSError:
+                return None
+            try:
+                xmp_mtime = self._stat(xmp_path, image_path).st_mtime
+            except (FileNotFoundError, NotADirectoryError):
+                # Covers both "no sidecar" and a sidecar deleted between
+                # exists() and stat() — same outcome either way.
+                xmp_mtime = None
+            if self.outage is None or self.outage.outages == outages:
+                return stat, xmp_mtime
 
     def _stat(self, path: Path, image_path: Path) -> os.stat_result:
         """``path.stat()``, waiting out an outage of the network share."""

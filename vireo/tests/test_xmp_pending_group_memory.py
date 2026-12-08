@@ -255,7 +255,9 @@ def test_sidecar_stat_failure_is_not_acknowledged_as_removal():
         ("indexing.py", "_FileIndexer", "index_file", (image, None, "hash")),
     ]:
         owner = SimpleNamespace(db=db, folders=SimpleNamespace(touch_folder=lambda path: 17),
-                                _stat=lambda path, image_path: path.stat())
+                                outage=None, _stat=lambda path, image_path: path.stat())
+        stat_with_sidecar = SUPPORT["_scanner_method"](ns, "triage.py", "_IncrementalTriage", "_stat_with_sidecar")
+        owner._stat_with_sidecar = lambda img, xmp, owner=owner, fn=stat_with_sidecar: fn(owner, img, xmp)
         method = SUPPORT["_scanner_method"](ns, module, cls, name)
         try:
             method(owner, *args)

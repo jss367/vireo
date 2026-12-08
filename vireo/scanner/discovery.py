@@ -20,6 +20,7 @@ from image_loader import (
     safe_iter_dir,
     safe_scan_walk,
 )
+from scanner.volume_outage import ShareOutage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
@@ -45,7 +46,9 @@ class _Discovery:
         self.frozen_files = frozen_files
         self.signals = signals
         self.restrict_dirs = restrict_dirs
-        self.restrict_files = restrict_files
+        # Kept as a tuple: an outage restarts the walk, and a one-shot
+        # iterable would be empty the second time.
+        self.restrict_files = None if restrict_files is None else tuple(restrict_files)
         self.skip_paths = skip_paths
         self.recursive = recursive
         self.permission_error_callback = permission_error_callback
@@ -155,7 +158,10 @@ class _Discovery:
                 return
             raise err
         elif self.is_outage is not None and self.is_outage(err):
-            raise err
+            # Carry the judgment made now, while the root is gone: by the
+            # time ``_VolumeOutageWait.call`` sees the error the root may
+            # be back, and a bare ENOENT would then look like a bad folder.
+            raise ShareOutage.from_error(err)
         else:
             log.warning("os.walk error at %s: %s", err.filename, err)
 

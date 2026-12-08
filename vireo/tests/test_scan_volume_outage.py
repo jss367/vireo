@@ -59,8 +59,11 @@ def clock(monkeypatch):
 def _waiter(root, signals=None, *, share=SHARE, max_wait_secs=3600):
     return _VolumeOutageWait(
         Path(root), signals or _Signals(), share=share, max_wait_secs=max_wait_secs,
-        probes=ShareProbes(is_offline_error, lambda _root: True),
+        probes=_PROBES,
     )
+
+
+_PROBES = ShareProbes(is_offline_error, lambda _root: True, os.path.isdir)
 
 
 def _timeout(path):
@@ -74,10 +77,29 @@ def test_timeout_and_dropped_connection_are_outages(tmp_path):
     assert not waiter.is_outage(PermissionError(errno.EACCES, "denied"))
 
 
-def test_missing_file_is_an_outage_only_when_the_root_is_gone(tmp_path):
+def test_missing_file_is_an_outage_only_when_the_share_is_gone(tmp_path, monkeypatch):
     missing = FileNotFoundError(errno.ENOENT, "No such file", str(tmp_path / "a.xmp"))
+    monkeypatch.setattr(volume_outage.os.path, "ismount", lambda path: True)
     assert not _waiter(tmp_path).is_outage(missing)
     assert _waiter(tmp_path / "unmounted").is_outage(missing)
+    # An unmounted share can leave its mount-point folder behind, so a scan
+    # rooted there still finds a directory; it is no longer a mount, though.
+    monkeypatch.setattr(volume_outage.os.path, "ismount", lambda path: False)
+    assert _waiter(tmp_path).is_outage(missing)
+
+
+def test_an_outage_judged_during_the_walk_stays_an_outage(tmp_path, monkeypatch):
+    from scanner.volume_outage import ShareOutage
+
+    monkeypatch.setattr(volume_outage.os.path, "ismount", lambda path: True)
+    missing = FileNotFoundError(errno.ENOENT, "No such file", str(tmp_path / "sub"))
+    outage = ShareOutage.from_error(missing)
+    # The root is back, so the bare error no longer looks like an outage,
+    # but the one discovery raised while the root was gone still does.
+    assert not _waiter(tmp_path).is_outage(missing)
+    assert _waiter(tmp_path).is_outage(outage)
+    assert outage.errno == errno.ENOENT
+    assert outage.__cause__ is missing
 
 
 def test_a_root_on_a_local_disk_never_waits(tmp_path):
@@ -88,7 +110,7 @@ def test_a_root_on_a_local_disk_never_waits(tmp_path):
         waiter.call(lambda: (_ for _ in ()).throw(_timeout(tmp_path)), tmp_path / "a.jpg")
 
 
-def test_zero_wait_fails_on_the_first_outage(tmp_path):
+def test_zero_wait_turns_off_outage_handling(tmp_path):
     assert not _waiter(tmp_path, max_wait_secs=0).is_outage(_timeout(tmp_path))
 
 
@@ -195,7 +217,10 @@ def test_an_unmounted_share_is_remounted_with_growing_gaps(tmp_path, monkeypatch
     remounts = []
     monkeypatch.setattr(volume_outage, "share_mounted", lambda share: False)
     monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: False)
-    monkeypatch.setattr(volume_outage, "remount_share", lambda share: remounts.append(clock.now))
+    monkeypatch.setattr(
+        volume_outage, "remount_share", lambda share, timeout: remounts.append(clock.now),
+    )
+    monkeypatch.setattr(volume_outage, "share_mount_points", lambda share: [])
     signals = _Signals()
     waiter = _waiter(tmp_path, signals, max_wait_secs=10 * 60)
     with pytest.raises(ScanVolumeOffline):
@@ -252,8 +277,9 @@ def test_discovery_stops_on_an_outage_instead_of_keeping_a_partial_list(tmp_path
         )
 
     error = _timeout(tmp_path / "sub")
-    with pytest.raises(TimeoutError):
+    with pytest.raises(volume_outage.ShareOutage) as raised:
         discovery(lambda exc: True)._on_walk_error(error)
+    assert raised.value.errno == errno.ETIMEDOUT
     discovery(lambda exc: False)._on_walk_error(error)
     discovery(None)._on_walk_error(error)
 
@@ -275,8 +301,10 @@ def on_share(monkeypatch, clock):
     checks = []
     monkeypatch.setattr(scan_run, "find_network_share", lambda root: SHARE)
     monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
+    # The fake share's mount point does not exist here; treat it as mounted.
+    monkeypatch.setattr(volume_outage.os.path, "ismount", lambda path: path == SHARE.mount_point)
     monkeypatch.setattr(
-        volume_outage, "share_answers", lambda share, root, _probe: checks.append(root) or True,
+        volume_outage, "share_answers", lambda share, root, _probes: checks.append(root) or True,
     )
     return checks
 
@@ -346,7 +374,11 @@ def test_scan_rehashes_a_file_the_outage_hid_from_the_hasher(tmp_path, monkeypat
     assert on_share == [root, root]
 
 
-def test_an_outage_wait_while_hashing_never_parks_inside_the_lease(tmp_path, monkeypatch, on_share):
+def test_the_scan_waits_for_the_share_with_the_hashing_lease_released(
+    tmp_path, monkeypatch, on_share,
+):
+    import contextlib
+
     import scanner.features as features
     import scanner.scan_run as scan_run
     from db import Database
@@ -366,60 +398,188 @@ def test_an_outage_wait_while_hashing_never_parks_inside_the_lease(tmp_path, mon
         return real_features(path, verified)
 
     monkeypatch.setattr(features, "_compute_file_features", flaky_features)
-    outage = {"active": False}
-    answers = iter([False])
+    lease = {"held": False}
+    real_claim = features._claim_worker_count
 
-    def share_answers(share, root_path, _probe):
+    @contextlib.contextmanager
+    def tracked_claim(*args, **kwargs):
+        with real_claim(*args, **kwargs) as workers:
+            lease["held"] = True
+            try:
+                yield workers
+            finally:
+                lease["held"] = False
+
+    monkeypatch.setattr(features, "_claim_worker_count", tracked_claim)
+    # Hung for the hasher's check and the wait's first poll, then back.
+    answers = iter([False, False])
+    outage = {"active": False}
+
+    def share_answers(share, root_path, _probes):
         on_share.append(root_path)
         answered = next(answers, True)
         outage["active"] = not answered
         return answered
 
     monkeypatch.setattr(volume_outage, "share_answers", share_answers)
-    parked_during_outage = []
-    cancel_only_calls = []
+    checked_during_outage = []
 
     def cancel_check():
-        # The caller's parking probe; it would park here on a pause.
+        # The caller's parking probe; a pause would park here.
         if outage["active"]:
-            parked_during_outage.append(True)
-        return False
-
-    def cancel_only_check():
-        cancel_only_calls.append(outage["active"])
+            checked_during_outage.append(lease["held"])
         return False
 
     db = Database(str(tmp_path / "test.db"))
-    scan(
-        str(root), db,
-        control=ScanControl(cancel_check=cancel_check, cancel_only_check=cancel_only_check),
-    )
-    assert parked_during_outage == []
-    assert True in cancel_only_calls
+    scan(str(root), db, control=ScanControl(cancel_check=cancel_check, cancel_only_check=lambda: False))
+    assert checked_during_outage
+    assert not any(checked_during_outage)
     stored = db.conn.execute(
         "SELECT file_hash FROM photos WHERE filename = 'b.jpg'",
     ).fetchone()["file_hash"]
     assert stored == hashlib.sha256((root / "b.jpg").read_bytes()).hexdigest()
 
 
-def test_inside_lease_cancel_uses_the_non_parking_probe(tmp_path, monkeypatch, clock):
+def test_every_hash_that_failed_during_one_outage_is_retried(tmp_path, monkeypatch, on_share):
+    import scanner.features as features
+    import scanner.scan_run as scan_run
+    from db import Database
+    from scanner.hashing import _compute_file_features
+
+    root = tmp_path / "photos"
+    names = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+    _make_photos(root, names)
+    monkeypatch.setattr(
+        scan_run, "extract_metadata", lambda paths, **_kwargs: {p: {"File": {}} for p in paths},
+    )
+    passes = []
+
+    def iter_features(self, files, paths):
+        # The first pass stands for a pool whose workers all hit the drop:
+        # b, c and d were already queued as failures before the scan saw b.
+        first = not passes
+        passes.append([path.name for path in files])
+        for path, path_str in zip(files, paths, strict=True):
+            if first and path.name != "a.jpg":
+                yield path, (None, None)
+            else:
+                yield path, _compute_file_features(path_str, None)
+
+    monkeypatch.setattr(features._FeatureHasher, "iter_features", iter_features)
+    _share_answers_after_one_miss(monkeypatch, on_share)
+    db = Database(str(tmp_path / "test.db"))
+    scan(str(root), db)
+    assert passes == [names, ["b.jpg", "c.jpg", "d.jpg"]]
+    stored = {
+        row["filename"]: row["file_hash"]
+        for row in db.conn.execute("SELECT filename, file_hash FROM photos")
+    }
+    assert stored == {
+        name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names
+    }
+
+
+def test_inside_the_lease_a_lost_share_raises_instead_of_waiting(tmp_path, monkeypatch, clock):
+    from scanner.volume_outage import ShareLostInsideLease
+
     monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: False)
     monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
     signals = _Signals()
-    polls = []
-    waiter = _VolumeOutageWait(
-        Path(tmp_path), signals, share=SHARE, max_wait_secs=3600,
-        probes=ShareProbes(is_offline_error, lambda _root: True),
-        cancel_only_check=lambda: polls.append(1) or len(polls) > 3,
-    )
-    with waiter.inside_lease(), pytest.raises(ScanCancelled):
-        waiter.wait_for_share(tmp_path / "a.NEF")
+    waiter = _waiter(tmp_path, signals)
+    cause = _timeout(tmp_path / "a.xmp")
+    with waiter.inside_lease(), pytest.raises(ShareLostInsideLease) as raised:
+        waiter.call(lambda: (_ for _ in ()).throw(cause), tmp_path / "a.NEF")
+    assert raised.value.path == tmp_path / "a.NEF"
+    assert raised.value.cause is cause
+    assert clock.now == 1000.0
     assert signals.checks == 0
-    # Outside the lease the caller's own probe is used again.
-    signals.cancel_after = 0
-    with pytest.raises(ScanCancelled):
+
+
+def test_the_wait_never_runs_past_its_deadline(tmp_path, monkeypatch, clock):
+    answers = iter([False, True])
+    monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: next(answers))
+    monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
+    waiter = _waiter(tmp_path, max_wait_secs=1)
+    with pytest.raises(ScanVolumeOffline):
         waiter.wait_for_share(tmp_path / "a.NEF")
-    assert signals.checks == 1
+    assert clock.now - 1000.0 == 1
+
+
+def test_a_wait_that_starts_after_the_deadline_fails_at_once(tmp_path, monkeypatch, clock):
+    monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: True)
+    waiter = _waiter(tmp_path, max_wait_secs=60)
+    with pytest.raises(ScanVolumeOffline):
+        waiter.wait_for_share(tmp_path / "a.NEF", started=clock.now - 60)
+
+
+def test_a_share_that_came_back_somewhere_else_fails_the_wait_at_once(tmp_path, monkeypatch, clock):
+    monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: False)
+    monkeypatch.setattr(volume_outage, "share_mounted", lambda share: False)
+    monkeypatch.setattr(
+        volume_outage, "share_mount_points", lambda share: ["/Volumes/Photography-1"],
+    )
+    monkeypatch.setattr(volume_outage, "remount_share", lambda share, timeout: pytest.fail("remounted"))
+    waiter = _waiter(tmp_path)
+    with pytest.raises(ScanVolumeOffline, match="came back at /Volumes/Photography-1"):
+        waiter.wait_for_share(tmp_path / "a.NEF")
+    assert clock.now == 1000.0
+
+
+def test_share_answers_reads_the_mount_table_after_the_file_checks(tmp_path, monkeypatch):
+    calls = []
+    rows = [{"source": SHARE.source, "mount_point": SHARE.mount_point, "fs_type": "smbfs"}]
+
+    def probe(path):
+        calls.append(("probe", path))
+        # Another share takes the mount point while the checks run.
+        rows[0]["source"] = "//me@nas/Other"
+        return True
+
+    def is_dir(path):
+        calls.append(("is_dir", path))
+        return True
+
+    monkeypatch.setattr(volume_outage, "read_mount_table", lambda: calls.append(("mounts",)) or rows)
+    probes = ShareProbes(is_offline_error, probe, is_dir)
+    root = Path(SHARE.mount_point) / "Raw"
+    assert not volume_outage.share_answers(SHARE, root, probes)
+    assert calls == [("probe", SHARE.mount_point), ("is_dir", str(root)), ("mounts",)]
+
+
+def test_a_sidecar_wait_makes_triage_read_the_image_again(tmp_path):
+    from types import SimpleNamespace
+
+    from scanner.triage import _IncrementalTriage
+
+    image, xmp = tmp_path / "a.NEF", tmp_path / "a.xmp"
+    outage = SimpleNamespace(outages=0)
+    reads = []
+
+    def stat(path, _image_path):
+        reads.append(path.name)
+        if path == xmp:
+            if outage.outages == 0:
+                outage.outages += 1  # the sidecar stat waited out an outage
+            raise FileNotFoundError(errno.ENOENT, "No such file", str(path))
+        if len(reads) > 1:
+            # The image was deleted while the share was away.
+            raise FileNotFoundError(errno.ENOENT, "No such file", str(path))
+        return os.stat(tmp_path)
+
+    triage = SimpleNamespace(outage=outage, _stat=stat)
+    assert _IncrementalTriage._stat_with_sidecar(triage, image, xmp) is None
+    assert reads == ["a.NEF", "a.xmp", "a.NEF"]
+
+
+def test_discovery_keeps_a_one_shot_file_filter_for_a_second_walk(tmp_path):
+    from scanner.discovery import _Discovery
+
+    discovery = _Discovery(
+        tmp_path, tmp_path, None, signals=_Signals(), restrict_dirs=None,
+        restrict_files=(str(tmp_path / name) for name in ["a.jpg"]), skip_paths=None,
+        recursive=True, permission_error_callback=None,
+    )
+    assert discovery.restrict_files == (str(tmp_path / "a.jpg"),)
 
 
 def _share_answers_after_one_miss(monkeypatch, checks):
@@ -428,7 +588,7 @@ def _share_answers_after_one_miss(monkeypatch, checks):
     answers = iter([False])
     monkeypatch.setattr(
         volume_outage, "share_answers",
-        lambda share, root, _probe: checks.append(root) or next(answers, True),
+        lambda share, root, _probes: checks.append(root) or next(answers, True),
     )
 
 
@@ -461,6 +621,8 @@ def test_scan_fails_with_the_share_named_when_it_never_returns(tmp_path, monkeyp
     _make_photos(root, ["a.jpg"])
     monkeypatch.setattr(scan_run, "find_network_share", lambda root: SHARE)
     monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
+    # The fake share's mount point does not exist here; treat it as mounted.
+    monkeypatch.setattr(volume_outage.os.path, "ismount", lambda path: path == SHARE.mount_point)
     monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: False)
     real_stat = pathlib.Path.stat
     monkeypatch.setattr(
@@ -474,6 +636,36 @@ def test_scan_fails_with_the_share_named_when_it_never_returns(tmp_path, monkeyp
             str(root), Database(str(tmp_path / "test.db")),
             options=ScanOptions(volume_outage_wait_secs=600),
         )
+
+
+def test_metadata_recovery_keeps_one_deadline_and_flags_the_folder_partial(
+    tmp_path, monkeypatch, clock,
+):
+    import scanner.scan_run as scan_run
+    from db import Database
+
+    root = tmp_path / "photos"
+    _make_photos(root, ["a.jpg", "b.jpg"])
+    monkeypatch.setattr(scan_run, "find_network_share", lambda root: SHARE)
+    monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
+    # The fake share's mount point does not exist here; treat it as mounted.
+    monkeypatch.setattr(volume_outage.os.path, "ismount", lambda path: path == SHARE.mount_point)
+    # The share drops for every check and is back by the wait's first
+    # poll, so no single wait ever runs long; only a shared deadline ends it.
+    answers = iter([False, True] * 1000)
+    monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: next(answers))
+
+    def extract(paths, **_kwargs):
+        clock.now += 60  # each ExifTool pass takes a minute
+        return {p: {"File": {}} for p in paths if not p.endswith("b.jpg")}
+
+    monkeypatch.setattr(scan_run, "extract_metadata", extract)
+    db = Database(str(tmp_path / "test.db"))
+    with pytest.raises(ScanVolumeOffline):
+        scan(str(root), db, options=ScanOptions(volume_outage_wait_secs=600))
+    assert clock.now - 1000.0 <= 600 + 2 * 60
+    statuses = {row["status"] for row in db.conn.execute("SELECT status FROM folders")}
+    assert statuses == {"partial"}
 
 
 def test_scan_options_default_to_six_hours():
