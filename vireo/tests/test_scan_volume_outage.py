@@ -116,6 +116,66 @@ def test_call_retries_the_file_once_the_share_answers(tmp_path, monkeypatch, clo
     )
 
 
+def _eio(path):
+    return OSError(errno.EIO, "Input/output error", str(path))
+
+
+def test_a_file_that_keeps_failing_on_an_answering_share_is_not_retried_forever(
+    tmp_path, monkeypatch, clock,
+):
+    monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: True)
+    monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
+    attempts = []
+
+    def read():
+        attempts.append(clock.now)
+        raise _eio(tmp_path / "a.NEF")
+
+    waiter = _waiter(tmp_path)
+    with pytest.raises(OSError) as raised:
+        waiter.call(read, tmp_path / "a.NEF")
+    assert raised.value.errno == errno.EIO
+    assert len(attempts) <= 2
+    assert waiter.outages == 0
+
+
+def test_repeated_outages_of_one_call_share_one_deadline(tmp_path, monkeypatch, clock):
+    # Each outage clears after one poll, but the file keeps failing, so the
+    # retries together must stop at the limit.
+    answers = iter([False, True] * 1000)
+    monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: next(answers))
+    monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
+    waiter = _waiter(tmp_path, max_wait_secs=10 * 60)
+    with pytest.raises(ScanVolumeOffline):
+        waiter.call(lambda: (_ for _ in ()).throw(_timeout(tmp_path)), tmp_path / "a.NEF")
+    assert clock.now - 1000.0 <= 10 * 60 + volume_outage.POLL_SECS
+
+
+def test_a_walk_error_on_an_answering_share_ends_discovery_instead_of_restarting(
+    tmp_path, monkeypatch, clock,
+):
+    from scanner.discovery import _Discovery
+
+    monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: True)
+    monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)
+    waiter = _waiter(tmp_path)
+    discovery = _Discovery(
+        tmp_path, tmp_path, None, signals=_Signals(), restrict_dirs=None,
+        restrict_files=None, skip_paths=None, recursive=True,
+        permission_error_callback=None, is_outage=waiter.is_outage,
+    )
+    walks = []
+
+    def walk():
+        walks.append(1)
+        discovery._on_walk_error(_eio(tmp_path / "sub"))
+
+    with pytest.raises(OSError) as raised:
+        waiter.call(walk, tmp_path)
+    assert raised.value.errno == errno.EIO
+    assert len(walks) <= 2
+
+
 def test_wait_gives_up_after_the_limit_and_names_the_share_and_file(tmp_path, monkeypatch, clock):
     monkeypatch.setattr(volume_outage, "share_answers", lambda *_a: False)
     monkeypatch.setattr(volume_outage, "share_mounted", lambda share: True)

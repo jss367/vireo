@@ -242,37 +242,64 @@ class _VolumeOutageWait:
 
         ``path`` is the file the call reads, named in the waiting status.
         Errors that are not an outage propagate unchanged.
+
+        All retries of one call share a single ``max_wait_secs`` deadline.
+        When the share answers at once, the error belongs to the file (a
+        bad block, a per-file server error) rather than to an outage: the
+        call is retried once in case the error was a brief blip, and a
+        second such failure propagates instead of retrying forever.
         """
+        started: float | None = None
+        retried_without_wait = False
         while True:
             try:
                 return fn()
             except OSError as exc:
                 if not self.is_outage(exc):
                     raise
-                self.wait_for_share(path, exc)
+                if started is None:
+                    started = time.monotonic()
+                if not self.wait_for_share(path, exc, started=started):
+                    if retried_without_wait:
+                        raise
+                    retried_without_wait = True
 
-    def wait_for_share(self, path: Path, cause: BaseException | None = None) -> None:
+    def wait_for_share(
+        self, path: Path, cause: BaseException | None = None, *,
+        started: float | None = None,
+    ) -> bool:
         """Block until the share answers again; raises ``ScanVolumeOffline``
-        after ``max_wait_secs``. Cancel and pause stay live while waiting."""
+        after ``max_wait_secs`` counted from ``started`` (default: now).
+        Cancel and pause stay live while waiting.
+
+        Returns ``True`` when the share was unreachable at least once and
+        came back, ``False`` when it answered on the first check.
+        """
         share = self.share
         if share is None:
             raise ScanVolumeOffline(f"{self.root_path} is unreachable") from cause
-        log.warning(
-            "Scan lost %s while reading %s (%s); waiting up to %s for it to return",
-            share.mount_point, path, cause, _duration(self.max_wait_secs),
-        )
-        started = time.monotonic()
+        if started is None:
+            started = time.monotonic()
         remount_delay = REMOUNT_FIRST_DELAY_SECS
-        next_remount = started
+        next_remount = time.monotonic()
+        waited_once = False
         while True:
             self.signals.check_cancelled()
             if share_answers(share, self.root_path, self.probes.probe_root):
+                if not waited_once:
+                    return False
                 self.outages += 1
                 log.info(
                     "%s is back after %s; the scan continues at %s",
                     share.mount_point, _duration(time.monotonic() - started), path,
                 )
-                return
+                return True
+            if not waited_once:
+                waited_once = True
+                log.warning(
+                    "Scan lost %s while reading %s (%s); waiting up to %s for it to return",
+                    share.mount_point, path, cause, _duration(self.max_wait_secs),
+                )
             now = time.monotonic()
             waited = now - started
             if waited >= self.max_wait_secs:
