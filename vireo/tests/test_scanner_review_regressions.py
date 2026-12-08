@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
+from scanner.file_source import FileSource
 
 SCANNER = Path(__file__).resolve().parents[1] / "scanner"
 
@@ -149,7 +150,8 @@ def test_restricted_generator_survives_discovery_for_empty_leaf_status(leaves):
 
     folders = _selected("folders.py", {"__init__", "register_scan_targets", "update_folder_status"},
                         {"os": os, "Path": FakePath,
-                         "is_excluded_scan_path": lambda p: "blocked" in str(p)}, "_ScanFolders")
+                         "is_excluded_scan_path": lambda p: "blocked" in str(p),
+                         "current_source": FileSource}, "_ScanFolders")
     db = SimpleNamespace(scanning=SimpleNamespace(
         set_folder_status=lambda *a, **k: stamps.append((a, k))),
         commit_with_retry=lambda: None)

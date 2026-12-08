@@ -12821,7 +12821,7 @@ def _block_carried_photo_check(monkeypatch):
     original = ImportService._capture_photo_fingerprints_for_ids
     entered, release, threads = threading.Event(), threading.Event(), []
 
-    def blocking_capture(service, catalog, ids, on_file=None):
+    def blocking_capture(service, catalog, ids, on_file=None, remote=None):
         threads.append(threading.current_thread().name)
         entered.set()
         assert release.wait(synchronization_timeout(10))
@@ -14473,7 +14473,7 @@ def test_resume_rechecks_takeover_after_request_validation(app_and_db, tmp_path,
         body = _resume_body(client, parent_id)
         from services.imports import ImportService
 
-        def capture_in_request(service, catalog, ids, on_file=None):
+        def capture_in_request(service, catalog, ids, on_file=None, remote=None):
             raise AssertionError("a retry request read the carried photos; only its job may")
 
         monkeypatch.setattr(ImportService, "_capture_photo_fingerprints_for_ids", capture_in_request)

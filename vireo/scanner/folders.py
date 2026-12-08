@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from image_loader import is_excluded_scan_path
+from scanner.file_source import current_source
 from services import workspace_folders
 
 if TYPE_CHECKING:
@@ -110,9 +111,7 @@ class _ScanFolders:
         )
 
         folder_id = workspace_folders.add_folder(
-            db, path=self.catalog_folder_path(
-                db, folder_str, aliases=self.folder_aliases,
-            ),
+            db, path=self._catalog_spelling(db, folder_str),
             name=folder_path.name,
             parent_id=parent_id,
             workspace_root=is_ws_root,
@@ -138,6 +137,17 @@ class _ScanFolders:
         folder_id = self.ensure_folder(folder_path)
         self.touched_folder_ids.add(folder_id)
         return folder_id
+
+    def _catalog_spelling(self, db: Database, folder_str: str) -> str:
+        """The catalog spelling of ``folder_str``.
+
+        A folder above a remote file is matched to an existing row by its
+        casefolded path only: resolving it on disk would read the share.
+        """
+        if current_source().covers(folder_str):
+            spelled = (self.folder_aliases or {}).get(os.path.normpath(folder_str).casefold(), ())
+            return spelled[0] if spelled else folder_str
+        return self.catalog_folder_path(db, folder_str, aliases=self.folder_aliases)
 
     def update_folder_status(self, new_status: str, only_from_partial: bool) -> None:
         """Stamp folders in the scan scope with ``new_status``.
@@ -173,7 +183,7 @@ class _ScanFolders:
                 # Same bundle guard as the discovery loop — never
                 # register or stat a path inside an other-app data bundle,
                 # even when the caller stuffed one into ``restrict_dirs``.
-                if is_excluded_scan_path(dp):
+                if not current_source().covers(dp) and is_excluded_scan_path(dp):
                     continue
-                if dp.is_dir():
+                if current_source().covers(dp) or dp.is_dir():
                     self.ensure_folder(dp)

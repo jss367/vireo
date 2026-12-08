@@ -11,6 +11,8 @@ from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from scanner.file_source import FileSource
+
 VIREO = Path(__file__).resolve().parents[1]
 
 
@@ -145,6 +147,7 @@ def _read_metadata(extension, decoder, logger):
         Image=SimpleNamespace(open=decoder), RAW_EXTENSIONS={".nef"},
         _extract_dimensions=lambda *args, **kwargs: (None, None),
         _extract_timestamp=lambda *args: None, _FileMetadata=SimpleNamespace, log=logger,
+        current_source=FileSource,
     )
     return fn(SimpleNamespace(metadata_map={}), PurePosixPath("/invented/photo" + extension))
 

@@ -245,7 +245,7 @@ COMPANION_RECOVERY_BATCH_SIZE = 25
 # hashing the same files over the same share again.
 _companion_recovery_lock = threading.Lock()
 
-def recover_companion_identities(db, batch_size=None):
+def recover_companion_identities(db, batch_size=None, readable=None):
     """Backfill missing ``companion_identities`` rows, one batch at a time.
 
     Pairing a RAW with its JPEG hides the JPEG row but keeps the JPEG's
@@ -282,14 +282,18 @@ def recover_companion_identities(db, batch_size=None):
             if not rows:
                 return
             after_id = rows[-1]["id"]
-            _recover_companion_batch(db, rows)
+            _recover_companion_batch(db, rows, readable)
         yield bisect.bisect_right(pending_ids, after_id), total
 
 
-def _recover_companion_batch(db, rows):
+def _recover_companion_batch(db, rows, readable=None):
     available = []
     for row in rows:
         path = Path(row["path"]) / row["companion_path"]
+        if readable is not None and not readable(str(path)):
+            # Not readable in this run (a remote import never opens its
+            # share); a later run that can read it recovers the identity.
+            continue
         try:
             stat = path.stat()
         except OSError:
@@ -369,7 +373,7 @@ class CatalogIndex:
         self.sizes_complete = sizes_complete
 
     @classmethod
-    def from_db(cls, db, recover_companions=True):
+    def from_db(cls, db, recover_companions=True, companion_readable=None):
         """Index every cataloged identity, paired companions included.
 
         ``recover_companions`` first backfills any companion identity the
@@ -378,7 +382,7 @@ class CatalogIndex:
         progress — pass False.
         """
         if recover_companions:
-            for _ in recover_companion_identities(db):
+            for _ in recover_companion_identities(db, readable=companion_readable):
                 pass
         known_hashes = set()
         known_keys = set()

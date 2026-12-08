@@ -32,6 +32,7 @@ from preview_cache import (
 from scanner.cache_invalidation import _invalidate_derived_caches
 from scanner.companions import _COMPANION_JPEG_EXTENSIONS
 from scanner.exif_fields import _extract_dimensions, _extract_timestamp
+from scanner.file_source import current_source
 from scanner.hashing import EMPTY_FILE_SHA256
 from scanner.keywords import (
     UNREADABLE_SIDECAR_REASON,
@@ -192,7 +193,7 @@ class _FileIndexer:
         # deleted/renamed between discovery and here must skip, not
         # abort the scan and flag every folder in scope 'partial'.
         try:
-            stat = image_path.stat()
+            stat = current_source().stat(image_path)
         except OSError:
             log.info("File vanished during scan, skipping: %s", image_path)
             self.tally.skip_file("vanished")
@@ -214,11 +215,7 @@ class _FileIndexer:
             )
 
         # XMP sidecar
-        xmp_path = image_path.with_suffix(".xmp")
-        try:
-            xmp_mtime = xmp_path.stat().st_mtime
-        except (FileNotFoundError, NotADirectoryError):
-            xmp_mtime = None
+        xmp_path, xmp_mtime = current_source().sidecar(image_path)
 
         meta = self._read_file_metadata(image_path)
 
@@ -349,11 +346,11 @@ class _FileIndexer:
                     if ext in RAW_EXTENSIONS:
                         import rawpy
 
-                        with rawpy.imread(str(image_path)) as raw:
+                        with rawpy.imread(current_source().content(image_path)) as raw:
                             width = raw.sizes.width
                             height = raw.sizes.height
                     else:
-                        with Image.open(str(image_path)) as img:
+                        with Image.open(current_source().content(image_path)) as img:
                             width, height = img.size
                     dimensions_read = True
                 finally:

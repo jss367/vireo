@@ -87,6 +87,7 @@ def _hash_twin_rows(db: Database, file_hash: str) -> list[sqlite3.Row]:
 
 def _likely_twin_rows(
     db: Database, token: DupToken, source_file: Path, path_under_source: Callable[[str], bool],
+    *, twin_size: Callable[[str], int] = os.path.getsize,
 ) -> list[sqlite3.Row]:
     """Return live off-source catalog twins that plausibly back ``token``.
 
@@ -111,7 +112,7 @@ def _likely_twin_rows(
         if path_under_source(twin_path):
             continue
         try:
-            if os.path.getsize(twin_path) != source_size:
+            if twin_size(twin_path) != source_size:
                 continue
         except OSError:
             continue

@@ -194,14 +194,14 @@ def test_a_copy_that_fails_verification_still_counts_its_bytes(tmp_path, monkeyp
     assert result["timing"]["transferred_bytes"] == card_bytes
 
 
-def test_an_rsync_landing_that_fails_remote_verification_still_counts_its_bytes(
+def test_an_rsync_landing_refused_by_the_nas_hash_check_still_counts_its_bytes(
     tmp_path, monkeypatch,
 ):
-    """rsync sent the file; the remote check then refused it. Its bytes
-    crossed the network during the copy phase either way."""
+    """rsync sent the file; the NAS-side hash check then refused the staged
+    copy. Its bytes crossed the network during the copy phase either way."""
     result, sizes = _remote_import(
         tmp_path, monkeypatch, ["DSC_0001.jpg"], rsync_reports={"DSC_0001.jpg"},
-        verify=("DSC_0001.jpg", "checksum differs"),
+        corrupt={"DSC_0001.jpg"},
     )
 
     assert (result["copied"], result["failed"]) == (0, 1)
@@ -250,10 +250,10 @@ def test_the_import_reads_paused_time_from_its_runner(tmp_path):
     assert result["timing"]["seconds"] == {FIND: 0.0, COPY: 0.0, CATALOG: 0.0}
 
 
-def _remote_import(tmp_path, monkeypatch, names, *, rsync_reports, verify=None, rsync_rc=0):
-    """A remote import of ``names`` whose fake rsync lands every file at the
-    mount but names only ``rsync_reports`` as it starts them, then exits
-    with ``rsync_rc``."""
+def _remote_import(tmp_path, monkeypatch, names, *, rsync_reports, corrupt=frozenset(), rsync_rc=0):
+    """A remote import of ``names`` whose fake rsync stages every file on the
+    fake NAS (other bytes for the names in ``corrupt``) but names only
+    ``rsync_reports`` as it starts them, then exits with ``rsync_rc``."""
     import move as _move
     from db import Database
     from import_job import ImportParams, run_import_job
@@ -271,14 +271,17 @@ def _remote_import(tmp_path, monkeypatch, names, *, rsync_reports, verify=None, 
         mount_dir = os.path.join(remote_archive["mount_base"], rel)
         os.makedirs(mount_dir, exist_ok=True)
         for done, source in enumerate(src_specs, start=1):
-            shutil.copy2(source, os.path.join(mount_dir, os.path.basename(source)))
+            landed = os.path.join(mount_dir, os.path.basename(source))
+            shutil.copy2(source, landed)
+            if os.path.basename(source) in corrupt:
+                with open(landed, "ab") as f:
+                    f.write(b"bit rot")
             if os.path.basename(source) in rsync_reports and progress_cb:
                 progress_cb(done, len(src_specs), os.path.basename(source), "")
         return (rsync_rc, "connection reset" if rsync_rc else "", False)
 
     monkeypatch.setattr(_move, "_run_rsync_streamed", fake_rsync)
     monkeypatch.setattr(_move, "_remote_mkdir_p", lambda remote, path: (True, ""))
-    monkeypatch.setattr(_move, "remote_verify_files", lambda *args, **kwargs: verify)
     card = _make_card(tmp_path, [
         (name, datetime(2026, 7, 3, 10, minute, 0), color)
         for minute, (name, color) in enumerate(zip(names, ("red", "green", "blue"), strict=False))

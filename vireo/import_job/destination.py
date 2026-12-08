@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, cast
 
+from import_job.dest_fs import DestFS, LocalDestFS
+from import_job.remote_view import SMB_TIME_UNIT_NS
 from import_job.state import _fail
 
 if TYPE_CHECKING:
@@ -70,7 +72,9 @@ def _fs_is_case_insensitive(path: str) -> bool:
     return True
 
 
-def _build_source_root_guard(sources: Iterable[str]) -> Callable[[str | Path], bool]:
+def _build_source_root_guard(
+    sources: Iterable[str], lexical: Callable[[str], bool] | None = None,
+) -> Callable[[str | Path], bool]:
     """Return ``path_under_any_source(path) -> bool`` for the given roots.
 
     Shared by both the local and remote duplicate gates to reject
@@ -80,6 +84,11 @@ def _build_source_root_guard(sources: Iterable[str]) -> Callable[[str | Path], b
     imported, so accepting it as duplicate proof would flip
     ``safe_to_format`` green while the card holds the only bytes. Only an
     off-card twin can back a duplicate skip.
+
+    ``lexical(path)`` True means compare ``path`` as spelled: a remote
+    import's catalog paths under the share are never resolved, because
+    ``realpath`` would read a share that may be stale. Only the card
+    sources are resolved.
     """
     def _norm(s: str) -> tuple[str, bool]:
         try:
@@ -92,10 +101,13 @@ def _build_source_root_guard(sources: Iterable[str]) -> Callable[[str | Path], b
     roots = [_norm(s) for s in sources]
 
     def path_under_any_source(path: str | Path) -> bool:
-        try:
-            real = os.path.realpath(path)
-        except OSError:
-            real = str(path)
+        if lexical is not None and lexical(str(path)):
+            real = os.path.normpath(os.path.abspath(path))
+        else:
+            try:
+                real = os.path.realpath(path)
+            except OSError:
+                real = str(path)
         real_folded = real.casefold()
         for root, ci in roots:
             if not root:
@@ -110,11 +122,13 @@ def _build_source_root_guard(sources: Iterable[str]) -> Callable[[str | Path], b
 
 def _is_source_backed_dest(ctx: _DestContext, source_file: Path, dest_path: str) -> bool:
     """Apply the run's source-root guard to a destination candidate."""
-    return _is_source_backed_path(source_file, dest_path, ctx.path_under_any_source)
+    return _is_source_backed_path(
+        source_file, dest_path, ctx.path_under_any_source, same_file=ctx.fs.same_file)
 
 
 def _is_source_backed_path(
     source_file: Path, dest_path: str, path_under_any_source: Callable[[str | Path], bool],
+    *, same_file: Callable[[str, str], bool] | None = None,
 ) -> bool:
     """True when ``dest_path`` IS the source file or resolves under any
     source root — i.e. writing to it, or adopting it, would attest bytes
@@ -144,8 +158,12 @@ def _is_source_backed_path(
     # the source against itself, records it as ``skipped_duplicate``,
     # and safe_to_format goes green — deleting/formatting the
     # source then erases the only copy.
+    if same_file is not None:
+        if same_file(str(source_file), dest_path):
+            return True
+        return path_under_any_source(dest_path)
     try:
-        same_file = (
+        is_same = (
             os.path.exists(dest_path)
             and os.path.samefile(str(source_file), dest_path)
         )
@@ -154,11 +172,11 @@ def _is_source_backed_path(
         # stat (e.g. the destination is a stale entry). Prefer a
         # false positive here over a false negative that lets the
         # adopt branch loop back onto the source itself.
-        same_file = (
+        is_same = (
             os.path.normpath(str(source_file))
             == os.path.normpath(dest_path)
         )
-    if same_file:
+    if is_same:
         return True
     # Also reject any dest_path (not just an exact self-copy) that
     # resolves under any source root. Example: source
@@ -225,6 +243,8 @@ class _DestContext:
     path_under_any_source: Callable[[str | Path], bool]
     path_under_destination: Callable[[str], bool]
     fold_basename: Callable[[str], str]
+    fs: DestFS = field(default_factory=LocalDestFS)
+    """How the destination is read: the local filesystem, or the NAS over SSH."""
 
 
 def _build_destination_context(db: Database, params: ImportParams) -> _DestContext:
@@ -245,6 +265,9 @@ def _build_destination_context(db: Database, params: ImportParams) -> _DestConte
         _record_known_mount_roots,
     )
 
+    if params.remote_target is not None:
+        # Built without a realpath or mount probe: the share may be stale.
+        return _remote_destination_context(params)
     destination = _normalize_destination(params)
 
     # Which of the destination's mount-root candidates are live mounts.
@@ -295,6 +318,43 @@ def _build_destination_context(db: Database, params: ImportParams) -> _DestConte
         path_under_any_source=_path_under_any_source,
         path_under_destination=_path_under_destination,
         fold_basename=_fold_basename,
+    )
+
+
+def _remote_destination_context(params: ImportParams) -> _DestContext:
+    """The context of a remote-target import, built without touching the share.
+
+    The destination is the catalog path as spelled (no ``realpath``), the
+    mount baseline is empty because nothing is written through the mount,
+    names are compared casefolded as the share compares them, and every
+    destination read goes to the NAS over SSH.
+    """
+    from import_job.dest_fs import RemoteDestFS
+    from import_job.remote_view import RemoteDestination
+
+    rt = cast("dict[str, Any]", params.remote_target)
+    target = rt.get("target") or {}
+    view = RemoteDestination(
+        rt["remote"],
+        remote_root=rt.get("remote_root") or target.get("remote_path") or rt["ssh_base"],
+        mount_root=(rt.get("mount_root") or target.get("mount_path") or rt.get("mount_base")
+                    or str(params.destination)),
+        time_unit_ns=int(rt.get("time_unit_ns") or SMB_TIME_UNIT_NS),
+    )
+    destination = os.path.normpath(os.path.abspath(str(params.destination)))
+    dest_root = destination.casefold().rstrip(os.sep)
+
+    def under_destination(path: str) -> bool:
+        cmp = os.path.normpath(os.path.abspath(path)).casefold()
+        return cmp == dest_root or cmp.startswith(dest_root + os.sep)
+
+    return _DestContext(
+        destination=destination,
+        mount_baseline={},
+        path_under_any_source=_build_source_root_guard(params.sources, lexical=view.covers),
+        path_under_destination=under_destination,
+        fold_basename=str.casefold,
+        fs=RemoteDestFS(view),
     )
 
 

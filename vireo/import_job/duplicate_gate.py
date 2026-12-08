@@ -6,7 +6,8 @@ import logging
 import os
 from typing import TYPE_CHECKING, cast
 
-from import_job.copy_verify import DestReadCancelled, _hash_dest_file
+from import_job.copy_verify import DestReadCancelled
+from import_job.remote_view import DestinationUnavailable
 from import_job.state import _counts, _fail
 from import_job.twins import _hash_twin_rows, _key_twin_rows, _likely_twin_rows
 
@@ -66,7 +67,7 @@ def _duplicate_gate(
         and not params.verify_by_hash
     ):
         likely_rows = _likely_twin_rows(
-            db, token, source_file, ctx.path_under_any_source,
+            db, token, source_file, ctx.path_under_any_source, twin_size=ctx.fs.twin_size,
         )
         if likely_rows:
             if not _grant_twin_visibility(
@@ -244,12 +245,13 @@ def _byte_verified_twins(
         if ctx.path_under_any_source(twin_path):
             continue
         try:
-            twin_hash = _hash_dest_file(
-                twin_path, stop_requested)
+            twin_hash = ctx.fs.twin_hash(twin_path, stop_requested)
         except DestReadCancelled:
             state.cancelled = True
             batch_st.dest_read_cancelled = True
             break
+        except DestinationUnavailable:
+            raise
         except OSError:
             continue
         if twin_hash is not None and twin_hash == src_hash:

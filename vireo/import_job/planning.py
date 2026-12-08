@@ -16,10 +16,12 @@ from ingest import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from datetime import datetime
     from pathlib import Path
 
     from db import Database
+    from import_job.dest_fs import DestFS
     from import_job.import_types import Emit, ImportBatch, SourceSnapshot
     from import_job.state import ImportParams, _ImportRunState
 
@@ -58,7 +60,29 @@ class _ImportPlan(NamedTuple):
     batches: list[ImportBatch]
 
 
-def _plan_import(db: Database, params: ImportParams, emit: Emit, state: _ImportRunState) -> _ImportPlan:
+def _companion_readable(fs: DestFS | None) -> Callable[[str], bool] | None:
+    """Which paired JPEGs companion-identity recovery may read.
+
+    A remote import reads only companions on local, non-network volumes;
+    the rest keep their missing identity until a run that can read their
+    share recovers it.
+    """
+    if fs is None or fs.remote is None:
+        return None
+    view = fs.remote
+
+    def readable(path: str) -> bool:
+        if view.covers(path):
+            return False
+        from services.volumes import network_volume_roots, path_on_network_volume
+        return not path_on_network_volume(path, network_volume_roots())
+
+    return readable
+
+
+def _plan_import(
+    db: Database, params: ImportParams, emit: Emit, state: _ImportRunState, fs: DestFS | None = None,
+) -> _ImportPlan:
     """Discovery → source snapshots → selection → checker → batching.
 
     ORDERING IS LOAD-BEARING: ``_capture_source_snapshots`` runs before
@@ -106,7 +130,8 @@ def _plan_import(db: Database, params: ImportParams, emit: Emit, state: _ImportR
     checker = None
     if params.skip_duplicates:
         checker = DuplicateChecker(
-            CatalogIndex.from_db(db), verify_by_hash=params.verify_by_hash,
+            CatalogIndex.from_db(db, companion_readable=_companion_readable(fs)),
+            verify_by_hash=params.verify_by_hash,
         )
         checker.prepare(files)
 
