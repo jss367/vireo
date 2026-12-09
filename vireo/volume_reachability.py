@@ -1278,11 +1278,20 @@ def get_shared():
     return _shared
 
 
+# How long a failed stall probe stands. Short, so a request made right after
+# the user reconnects the volume is not refused on an old answer.
+STALL_VERDICT_SECONDS = 10.0
+# Asks each volume itself and takes no reports. The shared gate also holds
+# "offline" verdicts that a walk published after a minute without progress; a
+# slow link produces those while the volume still answers a request.
+_stall_probe = VolumeReachability(offline_ttl_seconds=STALL_VERDICT_SECONDS)
+
+
 def stalled_mount_root(path):
     """Mount root of ``path`` when a filesystem call on it would stall, else ``None``.
 
-    A volume stalls when the mount table still lists it and the bounded probe
-    gets no answer. Every ``stat`` on it then waits out the network
+    A volume stalls when the mount table still lists it and a bounded probe of
+    its root gets no answer. Every ``stat`` on it then waits out the network
     filesystem's timeout, about a minute per call on macOS, so a request
     handler asks this before its first filesystem call on a path the user or
     the catalog supplied.
@@ -1292,17 +1301,30 @@ def stalled_mount_root(path):
     existence check gives the answer it always gave. That keeps an import
     whose archive share is away from home working.
 
+    Every candidate root is checked against the mount table, because a path
+    through a symlink (``/mnt/archive`` pointing into ``/mnt/NAS``) resolves
+    to the link first and the mounted volume second.
+
     The mount table comes from ``mount(8)`` on macOS and ``/proc`` on Linux.
     Other platforms have none here, so the answer there is always ``None``.
     """
     if not isinstance(path, str):
         # A request body can carry anything; the caller's own check rejects it.
         return None
-    root, reachable = get_shared().check(path)
-    if reachable or root is None:
+    candidates, conclusive = mount_root_candidates_checked(path)
+    if not candidates:
         return None
-    normalized = posixpath.normpath(root.replace("\\", "/"))
-    return root if normalized in _system_mount_roots() else None
+    if not conclusive:
+        # A mount-shaped prefix could not be inspected in time, so a ``stat``
+        # through it would wait as well.
+        return candidates[0]
+    mounted = _system_mount_roots()
+    for root in candidates:
+        if posixpath.normpath(root.replace("\\", "/")) not in mounted:
+            continue
+        if not _stall_probe.root_reachable(root):
+            return root
+    return None
 
 
 def stalled_volume_message(*paths):
@@ -1345,4 +1367,5 @@ def invalidate_caches():
     """
     _forget_wedged_probes()
     _shared.clear()
+    _stall_probe.clear()
     _system_mount_roots(force_refresh=True)
