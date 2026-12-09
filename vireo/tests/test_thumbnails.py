@@ -1972,3 +1972,133 @@ def test_serve_thumbnail_sidecar_does_not_claim_coverage_for_the_stale_default(
         "still the locked stale file; coverage would report this photo "
         "done and never regenerate it"
     )
+
+
+class _FakeVolumeGate:
+    """Stands in for ``volume_reachability.get_shared()`` in the thumbnail route."""
+
+    def __init__(self, reachable, root="/Volumes/NAS"):
+        self.reachable = reachable
+        self.root = root
+        self.checked = []
+        self.marked = []
+
+    def check(self, path):
+        self.checked.append(path)
+        return self.root, self.reachable
+
+    def current_generation(self):
+        return 7
+
+    def mark_offline(self, root, generation=None):
+        self.marked.append((root, generation))
+
+
+def _raw_photo_failing_with_libraw_io_error(tmp_path, monkeypatch, elapsed):
+    """A NEF whose decode raises ``LibRawIOError`` after ``elapsed`` seconds."""
+    import image_loader
+    import web.media_thumbnails as media
+
+    app, db, pid, thumb_dir = _make_app_with_real_photo(
+        tmp_path, monkeypatch, filename="bird.nef",
+    )
+
+    class LibRawIOError(Exception):
+        pass
+
+    def fail_raw(*_args, **_kwargs):
+        raise LibRawIOError("b'Input/output error'")
+
+    monkeypatch.setattr(image_loader, "_load_raw", fail_raw)
+    clock = iter([0.0, elapsed])
+    monkeypatch.setattr(
+        media, "time", type("_Clock", (), {"monotonic": staticmethod(lambda: next(clock))}),
+    )
+    return app, db, pid, thumb_dir
+
+
+def test_serve_thumbnail_answers_503_without_reading_an_offline_volume(
+    tmp_path, monkeypatch,
+):
+    """A missing thumbnail whose source volume is offline must not start a
+    decode: the read would hold a server thread for the SMB timeout."""
+    import thumbnails
+    import web.media_thumbnails as media
+
+    app, _db, pid, thumb_dir = _make_app_with_real_photo(tmp_path, monkeypatch)
+    gate = _FakeVolumeGate(reachable=False)
+    monkeypatch.setattr(media, "shared_volume_reachability", lambda: gate)
+    decoded = []
+    monkeypatch.setattr(
+        thumbnails, "load_image", lambda *a, **k: decoded.append(a) or None,
+    )
+
+    resp = app.test_client().get(f"/thumbnails/{pid}.jpg")
+
+    assert resp.status_code == 503
+    assert resp.headers["Retry-After"] == str(media.VOLUME_OFFLINE_RETRY_SECONDS)
+    assert resp.headers["Cache-Control"] == "no-store"
+    assert decoded == []
+    assert gate.checked and gate.checked[0].endswith("bird.jpg")
+    assert not os.path.exists(os.path.join(thumb_dir, f"{pid}.jpg"))
+
+
+def test_serve_thumbnail_marks_volume_offline_when_a_read_stalls(
+    tmp_path, monkeypatch,
+):
+    """A decode that fails with an I/O error after a long wait closes the
+    gate for the volume, so the rest of the folder fails fast, and does not
+    record a RAW decode failure that would outlive the outage."""
+    import web.media_thumbnails as media
+
+    app, db, pid, _thumb_dir = _raw_photo_failing_with_libraw_io_error(
+        tmp_path, monkeypatch, elapsed=media.STALLED_READ_SECONDS + 50,
+    )
+    gate = _FakeVolumeGate(reachable=True)
+    monkeypatch.setattr(media, "shared_volume_reachability", lambda: gate)
+
+    resp = app.test_client().get(f"/thumbnails/{pid}.jpg")
+
+    assert resp.status_code == 503
+    assert gate.marked == [("/Volumes/NAS", 7)]
+    row = db.conn.execute(
+        "SELECT working_copy_failed_at FROM photos WHERE id=?", (pid,),
+    ).fetchone()
+    assert row["working_copy_failed_at"] is None
+
+
+def test_serve_thumbnail_keeps_volume_open_when_a_file_fails_fast(
+    tmp_path, monkeypatch,
+):
+    """A quick I/O error is a damaged file on a healthy volume: answer 404
+    for that photo and leave the volume open for every other thumbnail."""
+    import web.media_thumbnails as media
+
+    app, db, pid, _thumb_dir = _raw_photo_failing_with_libraw_io_error(
+        tmp_path, monkeypatch, elapsed=0.2,
+    )
+    gate = _FakeVolumeGate(reachable=True)
+    monkeypatch.setattr(media, "shared_volume_reachability", lambda: gate)
+
+    resp = app.test_client().get(f"/thumbnails/{pid}.jpg")
+
+    assert resp.status_code == 404
+    assert gate.marked == []
+    row = db.conn.execute(
+        "SELECT working_copy_failed_at FROM photos WHERE id=?", (pid,),
+    ).fetchone()
+    assert row["working_copy_failed_at"] is not None
+
+
+def test_capture_load_errors_collects_only_the_inner_block(tmp_path):
+    import image_loader
+
+    missing = str(tmp_path / "missing.jpg")
+    with image_loader.capture_load_errors() as outer:
+        with image_loader.capture_load_errors() as inner:
+            assert image_loader.load_image(missing) is None
+        assert outer == []
+        assert len(inner) == 1 and isinstance(inner[0], FileNotFoundError)
+        assert image_loader.load_image(missing) is None
+    assert len(outer) == 1
+    assert image_loader.load_image(missing) is None
