@@ -688,17 +688,17 @@ def test_backfill_failure_marker_prevents_retry_loop(tmp_path, monkeypatch):
     vireo_dir.mkdir()
     db = Database(str(vireo_dir / "test.db"))
 
-    # Register a row whose source file does NOT exist on disk —
-    # extract_working_copy will fail.
+    # Register a row whose source file is on disk but cannot be decoded;
+    # the stubbed extract_working_copy fails it.
+    (folder / "broken.jpg").write_bytes(b"not a jpeg")
     folder_id = workspace_folders.add_folder(db, str(folder))
     pid = photo_ingest.add_photo(
-        db, folder_id, "missing.jpg", ".jpg",
+        db, folder_id, "broken.jpg", ".jpg",
         file_size=1000, file_mtime=42.0,
         width=2000, height=1500,
     )
 
     calls = {"n": 0}
-    real = None
 
     import scanner as _scanner_mod
 
@@ -723,6 +723,57 @@ def test_backfill_failure_marker_prevents_retry_loop(tmp_path, monkeypatch):
     # Second pass: candidate query must skip this row.
     backfill_working_copies(db, str(vireo_dir))
     assert calls["n"] == 1, "second pass must NOT retry a marked failure"
+
+
+def test_backfill_does_not_mark_a_source_that_is_gone(tmp_path, monkeypatch):
+    """A failed read of a file that is no longer on disk leaves no marker.
+
+    An SMB share that drops mid-scan answers ENOENT for every path. Marking
+    those rows would block their previews and thumbnails for 24 hours after
+    the share came back, so the row stays a candidate for the next pass.
+    """
+    import config as cfg
+    from db import Database
+    from scanner import backfill_working_copies
+
+    monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
+    cfg.save({**cfg.DEFAULTS, "working_copy_max_size": 1000, "working_copy_quality": 90})
+
+    folder = tmp_path / "a"
+    folder.mkdir()
+    vireo_dir = tmp_path / "vireo"
+    vireo_dir.mkdir()
+    db = Database(str(vireo_dir / "test.db"))
+
+    folder_id = workspace_folders.add_folder(db, str(folder))
+    pid = photo_ingest.add_photo(
+        db, folder_id, "gone.jpg", ".jpg",
+        file_size=1000, file_mtime=42.0,
+        width=2000, height=1500,
+    )
+
+    calls = {"n": 0}
+
+    import scanner as _scanner_mod
+
+    def counting_extract(*args, **kwargs):
+        calls["n"] += 1
+        return False
+
+    monkeypatch.setattr(_scanner_mod.working_copy_batch, "extract_working_copy", counting_extract)
+
+    backfill_working_copies(db, str(vireo_dir))
+    row = db.conn.execute(
+        "SELECT working_copy_failed_at, working_copy_failed_mtime"
+        " FROM photos WHERE id=?",
+        (pid,),
+    ).fetchone()
+    assert row["working_copy_failed_at"] is None
+    assert row["working_copy_failed_mtime"] is None
+
+    # The row is still a candidate, so the next pass tries it again.
+    backfill_working_copies(db, str(vireo_dir))
+    assert calls["n"] == 2
 
 
 def test_backfill_failure_retries_when_mtime_changes(tmp_path, monkeypatch):
