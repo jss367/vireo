@@ -333,7 +333,8 @@ async function main() {
   let tracePanelHtml = '';
   for (const name of [
     'isReviewScopeFilterMode', 'activeReviewScopeFilter', 'photoInOpenGroupReview',
-    'isPhotoActionableInReviewScope', 'visualNeighborSummary', 'renderAlgorithmTrace',
+    'isPhotoActionableInReviewScope', 'visualNeighborSummary', 'traceThresholdsHtml',
+    'renderAlgorithmTrace',
   ]) vm.runInContext(fn(review, name), traceCtx);
   traceCtx.renderAlgorithmTrace();
   assert(tracePanelHtml.includes('openInspect(1)'), 'photo 1 is in scope and must be clickable');
