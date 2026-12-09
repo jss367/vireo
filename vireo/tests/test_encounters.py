@@ -376,6 +376,24 @@ def test_alternating_flips_do_not_split_a_burst_in_pass_two():
     assert [e["photo_count"] for e in segment_encounters(photos)] == [6]
 
 
+def test_alternating_flips_without_embeddings_do_not_soft_cut():
+    """Identify birds computes no embeddings; the flip must not count toward a soft cut."""
+    from encounters import cut_microsegments, segment_encounters
+
+    pair = _flip_pair()
+    photos = []
+    for i in range(4):
+        source = pair[i % 2]
+        photos.append({**source, "id": i + 1, "focal_length": 600,
+                       "dino_subject_embedding": None, "dino_global_embedding": None,
+                       "detection_box": pair[0]["detection_box"],
+                       "timestamp": (datetime(2026, 3, 20, 10) + timedelta(seconds=0.05 * i)).isoformat()})
+    segments, trace = cut_microsegments(photos, emit_trace=True)
+    assert [len(s) for s in segments] == [4]
+    assert [t["decision"] for t in trace] == ["kept_species_flip"] * 3
+    assert [e["photo_count"] for e in segment_encounters(photos)] == [4]
+
+
 def test_weak_species_change_does_not_force_encounter_boundary():
     from encounters import segment_encounters
 

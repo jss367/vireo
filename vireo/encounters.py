@@ -647,10 +647,8 @@ def cut_microsegments(photos, config=None, emit_trace=False, *, visual_join_ids=
                 species_flip, species_conflict = (predictions, None) if same_subject else (None, predictions)
         decision, cut, recent_scores = _classify_pair(
             sorted_photos[i], sorted_photos[i + 1], ts_a, ts_b, dt, score,
-            species_conflict, recent_scores, cfg,
+            species_conflict, recent_scores, cfg, species_flip=species_flip,
         )
-        if species_flip is not None and decision == "kept":
-            decision = "kept_species_flip"
         if decision == "kept_visual_neighbor" and visual_join_ids is not None:
             visual_join_ids.update(p["id"] for p in sorted_photos[i:i + 2] if p.get("subject_absent") and "id" in p)
         if cut:
@@ -743,8 +741,12 @@ def _visual_neighbor(a, b, dt, cfg):
     return False
 
 
-def _classify_pair(photo_a, photo_b, ts_a, ts_b, dt, score, species_conflict, recent_scores, cfg):
+def _classify_pair(photo_a, photo_b, ts_a, ts_b, dt, score, species_conflict, recent_scores, cfg, species_flip=None):
     """Decide whether the timeline cuts between two adjacent photos.
+
+    ``species_flip`` is a disagreement already attributed to one subject. It
+    keeps the pair regardless of score, because the species signal in
+    ``score`` still counts the flip as a mismatch.
 
     Returns ``(decision, cut, recent_scores)``; ``recent_scores`` is the
     soft-cut sliding window to carry into the next pair.
@@ -795,6 +797,9 @@ def _classify_pair(photo_a, photo_b, ts_a, ts_b, dt, score, species_conflict, re
         decision = "cut_time"
     elif _undetected_visual_neighbor(photo_a, photo_b, dt, cfg):
         decision = "kept_visual_neighbor"
+        recent_scores = []
+    elif species_flip is not None:
+        decision = "kept_species_flip"
         recent_scores = []
     elif score < cfg["hard_cut_score"]:
         cut = True

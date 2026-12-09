@@ -20,7 +20,8 @@ when all of these hold:
 
 Two animals cannot trade places in the same box within half a second, so such
 a change is the classifier disagreeing with itself. Every grouping pass uses
-the same test: pass 1 keeps the pair, and pass 2 and the singleton bridge no
+the same test: pass 1 keeps the pair whatever its score, so the species
+mismatch in that score cannot add up to a soft cut, and pass 2 and the singleton bridge no
 longer refuse a merge because of it. The encounter label is still the
 confidence-weighted vote over all its frames. The trace records the pair as
 `kept_species_flip` with both predictions in `species_flip`, and Pipeline
