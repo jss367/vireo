@@ -1598,6 +1598,7 @@ def _process_preview(client, body, plan, token):
     return {
         "token": token,
         "photo_count": run["photo_count"],
+        "missing_folder_note": (plan.get("scope") or {}).get("missing_folder_note"),
         "stages": {name: _pick(stage, ("state", "summary")) for name, stage in plan["stages"].items()},
         "marks_misses": run["misses"],
         "models": run["models"],
@@ -1635,7 +1636,9 @@ def _register_process_tools(server, client):
         Give one scope: ``photo_ids``, ``folder_id`` (with its subfolders) or
         ``collection_id``. ``process_id`` comes from list_processes. ``skip``
         leaves out stages it would run: classify, masks, eye_keypoints, group,
-        misses. The run covers exactly the photos in scope now.
+        misses. The run covers exactly the photos in scope now, except those
+        ``missing_folder_note`` names: photos whose folder is marked missing are
+        skipped until a folder check finds it again (null when there are none).
 
         ``replaces`` lists what the run overwrites. Grouping replaces the
         workspace's latest review results, even for a few photos. ``reclassify``

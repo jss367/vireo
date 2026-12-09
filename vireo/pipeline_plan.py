@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from functools import cache
 
 from config import config_value
-from services import detection_store, stage_counts, subject_masks, workspace_config, workspace_folders
+from services import detection_store, pipeline_scope, stage_counts, subject_masks, workspace_config, workspace_folders
 
 log = logging.getLogger(__name__)
 
@@ -2037,6 +2037,8 @@ def compute_plan(db, params, db_path):
                 "photo_count": int | None,
                 "new_count": int,           # 0 unless source_paths set
                 "known_count": int,         # 0 unless source_paths set
+                "missing_folder_count": int,       # photos left out: their folder is marked missing
+                "missing_folder_note": str | None,  # the sentence the page shows for them
             },
         }
     """
@@ -2080,6 +2082,8 @@ def compute_plan(db, params, db_path):
             photo_ids = set(db.photos.get_ids())
         photo_ids = {pid for pid in photo_ids if pid not in excl}
 
+    photo_ids, missing_folders = _without_missing_folder_photos(db, params, photo_ids)
+
     stages = _stage_plans(
         db, params, db_path, ws_id, photo_ids, new_count, effective_cfg,
         pipeline_cfg,
@@ -2094,12 +2098,40 @@ def compute_plan(db, params, db_path):
         "stages": stages,
         "time_hint": _process_time_hint(stages, len(photo_ids), params, pipeline_cfg)
         if photo_ids is not None and params.source_paths is None else None,
-        "scope": {
-            "collection_id": params.collection_id,
-            "photo_count": (
-                len(photo_ids) if photo_ids is not None else None
-            ),
-            "new_count": new_count,
-            "known_count": known_count,
-        },
+        "scope": _plan_scope(params, photo_ids, new_count, known_count, missing_folders),
     }
+
+
+def _plan_scope(params, photo_ids, new_count, known_count, missing_folders):
+    """The ``scope`` entry of the plan."""
+    return {
+        "collection_id": params.collection_id,
+        "photo_count": len(photo_ids) if photo_ids is not None else None,
+        "new_count": new_count,
+        "known_count": known_count,
+        "missing_folder_count": sum(len(ids) for ids in missing_folders.values()),
+        "missing_folder_note": pipeline_scope.missing_folder_note(
+            missing_folders, processed=len(photo_ids or ()), finished=False,
+        ),
+    }
+
+
+def _without_missing_folder_photos(db, params, photo_ids):
+    """``(photo_ids, missing)``: the scope the stages will read, and what they leave out.
+
+    The job reads its photos through ``collections.get_photos``, which leaves
+    out a photo whose folder is marked missing. A folder or photo scope names
+    those photos anyway, so they come out of ``photo_ids`` here; a collection
+    scope never had them. ``missing`` maps each such folder's path to its
+    photo ids.
+    """
+    excluded = set(params.exclude_photo_ids or ())
+    if params.photo_ids is not None:
+        missing = pipeline_scope.missing_folder_photos(db, photo_ids, excluded)
+        skipped = {pid for ids in missing.values() for pid in ids}
+        if skipped:
+            photo_ids = type(photo_ids)(pid for pid in photo_ids if pid not in skipped)
+        return photo_ids, missing
+    if params.collection_id is not None:
+        return photo_ids, pipeline_scope.collection_missing_folder_photos(db, params.collection_id, excluded)
+    return photo_ids, {}

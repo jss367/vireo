@@ -32,8 +32,11 @@ class _StepRunner:
         self.steps.setdefault(step_id, {}).update(fields)
 
 
-def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_early=False):
-    """Finish a detect pass over ``photo_ids`` and return its step and result."""
+def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_early=False, missing_folders=None):
+    """Finish a detect pass over ``photo_ids`` and return its step and result.
+
+    With ``missing_folders`` the result also carries the run's ``errors``.
+    """
     probes = []
 
     def source_offline_reason(folder_path, image_path):
@@ -43,7 +46,7 @@ def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_ear
     runner = _StepRunner()
     run = SimpleNamespace(
         job={"id": "job"}, runner=runner,
-        stages={"detect": {}}, result={"stages": {}},
+        stages={"detect": {}}, result={"stages": {}}, errors=[],
     )
     detect = _DetectPass(
         run, filter_excluded=None, source_offline_reason=source_offline_reason,
@@ -56,8 +59,12 @@ def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_ear
     detect.total_detected = detected
     detect.processed_ids = set(processed_ids)
     detect.stopped_early = stopped_early
+    detect.missing_folders = missing_folders or {}
     detect._finish()
-    return runner.steps["detect"], run.result["stages"]["detect"], probes
+    result = run.result["stages"]["detect"]
+    if missing_folders:
+        result = {**result, "errors": run.errors}
+    return runner.steps["detect"], result, probes
 
 
 def test_every_photo_read_keeps_the_plain_summary():

@@ -1,6 +1,17 @@
 // The Start button gate and stage toggles.
 // Classic page script; load boot.js after all definitions.
 
+// Says which photos the run will leave out because their folder is marked
+// missing. The sentence comes from the plan, which counts them the way the job does.
+function updateMissingFolderNote() {
+  var note = document.getElementById('pipelineMissingFolderNote');
+  if (!note) return;
+  var scope = !_pipelineRunning && !_planRefreshPending && hasPipelineSource() ? _pipelinePlan?.scope : null;
+  note.textContent = scope?.missing_folder_note || '';
+  note.className = 'status-msg ' + (scope?.photo_count ? 'note' : 'error');
+  note.hidden = !note.textContent;
+}
+
 function updateStartButton() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
   var timeHint = document.getElementById('pipelineTimeHint');
@@ -8,6 +19,7 @@ function updateStartButton() {
     timeHint.textContent = !_pipelineRunning && !_planRefreshPending && hasPipelineSource()
       ? (_pipelinePlan?.time_hint || '') : '';
   }
+  updateMissingFolderNote();
   var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
   // While *this tab* owns a live pipeline run, the same button has
   // been repurposed as "Stop Pipeline" (see startPipeline). Don't

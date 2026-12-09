@@ -936,7 +936,8 @@ body { padding-bottom: 36px; }
   <!-- Pipeline action bar -->
   <div class="pipeline-action-bar">
     <div class="status-msg" id="pipelineTimeHint" role="status"></div>
-    <button class="btn btn-primary btn-large" id="btnStartPipeline" onclick="startPipeline()" disabled data-testid="start-pipeline-btn" aria-describedby="pipelineTimeHint pipelineLeaveHint">
+    <div class="status-msg note" id="pipelineMissingFolderNote" role="status" hidden></div>
+    <button class="btn btn-primary btn-large" id="btnStartPipeline" onclick="startPipeline()" disabled data-testid="start-pipeline-btn" aria-describedby="pipelineTimeHint pipelineMissingFolderNote pipelineLeaveHint">
       Start Pipeline
     </button>
     <span class="status-msg" id="pipelineLeaveHint">Keep Vireo open while processing. You can leave this screen and return to Process to check progress.</span>
