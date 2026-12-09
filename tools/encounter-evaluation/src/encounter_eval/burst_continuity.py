@@ -29,7 +29,10 @@ from .library import read_bundle
 
 
 def candidates():
-    specs = [{"id": "baseline", "flip": None}]
+    # The baseline turns the rule off explicitly: production defaults (and any
+    # manifest grouping_config written after the rule landed) enable it, so
+    # leaving it unset would make the baseline match a candidate.
+    specs = [{"id": "baseline", "flip": {"flip_continuity_max_gap": 0}}]
     for gap in (0.5, 1.0):
         for iou in (0.5, 0.7):
             specs.append({"id": f"flip-{gap}-{iou}",
@@ -56,7 +59,7 @@ def remap(answers, keys):
 
 
 def predict(spec, photos, manifest):
-    return run_algorithm("production", copy.deepcopy(photos), spec["flip"] or {}, manifest["grouping_config"])
+    return run_algorithm("production", copy.deepcopy(photos), spec["flip"], manifest["grouping_config"])
 
 
 def evaluate(scopes, partition, specs, excluded, keys):
