@@ -987,60 +987,90 @@ def _probe_root_generic(root, timeout):
 
     Runs the check on a daemon thread and gives up after ``timeout``. A
     thread stuck in an uninterruptible call cannot be killed, so it stays
-    registered under its root until it returns: while it is alive the root is
-    reported offline *without* spawning another thread, and the registry is
-    capped globally so many wedged roots cannot pile up threads either. This
-    mirrors the per-root reuse and global cap of the macOS subprocess probe.
+    registered under its root until it returns: while it is alive a later
+    check of the root waits up to ``timeout`` for that probe's answer *without*
+    spawning another thread, and reports offline only if it still has none.
+    The registry is capped globally so many wedged roots cannot pile up
+    threads either. This mirrors the per-root reuse, bounded wait, and global
+    cap of the macOS subprocess probe.
+
+    The wait matters because the registry is process-wide while the gates
+    that call this (the shared gate and the stall gate) serialize only their
+    own probes: without it, one gate checking a slow but healthy volume would
+    make the other read it as offline.
+
     Non-macOS hosts hit the SMB-stall failure mode far less often, so this is
     a safety net rather than the primary path.
     """
     with _GENERIC_PROBE_LOCK:
         existing = _GENERIC_PROBES.get(root)
+        in_flight = None
         if existing is not None:
             if existing.is_alive():
                 if _GENERIC_PROBE_EPOCHS.get(
                     root, current_invalidation_epoch(),
                 ) >= current_invalidation_epoch():
-                    return False
-                # Started before the last invalidation: its verdict is about
-                # the volume as it was then, so it must not stand in for a
-                # look at the volume now.
-                del _GENERIC_PROBES[root]
-                _GENERIC_PROBE_EPOCHS.pop(root, None)
-                _FORGOTTEN_GENERIC_PROBES.add(existing)
+                    in_flight = existing
+                else:
+                    # Started before the last invalidation: its verdict is
+                    # about the volume as it was then, so it must not stand in
+                    # for a look at the volume now.
+                    del _GENERIC_PROBES[root]
+                    _GENERIC_PROBE_EPOCHS.pop(root, None)
+                    _FORGOTTEN_GENERIC_PROBES.add(existing)
             else:
                 del _GENERIC_PROBES[root]
                 _GENERIC_PROBE_EPOCHS.pop(root, None)
-        if (
-            len(_GENERIC_PROBES) + _live_forgotten_generic_probes()
-            >= _MAX_GENERIC_PROBES
-        ):
+        if in_flight is None:
+            if (
+                len(_GENERIC_PROBES) + _live_forgotten_generic_probes()
+                >= _MAX_GENERIC_PROBES
+            ):
+                return False
+            thread, outcome = _start_generic_probe_locked(root)
+    if in_flight is not None:
+        # Another caller is already probing this root: share its answer
+        # rather than starting a second probe or failing on its account.
+        in_flight.join(timeout)
+        if in_flight.is_alive():
             return False
-        outcome = {}
-
-        def worker():
-            try:
-                outcome["ok"] = _classify_generic_root(root)
-            except OSError:
-                outcome["ok"] = False
-            finally:
-                with _GENERIC_PROBE_LOCK:
-                    if _GENERIC_PROBES.get(root) is thread:
-                        del _GENERIC_PROBES[root]
-                        _GENERIC_PROBE_EPOCHS.pop(root, None)
-
-        thread = threading.Thread(
-            target=worker, name="vireo-volume-probe", daemon=True,
-        )
-        _GENERIC_PROBES[root] = thread
-        _GENERIC_PROBE_EPOCHS[root] = current_invalidation_epoch()
-        thread.start()
+        outcome = getattr(in_flight, "vireo_outcome", None) or {}
+        return bool(outcome.get("ok"))
     thread.join(timeout)
     if thread.is_alive():
-        # Left registered: the next check for this root finds it alive and
-        # fails closed instead of stacking another stuck thread.
+        # Left registered: the next check for this root waits on it briefly
+        # and fails closed instead of stacking another stuck thread.
         return False
     return bool(outcome.get("ok"))
+
+
+def _start_generic_probe_locked(root):
+    """Start and register a probe thread for ``root``; return it and its outcome.
+
+    Callers must hold ``_GENERIC_PROBE_LOCK``.
+    """
+    outcome = {}
+
+    def worker():
+        try:
+            outcome["ok"] = _classify_generic_root(root)
+        except OSError:
+            outcome["ok"] = False
+        finally:
+            with _GENERIC_PROBE_LOCK:
+                if _GENERIC_PROBES.get(root) is thread:
+                    del _GENERIC_PROBES[root]
+                    _GENERIC_PROBE_EPOCHS.pop(root, None)
+
+    thread = threading.Thread(
+        target=worker, name="vireo-volume-probe", daemon=True,
+    )
+    # Read by callers that find this probe in flight and wait on it.
+    thread.vireo_outcome = outcome
+    _GENERIC_PROBES[root] = thread
+    _GENERIC_PROBE_EPOCHS[root] = current_invalidation_epoch()
+    thread.start()
+    return thread, outcome
 
 
 def _live_forgotten_generic_probes():
@@ -1278,11 +1308,20 @@ def get_shared():
     return _shared
 
 
+# How long a failed stall probe stands. Short, so a request made right after
+# the user reconnects the volume is not refused on an old answer.
+STALL_VERDICT_SECONDS = 10.0
+# Asks each volume itself and takes no reports. The shared gate also holds
+# "offline" verdicts that a walk published after a minute without progress; a
+# slow link produces those while the volume still answers a request.
+_stall_probe = VolumeReachability(offline_ttl_seconds=STALL_VERDICT_SECONDS)
+
+
 def stalled_mount_root(path):
     """Mount root of ``path`` when a filesystem call on it would stall, else ``None``.
 
-    A volume stalls when the mount table still lists it and the bounded probe
-    gets no answer. Every ``stat`` on it then waits out the network
+    A volume stalls when the mount table still lists it and a bounded probe of
+    its root gets no answer. Every ``stat`` on it then waits out the network
     filesystem's timeout, about a minute per call on macOS, so a request
     handler asks this before its first filesystem call on a path the user or
     the catalog supplied.
@@ -1292,17 +1331,30 @@ def stalled_mount_root(path):
     existence check gives the answer it always gave. That keeps an import
     whose archive share is away from home working.
 
+    Every candidate root is checked against the mount table, because a path
+    through a symlink (``/mnt/archive`` pointing into ``/mnt/NAS``) resolves
+    to the link first and the mounted volume second.
+
     The mount table comes from ``mount(8)`` on macOS and ``/proc`` on Linux.
     Other platforms have none here, so the answer there is always ``None``.
     """
     if not isinstance(path, str):
         # A request body can carry anything; the caller's own check rejects it.
         return None
-    root, reachable = get_shared().check(path)
-    if reachable or root is None:
+    candidates, conclusive = mount_root_candidates_checked(path)
+    if not candidates:
         return None
-    normalized = posixpath.normpath(root.replace("\\", "/"))
-    return root if normalized in _system_mount_roots() else None
+    if not conclusive:
+        # A mount-shaped prefix could not be inspected in time, so a ``stat``
+        # through it would wait as well.
+        return candidates[0]
+    mounted = _system_mount_roots()
+    for root in candidates:
+        if posixpath.normpath(root.replace("\\", "/")) not in mounted:
+            continue
+        if not _stall_probe.root_reachable(root):
+            return root
+    return None
 
 
 def stalled_volume_message(*paths):
@@ -1345,4 +1397,5 @@ def invalidate_caches():
     """
     _forget_wedged_probes()
     _shared.clear()
+    _stall_probe.clear()
     _system_mount_roots(force_refresh=True)

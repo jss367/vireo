@@ -22,25 +22,46 @@ STALLED = "/Volumes/Stalled"
 UNMOUNTED = "/Volumes/Away"
 
 
-class _Gate:
-    """Stands in for the shared gate: both test volumes fail their probe."""
+MOUNTED = {STALLED, "/Volumes/Slow", "/mnt/NAS"}
+ANSWERING = {"/Volumes/Slow"}
 
-    def check(self, path):
-        for root in (STALLED, UNMOUNTED):
-            if path == root or path.startswith(root + "/"):
-                return root, False
-        return None, True
+
+def _candidates(path):
+    """Mount roots for the test paths, as the resolver reports them."""
+    if isinstance(path, str) and (path == "/mnt/archive" or path.startswith("/mnt/archive/")):
+        return ["/mnt/archive", "/mnt/NAS"], True
+    for root in (STALLED, UNMOUNTED, "/Volumes/Slow"):
+        if path == root or path.startswith(root + "/"):
+            return [root], True
+    return [], True
 
 
 @pytest.fixture
-def touched(monkeypatch):
+def probes(monkeypatch):
+    """Roots the stall check probed, in order. Only ``ANSWERING`` roots answer."""
+    probed = []
+
+    def probe(root):
+        probed.append(root)
+        return root in ANSWERING
+
+    monkeypatch.setattr(volume_reachability, "mount_root_candidates_checked", _candidates)
+    monkeypatch.setattr(volume_reachability, "_system_mount_roots", lambda **kwargs: set(MOUNTED))
+    monkeypatch.setattr(
+        volume_reachability, "_stall_probe",
+        volume_reachability.VolumeReachability(probe=probe),
+    )
+    monkeypatch.setattr(volume_reachability, "_shared", volume_reachability.VolumeReachability(probe=probe))
+    return probed
+
+
+@pytest.fixture
+def touched(monkeypatch, probes):
     """Paths on the stalled volume that reached a filesystem call.
 
     ``STALLED`` is in the mount table and ``UNMOUNTED`` is not, so only the
     first would hold a request. A test asserts this list stays empty.
     """
-    monkeypatch.setattr(volume_reachability, "_shared", _Gate())
-    monkeypatch.setattr(volume_reachability, "_system_mount_roots", lambda **kwargs: {STALLED})
     seen = []
     for name in ("isdir", "exists", "realpath", "lexists"):
         real = getattr(os.path, name)
@@ -69,9 +90,47 @@ def test_a_mounted_volume_that_fails_its_probe_is_stalled(touched):
     assert touched == []
 
 
-def test_a_volume_that_is_not_mounted_is_not_stalled(touched):
+def test_a_volume_that_is_not_mounted_is_not_stalled(probes):
     assert volume_reachability.stalled_mount_root(f"{UNMOUNTED}/Raw") is None
     assert volume_reachability.stalled_volume_message(f"{UNMOUNTED}/Raw") is None
+    assert probes == []
+
+
+def test_a_slow_volume_a_walk_reported_offline_is_not_stalled(probes):
+    """A walk that made no progress for a minute marks the shared gate offline.
+
+    The volume still answers its own probe, so a request must not be refused.
+    """
+    volume_reachability.get_shared().mark_offline("/Volumes/Slow")
+    assert volume_reachability.get_shared().check("/Volumes/Slow/Raw") == ("/Volumes/Slow", False)
+    assert volume_reachability.stalled_mount_root("/Volumes/Slow/Raw") is None
+
+
+def test_a_stalled_volume_reached_through_a_symlink_is_stalled(probes):
+    assert volume_reachability.stalled_mount_root("/mnt/archive/Raw") == "/mnt/NAS"
+    assert probes == ["/mnt/NAS"]
+
+
+def test_one_probe_answers_for_every_folder_on_the_volume(probes):
+    for number in range(50):
+        assert volume_reachability.stalled_mount_root(f"{STALLED}/Raw/{number}") == STALLED
+    assert probes == [STALLED]
+
+
+def test_a_prefix_that_could_not_be_inspected_in_time_is_stalled(probes, monkeypatch):
+    monkeypatch.setattr(
+        volume_reachability, "mount_root_candidates_checked", lambda path: ([STALLED], False),
+    )
+    assert volume_reachability.stalled_mount_root(f"{STALLED}/Raw") == STALLED
+    assert probes == []
+
+
+def test_asking_to_check_again_drops_the_stall_verdict(probes, monkeypatch):
+    monkeypatch.setattr(volume_reachability, "_forget_wedged_probes", lambda: None)
+    assert volume_reachability.stalled_mount_root(f"{STALLED}/Raw") == STALLED
+    volume_reachability.invalidate_caches()
+    assert volume_reachability.stalled_mount_root(f"{STALLED}/Raw") == STALLED
+    assert probes == [STALLED, STALLED]
 
 
 def test_a_local_folder_gets_its_ordinary_answer(touched, tmp_path):
