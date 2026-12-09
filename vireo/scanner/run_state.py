@@ -298,4 +298,6 @@ class _ScanTally:
         if (merged_count or known_companion_count or vanished_count
                 or skipped_uncataloged_count):
             summary += f" of {self.total} discovered"
+        if counts.get("metadata_timed_out"):
+            summary += f"; ExifTool timed out on {counts['metadata_timed_out']} file(s), cataloged without metadata"
         log.info(summary)
