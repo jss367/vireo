@@ -6,12 +6,67 @@ directory is exclusive to one import (including its recovery retries).
 
 import contextlib
 import json
+import logging
 import os
 
 from path_guard import contains_resolved
 from services import workspace_folders
 
 LIVE_STATUSES = {"running", "queued", "pausing", "paused"}
+
+log = logging.getLogger(__name__)
+
+
+def _staging_archive_id(managed_staging_root):
+    """The pending-transfer id of an import's staging root (its folder name)."""
+    return os.path.basename(os.path.normpath(managed_staging_root))
+
+
+def retain_unsent_staging(db, target, reason):
+    """Offer an import's staged originals in Send to NAS when its automatic move did not finish.
+
+    ``target`` is the move target the import snapshotted when it was
+    enqueued (``plan_staged_import``), whose ``managed_staging_root`` holds
+    one folder named after the final destination. Records the same transfer
+    a deferred import records, so the Send to NAS banner lists these photos
+    and moves them with the saved target, never today's Settings. ``reason``
+    says why the automatic move did not finish; the banner shows it.
+
+    Returns the transfer id, or None when nothing is left in staging.
+    """
+    root = target.get("managed_staging_root")
+    if not root:
+        return None
+    try:
+        with os.scandir(root) as entries:
+            leaves = [entry for entry in entries if entry.is_dir(follow_symlinks=False)]
+    except FileNotFoundError:
+        return None
+    if len(leaves) != 1:
+        log.warning("Staging root %s holds %d folders; not offering it in Send to NAS",
+                    root, len(leaves))
+        return None
+    leaf = leaves[0]
+    archive_id = _staging_archive_id(root)
+    destination = os.path.join(target["mount_path"], leaf.name)
+    with db.transaction():
+        db.pending_archives.register(archive_id, destination, leaf.path, dict(target))
+        db.pending_archives.set_state(archive_id, "pending", reason)
+    return archive_id
+
+
+def complete_if_sent(db, managed_staging_root):
+    """Close an import's pending transfer once its staging root is gone.
+
+    A chained move removes the staging folders it emptied. When the last one
+    goes, nothing is left to send, so a transfer an earlier failed move
+    recorded no longer belongs in the Send to NAS banner. A no-op when no
+    transfer was recorded or the root still holds files.
+    """
+    if os.path.exists(managed_staging_root):
+        return
+    with db.transaction():
+        db.pending_archives.set_state(_staging_archive_id(managed_staging_root), "complete")
 
 
 def register_pending_archive(db, archive_id, destination, staging_destination, target):

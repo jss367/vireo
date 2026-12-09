@@ -1270,3 +1270,29 @@ def test_sse_subscribers_attached_while_queued_receive_post_promotion_events(tmp
 
     let_second_finish.set()
     wait_for_job_via_runner(runner, second_id)
+
+
+def test_never_started_hook_runs_only_for_a_pipeline_that_never_ran(tmp_path):
+    """A pipeline cancelled while queued runs its ``on_never_started`` hook
+    once; one that ran does not."""
+    runner, _db = _make_runner_with_db(tmp_path)
+    calls = []
+    filler_ids, blocker = _fill_slots(runner)
+    try:
+        queued_id = runner.enqueue_pipeline(
+            work_fn=lambda job: {}, config={}, workspace_id=1,
+            on_never_started=lambda: calls.append("queued"))
+        assert runner.get(queued_id)["status"] == "queued"
+        assert calls == []
+        assert runner.cancel_job(queued_id)
+        assert calls == ["queued"]
+    finally:
+        blocker.set()
+    for fid in filler_ids:
+        wait_for_job_via_runner(runner, fid)
+    ran_id = runner.enqueue_pipeline(
+        work_fn=lambda job: {}, config={}, workspace_id=1,
+        on_never_started=lambda: calls.append("ran"))
+    wait_for_job_via_runner(runner, ran_id)
+    runner.shutdown()
+    assert calls == ["queued"]

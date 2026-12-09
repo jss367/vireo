@@ -237,13 +237,18 @@ class JobRunner:
         )
 
     def enqueue_pipeline(self, work_fn, config=None, workspace_id=None,
-                         runtime_warning=None, workspace_paths=None, lineage=None):
+                         runtime_warning=None, workspace_paths=None, lineage=None,
+                         on_never_started=None):
         """Admit and persist a pipeline, then attempt promotion into a free slot.
 
         ``workspace_paths`` are the realpath'd folders of every photo the
         pipeline processes; see ``start``. ``lineage`` (a ``JobLineage``)
         names the job this run follows and who caused it; see
-        ``job_runner.lineage``.
+        ``job_runner.lineage``. ``on_never_started`` is called with no
+        arguments, outside the runner lock, when the pipeline ends without
+        ``work_fn`` ever running (cancelled while queued, or at shutdown
+        before its worker started), so a caller whose cleanup lives in
+        ``work_fn``'s ``finally`` still gets to run it. It must not raise.
         """
         resolved = self._resolve_lineage(lineage)
         # Cover the persistence window before the queued context is published.
@@ -254,6 +259,7 @@ class JobRunner:
         try:
             return self._enqueue_pipeline_admitted(
                 work_fn, config, workspace_id, runtime_warning, resolved,
+                on_never_started=on_never_started,
             )
         finally:
             self._queue.release_admission(workspace_id)
@@ -279,7 +285,8 @@ class JobRunner:
         return resolve_lineage(lineage, parent_origin)
 
     def _enqueue_pipeline_admitted(self, work_fn, config=None, workspace_id=None,
-                                   runtime_warning=None, lineage=None):
+                                   runtime_warning=None, lineage=None,
+                                   on_never_started=None):
         """Enqueue a pipeline job and attempt promotion before returning.
 
         Unlike ``start`` (which spawns a worker thread synchronously),
@@ -315,6 +322,7 @@ class JobRunner:
                 "workspace_id": workspace_id,
                 "runtime_warning": runtime_warning,
                 "started_at": now_iso,
+                "on_never_started": on_never_started,
                 **lineage,
             })
             shutdown_raced = self._workers.shutting_down
@@ -393,6 +401,7 @@ class JobRunner:
         log.info("Job %s started type=pipeline", job["id"])
         if not self._workers.start(job, work_fn):
             self._cancel_unstarted_promoted_pipeline(job)
+            self._notify_never_started(ctx)
 
     def _install_promoted_pipeline_locked(self, job_id, ctx):
         """Move a promoted pipeline from its queue context into the live jobs.
@@ -490,6 +499,14 @@ class JobRunner:
             self._prune_finished_jobs()
             self._jobs[job_id] = job
             self._streams.ensure_locked(job_id)
+        self._notify_never_started(ctx)
+
+    @staticmethod
+    def _notify_never_started(ctx):
+        """Run the ``on_never_started`` hook a queued pipeline was enqueued with."""
+        hook = ctx.get("on_never_started")
+        if hook is not None:
+            hook()
 
     @contextmanager
     def admission_guard(self):

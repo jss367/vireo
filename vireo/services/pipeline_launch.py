@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import threading
 from typing import TYPE_CHECKING, Protocol
 
@@ -335,6 +336,8 @@ class PipelineChain:
                 skip = after_move.get("skip_note") or "no folders to move"
             if skip:
                 _record_after_move_skip(runner, job, result, skip)
+                self._retain_unsent_staging(
+                    workspace_id, after_move, f"The automatic move to NAS did not run: {skip}.")
                 return
             thread_db = Database(self._db_path)
             thread_db.set_active_workspace(workspace_id)
@@ -344,12 +347,39 @@ class PipelineChain:
             _record_after_move_outcome(
                 runner, job, result, after_move, move_ids, failures,
             )
+            if failures:
+                self._retain_unsent_staging(
+                    workspace_id, after_move,
+                    "The automatic move to NAS could not start: " + "; ".join(failures) + ".")
         except Exception as e:
             # This hook runs in the process job's ``finally`` — raising
             # here would mask a run_pipeline_job failure with a chaining
             # bug, so log and swallow.
             log.exception("after-process move chaining failed")
             self._record_chaining_failure(job, result, e)
+            self._retain_unsent_staging(
+                workspace_id, after_move, f"The automatic move to NAS could not start: {e}.")
+
+    def _retain_unsent_staging(self, workspace_id: int, after_move: JsonDict, reason: str) -> None:
+        """Offer an import's staged photos in Send to NAS when its chained move will not run.
+
+        Only an import processed in local staging has photos that exist
+        nowhere else on this computer's side of the transfer; a move out of
+        an ordinary folder leaves them where they were imported.
+        """
+        target = after_move.get("target") or {}
+        if not target.get("managed_staging_root"):
+            return
+        from pending_archives import retain_unsent_staging
+
+        try:
+            with Database(self._db_path) as db:
+                db.set_active_workspace(workspace_id)
+                retain_unsent_staging(db, target, reason)
+        except (OSError, sqlite3.Error, KeyError):
+            # The step tree already reports the move that did not run; only
+            # the banner entry is missing.
+            log.exception("Could not offer %s in Send to NAS", target["managed_staging_root"])
 
     def _enqueue_after_moves(
         self, thread_db: Database, runner: JobRunner, job: JobDict, after_move: JsonDict, workspace_id: int,
@@ -495,5 +525,12 @@ class PipelineChain:
             # Provenance for the Jobs page: started by an import's
             # after-import choice, grouped under that import.
             lineage=JobLineage.following(chained_from),
+            # A run cancelled while queued never reaches ``work``'s finally.
+            on_never_started=(
+                (lambda: self._retain_unsent_staging(
+                    workspace_id, after_move,
+                    "The automatic move to NAS did not run: processing was cancelled before it started."))
+                if after_move else None
+            ),
         )
         return job_id, None, None
