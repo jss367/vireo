@@ -235,6 +235,29 @@ also drives the review report's **Previous experiment** column.
 See [the combined-rule experiment](../../docs/combined-encounter-context.md) for
 the incremental results and remaining validation requirements.
 
+### Classifier flips within a burst
+
+`burst_continuity` compares production grouping with and without the
+`flip_continuity_*` exception, which keeps a confident species change from
+cutting frames of one detected subject a fraction of a second apart. It reads
+retained scopes, drops the reference labels listed in `--exclude-labels`
+(labels that were themselves inferred from neighboring frames), and maps
+common-name labels to taxa through label-list identity files when the
+catalog's taxa table cannot.
+
+```sh
+python -m encounter_eval.burst_continuity \
+  --scope /path/to/retained-scope --scope /path/to/another-scope \
+  --exclude-labels /path/to/excluded-labels.json \
+  --label-identities ~/.vireo/labels/some-list.json \
+  --output ~/.vireo/encounter-evaluation/runs/new-flip-comparison
+```
+
+The selection is frozen from training and development results before
+`--evaluate-test` loads the test sessions. Each result also carries a
+diagnostic score with every label kept, which never drives selection. See
+[the flip continuity results](../../docs/encounter-species-flip-continuity.md).
+
 ### Audit joins between differing species tags
 
 Every continuity experiment so far has required "no newly joined differing-label

@@ -19,7 +19,8 @@ function setFocusedEncounter(idx) {
 /** @type {Record<string,string>} */ var traceDecisionLabels = {
   kept_visual_neighbor: 'kept · close capture time and similar image',
   kept_weak_detection: 'kept · weak detection rescued',
-  kept_species_continuity: 'kept · neighboring frames support the same species'
+  kept_species_continuity: 'kept · neighboring frames support the same species',
+  kept_species_flip: 'kept · same subject, classifiers disagree on species'
 };
 
 /** @param {ReviewEncounter} enc */
@@ -98,6 +99,9 @@ function renderAlgorithmTrace() {
     }
     if (typeof thr.species_hard_cut_margin === 'number') {
       thrParts.push('species_margin=' + thr.species_hard_cut_margin.toFixed(2));
+    }
+    if (typeof thr.flip_continuity_max_gap === 'number' && thr.flip_continuity_max_gap > 0) {
+      thrParts.push('species_flip_kept_within=' + thr.flip_continuity_max_gap + 's');
     }
     if (typeof thr.weak_detection_confidence === 'number') {
       thrParts.push('weak_detection=' + thr.weak_detection_confidence.toFixed(2));

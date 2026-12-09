@@ -279,6 +279,91 @@ def test_confident_species_change_is_hard_encounter_boundary():
     assert [encounter["photo_count"] for encounter in encounters] == [1, 1]
 
 
+def _flip_pair(gap=0.05, box_b=None, subj_b=None):
+    """Two frames of one detected bird that the classifiers name differently."""
+    emb = np.array([1.0, 0.0, 0.0], dtype=np.float32)
+    box = {"x": 0.40, "y": 0.30, "w": 0.10, "h": 0.20}
+    photos = [
+        _make_photo(ts_offset_s=0, subj_emb=emb, global_emb=emb,
+                    species=_strong_species("Palm Tanager"), photo_id=1),
+        _make_photo(ts_offset_s=gap, subj_emb=emb if subj_b is None else subj_b, global_emb=emb,
+                    species=_strong_species("Golden-chevroned Tanager"), photo_id=2),
+    ]
+    for photo, detection_box in zip(photos, (box, box_b or {**box, "x": 0.41}), strict=True):
+        photo.update(subject_present=True, detection_box=detection_box)
+    return photos
+
+
+def test_confident_species_flip_on_one_subject_keeps_the_burst_together():
+    """Frames 0.05 s apart on the same box are one bird, whatever the classifier says."""
+    from encounters import cut_microsegments, segment_encounters
+
+    photos = _flip_pair()
+    segments, trace = cut_microsegments(photos, emit_trace=True)
+    assert [len(s) for s in segments] == [2]
+    assert trace[0]["decision"] == "kept_species_flip"
+    assert trace[0]["species_conflict"] is None
+    flip = trace[0]["species_flip"]
+    assert (flip["photo_a_species"], flip["photo_b_species"]) == ("Palm Tanager", "Golden-chevroned Tanager")
+    assert trace[0]["thresholds"]["flip_continuity_max_gap"] == 0.5
+    assert [e["photo_count"] for e in segment_encounters(photos)] == [2]
+
+
+def test_confident_species_change_cuts_when_boxes_do_not_overlap():
+    from encounters import cut_microsegments
+
+    photos = _flip_pair(box_b={"x": 0.70, "y": 0.30, "w": 0.10, "h": 0.20})
+    segments, trace = cut_microsegments(photos, emit_trace=True)
+    assert [len(s) for s in segments] == [1, 1]
+    assert trace[0]["decision"] == "cut_species"
+
+
+def test_confident_species_change_cuts_after_the_flip_gap():
+    from encounters import DEFAULTS, cut_microsegments
+
+    photos = _flip_pair(gap=DEFAULTS["flip_continuity_max_gap"] + 0.25)
+    _, trace = cut_microsegments(photos, emit_trace=True)
+    assert trace[0]["decision"] == "cut_species"
+
+
+def test_confident_species_change_cuts_when_subject_embeddings_disagree():
+    from encounters import cut_microsegments
+
+    photos = _flip_pair(subj_b=np.array([0.0, 1.0, 0.0], dtype=np.float32))
+    _, trace = cut_microsegments(photos, emit_trace=True)
+    assert trace[0]["decision"] == "cut_species"
+
+
+def test_flip_continuity_needs_a_detected_subject_on_both_frames():
+    from encounters import cut_microsegments
+
+    photos = _flip_pair()
+    photos[1]["subject_present"] = False
+    photos[1]["subject_uncertain"] = True
+    _, trace = cut_microsegments(photos, emit_trace=True)
+    assert trace[0]["decision"] == "cut_species"
+
+
+def test_flip_continuity_off_restores_the_species_cut():
+    from encounters import cut_microsegments
+
+    _, trace = cut_microsegments(_flip_pair(), config={"flip_continuity_max_gap": 0}, emit_trace=True)
+    assert trace[0]["decision"] == "cut_species"
+
+
+def test_alternating_flips_do_not_split_a_burst_in_pass_two():
+    """A-B-A-B flips at burst speed stay one encounter through both passes."""
+    from encounters import segment_encounters
+
+    pair = _flip_pair()
+    photos = []
+    for i in range(6):
+        source = pair[i % 2]
+        photos.append({**source, "id": i + 1,
+                       "timestamp": (datetime(2026, 3, 20, 10) + timedelta(seconds=0.05 * i)).isoformat()})
+    assert [e["photo_count"] for e in segment_encounters(photos)] == [6]
+
+
 def test_weak_species_change_does_not_force_encounter_boundary():
     from encounters import segment_encounters
 
