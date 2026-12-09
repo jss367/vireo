@@ -45,8 +45,18 @@ def load_taxa_from_file(db: Database, path: str, progress: Callable[[str], None]
     Returns ``taxa_loaded``, ``common_names_loaded`` and ``keywords_retyped``.
     A failure rolls back and raises, so the job that called this fails.
     """
-    from taxonomy import load_local_taxonomy, populate_taxa_db_from_json, seed_informal_groups
+    from taxonomy import (
+        clear_taxonomy_cache,
+        load_local_taxonomy,
+        populate_taxa_db_from_json,
+        seed_informal_groups,
+    )
 
+    # Release the cached parse before ``populate_taxa_db_from_json`` reads the
+    # whole file again, so the two multi-gigabyte parses are never alive
+    # together. ``download_taxonomy`` clears it for the same reason; startup
+    # reaches this with the cache filled by the keyword-marking thread.
+    clear_taxonomy_cache()
     # ``populate_taxa_db_from_json`` issues its INSERTs inside one open
     # transaction. Without the rollback a later commit on this connection
     # would write a partial table to disk.

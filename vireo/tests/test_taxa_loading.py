@@ -99,6 +99,27 @@ def test_load_fills_taxa_and_links_a_species_keyword_made_before_it(tmp_path, ta
     db.close()
 
 
+def test_load_releases_the_cached_taxonomy_before_parsing_the_file(tmp_path, taxonomy_file, monkeypatch):
+    db = Database(str(tmp_path / "x.db"))
+    assert taxonomy.load_local_taxonomy() is not None
+    assert taxonomy._taxonomy_cache is not None
+    real_populate = taxonomy.populate_taxa_db_from_json
+    cache_at_populate = []
+
+    def populate(*args, **kwargs):
+        cache_at_populate.append(taxonomy._taxonomy_cache)
+        return real_populate(*args, **kwargs)
+
+    monkeypatch.setattr(taxonomy, "populate_taxa_db_from_json", populate)
+
+    result = taxa_loading.load_taxa_from_file(db, taxonomy_file, lambda _message: None)
+
+    assert cache_at_populate == [None]
+    assert result["taxa_loaded"] == db.taxa.count() > 0
+    assert taxonomy._taxonomy_cache is not None
+    db.close()
+
+
 def test_a_failed_load_leaves_no_partial_table(tmp_path, taxonomy_file, monkeypatch):
     db = Database(str(tmp_path / "x.db"))
 
