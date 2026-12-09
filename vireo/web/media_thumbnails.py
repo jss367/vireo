@@ -6,6 +6,7 @@ import contextlib
 import logging
 import os
 import sqlite3
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, cast
 
@@ -16,6 +17,7 @@ from flask import (
     make_response,
     send_from_directory,
 )
+from image_loader import capture_load_errors
 from render_fingerprint import cache_matches as _camera_cache_matches
 from render_source import (
     has_current_working_copy_failure as _has_current_working_copy_failure,
@@ -33,6 +35,8 @@ from render_source import (
     scaled_recipe_source_dimensions as _scaled_recipe_source_dimensions,
 )
 from services.same_shot_duplicates import is_duplicate_review_member
+from volume_reachability import get_shared as shared_volume_reachability
+from volume_reachability import is_offline_error
 from web.media_common import _requested_pair_source
 
 if TYPE_CHECKING:
@@ -46,6 +50,41 @@ if TYPE_CHECKING:
 
 
 log = logging.getLogger(__name__)
+
+# A decode that fails with an I/O error after this long is a share that
+# stopped answering, not a corrupt file: a damaged RAW fails as soon as
+# libraw reads the bad bytes, while a stalled SMB/NFS read waits out the
+# client's timeout (about a minute on macOS) before it reports EIO.
+STALLED_READ_SECONDS = 10.0
+# How long the browser should wait before asking again for a thumbnail
+# whose volume is offline. Matches ``VolumeReachability``'s offline window.
+VOLUME_OFFLINE_RETRY_SECONDS = 30
+
+
+def _is_io_failure(exc: BaseException) -> bool:
+    """True when a swallowed decode error says the bytes could not be read.
+
+    libraw reports every failed read as ``LibRawIOError`` ("Input/output
+    error"), a truncated file included, so this alone does not prove an
+    outage; the caller also requires the read to have stalled.
+    """
+    return is_offline_error(exc) or type(exc).__name__ == "LibRawIOError"
+
+
+def _volume_offline_response(photo_id: int, mount_root: str | None) -> Response:
+    """503 for a thumbnail whose source volume is not answering.
+
+    Not a 404: the photo exists and its thumbnail will generate once the
+    volume is back, so the answer must not be cached and says when to retry.
+    """
+    log.info(
+        "Thumbnail for photo %s not generated; volume %s is not reachable",
+        photo_id, mount_root,
+    )
+    response = make_response("", 503)
+    response.headers["Retry-After"] = str(VOLUME_OFFLINE_RETRY_SECONDS)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _send_cached_thumbnail(directory: str, fname: str) -> Response:
@@ -389,6 +428,50 @@ class _ThumbnailRequest:
                 self.source = result
         return result
 
+    def generate_from_local_working_copy(self) -> str | None:
+        """Render an edited RAW from its local working copy, offline.
+
+        Used when the RAW's volume is unreachable: ``recipe_render_source``
+        can still pick the RAW because a disconnected share answers
+        ``exists`` from cache. Unlike ``_retry_thumbnail_with_working_copy``
+        this records no RAW decode failure, since the RAW was never read and
+        a marker would outlast the outage.
+        """
+        from image_loader import RAW_EXTENSIONS
+        from thumbnails import _working_copy_path_if_satisfies
+        if (
+            not self.render_recipe
+            or self.pair_source == "raw"
+            or os.path.splitext(self.source)[1].lower() not in RAW_EXTENSIONS
+        ):
+            return None
+        wc_path = _working_copy_path_if_satisfies(
+            self.photo, self.render_recipe, self.thumb_size, self.vireo_dir,
+            thumbnail_tolerance=True,
+        )
+        if not wc_path or os.path.abspath(wc_path) == os.path.abspath(self.source):
+            return None
+        log.info(
+            "Volume for photo %s is offline; rendering thumbnail from the "
+            "local JPEG working copy",
+            self.photo_id,
+        )
+        result = self._generate_thumbnail(
+            self.photo_id,
+            wc_path,
+            self.thumb_dir,
+            size=self.thumb_size,
+            quality=config_value(self._cfg.load(), "thumbnail_quality"),
+            recipe=self.render_recipe,
+            native_size=_recipe_source_dimensions(self.photo),
+            camera_metadata=self.photo,
+            original_path=self.source,
+            cache_name=self.cache_filename,
+        )
+        if result:
+            self.source = wc_path
+        return result
+
     def _generate_from_companion(self, result: str | None) -> str | None:
         """Fall back to the companion JPEG after a failed RAW decode.
 
@@ -519,8 +602,22 @@ def _serve_photo_thumbnail(get_db: GetDb, config: AppConfig, db: Database, photo
     # Self-heal path: regenerate on miss (or stale) when the photo
     # still exists.
     thumb.prepare_self_heal()
+    # A source on a dropped or stalled share holds this request thread for
+    # the client's I/O timeout, and the server has 16 threads: a folder of
+    # missing thumbnails would starve every other request. Ask the shared
+    # reachability gate first, and close it for everyone when a read stalls.
+    reachability = shared_volume_reachability()
+    load_errors: list[BaseException] = []
     try:
         thumb.resolve_render_source()
+        mount_root, reachable = reachability.check(thumb.source)
+        if not reachable:
+            result = thumb.generate_from_local_working_copy()
+            if not result:
+                return _volume_offline_response(photo_id, mount_root)
+            thumb.peg_mtime_to_source(result)
+            thumb.persist_thumb_path()
+            return _send_cached_thumbnail(thumb_dir, thumb.cache_filename)
         if thumb.would_retry_failed_raw_decode():
             log.info(
                 "Skipping thumbnail self-heal for photo %s; selected source "
@@ -529,7 +626,11 @@ def _serve_photo_thumbnail(get_db: GetDb, config: AppConfig, db: Database, photo
                 photo_id,
             )
             return "", 404
-        result = thumb.generate()
+        generation = reachability.current_generation()
+        started = time.monotonic()
+        with capture_load_errors() as load_errors:
+            result = thumb.generate()
+        elapsed = time.monotonic() - started
     except Exception:  # broad: self-heal runs any decoder; a failure is logged and answers 404
         log.exception(
             "Thumbnail self-heal failed for photo %s (source=%s)",
@@ -538,6 +639,16 @@ def _serve_photo_thumbnail(get_db: GetDb, config: AppConfig, db: Database, photo
         return "", 404
 
     if not result:
+        if (
+            mount_root
+            and elapsed >= STALLED_READ_SECONDS
+            and any(_is_io_failure(exc) for exc in load_errors)
+        ):
+            # The share stalled. Recording a RAW decode failure here would
+            # keep this thumbnail from regenerating for a day after the
+            # volume comes back.
+            reachability.mark_offline(mount_root, generation)
+            return _volume_offline_response(photo_id, mount_root)
         # generate_thumbnail logged the reason (unreadable source,
         # unsupported format, etc.). Nothing else to do here.
         _record_working_copy_failure(db, photo, thumb.source)

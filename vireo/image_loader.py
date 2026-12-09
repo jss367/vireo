@@ -32,6 +32,7 @@ RAW strategy:
 """
 
 import contextlib
+import contextvars
 import io
 import logging
 import os
@@ -40,6 +41,7 @@ import sys
 import tempfile
 import threading
 from collections import OrderedDict
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, overload
 
@@ -51,6 +53,35 @@ if TYPE_CHECKING:
     from float_image import FloatImage
 
 log = logging.getLogger(__name__)
+
+# The exceptions ``load_image`` swallowed on this thread or task, while a
+# ``capture_load_errors`` block is open. ``load_image`` answers ``None`` for
+# every failure, so a caller that must tell "the volume stopped answering"
+# from "this file is corrupt" reads the cause here.
+_LOAD_ERRORS: contextvars.ContextVar[list[BaseException] | None] = (
+    contextvars.ContextVar("vireo_load_errors", default=None)
+)
+
+
+@contextlib.contextmanager
+def capture_load_errors() -> Iterator[list[BaseException]]:
+    """Collect the exceptions ``load_image`` swallows inside the block.
+
+    The yielded list fills in the order the failures happened. Blocks nest:
+    an inner block collects only its own failures.
+    """
+    errors: list[BaseException] = []
+    token = _LOAD_ERRORS.set(errors)
+    try:
+        yield errors
+    finally:
+        _LOAD_ERRORS.reset(token)
+
+
+def _note_load_error(exc: BaseException) -> None:
+    errors = _LOAD_ERRORS.get()
+    if errors is not None:
+        errors.append(exc)
 
 
 class ScanCancelled(RuntimeError):
@@ -791,6 +822,7 @@ def load_image(file_path, max_size: int | None = 1024, raw_decode=RAW_DECODE_JPE
         return img
     except Exception as e:  # broad: decoders raise a wide set on bad files; callers treat None as unreadable
         log.warning("Failed to load image: %s — %s", file_path, e, exc_info=True)
+        _note_load_error(e)
         return None
 
 
@@ -852,6 +884,7 @@ def _load_standard(path, max_size):
         return img
     except Exception as e:  # broad: PIL raises a wide set on bad files; callers treat None as unreadable
         log.warning("Failed to load standard image: %s — %s", path, e, exc_info=True)
+        _note_load_error(e)
         return None
 
 
