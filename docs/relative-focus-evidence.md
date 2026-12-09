@@ -41,14 +41,24 @@ often than the proxy-scale rank or the eye window (the numbers are in
 `docs/comparable-quality.md`); it is still a rank among peers, not an absolute
 sharpness.
 
-Relative focus no longer triggers `out_of_focus` or `eye_soft` rejection. The
-composite still uses relative focus for ordering. Its rejection-floor check
-replaces that contribution with the neutral midpoint, so low focus rank cannot
-indirectly trigger a composite rejection. That midpoint is a counterfactual
-policy value, not a measurement. Other measured issues, such as crop truncation
-or highlight clipping, retain their rejection rules. Photographer decisions take
-precedence. Missing or stale subject analysis follows the shared readiness policy
-and goes to review.
+Relative focus does not trigger `out_of_focus` or `eye_soft` rejection. The
+composite uses relative focus, noise rank and background separation for
+ordering; all three compare a photo with the rest of its encounter, so some
+frame of every encounter scores near zero on each. The quality floor
+(`weak_exposure_crop_and_size`, the Settings "Quality floor" threshold) counts
+only the three terms measured on the photo alone: exposure, crop completeness
+and subject size. Each relative term takes the neutral midpoint there, a policy
+value and not a measurement, so no rank within an encounter can trigger a
+rejection, and a photo gets the same floor verdict alone or among peers. At the
+default 40% the floor is reached only by a partly cropped, badly exposed, very
+small subject. Other measured issues, crop truncation and highlight clipping,
+have their own rejection rules. Photographer decisions take precedence. Missing
+or stale subject analysis follows the shared readiness policy and goes to
+review.
+
+A saved review is scored again from the catalog's current measurements each
+time it is served (`services/saved_review.py`), so a reason written under an
+earlier rule, such as `low_quality_without_focus`, is not shown.
 
 No validated absolute defocus classifier is supplied by this change. Every
 recorded focus explanation has `absolute_status: "not_validated"`. The Misses

@@ -566,8 +566,10 @@ SCHEMA = {
     "pipeline.reject_composite": {
         "type": "float", "min": 0.0, "max": 1.0, "step": 0.01,
         "category": "Pipeline", "scope": "both",
-        "label": "Reject: composite",
-        "desc": "Combined reject threshold.",
+        "label": "Reject: exposure, crop and subject size",
+        "desc": "Suggest a reject when a photo's exposure, crop completeness and subject size together"
+                " score below this. Focus, noise and background rank a photo within its encounter"
+                " and are not counted.",
     },
     "pipeline.sam2_variant": {
         "type": "enum",
