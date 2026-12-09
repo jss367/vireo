@@ -271,6 +271,12 @@ def test_add_keyword_case_override_for_new_species(db, lib, case, override, expe
     assert _kw(db, kid)[0] == expected
 
 
+def test_title_case_keeps_a_hyphenated_species_name_as_given(db, lib, case):
+    case("title")
+    kid = db.keywords.add("Bare-faced Ibis", is_species=True)
+    assert _kw(db, kid)[0] == "Bare-faced Ibis"
+
+
 def test_add_keyword_detected_case_convention(db, lib):
     for name in ("Black phoebe", "Say's phoebe", "Snowy egret"):
         _raw_kw(db, name, kw_type="taxonomy", is_species=1)
@@ -446,6 +452,12 @@ def test_apply_case_convention_helpers():
     assert apply_species_case_convention("mcKay's BUNTING", "lower") == "McKay's bunting"
     assert apply_species_case_convention("HERON", "lower") == "Heron"
     assert apply_species_case_convention("snowy egret", "title") == "Snowy Egret"
+    assert apply_species_case_convention("bare-faced ibis", "title") == "Bare-faced Ibis"
+    assert apply_species_case_convention("Bare-faced Ibis", "title") == "Bare-faced Ibis"
+    assert apply_species_case_convention("RED-WINGED BLACKBIRD", "title") == "Red-winged Blackbird"
+    assert apply_species_case_convention("eastern Screech-Owl", "title") == "Eastern Screech-Owl"
+    assert apply_species_case_convention("mcKay's bunting", "title") == "McKay's Bunting"
+    assert apply_species_case_convention("(heron) 2", "title") == "(Heron) 2"
     assert apply_species_case_convention("snowy egret", "upper") == "snowy egret"
     assert sentence_case_first_word("") == ""
     assert sentence_case_first_word("123") == "123"

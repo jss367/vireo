@@ -78,9 +78,25 @@ def apply_species_case_convention(name: str, convention: object) -> str:
             return first + " " + " ".join(w.lower() for w in words[1:])
         return sentence_case_first_word(name)
     elif convention == "title":
-        # Title Case: "Black Phoebe"
-        return name.title()
+        # Each word capitalized: "Black Phoebe"
+        return " ".join(_title_case_word(word) for word in name.split())
     return name
+
+
+def _title_case_word(word: str) -> str:
+    """Capitalize the first letter of a word and leave the rest as written.
+
+    The letters after a hyphen or an apostrophe keep the caller's case, because
+    no rule gets them right: ``Red-winged Blackbird``, ``Eastern Screech-Owl``
+    and ``McKay's Bunting`` each want something different there. An ALL CAPS
+    word is lowercased first.
+    """
+    if word == word.upper():
+        word = word.lower()
+    for idx, ch in enumerate(word):
+        if ch.lower() != ch.upper():
+            return word[:idx] + ch.upper() + word[idx + 1:]
+    return word
 
 
 class _Taxonomy(Protocol):
