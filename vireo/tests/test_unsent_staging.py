@@ -184,3 +184,29 @@ def test_a_process_run_cancelled_while_queued_offers_its_photos_in_send_to_nas(s
     assert row["state"] == "pending"
     assert row["error"] == (
         "The automatic move to NAS did not run: processing was cancelled before it started.")
+
+
+def test_a_move_cancelled_at_its_first_checkpoint_offers_its_photos_in_send_to_nas(staged, monkeypatch):
+    from job_runner.work_control import JobCancelled
+    from jobs import JobRunner
+    from services import folder_moves
+
+    class CancelledAtStart:
+        def __init__(self, runner, job_id, *args, **kwargs):
+            pass
+
+        def checkpoint(self):
+            raise JobCancelled()
+
+    monkeypatch.setattr(folder_moves, "WorkControl", CancelledAtStart)
+    monkeypatch.setattr(move_mod, "move_folder", lambda **kw: pytest.fail("no move expected"))
+    runner = JobRunner()
+    try:
+        job_id = _start_staged_move(staged, runner)
+        wait_for_job_via_runner(runner, job_id, timeout=synchronization_timeout(10))
+    finally:
+        runner.shutdown()
+    row = staged["db"].pending_archives.get("import-abc")
+    assert row["state"] == "pending"
+    assert row["error"] == "The automatic move to NAS was cancelled before it started."
+    assert (staged["day"] / "DSC_0001.NEF").exists()
