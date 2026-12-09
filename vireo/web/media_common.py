@@ -307,7 +307,7 @@ def _focus_source_image(
     raw_source = os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
     prefer_evidence = source_choice == "auto" and (subject_evidence or raw_source)
     if source_choice == "original" or prefer_evidence:
-        if original_readable():
+        if original_path and original_readable():
             original = load_image(original_path, max_size=None, raw_decode=RAW_DECODE_ALIGNED)
             if original is not None:
                 return original, "original"
