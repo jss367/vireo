@@ -332,7 +332,8 @@ def test_pipeline_job_reexports_mount_roots_by_historical_name():
 
 def test_generic_probe_reuses_wedged_thread_instead_of_stacking(monkeypatch):
     """A root whose ``isdir`` never returns must not accumulate one thread per
-    check: while the first probe is alive, later checks fail closed at once."""
+    check: while the first probe is alive, later checks wait on it (up to
+    their timeout) and fail closed without spawning another."""
     import threading
 
     release = threading.Event()
@@ -369,6 +370,90 @@ def test_generic_probe_global_cap_fails_closed(monkeypatch):
         assert vr._probe_root_generic("/mnt/b", timeout=0.02) is False
         assert vr._probe_root_generic("/mnt/c", timeout=0.02) is False
         assert set(vr._GENERIC_PROBES) == {"/mnt/a", "/mnt/b"}, "third root never spawned"
+    finally:
+        release.set()
+
+
+def test_generic_probe_in_flight_on_another_gate_shares_its_answer(monkeypatch):
+    """The shared gate and the stall gate lock only their own probes. While
+    one is reading a slow but healthy volume, the other must wait for that
+    answer, not read the busy registry slot as a stall and cache it."""
+    import threading
+
+    root = "/mnt/slow"
+    release = threading.Event()
+    started = threading.Event()
+    calls = []
+
+    def slow_classify(r):
+        calls.append(r)
+        started.set()
+        assert release.wait(synchronization_timeout(5))
+        return True
+
+    monkeypatch.setattr(vr, "_GENERIC_PROBES", {})
+    monkeypatch.setattr(vr, "_classify_generic_root", slow_classify)
+    monkeypatch.setattr(vr, "_system_mount_roots", lambda **kwargs: {root})
+    monkeypatch.setattr(
+        vr, "mount_root_candidates_checked", lambda p: ([root], True),
+    )
+
+    def probe(r):
+        return vr._probe_root_generic(r, timeout=synchronization_timeout(5))
+
+    shared = vr.VolumeReachability(probe=probe)
+    stall = vr.VolumeReachability(
+        offline_ttl_seconds=vr.STALL_VERDICT_SECONDS, probe=probe,
+    )
+    monkeypatch.setattr(vr, "_stall_probe", stall)
+    results = {}
+
+    first = threading.Thread(
+        target=lambda: results.__setitem__("shared", shared.root_reachable(root)),
+    )
+    first.start()
+    assert started.wait(synchronization_timeout(2))
+    second = threading.Thread(
+        target=lambda: results.__setitem__(
+            "stalled", vr.stalled_mount_root(root + "/photos"),
+        ),
+    )
+    second.start()
+    second.join(0.05)
+    assert second.is_alive(), "second gate waits on the in-flight probe"
+    release.set()
+    first.join(synchronization_timeout(5))
+    second.join(synchronization_timeout(5))
+
+    assert results == {"shared": True, "stalled": None}
+    assert calls == [root], "the second gate reuses the in-flight probe"
+    assert stall._verdicts[root][0] is True, "no false stalled verdict cached"
+
+
+def test_generic_probe_waiter_still_fails_closed_on_a_wedged_probe(monkeypatch):
+    """A probe that never answers keeps the fail-closed behaviour: a second
+    caller waits at most about one timeout, then reads the root as offline."""
+    import threading
+    import time
+
+    root = "/mnt/wedged-waiter"
+    release = threading.Event()
+    calls = []
+
+    def wedged_classify(r):
+        calls.append(r)
+        release.wait(synchronization_timeout(5))
+        return True
+
+    monkeypatch.setattr(vr, "_GENERIC_PROBES", {})
+    monkeypatch.setattr(vr, "_classify_generic_root", wedged_classify)
+    try:
+        assert vr._probe_root_generic(root, timeout=0.05) is False
+        began = time.monotonic()
+        assert vr._probe_root_generic(root, timeout=0.2) is False
+        elapsed = time.monotonic() - began
+        assert elapsed < synchronization_timeout(1), elapsed
+        assert calls == [root], "no second probe stacked on the wedged one"
     finally:
         release.set()
 
