@@ -2043,6 +2043,58 @@ def test_serve_thumbnail_answers_503_without_reading_an_offline_volume(
     assert not os.path.exists(os.path.join(thumb_dir, f"{pid}.jpg"))
 
 
+def test_serve_thumbnail_uses_local_working_copy_when_volume_is_offline(
+    tmp_path, monkeypatch,
+):
+    """An edited RAW on an offline volume still gets a thumbnail from its
+    local working copy, without reading the RAW or recording a decode
+    failure that would outlast the outage."""
+    import thumbnails
+    import web.media_thumbnails as media
+
+    app, db, pid, thumb_dir = _make_app_with_real_photo(
+        tmp_path, monkeypatch, filename="bird.nef",
+    )
+    photo = db.photos.get(pid)
+    folder = db.folders.get(photo["folder_id"])
+    raw_path = os.path.join(folder["path"], photo["filename"])
+    vireo_dir = os.path.dirname(thumb_dir)
+    working_dir = os.path.join(vireo_dir, "working")
+    os.makedirs(working_dir, exist_ok=True)
+    wc_path = os.path.join(working_dir, f"{pid}.jpg")
+    Image.new("RGB", (800, 600), (20, 180, 20)).save(wc_path, "JPEG")
+    db.conn.execute(
+        "UPDATE photos SET working_copy_path=? WHERE id=?",
+        (f"working/{pid}.jpg", pid),
+    )
+    db.conn.commit()
+    db.set_photo_edit_recipe(pid, {"rotation": 90})
+    db.commit()
+
+    gate = _FakeVolumeGate(reachable=False)
+    monkeypatch.setattr(media, "shared_volume_reachability", lambda: gate)
+    real_load_image = thumbnails.load_image
+    loaded_paths = []
+
+    def recording_load(path, *args, **kwargs):
+        loaded_paths.append(os.path.abspath(path))
+        return real_load_image(path, *args, **kwargs)
+
+    monkeypatch.setattr(thumbnails, "load_image", recording_load)
+
+    resp = app.test_client().get(f"/thumbnails/{pid}.jpg")
+
+    assert resp.status_code == 200
+    assert os.path.isfile(os.path.join(thumb_dir, f"{pid}.jpg"))
+    assert os.path.abspath(raw_path) not in loaded_paths
+    assert os.path.abspath(wc_path) in loaded_paths
+    assert gate.checked and gate.checked[0] == raw_path
+    row = db.conn.execute(
+        "SELECT working_copy_failed_at FROM photos WHERE id=?", (pid,),
+    ).fetchone()
+    assert row["working_copy_failed_at"] is None
+
+
 def test_serve_thumbnail_marks_volume_offline_when_a_read_stalls(
     tmp_path, monkeypatch,
 ):

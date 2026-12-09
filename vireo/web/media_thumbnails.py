@@ -428,6 +428,50 @@ class _ThumbnailRequest:
                 self.source = result
         return result
 
+    def generate_from_local_working_copy(self) -> str | None:
+        """Render an edited RAW from its local working copy, offline.
+
+        Used when the RAW's volume is unreachable: ``recipe_render_source``
+        can still pick the RAW because a disconnected share answers
+        ``exists`` from cache. Unlike ``_retry_thumbnail_with_working_copy``
+        this records no RAW decode failure, since the RAW was never read and
+        a marker would outlast the outage.
+        """
+        from image_loader import RAW_EXTENSIONS
+        from thumbnails import _working_copy_path_if_satisfies
+        if (
+            not self.render_recipe
+            or self.pair_source == "raw"
+            or os.path.splitext(self.source)[1].lower() not in RAW_EXTENSIONS
+        ):
+            return None
+        wc_path = _working_copy_path_if_satisfies(
+            self.photo, self.render_recipe, self.thumb_size, self.vireo_dir,
+            thumbnail_tolerance=True,
+        )
+        if not wc_path or os.path.abspath(wc_path) == os.path.abspath(self.source):
+            return None
+        log.info(
+            "Volume for photo %s is offline; rendering thumbnail from the "
+            "local JPEG working copy",
+            self.photo_id,
+        )
+        result = self._generate_thumbnail(
+            self.photo_id,
+            wc_path,
+            self.thumb_dir,
+            size=self.thumb_size,
+            quality=config_value(self._cfg.load(), "thumbnail_quality"),
+            recipe=self.render_recipe,
+            native_size=_recipe_source_dimensions(self.photo),
+            camera_metadata=self.photo,
+            original_path=self.source,
+            cache_name=self.cache_filename,
+        )
+        if result:
+            self.source = wc_path
+        return result
+
     def _generate_from_companion(self, result: str | None) -> str | None:
         """Fall back to the companion JPEG after a failed RAW decode.
 
@@ -568,7 +612,12 @@ def _serve_photo_thumbnail(get_db: GetDb, config: AppConfig, db: Database, photo
         thumb.resolve_render_source()
         mount_root, reachable = reachability.check(thumb.source)
         if not reachable:
-            return _volume_offline_response(photo_id, mount_root)
+            result = thumb.generate_from_local_working_copy()
+            if not result:
+                return _volume_offline_response(photo_id, mount_root)
+            thumb.peg_mtime_to_source(result)
+            thumb.persist_thumb_path()
+            return _send_cached_thumbnail(thumb_dir, thumb.cache_filename)
         if thumb.would_retry_failed_raw_decode():
             log.info(
                 "Skipping thumbnail self-heal for photo %s; selected source "
