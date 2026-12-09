@@ -169,7 +169,7 @@ def test_existing_image_failure_diagnostics_include_original_traceback():
             "image_loader.py", name, RAW_DECODE_JPEG_FIRST="invented",
             RAW_DECODE_LINEAR="linear", RAW_DECODE_ALIGNED="aligned", RAW_EXTENSIONS=set(), SUPPORTED_EXTENSIONS={".jpg"},
             _RAW_DECODE_MODES={"invented"}, Path=PurePosixPath, Image=SimpleNamespace(open=Mock(side_effect=original)),
-            log=logger,
+            log=logger, _note_load_error=lambda exc: None,
         )
         assert fn("/invented/photo.jpg", 100) is None
         logger.warning.assert_called_once()

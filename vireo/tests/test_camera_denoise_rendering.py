@@ -99,9 +99,19 @@ def test_cached_renders_refresh_after_camera_metadata_changes(app_and_db, tmp_pa
 
     import config as cfg
     import inat
+    import web.media_thumbnails as media_thumbnails
     from web.media_common import _paired_render_state_hash
 
     app, db = app_and_db
+    # Popen is stubbed out below, so the thumbnail route's volume gate could
+    # not read the mount table; the source is a local temp file anyway.
+    monkeypatch.setattr(
+        media_thumbnails, 'shared_volume_reachability',
+        lambda: type('_Reachable', (), {
+            'check': staticmethod(lambda path: (None, True)),
+            'current_generation': staticmethod(lambda: 0),
+        })(),
+    )
     folder = tmp_path / 'cache-photos'
     folder.mkdir()
     source = folder / 'noise.png'
