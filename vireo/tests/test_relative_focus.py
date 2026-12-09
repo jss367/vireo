@@ -106,6 +106,52 @@ def test_regrouping_focus_alone_cannot_reject_indirectly_through_composite(basis
     assert target["reject_reasons"] == before["reject_reasons"] == []
 
 
+def _silhouette(**overrides):
+    """A small dark bird against sky, whole in the frame."""
+    return _make_base_photo(subject_size=.0085, subject_y_median=22., crop_complete=1., **overrides)
+
+
+def test_ranking_last_on_noise_and_background_cannot_reject_the_sharpest_silhouette():
+    # The sharpest frame of the burst, with the noisiest and least even
+    # background in it: its noise score is near zero and its background term
+    # is zero, whatever the photograph looks like.
+    target = _silhouette(id=1, subject_tenengrad=9000., noise_estimate=90., bg_separation=90.)
+    peers = [_silhouette(id=i, subject_tenengrad=100. * i, noise_estimate=10., bg_separation=10.)
+             for i in range(2, 30)]
+    score_encounter({"photos": [target, *peers]})
+    assert target["focus_score"] > .9
+    assert target["noise_score"] < .05
+    assert target["composition_score"] == pytest.approx(.55)
+    assert target["quality_composite"] > .4
+    for photo in (target, *peers):
+        assert photo["reject_reasons"] == []
+        assert photo["label"] is None
+
+
+def test_quality_floor_gives_one_verdict_alone_and_among_any_peers():
+    # Partly cropped, nearly black and tiny: weak on every measurement taken
+    # on the photo alone, without reaching the crop or clipping rules.
+    weak = dict(crop_complete=.62, subject_clip_low=.9, subject_y_median=3., subject_size=.0004)
+    alone = _make_base_photo(id=1, **weak)
+    score_encounter({"photos": [alone]})
+    assert [r.split(" ")[0] for r in alone["reject_reasons"]] == ["weak_exposure_crop_and_size"]
+    assert alone["label"] == "REJECT"
+
+    for noise, separation in ((1., 1.), (500., 500.)):
+        grouped = _make_base_photo(id=1, noise_estimate=100., bg_separation=100., **weak)
+        peers = [_make_base_photo(id=i, noise_estimate=noise, bg_separation=separation) for i in range(2, 22)]
+        score_encounter({"photos": [grouped, *peers]})
+        assert grouped["reject_reasons"] == alone["reject_reasons"]
+        assert all(peer["reject_reasons"] == [] for peer in peers)
+
+
+def test_quality_floor_needs_every_measurement_it_counts():
+    photo = _make_base_photo(crop_complete=.62, exposure_score=0., area_score=0.)
+    assert hard_reject_reasons(photo, .3) != []
+    for missing in ("crop_complete", "exposure_score", "area_score"):
+        assert hard_reject_reasons({**photo, missing: None}, .3) == []
+
+
 def test_absolute_exposure_and_crop_rejects_remain_supported_without_relative_focus():
     photo = _make_base_photo(crop_complete=.3, subject_clip_high=.5)
     score_encounter({"photos": [photo]})

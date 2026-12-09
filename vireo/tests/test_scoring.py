@@ -222,10 +222,9 @@ def test_reject_highlight_clipping():
 def test_reject_low_composite():
     from scoring import hard_reject_reasons
 
-    photo = _make_base_photo(crop_complete=0.8, exposure_score=0., composition_score=0.,
-                             area_score=0., noise_score=0.)
+    photo = _make_base_photo(crop_complete=0.8, exposure_score=0., area_score=0.)
     reasons = hard_reject_reasons(photo, 0.3)
-    assert any("low_quality" in r for r in reasons)
+    assert [r.split(" ")[0] for r in reasons] == ["weak_exposure_crop_and_size"]
 
 
 def test_no_reject_good_photo():

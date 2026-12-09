@@ -389,6 +389,9 @@ function describeReviewRejectReason(reason) {
   if (/^(out_of_focus|eye_soft)\b/.test(reason)) {
     return 'Saved relative-focus warning: absolute defocus was not validated. Rerun scoring to refresh this suggestion.';
   }
-  if (reason.startsWith('low_quality_without_focus')) return reason.replace('low_quality_without_focus', 'Quality floor with relative focus replaced by a neutral midpoint');
+  if (reason.startsWith('weak_exposure_crop_and_size')) {
+    return reason.replace('weak_exposure_crop_and_size', 'Exposure, crop completeness and subject size together fall below the quality floor')
+      + '. Focus, noise and background are not counted: they rank a photo within its encounter.';
+  }
   return reason;
 }

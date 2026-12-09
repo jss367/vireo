@@ -301,6 +301,9 @@ def composite_quality_score(photo, encounter_photos, config=None):
 def hard_reject_reasons(photo, q_score, config=None):
     """Check hard reject rules. Returns list of reasons (empty = no reject).
 
+    Every rule reads a measurement of the photo itself. A rank within the
+    encounter orders photos and never rejects one.
+
     Args:
         photo: dict with quality features
         q_score: composite quality score Q_i
@@ -324,24 +327,40 @@ def hard_reject_reasons(photo, q_score, config=None):
     if clip_h is not None and clip_h > cfg["reject_clip_high"]:
         reasons.append(f"highlight_clipping ({clip_h:.2f} > {cfg['reject_clip_high']})")
 
-    # Focus contributes to ordering, never to automatic rejection. Substitute
-    # the neutral midpoint only for this counterfactual floor check; it is not
-    # a measurement or an absolute sharpness estimate. Ignore stale rounded
-    # composite/percentile values by recomputing from the available components.
     floor_score = _rejection_floor_score(photo, cfg)
     if floor_score is not None and floor_score < cfg["reject_composite"]:
-        reasons.append(f"low_quality_without_focus ({floor_score:.3f} < {cfg['reject_composite']})")
+        reasons.append(f"{QUALITY_FLOOR_REASON} ({floor_score:.3f} < {cfg['reject_composite']})")
 
     return reasons
 
 
-def _rejection_floor_score(photo, cfg):
-    """Evaluate the quality floor independently of group-relative focus."""
-    components = (("exposure_score", "w_exposure"), ("composition_score", "w_composition"),
-                  ("area_score", "w_area"), ("noise_score", "w_noise"))
-    if any(photo.get(key) is None for key, _ in components):
+# The value the quality floor gives every encounter-relative term. It is a
+# policy value, not a measurement.
+NEUTRAL_RELATIVE_SCORE = 0.5
+
+# The reason the quality floor records, named for the three measurements it
+# counts.
+QUALITY_FLOOR_REASON = "weak_exposure_crop_and_size"
+
+
+def _rejection_floor_score(photo: Mapping[str, Any], cfg: Mapping[str, Any]) -> float | None:
+    """The composite a photo reaches on its own measurements, or None when one is missing.
+
+    Three terms are measured on the photo alone: exposure, crop completeness
+    and subject size. The others compare it with the rest of its encounter
+    (focus rank, noise rank, and background separation divided by the
+    encounter's largest), so some frame of every encounter scores near zero
+    on each, and a frame alone in its encounter gets the lowest background
+    score there is. Those terms order photos and never reject one: each
+    takes ``NEUTRAL_RELATIVE_SCORE`` here. Counting them would reject the
+    sharpest frame of a burst of silhouettes for ranking last on noise.
+    """
+    exposure, area, crop = photo.get("exposure_score"), photo.get("area_score"), photo.get("crop_complete")
+    if not all(_measured(value) for value in (exposure, area, crop)):
         return None
-    return cfg["w_focus"] * 0.5 + sum(photo[key] * cfg[weight] for key, weight in components)
+    composition = cfg["w_crop_complete"] * crop + cfg["w_bg_separation"] * NEUTRAL_RELATIVE_SCORE
+    return ((cfg["w_focus"] + cfg["w_noise"]) * NEUTRAL_RELATIVE_SCORE + cfg["w_exposure"] * exposure
+            + cfg["w_composition"] * composition + cfg["w_area"] * area)
 
 
 def _normalize_scoring_config(config):
