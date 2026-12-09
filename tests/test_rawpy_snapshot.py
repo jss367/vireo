@@ -16,13 +16,13 @@ from scripts.check_nikon_raw import download_sample
 @pytest.fixture
 def decoder(monkeypatch, tmp_path):
     provenance = tmp_path / "vireo-build.json"
-    provenance.write_text(json.dumps({"rawpy": snapshot.RAWPY_COMMIT, "libraw": snapshot.LIBRAW_COMMIT,
-                                      "libraw_cmake": snapshot.CMAKE_COMMIT, "vcpkg": snapshot.VCPKG_COMMIT,
-                                      "version": snapshot.VERSION}))
+    provenance.write_text(json.dumps(snapshot.expected_provenance()))
     module = SimpleNamespace(__file__=str(tmp_path / "__init__.py"), __version__=snapshot.VERSION,
                              libraw_version=snapshot.LIBRAW_VERSION, libraw_version_compiled=snapshot.LIBRAW_VERSION,
                              flags=dict.fromkeys(snapshot.REQUIRED_FLAGS, True))
     monkeypatch.setitem(sys.modules, "rawpy", module)
+    # The probe starts a child interpreter, which would load the real rawpy.
+    monkeypatch.setattr(snapshot, "check_open_releases_gil", lambda: None)
     return module
 
 
@@ -50,6 +50,56 @@ def test_rejects_wrong_sources(decoder, tmp_path):
     (tmp_path / "vireo-build.json").write_text('{"libraw": "unknown"}')
     with pytest.raises(RuntimeError, match="provenance"):
         snapshot.check_installation()
+
+
+def test_rejects_a_wheel_built_without_the_open_file_patch(decoder, tmp_path):
+    unpatched = {key: value for key, value in snapshot.expected_provenance().items() if key != "patches"}
+    (tmp_path / "vireo-build.json").write_text(json.dumps(unpatched))
+    with pytest.raises(RuntimeError, match="provenance"):
+        snapshot.check_installation()
+
+
+UPSTREAM_OPEN_FILE = """    def open_file(self, path: str) -> None:
+        cdef wchar_t *wchars
+        cdef Py_ssize_t wchars_len
+        self.unpack_called = False
+        IF UNAME_SYSNAME == "Windows":
+            wchars = PyUnicode_AsWideCharString(path, &wchars_len)
+            with nogil:
+                res = self.p.open_file(wchars)
+            PyMem_Free(wchars)
+        ELSE:
+            res = self.p.open_file(path.encode('UTF-8'))
+        self.handle_error(res)
+"""
+
+
+def test_posix_open_file_calls_libraw_without_the_gil():
+    patched = snapshot.release_gil_in_open_file(UPSTREAM_OPEN_FILE)
+    posix_branch = patched.split("        ELSE:\n")[1]
+    assert posix_branch.startswith(
+        "            path_bytes = path.encode('UTF-8')\n"
+        "            path_chars = path_bytes\n"
+        "            with nogil:\n"
+        "                res = self.p.open_file(path_chars)\n"
+    )
+    # The pointer outlives the call only while a typed local holds the bytes.
+    assert "        cdef bytes path_bytes\n        cdef const char *path_chars\n" in patched
+
+
+def test_refuses_to_build_when_upstream_open_file_changed():
+    with pytest.raises(RuntimeError, match="no longer matches"):
+        snapshot.release_gil_in_open_file(UPSTREAM_OPEN_FILE.replace("path.encode('UTF-8')", "encoded"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the probe needs a FIFO")
+def test_a_decoder_that_blocks_the_other_threads_fails_the_check(monkeypatch):
+    def probe_never_returns(command, **kwargs):
+        raise snapshot.subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(snapshot.subprocess, "run", probe_never_returns)
+    with pytest.raises(RuntimeError, match="holds the GIL"):
+        snapshot.check_open_releases_gil()
 
 
 @pytest.mark.parametrize("codec", snapshot.REQUIRED_FLAGS)

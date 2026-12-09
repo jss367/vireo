@@ -23,6 +23,55 @@ VCPKG_COMMIT = "9e593bb18ea69cc5095e012465dcd675a822ed0d"  # 2026.07.29
 VERSION = "0.28.0+vireo.libraw202611"
 LIBRAW_VERSION = (0, 23, 0)
 REQUIRED_FLAGS = ("LCMS", "DNGLOSSYCODEC", "DNGDEFLATECODEC", "REDCINECODEC", "X3FTOOLS", "6BY9RPI")
+# Source changes this builder makes to rawpy, recorded in the wheel's provenance.
+PATCHES = ["open-file-releases-gil"]
+# rawpy's POSIX open_file calls LibRaw with the GIL held. LibRaw opens the file
+# and parses its header there, so one read from a network share that stopped
+# answering blocks every Python thread until the filesystem times out.
+# The Windows branch of the same method already releases the GIL.
+OPEN_FILE_UPSTREAM = """        cdef wchar_t *wchars
+        cdef Py_ssize_t wchars_len
+"""
+OPEN_FILE_DECLARATIONS = OPEN_FILE_UPSTREAM + """        cdef bytes path_bytes
+        cdef const char *path_chars
+"""
+OPEN_CALL_UPSTREAM = """            res = self.p.open_file(path.encode('UTF-8'))
+"""
+OPEN_CALL_RELEASING_GIL = """            path_bytes = path.encode('UTF-8')
+            path_chars = path_bytes
+            with nogil:
+                res = self.p.open_file(path_chars)
+"""
+# Runs in a child interpreter: a decoder that holds the GIL would freeze the
+# checking process itself. Opening a FIFO for reading blocks until it has a
+# writer, and the non-blocking writer open succeeds only once the reader is
+# inside open(). The main thread therefore reaches os._exit only if it ran
+# while LibRaw was blocked opening the file.
+OPEN_PROBE = """
+import errno, os, sys, threading, time
+import rawpy
+
+fifo = sys.argv[1]
+os.mkfifo(fifo)
+
+def read():
+    try:
+        rawpy.imread(fifo)
+    except Exception:
+        pass
+
+threading.Thread(target=read, daemon=True).start()
+while True:
+    try:
+        os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+    except OSError as error:
+        if error.errno != errno.ENXIO:
+            raise
+        time.sleep(0.02)
+        continue
+    os._exit(0)
+"""
+OPEN_PROBE_TIMEOUT_SECONDS = 30
 
 
 def run(args, *, cwd=None, env=None):
@@ -78,15 +127,30 @@ def build_dependencies(root, env):
     return prefix
 
 
+def expected_provenance():
+    return {"rawpy": RAWPY_COMMIT, "libraw": LIBRAW_COMMIT, "libraw_cmake": CMAKE_COMMIT,
+            "vcpkg": VCPKG_COMMIT, "version": VERSION, "patches": PATCHES}
+
+
+def release_gil_in_open_file(wrapper):
+    """Return rawpy's Cython wrapper with the POSIX open_file call made without the GIL."""
+    for upstream in (OPEN_FILE_UPSTREAM, OPEN_CALL_UPSTREAM):
+        if wrapper.count(upstream) != 1:
+            raise RuntimeError("rawpy's open_file no longer matches the pinned source; "
+                               "review the GIL patch in build_rawpy_snapshot.py")
+    return (wrapper.replace(OPEN_FILE_UPSTREAM, OPEN_FILE_DECLARATIONS)
+            .replace(OPEN_CALL_UPSTREAM, OPEN_CALL_RELEASING_GIL))
+
+
 def prepare_sources(root, prefix):
     source = root / "rawpy"
     checkout("letmaik/rawpy", RAWPY_COMMIT, source)
     checkout("LibRaw/LibRaw", LIBRAW_COMMIT, source / "external/LibRaw")
     checkout("LibRaw/LibRaw-cmake", CMAKE_COMMIT, source / "external/LibRaw-cmake")
     (source / "rawpy/_version.py").write_text(f'__version__ = "{VERSION}"\n')
-    provenance = {"rawpy": RAWPY_COMMIT, "libraw": LIBRAW_COMMIT, "libraw_cmake": CMAKE_COMMIT,
-                  "vcpkg": VCPKG_COMMIT, "version": VERSION}
-    (source / "rawpy/vireo-build.json").write_text(json.dumps(provenance, indent=2) + "\n")
+    wrapper = source / "rawpy/_rawpy.pyx"
+    wrapper.write_text(release_gil_in_open_file(wrapper.read_text()))
+    (source / "rawpy/vireo-build.json").write_text(json.dumps(expected_provenance(), indent=2) + "\n")
     # The licenses travel with both the wheel and the frozen app's metadata.
     licenses = source / "vireo-licenses"
     licenses.mkdir()
@@ -115,13 +179,32 @@ def check_installation():
     if tuple(rawpy.libraw_version_compiled) != LIBRAW_VERSION:
         raise RuntimeError("rawpy was compiled against different LibRaw headers")
     provenance = json.loads(provenance_path.read_text())
-    if provenance != {"rawpy": RAWPY_COMMIT, "libraw": LIBRAW_COMMIT, "libraw_cmake": CMAKE_COMMIT,
-                      "vcpkg": VCPKG_COMMIT, "version": VERSION}:
-        raise RuntimeError("rawpy snapshot source provenance does not match")
+    if provenance != expected_provenance():
+        raise RuntimeError("rawpy snapshot source provenance does not match. "
+                           "Run python scripts/build_rawpy_snapshot.py again.")
     missing = [name for name in REQUIRED_FLAGS if not rawpy.flags.get(name)]
     if missing:
         raise RuntimeError(f"Custom LibRaw lost existing codec features: {missing}")
+    check_open_releases_gil()
     print(f"RAW decoder: rawpy {rawpy.__version__}, LibRaw {rawpy.libraw_version}; codecs verified")
+
+
+def check_open_releases_gil():
+    """Fail when opening a RAW file would block the other Python threads.
+
+    Skipped where the probe cannot run: Windows has no FIFO (and upstream
+    already releases the GIL there), and a frozen executable cannot start a
+    child interpreter; its wheel passed this check before it was frozen.
+    """
+    if sys.platform == "win32" or getattr(sys, "frozen", False):
+        return
+    with tempfile.TemporaryDirectory(prefix="vireo-rawpy-gil-") as directory:
+        try:
+            subprocess.run([sys.executable, "-c", OPEN_PROBE, os.path.join(directory, "blocked.NEF")],
+                           check=True, timeout=OPEN_PROBE_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("rawpy holds the GIL while it opens a file, so a stalled network share "
+                               "would freeze Vireo. Run python scripts/build_rawpy_snapshot.py again.") from None
 
 
 def build(output):
