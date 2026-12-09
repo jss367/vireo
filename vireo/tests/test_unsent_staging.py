@@ -34,7 +34,9 @@ def test_retained_staging_appears_in_the_send_to_nas_banner(staged):
     archive_id = retain_unsent_staging(db, staged["target"], "The automatic move to NAS did not finish: SSH timed out.")
     assert archive_id == "import-abc"
     row = db.pending_archives.get("import-abc")
-    assert row["destination"] == "/Volumes/Photography/Raw Files/Brazil"
+    # mount_path is a local path, joined with the platform separator like
+    # folder_moves does for mounted destinations.
+    assert row["destination"] == os.path.join("/Volumes/Photography/Raw Files", "Brazil")
     assert row["staging_destination"] == str(staged["root"] / "Brazil")
     assert row["state"] == "pending"
     assert row["error"] == "The automatic move to NAS did not finish: SSH timed out."
