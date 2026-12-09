@@ -1278,6 +1278,55 @@ def get_shared():
     return _shared
 
 
+def stalled_mount_root(path):
+    """Mount root of ``path`` when a filesystem call on it would stall, else ``None``.
+
+    A volume stalls when the mount table still lists it and the bounded probe
+    gets no answer. Every ``stat`` on it then waits out the network
+    filesystem's timeout, about a minute per call on macOS, so a request
+    handler asks this before its first filesystem call on a path the user or
+    the catalog supplied.
+
+    A volume that is not mounted does not stall: its paths fail at once with
+    ``ENOENT``. This returns ``None`` for it, and the caller's ordinary
+    existence check gives the answer it always gave. That keeps an import
+    whose archive share is away from home working.
+
+    The mount table comes from ``mount(8)`` on macOS and ``/proc`` on Linux.
+    Other platforms have none here, so the answer there is always ``None``.
+    """
+    if not isinstance(path, str):
+        # A request body can carry anything; the caller's own check rejects it.
+        return None
+    root, reachable = get_shared().check(path)
+    if reachable or root is None:
+        return None
+    normalized = posixpath.normpath(root.replace("\\", "/"))
+    return root if normalized in _system_mount_roots() else None
+
+
+def stalled_volume_message(*paths):
+    """What to tell the user when one of ``paths`` sits on a stalled volume, else ``None``."""
+    for path in paths:
+        root = stalled_mount_root(path)
+        if root is not None:
+            return (
+                f"The volume {root} is connected but not responding. "
+                "Reconnect or eject it, then try again."
+            )
+    return None
+
+
+def isdir_without_stalling(path):
+    """``os.path.isdir`` that answers ``False`` at once for a stalled volume."""
+    return stalled_mount_root(path) is None and os.path.isdir(path)
+
+
+def exists_without_stalling(path):
+    """``os.path.exists`` that answers ``False`` at once for a stalled volume."""
+    return stalled_mount_root(path) is None and os.path.exists(path)
+
+
 def invalidate_caches():
     """Forget every cached reachability verdict and re-read the mount table.
 

@@ -21,6 +21,7 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Protocol, cast
 
+import volume_reachability
 from app_paths import media_root
 from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
@@ -351,6 +352,9 @@ def _scan_roots_from_body(body: JsonDict) -> tuple[list[str], str | None]:
                 f"path is inside a macOS app-managed library and cannot "
                 f"be scanned: {r}"
             )
+        stalled = volume_reachability.stalled_volume_message(r)
+        if stalled:
+            return [], stalled
         if not os.path.isdir(r):
             return [], f"directory not found: {r}"
     return roots_list, None
@@ -725,8 +729,8 @@ def create_job_launchers_blueprint(
         incremental = bool(body.get("incremental", True))
         db = get_db()
         roots = [r["path"] for r in workspace_folders.get_workspace_folder_roots(db, db.require_workspace_id())]
-        existing = [r for r in roots if os.path.isdir(r)]
-        skipped = [r for r in roots if not os.path.isdir(r)]
+        existing = [r for r in roots if volume_reachability.isdir_without_stalling(r)]
+        skipped = [r for r in roots if r not in existing]
         if not existing:
             if roots:
                 return json_error("no workspace folders are currently on disk")
@@ -780,7 +784,7 @@ def create_job_launchers_blueprint(
         # before os.path.isdir here (macOS TCC prompt on Photos Library).
         existing = [
             root for root in roots
-            if not is_excluded_scan_path(root) and os.path.isdir(root)
+            if not is_excluded_scan_path(root) and volume_reachability.isdir_without_stalling(root)
         ]
         if not existing:
             return json_error("no metadata-repair folders are currently on disk")
@@ -905,6 +909,9 @@ def create_job_launchers_blueprint(
                 f"source is inside a macOS app-managed library and cannot "
                 f"be imported: {source}"
             )
+        stalled = volume_reachability.stalled_volume_message(source)
+        if stalled:
+            return json_error(stalled, 503)
         if not os.path.isdir(source):
             return json_error(f"source directory not found: {source}")
         if not os.path.isabs(destination):

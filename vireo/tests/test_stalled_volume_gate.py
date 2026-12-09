@@ -1,0 +1,208 @@
+"""A request never waits on a network volume that is connected but not answering.
+
+Each ``stat`` on such a volume waits out the filesystem's timeout, about a
+minute on macOS. The routes here ask ``volume_reachability`` before their
+first filesystem call, so they answer after one bounded probe.
+"""
+
+import os
+import sys
+
+import pytest
+import volume_reachability
+from PIL import Image
+from services import workspace_folders
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows exposes no mount table here, so the gate never fires",
+)
+
+STALLED = "/Volumes/Stalled"
+UNMOUNTED = "/Volumes/Away"
+
+
+class _Gate:
+    """Stands in for the shared gate: both test volumes fail their probe."""
+
+    def check(self, path):
+        for root in (STALLED, UNMOUNTED):
+            if path == root or path.startswith(root + "/"):
+                return root, False
+        return None, True
+
+
+@pytest.fixture
+def touched(monkeypatch):
+    """Paths on the stalled volume that reached a filesystem call.
+
+    ``STALLED`` is in the mount table and ``UNMOUNTED`` is not, so only the
+    first would hold a request. A test asserts this list stays empty.
+    """
+    monkeypatch.setattr(volume_reachability, "_shared", _Gate())
+    monkeypatch.setattr(volume_reachability, "_system_mount_roots", lambda **kwargs: {STALLED})
+    seen = []
+    for name in ("isdir", "exists", "realpath", "lexists"):
+        real = getattr(os.path, name)
+
+        def recording(path, *args, _real=real, _name=name, **kwargs):
+            if str(path).startswith(STALLED):
+                seen.append((_name, str(path)))
+            return _real(path, *args, **kwargs)
+
+        monkeypatch.setattr(os.path, name, recording)
+    return seen
+
+
+def _assert_not_responding(response):
+    assert response.status_code == 503, response.get_json()
+    assert response.get_json()["error"] == (
+        f"The volume {STALLED} is connected but not responding. "
+        "Reconnect or eject it, then try again."
+    )
+
+
+def test_a_mounted_volume_that_fails_its_probe_is_stalled(touched):
+    assert volume_reachability.stalled_mount_root(f"{STALLED}/Raw/2026") == STALLED
+    assert not volume_reachability.isdir_without_stalling(f"{STALLED}/Raw/2026")
+    assert not volume_reachability.exists_without_stalling(f"{STALLED}/Raw/2026")
+    assert touched == []
+
+
+def test_a_volume_that_is_not_mounted_is_not_stalled(touched):
+    assert volume_reachability.stalled_mount_root(f"{UNMOUNTED}/Raw") is None
+    assert volume_reachability.stalled_volume_message(f"{UNMOUNTED}/Raw") is None
+
+
+def test_a_local_folder_gets_its_ordinary_answer(touched, tmp_path):
+    assert volume_reachability.stalled_mount_root(str(tmp_path)) is None
+    assert volume_reachability.isdir_without_stalling(str(tmp_path))
+    assert not volume_reachability.exists_without_stalling(str(tmp_path / "absent"))
+
+
+def test_a_value_that_is_not_a_path_is_left_to_the_callers_own_check(touched):
+    assert volume_reachability.stalled_mount_root(123) is None
+    assert volume_reachability.stalled_volume_message(None, ["x"]) is None
+
+
+def test_the_message_names_the_first_stalled_volume(touched, tmp_path):
+    message = volume_reachability.stalled_volume_message(str(tmp_path), f"{STALLED}/Raw")
+    assert message is not None
+    assert STALLED in message
+
+
+def test_rescan_of_a_folder_on_a_stalled_volume_answers_at_once(app_and_db, touched):
+    app, db = app_and_db
+    folder_id = workspace_folders.add_folder(db, f"{STALLED}/Raw", name="Raw")
+    with app.test_client() as client:
+        _assert_not_responding(client.post(f"/api/folders/{folder_id}/rescan", json={}))
+    assert touched == []
+    assert app._job_runner.list_jobs() == []
+
+
+def test_relocate_to_a_stalled_volume_answers_at_once(app_and_db, touched):
+    app, db = app_and_db
+    folder_id = db.folders.tree()[0]["id"]
+    with app.test_client() as client:
+        _assert_not_responding(
+            client.post(f"/api/folders/{folder_id}/relocate", json={"path": f"{STALLED}/Raw"}),
+        )
+    assert touched == []
+    assert db.folders.get(folder_id)["path"] == "/photos/2024"
+
+
+def test_scan_of_a_stalled_volume_is_refused_with_the_reason(app_and_db, touched):
+    app, _ = app_and_db
+    with app.test_client() as client:
+        response = client.post("/api/jobs/scan", json={"root": f"{STALLED}/Raw"})
+    assert response.status_code == 400, response.get_json()
+    assert "not responding" in response.get_json()["error"]
+    assert touched == []
+
+
+def test_import_from_a_stalled_source_answers_at_once(app_and_db, touched, tmp_path):
+    app, _ = app_and_db
+    with app.test_client() as client:
+        _assert_not_responding(client.post("/api/jobs/import-photos", json={
+            "sources": [f"{STALLED}/DCIM"], "destination": str(tmp_path / "archive"),
+            "after_import": None, "allow_missing_exiftool": True,
+        }))
+    assert touched == []
+
+
+def _card(tmp_path):
+    card = tmp_path / "card"
+    card.mkdir()
+    Image.new("RGB", (16, 16), "red").save(str(card / "DSC_0001.jpg"))
+    return str(card)
+
+
+def test_import_to_a_stalled_destination_answers_at_once(app_and_db, touched, tmp_path):
+    app, _ = app_and_db
+    with app.test_client() as client:
+        _assert_not_responding(client.post("/api/jobs/import-photos", json={
+            "sources": [_card(tmp_path)], "destination": f"{STALLED}/Raw",
+            "after_import": None, "allow_missing_exiftool": True,
+        }))
+    assert touched == []
+    assert app._job_runner.list_jobs() == []
+
+
+def test_import_is_not_refused_for_a_destination_volume_that_is_not_mounted(
+    app_and_db, touched, tmp_path, monkeypatch,
+):
+    """Paths on an unmounted volume fail at once, so the request goes on as before."""
+    from services import import_photos
+
+    app, _ = app_and_db
+    reached = []
+
+    def stop_after_the_destination_check(self):
+        reached.append(self.destination)
+        return import_photos.ImportFailure("stopped by the test", 418)
+
+    monkeypatch.setattr(
+        import_photos._ImportPhotosRequest, "preflight_local_copy_conflict",
+        stop_after_the_destination_check,
+    )
+    with app.test_client() as client:
+        response = client.post("/api/jobs/import-photos", json={
+            "sources": [_card(tmp_path)], "destination": f"{UNMOUNTED}/Raw",
+            "after_import": None, "allow_missing_exiftool": True,
+        })
+    assert response.status_code == 418, response.get_json()
+    assert reached == [f"{UNMOUNTED}/Raw"]
+
+
+def test_import_readiness_leaves_out_a_root_on_a_stalled_volume(app_and_db, touched, tmp_path):
+    app, db = app_and_db
+    present = tmp_path / "present"
+    present.mkdir()
+    workspace_folders.add_folder(db, str(present), name="present")
+    workspace_folders.add_folder(db, f"{STALLED}/Raw", name="Raw")
+    with app.test_client() as client:
+        response = client.get("/api/import/readiness")
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()["reachable_root_count"] == 1
+    assert touched == []
+
+
+def test_move_preflight_to_a_stalled_volume_answers_at_once(app_and_db, touched):
+    app, db = app_and_db
+    with app.test_client() as client:
+        _assert_not_responding(client.post("/api/move-folder/preflight", json={
+            "folder_id": db.folders.tree()[0]["id"], "destination": f"{STALLED}/Archive",
+        }))
+    assert touched == []
+
+
+def test_folder_check_marks_a_stalled_folder_missing_without_reading_it(app_and_db, touched):
+    app, db = app_and_db
+    folder_id = workspace_folders.add_folder(db, f"{STALLED}/Raw", name="Raw")
+    assert db.folders.get(folder_id)["status"] == "ok"
+    with app.test_client() as client:
+        response = client.post("/api/folders/check-health")
+    assert response.status_code == 200, response.get_json()
+    db.rollback()
+    assert db.folders.get(folder_id)["status"] == "missing"
+    assert touched == []

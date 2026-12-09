@@ -411,8 +411,13 @@ class FolderRepository:
         return updates
 
     def check_health(self, *, checkpoint: Callable[[], object] = lambda: None,
-                     progress: FolderCheckProgress | None = None) -> int:
+                     progress: FolderCheckProgress | None = None,
+                     exists: Callable[[str], bool] | None = None) -> int:
         """Refresh folder status (no commit); return the number changed.
+
+        ``exists`` answers whether a folder path is present; it defaults to
+        ``os.path.exists``. The service passes a check that does not wait on
+        a network volume that stopped answering.
 
         Probes run before the first write, so under the caller's lazily begun
         unit of work no writer lock is held across filesystem access; the
@@ -437,9 +442,9 @@ class FolderRepository:
             checkpoint()
             if progress:
                 progress(checked, len(rows), missing, row["path"] if row["id"] in visible else None)
-            exists = os.path.exists(row["path"])
+            present = (exists or os.path.exists)(row["path"])
             checkpoint()
-            if not exists:
+            if not present:
                 new_status = "missing"
                 if row["id"] in visible:
                     missing += 1
