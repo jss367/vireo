@@ -187,8 +187,8 @@ def test_a_process_run_cancelled_while_queued_offers_its_photos_in_send_to_nas(s
 
 
 def test_a_move_cancelled_at_its_first_checkpoint_offers_its_photos_in_send_to_nas(staged, monkeypatch):
-    from jobs import JobRunner
     from job_runner.work_control import JobCancelled
+    from jobs import JobRunner
     from services import folder_moves
 
     class CancelledAtStart:
