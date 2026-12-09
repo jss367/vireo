@@ -246,8 +246,8 @@ class JobRunner:
         names the job this run follows and who caused it; see
         ``job_runner.lineage``. ``on_never_started`` is called with no
         arguments, outside the runner lock, when the pipeline ends without
-        ``work_fn`` ever running (cancelled while queued, or at shutdown
-        before its worker started), so a caller whose cleanup lives in
+        ``work_fn`` ever running (cancelled while queued, cancelled while
+        being promoted, or at shutdown before its worker started), so a caller whose cleanup lives in
         ``work_fn``'s ``finally`` still gets to run it. It must not raise.
         """
         resolved = self._resolve_lineage(lineage)
@@ -441,7 +441,9 @@ class JobRunner:
         self._streams.open_promoted_locked(job_id)
         work_fn = ctx["work_fn"]
         if job_id in self._control.cancelled:
-            def work_fn(job):
+            # The real work never runs, so its cleanup never does either.
+            def work_fn(job, _ctx=ctx):
+                self._notify_never_started(_ctx)
                 return {"cancelled": True, "never_started": True}
         return job, work_fn
 

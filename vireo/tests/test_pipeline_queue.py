@@ -1296,3 +1296,25 @@ def test_never_started_hook_runs_only_for_a_pipeline_that_never_ran(tmp_path):
     wait_for_job_via_runner(runner, ran_id)
     runner.shutdown()
     assert calls == ["queued"]
+
+
+def test_never_started_hook_runs_when_promotion_substitutes_cancelled_work(tmp_path):
+    """A cancel that lands while a pipeline is being promoted swaps its work
+    for a stub; the stub runs the ``on_never_started`` hook instead."""
+    runner, _db = _make_runner_with_db(tmp_path)
+    calls = []
+    job_id = "pipeline-1700000000002"
+    ctx = {
+        "work_fn": lambda job: pytest_fail("should not have run"),
+        "config": {}, "workspace_id": 1, "runtime_warning": None,
+        "started_at": "2026-05-26T00:00:00",
+        "on_never_started": lambda: calls.append(job_id),
+    }
+    with runner._lock:
+        runner._queue.queued[job_id] = ctx
+        runner._control.flag_cancelled_locked(job_id)
+        job, work_fn = runner._install_promoted_pipeline_locked(job_id, ctx)
+    assert calls == []
+    assert work_fn(job) == {"cancelled": True, "never_started": True}
+    assert calls == [job_id]
+    runner.shutdown()

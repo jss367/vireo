@@ -343,7 +343,14 @@ class FolderMoves:
         managed_staging_root = staging.managed_staging_root
 
         def staged_work(job: JobDict) -> JsonDict:
-            WorkControl(runner, job["id"]).checkpoint()
+            try:
+                WorkControl(runner, job["id"]).checkpoint()
+            except JobCancelled:
+                # A cancel that lands before the first checkpoint ends the
+                # job here, before ``work`` could offer the staged photos.
+                self._retain_unsent_staging(
+                    workspace_id, staging, "The automatic move to NAS was cancelled before it started.")
+                raise
             runner.push_event(job["id"], "progress", {
                 "current": 0, "total": 0, "current_file": "",
                 "phase": "Waiting for workspace jobs to finish before sending to NAS",
