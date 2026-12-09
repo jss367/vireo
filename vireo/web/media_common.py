@@ -13,6 +13,7 @@ import sqlite3
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, BinaryIO
 
+import volume_reachability
 from app_paths import media_root
 from flask import (
     Response,
@@ -50,6 +51,28 @@ class _ArtifactResponseError(RuntimeError):
         return Response(
             self.data, status=self.status_code, mimetype=self.mimetype,
         )
+
+
+def stalled_volume_response(photo_id: int, path: str | None) -> Response | None:
+    """503 when ``path`` is on a volume that is connected but not answering.
+
+    A media route asks this once it has no cached answer and its next step
+    reads the photo's folder. Each ``stat`` or read there would hold the
+    request thread for the network filesystem's timeout, about a minute.
+
+    Not a 404: the photo exists and the route will answer once the volume
+    responds or is ejected, so the response must not be cached and says when
+    to ask again. A volume that is not mounted answers ``None``; the route's
+    own offline fallbacks handle it.
+    """
+    message = volume_reachability.stalled_volume_message(path) if path else None
+    if message is None:
+        return None
+    log.info("Photo %s not read from its original: %s", photo_id, message)
+    response = Response(message, status=503, mimetype="text/plain")
+    response.headers["Retry-After"] = str(int(volume_reachability.STALL_VERDICT_SECONDS))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _shed_prefetch_response() -> Response:
@@ -219,9 +242,15 @@ def _requested_pair_source(
             cached = os.path.join(vireo_dir, cached)
         return cached if os.path.isfile(cached) else None
 
+    def _live_readable(path: str) -> bool:
+        # A stalled volume would hold the request on this ``stat`` for the
+        # network filesystem's timeout; the offline copy is local. A caller
+        # with neither answers ``stalled_volume_response`` before its 404.
+        return volume_reachability.stalled_mount_root(folder_path) is None and os.path.isfile(path)
+
     if requested == "raw":
         primary = os.path.join(folder_path, photo["filename"])
-        if os.path.isfile(primary):
+        if _live_readable(primary):
             return "raw", primary
         return "raw", _offline_path("original_path")
 
@@ -229,7 +258,7 @@ def _requested_pair_source(
     companion_ext = os.path.splitext(companion)[1].lower()
     if companion_ext not in {".jpg", ".jpeg"}:
         return "jpeg", None
-    if os.path.isfile(companion):
+    if _live_readable(companion):
         return "jpeg", companion
     return "jpeg", _offline_path("companion_path")
 
@@ -270,10 +299,21 @@ def _focus_source_image(
     from image_loader import RAW_DECODE_ALIGNED, RAW_EXTENSIONS, load_image, load_working_image
 
     original_path = os.path.join(folder["path"], photo["filename"]) if folder else None
+
+    def original_readable() -> bool:
+        # A stalled volume would hold the request for the filesystem's
+        # timeout. The caller answers with ``stalled_volume_response`` when
+        # no local working copy stands in.
+        return bool(
+            original_path
+            and volume_reachability.stalled_mount_root(original_path) is None
+            and os.path.isfile(original_path)
+        )
+
     raw_source = os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
     prefer_evidence = source_choice == "auto" and (subject_evidence or raw_source)
     if source_choice == "original" or prefer_evidence:
-        if original_path and os.path.isfile(original_path):
+        if original_path and original_readable():
             original = load_image(original_path, max_size=None, raw_decode=RAW_DECODE_ALIGNED)
             if original is not None:
                 return original, "original"
@@ -286,7 +326,7 @@ def _focus_source_image(
     )
     if source_choice == "auto" and not prefer_evidence and original_path and (
         img is None or prefer_original(img.size, photo)
-    ) and os.path.isfile(original_path):
+    ) and original_readable():
         original = load_image(original_path, max_size=None, raw_decode=RAW_DECODE_ALIGNED)
         if original is not None:
             if img is None:

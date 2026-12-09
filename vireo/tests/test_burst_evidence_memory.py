@@ -305,6 +305,9 @@ def focus(photo=None, args=None, size=(3000, 2000), enabled=True, mask_path=None
         "config": {"THUMB_CACHE_DIR": "/invented/cache/thumbs"},
         "config_value": config_value,
         "media_root": posixpath.dirname,
+        # The invented folder is on no stalled volume.
+        "volume_reachability": types.SimpleNamespace(stalled_mount_root=lambda path: None),
+        "_FocusSourceUnavailable": type("_FocusSourceUnavailable", (ValueError,), {}),
         "db_path": "/invented/catalog/db.sqlite",
         "request": types.SimpleNamespace(args=Args(args or {})),
         "Response": response,
@@ -329,7 +332,8 @@ def focus(photo=None, args=None, size=(3000, 2000), enabled=True, mask_path=None
     nested("web/media_crops.py", ns, {"serve_focus_crop", "_focus_mask_bytes", "_validated_focus_source", "_focus_geometry_error",
                                           "_needs_primary_focus_subject", "_requested_focus_mask", "_focus_masked_crop",
                                           "_focus_response", "_head_response", "_head_selection"})
-    route = types.SimpleNamespace(_get_db=ns["get_db"], _config=ns["config"], _db_path=ns["db_path"], _json_error=ns["json_error"])
+    route = types.SimpleNamespace(_get_db=ns["get_db"], _config=ns["config"], _db_path=ns["db_path"], _json_error=ns["json_error"],
+                                  _stalled_response=lambda db, photo: None)
     return ns["serve_focus_crop"](route, 1), events
 
 

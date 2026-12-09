@@ -38,6 +38,7 @@ from web.media_common import (
     _preparation_publication,
     _requested_pair_source,
     _shed_prefetch_response,
+    stalled_volume_response,
 )
 
 if TYPE_CHECKING:
@@ -192,6 +193,29 @@ def _materialize_requested_preview(
         )
     except PreviewMaterializationError:
         return None
+
+
+def _current_preview_photo(
+    db: Database, photo_id: int, prepare_source: Row | None,
+) -> Row | tuple[str, int]:
+    """The photo row to preview, or the 404 response when it may not be served.
+
+    Confirm the photo still exists before any cache return so that a
+    deleted photo can't be served from a stale per-size cache (and so
+    SQLite id reuse can't surface the wrong image). verify_workspace
+    keeps cross-workspace photos from being served here at all
+    (mirrors serve_thumbnail). ``prepare_source`` is the row full-resolution
+    preparation selected; a changed source is refused.
+    """
+    photo = db.photos.get(photo_id, verify_workspace=True)
+    if not photo:
+        return "Not found", 404
+    if prepare_source is not None:
+        from offline_cache import photo_source_matches
+
+        if not photo_source_matches(prepare_source, photo):
+            return "Photo source changed", 404
+    return photo
 
 
 class _PreviewServer:
@@ -440,20 +464,10 @@ class _PreviewServer:
         """
         from flask import send_file
 
-        # Confirm the photo still exists before any cache return so that a
-        # deleted photo can't be served from a stale per-size cache (and so
-        # SQLite id reuse can't surface the wrong image). verify_workspace
-        # keeps cross-workspace photos from being served here at all
-        # (mirrors serve_thumbnail).
         db = self._get_db()
-        photo = db.photos.get(photo_id, verify_workspace=True)
-        if not photo:
-            return "Not found", 404
-        if _prepare_source is not None:
-            from offline_cache import photo_source_matches
-
-            if not photo_source_matches(_prepare_source, photo):
-                return "Photo source changed", 404
+        photo = _current_preview_photo(db, photo_id, _prepare_source)
+        if isinstance(photo, tuple):
+            return photo
 
         vireo_dir = media_root(self._config["THUMB_CACHE_DIR"])
         preview_dir = os.path.join(vireo_dir, "previews")
@@ -466,6 +480,8 @@ class _PreviewServer:
             self._get_db, self._config, photo, folder_row["path"],
         )
         if pair_source and not pair_source_path:
+            if (stalled := stalled_volume_response(photo_id, folder_row["path"])) is not None:
+                return stalled  # the requested source may still be on that volume
             return "Not found", 404
         # Recipes and local masks use primary-RAW coordinates. The selected
         # developed JPEG may have different geometry and should be displayed
@@ -494,6 +510,12 @@ class _PreviewServer:
         )
         if cached is not None:
             return cached
+        # Rendering reads the photo's folder from here on, except for a paired
+        # JPEG: its resolved file (on a stalled volume, the local offline
+        # copy) is all it decodes.
+        reads_folder = not (pair_source == "jpeg" and pair_source_path)
+        if reads_folder and (stalled := stalled_volume_response(photo_id, folder_row["path"])) is not None:
+            return stalled
 
         # Cache miss: coordinate every durable preview producer in this
         # process before decoding.  The recursive producer re-runs all cache
