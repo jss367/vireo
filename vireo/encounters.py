@@ -44,6 +44,14 @@ DEFAULTS = {
     # runner-up by the configured margin.
     "species_hard_cut_confidence": 0.80,
     "species_hard_cut_margin": 0.60,
+    # A confident species change between frames this close together, on
+    # heavily overlapping detection boxes, is the classifier disagreeing about
+    # one bird, not a new subject: two animals do not swap places in a fraction
+    # of a second. 0 disables the exception. Available subject and scene
+    # embeddings must agree too.
+    "flip_continuity_max_gap": 0.5,  # seconds
+    "flip_continuity_min_iou": 0.5,
+    "flip_continuity_min_similarity": 0.8,
     # Close neighbors can corroborate a missing detection with image evidence.
     "undetected_max_gap": 2.0,
     "undetected_global_similarity": 0.85,
@@ -293,13 +301,87 @@ def _confident_species_prediction(photo, config=None):
     }
 
 
-def _confident_species_conflict(photo_a, photo_b, config=None):
-    """Return the two confident predictions when adjacent photos conflict."""
+def _box_iou(box_a, box_b):
+    """Intersection over union of two normalized ``{x, y, w, h}`` boxes."""
+    try:
+        ax, ay, aw, ah = (float(box_a[k]) for k in ("x", "y", "w", "h"))
+        bx, by, bw, bh = (float(box_b[k]) for k in ("x", "y", "w", "h"))
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+    if not all(math.isfinite(v) for v in (ax, ay, aw, ah, bx, by, bw, bh)) or min(aw, ah, bw, bh) <= 0:
+        return 0.0
+    inter = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(0.0, min(ay + ah, by + bh) - max(ay, by))
+    return inter / (aw * ah + bw * bh - inter)
+
+
+def _same_subject_flip(photo_a, photo_b, cfg):
+    """True when a species disagreement is one subject seen in consecutive frames.
+
+    Requires both frames to have a detected subject, the configured short gap,
+    heavily overlapping primary boxes, and no contrary embedding evidence. Any
+    missing box or timestamp keeps the species cut.
+    """
+    max_gap = cfg["flip_continuity_max_gap"]
+    if not max_gap or max_gap <= 0:
+        return False
+    if not (photo_a.get("subject_present") and photo_b.get("subject_present")):
+        return False
+    dt = _time_delta_seconds(_parse_timestamp(photo_a.get("timestamp")), _parse_timestamp(photo_b.get("timestamp")))
+    if dt > max_gap:
+        return False
+    if _box_iou(photo_a.get("detection_box"), photo_b.get("detection_box")) < cfg["flip_continuity_min_iou"]:
+        return False
+    for key in ("dino_subject_embedding", "dino_global_embedding"):
+        emb_a, emb_b = photo_a.get(key), photo_b.get(key)
+        if emb_a is None or emb_b is None:
+            continue
+        if getattr(emb_a, "shape", None) != getattr(emb_b, "shape", None):
+            return False
+        if sim_embedding(emb_a, emb_b) < cfg["flip_continuity_min_similarity"]:
+            return False
+    return True
+
+
+def _confident_species_disagreement(photo_a, photo_b, config=None):
+    """Return ``(predictions, same_subject)`` when two photos' confident species differ.
+
+    ``same_subject`` is True when ``_same_subject_flip`` attributes the
+    disagreement to one subject. A species that two or more classifier models
+    agree on is independent evidence of a different animal, so a prediction
+    with ``model_count`` above 1 on either side keeps the cut. Returns ``None``
+    when the photos do not disagree.
+    """
     pred_a = _confident_species_prediction(photo_a, config=config)
     pred_b = _confident_species_prediction(photo_b, config=config)
     if pred_a is None or pred_b is None or pred_a["key"] == pred_b["key"]:
         return None
-    return pred_a, pred_b
+    single_model = _agreeing_models(photo_a, pred_a) == 1 and _agreeing_models(photo_b, pred_b) == 1
+    return (pred_a, pred_b), single_model and _same_subject_flip(photo_a, photo_b, {**DEFAULTS, **(config or {})})
+
+
+def _agreeing_models(photo, prediction):
+    """How many classifier models lead with ``prediction``'s species on ``photo``.
+
+    Reads ``top_species_by_model`` (every model's leading species, from the
+    feature loader) when present, since the top-K species list can hide an
+    agreeing second model; otherwise the models visible in that list.
+    """
+    by_model = photo.get("top_species_by_model")
+    if not by_model:
+        return prediction["model_count"]
+    return sum(1 for key in by_model.values() if _normalized_species_name(key) == prediction["key"])
+
+
+def _confident_species_conflict(photo_a, photo_b, config=None):
+    """Return the two confident predictions when adjacent photos conflict.
+
+    A disagreement attributed to one subject is not a conflict, so no grouping
+    pass cuts or refuses a merge on it.
+    """
+    disagreement = _confident_species_disagreement(photo_a, photo_b, config=config)
+    if disagreement is None or disagreement[1]:
+        return None
+    return disagreement[0]
 
 
 def sim_meta(photo_a, photo_b):
@@ -557,12 +639,15 @@ def cut_microsegments(photos, config=None, emit_trace=False, *, visual_join_ids=
         # trailing edge. A close visual match cannot override a species cut.
         if not sorted_photos[i].get("subject_absent"):
             last_non_absent = sorted_photos[i]
-        species_conflict = None
+        species_conflict = species_flip = None
         if last_non_absent is not None and not sorted_photos[i + 1].get("subject_absent"):
-            species_conflict = _confident_species_conflict(last_non_absent, sorted_photos[i + 1], config=cfg)
+            disagreement = _confident_species_disagreement(last_non_absent, sorted_photos[i + 1], config=cfg)
+            if disagreement is not None:
+                predictions, same_subject = disagreement
+                species_flip, species_conflict = (predictions, None) if same_subject else (None, predictions)
         decision, cut, recent_scores = _classify_pair(
             sorted_photos[i], sorted_photos[i + 1], ts_a, ts_b, dt, score,
-            species_conflict, recent_scores, cfg,
+            species_conflict, recent_scores, cfg, species_flip=species_flip,
         )
         if decision == "kept_visual_neighbor" and visual_join_ids is not None:
             visual_join_ids.update(p["id"] for p in sorted_photos[i:i + 2] if p.get("subject_absent") and "id" in p)
@@ -573,7 +658,7 @@ def cut_microsegments(photos, config=None, emit_trace=False, *, visual_join_ids=
         if emit_trace:
             trace.append(_cut_trace_entry(
                 i, sorted_photos[i], sorted_photos[i + 1], score, dt, decision,
-                species_conflict, components, cfg,
+                species_conflict, components, cfg, species_flip=species_flip,
             ))
 
     segments = _segments_from_cuts(sorted_photos, cuts)
@@ -656,8 +741,12 @@ def _visual_neighbor(a, b, dt, cfg):
     return False
 
 
-def _classify_pair(photo_a, photo_b, ts_a, ts_b, dt, score, species_conflict, recent_scores, cfg):
+def _classify_pair(photo_a, photo_b, ts_a, ts_b, dt, score, species_conflict, recent_scores, cfg, species_flip=None):
     """Decide whether the timeline cuts between two adjacent photos.
+
+    ``species_flip`` is a disagreement already attributed to one subject. It
+    keeps the pair regardless of score, because the species signal in
+    ``score`` still counts the flip as a mismatch.
 
     Returns ``(decision, cut, recent_scores)``; ``recent_scores`` is the
     soft-cut sliding window to carry into the next pair.
@@ -709,6 +798,9 @@ def _classify_pair(photo_a, photo_b, ts_a, ts_b, dt, score, species_conflict, re
     elif _undetected_visual_neighbor(photo_a, photo_b, dt, cfg):
         decision = "kept_visual_neighbor"
         recent_scores = []
+    elif species_flip is not None:
+        decision = "kept_species_flip"
+        recent_scores = []
     elif score < cfg["hard_cut_score"]:
         cut = True
         recent_scores = []
@@ -739,8 +831,31 @@ def _classify_pair(photo_a, photo_b, ts_a, ts_b, dt, score, species_conflict, re
     return decision, cut, recent_scores
 
 
-def _cut_trace_entry(i, photo_a, photo_b, score, dt, decision, species_conflict, components, cfg):
-    """Build the trace entry describing the cut decision for pair ``i``."""
+def _species_pair_trace(predictions):
+    """Trace fields for two disagreeing confident predictions, or ``None``."""
+    if predictions is None:
+        return None
+    # The species evidence can span missed frames within the scored timeline.
+    a, b = predictions
+    return {
+        "photo_a_id": a["photo_id"],
+        "photo_b_id": b["photo_id"],
+        "photo_a_species": a["species"],
+        "photo_a_confidence": a["confidence"],
+        "photo_a_margin": a["margin"],
+        "photo_b_species": b["species"],
+        "photo_b_confidence": b["confidence"],
+        "photo_b_margin": b["margin"],
+    }
+
+
+def _cut_trace_entry(i, photo_a, photo_b, score, dt, decision, species_conflict, components, cfg, *,
+                     species_flip=None):
+    """Build the trace entry describing the cut decision for pair ``i``.
+
+    ``species_flip`` names a confident species disagreement that did not cut
+    because both frames show one subject (``_same_subject_flip``).
+    """
     return {
         "pair_index": i,
         "photo_a_id": photo_a.get("id"),
@@ -750,21 +865,8 @@ def _cut_trace_entry(i, photo_a, photo_b, score, dt, decision, species_conflict,
         "score": float(score),
         "dt_seconds": float(dt) if dt != float("inf") else None,
         "decision": decision,
-        "species_conflict": (
-            {
-                # The species evidence can span missed frames within the scored timeline.
-                "photo_a_id": species_conflict[0]["photo_id"],
-                "photo_b_id": species_conflict[1]["photo_id"],
-                "photo_a_species": species_conflict[0]["species"],
-                "photo_a_confidence": species_conflict[0]["confidence"],
-                "photo_a_margin": species_conflict[0]["margin"],
-                "photo_b_species": species_conflict[1]["species"],
-                "photo_b_confidence": species_conflict[1]["confidence"],
-                "photo_b_margin": species_conflict[1]["margin"],
-            }
-            if species_conflict is not None
-            else None
-        ),
+        "species_conflict": _species_pair_trace(species_conflict),
+        "species_flip": _species_pair_trace(species_flip),
         "components": components,
         "thresholds": {
             "hard_cut_time": cfg["hard_cut_time"],
@@ -772,6 +874,7 @@ def _cut_trace_entry(i, photo_a, photo_b, score, dt, decision, species_conflict,
             "soft_cut_score": cfg["soft_cut_score"],
             "species_hard_cut_confidence": cfg["species_hard_cut_confidence"],
             "species_hard_cut_margin": cfg["species_hard_cut_margin"],
+            "flip_continuity_max_gap": cfg["flip_continuity_max_gap"],
             "weak_detection_confidence": cfg["weak_detection_confidence"],
         },
     }

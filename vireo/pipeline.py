@@ -478,12 +478,17 @@ class _FeatureLoad:
         from species_identity import SpeciesResolver
         species_resolver = SpeciesResolver(db=self.db)
         species_by_photo = self.species_by_photo = defaultdict(list)
+        # Each model's leading species on the photo, from every row rather than
+        # the top K: grouping counts how many models agree on a species, and
+        # the top K can hide an agreeing second model.
+        top_species_by_model = self.top_species_by_model = defaultdict(dict)
         for pr in pred_rows:
             pid = pr["photo_id"]
             if self._below_floor(pid, pr):
                 continue
             identity = species_resolver.prediction(pr)
             species = identity.display_name
+            top_species_by_model[pid].setdefault(pr["model"], identity.key)
             if len(species_by_photo[pid]) < top_k:
                 species_by_photo[pid].append((species, pr["confidence"], pr["model"], identity.key))
             subject = self.subjects_by_detection.get(pr["detection_id"])
@@ -892,6 +897,7 @@ class _FeatureLoad:
             "dino_subject_embedding": subj_emb,
             "dino_global_embedding": global_emb,
             "species_top5": self.species_by_photo.get(pid, []),
+            "top_species_by_model": dict(self.top_species_by_model.get(pid, {})),
             "confirmed_species_identities": self.confirmed_identities.get(pid, []),
             "subjects": self.subjects_by_photo.get(pid, []),
             "analysis_provenance": self._analysis_provenance(row),
@@ -2046,7 +2052,7 @@ def refresh_cache_species_for_photos(
 #: detections and their predictions. ``refresh_cache_predictions_for_photos``
 #: rewrites exactly these from a fresh feature load.
 _PHOTO_EVIDENCE_FIELDS = (
-    "species_top5", "subjects", "detection_box", "detection_conf",
+    "species_top5", "top_species_by_model", "subjects", "detection_box", "detection_conf",
     "subject_absent", "subject_present", "subject_uncertain",
     "weak_detection_context", "analysis_provenance",
 )
@@ -2091,7 +2097,7 @@ def refresh_cache_predictions_for_photos(db, cache_dir, workspace_id, photo_ids)
             # The photo left the workspace since the cache was written; its
             # evidence is no longer readable, which the review pages show
             # as a photo without subjects.
-            source = {"species_top5": [], "subjects": [], "detection_box": None,
+            source = {"species_top5": [], "top_species_by_model": {}, "subjects": [], "detection_box": None,
                       "detection_conf": None, "subject_absent": False,
                       "subject_present": False, "subject_uncertain": True,
                       "weak_detection_context": None, "analysis_provenance": None}

@@ -19,7 +19,8 @@ function setFocusedEncounter(idx) {
 /** @type {Record<string,string>} */ var traceDecisionLabels = {
   kept_visual_neighbor: 'kept · close capture time and similar image',
   kept_weak_detection: 'kept · weak detection rescued',
-  kept_species_continuity: 'kept · neighboring frames support the same species'
+  kept_species_continuity: 'kept · neighboring frames support the same species',
+  kept_species_flip: 'kept · same subject, classifiers disagree on species'
 };
 
 /** @param {ReviewEncounter} enc */
@@ -28,6 +29,29 @@ function visualNeighborSummary(enc) {
   return joined.length
     ? '<div>Frames grouped by capture time and visual similarity after a missed detection: ' +
       escapeHtml(joined.join(', ')) + '</div>' : '';
+}
+
+/** @param {Record<string,number> | undefined} thr */
+function traceThresholdsHtml(thr) {
+  if (!thr) return '';
+  var thrParts = [];
+  if (typeof thr.hard_cut_score === 'number') thrParts.push('hard_cut_score=' + thr.hard_cut_score.toFixed(2));
+  if (typeof thr.soft_cut_score === 'number') thrParts.push('soft_cut_score=' + thr.soft_cut_score.toFixed(2));
+  if (typeof thr.species_hard_cut_confidence === 'number') {
+    thrParts.push('species_confidence=' + thr.species_hard_cut_confidence.toFixed(2));
+  }
+  if (typeof thr.species_hard_cut_margin === 'number') {
+    thrParts.push('species_margin=' + thr.species_hard_cut_margin.toFixed(2));
+  }
+  if (typeof thr.flip_continuity_max_gap === 'number' && thr.flip_continuity_max_gap > 0) {
+    thrParts.push('species_flip_kept_within=' + thr.flip_continuity_max_gap + 's');
+  }
+  if (typeof thr.weak_detection_confidence === 'number') {
+    thrParts.push('weak_detection=' + thr.weak_detection_confidence.toFixed(2));
+  }
+  if (typeof thr.hard_cut_time === 'number') thrParts.push('hard_cut_time=' + thr.hard_cut_time + 's');
+  return thrParts.length
+    ? '<div class="trace-thresholds">cut if: ' + thrParts.join(' · ') + '</div>' : '';
 }
 
 function renderAlgorithmTrace() {
@@ -87,26 +111,7 @@ function renderAlgorithmTrace() {
       + '<span class="name">' + escapeHtml(label) + '</span>'
       + '</div>';
   }
-  var html = visualEvidence;
-  var thr = enc.trace[0] && enc.trace[0].thresholds;
-  if (thr) {
-    var thrParts = [];
-    if (typeof thr.hard_cut_score === 'number') thrParts.push('hard_cut_score=' + thr.hard_cut_score.toFixed(2));
-    if (typeof thr.soft_cut_score === 'number') thrParts.push('soft_cut_score=' + thr.soft_cut_score.toFixed(2));
-    if (typeof thr.species_hard_cut_confidence === 'number') {
-      thrParts.push('species_confidence=' + thr.species_hard_cut_confidence.toFixed(2));
-    }
-    if (typeof thr.species_hard_cut_margin === 'number') {
-      thrParts.push('species_margin=' + thr.species_hard_cut_margin.toFixed(2));
-    }
-    if (typeof thr.weak_detection_confidence === 'number') {
-      thrParts.push('weak_detection=' + thr.weak_detection_confidence.toFixed(2));
-    }
-    if (typeof thr.hard_cut_time === 'number') thrParts.push('hard_cut_time=' + thr.hard_cut_time + 's');
-    if (thrParts.length) {
-      html += '<div class="trace-thresholds">cut if: ' + thrParts.join(' · ') + '</div>';
-    }
-  }
+  var html = visualEvidence + traceThresholdsHtml(enc.trace[0] && enc.trace[0].thresholds);
   enc.trace.forEach(function(t, i) {
     var rowCls = 'trace-row';
     if (t.decision && t.decision.indexOf('cut_') === 0) rowCls += ' cut';
