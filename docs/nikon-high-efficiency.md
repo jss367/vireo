@@ -42,6 +42,15 @@ provenance, licenses, and its private LibRaw shared library. The build checks
 both compiled and loaded LibRaw versions and retains the existing codec flags.
 It never changes system LibRaw or a running Vireo installation.
 
+The builder also changes one call in rawpy's wrapper: on macOS and Linux,
+`open_file` now releases Python's global interpreter lock while LibRaw opens
+the file and reads its header, as rawpy already does on Windows. Without it, a
+RAW open on a network share that stopped answering blocks every Python thread,
+so the whole app freezes until the filesystem times out. `--check` refuses a
+wheel built without the change and confirms the behavior by opening a file
+that blocks. A published rawpy wheel has the same lock problem, so carry this
+change (or an upstream fix) forward when the snapshot is retired.
+
 Wheel and corresponding source archives are written to `build/rawpy-snapshot/`.
 The release workflow publishes those source archives beside the installers.
 Temporary upstream checkouts are deleted automatically. vcpkg's binary cache
