@@ -995,6 +995,16 @@ class _WorkingCopyBatch:
             current_identity = None
         return current_identity == published_identity
 
+    @staticmethod
+    def _source_present(path: str) -> bool:
+        """Whether the file an extraction read is still there to have failed.
+
+        A path under a remote target counts as present without I/O, as
+        ``FileSource`` answers for every such path.
+        """
+        source = current_source()
+        return source.covers(path) or os.path.isfile(path)
+
     def _mark_extraction_failed(self, row: sqlite3.Row, extraction: _RowExtraction) -> None:
         """Record the failure so the row is not retried every pass.
 
@@ -1004,7 +1014,22 @@ class _WorkingCopyBatch:
         transient I/O / environment failures recover even if the file
         itself is unchanged. Logged at warning so the user sees that a
         specific file is the cause.
+
+        A source that is no longer on disk is not marked: the read failed
+        because the file or its volume went away (an SMB share that dropped
+        mid-scan answers ENOENT for every path), not because the file is
+        broken. A marker there would block previews and thumbnails of a
+        healthy file for 24 hours after the share came back; left unmarked,
+        the row is a candidate again on the next pass.
         """
+        if not self._source_present(extraction.source):
+            log.warning(
+                "Working copy extraction for photo %s could not read %s: "
+                "the file or its volume is unavailable; not marked as "
+                "failed, so the next pass retries it",
+                row["id"], extraction.source,
+            )
+            return
         log.warning(
             "Working copy extraction failed for photo %s (%s); "
             "marked as failed and will retry on file change or after %s",
