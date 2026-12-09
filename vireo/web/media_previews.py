@@ -38,6 +38,7 @@ from web.media_common import (
     _preparation_publication,
     _requested_pair_source,
     _shed_prefetch_response,
+    stalled_volume_response,
 )
 
 if TYPE_CHECKING:
@@ -494,6 +495,8 @@ class _PreviewServer:
         )
         if cached is not None:
             return cached
+        if (stalled := stalled_volume_response(photo_id, folder_row["path"])) is not None:
+            return stalled  # rendering reads the photo's folder from here on
 
         # Cache miss: coordinate every durable preview producer in this
         # process before decoding.  The recursive producer re-runs all cache

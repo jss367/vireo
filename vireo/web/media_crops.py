@@ -7,6 +7,7 @@ import os
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
 
+import volume_reachability
 from app_paths import media_root
 from config import config_value
 from flask import (
@@ -15,7 +16,7 @@ from flask import (
 )
 from frame_identity import frame_matches
 from services import detection_store
-from web.media_common import _comparison_media_subject, _focus_source_image
+from web.media_common import _comparison_media_subject, _focus_source_image, stalled_volume_response
 from web.media_masks import _read_mask_bytes
 from working_copy_cache import (
     touch_working_copy_access,
@@ -37,13 +38,20 @@ log = logging.getLogger(__name__)
 
 
 _CROP_FOLDER_MISSING = object()
+_CROP_VOLUME_STALLED = object()
+
+
+class _FocusSourceUnavailable(ValueError):
+    """No source image could be decoded for the focus window."""
 
 
 def _load_crop_source(config: AppConfig, db: Database, photo: Row) -> object | Image.Image | None:
     """Decode the crop source: the working copy first, then the original.
 
     Returns ``_CROP_FOLDER_MISSING`` when there is no working copy and
-    the photo's folder row is gone, and ``None`` when nothing decoded.
+    the photo's folder row is gone, ``_CROP_VOLUME_STALLED`` when the
+    original is needed and its volume is connected but not answering, and
+    ``None`` when nothing decoded.
     """
     from image_loader import load_image
 
@@ -61,6 +69,8 @@ def _load_crop_source(config: AppConfig, db: Database, photo: Row) -> object | I
         if not folder:
             return _CROP_FOLDER_MISSING
         image_path = os.path.join(folder["path"], photo["filename"])
+        if volume_reachability.stalled_mount_root(image_path) is not None:
+            return _CROP_VOLUME_STALLED
 
     if using_working_copy:
         # Stamp access recency — same pattern as
@@ -94,6 +104,8 @@ def _load_crop_source(config: AppConfig, db: Database, photo: Row) -> object | I
             os.path.join(folder["path"], photo["filename"])
             if folder else None
         )
+        if original_path and volume_reachability.stalled_mount_root(original_path) is not None:
+            return _CROP_VOLUME_STALLED
         if original_path and os.path.isfile(original_path):
             img = load_image(original_path, max_size=preview_size)
     return img
@@ -283,12 +295,15 @@ def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: 
         frame = prompt_frame_id(detection_prompt_runtime(detection))
     aligned = bool(frame and analysis and source_choice != "working")
     if aligned:
-        img = load_image(source_path(db, photo), max_size=None, raw_decode=RAW_DECODE_ALIGNED)
+        original = source_path(db, photo)
+        # Reading a stalled volume would hold the request; the route reports it.
+        img = (None if volume_reachability.stalled_mount_root(original) is not None
+               else load_image(original, max_size=None, raw_decode=RAW_DECODE_ALIGNED))
         source = "original"
     else:
         img, source = _focus_source_image(config, photo, db.folders.get(photo["folder_id"]), source_choice)
     if img is None:
-        raise ValueError("Focus source unavailable; choose another source or a manual center")
+        raise _FocusSourceUnavailable("Focus source unavailable; choose another source or a manual center")
     with img:
         current = db.photos.get(photo["id"], verify_workspace=True)
         if current is None:
@@ -332,6 +347,11 @@ class CropRoutes:
         self._db_path = db_path
         self._json_error = json_error
 
+    def _stalled_response(self, db: Database, photo: Mapping[str, object]) -> Response | None:
+        """503 when the photo's folder is on a volume that is connected but not answering."""
+        folder = db.folders.get(photo["folder_id"])
+        return stalled_volume_response(cast("int", photo["id"]), folder["path"] if folder else None)
+
     def serve_crop_preview(self, photo_id: int) -> ResponseReturnValue:
         """Serve the cropped region that would be sent to BioCLIP."""
         import config as cfg
@@ -367,6 +387,8 @@ class CropRoutes:
         loaded = _load_crop_source(self._config, db, photo)
         if loaded is _CROP_FOLDER_MISSING:
             return "Not found", 404
+        if loaded is _CROP_VOLUME_STALLED:
+            return self._stalled_response(db, photo) or ("Could not load image", 500)
         if loaded is None:
             return "Could not load image", 500
         # The sentinel and None were answered above.
@@ -441,6 +463,8 @@ class CropRoutes:
         if (basis == "head" or default_head) and point is None:
             try:
                 return _head_response(self._config, db, dict(photo), effective, source_choice, size)
+            except _FocusSourceUnavailable as exc:
+                return self._stalled_response(db, photo) or self._json_error(str(exc), 404)
             except ValueError as exc:
                 return self._json_error(str(exc), 404)
         eye_enabled = bool(_normalize_scoring_config(effective).get("eye_detect_enabled", False))
@@ -474,6 +498,9 @@ class CropRoutes:
                 img.close()
             return self._json_error(str(exc), 404)
         if img is None:
+            stalled = None if source_choice == "working" else self._stalled_response(db, photo)
+            if stalled is not None:
+                return stalled
             if source_choice in {"working", "original"}:
                 return self._json_error(f"The {source_choice} image is not available", 404)
             return "Could not load image", 500

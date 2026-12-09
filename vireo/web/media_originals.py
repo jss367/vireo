@@ -62,6 +62,7 @@ from web.media_common import (
     _requested_pair_source,
     _send_opened_file,
     _shed_prefetch_response,
+    stalled_volume_response,
 )
 from working_copy_cache import (
     evict_if_over_quota as evict_working_copy_cache_if_over_quota,
@@ -1049,6 +1050,10 @@ class OriginalRoutes:
         folder = db.folders.get(photo["folder_id"])
         if not folder:
             return "Not found", 404
+        # Every answer below starts by reading the source file's state.
+        stalled = stalled_volume_response(photo_id, folder["path"])
+        if stalled is not None:
+            return stalled
 
         original = _OriginalPhotoRequest(
             db,
