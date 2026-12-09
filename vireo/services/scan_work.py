@@ -46,6 +46,12 @@ class ConfigLoader(Protocol):
     def load(self) -> JsonDict: ...
 
 
+def _metadata_timeout_note(count: int) -> str | None:
+    """``metadata.metadata_timeout_note``, imported when a scan finishes."""
+    from metadata import metadata_timeout_note
+    return metadata_timeout_note(count)
+
+
 def _scan_metadata_warning() -> str | None:
     """Thin wrapper over ``metadata.scan_metadata_warning`` for the scan paths.
 
@@ -99,6 +105,8 @@ class _ScanJobRun:
         # vanished under a dropped mount), which is what a progress bar
         # needs but overstates the result line.
         self.indexed = 0
+        # Files cataloged without metadata because ExifTool timed out on them.
+        self.metadata_timed_out = 0
 
         # Per-root failures are caught and recorded rather than
         # re-raised so a failure on root A doesn't prevent root B
@@ -272,6 +280,7 @@ class _ScanJobRun:
         # rows are committed either way, so the summary must
         # count them either way.
         self.indexed += root_counts.get("indexed", 0)
+        self.metadata_timed_out += root_counts.get("metadata_timed_out", 0)
         # scanner.scan commits photo rows incrementally, so
         # even a mid-scan failure can leave DB state that
         # invalidates cached new-image counts. A failure
@@ -338,7 +347,7 @@ class _ScanJobRun:
         # summary when a single root raises in both scan and cache
         # invalidation.
         failed_root_count = len(self.scan_failed_roots | self.cache_failed_roots)
-        metadata_warning = _scan_metadata_warning()
+        metadata_warning = _scan_metadata_warning() or _metadata_timeout_note(self.metadata_timed_out)
         failures = self.root_errors + self.sidecar_failures.messages
         if failures:
             notes = []

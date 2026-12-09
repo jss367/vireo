@@ -5,6 +5,7 @@ Returns grouped tag dictionaries keyed by ExifTool group (EXIF, GPS, XMP, etc.).
 """
 
 import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -25,6 +26,7 @@ _BATCH_SIZE = 100
 _EXIFTOOL_TIMEOUT = 120
 _MAX_TIMEOUT_SPLIT_ATTEMPTS = 16
 _TIMEOUT = object()
+_timeout_listener = contextvars.ContextVar("exiftool_timeout_listener", default=None)
 _MACOS_HOMEBREW_BIN_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
 
 # Cached ``-ver`` probe results for bundled ExifTool paths. Repeating the
@@ -228,6 +230,14 @@ def exiftool_status():
     }
 
 
+def metadata_timeout_note(count):
+    """What a scan says about ``count`` files ExifTool never answered for, else ``None``."""
+    if not count:
+        return None
+    files = "file has" if count == 1 else "files have"
+    return f"⚠ {count} {files} no capture date, GPS, or camera info: ExifTool timed out"
+
+
 def scan_metadata_warning():
     """Return a user-facing warning when exiftool is unavailable, else ``None``.
 
@@ -240,6 +250,21 @@ def scan_metadata_warning():
     if exiftool_available():
         return None
     return "⚠ ExifTool not found — no capture dates, GPS, or camera info"
+
+
+@contextlib.contextmanager
+def exiftool_timeouts(listener):
+    """Tell ``listener(file_paths, retrying)`` about ExifTool batches that time out in this block.
+
+    ``retrying`` is True when the batch is split and run again, False when
+    its files are given up on and get no metadata. The listener applies to
+    calls made on the same thread.
+    """
+    token = _timeout_listener.set(listener)
+    try:
+        yield
+    finally:
+        _timeout_listener.reset(token)
 
 
 def _run_exiftool(file_paths, extra_args=None):
@@ -288,13 +313,21 @@ def _run_exiftool(file_paths, extra_args=None):
 
 
 def _run_exiftool_with_retries(file_paths, extra_args=None, split_budget=None):
-    """Run ExifTool, splitting timed-out batches to salvage metadata."""
+    """Run ExifTool, splitting timed-out batches to salvage metadata.
+
+    The ``exiftool_timeouts`` listener, when one is set, is told about every
+    batch that timed out.
+    """
     if split_budget is None:
         split_budget = [_MAX_TIMEOUT_SPLIT_ATTEMPTS]
 
     raw = _run_exiftool(file_paths, extra_args=extra_args)
     if raw is not _TIMEOUT:
         return raw
+
+    listener = _timeout_listener.get()
+    if listener:
+        listener(file_paths, len(file_paths) > 1 and split_budget[0] > 0)
 
     if len(file_paths) <= 1:
         return []

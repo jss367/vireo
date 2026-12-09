@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from image_loader import is_excluded_scan_path
-from metadata import extract_metadata
+from metadata import exiftool_timeouts, extract_metadata
 from scanner.cache_invalidation import _sweep_untracked_previews_for_photos
 from scanner.companion_attach import _CompanionGroups
 from scanner.companion_keep import _CompanionFills, _KnownCompanionKeeper
@@ -73,7 +73,7 @@ class _ResolvedScanRoot:
 
 _EMPTY_SCAN_COUNTS = {
     "discovered": 0, "indexed": 0, "vanished": 0, "skipped_uncataloged": 0,
-    "merged_companions": 0, "known_companions": 0,
+    "merged_companions": 0, "known_companions": 0, "metadata_timed_out": 0,
 }
 
 
@@ -246,6 +246,34 @@ def _rebase_scan_inputs(
 
 
 
+class _MetadataTimeouts:
+    """The ExifTool batches that timed out during one scan's metadata phase."""
+
+    def __init__(self, total: int) -> None:
+        self.current = 0
+        self.total = total
+        self.last_batch = 0
+        self.retrying = False
+        self.given_up: set[str] = set()
+
+    def record(self, paths: list[str], retrying: bool) -> None:
+        self.last_batch = len(paths)
+        self.retrying = retrying
+        if not retrying:
+            self.given_up.update(paths)
+
+    def note(self) -> str:
+        """The status suffix for the timeouts so far, empty when there were none."""
+        parts = []
+        if self.retrying:
+            files = "file" if self.last_batch == 1 else "files"
+            parts.append(f"ExifTool gave no answer for {self.last_batch} {files}; retrying them in smaller batches")
+        if self.given_up:
+            files = "file" if len(self.given_up) == 1 else "files"
+            parts.append(f"{len(self.given_up)} {files} left without metadata after ExifTool timed out")
+        return ". " + ". ".join(parts) if parts else ""
+
+
 class _ScanRun:
     """One ``scan()`` past its early exits.
 
@@ -256,6 +284,9 @@ class _ScanRun:
     each one the signals, the tally and the earlier phases' results it
     needs, and holds nothing else of its own.
     """
+
+    # Set when the metadata phase starts.
+    _metadata_timeouts: _MetadataTimeouts
 
     def __init__(
         self, root: StrPath, resolved: _ResolvedScanRoot, db: Database, counts: dict[str, int], *,
@@ -405,28 +436,31 @@ class _ScanRun:
         # results are keyed back to the catalog path.
         source = current_source()
         paths_to_extract = [source.content(ip) for ip in files_to_process]
-        if paths_to_extract and self.signals.status_callback:
-            metadata_total = len(paths_to_extract)
-            self.signals.emit_status(
-                f"Extracting metadata (0 / {metadata_total} files)...",
-                phase_current=0,
-                phase_total=metadata_total,
-                phase_label="Extracting metadata",
-            )
+        self._metadata_timeouts = _MetadataTimeouts(len(paths_to_extract))
+        if paths_to_extract:
+            self._metadata_progress(0, len(paths_to_extract))
         self.signals.check_cancelled()
 
-        metadata_map = (
-            extract_metadata(
-                paths_to_extract,
-                progress_callback=self._metadata_progress,
-                checkpoint=self.signals.check_cancelled,
+        given_up = self._metadata_timeouts.given_up
+        unread = None
+        with exiftool_timeouts(self._metadata_timed_out):
+            metadata_map = (
+                extract_metadata(
+                    paths_to_extract,
+                    progress_callback=self._metadata_progress,
+                    checkpoint=self.signals.check_cancelled,
+                )
+                if paths_to_extract else {}
             )
-            if paths_to_extract else {}
-        )
-        if source.remote:
-            metadata_map = source.catalog_metadata(files_to_process, metadata_map)
-        self.signals.check_cancelled()
-        self._reextract_after_outage(paths_to_extract, metadata_map)
+            if source.remote:
+                # Counted before the map is rekeyed to catalog paths.
+                unread = given_up - metadata_map.keys()
+                metadata_map = source.catalog_metadata(files_to_process, metadata_map)
+            self.signals.check_cancelled()
+            self._reextract_after_outage(paths_to_extract, metadata_map)
+        if unread is None:
+            unread = given_up - metadata_map.keys()
+        self.tally.counts["metadata_timed_out"] += len(unread)
         return paths_to_extract, metadata_map
 
     def _reextract_after_outage(self, paths: list[str], metadata_map: dict[str, ExifMetadata]) -> None:
@@ -459,10 +493,27 @@ class _ScanRun:
             raise
 
     def _metadata_progress(self, current: int, total: int) -> None:
+        """A batch finished, retries included."""
+        timeouts = self._metadata_timeouts
+        timeouts.current, timeouts.total, timeouts.retrying = current, total, False
+        self._emit_metadata_status()
+
+    def _metadata_timed_out(self, paths: list[str], retrying: bool) -> None:
+        """Say in the scan's status that ExifTool gave no answer for a batch.
+
+        A batch that times out is split and run again, and each attempt
+        waits out the whole timeout, so the file count can stand still for
+        many minutes.
+        """
+        self._metadata_timeouts.record(paths, retrying)
+        self._emit_metadata_status()
+
+    def _emit_metadata_status(self) -> None:
+        timeouts = self._metadata_timeouts
         self.signals.emit_status(
-            f"Extracting metadata ({current} / {total} files)...",
-            phase_current=current,
-            phase_total=total,
+            f"Extracting metadata ({timeouts.current} / {timeouts.total} files){timeouts.note()}...",
+            phase_current=timeouts.current,
+            phase_total=timeouts.total,
             phase_label="Extracting metadata",
         )
 
