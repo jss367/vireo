@@ -26,6 +26,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import volume_reachability
+
 if TYPE_CHECKING:
     import sqlite3
     from collections.abc import Callable, Iterable
@@ -388,11 +390,17 @@ def check_folder_health(db: Database, *, checkpoint: Callable[[], object] | None
     The filesystem probes run before the unit's first write, so no writer
     lock is held across them; an interrupted pass (``checkpoint`` raising)
     rolls the unit back and publishes nothing.
+
+    A folder on a volume that is connected but not answering reads as
+    missing after one bounded probe of the volume. A plain ``exists`` reaches
+    the same answer only after the network filesystem's timeout, once per
+    folder.
     """
+    exists = volume_reachability.exists_without_stalling
     with db.transaction():
         if checkpoint is None:
-            return db.folders.check_health(progress=progress)
-        return db.folders.check_health(checkpoint=checkpoint, progress=progress)
+            return db.folders.check_health(progress=progress, exists=exists)
+        return db.folders.check_health(checkpoint=checkpoint, progress=progress, exists=exists)
 
 
 def _move_folders_unit(

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Self, cast
 from urllib.parse import quote
 
 import source_discovery
+import volume_reachability
 from app_paths import media_root
 from config import config_value
 from db import Database
@@ -836,6 +837,9 @@ class _ImportFullRequest:
                 f"source is inside a macOS app-managed library and cannot "
                 f"be imported: {source}"
             )
+        stalled = volume_reachability.stalled_volume_message(source)
+        if stalled:
+            return stalled
         if not os.path.isdir(source):
             return f"source directory not found: {source}"
         if self.copy:
@@ -1538,7 +1542,7 @@ def create_imports_blueprint(
                 "unsynced_photos": here,
                 "unsynced_photos_other_workspaces": elsewhere,
                 "unsynced_photos_here_with_sibling_edits": overlap,
-                "source_available": os.path.isdir(row["staging_destination"]),
+                "source_available": volume_reachability.isdir_without_stalling(row["staging_destination"]),
                 "collection_id": row["review_collection_id"], "name": row["collection_name"] or "Imported photos",
                 "state": "sending" if sending else "waiting" if jobs else "ready",
                 "error": row["error"] or (
@@ -2227,7 +2231,7 @@ def create_imports_blueprint(
         # roots; legacy workspace roots need the same treatment.
         reachable_roots = [
             root for root in roots
-            if not is_excluded_scan_path(root) and os.path.isdir(root)
+            if not is_excluded_scan_path(root) and volume_reachability.isdir_without_stalling(root)
         ]
         # Scope the count to reachable roots so an offline drive can't
         # inflate ``metadata_repair_count`` and enable a Repair button

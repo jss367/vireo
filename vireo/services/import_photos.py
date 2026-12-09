@@ -8,6 +8,7 @@ import os
 from typing import TYPE_CHECKING, cast
 
 import path_guard
+import volume_reachability
 from app_paths import media_root
 from config import config_value
 from db import Database
@@ -238,6 +239,9 @@ class _ImportPhotosRequest:
                     f"source is inside a macOS app-managed library and "
                     f"cannot be imported: {s}"
                 )
+            stalled = volume_reachability.stalled_volume_message(s)
+            if stalled:
+                return ImportFailure(stalled, 503)
             if not os.path.isdir(s):
                 return ImportFailure(f"source directory not found: {s}")
         self.sources = sources
@@ -395,6 +399,13 @@ class _ImportPhotosRequest:
         # probe) lives in path_guard — see its module docstring and the
         # fs_is_case_insensitive() docstring for the full rationale.
         destination = self.destination
+        # ``_resolve_destination`` reads the destination's volume unless the
+        # import writes over SSH. A destination that is not mounted resolves
+        # at once, so an import that stages locally still starts without it.
+        if self.share_root() is None:
+            stalled = volume_reachability.stalled_volume_message(destination)
+            if stalled:
+                return ImportFailure(stalled, 503)
         try:
             dest_real = self._resolve_destination(destination)
         except OSError as e:

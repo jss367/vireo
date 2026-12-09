@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
+import volume_reachability
 from flask import Blueprint, jsonify, request
 from services import moves_merge, workspace_folders
 
@@ -251,6 +252,10 @@ def create_moves_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
             return json_error("destination required")
         if not os.path.isabs(destination):
             return json_error("destination must be an absolute path")
+        # Both local answers below stat the destination and walk what is there.
+        stalled = volume_reachability.stalled_volume_message(destination)
+        if stalled:
+            return json_error(stalled, 503)
 
         if folder_template:
             return _date_organized_preflight_response(

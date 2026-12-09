@@ -14,6 +14,7 @@ import time
 from threading import Lock
 from typing import TYPE_CHECKING
 
+import volume_reachability
 from burst_evidence import (
     DEFAULT_CLOSE_CALL_MARGIN,
     MAX_CLOSE_CALL_MARGIN,
@@ -37,9 +38,30 @@ from web.background_jobs import make_background_job
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from repositories.folders import FolderCheckProgress
-    from services.service_types import JsonError
+    from services.service_types import ErrorResponse, JsonError
     from web.background_jobs import JobLaunch
     from web.web_types import BuildScanWork, CleanupCachedFiles, GetDb, GetRunner, InvalidateMissingOriginals
+
+
+def _relocation_path(body: object, json_error: JsonError) -> tuple[str, ErrorResponse | None]:
+    """The normalized folder path a relocate request names, or the error to answer with."""
+    if not isinstance(body, dict):
+        return "", json_error("request body must be a JSON object")
+    new_path = body.get("path", "")
+    if not new_path or not isinstance(new_path, str):
+        return "", json_error("path is required")
+    # A relative path would pass isdir against the server's working
+    # directory and then be stored literally, breaking every photo in
+    # the folder. Store the normalized absolute spelling.
+    if not os.path.isabs(new_path):
+        return "", json_error("path must be an absolute path")
+    new_path = os.path.normpath(new_path)
+    stalled = volume_reachability.stalled_volume_message(new_path)
+    if stalled:
+        return "", json_error(stalled, 503)
+    if not os.path.isdir(new_path):
+        return "", json_error("path does not exist or is not a directory")
+    return new_path, None
 
 
 def create_folders_blueprint(
@@ -283,20 +305,9 @@ def create_folders_blueprint(
         # sibling the grant-only workspace has no claim to.
         if not workspace_folders.workspace_has_folder_link(db, folder_id):
             return json_error("folder not found", 404)
-        body = request.get_json(silent=True) or {}
-        if not isinstance(body, dict):
-            return json_error("request body must be a JSON object")
-        new_path = body.get("path", "")
-        if not new_path or not isinstance(new_path, str):
-            return json_error("path is required")
-        # A relative path would pass isdir against the server's working
-        # directory and then be stored literally, breaking every photo in
-        # the folder. Store the normalized absolute spelling.
-        if not os.path.isabs(new_path):
-            return json_error("path must be an absolute path")
-        new_path = os.path.normpath(new_path)
-        if not os.path.isdir(new_path):
-            return json_error("path does not exist or is not a directory")
+        new_path, path_error = _relocation_path(request.get_json(silent=True) or {}, json_error)
+        if path_error is not None:
+            return path_error
 
         # Relocating a folder that a local workspace has rebased would leave
         # local_workspace_folders and the manifest pointing at a path this
@@ -451,6 +462,9 @@ def create_folders_blueprint(
                 f"folder is inside a macOS app-managed library and cannot "
                 f"be scanned: {root}"
             )
+        stalled = volume_reachability.stalled_volume_message(root)
+        if stalled:
+            return json_error(stalled, 503)
         if not os.path.isdir(root):
             return json_error(f"folder path no longer exists: {root}")
         work = build_scan_work(root, incremental, ctx.workspace_id)
