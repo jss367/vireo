@@ -635,6 +635,13 @@ def _download_taxonomy(result: dict, config: dict) -> tuple[str, list[str]]:
     return "Taxonomy downloaded", []
 
 
+def _load_taxonomy(result: dict, config: dict) -> tuple[str, list[str]]:
+    return (
+        f"{_int(result, 'taxa_loaded'):,} taxa loaded into the catalog; "
+        f"{_n(_int(result, 'keywords_retyped'), 'keyword')} linked or retyped"
+    ), []
+
+
 def _precompute_embeddings(result: dict, config: dict) -> tuple[str, list[str]]:
     labels = _int(result, "labels")
     summary = _n(labels, "label embedding") + " precomputed"
@@ -994,6 +1001,7 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "move-folder": _move,
     "move-photos": _move,
     "download-taxonomy": _download_taxonomy,
+    "load-taxonomy": _load_taxonomy,
     "download-megadetector": _download_megadetector,
     "download-darktable": _download_darktable,
     "precompute-embeddings": _precompute_embeddings,

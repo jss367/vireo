@@ -31,6 +31,7 @@ SNAPSHOT_REASON = (
 UNPAUSABLE_JOBS = {
     "download-model": DOWNLOAD_REASON,
     "download-taxonomy": DOWNLOAD_REASON,
+    "load-taxonomy": "Pause is unavailable while the taxonomy is loaded into the catalog.",
     "download-darktable": DOWNLOAD_REASON,
     "download-megadetector": DOWNLOAD_REASON,
     "sync": "Pause is unavailable while metadata changes are being written to sidecars.",

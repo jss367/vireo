@@ -1928,8 +1928,29 @@ def download_hf_model(repo_id, progress_callback=None):
 _TAXONOMY_MIN_USABLE_BYTES = 1_000_000
 
 
+def _common_names_outdated(header):
+    """True when a taxonomy file's opening bytes show an outdated common-name index.
+
+    A current file starts with its ``common_name_identity_version``. An
+    iNaturalist DWCA file without the current version kept one taxon per
+    common name, so the loader trusts none of its common names and no
+    keyword is linked to a taxon by one. Other sources are not judged.
+    """
+    import re
+
+    from catalog_stamps import COMMON_NAME_IDENTITY_VERSION
+
+    version = re.search(r'"common_name_identity_version"\s*:\s*(\d+)', header)
+    if version:
+        return int(version.group(1)) != COMMON_NAME_IDENTITY_VERSION
+    return bool(re.search(r'"source"\s*:\s*"iNaturalist DWCA"', header))
+
+
 def get_taxonomy_info():
     """Return taxonomy status info.
+
+    ``common_names_outdated`` (available files only) is True when the file
+    must be downloaded again before keywords can be linked by common name.
 
     ``available`` means *the file on disk is usable as a taxonomy*, not just
     that a path exists. A 0-byte stub from an interrupted download or a
@@ -1998,6 +2019,7 @@ def get_taxonomy_info():
             "taxa_count": taxa_estimate,
             "last_updated": last_updated,
             "file_size": size,
+            "common_names_outdated": _common_names_outdated(raw),
         }
     except (OSError, ValueError):
         log.warning("Could not read taxonomy header from %s", taxonomy_path, exc_info=True)

@@ -612,13 +612,8 @@ def create_jobs_blueprint(
     @background_job
     def api_job_download_taxonomy(ctx: JobLaunch) -> ResponseReturnValue:
         def work(job: JobDict) -> JsonDict:
-            from taxonomy import (
-                TAXONOMY_JSON_PATH,
-                download_taxonomy,
-                load_local_taxonomy,
-                populate_taxa_db_from_json,
-                seed_informal_groups,
-            )
+            from services.taxa_loading import load_taxa_from_file
+            from taxonomy import TAXONOMY_JSON_PATH, download_taxonomy
 
             def progress_cb(msg: str) -> None:
                 ctx.runner.push_event(
@@ -633,65 +628,10 @@ def create_jobs_blueprint(
                 )
 
             download_taxonomy(TAXONOMY_JSON_PATH, progress_callback=progress_cb)
-
-            bg_db = ctx.thread_db()
-
-            # Populate the SQLite taxa table from the same DWCA data so
-            # add_keyword's auto-detect (which queries the DB, not the JSON)
-            # can type newly-imported keywords as 'taxonomy' going forward.
-            # Roll back and fail the job on error — populate_taxa_db_from_json
-            # issues many INSERTs within a single open transaction, and
-            # letting the subsequent mark_species_keywords call commit
-            # would flush the partial writes onto disk and leave the taxa
-            # table silently inconsistent.
-            try:
-                populate_taxa_db_from_json(
-                    bg_db, TAXONOMY_JSON_PATH, progress_callback=progress_cb,
-                )
-                seed_informal_groups(bg_db)
-            except Exception:
-                log.error("Post-download taxa DB population failed", exc_info=True)
-                bg_db.rollback()
-                raise
-
-            # Retype existing keywords that match the new taxonomy so the
-            # user sees the effect immediately, without restarting the app.
-            # Roll back and fail the job on error: mark_species_keywords
-            # accumulates UPDATEs before its own commit, so a mid-flight
-            # failure (e.g., transient "database is locked") would leave
-            # a pending transaction that a later commit could flush, and
-            # reporting success would hide the retype failure from the UI.
-            # The download + populate + seed steps already committed, so
-            # the user keeps that progress — retrying the download re-runs
-            # retype for free (it's idempotent).
-            progress_cb("Retyping existing keywords...")
-            try:
-                # Go through load_local_taxonomy() rather than constructing
-                # Taxonomy directly: it drops the cached instance before
-                # parsing the replacement. Constructing one here would hold
-                # the old ~2.8GB parse alive alongside the new one and could
-                # OOM. It also seeds the cache, so the
-                # next compare/accept request reuses this parse instead of
-                # paying for its own.
-                #
-                # Pin it to the file we just downloaded. Without path=, a
-                # transient failure parsing the new file would fall back to
-                # a legacy copy, and we would retype keywords from the old
-                # taxonomy while the taxa tables hold the new one — mixing
-                # versions and reporting success.
-                tax = load_local_taxonomy(path=TAXONOMY_JSON_PATH)
-                if tax is None:
-                    raise RuntimeError(
-                        f"taxonomy unreadable after download: {TAXONOMY_JSON_PATH}"
-                    )
-                with bg_db.transaction():
-                    updated = bg_db.keyword_taxa.mark_species(tax)
-                log.info("Retyped %d existing keywords as taxonomy after download", updated)
-            except Exception:
-                log.error("Post-download keyword retype failed", exc_info=True)
-                bg_db.rollback()
-                raise
-            return {"ok": True, "keywords_retyped": updated}
+            # Keyword creation reads the taxa tables, not the file, so the
+            # download is not done until the file is loaded into them.
+            loaded = load_taxa_from_file(ctx.thread_db(), TAXONOMY_JSON_PATH, progress_cb)
+            return {"ok": True, "keywords_retyped": loaded["keywords_retyped"]}
 
         return ctx.start("download-taxonomy", work)
 
