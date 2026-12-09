@@ -1,0 +1,156 @@
+"""The detect step says how many photos the detector never read, and why.
+
+A source volume that drops mid-run makes every decode fail. The step used
+to end "0 animals detected in 217 photos", which reads as a real result.
+"""
+
+import json
+import os
+from types import SimpleNamespace
+
+import classifier as classifier_mod
+import classify_job
+import detector
+import numpy as np
+from pipeline_job import PipelineParams, run_pipeline_job
+from pipeline_stages.detection import _DetectPass
+from services import photo_ingest, workspace_folders
+from test_pipeline_job import (
+    FakeRunner,
+    _drop_jpeg,
+    _make_job,
+    _open_db,
+    _setup_fake_downloaded_model,
+)
+
+
+class _StepRunner:
+    def __init__(self):
+        self.steps = {}
+
+    def update_step(self, job_id, step_id, **fields):
+        self.steps.setdefault(step_id, {}).update(fields)
+
+
+def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_early=False):
+    """Finish a detect pass over ``photo_ids`` and return its step and result."""
+    probes = []
+
+    def source_offline_reason(folder_path, image_path):
+        probes.append((folder_path, image_path))
+        return offline
+
+    runner = _StepRunner()
+    run = SimpleNamespace(
+        job={"id": "job"}, runner=runner,
+        stages={"detect": {}}, result={"stages": {}},
+    )
+    detect = _DetectPass(
+        run, filter_excluded=None, source_offline_reason=source_offline_reason,
+        computation_cache_dir=None, detect_state={}, effective_vireo_dir="",
+        loaded_models={},
+    )
+    detect.photos = [{"id": pid, "folder_id": 7, "filename": f"DSC_{pid}.NEF"} for pid in photo_ids]
+    detect.folders = {7: "/Volumes/NAS/Raw"}
+    detect.total = len(photo_ids)
+    detect.total_detected = detected
+    detect.processed_ids = set(processed_ids)
+    detect.stopped_early = stopped_early
+    detect._finish()
+    return runner.steps["detect"], run.result["stages"]["detect"], probes
+
+
+def test_every_photo_read_keeps_the_plain_summary():
+    step, result, probes = _finished([1, 2, 3], [1, 2, 3], detected=2)
+    assert step == {"status": "completed", "summary": "2 animals detected in 3 photos"}
+    assert result == {"total": 3, "detected": 2, "processed": 3}
+    assert probes == []
+
+
+def test_offline_source_is_named_as_the_reason():
+    step, result, probes = _finished(
+        [1, 2, 3], [], offline=("mount", "volume /Volumes/NAS is not mounted"),
+    )
+    assert step["summary"] == (
+        "0 animals detected in 0 of 3 photos. "
+        "3 photos could not be read: volume /Volumes/NAS is not mounted"
+    )
+    assert result == {
+        "total": 3, "detected": 0, "processed": 0,
+        "unexamined": 3, "unexamined_reason": "volume /Volumes/NAS is not mounted",
+    }
+    assert probes == [("/Volumes/NAS/Raw", os.path.join("/Volumes/NAS/Raw", "DSC_1.NEF"))]
+
+
+def test_one_bad_file_on_a_reachable_source_is_counted_without_blaming_the_volume():
+    step, result, _ = _finished([1, 2, 3], [1, 3], detected=1)
+    assert step["summary"] == (
+        "1 animals detected in 2 of 3 photos. "
+        "1 photo could not be examined; the log names each one"
+    )
+    assert result["unexamined"] == 1
+    assert result["unexamined_reason"] is None
+
+
+def test_a_stopped_run_reports_no_unread_photos():
+    step, result, probes = _finished([1, 2, 3], [1], detected=1, stopped_early=True)
+    assert step["summary"] == "1 animals detected in 3 photos"
+    assert "unexamined" not in result
+    assert probes == []
+
+
+def test_no_photos_keeps_its_own_summary():
+    step, _, _ = _finished([], [])
+    assert step["summary"] == "No photos to detect"
+
+
+def test_pipeline_run_reports_a_photo_whose_image_would_not_load(tmp_path, monkeypatch):
+    db_path, db, ws_id = _open_db(tmp_path)
+    folder_path = str(tmp_path / "photos")
+    os.makedirs(folder_path, exist_ok=True)
+    folder_id = workspace_folders.add_folder(db, folder_path)
+    photo_id = photo_ingest.add_photo(db, folder_id, "bird.jpg", ".jpg", 100, 1_000_000.0)
+    _drop_jpeg(folder_path, "bird.jpg")
+    collection_id = db.collections.add(
+        "Unreadable", json.dumps([{"field": "photo_ids", "value": [photo_id]}]),
+    )
+    db.commit()
+    _setup_fake_downloaded_model(tmp_path, monkeypatch)
+    monkeypatch.setattr(detector, "ensure_megadetector_weights", lambda **_k: None)
+    # ``None`` is the detector's answer for an image that did not decode.
+    monkeypatch.setattr(classify_job.detection, "detect_animals", lambda _path: None)
+    monkeypatch.setattr(classify_job.detection, "get_primary_detection", lambda _dets: None)
+    class FakeClassifier:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def classify_batch_with_embedding(self, images, threshold=0):
+            return [
+                ([{"species": "Robin", "score": 0.9}], np.zeros(512, dtype=np.float32))
+                for _ in images
+            ]
+
+    monkeypatch.setattr(classifier_mod, "Classifier", FakeClassifier)
+    runner = FakeRunner()
+
+    result = run_pipeline_job(
+        _make_job(), runner, db_path, ws_id,
+        PipelineParams(
+            collection_id=collection_id, model_id="bioclip-vit-b-16",
+            skip_extract_masks=True, skip_regroup=True,
+        ),
+    )
+
+    summaries = [
+        fields["summary"] for _job_id, step_id, fields in runner.step_updates
+        if step_id == "detect" and "summary" in fields
+    ]
+    # The folder is a readable local one, so the real probe blames no volume.
+    assert summaries == [
+        "0 animals detected in 0 of 1 photos. "
+        "1 photo could not be examined; the log names each one"
+    ]
+    assert result["stages"]["detect"] == {
+        "total": 1, "detected": 0, "processed": 0,
+        "unexamined": 1, "unexamined_reason": None,
+    }

@@ -2124,6 +2124,7 @@ def _wire_model_stages(run, control, shared, *, effective_vireo_dir,
     detect_stage = partial(
         detection.detect_stage, run=run,
         _filter_excluded=shared.filter_excluded,
+        _source_offline_reason=_source_offline_reason,
         collection_ready=shared.collection_ready,
         computation_cache_dir=computation_cache_dir,
         detect_state=shared.detect_state,
