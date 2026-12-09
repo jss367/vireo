@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -534,6 +535,54 @@ class StartupTasks:
         except Exception:
             log.exception("Failed to start label list species ID job")
 
+
+    def kickoff_taxa_load(self) -> None:
+        """Load the taxonomy file into a catalog that has no taxa.
+
+        The file can be on disk without its taxa in the catalog (see
+        ``services.taxa_loading``), and then new species keywords get no
+        taxon link. The load parses the whole file and holds one write
+        transaction for about half a minute, so it runs as a system job
+        and only when ``taxonomy_file_to_load`` names a file.
+        """
+        from services.taxa_loading import load_taxa_from_file, taxonomy_file_to_load
+
+        db_path = self._db_path
+        check_db = None
+        try:
+            check_db = Database(db_path)
+            path = taxonomy_file_to_load(check_db)
+        except (sqlite3.Error, OSError):
+            log.exception("Taxa load: startup check failed")
+            return
+        finally:
+            if check_db is not None:
+                check_db.close()
+        if path is None:
+            log.debug("Taxa load: catalog has taxa or no current taxonomy file, skipping")
+            return
+
+        runner = self._app._job_runner
+
+        def work(job: JobDict) -> JsonDict:
+            thread_db = Database(db_path)
+            try:
+                def progress(message: str) -> None:
+                    runner.push_event(job["id"], "progress", {
+                        "current": 0, "total": 0, "current_file": message, "rate": 0,
+                    })
+
+                return load_taxa_from_file(thread_db, path, progress)
+            finally:
+                thread_db.close()
+
+        runner.start(
+            "load-taxonomy", work,
+            config={"trigger": "startup", "path": path},
+            lineage=JobLineage.system(
+                "At startup, the catalog had no taxa and a taxonomy file was on disk"
+            ),
+        )
 
     def kickoff_exif_search_backfill(self) -> None:
         """Store searchable EXIF values for photos written before the triggers.

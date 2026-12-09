@@ -78,6 +78,14 @@ those unverified common names retain their raw text instead of inferring a taxon
 explicit source IDs, scientific names, and the verified red-crowned correction
 continue to resolve. Downloads carry a common-name identity format version, and
 imports preserve the ambiguity exclusions for database-backed review and culling.
+Settings › Taxonomy says when the file on disk predates that version and offers
+the download.
+
+Keyword creation reads the catalog's `taxa` tables, which the Settings download
+fills from the file. A catalog with no taxa and a current file on disk (a
+Process run downloaded only the file, or the catalog was replaced) is loaded by
+a `load-taxonomy` system job shortly after startup. An outdated file is not
+loaded: it would link no keyword by common name.
 
 Pipeline prediction tuples retain their identity key alongside display name,
 confidence, and model through serialization and cache refresh. Encounter scoring,

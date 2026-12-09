@@ -275,7 +275,9 @@ def create_models_blueprint(
     def api_taxonomy_info() -> ResponseReturnValue:
         from models import get_taxonomy_info
 
-        return jsonify(get_taxonomy_info())
+        # ``catalog_taxa`` is what keyword creation can match against: the
+        # file being on disk does not mean it was loaded into this catalog.
+        return jsonify({**get_taxonomy_info(), "catalog_taxa": get_db().taxa.count()})
 
     @blueprint.route("/api/jobs/download-darktable", methods=["POST"])
     @background_job

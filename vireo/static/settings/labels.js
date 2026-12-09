@@ -318,6 +318,19 @@ async function fetchLabels() {
 }
 
 /* ---------- Taxonomy ---------- */
+// Why a taxonomy file on disk is not linking species keywords to taxa, or ''.
+// Keyword creation reads the catalog's taxa, which a file can be missing from.
+/** @param {{common_names_outdated?: boolean, catalog_taxa?: number}} d */
+function taxonomyStateNote(d) {
+  if (d.common_names_outdated) {
+    return 'This file was made before Vireo checked which species a common name belongs to, so it links no keyword to a species by common name. Re-download to link your species keywords.';
+  }
+  if (!d.catalog_taxa) {
+    return 'Not loaded into this catalog yet, so new species keywords get no species link. Vireo loads it shortly after it starts; Re-download loads it now.';
+  }
+  return '';
+}
+
 async function loadTaxonomy() {
   try {
     var d = await safeFetch('/api/taxonomy/info', {}, { toast: false });
@@ -326,12 +339,18 @@ async function loadTaxonomy() {
       html += '<div style="display:flex;align-items:center;gap:12px;">';
       html += '<div>';
       html += '<div style="font-size:14px;color:var(--text-primary);">iNaturalist Taxonomy</div>';
-      html += '<div style="font-size:12px;color:var(--text-dim);">~' + (d.taxa_count || 0).toLocaleString() + ' taxa';
+      // The catalog's own count when the file has been loaded into it; the
+      // file-size estimate otherwise.
+      html += '<div style="font-size:12px;color:var(--text-dim);">' + (d.catalog_taxa
+        ? d.catalog_taxa.toLocaleString() + ' taxa in the catalog'
+        : '~' + (d.taxa_count || 0).toLocaleString() + ' taxa in the file');
       if (d.last_updated) html += ' &middot; Updated ' + d.last_updated;
       if (d.file_size) html += ' &middot; ' + formatBytes(d.file_size);
       html += '</div></div>';
-      html += '<button onclick="downloadTaxonomy()" style="margin-left:auto;background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;">Re-download</button>';
+      var taxonomyNote = taxonomyStateNote(d);
+      html += '<button onclick="downloadTaxonomy()" style="margin-left:auto;background:' + (taxonomyNote ? 'var(--accent);color:var(--accent-text)' : 'var(--bg-tertiary);color:var(--text-secondary)') + ';border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;">Re-download</button>';
       html += '</div>';
+      if (taxonomyNote) html += '<div style="font-size:12px;color:var(--warning, #F0A030);margin-top:8px;">' + taxonomyNote + '</div>';
     } else {
       html += '<div style="margin-bottom:8px;">';
       html += '<div style="font-size:13px;color:var(--text-dim);">No taxonomy downloaded.</div>';

@@ -963,6 +963,16 @@ def _schedule_startup_backfills(app, startup):
         _label_identity_timer.daemon = True
         _label_identity_timer.start()
 
+    # The taxonomy file's taxa for a catalog that has none (see
+    # StartupTasks.kickoff_taxa_load). A system JobRunner job, skipped when
+    # the catalog has taxa or no current taxonomy file is on disk.
+    app._kickoff_taxa_load = startup.kickoff_taxa_load
+
+    if not os.environ.get("VIREO_DISABLE_STARTUP_BACKFILL_TIMERS"):
+        _taxa_load_timer = threading.Timer(12.0, startup.kickoff_taxa_load)
+        _taxa_load_timer.daemon = True
+        _taxa_load_timer.start()
+
     # Searchable EXIF values for photos written before the search-text
     # triggers existed (see StartupTasks.kickoff_exif_search_backfill).
     # Ephemeral JobRunner job, skipped when every photo is indexed.

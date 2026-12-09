@@ -21,11 +21,15 @@ def test_startup_never_schedules_thumbnail_scan(client_with_photo, monkeypatch):
     monkeypatch.setattr(threading, 'Timer', lambda delay, fn: scheduled.append(fn) or Mock())
     monkeypatch.setattr(CachesRepository, 'thumbnail_path_rows', Mock(side_effect=AssertionError('scan')))
     startup.kickoff_label_identity_backfill = Mock()
+    startup.kickoff_taxa_load = Mock()
     startup.kickoff_exif_search_backfill = Mock()
     _schedule_startup_backfills(app, startup)
     for launch in scheduled:
         launch()
-    assert scheduled == [startup.kickoff_label_identity_backfill, startup.kickoff_exif_search_backfill]
+    assert scheduled == [
+        startup.kickoff_label_identity_backfill, startup.kickoff_taxa_load,
+        startup.kickoff_exif_search_backfill,
+    ]
     assert not any(j['type'] == 'thumb_path_backfill' for j in app._job_runner.list_jobs())
 
 
