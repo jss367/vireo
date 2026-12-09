@@ -242,9 +242,15 @@ def _requested_pair_source(
             cached = os.path.join(vireo_dir, cached)
         return cached if os.path.isfile(cached) else None
 
+    def _live_readable(path: str) -> bool:
+        # A stalled volume would hold the request on this ``stat`` for the
+        # network filesystem's timeout; the offline copy is local. A caller
+        # with neither answers ``stalled_volume_response`` before its 404.
+        return volume_reachability.stalled_mount_root(folder_path) is None and os.path.isfile(path)
+
     if requested == "raw":
         primary = os.path.join(folder_path, photo["filename"])
-        if os.path.isfile(primary):
+        if _live_readable(primary):
             return "raw", primary
         return "raw", _offline_path("original_path")
 
@@ -252,7 +258,7 @@ def _requested_pair_source(
     companion_ext = os.path.splitext(companion)[1].lower()
     if companion_ext not in {".jpg", ".jpeg"}:
         return "jpeg", None
-    if os.path.isfile(companion):
+    if _live_readable(companion):
         return "jpeg", companion
     return "jpeg", _offline_path("companion_path")
 

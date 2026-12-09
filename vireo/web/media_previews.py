@@ -467,6 +467,8 @@ class _PreviewServer:
             self._get_db, self._config, photo, folder_row["path"],
         )
         if pair_source and not pair_source_path:
+            if (stalled := stalled_volume_response(photo_id, folder_row["path"])) is not None:
+                return stalled  # the requested source may still be on that volume
             return "Not found", 404
         # Recipes and local masks use primary-RAW coordinates. The selected
         # developed JPEG may have different geometry and should be displayed
@@ -495,8 +497,12 @@ class _PreviewServer:
         )
         if cached is not None:
             return cached
-        if (stalled := stalled_volume_response(photo_id, folder_row["path"])) is not None:
-            return stalled  # rendering reads the photo's folder from here on
+        # Rendering reads the photo's folder from here on, except for a paired
+        # JPEG: its resolved file (on a stalled volume, the local offline
+        # copy) is all it decodes.
+        reads_folder = not (pair_source == "jpeg" and pair_source_path)
+        if reads_folder and (stalled := stalled_volume_response(photo_id, folder_row["path"])) is not None:
+            return stalled
 
         # Cache miss: coordinate every durable preview producer in this
         # process before decoding.  The recursive producer re-runs all cache

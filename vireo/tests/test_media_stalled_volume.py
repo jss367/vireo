@@ -154,6 +154,64 @@ def test_working_source_request_keeps_its_own_answer(app_and_db, touched):
     assert response.get_json()["error"] == "The working image is not available"
 
 
+def test_working_source_head_focus_keeps_its_own_answer(app_and_db, touched, monkeypatch):
+    """The default head-focus path does not probe the original for ``source=working`` either."""
+    app, db = app_and_db
+    photo_id = _photo(db)
+    probed = []
+    real = volume_reachability.stalled_mount_root
+
+    def spy(path):
+        probed.append(path)
+        return real(path)
+
+    monkeypatch.setattr(volume_reachability, "stalled_mount_root", spy)
+    response = app.test_client().get(f"/photos/{photo_id}/focus-crop?size=512&source=working")
+    assert response.status_code == 404, response.get_data(as_text=True)
+    assert "Retry-After" not in response.headers
+    assert probed == []
+    assert touched == []
+
+
+def _paired_photo(db):
+    photo_id = _photo(db, filename="bird.NEF")
+    db.conn.execute("UPDATE photos SET companion_path = ? WHERE id = ?", ("bird.jpg", photo_id))
+    db.commit()
+    return photo_id
+
+
+@pytest.mark.parametrize("route", ["preview?size=1920&source=jpeg", "preview?size=1920&source=raw",
+                                   "full?source=jpeg", "full?source=raw"])
+def test_paired_source_answers_at_once(app_and_db, touched, route):
+    app, db = app_and_db
+    photo_id = _paired_photo(db)
+    _assert_not_responding(app.test_client().get(f"/photos/{photo_id}/{route}"))
+    assert touched == []
+
+
+def test_paired_jpeg_is_rendered_from_its_offline_copy(app_and_db, touched):
+    from app_paths import media_root
+
+    app, db = app_and_db
+    photo_id = _paired_photo(db)
+    vireo_dir = media_root(app.config["THUMB_CACHE_DIR"])
+    offline_dir = os.path.join(vireo_dir, "offline")
+    os.makedirs(offline_dir, exist_ok=True)
+    companion = os.path.join(offline_dir, f"{photo_id}.jpg")
+    Image.new("RGB", (64, 48), "orange").save(companion)
+    db.caches.offline_original_upsert(
+        photo_id, None, None, f"offline/{photo_id}.jpg", os.path.getsize(companion),
+        None, None, 1.0, "cached",
+    )
+    db.commit()
+
+    response = app.test_client().get(f"/photos/{photo_id}/preview?size=1920&source=jpeg")
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.mimetype == "image/jpeg"
+    assert touched == []
+
+
 @pytest.mark.parametrize("route", ["preview?size=1920", "original", "crop", "focus-crop"])
 def test_unmounted_volume_gets_the_routes_ordinary_answer(app_and_db, touched, route):
     app, db = app_and_db

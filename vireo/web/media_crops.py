@@ -464,7 +464,10 @@ class CropRoutes:
             try:
                 return _head_response(self._config, db, dict(photo), effective, source_choice, size)
             except _FocusSourceUnavailable as exc:
-                return self._stalled_response(db, photo) or self._json_error(str(exc), 404)
+                # source=working never reads the original, so its volume
+                # cannot be why the source is missing.
+                stalled = None if source_choice == "working" else self._stalled_response(db, photo)
+                return stalled or self._json_error(str(exc), 404)
             except ValueError as exc:
                 return self._json_error(str(exc), 404)
         eye_enabled = bool(_normalize_scoring_config(effective).get("eye_detect_enabled", False))
