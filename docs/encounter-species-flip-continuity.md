@@ -9,7 +9,14 @@ when all of these hold:
 - their primary detection boxes overlap with intersection-over-union of at
   least 0.5 (`flip_continuity_min_iou`), and
 - their subject and scene embeddings, where both frames have them, have
-  cosine similarity of at least 0.8 (`flip_continuity_min_similarity`).
+  cosine similarity of at least 0.8 (`flip_continuity_min_similarity`), and
+- each frame's species comes from one classifier model. When two or more
+  models agree on either frame's species, that agreement is independent
+  evidence of a different animal and the cut stays, as in the isolated-flip
+  repair. Agreement is counted from every model's leading species
+  (`top_species_by_model`), not the top-K list, which can hide a second
+  model. Every photo in the evaluation below was classified by BioCLIP-2.5
+  alone, so this condition changes none of its results.
 
 Two animals cannot trade places in the same box within half a second, so such
 a change is the classifier disagreeing with itself. Every grouping pass uses

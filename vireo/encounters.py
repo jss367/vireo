@@ -346,13 +346,30 @@ def _confident_species_disagreement(photo_a, photo_b, config=None):
     """Return ``(predictions, same_subject)`` when two photos' confident species differ.
 
     ``same_subject`` is True when ``_same_subject_flip`` attributes the
-    disagreement to one subject. Returns ``None`` when they do not disagree.
+    disagreement to one subject. A species that two or more classifier models
+    agree on is independent evidence of a different animal, so a prediction
+    with ``model_count`` above 1 on either side keeps the cut. Returns ``None``
+    when the photos do not disagree.
     """
     pred_a = _confident_species_prediction(photo_a, config=config)
     pred_b = _confident_species_prediction(photo_b, config=config)
     if pred_a is None or pred_b is None or pred_a["key"] == pred_b["key"]:
         return None
-    return (pred_a, pred_b), _same_subject_flip(photo_a, photo_b, {**DEFAULTS, **(config or {})})
+    single_model = _agreeing_models(photo_a, pred_a) == 1 and _agreeing_models(photo_b, pred_b) == 1
+    return (pred_a, pred_b), single_model and _same_subject_flip(photo_a, photo_b, {**DEFAULTS, **(config or {})})
+
+
+def _agreeing_models(photo, prediction):
+    """How many classifier models lead with ``prediction``'s species on ``photo``.
+
+    Reads ``top_species_by_model`` (every model's leading species, from the
+    feature loader) when present, since the top-K species list can hide an
+    agreeing second model; otherwise the models visible in that list.
+    """
+    by_model = photo.get("top_species_by_model")
+    if not by_model:
+        return prediction["model_count"]
+    return sum(1 for key in by_model.values() if _normalized_species_name(key) == prediction["key"])
 
 
 def _confident_species_conflict(photo_a, photo_b, config=None):

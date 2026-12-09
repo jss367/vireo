@@ -840,7 +840,7 @@ def test_stored_id_only_prediction_retains_source_identity(db, tmp_path, taxonom
 
 @pytest.mark.parametrize("same_taxon", [False, True])
 def test_pipeline_serialization_keeps_unresolved_source_keys(db, tmp_path, same_taxon):
-    from encounters import _confident_species_conflict, encounter_species_label, sim_species
+    from encounters import _confident_species_disagreement, encounter_species_label, sim_species
     from pipeline import _build_species_predictions, attach_species_identities, serialize_results
 
     for i, tid in enumerate([900001, 900001 if same_taxon else 900002]):
@@ -852,7 +852,7 @@ def test_pipeline_serialization_keeps_unresolved_source_keys(db, tmp_path, same_
     entries = [p["species_top5"][0] for p in photos]
     assert (entries[0][3] == entries[1][3]) == same_taxon
     assert (sim_species([entries[0]], [entries[1]]) > 0) == same_taxon
-    assert (_confident_species_conflict(*photos) is None) == same_taxon
+    assert (_confident_species_disagreement(*photos) is None) == same_taxon
     predictions = _build_species_predictions(photos)
     assert len(predictions) == (1 if same_taxon else 2)
     assert {p["species_key"] for p in predictions} == {e[3] for e in entries}

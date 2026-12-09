@@ -285,9 +285,9 @@ def _flip_pair(gap=0.05, box_b=None, subj_b=None):
     box = {"x": 0.40, "y": 0.30, "w": 0.10, "h": 0.20}
     photos = [
         _make_photo(ts_offset_s=0, subj_emb=emb, global_emb=emb,
-                    species=_strong_species("Palm Tanager"), photo_id=1),
+                    species=[("Palm Tanager", 0.95, "classifier-a")], photo_id=1),
         _make_photo(ts_offset_s=gap, subj_emb=emb if subj_b is None else subj_b, global_emb=emb,
-                    species=_strong_species("Golden-chevroned Tanager"), photo_id=2),
+                    species=[("Golden-chevroned Tanager", 0.95, "classifier-a")], photo_id=2),
     ]
     for photo, detection_box in zip(photos, (box, box_b or {**box, "x": 0.41}), strict=True):
         photo.update(subject_present=True, detection_box=detection_box)
@@ -340,6 +340,18 @@ def test_flip_continuity_needs_a_detected_subject_on_both_frames():
     photos = _flip_pair()
     photos[1]["subject_present"] = False
     photos[1]["subject_uncertain"] = True
+    _, trace = cut_microsegments(photos, emit_trace=True)
+    assert trace[0]["decision"] == "cut_species"
+
+
+def test_species_two_models_agree_on_keeps_the_cut():
+    """Independent agreement on the other species is evidence of another animal."""
+    from encounters import cut_microsegments
+
+    photos = _flip_pair()
+    photos[1]["species_top5"] = [("Golden-chevroned Tanager", 0.94, "classifier-a"),
+                                 ("Golden-chevroned Tanager", 0.90, "classifier-b")]
+    photos[0]["species_top5"] = [("Palm Tanager", 0.94, "classifier-a")]
     _, trace = cut_microsegments(photos, emit_trace=True)
     assert trace[0]["decision"] == "cut_species"
 
