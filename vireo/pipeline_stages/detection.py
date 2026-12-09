@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from config import config_value
 from pipeline_stages.context import PipelineRun
-from services import detection_store
+from services import detection_store, pipeline_scope
 
 if TYPE_CHECKING:
     import threading
@@ -109,6 +109,7 @@ class _DetectPass:
         self.filter_excluded = filter_excluded
         self.source_offline_reason = source_offline_reason
         self.stopped_early = False
+        self.missing_folders: dict[str, list[int]] = {}
         self.computation_cache_dir = computation_cache_dir
         self.detect_state = detect_state
         self.effective_vireo_dir = effective_vireo_dir
@@ -161,6 +162,9 @@ class _DetectPass:
             )
         photos = [p for p in photos if p["id"] in kept_ids]
         folders = {f["id"]: f["path"] for f in thread_db.folders.tree()}
+        self.missing_folders = pipeline_scope.collection_missing_folder_photos(
+            thread_db, run.collection_id, set(run.params.exclude_photo_ids or ()),
+        )
         self.photos = photos
         self.folders = folders
         self.total = len(photos)
@@ -641,19 +645,22 @@ class _DetectPass:
 
     def _summary(self, unexamined: int, reason: str | None) -> str:
         total = self.total
+        missing_note = pipeline_scope.missing_folder_note(self.missing_folders, processed=total, finished=True)
         if not total:
-            return "No photos to detect"
+            return missing_note or "No photos to detect"
         if not unexamined:
-            return f"{self.total_detected} animals detected in {total} photos"
-        photos = "photo" if unexamined == 1 else "photos"
-        missed = (
-            f"{unexamined} {photos} could not be read: {reason}" if reason
-            else f"{unexamined} {photos} could not be examined; the log names each one"
-        )
-        return (
-            f"{self.total_detected} animals detected in "
-            f"{total - unexamined} of {total} photos. {missed}"
-        )
+            summary = f"{self.total_detected} animals detected in {total} photos"
+        else:
+            photos = "photo" if unexamined == 1 else "photos"
+            missed = (
+                f"{unexamined} {photos} could not be read: {reason}" if reason
+                else f"{unexamined} {photos} could not be examined; the log names each one"
+            )
+            summary = (
+                f"{self.total_detected} animals detected in "
+                f"{total - unexamined} of {total} photos. {missed}"
+            )
+        return f"{summary}. {missing_note}" if missing_note else summary
 
     def _finish(self) -> None:
         run = self.run
@@ -677,3 +684,11 @@ class _DetectPass:
         if unexamined:
             run.result["stages"]["detect"]["unexamined"] = unexamined
             run.result["stages"]["detect"]["unexamined_reason"] = reason
+        if self.missing_folders:
+            run.result["stages"]["detect"]["missing_folders"] = {
+                path: len(ids) for path, ids in self.missing_folders.items()
+            }
+            if not total:
+                # Nothing the user asked for was processed, so the run must not end "complete".
+                note = pipeline_scope.missing_folder_note(self.missing_folders, processed=0, finished=True)
+                run.errors.append(f"[detect] {note}")

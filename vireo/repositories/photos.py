@@ -477,6 +477,24 @@ class PhotoRepository:
             ))
         return photos
 
+    def in_missing_folders(self, photo_ids):
+        """Rows (``id``, ``folder_path``) of the given photos whose folder is marked missing.
+
+        Missing is any folder status other than ``ok`` or ``partial``, the
+        test the collection queries apply when they leave such photos out.
+        """
+        rows = []
+        for chunk in self._chunks(list(photo_ids)):
+            marks = ",".join("?" for _ in chunk)
+            rows.extend(self.conn.execute(
+                f"SELECT p.id, f.path AS folder_path FROM photos p "
+                f"JOIN folders f ON f.id = p.folder_id "
+                f"WHERE p.id IN ({marks}) "
+                f"AND (f.status IS NULL OR f.status NOT IN ('ok', 'partial'))",
+                chunk,
+            ))
+        return rows
+
     def count(self):
         """Return photo count for the active workspace.
 
