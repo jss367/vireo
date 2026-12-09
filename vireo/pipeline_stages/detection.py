@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from types import ModuleType
 
-    from pipeline_stages.stage_types import DetectState, FilterExcluded, LoadedModels
+    from pipeline_stages.stage_types import DetectState, FilterExcluded, LoadedModels, SourceOfflineReason
 
 log = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ def detect_stage(
     run: PipelineRun,
     *,
     _filter_excluded: FilterExcluded,
+    _source_offline_reason: SourceOfflineReason,
     collection_ready: threading.Event,
     computation_cache_dir: str | None,
     detect_state: DetectState,
@@ -70,6 +72,7 @@ def detect_stage(
     detect = _DetectPass(
         run,
         filter_excluded=_filter_excluded,
+        source_offline_reason=_source_offline_reason,
         computation_cache_dir=computation_cache_dir,
         detect_state=detect_state,
         effective_vireo_dir=effective_vireo_dir,
@@ -96,6 +99,7 @@ class _DetectPass:
         run: PipelineRun,
         *,
         filter_excluded: FilterExcluded,
+        source_offline_reason: SourceOfflineReason,
         computation_cache_dir: str | None,
         detect_state: DetectState,
         effective_vireo_dir: str,
@@ -103,6 +107,8 @@ class _DetectPass:
     ) -> None:
         self.run = run
         self.filter_excluded = filter_excluded
+        self.source_offline_reason = source_offline_reason
+        self.stopped_early = False
         self.computation_cache_dir = computation_cache_dir
         self.detect_state = detect_state
         self.effective_vireo_dir = effective_vireo_dir
@@ -282,6 +288,7 @@ class _DetectPass:
 
         for batch_start in range(0, total, self.batch_size):
             if run.control.should_abort(run.abort):
+                self.stopped_early = True
                 break
             batch = photos[batch_start:batch_start + self.batch_size]
             batch_idx = batch_start + len(batch)
@@ -612,19 +619,61 @@ class _DetectPass:
 
     # -- outcome -----------------------------------------------------
 
+    def _unexamined(self) -> tuple[int, str | None]:
+        """How many photos the detector never finished, and the outage behind it.
+
+        The detector leaves a photo out when its image does not decode or
+        the detector fails on it. The reason is the source outage
+        ``source_offline_reason`` reports for the first such photo, or None
+        when its folder still answers. A run that was stopped reports none:
+        its remaining photos were never tried.
+        """
+        if self.stopped_early:
+            return 0, None
+        missed = [photo for photo in self.photos if photo["id"] not in self.processed_ids]
+        if not missed:
+            return 0, None
+        folder_path = self.folders.get(missed[0]["folder_id"], "")
+        offline = self.source_offline_reason(
+            folder_path, os.path.join(folder_path, missed[0]["filename"]),
+        )
+        return len(missed), offline[1] if offline else None
+
+    def _summary(self, unexamined: int, reason: str | None) -> str:
+        total = self.total
+        if not total:
+            return "No photos to detect"
+        if not unexamined:
+            return f"{self.total_detected} animals detected in {total} photos"
+        photos = "photo" if unexamined == 1 else "photos"
+        missed = (
+            f"{unexamined} {photos} could not be read: {reason}" if reason
+            else f"{unexamined} {photos} could not be examined; the log names each one"
+        )
+        return (
+            f"{self.total_detected} animals detected in "
+            f"{total - unexamined} of {total} photos. {missed}"
+        )
+
     def _finish(self) -> None:
         run = self.run
         total = self.total
+        unexamined, reason = self._unexamined()
+        if unexamined:
+            log.warning(
+                "Detect left %d of %d photos unexamined (%s)",
+                unexamined, total, reason or "source reachable",
+            )
         run.stages["detect"]["status"] = "completed"
         run.runner.update_step(
             run.job["id"], "detect", status="completed",
-            summary=(
-                f"{self.total_detected} animals detected in {total} photos"
-                if total else "No photos to detect"
-            ),
+            summary=self._summary(unexamined, reason),
         )
         run.result["stages"]["detect"] = {
             "total": total,
             "detected": self.total_detected,
             "processed": len(self.processed_ids),
         }
+        if unexamined:
+            run.result["stages"]["detect"]["unexamined"] = unexamined
+            run.result["stages"]["detect"]["unexamined_reason"] = reason
