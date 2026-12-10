@@ -20,7 +20,10 @@ from species_memberships import (
     HighlightMembership,
     candidate_subjects,
     photo_species_memberships,
+    primary_subject,
+    species_match_key,
     subject_is_background_like,
+    subject_is_chosen,
     subject_is_whole_frame,
 )
 from species_preference import Preferences, choice_note
@@ -78,6 +81,47 @@ def _species_is_subject(photo):
     return photo.get("species_presence", SUBJECT) == SUBJECT
 
 
+#: The reason an entry carries when its quality score was measured on a
+#: region that looks like scenery (``_scored_region_is_background``).
+BACKGROUND_REGION_REASON = "scored on a background-like region"
+
+
+def _scored_region_is_background(row, species, canonicalize_species=None):
+    """True when the region the photo's measurements come from looks like
+    scenery and the classifier did not name ``species`` in it.
+
+    The mask, and so every quality measurement, is made on the photo's
+    primary subject. When the classifier scored that region like background
+    (``subject_is_background_like``) and named another species there, the
+    photo's score describes a leaf or a branch, not the animal the user
+    tagged: the detector missed the animal and boxed something else. A
+    region the user chose as the subject is theirs, and a region whose
+    prediction is ``species`` is supported by the classifier; neither
+    counts. A photo with no localized, classified region has no such score.
+    """
+    localized = [
+        s for s in candidate_subjects(row) if not subject_is_whole_frame(s)
+    ]
+    main = primary_subject(localized)
+    if (main is None or subject_is_chosen(main)
+            or not subject_is_background_like(main)):
+        return False
+    name = main["species"]
+    if canonicalize_species is not None:
+        name = canonicalize_species(name) or name
+    return species_match_key(name) != species_match_key(species)
+
+
+def _measures_subject(photo):
+    """Whether the photo has a quality score measured on its subject. False
+    for a photo with no score and for one scored on a background-like
+    region; both are ordered by capture time, after the scored photos."""
+    return (
+        photo.get("quality_score") is not None
+        and not photo.get("scored_region_is_background")
+    )
+
+
 def _pick_counts(photo):
     """Whether the photo's pick flag is a pick of this entry's species. The
     flag belongs to the photo, so it speaks for the bird the photo is of and
@@ -94,8 +138,11 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
     own Representative / Pick curation tiers.
     """
     # Ranked against the photos this species is the subject of: the others'
-    # measurements describe a different bird.
-    ranked = [p for p in photos if _species_is_subject(p)]
+    # measurements describe a different bird, or scenery.
+    ranked = [
+        p for p in photos
+        if _species_is_subject(p) and not p.get("scored_region_is_background")
+    ]
     subject_values = _Ranks(p.get("subject_tenengrad") for p in ranked)
     eye_values = _Ranks(p.get("eye_tenengrad") for p in ranked)
     bg_values = _Ranks(p.get("bg_tenengrad") for p in ranked)
@@ -122,7 +169,7 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
         else:
             noise = 0.5
 
-        rich_available = any(
+        rich_available = not p.get("scored_region_is_background") and any(
             p.get(k) is not None
             for k in (
                 "subject_tenengrad", "eye_tenengrad", "crop_complete",
@@ -138,6 +185,8 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
                 + 0.08 * noise
                 + 0.06 * (p.get("quality_score") or 0.0)
             )
+        elif p.get("scored_region_is_background"):
+            score = 0.0
         else:
             score = p.get("quality_score") if p.get("quality_score") is not None else 0.0
 
@@ -205,6 +254,8 @@ def _highlight_reasons(p, rating, focus, focus_label, rich_available,
         # The measurements below describe the photo's own subject, which is
         # a different bird from this entry's species.
         return ["scored on another bird"]
+    if p.get("scored_region_is_background"):
+        return [BACKGROUND_REGION_REASON]
     reasons = []
     if p.get("flag") == "flagged":
         reasons.append("picked")
@@ -226,7 +277,8 @@ def _highlight_reasons(p, rating, focus, focus_label, rich_available,
     if area >= 0.50:
         reasons.append("large subject")
     if not reasons:
-        reasons.append("legacy quality")
+        measured = rich_available or p.get("quality_score") is not None
+        reasons.append("legacy quality" if measured else "not analyzed")
     return reasons
 
 
@@ -237,7 +289,9 @@ def _sort_highlight_bucket(photos, picked_first):
         #   1. picks (flagged): analyzed first (by score desc), then
         #      unanalyzed picks in capture order;
         #   2. analyzed non-picks: by highlight_score desc;
-        #   3. unanalyzed non-picks: capture order (earliest first);
+        #   3. unanalyzed non-picks: capture order (earliest first). A
+        #      photo scored on a background-like region is unanalyzed here
+        #      (``_measures_subject``): its score describes scenery;
         #   4. photos this species is not the subject of
         #      (``species_presence``): the ones with it in frame first, the
         #      bird that fills most of the frame leading, then the ones
@@ -251,7 +305,7 @@ def _sort_highlight_bucket(photos, picked_first):
         # sort to the end of their group. This is an ascending sort (no
         # reverse), negating the score to rank analyzed rows high-first.
         def _bucket_sort_key(p):
-            analyzed = p.get("quality_score") is not None
+            analyzed = _measures_subject(p)
             ts = p.get("timestamp")
             if not _species_is_subject(p):
                 return (
@@ -336,7 +390,7 @@ def _bucket_unanalyzed_count(photos):
             if tail:
                 break
             continue
-        if p.get("quality_score") is None and p.get("flag") != "flagged":
+        if not _measures_subject(p) and p.get("flag") != "flagged":
             tail += 1
         else:
             break
@@ -352,7 +406,8 @@ def best_decision(top, ranking, note, fallback_kind=None):
     nothing is highlighted here, and ``fallback_kind`` (or, when None, the
     Highlights page's own order) names what put it first: ``pick`` (a flagged
     pick, by Vireo's score among picks), ``score`` (Vireo's score) or
-    ``unanalyzed`` (no score yet, so nothing but capture order). When no
+    ``unanalyzed`` (no score of its subject, so nothing but capture order:
+    not analyzed yet, or scored on a background-like region). When no
     photo has the species as its subject, ``in_frame`` or ``outside_crop``
     names its presence instead of borrowing another species' pick or score.
 
@@ -381,7 +436,7 @@ def best_decision(top, ranking, note, fallback_kind=None):
         decision["kind"] = top["species_presence"]
     elif top.get("flag") == "flagged":
         decision["kind"] = "pick"
-    elif top.get("quality_score") is None:
+    elif not _measures_subject(top):
         decision["kind"] = "unanalyzed"
     else:
         decision["kind"] = "score"
@@ -634,6 +689,9 @@ def collect_highlight_buckets(
             entry["is_accepted"] = entry["is_accepted"] and is_accepted
             entry["photos"].append(_highlight_candidate_photo(
                 r, membership, confirmed, all_buckets, presence,
+                background_scored=is_accepted and _scored_region_is_background(
+                    r, membership.species, canonicalize_species,
+                ),
             ))
 
     buckets = []
@@ -657,6 +715,7 @@ def collect_highlight_buckets(
 
 def _highlight_candidate_photo(
     r, membership, confirmed_species, bucket_species, presence=None,
+    *, background_scored=False,
 ):
     """The Highlights photo entry for one candidate row in one bucket.
 
@@ -670,6 +729,10 @@ def _highlight_candidate_photo(
     photo is already tagged with. ``bucket_species`` lists every bucket the
     photo is in, confirmed or not, so the page can refresh each of them
     after a change even where the photo is past the loaded window.
+
+    ``background_scored`` says the photo's quality score was measured on a
+    background-like region (``_scored_region_is_background``); the entry
+    then counts as not analyzed for this species.
     """
     accepted = membership.accepted_name
     species = membership.species
@@ -686,7 +749,8 @@ def _highlight_candidate_photo(
         "rating": r.get("rating") or 0,
         "flag": r.get("flag") or "none",
         "quality_score": r.get("quality_score"),
-        "is_analyzed": r.get("quality_score") is not None,
+        "is_analyzed": r.get("quality_score") is not None and not background_scored,
+        "scored_region_is_background": background_scored,
         "subject_sharpness": r.get("subject_sharpness"),
         "subject_size": r.get("subject_size"),
         "sharpness": r.get("sharpness"),
