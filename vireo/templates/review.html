@@ -859,13 +859,13 @@
 <!-- Action Bar -->
 <div class="settings-panel open" id="reviewBar">
   <div class="setting-group">
-    <select class="model-selector" id="collectionFilter" onchange="switchCollection(this.value)">
+    <select class="model-selector" id="collectionFilter" data-review-on="change:switchCollection">
       <option value="all">All collections</option>
     </select>
-    <select class="model-selector" id="modelFilter" onchange="switchModel(this.value)" style="display:none;">
+    <select class="model-selector" id="modelFilter" data-review-on="change:switchModel" style="display:none;">
       <option value="all">All models</option>
     </select>
-    <select class="model-selector" id="sortSelect" onchange="changeSort(this.value)"
+    <select class="model-selector" id="sortSelect" data-review-on="change:changeSort"
             data-view-preference="vireo.review.sort">
       <option value="confidence_desc">Relative score (highest)</option>
       <option value="confidence_asc">Relative score (lowest)</option>
@@ -881,23 +881,23 @@
         <option value="deferred">Not enough evidence / invalid subject</option>
       </select>
     </label>
-    <button type="button" class="model-selector btn-batch-accept" id="acceptAllBtn" onclick="acceptAllPending()" style="display:none;">Accept All</button>
+    <button type="button" class="model-selector btn-batch-accept" id="acceptAllBtn" data-review-on="click:acceptAllPending" style="display:none;">Accept All</button>
     <button type="button" class="model-selector" id="toggleDetectionBoxesBtn"
-            onclick="toggleReviewDetectionBoxes()"
+            data-review-on="click:toggleDetectionBoxes"
             title="Toggle bounding-box overlays on review cards"
             style="margin-left:12px;cursor:pointer;">Show Boxes</button>
     <label class="review-photo-size-control" for="thumbSizeSlider">
       Photo size:
       <input type="range" id="thumbSizeSlider" min="200" max="600" step="20" value="400"
              data-view-preference="vireo.review.thumbSize"
-             oninput="updateThumbSize(this.value)">
+             data-review-on="input:updateThumbSize">
       <span class="value" id="thumbSizeVal">400px</span>
     </label>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted,#888);margin-left:12px;">
       Min relative score:
       <input type="range" id="confFilter" min="0" max="90" step="5" value="0"
              style="width:80px;accent-color:var(--accent,#24E5CA);"
-             oninput="document.getElementById('confFilterVal').textContent=this.value+'%'; setMinConfidence(this.value/100)">
+             data-review-on="input:setMinConfidence">
       <span id="confFilterVal" style="min-width:28px;">0%</span>
     </label>
   </div>
@@ -939,39 +939,14 @@
   Select a collection above to load photos.
 </div>
 
-<script defer src="/static/review/state.js"></script>
-<script defer src="/static/review/detection-boxes.js"></script>
-<script defer src="/static/review/collections.js"></script>
-<script defer src="/static/review/loading.js"></script>
-<script defer src="/static/review/deep-links.js"></script>
-<script defer src="/static/review/controls.js"></script>
-<script defer src="/static/review/cards.js"></script>
-<script defer src="/static/review/evidence.js"></script>
-<script defer src="/static/review/grid.js"></script>
-<script defer src="/static/review/decisions.js"></script>
-<script defer src="/static/review/keyboard.js"></script>
-<script defer src="/static/review/photo-actions.js"></script>
-<script defer src="/static/review/context-menu.js"></script>
-<script defer src="/static/review/group-session.js"></script>
-<script defer src="/static/review/group-render.js"></script>
-<script defer src="/static/review/group-resolution.js"></script>
-<script defer src="/static/review/group-loupe.js"></script>
-<script defer src="/static/review/group-cards.js"></script>
-<script defer src="/static/review/group-changes.js"></script>
-<script defer src="/static/review/identity-alternatives.js"></script>
-<script defer src="/static/review/queue-state.js"></script>
-<script defer src="/static/review/queue-coverage.js"></script>
-<script defer src="/static/review/queue-focus.js"></script>
-<script defer src="/static/review/queue.js"></script>
-<script defer src="/static/review/tool-reorder.js"></script>
-<script defer src="/static/review/boot.js"></script>
+<script type="module" src="/static/review/boot.js"></script>
 
 <!-- Group Review Modal -->
 <div class="grm-overlay" id="grmOverlay">
   <div class="grm-header">
     <h3>Review Burst Group</h3>
     <span id="grmCount" style="font-size:12px;color:var(--text-dim,#888);"></span>
-    <button class="grm-close" onclick="closeGroupReview()">&times;</button>
+    <button class="grm-close" data-review-on="click:closeGroupReview">&times;</button>
   </div>
   <div class="grm-body">
     <div class="grm-strips">
@@ -989,8 +964,8 @@
       </div>
     </div>
     <div class="grm-loupe" id="grmLoupe">
-      <div class="grm-loupe-img" id="grmLoupeImg" onmousedown="grmLoupeMouseDown(event)" onmousemove="grmLoupeMove(event)" onmouseleave="grmLoupeReset()" onclick="grmLoupeToggleLock(event)" onwheel="grmLoupeZoom(event)">
-        <img id="grmLoupePhoto" src="" alt="" onload="grmLoupeImgLoaded(this)" draggable="false">
+      <div class="grm-loupe-img" id="grmLoupeImg" data-review-on="mousedown:loupeMouseDown mousemove:loupeMove mouseleave:loupeReset click:loupeToggleLock wheel:loupeZoom">
+        <img id="grmLoupePhoto" src="" alt="" data-review-on="load:loupeImageLoaded" draggable="false">
         <div class="grm-loupe-crosshair-h" id="grmCrosshairH"></div>
         <div class="grm-loupe-crosshair-v" id="grmCrosshairV"></div>
         <div class="grm-loupe-eye-layer" id="grmSelectedEyeLayer" aria-hidden="true">
@@ -998,31 +973,31 @@
         </div>
       </div>
       <div class="grm-loupe-info" id="grmLoupeInfo">Select a photo to preview. Hover to compare sharpness across all frames.</div>
-      <button type="button" class="grm-reset-offsets-btn" id="grmResetAllOffsets" onclick="grmResetAllOffsets()">Reset pan offsets</button>
-      <button type="button" class="grm-region-sharpness-btn" id="grmBoxSharpnessBtn" onclick="grmCalculateBoxSharpness()">Score box sharpness</button>
+      <button type="button" class="grm-reset-offsets-btn" id="grmResetAllOffsets" data-review-on="click:resetAllOffsets">Reset pan offsets</button>
+      <button type="button" class="grm-region-sharpness-btn" id="grmBoxSharpnessBtn" data-review-on="click:calculateBoxSharpness">Score box sharpness</button>
       <div class="grm-loupe-preds" id="grmLoupePreds"></div>
     </div>
   </div>
   <div class="grm-footer">
     <label style="font-size:12px;color:var(--text-muted,#888);">Consensus species:</label>
-    <input type="text" id="grmSpecies" oninput="grmUpdateApplyLabel()" style="background:var(--bg-input,#14374E);color:var(--text-primary,#E0F0F0);border:1px solid var(--border-secondary,#1A4560);border-radius:4px;padding:6px 10px;font-size:13px;width:200px;">
-    <button onclick="grmRemoveFromGroup()" style="background:var(--bg-tertiary,#14374E);color:var(--text-muted,#888);border:none;border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">Remove from group</button>
+    <input type="text" id="grmSpecies" data-review-on="input:updateApplyLabel" style="background:var(--bg-input,#14374E);color:var(--text-primary,#E0F0F0);border:1px solid var(--border-secondary,#1A4560);border-radius:4px;padding:6px 10px;font-size:13px;width:200px;">
+    <button data-review-on="click:removeFromGroup" style="background:var(--bg-tertiary,#14374E);color:var(--text-muted,#888);border:none;border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">Remove from group</button>
     <div class="grm-thumb-control" title="Thumbnail size">
       <label for="grmThumbSizeSlider">Thumbs</label>
-      <input type="range" id="grmThumbSizeSlider" min="100" max="320" step="20" value="180" oninput="grmSetThumbSize(this.value)">
+      <input type="range" id="grmThumbSizeSlider" min="100" max="320" step="20" value="180" data-review-on="input:setGroupThumbSize">
       <span id="grmThumbSizeVal">180px</span>
     </div>
     <div class="grm-res-control" title="Image source resolution">
       <label for="grmResSlider">Res</label>
-      <input type="range" id="grmResSlider" min="0" max="3" step="1" value="1" oninput="grmSetResolution(this.value)">
+      <input type="range" id="grmResSlider" min="0" max="3" step="1" value="1" data-review-on="input:setGroupResolution">
       <span id="grmResLabel">1920 · preview</span>
     </div>
     <div class="grm-loupe-zoom-control" title="Right preview zoom">
       <label for="grmLoupeZoomSlider">Right</label>
-      <input type="range" id="grmLoupeZoomSlider" min="100" max="500" step="25" value="100" oninput="grmSetLoupeZoom(this.value)">
+      <input type="range" id="grmLoupeZoomSlider" min="100" max="500" step="25" value="100" data-review-on="input:setLoupeZoom">
       <span id="grmLoupeZoomVal">1×</span>
     </div>
-    <button id="grmApplyBtn" onclick="grmApply()" class="btn-batch-accept" style="margin-left:auto;padding:8px 20px;border:none;border-radius:4px;font-size:13px;font-weight:600;cursor:pointer;">Apply & Close</button>
+    <button id="grmApplyBtn" data-review-on="click:applyGroup" class="btn-batch-accept" style="margin-left:auto;padding:8px 20px;border:none;border-radius:4px;font-size:13px;font-weight:600;cursor:pointer;">Apply & Close</button>
   </div>
   <div class="grm-keys-bar">
     <span class="grm-key"><kbd>↑↓</kbd> move zone</span>

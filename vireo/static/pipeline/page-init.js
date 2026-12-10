@@ -1,16 +1,20 @@
 // Page-init data, classify and dashboard-action deep links.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { adoptServerModelConfig, renderSam2Coverage, updateExtractReadiness, updateSamVariantWarning } from './extract-config.js';
+import { loadLabels } from './labels-modal.js';
+import { loadModels, updateLabelsPickerState } from './models.js';
+import { refreshPipelinePlan, updateCardStates } from './plan.js';
+import { updateReadiness } from './readiness.js';
+import { restoreProcessRun } from './slots.js';
+import { loadCollections, loadFolderScopeList, onCollectionChange, selectSourceMode } from './sources.js';
+import { updateStartButton } from './start-gate.js';
+import { state } from './state.js';
 
 // -- Page init: fetch pipeline data from API and populate the page --
-// Signals that /api/pipeline/page-init's success/failure handler has run,
-// so tests (and any other code that races the initial load) can wait
-// before touching stage-enable checkboxes. The handler assigns
-// enableEyeKeypoints.checked from cfg.eye_detect_enabled; interacting
-// with the checkbox while this is still true risks having that
-// assignment silently overwrite the interaction.
-window._pageInitPending = true;
-var _dashboardActionScopeError = '';
-function initPipelinePage() {
+// state.pageInitPending stays true until the success or failure handler below
+// has run (see state.js).
+export function initPipelinePage() {
   fetch('/api/pipeline/page-init?include=masks')
     .then(function(r) { return r.json(); })
     .then(function(/** @type {PipelinePageInit} */ data) {
@@ -43,26 +47,19 @@ function initPipelinePage() {
       if (ekCb) ekCb.checked = cfg.eye_detect_enabled === true;
 
       // Update saved config defaults from server
-      _savedModelConfig.sam2_variant = cfg.sam2_variant;
-      _savedModelConfig.dinov2_variant = cfg.dinov2_variant;
-      _savedModelConfig.proxy_longest_edge = cfg.proxy_longest_edge;
-      _savedModelConfig.eye_detect_enabled = cfg.eye_detect_enabled === true;
+      adoptServerModelConfig(cfg);
 
       updateCardStates();
-      if (typeof updateReadiness === 'function') updateReadiness();
-      if (typeof updateExtractReadiness === 'function') updateExtractReadiness();
-      if (typeof renderSam2Coverage === 'function') {
-        renderSam2Coverage(data.mask_variant_coverage || []);
-      }
-      if (typeof updateSamVariantWarning === 'function') {
-        updateSamVariantWarning(data.sam_variant_warning || null);
-      }
+      updateReadiness();
+      updateExtractReadiness();
+      renderSam2Coverage(data.mask_variant_coverage || []);
+      updateSamVariantWarning(data.sam_variant_warning || null);
     })
     .catch(function(e) {
       console.error('Failed to load pipeline page data:', e);
     })
     .finally(function() {
-      window._pageInitPending = false;
+      state.pageInitPending = false;
     });
 
   // Load collections, models, and labels in parallel
@@ -85,7 +82,7 @@ function initPipelinePage() {
   if (prefillFolders.length > 0) {
     // Paths from the deep link; loadFolderScopeList checks the matching
     // scope boxes once the workspace folder list arrives.
-    _prefillFolderPaths = prefillFolders;
+    state.prefillFolderPaths = prefillFolders;
     selectSourceMode('folders');
     updateStartButton();
   }
@@ -121,7 +118,7 @@ function applyClassifyQueryParams() {
       cb.checked = wantLabels.has(cb.value) || wantLabels.has(base || '');
     });
   }
-  if (typeof updateLabelsPickerState === 'function') updateLabelsPickerState();
+  updateLabelsPickerState();
 }
 
 // Dashboard attention cards deep-link to a deliberately narrow Process
@@ -151,7 +148,7 @@ function applyDashboardActionQueryParams() {
     var option = picker && /** @type {HTMLOptionElement | null} */ (picker.querySelector(
       'option[value="' + CSS.escape(collectionId) + '"]'));
     if (!option || option.disabled) {
-      _dashboardActionScopeError =
+      state.dashboardActionScopeError =
         'The Dashboard collection is unavailable. Return to Dashboard and choose another scope.';
     } else {
       picker.value = collectionId;

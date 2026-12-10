@@ -1,5 +1,19 @@
 // Right-click menus for review cards and Group Review cards.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { acceptPrediction, rejectPrediction } from './decisions.js';
+import { getConsensusSpecies } from './grid.js';
+import { grmMoveCandidate, grmMovePick, grmMoveReject, grmRemoveFromGroup } from './group-changes.js';
+import { _grmVisibleItems, renderGroupModal } from './group-render.js';
+import { grmState } from './group-session.js';
+import {
+  copyReviewPhotoPath, openReviewLightbox, revealReviewPhoto, setReviewFlag, setReviewRating,
+} from './photo-actions.js';
+import {
+  developPhotos, hasContextMenu, isTauri, openContextMenu, openInBrowse, openInEditorMenuItems, revealLabel,
+  setEditNavList, speciesHighlightMenuItems, speciesRepresentativeMenuItems, submitToInat,
+} from './shared.js';
+import { state } from './state.js';
 
 /* ---------- Right-click context menu ----------
  * The review grid has no multi-select — the menu always targets the single
@@ -53,18 +67,10 @@
     label: 'Open in Lightbox',
     onClick: function() { openReviewLightbox(photoId, pred.filename); },
   });
-  if (typeof window.buildSpeciesHighlightMenuItems === 'function') {
-    items = items.concat(window.buildSpeciesHighlightMenuItems([photoId], {
-      showFetchFallback: true,
-    }));
-  }
-  if (typeof window.buildSpeciesRepresentativeMenuItems === 'function') {
-    items = items.concat(window.buildSpeciesRepresentativeMenuItems([photoId], {
-      showFetchFallback: true,
-    }));
-  }
+  items = items.concat(speciesHighlightMenuItems([photoId]));
+  items = items.concat(speciesRepresentativeMenuItems([photoId]));
   items.push({
-    label: window.VIREO_REVEAL_LABEL,
+    label: revealLabel(),
     onClick: function() { revealReviewPhoto(photoId); },
   });
   items.push({
@@ -74,7 +80,7 @@
   return items;
 }
 
-function bindReviewCardContextMenu() {
+export function bindReviewCardContextMenu() {
   document.addEventListener('contextmenu', function(e) {
     if (!(e.target instanceof Element)) return;
     var card = e.target.closest(/** @type {'div'} */ ('.card[data-pred-id]'));
@@ -85,9 +91,9 @@ function bindReviewCardContextMenu() {
     if (!grid || !grid.contains(card)) return;
     e.preventDefault();
     var predId = parseInt(card.dataset.predId || '', 10);
-    var pred = predictions.find(function(p) { return p.id === predId; });
+    var pred = state.predictions.find(function(p) { return p.id === predId; });
     if (!pred) return;
-    if (typeof openContextMenu !== 'function') return;
+    if (!hasContextMenu()) return;
     openContextMenu(e, buildReviewCardContextMenu(pred));
   });
 }
@@ -131,64 +137,50 @@ function bindReviewCardContextMenu() {
     { separator: true },
     { label: 'Open in Lightbox',        onClick: function() { openReviewLightbox(photoId, filename); } },
   ]).concat(
-    typeof window.buildSpeciesHighlightMenuItems === 'function'
-      ? window.buildSpeciesHighlightMenuItems([photoId], { showFetchFallback: true })
-      : []
+    speciesHighlightMenuItems([photoId])
   ).concat(
-    typeof window.buildSpeciesRepresentativeMenuItems === 'function'
-      ? window.buildSpeciesRepresentativeMenuItems([photoId], { showFetchFallback: true })
-      : []
+    speciesRepresentativeMenuItems([photoId])
   ).concat([
-    { label: window.VIREO_REVEAL_LABEL, onClick: function() { revealReviewPhoto(photoId); } },
+    { label: revealLabel(), onClick: function() { revealReviewPhoto(photoId); } },
     { label: 'Copy Path',               onClick: function() { copyReviewPhotoPath(photoId); } },
     { separator: true },
     // Send-elsewhere actions: get the photo into another tool without losing
     // burst-review state. Browse opens in a new tab so the modal and current
     // pick/reject decisions stay intact.
     { label: 'Send to iNaturalist',
-      onClick: function() {
-        if (typeof window.submitToInat === 'function') window.submitToInat(photoId);
-      } },
+      onClick: function() { submitToInat(photoId); } },
     { label: 'Edit Photo',
       onClick: function() {
         // Hand the group's ordered photo list to the editor for Prev/Next,
         // mirroring the lightbox "Edit Photo" handoff. Use the visible
         // (non-removed) items so the editor can't navigate into frames the
         // user has already removed from the group.
-        if (window.vireoEditNav) {
-          window.vireoEditNav.setList(
-            _grmVisibleItems().map(function(it) { return it.photo_id; }), photoId);
-          window.vireoEditNav.setLastPhoto(photoId);
-        }
+        setEditNavList(_grmVisibleItems().map(function(it) { return it.photo_id; }), photoId);
         // Open in a new tab in a real browser so the modal stays alive with
         // any pending pick/reject/remove decisions — navigating in place
         // would tear it down and drop that unsaved work. Tauri has no tabs
         // and ignores window.open(_, '_blank'); navigate in place there,
         // same tradeoff as Open in Browse Mode.
         var url = '/edit/' + photoId;
-        if (typeof isTauri === 'function' && isTauri()) {
+        if (isTauri()) {
           window.location.href = url;
         } else {
           window.open(url, '_blank', 'noopener');
         }
       } },
   ]).concat(
-    typeof window.buildOpenInEditorMenuItems === 'function'
-      ? window.buildOpenInEditorMenuItems([photoId])
-      : []
+    openInEditorMenuItems([photoId])
   ).concat([
     { label: 'Develop in darktable',
-      onClick: function() {
-        if (typeof window.developPhotos === 'function') window.developPhotos([photoId]);
-      } },
+      onClick: function() { developPhotos([photoId]); } },
     { label: 'Open in Browse Mode',
-      onClick: function() { window.openInBrowse(photoId); } },
+      onClick: function() { openInBrowse(photoId); } },
     { separator: true },
     { label: 'Remove from Group',       onClick: function() { grmRemoveFromGroup(); } },
   ]);
 }
 
-function bindBurstGroupContextMenu() {
+export function bindBurstGroupContextMenu() {
   document.addEventListener('contextmenu', function(e) {
     if (!(e.target instanceof Element)) return;
     var card = e.target.closest(/** @type {'div'} */ ('.grm-card[data-photo-id]'));
@@ -211,7 +203,7 @@ function bindBurstGroupContextMenu() {
     }
     grmState.selectionAnchor = photoId;
     renderGroupModal();
-    if (typeof openContextMenu !== 'function') return;
+    if (!hasContextMenu()) return;
     openContextMenu(e, buildBurstGroupContextMenu(photoId, filename));
   });
 }

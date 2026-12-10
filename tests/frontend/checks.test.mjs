@@ -27,7 +27,7 @@ for (const file of ['browse/panel-requests.js', 'browse/panel-loaders.js', 'vire
 test('classic scripts accept shared globals but still reject correctness errors', async () => {
   const messages = await lint(
     'renderGrid(); switch (status) { case 1: break; case 1: break; }',
-    'vireo/static/review/grid.js',
+    'vireo/static/sync-panel/status.js',
   );
   assert.deepEqual(messages.map(message => message.ruleId), ['no-duplicate-case']);
 });
@@ -204,12 +204,12 @@ function countsHarness() {
   class Details { open = false; addEventListener(_type, callback) { this.toggle = callback; } }
   const details = new Details();
   const result = {};
+  // The module runs as a script: its import of safeFetch from shared.js is
+  // dropped, so the name is the context global supplied here.
   const context = {safeFetch: queue.fetch, HTMLDetailsElement: Details,
-    Vireo: {registerPageHooks() {}}, window: {addEventListener() {}},
-    document: {addEventListener() {}, getElementById: id => id === 'subjectCounts' ? details : result}};
-  for (const name of ['startPipeline', 'initPipelinePage', 'refreshPipelineUI', 'updateAdvancedPipelineOptions',
-    'bindSlotPolling']) context[name] = () => {};
-  vm.runInNewContext(readFileSync('vireo/static/pipeline/boot.js', 'utf8'), context);
+    document: {getElementById: id => id === 'subjectCounts' ? details : result}};
+  vm.runInNewContext(
+    moduleAsScript(readFileSync('vireo/static/pipeline/subject-counts.js', 'utf8')) + '\nbindSubjectCounts();', context);
   return {requests: queue.requests, result, toggle(open) { details.open = open; return details.toggle({target: details}); }};
 }
 

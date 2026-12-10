@@ -1,16 +1,25 @@
 // Subject evidence and saved uncertainty are independent of species tags and photo flags.
-var reviewEvidenceFilter = 'all';
+// ES module.
+
+import { reviewCardMembers } from './cards.js';
+import { renderAll } from './controls.js';
+import { _predictionEpochStale, loadPredictions } from './loading.js';
+import { reviewErrorMessage } from './photo-actions.js';
+import { reviewQueue } from './queue-state.js';
+import { escapeAttr, escapeHtml, safeFetch, showToast } from './shared.js';
+import { state } from './state.js';
+
 /** The action that rejects the region itself (a subject verdict), not an evidence assessment. */
 var REVIEW_REJECT_REGION = 'reject_region';
 /** @type {Set<number>} */ var reviewEvidenceSaving = new Set();
 
 /** @param {number|null|undefined} score */
-function reviewRelativeScore(score) {
+export function reviewRelativeScore(score) {
   return typeof score === 'number' && Number.isFinite(score) ? (score * 100).toFixed(2) : 'unknown';
 }
 
 /** @param {ReviewPrediction} pred */
-function reviewEvidenceDeferred(pred) {
+export function reviewEvidenceDeferred(pred) {
   return ['not_enough_evidence', 'invalid_subject'].includes(pred.evidence?.subject.decision || '');
 }
 
@@ -24,15 +33,15 @@ function reviewEvidenceDeferred(pred) {
  * @param {number} id
  */
 function reviewPredictionById(id) {
-  if (reviewPredictionIndexRows !== predictions) {
-    reviewPredictionIndex = new Map(predictions.map(function(p) { return [p.id, p]; }));
-    reviewPredictionIndexRows = predictions;
+  if (reviewPredictionIndexRows !== state.predictions) {
+    reviewPredictionIndex = new Map(state.predictions.map(function(p) { return [p.id, p]; }));
+    reviewPredictionIndexRows = state.predictions;
   }
   return reviewPredictionIndex.get(id);
 }
 
 /** @param {number} id */
-function reviewEvidenceBlocksAccept(id) {
+export function reviewEvidenceBlocksAccept(id) {
   var pred = reviewPredictionById(id);
   if (!pred) return false;
   return reviewCardMembers(pred).some(function(sibling) {
@@ -41,7 +50,7 @@ function reviewEvidenceBlocksAccept(id) {
 }
 
 /** @param {ReviewPrediction} pred */
-function reviewModelEvidenceHtml(pred) {
+export function reviewModelEvidenceHtml(pred) {
   var evidence = pred.evidence;
   if (!evidence || evidence.model_candidates.length < 2) return '';
   return '<div class="species-evidence"><strong>' +
@@ -53,7 +62,7 @@ function reviewModelEvidenceHtml(pred) {
 }
 
 /** @param {ReviewPrediction} pred */
-function reviewEvidenceHtml(pred) {
+export function reviewEvidenceHtml(pred) {
   var e = pred.evidence;
   if (!e) return '';
   var subject = e.subject;
@@ -94,10 +103,10 @@ function reviewEvidenceHtml(pred) {
 /** Reject the region behind a prediction as background: it is no longer a subject anywhere.
  * @param {number} predictionId */
 async function rejectReviewRegion(predictionId) {
-  if (_predictionsReloading) return;
-  var pred = predictions.find(function(p) { return p.id === predictionId; });
+  if (state.predictionsReloading) return;
+  var pred = state.predictions.find(function(p) { return p.id === predictionId; });
   if (!pred?.evidence || !pred.detection_id || reviewEvidenceSaving.has(pred.detection_id)) return;
-  var epoch = _loadPredictionsEpoch;
+  var epoch = state.loadPredictionsEpoch;
   var detectionId = pred.detection_id;
   reviewEvidenceSaving.add(detectionId);
   renderAll();
@@ -120,10 +129,10 @@ async function rejectReviewRegion(predictionId) {
 
 /** @param {number} predictionId @param {string} decision */
 async function saveReviewEvidence(predictionId, decision) {
-  if (_predictionsReloading) return;
-  var pred = predictions.find(function(p) { return p.id === predictionId; });
+  if (state.predictionsReloading) return;
+  var pred = state.predictions.find(function(p) { return p.id === predictionId; });
   if (!pred?.evidence || !pred.detection_id || reviewEvidenceSaving.has(pred.detection_id)) return;
-  var epoch = _loadPredictionsEpoch;
+  var epoch = state.loadPredictionsEpoch;
   var detectionId = pred.detection_id;
   reviewEvidenceSaving.add(detectionId);
   renderAll();
@@ -146,9 +155,9 @@ async function saveReviewEvidence(predictionId, decision) {
   }
 }
 
-function bindReviewEvidence() {
+export function bindReviewEvidence() {
   document.getElementById('reviewEvidenceFilter')?.addEventListener('change', function(event) {
-    reviewEvidenceFilter = /** @type {HTMLSelectElement} */ (event.target).value;
+    state.reviewEvidenceFilter = /** @type {HTMLSelectElement} */ (event.target).value;
     renderAll();
   });
   document.getElementById('grid')?.addEventListener('click', function(event) {

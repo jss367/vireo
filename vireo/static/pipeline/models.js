@@ -1,8 +1,12 @@
 // Classifier model picker and label-file selection.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { schedulePlanRefresh } from './plan.js';
+import { updateReadiness } from './readiness.js';
+import { safeFetch } from './shared.js';
 
 // -- Card 2: Classify --
-async function loadModels() {
+export async function loadModels() {
   try {
     var data = await safeFetch('/api/models', {}, { toast: false });
     var div = /** @type {HTMLElement} */ (document.getElementById('modelPicker'));
@@ -21,7 +25,7 @@ async function loadModels() {
         cb.dataset.name = m.name;
         cb.dataset.supportsLists = m.supports_label_lists ? '1' : '0';
         cb.style.cssText = 'accent-color:var(--accent);margin-right:4px;';
-        cb.onchange = function() { updateReadiness(); updateLabelsPickerState(); schedulePlanRefresh(); };
+        cb.addEventListener('change', function() { updateReadiness(); updateLabelsPickerState(); schedulePlanRefresh(); });
         if (m.id === data.active_id) cb.checked = true;
         label.appendChild(cb);
         label.appendChild(document.createTextNode(m.name + ' (' + m.model_str + ')'));
@@ -41,7 +45,7 @@ async function loadModels() {
 
 // Grey out the labels picker when no selected model uses label lists,
 // or show a "BioCLIP-only" note when selection is mixed.
-function updateLabelsPickerState() {
+export function updateLabelsPickerState() {
   var picker = /** @type {HTMLElement} */ (document.getElementById('labelsPicker'));
   var note = /** @type {HTMLElement} */ (document.getElementById('labelsPickerNote'));
   if (!picker || !note) return;
@@ -75,7 +79,7 @@ function updateLabelsPickerState() {
   }
 }
 
-function getSelectedLabelFiles() {
+export function getSelectedLabelFiles() {
   /** @type {string[]} */ var files = [];
   /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.labels-run-cb:checked')).forEach(function(cb) {
     files.push(cb.value);

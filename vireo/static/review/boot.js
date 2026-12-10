@@ -1,11 +1,102 @@
-// Page startup.
-// Classic page script; loads after every other Review page definition.
+// Page startup: the module the template loads. Registers the page hooks, binds
+// the template's data-review-on controls, then runs the page's load-time work
+// in order: the identity panel's and the boxes button's DOMContentLoaded
+// handlers, the shortcut config fetch, the bootstrap requests and filter bar,
+// the edit-history listener, and each listener.
+// ES module.
+
+import { loadCollectionFilter, switchCollection } from './collections.js';
+import { bindBurstGroupContextMenu, bindReviewCardContextMenu } from './context-menu.js';
+import { changeSort, setMinConfidence, switchModel, updateThumbSize } from './controls.js';
+import { acceptAllPending, acceptPrediction, rejectPrediction } from './decisions.js';
+import { applyReviewQueryParams } from './deep-links.js';
+import {
+  _syncReviewDetectionBoxesBtn, bindReviewDetectionBoxRenderSync, toggleReviewDetectionBoxes,
+} from './detection-boxes.js';
+import { bindReviewRenderedMarkup } from './events.js';
+import { bindReviewEvidence } from './evidence.js';
+import { bindReviewGridClicks, bindReviewGridMore } from './grid.js';
+import { grmCalculateBoxSharpness, grmResetAllOffsets } from './group-cards.js';
+import {
+  bindBurstGroupKeyboard, grmApply, grmRemoveFromGroup, grmUpdateApplyLabel,
+} from './group-changes.js';
+import {
+  grmLoupeMouseDown, grmLoupeMove, grmLoupeReset, grmLoupeToggleLock, grmLoupeZoom,
+  grmUpdateSelectedEyeCrosshair,
+} from './group-loupe.js';
+import { grmLoupeImgLoaded, grmSetLoupeZoom, grmSetResolution, grmSetThumbSize } from './group-resolution.js';
+import { closeGroupReview, grmNativeMenuSelection } from './group-session.js';
+import { bindIdentityAlternatives } from './identity-alternatives.js';
+import { bindReviewKeyboard, setReviewShortcuts } from './keyboard.js';
+import { loadPredictions, reviewLoadStatus } from './loading.js';
+import {
+  bindReviewLifeListEvents, revealReviewPhoto, reviewErrorMessage, setReviewFlag, setReviewRating,
+} from './photo-actions.js';
+import {
+  initializeReviewQueue, reviewQueue, reviewQueueSelectCollection, rqRestoreFilters,
+} from './queue-state.js';
+import { bindReviewQueue } from './queue.js';
+import {
+  VireoFilter, VireoViewPreferences, formatShortcut, publishKeyboardShortcuts, registerPageHooks, safeFetch,
+  showToast,
+} from './shared.js';
+import { state } from './state.js';
+import { bindReviewToolReorder } from './tool-reorder.js';
+
+/**
+ * The template's controls name their handlers in `data-review-on="event:name"`
+ * instead of inline on*= attributes; an unknown name throws so a typo fails
+ * loudly. A handler that reads its control's value gets the element.
+ *
+ * @type {Record<string, (event: Event, element: HTMLElement) => unknown>}
+ */
+var REVIEW_HANDLERS = {
+  switchCollection: function(_event, el) { return switchCollection(/** @type {HTMLSelectElement} */ (el).value); },
+  switchModel: function(_event, el) { switchModel(/** @type {HTMLSelectElement} */ (el).value); },
+  changeSort: function(_event, el) { changeSort(/** @type {HTMLSelectElement} */ (el).value); },
+  acceptAllPending: function() { return acceptAllPending(); },
+  toggleDetectionBoxes: function() { toggleReviewDetectionBoxes(); },
+  updateThumbSize: function(_event, el) { updateThumbSize(/** @type {HTMLInputElement} */ (el).value); },
+  setMinConfidence: function(_event, el) {
+    var value = /** @type {HTMLInputElement} */ (el).value;
+    /** @type {HTMLElement} */ (document.getElementById('confFilterVal')).textContent = value + '%';
+    setMinConfidence(Number(value) / 100);
+  },
+  closeGroupReview: function() { closeGroupReview(); },
+  loupeMouseDown: function(event) { grmLoupeMouseDown(/** @type {MouseEvent} */ (event)); },
+  loupeMove: function(event) { grmLoupeMove(/** @type {MouseEvent} */ (event)); },
+  loupeReset: function() { grmLoupeReset(); },
+  loupeToggleLock: function(event) { grmLoupeToggleLock(/** @type {MouseEvent} */ (event)); },
+  loupeZoom: function(event) { grmLoupeZoom(/** @type {WheelEvent} */ (event)); },
+  loupeImageLoaded: function() { grmLoupeImgLoaded(); },
+  resetAllOffsets: function() { grmResetAllOffsets(); },
+  calculateBoxSharpness: function() { return grmCalculateBoxSharpness(); },
+  updateApplyLabel: function() { grmUpdateApplyLabel(); },
+  removeFromGroup: function() { grmRemoveFromGroup(); },
+  setGroupThumbSize: function(_event, el) { grmSetThumbSize(/** @type {HTMLInputElement} */ (el).value); },
+  setGroupResolution: function(_event, el) { grmSetResolution(/** @type {HTMLInputElement} */ (el).value); },
+  setLoupeZoom: function(_event, el) { grmSetLoupeZoom(/** @type {HTMLInputElement} */ (el).value); },
+  applyGroup: function() { return grmApply(); },
+};
+
+function bindReviewMarkup() {
+  document.querySelectorAll('[data-review-on]').forEach(function(node) {
+    var el = /** @type {HTMLElement} */ (node);
+    (el.dataset.reviewOn || '').split(/\s+/).filter(Boolean).forEach(function(spec) {
+      var parts = spec.split(':');
+      var found = REVIEW_HANDLERS[parts[1] || ''];
+      if (!found) throw new Error('Unknown Review handler: ' + spec);
+      var handler = found;
+      el.addEventListener(parts[0] || '', function(event) { handler(event, el); });
+    });
+  });
+}
 
 // The shared navbar's native menu and the lightbox call these through
 // Vireo.pageHook (see vireo-page-hooks.js).
-Vireo.registerPageHooks({
+registerPageHooks({
   getGroupModalSelection: grmNativeMenuSelection,
-  getPredictions: function() { return predictions; },
+  getPredictions: function() { return state.predictions; },
   setReviewRating: setReviewRating,
   setReviewFlag: setReviewFlag,
   revealReviewPhoto: revealReviewPhoto,
@@ -14,19 +105,26 @@ Vireo.registerPageHooks({
   acceptAllPending: acceptAllPending,
 });
 
-// Preserve the inline script's order: the boxes button, the shortcut config,
-// the bootstrap requests and filter bar, then each listener.
+// The sort select and the photo size slider also get a view-preference
+// listener from the bootstrap below; binding here keeps the page's handler
+// ahead of it.
+bindReviewMarkup();
+
+bindIdentityAlternatives();
 document.addEventListener('DOMContentLoaded', _syncReviewDetectionBoxesBtn);
 
 (async function() {
+  /** @type {{accept:string;reject:string;skip_pending:string}} */
+  var shortcuts = {accept: 'a', reject: 'x', skip_pending: 's'};
   try {
     /** @type {{keyboard_shortcuts?:Record<string,{accept:string;reject:string;skip_pending:string}>}} */ var cfg = await safeFetch('/api/config', {}, { toast: false });
-    _shortcuts = (cfg.keyboard_shortcuts || {}).review || {accept: 'a', reject: 'x', skip_pending: 's'};
-    window._vireoShortcuts = cfg.keyboard_shortcuts || {};
+    shortcuts = (cfg.keyboard_shortcuts || {}).review || shortcuts;
+    setReviewShortcuts(shortcuts);
+    publishKeyboardShortcuts(cfg.keyboard_shortcuts || {});
     var el = /** @type {HTMLElement} */ (document.getElementById('kbdHintReview'));
-    if (el && _shortcuts) el.textContent = 'Keyboard: ' + formatShortcut(_shortcuts.accept) + ' = accept, ' + formatShortcut(_shortcuts.reject) + ' = reject prediction, ' + formatShortcut(_shortcuts.skip_pending) + ' = skip for now';
+    if (el) el.textContent = 'Keyboard: ' + formatShortcut(shortcuts.accept) + ' = accept, ' + formatShortcut(shortcuts.reject) + ' = reject prediction, ' + formatShortcut(shortcuts.skip_pending) + ' = skip for now';
   } catch(e) {
-    _shortcuts = {accept: 'a', reject: 'x', skip_pending: 's'};
+    setReviewShortcuts({accept: 'a', reject: 'x', skip_pending: 's'});
   }
 })();
 
@@ -36,7 +134,7 @@ async function initializeReviewPage() {
   // predictions do; the line covers that wait too.
   reviewLoadStatus().start('Loading photos…');
   VireoViewPreferences.restoreAll(/** @type {HTMLElement} */ (document.getElementById('reviewBar')));
-  currentSort = /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect')).value;
+  state.currentSort = /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect')).value;
   updateThumbSize(/** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value);
   applyReviewQueryParams();
   await initializeReviewQueue();
@@ -46,20 +144,20 @@ async function initializeReviewPage() {
   await VireoFilter.init({
     page: 'review',
     root: /** @type {HTMLElement} */ (document.getElementById('vireoFilterBar')),
-    scopeLabel: 'Review \u00b7 Predictions',
+    scopeLabel: 'Review · Predictions',
     onChange: loadPredictions,
     // Review keeps its collection scope outside the filter tree and passes
     // it separately as ``collection_id`` on /api/predictions. The Misses
     // handoff payload only serializes ``state.root``/``state.visual``, so
     // without exposing this scope the handoff menu would offer Misses under
     // a Review-collection view and land on workspace-wide misses matching
-    // the chip \u2014 with bulk reject/recompute enabled against photos
+    // the chip — with bulk reject/recompute enabled against photos
     // outside the source collection.
     getScope: function() {
-      if (currentCollection === 'all') {
+      if (state.currentCollection === 'all') {
         return { folder_id: null, collection_id: null };
       }
-      var collId = parseInt(currentCollection, 10);
+      var collId = parseInt(state.currentCollection, 10);
       return {
         folder_id: null,
         collection_id: isNaN(collId) ? null : collId,
@@ -69,7 +167,7 @@ async function initializeReviewPage() {
     throw new Error('Could not restore Review filters: ' + reviewErrorMessage(error, 'Reload to retry.'));
   });
   rqRestoreFilters();
-  await switchCollection(currentCollection);
+  await switchCollection(state.currentCollection);
   bindReviewQueue();
   bindReviewToolReorder();
 }
@@ -93,10 +191,12 @@ initializeReviewPage().catch(function(error) {
 document.addEventListener('vireo:edit-history-changed', function() {
   reviewQueue.current = null;
   ++reviewQueue.sequence;
-  switchCollection(currentCollection);
+  switchCollection(state.currentCollection);
 });
 
 bindReviewDetectionBoxRenderSync();
+// A card's decision buttons are heard before the grid's other click listeners.
+bindReviewRenderedMarkup();
 bindReviewGridClicks();
 bindReviewGridMore();
 bindReviewEvidence();

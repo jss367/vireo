@@ -9,6 +9,7 @@ photo has a pending prediction.
 import pytest
 
 from e2e.leaflet_stub import stub_leaflet
+from e2e.module_pages import import_page_modules
 
 
 def _wait_bar(page):
@@ -57,13 +58,14 @@ def test_review_page_uses_filter_bar(live_server, page):
     _wait_bar(page)
     assert "Review · Predictions" in page.inner_text(".vf-scope-chip")
     page.wait_for_selector(".pred-card, .grid .card, #grid > *", timeout=15000)
-    before = page.evaluate("predictions.length")
+    import_page_modules(page, "review", ["state"])
+    before = page.evaluate("pageModules.state.state.predictions.length")
     assert before == 5
 
     search = page.locator(".vf-search input")
     search.fill("robin")
     search.press("Enter")
-    page.wait_for_function("predictions.length === 2", timeout=8000)
+    page.wait_for_function("pageModules.state.state.predictions.length === 2", timeout=8000)
     chips = page.evaluate("document.querySelector('.vf-chips').textContent")
     assert "robin" in chips
 
@@ -347,8 +349,9 @@ def test_handoff_hides_misses_when_review_has_collection_scope(
     # Select the collection via Review's dropdown so ``currentCollection``
     # updates through the real switch path (the code under test).
     page.select_option("#collectionFilter", str(collection_id))
+    import_page_modules(page, "review", ["state"])
     page.wait_for_function(
-        "currentCollection === '" + str(collection_id) + "'", timeout=8000,
+        "pageModules.state.state.currentCollection === '" + str(collection_id) + "'", timeout=8000,
     )
     # A rule is required to reveal the handoff button.
     page.evaluate("VireoFilter.addRule('rating', '>=', 4)")

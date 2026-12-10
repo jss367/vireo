@@ -1,25 +1,28 @@
 // Folder preview: fetching, rendering, thumbnails, and per-file selection.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-// -- Preview panel state --
-/** @type {PipelinePreview | null} */ var _previewData = null;       // response from the preview endpoint
-/** @type {Record<string,boolean>} */ var _previewSelected = {};     // { filePath: true/false }
-var _previewLoading = false;
+import { updateSamVariantWarning } from './extract-config.js';
+import { refreshPipelineUI, schedulePlanRefresh } from './plan.js';
+import { formatBytes } from './shared.js';
+import { updateSourceSummary } from './sources.js';
+import { state } from './state.js';
+
+// -- Preview panel state (the preview response and selection are on state.js) --
 /** @type {AbortController | null} */ var _previewAbort = null;      // AbortController for in-flight request
 /** @type {(() => void) | null} */ var _thumbSchedulerCancel = null; // cancels the current thumbnail pump on re-render
 
-function fetchFolderPreview() {
+export function fetchFolderPreview() {
   if (_previewAbort) _previewAbort.abort();
 
   // Folder scope has no per-file preview: the run covers the selected
   // subtrees and the readiness panels report per-stage work honestly.
-  if (_sourceMode === 'folders') {
+  if (state.sourceMode === 'folders') {
     showPreviewPlaceholder();
     return;
   }
 
   // Collection mode: fetch from collection-preview endpoint
-  if (_sourceMode === 'collection') {
+  if (state.sourceMode === 'collection') {
     var collId = /** @type {HTMLSelectElement} */ (document.getElementById('collectionPicker')).value;
     if (!collId) {
       showPreviewPlaceholder();
@@ -39,10 +42,10 @@ function fetchFolderPreview() {
         return data;
       })
       .then(function(data) {
-        _previewData = data;
-        _previewSelected = {};
+        state.previewData = data;
+        state.previewSelected = {};
         data.files.forEach(function(f) {
-          _previewSelected[f.path] = !f.duplicate;
+          state.previewSelected[f.path] = !f.duplicate;
         });
         renderPreview();
       })
@@ -61,9 +64,9 @@ function showPreviewPlaceholder() {
   /** @type {HTMLElement} */ (document.getElementById('previewContent')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('previewLoading')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('previewError')).style.display = 'none';
-  _previewLoading = false;
-  _previewData = null;
-  _previewSelected = {};
+  state.previewLoading = false;
+  state.previewData = null;
+  state.previewSelected = {};
   if (_thumbSchedulerCancel) { _thumbSchedulerCancel(); _thumbSchedulerCancel = null; }
   updateSourceSummary();
 }
@@ -73,11 +76,11 @@ function showPreviewLoading() {
   /** @type {HTMLElement} */ (document.getElementById('previewContent')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('previewLoading')).style.display = '';
   /** @type {HTMLElement} */ (document.getElementById('previewError')).style.display = 'none';
-  _previewLoading = true;
-  _previewData = null;
-  _previewSelected = {};
-  _planFetchSeq++;
-  _pipelinePlan = null;
+  state.previewLoading = true;
+  state.previewData = null;
+  state.previewSelected = {};
+  state.planFetchSeq++;
+  state.pipelinePlan = null;
   updateSamVariantWarning(null);
   refreshPipelineUI();
   updateSourceSummary();
@@ -92,9 +95,9 @@ function showPreviewError(msg) {
   var errEl = /** @type {HTMLElement} */ (document.getElementById('previewError'));
   errEl.style.display = '';
   errEl.textContent = msg;
-  _previewLoading = false;
-  _previewData = null;
-  _previewSelected = {};
+  state.previewLoading = false;
+  state.previewData = null;
+  state.previewSelected = {};
   if (_thumbSchedulerCancel) { _thumbSchedulerCancel(); _thumbSchedulerCancel = null; }
   updateSourceSummary();
 }
@@ -104,9 +107,9 @@ function renderPreview() {
   /** @type {HTMLElement} */ (document.getElementById('previewLoading')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('previewError')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('previewContent')).style.display = '';
-  _previewLoading = false;
+  state.previewLoading = false;
 
-  const data = _previewData;
+  const data = state.previewData;
   if (!data) return;
 
   // Summary bar
@@ -142,12 +145,12 @@ function renderPreview() {
     header.className = 'preview-folder-header';
     var folderCheck = document.createElement('input');
     folderCheck.type = 'checkbox';
-    folderCheck.checked = files.some(function(f) { return _previewSelected[f.path]; });
+    folderCheck.checked = files.some(function(f) { return state.previewSelected[f.path]; });
     folderCheck.style.accentColor = 'var(--accent)';
-    folderCheck.onchange = function() {
-      files.forEach(function(f) { _previewSelected[f.path] = folderCheck.checked; });
+    folderCheck.addEventListener('change', function() {
+      files.forEach(function(f) { state.previewSelected[f.path] = folderCheck.checked; });
       renderPreview();
-    };
+    });
     header.appendChild(folderCheck);
     header.appendChild(document.createTextNode(' ' + subfolder + ' (' + files.length + ')'));
     groupEl.appendChild(header);
@@ -164,16 +167,16 @@ function renderPreview() {
       var check = document.createElement('input');
       check.type = 'checkbox';
       check.className = 'thumb-check';
-      check.checked = !!_previewSelected[f.path];
-      check.onchange = function(e) {
+      check.checked = !!state.previewSelected[f.path];
+      check.addEventListener('change', function(e) {
         e.stopPropagation();
-        _previewSelected[f.path] = check.checked;
+        state.previewSelected[f.path] = check.checked;
         updatePreviewCounts();
         // Per-file toggles change the import scope (which paths the next
         // run will touch), so refresh the plan — folder/select-all paths
         // already get a refresh via renderPreview(); this one does not.
         schedulePlanRefresh();
-      };
+      });
       thumb.appendChild(check);
 
       var img = document.createElement('img');
@@ -226,8 +229,8 @@ function setupThumbnailObserver() {
       inFlight--;
       if (!cancelled) pump();
     };
-    img.onload = done;
-    img.onerror = done;
+    img.addEventListener('load', done);
+    img.addEventListener('error', done);
     img.src = el.dataset.thumbUrl || ('/api/import/folder-preview/thumbnail?path=' + encodeURIComponent(path));
   }
 
@@ -263,11 +266,11 @@ function setupThumbnailObserver() {
 }
 
 function updatePreviewCounts() {
-  if (!_previewData) return;
+  if (!state.previewData) return;
   var selected = 0;
-  var total = _previewData.files.length;
-  _previewData.files.forEach(function(f) {
-    if (_previewSelected[f.path]) selected++;
+  var total = state.previewData.files.length;
+  state.previewData.files.forEach(function(f) {
+    if (state.previewSelected[f.path]) selected++;
   });
   var countEl = /** @type {HTMLElement} */ (document.getElementById('previewSelectedCount'));
   if (selected === total) {
@@ -281,10 +284,10 @@ function updatePreviewCounts() {
   chkAll.indeterminate = selected > 0 && selected < total;
 }
 
-function toggleSelectAll() {
+export function toggleSelectAll() {
   var checked = /** @type {HTMLInputElement} */ (document.getElementById('chkSelectAll')).checked;
-  if (_previewData) {
-    _previewData.files.forEach(function(f) { _previewSelected[f.path] = checked; });
+  if (state.previewData) {
+    state.previewData.files.forEach(function(f) { state.previewSelected[f.path] = checked; });
     renderPreview();
   }
 }

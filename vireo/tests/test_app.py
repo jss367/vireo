@@ -15833,10 +15833,10 @@ def test_review_switch_collection_does_not_silently_widen_scope(app_and_db):
     body = text[fn_start:fn_end]
     # The old silent fallback assigned allPredictions.slice() from the catch;
     # the new behavior keeps the scope empty and surfaces a toast.
-    assert "predictions = allPredictions.slice()" not in body.split("catch")[1], (
+    assert "allPredictions.slice()" not in body.split("catch")[1], (
         "Review still silently widens scope on collection load failure"
     )
-    assert "predictions = []" in body
+    assert "state.predictions = []" in body
     assert "showToast" in body
 
 
@@ -23086,26 +23086,33 @@ def test_id_conflicts_batch_unconfirmed_accept_fully_reloads(app_and_db):
 
 
 # Review's accept handlers, driven against the same burst-expanding server.
-# ``predictions`` is the filtered view and ``allPredictions`` the unfiltered
-# copy over the same objects, exactly as ``loadPredictions`` builds them; the
-# ``filtered_out`` key lets a test put a group sibling outside the current
-# filter, where only the unfiltered copy can see it.
+# ``state.predictions`` is the filtered view and ``state.allPredictions`` the
+# unfiltered copy over the same objects, exactly as ``loadPredictions`` builds
+# them; the ``filtered_out`` key lets a test put a group sibling outside the
+# current filter, where only the unfiltered copy can see it.
 _REVIEW_ACCEPT_STUB = """
-var allPredictions = __input.predictions;
 var __filteredOut = __input.filtered_out || [];
-var predictions = allPredictions.filter(function(p) {
-  return __filteredOut.indexOf(p.id) < 0;
-});
-var _predictionsReloading = false;
-var _loadPredictionsEpoch = 0;
-function _predictionEpochStale(epoch) { return epoch !== _loadPredictionsEpoch; }
 // The grid's filter state, read by the real ``getVisibleItems``.
 var __filters = __input.filters || {};
-var minConfidence = __filters.min_confidence || 0;
-var currentModel = __filters.model || 'all';
-var currentLabelsFingerprint = __filters.labels_fingerprint || '';
-var currentTab = __filters.tab || 'all';
-var currentSort = 'default';
+// state.js's ``state``, which the page's modules import.
+var state = {
+  allPredictions: __input.predictions,
+  predictions: __input.predictions.filter(function(p) {
+    return __filteredOut.indexOf(p.id) < 0;
+  }),
+  predictionsReloading: false,
+  loadPredictionsEpoch: 0,
+  minConfidence: __filters.min_confidence || 0,
+  currentModel: __filters.model || 'all',
+  currentLabelsFingerprint: __filters.labels_fingerprint || '',
+  currentTab: __filters.tab || 'all',
+  currentSort: 'default',
+  reviewEvidenceFilter: 'all',
+};
+function _predictionEpochStale(epoch) { return epoch !== state.loadPredictionsEpoch; }
+// shared.js's forwarders to the grouped-decision module.
+function decidedPredictionIds(applied) { return Vireo.predictions.decidedPredictionIds(applied); }
+function groupedDecisionTracker() { return Vireo.predictions.groupedDecisionTracker(); }
 var skippedPredictionOrder = new Map();
 var predictionSkipSequence = 0;
 var reviewQueue = {workspace: 1};
@@ -23114,7 +23121,7 @@ function renderAll() { __renders++; }
 async function loadPredictions() {}
 function __report() {
   var local = {};
-  allPredictions.forEach(function(p) { local[p.id] = p.status; });
+  state.allPredictions.forEach(function(p) { local[p.id] = p.status; });
   process.stdout.write(JSON.stringify({
     requests: __requests, serverStatus: __status, localStatus: local,
     toasts: __toasts, renders: __renders,
@@ -23123,10 +23130,22 @@ function __report() {
 """
 
 
+def _module_as_script(source):
+    """An ES module's declarations as a classic script: its ``import``
+    statements dropped (the harness declares those names) and its ``export``
+    keywords removed."""
+    source = re.sub(r"^import\s[^;]*?\sfrom\s+'[^']+';\n", "", source, flags=re.M)
+    return re.sub(
+        r"(^|\*/ )export (?=(?:async\s+)?function|const |let |var |class )",
+        r"\1", source, flags=re.M,
+    )
+
+
 def _run_review_accept(html, payload, call):
     """Run Review's real accept handlers against the stub server."""
-    # ``html`` comes from ``_page_with_scripts``: the actions run to the end
-    # of static/review/decisions.js.
+    # ``html`` comes from ``_page_with_scripts``, which inlines each of the
+    # page's modules in its own tag: the actions run to the end of
+    # static/review/decisions.js.
     start = html.find("/* ---------- Actions ---------- */")
     end = html.find("</script>", start)
     assert start != -1 and end > start, (
@@ -23135,7 +23154,7 @@ def _run_review_accept(html, payload, call):
     # From the per-render row cache through ``getVisibleItems``, which reads
     # the rows through ``reviewVisibleRows``.
     grid_start = html.find("var reviewVisibleRowsCache = null;")
-    grid_end = html.find("function renderGrid(")
+    grid_end = html.find("export function renderGrid(")
     assert grid_start != -1 and grid_end > grid_start, (
         "Review's getVisibleItems could not be located"
     )
@@ -23150,8 +23169,11 @@ def _run_review_accept(html, payload, call):
 
     source = "\n".join([
         _grouped_decision_server_stub("safeFetch"), _grouped_decision_module(),
-        _REVIEW_ACCEPT_STUB, html[cards_start:cards_end], html[evidence_start:evidence_end],
-        html[grid_start:grid_end], html[start:end],
+        _REVIEW_ACCEPT_STUB,
+        _module_as_script("\n".join([
+            html[cards_start:cards_end], html[evidence_start:evidence_end],
+            html[grid_start:grid_end], html[start:end],
+        ])),
         call + ".then(__report);",
     ])
     return _run_node(source, [_json.dumps(payload)])

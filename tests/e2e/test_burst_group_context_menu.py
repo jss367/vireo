@@ -1,6 +1,17 @@
 import pytest
 from playwright.sync_api import expect
 
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Review page's modules as ``pageModules.<file>`` and its state as
+    ``reviewState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "review", "reviewState")
+
 
 def _seed_burst_group(db, group_id="grp-test-1", model="BioCLIP-2"):
     """Promote the fixture's three hawk predictions into a single burst group.
@@ -133,7 +144,7 @@ def test_burst_right_click_force_selects_card(live_server, page):
     assert target_card is not None
     _dispatch_contextmenu(target_card)
 
-    selected = page.evaluate("grmState.selected")
+    selected = page.evaluate("pageModules.groupSession.grmState.selected")
     assert str(selected) == target_pid
 
 
@@ -151,7 +162,7 @@ def test_burst_native_open_browse_uses_selected_card(live_server, page):
     page.locator("#grmOverlay .grm-card[data-photo-id]").first.wait_for(
         state="visible", timeout=2000,
     )
-    pid = page.evaluate("String(grmState.selected)")
+    pid = page.evaluate("String(pageModules.groupSession.grmState.selected)")
     assert pid and pid != "null"
 
     page.evaluate("window.handleNativeMenuCommand('photo_open_browse')")
@@ -198,7 +209,7 @@ def test_burst_move_to_picks_updates_state(live_server, page):
     cards = page.locator("#grmOverlay .grm-card[data-photo-id]")
     # Pick a card that is NOT already the auto-selected AI-best to guarantee
     # a state change when we click 'Move to Picks'.
-    initially_selected = page.evaluate("grmState.selected")
+    initially_selected = page.evaluate("pageModules.groupSession.grmState.selected")
     target_card = None
     target_pid = None
     for i in range(cards.count()):
@@ -215,7 +226,7 @@ def test_burst_move_to_picks_updates_state(live_server, page):
     menu.locator(".vireo-ctx-item", has_text="Move to Picks").click()
 
     in_picks = page.evaluate(
-        f"Array.from(grmState.picks).includes({target_pid})"
+        f"Array.from(pageModules.groupSession.grmState.picks).includes({target_pid})"
     )
     assert in_picks is True
 
@@ -242,10 +253,10 @@ def test_burst_multi_selected_cards_drag_together(live_server, page):
     # auto-selected AI best.
     page.evaluate(
         """() => {
-          grmState.selected = null;
-          grmState.selectedIds.clear();
-          grmState.selectionAnchor = null;
-          renderGroupModal();
+          pageModules.groupSession.grmState.selected = null;
+          pageModules.groupSession.grmState.selectedIds.clear();
+          pageModules.groupSession.grmState.selectionAnchor = null;
+          pageModules.groupRender.renderGroupModal();
         }"""
     )
 
@@ -254,7 +265,7 @@ def test_burst_multi_selected_cards_drag_together(live_server, page):
     first.click()
     second.click(modifiers=["Meta"])
 
-    selected = page.evaluate("Array.from(grmState.selectedIds).map(String).sort()")
+    selected = page.evaluate("Array.from(pageModules.groupSession.grmState.selectedIds).map(String).sort()")
     assert selected == sorted([first_pid, second_pid])
 
     bbox = first.bounding_box()
@@ -268,8 +279,8 @@ def test_burst_multi_selected_cards_drag_together(live_server, page):
 
     offsets = page.evaluate(
         """([a, b]) => ({
-          a: _grmOffsets[a],
-          b: _grmOffsets[b],
+          a: pageModules.groupResolution.grmView.offsets[a],
+          b: pageModules.groupResolution.grmView.offsets[b],
         })""",
         [first_pid, second_pid],
     )
@@ -298,27 +309,27 @@ def test_burst_multi_selected_reject_shortcut_applies_to_selection(live_server, 
 
     page.evaluate(
         """() => {
-          grmState.picks.clear();
-          grmState.rejects.clear();
-          grmState.selected = null;
-          grmState.selectedIds.clear();
-          grmState.selectionAnchor = null;
-          renderGroupModal();
+          pageModules.groupSession.grmState.picks.clear();
+          pageModules.groupSession.grmState.rejects.clear();
+          pageModules.groupSession.grmState.selected = null;
+          pageModules.groupSession.grmState.selectedIds.clear();
+          pageModules.groupSession.grmState.selectionAnchor = null;
+          pageModules.groupRender.renderGroupModal();
         }"""
     )
 
     page.locator(f'#grmOverlay .grm-card[data-photo-id="{first_pid}"]').click()
     page.locator(f'#grmOverlay .grm-card[data-photo-id="{second_pid}"]').click(modifiers=["Meta"])
-    selected = page.evaluate("Array.from(grmState.selectedIds).map(String).sort()")
+    selected = page.evaluate("Array.from(pageModules.groupSession.grmState.selectedIds).map(String).sort()")
     assert selected == sorted([first_pid, second_pid])
 
     page.keyboard.press("x")
 
     state = page.evaluate(
         """() => ({
-          rejects: Array.from(grmState.rejects).map(String).sort(),
-          picks: Array.from(grmState.picks).map(String).sort(),
-          selected: Array.from(grmState.selectedIds).map(String).sort(),
+          rejects: Array.from(pageModules.groupSession.grmState.rejects).map(String).sort(),
+          picks: Array.from(pageModules.groupSession.grmState.picks).map(String).sort(),
+          selected: Array.from(pageModules.groupSession.grmState.selectedIds).map(String).sort(),
         })"""
     )
     assert state["rejects"] == sorted([first_pid, second_pid])
@@ -346,10 +357,10 @@ def test_burst_loupe_drag_offsets_selected_cards_only(live_server, page):
 
     page.evaluate(
         """() => {
-          grmState.selected = null;
-          grmState.selectedIds.clear();
-          grmState.selectionAnchor = null;
-          renderGroupModal();
+          pageModules.groupSession.grmState.selected = null;
+          pageModules.groupSession.grmState.selectedIds.clear();
+          pageModules.groupSession.grmState.selectionAnchor = null;
+          pageModules.groupRender.renderGroupModal();
         }"""
     )
 
@@ -360,7 +371,7 @@ def test_burst_loupe_drag_offsets_selected_cards_only(live_server, page):
         page.locator(f'#grmOverlay .grm-card[data-photo-id="{second_pid}"]').click(modifiers=["Meta"])
         selected_pids.append(second_pid)
         untouched_pid = third_pid
-    selected = page.evaluate("Array.from(grmState.selectedIds).map(String).sort()")
+    selected = page.evaluate("Array.from(pageModules.groupSession.grmState.selectedIds).map(String).sort()")
     assert selected == sorted(selected_pids)
 
     loupe = page.locator("#grmLoupeImg")
@@ -370,16 +381,16 @@ def test_burst_loupe_drag_offsets_selected_cards_only(live_server, page):
     y = bbox["y"] + bbox["height"] / 2
     page.mouse.move(x, y)
     page.mouse.down()
-    drag_started = page.evaluate("_grmLoupeAlignDragging ? _grmLoupeAlignDragging.targets.length : 0")
+    drag_started = page.evaluate("pageModules.groupResolution.grmView.loupeAlignDragging ? pageModules.groupResolution.grmView.loupeAlignDragging.targets.length : 0")
     assert drag_started == len(selected_pids)
     page.mouse.move(x + 28, y + 14)
     page.mouse.up()
 
     offsets = page.evaluate(
         """([selected, untouched]) => ({
-          selected: selected.map((pid) => _grmOffsets[pid]),
-          untouched: _grmOffsets[untouched],
-          locked: _grmLoupeLocked,
+          selected: selected.map((pid) => pageModules.groupResolution.grmView.offsets[pid]),
+          untouched: pageModules.groupResolution.grmView.offsets[untouched],
+          locked: pageModules.groupResolution.grmView.loupeLocked,
         })""",
         [selected_pids, untouched_pid],
     )

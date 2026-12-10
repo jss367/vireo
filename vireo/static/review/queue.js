@@ -1,6 +1,19 @@
 // Sequential inspection alongside the existing prediction and photo decision writers.
-function renderReviewQueue() {
-  if (reviewQueue.workspace === null || _predictionsReloading) return;
+// ES module.
+
+import { switchCollection } from './collections.js';
+import { renderAll } from './controls.js';
+import { _clearPredictionRepresentativeStateIfIneligible, reviewErrorMessage } from './photo-actions.js';
+import { rqActiveCoverage, rqBindCoverage, rqPrepareCoverage } from './queue-coverage.js';
+import { rqClearCrop, rqLoadCrop, rqPlaceCenter, rqRenderSubjects } from './queue-focus.js';
+import {
+  reviewQueue, rqElement, rqItem, rqPhotos, rqProgress, rqRead, rqSave, rqScopeKey, rqSession, rqWrite,
+} from './queue-state.js';
+import { safeFetch } from './shared.js';
+import { state } from './state.js';
+
+export function renderReviewQueue() {
+  if (reviewQueue.workspace === null || state.predictionsReloading) return;
   var key = rqScopeKey();
   if (key !== reviewQueue.key) {
     reviewQueue.key = key;
@@ -78,7 +91,7 @@ async function rqOpenPhoto(photo) {
       safeFetch('/api/photos/' + photo.photo_id, {}, {toast: false}),
       safeFetch('/api/photos/' + photo.photo_id + '/subjects?coverage=1', {}, {toast: false}),
     ]);
-    if (sequence !== reviewQueue.sequence || _predictionsReloading) return;
+    if (sequence !== reviewQueue.sequence || state.predictionsReloading) return;
     var detail = results[0];
     if (!detail || detail.status === 'rejected') throw new Error('Current catalog state is unavailable. Refresh before changing flags.');
     reviewQueue.current = /** @type {ReviewQueuePhoto} */ (detail.value);
@@ -91,7 +104,7 @@ async function rqOpenPhoto(photo) {
       if (data.inspection) rqPrepareCoverage(item, data.inspection.generation);
     }
     if (item.entry === undefined && item.subject === null && !item.center) item.subject = reviewQueue.subjects.find(function(s) { return s.is_primary; })?.id || null;
-    allPredictions.forEach(function(p) { if (p.photo_id === photo.photo_id) p.flag = reviewQueue.current?.flag || 'none'; });
+    state.allPredictions.forEach(function(p) { if (p.photo_id === photo.photo_id) p.flag = reviewQueue.current?.flag || 'none'; });
     rqShowFlag(); rqRenderSubjects(); rqRenderProgress(); rqSave(); rqLoadCrop();
     if (subjects?.status === 'rejected') rqElement('rqAnalysis').textContent = 'Subject data could not be loaded. Use a manual center; no analysis availability can be inferred.';
   } catch (error) {
@@ -119,7 +132,7 @@ function rqShowPendingFlag() {
 
 /** @param {number} offset */
 function rqMove(offset) {
-  if (reviewQueue.busy || _predictionsReloading) return;
+  if (reviewQueue.busy || state.predictionsReloading) return;
   var index = reviewQueue.items.findIndex(function(p) { return p.photo_id === reviewQueue.session.photoId; });
   var photo = reviewQueue.items[index + offset];
   if (photo) { reviewQueue.session.photoId = photo.photo_id; rqSave(); renderReviewQueue(); }
@@ -128,7 +141,7 @@ function rqMove(offset) {
 /** @param {string} flag */
 async function rqSetFlag(flag) {
   var photo = reviewQueue.current;
-  if (!photo || reviewQueue.busy || _predictionsReloading) return;
+  if (!photo || reviewQueue.busy || state.predictionsReloading) return;
   var sequence = reviewQueue.sequence;
   var session = reviewQueue.session, key = reviewQueue.key;
   reviewQueue.busy = true; rqRenderProgress();
@@ -142,7 +155,7 @@ async function rqSetFlag(flag) {
     if (reviewQueue.linkedPhoto?.photo_id === photo.id) reviewQueue.linkedPhoto.flag = flag;
     photo.flag = flag; photo.flag_note = null;
     var photoId = photo.id;
-    allPredictions.forEach(function(p) { if (p.photo_id === photoId) p.flag = flag; });
+    state.allPredictions.forEach(function(p) { if (p.photo_id === photoId) p.flag = flag; });
     rqItem(photo.id).inspected = true;
     rqShowFlag(); rqSave();
     if (_clearPredictionRepresentativeStateIfIneligible(photo.id, flag)) renderAll();
@@ -161,7 +174,7 @@ async function rqSetFlag(flag) {
   } finally { reviewQueue.busy = false; rqRenderProgress(); }
 }
 
-function bindReviewQueue() {
+export function bindReviewQueue() {
   rqBindCoverage();
   rqElement('rqEnabled').addEventListener('change', function(event) {
     reviewQueue.enabled = /** @type {HTMLInputElement} */ (event.target).checked;
@@ -169,7 +182,7 @@ function bindReviewQueue() {
   });
   rqElement('rqPrevious').addEventListener('click', function() { rqMove(-1); });
   rqElement('rqNext').addEventListener('click', function() { rqMove(1); });
-  rqElement('rqRefresh').addEventListener('click', function() { reviewQueue.current = null; ++reviewQueue.sequence; switchCollection(currentCollection); });
+  rqElement('rqRefresh').addEventListener('click', function() { reviewQueue.current = null; ++reviewQueue.sequence; switchCollection(state.currentCollection); });
   rqElement('rqDiscardPendingFlag').addEventListener('click', function() {
     if (reviewQueue.busy || !reviewQueue.session.photoId) return;
     delete rqItem(reviewQueue.session.photoId).pendingFlag;
