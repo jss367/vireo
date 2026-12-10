@@ -25,6 +25,11 @@ crop is the user saying which bird the picture is of. A species is a subject
 when one of its regions is that bird, or is in view and at least
 ``CO_SUBJECT_AREA_RATIO`` of its box area, so two birds side by side are
 both subjects and a similar-sized flock is a photo of every species in it.
+A region the frame's border cuts off is the exception: while the main bird
+is whole in the frame, a bird that runs off the border was not what the
+photo was framed on, so its species is only in the frame whatever its size.
+When the main bird touches the border too (a frame-filling pair), size alone
+decides.
 
 The rule only demotes on evidence. Every species stays ``SUBJECT`` when the
 photo has one species, has no localized region, has a main bird whose
@@ -64,6 +69,11 @@ OUTSIDE_CROP = "outside_crop"
 #: as long: clearly a co-subject of a two-bird frame, while a bird a third
 #: the length (a ninth of the area) is background to it.
 CO_SUBJECT_AREA_RATIO = 0.5
+
+#: A box side this close to the frame's border (as a fraction of the frame)
+#: counts as touching it. The detector clamps a box that runs off the frame
+#: to the border, so a cut-off bird's box sits at 0 or 1 within rounding.
+FRAME_EDGE_MARGIN = 0.005
 
 
 @dataclass(frozen=True)
@@ -168,6 +178,20 @@ def _area(subject):
     return (subject.get("box_w") or 0.0) * (subject.get("box_h") or 0.0)
 
 
+def _cut_off_by_frame(subject):
+    """True when the subject's box touches the border of the uncropped
+    frame, so part of the bird is probably outside the photo. A subject
+    without a box is not known to be cut off."""
+    if not _has_box(subject):
+        return False
+    return (
+        subject["box_x"] <= FRAME_EDGE_MARGIN
+        or subject["box_y"] <= FRAME_EDGE_MARGIN
+        or subject["box_x"] + subject["box_w"] >= 1.0 - FRAME_EDGE_MARGIN
+        or subject["box_y"] + subject["box_h"] >= 1.0 - FRAME_EDGE_MARGIN
+    )
+
+
 def species_presence(row, memberships, canonicalize_species=None):
     """``{species: Presence}`` for every bucket ``memberships`` puts the
     photo in.
@@ -217,6 +241,13 @@ def species_presence(row, memberships, canonicalize_species=None):
         key_of(s) not in bucket_keys and floor > 0 and _area(s) >= floor
         for s in in_view
     )
+    main_is_whole = not _cut_off_by_frame(main)
+
+    def is_co_subject(subject):
+        if main_is_whole and _cut_off_by_frame(subject):
+            return False
+        return floor > 0 and _area(subject) >= floor
+
     for name in names:
         key = species_match_key(name)
         if key in tagged and (main_key not in tagged or unnamed_co_subject):
@@ -224,7 +255,7 @@ def species_presence(row, memberships, canonicalize_species=None):
         located = [s for s in subjects if key_of(s) == key]
         shown = [s for s in located if id(s) in viewed]
         share = max((_area(s) for s in shown), default=None)
-        if any(s is main or (floor > 0 and _area(s) >= floor) for s in shown):
+        if any(s is main or is_co_subject(s) for s in shown):
             presence[name] = Presence(SUBJECT, share)
         elif geometry and located and not shown:
             presence[name] = Presence(OUTSIDE_CROP)

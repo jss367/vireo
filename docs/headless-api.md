@@ -401,6 +401,9 @@ them, 1 first). `meta` counts `highlighted`, `needs_comparison` (ties) and
 its subject. Each photo carries `species_presence` (`subject`, `in_frame` or
 `outside_crop`) and `subject_species`. A pick and quality score describe the
 photo's subject; they do not promote other species merely present in it.
+A second bird is a subject too when its region is at least half the area of
+the main bird's. A bird the frame's border cuts off is `in_frame` whatever its
+size while the main bird is whole in the frame.
 
 Highlights are ordered by comparisons, not by stored numbers or by when they
 were added. A choice made for a trip says that photo beats the other
