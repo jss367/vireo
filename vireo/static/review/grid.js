@@ -1,5 +1,20 @@
 // The prediction grid: filtering, sorting, cards, burst-group buttons, and grid clicks.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import {
+  adoptReviewCardIndex, indexVisibleReviewCards, reviewCardKey, reviewCardMemberIndex, reviewCardMembers,
+  reviewCardModelsHtml, reviewCardPhotoCount, reviewCardScopeKey,
+} from './cards.js';
+import { getSpeciesColor, reviewDetectionBoxesVisible } from './detection-boxes.js';
+import {
+  reviewEvidenceBlocksAccept, reviewEvidenceDeferred, reviewEvidenceHtml, reviewModelEvidenceHtml,
+  reviewRelativeScore,
+} from './evidence.js';
+import { openGroupReview } from './group-session.js';
+import {
+  escapeAttr, escapeHtml, openLightbox, photoHasOrientationEdit, rememberPhotoEditRecipe, thumbnailUrl,
+} from './shared.js';
+import { state } from './state.js';
 
 /* ---------- Grid Rendering ---------- */
 // Fresh comparison categories (`effective_category`) mapped to the badge the
@@ -38,7 +53,7 @@ function reviewCategoryBadge(pred) {
 }
 
 // Session-only ordering keeps skipped cards available at the end of the grid.
-/** @type {Map<number, number>} */ var skippedPredictionOrder = new Map();
+/** @type {Map<number, number>} */ export var skippedPredictionOrder = new Map();
 var predictionSkipSequence = 0;
 
 /**
@@ -50,31 +65,45 @@ var predictionSkipSequence = 0;
  */
 var reviewVisibleRowsCache = null;
 
+/** Share one filtered, sorted and indexed copy of the rows until the render ends. */
+export function openReviewVisibleRowsCache() {
+  reviewVisibleRowsCache = new Map();
+}
+
+export function closeReviewVisibleRowsCache() {
+  reviewVisibleRowsCache = null;
+}
+
+/** Move a skipped card behind the cards not yet skipped. @param {number} predId */
+export function skipReviewPrediction(predId) {
+  skippedPredictionOrder.set(predId, ++predictionSkipSequence);
+}
+
 /** @param {ReviewPrediction[]} rows @param {string} statusView */
-function filterReviewRows(rows, statusView) {
+export function filterReviewRows(rows, statusView) {
   var filtered = rows.slice();
 
-  if (reviewEvidenceFilter !== 'all') {
+  if (state.reviewEvidenceFilter !== 'all') {
     filtered = filtered.filter(function(p) {
-      if (reviewEvidenceFilter === 'deferred') return reviewEvidenceDeferred(p);
+      if (state.reviewEvidenceFilter === 'deferred') return reviewEvidenceDeferred(p);
       return Boolean(p.evidence?.reasons.length);
     });
   }
 
   // Filter by minimum relative score
-  if (minConfidence > 0) {
-    filtered = filtered.filter(function(p) { return p.confidence >= minConfidence; });
+  if (state.minConfidence > 0) {
+    filtered = filtered.filter(function(p) { return p.confidence >= state.minConfidence; });
   }
 
   // Filter by model
-  if (currentModel !== 'all') {
-    filtered = filtered.filter(function(p) { return p.model === currentModel; });
+  if (state.currentModel !== 'all') {
+    filtered = filtered.filter(function(p) { return p.model === state.currentModel; });
   }
 
   // Filter by label-set fingerprint (from dashboard inventory's Inspect link)
-  if (currentLabelsFingerprint) {
+  if (state.currentLabelsFingerprint) {
     filtered = filtered.filter(function(p) {
-      return p.labels_fingerprint === currentLabelsFingerprint;
+      return p.labels_fingerprint === state.currentLabelsFingerprint;
     });
   }
 
@@ -87,21 +116,19 @@ function filterReviewRows(rows, statusView) {
 
 /** @param {boolean} [includeAllStatuses] */
 function reviewVisibleRows(includeAllStatuses) {
-  var statusView = includeAllStatuses ? 'all' : currentTab;
+  var statusView = includeAllStatuses ? 'all' : state.currentTab;
   var cached = reviewVisibleRowsCache?.get(statusView);
   if (cached) {
     // Card lookups read the index of the latest view asked for, so a
     // status view brings back the index that was built with its rows.
-    reviewCardMemberIndex = cached.index;
-    reviewCardIndexRows = predictions;
-    reviewCardIndexScope = reviewCardScopeKey();
+    adoptReviewCardIndex(cached.index);
     return cached.rows;
   }
-  var filtered = filterReviewRows(predictions, statusView);
+  var filtered = filterReviewRows(state.predictions, statusView);
 
   // Sort
   filtered.sort(function(a, b) {
-    switch (currentSort) {
+    switch (state.currentSort) {
       case 'confidence_desc': return (b.confidence || 0) - (a.confidence || 0);
       case 'confidence_asc': return (a.confidence || 0) - (b.confidence || 0);
       case 'species': return (a.species || '').localeCompare(b.species || '');
@@ -118,14 +145,14 @@ function reviewVisibleRows(includeAllStatuses) {
 }
 
 /** @param {boolean} [includeGroupMembers] @param {boolean} [includeAllStatuses] */
-function getVisibleItems(includeGroupMembers, includeAllStatuses) {
+export function getVisibleItems(includeGroupMembers, includeAllStatuses) {
   var filtered = reviewVisibleRows(includeAllStatuses);
   if (includeGroupMembers) return filtered;
 
   // Deduplicate groups — show only the first photo per group
   /** @type {Record<string,boolean>} */ var seenGroups = {};
   const cards = filtered.filter(function(p) {
-    if (reviewEvidenceFilter !== 'all') {
+    if (state.reviewEvidenceFilter !== 'all') {
       var subject = 'detection:' + p.detection_id;
       if (seenGroups[subject]) return false;
       seenGroups[subject] = true;
@@ -151,7 +178,7 @@ var REVIEW_GRID_BATCH = 60;
 var reviewGridViewKey = '';
 /** @type {IntersectionObserver|null} */ var reviewGridMoreObserver = null;
 
-function renderGrid() {
+export function renderGrid() {
   var items = getVisibleItems();
   var grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
   var empty = /** @type {HTMLElement} */ (document.getElementById('empty'));
@@ -161,7 +188,7 @@ function renderGrid() {
   // not in the scope key) resets the batching when it replaces the list.
   // Accept and reject never bump the epoch, so a decision still preserves
   // the built cards.
-  var viewKey = JSON.stringify([reviewCardScopeKey(), currentSort, currentCollection, currentPhotoIdFilter, _loadPredictionsEpoch]);
+  var viewKey = JSON.stringify([reviewCardScopeKey(), state.currentSort, state.currentCollection, state.currentPhotoIdFilter, state.loadPredictionsEpoch]);
   var keep = viewKey === reviewGridViewKey ? reviewGridRendered : 0;
   reviewGridViewKey = viewKey;
   reviewGridItems = items;
@@ -169,7 +196,7 @@ function renderGrid() {
 
   if (items.length === 0) {
     grid.innerHTML = '';
-    if (predictions.length === 0) {
+    if (state.predictions.length === 0) {
       empty.textContent = 'No predictions to review. Run classification on the Classify page first.';
     } else {
       empty.textContent = 'No predictions in this category.';
@@ -179,7 +206,7 @@ function renderGrid() {
     return;
   }
   empty.style.display = 'none';
-  grid.style.setProperty('--card-width', thumbSize + 'px');
+  grid.style.setProperty('--card-width', state.thumbSize + 'px');
 
   grid.innerHTML = items.slice(0, reviewGridRendered).map(function(p) { return renderPredictionCard(p); }).join('');
   renderReviewGridMore();
@@ -216,7 +243,7 @@ function renderReviewGridMore() {
   }
 }
 
-function bindReviewGridMore() {
+export function bindReviewGridMore() {
   var more = /** @type {HTMLElement} */ (document.getElementById('gridMore'));
   /** @type {HTMLElement} */ (document.getElementById('gridMoreBtn')).addEventListener('click', showMoreReviewCards);
   if (typeof IntersectionObserver !== 'function') return;
@@ -231,7 +258,7 @@ function bindReviewGridMore() {
  * card is not yet built still seeds the lightbox's edit-recipe and render-key
  * caches — without them the lightbox would load the unedited rendition first
  * and then reload after the per-photo detail response. */
-function reviewGridPhotoList() {
+export function reviewGridPhotoList() {
   /** @type {Set<number>} */ var seen = new Set();
   /** @type {{id:number;filename:string;edit_recipe?:ReviewRecipe;render_key?:string}[]} */ var photoList = [];
   reviewGridItems.forEach(function(p) {
@@ -247,7 +274,7 @@ function reviewGridPhotoList() {
 }
 
 /* Delegate grid clicks for lightbox and group review (XSS-safe) */
-function bindReviewGridClicks() {
+export function bindReviewGridClicks() {
   /** @type {HTMLElement} */ (document.getElementById('grid')).addEventListener('click', function(e) {
     if (!(e.target instanceof Element)) return;
     var img = e.target.closest(/** @type {'img'} */ ('img[data-photo-id]'));
@@ -262,7 +289,7 @@ function bindReviewGridClicks() {
   });
 }
 
-/** @param {ReviewPrediction} pred */ function getConsensusSpecies(pred) {
+/** @param {ReviewPrediction} pred */ export function getConsensusSpecies(pred) {
   if (pred.consensus_species) return pred.consensus_species;
   // For grouped predictions, derive the consensus winner from the individual votes
   if (pred.individual) {
@@ -280,17 +307,10 @@ function bindReviewGridClicks() {
 }
 
 /** @param {ReviewPrediction} pred */ function renderPredictionCard(pred) {
-  if (
-    typeof window.vireoRememberPhotoEditRecipe === 'function' &&
-    Object.prototype.hasOwnProperty.call(pred, 'edit_recipe')
-  ) {
-    window.vireoRememberPhotoEditRecipe(pred.photo_id, pred.edit_recipe, {
-      skipIfLocallyWritten: true,
-    });
+  if (Object.prototype.hasOwnProperty.call(pred, 'edit_recipe')) {
+    rememberPhotoEditRecipe(pred.photo_id, pred.edit_recipe);
   }
-  var thumbUrl = window.vireoThumbnailUrl
-    ? window.vireoThumbnailUrl(pred)
-    : '/thumbnails/' + pred.photo_id + '.jpg';
+  var thumbUrl = thumbnailUrl(pred);
   var displaySpecies = getConsensusSpecies(pred);
   var confPct = reviewRelativeScore(pred.confidence);
   var confColor = 'var(--info)';
@@ -347,7 +367,7 @@ function bindReviewGridClicks() {
             '<div style="width:' + altPct + '%;height:100%;background:' + altColor + ';border-radius:3px;"></div>' +
           '</div>' +
           '<span style="flex:0 0 35px;font-size:11px;color:var(--text-secondary);text-align:right;">' + altPct + '% relative</span>' +
-          '<button onclick="acceptAlternative(' + alt.id + ',' + pred.id + ')" ' +
+          '<button data-review-alternative="' + alt.id + '" data-review-parent="' + pred.id + '" ' +
             'style="flex:0 0 auto;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-primary);border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;">Accept</button>' +
         '</div>';
     });
@@ -360,10 +380,7 @@ function bindReviewGridClicks() {
 
   // Build image with optional bounding box overlay
   var box = reviewPredictionBox(pred); var hasBox = box !== null;
-  var hideDetectionOverlay = (
-    typeof window.vireoPhotoHasOrientationEdit === 'function' &&
-    window.vireoPhotoHasOrientationEdit(pred.photo_id)
-  );
+  var hideDetectionOverlay = photoHasOrientationEdit(pred.photo_id);
   var imgStyle = hasBox ? 'cursor:pointer;object-fit:contain;' : 'cursor:pointer;';
   var imgTag = '<img src="' + thumbUrl + '" loading="lazy" alt="' + escapeAttr(pred.filename || '') +
     '" style="' + imgStyle + '" data-photo-id="' + pred.photo_id + '" data-filename="' + escapeAttr(pred.filename || '') + '">';
@@ -457,8 +474,8 @@ function reviewPredictionActions(pred, displaySpecies) {
       : 'Tag as "' + species + '"';
     actionsHtml =
       '<div class="card-actions">' +
-        '<button class="btn-accept" onclick="acceptPrediction(' + pred.id + ')">' + acceptLabel + '</button>' +
-        '<button class="btn-skip" onclick="rejectPrediction(' + pred.id + ')">Not ' + species + '</button>' +
+        '<button class="btn-accept" data-review-accept="' + pred.id + '">' + acceptLabel + '</button>' +
+        '<button class="btn-skip" data-review-reject="' + pred.id + '">Not ' + species + '</button>' +
       '</div>';
   }
 

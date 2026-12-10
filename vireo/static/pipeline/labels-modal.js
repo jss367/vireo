@@ -1,5 +1,10 @@
 // The species-label download modal: place search, filters, and fetch.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { getSelectedLabelFiles, updateLabelsPickerState } from './models.js';
+import { schedulePlanRefresh } from './plan.js';
+import { updateReadiness } from './readiness.js';
+import { safeEventSource, safeFetch, showToast } from './shared.js';
 
 /** @type {number | null} */ var pipelineSelectedPlaceId = null;
 var pipelineSelectedPlaceName = '';
@@ -8,7 +13,7 @@ var pipelineLabelsSearchRequestId = 0;
 var pipelineLabelsFormLoaded = false;
 /** @type {((event: KeyboardEvent) => void) | null} */ var pipelineLabelsEscHandler = null;
 
-function openPipelineLabelsModal() {
+export function openPipelineLabelsModal() {
   var modal = /** @type {HTMLElement} */ (document.getElementById('pipelineLabelsModal'));
   if (!modal) return;
   modal.classList.add('open');
@@ -28,7 +33,7 @@ function openPipelineLabelsModal() {
   }, 0);
 }
 
-function closePipelineLabelsModal() {
+export function closePipelineLabelsModal() {
   var modal = /** @type {HTMLElement} */ (document.getElementById('pipelineLabelsModal'));
   if (modal) modal.classList.remove('open');
   if (pipelineLabelsEscHandler) {
@@ -105,7 +110,7 @@ async function loadPipelineObservationFilters() {
   }
 }
 
-function searchPipelinePlacesDebounced() {
+export function searchPipelinePlacesDebounced() {
   if (pipelineSelectedPlaceId) {
     pipelineSelectedPlaceId = null;
     pipelineSelectedPlaceName = '';
@@ -215,7 +220,7 @@ async function startPipelineLabelEmbeddingPrecompute(precompute) {
   }
 }
 
-async function fetchPipelineLabels() {
+export async function fetchPipelineLabels() {
   if (!pipelineSelectedPlaceId) return;
   /** @type {string[]} */ var groups = [];
   /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.pipeline-taxon-cb:checked')).forEach(function(cb) {
@@ -319,7 +324,7 @@ async function fetchPipelineLabels() {
 }
 
 /** @param {{selectFiles?: string[]}} [options] */
-async function loadLabels(options) {
+export async function loadLabels(options) {
   try {
     options = options || {};
     var data = await safeFetch('/api/labels', {}, { toast: false });
@@ -345,7 +350,7 @@ async function loadLabels(options) {
         cb.className = 'labels-run-cb';
         cb.value = l.labels_file;
         cb.checked = isActive;
-        cb.onchange = function() { updateReadiness(); schedulePlanRefresh(); };
+        cb.addEventListener('change', function() { updateReadiness(); schedulePlanRefresh(); });
         cb.style.cssText = 'accent-color:var(--accent);';
         label.appendChild(cb);
         var usable = (l.usable_count !== undefined && l.usable_count !== null)

@@ -2,19 +2,20 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
+import {moduleAsScript} from './module-source.mjs';
 
 function harness() {
   const ctx = vm.createContext({window: {}, Set, Map, Number, JSON, console,
-    predictions: [], allPredictions: [], currentModel: 'all', currentTab: 'all',
-    currentSort: 'filename', minConfidence: 0, currentLabelsFingerprint: null,
-    _predictionsReloading: false, _loadPredictionsEpoch: 1,
-    _predictionEpochStale: epoch => epoch !== ctx._loadPredictionsEpoch,
+    state: {predictions: [], allPredictions: [], currentModel: 'all', currentTab: 'all',
+      currentSort: 'filename', minConfidence: 0, currentLabelsFingerprint: null,
+      reviewEvidenceFilter: 'all', predictionsReloading: false, loadPredictionsEpoch: 1},
+    _predictionEpochStale: epoch => epoch !== ctx.state.loadPredictionsEpoch,
     renderAll() {}, reviewQueue: {workspace: 2},
     reviewErrorMessage: (error, fallback) => error?.message || fallback,
     showToast() {},
   });
   for (const file of ['cards', 'evidence', 'grid', 'decisions']) {
-    vm.runInContext(readFileSync(`vireo/static/review/${file}.js`, 'utf8'), ctx);
+    vm.runInContext(moduleAsScript(readFileSync(`vireo/static/review/${file}.js`, 'utf8')), ctx);
   }
   return ctx;
 }
@@ -33,17 +34,17 @@ test('relative score preserves the reported plover value instead of displaying 1
 
 test('questionable queue keeps separate animals, merges models on one region, and retains burst members', () => {
   const ctx = harness();
-  ctx.predictions = [prediction(1, 10), prediction(2, 10), prediction(3, 11)];
-  ctx.reviewEvidenceFilter = 'questionable';
+  ctx.state.predictions = [prediction(1, 10), prediction(2, 10), prediction(3, 11)];
+  ctx.state.reviewEvidenceFilter = 'questionable';
   assert.deepEqual(Array.from(ctx.getVisibleItems(), p => p.id), [1, 3]);
   assert.deepEqual(Array.from(ctx.getVisibleItems(true), p => p.id), [1, 2, 3]);
-  ctx.predictions[0].evidence.reasons = [];
+  ctx.state.predictions[0].evidence.reasons = [];
   assert.deepEqual(Array.from(ctx.getVisibleItems(), p => p.id), [2, 3]);
 });
 
 test('deferred subjects and every affected burst are excluded from Accept All and direct accepts', async () => {
   const ctx = harness();
-  ctx.predictions = [prediction(1, 10, 'not_enough_evidence', 'burst'),
+  ctx.state.predictions = [prediction(1, 10, 'not_enough_evidence', 'burst'),
     prediction(2, 11, 'unreviewed', 'burst'), prediction(3, 12), prediction(4, 13, 'invalid_subject')];
   assert.deepEqual(Array.from(ctx.visiblePendingCards(), p => p.id), [3]);
   let sent = 0;
@@ -52,17 +53,17 @@ test('deferred subjects and every affected burst are excluded from Accept All an
   await ctx.acceptPrediction(2);
   await ctx.acceptAlternative(15, 1);
   assert.equal(sent, 0);
-  ctx.reviewEvidenceFilter = 'deferred';
+  ctx.state.reviewEvidenceFilter = 'deferred';
   assert.deepEqual(Array.from(ctx.getVisibleItems(), p => p.id), [1, 4]);
 });
 
 test('saving uncertainty carries observed workspace and revision, double clicks send once', async () => {
   const ctx = harness();
-  ctx.predictions = [prediction(1, 10)];
+  ctx.state.predictions = [prediction(1, 10)];
   let done, sent, reloaded = 0, lastRenderedSaving = false;
   ctx.renderAll = () => {lastRenderedSaving = ctx.reviewEvidenceSaving.has(10);};
   ctx.safeFetch = async (url, options) => {sent = {url, body: JSON.parse(options.body)};return new Promise(resolve => {done = resolve;});};
-  ctx.loadPredictions = async () => {reloaded++;ctx._loadPredictionsEpoch++;};
+  ctx.loadPredictions = async () => {reloaded++;ctx.state.loadPredictionsEpoch++;};
   const pending = ctx.saveReviewEvidence(1, 'not_enough_evidence');
   assert.deepEqual(Array.from(ctx.visiblePendingCards(), p => p.id), []);
   await ctx.saveReviewEvidence(1, 'invalid_subject');
@@ -76,12 +77,12 @@ test('saving uncertainty carries observed workspace and revision, double clicks 
 
 test('a stale save response cannot overwrite the newly loaded scope', async () => {
   const ctx = harness();
-  ctx.predictions = [prediction(1, 10)];
+  ctx.state.predictions = [prediction(1, 10)];
   let done, reloaded = 0;
   ctx.safeFetch = async () => new Promise(resolve => {done = resolve;});
   ctx.loadPredictions = async () => {reloaded++;};
   const pending = ctx.saveReviewEvidence(1, 'not_enough_evidence');
-  ctx._loadPredictionsEpoch++;
+  ctx.state.loadPredictionsEpoch++;
   done({ok:true,decision:'not_enough_evidence',revision:1});
   await pending;
   assert.equal(reloaded, 0);
@@ -89,10 +90,10 @@ test('a stale save response cannot overwrite the newly loaded scope', async () =
 
 test('rejecting a region posts the verdict, reloads the queue once, and blocks a double click', async () => {
   const ctx = harness();
-  ctx.predictions = [prediction(1, 10)];
+  ctx.state.predictions = [prediction(1, 10)];
   let done, sent = [], reloaded = 0, toasts = [];
   ctx.safeFetch = async (url, options) => {sent.push({url, body: JSON.parse(options.body)});return new Promise(resolve => {done = resolve;});};
-  ctx.loadPredictions = async () => {reloaded++;ctx._loadPredictionsEpoch++;};
+  ctx.loadPredictions = async () => {reloaded++;ctx.state.loadPredictionsEpoch++;};
   ctx.showToast = (message, kind) => {toasts.push([message, kind]);};
   const pending = ctx.rejectReviewRegion(1);
   assert.equal(ctx.reviewEvidenceSaving.has(10), true);
@@ -119,7 +120,7 @@ test('rejecting a region posts the verdict, reloads the queue once, and blocks a
 
 test('a rejection the server did not confirm is reported and keeps the queue', async () => {
   const ctx = harness();
-  ctx.predictions = [prediction(1, 10)];
+  ctx.state.predictions = [prediction(1, 10)];
   let reloaded = 0, toasts = [];
   ctx.safeFetch = async () => ({ok: false});
   ctx.loadPredictions = async () => {reloaded++;};

@@ -188,11 +188,36 @@
       "_vireoShortcuts"
     ]
   },
+  "pipeline": {
+    "route": "/pipeline",
+    "template": "pipeline.html",
+    "pageHooks": [
+      "startPipeline"
+    ],
+    "sharedWrites": []
+  },
   "shortcuts": {
     "route": "/shortcuts",
     "template": "shortcuts.html",
     "pageHooks": [],
     "sharedWrites": []
+  },
+  "review": {
+    "route": "/review",
+    "template": "review.html",
+    "pageHooks": [
+      "acceptAllPending",
+      "acceptPrediction",
+      "getGroupModalSelection",
+      "getPredictions",
+      "rejectPrediction",
+      "revealReviewPhoto",
+      "setReviewFlag",
+      "setReviewRating"
+    ],
+    "sharedWrites": [
+      "_vireoShortcuts"
+    ]
   },
   "storage": {
     "route": "/storage",

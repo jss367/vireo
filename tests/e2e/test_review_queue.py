@@ -3,12 +3,23 @@ import json
 import threading
 from pathlib import Path
 
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 from testing.waits import synchronization_timeout
 
+from e2e.module_pages import install_page_module_exposure
 from vireo.tests.wait import wait_for_job_via_runner
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Review page's modules as ``pageModules.<file>`` and its state as
+    ``reviewState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "review", "reviewState")
 
 
 def seed_queue(live_server, tmp_path):
@@ -59,7 +70,8 @@ def test_review_queue_resumes_scope_position_subject_manual_center_and_unresolve
     page.locator('#sortSelect').select_option('confidence_desc')
     page.locator('#confFilter').evaluate("el => { el.value = '50'; el.dispatchEvent(new Event('input', {bubbles:true})); }")
     page.locator('.vf-search input').fill('queue')
-    page.wait_for_function('VireoFilter.hasFilters() && !_predictionsReloading && reviewQueue.current !== null')
+    page.wait_for_function('VireoFilter.hasFilters() && !reviewState.predictionsReloading'
+                           ' && pageModules.queueState.reviewQueue.current !== null')
     page.wait_for_function("""async () => {
       const ws = await (await fetch('/api/workspaces/active')).json();
       const saved = typeof ws.ui_state === 'string' ? JSON.parse(ws.ui_state) : ws.ui_state;
@@ -83,21 +95,21 @@ def test_review_queue_resumes_scope_position_subject_manual_center_and_unresolve
     page.locator('#rqFull').click(position={'x': bounds['width'] * .76, 'y': bounds['height'] * .26})
     expect(page.locator('#rqAnalysis')).to_contain_text('Using the saved manual center')
     expect(page.locator('#rqCrop')).to_be_visible()
-    center = page.evaluate('rqItem(reviewQueue.current.id).center')
+    center = page.evaluate('pageModules.queueState.rqItem(pageModules.queueState.reviewQueue.current.id).center')
     assert abs(center[0] - .76) < .01 and abs(center[1] - .26) < .01
     page.reload()
     expect(page.locator('#rqEnabled')).to_be_checked()
     expect(page.locator('#collectionFilter')).to_have_value(str(collection))
     expect(page.locator('#sortSelect')).to_have_value('confidence_desc')
     expect(page.locator('#confFilter')).to_have_value('50')
-    page.wait_for_function('reviewQueue.current?.id === ' + str(pids[1]))
+    page.wait_for_function('pageModules.queueState.reviewQueue.current?.id === ' + str(pids[1]))
     assert page.evaluate('VireoFilter.hasFilters()')
     expect(page.locator('#rqFilename')).to_have_text('queue-1.jpg')
     expect(page.locator('#rqSubject')).to_have_value(str(subjects[1][1]))
     expect(page.locator('#rqUnresolved')).to_be_checked()
     expect(page.locator('#rqProgress')).to_contain_text('inspected here: 1')
     expect(page.locator('#rqProgress')).to_contain_text('needs follow-up here: 1')
-    assert page.evaluate('rqItem(reviewQueue.current.id).center') == center
+    assert page.evaluate('pageModules.queueState.rqItem(pageModules.queueState.reviewQueue.current.id).center') == center
     assert [live_server['db'].photos.get(pid)['flag'] for pid in pids] == ['flagged', 'rejected']
     assert all(live_server['db'].subjects.choice(pid) is None for pid in pids)
     screenshot = Path(__file__).resolve().parents[2] / '.context' / 'review-queue.png'

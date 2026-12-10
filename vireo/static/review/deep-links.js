@@ -1,18 +1,23 @@
 // URL deep links (?model=, ?labels_fingerprint=, ?photo_id=) and their filter pills.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function applyReviewQueryParams() {
+import { renderAll } from './controls.js';
+import { loadPredictions } from './loading.js';
+import { escapeHtml } from './shared.js';
+import { state } from './state.js';
+
+export function applyReviewQueryParams() {
   var qs = new URLSearchParams(window.location.search);
   var qsModel = qs.get('model');
   var qsFp = qs.get('labels_fingerprint');
-  if (qsModel) currentModel = qsModel;
-  if (qsFp) currentLabelsFingerprint = qsFp;
+  if (qsModel) state.currentModel = qsModel;
+  if (qsFp) state.currentLabelsFingerprint = qsFp;
   // Browse's prediction panel sends ambiguous predictions here rather than
   // offering a bare Accept it can't honour. Landing on the full workspace
   // queue would make the user hunt for the photo they just clicked, so the
   // deep link narrows Review to it.
   var qsPhoto = parseInt(qs.get('photo_id') || '', 10);
-  if (!isNaN(qsPhoto)) currentPhotoIdFilter = qsPhoto;
+  if (!isNaN(qsPhoto)) state.currentPhotoIdFilter = qsPhoto;
 }
 
 // Filter pills go in #reviewFilterPills, the row under the action bar. Pills
@@ -26,22 +31,22 @@ function applyReviewQueryParams() {
   (row || document.body).appendChild(pill);
 }
 
-function renderFingerprintFilterPill() {
+export function renderFingerprintFilterPill() {
   var existing = /** @type {HTMLElement} */ (document.getElementById('fpFilterPill'));
   if (existing) existing.remove();
-  if (!currentLabelsFingerprint) return;
+  if (!state.currentLabelsFingerprint) return;
   var pill = document.createElement('div');
   pill.id = 'fpFilterPill';
   pill.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:3px 10px;' +
     'border-radius:12px;background:color-mix(in srgb,var(--accent) 15%,transparent);' +
     'color:var(--accent);font-size:12px;margin:6px 0;';
   pill.innerHTML = 'Filtered to fingerprint <code>' +
-    escapeHtml(currentLabelsFingerprint.substring(0, 12)) +
+    escapeHtml(state.currentLabelsFingerprint.substring(0, 12)) +
     '</code> <a href="#" id="fpFilterClear" style="color:inherit;text-decoration:none;">×</a>';
   insertFilterPill(pill);
   /** @type {HTMLElement} */ (document.getElementById('fpFilterClear')).addEventListener('click', function(e) {
     e.preventDefault();
-    currentLabelsFingerprint = null;
+    state.currentLabelsFingerprint = null;
     var url = new URL(window.location.href);
     url.searchParams.delete('labels_fingerprint');
     window.history.replaceState({}, '', url.toString());
@@ -50,10 +55,10 @@ function renderFingerprintFilterPill() {
   });
 }
 
-function renderPhotoFilterPill() {
+export function renderPhotoFilterPill() {
   var existing = /** @type {HTMLElement} */ (document.getElementById('photoFilterPill'));
   if (existing) existing.remove();
-  if (currentPhotoIdFilter == null) return;
+  if (state.currentPhotoIdFilter == null) return;
   // Without this pill a one-photo queue reads as "Review is empty" — the
   // narrowing came from a deep link the user may not have noticed making.
   var pill = document.createElement('div');
@@ -67,7 +72,7 @@ function renderPhotoFilterPill() {
   insertFilterPill(pill);
   /** @type {HTMLElement} */ (document.getElementById('photoFilterClear')).addEventListener('click', function(e) {
     e.preventDefault();
-    currentPhotoIdFilter = null;
+    state.currentPhotoIdFilter = null;
     var url = new URL(window.location.href);
     url.searchParams.delete('photo_id');
     window.history.replaceState({}, '', url.toString());

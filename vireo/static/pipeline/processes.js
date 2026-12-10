@@ -1,5 +1,9 @@
 // Saved processes: loading, applying, editing, and the create/rename/delete dialog.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { refreshPipelineUI, schedulePlanRefresh } from './plan.js';
+import { onStageToggle, updateStartButton } from './start-gate.js';
+import { state } from './state.js';
 
 // ---- Saved processes (the process page IS the editor) --------------------
 // A saved process is a named snapshot of the stage toggles below. The picker
@@ -8,7 +12,6 @@
 /** @type {Record<string,PipelineProcess>} */ var _processesById = {};        // id -> process dict (from /api/processes)
 /** @type {string | null} */ var _selectedProcessId = null;  // currently-loaded process, or null (Custom)
 var _processDirty = false;      // toggles diverge from the loaded process
-var _applyingProcess = false;   // guard: programmatic toggle changes
 /** @type {string | null} */ var _processDialogMode = null;  // "create", "rename", or "delete"
 /** @type {string | null} */ var _processDialogTargetId = null;
 var _processDialogBusy = false;
@@ -16,7 +19,7 @@ var _processDialogBusy = false;
 /** @type {((event: KeyboardEvent) => void) | null} */ var _processDialogEscHandler = null;
 
 /** @param {string | null} [selectId] */
-async function loadSavedProcesses(selectId) {
+export async function loadSavedProcesses(selectId) {
   var sel = /** @type {HTMLSelectElement} */ (document.getElementById('strategySelect'));
   if (!sel) return;
   try {
@@ -60,7 +63,7 @@ function currentProcessFields() {
 
 /** @param {PipelineProcess} proc */
 function applyProcessToToggles(proc) {
-  _applyingProcess = true;
+  state.applyingProcess = true;
   try {
     /** @type {HTMLInputElement} */ (document.getElementById('enableClassify')).checked = !proc.skip_classify;
     /** @type {HTMLInputElement} */ (document.getElementById('enableExtract')).checked = !proc.skip_extract_masks;
@@ -77,7 +80,7 @@ function applyProcessToToggles(proc) {
       var ek = /** @type {HTMLInputElement} */ (document.getElementById('enableEyeKeypoints')); ek.checked = true; ek.disabled = false;
     }
   } finally {
-    _applyingProcess = false;
+    state.applyingProcess = false;
   }
   updateDerivedProcessControls();
   updateStartButton();
@@ -85,7 +88,7 @@ function applyProcessToToggles(proc) {
   schedulePlanRefresh();
 }
 
-function onProcessSelect() {
+export function onProcessSelect() {
   var sel = /** @type {HTMLSelectElement} */ (document.getElementById('strategySelect'));
   if (!sel) return;
   if (sel.value === '__custom__') {
@@ -108,15 +111,15 @@ function onProcessSelect() {
 }
 
 // Called by the two post-processing toggles (Find misses / Species review).
-function onPostOptToggle() {
+export function onPostOptToggle() {
   updateDerivedProcessControls();
-  if (!_applyingProcess) markProcessModified();
+  if (!state.applyingProcess) markProcessModified();
   updateStartButton();
   refreshPipelineUI();
   schedulePlanRefresh();
 }
 
-function markProcessModified() {
+export function markProcessModified() {
   _processDirty = true;
   updateProcessEditorUI();
 }
@@ -139,7 +142,7 @@ function updateProcessEditorUI() {
 
 // Keep Find misses / Species review honest about when they actually apply,
 // mirroring the server-side stage gates.
-function updateDerivedProcessControls() {
+export function updateDerivedProcessControls() {
   var classifyOn = /** @type {HTMLInputElement} */ (document.getElementById('enableClassify')).checked;
   var groupOn = /** @type {HTMLInputElement} */ (document.getElementById('enableGroup')).checked;
   // Find misses only runs when both Classify and Group ran.
@@ -176,7 +179,7 @@ async function _postProcessJSON(url, method, body) {
   return resp.status === 204 ? null : resp.json();
 }
 
-async function saveProcess() {
+export async function saveProcess() {
   if (_selectedProcessId == null) return;
   try {
     var updated = await _postProcessJSON(
@@ -276,7 +279,7 @@ function openProcessDialog(mode) {
   }, 0);
 }
 
-function closeProcessDialog() {
+export function closeProcessDialog() {
   if (_processDialogBusy) return;
   var modal = /** @type {HTMLElement} */ (document.getElementById('processEditorModal'));
   if (modal) modal.classList.remove('open');
@@ -292,7 +295,7 @@ function closeProcessDialog() {
 }
 
 /** @param {Event} event */
-async function submitProcessDialog(event) {
+export async function submitProcessDialog(event) {
   event.preventDefault();
   if (_processDialogBusy || !_processDialogMode) return;
   var mode = _processDialogMode;
@@ -339,20 +342,20 @@ async function submitProcessDialog(event) {
   }
 }
 
-function saveProcessAsNew() {
+export function saveProcessAsNew() {
   openProcessDialog('create');
 }
 
-function renameProcess() {
+export function renameProcess() {
   openProcessDialog('rename');
 }
 
-function deleteProcess() {
+export function deleteProcess() {
   openProcessDialog('delete');
 }
 
 // Saved processes have no advanced tier, so there's nothing to hide/show.
 // Kept for the advancedmodechange/devmodechange listeners it's wired to.
-function updateAdvancedPipelineOptions() {
+export function updateAdvancedPipelineOptions() {
   updateDerivedProcessControls();
 }

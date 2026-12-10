@@ -1,48 +1,36 @@
-// Card toggles, pipeline state, the run plan, status pills, and card states.
-// Classic page script; load boot.js after all definitions.
+// Card toggles, the run plan, status pills, and card states.
+// ES module.
+
+import { updateSamVariantWarning } from './extract-config.js';
+import { escapeHtml, safeFetch } from './shared.js';
+import { hasPipelineSource, selectedFolderIds } from './sources.js';
+import { updateStartButton } from './start-gate.js';
+import { state } from './state.js';
 
 // -- Shared --
 
 /** @param {string} name */
-function toggleCard(name) {
+export function toggleCard(name) {
   var card = /** @type {HTMLElement} */ (document.getElementById('card-' + name));
   if (card) card.classList.toggle('expanded');
 }
-
-// Mutable pipeline state — updated after each job completes
-var _pipelineState = {
-};
 
 // --- Pipeline plan & status pills ---
 //
 // Stages 3-8 each show an explicit text pill (Will run / Will skip / Already
 // done / Running / Done / Failed) instead of relying on the colored circle.
-// `_runningStages` and `_stageOutcomes` are live overrides: while a
+// `state.runningStages` and `state.stageOutcomes` are live overrides: while a
 // pipeline is running, they take precedence over plan-derived state.
 //
-// `_runningStages` is per-stage (not a single global) because the pipeline
-// allows concurrent stages — e.g. scan runs alongside thumbnails/previews —
-// and a single global would let one stage's status update clobber another's
-// "Running…" pill on the next refresh.
-/** @type {Record<string,boolean>} */ var _runningStages = {};  // suffix -> true while that stage is running
-/** @type {Record<string,string>} */ var _stageOutcomes = {};  // suffix -> 'done' | 'failed' | 'cancelled' | 'skipped' | 'will-skip' | 'done-prior'
-
-// Plan response from POST /api/pipeline/plan, keyed by stage suffix:
-//   { Classify: { state, summary, detail }, Extract: ..., ... }
-// Truth source for the user-visible pill state and per-stage summary text
-// when no run is active. Computed against current UI selections so the
-// page never tells the user a stage is done when, given new models or
-// labels, the next run actually has work to do (CORE_PHILOSOPHY: "No
-// black boxes" — pills must answer the question users read them as).
-/** @type {PipelinePlan | null} */ var _pipelinePlan = null;
-var _planFetchSeq = 0;
-/** @type {ReturnType<typeof setTimeout> | null} */ var _planDebounceTimer = null;
-// True while a /api/pipeline/plan refresh is queued (debounce timer set) or
-// the latest fetch is in-flight. Used by updateStartButton() so a fast click
-// during the debounce window — when _pipelinePlan is null or stale relative
-// to the user's most recent selection — can't enable Start and let the
-// missing-labels classify run slip through the blocked gate.
-var _planRefreshPending = false;
+// `state.pipelinePlan` is the plan response from POST /api/pipeline/plan. It
+// is computed against current UI selections so the page never tells the user
+// a stage is done when, given new models or labels, the next run actually has
+// work to do (CORE_PHILOSOPHY: "No black boxes" — pills must answer the
+// question users read them as). `state.planRefreshPending` is true while a
+// refresh is queued (debounce timer set) or the latest fetch is in flight, so
+// updateStartButton() cannot enable Start on a null or stale plan and let the
+// missing-labels classify run slip through the blocked gate. state.js
+// describes each field.
 
 /** @type {PipelineStage[]} */ var _STAGES = [
   { suffix: 'Scan',         label: 'Scan & Index',           enable: null },
@@ -64,24 +52,12 @@ var _STAGE_ENABLE_BY_SUFFIX = (function() {
 // backend `skipped` due to a user toggle ("Will skip") from
 // `skipped` due to prior outputs already existing ("Already done").
 /** @param {string} cardSuffix */
-function _isUserDisabledStage(cardSuffix) {
+export function _isUserDisabledStage(cardSuffix) {
   var enableId = _STAGE_ENABLE_BY_SUFFIX[cardSuffix];
   if (!enableId) return false;
   var cb = /** @type {HTMLInputElement} */ (document.getElementById(enableId));
   return !!(cb && !cb.checked);
 }
-
-/** @type {Record<string,string>} */ var _PILL_LABELS = {
-  'running':    'Running…',
-  'done':       'Done',
-  'failed':     'Failed',
-  'cancelled':  'Cancelled',
-  'skipped':    'Skipped',
-  'will-run':   'Will run',
-  'will-skip':  'Will skip',
-  'done-prior': 'Already done',
-  'blocked':    'Needs labels',
-};
 
 // Map a stage's plan entry to the pill text, including counts and the
 // staleness signal. Returns the literal string to display.
@@ -90,24 +66,24 @@ function _isUserDisabledStage(cardSuffix) {
 // settings-changed cases; the distinction lives in
 // `detail.fingerprint_outdated` / `detail.fingerprint_invalidated`.
 // Classify gets a more specific label when only the BioCLIP label set changed.
-/** @param {PipelineStage | undefined} stage @param {PipelinePlanEntry | null | undefined} planEntry @param {string} state */
-function _formatPillLabel(stage, planEntry, state) {
+/** @param {PipelineStage | undefined} stage @param {PipelinePlanEntry | null | undefined} planEntry @param {string} pillState */
+function _formatPillLabel(stage, planEntry, pillState) {
   // Special-cased states (running/done/failed/will-skip) have static
   // labels — counts during a run come from a separate channel.
-  if (state === 'running')   return 'Running…';
-  if (state === 'done')      return 'Done';
-  if (state === 'warning')   return 'Completed with warnings';
-  if (state === 'failed')    return 'Failed';
-  if (state === 'cancelled') return 'Cancelled';
-  if (state === 'skipped')   return 'Skipped';
-  if (state === 'will-skip') return 'Will skip';
-  if (state === 'blocked')   return _classifyLabelReadError(planEntry) ? "Can't read labels" : 'Needs labels';
-  if (state === 'needs-source') return 'Select a source';
-  if (state === 'checking-plan') return 'Checking plan…';
+  if (pillState === 'running')   return 'Running…';
+  if (pillState === 'done')      return 'Done';
+  if (pillState === 'warning')   return 'Completed with warnings';
+  if (pillState === 'failed')    return 'Failed';
+  if (pillState === 'cancelled') return 'Cancelled';
+  if (pillState === 'skipped')   return 'Skipped';
+  if (pillState === 'will-skip') return 'Will skip';
+  if (pillState === 'blocked')   return _classifyLabelReadError(planEntry) ? "Can't read labels" : 'Needs labels';
+  if (pillState === 'needs-source') return 'Select a source';
+  if (pillState === 'checking-plan') return 'Checking plan…';
 
   if (!planEntry) {
     // Live stages and stages without a plan entry use the bare state label.
-    return state === 'done-prior' ? 'Already done' : 'Will run';
+    return pillState === 'done-prior' ? 'Already done' : 'Will run';
   }
   var detail   = planEntry.detail || {};
   var pending  = (typeof detail.pending  === 'number') ? detail.pending  : null;
@@ -122,20 +98,20 @@ function _formatPillLabel(stage, planEntry, state) {
   // surface the outdated flag for stages that don't have a per-photo
   // unit (e.g., Group emits fingerprint_outdated with no eligible count).
   if (eligible === null || eligible === 0) {
-    if (state === 'will-run' && labelSetChanged) return 'Different label set';
-    if (state === 'will-run' && outdated) return 'Outdated';
+    if (pillState === 'will-run' && labelSetChanged) return 'Different label set';
+    if (pillState === 'will-run' && outdated) return 'Outdated';
     // All-duplicates import: the stage executes but processes nothing.
     // A bare "Will run" pill reads as "work will happen" — put the zero
     // on the pill itself so the user doesn't have to open the card.
-    if (state === 'will-run' && detail.import_no_new) return 'Will run (0 photos)';
-    return state === 'done-prior' ? 'Already done' : 'Will run';
+    if (pillState === 'will-run' && detail.import_no_new) return 'Will run (0 photos)';
+    return pillState === 'done-prior' ? 'Already done' : 'Will run';
   }
 
-  if (state === 'done-prior') {
+  if (pillState === 'done-prior') {
     return 'Already done (' + eligible + ')';
   }
 
-  // state === 'will-run' from here on.
+  // pillState === 'will-run' from here on.
   if (labelSetChanged)           return 'Different label set (' + (pending || eligible) + ' to classify)';
   if (outdated)                  return 'Outdated (' + (pending || eligible) + ' to redo)';
   if (pending !== null && pending > 0 && pending < eligible) {
@@ -144,18 +120,18 @@ function _formatPillLabel(stage, planEntry, state) {
   return 'Will run (' + eligible + ')';
 }
 
-/** @param {string} suffix @param {string} state @param {string | null} [text] @param {PipelineStage} [stage] */
-function _setPill(suffix, state, text, stage) {
+/** @param {string} suffix @param {string} pillState @param {string | null} [text] @param {PipelineStage} [stage] */
+export function _setPill(suffix, pillState, text, stage) {
   var pill = /** @type {HTMLElement} */ (document.getElementById('pill' + suffix));
   if (!pill) return;
-  pill.className = 'stage-status-pill visible ' + state;
+  pill.className = 'stage-status-pill visible ' + pillState;
   if (text != null) {
     pill.textContent = text;
     return;
   }
-  var planEntry = _pipelinePlan && _pipelinePlan.stages
-    ? _pipelinePlan.stages[suffix] : null;
-  pill.textContent = _formatPillLabel(stage, planEntry, state);
+  var planEntry = state.pipelinePlan && state.pipelinePlan.stages
+    ? state.pipelinePlan.stages[suffix] : null;
+  pill.textContent = _formatPillLabel(stage, planEntry, pillState);
 }
 
 // Map each stage suffix to the .stage-summary span it owns. The span shows
@@ -178,13 +154,13 @@ function _setStageSummaryText(suffix, text) {
 }
 
 /** @param {PipelineStage} stage */
-function _stageStateFor(stage) {
-  if (_runningStages[stage.suffix]) return 'running';
-  if (_stageOutcomes[stage.suffix]) return _stageOutcomes[stage.suffix] || 'will-run';
-  if (!_pipelineRunning && !hasPipelineSource()) return 'needs-source';
+export function _stageStateFor(stage) {
+  if (state.runningStages[stage.suffix]) return 'running';
+  if (state.stageOutcomes[stage.suffix]) return state.stageOutcomes[stage.suffix] || 'will-run';
+  if (!state.pipelineRunning && !hasPipelineSource()) return 'needs-source';
 
-  var fromPlan = _pipelinePlan && _pipelinePlan.stages
-    ? _pipelinePlan.stages[stage.suffix] : null;
+  var fromPlan = state.pipelinePlan && state.pipelinePlan.stages
+    ? state.pipelinePlan.stages[stage.suffix] : null;
 
   // Plan wins on 'will-run': /api/pipeline/plan expands ``strategy`` the
   // same way /api/jobs/pipeline does, so when it says a stage will run,
@@ -203,7 +179,7 @@ function _stageStateFor(stage) {
   }
   // Wait for a selected source's plan before promising work. Once a plan
   // exists, stages without an entry (such as Scan) always run.
-  if (!_pipelinePlan) return _pipelineRunning ? 'will-run' : 'checking-plan';
+  if (!state.pipelinePlan) return state.pipelineRunning ? 'will-run' : 'checking-plan';
   if (!fromPlan) return 'will-run';
   return fromPlan.state || 'will-run';
 }
@@ -217,8 +193,8 @@ function _classifyLabelReadError(planEntry) {
 
 // Why Start is disabled while Classify is blocked. A selected list that
 // could not be read is not a missing list, so it must not say "download one".
-function _classifyBlockedMessage() {
-  var entry = _pipelinePlan && _pipelinePlan.stages ? _pipelinePlan.stages.Classify : null;
+export function _classifyBlockedMessage() {
+  var entry = state.pipelinePlan && state.pipelinePlan.stages ? state.pipelinePlan.stages.Classify : null;
   var readError = _classifyLabelReadError(entry);
   if (readError) {
     return readError + '. Fix the file or pick another list in Settings › Labels, '
@@ -232,7 +208,7 @@ function _classifyBlockedMessage() {
 // because the selected model(s) have no labels and can't classify label-free.
 // A user-disabled Classify stage resolves to 'will-skip' via _stageStateFor,
 // so this correctly returns false and does not gate Start in that case.
-function _classifyBlocked() {
+export function _classifyBlocked() {
   for (var i = 0; i < _STAGES.length; i++) {
     if (_STAGES[i]?.suffix === 'Classify') {
       return _stageStateFor(/** @type {PipelineStage} */ (_STAGES[i])) === 'blocked';
@@ -243,16 +219,16 @@ function _classifyBlocked() {
 
 /** @param {PipelineStage} stage */
 function _stageSummaryFor(stage) {
-  if (!_pipelinePlan) return '';
-  var fromPlan = _pipelinePlan.stages && _pipelinePlan.stages[stage.suffix];
+  if (!state.pipelinePlan) return '';
+  var fromPlan = state.pipelinePlan.stages && state.pipelinePlan.stages[stage.suffix];
   return (fromPlan && fromPlan.summary) || '';
 }
 
 function _renderPlanSummary() {
   var box = /** @type {HTMLElement} */ (document.getElementById('pipelinePlanSummary'));
   if (!box) return;
-  if (!_pipelineRunning && !hasPipelineSource()
-      && !Object.keys(_runningStages).length && !Object.keys(_stageOutcomes).length) {
+  if (!state.pipelineRunning && !hasPipelineSource()
+      && !Object.keys(state.runningStages).length && !Object.keys(state.stageOutcomes).length) {
     box.innerHTML = '<div class="plan-loading">Select a source to see the pipeline plan.</div>';
     return;
   }
@@ -262,22 +238,22 @@ function _renderPlanSummary() {
   /** @type {string[]} */ var rows = [];
   _STAGES.forEach(function(stage) {
     if (!_STAGE_SUMMARY_IDS[stage.suffix]) return;  // Scan
-    var state = _stageStateFor(stage);
-    var summary = _runningStages[stage.suffix] || _stageOutcomes[stage.suffix]
+    var stageState = _stageStateFor(stage);
+    var summary = state.runningStages[stage.suffix] || state.stageOutcomes[stage.suffix]
       ? ''  // live state takes the .stage-summary span; don't double up here
       : _stageSummaryFor(stage);
-    var planEntry = _pipelinePlan && _pipelinePlan.stages
-      ? _pipelinePlan.stages[stage.suffix] : null;
-    var pillLabel = _formatPillLabel(stage, planEntry, state);
+    var planEntry = state.pipelinePlan && state.pipelinePlan.stages
+      ? state.pipelinePlan.stages[stage.suffix] : null;
+    var pillLabel = _formatPillLabel(stage, planEntry, stageState);
     rows.push(
-      '<div class="plan-stage-row ' + state + '">' +
+      '<div class="plan-stage-row ' + stageState + '">' +
         '<span class="plan-stage-name">' + stage.label + '</span>' +
         '<span class="plan-stage-pill">' + pillLabel + '</span>' +
         '<span class="plan-stage-summary">' + escapeHtml(summary || '') + '</span>' +
       '</div>'
     );
   });
-  if (!_pipelinePlan && !Object.keys(_runningStages).length && !Object.keys(_stageOutcomes).length) {
+  if (!state.pipelinePlan && !Object.keys(state.runningStages).length && !Object.keys(state.stageOutcomes).length) {
     box.innerHTML = '<div class="plan-loading">Loading plan…</div>';
     return;
   }
@@ -312,14 +288,14 @@ function _renderProgressBar(stage, planEntry) {
   if (fill) fill.style.width = pct + '%';
 }
 
-function refreshPipelineUI() {
+export function refreshPipelineUI() {
   _STAGES.forEach(function(stage) {
-    var state = _stageStateFor(stage);
-    _setPill(stage.suffix, state, null, stage);
-    var planEntry = _pipelinePlan && _pipelinePlan.stages
-      ? _pipelinePlan.stages[stage.suffix] : null;
+    var stageState = _stageStateFor(stage);
+    _setPill(stage.suffix, stageState, null, stage);
+    var planEntry = state.pipelinePlan && state.pipelinePlan.stages
+      ? state.pipelinePlan.stages[stage.suffix] : null;
     _renderProgressBar(stage, planEntry);
-    if (!_runningStages[stage.suffix] && !_stageOutcomes[stage.suffix]) {
+    if (!state.runningStages[stage.suffix] && !state.stageOutcomes[stage.suffix]) {
       _setStageSummaryText(stage.suffix, _stageSummaryFor(stage));
     }
   });
@@ -333,17 +309,17 @@ function _buildPlanBody() {
   // Source mode determines how the backend scopes the plan:
   //   - 'folders': scope = selected workspace folder subtrees.
   //   - 'collection': scope = collection's photo ids (real per-photo status).
-  if (_sourceMode === 'folders') {
+  if (state.sourceMode === 'folders') {
     var folderIds = selectedFolderIds();
     if (folderIds.length) body.folder_ids = folderIds;
-  } else if (_sourceMode === 'collection') {
+  } else if (state.sourceMode === 'collection') {
     var picker = /** @type {HTMLSelectElement} */ (document.getElementById('collectionPicker'));
     var cid = picker && picker.value ? parseInt(picker.value, 10) : NaN;
     if (!isNaN(cid)) body.collection_id = cid;
-    if (_previewData && _previewSelected) {
+    if (state.previewData && state.previewSelected) {
       /** @type {number[]} */ var excludedIds = [];
-      _previewData.files.forEach(function(f) {
-        if (!_previewSelected[f.path] && f.photo_id) excludedIds.push(f.photo_id);
+      state.previewData.files.forEach(function(f) {
+        if (!state.previewSelected[f.path] && f.photo_id) excludedIds.push(f.photo_id);
       });
       if (excludedIds.length) body.exclude_photo_ids = excludedIds;
     }
@@ -398,26 +374,26 @@ function _buildPlanBody() {
 // Invalidate in-flight responses immediately, including during the debounce
 // window. An empty source must never request the API's whole-workspace plan.
 function clearPipelinePlan() {
-  if (_planDebounceTimer) clearTimeout(_planDebounceTimer);
-  _planDebounceTimer = null;
-  _planFetchSeq++;
-  _pipelinePlan = null;
-  _planRefreshPending = false;
+  if (state.planDebounceTimer) clearTimeout(state.planDebounceTimer);
+  state.planDebounceTimer = null;
+  state.planFetchSeq++;
+  state.pipelinePlan = null;
+  state.planRefreshPending = false;
   updateSamVariantWarning(null);
 }
 
-async function refreshPipelinePlan() {
+export async function refreshPipelinePlan() {
   // Don't fetch a plan while a pipeline is running — live state is
   // authoritative, and the running stages would race the plan response.
-  if (_pipelineRunning) return;
+  if (state.pipelineRunning) return;
   if (!hasPipelineSource()) {
     clearPipelinePlan();
     refreshPipelineUI();
     updateStartButton();
     return;
   }
-  _planRefreshPending = true;
-  var seq = ++_planFetchSeq;
+  state.planRefreshPending = true;
+  var seq = ++state.planFetchSeq;
   try {
     var data = await safeFetch('/api/pipeline/plan', {
       method: 'POST',
@@ -427,36 +403,36 @@ async function refreshPipelinePlan() {
     // Drop responses that arrived after a newer request — otherwise a slow
     // request can overwrite the result of a fresher one and the UI flickers
     // back to stale state right after the user changed a setting.
-    // Leave _planRefreshPending alone: the newer fetch still owns it and
+    // Leave state.planRefreshPending alone: the newer fetch still owns it and
     // will clear it on its own completion.
-    if (seq !== _planFetchSeq) return;
-    _pipelinePlan = data;
+    if (seq !== state.planFetchSeq) return;
+    state.pipelinePlan = data;
     var extract = data && data.stages ? data.stages.Extract : null;
     var warning = extract && extract.detail
       ? extract.detail.sam_variant_warning : null;
     updateSamVariantWarning(warning || null);
   } catch(e) {
-    if (seq !== _planFetchSeq) return;
-    _pipelinePlan = null;
+    if (seq !== state.planFetchSeq) return;
+    state.pipelinePlan = null;
     updateSamVariantWarning(null);
   }
   // Only the latest fetch clears the pending flag (older stale responses
   // returned above without touching it).
-  _planRefreshPending = false;
+  state.planRefreshPending = false;
   refreshPipelineUI();
   // The plan can flip Classify to 'blocked' (missing labels), which gates
-  // Start — recompute the button now that _pipelinePlan has been updated.
+  // Start — recompute the button now that state.pipelinePlan has been updated.
   updateStartButton();
 }
 
 // Debounced version for chatty controls (label checkboxes, model picker).
-function schedulePlanRefresh() {
-  if (_pipelineRunning) return;
+export function schedulePlanRefresh() {
+  if (state.pipelineRunning) return;
   clearPipelinePlan();
   if (hasPipelineSource()) {
-    _planRefreshPending = true;
-    _planDebounceTimer = setTimeout(function() {
-      _planDebounceTimer = null;
+    state.planRefreshPending = true;
+    state.planDebounceTimer = setTimeout(function() {
+      state.planDebounceTimer = null;
       refreshPipelinePlan();
     }, 150);
   }
@@ -467,7 +443,7 @@ function schedulePlanRefresh() {
   updateStartButton();
 }
 
-function updateCardStates() {
+export function updateCardStates() {
   // Refresh pills + plan.
   updateStartButton();
   refreshPipelineUI();

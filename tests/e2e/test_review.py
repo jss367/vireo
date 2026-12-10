@@ -5,6 +5,8 @@ import pytest
 from playwright.sync_api import expect
 from services import keyword_tagging
 
+from e2e.module_pages import import_page_modules
+
 
 def test_review_page_loads_with_predictions(live_server, page):
     """Review page renders prediction cards for seeded species."""
@@ -324,7 +326,8 @@ def test_review_fingerprint_deep_link_is_literal_text_and_clears(
     expect(pill).to_have_count(0)
     assert "labels_fingerprint" not in page.url
     assert f"photo_id={photo_id}" in page.url
-    assert page.evaluate("currentLabelsFingerprint") is None
+    import_page_modules(page, "review", ["state"])
+    assert page.evaluate("pageModules.state.state.currentLabelsFingerprint") is None
     expect(page.locator(".card[data-pred-id]")).to_have_count(1)
 
 
