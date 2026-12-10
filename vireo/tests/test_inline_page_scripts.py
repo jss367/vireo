@@ -1,22 +1,18 @@
 """Page JavaScript lives in vireo/static/, not inline in templates.
 
-Pages are moving their scripts out to classic scripts loaded with
-``<script src>`` (see CLAUDE.md). These tests keep that move from sliding
-back: inline script in a template may only shrink, and every page that has
-been split loads each of its files once, with ``boot.js`` last.
+No template carries an inline ``<script>`` body: page code is the ES modules
+of a module page (``frontend-module-pages.json``, checked by
+``test_module_pages.py``) or a classic script loaded with ``<script src>``.
 """
 import re
 from pathlib import Path
 
-import pytest
-from page_scripts import module_pages
-
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
-STATIC = Path(__file__).resolve().parents[1] / "static"
 
 # Non-blank lines of inline <script> per template. A template not listed here
 # may have none. Lower an entry (or delete it at zero) when you move a page's
-# script out; never raise one: put new page code in vireo/static/ instead.
+# script out; never raise one: put new page code in the page's modules
+# under vireo/static/ instead.
 INLINE_SCRIPT_LINE_LIMITS = {
 }
 
@@ -43,8 +39,8 @@ def test_inline_page_script_only_shrinks():
     }
     assert not grown, (
         "Inline <script> grew past its limit (lines, limit): "
-        f"{grown}. Put page code in a classic script under vireo/static/ "
-        "and load it with <script src> instead."
+        f"{grown}. Put page code in the page's modules under "
+        "vireo/static/<page>/ instead."
     )
     shrunk = {
         name: (actual.get(name, 0), limit)
@@ -57,32 +53,3 @@ def test_inline_page_script_only_shrinks():
         "vireo/tests/test_inline_page_scripts.py to match (delete entries at "
         "zero) so the move sticks."
     )
-
-
-# Pages split into a per-page directory of classic scripts under
-# vireo/static/, keyed by route. A page converted to ES modules moves from
-# here to frontend-module-pages.json, whose pages test_module_pages.py checks.
-SPLIT_PAGES = {}
-
-
-def test_module_pages_are_not_listed_as_classic_split_pages():
-    modules = {contract["route"] for contract in module_pages().values()}
-    assert not modules & set(SPLIT_PAGES), (
-        "A page is either classic (SPLIT_PAGES) or a module page "
-        "(frontend-module-pages.json), not both."
-    )
-
-
-@pytest.mark.parametrize("route, directory", sorted(SPLIT_PAGES.items()))
-def test_split_page_loads_each_script_once_boot_last(app_and_db, route, directory):
-    """Every file in the page's directory is loaded exactly once, and boot.js
-    last: earlier files only declare, and boot starts the page, so a file
-    listed after boot (or not at all) would be missing when it runs."""
-    app, _ = app_and_db
-    html = app.test_client().get(route).get_data(as_text=True)
-    loaded = re.findall(
-        rf'<script(?: defer)? src="/static/{re.escape(directory)}/([\w.-]+\.js)"></script>', html
-    )
-    on_disk = sorted(p.name for p in (STATIC / directory).glob("*.js"))
-    assert sorted(loaded) == on_disk
-    assert loaded[-1] == "boot.js"
