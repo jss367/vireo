@@ -543,7 +543,7 @@
     </div>
     <div class="rapid-filter-bar">
       <label for="queueFilter">Queue</label>
-      <select id="queueFilter" class="queue-select" onchange="changeQueue({ filter: this.value })">
+      <select id="queueFilter" class="queue-select" data-rapid-on="change:changeQueueFilter">
         <option value="needs-species">Needs species</option>
         <option value="needs-culling">Needs culling</option>
         <option value="unreviewed">Unreviewed</option>
@@ -552,11 +552,11 @@
       </select>
       <div class="queue-toggles">
         <label class="queue-toggle">
-          <input id="includeRejectedToggle" type="checkbox" onchange="changeQueue({ includeRejected: this.checked })">
+          <input id="includeRejectedToggle" type="checkbox" data-rapid-on="change:toggleIncludeRejected">
           Include rejected
         </label>
         <label class="queue-toggle">
-          <input id="multiOnlyToggle" type="checkbox" onchange="changeQueue({ multiOnly: this.checked })">
+          <input id="multiOnlyToggle" type="checkbox" data-rapid-on="change:toggleMultiOnly">
           Multi-photo only
         </label>
       </div>
@@ -572,16 +572,16 @@
         <div id="burstSubtitle"></div>
       </div>
       <div class="top-actions">
-        <button class="rapid-btn" id="undoBtn" onclick="undoLast()" title="Undo last decision">Undo <kbd data-rapid-key="undo"></kbd></button>
-        <button class="rapid-btn" onclick="openClassic()" title="Open this burst in classic pipeline review">Classic</button>
-        <button class="rapid-btn primary" id="applyBtn" onclick="applyCurrent(false)" title="Apply pick/reject flag changes and species keywords">Apply flags/species</button>
-        <button class="rapid-btn primary" id="applyNextBtn" onclick="applyCurrent(true)" title="Apply pick/reject flag changes and species keywords, then open the next burst">Apply flags/species & Next</button>
+        <button class="rapid-btn" id="undoBtn" data-rapid-on="click:undoLast" title="Undo last decision">Undo <kbd data-rapid-key="undo"></kbd></button>
+        <button class="rapid-btn" data-rapid-on="click:openClassic" title="Open this burst in classic pipeline review">Classic</button>
+        <button class="rapid-btn primary" id="applyBtn" data-rapid-on="click:apply" title="Apply pick/reject flag changes and species keywords">Apply flags/species</button>
+        <button class="rapid-btn primary" id="applyNextBtn" data-rapid-on="click:applyAndNext" title="Apply pick/reject flag changes and species keywords, then open the next burst">Apply flags/species & Next</button>
       </div>
     </div>
 
     <section class="review-surface" id="reviewSurface">
-      <div class="photo-stage" id="photoStage" onclick="toggleRapidZoom(event)">
-        <img id="currentPhoto" alt="" draggable="false" onload="rapidImageLoaded()">
+      <div class="photo-stage" id="photoStage" data-rapid-on="click:toggleZoom">
+        <img id="currentPhoto" alt="" draggable="false" data-rapid-on="load:imageLoaded">
         <div class="status-pill review" id="statusPill">Review</div>
         <div class="stage-empty" id="stageEmpty" style="display:none;">No active photo</div>
       </div>
@@ -607,12 +607,12 @@
         </div>
         <div class="species-field">
           <label for="speciesInput">Species keywords (comma-separated for two subjects)</label>
-          <input id="speciesInput" type="text" placeholder="Green-winged Teal, American Wigeon" oninput="rapidOnSpeciesInput()">
+          <input id="speciesInput" type="text" placeholder="Green-winged Teal, American Wigeon" data-rapid-on="input:speciesInput">
         </div>
         <div class="decision-grid">
-          <button class="decision-btn pick" onclick="decideCurrent('pick')" title="Pick and advance">Pick <kbd data-rapid-key="pick"></kbd></button>
-          <button class="decision-btn review" onclick="decideCurrent('review')" title="Leave for review and advance">Leave for review <kbd data-rapid-key="leave"></kbd></button>
-          <button class="decision-btn reject" onclick="decideCurrent('reject')" title="Reject and advance">Reject <kbd data-rapid-key="reject"></kbd></button>
+          <button class="decision-btn pick" data-rapid-on="click:pick" title="Pick and advance">Pick <kbd data-rapid-key="pick"></kbd></button>
+          <button class="decision-btn review" data-rapid-on="click:leaveForReview" title="Leave for review and advance">Leave for review <kbd data-rapid-key="leave"></kbd></button>
+          <button class="decision-btn reject" data-rapid-on="click:reject" title="Reject and advance">Reject <kbd data-rapid-key="reject"></kbd></button>
         </div>
         <div class="queue-count">Apply staged changes <kbd data-rapid-key="apply"></kbd></div>
         <div class="progress-block">
@@ -655,20 +655,6 @@
   </div>
 </div>
 
-<script defer src="/static/pipeline-rapid-review/state.js"></script>
-<script defer src="/static/pipeline-rapid-review/shortcuts.js"></script>
-<script defer src="/static/pipeline-rapid-review/photo-urls.js"></script>
-<script defer src="/static/pipeline-rapid-review/species-list.js"></script>
-<script defer src="/static/pipeline-rapid-review/sessions.js"></script>
-<script defer src="/static/pipeline-rapid-review/queue-filters.js"></script>
-<script defer src="/static/pipeline-rapid-review/queue.js"></script>
-<script defer src="/static/pipeline-rapid-review/loading.js"></script>
-<script defer src="/static/pipeline-rapid-review/render.js"></script>
-<script defer src="/static/pipeline-rapid-review/zoom.js"></script>
-<script defer src="/static/pipeline-rapid-review/decisions.js"></script>
-<script defer src="/static/pipeline-rapid-review/species-keywords.js"></script>
-<script defer src="/static/pipeline-rapid-review/apply-diff.js"></script>
-<script defer src="/static/pipeline-rapid-review/apply.js"></script>
-<script defer src="/static/pipeline-rapid-review/boot.js"></script>
+<script type="module" src="/static/pipeline-rapid-review/boot.js"></script>
 </body>
 </html>

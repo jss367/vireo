@@ -157,6 +157,19 @@
     "pageHooks": [],
     "sharedWrites": []
   },
+  "pipeline-rapid-review": {
+    "route": "/pipeline/rapid-review",
+    "template": "pipeline_rapid_review.html",
+    "pageHooks": [
+      "afterHistoryChange",
+      "beforeHistoryChange",
+      "changeLocalHistory",
+      "localHistoryStatus"
+    ],
+    "sharedWrites": [
+      "_vireoShortcuts"
+    ]
+  },
   "shortcuts": {
     "route": "/shortcuts",
     "template": "shortcuts.html",

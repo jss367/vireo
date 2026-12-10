@@ -1,9 +1,13 @@
 // Burst sessions built from the pipeline results, and the per-photo flag
 // and confirmed-species readers the queue filters use.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { burstIds } from './photo-urls.js';
+import { burstSpecies, burstSpeciesList, hasBurstSpeciesOverride } from './species-list.js';
+import { rapid } from './state.js';
 
 /** @param {RapidResults} results */
-function buildSessions(results) {
+export function buildSessions(results) {
   var sessions = /** @type {RapidSession[]} */ ([]);
   (results.encounters || []).forEach(function(enc, encIdx) {
     var bursts = enc.bursts && enc.bursts.length ? enc.bursts : [{ photo_ids: enc.photo_ids || [] }];
@@ -27,39 +31,34 @@ function buildSessions(results) {
 }
 
 /** @param {RapidSession|null|undefined} session */
-function sessionKey(session) {
+export function sessionKey(session) {
   return session ? (session.encIdx + ':' + session.burstIdx) : '';
 }
 
 /** @param {RapidPhoto|null|undefined} p */
-function photoFlag(p) {
+export function photoFlag(p) {
   return (p && p.flag) || 'none';
 }
 
 /** @param {RapidPhoto|null|undefined} p */
-function photoSpeciesList(p) {
+export function photoSpeciesList(p) {
   if (!p) return [];
   if (Array.isArray(p.confirmed_species_list)) return p.confirmed_species_list.filter(Boolean);
   return p.confirmed_species ? [p.confirmed_species] : [];
 }
 
 /** @param {RapidPhoto|null|undefined} p */
-function photoSpecies(p) {
-  return joinSpecies(photoSpeciesList(p));
-}
-
-/** @param {RapidPhoto|null|undefined} p */
-function photoHasSpecies(p) {
+export function photoHasSpecies(p) {
   return photoSpeciesList(p).length > 0;
 }
 
 /** @param {RapidSession|null|undefined} session @returns {RapidPhoto[]} */
-function sessionPhotos(session) {
+export function sessionPhotos(session) {
   return /** @type {RapidPhoto[]} */ ((session ? session.ids : []).map(function(id) { return rapid.photoMap[id]; }).filter(Boolean));
 }
 
 /** @param {RapidSession} session */
-function queueIncludedPhotos(session) {
+export function queueIncludedPhotos(session) {
   var photos = sessionPhotos(session);
   if (!rapid.queue.includeRejected) {
     photos = photos.filter(function(p) { return photoFlag(p) !== 'rejected'; });

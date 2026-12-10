@@ -1,8 +1,19 @@
 // Rendering: the burst sidebar, the current photo and its metrics, the
 // filmstrip, and the pick/review/reject lanes.
-// Classic page script; load boot.js after all definitions.
+// ES module. The burst rows, the Retry button and the thumbnails carry data
+// attributes that events.js handles.
 
-function renderBurstList() {
+import { renderApplyState } from './apply-diff.js';
+import { currentPhoto, zoneFor } from './decisions.js';
+import { photoOriginalUrl, photoPreviewUrl } from './photo-urls.js';
+import { sessionReasonChips } from './queue-filters.js';
+import { renderQueueControls } from './queue.js';
+import { photoFlag } from './sessions.js';
+import { escapeAttr, escapeHtml, thumbnailUrl } from './shared.js';
+import { QUEUE_FILTERS, rapid } from './state.js';
+import { applyRapidZoomLayout, resetRapidZoom } from './zoom.js';
+
+export function renderBurstList() {
   renderQueueControls();
   if (!rapid.sessions.length) {
     var queue = QUEUE_FILTERS[rapid.queue.filter] || QUEUE_FILTERS.all;
@@ -14,7 +25,7 @@ function renderBurstList() {
     var chips = sessionReasonChips(s).map(function(chip) {
       return '<span class="reason-chip">' + escapeHtml(chip) + '</span>';
     }).join('');
-    return '<button class="burst-row' + active + '" onclick="requestOpenSession(' + idx + ')">' +
+    return '<button class="burst-row' + active + '" data-rapid-session="' + idx + '">' +
       '<span class="burst-row-main">' + escapeHtml(s.title) + '</span>' +
       '<span class="burst-row-count">' + s.ids.length + '</span>' +
       '<span class="burst-row-sub">' + escapeHtml(s.subtitle) + '</span>' +
@@ -24,7 +35,7 @@ function renderBurstList() {
   /** @type {HTMLElement} */ (document.getElementById('burstList')).innerHTML = html;
 }
 
-function renderAll() {
+export function renderAll() {
   renderBurstList();
   renderCurrent();
   renderFilmstrip();
@@ -32,12 +43,12 @@ function renderAll() {
   renderApplyState();
 }
 
-function renderCurrent() {
+export function renderCurrent() {
   var session = rapid.sessions[rapid.sessionIndex];
   /** @type {HTMLElement} */ (document.getElementById('burstTitle')).textContent = session ? session.title : 'Rapid Review';
   var subtitle = /** @type {HTMLElement} */ (document.getElementById('burstSubtitle'));
   if (rapid.loadError) {
-    subtitle.innerHTML = 'Failed to load burst state. <button type="button" class="rapid-inline-btn" onclick="retryRapidReview()">Retry</button>';
+    subtitle.innerHTML = 'Failed to load burst state. <button type="button" class="rapid-inline-btn" data-rapid-retry>Retry</button>';
   } else {
     var queue = QUEUE_FILTERS[rapid.queue.filter] || QUEUE_FILTERS.all;
     var position = session ? ((rapid.sessionIndex + 1) + ' of ' + rapid.sessions.length + ' in ' + queue.label) : '';
@@ -90,8 +101,8 @@ function thumbClass(p) {
 
 function renderFilmstrip() {
   var html = rapid.items.map(function(p) {
-    return '<button class="' + thumbClass(p) + '" onclick="selectPhoto(' + p.id + ')" title="' + escapeHtml(p.filename || '') + '">' +
-      '<img src="' + escapeAttr(thumbUrl(p)) + '" alt=""></button>';
+    return '<button class="' + thumbClass(p) + '" data-rapid-photo="' + p.id + '" title="' + escapeHtml(p.filename || '') + '">' +
+      '<img src="' + escapeAttr(thumbnailUrl(p)) + '" alt=""></button>';
   }).join('');
   /** @type {HTMLElement} */ (document.getElementById('filmstrip')).innerHTML = html;
 }
@@ -100,8 +111,8 @@ function renderFilmstrip() {
 function renderLane(id, photos) {
   var html = photos.map(function(p) {
     var muted = (!rapid.queue.includeRejected && photoFlag(p) === 'rejected') ? ' rejected-muted' : '';
-    return '<button class="mini-thumb' + muted + '" onclick="selectPhoto(' + p.id + ')" title="' + escapeHtml(p.filename || '') + '">' +
-      '<img src="' + escapeAttr(thumbUrl(p)) + '" alt=""></button>';
+    return '<button class="mini-thumb' + muted + '" data-rapid-photo="' + p.id + '" title="' + escapeHtml(p.filename || '') + '">' +
+      '<img src="' + escapeAttr(thumbnailUrl(p)) + '" alt=""></button>';
   }).join('');
   /** @type {HTMLElement} */ (document.getElementById(id)).innerHTML = html;
 }
