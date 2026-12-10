@@ -1,8 +1,12 @@
 // The collection picker that scopes the analysis, and the slider defaults
 // from the pipeline config.
-// Classic page script.
 
-async function loadCollections() {
+import { recomputeCulling } from './favorites.js';
+import { applyGroupingDefaults, applyScoringDefaults } from './settings.js';
+import { safeFetch, VireoPipelineConfig } from './shared.js';
+import { state } from './state.js';
+
+export async function loadCollections() {
   try {
     var options = /** @type {{collections: {id: number, name: string, degraded: boolean, has_visual: boolean}[]}} */ (
       await safeFetch('/api/dashboard/options', {}, { toast: false }));
@@ -38,28 +42,28 @@ async function loadCollections() {
 async function onCullCollectionChange() {
   var val = /** @type {HTMLSelectElement} */ (document.getElementById('cullCollection')).value;
   var parsed = val ? parseInt(val, 10) : NaN;
-  selectedCollectionId = isFinite(parsed) ? parsed : null;
+  state.selectedCollectionId = isFinite(parsed) ? parsed : null;
   // Re-run analysis whenever the scope changes so KEEP/REVIEW/REJECT
   // labels are computed against the selected collection's photos only.
   // Filtering the existing workspace-wide results client-side would
   // leave the labels influenced by photos outside the collection.
-  if (pipelineResults || cullSourceResults) {
-    cullScopeFailed = true;
+  if (state.pipelineResults || state.cullSourceResults) {
+    state.cullScopeFailed = true;
     recomputeCulling('/api/pipeline/regroup-live', 'Analysis complete!', true);
   }
 }
 
-async function loadPipelineSliderDefaults() {
+export async function loadPipelineSliderDefaults() {
   try {
     var cfg = await safeFetch('/api/config', {}, { toast: false });
     var defaults = VireoPipelineConfig.buildSliderDefaults(cfg);
-    SCORING_DEFAULTS = defaults.scoring;
-    GROUPING_DEFAULTS = defaults.grouping;
+    state.scoringDefaults = defaults.scoring;
+    state.groupingDefaults = defaults.grouping;
   } catch(e) {
     console.warn('Could not load pipeline config:', e);
     var fallback = VireoPipelineConfig.buildSliderDefaults();
-    SCORING_DEFAULTS = fallback.scoring;
-    GROUPING_DEFAULTS = fallback.grouping;
+    state.scoringDefaults = fallback.scoring;
+    state.groupingDefaults = fallback.grouping;
   }
   applyScoringDefaults();
   applyGroupingDefaults();

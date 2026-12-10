@@ -1,11 +1,12 @@
 // Relational rejects on the Cull page: which kept photo a reject loses to,
 // the measurement the two share, and what Apply sends, run against the
-// page's real classic scripts with a fake DOM.
+// page's real modules with a fake DOM.
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const vm = require('node:vm');
+const {moduleAsScript} = require('./module-source.mjs');
 
 const CULL = path.join(__dirname, '../../vireo/static/cull');
 const FILES = ['state', 'analysis', 'decisions', 'keepers', 'data', 'focus', 'actions', 'favorites'];
@@ -19,11 +20,11 @@ function page() {
   const posted = [];
   const ctx = vm.createContext({
     document: {getElementById: node, querySelector: () => null, querySelectorAll: () => []},
-    window: {VireoTime: {captureTime: value => value}},
-    VireoBrowseCompare: {bindControls() {}},
+    captureTime: value => value,
+    historyBusy: () => false,
     escapeHtml: value => String(value),
     escapeAttr: value => String(value),
-    Vireo: {confirm: async () => true},
+    confirmInPage: async () => true,
     safeFetch: async (url, options) => {
       if (options && options.body) posted.push([url, JSON.parse(options.body)]);
       return {ok: true, orphans: []};
@@ -31,9 +32,13 @@ function page() {
     showToast() {},
     console,
   });
+  // The page files are ES modules: their imports are the context's names
+  // above, and state.js's `state` is the page state the tests read and set
+  // as `ctx.state`.
   for (const file of FILES) {
-    vm.runInContext(readFileSync(path.join(CULL, file + '.js'), 'utf8'), ctx, {filename: file + '.js'});
+    vm.runInContext(moduleAsScript(readFileSync(path.join(CULL, file + '.js'), 'utf8')), ctx, {filename: file + '.js'});
   }
+  ctx.state = vm.runInContext('state', ctx);
   vm.runInContext('renderCulling = function() {}; renderCullSpeciesOptions = function() {}; updateCullApplyButton = function() {};', ctx);
   return {ctx, node, posted};
 }
@@ -68,22 +73,22 @@ for (const eligibility of [false, null, undefined, true]) {
     source.photos = source.photos.slice(0, 2);
     source.photos.forEach(p => Object.assign(p, {label: 'KEEP', automatic_keep_eligible: true}));
     ctx.setPipelineResults(source);
-    ctx.cullSelectedSpecies.set('name:black phoebe', 'Black Phoebe');
+    ctx.state.cullSelectedSpecies.set('name:black phoebe', 'Black Phoebe');
     const refreshed = results();
     refreshed.photos = [photo(1, {label: 'KEEP'})];
     if (eligibility !== undefined) refreshed.photos[0].automatic_keep_eligible = eligibility;
     ctx.safeFetch = async () => refreshed;
     ctx.getGroupingConfig = ctx.getScoringConfig = () => ({});
     await ctx.recomputeCulling('/api/pipeline/reflow');
-    assert.equal(ctx.pipelineResults, refreshed);
+    assert.equal(ctx.state.pipelineResults, refreshed);
     // Reset restores the retained source before its next analysis request.
     ctx.runCulling = () => {};
     ctx.clearCullFilters();
-    assert.equal(ctx.pipelineResults, source);
+    assert.equal(ctx.state.pipelineResults, source);
     assert.equal(ctx.resolveCullDecision(source.photos[0]).suggested, eligibility === true ? 'keep' : 'review');
     assert.equal(source.photos[1].automatic_keep_eligible, true);
-    assert.equal(ctx.cullData.suggested_keepers, eligibility === true ? 2 : 1);
-    assert.deepEqual(plain(ctx.collectCullingApplyPayload(ctx.cullData).keepers), eligibility === true ? [1, 2] : [2]);
+    assert.equal(ctx.state.cullData.suggested_keepers, eligibility === true ? 2 : 1);
+    assert.deepEqual(plain(ctx.collectCullingApplyPayload(ctx.state.cullData).keepers), eligibility === true ? [1, 2] : [2]);
   });
 }
 
@@ -92,7 +97,7 @@ test('a reject loses to the best kept photo of its encounter, with the measureme
   ctx.setPipelineResults(results());
   ctx.setCullAction(1, 'keep');
   ctx.setCullAction(2, 'reject');
-  const payload = plain(ctx.collectCullingApplyPayload(ctx.cullData));
+  const payload = plain(ctx.collectCullingApplyPayload(ctx.state.cullData));
   assert.deepEqual(payload.rejections, [{
     photo_id: 2, keeper_photo_id: 1,
     comparison: {basis: 'eye', measurement_name: 'Tenengrad', photo: 610, keeper: 1840, scope: 'encounter'},
@@ -100,7 +105,7 @@ test('a reject loses to the best kept photo of its encounter, with the measureme
   return ctx.applyCulling().then(() => {
     assert.deepEqual(posted[0][1].rejections, payload.rejections);
     // The saved keeper now rides on the source photo for the card to show.
-    assert.deepEqual(plain(ctx.pipelineResults.photos[1].reject_keeper),
+    assert.deepEqual(plain(ctx.state.pipelineResults.photos[1].reject_keeper),
       {photo_id: 1, filename: 'p1.jpg', comparison: payload.rejections[0].comparison});
   });
 });
@@ -110,7 +115,7 @@ test('a reject with nothing kept in its encounter loses to the species reference
   ctx.setPipelineResults(results());
   ctx.setCullAction(1, 'keep');
   ctx.setCullAction(4, 'reject');
-  const [rejection] = plain(ctx.collectCullingApplyPayload(ctx.cullData).rejections);
+  const [rejection] = plain(ctx.collectCullingApplyPayload(ctx.state.cullData).rejections);
   assert.equal(rejection.keeper_photo_id, 1);
   // Photo 4 has no focus evidence and sits in another encounter: no shared measurement.
   assert.equal(rejection.comparison, null);
@@ -137,10 +142,10 @@ test('a Compare reject keeps its reference when the photo is listed under anothe
   data.photos[2].species_top5 = [["Say's Phoebe", 0.9]];
   ctx.setPipelineResults(data);
   ctx.setCullAction(3, 'keep');
-  ctx.cullRejectKeepers[2] = 3;
+  ctx.state.cullRejectKeepers[2] = 3;
   ctx.setCullAction(2, 'reject');
-  assert.equal(ctx.cullData.species_groups[0].species, 'Black Phoebe');
-  const [rejection] = plain(ctx.collectCullingApplyPayload(ctx.cullData).rejections);
+  assert.equal(ctx.state.cullData.species_groups[0].species, 'Black Phoebe');
+  const [rejection] = plain(ctx.collectCullingApplyPayload(ctx.state.cullData).rejections);
   assert.equal(rejection.keeper_photo_id, 3);
 });
 
@@ -152,7 +157,7 @@ test('a reject saved earlier is sent as a flag alone, so its record is kept', ()
   data.photos[1].reject_keeper = {photo_id: 3, filename: 'p3.jpg', comparison: null};
   ctx.setPipelineResults(data);
   ctx.setCullAction(1, 'keep');
-  const payload = plain(ctx.collectCullingApplyPayload(ctx.cullData));
+  const payload = plain(ctx.collectCullingApplyPayload(ctx.state.cullData));
   assert.deepEqual(payload.rejects, [2]);
   assert.deepEqual(payload.rejections, []);
 });
@@ -161,7 +166,7 @@ test('a reject with nothing kept anywhere is sent with an explicit null keeper',
   const {ctx} = page();
   ctx.setPipelineResults(results());
   ctx.setCullAction(2, 'reject');
-  const payload = plain(ctx.collectCullingApplyPayload(ctx.cullData));
+  const payload = plain(ctx.collectCullingApplyPayload(ctx.state.cullData));
   assert.deepEqual(payload.rejects, [2]);
   assert.deepEqual(payload.rejections, [{photo_id: 2, keeper_photo_id: null, comparison: null}]);
 });
@@ -179,20 +184,20 @@ test('rejecting in Compare records the reference on screen, until the decision c
   ctx.setPipelineResults(results());
   ctx.setCullAction(1, 'keep');
   ctx.setCullAction(3, 'keep');
-  ctx.cullFavoriteReferences['name:black phoebe'] = 3;
-  ctx.browseCompare = {close() {}, isOpen: () => true, controller: {open: async () => {}}};
-  ctx.cullCompareState = {species: 'name:black phoebe', photoId: 2};
+  ctx.state.cullFavoriteReferences['name:black phoebe'] = 3;
+  ctx.state.browseCompare = {close() {}, isOpen: () => true, controller: {open: async () => {}}};
+  ctx.state.cullCompareState = {species: 'name:black phoebe', photoId: 2};
   ctx.renderCullComparison = async () => {};
   ctx.decideCullComparison('reject');
-  assert.equal(ctx.cullRejectKeepers[2], 3);
+  assert.equal(ctx.state.cullRejectKeepers[2], 3);
   // Compared against 3, so the record names 3 even though 1 shares its encounter.
-  let [rejection] = plain(ctx.collectCullingApplyPayload(ctx.cullData).rejections);
+  let [rejection] = plain(ctx.collectCullingApplyPayload(ctx.state.cullData).rejections);
   assert.equal(rejection.keeper_photo_id, 3);
   assert.equal(rejection.comparison, null);
   ctx.setCullAction(2, 'review');
-  assert.equal(ctx.cullRejectKeepers[2], undefined);
+  assert.equal(ctx.state.cullRejectKeepers[2], undefined);
   ctx.setCullAction(2, 'reject');
-  [rejection] = plain(ctx.collectCullingApplyPayload(ctx.cullData).rejections);
+  [rejection] = plain(ctx.collectCullingApplyPayload(ctx.state.cullData).rejections);
   assert.equal(rejection.keeper_photo_id, 1);
 });
 
@@ -201,29 +206,29 @@ test('the card text says what a reject lost to and by what measure', () => {
   ctx.setPipelineResults(results());
   ctx.setCullAction(1, 'keep');
   ctx.setCullAction(2, 'reject');
-  const sg = ctx.cullData.species_groups[0];
+  const sg = ctx.state.cullData.species_groups[0];
   const group = sg.scene_groups[0];
   const reject = group.photos.find(p => p.photo_id === 2);
   const pending = ctx.cullCardKeeper(reject, group, sg);
   assert.equal(pending.saved, false);
   assert.equal(pending.text, 'Instead of p1.jpg · eye Tenengrad 610 vs 1840 (same encounter)');
-  ctx.pipelineResults.photos[1].reject_keeper = {photo_id: 1, filename: null, comparison: null};
-  ctx.pipelineResults.photos[1].flag = 'rejected';
-  ctx.pipelineResults.photos[1].flag_confirmation_status = 'confirmed';
-  delete ctx.cullManualDecisions[2];
+  ctx.state.pipelineResults.photos[1].reject_keeper = {photo_id: 1, filename: null, comparison: null};
+  ctx.state.pipelineResults.photos[1].flag = 'rejected';
+  ctx.state.pipelineResults.photos[1].flag_confirmation_status = 'confirmed';
+  delete ctx.state.cullManualDecisions[2];
   ctx.rebuildCullDataFromPipeline();
   const saved = ctx.cullCardKeeper(
-    ctx.cullData.species_groups[0].scene_groups[0].photos.find(p => p.photo_id === 2),
-    ctx.cullData.species_groups[0].scene_groups[0], ctx.cullData.species_groups[0]);
+    ctx.state.cullData.species_groups[0].scene_groups[0].photos.find(p => p.photo_id === 2),
+    ctx.state.cullData.species_groups[0].scene_groups[0], ctx.state.cullData.species_groups[0]);
   assert.equal(saved.saved, true);
   assert.equal(saved.photo_id, null);
   assert.equal(saved.text, 'Instead of a photo since deleted (no shared measurement)');
   // A keeper this workspace cannot see keeps its name but gets no thumbnail.
-  ctx.pipelineResults.photos[1].reject_keeper = {photo_id: 1, filename: 'p1.jpg', comparison: null, visible: false};
+  ctx.state.pipelineResults.photos[1].reject_keeper = {photo_id: 1, filename: 'p1.jpg', comparison: null, visible: false};
   ctx.rebuildCullDataFromPipeline();
   const hidden = ctx.cullCardKeeper(
-    ctx.cullData.species_groups[0].scene_groups[0].photos.find(p => p.photo_id === 2),
-    ctx.cullData.species_groups[0].scene_groups[0], ctx.cullData.species_groups[0]);
+    ctx.state.cullData.species_groups[0].scene_groups[0].photos.find(p => p.photo_id === 2),
+    ctx.state.cullData.species_groups[0].scene_groups[0], ctx.state.cullData.species_groups[0]);
   assert.equal(hidden.photo_id, null);
   assert.equal(hidden.name, 'p1.jpg');
 });
@@ -236,7 +241,7 @@ test('the orphan banner counts saved rejects whose keeper is gone', async () => 
   await ctx.loadCullOrphans();
   assert.equal(node('cullOrphans').hidden, false);
   assert.equal(node('cullOrphansText').textContent, '1 rejected photo lost the photo it was rejected for.');
-  assert.equal(ctx.cullOrphanReason(ctx.cullOrphans[0]),
+  assert.equal(ctx.cullOrphanReason(ctx.state.cullOrphans[0]),
     'Instead of a photo since deleted (no shared measurement) — that photo was deleted.');
 });
 
@@ -293,7 +298,7 @@ test('the Apply record carries the detail comparison for a cross-encounter keepe
   ctx.setPipelineResults(resultsWithDetail());
   ctx.setCullAction(3, 'keep');
   ctx.setCullAction(2, 'reject');
-  const [rejection] = plain(ctx.collectCullingApplyPayload(ctx.cullData).rejections);
+  const [rejection] = plain(ctx.collectCullingApplyPayload(ctx.state.cullData).rejections);
   // Nothing is kept in photo 2's encounter, so it loses to the species reference (photo 3).
   assert.equal(rejection.keeper_photo_id, 3);
   assert.equal(rejection.comparison.basis, 'detail');
@@ -305,7 +310,7 @@ test('cards show the detail and the cross-encounter quality once measured', () =
   ctx.setPipelineResults(resultsWithDetail());
   assert.deepEqual(plain(ctx.cullDetailLine(1)).text, 'Subject detail 18,200 (higher means sharper edges) · quality 81% across encounters');
   assert.equal(ctx.cullDetailLine(4), null);
-  const first = ctx.cullData.species_groups[0].scene_groups[0].photos[0];
+  const first = ctx.state.cullData.species_groups[0].scene_groups[0].photos[0];
   assert.equal(first.comparable, 0.81);
 });
 

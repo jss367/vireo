@@ -58,6 +58,15 @@
     "pageHooks": [],
     "sharedWrites": []
   },
+  "cull": {
+    "route": "/cull",
+    "template": "cull.html",
+    "pageHooks": [
+      "afterHistoryChange",
+      "beforeHistoryChange"
+    ],
+    "sharedWrites": []
+  },
   "dashboard": {
     "route": "/dashboard",
     "template": "stats.html",

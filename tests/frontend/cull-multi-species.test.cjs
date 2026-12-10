@@ -1,11 +1,12 @@
 // Cull with photos that show two species: species lists, per-species and
 // page-wide tallies, the species filter and Apply, run against the page's
-// real classic scripts with a fake DOM.
+// real modules with a fake DOM.
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const path = require('node:path');
 const {test} = require('node:test');
 const vm = require('node:vm');
+const {moduleAsScript} = require('./module-source.mjs');
 
 const CULL = path.join(__dirname, '../../vireo/static/cull');
 const FILES = ['state', 'decisions', 'keepers', 'data', 'focus', 'actions', 'favorites'];
@@ -19,18 +20,22 @@ function page({renderSpecies = false} = {}) {
   const posted = [];
   const ctx = vm.createContext({
     document: {getElementById: node, querySelector: () => null, querySelectorAll: () => []},
-    window: {VireoTime: {captureTime: value => value}},
-    VireoBrowseCompare: {bindControls() {}},
+    captureTime: value => value,
+    historyBusy: () => false,
     escapeHtml: value => String(value),
     escapeAttr: value => String(value),
-    Vireo: {confirm: async () => true},
+    confirmInPage: async () => true,
     safeFetch: async (url, options) => { posted.push([url, JSON.parse(options.body)]); return {ok: true}; },
     showToast() {},
     console,
   });
+  // The page files are ES modules: their imports are the context's names
+  // above, and state.js's `state` is the page state the tests read and set
+  // as `ctx.state`.
   for (const file of FILES) {
-    vm.runInContext(readFileSync(path.join(CULL, file + '.js'), 'utf8'), ctx, {filename: file + '.js'});
+    vm.runInContext(moduleAsScript(readFileSync(path.join(CULL, file + '.js'), 'utf8')), ctx, {filename: file + '.js'});
   }
+  ctx.state = vm.runInContext('state', ctx);
   // Rendering is covered by the browser tests; these cover the data.
   vm.runInContext('renderCulling = function() {};', ctx);
   if (!renderSpecies) ctx.renderCullSpeciesOptions = () => {};
@@ -85,7 +90,7 @@ test('a photo lists every confirmed species, then each subject top, then the pho
 
 test('single-species photos group exactly as before', () => {
   const {ctx} = page();
-  ctx.cullManualDecisions = {3: 'reject'};
+  ctx.state.cullManualDecisions = {3: 'reject'};
   const data = ctx.pipelineToCullData(results([
     photo(1, {confirmed_species: 'Mallard', confirmed_species_list: ['Mallard'], flag: 'flagged', flag_confirmation_status: 'confirmed'}),
     photo(2, {species_top5: [['Mallard', 0.9]]}),
@@ -103,7 +108,7 @@ test('single-species photos group exactly as before', () => {
 
 test('a two-species photo counts under each species but once in the page totals', () => {
   const {ctx} = page();
-  ctx.cullManualDecisions = {1: 'reject'};
+  ctx.state.cullManualDecisions = {1: 'reject'};
   const data = ctx.pipelineToCullData(results([
     photo(1, {confirmed_species: 'Mallard', confirmed_species_list: ['Mallard', 'Wood Duck']}),
     photo(2, {species_top5: [['Mallard', 0.9]]}),
@@ -153,7 +158,7 @@ test('a stale KEEP stays out of favorites and Apply after confirmation is lost',
       label: 'KEEP', flag: 'flagged', flag_confirmation_status: 'confirmed',
       automatic_keep_eligible: eligibility, confirmed_species_list: ['Mallard', 'Wood Duck'],
     })]);
-    ctx.cullSourceResults = source;
+    ctx.state.cullSourceResults = source;
     assert.equal(ctx.pipelineToCullData(source).suggested_keepers, 1);
     ctx.syncCullSourceFlags(results([photo(1, {flag: 'flagged', flag_confirmation_status: 'unverified'})]));
     const data = ctx.pipelineToCullData(source);
@@ -168,18 +173,18 @@ test('a stale KEEP stays out of favorites and Apply after confirmation is lost',
 
 test('the species filter keeps a two-species photo under the chosen species only', () => {
   const {ctx} = page();
-  ctx.cullSourceResults = results([
+  ctx.state.cullSourceResults = results([
     photo(1, {confirmed_species_list: ['Mallard', 'Wood Duck']}),
     photo(2, {confirmed_species_list: ['Wood Duck']}),
     photo(3, {confirmed_species_list: ['Gadwall']}),
   ]);
-  ctx.cullSelectedSpecies.set('name:mallard', 'Mallard');
+  ctx.state.cullSelectedSpecies.set('name:mallard', 'Mallard');
   assert.deepEqual(plain(ctx.cullScopePhotoIds()), [1]);
-  const data = ctx.pipelineToCullData(ctx.cullSourceResults);
+  const data = ctx.pipelineToCullData(ctx.state.cullSourceResults);
   assert.deepEqual(plain(data.species_groups.map(sg => [sg.species, sg.photo_count])), [['Mallard', 1]]);
-  ctx.cullSelectedSpecies.set('name:wood duck', 'Wood Duck');
+  ctx.state.cullSelectedSpecies.set('name:wood duck', 'Wood Duck');
   assert.deepEqual(plain(ctx.cullScopePhotoIds()), [1, 2]);
-  const both = ctx.pipelineToCullData(ctx.cullSourceResults);
+  const both = ctx.pipelineToCullData(ctx.state.cullSourceResults);
   assert.deepEqual(plain(both.species_groups.map(sg => [sg.species, sg.photo_count])), [['Wood Duck', 2], ['Mallard', 1]]);
   assert.equal(both.total_photos, 2);
 });
@@ -209,7 +214,7 @@ test('case variants share a dropdown count, filter and group across encounters',
     photo(3, {confirmed_species: 'Mallard'}),
   ]);
   source.encounters = [{photo_ids: [1]}, {photo_ids: [2, 3]}];
-  ctx.cullSourceResults = source;
+  ctx.state.cullSourceResults = source;
   ctx.renderCullSpeciesOptions();
   assert.deepEqual(options.map(o => o.text), ['Great blue heron (2)', 'Mallard (1)']);
   ctx.onCullScopeChange = () => {};
@@ -226,7 +231,7 @@ test('same-name taxa have distinguishable options and group headings after selec
   const {ctx, options} = speciesPicker();
   const source = results(['taxon:4956', 'taxon:999'].map((key, i) =>
     photo(i + 1, {species_top5: [['Heron', 0.9, 'model', key]]})));
-  ctx.cullSourceResults = source;
+  ctx.state.cullSourceResults = source;
   ctx.renderCullSpeciesOptions();
   const labels = ['Heron (taxon 4956)', 'Heron (taxon 999)'];
   assert.deepEqual(options.map(o => o.text), labels.map(label => label + ' (1)'));
@@ -250,25 +255,25 @@ test('Cull groups aliases by taxon and preserves distinct taxa sharing a subject
       {predictions: [['Heron', 0.9, 'model', 'taxon:999']]},
     ]}),
   ]);
-  ctx.cullSourceResults = source;
+  ctx.state.cullSourceResults = source;
   const data = ctx.pipelineToCullData(source);
   assert.deepEqual(plain(data.species_groups.map(g => [g.species_key, g.photo_count])), [[key, 3], ['taxon:999', 1]]);
   assert.equal(data.multi_species_photos, 1);
-  ctx.cullSelectedSpecies.set(key, 'Great blue heron');
+  ctx.state.cullSelectedSpecies.set(key, 'Great blue heron');
   assert.deepEqual(plain(ctx.cullScopePhotoIds()), [1, 2, 3]);
-  ctx.cullSelectedSpecies.clear();
-  ctx.cullSelectedSpecies.set('taxon:999', 'Heron');
+  ctx.state.cullSelectedSpecies.clear();
+  ctx.state.cullSelectedSpecies.set('taxon:999', 'Heron');
   assert.deepEqual(plain(ctx.cullScopePhotoIds()), [3]);
 });
 
 test('Apply sends a two-species photo once', async () => {
   const {ctx, posted} = page();
-  ctx.cullManualDecisions = {1: 'keep', 2: 'reject'};
-  ctx.pipelineResults = results([
+  ctx.state.cullManualDecisions = {1: 'keep', 2: 'reject'};
+  ctx.state.pipelineResults = results([
     photo(1, {confirmed_species_list: ['Mallard', 'Wood Duck']}),
     photo(2, {species_top5: [['Mallard', 0.9]], subjects: [{predictions: [['Mallard', 0.9]]}, {predictions: [['Wood Duck', 0.5]]}]}),
   ]);
-  ctx.cullData = ctx.pipelineToCullData(ctx.pipelineResults);
+  ctx.state.cullData = ctx.pipelineToCullData(ctx.state.pipelineResults);
   ctx.cullOperationPending = () => false;
   ctx.updateCullApplyButton = () => {};
   ctx.syncCullSourceFlags = () => {};

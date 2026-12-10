@@ -1,7 +1,9 @@
 // Per-photo decisions: species names (every species a photo counts under),
 // how a flag or label maps to an action, pinned counts, resolving a photo's
 // decision (your pin, then the applied flag), and encounter labels.
-// Classic page script.
+
+import { captureTime } from './shared.js';
+import { state } from './state.js';
 
 /** @param {string} name @param {CullIdentityIndex} index @param {unknown} [sourceKey] @returns {CullSpecies} */
 function cullSpeciesIdentity(name, index, sourceKey) {
@@ -41,7 +43,7 @@ function subjectTopPrediction(subject) {
 }
 
 /** @param {CullSourcePhoto} photo @param {CullIdentityIndex} index @returns {CullSpecies[]} */
-function speciesListForPhoto(photo, index = {}) {
+export function speciesListForPhoto(photo, index = {}) {
   var confirmed = cullConfirmedSpecies(photo, index);
   if (confirmed.length) return confirmed;
   var subjects = (photo.subjects || []).flatMap(function(subject) {
@@ -56,7 +58,7 @@ function speciesListForPhoto(photo, index = {}) {
 }
 
 /** @param {Partial<CullEncounter>} enc @param {Record<number, CullSourcePhoto>} photoMap @param {CullIdentityIndex} index */
-function speciesListForEncounter(enc, photoMap, index) {
+export function speciesListForEncounter(enc, photoMap, index) {
   var confirmed = cullConfirmedSpecies(enc, index);
   if (confirmed.length) return confirmed;
   var vote = enc.species_predictions?.[0];
@@ -79,19 +81,19 @@ function actionForLabel(label) {
 }
 
 /** @param {string | undefined} flag @returns {CullAction | null} */
-function actionForFlag(flag) {
+export function actionForFlag(flag) {
   if (flag === 'flagged' || flag === 'picked') return 'keep';
   if (flag === 'rejected') return 'reject';
   return null;
 }
 
-function manualDecisionCount() {
-  return Object.keys(cullManualDecisions).length;
+export function manualDecisionCount() {
+  return Object.keys(state.cullManualDecisions).length;
 }
 
-function unappliedPinCount() {
-  return Object.keys(cullManualDecisions).filter(function(pid) {
-    return cullAppliedDecisions[pid] !== cullManualDecisions[pid];
+export function unappliedPinCount() {
+  return Object.keys(state.cullManualDecisions).filter(function(pid) {
+    return state.cullAppliedDecisions[pid] !== state.cullManualDecisions[pid];
   }).length;
 }
 
@@ -100,12 +102,12 @@ function unappliedPinCount() {
 // or explicitly rejected. Returns the action plus where
 // it came from so the card can show it.
 /** @param {CullSourcePhoto} photo @returns {CullDecision} */
-function resolveCullDecision(photo) {
+export function resolveCullDecision(photo) {
   // A cached KEEP can outlive the manual flag that produced it. Only the
   // server's current eligibility assessment can admit an automatic favorite.
   var suggested = photo.label === 'KEEP' && photo.automatic_keep_eligible !== true
     ? 'review' : actionForLabel(photo.label);
-  var manual = cullManualDecisions[photo.id];
+  var manual = state.cullManualDecisions[photo.id];
   if (manual) return {action: manual, source: 'manual', suggested: suggested};
   // A confirmed clear is an explicit Review; a bare none is still undecided.
   var confirmed = photo.flag_confirmation_status === 'confirmed'
@@ -117,17 +119,17 @@ function resolveCullDecision(photo) {
 }
 
 /** @param {number} count @param {string} noun */
-function cullCount(count, noun) {
+export function cullCount(count, noun) {
   return count + ' ' + noun + (count === 1 ? '' : 's');
 }
 
 /** @param {CullEncounter} enc @param {number} idx @param {number} count */
-function encounterLabel(enc, idx, count) {
+export function encounterLabel(enc, idx, count) {
   var label = 'Encounter ' + (idx + 1) + ' (' + cullCount(count, 'photo') + ')';
   if (enc.time_range && enc.time_range[0]) {
     var day = enc.time_range[0].substring(0, 10);
-    var start = window.VireoTime.captureTime(enc.time_range[0]);
-    var end = enc.time_range[1] ? window.VireoTime.captureTime(enc.time_range[1]) : '';
+    var start = captureTime(enc.time_range[0]);
+    var end = enc.time_range[1] ? captureTime(enc.time_range[1]) : '';
     label = day + ' · Encounter ' + (idx + 1) + ' - ' + start + (end ? ' to ' + end : '') + ' (' + cullCount(count, 'photo') + ')';
   }
   if (enc.burst_count) label += ' / ' + cullCount(enc.burst_count, 'burst');

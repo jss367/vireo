@@ -3,15 +3,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const {moduleAsScript} = require('./module-source.mjs');
 const root = path.resolve(__dirname, '../..');
-function page() {
-  const context = vm.createContext({
-    cullManualDecisions: {}, cullAppliedDecisions: {}, document: {},
-    VireoBrowseCompare: {bindControls() {}},
-  });
-  for (const file of ['decisions', 'favorites']) {
-    vm.runInContext(fs.readFileSync(path.join(root, `vireo/static/cull/${file}.js`), 'utf8'), context);
+// The page files are ES modules: their imports are names in the context, and
+// state.js's `state` is the page state the tests read and set as `ctx.state`.
+function load(context, files) {
+  for (const file of files) {
+    vm.runInContext(moduleAsScript(fs.readFileSync(path.join(root, `vireo/static/cull/${file}.js`), 'utf8')), context);
   }
+}
+function page() {
+  const context = vm.createContext({document: {}, captureTime: value => value, historyBusy: () => false});
+  load(context, ['state', 'decisions', 'favorites']);
+  context.state = vm.runInContext('state', context);
   return context;
 }
 test('encounter labels use the photo and burst totals independently', () => {
@@ -38,54 +42,50 @@ test('live confirmed decisions and explicit session choices retain their priorit
     assert.equal(ctx.resolveCullDecision({id: 1, flag, flag_confirmation_status: 'confirmed'}).action, 'keep');
   }
   assert.equal(ctx.resolveCullDecision({id: 1, flag: 'rejected', flag_confirmation_status: 'confirmed'}).action, 'reject');
-  ctx.cullManualDecisions[1] = 'review';
+  ctx.state.cullManualDecisions[1] = 'review';
   assert.equal(ctx.resolveCullDecision({id: 1, flag: 'flagged', flag_confirmation_status: 'confirmed'}).action, 'review');
 });
 test('source synchronization copies confirmation and discards a stale confirmation claim', () => {
   const ctx = page();
-  ctx.cullSourceResults = {photos: [{id: 1, flag: 'flagged', flag_confirmation_status: 'confirmed'}]};
+  ctx.state.cullSourceResults = {photos: [{id: 1, flag: 'flagged', flag_confirmation_status: 'confirmed'}]};
   ctx.syncCullSourceFlags({photos: [{id: 1, flag: 'flagged'}]});
-  assert.equal(ctx.cullSourceResults.photos[0].flag_confirmation_status, 'unverified');
+  assert.equal(ctx.state.cullSourceResults.photos[0].flag_confirmation_status, 'unverified');
   ctx.syncCullSourceFlags({photos: [{id: 1, flag: 'rejected', flag_confirmation_status: 'confirmed'}]});
-  assert.equal(ctx.resolveCullDecision(ctx.cullSourceResults.photos[0]).action, 'reject');
+  assert.equal(ctx.resolveCullDecision(ctx.state.cullSourceResults.photos[0]).action, 'reject');
 });
 test('manual Apply persists Review on a clear flag and retains confirmed UI state', async () => {
   const ctx = page();
-  for (const file of ['keepers', 'actions']) {
-    vm.runInContext(fs.readFileSync(path.join(root, `vireo/static/cull/${file}.js`), 'utf8'), ctx);
-  }
-  ctx.cullRejectKeepers = {};
+  load(ctx, ['keepers', 'actions']);
   let payload;
-  Object.assign(ctx, {
+  Object.assign(ctx.state, {
     cullData: {species_groups: [{scene_groups: [{photos: [
       {photo_id: 1, action: 'keep', decision_source: 'manual'},
       {photo_id: 2, action: 'review', decision_source: 'manual'},
     ]}]}]},
     pipelineResults: {photos: [{id: 1, flag: 'none'}, {id: 2, flag: 'none'}]},
-    cullOperationPending: () => false, Vireo: {confirm: async () => true},
+  });
+  Object.assign(ctx, {
+    cullOperationPending: () => false, confirmInPage: async () => true,
     safeFetch: async (_url, options) => { payload = JSON.parse(options.body); },
     document: {getElementById: () => ({style: {}})},
     rebuildCullDataFromPipeline() {}, updateCullApplyButton() {},
   });
-  ctx.cullManualDecisions[1] = 'keep';
-  ctx.cullManualDecisions[2] = 'review';
+  ctx.state.cullManualDecisions[1] = 'keep';
+  ctx.state.cullManualDecisions[2] = 'review';
   await ctx.applyCulling();
   assert.deepEqual(payload, {keepers: [1], rejects: [], unflag: [2], rejections: []});
-  assert.equal(ctx.resolveCullDecision(ctx.pipelineResults.photos[0]).action, 'keep');
-  assert.equal(ctx.pipelineResults.photos[0].flag_confirmation_status, 'confirmed');
-  assert.equal(ctx.cullAppliedDecisions[2], 'review');
+  assert.equal(ctx.resolveCullDecision(ctx.state.pipelineResults.photos[0]).action, 'keep');
+  assert.equal(ctx.state.pipelineResults.photos[0].flag_confirmation_status, 'confirmed');
+  assert.equal(ctx.state.cullAppliedDecisions[2], 'review');
 });
 
 test('Apply status distinguishes photos actually cleared from already-none Reviews', async () => {
   const ctx = page();
-  for (const file of ['keepers', 'actions']) {
-    vm.runInContext(fs.readFileSync(path.join(root, `vireo/static/cull/${file}.js`), 'utf8'), ctx);
-  }
-  ctx.cullRejectKeepers = {};
+  load(ctx, ['keepers', 'actions']);
   const prompts = [];
   const statusEl = {textContent: '', style: {}};
   const applyBtn = {disabled: false};
-  Object.assign(ctx, {
+  Object.assign(ctx.state, {
     cullData: {species_groups: [{scene_groups: [{photos: [
       {photo_id: 1, action: 'review', decision_source: 'manual'},
       {photo_id: 2, action: 'review', decision_source: 'manual'},
@@ -94,8 +94,10 @@ test('Apply status distinguishes photos actually cleared from already-none Revie
       {id: 1, flag: 'flagged'},  // Will actually clear.
       {id: 2, flag: 'none'},     // Already clear; saved as explicit Review only.
     ]},
+  });
+  Object.assign(ctx, {
     cullOperationPending: () => false,
-    Vireo: {confirm: async options => { prompts.push(options.details.join('\n')); return true; }},
+    confirmInPage: async options => { prompts.push(options.details.join('\n')); return true; },
     safeFetch: async () => ({ok: true, keepers: 0, rejects: 0, cleared: 1}),
     document: {getElementById: (id) => id === 'applyBtn' ? applyBtn : statusEl},
     rebuildCullDataFromPipeline() {}, updateCullApplyButton() {},
@@ -121,23 +123,22 @@ test('confirmed clear reloads as saved Review, unlike an unattributed raw none',
 
 test('Undo releases Review attribution pins and later Apply does not clear a newer flag', async () => {
   const ctx = page();
-  for (const file of ['history', 'keepers', 'actions']) {
-    vm.runInContext(fs.readFileSync(path.join(root, `vireo/static/cull/${file}.js`), 'utf8'), ctx);
-  }
-  ctx.cullRejectKeepers = {};
+  load(ctx, ['history', 'keepers', 'actions']);
   let payload;
   let saved = {flag: 'none', flag_confirmation_status: 'unverified'};
-  Object.assign(ctx, {
+  Object.assign(ctx.state, {
     pipelineResults: {photos: [{id: 1, flag: 'none', flag_confirmation_status: 'confirmed'}]},
     cullSourceResults: {photos: [{id: 1, flag: 'none', flag_confirmation_status: 'confirmed'}]},
-    cullOperationPending: () => false, Vireo: {confirm: async () => true},
+  });
+  Object.assign(ctx, {
+    cullOperationPending: () => false, confirmInPage: async () => true,
     safeFetch: async (url, options) => {
       if (url === '/api/pipeline/group/state') return {photos: {1: saved}};
       payload = JSON.parse(options.body);
     },
     document: {getElementById: () => ({style: {}})},
     hasCullFilters: () => false,
-    setPipelineResults(results) { ctx.pipelineResults = results; },
+    setPipelineResults(results) { ctx.state.pipelineResults = results; },
     rebuildCullDataFromPipeline() {}, updateCullApplyButton() {},
   });
   for (saved of [
@@ -145,27 +146,27 @@ test('Undo releases Review attribution pins and later Apply does not clear a new
     {flag: 'flagged', flag_confirmation_status: 'confirmed'},
     {flag: 'rejected', flag_confirmation_status: 'confirmed'},
   ]) {
-    ctx.cullManualDecisions[1] = ctx.cullAppliedDecisions[1] = 'review';
+    ctx.state.cullManualDecisions[1] = ctx.state.cullAppliedDecisions[1] = 'review';
     await ctx.cullAfterHistoryChange({undone: 'Apply'});
-    assert.equal(ctx.cullManualDecisions[1], undefined);
-    assert.equal(ctx.cullAppliedDecisions[1], undefined);
+    assert.equal(ctx.state.cullManualDecisions[1], undefined);
+    assert.equal(ctx.state.cullAppliedDecisions[1], undefined);
   }
   // A newer automatic flag has no manual confirmation and must not be cleared
   // by applying a different photo's pin after the earlier Review was undone.
   const decision = ctx.resolveCullDecision({id: 1, flag: 'flagged', flag_confirmation_status: 'unverified'});
-  ctx.cullData = {species_groups: [{scene_groups: [{photos: [
+  ctx.state.cullData = {species_groups: [{scene_groups: [{photos: [
     {photo_id: 1, action: decision.action, decision_source: decision.source},
     {photo_id: 2, action: 'keep', decision_source: 'manual'},
   ]}]}]};
-  ctx.cullManualDecisions[2] = 'keep';
+  ctx.state.cullManualDecisions[2] = 'keep';
   await ctx.applyCulling();
   assert.deepEqual(payload, {keepers: [2], rejects: [], unflag: [], rejections: []});
   // Redo's restored attribution renders as saved Review even without a pin.
   saved = {flag: 'none', flag_confirmation_status: 'confirmed'};
   await ctx.cullAfterHistoryChange({redone: 'Apply'});
-  assert.equal(ctx.resolveCullDecision(ctx.pipelineResults.photos[0]).source, 'confirmed');
-  ctx.cullManualDecisions[1] = ctx.cullAppliedDecisions[1] = 'review';
+  assert.equal(ctx.resolveCullDecision(ctx.state.pipelineResults.photos[0]).source, 'confirmed');
+  ctx.state.cullManualDecisions[1] = ctx.state.cullAppliedDecisions[1] = 'review';
   await ctx.cullAfterHistoryChange({redone: 'unrelated edit'});
-  assert.equal(ctx.cullManualDecisions[1], 'review');
-  assert.equal(ctx.cullAppliedDecisions[1], 'review');
+  assert.equal(ctx.state.cullManualDecisions[1], 'review');
+  assert.equal(ctx.state.cullAppliedDecisions[1], 'review');
 });

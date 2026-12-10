@@ -1,10 +1,21 @@
 """Favorites-first culling: scope, existing picks, comparison and explicit rejection."""
 import json
+import re
 
 import pytest
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import answer_dialogs
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Cull page's modules as ``pageModules.<file>`` and its state as
+    ``cullState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "cull", "cullState")
 
 
 def _results():
@@ -231,7 +242,7 @@ def test_pinning_a_favorite_survives_recompute_and_filter_changes(live_server, p
     expect(_card(page, 9)).to_have_count(0)
     page.get_by_role('button', name='Clear filters', exact=True).click()
     expect(_card(page, 9)).to_contain_text('Picked by you')
-    assert page.evaluate('cullManualDecisions[9]') == 'keep'
+    assert page.evaluate('cullState.cullManualDecisions[9]') == 'keep'
 
 
 def test_comparison_preserves_reference_navigation_and_links_zoom(live_server, page):
@@ -285,7 +296,7 @@ def test_rejected_review_counts_companions_and_retains_failed_deletions(live_ser
     page.evaluate('''() => { _deleteCallback({deleted: 1, failed_photo_ids: [9]}); hideDeleteModal(); }''')
     expect(_card(page, 8)).to_have_count(0)
     expect(_card(page, 9)).to_have_class('cull-card reject')
-    assert 8 not in page.evaluate('cullSourceResults.photos.map(p => p.id)')
+    assert 8 not in page.evaluate('cullState.cullSourceResults.photos.map(p => p.id)')
 
 
 def test_missing_dates_and_empty_scope_do_not_fall_back_to_all_photos(live_server, page):
@@ -325,7 +336,7 @@ def test_lightbox_flag_changes_move_the_photo_into_favorites(live_server, page):
     _open(page, live_server)
     page.evaluate("document.dispatchEvent(new CustomEvent('lightbox:flagchanged', {detail: {photoId: 9, flag: 'flagged'}}))")
     expect(_card(page, 9)).to_contain_text('Picked by you')
-    assert page.evaluate('cullSourceResults.photos.find(p => p.id === 9).flag') == 'flagged'
+    assert page.evaluate('cullState.cullSourceResults.photos.find(p => p.id === 9).flag') == 'flagged'
 
 
 def test_late_analysis_cannot_replace_a_new_empty_selection(live_server, page):
@@ -333,11 +344,11 @@ def test_late_analysis_cannot_replace_a_new_empty_selection(live_server, page):
     pending = []
     page.route('**/api/pipeline/regroup-live', lambda route: pending.append(route))
     page.locator('#cullDateTo').fill('2024-03-10')
-    page.wait_for_function('cullAnalysisPending === 1')
+    page.wait_for_function('cullState.cullAnalysisPending === 1')
     page.locator('#cullDateFrom').fill('2025-01-01')
     expect(page.locator('.cull-card')).to_have_count(0)
     pending[0].fulfill(json=_results())
-    page.wait_for_function('cullAnalysisPending === 0')
+    page.wait_for_function('cullState.cullAnalysisPending === 0')
     expect(page.locator('.cull-card')).to_have_count(0)
     expect(page.locator('#applyBtn')).not_to_be_visible()
 
@@ -471,3 +482,27 @@ def test_inspect_pair_sequence_manual_center_and_flip(live_server, page):
     page.keyboard.press('Escape')
     expect(page.locator('#cullInspection')).not_to_be_visible()
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '8')
+
+
+def test_view_species_header_and_inspect_burst_run_from_card_data(live_server, page):
+    """Rendered cards and species headers carry data attributes, not inline
+    handlers: View opens the lightbox on the card's scene group, the header
+    collapses its species, and Inspect burst opens the inspector."""
+    _open(page, live_server)
+    _card(page, 8).get_by_role('button', name='View', exact=True).click()
+    expect(page.locator('#lightboxOverlay')).to_have_class(re.compile(r'\bactive\b'))
+    assert page.evaluate('_lightboxPhotoList.map(p => p.id)') == list(range(1, 10))
+    page.keyboard.press('Escape')
+    expect(page.locator('#lightboxOverlay')).not_to_have_class(re.compile(r'\bactive\b'))
+
+    heron = _section(page, 'Great blue heron')
+    expect(heron.locator('.species-body')).to_be_visible()
+    heron.locator('.species-name').click()
+    expect(heron.locator('.species-body')).to_be_hidden()
+    assert page.evaluate('cullState.expandedSpecies[0]') is False
+    heron.locator('.species-header').click()
+    expect(heron.locator('.species-body')).to_be_visible()
+
+    _card(page, 8).get_by_role('button', name='Inspect burst', exact=True).click()
+    expect(page.locator('#cullInspection')).to_be_visible()
+    expect(page.locator('#cullInspectPair article').last).to_contain_text('heron-8.jpg')

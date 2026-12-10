@@ -1,10 +1,21 @@
 """Guard exact collection sources and failed scoped follow-up analysis."""
 import json
 
+import pytest
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import answer_dialogs
+from e2e.module_pages import install_page_module_exposure
 from e2e.test_cull_favorites import _open, _results
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Cull page's modules as ``pageModules.<file>`` and its state as
+    ``cullState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "cull", "cullState")
 
 
 def test_filter_change_during_collection_load_restarts_collection_source(live_server, page):
@@ -26,11 +37,11 @@ def test_filter_change_during_collection_load_restarts_collection_source(live_se
         route.fulfill(json=result)
     page.route('**/api/pipeline/regroup-live', analyze)
     page.locator('#cullCollection').select_option('123')
-    page.wait_for_function('cullAnalysisPending === 1')
+    page.wait_for_function('cullState.cullAnalysisPending === 1')
     page.locator('#cullDateFrom').fill('2024-03-11')
-    page.wait_for_function('cullAnalysisPending === 1 && document.querySelectorAll(".cull-card").length > 0')
+    page.wait_for_function('cullState.cullAnalysisPending === 1 && document.querySelectorAll(".cull-card").length > 0')
     held[0].fulfill(json=_results())
-    page.wait_for_function('cullAnalysisPending === 0')
+    page.wait_for_function('cullState.cullAnalysisPending === 0')
     assert requests[1].get('collection_id') == 123
     assert requests[-1]['photo_ids'] == [10]
     expect(page.locator('.cull-card')).to_have_count(1)
@@ -56,7 +67,7 @@ def test_failed_initial_scoped_follow_up_blocks_apply(live_server, page):
     page.locator('#cullDateFrom').fill('2024-03-11')
     page.get_by_role('button', name='Analyze for Culling', exact=True).click()
     expect(page.locator('#cullStatus')).to_contain_text('Scoped analysis failed')
-    page.wait_for_function('cullAnalysisPending === 0')
+    page.wait_for_function('cullState.cullAnalysisPending === 0')
     expect(page.locator('#applyBtn')).to_be_disabled()
 
 

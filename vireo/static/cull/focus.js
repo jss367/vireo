@@ -1,17 +1,19 @@
 // The focused scene group: the list of group references, moving focus with
 // the arrow keys, and scrolling it into view.
-// Classic page script.
+
+import { renderCulling } from './render.js';
+import { state } from './state.js';
 
 /** @param {CullSpeciesGroup | null | undefined} speciesGroup @returns {CullSceneGroup[]} */
-function cullGroupsForSpecies(speciesGroup) {
+export function cullGroupsForSpecies(speciesGroup) {
   return (speciesGroup && (speciesGroup.scene_groups || speciesGroup.pose_groups)) || [];
 }
 
 function cullGroupRefs() {
   /** @type {CullGroupRef[]} */
   var refs = [];
-  if (!cullData || !cullData.species_groups) return refs;
-  cullData.species_groups.forEach(function(sg, si) {
+  if (!state.cullData || !state.cullData.species_groups) return refs;
+  state.cullData.species_groups.forEach(function(sg, si) {
     cullGroupsForSpecies(sg).forEach(function(_group, /** @type {number} */ gi) {
       refs.push({ speciesIdx: si, groupIdx: gi });
     });
@@ -21,8 +23,8 @@ function cullGroupRefs() {
 
 /** @param {CullGroupRef} ref */
 function cullGroupMatches(ref) {
-  return focusedCullGroup.speciesIdx === ref.speciesIdx &&
-    focusedCullGroup.groupIdx === ref.groupIdx;
+  return state.focusedCullGroup.speciesIdx === ref.speciesIdx &&
+    state.focusedCullGroup.groupIdx === ref.groupIdx;
 }
 
 /** @param {CullGroupRef} ref */
@@ -31,31 +33,31 @@ function cullGroupSelector(ref) {
 }
 
 /** @param {CullGroupRef[]=} refs @returns {CullGroupRef[]} */
-function normalizeFocusedCullGroup(refs) {
+export function normalizeFocusedCullGroup(refs) {
   refs = refs || cullGroupRefs();
   if (!refs.length) {
-    focusedCullGroup = { speciesIdx: null, groupIdx: null };
+    state.focusedCullGroup = { speciesIdx: null, groupIdx: null };
     return refs;
   }
   var exists = refs.some(cullGroupMatches);
   if (!exists) {
     var first = /** @type {CullGroupRef} */ (refs[0]);
-    focusedCullGroup = { speciesIdx: first.speciesIdx, groupIdx: first.groupIdx };
+    state.focusedCullGroup = { speciesIdx: first.speciesIdx, groupIdx: first.groupIdx };
   }
   return refs;
 }
 
 function scrollFocusedCullGroup() {
-  if (focusedCullGroup.speciesIdx == null || focusedCullGroup.groupIdx == null) return;
-  var el = document.querySelector(cullGroupSelector(focusedCullGroup));
+  if (state.focusedCullGroup.speciesIdx == null || state.focusedCullGroup.groupIdx == null) return;
+  var el = document.querySelector(cullGroupSelector(state.focusedCullGroup));
   if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** @param {CullGroupRef | undefined} ref @param {boolean=} shouldScroll */
 function focusCullGroup(ref, shouldScroll) {
   if (!ref) return false;
-  focusedCullGroup = { speciesIdx: ref.speciesIdx, groupIdx: ref.groupIdx };
-  if (ref.speciesIdx != null) expandedSpecies[ref.speciesIdx] = true;
+  state.focusedCullGroup = { speciesIdx: ref.speciesIdx, groupIdx: ref.groupIdx };
+  if (ref.speciesIdx != null) state.expandedSpecies[ref.speciesIdx] = true;
   renderCulling();
   if (shouldScroll !== false) {
     window.requestAnimationFrame(scrollFocusedCullGroup);
@@ -64,7 +66,7 @@ function focusCullGroup(ref, shouldScroll) {
 }
 
 /** @param {number} delta */
-function moveFocusedCullGroup(delta) {
+export function moveFocusedCullGroup(delta) {
   var refs = normalizeFocusedCullGroup();
   if (!refs.length) return false;
   var current = refs.findIndex(cullGroupMatches);
@@ -75,7 +77,7 @@ function moveFocusedCullGroup(delta) {
 }
 
 /** @param {EventTarget | null} target */
-function cullKeyTargetIsEditable(target) {
+export function cullKeyTargetIsEditable(target) {
   if (!(target instanceof Element)) return false;
   if (target.closest && target.closest('input, textarea, select, button')) return true;
   return target instanceof HTMLElement && target.isContentEditable;

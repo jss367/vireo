@@ -1,7 +1,10 @@
 // The scoring and grouping sliders: reading them into request configs,
 // defaults and resets, saving grouping defaults, and the debounced
 // recompute on change.
-// Classic page script.
+
+import { doReflow, doRegroupLive, updateCullApplyButton } from './analysis.js';
+import { safeFetch, showToast, VireoPipelineConfig } from './shared.js';
+import { state } from './state.js';
 
 /** @param {string} id */
 function sliderVal(id) {
@@ -25,7 +28,7 @@ function updateSliderDisplay(slider) {
     : (Number(slider.value) / 100).toFixed(2);
 }
 
-function getScoringConfig() {
+export function getScoringConfig() {
   return {
     reject_crop_complete: sliderVal('slRejectCrop') / 100,
     reject_clip_high: sliderVal('slRejectClip') / 100,
@@ -37,7 +40,7 @@ function getScoringConfig() {
   };
 }
 
-function getGroupingConfig() {
+export function getGroupingConfig() {
   /** @param {string} id */
   function pct(id) { return parseFloat(/** @type {HTMLInputElement} */ (document.getElementById(id)).value) / 100.0; }
   /** @param {string} id */
@@ -62,74 +65,74 @@ function getGroupingConfig() {
   };
 }
 
-function applyScoringDefaults() {
-  /** @type {HTMLInputElement} */ (document.getElementById('slRejectCrop')).value = String(SCORING_DEFAULTS.reject_crop_complete);
-  /** @type {HTMLInputElement} */ (document.getElementById('slRejectFocus')).value = String(SCORING_DEFAULTS.reject_focus);
-  /** @type {HTMLInputElement} */ (document.getElementById('slRejectClip')).value = String(SCORING_DEFAULTS.reject_clip_high);
-  /** @type {HTMLInputElement} */ (document.getElementById('slRejectComposite')).value = String(SCORING_DEFAULTS.reject_composite);
-  /** @type {HTMLInputElement} */ (document.getElementById('slBurstLambda')).value = String(SCORING_DEFAULTS.burst_lambda);
-  /** @type {HTMLInputElement} */ (document.getElementById('slBurstKeep')).value = String(SCORING_DEFAULTS.burst_max_keep);
-  /** @type {HTMLInputElement} */ (document.getElementById('slEncLambda')).value = String(SCORING_DEFAULTS.encounter_lambda);
-  /** @type {HTMLInputElement} */ (document.getElementById('slEncKeep')).value = String(SCORING_DEFAULTS.encounter_max_keep);
+export function applyScoringDefaults() {
+  /** @type {HTMLInputElement} */ (document.getElementById('slRejectCrop')).value = String(state.scoringDefaults.reject_crop_complete);
+  /** @type {HTMLInputElement} */ (document.getElementById('slRejectFocus')).value = String(state.scoringDefaults.reject_focus);
+  /** @type {HTMLInputElement} */ (document.getElementById('slRejectClip')).value = String(state.scoringDefaults.reject_clip_high);
+  /** @type {HTMLInputElement} */ (document.getElementById('slRejectComposite')).value = String(state.scoringDefaults.reject_composite);
+  /** @type {HTMLInputElement} */ (document.getElementById('slBurstLambda')).value = String(state.scoringDefaults.burst_lambda);
+  /** @type {HTMLInputElement} */ (document.getElementById('slBurstKeep')).value = String(state.scoringDefaults.burst_max_keep);
+  /** @type {HTMLInputElement} */ (document.getElementById('slEncLambda')).value = String(state.scoringDefaults.encounter_lambda);
+  /** @type {HTMLInputElement} */ (document.getElementById('slEncKeep')).value = String(state.scoringDefaults.encounter_max_keep);
   /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('#cullSettings input[type="range"]')).forEach(updateSliderDisplay);
 }
 
-function applyGroupingDefaults() {
+export function applyGroupingDefaults() {
   /** @param {string} id @param {number | undefined} v */
   function setVal(id, v) { var el = /** @type {HTMLInputElement | null} */ (document.getElementById(id)); if (el) el.value = String(v); }
-  setVal('slWTime', GROUPING_DEFAULTS.w_time);
-  setVal('slWSubj', GROUPING_DEFAULTS.w_subj);
-  setVal('slWGlobal', GROUPING_DEFAULTS.w_global);
-  setVal('slWSpecies', GROUPING_DEFAULTS.w_species);
-  setVal('slWMeta', GROUPING_DEFAULTS.w_meta);
-  setVal('slTauEnc', GROUPING_DEFAULTS.tau_enc);
-  setVal('slHardCutTime', GROUPING_DEFAULTS.hard_cut_time);
-  setVal('slEncCut', GROUPING_DEFAULTS.hard_cut_score);
-  setVal('slSoftCut', GROUPING_DEFAULTS.soft_cut_score);
-  setVal('slEncMerge', GROUPING_DEFAULTS.merge_score);
-  setVal('slMergeMaxGap', GROUPING_DEFAULTS.merge_max_gap);
-  setVal('slMergeTau', GROUPING_DEFAULTS.merge_tau);
-  setVal('slBurstTime', GROUPING_DEFAULTS.burst_time_gap);
-  setVal('slBurstEmb', GROUPING_DEFAULTS.burst_embedding_distance);
+  setVal('slWTime', state.groupingDefaults.w_time);
+  setVal('slWSubj', state.groupingDefaults.w_subj);
+  setVal('slWGlobal', state.groupingDefaults.w_global);
+  setVal('slWSpecies', state.groupingDefaults.w_species);
+  setVal('slWMeta', state.groupingDefaults.w_meta);
+  setVal('slTauEnc', state.groupingDefaults.tau_enc);
+  setVal('slHardCutTime', state.groupingDefaults.hard_cut_time);
+  setVal('slEncCut', state.groupingDefaults.hard_cut_score);
+  setVal('slSoftCut', state.groupingDefaults.soft_cut_score);
+  setVal('slEncMerge', state.groupingDefaults.merge_score);
+  setVal('slMergeMaxGap', state.groupingDefaults.merge_max_gap);
+  setVal('slMergeTau', state.groupingDefaults.merge_tau);
+  setVal('slBurstTime', state.groupingDefaults.burst_time_gap);
+  setVal('slBurstEmb', state.groupingDefaults.burst_embedding_distance);
   /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('#cullSettings input[type="range"]')).forEach(updateSliderDisplay);
 }
 
-function resetScoringDefaults() {
+export function resetScoringDefaults() {
   applyScoringDefaults();
   doReflow();
 }
 
-function resetGroupingDefaults() {
+export function resetGroupingDefaults() {
   applyGroupingDefaults();
   doRegroupLive();
 }
 
-function saveGroupingDefaults() {
+export function saveGroupingDefaults() {
   safeFetch('/api/pipeline/save-grouping-defaults', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({pipeline: getGroupingConfig()}),
   })
-  .then(function() { if (typeof showToast === 'function') showToast('Saved as defaults', 'success'); })
+  .then(function() { showToast('Saved as defaults', 'success'); })
   .catch(function() {});
 }
 
 /** @param {HTMLInputElement} slider */
-function onScoringChange(slider) {
+export function onScoringChange(slider) {
   updateSliderDisplay(slider);
-  if (_reflowTimer != null) clearTimeout(_reflowTimer);
+  if (state.reflowTimer != null) clearTimeout(state.reflowTimer);
   var indicator = /** @type {HTMLElement} */ (document.getElementById('reflowIndicator'));
   if (indicator) { indicator.style.display = 'block'; indicator.textContent = 'Recomputing...'; }
-  _reflowTimer = setTimeout(doReflow, 250);
+  state.reflowTimer = setTimeout(doReflow, 250);
   updateCullApplyButton();
 }
 
 /** @param {HTMLInputElement} slider */
-function onGroupingChange(slider) {
+export function onGroupingChange(slider) {
   updateSliderDisplay(slider);
-  if (_regroupTimer != null) clearTimeout(_regroupTimer);
+  if (state.regroupTimer != null) clearTimeout(state.regroupTimer);
   var indicator = /** @type {HTMLElement} */ (document.getElementById('reflowIndicator'));
   if (indicator) { indicator.style.display = 'block'; indicator.textContent = 'Regrouping...'; }
-  _regroupTimer = setTimeout(doRegroupLive, 500);
+  state.regroupTimer = setTimeout(doRegroupLive, 500);
   updateCullApplyButton();
 }
