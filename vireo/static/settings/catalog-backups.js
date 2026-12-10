@@ -1,3 +1,8 @@
+// Catalog backup list, Back up now, and preparing or cancelling a restore.
+// ES module.
+
+import { escapeAttr, escapeHtml, formatBytes, safeEventSource, safeFetch } from './shared.js';
+
 /* ---------- Catalog backups ---------- */
 // The backup list, Back up now, and Restore. Restore runs a job that copies
 // the backup beside the catalog; Vireo swaps it in at its next launch, so
@@ -43,7 +48,7 @@ function catalogBackupByName(name) {
   return backups.find(function(b) { return b.name === name; }) || null;
 }
 
-async function loadCatalogBackups() {
+export async function loadCatalogBackups() {
   var summary = /** @type {HTMLElement} */ (document.getElementById('catalogBackupsSummary'));
   if (!summary) return;
   try {
@@ -237,7 +242,7 @@ async function cancelCatalogRestore() {
   loadCatalogBackups();
 }
 
-function setupCatalogBackups() {
+export function setupCatalogBackups() {
   var section = document.getElementById('catalogBackupsSection');
   if (!section) return;
   var backupNow = /** @type {HTMLElement} */ (document.getElementById('catalogBackupNowBtn'));

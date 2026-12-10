@@ -1,3 +1,13 @@
+// Network-attached storage setup wizard.
+// ES module.
+
+import { settingsReloadButton } from './autosave.js';
+import { _saveConfigNow } from './config.js';
+import { settingsErrorMessage } from './page.js';
+import { _genTargetId, renderRemoteTargets, _rtInputCss } from './remote-targets.js';
+import { appendRsyncInstallCommands, preferredScrollBehavior, safeFetch } from './shared.js';
+import { state } from './state.js';
+
 // ---------------------------------------------------------------------
 // NAS setup wizard. Five steps: volume -> ssh -> share -> archive ->
 // review. Every step pre-fills from discovery and lets the user override;
@@ -19,7 +29,7 @@ var _nwHintCss = 'font-size:12px;color:var(--text-dim);margin:6px 0;';
 var _nwErrCss = 'font-size:12px;color:var(--warning);margin:6px 0;white-space:pre-wrap;';
 var _nwOkCss = 'font-size:12px;color:var(--success, #4caf50);margin:6px 0;';
 
-function openNasWizard() {
+export function openNasWizard() {
   _nw = { step: 'volume', mounts: [], mount: null, host: '', user: '',
           port: 22, keyAuthOk: false, pubKeyLine: '', remotePath: '',
           archiveRoot: '', browsePath: '', remoteBrowsePath: '/' };
@@ -27,7 +37,7 @@ function openNasWizard() {
   nwRender();
 }
 
-function closeNasWizard() {
+export function closeNasWizard() {
   _nw = null;
   /** @type {HTMLElement} */ (document.getElementById('nasWizard')).style.display = 'none';
 }
@@ -41,7 +51,7 @@ var _nwSteps = ['volume', 'ssh', 'share', 'archive', 'review'];
   review: 'Step 5 of 5 — Review and test',
 };
 
-function nwBack() {
+export function nwBack() {
   if (!_nw) return;
   var i = _nwSteps.indexOf(nasWizardState().step);
   if (i <= 0) { closeNasWizard(); return; }
@@ -49,7 +59,7 @@ function nwBack() {
   nwRender();
 }
 
-function nwNext() {
+export function nwNext() {
   if (!_nw) return;
   var i = _nwSteps.indexOf(nasWizardState().step);
   if (nasWizardState().step === 'review') { nwSave(); return; }
@@ -102,7 +112,7 @@ function nwRender() {
       'No network volumes are mounted. Connect to your NAS in Finder first (Go → Connect to Server, or ⌘K), then refresh.'));
     var refresh = _nwEl('button', _nwBtnCss, 'Refresh');
     refresh.type = 'button';
-    refresh.onclick = function() { nwRender(); };
+    refresh.addEventListener('click', function() { nwRender(); });
     body.appendChild(refresh);
     return;
   }
@@ -113,7 +123,7 @@ function nwRender() {
     radio.type = 'radio';
     radio.name = 'nwMount';
     radio.checked = nasWizardState().mount ? nasWizardMount().mount_point === m.mount_point : i === 0;
-    radio.onchange = function() { _nwPickMount(m); };
+    radio.addEventListener('change', function() { _nwPickMount(m); });
     var info = _nwEl('div', 'display:flex;flex-direction:column;gap:2px;');
     info.appendChild(_nwEl('div', 'font-weight:600;', m.share + ' on ' + (m.display_name || m.host)));
     info.appendChild(_nwEl('div', 'font-size:11px;color:var(--text-dim);font-family:monospace;',
@@ -165,7 +175,7 @@ function _nwLooksSynology() {
   body.appendChild(status);
   var recheck = _nwEl('button', _nwBtnCss, 'Check again');
   recheck.type = 'button';
-  recheck.onclick = function() { _nwRunSshCheck(status, recheck); };
+  recheck.addEventListener('click', function() { _nwRunSshCheck(status, recheck); });
   body.appendChild(recheck);
   _nwRunSshCheck(status, recheck);
 }
@@ -216,7 +226,7 @@ function _nwLooksSynology() {
   var submit = _nwEl('button', _nwBtnCss, 'Authorize');
   submit.type = 'button';
   var msg = _nwEl('div', _nwErrCss, '');
-  submit.onclick = async function() {
+  submit.addEventListener('click', async function() {
     if (!pw.value) return;
     submit.disabled = true;
     msg.textContent = String('Authorizing…');
@@ -248,7 +258,7 @@ function _nwLooksSynology() {
     } finally {
       submit.disabled = false;
     }
-  };
+  });
   pw.addEventListener('keydown', function(ev) { if (ev.key === 'Enter') submit.click(); });
   row.appendChild(pw);
   row.appendChild(submit);
@@ -271,7 +281,7 @@ function _nwLooksSynology() {
   details.appendChild(pre);
   var verify = _nwEl('button', _nwBtnCss, 'Verify');
   verify.type = 'button';
-  verify.onclick = function() { _nwRunSshCheck(status, recheck); };
+  verify.addEventListener('click', function() { _nwRunSshCheck(status, recheck); });
   details.appendChild(verify);
   status.appendChild(details);
 }
@@ -337,18 +347,18 @@ function _nwLooksSynology() {
     list.replaceChildren();
     if (path !== '/') {
       var up = _nwEl('div', 'padding:6px 10px;cursor:pointer;font-family:monospace;', '← up');
-      up.onclick = function() { load(path.replace(/\/[^/]+$/, '') || '/'); };
+      up.addEventListener('click', function() { load(path.replace(/\/[^/]+$/, '') || '/'); });
       list.appendChild(up);
     }
     (res.dirs || []).forEach(/** @param {string} name */ function(name) {
       var row = _nwEl('div', 'padding:6px 10px;cursor:pointer;font-family:monospace;border-top:1px solid var(--border-secondary);', name + '/');
-      row.onclick = function() {
+      row.addEventListener('click', function() {
         var next = (path === '/' ? '' : path) + '/' + name;
         manual.value = String(next);
         nasWizardState().remotePath = next;
         _nwSetNext(true);
         load(next);
-      };
+      });
       list.appendChild(row);
     });
     if (!(res.dirs || []).length) {
@@ -423,7 +433,7 @@ function _nwLooksSynology() {
     sugRow.appendChild(_nwEl('span', 'font-family:monospace;font-size:12px;', suggestion));
     var mk = _nwEl('button', _nwBtnCss, 'Create & use');
     mk.type = 'button';
-    mk.onclick = async function() {
+    mk.addEventListener('click', async function() {
       try {
         await safeFetch('/api/browse/mkdir', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -433,7 +443,7 @@ function _nwLooksSynology() {
       } catch (e) {
         err.textContent = String((e && settingsErrorMessage(e)) || 'Could not create the folder.');
       }
-    };
+    });
     sugRow.appendChild(mk);
     body.appendChild(sugRow);
   }
@@ -455,17 +465,17 @@ function _nwLooksSynology() {
     var parent = path.replace(/\/[^/]+$/, '') || '/';
     if (parent !== path) {
       var up = _nwEl('div', 'padding:6px 10px;cursor:pointer;font-family:monospace;', '← up');
-      up.onclick = function() { browse(parent); };
+      up.addEventListener('click', function() { browse(parent); });
       list.appendChild(up);
     }
     (res.dirs || []).forEach(/** @param {{name:string;path:string}} d */ function(d) {
       var row = _nwEl('div', 'padding:6px 10px;cursor:pointer;font-family:monospace;border-top:1px solid var(--border-secondary);', d.name + '/');
-      row.onclick = function() { browse(d.path); };
+      row.addEventListener('click', function() { browse(d.path); });
       list.appendChild(row);
     });
     var useBtn = _nwEl('button', _nwBtnCss + 'margin:8px;', 'Use this folder');
     useBtn.type = 'button';
-    useBtn.onclick = function() { setChosen(path); };
+    useBtn.addEventListener('click', function() { setChosen(path); });
     list.appendChild(useBtn);
   };
   body.appendChild(pathLabel);
@@ -536,15 +546,15 @@ function _nwAssembledTarget() {
   }
 }
 
-async function nwSave() {
+export async function nwSave() {
   var t = _nwAssembledTarget();
-  _remoteTargetsState.push(t);
+  state.remoteTargets.push(t);
   renderRemoteTargets();
-  // The debounced saveConfig used by inline handlers only SCHEDULES a POST
+  // The debounced saveConfig the page's controls call only SCHEDULES a POST
   // 500 ms out; if the user reloads or closes the tab in that window the
   // target is lost. This is an explicit Save action, so flush immediately
   // and keep the modal up until the write lands.
-  clearTimeout(_saveTimer ?? undefined);
+  clearTimeout(state.saveTimer ?? undefined);
   _nwSetNext(false, 'Saving…');
   /** @type {HTMLButtonElement} */ (document.getElementById('nwBack')).disabled = true;
   try {
@@ -552,13 +562,13 @@ async function nwSave() {
   } catch (e) {
     // Roll back the optimistic push so the row disappears when we show the
     // error — the target didn't actually make it to disk.
-    var idx = _remoteTargetsState.indexOf(t);
-    if (idx >= 0) _remoteTargetsState.splice(idx, 1);
+    var idx = state.remoteTargets.indexOf(t);
+    if (idx >= 0) state.remoteTargets.splice(idx, 1);
     renderRemoteTargets();
     var body = /** @type {HTMLElement} */ (document.getElementById('nwBody'));
     if (body) body.appendChild(_nwEl('div', _nwErrCss,
       '⚠ Could not save: ' + ((e && settingsErrorMessage(e)) || e)));
-    if (body && !settingsBaseline.config) {
+    if (body && !state.baseline.config) {
       body.appendChild(settingsReloadButton('config'));
     }
     _nwSetNext(true, 'Save');
