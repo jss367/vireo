@@ -1,18 +1,29 @@
 // Starting and stopping a pipeline run.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-// -- Pipeline orchestration --
-var _pipelineRunning = false;
-var _pipelineAbort = false;
-var _pipelineCancelling = false;
-/** @type {EventSource | null} */ var _pipelineEventSource = null;
-/** @type {(() => void) | null} */ var _pipelineResolve = null;
+import { _onPipelineComplete, _waitForPipelineTerminal } from './completion.js';
+import { _classifyBlocked, refreshPipelinePlan, refreshPipelineUI } from './plan.js';
+import { _updatePipelineStageUI } from './progress.js';
+import { safeEventSource, safeFetch } from './shared.js';
+import { refreshSlotInfo, rememberProcessRun } from './slots.js';
+import { selectedFolderIds } from './sources.js';
+import { updateStartButton } from './start-gate.js';
+import { state } from './state.js';
+
+// -- Pipeline orchestration (the run flags are on state.js) --
 /** @type {number | null} */ var _currentPipelineJobId = null;
 
+// The Start button's click. While this tab's run is live
+// (state.pipelineRunning, from preparePipelineRun() until startPipeline()'s
+// finally block) the button reads "Stop Pipeline" and a click stops that run.
+export function onStartButtonClick() {
+  return state.pipelineRunning ? stopPipeline() : startPipeline();
+}
+
 function preparePipelineRun() {
-  _pipelineRunning = true;
-  _pipelineAbort = false;
-  _pipelineCancelling = false;
+  state.pipelineRunning = true;
+  state.pipelineAbort = false;
+  state.pipelineCancelling = false;
   _currentPipelineJobId = null;
   /** @type {HTMLElement} */ (document.getElementById('modelWarningBanner')).style.display = 'none';
   var _prevErrBanner = /** @type {HTMLElement} */ (document.getElementById('pipelineErrorBanner'));
@@ -22,20 +33,19 @@ function preparePipelineRun() {
 
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
   btn.textContent = 'Stop Pipeline';
-  btn.onclick = stopPipeline;
   updateStartButton();
 
   // Reset live pill state so "Done" / "Failed" from a previous run don't bleed
   // into this one. Pills will recompute from toggles + prior data.
-  _runningStages = {};
-  _stageOutcomes = {};
+  state.runningStages = {};
+  state.stageOutcomes = {};
   refreshPipelineUI();
   return btn;
 }
 
-async function startPipeline() {
-  if (_pipelineRunning) return;
-  if (_dashboardActionScopeError) {
+export async function startPipeline() {
+  if (state.pipelineRunning) return;
+  if (state.dashboardActionScopeError) {
     updateStartButton();
     return;
   }
@@ -48,10 +58,10 @@ async function startPipeline() {
   // /api/jobs/pipeline only to crash at the missing-labels classify step.
   var classifyEnableCb = /** @type {HTMLInputElement} */ (document.getElementById('enableClassify'));
   var classifyOn = classifyEnableCb && classifyEnableCb.checked;
-  if (classifyOn && (_pipelinePlan === null || _planRefreshPending)) {
-    if (_planDebounceTimer) {
-      clearTimeout(_planDebounceTimer);
-      _planDebounceTimer = null;
+  if (classifyOn && (state.pipelinePlan === null || state.planRefreshPending)) {
+    if (state.planDebounceTimer) {
+      clearTimeout(state.planDebounceTimer);
+      state.planDebounceTimer = null;
     }
     await refreshPipelinePlan();
     // refreshPipelinePlan() already called updateStartButton(), which will
@@ -61,7 +71,7 @@ async function startPipeline() {
     // so refreshPipelinePlan returned without fetching), we genuinely can't
     // verify whether Classify will be blocked. Bail with a clear message
     // rather than gamble on a run that may crash mid-pipeline.
-    if (_pipelinePlan === null) {
+    if (state.pipelinePlan === null) {
       var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
       if (actionStatus) {
         actionStatus.textContent =
@@ -77,7 +87,7 @@ async function startPipeline() {
   // Gather config from the UI
   /** @type {PipelineRequest} */ var body = {};
 
-  if (_sourceMode === 'folders') {
+  if (state.sourceMode === 'folders') {
     // Scope = selected workspace folders; the server expands each to
     // its active-workspace subtree and pins the run to an ad-hoc
     // collection (import/process split PR 1).
@@ -85,10 +95,10 @@ async function startPipeline() {
   } else {
     body.collection_id = parseInt(/** @type {HTMLSelectElement} */ (document.getElementById('collectionPicker')).value);
     // Add excluded photo IDs from preview selection
-    if (_previewData && _previewSelected) {
+    if (state.previewData && state.previewSelected) {
       /** @type {number[]} */ var excludedIds = [];
-      _previewData.files.forEach(function(f) {
-        if (!_previewSelected[f.path] && f.photo_id) excludedIds.push(f.photo_id);
+      state.previewData.files.forEach(function(f) {
+        if (!state.previewSelected[f.path] && f.photo_id) excludedIds.push(f.photo_id);
       });
       if (excludedIds.length > 0) body.exclude_photo_ids = excludedIds;
     }
@@ -167,8 +177,8 @@ async function startPipeline() {
     }
     _currentPipelineJobId = data.job_id;
     rememberProcessRun(String(data.job_id), data.workspace_id);
-    if (_pipelineCancelling) {
-      _pipelineCancelling = false;
+    if (state.pipelineCancelling) {
+      state.pipelineCancelling = false;
       stopPipeline();
     }
 
@@ -184,25 +194,25 @@ async function startPipeline() {
     /** @type {HTMLElement} */ (document.getElementById('card-source')).classList.add('expanded');
 
     await new Promise(/** @param {(value?: void) => void} resolve */ function(resolve) {
-      _pipelineResolve = resolve;
-      _pipelineEventSource = safeEventSource('/api/jobs/' + data.job_id + '/stream', {
+      state.pipelineResolve = resolve;
+      state.pipelineEventSource = safeEventSource('/api/jobs/' + data.job_id + '/stream', {
         onProgress: function(p) {
           _updatePipelineStageUI(p);
         },
         onComplete: function(result) {
-          _pipelineResolve = null;
-          _pipelineEventSource = null;
+          state.pipelineResolve = null;
+          state.pipelineEventSource = null;
           window.dispatchEvent(new CustomEvent('vireo-job-done', {detail: {job_id: data.job_id}}));
           _onPipelineComplete(result);
           resolve();
         },
         onError: function() {
-          _pipelineEventSource = null;
-          if (_pipelineCancelling) {
+          state.pipelineEventSource = null;
+          if (state.pipelineCancelling) {
             _waitForPipelineTerminal(data.job_id, resolve);
             return;
           }
-          _pipelineResolve = null;
+          state.pipelineResolve = null;
           /** @type {HTMLElement} */ (document.getElementById('statusSource')).textContent = 'Connection lost';
           resolve();
         }
@@ -211,12 +221,11 @@ async function startPipeline() {
   } catch(e) {
     /** @type {HTMLElement} */ (document.getElementById('statusSource')).textContent = 'Error: ' + (e instanceof Error ? e.message : e);
   } finally {
-    _pipelineRunning = false;
-    _pipelineCancelling = false;
-    _pipelineAbort = false;
+    state.pipelineRunning = false;
+    state.pipelineCancelling = false;
+    state.pipelineAbort = false;
     _currentPipelineJobId = null;
     btn.textContent = 'Start Pipeline';
-    btn.onclick = startPipeline;
     updateStartButton();
     // Resync the Start/Queue label and "N running . M queued" line
     // right away — the run we just finished freed a slot, but other
@@ -230,9 +239,9 @@ async function startPipeline() {
 }
 
 async function stopPipeline() {
-  if (_pipelineCancelling) return;
-  _pipelineAbort = true;
-  _pipelineCancelling = true;
+  if (state.pipelineCancelling) return;
+  state.pipelineAbort = true;
+  state.pipelineCancelling = true;
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
   btn.disabled = true;
   btn.textContent = 'Cancelling...';
@@ -259,8 +268,8 @@ async function stopPipeline() {
       actionStatus.textContent = 'Cancellation requested. Waiting for the running stage to stop...';
     }
   } catch(e) {
-    _pipelineAbort = false;
-    _pipelineCancelling = false;
+    state.pipelineAbort = false;
+    state.pipelineCancelling = false;
     btn.disabled = false;
     btn.textContent = 'Stop Pipeline';
     if (actionStatus) {

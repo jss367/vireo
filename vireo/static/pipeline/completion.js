@@ -1,5 +1,14 @@
 // Terminal results: step outcomes, failure errors, and the completion handoff.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { _setPill, refreshPipelineUI } from './plan.js';
+import {
+  _failureOnlyStageToCard, _humanizePipelineError, _showPipelineError, _showPipelineNotes,
+  _showSourceEjectSafe, _stageToCard,
+} from './progress.js';
+import { splitPipelineMessages } from './shared.js';
+import { updateSourceSummary } from './sources.js';
+import { state } from './state.js';
 
 // Per-photo outcomes for the Extract card, in the order the user cares
 // about. `masked`/`skipped`/`unreadable`/`failed`/`total` are what both the
@@ -37,7 +46,7 @@ function _extractMasksSummary(ext) {
 // of those are "Done!". Shared by the pipeline-run card and the standalone
 // Extract step so the two can't drift.
 /** @param {PipelineStageResult | null | undefined} ext */
-function _extractMasksClean(ext) {
+export function _extractMasksClean(ext) {
   if (!ext) return true;
   return !ext.unreadable && !ext.failed && !ext.reason && !ext.detail_unreadable;
 }
@@ -54,7 +63,7 @@ function _extractMasksClean(ext) {
 // fall through to the generic "Some photos have no mask", hiding the real
 // cause.
 /** @param {string} jobStatus @param {PipelineStageResult | null | undefined} result @param {string[] | undefined} topErrors */
-function _extractStepOutcome(jobStatus, result, topErrors) {
+export function _extractStepOutcome(jobStatus, result, topErrors) {
   var clean = jobStatus === 'completed' && _extractMasksClean(result);
   var nested = (result && result.errors) || [];
   var errs = nested.length ? nested : (topErrors || []);
@@ -82,7 +91,7 @@ function _pipelineFailureErrors(result) {
 }
 
 /** @param {PipelineCompletion} result */
-function _onPipelineComplete(result) {
+export function _onPipelineComplete(result) {
   if (result.status === 'cancelled') {
     var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
     if (actionStatus) {
@@ -90,13 +99,13 @@ function _onPipelineComplete(result) {
       actionStatus.className = 'status-msg';
     }
     ['Source', 'Scan', 'Previews', 'Classify', 'Extract', 'EyeKeypoints', 'Group'].forEach(function(cardSuffix) {
-      if (_runningStages[cardSuffix]) {
-        delete _runningStages[cardSuffix];
+      if (state.runningStages[cardSuffix]) {
+        delete state.runningStages[cardSuffix];
         // Record a real 'cancelled' outcome so later refreshPipelineUI
         // calls keep rendering "Cancelled" — a 'will-skip' outcome would
         // be re-labeled with the future-tense "Will skip" on the next
         // refresh, which lies about what happened to a mid-run stage.
-        _stageOutcomes[cardSuffix] = 'cancelled';
+        state.stageOutcomes[cardSuffix] = 'cancelled';
       }
     });
     refreshPipelineUI();
@@ -111,7 +120,7 @@ function _onPipelineComplete(result) {
   // Source card — always mark complete
   var numSource = /** @type {HTMLElement} */ (document.getElementById('numSource'));
   numSource.className = 'stage-num complete';
-  if (_sourceMode === 'collection') {
+  if (state.sourceMode === 'collection') {
     /** @type {HTMLElement} */ (document.getElementById('txtSource')).textContent = 'Collection selected';
   } else {
     updateSourceSummary();
@@ -216,7 +225,7 @@ function _onPipelineComplete(result) {
         ekpTxt.textContent = 'Skipped \u2014 ' + ekp.skipped;
         // Override the 'done' outcome set above: when the backend reports
         // skipped (e.g. no model installed), the pill should reflect that.
-        _stageOutcomes['EyeKeypoints'] = 'will-skip';
+        state.stageOutcomes['EyeKeypoints'] = 'will-skip';
         _setPill('EyeKeypoints', 'will-skip');
       } else {
         ekpTxt.textContent = ekpTotal
@@ -246,9 +255,9 @@ function _onPipelineComplete(result) {
     }
     // A card fed by several backend stages keeps the worse outcome: a
     // failure on a sibling stage below still overwrites this.
-    if (_stageOutcomes[noteCard] !== 'failed') {
-      delete _runningStages[noteCard];
-      _stageOutcomes[noteCard] = 'skipped';
+    if (state.stageOutcomes[noteCard] !== 'failed') {
+      delete state.runningStages[noteCard];
+      state.stageOutcomes[noteCard] = 'skipped';
       _setPill(noteCard, 'skipped');
     }
   }
@@ -271,8 +280,8 @@ function _onPipelineComplete(result) {
           statusEl.textContent = 'Failed: ' + errorStages[stage];
           statusEl.className = 'status-msg error';
         }
-        delete _runningStages[cardSuffix];
-        _stageOutcomes[cardSuffix] = 'failed';
+        delete state.runningStages[cardSuffix];
+        state.stageOutcomes[cardSuffix] = 'failed';
         _setPill(cardSuffix, 'failed');
         var numEl = /** @type {HTMLElement} */ (document.getElementById('num' + cardSuffix));
         if (numEl) numEl.className = 'stage-num';
@@ -304,7 +313,7 @@ function _onPipelineComplete(result) {
 }
 
 /** @param {number | null} jobId @param {() => void} resolve */
-function _waitForPipelineTerminal(jobId, resolve) {
+export function _waitForPipelineTerminal(jobId, resolve) {
   var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
   if (actionStatus) {
     actionStatus.textContent = 'Connection lost while cancelling. Checking job status...';
@@ -329,7 +338,7 @@ function _waitForPipelineTerminal(jobId, resolve) {
           return;
         }
         clearInterval(timer);
-        _pipelineResolve = null;
+        state.pipelineResolve = null;
         _onPipelineComplete({
           status: job.status,
           result: job.result,
@@ -344,7 +353,7 @@ function _waitForPipelineTerminal(jobId, resolve) {
         }
         if (statusFailures >= maxStatusFailures) {
           clearInterval(timer);
-          _pipelineResolve = null;
+          state.pipelineResolve = null;
           _onPipelineComplete({
             status: 'cancelled',
             result: {cancelled: true},

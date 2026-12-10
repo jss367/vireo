@@ -29,7 +29,7 @@ def test_process_page_renders_notes_apart_from_failures(app_and_db):
 
     assert "function splitPipelineMessages(" in page
     handler = page[page.index("function _onPipelineComplete("):]
-    handler = handler[:handler.index("\nfunction ", 1)]
+    handler = handler[:handler.index("\nexport function ", 1)]
     assert "splitPipelineMessages(r.errors, r.notes)" in handler
     assert "'Skipped: '" in handler
     assert "_showPipelineNotes(" in handler
@@ -38,7 +38,7 @@ def test_process_page_renders_notes_apart_from_failures(app_and_db):
     # The failure path reads only the errors that are not notes.
     assert "r.errors.forEach" not in handler
     assert 'id="pipelineNoteBanner"' in page
-    assert "'skipped':    'Skipped'" in page
+    assert "if (pillState === 'skipped')   return 'Skipped';" in page
 
 
 def test_workspace_job_history_prefers_the_summary(app_and_db):

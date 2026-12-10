@@ -1,5 +1,8 @@
 // Extract model config, SAM2 variant warnings, readiness, and mask coverage.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { schedulePlanRefresh } from './plan.js';
+import { safeFetch } from './shared.js';
 
 // -- Card 3: Extract Features --
 
@@ -15,11 +18,22 @@ function _currentModelConfigFromDom() {
   };
 }
 
+// The Extract config last known to be saved on the server. It starts as the
+// selects' markup defaults, read when this module is evaluated (after the
+// document is parsed), and page-init replaces it with the server's values.
 var _savedModelConfig = _currentModelConfigFromDom();
 /** @type {PipelineWarning | null} */ var _samVariantWarning = null;
 
+/** @param {PipelineConfig} cfg the pipeline config from /api/pipeline/page-init */
+export function adoptServerModelConfig(cfg) {
+  _savedModelConfig.sam2_variant = cfg.sam2_variant;
+  _savedModelConfig.dinov2_variant = cfg.dinov2_variant;
+  _savedModelConfig.proxy_longest_edge = cfg.proxy_longest_edge;
+  _savedModelConfig.eye_detect_enabled = cfg.eye_detect_enabled === true;
+}
+
 /** @param {PipelineWarning | null} warning */
-function updateSamVariantWarning(warning) {
+export function updateSamVariantWarning(warning) {
   _samVariantWarning = warning || null;
   var banner = /** @type {HTMLElement} */ (document.getElementById('modelWarningBanner'));
   var text = /** @type {HTMLElement} */ (document.getElementById('modelWarningText'));
@@ -35,7 +49,7 @@ function updateSamVariantWarning(warning) {
   }
 }
 
-function onModelConfigChange() {
+export function onModelConfigChange() {
   var proxyEl = /** @type {HTMLInputElement} */ (document.getElementById('cfgProxy'));
   var valEl = /** @type {HTMLElement} */ (document.getElementById('valProxy'));
   if (proxyEl && valEl) valEl.textContent = proxyEl.value;
@@ -62,7 +76,7 @@ function onModelConfigChange() {
   schedulePlanRefresh();
 }
 
-async function updateExtractReadiness() {
+export async function updateExtractReadiness() {
   var panel = /** @type {HTMLElement} */ (document.getElementById('extractReadinessPanel'));
   if (!panel) return;
   var sam2 = /** @type {HTMLSelectElement} */ (document.getElementById('cfgSam2')).value;
@@ -149,7 +163,7 @@ function renderModelReadiness(label, info, known) {
 // list of {variant, count, active_count} for the active workspace).
 // 'unknown' is a migration sentinel: render with [legacy] tag, no button.
 /** @param {PipelineCoverage[]} coverage */
-function renderSam2Coverage(coverage) {
+export function renderSam2Coverage(coverage) {
   var panel = /** @type {HTMLElement} */ (document.getElementById('sam2CoveragePanel'));
   var rowsEl = /** @type {HTMLElement} */ (document.getElementById('sam2CoverageRows'));
   if (!panel || !rowsEl) return;

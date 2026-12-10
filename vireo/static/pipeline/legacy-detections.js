@@ -1,10 +1,14 @@
 // Upgrade nudge for predictions stored before raw detections were retained.
+// ES module.
+
+import { safeEventSource, safeFetch } from './shared.js';
+
 /** @type {{id: number, path: string, photo_count: number}[]} */
 var _legacyDetectionFolders = [];
 var _legacyReclassifyPending = false;
 
 /** @returns {Promise<boolean>} */
-async function loadLegacyDetections() {
+export async function loadLegacyDetections() {
   try {
     var data = await safeFetch('/api/pipeline/legacy-detections', {}, {toast: false});
     _legacyDetectionFolders = data.folders;
@@ -49,7 +53,7 @@ function legacyReclassifyRequest() {
   };
 }
 
-async function reclassifyLegacyFolders() {
+export async function reclassifyLegacyFolders() {
   if (_legacyReclassifyPending || !_legacyDetectionFolders.length) return;
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('btnReclassifyLegacy'));
   var status = /** @type {HTMLElement} */ (document.getElementById('legacyDetectionsStatus'));

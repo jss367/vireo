@@ -610,7 +610,7 @@ body { padding-bottom: 36px; }
 
   <!-- Card 1: Source -->
   <div class="stage-card expanded" id="card-source" data-testid="stage-card">
-    <div class="stage-header" onclick="toggleCard('source')">
+    <div class="stage-header" data-process-on="click:toggleCard" data-card="source">
       <span class="stage-num" id="numSource">1</span>
       <span class="stage-name">Source</span>
       <span class="stage-summary" id="summarySource">
@@ -621,7 +621,7 @@ body { padding-bottom: 36px; }
     <div class="stage-body">
       <div class="source-choice">
         <div class="source-option" id="sourceOptionFolders">
-          <div class="source-option-header" onclick="selectSourceMode('folders')" data-testid="source-folders-option">
+          <div class="source-option-header" data-process-on="click:selectSourceMode" data-source-mode="folders" data-testid="source-folders-option">
             <input type="radio" name="sourceMode" value="folders" id="radioFolders" checked data-testid="source-folders">
             <label for="radioFolders" style="cursor:pointer;font-weight:600;font-size:13px;">Workspace Folders</label>
           </div>
@@ -638,7 +638,7 @@ body { padding-bottom: 36px; }
         <div class="source-or">OR</div>
 
         <div class="source-option" id="sourceOptionCollection">
-          <div class="source-option-header" onclick="selectSourceMode('collection')">
+          <div class="source-option-header" data-process-on="click:selectSourceMode" data-source-mode="collection">
             <input type="radio" name="sourceMode" value="collection" id="radioCollection" data-testid="source-collection">
             <label for="radioCollection" style="cursor:pointer;font-weight:600;font-size:13px;">Use Existing Collection</label>
           </div>
@@ -646,7 +646,7 @@ body { padding-bottom: 36px; }
             <div class="setting-row">
               <div class="setting-item">
                 <div class="setting-label">Collection</div>
-                <select class="setting-select" id="collectionPicker" onchange="onCollectionChange()">
+                <select class="setting-select" id="collectionPicker" data-process-on="change:collectionChange">
                   <option value="">Select a collection...</option>
                 </select>
                 <span class="photo-count" id="collectionPhotoCount" style="font-size:12px;color:var(--text-dim);margin-left:8px;"></span>
@@ -674,7 +674,7 @@ body { padding-bottom: 36px; }
 
   <!-- Card 2: metadata check -->
   <div class="stage-card" id="card-scan" data-testid="stage-card">
-    <div class="stage-header" onclick="toggleCard('scan')">
+    <div class="stage-header" data-process-on="click:toggleCard" data-card="scan">
       <span class="stage-num" id="numScan">2</span>
       <span class="stage-name">Check metadata</span>
       <span class="stage-status-pill" id="pillScan"></span>
@@ -696,7 +696,7 @@ body { padding-bottom: 36px; }
 
   <!-- Card 3: Thumbnails & Previews -->
   <div class="stage-card" id="card-previews" data-testid="stage-card">
-    <div class="stage-header" onclick="toggleCard('previews')">
+    <div class="stage-header" data-process-on="click:toggleCard" data-card="previews">
       <span class="stage-num" id="numPreviews">3</span>
       <span class="stage-name">Thumbnails &amp; Previews</span>
       <span class="stage-status-pill" id="pillPreviews"></span>
@@ -725,32 +725,32 @@ body { padding-bottom: 36px; }
   <div class="stage-section-header">AI processing<span class="stage-section-sub">optional &mdash; toggle to include</span>
     <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);flex-wrap:wrap;justify-content:flex-end;">
       Saved process
-      <select id="strategySelect" onchange="onProcessSelect()" style="font-size:12px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:3px 6px;">
+      <select id="strategySelect" data-process-on="change:processSelect" style="font-size:12px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:3px 6px;">
         <option value="__custom__" selected>Custom (unsaved)</option>
       </select>
       <span id="processModifiedTag" style="color:var(--warning,#e0a030);display:none;">&bull; modified (unsaved)</span>
-      <button type="button" id="btnProcessSave" onclick="saveProcess()" title="Overwrite the selected process with the current toggles" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Save</button>
-      <button type="button" id="btnProcessSaveNew" onclick="saveProcessAsNew()" title="Save the current toggles as a new process" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Save as new&hellip;</button>
-      <button type="button" id="btnProcessRename" onclick="renameProcess()" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Rename</button>
-      <button type="button" id="btnProcessDelete" onclick="deleteProcess()" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Delete</button>
+      <button type="button" id="btnProcessSave" data-process-on="click:saveProcess" title="Overwrite the selected process with the current toggles" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Save</button>
+      <button type="button" id="btnProcessSaveNew" data-process-on="click:saveProcessAsNew" title="Save the current toggles as a new process" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Save as new&hellip;</button>
+      <button type="button" id="btnProcessRename" data-process-on="click:renameProcess" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Rename</button>
+      <button type="button" id="btnProcessDelete" data-process-on="click:deleteProcess" style="font-size:12px;padding:3px 8px;background:var(--bg-tertiary);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;cursor:pointer;">Delete</button>
       <span id="processEditorStatus" role="status" aria-live="polite" style="display:none;text-transform:none;letter-spacing:0;font-weight:400;"></span>
     </span>
   </div>
   <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:2px 0 6px;">
     <label id="lblEnableMisses" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;" title="Flag likely-missed keepers (no subject, clipped, focus needs review) after grouping. Needs Classify and Group.">
-      <input type="checkbox" id="enableMisses" checked onchange="onPostOptToggle()" style="accent-color:var(--accent);"> Find misses
+      <input type="checkbox" id="enableMisses" checked data-process-on="change:postOptToggle" style="accent-color:var(--accent);"> Find misses
     </label>
     <label id="lblEnableSpeciesReview" style="display:none;align-items:center;gap:6px;cursor:pointer;" title="Write lightweight species-review results instead of full encounter grouping (the Identify-birds path).">
-      <input type="checkbox" id="enableSpeciesReview" onchange="onPostOptToggle()" style="accent-color:var(--accent);"> Write species review results
+      <input type="checkbox" id="enableSpeciesReview" data-process-on="change:postOptToggle" style="accent-color:var(--accent);"> Write species review results
     </label>
   </div>
 
   <!-- Card 4: Classify -->
   <div class="stage-card" id="card-classify" data-testid="stage-card">
-    <div class="stage-header" onclick="toggleCard('classify')">
+    <div class="stage-header" data-process-on="click:toggleCard" data-card="classify">
       <span class="stage-num" id="numClassify">4</span>
       <input type="checkbox" class="stage-enable" id="enableClassify" checked
-             onchange="onStageToggle('classify')" onclick="event.stopPropagation()">
+             data-process-on="change:stageToggle click:stopPropagation" data-stage="classify">
       <span class="stage-name">Classify</span>
       <span class="stage-status-pill" id="pillClassify"></span>
       <div class="stage-progress-bar hidden" id="progressBarClassify">
@@ -770,7 +770,7 @@ body { padding-bottom: 36px; }
         <div class="setting-item">
           <div class="labels-setting-head">
             <div class="setting-label">Labels</div>
-            <button type="button" class="labels-get-more-btn" onclick="openPipelineLabelsModal()">Get more</button>
+            <button type="button" class="labels-get-more-btn" data-process-on="click:openLabelsModal">Get more</button>
           </div>
           <div id="labelsPicker" style="font-size:12px;max-height:100px;overflow-y:auto;"></div>
           <div id="labelsPickerNote" style="font-size:11px;color:var(--text-faint);margin-top:4px;display:none;"></div>
@@ -778,11 +778,11 @@ body { padding-bottom: 36px; }
       </div>
       <div class="readiness-panel" id="readinessPanel" style="display:none;"></div>
       <label style="font-size:12px;color:var(--text-secondary);cursor:pointer;" title="Re-process photos that were already classified. Also bypasses the skip for photos already tagged with a subject keyword (taxonomy, individual, or genre) — useful for double-checking existing tags.">
-        <input type="checkbox" id="chkReclassify" style="accent-color:var(--accent);" onchange="schedulePlanRefresh()"> Re-classify
+        <input type="checkbox" id="chkReclassify" style="accent-color:var(--accent);" data-process-on="change:planRefresh"> Re-classify
       </label>
       <div style="margin-top:8px;">
         <label style="font-size:12px;color:var(--text-secondary);cursor:pointer;">
-          <input type="checkbox" id="chkRawSubjectAnalysis" style="accent-color:var(--accent);" onchange="schedulePlanRefresh()"> RAW subject exposure (experimental)
+          <input type="checkbox" id="chkRawSubjectAnalysis" style="accent-color:var(--accent);" data-process-on="change:planRefresh"> RAW subject exposure (experimental)
         </label>
         <div style="font-size:11px;color:var(--text-faint);margin-left:20px;">
           During a full process run, meter each subject and correct its analysis crop.
@@ -809,10 +809,10 @@ body { padding-bottom: 36px; }
 
   <!-- Card 5: Extract Features -->
   <div class="stage-card" id="card-extract" data-testid="stage-card" data-advanced-stage>
-    <div class="stage-header" onclick="toggleCard('extract')">
+    <div class="stage-header" data-process-on="click:toggleCard" data-card="extract">
       <span class="stage-num" id="numExtract">5</span>
       <input type="checkbox" class="stage-enable" id="enableExtract" checked
-             onchange="onStageToggle('extract')" onclick="event.stopPropagation()">
+             data-process-on="change:stageToggle click:stopPropagation" data-stage="extract">
       <span class="stage-name">Extract Features</span>
       <span class="stage-status-pill" id="pillExtract"></span>
       <div class="stage-progress-bar hidden" id="progressBarExtract">
@@ -827,7 +827,7 @@ body { padding-bottom: 36px; }
       <div class="setting-row">
         <div class="setting-item">
           <div class="setting-label">SAM2</div>
-          <select class="setting-select" id="cfgSam2" onchange="onModelConfigChange()">
+          <select class="setting-select" id="cfgSam2" data-process-on="change:modelConfigChange">
             <option value="sam2-tiny">Tiny</option>
             <option value="sam2-small">Small</option>
             <option value="sam2-base-plus">Base+</option>
@@ -836,7 +836,7 @@ body { padding-bottom: 36px; }
         </div>
         <div class="setting-item">
           <div class="setting-label">DINOv2</div>
-          <select class="setting-select" id="cfgDinov2" onchange="onModelConfigChange()">
+          <select class="setting-select" id="cfgDinov2" data-process-on="change:modelConfigChange">
             <option value="vit-s14">ViT-S/14 (384d)</option>
             <option value="vit-b14">ViT-B/14 (768d)</option>
             <option value="vit-l14">ViT-L/14 (1024d)</option>
@@ -850,7 +850,7 @@ body { padding-bottom: 36px; }
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <input type="range" min="1024" max="2048" value="1536" step="64"
-                   id="cfgProxy" oninput="onModelConfigChange()"
+                   id="cfgProxy" data-process-on="input:modelConfigChange"
                    style="width:120px;accent-color:var(--accent,#24E5CA);">
             <span style="font-size:13px;" id="valProxy">1536</span>
           </div>
@@ -872,10 +872,10 @@ body { padding-bottom: 36px; }
 
   <!-- Card 6: Eye Keypoints (optional, off by default until weights downloaded) -->
   <div class="stage-card" id="card-eyekeypoints" data-testid="stage-card" data-advanced-stage>
-    <div class="stage-header" onclick="toggleCard('eyekeypoints')">
+    <div class="stage-header" data-process-on="click:toggleCard" data-card="eyekeypoints">
       <span class="stage-num" id="numEyeKeypoints">6</span>
       <input type="checkbox" class="stage-enable" id="enableEyeKeypoints"
-             onchange="onStageToggle('eyekeypoints')" onclick="event.stopPropagation()">
+             data-process-on="change:stageToggle click:stopPropagation" data-stage="eyekeypoints">
       <span class="stage-name">Eye Keypoints (optional)</span>
       <span class="stage-status-pill" id="pillEyeKeypoints"></span>
       <div class="stage-progress-bar hidden" id="progressBarEyeKeypoints">
@@ -904,10 +904,10 @@ body { padding-bottom: 36px; }
 
   <!-- Card 7: Group & Score -->
   <div class="stage-card" id="card-group" data-testid="stage-card" data-advanced-stage>
-    <div class="stage-header" onclick="toggleCard('group')">
+    <div class="stage-header" data-process-on="click:toggleCard" data-card="group">
       <span class="stage-num" id="numGroup">7</span>
       <input type="checkbox" class="stage-enable" id="enableGroup" checked
-             onchange="onStageToggle('group')" onclick="event.stopPropagation()">
+             data-process-on="change:stageToggle click:stopPropagation" data-stage="group">
       <span class="stage-name">Group &amp; Score</span>
       <span class="stage-status-pill" id="pillGroup"></span>
       <span class="stage-summary" id="summaryGroup">
@@ -937,7 +937,7 @@ body { padding-bottom: 36px; }
   <div class="pipeline-action-bar">
     <div class="status-msg" id="pipelineTimeHint" role="status"></div>
     <div class="status-msg note" id="pipelineMissingFolderNote" role="status" hidden></div>
-    <button class="btn btn-primary btn-large" id="btnStartPipeline" onclick="startPipeline()" disabled data-testid="start-pipeline-btn" aria-describedby="pipelineTimeHint pipelineMissingFolderNote pipelineLeaveHint">
+    <button class="btn btn-primary btn-large" id="btnStartPipeline" data-process-on="click:startOrStopPipeline" disabled data-testid="start-pipeline-btn" aria-describedby="pipelineTimeHint pipelineMissingFolderNote pipelineLeaveHint">
       Start Pipeline
     </button>
     <span class="status-msg" id="pipelineLeaveHint">Keep Vireo open while processing. You can leave this screen and return to Process to check progress.</span>
@@ -954,15 +954,15 @@ body { padding-bottom: 36px; }
   </div>
   <div id="modelWarningBanner" style="display:none;background:var(--warning,#f0c040);color:#000;padding:8px 14px;border-radius:6px;margin:8px 0;font-size:13px;">
     <span id="modelWarningText"></span>
-    <button onclick="this.parentElement.style.display='none'" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;line-height:1;padding:0 4px;">&times;</button>
+    <button data-process-on="click:dismissBanner" style="float:right;background:none;border:none;cursor:pointer;font-size:16px;line-height:1;padding:0 4px;">&times;</button>
   </div>
   <div id="pipelineErrorBanner" data-testid="pipeline-error-banner" style="display:none;background:var(--danger,#e5484d);color:#fff;padding:10px 14px;border-radius:6px;margin:8px 0;font-size:13px;">
-    <button onclick="this.parentElement.style.display='none'" style="float:right;background:none;border:none;color:#fff;cursor:pointer;font-size:16px;line-height:1;padding:0 4px;">&times;</button>
+    <button data-process-on="click:dismissBanner" style="float:right;background:none;border:none;color:#fff;cursor:pointer;font-size:16px;line-height:1;padding:0 4px;">&times;</button>
     <strong>Processing failed</strong>
     <div id="pipelineErrorText" style="margin-top:4px;white-space:pre-line;"></div>
   </div>
   <div id="pipelineNoteBanner" data-testid="pipeline-note-banner" style="display:none;border:1px solid var(--warning,#f0a030);color:var(--text-primary,inherit);padding:10px 14px;border-radius:6px;margin:8px 0;font-size:13px;">
-    <button onclick="this.parentElement.style.display='none'" style="float:right;background:none;border:none;color:inherit;cursor:pointer;font-size:16px;line-height:1;padding:0 4px;">&times;</button>
+    <button data-process-on="click:dismissBanner" style="float:right;background:none;border:none;color:inherit;cursor:pointer;font-size:16px;line-height:1;padding:0 4px;">&times;</button>
     <strong id="pipelineNoteTitle">Some stages were skipped</strong>
     <div id="pipelineNoteText" style="margin-top:4px;white-space:pre-line;"></div>
     <a id="pipelineNoteReviewLink" href="/pipeline/review" style="display:none;margin-top:6px;">Continue to Process Review &rarr;</a>
@@ -995,7 +995,7 @@ body { padding-bottom: 36px; }
         <label style="font-size:12px;color:var(--text-secondary);cursor:pointer;">
           <input type="checkbox" id="chkSelectAll" checked
                  style="accent-color:var(--accent);"
-                 onchange="toggleSelectAll()"> Select all
+                 data-process-on="change:toggleSelectAll"> Select all
         </label>
         <span class="preview-selected-count" id="previewSelectedCount"></span>
       </div>
@@ -1011,9 +1011,9 @@ body { padding-bottom: 36px; }
 </div>
 </div><!-- end pipeline-layout -->
 
-<div class="modal-overlay" id="processEditorModal" onclick="if(event.target===this)closeProcessDialog()">
+<div class="modal-overlay" id="processEditorModal" data-process-on="click:processDialogBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="processEditorModalTitle" aria-describedby="processEditorModalDescription" style="width:440px;max-width:calc(100vw - 32px);">
-    <form id="processEditorForm" onsubmit="submitProcessDialog(event)">
+    <form id="processEditorForm" data-process-on="submit:submitProcessDialog">
       <h3 id="processEditorModalTitle">Save process as new</h3>
       <p id="processEditorModalDescription" style="font-size:13px;color:var(--text-dim);line-height:1.5;margin:0 0 14px;"></p>
       <div id="processEditorNameField">
@@ -1022,14 +1022,14 @@ body { padding-bottom: 36px; }
       </div>
       <div class="modal-error" id="processEditorError" role="alert"></div>
       <div class="modal-actions">
-        <button type="button" class="modal-btn modal-btn-cancel" id="processEditorCancelBtn" onclick="closeProcessDialog()">Cancel</button>
+        <button type="button" class="modal-btn modal-btn-cancel" id="processEditorCancelBtn" data-process-on="click:closeProcessDialog">Cancel</button>
         <button type="submit" class="modal-btn modal-btn-primary" id="processEditorSubmitBtn">Save process</button>
       </div>
     </form>
   </div>
 </div>
 
-<div class="modal-overlay" id="pipelineLabelsModal" onclick="if(event.target===this)closePipelineLabelsModal()">
+<div class="modal-overlay" id="pipelineLabelsModal" data-process-on="click:labelsModalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pipelineLabelsModalTitle" style="width:560px;max-width:calc(100vw - 32px);">
     <h3 id="pipelineLabelsModalTitle">Download Species Labels</h3>
     <p style="font-size:13px;color:var(--text-dim);line-height:1.5;margin:0 0 14px;">
@@ -1040,7 +1040,7 @@ body { padding-bottom: 36px; }
       <label class="modal-label" for="pipelinePlaceSearch">Region</label>
       <input type="text" id="pipelinePlaceSearch" class="modal-input"
              placeholder="e.g. Luxembourg, California, Costa Rica"
-             oninput="searchPipelinePlacesDebounced()" autocomplete="off">
+             data-process-on="input:searchPlaces" autocomplete="off">
       <div id="pipelinePlaceDropdown" class="pipeline-place-dropdown"></div>
     </div>
 
@@ -1060,9 +1060,9 @@ body { padding-bottom: 36px; }
     </div>
 
     <div class="modal-actions">
-      <button type="button" class="modal-btn modal-btn-cancel" onclick="closePipelineLabelsModal()">Cancel</button>
+      <button type="button" class="modal-btn modal-btn-cancel" data-process-on="click:closeLabelsModal">Cancel</button>
       <button type="button" class="modal-btn modal-btn-primary" id="pipelineFetchLabelsBtn"
-              onclick="fetchPipelineLabels()" disabled>
+              data-process-on="click:fetchLabels" disabled>
         Download Species List
       </button>
     </div>
@@ -1070,23 +1070,7 @@ body { padding-bottom: 36px; }
 </div>
 
 <script defer src="/static/pipeline-messages.js"></script>
-<script defer src="/static/pipeline/page-init.js"></script>
-<script defer src="/static/pipeline/sources.js"></script>
-<script defer src="/static/pipeline/processes.js"></script>
-<script defer src="/static/pipeline/preview.js"></script>
-<script defer src="/static/pipeline/start-gate.js"></script>
-<script defer src="/static/pipeline/slots.js"></script>
-<script defer src="/static/pipeline/run.js"></script>
-<script defer src="/static/pipeline/progress.js"></script>
-<script defer src="/static/pipeline/completion.js"></script>
-<script defer src="/static/pipeline/models.js"></script>
-<script defer src="/static/pipeline/labels-modal.js"></script>
-<script defer src="/static/pipeline/readiness.js"></script>
-<script defer src="/static/pipeline/steps.js"></script>
-<script defer src="/static/pipeline/extract-config.js"></script>
-<script defer src="/static/pipeline/plan.js"></script>
-<script defer src="/static/pipeline/legacy-detections.js"></script>
-<script defer src="/static/pipeline/boot.js"></script>
+<script type="module" src="/static/pipeline/boot.js"></script>
 
 </body>
 </html>
