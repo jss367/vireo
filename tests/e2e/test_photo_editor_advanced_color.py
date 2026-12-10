@@ -307,7 +307,9 @@ def color_photo(live_server, tmp_path):
 
 # Holds the next image the page loads outside the preview queue, which is the
 # point-color sample: its URL lands in `heldSampleUrl` and nothing is fetched
-# until `releaseHeldSample(fails)` reports it loaded or failed. Queue requests
+# until the test calls `releaseHeldSample(fails)`. A failed release reports an
+# error. A successful one loads the held URL, so the page receives the real
+# render's pixels, and resolves once the page has handled it. Queue requests
 # carry `preview_session` and load normally.
 HOLD_NEXT_COLOR_SAMPLE = """() => {
   const NativeImage = window.Image;
@@ -324,7 +326,18 @@ HOLD_NEXT_COLOR_SAMPLE = """() => {
         }
         window.Image = NativeImage;
         window.heldSampleUrl = url;
-        window.releaseHeldSample = fails => image.dispatchEvent(new Event(fails ? 'error' : 'load'));
+        window.releaseHeldSample = fails => new Promise(resolve => {
+          if (fails) {
+            image.dispatchEvent(new Event('error'));
+            resolve();
+            return;
+          }
+          // The page added its listeners before it set src, so these run
+          // after the page has taken the outcome.
+          image.addEventListener('load', () => resolve(), {once: true});
+          image.addEventListener('error', () => resolve(), {once: true});
+          nativeSrc.set.call(image, url);
+        });
       },
     });
     return image;
@@ -499,7 +512,7 @@ def test_reopening_color_picker_ignores_previous_pending_sample(live_server, pag
     page.locator('#editorImg').click(force=True)
     expect(page.locator('#pointColorStatus')).to_have_text('Sampling color…')
     page.locator('#pointColorPick').click()
-    page.evaluate('async fails => { releaseHeldSample(fails); await Promise.resolve(); }', old_request_fails)
+    page.evaluate('async fails => { await releaseHeldSample(fails); await Promise.resolve(); }', old_request_fails)
     assert page.evaluate('pageModules.color.pointColorSamples()') == []
     expect(page.locator('#pointColorPick')).to_have_attribute('aria-pressed', 'true')
     expect(page.locator('#pointColorStatus')).to_have_text('Click a color in the photo. Escape cancels.')
@@ -593,5 +606,23 @@ def test_pending_color_sample_ignores_changed_editor(live_server, page, color_ph
     assert page.evaluate("new URL(heldSampleUrl).searchParams.has('preview_seq')") is False
     assert page.evaluate("new URL(document.getElementById('editorImg').src).searchParams.has('preview_session')") is True
     page.evaluate("change => { if (change === 'recipe') pageModules.adjustments.setAdjustment('exposure', 0.4); else editorState.photoId += 1; }", change)
-    page.evaluate('async () => { releaseHeldSample(false); await Promise.resolve(); }')
+    page.evaluate('async () => { await releaseHeldSample(false); await Promise.resolve(); }')
     assert page.evaluate('pageModules.color.pointColorSamples()') == []
+    if change == 'recipe':
+        expect(page.locator('#pointColorStatus')).to_have_text('Edits changed while sampling. Pick the color again.')
+
+
+def test_held_color_sample_is_added_when_the_editor_is_unchanged(live_server, page, color_photo):
+    """The control for the held-sample tests above: released with nothing
+    changed, the same sample is added, so an empty list there is the guard's
+    doing and not the held image's."""
+    page.goto(f"{live_server['url']}/edit/{color_photo}")
+    _wait_color_preview(page)
+    page.evaluate(HOLD_NEXT_COLOR_SAMPLE)
+    page.locator('#pointColorPick').click()
+    page.locator('#editorImg').click(force=True)
+    expect(page.locator('#pointColorStatus')).to_have_text('Sampling color…')
+    assert page.evaluate('pageModules.color.pointColorSamples()') == []
+    page.evaluate('async () => { await releaseHeldSample(false); await Promise.resolve(); }')
+    expect(page.locator('#pointColorStatus')).to_contain_text('Color sampled')
+    assert len(page.evaluate('pageModules.color.pointColorSamples()')) == 1
