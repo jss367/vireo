@@ -11,18 +11,26 @@ interface LocationCollection {id:number;name:string;available_photo_count?:numbe
 interface LocationSource {scope?:string;collection_id?:number;photo_ids?:number[]}
 interface LocationAssignment {group:LocationGroup;choiceKey:string;completed:number;total:number;photoIds:number[];processedIds:Set<number>}
 interface LocationConfig {google_maps_api_key?:string;google_maps_prefer_english?:boolean;write_assigned_location_to_xmp?:boolean}
-interface LocationState {source:LocationSource|null;mode:string;minimumDistance:number;includeKept:boolean;selectedGpsPhotos:Set<number>;queuedCorrections:number;gapMinutes:number;inspectAll:boolean;photoPage:number;savedLocations:LocationSaved[];returnUrl:string;collections:LocationCollection[];groups:LocationGroup[];currentIndex:number;initialGroupCount:number;assignedGroups:number;skippedGroups:LocationGroup[];selectedChoice:LocationChoice|null;includeCoordinates:boolean;savedCandidates:LocationChoice[];googleCandidates:LocationChoice[];googleCandidatesLoaded:boolean;regionCandidates:LocationChoice[];searchedCandidate:LocationChoice|null;suggestionMode:string;config:LocationConfig|null;mapMode:string|null;map:google.maps.Map|L.Map|null;photoMarkers:(google.maps.Marker|L.Marker)[];candidateMarkers:(google.maps.Marker|L.Marker)[];placesService:google.maps.places.PlacesService|null;autocomplete:google.maps.places.Autocomplete|null;googleMapsUnavailableReason:string|null;renderToken:number;assignment:LocationAssignment|null;isAssigning:boolean}
+interface LocationState {source:LocationSource|null;mode:string;minimumDistance:number;includeKept:boolean;selectedGpsPhotos:Set<number>;queuedCorrections:number;gapMinutes:number;inspectAll:boolean;photoPage:number;thumbnailGroup:LocationGroup|null;savedLocations:LocationSaved[];returnUrl:string;collections:LocationCollection[];groups:LocationGroup[];currentIndex:number;initialGroupCount:number;assignedGroups:number;skippedGroups:LocationGroup[];selectedChoice:LocationChoice|null;includeCoordinates:boolean;savedCandidates:LocationChoice[];googleCandidates:LocationChoice[];googleCandidatesLoaded:boolean;regionCandidates:LocationChoice[];searchedCandidate:LocationChoice|null;renderedCandidates:LocationChoice[];suggestionMode:string;config:LocationConfig|null;mapMode:string|null;map:google.maps.Map|L.Map|null;photoMarkers:(google.maps.Marker|L.Marker)[];candidateMarkers:(google.maps.Marker|L.Marker)[];placesService:google.maps.places.PlacesService|null;autocomplete:google.maps.places.Autocomplete|null;googleMapsUnavailableReason:string|null;renderToken:number;assignment:LocationAssignment|null;isAssigning:boolean}
 interface LocationPreview {groups?:LocationGroup[];reviewable?:number;skipped?:{reason:string}[];unresolved?:unknown[];total?:number}
 interface LocationPlaceSubmit {place_id?:string;name:string;types:string[];lat?:number;lng?:number;address_components:{name:string;short_name:string;types:string[]}[]}
 interface LocationAssignmentBody {photo_ids:number[];keyword_id?:number;name?:string;latitude?:number;longitude?:number;place_id?:string;place?:LocationPlaceSubmit}
-declare function safeFetch<T>(url:string,options?:RequestInit,feedback?:{toast?:boolean}):Promise<T>;
-declare function showToast(message:string,kind?:string):void;
-declare function escapeHtml(value:unknown):string;
-declare function escapeAttr(value:unknown):string;
-declare function openLightbox(id:number,filename:string,photos:LocationPhoto[]):void;
-declare function closeLightbox():void;
-declare function checkPendingSync():void;
-interface Window {google?:typeof google;L?:typeof L;_vireoLocationReviewMapsReady():void;_vireoLeafletPromise?:Promise<typeof L | undefined>;}
+// The shared globals the page's shared.js reads, and the Maps callback name
+// it sets for the Google Maps script.
+interface Window {
+  Vireo:VireoPageHookRegistry;
+  google?:typeof google;
+  L?:typeof L;
+  _gmapsCallback?:()=>void;
+  escapeHtml(value:unknown):string;
+  escapeAttr(value:unknown):string;
+  safeFetch<T>(url:string,options?:RequestInit,feedback?:{toast?:boolean}):Promise<T>;
+  showToast?(message:string,kind?:string):void;
+  openLightbox?(id:number,filename:string,photos:LocationPhoto[]):void;
+  closeLightbox?():void;
+  checkPendingSync():void;
+  openSyncPreview():Promise<void>;
+}
 interface DocumentEventMap {'lightbox:photodeleted':CustomEvent<{photoId?:number}>}
 declare namespace google.maps {
  class LatLng {constructor(lat:number,lng:number);lat():number;lng():number}
@@ -48,5 +56,3 @@ declare namespace L {
  function map(id:string,options:{layers:TileLayer[]}):Map;
  const control:{layers(layers:Record<string,TileLayer>):{addTo(map:Map):void}};
 }
-// The page-hook registry from vireo-page-hooks.js (types/page-hooks.d.ts).
-declare var Vireo: VireoPageHookRegistry;

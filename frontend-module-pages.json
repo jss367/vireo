@@ -117,6 +117,17 @@
     ],
     "sharedWrites": []
   },
+  "location-review": {
+    "route": "/locations/review",
+    "template": "location_review.html",
+    "pageHooks": [
+      "afterHistoryChange",
+      "beforeHistoryChange"
+    ],
+    "sharedWrites": [
+      "_gmapsCallback"
+    ]
+  },
   "lightroom": {
     "route": "/lightroom",
     "template": "lightroom.html",

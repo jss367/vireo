@@ -1,10 +1,19 @@
 // The group queue: the current group, its facts, progress, and moving between groups.
-// Classic page script; load boot.js after all definitions.
-'use strict';
 
-function currentGroup() { return state.groups[state.currentIndex] || null; }
+import {
+  hasPartialAssignmentProgress, resetAssignmentProgress, setAssignmentNavigationDisabled,
+} from './assignment.js';
+import { renderDiscrepancyGroup } from './discrepancies.js';
+import { distanceBetween, formatCaptureRange, formatDistance, formatNumber } from './format.js';
+import { renderPhotoMarkers } from './map.js';
+import { renderThumbnails } from './photos.js';
+import { escapeHtml } from './shared.js';
+import { state } from './state.js';
+import { loadSuggestions } from './suggestions.js';
 
-/** @param {string} title @param {string} message @param {boolean=} error */ function showEmpty(title, message, error) {
+export function currentGroup() { return state.groups[state.currentIndex] || null; }
+
+/** @param {string} title @param {string} message @param {boolean=} error */ export function showEmpty(title, message, error) {
   /** @type {HTMLElement} */ (document.getElementById('locationReviewMain')).classList.add('location-review-hidden');
   var empty = /** @type {HTMLElement} */ (document.getElementById('locationReviewEmpty'));
   empty.classList.remove('location-review-hidden');
@@ -14,7 +23,7 @@ function currentGroup() { return state.groups[state.currentIndex] || null; }
   messageEl.classList.toggle('location-review-error', !!error);
 }
 
-function updateProgress() {
+export function updateProgress() {
   var completed = state.assignedGroups;
   var total = state.initialGroupCount;
   var pct = total ? Math.round((completed / total) * 100) : 100;
@@ -23,7 +32,7 @@ function updateProgress() {
   /** @type {HTMLElement} */ (document.getElementById('locationReviewProgressFill')).style.width = pct + '%';
 }
 
-/** @param {LocationGroup} group */ function refreshGroupMetadata(group) {
+/** @param {LocationGroup} group */ export function refreshGroupMetadata(group) {
   if (!group || !group.photos.length) return;
   if (state.mode === 'time' || state.mode === 'discrepancies') {
     group.captured_from = group.photos[0]?.timestamp;
@@ -71,7 +80,7 @@ function updateProgress() {
   renderThumbnails(group);
 }
 
-function renderCurrentGroup() {
+export function renderCurrentGroup() {
   state.assignment = null;
   state.isAssigning = false;
   resetAssignmentProgress();
@@ -122,20 +131,20 @@ function renderCurrentGroup() {
   loadSuggestions(group, token);
 }
 
-/** @param {number} direction */ function moveGroup(direction) {
+/** @param {number} direction */ export function moveGroup(direction) {
   if (state.isAssigning || hasPartialAssignmentProgress() || state.groups.length < 2) return;
   state.currentIndex = (state.currentIndex + direction + state.groups.length) % state.groups.length;
   renderCurrentGroup();
 }
 
 /** @param {LocationGroup} group @returns {LocationPoint} */
-function locationGroupCenter(group) {
+export function locationGroupCenter(group) {
   if (!group.center) throw new Error('The coordinate group has no center');
   return group.center;
 }
 
 /** @param {LocationGroup} group @returns {{name:string;latitude:number;longitude:number}} */
-function locationAssignedPlace(group) {
+export function locationAssignedPlace(group) {
   if (!group.assigned_location) throw new Error('The GPS review group has no assigned location');
   return group.assigned_location;
 }

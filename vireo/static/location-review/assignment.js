@@ -1,8 +1,15 @@
 // Assigning a location: chunked batches, progress, retries, and the navigation lock.
-// Classic page script; load boot.js after all definitions.
-'use strict';
 
-function resetAssignmentProgress() {
+import { candidateKey } from './candidates.js';
+import { resolveDiscrepancies } from './discrepancies.js';
+import { formatNumber } from './format.js';
+import { lightboxIsOpen } from './photos.js';
+import { currentGroup, locationGroupCenter, renderCurrentGroup } from './queue.js';
+import { closeLightbox, googleMaps, safeFetch, showToast } from './shared.js';
+import { state } from './state.js';
+import { googleResultToChoice } from './suggestions.js';
+
+export function resetAssignmentProgress() {
   var progress = /** @type {HTMLElement} */ (document.getElementById('locationReviewAssignmentProgress'));
   var status = /** @type {HTMLElement} */ (document.getElementById('locationReviewAssignmentStatus'));
   var track = /** @type {HTMLElement} */ (document.getElementById('locationReviewAssignmentTrack'));
@@ -14,7 +21,7 @@ function resetAssignmentProgress() {
   track.removeAttribute('aria-valuetext');
 }
 
-/** @param {number} completed @param {number} total @param {boolean=} interrupted */ function updateAssignmentProgress(completed, total, interrupted) {
+/** @param {number} completed @param {number} total @param {boolean=} interrupted */ export function updateAssignmentProgress(completed, total, interrupted) {
   var progress = /** @type {HTMLElement} */ (document.getElementById('locationReviewAssignmentProgress'));
   var status = /** @type {HTMLElement} */ (document.getElementById('locationReviewAssignmentStatus'));
   var track = /** @type {HTMLElement} */ (document.getElementById('locationReviewAssignmentTrack'));
@@ -31,7 +38,7 @@ function resetAssignmentProgress() {
   track.setAttribute('aria-valuetext', statusText);
 }
 
-/** @param {boolean} disabled */ function setAssignmentNavigationDisabled(disabled) {
+/** @param {boolean} disabled */ export function setAssignmentNavigationDisabled(disabled) {
   ['locationReviewMode', 'locationReviewGap', 'locationReviewCollection', 'locationReviewDistance', 'locationReviewIncludeKept',
     'locationReviewShowAll', 'locationReviewPagePrevious', 'locationReviewPageNext'].forEach(function(id) {
     var control = document.getElementById(id); if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLButtonElement) control.disabled = disabled;
@@ -47,7 +54,7 @@ function resetAssignmentProgress() {
   });
 }
 
-function hasPartialAssignmentProgress() {
+export function hasPartialAssignmentProgress() {
   return !!(state.assignment && state.assignment.completed > 0
     && state.assignment.completed < state.assignment.total);
 }
@@ -61,7 +68,7 @@ function hasPartialAssignmentProgress() {
   return count;
 }
 
-/** @param {number} photoId */ function reconcileAssignmentForDeletion(photoId) {
+/** @param {number} photoId */ export function reconcileAssignmentForDeletion(photoId) {
   // A deletion arriving mid-partial (or mid-batch via a pre-existing modal
   // that bypassed openPhotoPreview's guard) must not leave a stale ID in the
   // retry snapshot: the batch endpoints validate every ID up front and 404
@@ -105,7 +112,7 @@ function hasPartialAssignmentProgress() {
       placeId: choice.place_id,
       fields: ['place_id','name','types','formatted_address','geometry','address_components'],
     }, function(place, status) {
-      if (status === google.maps.places.PlacesServiceStatus.OK && place) {
+      if (status === googleMaps().maps.places.PlacesServiceStatus.OK && place) {
         var hydrated = googleResultToChoice(place) || choice;
         hydrated.address_components = place.address_components || [];
         resolve(hydrated);
@@ -114,7 +121,7 @@ function hasPartialAssignmentProgress() {
   });
 }
 
-async function assignCurrentGroup() {
+export async function assignCurrentGroup() {
   if (state.mode === 'discrepancies') { await resolveDiscrepancies('assigned'); return; }
   var group = currentGroup();
   let choice = state.selectedChoice;
@@ -124,7 +131,7 @@ async function assignCurrentGroup() {
   // openPhotoPreview()'s new guard. Close it so a mid-assignment delete
   // cannot fire lightbox:photodeleted and reset state.assignment while
   // committed chunks are still in flight.
-  if (lightboxIsOpen() && typeof closeLightbox === 'function') {
+  if (lightboxIsOpen()) {
     try { closeLightbox(); } catch (_) {}
   }
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('locationReviewAssign'));

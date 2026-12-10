@@ -69,7 +69,6 @@ SPLIT_PAGES = {
     "/pipeline/review": "pipeline-review",
     "/pipeline/rapid-review": "pipeline-rapid-review",
     "/edit": "photo-editor",
-    "/locations/review": "location-review",
     "/review": "review",
     "/cull": "cull",
 }
