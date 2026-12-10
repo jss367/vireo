@@ -7,6 +7,7 @@ is wider than its head and reads its outline against the sky.
 """
 
 import io
+import json
 
 import pytest
 import scoring
@@ -61,6 +62,22 @@ def test_a_small_frame_is_not_scaled_up_to_the_analysis_edge():
     assert scoring.subject_box_analysis_px(row) == pytest.approx((120, 160))
 
 
+ROTATED = {"exif_data": json.dumps({"EXIF": {"Orientation": 6}})}
+
+
+def _portrait(**fields):
+    """A 6000x4000 sensor frame with a 0.1 by 0.2 box: 102 by 137 analysis
+    pixels upright, but 68 by 205 when EXIF rotates the frame to portrait."""
+    return _perched(width=6000, height=4000, subject_box_w=0.1, subject_box_h=0.2, **fields)
+
+
+def test_the_box_is_sized_in_the_upright_frame_of_a_rotated_photo():
+    assert scoring.subject_box_analysis_px(_portrait()) == pytest.approx((102.4, 136.5), abs=0.1)
+    assert scoring.eye_measurement_reliable(_portrait())
+    assert scoring.subject_box_analysis_px(_portrait(**ROTATED)) == pytest.approx((68.3, 204.8), abs=0.1)
+    assert not scoring.eye_measurement_reliable(_portrait(**ROTATED))
+
+
 def test_subject_focus_is_claimable_unless_the_subject_is_known_to_be_small():
     assert scoring.subject_focus_claimable({"subject_detail_px": 512.0})
     assert scoring.subject_focus_claimable({"subject_detail_px": None})
@@ -110,7 +127,7 @@ def test_a_blurred_speck_is_not_called_strong_focus():
 def _catalog_photo(db, fid, name, row, species="Turkey Vulture"):
     columns = ("width", "height", "quality_score", "subject_tenengrad", "bg_tenengrad", "crop_complete",
                "subject_size", "subject_clip_high", "subject_clip_low", "subject_y_median", "subject_detail_px",
-               "eye_x", "eye_y", "eye_conf", "eye_tenengrad")
+               "eye_x", "eye_y", "eye_conf", "eye_tenengrad", "exif_data")
     pid = db.conn.execute(
         f"INSERT INTO photos (folder_id, filename, flag, mask_path, active_mask_variant, {', '.join(columns)}) "
         f"VALUES (?, ?, 'none', ?, 'sam2-small', {', '.join('?' for _ in columns)})",
@@ -138,6 +155,25 @@ def test_species_best_reads_the_eye_evidence_from_the_catalog(app_and_db):
     assert "strong eye focus" in reasons[near[0]]
     for pid in far:
         assert not any("focus" in reason for reason in reasons[pid])
+
+
+def test_species_best_sizes_a_rotated_subject_in_its_upright_frame(app_and_db):
+    app, db = app_and_db
+    fid = db.conn.execute("INSERT INTO folders (path, name, status) VALUES ('/trip', 'trip', 'ok')").lastrowid
+    db.conn.execute("INSERT INTO workspace_folders (workspace_id, folder_id) VALUES (?, ?)", (db._ws_id(), fid))
+    values = (209874.1, 40000.0, 30000.0)
+    upright = [_catalog_photo(db, fid, f"upright{n}.jpg", _portrait(eye_tenengrad=value), "Great Kiskadee")
+               for n, value in enumerate(values)]
+    rotated = [_catalog_photo(db, fid, f"rotated{n}.jpg", _portrait(eye_tenengrad=value, **ROTATED))
+               for n, value in enumerate(values)]
+    db.commit()
+
+    data = app.test_client().get("/api/species-best", query_string={"per_species": 5}).get_json()
+    reasons = {photo["id"]: photo["reasons"] for entry in data["species"] for photo in entry["photos"]}
+
+    assert "strong eye focus" in reasons[upright[0]]
+    for pid in rotated:
+        assert "strong eye focus" not in reasons[pid]
 
 
 def _subject_with_mask(app, db, pid, box, mask_box):

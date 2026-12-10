@@ -12,6 +12,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+from exif_orientation import exif_orientation, orientation_swaps_axes
 from subject_readiness import _measured, explicit_decision, mark_analysis_readiness, subject_analysis_readiness
 
 log = logging.getLogger(__name__)
@@ -562,11 +563,18 @@ def subject_box_analysis_px(photo: Mapping[str, Any]) -> tuple[float, float] | N
     prompted with, as fractions of the frame) and the photo's ``width`` and
     ``height``. None when any of them is missing, so a caller cannot take an
     unknown size for a large one.
+
+    The box is a fraction of the upright frame the mask and eye stages
+    analyze, while stored ``width`` / ``height`` are the unrotated sensor
+    axes, so they are swapped for the EXIF orientations 5-8 in the row's
+    ``exif_data`` (as ``render_source.recipe_source_dimensions`` does).
     """
     values = [photo.get(key) for key in ("subject_box_w", "subject_box_h", "width", "height")]
     if any(not _measured(value) or value <= 0 for value in values):
         return None
     box_w, box_h, width, height = values
+    if orientation_swaps_axes(exif_orientation(photo.get("exif_data"))):
+        width, height = height, width
     scale = min(1.0, EYE_ANALYSIS_EDGE_PX / max(width, height))
     sides = sorted((box_w * width * scale, box_h * height * scale))
     return sides[0], sides[1]
