@@ -66,7 +66,6 @@ SPLIT_PAGES = {
     "/settings": "settings",
     "/import": "import",
     "/pipeline/review": "pipeline-review",
-    "/edit": "photo-editor",
     "/cull": "cull",
 }
 

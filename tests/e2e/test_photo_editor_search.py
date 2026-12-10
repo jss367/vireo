@@ -4,6 +4,24 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import dismiss_dialog
+from e2e.module_pages import install_page_module_exposure
+from e2e.navbar_modules import install_navbar_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
+
+
+def _editor_tab(page):
+    """A second tab in the page's browser context, exposed to the test as the
+    ``page`` fixture's own tab is."""
+    tab = install_navbar_exposure(page.context.new_page())
+    return install_page_module_exposure(tab, "photo-editor", "editorState")
 
 
 def test_photo_editor_search_opens_matching_species(live_server, page):
@@ -276,10 +294,10 @@ def test_photo_editor_crop_lock_keeps_current_aspect(live_server, page):
 
     page.evaluate(
         """() => {
-            setCropField('x', '10');
-            setCropField('y', '10');
-            setCropField('w', '60');
-            setCropField('h', '40');
+            pageModules.crop.setCropField('x', '10');
+            pageModules.crop.setCropField('y', '10');
+            pageModules.crop.setCropField('w', '60');
+            pageModules.crop.setCropField('h', '40');
         }"""
     )
     page.locator("#aspectLockBtn").click()
@@ -338,7 +356,7 @@ def test_photo_editor_aspect_uses_current_crop(live_server, page):
         """() => {
             editorState.recipe.crop = {x: 0.1, y: 0.2, w: 0.6, h: 0.5};
             editorState.cropEditing = true;
-            renderCropBox();
+            pageModules.crop.renderCropBox();
         }"""
     )
     page.locator("#aspect32Btn").click()
@@ -352,7 +370,7 @@ def test_photo_editor_aspect_uses_current_crop(live_server, page):
 
     minimum_crops = page.evaluate(
         """() => ({
-            editor: cropBoxForAspect(
+            editor: pageModules.crop.cropBoxForAspect(
                 {x: 0.1, y: 0.2, w: 0.02, h: 0.5}, 1.5
             ),
             shared: _cropBoxForAspect(
@@ -385,24 +403,24 @@ def test_photo_editor_remembers_crop_ratio_across_photos_and_reload(live_server,
     remember.check()
 
     # Navigation inside the editor must restore the preference, too.
-    page.evaluate("photoId => loadPhoto(photoId)", second_id)
+    page.evaluate("photoId => pageModules.loading.loadPhoto(photoId)", second_id)
     expect(page.locator("#editorFilename")).to_have_text("hawk2.jpg")
     expect(page.locator("#aspect32Btn")).to_have_class(re.compile(r"\bactive\b"))
     expect(page.locator("#saveBtn")).to_be_disabled()
     assert page.evaluate("() => editorState.recipe.crop") == {"x": 0, "y": 0, "w": 1, "h": 1}
 
-    page.evaluate("() => cropRatioSave")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     page.reload()
     page.wait_for_function("() => !editorState.loading && document.getElementById('editorImg').naturalWidth > 0")
     expect(remember).to_be_checked()
     expect(page.locator("#aspectLockBtn")).to_have_class(re.compile(r"\bactive\b"))
     page.locator("#cropW").fill("60")
     page.locator("#cropW").press("Tab")
-    assert page.evaluate("() => currentCropAspect()") == pytest.approx(1.5)
+    assert page.evaluate("() => pageModules.crop.currentCropAspect()") == pytest.approx(1.5)
 
     # Subsequent choices replace the remembered ratio, including custom locks.
     page.locator("#aspect43Btn").click()
-    page.evaluate("() => cropRatioSave")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     page.reload()
     expect(page.locator("#aspect43Btn")).to_have_class(re.compile(r"\bactive\b"))
     page.wait_for_function("() => !editorState.loading && document.getElementById('editorImg').naturalWidth > 0")
@@ -410,8 +428,8 @@ def test_photo_editor_remembers_crop_ratio_across_photos_and_reload(live_server,
     page.locator("#cropW").fill("70")
     page.locator("#cropW").press("Tab")
     page.locator("#aspectLockBtn").click()
-    custom_aspect = page.evaluate("() => currentCropAspect()")
-    page.evaluate("() => cropRatioSave")
+    custom_aspect = page.evaluate("() => pageModules.crop.currentCropAspect()")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     page.reload()
     expect(page.locator("#editorFilename")).to_have_text("hawk2.jpg")
     assert page.evaluate("() => editorState.cropAspect") == pytest.approx(custom_aspect)
@@ -419,7 +437,7 @@ def test_photo_editor_remembers_crop_ratio_across_photos_and_reload(live_server,
     # Explicitly unlocking is remembered; opting out keeps this photo's lock
     # but makes subsequent visits start unlocked again.
     page.locator("#aspectLockBtn").click()
-    page.evaluate("() => cropRatioSave")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     page.reload()
     expect(page.locator("#editorFilename")).to_have_text("hawk2.jpg")
     expect(remember).to_be_checked()
@@ -428,7 +446,7 @@ def test_photo_editor_remembers_crop_ratio_across_photos_and_reload(live_server,
     page.locator("#aspect11Btn").click()
     remember.uncheck()
     expect(page.locator("#aspect11Btn")).to_have_class(re.compile(r"\bactive\b"))
-    page.evaluate("() => cropRatioSave")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     page.reload()
     expect(page.locator("#editorFilename")).to_have_text("hawk2.jpg")
     expect(remember).not_to_be_checked()
@@ -465,7 +483,7 @@ def test_photo_editor_issues_latest_ratio_while_previous_save_is_pending(live_se
         page.locator("#aspect32Btn").click()
     assert pending
     pending[0].continue_()
-    page.evaluate("() => cropRatioSave")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     page.reload()
     expect(page.locator("#aspect32Btn")).to_have_class(re.compile(r"\bactive\b"))
     expect(page.get_by_label("Remember crop ratio")).to_be_checked()
@@ -502,7 +520,7 @@ def test_photo_editor_restores_pending_ratio_on_immediate_reload(live_server, pa
     page.route("**/api/editor/crop-ratio", hold_first_save)
     with page.expect_request(lambda request: request.method == "PUT"):
         page.get_by_label("Remember crop ratio").set_checked(enabled)
-    # Deliberately reload without waiting for cropRatioSave. The fresh GET
+    # Deliberately reload without waiting for the crop-ratio save. The fresh GET
     # returns the old server value; the pending local choice must win.
     page.reload()
     expect(page.locator("#editorFilename")).to_have_text("hawk1.jpg")
@@ -511,7 +529,7 @@ def test_photo_editor_restores_pending_ratio_on_immediate_reload(live_server, pa
         expect(page.locator("#aspect32Btn")).to_have_class(re.compile(r"\bactive\b"))
     else:
         expect(page.locator("#aspectLockBtn")).not_to_have_class(re.compile(r"\bactive\b"))
-    page.evaluate("() => cropRatioSave")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     saved = page.request.get(f"{url}/api/editor/crop-ratio").json()
     assert saved["enabled"] == enabled
     assert saved["aspect"] == (1.5 if enabled else None)
@@ -536,7 +554,7 @@ def test_photo_editor_keeps_pending_snapshot_when_another_tab_acknowledges(live_
     with page.expect_request(lambda request: request.method == "PUT"):
         page.get_by_label("Remember crop ratio").check()
 
-    other = page.context.new_page()
+    other = _editor_tab(page)
 
     def stale_get_after_acknowledgement(route):
         if route.request.method != "GET":
@@ -544,8 +562,8 @@ def test_photo_editor_keeps_pending_snapshot_when_another_tab_acknowledges(live_
             return
         response = route.fetch()
         pending[0].continue_()
-        page.evaluate("() => cropRatioSave")
-        assert page.evaluate("() => pendingCropRatioPreference()") is None
+        page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
+        assert page.evaluate("() => pageModules.cropRatio.pendingCropRatioPreference()") is None
         route.fulfill(response=response)
 
     other.route("**/api/editor/crop-ratio", stale_get_after_acknowledgement)
@@ -574,9 +592,9 @@ def test_photo_editor_acknowledgement_keeps_a_concurrent_pending_write(live_serv
             if (key === oldKey) this.setItem(newKey, JSON.stringify(newer));
             return value;
         };
-        try { acknowledgeCropRatioPreference(100); }
+        try { pageModules.cropRatio.acknowledgeCropRatioPreference(100); }
         finally { Storage.prototype.getItem = originalGet; }
-        return {old: localStorage.getItem(oldKey), pending: pendingCropRatioPreference()};
+        return {old: localStorage.getItem(oldKey), pending: pageModules.cropRatio.pendingCropRatioPreference()};
     }""")
     assert remaining["old"] is None
     assert remaining["pending"] == {"enabled": True, "aspect": 1.5, "revision": 200}
@@ -613,10 +631,10 @@ def test_photo_editor_adopts_the_server_winner_after_a_concurrent_save(
 
     page.route("**/api/editor/crop-ratio", another_tab_writes_first)
     page.get_by_label("Remember crop ratio").click()
-    page.evaluate("() => cropRatioSave")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     expect(page.get_by_label("Remember crop ratio")).to_be_checked(checked=enabled)
     assert page.evaluate("() => editorState.recipe.crop") == crop
-    page.evaluate("photoId => loadPhoto(photoId)", second_id)
+    page.evaluate("photoId => pageModules.loading.loadPhoto(photoId)", second_id)
     expect(page.locator("#editorFilename")).to_have_text("hawk2.jpg")
     assert page.evaluate("() => editorState.cropAspect") == (1 if enabled else None)
 
@@ -637,17 +655,17 @@ def test_photo_editor_navigation_adopts_sibling_tab_preference(live_server, page
     page.wait_for_function("() => document.getElementById('editorImg').naturalWidth > 0")
     page.locator("#aspect32Btn").click()
     page.get_by_label("Remember crop ratio").check()
-    page.evaluate("() => cropRatioSave")
+    page.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
 
-    other = page.context.new_page()
+    other = _editor_tab(page)
     other.goto(f"{url}/edit/{first_id}")
     other.wait_for_function("() => document.getElementById('editorImg').naturalWidth > 0")
     expect(other.locator("#aspect32Btn")).to_have_class(re.compile(r"\bactive\b"))
     other.locator("#aspect43Btn").click()
-    other.evaluate("() => cropRatioSave")
+    other.evaluate("() => pageModules.cropRatio.rememberedCropRatio.save")
     other.close()
 
-    page.evaluate("photoId => loadPhoto(photoId)", second_id)
+    page.evaluate("photoId => pageModules.loading.loadPhoto(photoId)", second_id)
     expect(page.locator("#editorFilename")).to_have_text("hawk2.jpg")
     expect(page.locator("#aspect43Btn")).to_have_class(re.compile(r"\bactive\b"))
     assert page.evaluate("() => editorState.cropAspect") == pytest.approx(1.3333333333)
@@ -672,7 +690,7 @@ def test_photo_editor_next_revision_outranks_sibling_tab_pending_write(live_serv
             const record = {enabled: true, aspect: 1.5, revision: sibling};
             localStorage.setItem(key, JSON.stringify(record));
             try {
-                return nextCropRatioRevision(sibling - 10);
+                return pageModules.cropRatio.nextCropRatioRevision(sibling - 10);
             } finally {
                 localStorage.removeItem(key);
             }
@@ -700,17 +718,17 @@ def test_photo_editor_replaces_cached_snapshot_after_revision_rollover(live_serv
             const ceiling = Number.MAX_SAFE_INTEGER;
             localStorage.setItem('vireo_committed_crop_ratio', JSON.stringify(
                 {enabled: true, aspect: 1.5, revision: ceiling}));
-            cropRatioPreference = {enabled: true, aspect: 1.5, revision: ceiling};
+            pageModules.cropRatio.rememberedCropRatio.preference = {enabled: true, aspect: 1.5, revision: ceiling};
             const rolled = {enabled: true, aspect: 1.3333333333, revision: 42};
-            writeCommittedCropRatioPreference(rolled);
+            pageModules.cropRatio.writeCommittedCropRatioPreference(rolled);
             const stored = JSON.parse(
                 localStorage.getItem('vireo_committed_crop_ratio'));
             // A sibling tab still at the ceiling must adopt the rollover
             // written by the tab that just committed it.
-            cropRatioPreference = {enabled: true, aspect: 1.5, revision: ceiling};
-            const adopted = adoptCommittedCropRatioPreference();
+            pageModules.cropRatio.rememberedCropRatio.preference = {enabled: true, aspect: 1.5, revision: ceiling};
+            const adopted = pageModules.cropRatio.adoptCommittedCropRatioPreference();
             return {stored: stored, adopted: adopted,
-                    inMemory: cropRatioPreference};
+                    inMemory: pageModules.cropRatio.rememberedCropRatio.preference};
         }"""
     )
     assert outcome["stored"] == {"enabled": True, "aspect": 1.3333333333, "revision": 42}
@@ -773,29 +791,31 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
         """() => {
             editorState.photo.width = 4000;
             editorState.photo.height = 3000;
-            applyEditorZoom();
-            updateEditorZoomControl();
+            pageModules.zoom.applyEditorZoom();
+            pageModules.zoom.updateEditorZoomControl();
         }"""
     )
 
     incremental_slider = page.evaluate(
         """() => {
-            const originalSchedule = window.schedulePreview;
-            let calls = 0;
-            window.schedulePreview = () => { calls += 1; };
             editorState.photo.width = 20000;
             editorState.photo.height = 15000;
             editorState.zoomMode = 'fit';
-            setEditorZoomFromSlider(1);
+            // schedulePreview() advances previewSeq once per call, so the
+            // difference counts the previews the two slider moves scheduled.
+            const scheduledFrom = editorState.previewSeq;
+            pageModules.zoom.setEditorZoomFromSlider(1);
             const first = editorState.zoomPercent;
-            setEditorZoomFromSlider(2);
+            pageModules.zoom.setEditorZoomFromSlider(2);
             const second = editorState.zoomPercent;
-            window.schedulePreview = originalSchedule;
+            const calls = editorState.previewSeq - scheduledFrom;
+            // Drop the scheduled renders: the 20000 px source is not real.
+            pageModules.preview.cancelEditorPreview();
             editorState.photo.width = 4000;
             editorState.photo.height = 3000;
             editorState.zoomMode = 'fit';
-            applyEditorZoom();
-            updateEditorZoomControl();
+            pageModules.zoom.applyEditorZoom();
+            pageModules.zoom.updateEditorZoomControl();
             return {calls, delta: second - first};
         }"""
     )
@@ -813,7 +833,7 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
                 configurable: true,
                 get: () => '/photos/' + editorState.photoId +
                     '/edit-preview?size=' + loadedSize + '&apply_crop=0&recipe=' +
-                    encodeURIComponent(JSON.stringify(previewRecipeFor(editorState.recipe)))
+                    encodeURIComponent(JSON.stringify(pageModules.recipe.previewRecipeFor(editorState.recipe)))
             });
             Object.defineProperty(img, 'naturalWidth', {
                 configurable: true,
@@ -827,12 +847,12 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
             editorState.photo.height = 20000;
             editorState.zoomMode = 'custom';
             editorState.zoomPercent = 54;
-            const before = editorNativeDisplayDimensions().width * 0.54;
+            const before = pageModules.zoom.editorNativeDisplayDimensions().width * 0.54;
             loadedSize = 16384;
             editorState.zoomPercent = 55;
-            const after = editorNativeDisplayDimensions().width * 0.55;
+            const after = pageModules.zoom.editorNativeDisplayDimensions().width * 0.55;
             editorState.zoomPercent = 90;
-            const later = editorNativeDisplayDimensions().width * 0.90;
+            const later = pageModules.zoom.editorNativeDisplayDimensions().width * 0.90;
             for (const [name, descriptor] of [
                 ['currentSrc', originalCurrentSrc],
                 ['naturalWidth', originalNaturalWidth],
@@ -844,8 +864,8 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
             editorState.photo.width = 4000;
             editorState.photo.height = 3000;
             editorState.zoomMode = 'fit';
-            applyEditorZoom();
-            updateEditorZoomControl();
+            pageModules.zoom.applyEditorZoom();
+            pageModules.zoom.updateEditorZoomControl();
             return {before, after, later};
         }"""
     )
@@ -854,9 +874,9 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
 
     stale_ratio = page.evaluate(
         """() => {
-            const originalRecipe = cloneRecipe(editorState.recipe);
+            const originalRecipe = pageModules.state.cloneRecipe(editorState.recipe);
             editorState.recipe.rotation = 90;
-            const dims = editorNativeDisplayDimensions();
+            const dims = pageModules.zoom.editorNativeDisplayDimensions();
             editorState.recipe = originalRecipe;
             return dims;
         }"""
@@ -865,8 +885,8 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
 
     exif_oriented_crop = page.evaluate(
         """() => {
-            const originalPhoto = cloneRecipe(editorState.photo);
-            const originalRecipe = cloneRecipe(editorState.recipe);
+            const originalPhoto = pageModules.state.cloneRecipe(editorState.photo);
+            const originalRecipe = pageModules.state.cloneRecipe(editorState.recipe);
             const originalCropEditing = editorState.cropEditing;
             const originalZoomMode = editorState.zoomMode;
             const originalZoomPercent = editorState.zoomPercent;
@@ -879,8 +899,8 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
             editorState.cropEditing = false;
             editorState.zoomMode = 'custom';
             editorState.zoomPercent = 100;
-            const dims = editorNativeDisplayDimensions();
-            const renderSize = previewRenderSize();
+            const dims = pageModules.zoom.editorNativeDisplayDimensions();
+            const renderSize = pageModules.preview.previewRenderSize();
             editorState.photo = originalPhoto;
             editorState.recipe = originalRecipe;
             editorState.cropEditing = originalCropEditing;
@@ -896,8 +916,8 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
 
     fractional_crop_size = page.evaluate(
         """() => {
-            const originalPhoto = cloneRecipe(editorState.photo);
-            const originalRecipe = cloneRecipe(editorState.recipe);
+            const originalPhoto = pageModules.state.cloneRecipe(editorState.photo);
+            const originalRecipe = pageModules.state.cloneRecipe(editorState.recipe);
             const originalCropEditing = editorState.cropEditing;
             const originalZoomMode = editorState.zoomMode;
             const originalZoomPercent = editorState.zoomPercent;
@@ -910,7 +930,7 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
             editorState.cropEditing = false;
             editorState.zoomMode = 'custom';
             editorState.zoomPercent = 100;
-            const renderSize = previewRenderSize();
+            const renderSize = pageModules.preview.previewRenderSize();
             editorState.photo = originalPhoto;
             editorState.recipe = originalRecipe;
             editorState.cropEditing = originalCropEditing;
@@ -927,15 +947,15 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
     )
     native_stop = page.evaluate(
         """() => {
-            updateEditorZoomControl();
+            pageModules.zoom.updateEditorZoomControl();
             const result = {
-                fit: editorFitZoomPercent(),
-                renderSize: previewRenderSize(),
+                fit: pageModules.zoom.editorFitZoomPercent(),
+                renderSize: pageModules.preview.previewRenderSize(),
                 actualDisplay: document.getElementById('actualBtn').style.display,
                 fitLabel: document.getElementById('fitBtn').textContent
             };
-            applyEditorZoom();
-            updateEditorZoomControl();
+            pageModules.zoom.applyEditorZoom();
+            pageModules.zoom.updateEditorZoomControl();
             return result;
         }"""
     )
@@ -947,14 +967,14 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
                 parseFloat(style.paddingRight);
             editorState.photo.width = availableW / 0.9975;
             editorState.photo.height = editorState.photo.width * 0.75;
-            updateEditorZoomControl();
+            pageModules.zoom.updateEditorZoomControl();
             const result = {
-                fit: editorFitZoomPercent(),
+                fit: pageModules.zoom.editorFitZoomPercent(),
                 actualDisplay: document.getElementById('actualBtn').style.display
             };
             editorState.photo.width = 4000;
             editorState.photo.height = 3000;
-            updateEditorZoomControl();
+            pageModules.zoom.updateEditorZoomControl();
             return result;
         }"""
     )
@@ -974,10 +994,10 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
                 parseFloat(style.paddingRight);
             const availableH = wrap.clientHeight - parseFloat(style.paddingTop) -
                 parseFloat(style.paddingBottom);
-            const dims = editorNativeDisplayDimensions();
+            const dims = pageModules.zoom.editorNativeDisplayDimensions();
             const fitX = availableW / dims.width * 100;
             const fitY = availableH / dims.height * 100;
-            setEditorZoom((Math.min(fitX, fitY) + Math.max(fitX, fitY)) / 2);
+            pageModules.zoom.setEditorZoom((Math.min(fitX, fitY) + Math.max(fitX, fitY)) / 2);
             const img = document.getElementById('editorImg').getBoundingClientRect();
             const viewport = wrap.getBoundingClientRect();
             const overflowX = img.width > availableW;
@@ -994,23 +1014,23 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
     page.evaluate(
         """() => {
             editorState.zoomMode = 'custom';
-            editorState.zoomPercent = editorFitZoomPercent();
+            editorState.zoomPercent = pageModules.zoom.editorFitZoomPercent();
         }"""
     )
     page.set_viewport_size({"width": 3000, "height": 2000})
     page.wait_for_function(
         """() => editorState.zoomMode === 'fit' &&
-            Math.abs(editorState.zoomPercent - editorFitZoomPercent()) < 0.01"""
+            Math.abs(editorState.zoomPercent - pageModules.zoom.editorFitZoomPercent()) < 0.01"""
     )
     resize_state = page.evaluate(
         """() => {
             editorState.zoomMode = 'custom';
-            editorState.zoomPercent = editorFitZoomPercent();
+            editorState.zoomPercent = pageModules.zoom.editorFitZoomPercent();
             window.dispatchEvent(new Event('resize'));
             return {
                 mode: editorState.zoomMode,
                 after: editorState.zoomPercent,
-                fit: editorFitZoomPercent()
+                fit: pageModules.zoom.editorFitZoomPercent()
             };
         }"""
     )
@@ -1050,7 +1070,7 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
     page.evaluate(
         """() => {
             const slider = document.getElementById('editorZoomSlider');
-            slider.value = String(Math.round(editorZoomSliderPosition(50)));
+            slider.value = String(Math.round(pageModules.zoom.editorZoomSliderPosition(50)));
             slider.dispatchEvent(new Event('input', {bubbles: true}));
         }"""
     )
@@ -1079,63 +1099,59 @@ def test_photo_editor_continuous_zoom_has_fit_and_native_stops(live_server, page
     assert fit["width"] > 0
     assert fit["zoomed"] is False
 
+    # A preview that loads after the view changed refreshes the zoom control
+    # and, in Fit, schedules one render at the size the view now needs.
     page.evaluate(
         """() => {
-            cancelEditorPreview({abortActive: true});
+            pageModules.preview.cancelEditorPreview({abortActive: true});
             const probe = window.__zoomGeometryRefresh = {
                 image: document.getElementById('editorImg'),
-                originalControl: window.updateEditorZoomControl,
-                originalRenderSize: window.previewRenderSize,
-                originalSchedule: window.schedulePreview,
-                calls: 0,
-                scheduled: 0
             };
-            let renderSizeCalls = 0;
-            window.updateEditorZoomControl = function() {
-                probe.calls += 1;
-                return probe.originalControl();
-            };
-            window.previewRenderSize = function() {
-                renderSizeCalls += 1;
-                return renderSizeCalls === 1 ? 2048 : 4096;
-            };
-            window.schedulePreview = function() { probe.scheduled += 1; };
             const adjustments = editorState.recipe.adjustments || {};
             adjustments.exposure = (adjustments.exposure || 0) + 0.013;
             editorState.recipe.adjustments = adjustments;
-            updatePreview();
-            probe.beforeLoad = probe.calls;
+            pageModules.preview.updatePreview();
+            probe.dispatchedSize = pageModules.preview.editorPreviewQueue.active.size;
+            probe.dispatchedSeq = editorState.previewSeq;
+            // While the render is in flight the source shrinks below the
+            // requested size, and the zoom control goes stale.
+            editorState.photo.width = 1200;
+            editorState.photo.height = 900;
+            probe.neededSize = pageModules.preview.previewRenderSize();
+            document.getElementById('editorZoomSlider').setAttribute('aria-valuetext', 'stale');
+            // Mutation records are delivered when the task that presents the
+            // loaded image ends, before the preview it scheduled can run.
+            new MutationObserver((_, observer) => {
+                if (document.getElementById('editorImg') === probe.image) return;
+                observer.disconnect();
+                probe.presentedSeq = editorState.previewSeq;
+            }).observe(probe.image.parentNode, {childList: true});
         }"""
     )
-    try:
-        # Previews load into a new Image and replace the displayed element.
-        # Waiting on the old element's onload would never complete.
-        page.wait_for_function(
-            """() => {
-                const img = document.getElementById('editorImg');
-                return img !== window.__zoomGeometryRefresh.image &&
-                    img.complete && img.naturalWidth > 0;
-            }""",
-            timeout=5000,
-        )
-        loaded_geometry_refresh = page.evaluate(
-            """() => ({
-                beforeLoad: window.__zoomGeometryRefresh.beforeLoad,
-                afterLoad: window.__zoomGeometryRefresh.calls,
-                scheduled: window.__zoomGeometryRefresh.scheduled
-            })"""
-        )
-    finally:
-        page.evaluate(
-            """() => {
-                const probe = window.__zoomGeometryRefresh;
-                window.updateEditorZoomControl = probe.originalControl;
-                window.previewRenderSize = probe.originalRenderSize;
-                window.schedulePreview = probe.originalSchedule;
-                delete window.__zoomGeometryRefresh;
-            }"""
-        )
-    assert loaded_geometry_refresh["afterLoad"] > loaded_geometry_refresh["beforeLoad"]
+    # Previews load into a new Image and replace the displayed element.
+    # Waiting on the old element's load event would never complete.
+    page.wait_for_function(
+        """() => {
+            const img = document.getElementById('editorImg');
+            return img !== window.__zoomGeometryRefresh.image &&
+                img.complete && img.naturalWidth > 0 &&
+                window.__zoomGeometryRefresh.presentedSeq !== undefined;
+        }""",
+        timeout=5000,
+    )
+    loaded_geometry_refresh = page.evaluate(
+        """() => {
+            const probe = window.__zoomGeometryRefresh;
+            return {
+                dispatchedSize: probe.dispatchedSize,
+                neededSize: probe.neededSize,
+                scheduled: probe.presentedSeq - probe.dispatchedSeq,
+                zoomText: document.getElementById('editorZoomSlider').getAttribute('aria-valuetext')
+            };
+        }"""
+    )
+    assert loaded_geometry_refresh["neededSize"] != loaded_geometry_refresh["dispatchedSize"]
+    assert loaded_geometry_refresh["zoomText"] != "stale"
     assert loaded_geometry_refresh["scheduled"] == 1
 
 
@@ -1226,8 +1242,8 @@ def test_photo_editor_enter_saves_crop_after_drag_from_focused_input(
         """() => {
             editorState.zoomMode = 'custom';
             editorState.zoomPercent = 100;
-            applyEditorZoom();
-            updateEditorZoomControl();
+            pageModules.zoom.applyEditorZoom();
+            pageModules.zoom.updateEditorZoomControl();
         }"""
     )
     page.locator("#exposureRange").evaluate(

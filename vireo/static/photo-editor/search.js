@@ -1,5 +1,10 @@
 // The editor's photo search box and its results.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { loadPhoto } from './loading.js';
+import { confirmDiscardEdits, updateNavControls } from './navigation.js';
+import { editNav, safeFetch } from './shared.js';
+import { editorErrorMessage, isEditorDirty, state } from './state.js';
 
 /** @param {string} text @param {boolean=} isError */ function setSearchStatus(text, isError) {
   var el = /** @type {HTMLElement} */ (document.getElementById('editorSearchStatus'));
@@ -8,17 +13,17 @@
   el.classList.toggle('error', !!isError);
 }
 
-function scheduleEditorSearch() {
-  if (editorState.searchTimer) clearTimeout(editorState.searchTimer);
-  editorState.searchTimer = null;
+export function scheduleEditorSearch() {
+  if (state.searchTimer) clearTimeout(state.searchTimer);
+  state.searchTimer = null;
   var input = /** @type {HTMLInputElement} */ (document.getElementById('editorSearchInput'));
   var q = input ? input.value.trim() : '';
   if (!q) {
     clearEditorSearchResults();
     return;
   }
-  if (q === editorState.searchQuery &&
-      editorState.searchQuerySeq === editorState.searchSeq) {
+  if (q === state.searchQuery &&
+      state.searchQuerySeq === state.searchSeq) {
     // Trimmed query unchanged since our last dispatch AND that dispatch is
     // still current (e.g. typing a trailing space after "American Robin"),
     // so its in-flight response will still pass the seq guard. Bumping the
@@ -32,28 +37,28 @@ function scheduleEditorSearch() {
   // different query then reverted before the debounce fired). In both cases
   // bump the seq so any in-flight response fails the seq guard, then debounce
   // a replacement fetch.
-  editorState.searchSeq++;
-  editorState.searchTimer = setTimeout(function() {
-    editorState.searchTimer = null;
+  state.searchSeq++;
+  state.searchTimer = setTimeout(function() {
+    state.searchTimer = null;
     runEditorSearch();
   }, 300);
 }
 
 function clearEditorSearchResults() {
-  editorState.searchSeq++;
-  editorState.searchQuery = '';
-  editorState.searchQuerySeq = 0;
-  editorState.navIds = (editorState.baseNavIds || []).slice();
-  if (window.vireoEditNav) window.vireoEditNav.setList(editorState.navIds, editorState.photoId);
+  state.searchSeq++;
+  state.searchQuery = '';
+  state.searchQuerySeq = 0;
+  state.navIds = (state.baseNavIds || []).slice();
+  editNav()?.setList(state.navIds, state.photoId);
   setSearchStatus('');
   updateNavControls();
 }
 
-/** @param {{immediate?:boolean}=} opts */ async function runEditorSearch(opts) {
+/** @param {{immediate?:boolean}=} opts */ export async function runEditorSearch(opts) {
   opts = opts || {};
-  if (editorState.searchTimer) {
-    clearTimeout(editorState.searchTimer);
-    editorState.searchTimer = null;
+  if (state.searchTimer) {
+    clearTimeout(state.searchTimer);
+    state.searchTimer = null;
   }
   var input = /** @type {HTMLInputElement} */ (document.getElementById('editorSearchInput'));
   var q = input ? input.value.trim() : '';
@@ -61,8 +66,8 @@ function clearEditorSearchResults() {
     clearEditorSearchResults();
     return;
   }
-  if (q === editorState.searchQuery && !opts.immediate &&
-      editorState.searchQuerySeq === editorState.searchSeq) {
+  if (q === state.searchQuery && !opts.immediate &&
+      state.searchQuerySeq === state.searchSeq) {
     // Same trimmed query as our last dispatch and that dispatch is still
     // current (nothing invalidated it) — no need to refire. If the seqs no
     // longer match, `scheduleEditorSearch` bumped the seq because an
@@ -75,28 +80,28 @@ function clearEditorSearchResults() {
     return;
   }
 
-  var seq = ++editorState.searchSeq;
-  editorState.searchQuery = q;
-  editorState.searchQuerySeq = seq;
+  var seq = ++state.searchSeq;
+  state.searchQuery = q;
+  state.searchQuerySeq = seq;
   setSearchStatus('Searching...');
   try {
     var params = new URLSearchParams();
     params.set('keyword', q);
     params.set('sort', 'name');
     /** @type {{photo_ids?:number[]}} */ var data = await safeFetch('/api/photos/ids?' + params.toString(), {}, {toast: false});
-    if (seq !== editorState.searchSeq) return;
+    if (seq !== state.searchSeq) return;
     var ids = (data.photo_ids || [])
       .map(function(id) { return Number(id); })
       .filter(function(id) { return Number.isFinite(id) && id > 0; });
     if (!ids.length) {
-      editorState.navIds = [];
-      if (window.vireoEditNav) window.vireoEditNav.setList([], null);
+      state.navIds = [];
+      editNav()?.setList([], null);
       setSearchStatus('No matches for "' + q + '".', true);
       updateNavControls();
       return;
     }
 
-    var current = Number(editorState.photoId);
+    var current = Number(state.photoId);
     var target = ids.indexOf(current) === -1 ? ids[0] || current : current;
     // Dirty state can change during the fetch above. Run the confirm before
     // any nav/status mutation so a dismissed prompt leaves the editor
@@ -106,17 +111,17 @@ function clearEditorSearchResults() {
     if (target !== current) {
       if (!(await confirmDiscardEdits('Discard unsaved edits to this photo?'))) return;
       // A newer search, or another photo opened, while the question was open.
-      if (seq !== editorState.searchSeq || Number(editorState.photoId) !== current) return;
+      if (seq !== state.searchSeq || Number(state.photoId) !== current) return;
     }
-    editorState.navIds = ids;
-    if (window.vireoEditNav) window.vireoEditNav.setList(ids, target);
+    state.navIds = ids;
+    editNav()?.setList(ids, target);
     setSearchStatus(ids.length.toLocaleString() + ' match' + (ids.length === 1 ? '' : 'es'));
     updateNavControls();
     if (target !== current) {
       await loadPhoto(target);
     }
   } catch (e) {
-    if (seq !== editorState.searchSeq) return;
+    if (seq !== state.searchSeq) return;
     setSearchStatus(editorErrorMessage(e) || 'Search failed', true);
   }
 }

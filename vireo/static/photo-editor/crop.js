@@ -1,20 +1,33 @@
 // Crop box, crop fields, rotate/flip/straighten, aspect ratios, and committing a crop.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-/** @param {boolean=} forceInputs */ function renderCropBox(forceInputs) {
+import { clampCrop, ensureCrop, transformCropForFlip, transformCropForRotation } from './crop-geometry.js';
+import { rememberCropRatio, rememberedCropRatio } from './crop-ratio.js';
+import { recordEditorHistory } from './history.js';
+import {
+  scheduleHistogramRefresh, scheduleMaskOverlayRefresh, schedulePreview, updatePreview,
+} from './preview.js';
+import { recipeForSave, syncControls, updateDirtyState } from './recipe.js';
+import { saveRecipe } from './save.js';
+import { cloneRecipe, setButtonActive, setButtonDisabled, state, updateFeedbackControls } from './state.js';
+import {
+  editorImageMatchesZoomRecipe, editorNativeRecipeDimensions, updateEditorZoomControl,
+} from './zoom.js';
+
+/** @param {boolean=} forceInputs */ export function renderCropBox(forceInputs) {
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
   var box = /** @type {HTMLElement} */ (document.getElementById('editorCropBox'));
   if (!box) return;
-  var crop = editorState.showBefore
-    ? Object.assign({x: 0, y: 0, w: 1, h: 1}, editorState.savedRecipe.crop || {})
-    : ensureCrop(editorState.recipe);
-  var showCropBox = editorState.cropEditing && !editorState.showBefore &&
+  var crop = state.showBefore
+    ? Object.assign({x: 0, y: 0, w: 1, h: 1}, state.savedRecipe.crop || {})
+    : ensureCrop(state.recipe);
+  var showCropBox = state.cropEditing && !state.showBefore &&
     editorImageMatchesZoomRecipe(img);
   box.style.display = showCropBox ? '' : 'none';
   var editBtn = /** @type {HTMLButtonElement} */ (document.getElementById('editCropBtn'));
   if (editBtn) {
-    editBtn.disabled = !!editorState.loading || !!editorState.showBefore || editorState.cropEditing;
-    editBtn.classList.toggle('active', editorState.cropEditing);
+    editBtn.disabled = !!state.loading || !!state.showBefore || state.cropEditing;
+    editBtn.classList.toggle('active', state.cropEditing);
   }
   /** @type {(keyof EditorCrop)[]} */ (['x', 'y', 'w', 'h']).forEach(function(key) {
     var input = /** @type {HTMLInputElement} */ (document.getElementById('crop' + key.toUpperCase()));
@@ -24,7 +37,7 @@
     if (forceInputs || document.activeElement !== input) {
       input.value = String(Math.round(crop[key] * 1000) / 10);
     }
-    input.disabled = !!editorState.showBefore;
+    input.disabled = !!state.showBefore;
   });
   if (!showCropBox || !img || !img.complete || !img.clientWidth || !img.clientHeight) return;
   box.style.left = (crop.x * img.clientWidth) + 'px';
@@ -34,36 +47,36 @@
 }
 
 function activateCropEditing() {
-  if (editorState.loading || editorState.showBefore || editorState.cropEditing) return false;
-  editorState.cropEditing = true;
-  editorState.zoomMode = 'fit';
+  if (state.loading || state.showBefore || state.cropEditing) return false;
+  state.cropEditing = true;
+  state.zoomMode = 'fit';
   updateEditorZoomControl();
   renderCropBox();
   return true;
 }
 
-function beginCropEdit() {
+export function beginCropEdit() {
   if (!activateCropEditing()) return;
   updatePreview();
 }
 
-/** @param {keyof EditorCrop} key @param {string} raw */ function setCropField(key, raw) {
-  if (editorState.loading || editorState.showBefore) return;
+/** @param {keyof EditorCrop} key @param {string} raw */ export function setCropField(key, raw) {
+  if (state.loading || state.showBefore) return;
   var reopenedCrop = activateCropEditing();
   var v = Number(raw);
   if (!Number.isFinite(v)) { renderCropBox(true); return; }
   v = Math.max(0, Math.min(100, v)) / 100;
-  var crop = cloneRecipe({crop: ensureCrop(editorState.recipe)}).crop;
+  var crop = cloneRecipe({crop: ensureCrop(state.recipe)}).crop;
   crop[key] = v;
-  if (editorState.cropAspect && (key === 'w' || key === 'h')) {
+  if (state.cropAspect && (key === 'w' || key === 'h')) {
     var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
-    var dims = editorNativeRecipeDimensions(editorState.recipe || {}, false);
+    var dims = editorNativeRecipeDimensions(state.recipe || {}, false);
     var useLoadedImage = img && img.clientWidth && img.clientHeight &&
       editorImageMatchesZoomRecipe(img);
     var imageWidth = useLoadedImage ? img.clientWidth : (dims && dims.width);
     var imageHeight = useLoadedImage ? img.clientHeight : (dims && dims.height);
     if (imageWidth && imageHeight) {
-      var k = editorState.cropAspect * imageHeight / imageWidth;
+      var k = state.cropAspect * imageHeight / imageWidth;
       // Cap the edited dimension so the paired one still fits in the frame.
       // Otherwise clampCrop would clamp only the overflowing side (w=100 on
       // a 1:1 lock over a 2:1 landscape → h clipped to 1, w stays 1) and
@@ -77,25 +90,25 @@ function beginCropEdit() {
       }
     }
   }
-  editorState.recipe.crop = clampCrop(crop);
+  state.recipe.crop = clampCrop(crop);
   markChanged(reopenedCrop);
   renderCropBox(true);
 }
 
-function currentCropAspect() {
+export function currentCropAspect() {
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
-  var dims = editorNativeRecipeDimensions(editorState.recipe || {}, false);
+  var dims = editorNativeRecipeDimensions(state.recipe || {}, false);
   var useLoadedImage = img && img.clientWidth && img.clientHeight &&
     editorImageMatchesZoomRecipe(img);
   var imageWidth = useLoadedImage ? img.clientWidth : (dims && dims.width);
   var imageHeight = useLoadedImage ? img.clientHeight : (dims && dims.height);
   if (!imageWidth || !imageHeight) return null;
-  var crop = ensureCrop(editorState.recipe);
+  var crop = ensureCrop(state.recipe);
   var aspect = (crop.w * imageWidth) / (crop.h * imageHeight);
   return Number.isFinite(aspect) && aspect > 0 ? aspect : null;
 }
 
-/** @param {EditorCrop} crop @param {number} normalizedRatio */ function cropBoxForAspect(crop, normalizedRatio) {
+/** @param {EditorCrop} crop @param {number} normalizedRatio */ export function cropBoxForAspect(crop, normalizedRatio) {
   var current = clampCrop(crop);
   if (!Number.isFinite(normalizedRatio) || normalizedRatio <= 0) return current;
   var centerX = current.x + current.w / 2;
@@ -120,11 +133,11 @@ function currentCropAspect() {
   });
 }
 
-/** @param {boolean=} render */ function markChanged(render) {
-  if (editorState.loading) return;
+/** @param {boolean=} render */ export function markChanged(render) {
+  if (state.loading) return;
   recordEditorHistory();
-  var wasShowingBefore = editorState.showBefore;
-  if (wasShowingBefore) editorState.showBefore = false;
+  var wasShowingBefore = state.showBefore;
+  if (wasShowingBefore) state.showBefore = false;
   updateFeedbackControls();
   updateDirtyState();
   renderCropBox();
@@ -135,109 +148,109 @@ function currentCropAspect() {
     // samples inside the crop, and the mask overlay depends on the current
     // crop for its feather scale, so both must refresh anyway.
     scheduleHistogramRefresh();
-    if (editorState.maskOverlay) scheduleMaskOverlayRefresh();
+    if (state.maskOverlay) scheduleMaskOverlayRefresh();
   }
 }
 
-/** @param {number} delta */ function rotateRecipe(delta) {
-  var crop = ensureCrop(editorState.recipe);
-  var current = Number(editorState.recipe.rotation || 0);
+/** @param {number} delta */ export function rotateRecipe(delta) {
+  var crop = ensureCrop(state.recipe);
+  var current = Number(state.recipe.rotation || 0);
   var next = (current + delta) % 360;
   if (next < 0) next += 360;
-  editorState.recipe.rotation = next;
-  editorState.recipe.crop = transformCropForRotation(crop, delta, editorState.recipe.flip || {});
-  if (editorState.cropAspect && ((Math.abs(delta) % 180) !== 0)) {
+  state.recipe.rotation = next;
+  state.recipe.crop = transformCropForRotation(crop, delta, state.recipe.flip || {});
+  if (state.cropAspect && ((Math.abs(delta) % 180) !== 0)) {
     // A 90° rotation turns a 3:2 box into 2:3 — the lock no longer matches
     // any button, so release it rather than silently hold an invisible ratio.
-    editorState.cropAspect = null;
+    state.cropAspect = null;
     updateAspectButtons();
   }
   markChanged(true);
 }
 
-/** @param {keyof EditorFlip} axis */ function flipRecipe(axis) {
-  var crop = ensureCrop(editorState.recipe);
-  var flip = editorState.recipe.flip || {};
+/** @param {keyof EditorFlip} axis */ export function flipRecipe(axis) {
+  var crop = ensureCrop(state.recipe);
+  var flip = state.recipe.flip || {};
   flip[axis] = !flip[axis];
-  editorState.recipe.flip = flip;
-  editorState.recipe.crop = transformCropForFlip(crop, axis);
+  state.recipe.flip = flip;
+  state.recipe.crop = transformCropForFlip(crop, axis);
   markChanged(true);
 }
 
-/** @param {string} value */ function setStraighten(value) {
+/** @param {string} value */ export function setStraighten(value) {
   var v = Number(value);
   if (!Number.isFinite(v)) v = 0;
   v = Math.max(-45, Math.min(45, v));
-  editorState.recipe.straighten = v;
+  state.recipe.straighten = v;
   /** @type {HTMLElement} */ (document.getElementById('straightenValue')).textContent = v.toFixed(1);
   markChanged(true);
 }
 
-function updateAspectButtons() {
-  /** @type {HTMLInputElement} */ (document.getElementById('rememberCropRatio')).checked = cropRatioPreference.enabled;
+export function updateAspectButtons() {
+  /** @type {HTMLInputElement} */ (document.getElementById('rememberCropRatio')).checked = rememberedCropRatio.preference.enabled;
   /** @type {Record<string,number>} */ var map = { aspect32Btn: 1.5, aspect43Btn: 1.3333333333, aspect11Btn: 1 };
-  setButtonActive('aspectLockBtn', !!editorState.cropAspect);
-  setButtonDisabled('aspectLockBtn', !!editorState.showBefore || !!editorState.loading);
+  setButtonActive('aspectLockBtn', !!state.cropAspect);
+  setButtonDisabled('aspectLockBtn', !!state.showBefore || !!state.loading);
   Object.keys(map).forEach(function(id) {
-    setButtonActive(id, Math.abs(Number(editorState.cropAspect || 0) - (map[id] || 0)) < 0.0001);
-    setButtonDisabled(id, !!editorState.showBefore || !!editorState.loading);
+    setButtonActive(id, Math.abs(Number(state.cropAspect || 0) - (map[id] || 0)) < 0.0001);
+    setButtonDisabled(id, !!state.showBefore || !!state.loading);
   });
 }
 
-function resetCrop() {
+export function resetCrop() {
   var reopenedCrop = activateCropEditing();
-  editorState.cropAspect = null;
+  state.cropAspect = null;
   rememberCropRatio();
   updateAspectButtons();
-  editorState.recipe.crop = { x: 0, y: 0, w: 1, h: 1 };
+  state.recipe.crop = { x: 0, y: 0, w: 1, h: 1 };
   markChanged(reopenedCrop);
 }
 
-/** @param {number} aspect */ function setAspect(aspect) {
-  if (editorState.loading || editorState.showBefore) return;
+/** @param {number} aspect */ export function setAspect(aspect) {
+  if (state.loading || state.showBefore) return;
   var reopenedCrop = activateCropEditing();
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
-  var dims = editorNativeRecipeDimensions(editorState.recipe || {}, false);
+  var dims = editorNativeRecipeDimensions(state.recipe || {}, false);
   var useLoadedImage = !reopenedCrop && img && img.clientWidth &&
     img.clientHeight && editorImageMatchesZoomRecipe(img);
   var imageWidth = useLoadedImage ? img.clientWidth : (dims && dims.width);
   var imageHeight = useLoadedImage ? img.clientHeight : (dims && dims.height);
   if (!imageWidth || !imageHeight) return;
-  if (Math.abs(Number(editorState.cropAspect || 0) - aspect) < 0.0001) {
+  if (Math.abs(Number(state.cropAspect || 0) - aspect) < 0.0001) {
     // Second click on the active ratio unlocks it and leaves the crop alone.
-    editorState.cropAspect = null;
+    state.cropAspect = null;
     rememberCropRatio();
     updateAspectButtons();
     if (reopenedCrop) updatePreview();
     return;
   }
-  editorState.cropAspect = aspect;
+  state.cropAspect = aspect;
   rememberCropRatio();
   updateAspectButtons();
   var imageAspect = imageWidth / imageHeight;
   var normalizedRatio = aspect / imageAspect;
-  editorState.recipe.crop = cropBoxForAspect(
-    ensureCrop(editorState.recipe), normalizedRatio
+  state.recipe.crop = cropBoxForAspect(
+    ensureCrop(state.recipe), normalizedRatio
   );
   markChanged(reopenedCrop);
 }
 
-function toggleAspectLock() {
-  if (editorState.loading || editorState.showBefore) return;
+export function toggleAspectLock() {
+  if (state.loading || state.showBefore) return;
   var reopenedCrop = activateCropEditing();
-  if (editorState.cropAspect) {
-    editorState.cropAspect = null;
+  if (state.cropAspect) {
+    state.cropAspect = null;
   } else {
     var aspect = currentCropAspect();
     if (!aspect) return;
-    editorState.cropAspect = aspect;
+    state.cropAspect = aspect;
   }
   rememberCropRatio();
   updateAspectButtons();
   if (reopenedCrop) updatePreview();
 }
 
-function commitCropView() {
+export function commitCropView() {
   var saveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('saveBtn'));
   if (saveBtn && !saveBtn.disabled) {
     saveRecipe();
@@ -246,9 +259,9 @@ function commitCropView() {
   // Re-entering an existing saved crop does not make the recipe dirty. Enter
   // still means "accept this crop", so return to the fitted committed view
   // without issuing a redundant history-writing PUT.
-  if (editorState.cropEditing && recipeForSave(editorState.recipe).crop) {
-    editorState.cropEditing = false;
-    editorState.zoomMode = 'fit';
+  if (state.cropEditing && recipeForSave(state.recipe).crop) {
+    state.cropEditing = false;
+    state.zoomMode = 'fit';
     syncControls();
     updatePreview();
   }

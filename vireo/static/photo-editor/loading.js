@@ -1,5 +1,33 @@
 // Loading a photo, the empty state, and editor initialization.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { loadHistory } from './checkpoints.js';
+import { cancelPointColorPicker } from './color.js';
+import { initEditorContextMenu } from './context-menu.js';
+import { initCropDrag } from './crop-drag.js';
+import { ensureCrop } from './crop-geometry.js';
+import {
+  acknowledgeCropRatioPreference, adoptCommittedCropRatioPreference, COMMITTED_CROP_RATIO_KEY,
+  pendingCropRatioPreference, rememberedCropRatio, saveCropRatioPreference,
+  writeCommittedCropRatioPreference,
+} from './crop-ratio.js';
+import { updateAspectButtons } from './crop.js';
+import { refreshEditorHistoryLocalStaleness, resetEditorHistory } from './history.js';
+import { initEditorKeyboard } from './keyboard.js';
+import { buildLocalControls, refreshMaskOverlay, updateLocalBandVisibility } from './local-adjustments.js';
+import { cancelMaskBrush } from './mask-brush.js';
+import { initUnloadGuard, updateNavControls } from './navigation.js';
+import { showPreviewSource } from './optics.js';
+import { loadPresets } from './presets.js';
+import { cancelEditorPreview, clearHistogramFeedback, updatePreview } from './preview.js';
+import { recipeForSave, syncControls } from './recipe.js';
+import { editNav, refreshNavigationHrefs, safeFetch, showToast } from './shared.js';
+import {
+  cloneRecipe, editorErrorMessage, setButtonActive, setEditorLoading, setStatus, state,
+  updateFeedbackControls,
+} from './state.js';
+import { editorRecipeUrl, loadEditorVersions } from './versions.js';
+import { setZoomMode } from './zoom.js';
 
 function editorEmptyState() {
   /** @type {HTMLElement} */ (document.getElementById('editorFilename')).textContent = 'No photo to edit';
@@ -16,10 +44,10 @@ function editorEmptyState() {
   });
 }
 
-/** @param {number} photoId @param {number} loadSeq @param {number} savedRecipeSeq @param {{local_mask_stale?:boolean}} data */ function applyLoadedLocalStaleness(photoId, loadSeq, savedRecipeSeq, data) {
-  if (editorState.photoId !== photoId || editorState.loadSeq !== loadSeq ||
-      editorState.savedRecipeSeq !== savedRecipeSeq) return false;
-  editorState.savedLocalStale = !!data.local_mask_stale;
+/** @param {number} photoId @param {number} loadSeq @param {number} savedRecipeSeq @param {{local_mask_stale?:boolean}} data */ export function applyLoadedLocalStaleness(photoId, loadSeq, savedRecipeSeq, data) {
+  if (state.photoId !== photoId || state.loadSeq !== loadSeq ||
+      state.savedRecipeSeq !== savedRecipeSeq) return false;
+  state.savedLocalStale = !!data.local_mask_stale;
   refreshEditorHistoryLocalStaleness();
   updateLocalBandVisibility();
   return true;
@@ -30,25 +58,25 @@ function editorEmptyState() {
   cancelMaskBrush();
   cancelEditorPreview({abortActive: true});
   showPreviewSource(undefined);
-  editorState.previewInputAt = performance.now();
+  state.previewInputAt = performance.now();
   opts = opts || {};
   photoId = Number(photoId);
 
   // Rapid Next/Prev can leave multiple /api/photos/:id requests in flight; the
   // seq lets a stale resolution bail out instead of overwriting newer state.
-  var seq = ++editorState.loadSeq;
-  editorState.localMaskUpdateSeq++;
-  editorState.photoId = photoId;
-  editorState.versionId = opts.versionId || null;
-  editorState.version = null;
-  var versionId = editorState.versionId;
-  editorState.photo = null;
+  var seq = ++state.loadSeq;
+  state.localMaskUpdateSeq++;
+  state.photoId = photoId;
+  state.versionId = opts.versionId || null;
+  state.version = null;
+  var versionId = state.versionId;
+  state.photo = null;
   // Reset recipe state so a Save click during the load window can't write the
   // previous (possibly dirty) photo's recipe onto the new photoId. syncControls
   // re-runs updateDirtyState after the new photo loads, restoring Save state.
-  editorState.savedRecipe = {};
-  editorState.savedRecipeSeq++;
-  editorState.recipe = {};
+  state.savedRecipe = {};
+  state.savedRecipeSeq++;
+  state.recipe = {};
   resetEditorHistory();
   var saveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('saveBtn'));
   if (saveBtn) saveBtn.disabled = true;
@@ -57,23 +85,21 @@ function editorEmptyState() {
     var b = /** @type {HTMLElement} */ (document.getElementById(id));
     if (b instanceof HTMLButtonElement || b instanceof HTMLInputElement) b.disabled = false;
   });
-  editorState.showBefore = false;
-  editorState.cropEditing = true;
+  state.showBefore = false;
+  state.cropEditing = true;
   // Restore only the resizing constraint; opening a photo must not change
   // its saved crop or create an unsaved edit. Sync the last committed
   // preference first so navigation adopts a newer choice made in another tab
   // even before its storage event has been delivered.
   adoptCommittedCropRatioPreference();
-  editorState.cropAspect = cropRatioPreference.enabled ? cropRatioPreference.aspect : null;
+  state.cropAspect = rememberedCropRatio.preference.enabled ? rememberedCropRatio.preference.aspect : null;
   updateAspectButtons();
-  if (window.vireoEditNav) window.vireoEditNav.setLastPhoto(photoId);
+  editNav()?.setLastPhoto(photoId);
   // Keep the URL in sync so refresh / bookmark / Back behave sensibly.
   if (!opts.skipUrl) {
     try { window.history.replaceState({photoId: photoId}, '', '/edit/' + photoId + (versionId ? '?version=' + versionId : '')); } catch (_) {}
   }
-  if (typeof window.vireoRefreshNavigationHrefs === 'function') {
-    window.vireoRefreshNavigationHrefs();
-  }
+  refreshNavigationHrefs();
   setStatus('Loading...');
   /** @type {HTMLElement} */ (document.getElementById('editorFilename')).textContent = 'Loading photo...';
   updateNavControls();
@@ -82,51 +108,51 @@ function editorEmptyState() {
 }
 
 /** @param {number} photoId @param {{skipUrl?:boolean;versionId?:string|null}=} opts */
-async function loadPhoto(photoId, opts) {
+export async function loadPhoto(photoId, opts) {
   photoId = Number(photoId);
   if (!Number.isInteger(photoId) || photoId <= 0) return;
   var started = beginEditorPhotoLoad(photoId, opts);
   var seq = started.seq, versionId = started.versionId;
   try {
     /** @type {EditorPhoto} */ var photo = await safeFetch('/api/photos/' + photoId, {}, {toast: false});
-    if (seq !== editorState.loadSeq) return;
+    if (seq !== state.loadSeq) return;
     if (versionId) {
       /** @type {{version:EditorVersion;recipe:EditorRecipe|null}} */ var versionData = await safeFetch(editorRecipeUrl(photoId, versionId), {}, {toast: false});
-      if (seq !== editorState.loadSeq) return;
+      if (seq !== state.loadSeq) return;
       if (versionData.version.kind !== 'copy') throw new Error('Open an editable copy to restore this snapshot.');
-      editorState.version = versionData.version;
+      state.version = versionData.version;
       photo.edit_recipe = versionData.recipe || undefined;
     }
-    editorState.photo = photo;
-    editorState.savedRecipe = cloneRecipe(photo.edit_recipe || {});
-    editorState.savedRecipeSeq++;
-    editorState.recipe = cloneRecipe(photo.edit_recipe || {});
-    ensureCrop(editorState.recipe);
-    editorState.cropEditing = !recipeForSave(editorState.recipe).crop;
-    editorState.localMask = null;
-    editorState.localMaskPromise = null;
-    editorState.localAvailable = false;
-    editorState.localStale = false;
-    editorState.savedLocalStale = false;
+    state.photo = photo;
+    state.savedRecipe = cloneRecipe(photo.edit_recipe || {});
+    state.savedRecipeSeq++;
+    state.recipe = cloneRecipe(photo.edit_recipe || {});
+    ensureCrop(state.recipe);
+    state.cropEditing = !recipeForSave(state.recipe).crop;
+    state.localMask = null;
+    state.localMaskPromise = null;
+    state.localAvailable = false;
+    state.localStale = false;
+    state.savedLocalStale = false;
     resetEditorHistory();
-    editorState.maskOverlay = false;
+    state.maskOverlay = false;
     setButtonActive('maskOverlayBtn', false);
     refreshMaskOverlay();
     safeFetch('/api/photos/' + photoId + '/masks', {}, {toast: false})
       .then(/** @param {{active?:unknown;local_mask_stale?:boolean}} d */ function(d) {
-        if (editorState.photoId !== photoId) return;
-        var becameAvailable = !editorState.localAvailable && !!d.active;
-        editorState.localAvailable = !!d.active;
+        if (state.photoId !== photoId) return;
+        var becameAvailable = !state.localAvailable && !!d.active;
+        state.localAvailable = !!d.active;
         updateLocalBandVisibility();
         // If the user already clicked Show Mask before this resolved,
         // the overlay was cleared because availability was still false.
         // Retry the overlay now that we know an active mask exists.
-        if (becameAvailable && editorState.maskOverlay) {
+        if (becameAvailable && state.maskOverlay) {
           refreshMaskOverlay();
         }
       }).catch(function() {});
     if (photo.edit_recipe && photo.edit_recipe.local) {
-      var localStaleSavedRecipeSeq = editorState.savedRecipeSeq;
+      var localStaleSavedRecipeSeq = state.savedRecipeSeq;
       safeFetch(editorRecipeUrl(photoId, versionId), {}, {toast: false})
         .then(/** @param {{active?:unknown;local_mask_stale?:boolean}} d */ function(d) {
           applyLoadedLocalStaleness(
@@ -136,7 +162,7 @@ async function loadPhoto(photoId, opts) {
     }
     /** @type {HTMLElement} */ (document.getElementById('editorFilename')).textContent = photo.filename || ('Photo ' + photoId);
     var dim = photo.width && photo.height ? photo.width + ' x ' + photo.height : 'Photo ' + photoId;
-    /** @type {HTMLElement} */ (document.getElementById('editorSubhead')).textContent = dim + (editorState.version ? ' · ' + editorState.version.name : ' · Original');
+    /** @type {HTMLElement} */ (document.getElementById('editorSubhead')).textContent = dim + (state.version ? ' · ' + state.version.name : ' · Original');
     updateFeedbackControls();
     setEditorLoading(false);
     syncControls();
@@ -144,7 +170,7 @@ async function loadPhoto(photoId, opts) {
     loadHistory(photoId);
     loadEditorVersions();
   } catch (e) {
-    if (seq !== editorState.loadSeq) return;
+    if (seq !== state.loadSeq) return;
     // Keep the editing surface frozen (editor-loading) on failure: the stage
     // still shows the previous photo's pixels, the history panel still lists
     // its checkpoints, and the recipe state was reset above — re-enabling the
@@ -156,10 +182,10 @@ async function loadPhoto(photoId, opts) {
   }
 }
 
-async function initEditor() {
+export async function initEditor() {
   setEditorLoading(true);
   var pending = pendingCropRatioPreference();
-  if (pending) cropRatioPreference = pending;
+  if (pending) rememberedCropRatio.preference = pending;
   try {
     /** @type {EditorPendingCropRatio} */ var saved = await safeFetch('/api/editor/crop-ratio', {}, {toast: false});
     // Another tab can acknowledge and clear the shared pending slot while
@@ -169,15 +195,15 @@ async function initEditor() {
       pending = latestPending;
     }
     if (pending && pending.revision > (saved.revision || 0)) {
-      cropRatioPreference = pending;
+      rememberedCropRatio.preference = pending;
       saveCropRatioPreference(pending);
     } else {
-      cropRatioPreference = saved;
+      rememberedCropRatio.preference = saved;
       acknowledgeCropRatioPreference(saved.revision || 0);
     }
     // Seed the shared committed key so any other tab open on this origin can
     // see the authoritative revision even before its next PUT round-trips.
-    writeCommittedCropRatioPreference(cropRatioPreference);
+    writeCommittedCropRatioPreference(rememberedCropRatio.preference);
     // Then adopt any newer committed value that arrived from another tab
     // while this GET was in flight.
     adoptCommittedCropRatioPreference();
@@ -200,12 +226,13 @@ async function initEditor() {
   clearHistogramFeedback();
   setZoomMode('fit');
   loadPresets();
-  if (window.vireoEditNav) editorState.navIds = window.vireoEditNav.getList() || [];
-  editorState.baseNavIds = (editorState.navIds || []).slice();
+  var nav = editNav();
+  if (nav) state.navIds = nav.getList() || [];
+  state.baseNavIds = (state.navIds || []).slice();
   var match = window.location.pathname.match(/\/edit\/(\d+)/);
   var photoId = match
     ? Number(match[1])
-    : (window.vireoEditNav ? window.vireoEditNav.getLastPhoto() : null);
+    : (nav ? nav.getLastPhoto() : null);
   if (!photoId) {
     editorEmptyState();
     return;
