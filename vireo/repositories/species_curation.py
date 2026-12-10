@@ -535,7 +535,7 @@ class SpeciesCurationRepository:
                       p.crop_complete, p.bg_separation,
                       p.subject_clip_high, p.subject_clip_low,
                       p.subject_y_median, p.noise_estimate,
-                      p.eye_tenengrad,
+                      p.eye_tenengrad, p.subject_detail,
                       kw.keyword_names
                FROM scope
                JOIN photos p ON p.id = scope.id
@@ -723,7 +723,7 @@ class SpeciesCurationRepository:
                       p.crop_complete, p.bg_separation,
                       p.subject_clip_high, p.subject_clip_low,
                       p.subject_y_median, p.noise_estimate,
-                      p.eye_tenengrad,
+                      p.eye_tenengrad, p.subject_detail,
                       k.name AS species,
                       t.id AS taxon_id,
                       t.inat_id,
