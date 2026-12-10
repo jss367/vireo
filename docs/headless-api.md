@@ -424,12 +424,28 @@ by Vireo's score, then everything else by score. Each species carries a
 | `tie` | Several highlights in the scope have never been compared (`tied_photo_ids`). The newest is shown until someone compares them. |
 | `pick` | Nothing is highlighted here; a flagged pick leads, by Vireo's score among the picks. |
 | `score` | Nothing is highlighted or flagged; Vireo's score ordered the photos. |
-| `unanalyzed` | Nothing is highlighted and the first photo has no score yet, so the order is capture order. Run Process before trusting it. |
+| `unanalyzed` | Nothing is highlighted and the first photo has no score of its subject, so the order is capture order. Either Process has not analyzed it, or the detector found no animal in it (see below). |
 
 `contender_ids` lists every highlight of the species in the scope, best first,
 and each photo carries `is_highlighted` and `highlight_rank` (its place among
 them, 1 first). `meta` counts `highlighted`, `needs_comparison` (ties) and
 `guessed` (score or unanalyzed) so a reviewer can see what is left to settle.
+
+Each photo carries `is_analyzed` and `scored_region_is_background`. A quality
+score is measured on the region the detector boxed. When the detector misses
+the animal (a butterfly under a list of birds, a bird too small for it) it
+sometimes boxes a leaf or a branch instead, and that photo is then the only
+one of the species with a score. Vireo recognizes this case from evidence it
+already stores: the classifier matched the scored region to a background
+prompt about as well as to any species, the detector's confidence in the box
+was under 0.5, the classifier named a species other than the one the photo is
+tagged with, and the user did not choose the region as the subject. Such a
+photo has `scored_region_is_background: true`, `is_analyzed: false`, a
+`highlight_score` of 0 and the reason "scored on a background-like region";
+it keeps its stored `quality_score` and is ordered by capture time with the
+photos that have no score. A photo with no measurements at all carries the
+reason "not analyzed". To give these photos a real score, draw the subject
+box in the Subjects panel (`docs/reviewer-selected-subjects.md`).
 
 `in_frame` and `outside_crop` decisions mean no photo here has the species as
 its subject. Each photo carries `species_presence` (`subject`, `in_frame` or

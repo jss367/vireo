@@ -9,7 +9,9 @@ page leads that species with over the same photos:
 1. the species' highlights, ranked by the recorded comparisons, the newest
    one first among photos nobody has compared;
 2. flagged picks, by Vireo's score;
-3. everything else by Vireo's score, unanalyzed photos last.
+3. everything else by Vireo's score, unanalyzed photos last. A photo
+   whose score was measured on a background-like region (the detector
+   boxed a leaf and missed the animal) counts as unanalyzed.
 4. photos where the species is only in frame or outside the crop
    (``species_presence``); another bird's pick or score does not promote them.
 
@@ -77,7 +79,8 @@ def _photo_entry(photo):
         "species_presence": photo.get("species_presence") or "subject",
         "subject_species": photo.get("subject_species_list") or [],
         "quality_score": photo.get("quality_score"),
-        "is_analyzed": photo.get("quality_score") is not None,
+        "is_analyzed": bool(photo.get("is_analyzed")),
+        "scored_region_is_background": bool(photo.get("scored_region_is_background")),
         "highlight_score": photo.get("highlight_score"),
         "reasons": photo.get("reasons") or [],
         "is_highlighted": bool(photo.get("is_highlighted")),
