@@ -1,39 +1,43 @@
 // Back to Browse, the unsaved-edits guard, and Prev/Next photo navigation.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { loadPhoto } from './loading.js';
+import { confirmInPage } from './shared.js';
+import { isEditorDirty, state } from './state.js';
 
 // Ask before unsaved edits are lost. Resolves true when there is nothing to
 // lose or the user agrees. The editor keeps running while the question is
 // open, so callers check their own guards again afterwards.
-/** @param {string} title @param {string=} confirmLabel */ async function confirmDiscardEdits(title, confirmLabel) {
+/** @param {string} title @param {string=} confirmLabel */ export async function confirmDiscardEdits(title, confirmLabel) {
   if (!isEditorDirty()) return true;
-  return Vireo.confirm({title: title, confirmLabel: confirmLabel || 'Discard edits', danger: true});
+  return confirmInPage({title: title, confirmLabel: confirmLabel || 'Discard edits', danger: true});
 }
 
-async function goBackToBrowse() {
+export async function goBackToBrowse() {
   if (!(await confirmDiscardEdits('Discard unsaved edits to this photo?'))) return;
   // The explicit confirm above already covered this navigation; don't let the
   // beforeunload guard prompt a second time. Re-arm shortly after in case the
   // navigation is cancelled or the page comes back from the bfcache.
-  editorState.suppressUnloadPrompt = true;
-  setTimeout(function() { editorState.suppressUnloadPrompt = false; }, 1000);
+  state.suppressUnloadPrompt = true;
+  setTimeout(function() { state.suppressUnloadPrompt = false; }, 1000);
   if (window.history.length > 1) window.history.back();
   else window.location.href = '/browse';
 }
 
-function initUnloadGuard() {
+export function initUnloadGuard() {
   // Prev/Next confirm discards via editorNav, and Back via goBackToBrowse —
   // this catches every other way off the page with unsaved edits: navbar
   // links, refresh, tab close.
   window.addEventListener('beforeunload', function(e) {
-    if (editorState.suppressUnloadPrompt || !isEditorDirty()) return;
+    if (state.suppressUnloadPrompt || !isEditorDirty()) return;
     e.preventDefault();
     e.returnValue = '';
   });
 }
 
-function updateNavControls() {
-  var ids = editorState.navIds || [];
-  var idx = ids.indexOf(Number(editorState.photoId));
+export function updateNavControls() {
+  var ids = state.navIds || [];
+  var idx = ids.indexOf(Number(state.photoId));
   var prev = /** @type {HTMLButtonElement} */ (document.getElementById('prevBtn'));
   var next = /** @type {HTMLButtonElement} */ (document.getElementById('nextBtn'));
   var pos = /** @type {HTMLElement} */ (document.getElementById('editorNavPos'));
@@ -43,15 +47,15 @@ function updateNavControls() {
   if (pos) pos.textContent = hasNav ? (idx + 1) + ' / ' + ids.length : '';
 }
 
-/** @param {number} delta */ async function editorNav(delta) {
-  var ids = editorState.navIds || [];
-  var current = Number(editorState.photoId);
+/** @param {number} delta */ export async function editorNav(delta) {
+  var ids = state.navIds || [];
+  var current = Number(state.photoId);
   var idx = ids.indexOf(current);
   if (idx === -1) return;
   var newIdx = idx + delta;
   if (newIdx < 0 || newIdx >= ids.length) return;
   if (!(await confirmDiscardEdits('Discard unsaved edits to this photo?'))) return;
   // The answer was about the photo that was open when the question was asked.
-  if (Number(editorState.photoId) !== current) return;
+  if (Number(state.photoId) !== current) return;
   var photoId = ids[newIdx]; if (photoId !== undefined) loadPhoto(photoId);
 }

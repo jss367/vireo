@@ -1,7 +1,12 @@
 // Crop clamping and how rotation, flip, and straighten carry a crop.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-/** @param {EditorCrop|null|undefined} crop */ function isFullCrop(crop) {
+import { state } from './state.js';
+import {
+  editorImageMatchesZoomRecipe, editorNativeRecipeDimensions, editorPreviewAppliesCrop,
+} from './zoom.js';
+
+/** @param {EditorCrop|null|undefined} crop */ export function isFullCrop(crop) {
   return !crop || (
     Math.abs(Number(crop.x || 0)) < 0.0005 &&
     Math.abs(Number(crop.y || 0)) < 0.0005 &&
@@ -10,7 +15,7 @@
   );
 }
 
-/** @param {EditorCrop} crop */ function clampCrop(crop) {
+/** @param {EditorCrop} crop */ export function clampCrop(crop) {
   var min = 0.02;
   var x = Number(crop.x) || 0;
   var y = Number(crop.y) || 0;
@@ -23,7 +28,7 @@
   return { x: x, y: y, w: w, h: h };
 }
 
-/** @param {EditorRecipe} recipe */ function ensureCrop(recipe) {
+/** @param {EditorRecipe} recipe */ export function ensureCrop(recipe) {
   if (!recipe.crop || typeof recipe.crop !== 'object') {
     recipe.crop = { x: 0, y: 0, w: 1, h: 1 };
   }
@@ -63,7 +68,7 @@
 
 /** @param {number} delta */ function imageAspectForTransform(delta) {
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
-  var dims = editorNativeRecipeDimensions(editorState.recipe || {}, false);
+  var dims = editorNativeRecipeDimensions(state.recipe || {}, false);
   // A committed preview contains only the crop, but crop-coordinate
   // transforms are defined against the whole post-transform source.
   var useLoadedImage = !editorPreviewAppliesCrop() && img &&
@@ -90,7 +95,7 @@
   });
 }
 
-/** @param {EditorCrop} crop @param {number} delta @param {EditorFlip|undefined} flip */ function transformCropForRotation(crop, delta, flip) {
+/** @param {EditorCrop} crop @param {number} delta @param {EditorFlip|undefined} flip */ export function transformCropForRotation(crop, delta, flip) {
   var normalizedDelta = ((Number(delta) || 0) % 360 + 360) % 360;
   var activeFlip = flip || {};
   var aspects = imageAspectForTransform(normalizedDelta);
@@ -114,14 +119,14 @@
     if (activeFlip.horizontal) x = 1 - x;
     if (activeFlip.vertical) y = 1 - y;
     return { x: x, y: y };
-  }, editorState.recipe.straighten, aspects);
+  }, state.recipe.straighten, aspects);
 }
 
-/** @param {EditorCrop} crop @param {keyof EditorFlip} axis */ function transformCropForFlip(crop, axis) {
+/** @param {EditorCrop} crop @param {keyof EditorFlip} axis */ export function transformCropForFlip(crop, axis) {
   var aspects = imageAspectForTransform(0);
   return transformCropWithStraighten(crop, function(point) {
     if (axis === 'horizontal') return { x: 1 - point.x, y: point.y };
     if (axis === 'vertical') return { x: point.x, y: 1 - point.y };
     return point;
-  }, editorState.recipe.straighten, aspects);
+  }, state.recipe.straighten, aspects);
 }

@@ -1,21 +1,29 @@
 // Zoom levels, fit/actual sizing, orientation, and the before/after toggle.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { isFullCrop } from './crop-geometry.js';
+import { renderCropBox } from './crop.js';
+import { positionMaskOverlay } from './local-adjustments.js';
+import { updateMaskBrushCursor } from './mask-brush.js';
+import { editorFitRenderSize, schedulePreview, updatePreview } from './preview.js';
+import { previewRecipeFor, recipeKey } from './recipe.js';
+import { state, updateFeedbackControls } from './state.js';
 
 var EDITOR_MAX_ZOOM_PERCENT = 400;
 
-function editorZoomRecipe() {
-  return editorState.showBefore ? editorState.savedRecipe : editorState.recipe;
+export function editorZoomRecipe() {
+  return state.showBefore ? state.savedRecipe : state.recipe;
 }
 
-function editorPreviewAppliesCrop() {
-  return editorState.showBefore || !editorState.cropEditing;
+export function editorPreviewAppliesCrop() {
+  return state.showBefore || !state.cropEditing;
 }
 
-/** @param {HTMLImageElement} img */ function editorImageMatchesZoomRecipe(img) {
-  if (!img || !editorState.photoId) return false;
+/** @param {HTMLImageElement} img */ export function editorImageMatchesZoomRecipe(img) {
+  if (!img || !state.photoId) return false;
   try {
     var url = new URL(img.currentSrc || img.src, window.location.href);
-    if (url.pathname !== '/photos/' + editorState.photoId + '/edit-preview') {
+    if (url.pathname !== '/photos/' + state.photoId + '/edit-preview') {
       return false;
     }
     var loadedRecipe = JSON.parse(url.searchParams.get('recipe') || '{}');
@@ -58,8 +66,8 @@ function editorPreviewAppliesCrop() {
   return text.indexOf('90') !== -1 || text.indexOf('270') !== -1;
 }
 
-/** @param {EditorRecipe} recipe @param {boolean} applyCrop */ function editorNativeRecipeDimensions(recipe, applyCrop) {
-  /** @type {Partial<EditorPhoto>} */ var photo = editorState.photo || {};
+/** @param {EditorRecipe} recipe @param {boolean} applyCrop */ export function editorNativeRecipeDimensions(recipe, applyCrop) {
+  /** @type {Partial<EditorPhoto>} */ var photo = state.photo || {};
   var width = Number(photo.width) || 0;
   var height = Number(photo.height) || 0;
   if (!width || !height) return null;
@@ -86,7 +94,7 @@ function editorPreviewAppliesCrop() {
   return {width: width, height: height};
 }
 
-function editorNativeDisplayDimensions() {
+export function editorNativeDisplayDimensions() {
   var recipe = editorZoomRecipe() || {};
   var dims = editorNativeRecipeDimensions(recipe, editorPreviewAppliesCrop());
   var width = dims ? dims.width : 0;
@@ -129,7 +137,7 @@ function editorNativeDisplayDimensions() {
   return {width: width, height: height};
 }
 
-function editorFitZoomPercent() {
+export function editorFitZoomPercent() {
   var wrap = /** @type {HTMLElement} */ (document.getElementById('editorCanvasWrap'));
   var dims = editorNativeDisplayDimensions();
   if (!wrap || !dims || !dims.width || !dims.height) return 100;
@@ -143,7 +151,7 @@ function editorFitZoomPercent() {
     availableH / dims.height * 100));
 }
 
-/** @param {number} percent */ function editorZoomSliderPosition(percent) {
+/** @param {number} percent */ export function editorZoomSliderPosition(percent) {
   var fit = editorFitZoomPercent();
   if (!Number.isFinite(percent) || percent <= fit) return 0;
   if (EDITOR_MAX_ZOOM_PERCENT <= fit) return 0;
@@ -159,29 +167,29 @@ function editorFitZoomPercent() {
 }
 
 function editorZoomText() {
-  return editorState.zoomMode === 'fit'
+  return state.zoomMode === 'fit'
     ? 'Fit (' + Math.round(editorFitZoomPercent()) + '%)'
-    : Math.round(editorState.zoomPercent) + '%';
+    : Math.round(state.zoomPercent) + '%';
 }
 
-function editorIsActualZoom() {
-  return editorState.zoomMode !== 'fit' &&
-    Math.abs(editorState.zoomPercent - 100) < 0.5;
+export function editorIsActualZoom() {
+  return state.zoomMode !== 'fit' &&
+    Math.abs(state.zoomPercent - 100) < 0.5;
 }
 
-function editorCanDragToPan() {
-  return editorState.zoomMode !== 'fit';
+export function editorCanDragToPan() {
+  return state.zoomMode !== 'fit';
 }
 
-function editorClampCustomZoomToFit() {
-  if (editorState.zoomMode === 'fit') return false;
+export function editorClampCustomZoomToFit() {
+  if (state.zoomMode === 'fit') return false;
   var fit = editorFitZoomPercent();
-  if (editorState.zoomPercent >= fit) return false;
-  editorState.zoomPercent = fit;
+  if (state.zoomPercent >= fit) return false;
+  state.zoomPercent = fit;
   // A retained percentage that no longer fills the viewport is Fit, both
   // visually and semantically. Exact equality that the user selected is
   // still kept as a custom zoom.
-  editorState.zoomMode = 'fit';
+  state.zoomMode = 'fit';
   return true;
 }
 
@@ -193,29 +201,29 @@ function editorFitUsesNativeRender() {
   return native > 0 && editorFitRenderSize() >= Math.min(16384, native);
 }
 
-function updateEditorZoomControl() {
+export function updateEditorZoomControl() {
   var slider = /** @type {HTMLInputElement} */ (document.getElementById('editorZoomSlider'));
   var fitStop = /** @type {HTMLButtonElement} */ (document.getElementById('fitBtn'));
   var actualStop = /** @type {HTMLButtonElement} */ (document.getElementById('actualBtn'));
   var zoomOut = /** @type {HTMLButtonElement} */ (document.getElementById('editorZoomOut'));
   var zoomIn = /** @type {HTMLButtonElement} */ (document.getElementById('editorZoomIn'));
   var value = /** @type {HTMLElement} */ (document.getElementById('editorZoomValue'));
-  var hasPhoto = !!editorState.photoId && !!editorState.photo;
-  var disabled = !hasPhoto || !!editorState.loading;
+  var hasPhoto = !!state.photoId && !!state.photo;
+  var disabled = !hasPhoto || !!state.loading;
   var fit = editorFitZoomPercent();
   var combinedFitActual = fit >= 100 && editorFitUsesNativeRender();
-  var percent = editorState.zoomMode === 'fit' ? fit : editorState.zoomPercent;
+  var percent = state.zoomMode === 'fit' ? fit : state.zoomPercent;
   var text = editorZoomText();
 
   if (slider) {
-    slider.value = String(editorState.zoomMode === 'fit'
+    slider.value = String(state.zoomMode === 'fit'
       ? 0 : Math.round(editorZoomSliderPosition(percent)));
     slider.setAttribute('aria-valuetext', text);
     slider.disabled = disabled;
   }
   if (fitStop) {
     fitStop.textContent = combinedFitActual ? 'Fit · 100%' : 'Fit';
-    fitStop.classList.toggle('active', editorState.zoomMode === 'fit');
+    fitStop.classList.toggle('active', state.zoomMode === 'fit');
     fitStop.disabled = disabled;
   }
   if (actualStop) {
@@ -225,21 +233,21 @@ function updateEditorZoomControl() {
     actualStop.disabled = disabled;
   }
   if (zoomOut) {
-    zoomOut.disabled = disabled || editorState.zoomMode === 'fit';
+    zoomOut.disabled = disabled || state.zoomMode === 'fit';
   }
   if (zoomIn) {
-    zoomIn.disabled = disabled || (editorState.zoomMode !== 'fit' &&
-      editorState.zoomPercent >= EDITOR_MAX_ZOOM_PERCENT - 0.5);
+    zoomIn.disabled = disabled || (state.zoomMode !== 'fit' &&
+      state.zoomPercent >= EDITOR_MAX_ZOOM_PERCENT - 0.5);
   }
   if (value) value.textContent = text;
 }
 
-function applyEditorZoom() {
+export function applyEditorZoom() {
   var wrap = /** @type {HTMLElement} */ (document.getElementById('editorCanvasWrap'));
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
   if (!wrap || !img) return;
   editorClampCustomZoomToFit();
-  var custom = editorState.zoomMode !== 'fit';
+  var custom = state.zoomMode !== 'fit';
   var wasCustom = wrap.classList.contains('zoom-custom');
   var focusX = 0.5;
   var focusY = 0.5;
@@ -270,8 +278,8 @@ function applyEditorZoom() {
   } else {
     var dims = editorNativeDisplayDimensions();
     if (dims) {
-      img.style.width = (dims.width * editorState.zoomPercent / 100) + 'px';
-      img.style.height = (dims.height * editorState.zoomPercent / 100) + 'px';
+      img.style.width = (dims.width * state.zoomPercent / 100) + 'px';
+      img.style.height = (dims.height * state.zoomPercent / 100) + 'px';
       // Keep the point at the middle of the viewport stable as the slider
       // moves. Entering zoom from Fit begins at the image centre instead of
       // jumping to its top-left corner.
@@ -285,57 +293,56 @@ function applyEditorZoom() {
   }
   renderCropBox();
   positionMaskOverlay();
-  if (typeof updateMaskBrushCursor === 'function') updateMaskBrushCursor();
+  updateMaskBrushCursor();
 }
 
-/** @param {number|'fit'|null} percent */ function setEditorZoom(percent) {
-  var wasMode = editorState.zoomMode;
-  var wasPercent = editorState.zoomPercent;
+/** @param {number|'fit'|null} percent */ export function setEditorZoom(percent) {
+  var wasMode = state.zoomMode;
+  var wasPercent = state.zoomPercent;
   if (percent === null || percent === 'fit') {
-    editorState.zoomMode = 'fit';
+    state.zoomMode = 'fit';
   } else {
     var numeric = Number(percent);
     if (!Number.isFinite(numeric)) return;
-    editorState.zoomMode = 'custom';
-    editorState.zoomPercent = Math.max(editorFitZoomPercent(),
+    state.zoomMode = 'custom';
+    state.zoomPercent = Math.max(editorFitZoomPercent(),
       Math.min(EDITOR_MAX_ZOOM_PERCENT, numeric));
   }
   applyEditorZoom();
   updateEditorZoomControl();
-  var changed = wasMode !== editorState.zoomMode ||
-    wasPercent !== editorState.zoomPercent;
-  if (changed && editorState.photoId && !editorState.loading) schedulePreview();
+  var changed = wasMode !== state.zoomMode ||
+    wasPercent !== state.zoomPercent;
+  if (changed && state.photoId && !state.loading) schedulePreview();
 }
 
-/** @param {string} position */ function setEditorZoomFromSlider(position) {
+/** @param {string} position */ export function setEditorZoomFromSlider(position) {
   setEditorZoom(editorZoomFromSliderPosition(position));
 }
 
-function setEditorZoomToFit() {
+export function setEditorZoomToFit() {
   setEditorZoom(null);
 }
 
-function setEditorZoomToActual() {
+export function setEditorZoomToActual() {
   setEditorZoom(100);
 }
 
-/** @param {number} direction */ function stepEditorZoom(direction) {
+/** @param {number} direction */ export function stepEditorZoom(direction) {
   var fit = editorFitZoomPercent();
-  var current = editorState.zoomMode === 'fit' ? fit : editorState.zoomPercent;
+  var current = state.zoomMode === 'fit' ? fit : state.zoomPercent;
   var next = current * (direction > 0 ? 1.25 : 0.8);
   if (direction < 0 && next <= fit * 1.02) setEditorZoomToFit();
   else setEditorZoom(next);
 }
 
-// Backward-compatible entry point for the old two-button control and any
-// saved browser automation that invokes it directly.
-/** @param {string} mode */ function setZoomMode(mode) {
+// Zoom by mode name: 'actual' is the 100% stop, anything else is Fit.
+/** @param {string} mode */ export function setZoomMode(mode) {
   if (mode === 'actual') setEditorZoomToActual();
   else setEditorZoomToFit();
 }
 
-function toggleBeforePreview() {
-  editorState.showBefore = !editorState.showBefore;
+export function toggleBeforePreview() {
+  state.showBefore = !state.showBefore;
   updateFeedbackControls();
   updatePreview();
 }

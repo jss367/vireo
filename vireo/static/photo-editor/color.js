@@ -1,8 +1,18 @@
-/* Point curves and sampled color controls for the non-destructive editor. */
-/** @type {{curveIndex:number;sampleIndex:number;picking:boolean;pickSequence:number;dragging:number|null}} */ var colorEditor = {curveIndex: 0, sampleIndex: 0, picking: false, pickSequence: 0, dragging: null};
+// Point curves and sampled color controls for the non-destructive editor.
+// ES module.
+
+import { _setAdjustmentSection, syncAdvancedColorControls } from './adjustments.js';
+import { _loadImage } from './auto-tone.js';
+import { markChanged } from './crop.js';
+import { cancelMaskBrush } from './mask-brush.js';
+import { advancedColorValues, previewRecipe, recipeKey, TONE_CURVE_DEFAULTS } from './recipe.js';
+import { cloneRecipe, state } from './state.js';
+import { editorImageMatchesZoomRecipe, toggleBeforePreview } from './zoom.js';
+
+/** @type {{curveIndex:number;sampleIndex:number;picking:boolean;pickSequence:number;dragging:number|null}} */ export var colorEditor = {curveIndex: 0, sampleIndex: 0, picking: false, pickSequence: 0, dragging: null};
 /** @type {Record<EditorPointColorKey,number>} */ var POINT_COLOR_DEFAULTS = {hue_range: 30, saturation_range: 100, luminance_range: 100, hue: 0, saturation: 0, luminance: 0};
 
-/** @param {EditorAdjustments} source @param {EditorAdjustments} target */ function canonicalPointControls(source, target) {
+/** @param {EditorAdjustments} source @param {EditorAdjustments} target */ export function canonicalPointControls(source, target) {
   /** @type {Record<string,[number,number][]>} */ var curves = {};
   ['rgb', 'red', 'green', 'blue'].forEach(function(channel) {
     var points = (source.point_curves || {})[channel];
@@ -23,26 +33,26 @@
   }
 }
 
-function curveChannel() { return /** @type {HTMLSelectElement} */ (document.getElementById('curveChannel')).value; }
-/** @returns {[number,number][]} */ function currentCurvePoints() {
-  var adj = editorState.recipe.adjustments || {};
+export function curveChannel() { return /** @type {HTMLSelectElement} */ (document.getElementById('curveChannel')).value; }
+/** @returns {[number,number][]} */ export function currentCurvePoints() {
+  var adj = state.recipe.adjustments || {};
   var channel = curveChannel();
   var points = (adj.point_curves || {})[channel];
   if (points) return cloneRecipe(points);
   if (channel === 'rgb' && adj.tone_curve) {
-    var legacy = advancedColorValues(editorState.recipe).tone_curve;
+    var legacy = advancedColorValues(state.recipe).tone_curve;
     return Object.keys(TONE_CURVE_DEFAULTS).map(function(key, i) { return [i * 25, legacy[key] || 0]; });
   }
   return [[0, 0], [100, 100]];
 }
-function pointColorSamples() { return cloneRecipe((editorState.recipe.adjustments || {}).point_color || []); }
-/** @param {number} value */ function colorRound(value) { return Math.round(value * 1000) / 1000; }
+export function pointColorSamples() { return cloneRecipe((state.recipe.adjustments || {}).point_color || []); }
+/** @param {number} value */ export function colorRound(value) { return Math.round(value * 1000) / 1000; }
 /** @param {number} value @param {number} lo @param {number} hi */ function colorClamp(value, lo, hi) { return Math.max(lo, Math.min(hi, value)); }
 
 /** @param {[number,number][]} points */ function saveCurvePoints(points) {
-  if (editorState.loading) return;
+  if (state.loading) return;
   var channel = curveChannel();
-  var curves = cloneRecipe((editorState.recipe.adjustments || {}).point_curves || {});
+  var curves = cloneRecipe((state.recipe.adjustments || {}).point_curves || {});
   curves[channel] = points;
   // Editing the composite graph promotes the legacy five-point curve without
   // applying it twice. Old recipes continue using their original renderer.
@@ -59,7 +69,7 @@ function pointColorSamples() { return cloneRecipe((editorState.recipe.adjustment
   Object.keys(attrs).forEach(function(key) { el.setAttribute(key, String(attrs[key])); });
   return el;
 }
-function syncPointControls() {
+export function syncPointControls() {
   var svg = /** @type {SVGSVGElement} */ (document.querySelector('svg#pointCurveGraph'));
   if (!svg) return;
   var points = currentCurvePoints();
@@ -90,7 +100,7 @@ function syncPointControls() {
   /** @type {HTMLInputElement} */ (document.getElementById('curveOutput')).value = String(editorCurvePoint(points, selected)[1]);
   /** @type {HTMLButtonElement} */ (document.getElementById('curveDeletePoint')).disabled = input.disabled;
   /** @type {HTMLButtonElement} */ (document.getElementById('curveAddPoint')).disabled = points.length >= 32;
-  /** @type {HTMLElement} */ (document.getElementById('legacyCurveControls')).hidden = !!((editorState.recipe.adjustments || {}).point_curves || {}).rgb;
+  /** @type {HTMLElement} */ (document.getElementById('legacyCurveControls')).hidden = !!((state.recipe.adjustments || {}).point_curves || {}).rgb;
 
   var samples = pointColorSamples();
   colorEditor.sampleIndex = Math.max(0, Math.min(colorEditor.sampleIndex, samples.length - 1));
@@ -113,7 +123,7 @@ function syncPointControls() {
   });
 }
 
-/** @param {0|1} axis @param {number|string} raw */ function setCurveCoordinate(axis, raw) {
+/** @param {0|1} axis @param {number|string} raw */ export function setCurveCoordinate(axis, raw) {
   var points = currentCurvePoints(), index = colorEditor.curveIndex;
   var value = Number(raw);
   if (!Number.isFinite(value)) { syncPointControls(); return; }
@@ -123,8 +133,8 @@ function syncPointControls() {
   editorCurvePoint(points, index)[axis] = colorRound(colorClamp(value, lo, hi));
   saveCurvePoints(points);
 }
-function addCurvePoint() {
-  if (editorState.loading) return;
+export function addCurvePoint() {
+  if (state.loading) return;
   var points = currentCurvePoints();
   if (points.length >= 32) return;
   var index = 0;
@@ -135,17 +145,17 @@ function addCurvePoint() {
   colorEditor.curveIndex = index + 1;
   saveCurvePoints(points);
 }
-function deleteCurvePoint() {
-  if (editorState.loading) return;
+export function deleteCurvePoint() {
+  if (state.loading) return;
   var points = currentCurvePoints(), index = colorEditor.curveIndex;
   if (index === 0 || index === points.length - 1) return;
   points.splice(index, 1);
   colorEditor.curveIndex = Math.max(0, index - 1);
   saveCurvePoints(points);
 }
-function resetCurveChannel() {
-  if (editorState.loading) return;
-  var curves = cloneRecipe((editorState.recipe.adjustments || {}).point_curves || {});
+export function resetCurveChannel() {
+  if (state.loading) return;
+  var curves = cloneRecipe((state.recipe.adjustments || {}).point_curves || {});
   delete curves[curveChannel()];
   if (curveChannel() === 'rgb') _setAdjustmentSection('tone_curve', null);
   _setAdjustmentSection('point_curves', curves);
@@ -155,7 +165,7 @@ function resetCurveChannel() {
 }
 
 /** @param {[number,number,number]} sample */ function addPointColorSample(sample) {
-  if (editorState.loading) return false;
+  if (state.loading) return false;
   var samples = pointColorSamples();
   if (samples.length >= 8) return false;
   // Validate the value we persist; rounding must not admit the renderer’s
@@ -173,7 +183,7 @@ function resetCurveChannel() {
   markChanged(true);
   return true;
 }
-/** @param {number} r @param {number} g @param {number} b @returns {[number,number,number]} */ function rgbToPointSample(r, g, b) {
+/** @param {number} r @param {number} g @param {number} b @returns {[number,number,number]} */ export function rgbToPointSample(r, g, b) {
   r /= 255; g /= 255; b /= 255;
   var max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
   var light = (max + min) / 2, hue = 0, sat = 0;
@@ -186,34 +196,34 @@ function resetCurveChannel() {
   }
   return [hue, sat * 100, light * 100];
 }
-/** @param {string} hex */ function addPointColorHex(hex) {
+/** @param {string} hex */ export function addPointColorHex(hex) {
   cancelPointColorPicker();
   addPointColorSample(rgbToPointSample(parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)));
 }
-/** @param {EditorPointColorKey} key @param {string} raw */ function setPointColorControl(key, raw) {
+/** @param {EditorPointColorKey} key @param {string} raw */ export function setPointColorControl(key, raw) {
   var samples = pointColorSamples();
-  if (!samples[colorEditor.sampleIndex] || editorState.loading) return;
+  if (!samples[colorEditor.sampleIndex] || state.loading) return;
   var sample = samples[colorEditor.sampleIndex]; if (sample) sample[key] = Number(raw);
   _setAdjustmentSection('point_color', samples);
   syncPointControls();
   markChanged(true);
 }
-function removePointColor() {
-  if (editorState.loading) return;
+export function removePointColor() {
+  if (state.loading) return;
   var samples = pointColorSamples();
   samples.splice(colorEditor.sampleIndex, 1);
   _setAdjustmentSection('point_color', samples);
   syncPointControls();
   markChanged(true);
 }
-function resetPointColor() {
-  if (editorState.loading) return;
+export function resetPointColor() {
+  if (state.loading) return;
   cancelPointColorPicker();
   _setAdjustmentSection('point_color', null);
   syncPointControls();
   markChanged(true);
 }
-function cancelPointColorPicker() {
+export function cancelPointColorPicker() {
   colorEditor.pickSequence++;
   colorEditor.picking = false;
   /** @type {HTMLElement} */ (document.getElementById('editorCanvasWrap')).classList.remove('picking-color');
@@ -221,9 +231,9 @@ function cancelPointColorPicker() {
   /** @type {HTMLButtonElement} */ (document.getElementById('pointColorPick')).setAttribute('aria-pressed', 'false');
   /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = '';
 }
-function togglePointColorPicker() {
+export function togglePointColorPicker() {
   if (colorEditor.picking) { cancelPointColorPicker(); return; }
-  if (editorState.loading || pointColorSamples().length >= 8) return;
+  if (state.loading || pointColorSamples().length >= 8) return;
   // The image click belongs to one tool, including during mask preparation.
   cancelMaskBrush();
   // A new picking session supersedes any preview request still in flight.
@@ -233,18 +243,18 @@ function togglePointColorPicker() {
   /** @type {HTMLButtonElement} */ (document.getElementById('pointColorPick')).textContent = 'Cancel Picking';
   /** @type {HTMLButtonElement} */ (document.getElementById('pointColorPick')).setAttribute('aria-pressed', 'true');
   /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Click a color in the photo. Escape cancels.';
-  if (editorState.showBefore) toggleBeforePreview();
+  if (state.showBefore) toggleBeforePreview();
 }
 /** @param {PointerEvent} e */ async function samplePointColorAt(e) {
   var displayed = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
-  if (!displayed.complete || !displayed.naturalWidth || editorState.loading || !editorImageMatchesZoomRecipe(displayed)) {
+  if (!displayed.complete || !displayed.naturalWidth || state.loading || !editorImageMatchesZoomRecipe(displayed)) {
     /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Wait for the preview to finish, then click the color.';
     return;
   }
   var rect = displayed.getBoundingClientRect();
   var x = (e.clientX - rect.left) / rect.width, y = (e.clientY - rect.top) / rect.height;
   if (x < 0 || y < 0 || x > 1 || y > 1) return;
-  var photoId = editorState.photoId, startKey = recipeKey(editorState.recipe);
+  var photoId = state.photoId, startKey = recipeKey(state.recipe);
   var sampleUrl = new URL(displayed.currentSrc || displayed.src, window.location.href);
   // Sampling is an independent render, not a replay of the displayed image's
   // already-consumed sequence or a replacement for the editor's active work.
@@ -272,8 +282,8 @@ function togglePointColorPicker() {
     // would mix neighboring colors when the user is inspecting fine detail.
     sampleUrl.searchParams.set('recipe', JSON.stringify(recipe));
     var source = await _loadImage(sampleUrl.href);
-    if (seq !== colorEditor.pickSequence || photoId !== editorState.photoId || editorState.loading) return;
-    if (startKey !== recipeKey(editorState.recipe)) {
+    if (seq !== colorEditor.pickSequence || photoId !== state.photoId || state.loading) return;
+    if (startKey !== recipeKey(state.recipe)) {
       /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Edits changed while sampling. Pick the color again.';
       return;
     }
@@ -290,14 +300,14 @@ function togglePointColorPicker() {
   }
 }
 
-(function initPointColorEditor() {
+export function bindPointColorEditor() {
   var svg = /** @type {SVGSVGElement} */ (document.querySelector('svg#pointCurveGraph'));
   /** @param {PointerEvent} e @returns {[number,number]} */ function graphPosition(e) {
     var rect = svg.getBoundingClientRect();
     return [colorRound(colorClamp((240 * (e.clientX - rect.left) / rect.width - 12) / 2.16, 0, 100)), colorRound(colorClamp((228 - 240 * (e.clientY - rect.top) / rect.height) / 2.16, 0, 100))];
   }
   svg.addEventListener('pointerdown', function(e) {
-    if (editorState.loading || e.button !== 0) return;
+    if (state.loading || e.button !== 0) return;
     e.preventDefault(); svg.focus();
     var points = currentCurvePoints(), position = graphPosition(e);
     var index = points.findIndex(function(p) { return Math.hypot(p[0] - position[0], p[1] - position[1]) < 5; });
@@ -314,7 +324,7 @@ function togglePointColorPicker() {
     syncPointControls();
   });
   svg.addEventListener('pointermove', function(e) {
-    if (colorEditor.dragging !== e.pointerId || editorState.loading) return;
+    if (colorEditor.dragging !== e.pointerId || state.loading) return;
     var points = currentCurvePoints(), index = colorEditor.curveIndex, position = graphPosition(e);
     if (index !== 0 && index !== points.length - 1) editorCurvePoint(points, index)[0] = colorRound(colorClamp(position[0], editorCurvePoint(points, index - 1)[0] + .01, editorCurvePoint(points, index + 1)[0] - .01));
     editorCurvePoint(points, index)[1] = position[1];
@@ -328,7 +338,7 @@ function togglePointColorPicker() {
     });
   });
   svg.addEventListener('keydown', function(e) {
-    if (editorState.loading) return;
+    if (state.loading) return;
     var point = editorCurvePoint(currentCurvePoints(), colorEditor.curveIndex), step = e.shiftKey ? 5 : 1;
     if (e.key === 'Delete' || e.key === 'Backspace') deleteCurvePoint();
     else if (e.key === 'ArrowLeft') setCurveCoordinate(0, point[0] - step);
@@ -348,7 +358,7 @@ function togglePointColorPicker() {
       cancelPointColorPicker(); e.preventDefault(); e.stopImmediatePropagation();
     }
   }, true);
-})();
+}
 
 /** @param {[number,number][]} points @param {number} index @returns {[number,number]} */
 function editorCurvePoint(points, index) {

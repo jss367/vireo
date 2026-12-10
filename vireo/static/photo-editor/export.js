@@ -1,5 +1,12 @@
 // The Export dialog: presets, filename preview, preflight, and starting the job.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { saveRecipe } from './save.js';
+import {
+  hasDirectoryPicker, hasToast, isTauri, pickDirectory, safeFetch, showToast, VireoExportCollisions,
+  VireoExportJob, VireoExportPresets, VireoFolderBrowser,
+} from './shared.js';
+import { editorErrorMessage, isEditorDirty, setStatus, state } from './state.js';
 
 var editorExportRequestGeneration = 0;
 var editorExportDismissible = true;
@@ -24,8 +31,11 @@ var editorExportDismissible = true;
   });
 }
 
-function createExportFolderBrowser() {
-  return new VireoFolderBrowser({
+// The in-page folder picker for the export destination, built by createExportFolderBrowser().
+/** @type {InstanceType<typeof VireoFolderBrowser>} */ var exportFolderBrowser;
+
+export function createExportFolderBrowser() {
+  exportFolderBrowser = new VireoFolderBrowser({
     overlayId: 'folderBrowser',
     defaultMode: 'destination',
     modes: {
@@ -46,9 +56,9 @@ function createExportFolderBrowser() {
   });
 }
 
-async function openExportModal() {
-  if (!editorState.photoId || !editorState.photo || editorState.loading) return;
-  var photoId = editorState.photoId, loadSeq = editorState.loadSeq;
+export async function openExportModal() {
+  if (!state.photoId || !state.photo || state.loading) return;
+  var loadSeq = state.loadSeq;
   var exportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('exportBtn'));
   exportBtn.disabled = true;
 
@@ -56,8 +66,8 @@ async function openExportModal() {
   // Export always produces the edit currently visible on the canvas.
   if (isEditorDirty()) {
     var saved = await saveRecipe('Saved before export');
-    if (!saved || editorState.loadSeq !== loadSeq) {
-      exportBtn.disabled = !editorState.photoId || editorState.loading;
+    if (!saved || state.loadSeq !== loadSeq) {
+      exportBtn.disabled = !state.photoId || state.loading;
       return;
     }
   }
@@ -86,7 +96,7 @@ async function openExportModal() {
   updateExportPreview();
 }
 
-function closeExportModal() {
+export function closeExportModal() {
   if (!editorExportDismissible) return;
   editorExportRequestGeneration++;
   VireoExportCollisions.reset();
@@ -94,9 +104,9 @@ function closeExportModal() {
   /** @type {HTMLElement} */ (document.getElementById('exportOverlay')).classList.remove('open');
 }
 
-async function browseForExportDestination() {
+export async function browseForExportDestination() {
   var destination = /** @type {HTMLInputElement} */ (document.getElementById('exportDest'));
-  if (typeof pickDirectory === 'function') {
+  if (hasDirectoryPicker()) {
     var seqBeforePicker = exportFolderBrowser.sequence;
     var result = await pickDirectory('Select export folder', {
       defaultPath: destination.value.trim() || undefined,
@@ -107,7 +117,7 @@ async function browseForExportDestination() {
       VireoExportCollisions.schedule();
       return;
     }
-    if (typeof isTauri === 'function' && isTauri()) return;
+    if (isTauri()) return;
     if (exportFolderBrowser.sequence !== seqBeforePicker) {
       exportFolderBrowser.open('destination', {skipInitialBrowse: true});
       return;
@@ -116,7 +126,7 @@ async function browseForExportDestination() {
   exportFolderBrowser.open('destination');
 }
 
-/** @param {string} value */ function insertTemplateVar(value) {
+/** @param {string} value */ export function insertTemplateVar(value) {
   var input = /** @type {HTMLInputElement} */ (document.getElementById('exportTemplate'));
   var start = input.selectionStart || 0;
   var end = input.selectionEnd || 0;
@@ -133,13 +143,13 @@ async function browseForExportDestination() {
   return 'jpg';
 }
 
-function updateExportFormatControls() {
+export function updateExportFormatControls() {
   var isJpeg = /** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value === 'jpg';
   /** @type {HTMLElement} */ (document.getElementById('exportQualityLabel')).style.display = isJpeg ? 'block' : 'none';
   /** @type {HTMLElement} */ (document.getElementById('exportQualityRow')).style.display = isJpeg ? 'flex' : 'none';
 }
 
-/** @param {string} preset */ function applyExportPreset(preset) {
+/** @param {string} preset */ export function applyExportPreset(preset) {
   var resize = '';
   var format = 'jpg';
   var quality = 92;
@@ -166,7 +176,7 @@ function updateExportFormatControls() {
   updateExportPreview();
 }
 
-function markExportCustom() {
+export function markExportCustom() {
   /** @type {HTMLSelectElement} */ (document.getElementById('exportPreset')).value = 'custom';
 }
 
@@ -174,17 +184,17 @@ function markExportCustom() {
   return String(value || '').replace(/[<>:"/|?*\\]/g, '_');
 }
 
-function updateExportPreview() {
+export function updateExportPreview() {
   // Programmatic control changes (presets, inserted template variables)
   // repaint through here without firing input events.
   VireoExportCollisions.schedule();
   var template = /** @type {HTMLInputElement} */ (document.getElementById('exportTemplate')).value;
-  var photo = editorState.photo;
+  var photo = state.photo;
   if (!template || !photo) {
     /** @type {HTMLElement} */ (document.getElementById('exportPreview')).textContent = '';
     return;
   }
-  var stem = (photo.filename || ('photo-' + editorState.photoId)).replace(/\.[^.]+$/, '');
+  var stem = (photo.filename || ('photo-' + state.photoId)).replace(/\.[^.]+$/, '');
   var timestamp = photo.timestamp || '';
   var datePart = timestamp ? timestamp.substring(0, 10) : 'unknown-date';
   var timePart = timestamp.length >= 19 ? timestamp.substring(11, 19).replace(/:/g, '') : '000000';
@@ -210,7 +220,7 @@ function updateExportPreview() {
     'Preview: ' + subPrefix + preview + '.' + extension;
 }
 
-function selectedExportMetadataFields() {
+export function selectedExportMetadataFields() {
   return Array.from(document.querySelectorAll(/** @type {'input'} */ ('#exportOverlay .export-metadata-option input:checked')))
     .map(function(input) { return input.value; });
 }
@@ -223,8 +233,8 @@ function selectedExportMetadataFields() {
 // The settings that decide where the file lands and what it is called:
 // everything the filename-collision preflight needs. Null while the custom
 // size is out of range, which startExport reports.
-/** @returns {EditorExportRequest|null} */ function buildExportPreflightRequest() {
-  if (!editorState.photoId) return null;
+/** @returns {EditorExportRequest|null} */ export function buildExportPreflightRequest() {
+  if (!state.photoId) return null;
   var resizeValue = /** @type {HTMLSelectElement} */ (document.getElementById('exportResize')).value;
   var maxSize = resizeValue ? parseInt(resizeValue, 10) : null;
   if (resizeValue === 'custom') {
@@ -233,9 +243,9 @@ function selectedExportMetadataFields() {
     maxSize = Number(customValue);
   }
   return {
-    photo_ids: [editorState.photoId],
-    version_id: editorState.versionId || undefined,
-    version_revision: editorState.version ? editorState.version.revision : undefined,
+    photo_ids: [state.photoId],
+    version_id: state.versionId || undefined,
+    version_revision: state.version ? state.version.revision : undefined,
     metadata_fields: selectedExportMetadataFields(),
     destination: /** @type {HTMLInputElement} */ (document.getElementById('exportDest')).value.trim(),
     export_to_subfolder: /** @type {HTMLInputElement} */ (document.getElementById('exportSubfolder')).checked,
@@ -246,15 +256,15 @@ function selectedExportMetadataFields() {
   };
 }
 
-async function startExport() {
-  if (!editorState.photoId) return;
+export async function startExport() {
+  if (!state.photoId) return;
   var requestGeneration = ++editorExportRequestGeneration;
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('exportSubmitBtn'));
   var buttonLabel = 'Export Photo';
   if (/** @type {HTMLSelectElement} */ (document.getElementById('exportResize')).value === 'custom') {
     var customResizeInput = /** @type {HTMLInputElement} */ (document.getElementById('exportResizeCustom'));
     if (!validCustomExportSize(customResizeInput.value)) {
-      if (typeof showToast === 'function') {
+      if (hasToast()) {
         showToast('Enter a custom size from 100 to 20000 pixels.', 'error');
       } else {
         setStatus('Enter a custom size from 100 to 20000 pixels.', true);
@@ -279,7 +289,7 @@ async function startExport() {
     }, {toast: false});
   } catch (error) {
     if (requestGeneration !== editorExportRequestGeneration) return;
-    if (typeof showToast === 'function') showToast('Export check failed: ' + editorErrorMessage(error), 'error');
+    if (hasToast()) showToast('Export check failed: ' + editorErrorMessage(error), 'error');
     else setStatus('Export check failed: ' + editorErrorMessage(error), true);
     setExportControlsBusy(false);
     button.disabled = false;
@@ -289,7 +299,7 @@ async function startExport() {
   if (requestGeneration !== editorExportRequestGeneration ||
       !/** @type {HTMLElement} */ (document.getElementById('exportOverlay')).classList.contains('open')) return;
   if (preflight.error) {
-    if (typeof showToast === 'function') showToast('Export check failed: ' + preflight.error, 'error');
+    if (hasToast()) showToast('Export check failed: ' + preflight.error, 'error');
     else setStatus('Export check failed: ' + preflight.error, true);
     setExportControlsBusy(false);
     button.disabled = false;
@@ -318,12 +328,12 @@ async function startExport() {
     if (data.error) throw new Error(data.error);
     setExportDismissible(true);
     closeExportModal();
-    if (typeof showToast === 'function') showToast('Export started', 'info');
+    showToast('Export started', 'info');
     VireoExportJob.watch(data.job_id);
   } catch (error) {
     if (requestGeneration !== editorExportRequestGeneration) return;
     setExportDismissible(true);
-    if (typeof showToast === 'function') showToast('Export failed: ' + editorErrorMessage(error), 'error');
+    if (hasToast()) showToast('Export failed: ' + editorErrorMessage(error), 'error');
     else setStatus('Export failed: ' + editorErrorMessage(error), true);
     setExportControlsBusy(false);
     button.disabled = false;
@@ -331,7 +341,7 @@ async function startExport() {
   }
 }
 
-function bindExportControls() {
+export function bindExportControls() {
   /** @type {HTMLInputElement} */ (document.getElementById('exportTemplate')).addEventListener('input', updateExportPreview);
   // The preset dropdown's change handling (built-in and saved presets) lives
   // in the shared vireo-export-presets.js module.

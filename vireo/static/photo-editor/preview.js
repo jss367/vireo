@@ -1,7 +1,19 @@
 // Histogram feedback, render sizes, and preview, histogram, and mask scheduling.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function clearHistogramFeedback() {
+import { clampCrop, ensureCrop, isFullCrop } from './crop-geometry.js';
+import { renderCropBox } from './crop.js';
+import { refreshMaskOverlay } from './local-adjustments.js';
+import { lensProfileSourcePending, loadPreviewSource, syncLensProfileControls } from './optics.js';
+import { previewRecipe, previewRecipeFor } from './recipe.js';
+import { safeFetch } from './shared.js';
+import { state, updateFeedbackControls } from './state.js';
+import {
+  applyEditorZoom, editorClampCustomZoomToFit, editorFitZoomPercent, editorNativeRecipeDimensions,
+  editorPreviewAppliesCrop, editorZoomRecipe, updateEditorZoomControl,
+} from './zoom.js';
+
+export function clearHistogramFeedback() {
   var canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('histogramCanvas'));
   var ctx = canvas ? canvas.getContext('2d') : null;
   if (ctx) {
@@ -17,7 +29,7 @@ function clearHistogramFeedback() {
   });
 }
 
-function updateHistogramFeedback() {
+export function updateHistogramFeedback() {
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
   var canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('histogramCanvas'));
   if (!img || !canvas || !img.complete || !img.naturalWidth || !img.naturalHeight) {
@@ -33,9 +45,9 @@ function updateHistogramFeedback() {
   // highlight clipping.
   var crop = editorPreviewAppliesCrop()
     ? {x: 0, y: 0, w: 1, h: 1}
-    : (editorState.showBefore
-      ? clampCrop(Object.assign({x: 0, y: 0, w: 1, h: 1}, editorState.savedRecipe.crop || {}))
-      : ensureCrop(editorState.recipe));
+    : (state.showBefore
+      ? clampCrop(Object.assign({x: 0, y: 0, w: 1, h: 1}, state.savedRecipe.crop || {}))
+      : ensureCrop(state.recipe));
   var sx = 0, sy = 0;
   var sW = img.naturalWidth, sH = img.naturalHeight;
   if (!isFullCrop(crop)) {
@@ -129,37 +141,38 @@ function updateHistogramFeedback() {
   return Math.max(1, Math.ceil(Math.min(16384, native, requested)));
 }
 
-function editorFitRenderSize() {
+export function editorFitRenderSize() {
   return editorRenderSizeForPercent(editorFitZoomPercent());
 }
 
-function previewRenderSize() {
+export function previewRenderSize() {
   // Request enough source pixels for the displayed Fit or custom scale,
   // reaching the native source at 100% and reusing it above 100%. Sizes are
   // bucketed so moving one slider pixel does not create a new server render.
-  var percent = editorState.zoomMode === 'fit'
+  var percent = state.zoomMode === 'fit'
     ? editorFitZoomPercent()
-    : editorState.zoomPercent;
+    : state.zoomPercent;
   return editorRenderSizeForPercent(percent);
 }
 
 /** @param {HTMLImageElement} img */ function previewStatusText(img) {
   // At and above 100% the render size is the whole point of the view — state
   // the delivered dimensions rather than implying "100%" on its own.
-  var suffix = editorState.zoomMode !== 'fit' && editorState.zoomPercent >= 99.5 &&
+  var suffix = state.zoomMode !== 'fit' && state.zoomPercent >= 99.5 &&
     img && img.naturalWidth
     ? ' (' + img.naturalWidth + '×' + img.naturalHeight + ' render)'
     : '';
-  return (editorState.showBefore
+  return (state.showBefore
     ? 'Preview is showing the saved recipe'
     : 'Preview uses the current unsaved recipe') + suffix;
 }
 
 // Keep one render in flight and one replaceable request. Dragging never builds
 // an unbounded server queue, and obsolete pixels never replace the visible photo.
-/** @type {{active:EditorPreviewRequest|null;pending:EditorPreviewRequest|null}} */ var editorPreviewQueue = {active: null, pending: null};
+// `timeoutMs` is the deadline of each dispatched image.
+/** @type {{active:EditorPreviewRequest|null;pending:EditorPreviewRequest|null;timeoutMs:number}} */ export var editorPreviewQueue = {active: null, pending: null, timeoutMs: 60000};
 // A fresh random id per page keeps two tabs on the same photo independent.
-var editorPreviewSession = Array.from(crypto.getRandomValues(new Uint8Array(16)), function(value) {
+export var editorPreviewSession = Array.from(crypto.getRandomValues(new Uint8Array(16)), function(value) {
   return value.toString(16).padStart(2, '0');
 }).join('');
 var editorPreviewServerSequence = 0;
@@ -176,34 +189,36 @@ function cancelServerPreview() {
   if (!active) return;
   editorPreviewQueue.active = null;
   clearTimeout(active.timeout);
-  if (active.image) active.image.onload = active.image.onerror = null;
+  active.listeners?.abort();
   active.image?.removeAttribute('src');
   if (notifyServer) cancelServerPreview();
 }
 
-window.addEventListener('pagehide', function() { cancelEditorPreview({abortActive: true}); });
+// Leaving the page cancels the render the server is still working on.
+export function bindPreviewPageHide() {
+  window.addEventListener('pagehide', function() { cancelEditorPreview({abortActive: true}); });
+}
 var EDITOR_INTERACTIVE_SIZE = 1024;
 var EDITOR_PREVIEW_INTERVAL = 60;
 var EDITOR_REFINE_DELAY = 300;
-var EDITOR_PREVIEW_TIMEOUT = 60000;
 
 function hidePreviewRetry() {
   /** @type {HTMLButtonElement} */ (document.getElementById('previewRetryBtn')).hidden = true;
 }
 
-function retryEditorPreview() {
-  if (editorState.loading || !editorState.photoId) return;
-  if (lensProfileSourcePending(editorState.recipe)) delete /** @type {HTMLImageElement} */ (document.getElementById('editorImg')).dataset.previewUrl;
+export function retryEditorPreview() {
+  if (state.loading || !state.photoId) return;
+  if (lensProfileSourcePending(state.recipe)) delete /** @type {HTMLImageElement} */ (document.getElementById('editorImg')).dataset.previewUrl;
   cancelEditorPreview({abortActive: true});
   updatePreview();
 }
 
-/** @param {{abortActive?:boolean}=} options */ function cancelEditorPreview(options) {
-  editorState.previewSeq++;
-  clearTimeout(editorState.previewTimer ?? undefined);
-  clearTimeout(editorState.previewRefineTimer ?? undefined);
-  editorState.previewTimer = null;
-  editorState.previewRefineTimer = null;
+/** @param {{abortActive?:boolean}=} options */ export function cancelEditorPreview(options) {
+  state.previewSeq++;
+  clearTimeout(state.previewTimer ?? undefined);
+  clearTimeout(state.previewRefineTimer ?? undefined);
+  state.previewTimer = null;
+  state.previewRefineTimer = null;
   editorPreviewQueue.pending = null;
   hidePreviewRetry();
   if (options && options.abortActive) detachEditorPreview(true);
@@ -237,13 +252,13 @@ function retryEditorPreview() {
   loadPreviewSource(request, image);
   // Bounded, in-memory timing samples for the browser benchmark. No photo
   // identifiers, recipes, or pixels are retained in the measurements.
-  editorState.previewTimings.push({
+  state.previewTimings.push({
     interactive: request.interactive,
     requestedSize: request.size,
     elapsedMs: performance.now() - request.started,
   });
-  if (editorState.previewTimings.length > 100) editorState.previewTimings.shift();
-  if (!request.interactive && editorState.zoomMode === 'fit' &&
+  if (state.previewTimings.length > 100) state.previewTimings.shift();
+  if (!request.interactive && state.zoomMode === 'fit' &&
       previewRenderSize() !== request.size) schedulePreview();
 }
 
@@ -253,16 +268,19 @@ function pumpEditorPreview() {
   editorPreviewQueue.pending = null;
   var image = new Image();
   request.image = image;
+  // The load and error listeners leave with the request: aborting detaches both.
+  var listeners = new AbortController();
+  request.listeners = listeners;
   editorPreviewQueue.active = request;
   hidePreviewRetry();
   /** @param {boolean} ok @param {boolean=} timedOut */ function finish(ok, timedOut) {
     clearTimeout(request.timeout);
-    image.onload = image.onerror = null;
+    listeners.abort();
     // An obsolete event must not clear the next photo's active request.
     if (editorPreviewQueue.active !== request) return;
     editorPreviewQueue.active = null;
     if (timedOut) { image.removeAttribute('src'); cancelServerPreview(); }
-    if (request.seq === editorState.previewSeq && !editorState.loading) {
+    if (request.seq === state.previewSeq && !state.loading) {
       if (ok) presentEditorPreview(request, image);
       else {
         /** @type {HTMLElement} */ (document.getElementById('previewStatus')).textContent =
@@ -278,33 +296,33 @@ function pumpEditorPreview() {
     }
     pumpEditorPreview();
   }
-  image.onload = function() { finish(true); };
-  image.onerror = function() { finish(false); };
+  image.addEventListener('load', function() { finish(true); }, {signal: listeners.signal});
+  image.addEventListener('error', function() { finish(false); }, {signal: listeners.signal});
   // Bound the lifetime of the actual request, even if newer input reuses it.
   // A timeout releases the slot for the latest queued edit, with no retry loop.
-  request.timeout = setTimeout(function() { finish(false, true); }, EDITOR_PREVIEW_TIMEOUT);
+  request.timeout = setTimeout(function() { finish(false, true); }, editorPreviewQueue.timeoutMs);
   request.serverSequence = ++editorPreviewServerSequence;
   image.src = request.url + '&preview_session=' + editorPreviewSession +
     '&preview_seq=' + request.serverSequence;
 }
 
-/** @param {{scheduled?:boolean;interactive?:boolean;started?:number|null}=} options */ function updatePreview(options) {
-  if (!editorState.photoId || editorState.loading) return;
+/** @param {{scheduled?:boolean;interactive?:boolean;started?:number|null}=} options */ export function updatePreview(options) {
+  if (!state.photoId || state.loading) return;
   options = options || {};
   if (!options.scheduled) cancelEditorPreview();
   editorClampCustomZoomToFit();
   updateFeedbackControls();
   var applyCrop = editorPreviewAppliesCrop();
-  var recipe = editorState.showBefore
-    ? previewRecipeFor(editorState.savedRecipe, applyCrop)
+  var recipe = state.showBefore
+    ? previewRecipeFor(state.savedRecipe, applyCrop)
     : previewRecipe();
   var targetSize = previewRenderSize();
   var size = options.interactive ? Math.min(EDITOR_INTERACTIVE_SIZE, targetSize) : targetSize;
-  var url = '/photos/' + editorState.photoId + '/edit-preview?size=' + size +
+  var url = '/photos/' + state.photoId + '/edit-preview?size=' + size +
     '&apply_crop=' + (applyCrop ? '1' : '0') +
     '&recipe=' + encodeURIComponent(JSON.stringify(recipe));
   var request = {
-    url: url, size: size, seq: editorState.previewSeq,
+    url: url, size: size, seq: state.previewSeq,
     interactive: size < targetSize,
     started: options.started || performance.now(),
   };
@@ -313,10 +331,10 @@ function pumpEditorPreview() {
     // Reusing the displayed result also supersedes any slower in-flight tier.
     // Keep the timers: reusing a quick preview must still allow refinement.
     // The reused request carries the post-bump seq so a delayed source-status
-    // receipt (loadPreviewSource) still matches editorState.previewSeq when it
+    // receipt (loadPreviewSource) still matches state.previewSeq when it
     // lands; a newer edit after this point bumps the seq again and rejects it.
-    editorState.previewSeq++;
-    request.seq = editorState.previewSeq;
+    state.previewSeq++;
+    request.seq = state.previewSeq;
     editorPreviewQueue.pending = null;
     detachEditorPreview(true);
     presentEditorPreview(request, img);
@@ -339,47 +357,47 @@ function pumpEditorPreview() {
   }
 }
 
-function schedulePreview() {
+export function schedulePreview() {
   hidePreviewRetry();
-  editorState.previewSeq++; // invalidate at input time, before either timer fires
-  editorState.previewInputAt = performance.now();
+  state.previewSeq++; // invalidate at input time, before either timer fires
+  state.previewInputAt = performance.now();
   editorPreviewQueue.pending = null;
   // Throttle the quick tier: a continuous drag still gets intermediate frames.
-  if (!editorState.previewTimer) {
-    editorState.previewTimer = setTimeout(function() {
-      editorState.previewTimer = null;
-      updatePreview({interactive: true, scheduled: true, started: editorState.previewInputAt});
+  if (!state.previewTimer) {
+    state.previewTimer = setTimeout(function() {
+      state.previewTimer = null;
+      updatePreview({interactive: true, scheduled: true, started: state.previewInputAt});
     }, EDITOR_PREVIEW_INTERVAL);
   }
-  clearTimeout(editorState.previewRefineTimer ?? undefined);
-  editorState.previewRefineTimer = setTimeout(function() {
-    editorState.previewRefineTimer = null;
-    updatePreview({scheduled: true, started: editorState.previewInputAt});
+  clearTimeout(state.previewRefineTimer ?? undefined);
+  state.previewRefineTimer = setTimeout(function() {
+    state.previewRefineTimer = null;
+    updatePreview({scheduled: true, started: state.previewInputAt});
   }, EDITOR_REFINE_DELAY);
 }
 
-function scheduleHistogramRefresh() {
+export function scheduleHistogramRefresh() {
   // Debounced histogram/clip-readout resample for crop-only edits, which
   // don't re-render the preview: the readouts sample inside the crop, so a
   // crop drag changes what they should report even though the pixels on
   // screen are unchanged.
-  if (editorState.histogramTimer) clearTimeout(editorState.histogramTimer);
-  editorState.histogramTimer = setTimeout(function() {
-    editorState.histogramTimer = null;
+  if (state.histogramTimer) clearTimeout(state.histogramTimer);
+  state.histogramTimer = setTimeout(function() {
+    state.histogramTimer = null;
     updateHistogramFeedback();
   }, 140);
 }
 
-function scheduleMaskOverlayRefresh() {
+export function scheduleMaskOverlayRefresh() {
   // Debounced counterpart to schedulePreview() for crop-only edits that
   // don't schedule a preview: /edit-mask-preview reads the current crop
   // to compute the saved-render feather scale, so dragging/resetting/
   // changing crop aspect changes the halo the overlay is meant to show.
   // Without this the visible mask lags until an unrelated slider or zoom
   // forces a reload.
-  if (editorState.maskOverlayTimer) clearTimeout(editorState.maskOverlayTimer);
-  editorState.maskOverlayTimer = setTimeout(function() {
-    editorState.maskOverlayTimer = null;
+  if (state.maskOverlayTimer) clearTimeout(state.maskOverlayTimer);
+  state.maskOverlayTimer = setTimeout(function() {
+    state.maskOverlayTimer = null;
     refreshMaskOverlay();
   }, 140);
 }

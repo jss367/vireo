@@ -1,7 +1,12 @@
-// Shared editor state, loading freeze, dirty tracking, and status text.
-// Classic page script; load boot.js after all definitions.
+// Shared editor state (the `state` object), loading freeze, dirty tracking, and status text.
+// ES module.
 
-/** @type {EditorState} */ var editorState = {
+import { updateAspectButtons } from './crop.js';
+import { recipeKey } from './recipe.js';
+import { renderHistoryControls } from './shared.js';
+import { updateEditorZoomControl } from './zoom.js';
+
+/** @type {EditorState} */ export const state = {
   photoId: null,
   versionId: null,
   version: null,
@@ -54,12 +59,12 @@
   suppressUnloadPrompt: false,
 };
 
-/** @param {boolean} loading */ function setEditorLoading(loading) {
+/** @param {boolean} loading */ export function setEditorLoading(loading) {
   // While a new photo is fetching, freeze the editing surface so a slider
   // tweak or crop drag can't mutate state that ends up applied to (and saved
   // onto) the photo currently loading. markChanged() and the crop pointerdown
-  // handler also gate on editorState.loading as belt-and-braces.
-  editorState.loading = !!loading;
+  // handler also gate on state.loading as belt-and-braces.
+  state.loading = !!loading;
   var shell = document.querySelector('.editor-shell');
   if (shell) shell.classList.toggle('editor-loading', !!loading);
   var resetAll = /** @type {HTMLButtonElement} */ (document.getElementById('resetAllBtn'));
@@ -67,54 +72,54 @@
   var copyBtn = /** @type {HTMLButtonElement} */ (document.getElementById('copySettingsBtn'));
   if (copyBtn) copyBtn.disabled = !!loading;
   var exportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('exportBtn'));
-  if (exportBtn) exportBtn.disabled = !!loading || !editorState.photoId;
+  if (exportBtn) exportBtn.disabled = !!loading || !state.photoId;
   updateEditorZoomControl();
   updateAspectButtons();
-  if (window.renderHistoryControls) window.renderHistoryControls();
+  renderHistoryControls();
 }
 
-function isEditorDirty() {
-  return recipeKey(editorState.recipe) !== recipeKey(editorState.savedRecipe);
+export function isEditorDirty() {
+  return recipeKey(state.recipe) !== recipeKey(state.savedRecipe);
 }
 
-/** @template {object} T @param {T} recipe @returns {T} */ function cloneRecipe(recipe) {
+/** @template {object} T @param {T} recipe @returns {T} */ export function cloneRecipe(recipe) {
   if (!recipe || typeof recipe !== 'object') return /** @type {T} */ ({});
   try { return JSON.parse(JSON.stringify(recipe)); }
   catch (_) { return /** @type {T} */ ({}); }
 }
 
-/** @param {string} text @param {boolean=} isError */ function setStatus(text, isError) {
+/** @param {string} text @param {boolean=} isError */ export function setStatus(text, isError) {
   var el = /** @type {HTMLElement} */ (document.getElementById('editorStatus'));
   if (!el) return;
   el.textContent = text || '';
   el.classList.toggle('error', !!isError);
 }
 
-/** @param {string} id @param {boolean} active */ function setButtonActive(id, active) {
+/** @param {string} id @param {boolean} active */ export function setButtonActive(id, active) {
   var btn = /** @type {HTMLElement} */ (document.getElementById(id));
   if (btn) btn.classList.toggle('active', !!active);
 }
 
-/** @param {string} id @param {boolean} disabled */ function setButtonDisabled(id, disabled) {
+/** @param {string} id @param {boolean} disabled */ export function setButtonDisabled(id, disabled) {
   var btn = /** @type {HTMLElement} */ (document.getElementById(id));
   if (btn instanceof HTMLButtonElement || btn instanceof HTMLInputElement || btn instanceof HTMLSelectElement) btn.disabled = !!disabled;
 }
 
-function updateFeedbackControls() {
-  setButtonActive('beforeBtn', editorState.showBefore);
+export function updateFeedbackControls() {
+  setButtonActive('beforeBtn', state.showBefore);
   var beforeBtn = /** @type {HTMLButtonElement} */ (document.getElementById('beforeBtn'));
-  if (beforeBtn) beforeBtn.textContent = editorState.showBefore ? 'After' : 'Before';
+  if (beforeBtn) beforeBtn.textContent = state.showBefore ? 'After' : 'Before';
   var canvas = /** @type {HTMLElement} */ (document.getElementById('editorCanvas'));
-  if (canvas) canvas.classList.toggle('show-before', !!editorState.showBefore);
+  if (canvas) canvas.classList.toggle('show-before', !!state.showBefore);
   var note = /** @type {HTMLElement} */ (document.getElementById('feedbackNote'));
   if (note) {
-    note.textContent = editorState.showBefore ? 'Approximate saved preview' : 'Approximate current preview';
+    note.textContent = state.showBefore ? 'Approximate saved preview' : 'Approximate current preview';
   }
   updateEditorZoomControl();
   updateAspectButtons();
 }
 
 /** @param {unknown} error */
-function editorErrorMessage(error) {
+export function editorErrorMessage(error) {
   return error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : '';
 }

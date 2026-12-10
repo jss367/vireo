@@ -7,6 +7,17 @@ from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
+
 
 @pytest.fixture
 def batch_photos(live_server, tmp_path):

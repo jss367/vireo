@@ -1,32 +1,38 @@
 // Edit presets: loading, applying, saving, and deleting.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { ensureCrop } from './crop-geometry.js';
+import { markChanged } from './crop.js';
+import { recipeForSave, recipeKey, syncControls } from './recipe.js';
+import { confirmInPage, safeFetch, showToast, VireoBatchEdits } from './shared.js';
+import { cloneRecipe, editorErrorMessage, state } from './state.js';
 
 // --- Presets ---------------------------------------------------------------
 // Presets explicitly select the settings they own; application merges those
 // settings into the working recipe and rebinds local masks to this photo.
 
-/** @param {number|string=} selectId */ async function loadPresets(selectId) {
+/** @param {number|string=} selectId */ export async function loadPresets(selectId) {
   try {
     /** @type {{presets?:EditorPreset[]}} */ var data = await safeFetch('/api/edit-presets', {}, {toast: false});
-    editorState.presets = data.presets || [];
+    state.presets = data.presets || [];
   } catch (e) {
-    editorState.presets = [];
+    state.presets = [];
   }
   renderPresetOptions(selectId);
 }
 
-/** @param {number|string=} selectId */ function renderPresetOptions(selectId) {
+/** @param {number|string=} selectId */ export function renderPresetOptions(selectId) {
   var sel = /** @type {HTMLSelectElement} */ (document.getElementById('presetSelect'));
   if (!sel) return;
   var current = selectId != null ? String(selectId) : sel.value;
   sel.innerHTML = '';
   var placeholder = document.createElement('option');
   placeholder.value = '';
-  placeholder.textContent = editorState.presets.length
+  placeholder.textContent = state.presets.length
     ? 'Select a preset...'
     : 'No presets saved yet';
   sel.appendChild(placeholder);
-  editorState.presets.forEach(function(p) {
+  state.presets.forEach(function(p) {
     var opt = document.createElement('option');
     opt.value = String(p.id);
     opt.textContent = p.name;
@@ -40,23 +46,23 @@
 function selectedPreset() {
   var sel = /** @type {HTMLSelectElement} */ (document.getElementById('presetSelect'));
   var id = sel ? Number(sel.value) : NaN;
-  return editorState.presets.find(function(p) { return p.id === id; }) || null;
+  return state.presets.find(function(p) { return p.id === id; }) || null;
 }
 
-function onPresetSelected() {
+export function onPresetSelected() {
   var preset = selectedPreset();
   /** @type {HTMLButtonElement} */ (document.getElementById('applyPresetBtn')).disabled = !preset;
   /** @type {HTMLButtonElement} */ (document.getElementById('deletePresetBtn')).disabled = !preset;
   if (preset) /** @type {HTMLInputElement} */ (document.getElementById('presetNameInput')).value = preset.name;
 }
 
-async function applySelectedPreset() {
+export async function applySelectedPreset() {
   var preset = selectedPreset();
-  if (!preset || editorState.loading || editorState.savingPhotoIds[String(editorState.photoId)]) return;
-  var photoId = editorState.photoId;
-  var savedRecipeSeq = editorState.savedRecipeSeq;
-  var startingKey = recipeKey(editorState.recipe);
-  var loadSeq = editorState.loadSeq;
+  if (!preset || state.loading || state.savingPhotoIds[String(state.photoId)]) return;
+  var photoId = state.photoId;
+  var savedRecipeSeq = state.savedRecipeSeq;
+  var startingKey = recipeKey(state.recipe);
+  var loadSeq = state.loadSeq;
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('applyPresetBtn'));
   button.disabled = true;
   try {
@@ -67,22 +73,22 @@ async function applySelectedPreset() {
     var fields = await VireoBatchEdits.selectFields({
       title: 'Apply preset “' + preset.name + '”', fields: available, available: available,
     });
-    if (!fields || photoId !== editorState.photoId || loadSeq !== editorState.loadSeq) return;
+    if (!fields || photoId !== state.photoId || loadSeq !== state.loadSeq) return;
     /** @type {{recipe?:EditorRecipe}} */ var data = await safeFetch('/api/photos/' + photoId + '/edit-recipe/compose', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({current: recipeForSave(editorState.recipe), recipe: preset.recipe || {}, fields: fields}),
+      body: JSON.stringify({current: recipeForSave(state.recipe), recipe: preset.recipe || {}, fields: fields}),
     }, {toast: false});
-    if (photoId !== editorState.photoId || loadSeq !== editorState.loadSeq ||
-        savedRecipeSeq !== editorState.savedRecipeSeq || editorState.savingPhotoIds[String(photoId)] ||
-        startingKey !== recipeKey(editorState.recipe)) {
+    if (photoId !== state.photoId || loadSeq !== state.loadSeq ||
+        savedRecipeSeq !== state.savedRecipeSeq || state.savingPhotoIds[String(photoId)] ||
+        startingKey !== recipeKey(state.recipe)) {
       showToast('The photo changed while applying the preset. Apply it again to the current edits.', 'warning');
       return;
     }
-    editorState.localMaskUpdateSeq++;
-    editorState.recipe = cloneRecipe(data.recipe || {});
-    if (fields.indexOf('local') !== -1) editorState.localStale = false;
-    ensureCrop(editorState.recipe);
-    editorState.cropEditing = !recipeForSave(editorState.recipe).crop;
+    state.localMaskUpdateSeq++;
+    state.recipe = cloneRecipe(data.recipe || {});
+    if (fields.indexOf('local') !== -1) state.localStale = false;
+    ensureCrop(state.recipe);
+    state.cropEditing = !recipeForSave(state.recipe).crop;
     syncControls();
     markChanged(true);
     showToast('Applied preset "' + preset.name + '" (not saved yet)', 'success');
@@ -91,20 +97,18 @@ async function applySelectedPreset() {
   } finally { onPresetSelected(); }
 }
 
-async function saveCurrentAsPreset() {
-  var current = recipeForSave(editorState.recipe);
+export async function saveCurrentAsPreset() {
+  var current = recipeForSave(state.recipe);
   var name = /** @type {HTMLInputElement} */ (document.getElementById('presetNameInput')).value.trim();
   if (!name) {
-    if (typeof showToast === 'function') {
-      showToast('Enter a preset name first', 'error');
-    }
+    showToast('Enter a preset name first', 'error');
     return;
   }
   // The server upserts by name, and selecting a preset auto-fills the name
   // field — without this, tweak-then-Save silently replaces that preset when
   // the user may have meant to create a new one.
-  var existing = editorState.presets.find(function(p) { return p.name === name; });
-  if (existing && !(await Vireo.confirm({
+  var existing = state.presets.find(function(p) { return p.name === name; });
+  if (existing && !(await confirmInPage({
     title: 'Overwrite preset "' + name + '" with the current adjustments?',
     confirmLabel: 'Overwrite preset',
     danger: true,
@@ -125,32 +129,24 @@ async function saveCurrentAsPreset() {
       }),
     }, {toast: false});
     await loadPresets(data.preset && data.preset.id);
-    if (typeof showToast === 'function') {
-      showToast('Saved preset "' + data.preset.name + '"', 'success');
-    }
+    showToast('Saved preset "' + data.preset.name + '"', 'success');
   } catch (e) {
-    if (typeof showToast === 'function') {
-      showToast(editorErrorMessage(e) || 'Could not save preset', 'error');
-    }
+    showToast(editorErrorMessage(e) || 'Could not save preset', 'error');
   }
 }
 
-async function deleteSelectedPreset() {
+export async function deleteSelectedPreset() {
   var preset = selectedPreset();
   if (!preset) return;
-  if (!(await Vireo.confirm({
+  if (!(await confirmInPage({
     title: 'Delete preset "' + preset.name + '"?', confirmLabel: 'Delete preset', danger: true,
   }))) return;
   try {
     await safeFetch('/api/edit-presets/' + preset.id, {method: 'DELETE'}, {toast: false});
     /** @type {HTMLInputElement} */ (document.getElementById('presetNameInput')).value = '';
     await loadPresets('');
-    if (typeof showToast === 'function') {
-      showToast('Deleted preset "' + preset.name + '"', 'success');
-    }
+    showToast('Deleted preset "' + preset.name + '"', 'success');
   } catch (e) {
-    if (typeof showToast === 'function') {
-      showToast(editorErrorMessage(e) || 'Could not delete preset', 'error');
-    }
+    showToast(editorErrorMessage(e) || 'Could not delete preset', 'error');
   }
 }

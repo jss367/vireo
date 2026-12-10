@@ -9,6 +9,17 @@ from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
+
 
 @pytest.fixture
 def optics_photo(live_server, tmp_path):
@@ -42,8 +53,8 @@ def test_lens_controls_save_reload_reset_undo_and_server_preview(page, live_serv
         page.locator(f"#{key}Range").dispatch_event("input")
         expect(page.locator(f"#{key}Value")).to_have_text(str(value))
     page.wait_for_function('editorState.previewTimings.some(t => !t.interactive)')
-    assert page.evaluate("recipeForSave(editorState.recipe).adjustments") == settings
-    assert page.evaluate("saveRecipe()") is True
+    assert page.evaluate("pageModules.recipe.recipeForSave(editorState.recipe).adjustments") == settings
+    assert page.evaluate("pageModules.save.saveRecipe()") is True
     page.reload()
     page.wait_for_function('!editorState.loading && document.getElementById("editorImg").naturalWidth > 0')
     for key, value in settings.items():
@@ -65,20 +76,20 @@ def test_lens_controls_save_reload_reset_undo_and_server_preview(page, live_serv
     assert response.ok
     assert response.body() == encoded.getvalue()
     # Basic/Detail resets retain lens settings; the lens reset is independent.
-    page.evaluate("resetAdjustments(); resetDetail()")
-    assert page.evaluate("recipeForSave(editorState.recipe).adjustments") == settings
+    page.evaluate("pageModules.adjustments.resetAdjustments(); pageModules.adjustments.resetDetail()")
+    assert page.evaluate("pageModules.recipe.recipeForSave(editorState.recipe).adjustments") == settings
     page.locator("#opticsBand button").click()
-    assert page.evaluate("recipeForSave(editorState.recipe).adjustments || null") is None
+    assert page.evaluate("pageModules.recipe.recipeForSave(editorState.recipe).adjustments || null") is None
     assert page.evaluate("doUndo()") is True
-    assert page.evaluate("recipeForSave(editorState.recipe).adjustments") == settings
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    assert page.evaluate("pageModules.recipe.recipeForSave(editorState.recipe).adjustments") == settings
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
 
 
 @pytest.mark.parametrize("amount", [-100, 80])
 def test_brush_inverse_lens_map_matches_renderer(page, live_server, optics_photo, amount):
     page.goto(f"{live_server['url']}/edit/{optics_photo}")
     page.wait_for_function('!editorState.loading')
-    point = page.evaluate('''amount => maskBrushSourcePoint(0.25, 0.75,
+    point = page.evaluate('''amount => pageModules.maskBrush.maskBrushSourcePoint(0.25, 0.75,
       {rotation:90, flip:{horizontal:true}, adjustments:{distortion:amount}},
       false, {width:600,height:400})''', amount)
     from float_image import FloatImage
@@ -115,9 +126,9 @@ def test_automatic_profile_raw_status_persistence_and_brush_geometry(page, live_
     page.locator('#lensProfileEnabled').check()
     expect(page.locator('#lensProfileStatus')).to_contain_text('Nikkor Z 180-600mm')
     expect(page.locator('#lensProfileStatus')).to_contain_text('Applied to the decoded RAW')
-    assert page.evaluate('recipeForSave(editorState.recipe).adjustments.lens_profile') is True
+    assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments.lens_profile') is True
     # The browser's source map must include the calibrated profile/inset.
-    point = page.evaluate('''() => maskBrushSourcePoint(0.25,0.75,editorState.recipe,false,{width:512,height:64})''')
+    point = page.evaluate('''() => pageModules.maskBrush.maskBrushSourcePoint(0.25,0.75,editorState.recipe,false,{width:512,height:64})''')
     from float_image import FloatImage
     from lens_profiles import resolve_profile
     from optics import distort_image
@@ -126,9 +137,9 @@ def test_automatic_profile_raw_status_persistence_and_brush_geometry(page, live_
     source = FloatImage(np.stack((x, y, x * 0), axis=-1))
     rendered = np.asarray(distort_image(source, 0, profile))
     assert point == pytest.approx(rendered[48, 128, :2], abs=0.01)
-    page.evaluate('resetAdjustments(); resetDetail()')
-    assert page.evaluate('recipeForSave(editorState.recipe).adjustments.lens_profile') is True
-    assert page.evaluate('saveRecipe()') is True
+    page.evaluate('pageModules.adjustments.resetAdjustments(); pageModules.adjustments.resetDetail()')
+    assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments.lens_profile') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     page.reload()
     page.wait_for_function('!editorState.loading')
     expect(page.locator('#lensProfileEnabled')).to_be_checked()
@@ -149,8 +160,8 @@ def test_matched_profile_is_skipped_on_jpeg_fallback(page, live_server, profiled
     expect(page.locator('#previewSource')).to_have_class('degraded')
     page.locator('#lensProfileEnabled').check()
     expect(page.locator('#lensProfileStatus')).to_contain_text('Skipped: the preview is using a rendered image fallback')
-    assert page.evaluate('lensProfileWarp(editorState.recipe)') is None
-    assert page.evaluate('lensProfileSourcePending(editorState.recipe)') is False
+    assert page.evaluate('pageModules.optics.lensProfileWarp(editorState.recipe)') is None
+    assert page.evaluate('pageModules.optics.lensProfileSourcePending(editorState.recipe)') is False
 
 
 def test_missing_profile_is_visible_when_recipe_requests_matching(page, live_server, optics_photo):
@@ -158,7 +169,7 @@ def test_missing_profile_is_visible_when_recipe_requests_matching(page, live_ser
     page.wait_for_function('!editorState.loading')
     page.locator('#lensProfileEnabled').check()
     expect(page.locator('#lensProfileStatus')).to_contain_text('No profile correction will be applied')
-    assert page.evaluate('recipeForSave(editorState.recipe).adjustments.lens_profile') is True
+    assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments.lens_profile') is True
 
 
 def test_reused_preview_resolves_source_status_after_delay(page, live_server, profiled_raw):
@@ -185,7 +196,7 @@ def test_reused_preview_resolves_source_status_after_delay(page, live_server, pr
     page.route(pattern, _hold)
     page.evaluate('delete document.getElementById("editorImg").dataset.previewSourceKind')
     before_seq = page.evaluate('editorState.previewSeq')
-    page.evaluate('updatePreview({scheduled: true})')
+    page.evaluate('pageModules.preview.updatePreview({scheduled: true})')
     # The reuse branch bumps previewSeq synchronously, before the receipt fetch.
     page.wait_for_function(f'editorState.previewSeq > {before_seq}')
     for _ in range(100):
@@ -197,7 +208,7 @@ def test_reused_preview_resolves_source_status_after_delay(page, live_server, pr
         route.continue_()
     page.unroute(pattern, _hold)
     page.wait_for_function('document.getElementById("editorImg").dataset.previewSourceKind === "linear"')
-    assert page.evaluate('lensProfileSourcePending(editorState.recipe)') is False
+    assert page.evaluate('pageModules.optics.lensProfileSourcePending(editorState.recipe)') is False
 
 
 def test_footer_names_the_file_the_preview_was_rendered_from(page, live_server, optics_photo, profiled_raw):

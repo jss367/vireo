@@ -12,6 +12,25 @@ from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
+from e2e.module_pages import install_page_module_exposure
+from e2e.navbar_modules import install_navbar_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
+
+
+def _editor_tab(page):
+    """A second tab in the page's browser context, exposed to the test as the
+    ``page`` fixture's own tab is."""
+    tab = install_navbar_exposure(page.context.new_page())
+    return install_page_module_exposure(tab, "photo-editor", "editorState")
+
 
 @pytest.fixture
 def preview_photo(live_server, tmp_path):
@@ -57,7 +76,7 @@ def test_quick_preview_then_native_refinement(page, live_server, preview_photo, 
     page.on('request', lambda request: requests.append(request.url)
             if request.resource_type == 'image' and '/edit-preview?' in request.url
             and 'preview_session' in query(request.url) else None)
-    page.evaluate("editorState.zoomMode='custom'; editorState.zoomPercent=100; setAdjustment('exposure', 0.8)")
+    page.evaluate("editorState.zoomMode='custom'; editorState.zoomPercent=100; pageModules.adjustments.setAdjustment('exposure', 0.8)")
     page.wait_for_function('editorState.previewTimings.some(t => t.interactive)')
     page.wait_for_function('editorState.previewTimings.some(t => !t.interactive && t.requestedSize === 3072)')
     sizes = [int(query(url)['size'][0]) for url in requests]
@@ -72,7 +91,7 @@ def test_quick_preview_then_native_refinement(page, live_server, preview_photo, 
     # Repeated warm edits produce a useful latency report for CI artifacts.
     for exposure in [0.2, 0.4, 0.6, 1.0]:
         previous = page.evaluate('editorState.previewTimings.filter(t => !t.interactive).length')
-        page.evaluate("value => setAdjustment('exposure', value)", exposure)
+        page.evaluate("value => pageModules.adjustments.setAdjustment('exposure', value)", exposure)
         page.wait_for_function('previous => editorState.previewTimings.filter(t => !t.interactive).length > previous', arg=previous)
     samples = page.evaluate('editorState.previewTimings')
     report = {}
@@ -90,7 +109,7 @@ def test_continuous_input_delivers_intermediate_frames(page, live_server, previe
     page.evaluate('''() => new Promise(resolve => {
       let n=0;
       const timer=setInterval(() => {
-        setAdjustment('exposure', ++n/10);
+        pageModules.adjustments.setAdjustment('exposure', ++n/10);
         if(n===12) {clearInterval(timer); resolve();}
       }, 100);
     })''')
@@ -104,11 +123,11 @@ def test_slow_request_is_superseded_and_never_displays_old_recipe(page, live_ser
     original = page.locator('#editorImg').get_attribute('src')
     held = []
     page.route('**/edit-preview?*preview_session=*', lambda route: held.append(route))
-    page.evaluate("setAdjustment('exposure', 0.5)")
-    page.wait_for_function('editorPreviewQueue.active !== null')
+    page.evaluate("pageModules.adjustments.setAdjustment('exposure', 0.5)")
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active !== null')
     page.wait_for_timeout(100)
     assert len(held) == 1
-    page.evaluate("for (let i=1;i<=20;i++) setAdjustment('exposure', i/10)")
+    page.evaluate("for (let i=1;i<=20;i++) pageModules.adjustments.setAdjustment('exposure', i/10)")
     page.wait_for_timeout(400)
     assert len(held) == 2  # obsolete request detached; only latest input dispatched
     fill(held.pop(0))
@@ -120,20 +139,35 @@ def test_slow_request_is_superseded_and_never_displays_old_recipe(page, live_ser
     page.wait_for_timeout(100)
     assert len(held) == 1
     fill(held.pop(0))
-    page.wait_for_function('editorPreviewQueue.active === null')
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active === null')
     assert json.loads(query(page.locator('#editorImg').get_attribute('src'))['recipe'][0])['adjustments']['exposure'] == 2
+
+
+# Records the load and error listeners of every image created afterwards, so a
+# test can replay an event that was already queued when the editor detached
+# the image it belonged to.
+RECORD_IMAGE_LISTENERS = """() => {
+  const add = HTMLImageElement.prototype.addEventListener;
+  window.imageListeners = new WeakMap();
+  HTMLImageElement.prototype.addEventListener = function(type, listener, options) {
+    const known = imageListeners.get(this) || {};
+    known[type] = listener;
+    imageListeners.set(this, known);
+    return add.call(this, type, listener, options);
+  };
+}"""
 
 
 def test_failed_render_keeps_last_image_and_queue_recovers(page, live_server, preview_photo):
     open_photo(page, live_server, preview_photo)
     original = page.locator('#editorImg').get_attribute('src')
     page.route('**/edit-preview?*preview_session=*', lambda route: route.fulfill(status=500, body='render failed'))
-    page.evaluate("setAdjustment('exposure', 0.5)")
+    page.evaluate("pageModules.adjustments.setAdjustment('exposure', 0.5)")
     expect(page.locator('#previewStatus')).to_contain_text('Could not render preview')
     assert page.locator('#editorImg').get_attribute('src') == original
     page.unroute('**/edit-preview?*preview_session=*')
-    page.evaluate("setAdjustment('exposure', 1)")
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    page.evaluate("pageModules.adjustments.setAdjustment('exposure', 1)")
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
 
 
 @pytest.mark.parametrize('latest_exposure', [0.5, 1.5])
@@ -142,23 +176,24 @@ def test_stalled_preview_releases_slot_for_latest_edit(page, live_server, previe
     original = page.locator('#editorImg').get_attribute('src')
     held = []
     page.route('**/edit-preview?*preview_session=*', lambda route: held.append(route))
-    page.evaluate("EDITOR_PREVIEW_TIMEOUT = 1200; setAdjustment('exposure', 0.5)")
-    page.wait_for_function('editorPreviewQueue.active !== null')
+    page.evaluate(RECORD_IMAGE_LISTENERS)
+    page.evaluate("pageModules.preview.editorPreviewQueue.timeoutMs = 1200; pageModules.adjustments.setAdjustment('exposure', 0.5)")
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active !== null')
     # An active Image does not mean Chromium has dispatched its request yet.
     # Observe the route before a newer edit can detach that image.
     _wait_for_held_requests(page, held, 1)
-    page.evaluate('() => { window.obsoletePreviewCallback = editorPreviewQueue.active.image.onload; }')
+    page.evaluate('() => { window.obsoletePreviewCallback = imageListeners.get(pageModules.preview.editorPreviewQueue.active.image).load; }')
     if latest_exposure != 0.5:
-        page.evaluate("value => setAdjustment('exposure', value)", latest_exposure)
-    page.wait_for_function('''value => editorPreviewQueue.active && editorPreviewQueue.active.size > 1024 &&
-      JSON.parse(new URL(editorPreviewQueue.active.url, location.href).searchParams.get('recipe'))
+        page.evaluate("value => pageModules.adjustments.setAdjustment('exposure', value)", latest_exposure)
+    page.wait_for_function('''value => pageModules.preview.editorPreviewQueue.active && pageModules.preview.editorPreviewQueue.active.size > 1024 &&
+      JSON.parse(new URL(pageModules.preview.editorPreviewQueue.active.url, location.href).searchParams.get('recipe'))
         .adjustments.exposure === value''', arg=latest_exposure)
     _wait_for_held_requests(page, held, 2 if latest_exposure == 0.5 else 3)
     assert page.locator('#editorImg').get_attribute('src') == original
     expect(page.locator('#previewStatus')).to_contain_text('Refining preview')
     page.evaluate('window.obsoletePreviewCallback()')
     fill(held.pop())
-    page.wait_for_function('editorPreviewQueue.active === null')
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active === null')
     assert json.loads(query(page.locator('#editorImg').get_attribute('src'))['recipe'][0])['adjustments']['exposure'] == latest_exposure
     expect(page.locator('#previewRetryBtn')).to_be_hidden()
     for route in held:
@@ -170,7 +205,7 @@ def test_stalled_preview_offers_manual_retry_without_retry_loop(page, live_serve
     original = page.locator('#editorImg').get_attribute('src')
     held = []
     page.route('**/edit-preview?*preview_session=*', lambda route: held.append(route))
-    page.evaluate("EDITOR_PREVIEW_TIMEOUT = 500; editorState.recipe.adjustments = {exposure: 1}; updatePreview()")
+    page.evaluate("pageModules.preview.editorPreviewQueue.timeoutMs = 500; editorState.recipe.adjustments = {exposure: 1}; pageModules.preview.updatePreview()")
     expect(page.locator('#previewStatus')).to_contain_text('Preview timed out')
     expect(page.locator('#previewRetryBtn')).to_be_visible()
     assert page.locator('#editorImg').get_attribute('src') == original
@@ -180,7 +215,7 @@ def test_stalled_preview_offers_manual_retry_without_retry_loop(page, live_serve
     page.unroute('**/edit-preview?*preview_session=*')
     page.route('**/edit-preview?*preview_session=*', fill)
     page.locator('#previewRetryBtn').click()
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
     expect(page.locator('#previewRetryBtn')).to_be_hidden()
 
 
@@ -191,13 +226,13 @@ def test_reusing_detailed_preview_invalidates_slow_quick_render(page, live_serve
     held = []
     page.route('**/edit-preview?*preview_session=*', lambda route: held.append(route))
     # A resize within the same render-size bucket schedules the same recipe.
-    page.evaluate('schedulePreview()')
+    page.evaluate('pageModules.preview.schedulePreview()')
     page.wait_for_function('editorState.previewTimings.some(t => !t.interactive)')
     assert len(held) == 1
     assert int(query(held[0].request.url)['size'][0]) == 1024
     assert page.locator('#editorImg').get_attribute('src') == original
     fill(held.pop())
-    page.wait_for_function('editorPreviewQueue.active === null')
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active === null')
     assert page.locator('#editorImg').get_attribute('src') == original
     assert page.locator('#editorImg').evaluate('img => img.naturalWidth') == original_width
     expect(page.locator('#previewStatus')).not_to_contain_text('Quick preview')
@@ -207,12 +242,12 @@ def test_photo_switch_invalidates_pending_render(page, live_server, preview_phot
     open_photo(page, live_server, preview_photo)
     held = []
     page.route(f'**/photos/{preview_photo}/edit-preview?*preview_session=*', lambda route: held.append(route))
-    page.evaluate("setAdjustment('exposure', 0.5)")
+    page.evaluate("pageModules.adjustments.setAdjustment('exposure', 0.5)")
     page.wait_for_timeout(200)
     assert len(held) == 1
     other = live_server['data']['photos'][0]
     page.route(f'**/photos/{other}/edit-preview?*preview_session=*', fill)
-    page.evaluate('(id) => { loadPhoto(id); }', other)
+    page.evaluate('(id) => { pageModules.loading.loadPhoto(id); }', other)
     page.wait_for_function('(id) => editorState.photoId === id && !editorState.loading', arg=other)
     # The new photo must display without waiting for the obsolete request.
     page.wait_for_function('''id => {
@@ -235,12 +270,12 @@ def test_hung_render_does_not_block_the_next_photo_preview(page, live_server, pr
     open_photo(page, live_server, preview_photo)
     held = []
     page.route(f'**/photos/{preview_photo}/edit-preview?*preview_session=*', lambda route: held.append(route))
-    page.evaluate("setAdjustment('exposure', 0.5)")
-    page.wait_for_function('editorPreviewQueue.active !== null')
+    page.evaluate("pageModules.adjustments.setAdjustment('exposure', 0.5)")
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active !== null')
     assert len(held) == 1
     other = live_server['data']['photos'][0]
     page.route(f'**/photos/{other}/edit-preview?*preview_session=*', fill)
-    page.evaluate('(id) => { loadPhoto(id); }', other)
+    page.evaluate('(id) => { pageModules.loading.loadPhoto(id); }', other)
     page.wait_for_function('(id) => editorState.photoId === id && !editorState.loading', arg=other)
     # Without unblocking the previous photo's held request, the new photo's
     # preview still displays — matching its loaded photo id and clean recipe.
@@ -262,7 +297,7 @@ def test_slow_quick_preview_still_displays_before_queued_refinement(page, live_s
     open_photo(page, live_server, preview_photo)
     held = []
     page.route('**/edit-preview?*preview_session=*', lambda route: held.append(route))
-    page.evaluate("setAdjustment('exposure', 0.5)")
+    page.evaluate("pageModules.adjustments.setAdjustment('exposure', 0.5)")
     page.wait_for_timeout(450)
     assert len(held) == 1
     assert int(query(held[0].request.url)['size'][0]) == 1024
@@ -272,13 +307,13 @@ def test_slow_quick_preview_still_displays_before_queued_refinement(page, live_s
     page.wait_for_timeout(100)
     assert len(held) == 1
     fill(held.pop(0))
-    page.wait_for_function('editorPreviewQueue.active === null')
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active === null')
     assert int(query(page.locator('#editorImg').get_attribute('src'))['size'][0]) > 1024
 
 
 def test_tabs_use_independent_sessions_and_navigation_fences_old_requests(page, live_server, preview_photo):
     open_photo(page, live_server, preview_photo)
-    second = page.context.new_page()
+    second = _editor_tab(page)
     try:
         open_photo(second, live_server, preview_photo)
         first_session = query(page.locator('#editorImg').get_attribute('src'))['preview_session'][0]
@@ -289,12 +324,12 @@ def test_tabs_use_independent_sessions_and_navigation_fences_old_requests(page, 
         page.route('**/edit-preview?*preview_session=*', lambda route: held.append(route))
         page.on('request', lambda request: cancelled.append(request.post_data_json)
                 if request.url.endswith('/api/edit-preview/cancel') else None)
-        page.evaluate("setAdjustment('exposure', 0.5)")
-        page.wait_for_function('editorPreviewQueue.active !== null')
+        page.evaluate("pageModules.adjustments.setAdjustment('exposure', 0.5)")
+        page.wait_for_function('pageModules.preview.editorPreviewQueue.active !== null')
         page.wait_for_timeout(100)
         previous_sequence = int(query(held[0].request.url)['preview_seq'][0])
         other = live_server['data']['photos'][0]
-        page.evaluate('(id) => { loadPhoto(id); }', other)
+        page.evaluate('(id) => { pageModules.loading.loadPhoto(id); }', other)
         page.wait_for_function('id => editorState.photoId === id && !editorState.loading', arg=other)
         assert cancelled[-1]['session'] == first_session
         assert cancelled[-1]['sequence'] > previous_sequence
@@ -302,35 +337,36 @@ def test_tabs_use_independent_sessions_and_navigation_fences_old_requests(page, 
         current_sequence = int(query(held[-1].request.url)['preview_seq'][0])
         assert current_sequence > cancelled[-1]['sequence']
         # A real request in the other tab still completes on its own session.
-        second.evaluate("setAdjustment('exposure', 0.7)")
-        second.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+        second.evaluate("pageModules.adjustments.setAdjustment('exposure', 0.7)")
+        second.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
         for route in held:
             route.abort()
     finally:
         second.close()
 
 
-@pytest.mark.parametrize('event', ['onload', 'onerror'])
+@pytest.mark.parametrize('event', ['load', 'error'])
 def test_obsolete_preview_callback_cannot_release_new_photo_request(page, live_server, preview_photo, event):
     open_photo(page, live_server, preview_photo)
     held = []
     page.route('**/edit-preview?*preview_session=*', lambda route: held.append(route))
-    page.evaluate("setAdjustment('exposure', 0.5)")
-    page.wait_for_function('editorPreviewQueue.active !== null')
-    page.evaluate('event => { window.obsoletePreviewCallback = editorPreviewQueue.active.image[event]; }', event)
+    page.evaluate(RECORD_IMAGE_LISTENERS)
+    page.evaluate("pageModules.adjustments.setAdjustment('exposure', 0.5)")
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active !== null')
+    page.evaluate('event => { window.obsoletePreviewCallback = imageListeners.get(pageModules.preview.editorPreviewQueue.active.image)[event]; }', event)
     other = live_server['data']['photos'][0]
-    page.evaluate('(id) => { loadPhoto(id); }', other)
-    page.wait_for_function('''id => editorPreviewQueue.active &&
-      editorPreviewQueue.active.url.startsWith('/photos/' + id + '/edit-preview?')''', arg=other)
+    page.evaluate('(id) => { pageModules.loading.loadPhoto(id); }', other)
+    page.wait_for_function('''id => pageModules.preview.editorPreviewQueue.active &&
+      pageModules.preview.editorPreviewQueue.active.url.startsWith('/photos/' + id + '/edit-preview?')''', arg=other)
     # Simulate an old event already queued when navigation cancelled its image.
     assert page.evaluate('''() => {
-      const active = editorPreviewQueue.active;
+      const active = pageModules.preview.editorPreviewQueue.active;
       window.obsoletePreviewCallback();
-      return editorPreviewQueue.active === active;
+      return pageModules.preview.editorPreviewQueue.active === active;
     }''')
     page.wait_for_timeout(100)
     assert len(held) == 2
     fill(held.pop())
-    page.wait_for_function('editorPreviewQueue.active === null')
+    page.wait_for_function('pageModules.preview.editorPreviewQueue.active === null')
     assert page.locator('#editorImg').get_attribute('src').startswith(f'/photos/{other}/edit-preview?')
     fill(held.pop())

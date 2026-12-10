@@ -1,6 +1,18 @@
 import pytest
 from playwright.sync_api import expect
 
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
+
+
 PREVIEW_SVG = (
     "<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='1200' "
     "viewBox='0 0 1600 1200'><rect width='1600' height='1200' fill='green'/></svg>"
@@ -34,7 +46,7 @@ def test_photo_editor_mouse_drag_pans_at_custom_zoom(
 ):
     """A primary drag at any zoom above Fit pans without moving the crop."""
     _open_large_editor_preview(live_server, page)
-    page.evaluate("zoom => setEditorZoom(zoom)", zoom_percent)
+    page.evaluate("zoom => pageModules.zoom.setEditorZoom(zoom)", zoom_percent)
     page.wait_for_function(
         """zoom => {
             const wrap = document.getElementById('editorCanvasWrap');
@@ -88,11 +100,11 @@ def test_photo_editor_actual_size_crop_handle_still_resizes(live_server, page):
     _open_large_editor_preview(live_server, page)
     page.evaluate(
         """() => {
-            setCropField('x', '10');
-            setCropField('y', '10');
-            setCropField('w', '30');
-            setCropField('h', '30');
-            setZoomMode('actual');
+            pageModules.crop.setCropField('x', '10');
+            pageModules.crop.setCropField('y', '10');
+            pageModules.crop.setCropField('w', '30');
+            pageModules.crop.setCropField('h', '30');
+            pageModules.zoom.setZoomMode('actual');
         }"""
     )
     handle = page.locator(".crop-handle.se")
@@ -130,10 +142,10 @@ def test_photo_editor_space_drag_overrides_crop_move(live_server, page):
     _open_large_editor_preview(live_server, page)
     page.evaluate(
         """() => {
-            setCropField('x', '10');
-            setCropField('y', '10');
-            setCropField('w', '60');
-            setCropField('h', '60');
+            pageModules.crop.setCropField('x', '10');
+            pageModules.crop.setCropField('y', '10');
+            pageModules.crop.setCropField('w', '60');
+            pageModules.crop.setCropField('h', '60');
         }"""
     )
     before_crop = page.evaluate("() => JSON.stringify(editorState.recipe.crop)")
