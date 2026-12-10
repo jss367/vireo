@@ -1,6 +1,8 @@
 """Scripted scrolling honors live motion preferences on each affected page."""
 import pytest
 
+from e2e.module_pages import import_page_modules
+
 
 @pytest.mark.parametrize('surface', ['browse', 'import', 'settings', 'pipeline'])
 def test_scripted_scroll_uses_current_motion_preference(live_server, page, surface):
@@ -40,6 +42,9 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
             const back = document.createElement('button'); back.id = 'nwBack'; document.body.append(back);
           }
         }''')
+    elif surface == 'pipeline':
+        # Process is a module page: its error banner is a module export.
+        import_page_modules(page, 'pipeline', ['progress'])
     for preference, behavior in [('no-preference', 'smooth'), ('reduce', 'auto'), ('no-preference', 'smooth')]:
         page.emulate_media(reduced_motion=preference)
         page.evaluate('motionScrollCalls = []')
@@ -61,7 +66,7 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
             assert len(calls) == 1 and calls[0]['id'] == 'cfgRemoteTargetsList'
             assert calls[0]['block'] == 'center'
         else:
-            page.evaluate("_showPipelineError(['Example pipeline failure'])")
+            page.evaluate("pageModules.progress._showPipelineError(['Example pipeline failure'])")
             calls = page.evaluate('motionScrollCalls')
             assert len(calls) == 1 and calls[0]['id'] == 'pipelineErrorBanner'
             assert calls[0]['block'] == 'nearest'

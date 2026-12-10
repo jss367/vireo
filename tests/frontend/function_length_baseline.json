@@ -35,7 +35,7 @@
   "vireo/static/pipeline/completion.js:_onPipelineComplete": 220,
   "vireo/static/pipeline/labels-modal.js:fetchPipelineLabels": 102,
   "vireo/static/pipeline/progress.js:_updatePipelineStageUI": 179,
-  "vireo/static/pipeline/run.js:startPipeline": 195,
+  "vireo/static/pipeline/run.js:startPipeline": 194,
   "vireo/static/review/grid.js:renderPredictionCard": 117,
   "vireo/static/settings/all-settings.js:importSettingsFile": 110,
   "vireo/static/settings/models.js:loadModels": 101,

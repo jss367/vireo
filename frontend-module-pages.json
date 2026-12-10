@@ -170,6 +170,14 @@
       "_vireoShortcuts"
     ]
   },
+  "pipeline": {
+    "route": "/pipeline",
+    "template": "pipeline.html",
+    "pageHooks": [
+      "startPipeline"
+    ],
+    "sharedWrites": []
+  },
   "shortcuts": {
     "route": "/shortcuts",
     "template": "shortcuts.html",

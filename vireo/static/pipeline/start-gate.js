@@ -1,23 +1,28 @@
 // The Start button gate and stage toggles.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { _classifyBlocked, _classifyBlockedMessage, refreshPipelineUI, schedulePlanRefresh } from './plan.js';
+import { markProcessModified, updateDerivedProcessControls } from './processes.js';
+import { hasPipelineSource } from './sources.js';
+import { state } from './state.js';
 
 // Says which photos the run will leave out because their folder is marked
 // missing. The sentence comes from the plan, which counts them the way the job does.
 function updateMissingFolderNote() {
   var note = document.getElementById('pipelineMissingFolderNote');
   if (!note) return;
-  var scope = !_pipelineRunning && !_planRefreshPending && hasPipelineSource() ? _pipelinePlan?.scope : null;
+  var scope = !state.pipelineRunning && !state.planRefreshPending && hasPipelineSource() ? state.pipelinePlan?.scope : null;
   note.textContent = scope?.missing_folder_note || '';
   note.className = 'status-msg ' + (scope?.photo_count ? 'note' : 'error');
   note.hidden = !note.textContent;
 }
 
-function updateStartButton() {
+export function updateStartButton() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
   var timeHint = document.getElementById('pipelineTimeHint');
   if (timeHint) {
-    timeHint.textContent = !_pipelineRunning && !_planRefreshPending && hasPipelineSource()
-      ? (_pipelinePlan?.time_hint || '') : '';
+    timeHint.textContent = !state.pipelineRunning && !state.planRefreshPending && hasPipelineSource()
+      ? (state.pipelinePlan?.time_hint || '') : '';
   }
   updateMissingFolderNote();
   var actionStatus = /** @type {HTMLElement} */ (document.getElementById('pipelineActionStatus'));
@@ -27,19 +32,19 @@ function updateStartButton() {
   // cancel-in-flight flag.
   //
   // Step 5 of the pipeline-concurrency rollout removed the broader
-  // "_pipelineRunning disables Start" guard: a click while *any*
+  // "state.pipelineRunning disables Start" guard: a click while *any*
   // pipeline (this tab's or another's) is running now enqueues a new
   // run instead of being blocked. The label flips between
   // "Start Pipeline" and "Queue Pipeline" based on slot occupancy
   // polled from /api/pipeline/slots (see refreshSlotInfo).
-  if (_pipelineRunning) {
+  if (state.pipelineRunning) {
     if (actionStatus) {
-      actionStatus.textContent = _pipelineCancelling
+      actionStatus.textContent = state.pipelineCancelling
         ? 'Cancelling the running pipeline.'
         : '';
       actionStatus.className = 'status-msg';
     }
-    btn.disabled = !!_pipelineCancelling;
+    btn.disabled = !!state.pipelineCancelling;
     return;
   }
   if (actionStatus) {
@@ -47,10 +52,10 @@ function updateStartButton() {
     actionStatus.className = 'status-msg';
   }
 
-  if (_dashboardActionScopeError) {
+  if (state.dashboardActionScopeError) {
     btn.disabled = true;
     if (actionStatus) {
-      actionStatus.textContent = _dashboardActionScopeError;
+      actionStatus.textContent = state.dashboardActionScopeError;
       actionStatus.className = 'status-msg error';
     }
     return;
@@ -76,7 +81,7 @@ function updateStartButton() {
   //
   // If a plan refresh is queued or in-flight and Classify is enabled, we
   // can't trust the blocked check yet: _stageStateFor falls back to
-  // "will-run" when _pipelinePlan is null, and a stale plan from before the
+  // "will-run" when state.pipelinePlan is null, and a stale plan from before the
   // user's latest model/label change might still say "will-run". Treat
   // "Classify on, plan not current" as not ready and disable Start until
   // the fresh response lands — otherwise a fast click during the debounce
@@ -84,7 +89,7 @@ function updateStartButton() {
   if (!btn.disabled) {
     var classifyEnableCb = /** @type {HTMLInputElement} */ (document.getElementById('enableClassify'));
     var classifyOn = classifyEnableCb && classifyEnableCb.checked;
-    if (classifyOn && (_pipelinePlan === null || _planRefreshPending)) {
+    if (classifyOn && (state.pipelinePlan === null || state.planRefreshPending)) {
       btn.disabled = true;
       if (actionStatus) {
         actionStatus.textContent = 'Checking pipeline plan…';
@@ -113,7 +118,7 @@ function updateStartButton() {
 // Extract depends on Classify, and Eye Keypoints depends on Extract (needs
 // masks). Group is independent because it can regroup from cached features.
 /** @param {string} stage */
-function onStageToggle(stage) {
+export function onStageToggle(stage) {
   var chain = ['classify', 'extract'];
   var idx = chain.indexOf(stage);
 
@@ -150,7 +155,7 @@ function onStageToggle(stage) {
   }
 
   updateDerivedProcessControls();
-  if (!_applyingProcess) markProcessModified();
+  if (!state.applyingProcess) markProcessModified();
   updateStartButton();
   refreshPipelineUI();
   schedulePlanRefresh();

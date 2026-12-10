@@ -4,6 +4,17 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture(autouse=True)
+def process_modules(page):
+    """The Process page is ES modules, so it has no globals to read. After
+    every navigation to it, publish its modules to the test as
+    ``pageModules.<file>`` and its shared state as ``processState`` (see
+    module_pages.py)."""
+    install_page_module_exposure(page, "pipeline", "processState")
+
 
 def test_pipeline_page_loads_with_stages(live_server, page):
     url = live_server["url"]
@@ -30,7 +41,7 @@ def test_pipeline_plan_requires_source_and_clears_counts(live_server, page, sour
     page.on("request", lambda request: requests.append(request.post_data_json)
             if request.url.endswith("/api/pipeline/plan") else None)
     page.goto(f'{live_server["url"]}/pipeline')
-    page.wait_for_function("!window._pageInitPending")
+    page.wait_for_function("!processState.pageInitPending")
     expect(page.locator("#collectionPicker option", has_text="All test photos")).to_have_count(1)
     if source == "collection":
         page.click("[data-testid='source-collection']")
@@ -94,7 +105,7 @@ def test_pipeline_names_a_species_list_it_cannot_read(live_server, page):
 
     page.route("**/api/pipeline/plan", blocked_plan)
     page.goto(f'{live_server["url"]}/pipeline')
-    page.wait_for_function("!window._pageInitPending")
+    page.wait_for_function("!processState.pageInitPending")
     page.locator("#folderScopeList input[type=checkbox]").first.check()
 
     expect(page.locator("#pillClassify")).to_have_text("Can't read labels")
@@ -109,16 +120,16 @@ def test_pipeline_names_a_species_list_it_cannot_read(live_server, page):
 
 def test_pipeline_late_plan_cannot_restore_counts_after_source_cleared(live_server, page):
     page.goto(f'{live_server["url"]}/pipeline')
-    page.wait_for_function("!window._pageInitPending")
+    page.wait_for_function("!processState.pageInitPending")
     folder = page.locator("#folderScopeList input[type=checkbox]").first
     folder.check()
     expect(page.locator("#summaryPreviews")).to_contain_text("preview")
-    page.wait_for_function("!_planRefreshPending")
+    page.wait_for_function("!processState.planRefreshPending")
     # Hold the next plan response while the user switches to an empty source.
     page.evaluate("""() => {
-        const fetch = safeFetch;
-        const oldPlan = _pipelinePlan;
-        safeFetch = function(url, ...args) {
+        const fetch = window.safeFetch;
+        const oldPlan = processState.pipelinePlan;
+        window.safeFetch = function(url, ...args) {
             if (url === '/api/pipeline/plan') {
                 return new Promise(resolve => {
                     window.releasePlan = () => resolve(oldPlan);
@@ -126,7 +137,7 @@ def test_pipeline_late_plan_cannot_restore_counts_after_source_cleared(live_serv
             }
             return fetch(url, ...args);
         };
-        window.heldPlan = refreshPipelinePlan();
+        window.heldPlan = pageModules.plan.refreshPipelinePlan();
     }""")
     page.click("[data-testid='source-collection']")
     page.evaluate("async () => { releasePlan(); await heldPlan; }")
@@ -135,7 +146,7 @@ def test_pipeline_late_plan_cannot_restore_counts_after_source_cleared(live_serv
     )
     expect(page.locator("#summaryPreviews")).to_be_empty()
     expect(page.locator("#btnStartPipeline")).to_be_disabled()
-    assert page.evaluate("_pipelinePlan === null && !_planRefreshPending")
+    assert page.evaluate("processState.pipelinePlan === null && !processState.planRefreshPending")
 
 
 def test_pipeline_has_no_destination_card(live_server, page):
@@ -232,11 +243,11 @@ def test_pipeline_folder_selection_posts_folder_ids(live_server, page):
 
     page.goto(f"{url}/pipeline")
     page.click("[data-testid='source-collection']")
-    assert page.evaluate("_sourceMode") == "collection"
+    assert page.evaluate("processState.sourceMode") == "collection"
 
     # Return to folders scope, then check a workspace folder.
     page.click("[data-testid='source-folders-option']")
-    assert page.evaluate("_sourceMode") == "folders"
+    assert page.evaluate("processState.sourceMode") == "folders"
     folder_cb = page.locator("#folderScopeList input[type='checkbox']").first
     expect(folder_cb).to_be_visible()
     folder_cb.check()
@@ -418,7 +429,7 @@ def test_pipeline_delete_dialog_keeps_original_process_target(live_server, page)
         """(processId) => {
           const select = document.getElementById('strategySelect');
           select.value = String(processId);
-          onProcessSelect();
+          pageModules.processes.onProcessSelect();
         }""",
         other_id,
     )
@@ -517,7 +528,7 @@ def test_pipeline_concurrent_running_stages_keep_running_pill(live_server, page)
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     page.evaluate("""
-        _updatePipelineStageUI({stages: {
+        pageModules.progress._updatePipelineStageUI({stages: {
             scan: {status: 'running'},
             thumbnails: {status: 'running'},
         }});
@@ -525,7 +536,7 @@ def test_pipeline_concurrent_running_stages_keep_running_pill(live_server, page)
     expect(page.locator("#pillScan")).to_contain_text("Running")
     expect(page.locator("#pillPreviews")).to_contain_text("Running")
     # Triggering a recompute must NOT flip still-running stages back.
-    page.evaluate("refreshPipelineUI();")
+    page.evaluate("pageModules.plan.refreshPipelineUI();")
     expect(page.locator("#pillScan")).to_contain_text("Running")
     expect(page.locator("#pillPreviews")).to_contain_text("Running")
 
@@ -542,7 +553,7 @@ def test_pipeline_skipped_user_disabled_stage_keeps_will_skip_pill(live_server, 
     # Simulate the backend `skipped` status the orchestrator emits for a
     # user-disabled stage (params.skip_extract_masks branch in pipeline_job).
     page.evaluate("""
-        _updatePipelineStageUI({stages: {extract_masks: {status: 'skipped'}}});
+        pageModules.progress._updatePipelineStageUI({stages: {extract_masks: {status: 'skipped'}}});
     """)
     expect(page.locator("#pillExtract")).to_contain_text("Will skip")
     expect(page.locator("#pillExtract")).not_to_contain_text("Already done")
@@ -558,7 +569,7 @@ def test_pipeline_skipped_auto_stage_shows_already_done(live_server, page):
     # Extract is enabled by default.
     expect(page.locator("#pillExtract")).to_contain_text("Will run")
     page.evaluate("""
-        _updatePipelineStageUI({stages: {extract_masks: {status: 'skipped'}}});
+        pageModules.progress._updatePipelineStageUI({stages: {extract_masks: {status: 'skipped'}}});
     """)
     expect(page.locator("#pillExtract")).to_contain_text("Already done")
 
@@ -575,16 +586,16 @@ def test_pipeline_failed_status_clears_running_pill(live_server, page):
     page.goto(f"{url}/pipeline")
     # Stage enters running state.
     page.evaluate("""
-        _updatePipelineStageUI({stages: {classify: {status: 'running'}}});
+        pageModules.progress._updatePipelineStageUI({stages: {classify: {status: 'running'}}});
     """)
     expect(page.locator("#pillClassify")).to_contain_text("Running")
     # Stage fails mid-run.
     page.evaluate("""
-        _updatePipelineStageUI({stages: {classify: {status: 'failed'}}});
+        pageModules.progress._updatePipelineStageUI({stages: {classify: {status: 'failed'}}});
     """)
     expect(page.locator("#pillClassify")).to_contain_text("Failed")
     # A subsequent recompute must NOT flip back to Running.
-    page.evaluate("refreshPipelineUI();")
+    page.evaluate("pageModules.plan.refreshPipelineUI();")
     expect(page.locator("#pillClassify")).to_contain_text("Failed")
     expect(page.locator("#pillClassify")).not_to_contain_text("Running")
 
@@ -605,12 +616,12 @@ def test_pipeline_eye_keypoints_pill_will_skip_by_default(live_server, page):
     # pill could read "Will skip" from the fallback (checkbox unchecked)
     # even if the server-side plan has flipped Eye Keypoints back to
     # opt-in-by-default — the very regression this test guards.
-    page.wait_for_function("() => window._pageInitPending === false")
+    page.wait_for_function("() => processState.pageInitPending === false")
     page.wait_for_function(
-        "() => window._pipelinePlan && window._pipelinePlan.stages "
-        "&& window._pipelinePlan.stages.EyeKeypoints "
-        "&& window._pipelinePlan.stages.EyeKeypoints.state === 'will-skip' "
-        "&& !window._planRefreshPending"
+        "() => processState.pipelinePlan && processState.pipelinePlan.stages "
+        "&& processState.pipelinePlan.stages.EyeKeypoints "
+        "&& processState.pipelinePlan.stages.EyeKeypoints.state === 'will-skip' "
+        "&& !processState.planRefreshPending"
     )
     expect(page.locator("#enableEyeKeypoints")).not_to_be_checked()
     expect(page.locator("#pillEyeKeypoints")).to_contain_text("Will skip")
@@ -628,7 +639,7 @@ def test_pipeline_eye_keypoints_toggle_off_marks_will_skip(live_server, page):
     # assigns enableEyeKeypoints.checked from cfg.eye_detect_enabled; if it
     # ran after page.check() below, it would silently overwrite the opt-in
     # and the later "will-run" wait would time out.
-    page.wait_for_function("() => window._pageInitPending === false")
+    page.wait_for_function("() => processState.pageInitPending === false")
     page.click("#card-eyekeypoints .stage-header")
     page.check("#enableEyeKeypoints")
     # Wait for the debounced plan refresh to confirm 'will-run'. Reading
@@ -636,18 +647,18 @@ def test_pipeline_eye_keypoints_toggle_off_marks_will_skip(live_server, page):
     # _stageStateFor, so a broken eye_detect_override wiring (plan comes
     # back "will-skip" after opt-in) would be masked here.
     page.wait_for_function(
-        "() => window._pipelinePlan && window._pipelinePlan.stages "
-        "&& window._pipelinePlan.stages.EyeKeypoints "
-        "&& window._pipelinePlan.stages.EyeKeypoints.state === 'will-run' "
-        "&& !window._planRefreshPending"
+        "() => processState.pipelinePlan && processState.pipelinePlan.stages "
+        "&& processState.pipelinePlan.stages.EyeKeypoints "
+        "&& processState.pipelinePlan.stages.EyeKeypoints.state === 'will-run' "
+        "&& !processState.planRefreshPending"
     )
     expect(page.locator("#pillEyeKeypoints")).to_contain_text("Will run")
     page.uncheck("#enableEyeKeypoints")
     page.wait_for_function(
-        "() => window._pipelinePlan && window._pipelinePlan.stages "
-        "&& window._pipelinePlan.stages.EyeKeypoints "
-        "&& window._pipelinePlan.stages.EyeKeypoints.state === 'will-skip' "
-        "&& !window._planRefreshPending"
+        "() => processState.pipelinePlan && processState.pipelinePlan.stages "
+        "&& processState.pipelinePlan.stages.EyeKeypoints "
+        "&& processState.pipelinePlan.stages.EyeKeypoints.state === 'will-skip' "
+        "&& !processState.planRefreshPending"
     )
     expect(page.locator("#pillEyeKeypoints")).to_contain_text("Will skip")
     # Group does not depend on eye keypoints — it must still be runnable.
@@ -684,11 +695,11 @@ def test_pipeline_previews_pill_shows_pending_count(live_server, page):
     expect(page.locator("#pillPreviews")).to_contain_text("Will run")
     # Verify the counts are scoped to the selected folder.
     page.wait_for_function(
-        "() => window._pipelinePlan && window._pipelinePlan.stages "
-        "&& window._pipelinePlan.stages.Previews"
+        "() => processState.pipelinePlan && processState.pipelinePlan.stages "
+        "&& processState.pipelinePlan.stages.Previews"
     )
     plan = page.evaluate(
-        "() => window._pipelinePlan ? window._pipelinePlan.stages.Previews : null"
+        "() => processState.pipelinePlan ? processState.pipelinePlan.stages.Previews : null"
     )
     assert plan is not None, "Previews plan entry missing from response"
     assert plan["detail"]["eligible"] == 3, f"Expected selected folder's 3 photos, got: {plan!r}"
@@ -724,17 +735,17 @@ def test_pipeline_shared_card_not_done_until_all_substages_complete(live_server,
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     page.evaluate("""
-        _updatePipelineStageUI({stages: {model_loader: {status: 'running'}}});
+        pageModules.progress._updatePipelineStageUI({stages: {model_loader: {status: 'running'}}});
     """)
     expect(page.locator("#pillClassify")).to_contain_text("Running")
     # Only model_loader has terminated; classify still has work pending.
     page.evaluate("""
-        _updatePipelineStageUI({stages: {model_loader: {status: 'completed'}}});
+        pageModules.progress._updatePipelineStageUI({stages: {model_loader: {status: 'completed'}}});
     """)
     expect(page.locator("#pillClassify")).not_to_contain_text("Done")
     # Both substages terminal → Done.
     page.evaluate("""
-        _updatePipelineStageUI({stages: {
+        pageModules.progress._updatePipelineStageUI({stages: {
             model_loader: {status: 'completed'},
             classify: {status: 'completed'},
         }});
@@ -755,7 +766,7 @@ def test_pipeline_extract_card_reports_unreadable_photos(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     page.evaluate("""
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'failed',
           result: {
             stages: {extract_masks: {
@@ -790,7 +801,7 @@ def test_pipeline_extract_card_does_not_claim_no_masks_were_needed(
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     page.evaluate("""
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'failed',
           result: {
             stages: {extract_masks: {
@@ -822,7 +833,7 @@ def test_pipeline_extract_card_not_green_for_zero_mask_reasons(
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     page.evaluate("""
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'failed',
           result: {
             stages: {extract_masks: {
@@ -854,7 +865,7 @@ def test_pipeline_card_shows_actionable_error_not_the_last_one(
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     page.evaluate("""
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'failed',
           result: {
             stages: {extract_masks: {
@@ -884,7 +895,7 @@ def test_pipeline_notes_render_as_skipped_not_failed(live_server, page):
         var note = '[extract_masks] 3 photo(s) have detections but every ' +
           'detection is below the current detector_confidence threshold (0.2).';
         var ekp = '[eye_keypoints] Failed to download superanimal-bird weights';
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'completed',
           result: {
             ok: true,
@@ -919,7 +930,7 @@ def test_pipeline_notes_render_as_skipped_not_failed(live_server, page):
     expect(page.locator("#pipelineNoteReviewLink")).to_be_visible()
 
     page.evaluate("""
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'failed',
           result: {
             ok: false,
@@ -946,7 +957,7 @@ def test_pipeline_taxonomy_note_does_not_mark_a_stage_skipped(live_server, page)
         var note = '[taxonomy] This run had no taxonomy: downloading it ' +
           'failed (Network is unreachable). Download it in Settings › ' +
           'Taxonomy before the next run.';
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'completed',
           result: {
             ok: true,
@@ -974,7 +985,7 @@ def test_pipeline_taxonomy_note_does_not_mark_a_stage_skipped(live_server, page)
     page.evaluate("""
         var tax = '[taxonomy] This run had no taxonomy.';
         var skip = '[eye_keypoints] Failed to download superanimal-bird weights';
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'completed',
           result: {ok: true, stages: {}, errors: [tax, skip], notes: [tax, skip]},
         });
@@ -1002,7 +1013,7 @@ def test_pipeline_collection_failure_fails_scan_card_on_terminal_path(
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     page.evaluate("""
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'failed',
           result: {
             stages: {
@@ -1034,7 +1045,7 @@ def test_extract_masks_clean_rejects_unreadable_and_failed_results(
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     clean = lambda ext: page.evaluate(  # noqa: E731
-        "ext => _extractMasksClean(ext)", ext
+        "ext => pageModules.completion._extractMasksClean(ext)", ext
     )
     assert clean({"masked": 3, "skipped": 1, "unreadable": 0, "failed": 0,
                   "total": 4}) is True
@@ -1059,7 +1070,7 @@ def test_extract_step_outcome_surfaces_backend_error_on_failed_job(
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     outcome = page.evaluate(
-        "a => _extractStepOutcome(a[0], a[1])",
+        "a => pageModules.completion._extractStepOutcome(a[0], a[1])",
         ["failed", {
             "masked": 3, "skipped": 0, "unreadable": 2, "failed": 0,
             "total": 5,
@@ -1083,7 +1094,7 @@ def test_extract_step_outcome_clean_run_still_reads_done(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     outcome = page.evaluate(
-        "a => _extractStepOutcome(a[0], a[1])",
+        "a => pageModules.completion._extractStepOutcome(a[0], a[1])",
         ["completed", {"masked": 5, "skipped": 0, "unreadable": 0,
                        "failed": 0, "total": 5}],
     )
@@ -1103,7 +1114,7 @@ def test_extract_step_outcome_surfaces_top_level_error_on_raised_worker(
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     outcome = page.evaluate(
-        "a => _extractStepOutcome(a[0], a[1], a[2])",
+        "a => pageModules.completion._extractStepOutcome(a[0], a[1], a[2])",
         ["failed", None, ["SAM2 checkpoint corrupt: unexpected EOF"]],
     )
     assert outcome["clean"] is False
@@ -1121,7 +1132,7 @@ def test_extract_step_outcome_labels_bare_cancellation(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     outcome = page.evaluate(
-        "a => _extractStepOutcome(a[0], a[1], a[2])",
+        "a => pageModules.completion._extractStepOutcome(a[0], a[1], a[2])",
         ["cancelled", None, []],
     )
     assert outcome["clean"] is False
@@ -1141,7 +1152,7 @@ def test_extract_step_outcome_prefers_nested_over_top_level_errors(
     url = live_server["url"]
     page.goto(f"{url}/pipeline")
     outcome = page.evaluate(
-        "a => _extractStepOutcome(a[0], a[1], a[2])",
+        "a => pageModules.completion._extractStepOutcome(a[0], a[1], a[2])",
         ["failed", {
             "masked": 1, "skipped": 0, "unreadable": 2, "failed": 0,
             "total": 3,
@@ -1162,7 +1173,7 @@ def test_pipeline_common_names_note_is_not_a_skip(live_server, page):
         var note = '[common_names] iNat21 is missing its common-name file ' +
           '(label_descriptions.json), so this run named species from the ' +
           'taxonomy alone.';
-        _onPipelineComplete({
+        pageModules.completion._onPipelineComplete({
           status: 'completed',
           result: {ok: true, stages: {classify: {classified: 3, total: 3}},
                    errors: [note], notes: [note]},
@@ -1191,7 +1202,7 @@ def test_return_to_process_shows_launched_job_and_stage(live_server, page):
         "job": {"id": job_id, "status": "running", "phase": "Extract features"},
     }))
     page.goto(f"{url}/pipeline")
-    page.wait_for_function("!window._pageInitPending")
+    page.wait_for_function("!processState.pageInitPending")
     page.locator("#folderScopeList input[type=checkbox]").first.check()
     expect(page.locator("#pipelineTimeHint")).not_to_be_empty()
     page.locator("#btnStartPipeline").click()
@@ -1203,8 +1214,94 @@ def test_return_to_process_shows_launched_job_and_stage(live_server, page):
     expect(link).to_have_attribute("href", f"/jobs?job={job_id}")
     assert page.request.post(f"{url}/api/workspaces/{other}/activate").ok
     page.reload()
-    page.wait_for_function("!window._pageInitPending")
+    page.wait_for_function("!processState.pageInitPending")
     expect(link).to_be_hidden()
     assert page.request.post(f"{url}/api/workspaces/{workspace}/activate").ok
     page.reload()
     expect(link).to_have_text("View your last Process run · Extract features")
+
+
+def test_pipeline_controls_are_bound_without_inline_handlers(live_server, page):
+    """The template names its handlers in data-process-on and the readiness
+    panel's Install button carries a data attribute: a stage checkbox in a card
+    header must not toggle the card, a banner's × hides that banner, a modal
+    closes from its backdrop and its Cancel but not from inside the dialog,
+    and the delegated Install click reaches the server."""
+    page.route("**/api/classify/readiness*", lambda route: route.fulfill(json={
+        "model_ready": True, "model_name": "Test model", "model_size_mb": 0,
+        "use_tol": True, "labels_name": "", "labels_count": 0,
+        "exiftool": {"installed": False, "brew_available": True},
+    }))
+    page.route("**/api/system/install-exiftool", lambda route: route.fulfill(json={"success": True}))
+    page.goto(f'{live_server["url"]}/pipeline')
+    page.wait_for_function("!processState.pageInitPending")
+
+    card = page.locator("#card-classify")
+    expanded = re.compile(r"\bexpanded\b")
+    expect(card).not_to_have_class(expanded)
+    page.locator("#enableClassify").click()
+    expect(page.locator("#enableClassify")).not_to_be_checked()
+    expect(page.locator("#enableMisses")).to_be_disabled()
+    expect(card).not_to_have_class(expanded)
+    card.locator(".stage-name").click()
+    expect(card).to_have_class(expanded)
+
+    install = page.locator("#readinessPanel button[data-process-install-exiftool]")
+    with page.expect_request(
+        lambda request: request.url.endswith("/api/system/install-exiftool") and request.method == "POST"
+    ):
+        install.click()
+
+    page.evaluate("pageModules.progress._showPipelineError(['Synthetic failure'])")
+    banner = page.get_by_test_id("pipeline-error-banner")
+    expect(banner).to_be_visible()
+    banner.locator("button").click()
+    expect(banner).to_be_hidden()
+
+    modal = page.locator("#pipelineLabelsModal")
+    opened = re.compile(r"\bopen\b")
+    page.get_by_role("button", name="Get more").click()
+    expect(modal).to_have_class(opened)
+    page.locator("#pipelineLabelsModalTitle").click()
+    expect(modal).to_have_class(opened)
+    modal.click(position={"x": 5, "y": 5})
+    expect(modal).not_to_have_class(opened)
+    page.get_by_role("button", name="Get more").click()
+    expect(modal).to_have_class(opened)
+    modal.get_by_role("button", name="Cancel").click()
+    expect(modal).not_to_have_class(opened)
+
+
+def test_pipeline_start_button_stops_the_run_it_started(live_server, page):
+    """One button starts a run and, while that run is live in this tab, stops
+    it: the second click must cancel the job, not post another run."""
+    job_id = "pipeline-test-stop"
+    starts = []
+    cancels = []
+
+    def start(route):
+        starts.append(route.request.post_data_json)
+        route.fulfill(json={"job_id": job_id, "workspace_id": live_server["db"].active_workspace_id})
+
+    def cancel(route):
+        cancels.append(route.request.method)
+        route.fulfill(json={"ok": True})
+
+    page.route("**/api/jobs/pipeline", start)
+    # Left unanswered, so the run stays live until the page closes.
+    page.route(f"**/api/jobs/{job_id}/stream", lambda route: None)
+    page.route(f"**/api/jobs/{job_id}/cancel", cancel)
+    page.goto(f'{live_server["url"]}/pipeline')
+    page.wait_for_function("!processState.pageInitPending")
+    page.locator("#folderScopeList input[type=checkbox]").first.check()
+    button = page.locator("#btnStartPipeline")
+    expect(page.locator("#pipelineTimeHint")).not_to_be_empty()
+    expect(button).to_be_enabled()
+
+    button.click()
+    expect(button).to_have_text("Stop Pipeline")
+    button.click()
+    expect(button).to_have_text("Stopping...")
+    expect(page.locator("#pipelineActionStatus")).to_contain_text("Cancellation requested")
+    assert cancels == ["POST"]
+    assert len(starts) == 1

@@ -1,10 +1,14 @@
 // Stage-to-card maps and live stage progress, ETA, notes, and errors.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { _isUserDisabledStage, _setPill } from './plan.js';
+import { preferredScrollBehavior } from './shared.js';
+import { state } from './state.js';
 
 // Map pipeline stage names to UI card element suffixes. Stages with no
 // card here (e.g. the import job's storage/archive stages) are ignored by
 // _updatePipelineStageUI.
-/** @type {Record<string,string>} */ var _stageToCard = {
+/** @type {Record<string,string>} */ export var _stageToCard = {
   ingest: 'Source',
   scan: 'Scan',
   thumbnails: 'Previews',
@@ -20,7 +24,7 @@
 // their card failed but are left out of _cardToStages, so a normal run
 // (where the key is absent) doesn't wait on them to finish the card.
 // ``collection`` builds the run's collection right after the scan.
-/** @type {Record<string,string>} */ var _failureOnlyStageToCard = {
+/** @type {Record<string,string>} */ export var _failureOnlyStageToCard = {
   collection: 'Scan',
 };
 
@@ -69,7 +73,7 @@ function _formatETA(seconds) {
 // still in use (`ingestInfo.copied` is absent entirely in scan-in-place mode,
 // where there was never a copy and the card stays needed for the whole run).
 /** @param {PipelineStageResult | undefined} ingestInfo */
-function _showSourceEjectSafe(ingestInfo) {
+export function _showSourceEjectSafe(ingestInfo) {
   if (!ingestInfo || typeof ingestInfo.copied !== 'number') return;
   var statusSourceEl = /** @type {HTMLElement} */ (document.getElementById('statusSource'));
   if (!statusSourceEl) return;
@@ -82,7 +86,7 @@ function _showSourceEjectSafe(ingestInfo) {
 }
 
 /** @param {PipelineProgress} p */
-function _updatePipelineStageUI(p) {
+export function _updatePipelineStageUI(p) {
   var stages = p.stages || {};
 
   // Aggregate backend substages per card. Multiple backend stages share a
@@ -127,7 +131,7 @@ function _updatePipelineStageUI(p) {
 
     if (a.running) {
       numEl.className = 'stage-num running';
-      _runningStages[cardSuffix2] = true;
+      state.runningStages[cardSuffix2] = true;
       _setPill(cardSuffix2, 'running');
       // Override pill with the live X/Y count for the card's running
       // substage. The event top-level p.current/p.total is the WEIGHTED
@@ -155,19 +159,19 @@ function _updatePipelineStageUI(p) {
       var card = document.getElementById('card-' + cardSuffix2.toLowerCase());
       if (card) card.classList.add('expanded');
     } else if (a.failed) {
-      // Must clear the running flag — _stageStateFor checks _runningStages
-      // before _stageOutcomes, so a leftover running entry would mask the
+      // Must clear the running flag — _stageStateFor checks state.runningStages
+      // before state.stageOutcomes, so a leftover running entry would mask the
       // failure and leave the pill stuck on "Running…".
       numEl.className = 'stage-num';
-      delete _runningStages[cardSuffix2];
-      _stageOutcomes[cardSuffix2] = 'failed';
+      delete state.runningStages[cardSuffix2];
+      state.stageOutcomes[cardSuffix2] = 'failed';
       _setPill(cardSuffix2, 'failed');
     } else if (a.completed + a.skipped >= expected && a.completed + a.skipped > 0) {
       // All expected substages reached a non-running terminal state.
       numEl.className = 'stage-num complete';
-      delete _runningStages[cardSuffix2];
+      delete state.runningStages[cardSuffix2];
       if (a.completed > 0) {
-        _stageOutcomes[cardSuffix2] = a.warning ? 'warning' : 'done';
+        state.stageOutcomes[cardSuffix2] = a.warning ? 'warning' : 'done';
         _setPill(cardSuffix2, a.warning ? 'warning' : 'done');
         if (cardSuffix2 === 'Source') _showSourceEjectSafe(stages['ingest']);
       } else {
@@ -175,7 +179,7 @@ function _updatePipelineStageUI(p) {
         // user-disabled stages and auto-skip; pick the right label so a
         // user-disabled stage doesn't get mislabeled "Already done".
         var skipState = _isUserDisabledStage(cardSuffix2) ? 'will-skip' : 'done-prior';
-        _stageOutcomes[cardSuffix2] = skipState;
+        state.stageOutcomes[cardSuffix2] = skipState;
         _setPill(cardSuffix2, skipState);
       }
     }
@@ -265,7 +269,7 @@ function _updatePipelineStageUI(p) {
 // Strip the internal "[stage] Fatal:" prefix so the banner reads as a plain,
 // actionable sentence (the stage is already conveyed by the failed card pill).
 /** @param {string | undefined} msg */
-function _humanizePipelineError(msg) {
+export function _humanizePipelineError(msg) {
   return String(msg).replace(/^\[\w+\]\s*/, '').replace(/^Fatal:\s*/i, '');
 }
 
@@ -290,7 +294,7 @@ function _pipelineNotesTitle(notes) {
 // failed, but the user should know why a stage did nothing (e.g. every
 // detection below detector_confidence) or ran without the taxonomy.
 /** @param {string[]} notes raw ``[stage] message`` notes @param {boolean} offerReview */
-function _showPipelineNotes(notes, offerReview) {
+export function _showPipelineNotes(notes, offerReview) {
   var banner = /** @type {HTMLElement} */ (document.getElementById('pipelineNoteBanner'));
   var text = /** @type {HTMLElement} */ (document.getElementById('pipelineNoteText'));
   if (!banner || !text) return;
@@ -304,7 +308,7 @@ function _showPipelineNotes(notes, offerReview) {
 
 // Show a prominent, dismissible error banner with the full failure message(s).
 /** @param {string[]} messages */
-function _showPipelineError(messages) {
+export function _showPipelineError(messages) {
   var banner = /** @type {HTMLElement} */ (document.getElementById('pipelineErrorBanner'));
   var text = /** @type {HTMLElement} */ (document.getElementById('pipelineErrorText'));
   if (!banner || !text) return;

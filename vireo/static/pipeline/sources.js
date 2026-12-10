@@ -1,8 +1,14 @@
 // Source mode, collection picker, folder scope list, and the source summary.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { schedulePlanRefresh } from './plan.js';
+import { fetchFolderPreview } from './preview.js';
+import { escapeHtml, safeFetch, showToast } from './shared.js';
+import { updateStartButton } from './start-gate.js';
+import { state } from './state.js';
 
 // -- Collection picker --
-async function loadCollections() {
+export async function loadCollections() {
   var sel = /** @type {HTMLSelectElement} */ (document.getElementById('collectionPicker'));
   try {
     var collections = await safeFetch('/api/collections', {}, { toast: false });
@@ -33,29 +39,26 @@ async function loadCollections() {
     // Don't fail silently: an empty picker looks like "no collections"
     // even when the endpoint is 500ing. Surface it so the cause is visible.
     console.error('Failed to load collections:', e);
-    if (typeof showToast === 'function') {
-      showToast('Could not load collections — see console for details', 'error');
-    }
+    showToast('Could not load collections — see console for details', 'error');
   }
 }
 
 // -- Card 1: Source --
-/** @type {string[]} */ var _prefillFolderPaths = [];
 
-function selectedFolderIds() {
+export function selectedFolderIds() {
   /** @type {number[]} */ var ids = [];
   /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('#folderScopeList input[type=checkbox]:checked'))
     .forEach(function(cb) { ids.push(parseInt(cb.value, 10)); });
   return ids;
 }
 
-function hasPipelineSource() {
-  if (_sourceMode === 'folders') return selectedFolderIds().length > 0;
+export function hasPipelineSource() {
+  if (state.sourceMode === 'folders') return selectedFolderIds().length > 0;
   var picker = /** @type {HTMLSelectElement} */ (document.getElementById('collectionPicker'));
-  return _sourceMode === 'collection' && !!(picker && picker.value);
+  return state.sourceMode === 'collection' && !!(picker && picker.value);
 }
 
-async function loadFolderScopeList() {
+export async function loadFolderScopeList() {
   var list = /** @type {HTMLElement} */ (document.getElementById('folderScopeList'));
   if (!list) return;
   try {
@@ -73,11 +76,11 @@ async function loadFolderScopeList() {
     // path it lives under, so /pipeline?folder=/root/2026/07 checks the
     // /root row instead of orphaning the deep link.
     var prefillRootIds = new Set();
-    if (_prefillFolderPaths.length) {
+    if (state.prefillFolderPaths.length) {
       var topLevel = folders.filter(function(f) {
         return !(f.parent_id && byId[f.parent_id]);
       });
-      _prefillFolderPaths.forEach(function(prefillPath) {
+      state.prefillFolderPaths.forEach(function(prefillPath) {
         topLevel.forEach(function(f) {
           if (prefillPath === f.path
               || prefillPath.indexOf(f.path + '/') === 0) {
@@ -105,17 +108,17 @@ async function loadFolderScopeList() {
       cb.dataset.path = f.path;
       cb.style.accentColor = 'var(--accent)';
       cb.checked = prefillRootIds.has(f.id);
-      cb.onchange = function() {
+      cb.addEventListener('change', function() {
         // Checking a workspace-folder box is a switch to workspace-folder
         // scope: if we're still in collection or new-images mode,
         // updateStartButton() and startPipeline() would keep gating on the
         // previous scope and POST it instead of the folder_ids the user
         // just picked.
-        if (cb.checked && _sourceMode !== 'folders') selectSourceMode('folders');
+        if (cb.checked && state.sourceMode !== 'folders') selectSourceMode('folders');
         updateSourceSummary();
         updateStartButton();
         schedulePlanRefresh();
-      };
+      });
       var span = document.createElement('span');
       var count = f.workspace_photo_count != null
         ? f.workspace_photo_count : f.photo_count;
@@ -124,7 +127,7 @@ async function loadFolderScopeList() {
       label.appendChild(span);
       list.appendChild(label);
     });
-    if (_prefillFolderPaths.length) {
+    if (state.prefillFolderPaths.length) {
       updateSourceSummary();
       updateStartButton();
       // A deep link maps to at least one workspace root only when the
@@ -138,20 +141,18 @@ async function loadFolderScopeList() {
   }
 }
 
-function updateSourceSummary() {
+export function updateSourceSummary() {
   var el = /** @type {HTMLElement} */ (document.getElementById('txtSource'));
   if (!el) return;
-  if (_sourceMode === 'folders') {
+  if (state.sourceMode === 'folders') {
     var n = selectedFolderIds().length;
     el.textContent = n ? (n + ' folder(s) selected') : '';
   }
 }
 
-var _sourceMode = 'folders'; // 'folders' or 'collection'
-
 /** @param {string} mode */
-function selectSourceMode(mode) {
-  _sourceMode = mode;
+export function selectSourceMode(mode) {
+  state.sourceMode = mode;
   var isFolders = (mode === 'folders');
   /** @type {HTMLInputElement} */ (document.getElementById('radioFolders')).checked = isFolders;
   /** @type {HTMLInputElement} */ (document.getElementById('radioCollection')).checked = (mode === 'collection');
@@ -170,7 +171,7 @@ function selectSourceMode(mode) {
   schedulePlanRefresh();
 }
 
-function onCollectionChange() {
+export function onCollectionChange() {
   var collId = /** @type {HTMLSelectElement} */ (document.getElementById('collectionPicker')).value;
   var countEl = /** @type {HTMLElement} */ (document.getElementById('collectionPhotoCount'));
   if (!collId) {
