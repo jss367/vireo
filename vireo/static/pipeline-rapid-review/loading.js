@@ -1,9 +1,24 @@
 // Loading: the undo/redo history hooks, the results fetch, the empty queue,
 // and opening a burst with its seeded /group/state flags and keywords.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-// Undo/redo lives in the shared navbar. Boot registers these page hooks
-// (vireo-page-hooks.js) where the inline script assigned them.
+import { renderApplyState } from './apply-diff.js';
+import { undoLast } from './decisions.js';
+import { rebuildFilteredSessions } from './queue-filters.js';
+import {
+  findInitialSession, findSessionIndexByKey, findSessionIndexByKeyIn, hasStagedChanges,
+  isQueuePromptOpen, renderQueueControls, requestedSessionKey,
+} from './queue.js';
+import { renderAll, renderBurstList } from './render.js';
+import { buildSessions } from './sessions.js';
+import { registerPageHooks, safeFetch, showToast } from './shared.js';
+import { rapidKeywordStateFor } from './species-keywords.js';
+import { joinSpecies, parseSpeciesList } from './species-list.js';
+import { QUEUE_FILTERS, rapid } from './state.js';
+import { resetRapidZoom } from './zoom.js';
+
+// Undo/redo lives in the shared navbar, which asks for these page hooks
+// (vireo-page-hooks.js) before and after it changes the catalog history.
 function rapidBeforeHistoryChange() {
   if (rapid.loadError) {
     showToast('Rapid Review could not load. Use Retry before undoing or redoing saved edits.', 'error');
@@ -20,7 +35,7 @@ function rapidBeforeHistoryChange() {
   return true;
 }
 
-async function refreshRapidReviewFromServer() {
+export async function refreshRapidReviewFromServer() {
   rapid.loadError = false;
   rapid.historyRefreshFailed = false;
   var previous = rapid.sessions[rapid.sessionIndex];
@@ -57,16 +72,16 @@ async function refreshRapidReviewFromServer() {
   }
 }
 
-function registerRapidHistoryHooks() {
-  Vireo.registerPageHooks({
-    localHistoryStatus(operation) {
+export function registerRapidHistoryHooks() {
+  registerPageHooks({
+    localHistoryStatus: function(operation) {
       if (!rapid.history.length) return null;
       return {
         available: operation === 'undo' && rapid.seeded && !rapid.applying && !isQueuePromptOpen(),
         description: 'Staged photo decision',
       };
     },
-    changeLocalHistory(operation) {
+    changeLocalHistory: function(operation) {
       if (operation !== 'undo' || !rapid.history.length) return null;
       if (rapid.applying || !rapid.seeded || isQueuePromptOpen()) return false;
       undoLast();
@@ -78,7 +93,7 @@ function registerRapidHistoryHooks() {
 }
 
 /** @returns {Promise<void>} */
-async function retryRapidReview() {
+export async function retryRapidReview() {
   if (rapid.applying) return;
   try {
     if (rapid.historyRefreshFailed) await refreshRapidReviewFromServer();
@@ -88,7 +103,7 @@ async function retryRapidReview() {
   }
 }
 
-async function initRapidReview() {
+export async function initRapidReview() {
   try {
     rapid.results = await safeFetch('/api/pipeline/results', {}, { toast: false });
   } catch (e) {
@@ -117,7 +132,7 @@ async function initRapidReview() {
   }
 }
 
-function showEmptyQueue() {
+export function showEmptyQueue() {
   rapid.sessionIndex = -1;
   rapid.items = [];
   rapid.picks = new Set();
@@ -165,7 +180,7 @@ function showEmptyQueue() {
 }
 
 /** @param {number} index @returns {Promise<void>} */
-async function openSession(index) {
+export async function openSession(index) {
   if (rapid.historyRefreshFailed) return retryRapidReview();
   if (index < 0 || index >= rapid.sessions.length) return;
   rapid.sessionIndex = index;

@@ -1,6 +1,12 @@
 // The queue filters (needs species, needs culling, unreviewed, review
 // picks), the sidebar reason chips, and rebuilding the filtered sessions.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import {
+  photoFlag, photoHasSpecies, photoSpeciesList, queueIncludedPhotos, sessionPhotos,
+} from './sessions.js';
+import { speciesKey } from './species-list.js';
+import { rapid } from './state.js';
 
 /** @param {RapidSession} session */
 function hasMixedSpecies(session) {
@@ -83,7 +89,7 @@ function sessionMatchesQueue(session) {
 }
 
 /** @param {RapidSession} session */
-function sessionReasonChips(session) {
+export function sessionReasonChips(session) {
   var chips = [];
   if (needsSpecies(session)) chips.push('No species');
   if (hasMixedSpecies(session)) chips.push('Mixed species');
@@ -95,6 +101,6 @@ function sessionReasonChips(session) {
   return chips;
 }
 
-function rebuildFilteredSessions() {
+export function rebuildFilteredSessions() {
   rapid.sessions = rapid.allSessions.filter(sessionMatchesQueue);
 }

@@ -1,10 +1,18 @@
 // Queue navigation: finding sessions by key or raw index, the ?enc=&burst=
 // deep link, staged-change detection, the queue controls, the staged
 // decisions prompt, and changing the queue.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { rapidApplyButtonText, rapidApplyTitle, rapidComputeApplyDiff } from './apply-diff.js';
+import { applyCurrent } from './apply.js';
+import { openSession, showEmptyQueue } from './loading.js';
+import { rebuildFilteredSessions } from './queue-filters.js';
+import { sessionKey } from './sessions.js';
+import { popEsc, pushEsc } from './shared.js';
+import { QUEUE_FILTERS, rapid } from './state.js';
 
 /** @param {RapidSession[]} sessions @param {string} key */
-function findSessionIndexByKeyIn(sessions, key) {
+export function findSessionIndexByKeyIn(sessions, key) {
   for (var i = 0; i < sessions.length; i++) {
     if (sessionKey(sessions[i]) === key) return i;
   }
@@ -12,11 +20,11 @@ function findSessionIndexByKeyIn(sessions, key) {
 }
 
 /** @param {string} key */
-function findSessionIndexByKey(key) {
+export function findSessionIndexByKey(key) {
   return findSessionIndexByKeyIn(rapid.sessions, key);
 }
 
-function requestedSessionKey() {
+export function requestedSessionKey() {
   var params = new URLSearchParams(window.location.search);
   var enc = params.get('enc');
   var burst = params.get('burst');
@@ -28,7 +36,7 @@ function requestedSessionKey() {
 }
 
 /** @param {number} rawIndex */
-function findNextFilteredIndexAfterRaw(rawIndex) {
+export function findNextFilteredIndexAfterRaw(rawIndex) {
   for (var i = 0; i < rapid.sessions.length; i++) {
     if (/** @type {RapidSession} */ (rapid.sessions[i]).rawIndex > rawIndex) return i;
   }
@@ -36,7 +44,7 @@ function findNextFilteredIndexAfterRaw(rawIndex) {
 }
 
 /** @param {number} rawIndex */
-function findNearestFilteredIndex(rawIndex) {
+export function findNearestFilteredIndex(rawIndex) {
   var next = findNextFilteredIndexAfterRaw(rawIndex);
   if (next >= 0) return next;
   for (var i = rapid.sessions.length - 1; i >= 0; i--) {
@@ -45,14 +53,14 @@ function findNearestFilteredIndex(rawIndex) {
   return -1;
 }
 
-function hasStagedChanges() {
+export function hasStagedChanges() {
   var session = rapid.sessions[rapid.sessionIndex];
   var input = /** @type {HTMLInputElement} */ (document.getElementById('speciesInput'));
   var currentSpecies = input ? (input.value || '').trim() : '';
   return rapid.history.length > 0 || (!!session && currentSpecies !== (session.species || ''));
 }
 
-function findInitialSession() {
+export function findInitialSession() {
   var key = requestedSessionKey();
   if (key) {
     var requestedIdx = findSessionIndexByKey(key);
@@ -64,7 +72,7 @@ function findInitialSession() {
   return rapid.sessions.length ? 0 : -1;
 }
 
-function renderQueueControls() {
+export function renderQueueControls() {
   var select = /** @type {HTMLSelectElement} */ (document.getElementById('queueFilter'));
   var include = /** @type {HTMLInputElement} */ (document.getElementById('includeRejectedToggle'));
   var multi = /** @type {HTMLInputElement} */ (document.getElementById('multiOnlyToggle'));
@@ -92,9 +100,9 @@ function promptStagedQueueChange() {
   }
   prompt.hidden = false;
   return new Promise(function(resolve) {
-    const token = window.Keymap.pushEsc(() => rapid.queuePromptResolve?.('stay'));
+    const token = pushEsc(() => rapid.queuePromptResolve?.('stay'));
     rapid.queuePromptResolve = function(choice) {
-      window.Keymap.popEsc(token);
+      popEsc(token);
       rapid.queuePromptResolve = null;
       prompt.hidden = true;
       resolve(choice);
@@ -102,12 +110,12 @@ function promptStagedQueueChange() {
   });
 }
 
-function isQueuePromptOpen() {
+export function isQueuePromptOpen() {
   var prompt = /** @type {HTMLElement} */ (document.getElementById('queuePrompt'));
   return !!(prompt && !prompt.hidden);
 }
 
-function bindQueuePromptChoices() {
+export function bindQueuePromptChoices() {
   /** @type {HTMLElement} */ (document.getElementById('queuePrompt')).addEventListener('click', function(e) {
     var btn = /** @type {HTMLElement} */ (e.target).closest('[data-queue-choice]');
     if (!btn || !rapid.queuePromptResolve) return;
@@ -116,7 +124,7 @@ function bindQueuePromptChoices() {
 }
 
 /** @param {Partial<RapidQueue>} patch */
-async function changeQueue(patch) {
+export async function changeQueue(patch) {
   if (rapid.applying || isQueuePromptOpen()) {
     renderQueueControls();
     return;
@@ -146,6 +154,6 @@ async function changeQueue(patch) {
 }
 
 /** @param {number} index */
-function requestOpenSession(index) {
+export function requestOpenSession(index) {
   openSession(index);
 }

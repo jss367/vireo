@@ -1,21 +1,25 @@
 // Decisions: the current photo, its zone, pick/reject/review, clear, undo,
 // advancing to the next unreviewed photo, and selecting a photo.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function currentPhoto() {
+import { renderAll } from './render.js';
+import { rapid } from './state.js';
+import { resetRapidZoom } from './zoom.js';
+
+export function currentPhoto() {
   if (rapid.currentIndex < 0 || rapid.currentIndex >= rapid.items.length) return null;
   return rapid.items[rapid.currentIndex];
 }
 
 /** @param {number} id @returns {RapidZone} */
-function zoneFor(id) {
+export function zoneFor(id) {
   if (rapid.picks.has(id)) return 'pick';
   if (rapid.rejects.has(id)) return 'reject';
   return 'review';
 }
 
 /** @param {number} id @param {RapidZone} zone */
-function setZone(id, zone) {
+export function setZone(id, zone) {
   rapid.picks.delete(id);
   rapid.rejects.delete(id);
   if (zone === 'pick') rapid.picks.add(id);
@@ -23,7 +27,7 @@ function setZone(id, zone) {
 }
 
 /** @param {RapidZone} zone */
-function decideCurrent(zone) {
+export function decideCurrent(zone) {
   var p = currentPhoto();
   // Block until DB seed lands. Otherwise the seed loop in openSession() can
   // ADD a flag for a photo the user already rejected via hotkey, leaving it
@@ -47,7 +51,7 @@ function decideCurrent(zone) {
   renderAll();
 }
 
-function clearCurrent() {
+export function clearCurrent() {
   var p = currentPhoto();
   if (!p || rapid.applying || !rapid.seeded) return;
   var id = p.id;
@@ -83,7 +87,7 @@ function advanceToNext() {
   rapid.currentIndex = -1;
 }
 
-function undoLast() {
+export function undoLast() {
   if (!rapid.seeded || !rapid.history.length || rapid.applying) return;
   var entry = /** @type {RapidHistory} */ (rapid.history.pop());
   setZone(entry.id, entry.prevZone);
@@ -97,7 +101,7 @@ function undoLast() {
 }
 
 /** @param {number} delta */
-function moveRapidPhoto(delta) {
+export function moveRapidPhoto(delta) {
   if (!rapid.seeded || rapid.applying) return;
   const index = rapid.currentIndex < 0 && delta < 0 ? rapid.items.length - 1 : rapid.currentIndex + delta;
   const photo = rapid.items[index];
@@ -105,7 +109,7 @@ function moveRapidPhoto(delta) {
 }
 
 /** @param {number} id */
-function selectPhoto(id) {
+export function selectPhoto(id) {
   var idx = rapid.items.findIndex(function(p) { return p.id === id; });
   if (idx >= 0) {
     rapid.currentIndex = idx;

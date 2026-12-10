@@ -3,6 +3,8 @@ import re
 
 from playwright.sync_api import expect
 
+from e2e.module_pages import import_page_modules
+
 _PNG_1X1 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
     "/x8AAwMCAO+/p9sAAAAASUVORK5CYII="
@@ -129,6 +131,9 @@ def _goto_rapid_review(page, live_server, query=""):
     # Startup begins loading preview/thumbnail images; the page behavior under
     # test is ready at DOMContentLoaded and the assertions wait for app state.
     page.goto(f"{live_server['url']}/pipeline/rapid-review{query}", wait_until="domcontentloaded")
+    # The page is ES modules: publish the ones the tests read or call as
+    # ``pageModules.<name>`` (see module_pages.py).
+    import_page_modules(page, "pipeline-rapid-review", ["state", "apply", "loading"])
 
 
 def test_rapid_review_decision_keys_advance_through_queue(live_server, page):
@@ -418,6 +423,60 @@ def test_rapid_review_default_queue_excludes_fully_confirmed_bursts(live_server,
     expect(page.locator(".burst-row")).to_have_count(2)
 
 
+def test_rapid_review_rendered_rows_thumbnails_and_buttons_respond_to_clicks(live_server, page):
+    """The sidebar's burst rows and the filmstrip and lane thumbnails are
+    rendered markup handled by delegated listeners; Undo, Multi-photo only and
+    Classic are template controls bound at startup."""
+    results = {
+        "photos": [
+            {"id": 1, "filename": "a.jpg", "label": "REVIEW", "flag": "none"},
+            {"id": 2, "filename": "b.jpg", "label": "REVIEW", "flag": "none"},
+            {"id": 3, "filename": "c.jpg", "label": "REVIEW", "flag": "none"},
+        ],
+        "encounters": [
+            {
+                "photo_ids": [1, 2, 3],
+                "photo_count": 3,
+                "burst_count": 2,
+                "species": ["Test bird"],
+                "bursts": [{"photo_ids": [1, 2]}, {"photo_ids": [3]}],
+            }
+        ],
+        "summary": {"keep_count": 0, "review_count": 3, "reject_count": 0},
+    }
+    _mock_pipeline_rapid_review(page, results=results)
+
+    _goto_rapid_review(page, live_server)
+    expect(page.locator("#filename")).to_have_text("a.jpg")
+    expect(page.locator(".decision-btn.reject")).to_be_enabled()
+
+    page.locator('#filmstrip .thumb[title="b.jpg"]').click()
+    expect(page.locator("#filename")).to_have_text("b.jpg")
+
+    page.locator(".decision-btn.reject").click()
+    expect(page.locator("#rejectCount")).to_have_text("1")
+    expect(page.locator("#filename")).to_have_text("a.jpg")
+
+    page.locator("#rejectLane .mini-thumb").click()
+    expect(page.locator("#filename")).to_have_text("b.jpg")
+
+    page.locator("#undoBtn").click()
+    expect(page.locator("#rejectCount")).to_have_text("0")
+    expect(page.locator("#undoBtn")).to_be_disabled()
+
+    page.locator("#multiOnlyToggle").check()
+    expect(page.locator(".burst-row")).to_have_count(1)
+    page.locator("#multiOnlyToggle").uncheck()
+    expect(page.locator(".burst-row")).to_have_count(2)
+
+    page.locator(".burst-row").nth(1).click()
+    expect(page.locator("#burstTitle")).to_have_text("Encounter 1, Burst 2")
+    expect(page.locator("#filename")).to_have_text("c.jpg")
+
+    page.get_by_role("button", name="Classic", exact=True).click()
+    page.wait_for_url("**/pipeline/review?enc=0&burst=1")
+
+
 def test_rapid_review_deep_link_opens_filtered_out_burst_via_all(live_server, page):
     results = {
         "photos": [
@@ -574,8 +633,8 @@ def test_rapid_review_rebases_active_session_after_apply_rebuild(live_server, pa
 
     page.evaluate(
         """async () => {
-            const done = applyCurrent(false);
-            openSession(1);
+            const done = pageModules.apply.applyCurrent(false);
+            pageModules.loading.openSession(1);
             await done;
         }"""
     )
@@ -1479,7 +1538,7 @@ def _fill_species_and_settle(page, value):
     # for the snapshot to be adopted so a click can't plan against the
     # pre-refresh placeholder state.
     page.wait_for_function(
-        "(v) => window.rapid && rapid.keywordStateSpecies === v", arg=value,
+        "(v) => pageModules.state.rapid.keywordStateSpecies === v", arg=value,
     )
 
 
