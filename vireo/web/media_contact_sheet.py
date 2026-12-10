@@ -1,0 +1,224 @@
+"""``/api/photos/contact-sheet``: several photos on one labeled JPEG.
+
+The route gathers each photo's pixels through the preview server (the display
+preview, or the cached unedited frame when a saved edit changes the frame's
+geometry), frames the primary animal with ``subject_framing`` and hands the
+cells to ``services.contact_sheet`` to draw. It reads only; nothing is saved.
+
+Every requested photo gets a cell and an entry in the
+``X-Vireo-Contact-Sheet`` header (JSON), which says for each cell whether it
+holds an image, what the image shows and where its pixels came from, so a
+caller never mistakes a cell of words for a photo.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+from typing import TYPE_CHECKING
+
+from flask import Response, request
+from PIL import Image
+from services.contact_sheet import (
+    MAX_COLUMNS,
+    MAX_SHEET_PHOTOS,
+    SheetCell,
+    compose_contact_sheet,
+    fit_for_sheet,
+    subject_views,
+)
+from web.request_args import parse_selection_photo_ids
+
+if TYPE_CHECKING:
+    from sqlite3 import Row
+
+    from db import Database
+    from flask.typing import ResponseReturnValue
+    from services.service_types import JsonDict, JsonError
+    from web.media_previews import _PreviewServer
+    from web.web_types import GetDb
+
+log = logging.getLogger(__name__)
+
+#: The preview tier every cell is drawn from.
+SHEET_PREVIEW_SIZE = 1920
+#: Padding around the animal, as a fraction of its box, and the cell's shape.
+SUBJECT_MARGIN = 0.35
+SUBJECT_ASPECT = (3.0, 2.0)
+#: Recipe fields that make the edited preview's geometry differ from the
+#: upright, unedited frame that subject boxes are fractions of.
+_GEOMETRY_FIELDS = ("crop", "rotation", "straighten", "flip")
+_LABELS_ON = {"", "1", "true", "yes", "on"}
+_LABELS_OFF = {"0", "false", "no", "off"}
+_MAX_ID = 2**63 - 1
+
+
+def _requested_ids(raw: str | None) -> list[int]:
+    """The ordered, deduplicated ids of ``photo_ids=1,2,3``; ``ValueError`` when malformed."""
+    parts = [part.strip() for part in (raw or "").split(",") if part.strip()]
+    if not parts:
+        raise ValueError("photo_ids required: a comma-separated list such as 12,15,19")
+    ids: list[int] = []
+    for part in parts:
+        if not part.isascii() or not part.isdigit() or not 1 <= int(part) <= _MAX_ID:
+            raise ValueError("photo_ids must be comma-separated positive integers")
+        if int(part) not in ids:
+            ids.append(int(part))
+    if len(ids) > MAX_SHEET_PHOTOS:
+        raise ValueError(
+            f"A contact sheet holds at most {MAX_SHEET_PHOTOS} photos; ask for the rest in another request"
+        )
+    return ids
+
+
+def _requested_layout() -> tuple[str, int | None, bool]:
+    """``(view, columns, labels)`` from the query; ``ValueError`` when invalid."""
+    view = (request.args.get("view") or "subject").strip().lower()
+    if view not in ("subject", "frame"):
+        raise ValueError("view must be 'subject' or 'frame'")
+    columns: int | None = None
+    raw_columns = (request.args.get("columns") or "").strip()
+    if raw_columns:
+        if not raw_columns.isascii() or not raw_columns.isdigit() or not 1 <= int(raw_columns) <= MAX_COLUMNS:
+            raise ValueError(f"columns must be between 1 and {MAX_COLUMNS}")
+        columns = int(raw_columns)
+    labels = (request.args.get("labels") or "").strip().lower()
+    if labels not in _LABELS_ON | _LABELS_OFF:
+        raise ValueError("labels must be on or off")
+    return view, columns, labels in _LABELS_ON
+
+
+def _label_lines(position: int, photo: Row, note: str | None) -> tuple[str, str]:
+    facts: list[str] = []
+    if photo["flag"] and photo["flag"] != "none":
+        facts.append(str(photo["flag"]))
+    if photo["rating"]:
+        facts.append(f"{photo['rating']} stars")
+    if note:
+        facts.append(note)
+    return f"{position}. id {photo['id']}  {photo['filename']}", " | ".join(facts)
+
+
+class ContactSheetRoutes:
+    """The contact-sheet view, built around the blueprint's preview server."""
+
+    def __init__(self, get_db: GetDb, json_error: JsonError, previews: _PreviewServer) -> None:
+        self._get_db = get_db
+        self._json_error = json_error
+        self._previews = previews
+
+    def _subject_source(self, db: Database, photo_id: int) -> tuple[JsonDict | None, bytes | None, str, str | None]:
+        """``(animal, frame JPEG, pixels, note)`` for a subject cell.
+
+        ``animal`` is ``None`` when the cell shows the whole preview instead:
+        no animal was detected, or the frame its box is measured on is
+        unavailable. ``note`` then says which.
+        """
+        from subjects import retained
+
+        animals = retained(db, photo_id)
+        if not animals:
+            data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
+            return None, data, "preview", "no animal detected, whole frame" if data else why
+        recipe = db.get_photo_edit_recipe(photo_id) or {}
+        if not any(recipe.get(field) for field in _GEOMETRY_FIELDS):
+            data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
+            return animals[0], data, "preview", None if data else why
+        # A cropped or rotated edit: the animal's box is a fraction of the
+        # unedited frame, so the crop is cut from that frame, without edits.
+        data = self._previews.source_frame_jpeg(photo_id, SHEET_PREVIEW_SIZE)
+        if data is not None:
+            return animals[0], data, "unedited_frame", "unedited pixels"
+        data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
+        note = "unedited frame unavailable, edited preview shown whole" if data else why
+        return None, data, "preview", note
+
+    def _cell(self, db: Database, position: int, photo: Row, view: str) -> tuple[SheetCell, JsonDict]:
+        """One photo's cell and the facts the response header reports for it."""
+        from subject_framing import frame_subject
+
+        photo_id = photo["id"]
+        animal: JsonDict | None = None
+        pixels, note = "preview", None
+        if view == "subject":
+            animal, data, pixels, note = self._subject_source(db, photo_id)
+        else:
+            data, why = self._previews.preview_jpeg(photo_id, SHEET_PREVIEW_SIZE)
+            note = None if data else why
+        facts: JsonDict = {
+            "position": position, "photo_id": photo_id, "filename": photo["filename"],
+            "status": "unavailable", "shown": None, "pixels": None, "detection_id": None, "note": note,
+        }
+        image = inset = crop = None
+        if data is not None:
+            try:
+                with Image.open(io.BytesIO(data)) as frame:
+                    if animal is not None:
+                        try:
+                            crop = frame_subject({k: float(animal[f"box_{k}"]) for k in "xywh"},
+                                                 frame.size, SUBJECT_MARGIN, SUBJECT_ASPECT)["crop"]
+                        except ValueError:
+                            note = facts["note"] = "subject box unusable, whole frame"
+                    if crop is not None:
+                        image, inset = subject_views(frame, crop)
+                    else:
+                        image = fit_for_sheet(frame)
+            except OSError:
+                log.warning("Contact sheet could not decode photo %s", photo_id, exc_info=True)
+                note = "the preview could not be decoded"
+        if image is None:
+            reason = note or "no preview could be made"
+            if data is None:
+                reason = f"{reason}; the original may be offline and no preview is cached"
+            facts["note"] = reason
+            words = f"Photo {photo_id} ({photo['filename']}): image unavailable. {reason}"
+            return SheetCell(_label_lines(position, photo, "image unavailable"), failure=words), facts
+        facts.update(status="ok", shown="subject" if crop is not None else "frame", pixels=pixels,
+                     detection_id=animal["id"] if crop is not None and animal is not None else None)
+        return SheetCell(_label_lines(position, photo, note), image, inset, crop), facts
+
+    def serve_contact_sheet(self) -> ResponseReturnValue:
+        """One JPEG holding a cell per photo of ``photo_ids``, in that order.
+
+        Query: ``photo_ids`` (comma-separated, at most ``MAX_SHEET_PHOTOS``,
+        each visible in the active workspace), ``view`` (``subject``, the
+        default: the primary animal with a whole-frame inset; or ``frame``),
+        ``columns`` and ``labels`` (on by default). A photo whose image is
+        unavailable keeps its cell, which says so, and the
+        ``X-Vireo-Contact-Sheet`` header lists every cell's status.
+        """
+        db = self._get_db()
+        try:
+            requested = _requested_ids(request.args.get("photo_ids"))
+            view, columns, labels = _requested_layout()
+        except ValueError as exc:
+            return self._json_error(str(exc))
+        photo_ids, error = parse_selection_photo_ids(
+            db, {"photo_ids": requested}, json_error=self._json_error, limit=MAX_SHEET_PHOTOS,
+        )
+        if error is not None:
+            return error
+        cells: list[SheetCell] = []
+        facts: list[JsonDict] = []
+        try:
+            for position, photo_id in enumerate(photo_ids, start=1):
+                photo = db.photos.get(photo_id, verify_workspace=True)
+                if photo is None:
+                    return self._json_error(f"Photo {photo_id} does not belong to the active workspace", 403)
+                cell, cell_facts = self._cell(db, position, photo, view)
+                cells.append(cell)
+                facts.append(cell_facts)
+            sheet = compose_contact_sheet(cells, columns=columns, labels=labels)
+        finally:
+            for cell in cells:
+                for held in (cell.image, cell.inset):
+                    if held is not None:
+                        held.close()
+        response = Response(sheet.jpeg, mimetype="image/jpeg")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Vireo-Contact-Sheet"] = json.dumps({
+            "view": view, "columns": sheet.columns, "rows": sheet.rows, "size": [sheet.width, sheet.height],
+            "unavailable": sum(1 for cell_facts in facts if cell_facts["status"] != "ok"), "cells": facts,
+        })
+        return response

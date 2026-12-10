@@ -132,6 +132,7 @@ GET          /api/photos/<int:photo_id>/versions/<version_id>/history
 GET          /api/photos/<int:pid>/masks
 GET          /api/photos/calendar
 GET          /api/photos/color_labels
+GET          /api/photos/contact-sheet
 GET          /api/photos/extensions
 GET          /api/photos/ids
 GET          /api/photos/missing
@@ -185,6 +186,7 @@ GET          /api/v1/photos
 GET          /api/v1/photos/<int:photo_id>
 GET          /api/v1/photos/<int:photo_id>/burst-evidence
 GET          /api/v1/photos/<int:photo_id>/focus-crop
+GET          /api/v1/photos/contact-sheet
 GET          /api/v1/species-best
 GET          /api/v1/update-readiness
 GET          /api/v1/version

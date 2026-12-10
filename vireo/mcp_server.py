@@ -78,6 +78,11 @@ a Process run is between detection and segmentation; then quality_preliminary
 is true and the numbers are not comparison evidence. get_photo adds
 analysis_explanation.
 
+Several photos at once: contact_sheet draws up to 12 photos in one labeled
+image (each animal cropped, with the whole frame inset), for narrowing many
+candidates to a few. Read its facts first: a cell whose status is unavailable
+holds words, not a photo. A sheet is a downsized overview, never focus evidence.
+
 Bursts: list_bursts lists a folder's bursts and burst ranks one burst's frames.
 The ranking is provisional: Vireo names no keeper, so compare the frames with
 focus_crop before flagging any. A burst with the reason unanalyzed_frames has
@@ -224,6 +229,10 @@ _FOLDER_KEYS = ("id", "name", "parent_id", "path", "photo_count", "status",
                 "is_workspace_root")
 
 PREVIEW_SIZE = 1920
+# Most photos one contact sheet holds (``services.contact_sheet.MAX_SHEET_PHOTOS``;
+# a test keeps them equal).
+MAX_SHEET_PHOTOS = 12
+CONTACT_SHEET_HEADER = "X-Vireo-Contact-Sheet"
 DEFAULT_PAGE_SIZE = 25
 MAX_PAGE_SIZE = 200
 # One ``/api/photos/analysis-readiness`` call takes at most this many ids
@@ -687,6 +696,7 @@ def build_server(client: VireoClient):
     _register_photo_tools(server, client)
     _register_burst_tools(server, client)
     _register_focus_tools(server, client)
+    _register_sheet_tools(server, client)
     _register_species_tools(server, client)
     _register_region_tools(server, client)
     _register_best_tools(server, client)
@@ -1047,6 +1057,65 @@ def _register_focus_tools(server, client):
             "anchor": "eye" if prefer_eye else None,
         })
         return [focus_crop_facts(headers), Image(data=body, format="jpeg")]
+
+
+def contact_sheet_facts(headers):
+    """What a contact sheet shows, from its ``X-Vireo-Contact-Sheet`` header."""
+    try:
+        facts = json.loads(headers.get(CONTACT_SHEET_HEADER) or "")
+        cells = facts["cells"]
+    except (ValueError, KeyError, TypeError):
+        raise VireoError(OUTDATED_APP_MESSAGE.format(what="describe a contact sheet")) from None
+    notes = []
+    for cell in cells:
+        where = f"Cell {cell.get('position')} (photo {cell.get('photo_id')})"
+        if cell.get("status") != "ok":
+            notes.append(f"{where} has no image: {cell.get('note')}.")
+        elif cell.get("note"):
+            notes.append(f"{where}: {cell['note']}.")
+    notes.append("Cells are downsized. Judge focus with focus_crop, not from this sheet.")
+    return {**facts, "notes": notes}
+
+
+def _register_sheet_tools(server, client):
+    """Several photos drawn into one image."""
+
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
+    def contact_sheet(
+        photo_ids: list[int], view: str = "subject", columns: int | None = None, labels: bool = True,
+    ) -> list:
+        """Up to 12 photos in one image, for comparing candidates without a
+        call per photo. Returns facts about the sheet, then the image. Read
+        ``cells`` and ``notes`` first: each cell has its ``position`` (the
+        number drawn on it, in the order of ``photo_ids``), ``photo_id``,
+        ``status`` (``ok``, or ``unavailable`` when the cell holds words
+        because no image could be made), ``shown`` (``subject`` or ``frame``),
+        ``pixels`` (``preview``, or ``unedited_frame`` when a saved edit crops
+        or rotates the photo) and a ``note``.
+
+        ``view`` is ``subject`` (the primary animal cropped from the frame,
+        with the whole frame inset in the corner and the crop outlined on it;
+        a photo with no detected animal shows its whole frame and says so) or
+        ``frame`` (the whole preview). ``columns`` is 1 to 6; ``labels`` off
+        leaves out the id, filename, flag and rating under each cell. Use it
+        to narrow many candidates, then view_photo and focus_crop on the few
+        that remain."""
+        ids = list(dict.fromkeys(photo_ids))
+        if not ids:
+            raise VireoError("photo_ids must name at least one photo")
+        if len(ids) > MAX_SHEET_PHOTOS:
+            raise VireoError(
+                f"A contact sheet holds at most {MAX_SHEET_PHOTOS} photos; call it again for the rest."
+            )
+        if view not in ("subject", "frame"):
+            raise VireoError("view must be 'subject' or 'frame'")
+        headers, body = client.get_with_headers("/api/v1/photos/contact-sheet", {
+            "photo_ids": ",".join(str(pid) for pid in ids),
+            "view": view,
+            "columns": columns,
+            "labels": None if labels else "0",
+        })
+        return [contact_sheet_facts(headers), Image(data=body, format="jpeg")]
 
 
 def _species_assignment_payload(photo_ids, species, provenance):
