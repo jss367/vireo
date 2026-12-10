@@ -47,6 +47,7 @@ def test_media_endpoint_names_and_methods_are_stable():
         "serve_photo_edit_preview": ("/photos/<int:photo_id>/edit-preview", {"GET"}),
         "api_auto_tone": ("/api/photos/<int:photo_id>/auto-tone", {"GET"}),
         "serve_original_photo": ("/photos/<int:photo_id>/original", {"GET"}),
+        "serve_contact_sheet": ("/api/photos/contact-sheet", {"GET"}),
     }
     actual = {
         rule.endpoint.removeprefix("media."): (rule.rule, set(rule.methods) - {"HEAD", "OPTIONS"})
