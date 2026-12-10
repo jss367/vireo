@@ -52,6 +52,28 @@ class _Ranks:
         equal = bisect_right(valid, value) - below
         return (below + 0.5 * equal) / len(valid)
 
+    def quantile(self, q):
+        """The value ``q`` of the way up the bucket's sorted values, None
+        when the bucket has none."""
+        valid = self._sorted
+        if not valid:
+            return None
+        return valid[min(len(valid) - 1, int(q * len(valid)))]
+
+
+# A species bucket holds photos from several encounters, and the eye window
+# and the proxy-scale gradients it is ranked on do not compare across them: a
+# frame shot through fog or a fogged lens can hold the sharpest eye window of
+# the bucket while its subject shows a fraction of the detail the clear frames
+# do. ``subject_detail`` is measured with the subject at one fixed scale, so
+# it does compare (docs/comparable-quality.md). The bucket's reference is the
+# detail its sharpest photos reach (this quantile, so one outlier does not set
+# it), and a photo holding less than ``LOW_DETAIL_SHARE`` of it has its focus
+# term limited to that share and says so in its reasons.
+DETAIL_REFERENCE_QUANTILE = 0.90
+LOW_DETAIL_SHARE = 0.25
+LOW_DETAIL_REASON = "low subject detail"
+
 
 def _highlight_exposure_score(photo):
     clip_high = photo.get("subject_clip_high") or 0.0
@@ -102,9 +124,14 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
     bg_sep_values = [p.get("bg_separation") for p in ranked if p.get("bg_separation") is not None]
     noise_values = _Ranks(p.get("noise_estimate") for p in ranked)
     max_bg_sep = max(bg_sep_values) if bg_sep_values else None
+    detail_reference = _Ranks(
+        p.get("subject_detail") for p in ranked
+    ).quantile(DETAIL_REFERENCE_QUANTILE)
 
     for p in photos:
-        focus, focus_label = _highlight_focus(p, eye_values, subject_values)
+        focus, focus_label = _highlight_focus(
+            p, eye_values, subject_values, detail_reference,
+        )
 
         exposure = _highlight_exposure_score(p)
         crop = p.get("crop_complete")
@@ -177,8 +204,25 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
     _sort_highlight_bucket(photos, picked_first)
 
 
-def _highlight_focus(p, eye_values, subject_values):
-    """``(focus score, reason label)`` for one photo in a bucket."""
+def _detail_share(p, detail_reference):
+    """The photo's subject detail as a share of ``detail_reference`` when
+    that is under ``LOW_DETAIL_SHARE``, else None. None too when either was
+    never measured: an unmeasured photo is not called low on detail."""
+    detail = p.get("subject_detail")
+    if detail is None or not detail_reference:
+        return None
+    share = max(0.0, detail) / detail_reference
+    return share if share < LOW_DETAIL_SHARE else None
+
+
+def _highlight_focus(p, eye_values, subject_values, detail_reference=None):
+    """``(focus score, reason label)`` for one photo in a bucket.
+
+    The score is the photo's rank among the bucket's eye windows, or its
+    subject gradients where no eye was located. A photo low on subject
+    detail (``_detail_share``) scores no higher than its share of the
+    reference, under the ``LOW_DETAIL_REASON`` label.
+    """
     if p.get("eye_tenengrad") is not None and eye_values:
         focus = eye_values.rank01(p.get("eye_tenengrad"))
         focus_label = "eye focus"
@@ -195,6 +239,9 @@ def _highlight_focus(p, eye_values, subject_values):
             focus = p.get("quality_score") if p.get("quality_score") is not None else 0.0
         focus_label = "focus"
 
+    share = _detail_share(p, detail_reference)
+    if share is not None:
+        return min(focus, share), LOW_DETAIL_REASON
     return focus, focus_label
 
 
@@ -210,7 +257,9 @@ def _highlight_reasons(p, rating, focus, focus_label, rich_available,
         reasons.append("picked")
     if rating:
         reasons.append(f"{rating} star")
-    if focus >= 0.72:
+    if focus_label == LOW_DETAIL_REASON:
+        reasons.append(LOW_DETAIL_REASON)
+    elif focus >= 0.72:
         reasons.append(f"strong {focus_label}")
     elif focus < 0.35 and rich_available:
         reasons.append("soft subject")
@@ -700,6 +749,7 @@ def _highlight_candidate_photo(
         "subject_y_median": r.get("subject_y_median"),
         "noise_estimate": r.get("noise_estimate"),
         "eye_tenengrad": r.get("eye_tenengrad"),
+        "subject_detail": r.get("subject_detail"),
         "species": accepted,
         "canonical_species": species if accepted is not None else None,
         "bucket_species": species,
@@ -1238,6 +1288,7 @@ def _life_list_buckets(rows, identities, class_by_taxon):
             "subject_y_median": r.get("subject_y_median"),
             "noise_estimate": r.get("noise_estimate"),
             "eye_tenengrad": r.get("eye_tenengrad"),
+            "subject_detail": r.get("subject_detail"),
         })
     return buckets
 
