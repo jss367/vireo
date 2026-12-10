@@ -1,39 +1,56 @@
 // Group Review view state, thumbnail size, image resolution, and loupe zoom and 1:1.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-// Multiplier above each card's cover-fit scale. 1 = cover-fit (no zoom);
-// values past 1 zoom in towards CSS 1:1 and beyond to device 1:1 on Retina.
-var _grmZoomLevel = 1;
+import {
+  _grmApplyAllCardTransforms, _grmApplyCardTransform, _grmCardCoverFit, _grmFinishSnap,
+  grmUpdateSelectedEyeCrosshair,
+} from './group-loupe.js';
+import { grmState } from './group-session.js';
+import { thumbnailUrl, vireoPreviewUrl } from './shared.js';
+
+/**
+ * The modal's zoom, pan-offset and drag state, written by the session, loupe
+ * and card files as well as this one.
+ * @type {ReviewGroupView}
+ */
+export var grmView = {
+  // Multiplier above each card's cover-fit scale. 1 = cover-fit (no zoom);
+  // values past 1 zoom in towards CSS 1:1 and beyond to device 1:1 on Retina.
+  zoomLevel: 1,
+  loupeLocked: false,
+  // Per-photo pan offsets, in pre-scale CSS pixels (i.e. image-coordinate
+  // pixels). Because we apply `translate(tx, ty) scale(s)` with offsets baked
+  // into the translate as `off * s`, pans stay locked to the same pixel of
+  // the underlying image as the shared zoom changes.
+  offsets: {},
+  dragging: null,
+  loupeAlignDragging: null,
+  suppressNextClick: false,
+  suppressLoupeClick: false,
+  // Latest cursor position over the loupe image (in %), used as the transform
+  // origin when zoom is applied outside a mouse event (e.g. wheel after drag,
+  // 1:1 snap, drag-induced re-apply). Initialized to centre so pre-hover zoom
+  // actions still render sensibly.
+  loupeLastX: 50,
+  loupeLastY: 50,
+  // Whether the loupe has received a real hover (vs. just the centre default).
+  // Decides between cover-fit (no-hover) and zoom (hover) per card.
+  loupeHovering: false,
+  // True when grmSnapOneToOne is awaiting the selected card's natural dims
+  // (the original image is still loading and may be EXIF-rotated relative to
+  // stored item.width/height). grmCardImgLoaded finishes the snap once it
+  // reconciles dims so the 1:1 zoom is computed against the axes the browser
+  // actually paints.
+  pendingSnap: false,
+  loupeZoomLevel: 1,
+  loupeOneToOne: false,
+  loupePendingOneToOne: false,
+};
 // Card thumbnails default to 180px wide x 120px tall (3:2). The image inside
 // is laid out at the served photo's natural pixel dimensions; transform-scale
 // shrinks it to fit the current viewport.
-var GRM_CARD_W = 180;
-var GRM_CARD_H = 120;
-var _grmLoupeLocked = false;
-// Per-photo pan offsets, in pre-scale CSS pixels (i.e. image-coordinate
-// pixels). Because we apply `translate(tx, ty) scale(s)` with offsets baked
-// into the translate as `off * s`, pans stay locked to the same pixel of
-// the underlying image as the shared zoom changes.
-/** @type {Record<string,{tx:number;ty:number}>} */ var _grmOffsets = {};
-/** @type {ReviewDrag|null} */ var _grmDragging = null;
-/** @type {ReviewAlignDrag|null} */ var _grmLoupeAlignDragging = null;
-var _grmSuppressNextClick = false;
-var _grmSuppressLoupeClick = false;
-// Latest cursor position over the loupe image (in %), used as the transform
-// origin when zoom is applied outside a mouse event (e.g. wheel after drag,
-// 1:1 snap, drag-induced re-apply). Initialized to centre so pre-hover zoom
-// actions still render sensibly.
-var _grmLoupeLastX = 50;
-var _grmLoupeLastY = 50;
-// Whether the loupe has received a real hover (vs. just the centre default).
-// Decides between cover-fit (no-hover) and zoom (hover) per card.
-var _grmLoupeHovering = false;
-// True when grmSnapOneToOne is awaiting the selected card's natural dims
-// (the original image is still loading and may be EXIF-rotated relative to
-// stored item.width/height). grmCardImgLoaded finishes the snap once it
-// reconciles dims so the 1:1 zoom is computed against the axes the browser
-// actually paints.
-var _grmPendingSnap = false;
+export var GRM_CARD_W = 180;
+export var GRM_CARD_H = 120;
 var GRM_THUMB_STORAGE_KEY = 'vireo.burstReviewThumbSize';
 var GRM_RES_STOPS = [
   { size: 400,  label: '400',      kind: 'thumb' },
@@ -41,10 +58,7 @@ var GRM_RES_STOPS = [
   { size: 3840, label: '4K',       kind: 'preview' },
   { size: 0,    label: 'Original', kind: 'original' }
 ];
-var grmResolutionIdx = 1;
-var _grmLoupeZoomLevel = 1;
-var _grmLoupeOneToOne = false;
-var _grmLoupePendingOneToOne = false;
+export var grmResolutionIdx = 1;
 
 function _grmInitialThumbSize() {
   try {
@@ -54,7 +68,7 @@ function _grmInitialThumbSize() {
   return 180;
 }
 
-/** @param {number|string} value @param {boolean=} persist */ function grmSetThumbSize(value, persist) {
+/** @param {number|string} value @param {boolean=} persist */ export function grmSetThumbSize(value, persist) {
   var size = parseInt(String(value), 10);
   if (!size) size = 180;
   size = Math.max(100, Math.min(320, size));
@@ -72,13 +86,13 @@ function _grmInitialThumbSize() {
   if (persist !== false) {
     try { window.localStorage.setItem(GRM_THUMB_STORAGE_KEY, String(GRM_CARD_W)); } catch(e) {}
   }
-  _grmApplyAllCardTransforms(_grmLoupeLastX, _grmLoupeLastY);
+  _grmApplyAllCardTransforms(grmView.loupeLastX, grmView.loupeLastY);
 }
 
 GRM_CARD_W = _grmInitialThumbSize();
 GRM_CARD_H = Math.round(GRM_CARD_W * 2 / 3);
 
-/** @param {ReviewPrediction|number|string} photoOrId */ function grmPhotoUrl(photoOrId) {
+/** @param {ReviewPrediction|number|string} photoOrId */ export function grmPhotoUrl(photoOrId) {
   var photo = photoOrId && typeof photoOrId === 'object' ? photoOrId : null;
   var photoId = typeof photoOrId === 'object' ? photoOrId.photo_id : photoOrId;
   var stop = GRM_RES_STOPS[grmResolutionIdx] || {size:1920,label:'1920',kind:'preview'};
@@ -88,15 +102,13 @@ GRM_CARD_H = Math.round(GRM_CARD_W * 2 / 3);
         return String(it.photo_id) === String(photoId);
       }) || null;
     }
-    return window.vireoThumbnailUrl
-      ? window.vireoThumbnailUrl(photo || photoId)
-      : '/thumbnails/' + photoId + '.jpg';
+    return thumbnailUrl(photo || photoId);
   }
   if (stop.kind === 'original') return '/photos/' + photoId + '/original';
   return vireoPreviewUrl(photoId, stop.size);
 }
 
-/** @param {number|string} photoId */ function grmLoupePhotoUrl(photoId) {
+/** @param {number|string} photoId */ export function grmLoupePhotoUrl(photoId) {
   return grmPhotoUrl(photoId);
 }
 
@@ -119,7 +131,7 @@ GRM_CARD_H = Math.round(GRM_CARD_W * 2 / 3);
   return { w: W, h: H };
 }
 
-/** @param {ReviewPrediction|undefined} item */ function grmNaturalDims(item) {
+/** @param {ReviewPrediction|undefined} item */ export function grmNaturalDims(item) {
   var stop = GRM_RES_STOPS[grmResolutionIdx] || {size:1920,label:'1920',kind:'preview'};
   var dims = grmEditedSourceDims(item);
   var W = dims.w;
@@ -137,7 +149,7 @@ GRM_CARD_H = Math.round(GRM_CARD_W * 2 / 3);
   return { w: W, h: H };
 }
 
-function grmUpdateResLabel() {
+export function grmUpdateResLabel() {
   var el = /** @type {HTMLElement} */ (document.getElementById('grmResLabel'));
   if (!el) return;
   var stop = GRM_RES_STOPS[grmResolutionIdx] || {size:1920,label:'1920',kind:'preview'};
@@ -152,12 +164,12 @@ function grmUpdateResLabel() {
   el.textContent = label + ' · ' + stop.kind;
 }
 
-/** @param {number|string} idx */ function grmSetResolution(idx) {
+/** @param {number|string} idx */ export function grmSetResolution(idx) {
   grmResolutionIdx = parseInt(String(idx), 10) || 0;
   grmState.upgraded = (GRM_RES_STOPS[grmResolutionIdx] || {}).kind === 'original';
-  var wasOneToOne = _grmLoupeOneToOne || _grmLoupePendingOneToOne;
-  _grmLoupePendingOneToOne = false;
-  _grmLoupeOneToOne = false;
+  var wasOneToOne = grmView.loupeOneToOne || grmView.loupePendingOneToOne;
+  grmView.loupePendingOneToOne = false;
+  grmView.loupeOneToOne = false;
   if (wasOneToOne) {
     // Resolution change invalidates the prior 1:1 calculation; mirror the
     // toggle-off path so the zoom label stops showing "1:1".
@@ -181,36 +193,36 @@ function grmUpdateResLabel() {
     var loupe = /** @type {HTMLImageElement} */ (document.getElementById('grmLoupePhoto'));
     if (loupe) loupe.src = grmLoupePhotoUrl(grmState.selected);
   }
-  _grmApplyAllCardTransforms(_grmLoupeLastX, _grmLoupeLastY);
+  _grmApplyAllCardTransforms(grmView.loupeLastX, grmView.loupeLastY);
   grmUpdateResLabel();
 }
 
-/** @param {number|string} value @param {boolean=} persist */ function grmSetLoupeZoom(value, persist) {
+/** @param {number|string} value */ export function grmSetLoupeZoom(value) {
   var pct = parseInt(String(value), 10);
   if (!pct) pct = 100;
   pct = Math.max(100, Math.min(_grmLoupeSliderMax(), pct));
-  _grmLoupePendingOneToOne = false;
-  _grmLoupeOneToOne = false;
-  _grmLoupeZoomLevel = pct / 100;
+  grmView.loupePendingOneToOne = false;
+  grmView.loupeOneToOne = false;
+  grmView.loupeZoomLevel = pct / 100;
   var slider = /** @type {HTMLInputElement} */ (document.getElementById('grmLoupeZoomSlider'));
   if (slider) slider.value = String(pct);
   var label = /** @type {HTMLElement} */ (document.getElementById('grmLoupeZoomVal'));
-  if (label) label.textContent = _grmLoupeZoomLevel.toFixed(_grmLoupeZoomLevel >= 2 ? 1 : 2).replace(/\.0$/, '') + '×';
+  if (label) label.textContent = grmView.loupeZoomLevel.toFixed(grmView.loupeZoomLevel >= 2 ? 1 : 2).replace(/\.0$/, '') + '×';
   grmApplyLoupeZoom();
 }
 
-function grmApplyLoupeZoom() {
+export function grmApplyLoupeZoom() {
   var img = /** @type {HTMLImageElement} */ (document.getElementById('grmLoupePhoto'));
   if (!img) return;
-  img.style.transformOrigin = _grmLoupeLastX + '% ' + _grmLoupeLastY + '%';
-  img.style.transform = 'scale(' + _grmLoupeZoomLevel + ')';
+  img.style.transformOrigin = grmView.loupeLastX + '% ' + grmView.loupeLastY + '%';
+  img.style.transform = 'scale(' + grmView.loupeZoomLevel + ')';
   grmUpdateSelectedEyeCrosshair();
 }
 
-function _grmAfterLoupeSourceChange() {
-  if (_grmLoupeOneToOne || _grmLoupePendingOneToOne) {
-    _grmLoupeOneToOne = false;
-    _grmLoupePendingOneToOne = true;
+export function _grmAfterLoupeSourceChange() {
+  if (grmView.loupeOneToOne || grmView.loupePendingOneToOne) {
+    grmView.loupeOneToOne = false;
+    grmView.loupePendingOneToOne = true;
     _grmFinishLoupeOneToOne();
   } else {
     grmApplyLoupeZoom();
@@ -238,8 +250,8 @@ function _grmLoupeSliderMax() {
 }
 
 /** @param {number} zoom @param {string=} labelText */ function _grmSetLoupeZoomLevel(zoom, labelText) {
-  _grmLoupeZoomLevel = Math.max(1, zoom || 1);
-  var pct = Math.round(_grmLoupeZoomLevel * 100);
+  grmView.loupeZoomLevel = Math.max(1, zoom || 1);
+  var pct = Math.round(grmView.loupeZoomLevel * 100);
   var slider = /** @type {HTMLInputElement} */ (document.getElementById('grmLoupeZoomSlider'));
   if (slider) {
     slider.max = String(Math.max(500, pct));
@@ -247,26 +259,26 @@ function _grmLoupeSliderMax() {
   }
   var label = /** @type {HTMLElement} */ (document.getElementById('grmLoupeZoomVal'));
   if (label) {
-    label.textContent = labelText || _grmLoupeZoomLevel.toFixed(_grmLoupeZoomLevel >= 2 ? 1 : 2).replace(/\.0$/, '') + '×';
+    label.textContent = labelText || grmView.loupeZoomLevel.toFixed(grmView.loupeZoomLevel >= 2 ? 1 : 2).replace(/\.0$/, '') + '×';
   }
   grmApplyLoupeZoom();
 }
 
-/** @param {HTMLImageElement} img */ function grmLoupeImgLoaded(img) {
+export function grmLoupeImgLoaded() {
   grmUpdateSelectedEyeCrosshair();
-  if (_grmLoupePendingOneToOne) {
+  if (grmView.loupePendingOneToOne) {
     _grmFinishLoupeOneToOne();
   }
 }
 
-function grmToggleLoupeOneToOne() {
-  if (_grmLoupeOneToOne || _grmLoupePendingOneToOne) {
-    _grmLoupePendingOneToOne = false;
-    _grmLoupeOneToOne = false;
+export function grmToggleLoupeOneToOne() {
+  if (grmView.loupeOneToOne || grmView.loupePendingOneToOne) {
+    grmView.loupePendingOneToOne = false;
+    grmView.loupeOneToOne = false;
     _grmSetLoupeZoomLevel(1);
     return;
   }
-  _grmLoupePendingOneToOne = true;
+  grmView.loupePendingOneToOne = true;
   _grmUpgradeStripToOriginal();
   _grmFinishLoupeOneToOne();
 }
@@ -276,12 +288,12 @@ function _grmFinishLoupeOneToOne() {
   if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return;
   var zoom = _grmLoupeNativeZoom(img);
   if (zoom == null) return;
-  _grmLoupePendingOneToOne = false;
-  _grmLoupeOneToOne = true;
+  grmView.loupePendingOneToOne = false;
+  grmView.loupeOneToOne = true;
   _grmSetLoupeZoomLevel(zoom, '1:1');
 }
 
-function _grmUpgradeStripToOriginal() {
+export function _grmUpgradeStripToOriginal() {
   // Swap every strip card from the 400px thumbnail to the full-resolution
   // original so zoom actually reveals sensor detail. Idempotent per modal open.
   // Also relayout each <img> at the original's natural pixel size so the
@@ -308,11 +320,11 @@ function _grmUpgradeStripToOriginal() {
     var loupe = /** @type {HTMLImageElement} */ (document.getElementById('grmLoupePhoto'));
     if (loupe) loupe.src = grmLoupePhotoUrl(grmState.selected);
   }
-  _grmApplyAllCardTransforms(_grmLoupeLastX, _grmLoupeLastY);
+  _grmApplyAllCardTransforms(grmView.loupeLastX, grmView.loupeLastY);
   grmUpdateResLabel();
 }
 
-/** @param {HTMLImageElement} img */ function grmCardImgLoaded(img) {
+/** @param {HTMLImageElement} img */ export function grmCardImgLoaded(img) {
   // Reconcile declared natural dims against what the browser actually decoded
   // (NEFs may fall back to an embedded JPEG of a different size; EXIF-rotated
   // JPEGs render with swapped axes vs. our stored pre-orientation dims).
@@ -332,9 +344,9 @@ function _grmUpgradeStripToOriginal() {
   // finish the snap now that we have the axes the browser actually paints.
   // Without this, EXIF-rotated photos snap to a multiplier computed from
   // pre-orientation (swapped) dims and land at the wrong zoom level.
-  if (_grmPendingSnap && grmState && grmState.selected != null
+  if (grmView.pendingSnap && grmState && grmState.selected != null
       && String(card.dataset.photoId) === String(grmState.selected)) {
-    _grmPendingSnap = false;
+    grmView.pendingSnap = false;
     _grmFinishSnap();
   }
 }
@@ -343,7 +355,7 @@ function _grmUpgradeStripToOriginal() {
 // 1.0 (i.e. one source pixel = one CSS pixel) for the selected card. With
 // the natural-size img layout, displayed scale = coverFit * multiplier, so
 // CSS 1:1 is reached at multiplier = 1 / coverFit.
-function _grmOneToOneMultiplier() {
+export function _grmOneToOneMultiplier() {
   if (!grmState || !grmState.selected) return null;
   var card = document.querySelector(/** @type {'div'} */ ('.grm-card[data-photo-id="' + grmState.selected + '"]'));
   if (!card) return null;
@@ -352,7 +364,7 @@ function _grmOneToOneMultiplier() {
   return 1 / coverFit;
 }
 
-function _grmMaxZoom() {
+export function _grmMaxZoom() {
   // Allow zooming past CSS 1:1 by × DPR so the user can reach one source
   // pixel per device pixel on Retina displays — the actual pixel-peep target.
   // Falls back to 12 when dims are unknown so we never zoom less than before.

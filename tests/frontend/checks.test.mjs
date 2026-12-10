@@ -27,7 +27,7 @@ for (const file of ['browse/panel-requests.js', 'browse/panel-loaders.js', 'vire
 test('classic scripts accept shared globals but still reject correctness errors', async () => {
   const messages = await lint(
     'renderGrid(); switch (status) { case 1: break; case 1: break; }',
-    'vireo/static/review/grid.js',
+    'vireo/static/sync-panel/status.js',
   );
   assert.deepEqual(messages.map(message => message.ruleId), ['no-duplicate-case']);
 });

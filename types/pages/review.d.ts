@@ -1,4 +1,4 @@
-// Review page payloads, edit state, and shared-script dependencies.
+// Review page payloads and state for the page's modules, and the shared globals its shared.js reads.
 interface ReviewRecipe {rotation?:number;crop?:{x?:number;y?:number;w?:number;h?:number}}
 interface ReviewPrediction {card_id?:string;consensus_species?:string;consensus_species_key?:string;species_key?:string}
 interface ReviewPrediction {detection_id?:number;evidence?:ReviewPredictionEvidence;flag?:string;id:number;photo_id:number;filename:string;species:string;confidence:number;status:string;model?:string;group_id?:string;labels_fingerprint?:string;timestamp?:string;category?:string;effective_category?:string|null;existing_species?:string[];total_votes:number;vote_count?:number;individual?:string|Record<string,number>;alternatives?:{id:number;species:string;confidence:number}[];box_x?:number;box_y?:number;box_w?:number;box_h?:number;is_species_representative?:boolean;life_list?:{species:string;is_current_photo?:boolean;is_species_representative?:boolean}[];edit_recipe?:ReviewRecipe;render_key?:string;quality_score?:number;subject_sharpness?:number;sharpness?:number;box_sharpness?:number|null;width?:number;height?:number;eye_x?:number;eye_y?:number}
@@ -9,26 +9,44 @@ interface ReviewAlignDrag {targets:ReviewOffsetTarget[];startX:number;startY:num
 interface ReviewMenuItem {label?:string;title?:string;disabled?:boolean;disabledHint?:string;onClick?:()=>unknown;separator?:boolean;chips?:ReviewMenuItem[]}
 interface ReviewRule {field?:string;rules?:ReviewRule[]}
 interface ReviewFilterController {loadExpression(rules:ReviewRule[]|{rules?:ReviewRule[]},visual:unknown):void;getRules():ReviewRule[]|{rules?:ReviewRule[]};getVisual():unknown;setResultTotal(count:number):void;setVisualInfo(info:unknown):void;hasFilters():boolean;init(options:{page:string;root:HTMLElement|null;scopeLabel:string;onChange:()=>unknown;getScope:()=>{folder_id:null;collection_id:number|null}}):Promise<void>}
-declare const VireoFilter:ReviewFilterController;
-declare const VireoViewPreferences:{restoreAll(element:HTMLElement|null):void};
-declare const VireoLoadingStatus:VireoLoadingStatusApi;
-declare const Vireo:VireoPageHookRegistry&{predictions:{decidedPredictionIds(value:unknown):number[];groupedDecisionTracker():{alreadyDecided(id:number):boolean;record(value:unknown):number[]}}};
-declare function safeFetch<T>(url:string,options?:RequestInit,feedback?:{toast?:boolean}):Promise<T>;
-declare function showToast(message:string,kind?:string):void;
-declare function showRevealFeedback(response:unknown):void;
-declare function escapeHtml(value:unknown):string;
-declare function escapeAttr(value:unknown):string;
-declare function openLightbox(id:number|string,filename:string,photos:{id:number;filename:string;edit_recipe?:ReviewRecipe;render_key?:string}[]):void;
-declare function openContextMenu(event:MouseEvent,items:ReviewMenuItem[]):void;
-declare function isTauri():boolean;
-declare function vireoPreviewUrl(id:number|string,size:number):string;
-declare function _lbRecipeHasGeometricEdit(recipe:ReviewRecipe|undefined):boolean;
-declare function matchesShortcut(event:KeyboardEvent,shortcut:string):boolean;
-declare function formatShortcut(shortcut:string):string;
-interface Window {VireoFilter?:ReviewFilterController;VIREO_REVEAL_LABEL:string;_vireoShortcuts:Record<string,Record<string,string>>;vireoRememberPhotoEditRecipe?(id:number,recipe:ReviewRecipe|undefined,options:{skipIfLocallyWritten:boolean}):void;vireoThumbnailUrl?(photo:ReviewPrediction|number|string):string;vireoPhotoHasOrientationEdit?(id:number):boolean;buildSpeciesHighlightMenuItems?(ids:number[],options:{showFetchFallback:boolean}):ReviewMenuItem[];buildSpeciesRepresentativeMenuItems?(ids:number[],options:{showFetchFallback:boolean}):ReviewMenuItem[];buildOpenInEditorMenuItems?(ids:number[]):ReviewMenuItem[];submitToInat?(id:number):void;vireoEditNav?:{setList(ids:number[],current:number):void;setLastPhoto(id:number):void};developPhotos?(ids:number[]):void;openInBrowse(id:number):void}
+interface ReviewLightboxPhoto {id:number;filename:string;edit_recipe?:ReviewRecipe;render_key?:string}
+interface ReviewState {predictions:ReviewPrediction[];allPredictions:ReviewPrediction[];currentTab:string;currentModel:string;currentCollection:string;currentSort:string;minConfidence:number;currentLabelsFingerprint:string|null;currentPhotoIdFilter:number|null;availableModels:string[];collectionPhotoIds:Set<number>|null;thumbSize:number;mode:string;reviewEvidenceFilter:string;loadPredictionsEpoch:number;predictionsReloading:boolean}
+interface ReviewGroupView {zoomLevel:number;loupeLocked:boolean;offsets:Record<string,{tx:number;ty:number}>;dragging:ReviewDrag|null;loupeAlignDragging:ReviewAlignDrag|null;suppressNextClick:boolean;suppressLoupeClick:boolean;loupeLastX:number;loupeLastY:number;loupeHovering:boolean;pendingSnap:boolean;loupeZoomLevel:number;loupeOneToOne:boolean;loupePendingOneToOne:boolean}
+// The shared globals the page's shared.js reads, the navbar latch it writes
+// (_vireoShortcuts), and the page-hook registry from vireo-page-hooks.js
+// (types/page-hooks.d.ts).
+interface Window {
+  Vireo:VireoPageHookRegistry&{predictions:{decidedPredictionIds(value:unknown):number[];groupedDecisionTracker():{alreadyDecided(id:number):boolean;record(value:unknown):number[]}}};
+  VireoFilter:ReviewFilterController;
+  VireoViewPreferences:{restoreAll(element:HTMLElement|null):void};
+  VireoLoadingStatus:VireoLoadingStatusApi;
+  escapeHtml(value:unknown):string;
+  escapeAttr(value:unknown):string;
+  safeFetch<T>(url:string,options?:RequestInit,feedback?:{toast?:boolean}):Promise<T>;
+  showToast?(message:string,kind?:string):void;
+  showRevealFeedback?(response:unknown):void;
+  openLightbox(id:number|string,filename:string,photos:ReviewLightboxPhoto[]):void;
+  openContextMenu?(event:MouseEvent,items:ReviewMenuItem[]):void;
+  isTauri?():boolean;
+  matchesShortcut(event:KeyboardEvent,shortcut:string):boolean;
+  formatShortcut(shortcut:string):string;
+  _vireoShortcuts:Record<string,Record<string,string>>;
+  vireoThumbnailUrl?(photo:ReviewPrediction|number|string):string;
+  vireoPreviewUrl(id:number|string,size:number):string;
+  vireoPhotoHasOrientationEdit?(id:number):boolean;
+  vireoRememberPhotoEditRecipe?(id:number,recipe:ReviewRecipe|undefined,options:{skipIfLocallyWritten:boolean}):void;
+  _lbRecipeHasGeometricEdit(recipe:ReviewRecipe|undefined):boolean;
+  VIREO_REVEAL_LABEL:string;
+  buildSpeciesHighlightMenuItems?(ids:number[],options:{showFetchFallback:boolean}):ReviewMenuItem[];
+  buildSpeciesRepresentativeMenuItems?(ids:number[],options:{showFetchFallback:boolean}):ReviewMenuItem[];
+  buildOpenInEditorMenuItems?(ids:number[]):ReviewMenuItem[];
+  submitToInat?(id:number):void;
+  developPhotos?(ids:number[]):void;
+  openInBrowse(id:number):void;
+  vireoEditNav?:{setList(ids:number[],current:number):void;setLastPhoto(id:number):void};
+  checkPendingSync():void;
+}
 interface DocumentEventMap {'lightbox:renderchanged':CustomEvent<{photoIds?:number[]}>;'lifelist:changed':CustomEvent<{species?:string;photoId?:number}>;'vireo:edit-history-changed':CustomEvent<unknown>;'vireo:photo-render-changed':CustomEvent<{photo_ids?:number[]}>}
-
-declare function checkPendingSync():void;
 
 interface ReviewAnimalNote {center?:[number,number]|null;state:string; evidence:string; label:string; region:number|null}
 interface ReviewAnimalCoverage {confirmed:boolean; notes:ReviewAnimalNote[]}

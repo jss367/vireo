@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import expect
 from testing.waits import synchronization_timeout
 
+from e2e.module_pages import import_page_modules
 from e2e.test_burst_group_context_menu import _dispatch_contextmenu, _open_burst_modal, _seed_burst_group
 
 
@@ -124,9 +125,11 @@ def test_rapid_choices_are_serialized_and_duplicate_pending_clicks_share_one_wri
     photo_id = live_server["data"]["photos"][0]
     held = []
     page.route(f"**/api/batch/{field}", lambda route: held.append(route))
+    import_page_modules(page, "review", ["photo-actions"])
     with page.expect_request(f"**/api/batch/{field}"):
         page.evaluate("""({field, photoId}) => {
-          const set = field === 'rating' ? setReviewRating : setReviewFlag;
+          const actions = pageModules['photo-actions'];
+          const set = field === 'rating' ? actions.setReviewRating : actions.setReviewFlag;
           window.firstSave = set(photoId, field === 'rating' ? 1 : 'rejected');
           window.lastSave = set(photoId, field === 'rating' ? 5 : 'none');
           window.duplicateSave = set(photoId, field === 'rating' ? 5 : 'none');
