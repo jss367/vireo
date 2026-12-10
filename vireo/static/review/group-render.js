@@ -1,7 +1,19 @@
 // Group Review zones and cards, selection, and the loupe's photo and predictions.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function renderGroupModal() {
+import { reviewRelativeScore } from './evidence.js';
+import { _grmUpdateIndicator, grmRefreshResetAllVisibility } from './group-cards.js';
+import { grmUpdateApplyLabel } from './group-changes.js';
+import {
+  _grmApplyAllCardTransforms, grmHideSelectedEyeCrosshair, grmLoupeReset, grmUpdateSelectedEyeCrosshair,
+} from './group-loupe.js';
+import {
+  _grmAfterLoupeSourceChange, grmLoupePhotoUrl, grmNaturalDims, grmPhotoUrl, grmUpdateResLabel, grmView,
+} from './group-resolution.js';
+import { grmState } from './group-session.js';
+import { escapeHtml } from './shared.js';
+
+export function renderGroupModal() {
   var items = grmState.items.filter(function(it) { return !grmState.removed.has(it.id); });
 
   // Find AI best
@@ -26,13 +38,9 @@ function renderGroupModal() {
     var scoresHtml = 'Q: <span class="score-val">' + qScore + '</span> S: <span class="score-val">' + sharp + '</span>';
     if (boxSharp != null) scoresHtml += ' Box: <span class="score-val">' + boxSharp + '</span>';
     return '<div class="' + cls + '" data-photo-id="' + it.photo_id + '" data-pred-id="' + it.id + '"' +
-      ' data-nat-w="' + nat.w + '" data-nat-h="' + nat.h + '"' +
-      ' onmousedown="grmCardMouseDown(event)"' +
-      ' onclick="grmCardClick(event, ' + it.photo_id + ')"' +
-      ' ondblclick="grmCardDblClick(event)">' +
+      ' data-nat-w="' + nat.w + '" data-nat-h="' + nat.h + '">' +
       '<div class="grm-card-img-box">' +
-      '<img src="' + src + '" style="' + imgStyle + '"' +
-        ' onload="grmCardImgLoaded(this)" loading="lazy" draggable="false">' +
+      '<img src="' + src + '" style="' + imgStyle + '" loading="lazy" draggable="false">' +
       '</div>' +
       '<div class="grm-card-info">' +
         '<div class="grm-card-species">' + escapeHtml(it.species || '') + ' <span style="font-weight:400;color:var(--text-dim,#888);">' + confPct + '% relative · ' + escapeHtml(it.model || grmState.model || '') + '</span></div>' +
@@ -85,15 +93,15 @@ function renderGroupModal() {
   document.querySelectorAll(/** @type {'div'} */ ('.grm-card')).forEach(function(card) {
     _grmUpdateIndicator(card);
   });
-  _grmApplyAllCardTransforms(_grmLoupeLastX, _grmLoupeLastY);
+  _grmApplyAllCardTransforms(grmView.loupeLastX, grmView.loupeLastY);
   grmRefreshResetAllVisibility();
 }
 
-function _grmVisibleItems() {
+export function _grmVisibleItems() {
   return grmState.items.filter(function(it) { return !grmState.removed.has(it.id); });
 }
 
-function _grmEnsureSelectedIds() {
+export function _grmEnsureSelectedIds() {
   if (!grmState.selectedIds) grmState.selectedIds = new Set();
   return grmState.selectedIds;
 }
@@ -116,7 +124,7 @@ function grmSyncSelectionClasses() {
   return span;
 }
 
-function grmSyncZoneCards() {
+export function grmSyncZoneCards() {
   if (!grmState) return;
   /** @type {Record<'picks'|'candidates'|'rejects',string[]>} */ var zones = { picks: [], candidates: [], rejects: [] };
   /** @type {Record<string,boolean>} */ var visible = {};
@@ -176,7 +184,7 @@ function grmSyncZoneCards() {
   }
 }
 
-/** @param {number|string} photoId @param {string} mode */ function grmSelect(photoId, mode) {
+/** @param {number|string} photoId @param {string} mode */ export function grmSelect(photoId, mode) {
   var selectedIds = _grmEnsureSelectedIds();
   if (mode === 'toggle') {
     if (selectedIds.has(photoId)) {
@@ -210,7 +218,7 @@ function grmSyncZoneCards() {
   grmRefreshSelectedLoupe();
 }
 
-function grmRefreshSelectedLoupe() {
+export function grmRefreshSelectedLoupe() {
   var loupeImg = /** @type {HTMLImageElement} */ (document.getElementById('grmLoupePhoto'));
   var loupeInfo = /** @type {HTMLElement} */ (document.getElementById('grmLoupeInfo'));
   var loupePreds = /** @type {HTMLElement} */ (document.getElementById('grmLoupePreds'));

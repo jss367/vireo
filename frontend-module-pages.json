@@ -176,6 +176,23 @@
     "pageHooks": [],
     "sharedWrites": []
   },
+  "review": {
+    "route": "/review",
+    "template": "review.html",
+    "pageHooks": [
+      "acceptAllPending",
+      "acceptPrediction",
+      "getGroupModalSelection",
+      "getPredictions",
+      "rejectPrediction",
+      "revealReviewPhoto",
+      "setReviewFlag",
+      "setReviewRating"
+    ],
+    "sharedWrites": [
+      "_vireoShortcuts"
+    ]
+  },
   "storage": {
     "route": "/storage",
     "template": "storage.html",

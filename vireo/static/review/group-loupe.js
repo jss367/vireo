@@ -1,15 +1,23 @@
 // The Group Review loupe: lock, eye crosshair, hover zoom, align drags, card transforms, and strip 1:1.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-/** @param {MouseEvent} e */ function grmLoupeToggleLock(e) {
-  if (_grmSuppressLoupeClick) {
-    _grmSuppressLoupeClick = false;
+import { _grmUpdateIndicator, grmRefreshResetAllVisibility } from './group-cards.js';
+import {
+  GRM_CARD_H, GRM_CARD_W, _grmMaxZoom, _grmOneToOneMultiplier, _grmUpgradeStripToOriginal,
+  grmApplyLoupeZoom, grmView,
+} from './group-resolution.js';
+import { grmState } from './group-session.js';
+import { _lbRecipeHasGeometricEdit } from './shared.js';
+
+/** @param {MouseEvent} e */ export function grmLoupeToggleLock(e) {
+  if (grmView.suppressLoupeClick) {
+    grmView.suppressLoupeClick = false;
     return;
   }
-  _grmLoupeLocked = !_grmLoupeLocked;
+  grmView.loupeLocked = !grmView.loupeLocked;
   var ch = /** @type {HTMLElement} */ (document.getElementById('grmCrosshairH'));
   var cv = /** @type {HTMLElement} */ (document.getElementById('grmCrosshairV'));
-  if (_grmLoupeLocked) {
+  if (grmView.loupeLocked) {
     ch.style.background = 'rgba(255, 180, 50, 0.7)';
     cv.style.background = 'rgba(255, 180, 50, 0.7)';
   } else {
@@ -19,12 +27,12 @@
   }
 }
 
-function grmHideSelectedEyeCrosshair() {
+export function grmHideSelectedEyeCrosshair() {
   var marker = /** @type {HTMLElement} */ (document.getElementById('grmSelectedEyeCrosshair'));
   if (marker) marker.style.display = 'none';
 }
 
-function grmUpdateSelectedEyeCrosshair() {
+export function grmUpdateSelectedEyeCrosshair() {
   var marker = /** @type {HTMLElement} */ (document.getElementById('grmSelectedEyeCrosshair'));
   var box = /** @type {HTMLElement} */ (document.getElementById('grmLoupeImg'));
   var img = /** @type {HTMLImageElement} */ (document.getElementById('grmLoupePhoto'));
@@ -61,34 +69,34 @@ function grmUpdateSelectedEyeCrosshair() {
   var renderedH = img.naturalHeight * containScale;
   var unzoomedX = (boxW - renderedW) / 2 + eyeX * renderedW;
   var unzoomedY = (boxH - renderedH) / 2 + eyeY * renderedH;
-  var originX = (_grmLoupeLastX / 100) * boxW;
-  var originY = (_grmLoupeLastY / 100) * boxH;
+  var originX = (grmView.loupeLastX / 100) * boxW;
+  var originY = (grmView.loupeLastY / 100) * boxH;
   var card = document.querySelector(
     /** @type {'div'} */ ('.grm-card[data-photo-id="' + grmState.selected + '"]')
   );
-  var offset = _grmOffsets[String(grmState.selected)] ||
-    _grmOffsets[grmState.selected] || { tx: 0, ty: 0 };
+  var offset = grmView.offsets[String(grmState.selected)] ||
+    grmView.offsets[grmState.selected] || { tx: 0, ty: 0 };
   var cardScale = card ? _grmCardDisplayedScale(card) : 0;
   marker.style.left = (
-    originX + (unzoomedX - originX) * _grmLoupeZoomLevel + offset.tx * cardScale
+    originX + (unzoomedX - originX) * grmView.loupeZoomLevel + offset.tx * cardScale
   ) + 'px';
   marker.style.top = (
-    originY + (unzoomedY - originY) * _grmLoupeZoomLevel + offset.ty * cardScale
+    originY + (unzoomedY - originY) * grmView.loupeZoomLevel + offset.ty * cardScale
   ) + 'px';
   marker.style.display = 'block';
 }
 
 
-/** @param {MouseEvent} e */ function grmLoupeMove(e) {
-  if (_grmLoupeAlignDragging) return;
-  if (_grmLoupeLocked) return;
+/** @param {MouseEvent} e */ export function grmLoupeMove(e) {
+  if (grmView.loupeAlignDragging) return;
+  if (grmView.loupeLocked) return;
 
   var rect = /** @type {HTMLElement} */ (e.currentTarget).getBoundingClientRect();
   var x = ((e.clientX - rect.left) / rect.width) * 100;
   var y = ((e.clientY - rect.top) / rect.height) * 100;
-  _grmLoupeLastX = x;
-  _grmLoupeLastY = y;
-  _grmLoupeHovering = true;
+  grmView.loupeLastX = x;
+  grmView.loupeLastY = y;
+  grmView.loupeHovering = true;
 
   // Update crosshairs
   /** @type {HTMLElement} */ (document.getElementById('grmCrosshairH')).style.top = y + '%';
@@ -101,10 +109,10 @@ function grmUpdateSelectedEyeCrosshair() {
   _grmApplyAllCardTransforms(x, y);
 }
 
-/** @param {HTMLElement} card */ function _grmCardDisplayedScale(card) {
+/** @param {HTMLElement} card */ export function _grmCardDisplayedScale(card) {
   var coverFit = _grmCardCoverFit(card);
-  var hovering = _grmLoupeHovering || _grmLoupeLocked;
-  return hovering ? Math.max(coverFit, coverFit * _grmZoomLevel) : coverFit;
+  var hovering = grmView.loupeHovering || grmView.loupeLocked;
+  return hovering ? Math.max(coverFit, coverFit * grmView.zoomLevel) : coverFit;
 }
 
 function _grmSelectedOffsetTargets() {
@@ -121,16 +129,16 @@ function _grmSelectedOffsetTargets() {
     seen[key] = true;
     var targetCard = document.querySelector(/** @type {'div'} */ ('.grm-card[data-photo-id="' + key + '"]'));
     if (!targetCard) return null;
-    var cur = _grmOffsets[key] || _grmOffsets[pid] || { tx: 0, ty: 0 };
+    var cur = grmView.offsets[key] || grmView.offsets[pid] || { tx: 0, ty: 0 };
     return { card: targetCard, photoId: key, origTx: cur.tx, origTy: cur.ty };
   }).filter(function(target) { return target !== null; });
 }
 
-/** @param {MouseEvent} e */ function grmLoupeMouseDown(e) {
+/** @param {MouseEvent} e */ export function grmLoupeMouseDown(e) {
   if (e.button !== 0) return;
   var targets = _grmSelectedOffsetTargets();
   if (!targets.length) return;
-  _grmLoupeAlignDragging = {
+  grmView.loupeAlignDragging = {
     targets: targets,
     startX: e.clientX,
     startY: e.clientY,
@@ -141,69 +149,69 @@ function _grmSelectedOffsetTargets() {
   e.preventDefault();
 }
 
-/** @param {MouseEvent} e */ function grmLoupeMouseMove(e) {
-  if (!_grmLoupeAlignDragging) return;
+/** @param {MouseEvent} e */ export function grmLoupeMouseMove(e) {
+  if (!grmView.loupeAlignDragging) return;
   if ((e.buttons & 1) === 0) {
-    grmLoupeMouseUp(e);
+    grmLoupeMouseUp();
     return;
   }
-  var dx = e.clientX - _grmLoupeAlignDragging.startX;
-  var dy = e.clientY - _grmLoupeAlignDragging.startY;
-  if (!_grmLoupeAlignDragging.moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
-    _grmLoupeAlignDragging.moved = true;
+  var dx = e.clientX - grmView.loupeAlignDragging.startX;
+  var dy = e.clientY - grmView.loupeAlignDragging.startY;
+  if (!grmView.loupeAlignDragging.moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
+    grmView.loupeAlignDragging.moved = true;
     var loupe = /** @type {HTMLElement} */ (document.getElementById('grmLoupeImg'));
     if (loupe) loupe.classList.add('align-dragging');
-    _grmLoupeAlignDragging.targets.forEach(function(target) {
+    grmView.loupeAlignDragging.targets.forEach(function(target) {
       target.card.classList.add('dragging');
     });
   }
-  if (!_grmLoupeAlignDragging.moved) return;
-  _grmLoupeAlignDragging.targets.forEach(function(target) {
+  if (!grmView.loupeAlignDragging.moved) return;
+  grmView.loupeAlignDragging.targets.forEach(function(target) {
     var scale = _grmCardDisplayedScale(target.card);
     var z = scale > 0.001 ? scale : 1;
     var newTx = target.origTx + dx / z;
     var newTy = target.origTy + dy / z;
-    _grmOffsets[target.photoId] = { tx: newTx, ty: newTy };
+    grmView.offsets[target.photoId] = { tx: newTx, ty: newTy };
     _grmApplyCardTransform(target.card);
     _grmUpdateIndicator(target.card);
   });
   e.preventDefault();
 }
 
-/** @param {MouseEvent} e */ function grmLoupeMouseUp(e) {
-  if (!_grmLoupeAlignDragging) return;
-  var moved = _grmLoupeAlignDragging.moved;
-  _grmLoupeAlignDragging.targets.forEach(function(target) {
+export function grmLoupeMouseUp() {
+  if (!grmView.loupeAlignDragging) return;
+  var moved = grmView.loupeAlignDragging.moved;
+  grmView.loupeAlignDragging.targets.forEach(function(target) {
     target.card.classList.remove('dragging');
   });
   var loupe = /** @type {HTMLElement} */ (document.getElementById('grmLoupeImg'));
   if (loupe) loupe.classList.remove('align-dragging');
   document.removeEventListener('mousemove', grmLoupeMouseMove);
   document.removeEventListener('mouseup', grmLoupeMouseUp);
-  _grmLoupeAlignDragging = null;
-  if (moved) _grmSuppressLoupeClick = true;
+  grmView.loupeAlignDragging = null;
+  if (moved) grmView.suppressLoupeClick = true;
   grmRefreshResetAllVisibility();
 }
 
-/** @param {HTMLElement} card */ function _grmCardCoverFit(card) {
+/** @param {HTMLElement} card */ export function _grmCardCoverFit(card) {
   var W = parseFloat(card.dataset.natW || '') || GRM_CARD_W;
   var H = parseFloat(card.dataset.natH || '') || GRM_CARD_H;
   return Math.max(GRM_CARD_W / W, GRM_CARD_H / H);
 }
 
-/** @param {HTMLElement} card @param {number} hoverX @param {number} hoverY @param {boolean} hovering */ function _grmComputeCardTransform(card, hoverX, hoverY, hovering) {
+/** @param {HTMLElement} card @param {number} hoverX @param {number} hoverY @param {boolean} hovering */ export function _grmComputeCardTransform(card, hoverX, hoverY, hovering) {
   var W = parseFloat(card.dataset.natW || '') || GRM_CARD_W;
   var H = parseFloat(card.dataset.natH || '') || GRM_CARD_H;
   var coverFit = Math.max(GRM_CARD_W / W, GRM_CARD_H / H);
   var s = coverFit;
   if (hovering) {
-    s = Math.max(coverFit, coverFit * _grmZoomLevel);
+    s = Math.max(coverFit, coverFit * grmView.zoomLevel);
   }
   var hx = hovering ? (hoverX / 100) : 0.5;
   var hy = hovering ? (hoverY / 100) : 0.5;
   var baseTx = hx * (GRM_CARD_W - W * s);
   var baseTy = hy * (GRM_CARD_H - H * s);
-  var off = _grmOffsets[card.dataset.photoId || ''] || { tx: 0, ty: 0 };
+  var off = grmView.offsets[card.dataset.photoId || ''] || { tx: 0, ty: 0 };
   // Pan offsets are in pre-scale (image-coordinate) CSS pixels; convert to
   // card-coordinate pixels by multiplying by the displayed scale.
   var tx = baseTx + off.tx * s;
@@ -219,8 +227,8 @@ function _grmSelectedOffsetTargets() {
   };
 }
 
-/** @param {number} x @param {number} y */ function _grmApplyAllCardTransforms(x, y) {
-  var hovering = _grmLoupeHovering || _grmLoupeLocked;
+/** @param {number} x @param {number} y */ export function _grmApplyAllCardTransforms(x, y) {
+  var hovering = grmView.loupeHovering || grmView.loupeLocked;
   document.querySelectorAll(/** @type {'div'} */ ('.grm-card')).forEach(function(card) {
     var img = card.querySelector(/** @type {'img'} */ ('img'));
     if (!img) return;
@@ -232,42 +240,42 @@ function _grmSelectedOffsetTargets() {
   grmUpdateSelectedEyeCrosshair();
 }
 
-/** @param {HTMLElement} card */ function _grmApplyCardTransform(card) {
+/** @param {HTMLElement} card */ export function _grmApplyCardTransform(card) {
   var img = card.querySelector(/** @type {'img'} */ ('img'));
   if (!img) return;
   var hovering = card.classList.contains('zoomed');
-  var t = _grmComputeCardTransform(card, _grmLoupeLastX, _grmLoupeLastY, hovering);
+  var t = _grmComputeCardTransform(card, grmView.loupeLastX, grmView.loupeLastY, hovering);
   img.style.transform = t.transform;
   if (grmState && String(card.dataset.photoId) === String(grmState.selected)) {
     grmUpdateSelectedEyeCrosshair();
   }
 }
 
-/** @param {WheelEvent} e */ function grmLoupeZoom(e) {
+/** @param {WheelEvent} e */ export function grmLoupeZoom(e) {
   e.preventDefault();
   // Wheel input is an explicit override of any pending 1:1 snap.
-  _grmPendingSnap = false;
+  grmView.pendingSnap = false;
   var max = _grmMaxZoom();
   // Multiplicative zoom: each tick scales by 1.25, so reaching 30x (a
   // typical CSS 1:1 multiplier for a 5400px image) takes ~16 ticks.
   if (e.deltaY < 0) {
-    _grmZoomLevel = Math.min(max, _grmZoomLevel * 1.25);
+    grmView.zoomLevel = Math.min(max, grmView.zoomLevel * 1.25);
   } else {
-    _grmZoomLevel = Math.max(1, _grmZoomLevel / 1.25);
+    grmView.zoomLevel = Math.max(1, grmView.zoomLevel / 1.25);
   }
   _grmUpgradeStripToOriginal();
-  _grmLoupeHovering = true;
+  grmView.loupeHovering = true;
   // Update origin from the wheel event even when locked so zoom follows cursor.
   var rect = /** @type {HTMLElement} */ (e.currentTarget).getBoundingClientRect();
-  _grmLoupeLastX = ((e.clientX - rect.left) / rect.width) * 100;
-  _grmLoupeLastY = ((e.clientY - rect.top) / rect.height) * 100;
-  /** @type {HTMLElement} */ (document.getElementById('grmCrosshairH')).style.top = _grmLoupeLastY + '%';
-  /** @type {HTMLElement} */ (document.getElementById('grmCrosshairV')).style.left = _grmLoupeLastX + '%';
+  grmView.loupeLastX = ((e.clientX - rect.left) / rect.width) * 100;
+  grmView.loupeLastY = ((e.clientY - rect.top) / rect.height) * 100;
+  /** @type {HTMLElement} */ (document.getElementById('grmCrosshairH')).style.top = grmView.loupeLastY + '%';
+  /** @type {HTMLElement} */ (document.getElementById('grmCrosshairV')).style.left = grmView.loupeLastX + '%';
   grmApplyLoupeZoom();
-  _grmApplyAllCardTransforms(_grmLoupeLastX, _grmLoupeLastY);
+  _grmApplyAllCardTransforms(grmView.loupeLastX, grmView.loupeLastY);
 }
 
-function grmSnapOneToOne() {
+export function grmSnapOneToOne() {
   // Lightroom-style 1:1: zoom factor that makes one source pixel == one CSS pixel.
   // Upgrade to original-resolution dims first so the multiplier is computed
   // against full natW/natH, not the 400px thumbnail layout.
@@ -284,29 +292,29 @@ function grmSnapOneToOne() {
     var dw = parseFloat(card.dataset.natW || '') || 0;
     var dh = parseFloat(card.dataset.natH || '') || 0;
     if (img.naturalWidth === dw && img.naturalHeight === dh) {
-      _grmPendingSnap = false;
+      grmView.pendingSnap = false;
       _grmFinishSnap();
       return;
     }
   }
-  _grmPendingSnap = true;
+  grmView.pendingSnap = true;
 }
 
-function _grmFinishSnap() {
+export function _grmFinishSnap() {
   var mult = _grmOneToOneMultiplier();
   if (mult == null) return;
-  _grmZoomLevel = Math.max(1, mult);
-  _grmLoupeHovering = true;
-  _grmApplyAllCardTransforms(_grmLoupeLastX, _grmLoupeLastY);
+  grmView.zoomLevel = Math.max(1, mult);
+  grmView.loupeHovering = true;
+  _grmApplyAllCardTransforms(grmView.loupeLastX, grmView.loupeLastY);
 }
 
-function grmLoupeReset() {
-  if (_grmLoupeLocked) return;
-  if (_grmDragging) return;
-  if (_grmLoupeAlignDragging) return;
+export function grmLoupeReset() {
+  if (grmView.loupeLocked) return;
+  if (grmView.dragging) return;
+  if (grmView.loupeAlignDragging) return;
   // Re-apply transforms in their default (cover-fit, centred) state. We
   // can't just clear `style.transform` because the natural-size <img> needs
   // a scale-down transform at all times to fit the thumbnail viewport.
-  _grmLoupeHovering = false;
-  _grmApplyAllCardTransforms(_grmLoupeLastX, _grmLoupeLastY);
+  grmView.loupeHovering = false;
+  _grmApplyAllCardTransforms(grmView.loupeLastX, grmView.loupeLastY);
 }

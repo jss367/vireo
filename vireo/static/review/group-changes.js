@@ -1,5 +1,14 @@
 // Group Review zone moves, the Apply label, applying the burst, and the modal's keyboard.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { renderAll } from './controls.js';
+import { grmSnapOneToOne } from './group-loupe.js';
+import { _grmVisibleItems, grmRefreshSelectedLoupe, grmSelect, grmSyncZoneCards } from './group-render.js';
+import { grmToggleLoupeOneToOne } from './group-resolution.js';
+import { closeGroupReview, grmState } from './group-session.js';
+import { loadPredictions } from './loading.js';
+import { safeFetch, showToast } from './shared.js';
+import { state } from './state.js';
 
 /** @param {number} photoId */ function _grmGetZone(photoId) {
   if (grmState.picks.has(photoId)) return 'picks';
@@ -58,7 +67,7 @@ function grmMoveDown() {
   grmSyncZoneCards();
 }
 
-function grmMovePick() {
+export function grmMovePick() {
   var ids = _grmActionTargetIds();
   if (!ids.length) return;
   ids.forEach(function(photoId) {
@@ -68,7 +77,7 @@ function grmMovePick() {
   grmSyncZoneCards();
 }
 
-function grmMoveReject() {
+export function grmMoveReject() {
   var ids = _grmActionTargetIds();
   if (!ids.length) return;
   ids.forEach(function(photoId) {
@@ -78,7 +87,7 @@ function grmMoveReject() {
   grmSyncZoneCards();
 }
 
-function grmMoveCandidate() {
+export function grmMoveCandidate() {
   var ids = _grmActionTargetIds();
   if (!ids.length) return;
   ids.forEach(function(photoId) {
@@ -88,7 +97,7 @@ function grmMoveCandidate() {
   grmSyncZoneCards();
 }
 
-function grmRemoveFromGroup() {
+export function grmRemoveFromGroup() {
   var ids = _grmActionTargetIds();
   if (!ids.length) return;
   ids.forEach(function(photoId) {
@@ -105,7 +114,7 @@ function grmRemoveFromGroup() {
   grmRefreshSelectedLoupe();
 }
 
-function grmUpdateApplyLabel() {
+export function grmUpdateApplyLabel() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('grmApplyBtn'));
   if (!btn) return;
   var picks = grmState.picks ? grmState.picks.size : 0;
@@ -118,7 +127,7 @@ function grmUpdateApplyLabel() {
   btn.textContent = parts.length ? parts.join(' · ') + ' & Close' : 'Apply & Close';
 }
 
-async function grmApply() {
+export async function grmApply() {
   var species = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies')).value.trim();
   try {
     // The statuses this modal displayed when it loaded. The server applies a
@@ -176,8 +185,8 @@ async function grmApply() {
         p.status = 'rejected';
       }
     }
-    allPredictions.forEach(applyLocalStatus);
-    predictions.forEach(applyLocalStatus);
+    state.allPredictions.forEach(applyLocalStatus);
+    state.predictions.forEach(applyLocalStatus);
 
     closeGroupReview();
     renderAll();
@@ -187,7 +196,7 @@ async function grmApply() {
 }
 
 // Keyboard handling for the modal
-function bindBurstGroupKeyboard() {
+export function bindBurstGroupKeyboard() {
   document.addEventListener('keydown', function(e) {
     if (!/** @type {HTMLElement} */ (document.getElementById('grmOverlay')).classList.contains('open')) return;
     // The lightbox can be opened on top of this modal ("Open in Lightbox").

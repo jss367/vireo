@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
+import {moduleAsScript} from './module-source.mjs';
 
 // The Review grid builds its cards in batches, and one render shares the
-// filtered rows. These run the page's own scripts against a minimal DOM.
+// filtered rows. These run the page's own modules against a minimal DOM.
 
 function element() {
   return {innerHTML: '', textContent: '', hidden: false, style: {setProperty() {}},
@@ -16,21 +17,25 @@ function harness(count) {
   const elements = {};
   const ctx = vm.createContext({window: {}, Set, Map, JSON, Number, Math, Object, Array,
     document: {getElementById: id => elements[id] || (elements[id] = element())},
-    predictions: [], allPredictions: [], currentModel: 'all', currentTab: 'all',
-    currentCollection: 'all', currentPhotoIdFilter: null, thumbSize: 400,
-    currentSort: 'filename', minConfidence: 0, currentLabelsFingerprint: null,
-    _predictionsReloading: false, _loadPredictionsEpoch: 1,
-    _predictionEpochStale: epoch => epoch !== ctx._loadPredictionsEpoch,
+    state: {predictions: [], allPredictions: [], currentModel: 'all', currentTab: 'all',
+      currentCollection: 'all', currentPhotoIdFilter: null, thumbSize: 400,
+      currentSort: 'filename', minConfidence: 0, currentLabelsFingerprint: null,
+      reviewEvidenceFilter: 'all', predictionsReloading: false, loadPredictionsEpoch: 1},
+    _predictionEpochStale: epoch => epoch !== ctx.state.loadPredictionsEpoch,
     renderAll() {}, reviewQueue: {workspace: 1}, reviewDetectionBoxesVisible: true,
     escapeHtml: value => String(value).replaceAll('<', '&lt;'),
     escapeAttr: value => String(value),
-    Vireo: {predictions: {decidedPredictionIds: applied => applied.prediction_ids || []}},
+    // shared.js's forwarders to the navbar and lightbox.
+    decidedPredictionIds: applied => applied.prediction_ids || [],
+    thumbnailUrl: pred => '/thumbnails/' + pred.photo_id + '.jpg',
+    photoHasOrientationEdit: () => false,
+    rememberPhotoEditRecipe() {},
   });
   for (const file of ['cards', 'evidence', 'grid', 'decisions']) {
-    vm.runInContext(readFileSync(`vireo/static/review/${file}.js`, 'utf8'), ctx);
+    vm.runInContext(moduleAsScript(readFileSync(`vireo/static/review/${file}.js`, 'utf8')), ctx);
   }
-  ctx.predictions = Array.from({length: count}, (_, i) => row(i + 1));
-  ctx.allPredictions = ctx.predictions;
+  ctx.state.predictions = Array.from({length: count}, (_, i) => row(i + 1));
+  ctx.state.allPredictions = ctx.state.predictions;
   return {ctx, elements};
 }
 
@@ -72,14 +77,14 @@ test('re-rendering the same view keeps the cards already built; another view sta
   const {ctx, elements} = harness(150);
   ctx.renderGrid();
   ctx.showMoreReviewCards();
-  ctx.predictions[0].status = 'accepted';
+  ctx.state.predictions[0].status = 'accepted';
   ctx.renderGrid();
   assert.equal(built(elements.grid), 120, 'a decision does not send the reader back to the first batch');
-  ctx.currentSort = 'confidence_desc';
+  ctx.state.currentSort = 'confidence_desc';
   ctx.renderGrid();
   assert.equal(built(elements.grid), 60);
   ctx.showMoreReviewCards();
-  ctx.currentTab = 'pending';
+  ctx.state.currentTab = 'pending';
   ctx.renderGrid();
   assert.equal(built(elements.grid), 60);
   assert.equal(elements.gridMoreStatus.textContent, 'Showing 60 of 149 cards. More appear as you scroll.');
@@ -87,7 +92,7 @@ test('re-rendering the same view keeps the cards already built; another view sta
 
 test('the lightbox list covers every photo of the view, not only the cards built so far', () => {
   const {ctx, elements} = harness(150);
-  ctx.predictions.push({...row(151), photo_id: 1001, card_id: 'second-subject'});
+  ctx.state.predictions.push({...row(151), photo_id: 1001, card_id: 'second-subject'});
   ctx.renderGrid();
   assert.equal(built(elements.grid), 60);
   const photos = ctx.reviewGridPhotoList();
@@ -102,10 +107,10 @@ test('the lightbox list carries the edit recipe and render key of every listed p
   // Preserving them on the navigation entry is what keeps the lightbox from
   // loading an unedited rendition on arrow-key navigation to an unbuilt card.
   const {ctx} = harness(150);
-  ctx.predictions[0].edit_recipe = {rotation: 90};
-  ctx.predictions[0].render_key = 'r-edited';
-  ctx.predictions[149].edit_recipe = null;
-  ctx.predictions[149].render_key = 'r-unedited';
+  ctx.state.predictions[0].edit_recipe = {rotation: 90};
+  ctx.state.predictions[0].render_key = 'r-edited';
+  ctx.state.predictions[149].edit_recipe = null;
+  ctx.state.predictions[149].render_key = 'r-unedited';
   ctx.renderGrid();
   const photos = ctx.reviewGridPhotoList();
   assert.deepEqual(photos[0].edit_recipe, {rotation: 90});
@@ -128,8 +133,8 @@ test('a reload resets batching even when every scope-key component is unchanged'
   ctx.showMoreReviewCards();
   ctx.showMoreReviewCards();
   assert.equal(built(elements.grid), 180, 'three batches built');
-  ctx._loadPredictionsEpoch += 1;
-  ctx.predictions = Array.from({length: 300}, (_, i) => row(500 + i));
+  ctx.state.loadPredictionsEpoch += 1;
+  ctx.state.predictions = Array.from({length: 300}, (_, i) => row(500 + i));
   ctx.renderGrid();
   assert.equal(built(elements.grid), 60, 'a reload starts at one batch');
 });
@@ -141,7 +146,7 @@ test('an accept between reloads does not reset batching', () => {
   assert.equal(built(elements.grid), 120);
   // Accept and reject mutate ``predictions`` in place and call renderAll()
   // without bumping the epoch, so batching is preserved.
-  ctx.predictions[0].status = 'accepted';
+  ctx.state.predictions[0].status = 'accepted';
   ctx.renderGrid();
   assert.equal(built(elements.grid), 120, 'a local decision keeps the built cards');
 });
@@ -149,7 +154,7 @@ test('an accept between reloads does not reset batching', () => {
 test('an empty view clears the grid and the count line', () => {
   const {ctx, elements} = harness(150);
   ctx.renderGrid();
-  ctx.currentTab = 'rejected';
+  ctx.state.currentTab = 'rejected';
   ctx.renderGrid();
   assert.equal(elements.grid.innerHTML, '');
   assert.equal(elements.gridMore.hidden, true);
@@ -158,10 +163,10 @@ test('an empty view clears the grid and the count line', () => {
 
 test('the accept check finds a prediction by id after the list is replaced', () => {
   const {ctx} = harness(3);
-  ctx.predictions[2].evidence = {subject: {decision: 'not_enough_evidence'}};
+  ctx.state.predictions[2].evidence = {subject: {decision: 'not_enough_evidence'}};
   assert.equal(ctx.reviewEvidenceBlocksAccept(3), true);
   assert.equal(ctx.reviewEvidenceBlocksAccept(99), false, 'an unknown id blocks nothing');
-  ctx.predictions = [row(7), {...row(8), evidence: {subject: {decision: 'invalid_subject'}}}];
+  ctx.state.predictions = [row(7), {...row(8), evidence: {subject: {decision: 'invalid_subject'}}}];
   assert.equal(ctx.reviewEvidenceBlocksAccept(3), false, 'the replaced list no longer holds it');
   assert.equal(ctx.reviewEvidenceBlocksAccept(8), true);
   assert.equal(ctx.reviewEvidenceBlocksAccept(7), false);
@@ -170,11 +175,11 @@ test('the accept check finds a prediction by id after the list is replaced', () 
 test('one render shares the filtered rows and each status view keeps its own card index', () => {
   const {ctx} = harness(4);
   // Rows 1 and 2 are one burst, so one card while both are pending.
-  ctx.predictions[1].card_id = 'card-1';
-  ctx.predictions[0].group_id = ctx.predictions[1].group_id = 'burst';
-  ctx.predictions[3].status = 'accepted';
-  ctx.currentTab = 'pending';
-  ctx.reviewVisibleRowsCache = new Map();
+  ctx.state.predictions[1].card_id = 'card-1';
+  ctx.state.predictions[0].group_id = ctx.state.predictions[1].group_id = 'burst';
+  ctx.state.predictions[3].status = 'accepted';
+  ctx.state.currentTab = 'pending';
+  ctx.openReviewVisibleRowsCache();
   const all = ctx.getVisibleItems(true, true);
   assert.equal(ctx.getVisibleItems(true, true), all, 'the second request reuses the rows');
   const pending = ctx.getVisibleItems(true);
@@ -182,11 +187,11 @@ test('one render shares the filtered rows and each status view keeps its own car
   assert.equal(ctx.reviewCardCounts().pending, 2);
   assert.equal(ctx.reviewCardCounts().accepted, 1);
   assert.equal(ctx.getVisibleItems().length, 2);
-  assert.equal(ctx.reviewCardMembers(ctx.predictions[0]).length, 2);
-  ctx.reviewVisibleRowsCache = null;
+  assert.equal(ctx.reviewCardMembers(ctx.state.predictions[0]).length, 2);
+  ctx.closeReviewVisibleRowsCache();
   // Outside a render every request reads the rows again.
-  ctx.predictions[1].status = 'accepted';
+  ctx.state.predictions[1].status = 'accepted';
   assert.equal(ctx.getVisibleItems(true).length, 2);
   assert.equal(ctx.reviewCardCounts().pending, 2);
-  assert.equal(ctx.reviewCardMembers(ctx.predictions[0]).length, 1);
+  assert.equal(ctx.reviewCardMembers(ctx.state.predictions[0]).length, 1);
 });

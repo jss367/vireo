@@ -1,9 +1,18 @@
 # Review page JavaScript
 
-`vireo/templates/review.html` (Review Predictions, at `/review`) loads these
-classic scripts after the shared navbar scripts, where its inline page script
-used to be. Functions remain global for the page's inline event handlers and
-the card markup's `onclick` attributes.
+`vireo/templates/review.html` (Review Predictions, at `/review`) is a **module
+page** (`frontend-module-pages.json`): its scripts are ES modules, not classic
+scripts sharing page globals. The template loads one entry module after the
+shared navbar scripts, the filter bar and the sync panel:
+
+```html
+<script type="module" src="/static/review/boot.js"></script>
+```
+
+and the browser loads every other file through `boot.js`'s imports. Each file
+imports what it uses from its siblings (`import { state } from './state.js'`)
+and exports what they use. No bundler is involved; the files are served as
+they are.
 
 This is not Pipeline Review. `pipeline_review.html` (`/pipeline/review`) has
 its own scripts in `vireo/static/pipeline-review/`. Both pages have a Group
@@ -12,66 +21,176 @@ separate implementations: a fix in one does not reach the other.
 
 | File | Responsibility |
 | --- | --- |
-| `state.js` | Page state: the loaded predictions and the active view selections |
+| `state.js` | Page state: the `state` object (the loaded predictions, the active view selections, and the two load guards) |
+| `shared.js` | The boundary with shared code: every navbar, lightbox, filter-bar, sync-panel and `vireo-utils.js` global the page uses, the navbar's shortcut latch, and `registerPageHooks()` |
 | `detection-boxes.js` | Show/Hide Boxes, species box colors, and re-syncing boxes after an edit |
 | `collections.js` | The collection picker and `switchCollection()` |
-| `loading.js` | `loadPredictions()`, its sequence guard, the reload flag that gates decisions, and the loading line (`reviewLoadStatus()`, shown from page start through the bootstrap requests, with a retry when a load fails) |
+| `loading.js` | `loadPredictions()`, its sequence check, and the loading line (`reviewLoadStatus()`, shown from page start through the bootstrap requests, with a retry when a load fails) |
 | `deep-links.js` | `?model=`, `?labels_fingerprint=` and `?photo_id=` deep links and their filter pills |
 | `controls.js` | `renderAll()`, the toolbar (confidence, model, sort, photo size), the heading's pending count, the status tabs in the sticky header, and Accept All |
+| `cards.js` | Which rows share a card, the card member index, card counts, and the request body a decision sends |
 | `grid.js` | Filtering and sorting the grid, building its cards in batches, prediction cards, burst-group buttons, and grid clicks |
 | `evidence.js` | Relative score explanations, subject-specific disagreement, geographic context, questionable-detection filters and durable subject assessments |
 | `decisions.js` | Accept, reject, accept an alternative, and Accept All |
+| `events.js` | The delegated listeners for rendered markup: the status tabs, a card's Tag / Not / alternative Accept buttons, and the Group Review cards |
 | `keyboard.js` | The accept, reject, and skip shortcuts for the first visible pending card |
 | `photo-actions.js` | Rating, flag, reveal, copy path, lightbox, and keeping Representative badges current |
 | `context-menu.js` | Right-click menus for review cards and Group Review cards |
 | `group-session.js` | `grmState`, opening and closing Group Review, and loading a burst |
 | `group-render.js` | Group Review zones and cards, selection, and the loupe's photo and predictions |
-| `group-resolution.js` | Group Review view state, thumbnail size, image resolution, and loupe zoom and 1:1 |
+| `group-resolution.js` | Group Review view state (`grmView`), thumbnail size, image resolution, and loupe zoom and 1:1 |
 | `group-loupe.js` | Loupe lock, eye crosshair, hover zoom, align drags, card transforms, and strip 1:1 |
 | `group-cards.js` | Card pan drags, selection clicks, offset resets, and box sharpness |
 | `group-changes.js` | Zone moves, the Apply label, applying the burst, and the modal's keyboard |
-| `identity-alternatives.js` | Catalog-backed unresolved identities, evidence, and reversible single-species resolution; independently binds after DOMContentLoaded |
+| `identity-alternatives.js` | Catalog-backed unresolved identities, evidence, and reversible single-species resolution; `bindIdentityAlternatives()` binds the panel at `DOMContentLoaded` |
 | `queue-state.js` | Browser-local, workspace-and-filter-scoped resume state; unique-photo inspection progress, separate from catalog flags |
 | `queue-coverage.js` | Per-animal inspection notes, region generation history, and neighboring burst selections |
 | `queue-focus.js` | Upright full-frame/manual center and native 512-pixel crop inspection; source and pixel-scale headers |
 | `queue.js` | Sequential per-photo inspection, retained subjects and explicit conflict-checked catalog flag changes |
-| `boot.js` | The shortcut config fetch, the bootstrap requests and filter bar, and every listener |
+| `tool-reorder.js` | Moving an opened review tool to the end of `.review-tools`, so tab order follows what is on screen |
+| `boot.js` | The entry module: the page hooks, the template's `data-review-on` bindings, the shortcut config fetch, the bootstrap requests and filter bar, and every listener |
 
-Load `boot.js` last. The other files declare functions and initialize state;
-two initializers run at load and each depends only on its own file:
-`reviewDetectionBoxesVisible` (`detection-boxes.js`) reads localStorage through
-`_reviewStoredBool`, and `GRM_CARD_W`/`GRM_CARD_H` (`group-resolution.js`) come
-from `_grmInitialThumbSize()`. Boot runs the page's load-time work in the order
-the inline script did: the boxes button's `DOMContentLoaded` handler, the
-`/api/config` fetch that sets `_shortcuts`, the bootstrap (view preferences,
-sort, photo size, deep-link params, `loadPredictions()`,
-`loadCollectionFilter()`, `VireoFilter.init()`), the edit-history listener,
-then the `bind*()` functions and the resize listener. The scripts sit before
-the Group Review modal's markup, so nothing may look up a `grm*` element at
-load. Adding a script requires an explicit template tag before boot. These are
-not ES modules and need no bundler.
+## State
 
-Page-wide state lives in `state.js`. `predictions` is the collection-filtered
-view of `allPredictions` and holds the same objects, so a status written to a
-row shows in both, but a burst member outside the collection is only in
-`allPredictions`: decision handlers walk both lists. Domain state stays beside
-its functions: the load and collection epochs in `loading.js` and
-`collections.js`, `_shortcuts` in `keyboard.js`, `grmState` in
-`group-session.js`, and the Group Review zoom, pan-offset and drag state
-(`_grm*`, `GRM_*`) in `group-resolution.js`, shared by the session, loupe and
-card files.
+Page-wide state lives in one exported object, `state` in `state.js`. An ES
+module cannot reassign another module's `var`, so files write fields
+(`state.currentTab = 'pending'`) instead of rebinding variables. Nothing the
+page declares is a global: a top-level `var` or `function` in a module stays
+in that module.
+
+`state.predictions` is the collection-filtered view of `state.allPredictions`
+and holds the same objects, so a status written to a row shows in both, but a
+burst member outside the collection is only in `state.allPredictions`:
+decision handlers walk both lists. The two load guards are fields too
+(`state.loadPredictionsEpoch`, `state.predictionsReloading`), because the
+collection switch, the queue and every decision read or write them.
+
+Domain state stays beside its functions, and a file that must change another
+file's private state calls a function its owner exports:
+
+- `_switchCollectionEpoch` in `collections.js`.
+- The shortcut config in `keyboard.js`, set by `setReviewShortcuts()`.
+- The card member index in `cards.js`: `adoptReviewCardIndex()` and
+  `invalidateReviewCardIndex()`.
+- The per-render row cache and the skip order in `grid.js`:
+  `openReviewVisibleRowsCache()`, `closeReviewVisibleRowsCache()` and
+  `skipReviewPrediction()`.
+- `grmState` in `group-session.js`. `openGroupReview()` replaces the object,
+  so importers read it through the live binding each time and never keep a
+  copy of it.
+- The Group Review zoom, pan-offset and drag state on the `grmView` object in
+  `group-resolution.js`, written by the session, loupe and card files.
+  `GRM_CARD_W`, `GRM_CARD_H` and `grmResolutionIdx` are reassigned only there
+  and read elsewhere through their live bindings.
+
+## The shared-code boundary
+
+The navbar and lightbox are ES modules whose bridge (`navbar-globals.js`)
+publishes the functions pages use as globals; the filter bar, the sync panel,
+`vireo-utils.js`, `vireo-predictions.js` and `tauri-bridge.js` are classic
+scripts that publish globals. Page files never reach for them directly
+(ESLint's `no-undef` fails on a bare `showToast`); they import them from
+`shared.js`, which is the one list of what the page uses from shared code. It
+reads the globals rather than importing the navbar's modules, so the page's
+type-check project stays its own.
+
+The forwarders there look the global up at call time, so a shared function
+that may be absent keeps its `typeof` guard there (`hasContextMenu()`,
+`isTauri()`, `photoHasOrientationEdit()`, the menu-item builders that return
+an empty list, and `showToast` that no-ops) and one replaced at runtime is
+still the one called. The escape helpers, `VireoViewPreferences`,
+`VireoLoadingStatus` and `loadingPhotos`, which `_navbar.html` loads first and
+nobody replaces, and `VireoFilter`, which `_filterbar.html` loads before the
+page, are bound once.
+
+The other direction: the shared navbar and lightbox call a few page
+functions. `boot.js` hands them to `registerPageHooks()` in `shared.js`, which
+registers them with `Vireo.registerPageHooks` (`vireo-page-hooks.js`); shared
+code asks for them with `Vireo.pageHook(name)` instead of looking for a global:
+
+- `getGroupModalSelection` — the native menu's selected photos while Group
+  Review is open
+- `getPredictions` — the predictions the native menu's Accept and Reject
+  look up
+- `setReviewRating`, `setReviewFlag`, `revealReviewPhoto` — the native menu's
+  and the lightbox's rating, flag and reveal commands
+- `acceptPrediction`, `rejectPrediction`, `acceptAllPending` — the native
+  menu's review commands
+
+These names are the page's `pageHooks` in `frontend-module-pages.json`, which
+`vireo/tests/test_module_pages.py` checks against the registration. The page
+writes one shared latch on `window`, the navbar's `_vireoShortcuts`
+(`publishKeyboardShortcuts()` in `shared.js`), listed as its `sharedWrites`;
+ESLint rejects any other `window` write in the page's files.
+
+## Events
+
+Nothing in the template or in rendered markup carries an `on*=` attribute.
+
+- A template control names its handlers in `data-review-on="event:name"`
+  (several pairs separated by spaces), and `bindReviewMarkup()` in `boot.js`
+  binds each from the `REVIEW_HANDLERS` table. A name missing from the table
+  throws at startup. A handler that reads its control's value gets the
+  element.
+- Rendered markup carries data attributes read by the delegated listeners in
+  `events.js`: `data-tab` on a status tab, `data-review-accept` /
+  `data-review-reject` (the prediction id) on a card's Tag and Not buttons,
+  `data-review-alternative` with `data-review-parent` on an alternative's
+  Accept, and `data-photo-id` on a Group Review card. The three Group Review
+  strips hear their cards' `mousedown`, `click` and `dblclick`, and their
+  images' `load` in the capture phase, since `load` does not bubble.
+- Everything else is bound by a `bind*()` function that `boot.js` calls.
+
+A decision button's handler looks the prediction up by the id on the button
+and checks `state.predictionsReloading` itself, so a click acts on the card it
+was made on or on nothing.
+
+## Load order
+
+Module scripts are deferred: `boot.js` runs after the document is parsed, the
+sync panel's deferred classic scripts have run, and before
+`DOMContentLoaded`. A module's imports are evaluated before it, in dependency
+order, not in a listed order, so the other files only declare functions and
+initialize their own state at load. Two initializers run then and each depends
+only on its own file: `reviewDetectionBoxesVisible` (`detection-boxes.js`)
+reads localStorage through `_reviewStoredBool`, and `GRM_CARD_W`/`GRM_CARD_H`
+(`group-resolution.js`) come from `_grmInitialThumbSize()`. The files import
+each other in cycles (`controls.js`, `grid.js` and `evidence.js`, for one), which is safe
+only while nothing calls an imported function at load.
+
+`boot.js` runs the page's load-time work in this order:
+
+1. `registerPageHooks()`.
+2. `bindReviewMarkup()`, so a control's own handler is registered ahead of
+   the view-preference listener the bootstrap adds to the sort select and the
+   photo size slider.
+3. The `DOMContentLoaded` handlers: the identity panel's
+   (`bindIdentityAlternatives()`), then the boxes button's.
+4. The `/api/config` fetch that sets the shortcuts.
+5. The bootstrap (`initializeReviewPage()`): view preferences, sort, photo
+   size, deep-link params, the queue, `loadCollectionFilter()`,
+   `VireoFilter.init()`, `switchCollection()`, then the queue and tool-reorder
+   bindings.
+6. The edit-history listener.
+7. `bindReviewRenderedMarkup()` ahead of the grid's other click listeners,
+   then the remaining `bind*()` functions and the resize listener.
+
+A new file needs no template tag: import it from the file that uses it, and
+add it to `tsconfig.frontend-pages/review.json`.
+
+## Decision guards
 
 This page records prediction review decisions. Keep these guards intact when
 changing this code:
 
-- `loadPredictions()` owns `_loadPredictionsEpoch`. A response for an older
-  epoch is dropped, so the unfiltered bootstrap fetch can't overwrite the
-  filtered one that `VireoFilter.init()` starts.
-- `_predictionsReloading` is true while a load, or a collection switch's
+- `loadPredictions()` advances `state.loadPredictionsEpoch`. A response for an
+  older epoch is dropped, so the unfiltered bootstrap fetch can't overwrite
+  the filtered one that `VireoFilter.init()` starts.
+- `state.predictionsReloading` is true while a load, or a collection switch's
   membership fetch, is in flight. `renderButtons()` shows Accept All as
-  "Reloading…", and every decision entry point returns early: the card buttons,
-  the alternatives, Accept All, and the A/S keys.
-- Each decision captures `_loadPredictionsEpoch` on entry and checks
+  "Reloading…", and every decision entry point returns early: the card
+  buttons, the alternatives, Accept All, and the A/S keys.
+- Each decision captures `state.loadPredictionsEpoch` on entry and checks
   `_predictionEpochStale(epoch)` after its request. A stale accept or reject
   leaves local state alone, and Accept All stops its loop.
 - `switchCollection()` owns `_switchCollectionEpoch` and drops superseded
@@ -79,9 +198,12 @@ changing this code:
   `switchCollection()`, not `loadPredictions()`, so the membership snapshot is
   refreshed too.
 - Accept and reject mark every row the response names, burst siblings
-  included. Accept All uses `Vireo.predictions.groupedDecisionTracker()`
-  (`vireo-predictions.js`) so it doesn't re-send a row an earlier accept in the
+  included. Accept All uses `groupedDecisionTracker()` (`shared.js`, from
+  `vireo-predictions.js`) so it doesn't re-send a row an earlier accept in the
   same run already decided.
+- Accept All acts on `visiblePendingCards()`, the pending cards the filters
+  show whose evidence does not block an accept (`reviewEvidenceBlocksAccept`),
+  and stops when the card scope changes during the run.
 - `grmApply()` sends the statuses the modal displayed as `observed`. When the
   server reports `already_decided`, it reloads instead of patching statuses
   locally.
@@ -90,6 +212,24 @@ changing this code:
   included. The Group Review handler (`group-changes.js`) acts only while
   `#grmOverlay` is open and the lightbox is not. Boot registers the A/S handler
   first; keep both guard lists and that order.
+
+## Tests
+
+Module functions are not globals, so tests reach them explicitly:
+
+- Node tests (`tests/frontend/review-*.test.mjs`,
+  `prediction-evidence.test.mjs`) run a file in `node:vm` through
+  `moduleAsScript()` (`tests/frontend/module-source.mjs`), which drops its
+  imports and `export` keywords; the harness supplies `state` and the imported
+  names as context globals.
+- `vireo/tests/test_app.py` runs the accept handlers under node the same way,
+  from the page as `page_with_scripts` inlines it (each module in its own
+  tag).
+- Browser tests import the page's own module instances through
+  `tests/e2e/module_pages.py`: `install_page_module_exposure(page, "review",
+  "reviewState")` publishes `pageModules.<camelCasedFile>` and `reviewState`
+  after every navigation, and `import_page_modules()` imports named files
+  once. Read `grmState` as `pageModules.groupSession.grmState` each time.
 
 ## Grid batches
 
@@ -107,13 +247,14 @@ model, label set, confidence, evidence filter, sort, collection and
 deep-linked photo) keeps the number of cards already built, so a decision
 leaves the reader where they were; a different view starts at one batch.
 
-`renderAll()` opens `reviewVisibleRowsCache` for its own duration. The heading,
+`renderAll()` opens the row cache (`openReviewVisibleRowsCache()`) for its own
+duration and closes it when it ends. The heading,
 tabs, Accept All and the grid each ask `getVisibleItems()` for the rows, and one
 render filters, sorts and indexes them once per status view. Outside a render
 the cache is null and every call reads the rows again, so a status written
 between renders is never served from an older copy. `reviewPredictionById()` is
-an id index rebuilt when `predictions` is replaced; replace the array, do not
-push to it.
+an id index rebuilt when `state.predictions` is replaced; replace the array, do
+not push to it.
 
 ## Cards shared by classifier models
 
@@ -229,7 +370,8 @@ reconciliation in Review, preserving both sets of evidence.
 Candidates and evidence are shared catalog identity state, visible wherever
 the photo appears; they are not written as confirmed species keywords. Use the panel's explicit Resolve controls to close the uncertainty.
 Its groups stay separate from the prediction status tabs and genuine
-multi-species confirmations. The script binds itself after DOMContentLoaded,
+multi-species confirmations. `boot.js` calls `bindIdentityAlternatives()`, which
+binds the panel at `DOMContentLoaded`; the panel
 refetches after edit-history changes, and drops stale GET responses.
 
 ## Photo action feedback

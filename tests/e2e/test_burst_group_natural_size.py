@@ -17,6 +17,17 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Review page's modules as ``pageModules.<file>`` and its state as
+    ``reviewState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "review", "reviewState")
+
 
 def _seed_burst_with_real_photos(db, thumb_dir, group_id="grp-natural-1",
                                   model="BioCLIP-2"):
@@ -189,11 +200,11 @@ def test_burst_loupe_marks_the_newly_selected_photos_eye(
     _open_burst_modal(page)
     page.evaluate(
         """() => {
-          grmState.selected = null;
-          grmState.selectedIds.clear();
-          grmState.selectionAnchor = null;
-          renderGroupModal();
-          grmRefreshSelectedLoupe();
+          pageModules.groupSession.grmState.selected = null;
+          pageModules.groupSession.grmState.selectedIds.clear();
+          pageModules.groupSession.grmState.selectionAnchor = null;
+          pageModules.groupRender.renderGroupModal();
+          pageModules.groupRender.grmRefreshSelectedLoupe();
         }"""
     )
 
@@ -216,7 +227,7 @@ def test_burst_loupe_marks_the_newly_selected_photos_eye(
     )
     second_left = marker.evaluate("el => parseFloat(el.style.left)")
 
-    assert page.evaluate("grmState.selectedIds.size") == 2
+    assert page.evaluate("pageModules.groupSession.grmState.selectedIds.size") == 2
     assert second_left > first_left
     assert marker.evaluate(
         "el => getComputedStyle(el, '::before').backgroundColor"
@@ -224,11 +235,11 @@ def test_burst_loupe_marks_the_newly_selected_photos_eye(
 
     page.evaluate(
         """() => {
-          const active = grmState.items.find(
-            item => item.photo_id === grmState.selected
+          const active = pageModules.groupSession.grmState.items.find(
+            item => item.photo_id === pageModules.groupSession.grmState.selected
           );
           active.edit_recipe = {crop: {x: 0.1, y: 0.1, w: 0.8, h: 0.8}};
-          grmUpdateSelectedEyeCrosshair();
+          pageModules.groupLoupe.grmUpdateSelectedEyeCrosshair();
         }"""
     )
     expect(marker).to_be_hidden()
@@ -404,14 +415,14 @@ def test_burst_modal_scores_visible_box_sharpness(live_server, page, tmp_path):
             """([first, second]) => {
               const a = parseInt(first, 10);
               const b = parseInt(second, 10);
-              grmState.selected = b;
-              grmState.selectedIds = new Set([a, b]);
-              grmState.selectionAnchor = a;
-              renderGroupModal();
+              pageModules.groupSession.grmState.selected = b;
+              pageModules.groupSession.grmState.selectedIds = new Set([a, b]);
+              pageModules.groupSession.grmState.selectionAnchor = a;
+              pageModules.groupRender.renderGroupModal();
             }""",
             [first_pid, second_pid],
         )
-        before = page.evaluate("Array.from(grmState.selectedIds).map(String).sort()")
+        before = page.evaluate("Array.from(pageModules.groupSession.grmState.selectedIds).map(String).sort()")
         assert before == sorted([first_pid, second_pid])
 
     expect(page.locator("#grmBoxSharpnessBtn")).to_be_visible()
@@ -422,7 +433,7 @@ def test_burst_modal_scores_visible_box_sharpness(live_server, page, tmp_path):
     expect(page.locator(".grm-card-scores", has_text="Box:")).to_have_count(n)
 
     if cards.count() >= 2:
-        after = page.evaluate("Array.from(grmState.selectedIds).map(String).sort()")
+        after = page.evaluate("Array.from(pageModules.groupSession.grmState.selectedIds).map(String).sort()")
         assert after == before
 
 

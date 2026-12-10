@@ -21,15 +21,15 @@ function harness() {
     safeFetch: (url, options, policy) => new Promise((resolve, reject) => requests.push({url, options, policy, resolve, reject})),
     showToast: (message, type) => toasts.push({message, type}),
     renderAll: () => renders.push(true),
-    allPredictions: [{photo_id: 1, is_species_representative: true, life_list: [
+    state: {allPredictions: [{photo_id: 1, is_species_representative: true, life_list: [
       {species: 'Hawk', is_current_photo: true, is_species_representative: true},
-    ]}, {photo_id: 2, is_species_representative: true}],
+    ]}, {photo_id: 2, is_species_representative: true}]},
     nativeMenuPhotoIdsForWrite: () => [1],
     nativeMenuLightboxOpen: () => false,
     nativeMenuInfo: message => toasts.push({message, type: 'info'}),
   });
   ctx.window = ctx;
-  vm.runInContext(pageHooks + '\n' + actions + '\n' + nativeActions, ctx);
+  vm.runInContext(pageHooks + '\n' + moduleAsScript(actions) + '\n' + nativeActions, ctx);
   // The hooks review/boot.js registers for the native menu.
   ctx.Vireo.registerPageHooks({setReviewRating: ctx.setReviewRating, setReviewFlag: ctx.setReviewFlag});
   function confirm(index) { requests[index].resolve({ok: true, updated: 1}); }
@@ -97,11 +97,11 @@ for (const ack of [null, {}, {ok: false, updated: 1}, {ok: true, updated: 0}, {o
     const h = harness();
     const pending = h.ctx.setReviewFlag(1, 'rejected');
     await flush();
-    assert.equal(h.ctx.allPredictions[0].is_species_representative, true);
+    assert.equal(h.ctx.state.allPredictions[0].is_species_representative, true);
     h.requests[0].resolve(ack);
     assert.equal(await pending, false);
-    assert.equal(h.ctx.allPredictions[0].is_species_representative, true);
-    assert.equal(h.ctx.allPredictions[0].life_list[0].is_current_photo, true);
+    assert.equal(h.ctx.state.allPredictions[0].is_species_representative, true);
+    assert.equal(h.ctx.state.allPredictions[0].life_list[0].is_current_photo, true);
     assert.equal(h.renders.length, 0);
     assert.equal(h.toasts.length, 1);
     assert.equal(h.toasts[0].type, 'error');
@@ -114,9 +114,9 @@ test('a confirmed reject alone clears representative badges for its photo', asyn
   await flush();
   h.confirm(0);
   assert.equal(await pending, true);
-  assert.equal(h.ctx.allPredictions[0].is_species_representative, false);
-  assert.equal(h.ctx.allPredictions[0].life_list[0].is_current_photo, false);
-  assert.equal(h.ctx.allPredictions[1].is_species_representative, true);
+  assert.equal(h.ctx.state.allPredictions[0].is_species_representative, false);
+  assert.equal(h.ctx.state.allPredictions[0].life_list[0].is_current_photo, false);
+  assert.equal(h.ctx.state.allPredictions[1].is_species_representative, true);
   assert.equal(h.renders.length, 1);
 });
 

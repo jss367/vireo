@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
+import {moduleAsScript} from './module-source.mjs';
 
 function harness() {
   const storage = new Map(), nodes = new Map();
@@ -15,14 +16,15 @@ function harness() {
     document: {getElementById: element, querySelectorAll: () => []},
     URL, URLSearchParams, console, Number, JSON, Set, Map,
     window: {location: {search: ''}},
-    currentCollection: 'all', currentTab: 'all', currentModel: 'all', currentSort: 'filename',
-    reviewEvidenceFilter: 'all', minConfidence: 0, currentLabelsFingerprint: null, currentPhotoIdFilter: null,
+    state: {currentCollection: 'all', currentTab: 'all', currentModel: 'all', currentSort: 'filename',
+      reviewEvidenceFilter: 'all', minConfidence: 0, currentLabelsFingerprint: null, currentPhotoIdFilter: null,
+      allPredictions: [], predictionsReloading: false},
     VireoFilter: {getRules: () => ({mode:'all',rules:[]}), getVisual: () => null},
-    getVisibleItems: () => [], allPredictions: [], _predictionsReloading: false,
+    getVisibleItems: () => [],
     reviewErrorMessage: (e, fallback) => e?.message || fallback,
   });
   for (const file of ['queue-state', 'queue-coverage', 'queue-focus', 'queue']) {
-    vm.runInContext(readFileSync('vireo/static/review/' + file + '.js', 'utf8'), ctx);
+    vm.runInContext(moduleAsScript(readFileSync('vireo/static/review/' + file + '.js', 'utf8')), ctx);
   }
   return {ctx, storage, element};
 }
@@ -39,12 +41,12 @@ test('workspace and exact filter scopes have separate resumes, sort preserves th
   const {ctx} = harness();
   ctx.reviewQueue.workspace = 1;
   const first = ctx.rqScopeKey();
-  ctx.currentSort = 'date';
+  ctx.state.currentSort = 'date';
   assert.equal(ctx.rqScopeKey(), first);
   for (const [field, value] of [['currentCollection','4'],['currentModel','owl'],['currentTab','pending'],['minConfidence',.5],['currentPhotoIdFilter',8]]) {
-    ctx[field] = value;
+    ctx.state[field] = value;
     assert.notEqual(ctx.rqScopeKey(), first);
-    ctx[field] = ({currentCollection:'all',currentModel:'all',currentTab:'all',minConfidence:0,currentPhotoIdFilter:null})[field];
+    ctx.state[field] = ({currentCollection:'all',currentModel:'all',currentTab:'all',minConfidence:0,currentPhotoIdFilter:null})[field];
   }
   ctx.reviewQueue.workspace = 2;
   assert.notEqual(ctx.rqScopeKey(), first);
@@ -106,14 +108,14 @@ for (const flag of ['flagged', 'rejected', 'none']) {
     ctx.reviewQueue.current = {id:1,flag:'flagged'};
     ctx.reviewQueue.items = [{photo_id:1}];
     ctx.reviewQueue.session.photoId = 1;
-    ctx.allPredictions = [{photo_id:1,flag:'flagged'}];
+    ctx.state.allPredictions = [{photo_id:1,flag:'flagged'}];
     let calls = 0;
     ctx.safeFetch = async () => {calls++;throw Object.assign(new Error('Cannot save flag edit during NAS transfer'), {code:'workspace_busy',status:409});};
     await ctx.rqSetFlag(flag);
     assert.equal(calls, 1);
     assert.equal(ctx.reviewQueue.current, null);
     assert.equal(ctx.reviewQueue.busy, false);
-    assert.equal(ctx.allPredictions[0].flag, 'flagged');
+    assert.equal(ctx.state.allPredictions[0].flag, 'flagged');
     assert.equal(ctx.rqItem(1).inspected, false);
     assert.equal(ctx.rqItem(1).pendingFlag, flag);
     assert.match(element('rqPendingFlag').textContent, /Unsaved review choice/);

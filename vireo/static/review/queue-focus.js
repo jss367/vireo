@@ -1,5 +1,11 @@
 // The crop preserves decoded raster pixels; no analysis or subject choices are written.
-function rqClearCrop() {
+// ES module.
+
+import { reviewErrorMessage } from './photo-actions.js';
+import { rqActiveCoverage, rqRenderCoverage } from './queue-coverage.js';
+import { reviewQueue, rqElement, rqItem, rqSave } from './queue-state.js';
+
+export function rqClearCrop() {
   ++reviewQueue.cropSequence;
   var image = /** @type {HTMLImageElement} */ (rqElement('rqCrop'));
   var old = image.dataset.objectUrl;
@@ -29,7 +35,7 @@ function rqSubjectCenter() {
   return center.every(function(v) { return Number.isFinite(v) && v >= 0 && v <= 1; }) ? center : null;
 }
 
-async function rqLoadCrop() {
+export async function rqLoadCrop() {
   rqClearCrop();
   if (!reviewQueue.current) return;
   var center = rqSubjectCenter();
@@ -83,7 +89,7 @@ async function rqLoadCrop() {
   }
 }
 
-function rqRenderSubjects() {
+export function rqRenderSubjects() {
   var current = reviewQueue.current;
   if (!current) return;
   var item = rqItem(current.id);
@@ -123,7 +129,7 @@ function rqOutlineSubject(subject) {
 }
 
 /** @param {MouseEvent} event */
-function rqPlaceCenter(event) {
+export function rqPlaceCenter(event) {
   if (!reviewQueue.manual || !reviewQueue.current) return;
   var image = /** @type {HTMLImageElement} */ (rqElement('rqFull'));
   if (!image.complete || !image.naturalWidth) return;

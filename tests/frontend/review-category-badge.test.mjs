@@ -4,9 +4,9 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 import {parse} from 'acorn';
 
-// reviewCategoryBadge and its table, lifted out of the classic grid script.
+// reviewCategoryBadge and its table, lifted out of the grid module.
 const grid = readFileSync('vireo/static/review/grid.js', 'utf8');
-const source = parse(grid, {ecmaVersion: 'latest'}).body
+const source = parse(grid, {ecmaVersion: 'latest', sourceType: 'module'}).body
   .filter(node => node.id?.name === 'reviewCategoryBadge'
     || node.declarations?.[0]?.id?.name === 'REVIEW_EFFECTIVE_BADGE_KIND')
   .map(node => grid.slice(node.start, node.end)).join('\n');

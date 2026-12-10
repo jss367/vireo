@@ -1,9 +1,16 @@
 // Group Review card pointer handling: pan drags, selection clicks, offset resets, and box sharpness.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-/** @param {MouseEvent} e */ function grmCardMouseDown(e) {
+import { _grmApplyCardTransform, _grmCardDisplayedScale, _grmComputeCardTransform } from './group-loupe.js';
+import {
+  _grmEnsureSelectedIds, grmRefreshSelectedLoupe, grmSelect, renderGroupModal,
+} from './group-render.js';
+import { GRM_CARD_H, GRM_CARD_W, grmView } from './group-resolution.js';
+import { grmState } from './group-session.js';
+import { safeFetch } from './shared.js';
+
+/** @param {MouseEvent} e @param {HTMLDivElement} card */ export function grmCardMouseDown(e, card) {
   if (e.button !== 0) return;
-  var card = /** @type {HTMLDivElement} */ (e.currentTarget);
   var photoId = card.dataset.photoId || '';
   var selectedIds = _grmEnsureSelectedIds();
   var targetIds = selectedIds.has(parseInt(photoId, 10)) || selectedIds.has(photoId)
@@ -12,14 +19,14 @@
   var targets = targetIds.map(function(pid) {
     var targetCard = document.querySelector(/** @type {'div'} */ ('.grm-card[data-photo-id="' + pid + '"]'));
     if (!targetCard) return null;
-    var cur = _grmOffsets[pid] || { tx: 0, ty: 0 };
+    var cur = grmView.offsets[pid] || { tx: 0, ty: 0 };
     return { card: targetCard, photoId: String(pid), origTx: cur.tx, origTy: cur.ty };
   }).filter(function(target) { return target !== null; });
   if (!targets.length) {
-    var cur = _grmOffsets[photoId] || { tx: 0, ty: 0 };
+    var cur = grmView.offsets[photoId] || { tx: 0, ty: 0 };
     targets = [{ card: card, photoId: String(photoId), origTx: cur.tx, origTy: cur.ty }];
   }
-  _grmDragging = {
+  grmView.dragging = {
     card: card,
     photoId: photoId,
     targets: targets,
@@ -33,7 +40,7 @@
 }
 
 /** @param {MouseEvent} e */ function grmCardMouseMove(e) {
-  if (!_grmDragging) return;
+  if (!grmView.dragging) return;
   // If the primary button is no longer held (e.g. mouseup fired outside the
   // window and was missed), end the drag instead of continuing to mutate
   // offsets from passive cursor motion.
@@ -41,67 +48,66 @@
     grmCardMouseUp(e);
     return;
   }
-  var dx = e.clientX - _grmDragging.startX;
-  var dy = e.clientY - _grmDragging.startY;
-  if (!_grmDragging.moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
-    _grmDragging.moved = true;
-    _grmDragging.targets.forEach(function(target) { target.card.classList.add('dragging'); });
+  var dx = e.clientX - grmView.dragging.startX;
+  var dy = e.clientY - grmView.dragging.startY;
+  if (!grmView.dragging.moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
+    grmView.dragging.moved = true;
+    grmView.dragging.targets.forEach(function(target) { target.card.classList.add('dragging'); });
   }
-  if (!_grmDragging.moved) return;
+  if (!grmView.dragging.moved) return;
   // Convert screen-pixel drag delta to each image's pre-scale coordinate
   // space. That keeps the visible pan delta identical across selected cards
   // even when their displayed scales differ.
-  _grmDragging.targets.forEach(function(target) {
+  grmView.dragging.targets.forEach(function(target) {
     var s = _grmCardDisplayedScale(target.card);
     var z = s > 0.001 ? s : 1;
     var newTx = target.origTx + dx / z;
     var newTy = target.origTy + dy / z;
-    _grmOffsets[target.photoId] = { tx: newTx, ty: newTy };
+    grmView.offsets[target.photoId] = { tx: newTx, ty: newTy };
     _grmApplyCardTransform(target.card);
     _grmUpdateIndicator(target.card);
   });
 }
 
 /** @param {MouseEvent} e */ function grmCardMouseUp(e) {
-  if (!_grmDragging) return;
-  var moved = _grmDragging.moved;
-  var card = _grmDragging.card;
-  _grmDragging.targets.forEach(function(target) { target.card.classList.remove('dragging'); });
+  if (!grmView.dragging) return;
+  var moved = grmView.dragging.moved;
+  var card = grmView.dragging.card;
+  grmView.dragging.targets.forEach(function(target) { target.card.classList.remove('dragging'); });
   document.removeEventListener('mousemove', grmCardMouseMove);
   document.removeEventListener('mouseup', grmCardMouseUp);
-  _grmDragging = null;
+  grmView.dragging = null;
   // Only suppress the trailing click when the release is inside the dragged
   // card — that's the only case where a `click` will fire on the card and
   // need to be swallowed. Off-card releases produce no card click, so
   // setting the flag would eat the user's next real selection.
   if (moved && e && e.target && e.target instanceof Node && card.contains(e.target)) {
-    _grmSuppressNextClick = true;
+    grmView.suppressNextClick = true;
   }
   grmRefreshResetAllVisibility();
 }
 
-/** @param {MouseEvent} e @param {number} photoId */ function grmCardClick(e, photoId) {
-  if (_grmSuppressNextClick) {
-    _grmSuppressNextClick = false;
+/** @param {MouseEvent} e @param {number} photoId */ export function grmCardClick(e, photoId) {
+  if (grmView.suppressNextClick) {
+    grmView.suppressNextClick = false;
     return;
   }
   var mode = e && (e.metaKey || e.ctrlKey) ? 'toggle' : (e && e.shiftKey ? 'range' : 'single');
   grmSelect(photoId, mode);
 }
 
-/** @param {MouseEvent} e */ function grmCardDblClick(e) {
-  var card = /** @type {HTMLDivElement} */ (e.currentTarget);
+/** @param {MouseEvent} e @param {HTMLDivElement} card */ export function grmCardDblClick(e, card) {
   var photoId = card.dataset.photoId || '';
-  if (!_grmOffsets[photoId]) return;
-  delete _grmOffsets[photoId];
+  if (!grmView.offsets[photoId]) return;
+  delete grmView.offsets[photoId];
   _grmUpdateIndicator(card);
   _grmApplyCardTransform(card);
   grmRefreshResetAllVisibility();
   e.stopPropagation();
 }
 
-function grmResetAllOffsets() {
-  _grmOffsets = {};
+export function grmResetAllOffsets() {
+  grmView.offsets = {};
   document.querySelectorAll(/** @type {'div'} */ ('.grm-card')).forEach(function(card) {
     _grmUpdateIndicator(card);
     _grmApplyCardTransform(card);
@@ -110,7 +116,7 @@ function grmResetAllOffsets() {
 }
 
 /** @param {HTMLElement} card */ function grmVisibleRegionForCard(card) {
-  var t = _grmComputeCardTransform(card, _grmLoupeLastX, _grmLoupeLastY, _grmLoupeHovering || _grmLoupeLocked);
+  var t = _grmComputeCardTransform(card, grmView.loupeLastX, grmView.loupeLastY, grmView.loupeHovering || grmView.loupeLocked);
   var scale = t.scale || 1;
   var W = t.w || (parseFloat(card.dataset.natW || '') || GRM_CARD_W);
   var H = t.h || (parseFloat(card.dataset.natH || '') || GRM_CARD_H);
@@ -135,7 +141,7 @@ function grmResetAllOffsets() {
   };
 }
 
-async function grmCalculateBoxSharpness() {
+export async function grmCalculateBoxSharpness() {
   var cards = Array.from(document.querySelectorAll(/** @type {'div'} */ ('#grmOverlay .grm-card[data-photo-id]')));
   if (!cards.length) return;
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('grmBoxSharpnessBtn'));
@@ -168,8 +174,8 @@ async function grmCalculateBoxSharpness() {
   }
 }
 
-/** @param {HTMLElement} card */ function _grmUpdateIndicator(card) {
-  var off = _grmOffsets[card.dataset.photoId || ''];
+/** @param {HTMLElement} card */ export function _grmUpdateIndicator(card) {
+  var off = grmView.offsets[card.dataset.photoId || ''];
   if (off && (off.tx !== 0 || off.ty !== 0)) {
     card.classList.add('has-offset');
   } else {
@@ -177,10 +183,10 @@ async function grmCalculateBoxSharpness() {
   }
 }
 
-function grmRefreshResetAllVisibility() {
+export function grmRefreshResetAllVisibility() {
   var hasAny = false;
-  for (var k in _grmOffsets) {
-    var o = _grmOffsets[k];
+  for (var k in grmView.offsets) {
+    var o = grmView.offsets[k];
     if (o && (o.tx !== 0 || o.ty !== 0)) { hasAny = true; break; }
   }
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('grmResetAllOffsets'));

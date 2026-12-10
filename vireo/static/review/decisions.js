@@ -1,5 +1,13 @@
 // Recording review decisions: accept, reject, accept an alternative, and Accept All.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { invalidateReviewCardIndex, reviewCardRequest, reviewCardScopeKey } from './cards.js';
+import { renderAll } from './controls.js';
+import { reviewEvidenceBlocksAccept } from './evidence.js';
+import { getVisibleItems } from './grid.js';
+import { _predictionEpochStale, loadPredictions } from './loading.js';
+import { decidedPredictionIds, groupedDecisionTracker, safeFetch } from './shared.js';
+import { state } from './state.js';
 
 /* ---------- Actions ---------- */
 
@@ -7,7 +15,7 @@
 // label-set and tab filters applied, one card per burst. Accept All acts on
 // exactly these (each burst card's accept covers its burst, as clicking it
 // would), so rows the filters hide are never tagged behind the user's back.
-function visiblePendingCards() {
+export function visiblePendingCards() {
   return getVisibleItems().filter(function(p) {
     return p.status === 'pending' && !reviewEvidenceBlocksAccept(p.id);
   });
@@ -26,20 +34,20 @@ function visiblePendingCards() {
 /** @param {number[]} predIds */ function _markPredictionsAccepted(predIds) {
   if (!predIds || !predIds.length) return;
   var wanted = new Set(predIds);
-  [allPredictions, predictions].forEach(function(list) {
+  [state.allPredictions, state.predictions].forEach(function(list) {
     (list || []).forEach(function(p) {
       if (p && wanted.has(p.id)) p.status = 'accepted';
     });
   });
-  reviewCardIndexRows = null;
+  invalidateReviewCardIndex();
 }
 
-/** @param {number} predId */ async function acceptPrediction(predId) {
-  if (_predictionsReloading) return;
+/** @param {number} predId */ export async function acceptPrediction(predId) {
+  if (state.predictionsReloading) return;
   if (reviewEvidenceBlocksAccept(predId)) return;
-  var epoch = _loadPredictionsEpoch;
+  var epoch = state.loadPredictionsEpoch;
   var applied;
-  var pred = predictions.find(function(p) { return p.id === predId; });
+  var pred = state.predictions.find(function(p) { return p.id === predId; });
   if (!pred) return;
   try {
     applied = await safeFetch('/api/predictions/' + predId + '/accept', reviewCardRequest(pred));
@@ -51,14 +59,14 @@ function visiblePendingCards() {
   // The clicked row is credited whatever the body carried — a 200 means the
   // accept ran — and the group expansion is credited on top of it.
   _markPredictionsAccepted(
-    [predId].concat(Vireo.predictions.decidedPredictionIds(applied)));
+    [predId].concat(decidedPredictionIds(applied)));
   renderAll();
 }
 
-/** @param {number} predId */ async function rejectPrediction(predId) {
-  if (_predictionsReloading) return;
-  var epoch = _loadPredictionsEpoch;
-  var pred = predictions.find(function(p) { return p.id === predId; });
+/** @param {number} predId */ export async function rejectPrediction(predId) {
+  if (state.predictionsReloading) return;
+  var epoch = state.loadPredictionsEpoch;
+  var pred = state.predictions.find(function(p) { return p.id === predId; });
   if (!pred) return;
   /** @type {{rejected_prediction_ids?:number[]}} */ var resp;
   try {
@@ -70,37 +78,37 @@ function visiblePendingCards() {
   // Walk ``allPredictions`` too: a member outside the collection filter is
   // only in the unfiltered copy (see _markPredictionsAccepted).
   var rejected = new Set([predId].concat((resp && resp.rejected_prediction_ids) || []));
-  [allPredictions, predictions].forEach(function(list) {
+  [state.allPredictions, state.predictions].forEach(function(list) {
     (list || []).forEach(function(p) {
       if (p && rejected.has(p.id)) p.status = 'rejected';
     });
   });
-  reviewCardIndexRows = null;
+  invalidateReviewCardIndex();
   renderAll();
 }
 
-/** @param {number} altId @param {number} parentPredId */ async function acceptAlternative(altId, parentPredId) {
-  if (_predictionsReloading || reviewEvidenceBlocksAccept(parentPredId)) return;
-  var epoch = _loadPredictionsEpoch;
+/** @param {number} altId @param {number} parentPredId */ export async function acceptAlternative(altId, parentPredId) {
+  if (state.predictionsReloading || reviewEvidenceBlocksAccept(parentPredId)) return;
+  var epoch = state.loadPredictionsEpoch;
   try {
     await safeFetch('/api/predictions/' + altId + '/accept', { method: 'POST' });
   } catch(e) { return; }
   if (_predictionEpochStale(epoch)) return;
   // Update local state: mark alternative as accepted, parent as rejected
-  var parent = predictions.find(function(p) { return p.id === parentPredId; });
+  var parent = state.predictions.find(function(p) { return p.id === parentPredId; });
   if (parent) parent.status = 'rejected';
   // Reload predictions to get fresh state
   await loadPredictions();
   renderAll();
 }
 
-async function acceptAllPending() {
-  if (_predictionsReloading) return;
+export async function acceptAllPending() {
+  if (state.predictionsReloading) return;
   // Capture the epoch on entry — a filter edit / collection switch mid-loop
   // bumps ``_loadPredictionsEpoch``; without this the loop would keep
   // accepting rows from the pre-reload ``predictions`` array while the
   // visible chips already show a narrower filter.
-  var epoch = _loadPredictionsEpoch;
+  var epoch = state.loadPredictionsEpoch;
   var pending = visiblePendingCards();
   var scope = reviewCardScopeKey();
   // ``pending`` is a snapshot, and one accept can settle several of its rows:
@@ -110,7 +118,7 @@ async function acceptAllPending() {
   // abandons the run — so a single burst in the queue would leave every
   // unrelated prediction after it unaccepted, silently. Shared with ID
   // Conflicts' batch accept; see vireo-predictions.js.
-  var decided = Vireo.predictions.groupedDecisionTracker();
+  var decided = groupedDecisionTracker();
   for (var i = 0; i < pending.length; i++) {
     if (_predictionEpochStale(epoch) || scope !== reviewCardScopeKey()) break;
     // Accepted, not skipped: an earlier request in this very run wrote it.

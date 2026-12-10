@@ -1,10 +1,34 @@
 // Card identity is computed by the server; decisions submit the visible rows.
-/** @type {Map<number, ReviewPrediction[]>} */ var reviewCardMemberIndex = new Map();
+// ES module.
+
+import { reviewRelativeScore } from './evidence.js';
+import { getVisibleItems } from './grid.js';
+import { reviewQueue } from './queue-state.js';
+import { escapeHtml } from './shared.js';
+import { state } from './state.js';
+
+/** @type {Map<number, ReviewPrediction[]>} */ export var reviewCardMemberIndex = new Map();
 /** @type {ReviewPrediction[]|null} */ var reviewCardIndexRows = null;
 var reviewCardIndexScope = '';
 
-function reviewCardScopeKey() {
-  return JSON.stringify([currentModel, currentLabelsFingerprint, currentTab, minConfidence, reviewEvidenceFilter]);
+/**
+ * Make `index` the member index card lookups read: the one built with the
+ * rows of the status view being asked for.
+ * @param {Map<number, ReviewPrediction[]>} index
+ */
+export function adoptReviewCardIndex(index) {
+  reviewCardMemberIndex = index;
+  reviewCardIndexRows = state.predictions;
+  reviewCardIndexScope = reviewCardScopeKey();
+}
+
+/** Drop the member index after a status changed, so the next lookup rebuilds it. */
+export function invalidateReviewCardIndex() {
+  reviewCardIndexRows = null;
+}
+
+export function reviewCardScopeKey() {
+  return JSON.stringify([state.currentModel, state.currentLabelsFingerprint, state.currentTab, state.minConfidence, state.reviewEvidenceFilter]);
 }
 
 /** @param {ReviewPrediction[]} rows @param {(p:ReviewPrediction)=>string[]} keysFor */
@@ -38,11 +62,11 @@ function connectedReviewRows(rows, keysFor) {
 }
 
 /** @param {ReviewPrediction[]} rows */
-function indexVisibleReviewCards(rows) {
+export function indexVisibleReviewCards(rows) {
   var components = connectedReviewRows(rows, function(p) {
     var base = reviewBaseCardKey(p);
     var keys = [base];
-    if (reviewEvidenceFilter === 'all' && currentModel === 'all' && !currentLabelsFingerprint && p.card_id) {
+    if (state.reviewEvidenceFilter === 'all' && state.currentModel === 'all' && !state.currentLabelsFingerprint && p.card_id) {
       // A confidence filter can hide the frame that connected two groups.
       // Reconnect the remaining nodes within the server's card boundaries,
       // keyed on detection_id so two detected subjects in one photo stay apart.
@@ -54,17 +78,17 @@ function indexVisibleReviewCards(rows) {
   components.forEach(function(members) {
     members.forEach(function(p) { reviewCardMemberIndex.set(p.id, members); });
   });
-  reviewCardIndexRows = predictions;
+  reviewCardIndexRows = state.predictions;
   reviewCardIndexScope = reviewCardScopeKey();
 }
 
 /** @param {ReviewPrediction} pred */
 function reviewBaseCardKey(pred) {
   var key;
-  if (reviewEvidenceFilter !== 'all') {
+  if (state.reviewEvidenceFilter !== 'all') {
     // Evidence review is per subject, never the other frames in its burst.
     key = 'subject:' + pred.detection_id + ':' + (pred.consensus_species_key || pred.species);
-  } else if (currentModel === 'all' && !currentLabelsFingerprint && pred.card_id) {
+  } else if (state.currentModel === 'all' && !state.currentLabelsFingerprint && pred.card_id) {
     key = pred.card_id;
   } else {
     // Respect subject splits made by the server even in per-model views:
@@ -75,19 +99,19 @@ function reviewBaseCardKey(pred) {
 }
 
 /** @param {ReviewPrediction} pred */
-function reviewCardKey(pred) {
+export function reviewCardKey(pred) {
   var members = reviewCardMemberIndex.get(pred.id);
   return reviewBaseCardKey(pred) + ':' + (members?.[0]?.id ?? pred.id);
 }
 
 /** @param {ReviewPrediction} pred @returns {ReviewPrediction[]} */
-function reviewCardMembers(pred) {
-  if (reviewCardIndexRows !== predictions || reviewCardIndexScope !== reviewCardScopeKey()) getVisibleItems(true);
+export function reviewCardMembers(pred) {
+  if (reviewCardIndexRows !== state.predictions || reviewCardIndexScope !== reviewCardScopeKey()) getVisibleItems(true);
   return reviewCardMemberIndex.get(pred.id) || [];
 }
 
 /** @param {ReviewPrediction} pred */
-function reviewCardRequest(pred) {
+export function reviewCardRequest(pred) {
   return {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
     review_prediction_ids: reviewCardMembers(pred).map(function(p) { return p.id; }),
     observed_workspace_id: reviewQueue.workspace,
@@ -95,7 +119,7 @@ function reviewCardRequest(pred) {
 }
 
 /** @param {ReviewPrediction} pred */
-function reviewCardModelsHtml(pred) {
+export function reviewCardModelsHtml(pred) {
   /** @type {Map<string, ReviewPrediction[]>} */ var models = new Map();
   reviewCardMembers(pred).forEach(function(p) {
     var name = p.model || 'Unknown model';
@@ -121,15 +145,15 @@ function reviewCardModelsHtml(pred) {
 }
 
 /** @param {ReviewPrediction} pred */
-function reviewCardPhotoCount(pred) {
+export function reviewCardPhotoCount(pred) {
   return new Set(reviewCardMembers(pred).map(function(p) { return p.photo_id; })).size;
 }
 
-function reviewCardCounts() {
+export function reviewCardCounts() {
   var rows = getVisibleItems(true, true);
   /** @type {Record<string, Set<string>>} */ var counts = {all: new Set()};
   rows.forEach(function(p) {
-    var key = reviewEvidenceFilter === 'all' ? reviewCardKey(p) : 'subject:' + p.detection_id;
+    var key = state.reviewEvidenceFilter === 'all' ? reviewCardKey(p) : 'subject:' + p.detection_id;
     counts.all?.add(key);
     if (!counts[p.status]) counts[p.status] = new Set();
     counts[p.status]?.add(key);
@@ -142,7 +166,7 @@ function reviewCardCounts() {
 // decisions. As in review_card_components, an ambiguous multi-subject burst
 // splits by detection, including subjects connected through another model.
 /** @param {ReviewPrediction[]} rows */
-function joinPagedReviewCards(rows) {
+export function joinPagedReviewCards(rows) {
   var groupedPhotos = new Set(rows.filter(p => p.group_id).map(p => p.photo_id));
   var components = connectedReviewRows(rows.filter(p => groupedPhotos.has(p.photo_id)), function(p) {
     var identity = [p.consensus_species_key, p.status];
