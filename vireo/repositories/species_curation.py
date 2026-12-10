@@ -468,7 +468,71 @@ class SpeciesCurationRepository:
             row["predicted_confidence"] = top["confidence"] if top else None
         return rows
 
-    def _highlight_scope(self, folder_id, photo_id, min_quality, rules, collection_id, preview_limit):
+    def get_missing_folder_highlight_folders(
+        self, folder_id, min_quality=0.0, rules=None, collection_id=None,
+    ):
+        """The folders marked missing that hold photos of a Highlights scope.
+
+        ``get_highlights_candidates`` leaves out every photo whose folder is
+        not reachable (any status other than ``ok`` or ``partial``). This
+        counts, for the same scope and filters, the photos that rule alone
+        left out: one dict per folder (``id``, ``name``, ``path``, ``status``,
+        ``photo_count``), by path. Rejected photos are not counted, as they
+        would not be candidates in a reachable folder either.
+        """
+        scope_sql, scope_params = self._highlight_scope(
+            folder_id, None, min_quality, rules, collection_id, None,
+            missing_folders=True,
+        )
+        rows = self.conn.execute(
+            f"""WITH scope AS ({scope_sql})
+               SELECT f.id, f.name, f.path, f.status, COUNT(*) AS photo_count
+               FROM scope
+               JOIN photos p ON p.id = scope.id
+               JOIN folders f ON f.id = p.folder_id
+               GROUP BY f.id
+               ORDER BY f.path, f.id""",
+            scope_params,
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_missing_folder_species_names(
+        self, folder_id, min_quality=0.0, rules=None, collection_id=None,
+    ):
+        """The confirmed species on the photos
+        ``get_missing_folder_highlight_folders`` counts.
+
+        ``{photo_id: {"folder_id": id, "species_names": [name, ...]}}`` for
+        each such photo that carries a species-rank keyword, the names most
+        recently tagged first.
+        """
+        scope_sql, scope_params = self._highlight_scope(
+            folder_id, None, min_quality, rules, collection_id, None,
+            missing_folders=True,
+        )
+        names = self._highlight_species_names(scope_sql, scope_params)
+        if not names:
+            return {}
+        folders = self.conn.execute(
+            "SELECT p.id, p.folder_id FROM photos p "
+            "WHERE p.id IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(names)),),
+        ).fetchall()
+        return {
+            row["id"]: {"folder_id": row["folder_id"], "species_names": names[row["id"]]}
+            for row in folders
+        }
+
+    def _highlight_scope(
+        self, folder_id, photo_id, min_quality, rules, collection_id, preview_limit,
+        *, missing_folders=False,
+    ):
+        """``(sql, params)`` selecting the ids of the photos in a Highlights scope.
+
+        The photos sit in reachable folders; ``missing_folders=True`` selects
+        the complement instead, the scope's photos whose folder is marked
+        missing.
+        """
         ws = self.workspace_id
         if folder_id is None:
             folder_filter = ""
@@ -484,7 +548,13 @@ class SpeciesCurationRepository:
         else:
             photo_filter = "AND p.id = ?"
             photo_params = (photo_id,)
-        rules_filter, rules_params = self._rules_scope_filter(rules, collection_id)
+        rules_filter, rules_params = self._rules_scope_filter(
+            rules, collection_id, include_offline_folders=missing_folders,
+        )
+        folder_status = (
+            "(f.status IS NULL OR f.status NOT IN ('ok', 'partial'))"
+            if missing_folders else "f.status IN ('ok', 'partial')"
+        )
         visibility_join = "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id"
         membership = "wf.workspace_id = ?"
         workspace_params = (ws,)
@@ -495,7 +565,7 @@ class SpeciesCurationRepository:
         scope_sql = f"""SELECT p.id
                FROM photos p
                {visibility_join}
-               JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
+               JOIN folders f ON f.id = p.folder_id AND {folder_status}
                WHERE {membership}
                  {folder_filter}
                  {photo_filter}
@@ -512,21 +582,24 @@ class SpeciesCurationRepository:
             scope_params += (preview_limit,)
         return scope_sql, scope_params
 
-    def _rules_scope_filter(self, rules, collection_id):
+    def _rules_scope_filter(self, rules, collection_id, *, include_offline_folders=False):
         """``(sql, params)`` restricting ``p.id`` to a rule tree and a collection.
 
         Empty when neither is given. The membership test is a subquery with
         its own ``photos`` alias, so it composes with any outer query on
-        ``p``.
+        ``p``. It matches photos in reachable folders only, unless
+        ``include_offline_folders`` is set.
         """
         if rules is None and collection_id is None:
             return "", ()
         collections = CollectionRepository(self.conn, self._resolve_workspace_id)
         folder_join, join_clause, where, params = collections.build_query_from_rules(
             rules if rules is not None else [],
+            include_offline_folders=include_offline_folders,
         )
         where, params = collections._append_collection_restriction(
             collection_id, where, params,
+            include_offline_folders=include_offline_folders,
         )
         return (
             "AND p.id IN (SELECT DISTINCT p.id FROM photos p "
@@ -549,7 +622,7 @@ class SpeciesCurationRepository:
                       p.subject_clip_high, p.subject_clip_low,
                       p.subject_y_median, p.noise_estimate,
                       p.eye_tenengrad, p.eye_x, p.eye_y, p.eye_conf,
-                      p.subject_detail_px,
+                      p.subject_detail, p.subject_detail_px,
                       pm.prompt_w AS subject_box_w,
                       pm.prompt_h AS subject_box_h,
                       kw.keyword_names
@@ -741,7 +814,8 @@ class SpeciesCurationRepository:
                       p.subject_clip_high, p.subject_clip_low,
                       p.subject_y_median, p.noise_estimate,
                       p.eye_tenengrad, p.eye_x, p.eye_y, p.eye_conf,
-                      p.subject_detail_px, p.width, p.height, p.exif_data,
+                      p.subject_detail, p.subject_detail_px,
+                      p.width, p.height, p.exif_data,
                       pm.prompt_w AS subject_box_w, pm.prompt_h AS subject_box_h,
                       k.name AS species, t.id AS taxon_id, t.inat_id,
                       t.rank AS taxon_rank, t.name AS scientific_name,

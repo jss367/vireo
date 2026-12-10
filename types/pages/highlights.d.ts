@@ -53,7 +53,7 @@ interface HighlightsData {
   buckets?: HighlightsBucket[]; unidentified?: HighlightsSection | null;
   collections?: {id: number; name: string; degraded: boolean}[];
   folders: {id: number; name: string; path?: string; photo_count?: number}[];
-  meta: {eligible: number; total_in_scope: number; [key: string]: unknown};
+  meta: {eligible: number; total_in_scope: number; missing_folder_photos?: number; [key: string]: unknown};
   [key: string]: unknown;
 }
 interface HighlightsFlagChange {photoId?: number | null; flag?: string; previousFlag?: string}
