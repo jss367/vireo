@@ -667,3 +667,184 @@ def test_unavailable_visual_collection_cannot_broaden_highlights(trips, monkeypa
     })
     assert response.status_code == 400
     assert db.species_choices.notes() == {}
+
+
+@pytest.fixture
+def missing_trip(trips):
+    """The second trip's drive is unmounted; it also holds the only Osprey
+    and one rejected eagle."""
+    app, db, folders, photos = trips
+    photos["osprey"] = _photo(db, folders["second"], "o1.jpg", "2025-05-01T09:00:00", 0.7, "Osprey")
+    photos["rejected"] = _photo(db, folders["second"], "b3.jpg", "2025-05-01T08:02:00", 0.2)
+    db.conn.execute("UPDATE photos SET flag = 'rejected' WHERE id = ?", (photos["rejected"],))
+    db.conn.execute("UPDATE folders SET status = 'missing' WHERE id = ?", (folders["second"],))
+    db.commit()
+    return app, db, folders, photos
+
+
+def test_photos_in_a_folder_marked_missing_are_counted_not_listed(missing_trip):
+    app, _db, folders, photos = missing_trip
+
+    data, species = _best(app.test_client(), per_species=10)
+
+    assert list(species) == ["Bald Eagle"]
+    eagle = species["Bald Eagle"]
+    assert {p["id"] for p in eagle["photos"]} == {photos["a1"], photos["a2"]}
+    assert eagle["photo_count"] == 2
+    assert eagle["missing_folder_photo_count"] == 2
+    missing = data["meta"]["missing_folders"]
+    # Two eagles and the osprey; the rejected eagle would not be listed anyway.
+    assert missing["photo_count"] == 3
+    assert missing["species"] == ["Osprey"]
+    assert missing["species_count"] == 1
+    assert missing["folders"] == [{
+        "id": folders["second"], "name": "trip-2025", "path": "/trip-2025",
+        "status": "missing", "photo_count": 3,
+    }]
+    assert missing["note"] == (
+        "3 photos are not listed: their folder is marked missing (/trip-2025). "
+        "1 species confirmed on them is not in this list. Reconnect the drive, "
+        "then choose Review on the missing folders notice and Check Again to "
+        "include them."
+    )
+
+
+def test_missing_folder_counts_follow_the_scope_and_the_species_asked_for(missing_trip):
+    app, _db, folders, _photos = missing_trip
+    client = app.test_client()
+
+    data, species = _best(client, folder_id=folders["first"])
+    assert data["meta"]["missing_folders"] == {
+        "photo_count": 0, "species_count": 0, "species": [], "folders": [], "note": None,
+    }
+    assert species["Bald Eagle"]["missing_folder_photo_count"] == 0
+
+    data, species = _best(client, folder_id=folders["second"])
+    assert species == {}
+    assert data["meta"]["missing_folders"]["photo_count"] == 3
+    assert data["meta"]["missing_folders"]["species"] == ["Bald Eagle", "Osprey"]
+
+    data, _species = _best(client, species="Bald Eagle")
+    missing = data["meta"]["missing_folders"]
+    assert (missing["photo_count"], missing["species"]) == (2, [])
+    assert [f["photo_count"] for f in missing["folders"]] == [2]
+
+    data, species = _best(client, species="Osprey")
+    missing = data["meta"]["missing_folders"]
+    assert species == {}
+    assert (missing["photo_count"], missing["species"]) == (1, ["Osprey"])
+
+    rules = json.dumps([{
+        "field": "timestamp", "op": "between", "value": ["2024-01-01", "2024-12-31"],
+    }])
+    data, _species = _best(client, rules=rules)
+    assert data["meta"]["missing_folders"]["photo_count"] == 0
+    rules = json.dumps([{
+        "field": "timestamp", "op": "between", "value": ["2025-01-01", "2025-12-31"],
+    }])
+    data, species = _best(client, rules=rules)
+    assert species == {}
+    assert data["meta"]["missing_folders"]["photo_count"] == 3
+
+
+def test_a_collection_scope_counts_its_members_in_a_missing_folder(missing_trip):
+    app, db, _folders, photos = missing_trip
+    members = [photos["a1"], photos["b1"], photos["osprey"]]
+    with db.transaction():
+        cid = db.collections.add(
+            "Both trips", json.dumps([{"field": "photo_ids", "value": members}]),
+        )
+
+    data, species = _best(app.test_client(), collection_id=cid)
+
+    assert species["Bald Eagle"]["photo_count"] == 1
+    assert species["Bald Eagle"]["missing_folder_photo_count"] == 1
+    assert data["meta"]["missing_folders"]["photo_count"] == 2
+    assert data["meta"]["missing_folders"]["species"] == ["Osprey"]
+
+
+def test_highlights_counts_the_photos_a_missing_folder_hides(missing_trip):
+    app, _db, folders, _photos = missing_trip
+    client = app.test_client()
+
+    payload = client.get("/api/highlights?scope=workspace").get_json()
+    assert payload["meta"]["missing_folder_photos"] == 3
+
+    payload = client.get(f"/api/highlights?folder_id={folders['first']}").get_json()
+    assert payload["meta"]["missing_folder_photos"] == 0
+
+    payload = client.get(f"/api/highlights?folder_id={folders['second']}").get_json()
+    assert payload["buckets"] == []
+    assert payload["meta"]["missing_folder_photos"] == 3
+
+
+@pytest.fixture
+def burst(app_and_db):
+    """One folder: a four-frame eagle burst, a frame a minute later, and a
+    two-frame burst after that. The burst frames outscore the single frame."""
+    app, db = app_and_db
+    folder = _folder(db, "/coast")
+    frames = (
+        ("DSC_0001.jpg", "2025-05-01T08:00:00", 0.80),
+        ("DSC_0002.jpg", "2025-05-01T08:00:00", 0.95),
+        ("DSC_0003.jpg", "2025-05-01T08:00:01", 0.90),
+        ("DSC_0004.jpg", "2025-05-01T08:00:01", 0.85),
+        ("DSC_0020.jpg", "2025-05-01T08:01:00", 0.50),
+        ("DSC_0040.jpg", "2025-05-01T08:05:00", 0.30),
+        ("DSC_0041.jpg", "2025-05-01T08:05:01", 0.40),
+    )
+    photos = {name[4:8]: _photo(db, folder, name, stamp, quality) for name, stamp, quality in frames}
+    db.commit()
+    return app, db, folder, photos
+
+
+def test_the_default_list_fills_with_frames_of_one_burst(burst):
+    app, _db, _folder_id, photos = burst
+
+    data, species = _best(app.test_client(), per_species=3)
+
+    eagle = species["Bald Eagle"]
+    assert [p["id"] for p in eagle["photos"]] == [photos["0002"], photos["0003"], photos["0004"]]
+    assert eagle["photo_count"] == 7
+    assert "distinct_photo_count" not in eagle
+    assert "burst_frame_count" not in eagle["photos"][0]
+    assert data["meta"]["distinct_bursts"] is False
+
+
+def test_distinct_bursts_lists_the_best_frame_of_each_burst(burst):
+    app, _db, _folder_id, photos = burst
+
+    data, species = _best(app.test_client(), per_species=3, distinct_bursts=1)
+
+    eagle = species["Bald Eagle"]
+    assert [p["id"] for p in eagle["photos"]] == [photos["0002"], photos["0020"], photos["0041"]]
+    assert [p["burst_frame_count"] for p in eagle["photos"]] == [4, 1, 2]
+    assert [p["burst_frame_ids"] for p in eagle["photos"]] == [
+        [photos["0003"], photos["0004"], photos["0001"]], [], [photos["0040"]],
+    ]
+    # photo_count still counts every photo of the species.
+    assert eagle["photo_count"] == 7
+    assert eagle["distinct_photo_count"] == 3
+    assert eagle["decision"]["photo_id"] == photos["0002"]
+    assert data["meta"]["distinct_bursts"] is True
+
+
+def test_a_burst_is_one_moment_even_when_another_species_frame_joins_it(burst):
+    """The burst is the folder's run of frames, not the species' own photos:
+    frames of another bird in the middle do not split it."""
+    app, db, folder, photos = burst
+    db.conn.execute(
+        "DELETE FROM photo_keywords WHERE photo_id IN (?, ?)", (photos["0002"], photos["0003"]),
+    )
+    osprey = db.keywords.add("Osprey", is_species=True)
+    keyword_tagging.tag_photo(db, photos["0002"], osprey)
+    keyword_tagging.tag_photo(db, photos["0003"], osprey)
+    db.commit()
+
+    _data, species = _best(app.test_client(), per_species=5, distinct_bursts=1, folder_id=folder)
+
+    eagle = species["Bald Eagle"]
+    assert eagle["photos"][0]["id"] == photos["0004"]
+    assert eagle["photos"][0]["burst_frame_ids"] == [photos["0001"]]
+    assert eagle["distinct_photo_count"] == 3
+    assert species["Osprey"]["photos"][0]["burst_frame_ids"] == [photos["0003"]]

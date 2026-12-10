@@ -968,6 +968,15 @@ class HighlightsQuery:
             collection_id=self.collection_id, rules=self.rules,
         )
 
+    def missing_folder_photos(self, db, folder_id):
+        """How many photos ``candidates`` leaves out of the same scope only
+        because their folder is marked missing."""
+        folders = db.species_curation.get_missing_folder_highlight_folders(
+            folder_id, min_quality=self.min_quality,
+            collection_id=self.collection_id, rules=self.rules,
+        )
+        return sum(folder["photo_count"] for folder in folders)
+
 
 def ranked_highlights(db, query, *, include_score_parts=True):
     """Full ranked sections. Pagination and card hydration run after ranking."""
@@ -1026,6 +1035,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
         "meta": {
             "total_in_scope": total_in_scope,
             "eligible": eligible_count,
+            "missing_folder_photos": query.missing_folder_photos(db, folder_id),
             "confirmation": confirmation_filter,
             "highlight_selection": highlight_filter,
             "search": (query.search.text or "").strip(),

@@ -379,6 +379,40 @@ lists that many photos of each, best first, and `include_unconfirmed=1` adds
 species held only by an unconfirmed prediction (left out otherwise and counted
 in `meta.unconfirmed_species_omitted`). Rejected photos are never listed.
 
+Photos in a folder marked missing (its drive is unmounted) are never listed
+either, because their previews cannot be shown. `meta.missing_folders` says
+what that left out of the scope, so a list with part of a trip offline is not
+taken for the whole trip:
+
+| Field | Meaning |
+| --- | --- |
+| `photo_count` | Photos of the scope in folders marked missing (rejected ones not counted). 0 means the list covers the whole scope. |
+| `species_count`, `species` | Confirmed species on those photos that appear nowhere in the list, by name. |
+| `folders` | Each such folder: `id`, `name`, `path`, `status` and its `photo_count`. |
+| `note` | One sentence with the counts and what to do, or null when nothing was left out. |
+
+Each listed species also carries `missing_folder_photo_count`: its confirmed
+photos in those folders, any of which could be its best. With `species=...`,
+the counts cover that species' confirmed photos only. Species held only by an
+unconfirmed prediction on those photos are not counted. A folder keeps the
+mark until the next folder check, even after its drive comes back.
+
+`distinct_bursts=1` lists only the best-ranked frame of each burst in each
+species, so `per_species=8` returns eight different moments instead of eight
+frames of one burst. A burst is the run of frames the
+[burst listing](#burst-adjudication) groups in the photo's folder (filename
+sequence bounded by capture time, with a capture-time fallback), whichever
+species each frame holds. Each photo then carries `burst_frame_count` (the
+photos of the species in its burst, itself included; 1 for a photo in no
+burst) and `burst_frame_ids` (the others, best first), and each species
+`distinct_photo_count` (bursts plus single photos). `photo_count` still counts
+every photo of the species, and the order and `decision` do not change. A
+highlight that shares a burst with a better-ranked photo is folded into it;
+`contender_ids` still names it. Frames chain into one burst while each follows
+the last within 8 seconds, so a bird photographed in one unbroken sitting is
+one burst and lists one photo; `burst_frame_ids` names the rest of that
+sitting.
+
 A species has one list of highlights: the photos chosen to show for it,
 catalog-wide. Within a species the order is its highlights, then flagged picks
 by Vireo's score, then everything else by score. Each species carries a
@@ -424,7 +458,7 @@ page showed, so it orders that folder's highlights only.
 
 A reviewer working through a scope reads the list, takes the species whose
 `kind` is `tie`, `score` or `unanalyzed`, lists more of each
-(`species=...&per_species=10`), looks at the candidates at full detail (the
+(`species=...&per_species=10&distinct_bursts=1`), looks at the candidates at full detail (the
 photo preview and `/api/v1/photos/<id>/focus-crop`), and records one choice per
 species with a `reason`.
 
