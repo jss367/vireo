@@ -206,7 +206,7 @@ Current stable set:
 | GET  | `/api/v1/photos/<id>/burst-evidence` | The burst around a photo as an evidence pack: ranked frames, feature coverage, ambiguity reasons, 1:1 crop URLs. `margin`, `focus_size`, `gap_seconds`, `max_photos`. |
 | POST | `/api/v1/photos/burst-evidence` | The same pack for an explicit `{"photo_ids": [...]}` selection (2–500 ids). |
 | POST | `/api/v1/photos/species-evidence` | Read-only identification evidence for 1–100 exact unique `photo_ids`: subjects, model candidates, score meanings, uncertainty, list provenance and bound crop URLs. No automatic continuity or assignment claim. |
-| GET  | `/api/v1/photos/<id>/focus-crop` | Unresampled JPEG inspection window. Unmasked crops default to head inspection for the active subject or a pinned subject generation. `size` (128–1024, default 512); `basis` (`auto`, `head`, `eye`, `subject`, `frame`); `basis=head` inspects current head landmarks or the measured eye for `detection_id` (defaults to the active subject) on the matching original rendition, falling back to the subject center when unavailable. Add `anchor=eye` to prefer a measured eye before head landmarks. An eye-centered response includes the stored `X-Vireo-Focus-Eye-Detail` when available. New subject analyses also supply `X-Vireo-Focus-Eye-Box` as normalized x, y, width and height in the upright source frame. Pass `analysis_key` to pin the generation. `X-Vireo-Focus-Source-Edges` lists the source boundaries reached by the window. `center=x,y` uses normalized coordinates in the unedited upright source raster, before any crop/rotation recipe; `source` (`auto` default, `working`, `original`): working requires a usable working copy and returns 404 without decoding an original when absent; auto prefers the aligned original for RAW photos, selected subjects, and masks. For other crops it prefers the working copy unless it is downsized; `mask=1` shades pixels outside the SAM mask at the default or manual center. An unavailable, stale, or geometry-incompatible mask returns a JSON error (404). An empty valid mask shades the entire window. Headers: `X-Vireo-Focus-Basis` (`head`, `eye`, `subject`, `frame`, `point`), `X-Vireo-Focus-Center`, `X-Vireo-Focus-Window`, `X-Vireo-Focus-Source` (`working_copy`, `original`), `X-Vireo-Focus-Raster-Size`, `X-Vireo-Focus-Original-Scale` (decoded pixels per original pixel, `unknown` without catalog dimensions), `X-Vireo-Focus-Mask`. |
+| GET  | `/api/v1/photos/<id>/focus-crop` | Unresampled JPEG inspection window. Unmasked crops default to head inspection for the active subject or a pinned subject generation. `size` (128–1024, default 512); `basis` (`auto`, `head`, `eye`, `subject`, `frame`); `basis=head` inspects current head landmarks or the measured eye for `detection_id` (defaults to the active subject) on the matching original rendition, falling back to the photo's own eye keypoint when it lies on that subject's current mask (`photo_eye`, only without `detection_id`) and then to the subject center. Add `anchor=eye` to prefer a measured eye before head landmarks. An eye-centered response includes the stored `X-Vireo-Focus-Eye-Detail` when available. New subject analyses also supply `X-Vireo-Focus-Eye-Box` as normalized x, y, width and height in the upright source frame. Pass `analysis_key` to pin the generation. `X-Vireo-Focus-Source-Edges` lists the source boundaries reached by the window. `center=x,y` uses normalized coordinates in the unedited upright source raster, before any crop/rotation recipe; `source` (`auto` default, `working`, `original`): working requires a usable working copy and returns 404 without decoding an original when absent; auto prefers the aligned original for RAW photos, selected subjects, and masks. For other crops it prefers the working copy unless it is downsized; `mask=1` shades pixels outside the SAM mask at the default or manual center. An unavailable, stale, or geometry-incompatible mask returns a JSON error (404). An empty valid mask shades the entire window. Headers: `X-Vireo-Focus-Basis` (`head`, `eye`, `photo_eye`, `subject`, `frame`, `point`), `X-Vireo-Focus-Eye-Status` (`located`, `photo_level`, `unbound`, `disabled`, `model_unavailable`, `identity_unavailable`, `not_located`), `X-Vireo-Focus-Center`, `X-Vireo-Focus-Window`, `X-Vireo-Focus-Source` (`working_copy`, `original`), `X-Vireo-Focus-Raster-Size`, `X-Vireo-Focus-Original-Scale` (decoded pixels per original pixel, `unknown` without catalog dimensions), `X-Vireo-Focus-Mask`. |
 | GET  | `/api/v1/species-best` | The best photos of each species within a scope, each with the decision behind its first photo. See [the best photo of each species](#the-best-photo-of-each-species). |
 | POST | `/api/v1/species-best/choose` | Record that one photo is the best of a species among others: `{"species": str, "photo_id": int, "over"?: [int], "folder_id"?, "collection_id"?, "rules"?, "source"?: str, "reason"?: str}`. |
 | GET  | `/api/v1/folders/<id>/bursts` | Every burst in one folder with coverage, the scorer's pick and ambiguity; folder-level coverage too. `margin` (relative sharpness gap for a close call, default 0.10). Folders over 5000 photos answer 400. |
@@ -325,6 +325,12 @@ subject or its mask generation, so the default pack withholds them (`eye_x`,
 `eye_y` and `eye_conf` are null, `eye_status` is `"unbound"`; `has_eye`,
 `coverage.with_eye` and `eye_tenengrad` still report the measurement the
 scorer used) and `basis=eye` without a selected subject returns 404.
+The default head crop still looks at the photo-level eye when the subject has
+no measured head: if the eye lies on the current mask of the crop's subject,
+the crop centers there and says so (`X-Vireo-Focus-Basis: photo_eye`,
+`X-Vireo-Focus-Eye-Status: photo_level`). That is a place to look for the
+head, not a measurement of this subject, and no eye sharpness is reported
+with it. A request that names `detection_id` never uses it.
 Otherwise the crop is centered on the detection box, which on a perched bird
 is usually the body. The crop's `X-Vireo-Focus-Subject-Clipped` header is `1`
 when the window cuts off part of that box, so a big or close animal may be
@@ -401,6 +407,20 @@ them, 1 first). `meta` counts `highlighted`, `needs_comparison` (ties) and
 its subject. Each photo carries `species_presence` (`subject`, `in_frame` or
 `outside_crop`) and `subject_species`. A pick and quality score describe the
 photo's subject; they do not promote other species merely present in it.
+
+Each photo's `reasons` are short labels for what its score rests on. "strong
+eye focus" means the photo's eye sharpness ranks above 72% of the species'
+photos in the scope that have one, and that the eye was measured: an eye keypoint was
+located, on a subject whose box is at least 100 pixels on its shorter side in
+the 1024-pixel frame the eye is measured on. Below that size the 8-pixel eye
+window is wider than the head and reads the animal's outline against its
+background, so the photo is ranked on its whole subject instead and can carry
+"strong focus" at most. "strong focus" is the same threshold on subject
+sharpness (its rank, blended with how much sharper the subject is than its
+background), and is left out when the subject is under 512 pixels on its longer side in
+the source, where the frame holds too little of the animal to call it sharp.
+Both are ranks among the species' photos in the scope, not absolute
+sharpness: check the 1:1 focus crop before trusting either.
 
 Highlights are ordered by comparisons, not by stored numbers or by when they
 were added. A choice made for a trip says that photo beats the other

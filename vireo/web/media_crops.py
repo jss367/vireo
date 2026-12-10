@@ -253,6 +253,33 @@ def _focus_response(img: Image.Image, source: str | None, photo: JsonDict, boxes
     return response
 
 
+def _photo_eye_center(db: Database, photo: JsonDict, detection: JsonDict | Row) -> tuple[float, float] | None:
+    """Where the photo's stored eye is, when the crop's subject still owns it.
+
+    The stored eye belongs to the subject of the active mask. It is offered
+    only while that mask was prompted with ``detection`` and the eye lies on
+    it (``focus_crop.photo_eye_on_mask``); a mask that cannot be read
+    offers nothing, and the crop stays on the subject box.
+    """
+    from focus_crop import photo_eye_on_mask
+    from PIL import Image
+
+    record = db.masks_features.active_prompt_detection(photo["id"], include_mask_path=True)
+    masks_dir = db.masks_features.masks_dir
+    if record is None or record["id"] != detection["id"] or not masks_dir:
+        return None
+    mask_path = os.path.realpath(record["active_mask_path"])
+    if not mask_path.startswith(masks_dir + os.sep):
+        return None
+    mask_bytes = _read_mask_bytes(mask_path)
+    if mask_bytes is None:
+        return None
+    try:
+        return photo_eye_on_mask(photo, detection, mask_bytes, Image)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+
+
 def _head_selection(db: Database, photo: JsonDict, effective: JsonDict) -> tuple[JsonDict | None, str | None, JsonDict | None]:
     from focus_crop import focus_subject_detections
     from subject_ranking import SubjectComparison, comparison_analysis, resolve_subject
@@ -317,6 +344,10 @@ def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: 
         center, used = (head_focus_point(features, detection, img.size, size,
                                         prefer_eye=request.args.get("anchor") == "eye")
                         if bound else (None, "subject"))
+        if center is None and detection and "detection_id" not in request.args:
+            # No head was measured for this subject: look where the photo's
+            # own eye keypoint is, and say that is what the crop shows.
+            center, used = _photo_eye_center(db, dict(current), detection), "photo_eye"
         if center is None:
             center, used = focus_point({}, boxes, "subject" if boxes else "frame", eye_enabled=False)
         if boxes:
@@ -328,6 +359,8 @@ def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: 
             mask = analysis["mask_png"]
         response = _focus_response(img, source, {**photo, "eye_x": None, "eye_y": None, **features} if bound else photo, boxes,
                                    center, used, size, effective, mask, bound)
+        if used == "photo_eye":
+            response.headers["X-Vireo-Focus-Eye-Status"] = "photo_level"
         if bound:
             if used == "eye" and features.get("eye_tenengrad") is not None:
                 if features.get("eye_measurement_box"):

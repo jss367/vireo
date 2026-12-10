@@ -30,11 +30,11 @@ function showFocusEvidence(headers) {
   }
   var eyes = headers.get('X-Vireo-Focus-Eye-Status');
   /** @type {Record<string, string>} */
-  var eyeMessages = {located: 'Eye location is bound to this subject analysis.', unbound: 'No subject-bound eye evidence.',
+  var eyeMessages = {located: 'Eye location is bound to this subject analysis.', unbound: 'No subject-bound eye evidence.', photo_level: 'Eye location comes from the photo, not from this subject analysis.',
     disabled: 'Eye analysis is off.', model_unavailable: 'Eye model is unavailable.',
     identity_unavailable: 'Eye analysis needs a supported species identification.', not_located: 'No reliable eye located.'};
   var eyeText = eyeMessages[eyes || ''];
-  var label = basis === 'head' ? 'Centered on estimated head landmarks. Verify visibility in the full frame.' : basis === 'eye' ? 'Eye-centered window.' : basis === 'subject' ?
+  var label = basis === 'head' ? 'Centered on estimated head landmarks. Verify visibility in the full frame.' : basis === 'eye' ? 'Eye-centered window.' : basis === 'photo_eye' ? 'Centered on the eye located for this photo. Verify the head is in view.' : basis === 'subject' ?
     'Subject-box-centered window; the head or eye may be outside this crop.' : basis === 'point' ?
       'Manual inspection center; eye visibility is for you to verify.' : 'Frame-centered window; no animal location was used.';
   byId('focusEvidenceStatus').textContent = label + ' ' +

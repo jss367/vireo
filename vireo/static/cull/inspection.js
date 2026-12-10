@@ -145,7 +145,7 @@ function positionCullCrop(headers, box, crop) {
 /** @param {Headers} h */
 function cullCropCaption(h) {
   /** @type {Record<string,string>} */
-  const names = {eye:'Detected eye', head:'Estimated head', subject:'Subject center', frame:'Frame center', point:'Manual location'};
+  const names = {eye:'Detected eye', photo_eye:'Eye located for this photo', head:'Estimated head', subject:'Subject center', frame:'Frame center', point:'Manual location'};
   const basis = h.get('X-Vireo-Focus-Basis') || '';
   const parts = [names[basis] || 'Focus crop'];
   const scale = h.get('X-Vireo-Focus-Original-Scale');

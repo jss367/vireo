@@ -74,6 +74,12 @@ from species_presence import crop_geometry
 
 # ``get_highlights(eligible_only=True)``: the joins and filter that keep only
 # highlights whose photo is reachable, not rejected and still in the bucket.
+# The mask a photo's quality and eye measurements were taken on. Its prompt
+# box is the subject those measurements describe, so its size says whether
+# the eye window could resolve an eye (``scoring.eye_measurement_reliable``).
+ACTIVE_MASK_JOIN = """LEFT JOIN photo_masks pm ON pm.photo_id = p.id
+                AND pm.variant = p.active_mask_variant AND pm.path = p.mask_path"""
+
 _HIGHLIGHT_ELIGIBILITY_JOINS = """
                    JOIN photos p ON p.id = sh.photo_id
                    JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
@@ -406,6 +412,10 @@ class SpeciesCurationRepository:
             ``species``, ``confidence``), highest confidence first. Real
             detections use the workspace's detector floor; full-image anchors
             remain eligible. Accepted keywords are unaffected.
+          * ``subject_box_w`` / ``subject_box_h`` — the box the active mask
+            was prompted with, as fractions of the frame (NULL without one);
+            with ``eye_x``, ``eye_y`` and ``eye_conf`` they say whether the
+            eye measurement can be trusted
           * ``crop_geometry`` — the crop of the photo's edit recipe with the
             rotation, flips and straighten applied before it
             (``species_presence.crop_geometry``), None for an uncropped
@@ -535,11 +545,15 @@ class SpeciesCurationRepository:
                       p.crop_complete, p.bg_separation,
                       p.subject_clip_high, p.subject_clip_low,
                       p.subject_y_median, p.noise_estimate,
-                      p.eye_tenengrad,
+                      p.eye_tenengrad, p.eye_x, p.eye_y, p.eye_conf,
+                      p.subject_detail_px,
+                      pm.prompt_w AS subject_box_w,
+                      pm.prompt_h AS subject_box_h,
                       kw.keyword_names
                FROM scope
                JOIN photos p ON p.id = scope.id
                JOIN folders f ON f.id = p.folder_id
+               {ACTIVE_MASK_JOIN}
                LEFT JOIN (
                    SELECT pk.photo_id,
                           group_concat(DISTINCT k.name) AS keyword_names
@@ -723,12 +737,11 @@ class SpeciesCurationRepository:
                       p.crop_complete, p.bg_separation,
                       p.subject_clip_high, p.subject_clip_low,
                       p.subject_y_median, p.noise_estimate,
-                      p.eye_tenengrad,
-                      k.name AS species,
-                      t.id AS taxon_id,
-                      t.inat_id,
-                      t.rank AS taxon_rank,
-                      t.name AS scientific_name,
+                      p.eye_tenengrad, p.eye_x, p.eye_y, p.eye_conf,
+                      p.subject_detail_px, p.width, p.height,
+                      pm.prompt_w AS subject_box_w, pm.prompt_h AS subject_box_h,
+                      k.name AS species, t.id AS taxon_id, t.inat_id,
+                      t.rank AS taxon_rank, t.name AS scientific_name,
                       t.common_name
                FROM photo_keywords pk
                JOIN keywords k ON k.id = pk.keyword_id
@@ -738,6 +751,7 @@ class SpeciesCurationRepository:
                 AND wf.workspace_id = ?
                JOIN folders f ON f.id = p.folder_id
                 AND f.status IN ('ok', 'partial')
+               {ACTIVE_MASK_JOIN}
                LEFT JOIN taxa t ON t.id = k.taxon_id
                WHERE COALESCE(p.flag, 'none') != 'rejected'
                  {species_filter}

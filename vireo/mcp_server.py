@@ -467,6 +467,10 @@ def _focus_notes(facts):
     if facts["basis"] == "subject":
         notes.append("Centered on the middle of the subject box, which on a perched bird is "
                      f"usually the body. {FIND_HEAD}")
+    elif facts["basis"] == "photo_eye":
+        notes.append("Centered on the eye Process located for this photo's subject. That location "
+                     "is not tied to this subject analysis and no eye sharpness is reported for "
+                     "it; check that the head is in the crop before judging focus.")
     elif facts["basis"] == "frame":
         notes.append(f"No subject box was used; this is the middle of the frame. {FIND_HEAD}")
     if facts["subject_clipped"]:
@@ -1016,7 +1020,8 @@ def _register_focus_tools(server, client):
         when the crop misses the head or shows a downsized copy.
 
         By default the crop centers on the head when the analysis located
-        it, otherwise on the subject box. Set prefer_eye to center on a verified
+        it, then on the eye Process located for the photo when it lies on
+        the subject's mask (basis ``photo_eye``), otherwise on the subject box. Set prefer_eye to center on a verified
         eye when available. Check the returned basis for the actual region. To aim it, give ``center_x`` and
         ``center_y`` as fractions (0 to 1) of the unedited frame, which
         view_photo(view="source") shows; the edited preview may be cropped or

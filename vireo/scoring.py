@@ -542,6 +542,65 @@ def _eye_measurement(photo):
     return _nonnegative_measurement(photo.get("eye_tenengrad"))
 
 
+# The eye window is measured on a frame decoded to EYE_ANALYSIS_EDGE_PX on its
+# longer side (``pipeline._process_photo_for_eye``), and its side is
+# EYE_WINDOW_K of the subject box's shorter side with a floor of
+# EYE_WINDOW_FLOOR_PX (``quality.eye_measurement_window``). Under
+# EYE_MIN_SUBJECT_SIDE_PX the floor sets the window, so the window is wider
+# than the head region it stands for and reads the outline of the animal
+# against its background: a distant silhouette scores as a sharp eye.
+EYE_ANALYSIS_EDGE_PX = 1024
+EYE_WINDOW_FLOOR_PX = 8
+EYE_WINDOW_K = 0.08
+EYE_MIN_SUBJECT_SIDE_PX = EYE_WINDOW_FLOOR_PX / EYE_WINDOW_K
+
+
+def subject_box_analysis_px(photo: Mapping[str, Any]) -> tuple[float, float] | None:
+    """The subject box's ``(shorter, longer)`` side in eye-analysis pixels.
+
+    Reads ``subject_box_w`` / ``subject_box_h`` (the box the active mask was
+    prompted with, as fractions of the frame) and the photo's ``width`` and
+    ``height``. None when any of them is missing, so a caller cannot take an
+    unknown size for a large one.
+    """
+    values = [photo.get(key) for key in ("subject_box_w", "subject_box_h", "width", "height")]
+    if any(not _measured(value) or value <= 0 for value in values):
+        return None
+    box_w, box_h, width, height = values
+    scale = min(1.0, EYE_ANALYSIS_EDGE_PX / max(width, height))
+    sides = sorted((box_w * width * scale, box_h * height * scale))
+    return sides[0], sides[1]
+
+
+def eye_measurement_reliable(photo: Mapping[str, Any]) -> bool:
+    """Whether the stored eye sharpness describes an eye.
+
+    True when a keypoint was located (``eye_x``, ``eye_y`` and ``eye_conf``
+    are stored with the measurement) on a subject whose box is at least
+    EYE_MIN_SUBJECT_SIDE_PX on its shorter side at the analysis scale. A
+    photo that cannot show both is not ranked or labeled on its eye.
+    """
+    if _eye_measurement(photo) is None:
+        return False
+    if any(not _measured(photo.get(key)) for key in ("eye_x", "eye_y", "eye_conf")):
+        return False
+    sides = subject_box_analysis_px(photo)
+    return sides is not None and sides[0] >= EYE_MIN_SUBJECT_SIDE_PX
+
+
+def subject_focus_claimable(photo: Mapping[str, Any]) -> bool:
+    """False when the subject is known to be too small to call its focus strong.
+
+    ``subject_detail_px`` is the subject's longer side in source pixels.
+    Under DETAIL_SCALE_PX the frame holds less detail than the scale the
+    subject is judged at, and the proxy-scale ``subject_tenengrad`` reads
+    such a subject's outline as sharpness. An unmeasured size makes no
+    claim either way and stays True.
+    """
+    size = photo.get("subject_detail_px")
+    return not _measured(size) or size >= DETAIL_SCALE_PX
+
+
 def _detail_measurement(photo):
     """The subject detail when measured; an unmeasured or invalid value falls back to subject scoring."""
     return _nonnegative_measurement(photo.get("subject_detail"))
