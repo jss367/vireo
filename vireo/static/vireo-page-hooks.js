@@ -101,6 +101,8 @@
     'buildExportPreflightRequest',
     // Releasing local originals (vireo-release-originals.js), on Storage.
     'loadStoragePanel',
+    // Find (vireo-page-find.js) on Settings, which has its own search.
+    'openSettingsFind',
   ]));
 
   /** @type {Record<string, boolean>} */

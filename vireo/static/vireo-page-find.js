@@ -226,8 +226,12 @@
       return;
     }
     var modal = /** @type {HTMLDialogElement | null} */ (document.querySelector('dialog:modal'));
-    if (!modal && typeof window.openSettingsFind === 'function') {
-      window.openSettingsFind();
+    // Settings has its own search and registers it as a page hook. Standalone
+    // Setup loads this file without the hook registry.
+    var openSettingsFind = !modal && window.Vireo && window.Vireo.pageHook
+      ? window.Vireo.pageHook('openSettingsFind') : null;
+    if (openSettingsFind) {
+      openSettingsFind();
       return;
     }
     var filterInput = /** @type {HTMLInputElement | null} */ (document.querySelector('.vf-search input'));

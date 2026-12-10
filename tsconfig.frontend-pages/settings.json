@@ -10,6 +10,7 @@
     "../vireo/static/settings/catalog-backups.js",
     "../vireo/static/settings/config.js",
     "../vireo/static/settings/desktop.js",
+    "../vireo/static/settings/events.js",
     "../vireo/static/settings/external-editors.js",
     "../vireo/static/settings/labels.js",
     "../vireo/static/settings/maintenance.js",
@@ -18,6 +19,8 @@
     "../vireo/static/settings/page.js",
     "../vireo/static/settings/quick-filters.js",
     "../vireo/static/settings/remote-targets.js",
+    "../vireo/static/settings/shared.js",
+    "../vireo/static/settings/state.js",
     "../vireo/static/settings/system-tools.js",
     "../vireo/static/settings/workspace.js"
   ]

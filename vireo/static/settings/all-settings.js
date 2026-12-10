@@ -1,6 +1,16 @@
-// --- All settings (schema-rendered, editable) ------------------------------
+// Schema-driven settings, scope selection, resets, and settings import.
+// ES module.
 
-/** @type {{schema:Record<string,SettingsSpec>|null;categories:string[]|null;values:SettingsValues|null;curatedRevision:number}} */ var ALL_SETTINGS_CACHE = { schema: null, categories: null, values: null, curatedRevision: 0 };
+import { _cancelQueuedSaves, _nextSaveGen, _saveStatusMark } from './autosave.js';
+import { loadConfig, saveConfig } from './config.js';
+import { applySettingsAddress, renderOverrideLinks, settingsErrorMessage } from './page.js';
+import { alertInPage, confirmInPage, escapeAttr, escapeHtml, formatBytes, showToast } from './shared.js';
+import { state } from './state.js';
+import { loadWsOverrides } from './workspace.js';
+
+// --- All settings (schema-rendered, editable) ------------------------------
+// The schema and its value layers are state.allSettings (state.js).
+
 // Keyed by `<key>|<scope>` so a quick edit to the same key in a different
 // scope tab can't clear the pending write of the first scope's edit.
 /** @type {Record<string,ReturnType<typeof setTimeout>|null>} */ var ALL_SETTINGS_DEBOUNCE = {};
@@ -11,7 +21,7 @@ var ALL_SETTINGS_SCOPE = 'global';  // 'global' | 'workspace'
 /** @type {Record<string,number>} */ var ALL_SETTINGS_SAVE_COMMITS = Object.create(null);
 /** @type {Record<string,{message:string;isError:boolean}>} */ var ALL_SETTINGS_ROW_STATUSES = Object.create(null);
 
-/** @param {string} scope */ function setSettingsScope(scope) {
+/** @param {string} scope */ export function setSettingsScope(scope) {
   if (scope !== 'global' && scope !== 'workspace') return;
   if (ALL_SETTINGS_SCOPE === scope) return;
   ALL_SETTINGS_SCOPE = scope;
@@ -22,18 +32,18 @@ var ALL_SETTINGS_SCOPE = 'global';  // 'global' | 'workspace'
 
 }
 
-async function loadAllSettings() {
+export async function loadAllSettings() {
   var container = /** @type {HTMLElement} */ (document.getElementById('allSettingsCategories'));
   try {
-    const revision = ALL_SETTINGS_CACHE.curatedRevision;
+    const revision = state.allSettings.curatedRevision;
     var [schemaRes, valuesRes] = await Promise.all([
       fetch('/api/settings/schema'),
       fetch('/api/settings/values'),
     ]);
     if (!schemaRes.ok || !valuesRes.ok) throw new Error('HTTP error');
     var schemaData = await schemaRes.json();
-    ALL_SETTINGS_CACHE.schema = schemaData.schema;
-    ALL_SETTINGS_CACHE.categories = schemaData.categories;
+    state.allSettings.schema = schemaData.schema;
+    state.allSettings.categories = schemaData.categories;
     if (!await refreshAllSettingsValues(valuesRes, revision)) throw new Error('Could not load settings values');
     renderAllSettings(container);
     if (location.hash.startsWith('#setting-')) applySettingsAddress();
@@ -45,26 +55,26 @@ async function loadAllSettings() {
 }
 
 /** @param {Response} [response] @param {number} [revision] */
-async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.curatedRevision) {
+async function refreshAllSettingsValues(response, revision = state.allSettings.curatedRevision) {
   // A curated save can finish while the values or their schema are in flight.
   for (;;) {
     const result = response || await fetch('/api/settings/values');
     if (!result.ok) return false;
     const values = await result.json();
-    if (revision === ALL_SETTINGS_CACHE.curatedRevision) {
-      ALL_SETTINGS_CACHE.values = values;
+    if (revision === state.allSettings.curatedRevision) {
+      state.allSettings.values = values;
       renderOverrideLinks();
       return true;
     }
-    revision = ALL_SETTINGS_CACHE.curatedRevision;
+    revision = state.allSettings.curatedRevision;
     response = undefined;
   }
 }
 
 /** @param {HTMLElement} container */ function renderAllSettings(container) {
-  const schema = ALL_SETTINGS_CACHE.schema;
-  var categories = ALL_SETTINGS_CACHE.categories;
-  var values = ALL_SETTINGS_CACHE.values;
+  const schema = state.allSettings.schema;
+  var categories = state.allSettings.categories;
+  var values = state.allSettings.values;
   if (!schema || !categories || !values) return;
 
   /** @type {Record<string,string[]>} */ var byCategory = {};
@@ -102,7 +112,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   return null;
 }
 
-/** @param {string} key */ function rerenderSettingRow(key) {
+/** @param {string} key */ export function rerenderSettingRow(key) {
   var row = document.querySelector(/** @type {'div'} */ ('#allSettingsCategories .setting-row-card[data-key="' + cssEscape(key) + '"]'));
   if (!row) return;
   // A save lands asynchronously, and the user may be back in this row's
@@ -129,14 +139,14 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   }
 }
 
-/** @param {string} s */ function cssEscape(s) {
+/** @param {string} s */ export function cssEscape(s) {
   if (window.CSS && window.CSS.escape) return window.CSS.escape(s);
   return String(s).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
 }
 
 /** @param {string} key */ function renderSettingRow(key) {
-  var spec = ALL_SETTINGS_CACHE.schema?.[key];
-  var values = ALL_SETTINGS_CACHE.values; if (!spec || !values) return '';
+  var spec = state.allSettings.schema?.[key];
+  var values = state.allSettings.values; if (!spec || !values) return '';
   var hasWs = Object.prototype.hasOwnProperty.call(values.workspace, key);
   var hasGlobal = Object.prototype.hasOwnProperty.call(values['global'], key);
   var globalOnly = (spec.scope === 'global');
@@ -187,7 +197,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
     var resetTitle = workspaceTab
       ? 'Remove workspace override (inherit global / default)'
       : 'Reset to default: ' + formatSettingValue(defaultVal, spec, true);
-    resetBtn = '<button type="button" onclick="resetSchemaSetting(\'' + escapeAttr(key) + '\')" '
+    resetBtn = '<button type="button" data-setting-reset="' + escapeAttr(key) + '" '
              +    'title="' + escapeAttr(resetTitle) + '" '
              +    'style="background:transparent;border:1px solid var(--border-secondary);color:var(--text-dim);border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;flex-shrink:0;">'
              +  'Reset</button>';
@@ -231,7 +241,6 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   if (spec.type === 'bool') {
     return '<input type="checkbox" ' + keyAttr + ' '
          +     (effective ? 'checked ' : '')
-         +     'onchange="onSchemaInputChange(this, true)" '
          +     'style="accent-color:var(--accent);transform:scale(1.1);">';
   }
   if (spec.type === 'enum') {
@@ -249,7 +258,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
       var nullSel = (effective == null) ? ' selected' : '';
       opts = '<option value=""' + nullSel + '>' + escapeHtml(nullLabel) + '</option>' + opts;
     }
-    return '<select ' + keyAttr + ' onchange="onSchemaInputChange(this, true)" '
+    return '<select ' + keyAttr + ' '
          +    'style="' + inputStyle + 'min-width:120px;">'
          +   opts + '</select>';
   }
@@ -257,7 +266,8 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   // per keystroke: a debounced save while typing wrote partial values such as
   // half a path to config, and for the working-copy limit raised the
   // "remove ~X GB" confirm after the first digit. `dirty` marks a field with
-  // unsaved typing so rerenderSettingRow won't replace it mid-edit.
+  // unsaved typing so rerenderSettingRow won't replace it mid-edit. The
+  // container's delegated listeners (events.js) set and clear it and save.
   if (spec.type === 'int' || spec.type === 'float') {
     var step = spec.step != null ? spec.step : (spec.type === 'int' ? 1 : 0.01);
     var min = spec.min != null ? ' min="' + spec.min + '"' : '';
@@ -265,18 +275,12 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
     var val = (effective != null) ? effective : '';
     return '<input type="number" ' + keyAttr + ' value="' + escapeAttr(String(val)) + '" '
          +     'step="' + step + '"' + min + max + ' '
-         +     'oninput="this.dataset.dirty = \'1\'" '
-         +     'onchange="delete this.dataset.dirty; onSchemaInputChange(this, true)" '
-     +     'onblur="delete this.dataset.dirty" '
          +     'style="' + inputStyle + 'width:100px;text-align:right;">';
   }
   if (spec.type === 'secret') {
     var sval = (effective != null) ? String(effective) : '';
     return '<input type="password" ' + keyAttr + ' value="' + escapeAttr(sval) + '" '
          +     'placeholder="(unset)" autocomplete="off" '
-         +     'oninput="this.dataset.dirty = \'1\'" '
-         +     'onchange="delete this.dataset.dirty; onSchemaInputChange(this, true)" '
-     +     'onblur="delete this.dataset.dirty" '
          +     'style="' + inputStyle + 'width:200px;font-family:monospace;">';
   }
   if (spec.type === 'list_string') {
@@ -286,7 +290,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
         var checked = current.indexOf(item) !== -1 ? ' checked' : '';
         return '<label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--text-secondary);cursor:pointer;">'
              +   '<input type="checkbox" data-list-item="' + escapeAttr(item) + '" data-list-key="' + escapeAttr(key) + '"' + checked
-             +     ' onchange="onSchemaListChange(\'' + escapeAttr(key) + '\')" style="accent-color:var(--accent);">'
+             +     ' style="accent-color:var(--accent);">'
              +   escapeHtml(item)
              + '</label>';
       }).join(' ');
@@ -303,16 +307,13 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   var tval = (effective != null) ? String(effective) : '';
   return '<input type="text" ' + keyAttr + ' value="' + escapeAttr(tval) + '" '
        +     'placeholder="(empty)" '
-       +     'oninput="this.dataset.dirty = \'1\'" '
-         +     'onchange="delete this.dataset.dirty; onSchemaInputChange(this, true)" '
-     +     'onblur="delete this.dataset.dirty" '
        +     'style="' + inputStyle + 'width:240px;font-family:monospace;">';
 }
 
-/** @param {HTMLInputElement|HTMLSelectElement} el @param {boolean} immediate */ function onSchemaInputChange(el, immediate) {
+/** @param {HTMLInputElement|HTMLSelectElement} el @param {boolean} immediate */ export function onSchemaInputChange(el, immediate) {
   var key = el.getAttribute('data-input-key');
   if (!key) return;
-  var spec = ALL_SETTINGS_CACHE.schema?.[key]; if (!spec) return;
+  var spec = state.allSettings.schema?.[key]; if (!spec) return;
   var raw;
   if (spec.type === 'bool') {
     raw = el instanceof HTMLInputElement && el.checked;
@@ -324,7 +325,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   scheduleSchemaSave(key, raw, immediate);
 }
 
-/** @param {string} key */ function onSchemaListChange(key) {
+/** @param {string} key */ export function onSchemaListChange(key) {
   /** @type {SettingsValue[]} */ var checked = [];
   document.querySelectorAll(/** @type {'input'} */ ('input[type="checkbox"][data-list-key="' + cssEscape(key) + '"]:checked')).forEach(function(cb) {
     checked.push(cb.getAttribute('data-list-item'));
@@ -362,7 +363,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
     ? 'This will remove approximately ' + formatBytes(removalBytes) +
       ' of the oldest generated working copies.'
     : 'If current usage exceeds the new limit, Vireo will remove the oldest generated working copies.';
-  return Vireo.confirm({
+  return confirmInPage({
     title: 'Lower the working-copy storage limit to ' + formatBytes(quotaBytes) + '?',
     message: detail + '\n\nYour original photos will not be deleted.',
     confirmLabel: 'Lower limit',
@@ -431,7 +432,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   }
 }
 
-/** @param {string} key @param {boolean=} confirmedEviction */ async function resetSchemaSetting(key, confirmedEviction) {
+/** @param {string} key @param {boolean=} confirmedEviction */ export async function resetSchemaSetting(key, confirmedEviction) {
   var warningToken = settingWarningToken(key);
   var isCurrentSave = claimSettingSave(warningToken);
   var committed = false;
@@ -500,12 +501,12 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   rememberSettingSaveWarning(key, data, token);
   var warning = data && data.warning;
   if (!warning) return false;
-  if (typeof showToast === 'function') showToast(warning, 'warning');
+  showToast(warning, 'warning');
   return true;
 }
 
 /** @param {string} key @param {string=} scope */ function settingWarningToken(key, scope = ALL_SETTINGS_SCOPE) {
-  return JSON.stringify([scope, scope === 'workspace' ? ALL_SETTINGS_CACHE.values?.workspace_id : null, key]);
+  return JSON.stringify([scope, scope === 'workspace' ? state.allSettings.values?.workspace_id : null, key]);
 }
 
 /** @param {string} token */ function claimSettingSave(token) {
@@ -546,7 +547,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
 /** @param {string} key @param {string} token @param {boolean} committed */ function settingSaveRefreshFailed(key, token, committed) {
   restoreSettingSaveWarning(key, token);
   if (!committed || !ALL_SETTINGS_WARNINGS[token] || !settingWarningOwnsStatus(token)) setRowStatus(key, committed ? 'Saved, but the page could not refresh' : 'Network error', !committed, token);
-  if (committed && typeof showToast === 'function') showToast('Setting saved, but the page could not refresh. Reload settings.', 'warning');
+  if (committed) showToast('Setting saved, but the page could not refresh. Reload settings.', 'warning');
 }
 
 /** @param {string} token */ function settingWarningOwnsStatus(token) {
@@ -608,7 +609,7 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
     settingWarningToken('write_location_keywords_to_xmp', 'global'));
   var warning = ownsWarning && data ? data.warning : '';
   if (warning) {
-    Vireo.alert({title: 'Settings imported with a warning', message: 'Workspace overrides preserved.\n\n' + warning});
+    alertInPage({title: 'Settings imported with a warning', message: 'Workspace overrides preserved.\n\n' + warning});
   } else {
     showToast('Settings imported. Workspace overrides preserved.', 'success');
   }
@@ -619,16 +620,16 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
  * @param {{error?: string; errors?: Record<string, string>}} data @param {string} statusText
  */ function reportSettingsImportRefused(data, statusText) {
   var errors = data.errors || {};
-  Vireo.alert({
+  alertInPage({
     title: 'Settings were not imported',
     message: (data.error || statusText || 'Import failed') + (data.errors ? '\n\nFailed keys:' : ''),
     details: Object.keys(errors).map(function(k) { return k + ': ' + errors[k]; }),
   });
 }
 
-/** @param {File} file */ async function importSettingsFile(file) {
+/** @param {File|undefined} file */ export async function importSettingsFile(file) {
   if (!file) return;
-  if (!(await Vireo.confirm({
+  if (!(await confirmInPage({
     title: 'Replace your global Vireo config?',
     message: '"' + file.name + '" will replace your global Vireo config.\n\nWorkspace overrides are not affected.',
     confirmLabel: 'Replace config',
@@ -662,13 +663,13 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
   // until the form has been reloaded from the imported config. Remember
   // whether an edit was dropped so it can be re-queued if the import does
   // not go through (the form would otherwise show an unsaved value).
-  var hadPendingConfigSave = _saveStatus.pending.config !== undefined;
-  if (typeof _saveTimer !== 'undefined' && _saveTimer) {
-    clearTimeout(_saveTimer ?? undefined);
-    _saveTimer = null;
+  var hadPendingConfigSave = state.saveStatus.pending.config !== undefined;
+  if (state.saveTimer) {
+    clearTimeout(state.saveTimer ?? undefined);
+    state.saveTimer = null;
   }
   var isCurrentWarning = claimSettingSave(settingWarningToken('write_location_keywords_to_xmp', 'global'));
-  _autosaveSuspended = true;
+  state.autosaveSuspended = true;
   await _cancelQueuedSaves('config');
   var imported = false;
   var formReloaded = false;
@@ -722,17 +723,17 @@ async function refreshAllSettingsValues(response, revision = ALL_SETTINGS_CACHE.
       // refreshed from it. Re-enabling autosave here would let the next
       // ordinary edit post the stale form over the import, so keep it off
       // and reload the page, which rebuilds the form from disk.
-      Vireo.alert({
+      alertInPage({
         title: 'Settings imported', message: 'The page could not refresh, so Vireo will reload it.',
         confirmLabel: 'Reload',
       }).then(function() { location.reload(); });
     } else {
-      _autosaveSuspended = false;
+      state.autosaveSuspended = false;
       // The import did not replace the config, so the edit we dropped (or
       // one made while the import was running) is still the user's intent
       // and still on screen: save it after all.
-      if (!imported && (hadPendingConfigSave || _editedWhileSuspended)) saveConfig();
+      if (!imported && (hadPendingConfigSave || state.editedWhileSuspended)) saveConfig();
     }
-    _editedWhileSuspended = false;
+    state.editedWhileSuspended = false;
   }
 }

@@ -36,17 +36,13 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
             : originalFetch(url, ...args);
         }''')
     elif surface == 'settings':
+        # Settings is a module page: the wizard's save is a module export.
         # Keep the real save-success scroll path while isolating persistence.
-        page.evaluate('''() => {
-          _nwAssembledTarget = () => ({id: 'motion-test'});
-          renderRemoteTargets = () => {};
-          _nwSetNext = () => {};
-          _saveConfigNow = async () => {};
-          closeNasWizard = () => {};
-          if (!document.getElementById('nwBack')) {
-            const back = document.createElement('button'); back.id = 'nwBack'; document.body.append(back);
-          }
-        }''')
+        page.route('**/api/config', lambda route: route.fulfill(json={'ok': True})
+                   if route.request.method == 'POST' else route.continue_())
+        page.route('**/api/remote-setup/mounts', lambda route: route.fulfill(json={'mounts': []}))
+        import_page_modules(page, 'settings', ['nas-setup', 'state'])
+        page.wait_for_function('!!pageModules.state.state.baseline.config')
     elif surface == 'pipeline':
         # Process is a module page: its error banner is a module export.
         import_page_modules(page, 'pipeline', ['progress'])
@@ -71,7 +67,10 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
             assert [(c['id'], c['block']) for c in calls] == [
                 ('destInput', 'center'), ('sourceCard', 'start'), ('progressCard', 'center')]
         elif surface == 'settings':
-            page.evaluate('nwSave()')
+            page.evaluate('''async () => {
+              pageModules['nas-setup'].openNasWizard();
+              await pageModules['nas-setup'].nwSave();
+            }''')
             calls = page.evaluate('motionScrollCalls')
             assert len(calls) == 1 and calls[0]['id'] == 'cfgRemoteTargetsList'
             assert calls[0]['block'] == 'center'

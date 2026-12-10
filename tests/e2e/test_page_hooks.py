@@ -53,7 +53,7 @@ EXPECTED_HOOKS = {
     "/highlights": {"afterHistoryChange", "loadHighlights", "updateHighlightsLightboxControls"},
     "/pipeline": {"startPipeline"},
     "/duplicates": {"startScan"},
-    "/settings": {"verifyAllModels"},
+    "/settings": {"verifyAllModels", "openSettingsFind"},
     # Pages the native menu and lightbox act on without page state.
     "/jobs": set(),
     "/keywords": set(),

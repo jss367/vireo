@@ -26,11 +26,16 @@ async function main() {
   const posts = [];
   const ctx = vm.createContext({
     document: {getElementById: element},
-    window: {vireoSetNumberedNavigationMode() {}},
+    window: {},
+    // config.js is an ES module: the names it imports come from this context,
+    // and `state` stands in for state.js.
+    setNumberedNavigationMode() {},
+    setTimeFormat: value => ctx.window.VireoTime.setFormat(value),
+    loadPreviewCacheStatus() {},
+    invalidateEditorsCache() {},
     safeFetch: async (url, opts) => { posts.push(JSON.parse(opts.body)); return {ok: true}; },
     _saveStatusMark() {},
-    settingsBaseline: {config: {}},
-    settingsFailures: {},
+    state: {baseline: {config: {}}, failures: {}},
     flattenSettings: values => values,
     settingsPayload: values => ({...values}),
     settingsChanges: (_scope, values) => ({...values}),
