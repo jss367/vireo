@@ -29,6 +29,8 @@ import pytest
 from playwright.sync_api import expect
 from services import keyword_tagging
 
+from e2e.module_pages import install_page_module_exposure
+
 # Regression guard for a fixed product bug: grmOnToggleChange() used to pin
 # BOTH overrides (confirmSpeciesOverride AND applyFlagsOverride) to their
 # current DOM state on EVERY checkbox toggle, instead of recording an override
@@ -37,6 +39,15 @@ from services import keyword_tagging
 # "Confirm species" stuck unchecked even though a real, pending species change
 # existed. The fix records an override only for the box that fired (per-box
 # override intent), so the two tests below now exercise the intended flow.
+
+
+@pytest.fixture
+def page(browser, page):
+    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    ``pipelineReviewState`` after every navigation to it (see
+    module_pages.py). Asks for ``browser`` first, as conftest's ``page``
+    does, so the browser launches before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "pipeline-review", "pipelineReviewState")
 
 
 def _write_single_burst_cache(
@@ -213,7 +224,7 @@ def test_pipeline_burst_context_open_browse_falls_back_to_current_window(live_se
     page.evaluate("() => { window.open = () => null; }")
     _dispatch_contextmenu(target)
 
-    selected = page.evaluate("String(grmState.selected)")
+    selected = page.evaluate("String(pageModules.groupSession.grmState.selected)")
     assert selected == target_pid
 
     menu = page.locator(".vireo-ctx-menu")
@@ -234,7 +245,7 @@ def test_pipeline_burst_loupe_context_open_browse_uses_selected_photo(live_serve
     _write_single_burst_cache(live_server, photo_ids)
 
     _open_burst_modal(page, live_server)
-    selected_pid = page.evaluate("String(grmState.selected)")
+    selected_pid = page.evaluate("String(pageModules.groupSession.grmState.selected)")
     assert selected_pid and selected_pid != "null"
 
     page.evaluate("() => { window.open = () => null; }")
@@ -293,9 +304,9 @@ def test_apply_and_close_is_single_flight_while_request_is_pending(live_server, 
     with page.expect_response("**/api/pipeline/group/apply"):
         page.evaluate(
             """() => {
-                grmApply();
-                grmApply();
-                grmApply();
+                pageModules.groupChanges.grmApply();
+                pageModules.groupChanges.grmApply();
+                pageModules.groupChanges.grmApply();
             }"""
         )
 
@@ -836,9 +847,9 @@ def test_combined_apply_cancel_preserves_flags_membership_and_species(live_serve
     photo_ids = live_server['data']['photos'][:3]
     _write_single_burst_cache(live_server, photo_ids)
     _open_burst_modal(page, live_server)
-    assert page.evaluate('grmState.selected') == photo_ids[0]
+    assert page.evaluate('pageModules.groupSession.grmState.selected') == photo_ids[0]
     page.keyboard.press('x')
-    assert photo_ids[0] in page.evaluate('Array.from(grmState.rejects)')
+    assert photo_ids[0] in page.evaluate('Array.from(pageModules.groupSession.grmState.rejects)')
     page.locator(f'#grmOverlay .grm-card[data-photo-id="{photo_ids[1]}"]').click()
     page.locator('#grmRemoveBtn').click()
     page.locator('#grmSpecies').fill('Northern Goshawk')
@@ -877,9 +888,9 @@ def test_combined_apply_species_split_relocates_pending_removal(live_server, pag
     ids = live_server['data']['photos'][:4]
     _write_single_burst_cache(live_server, ids)
     _open_burst_modal(page, live_server)
-    assert page.evaluate('grmState.selected') == ids[0]
+    assert page.evaluate('pageModules.groupSession.grmState.selected') == ids[0]
     page.keyboard.press('x')
-    assert ids[0] in page.evaluate('Array.from(grmState.rejects)')
+    assert ids[0] in page.evaluate('Array.from(pageModules.groupSession.grmState.rejects)')
     page.locator(f'#grmOverlay .grm-card[data-photo-id="{ids[2]}"]').click()
     page.locator('#grmRemoveBtn').click()
     page.locator('#grmSpecies').fill('Northern Goshawk')

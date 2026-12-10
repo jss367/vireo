@@ -5,9 +5,12 @@ const {test} = require('node:test');
 const vm = require('node:vm');
 const {parse} = require('acorn');
 
-function selected(file, accept, sourceType = 'script') {
+// The files are ES modules: an exported declaration is selected by the
+// declaration inside its `export`, and runs in the context without it.
+function selected(file, accept) {
   const source = readFileSync(file, 'utf8');
-  return parse(source, {ecmaVersion: 'latest', sourceType}).body
+  return parse(source, {ecmaVersion: 'latest', sourceType: 'module'}).body
+    .map(node => node.type === 'ExportNamedDeclaration' && node.declaration ? node.declaration : node)
     .filter(accept).map(node => source.slice(node.start, node.end)).join('\n');
 }
 
@@ -20,6 +23,8 @@ function harness() {
     document: {getElementById: id => nodes[id], querySelector: () => null, querySelectorAll: () => [], dispatchEvent() {}},
     escapeHtml: value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     Vireo: {registerPageHooks: value => Object.assign(hooks, value), pageHook: key => hooks[key]},
+    // The page registers through its shared.js forwarder.
+    registerPageHooks: value => Object.assign(hooks, value),
     reviewScopeRequestSeq: 0, pipelineReviewGroupFlagInFlight: {},
     cloneReviewData: value => JSON.parse(JSON.stringify(value)),
     isScopedReviewView: () => false, applyReviewResults: (...args) => applied.push(args),
@@ -41,6 +46,9 @@ function harness() {
     loadEditHistory() {}, refreshHistoryLightbox: async () => {},
     CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
   });
+  // Pipeline Review reads page state as `state.<field>`; the context stands
+  // in for that object.
+  ctx.state = ctx;
   vm.runInContext(selected('vireo/static/pipeline-review/scope.js', node =>
     node.type === 'FunctionDeclaration' && node.id.name === 'renderHistoryCacheStaleBanner' ||
     node.type === 'VariableDeclaration' && node.declarations.some(item => item.id.name.startsWith('_historyCacheStaleEntryId'))), ctx);
@@ -48,7 +56,7 @@ function harness() {
     node.type === 'FunctionDeclaration' && node.id.name === 'registerPipelineReviewHistoryHooks'), ctx);
   ctx.registerPipelineReviewHistoryHooks();
   vm.runInContext(selected('vireo/static/navbar-shared-helpers.js', node =>
-    node.type === 'FunctionDeclaration' && node.id.name === 'changeHistory', 'module'), ctx);
+    node.type === 'FunctionDeclaration' && node.id.name === 'changeHistory'), ctx);
   return {
     banner, text, requests, toasts, applied, state,
     change: body => hooks.afterHistoryChange(body),

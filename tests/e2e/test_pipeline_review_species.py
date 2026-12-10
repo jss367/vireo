@@ -6,7 +6,18 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.sync_api import expect
 
+from e2e.module_pages import install_page_module_exposure
+
 pytestmark = pytest.mark.usefixtures("saved_pipeline_suggestions")
+
+
+@pytest.fixture
+def page(browser, page):
+    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    ``pipelineReviewState`` after every navigation to it (see
+    module_pages.py). Asks for ``browser`` first, as conftest's ``page``
+    does, so the browser launches before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "pipeline-review", "pipelineReviewState")
 
 
 def _write_predictionless_pipeline_cache(live_server, photo_ids):
@@ -376,11 +387,11 @@ def test_pipeline_review_encounter_time_range_includes_capture_date(
 
     page.evaluate(
         """() => {
-            pipelineResults.encounters[0].time_range = [
+            pipelineReviewState.pipelineResults.encounters[0].time_range = [
                 '2026-08-15T23:59:52',
                 '2026-08-16T00:01:14'
             ];
-            renderResults();
+            pageModules.results.renderResults();
         }"""
     )
     across_days = page.locator(
@@ -557,7 +568,7 @@ def test_pipeline_review_search_respects_min_confidence_for_consensus_label(
 
     # Dropping the slider under the prediction's confidence brings the
     # encounter back — the search still works, just gated by the threshold.
-    page.evaluate("setMinConfidence(30)")
+    page.evaluate("pageModules.viewControls.setMinConfidence(30)")
     expect(page.locator(".encounter-card")).to_have_count(1)
     expect(page.locator("#countAll")).to_have_text(" (2)")
 
@@ -653,7 +664,7 @@ def test_pipeline_review_search_gates_unconfirmed_burst_override(live_server, pa
 
     # Dropping the slider below the prediction's confidence brings the
     # encounter back through the gated burst prediction path.
-    page.evaluate("setMinConfidence(30)")
+    page.evaluate("pageModules.viewControls.setMinConfidence(30)")
     expect(page.locator(".encounter-card")).to_have_count(1)
     expect(page.locator("#countAll")).to_have_text(" (2)")
 
@@ -1245,7 +1256,7 @@ def test_pipeline_review_search_gates_visible_burst_support_by_confidence(
 
     # Dropping the slider so the visible burst's Falcon prediction meets the
     # threshold brings the encounter back — visible-burst support is now real.
-    page.evaluate("setMinConfidence(5)")
+    page.evaluate("pageModules.viewControls.setMinConfidence(5)")
     search.fill("Peregrine Falcon")
     expect(page.locator(".encounter-card")).to_have_count(1)
     expect(page.locator("#countAll")).to_have_text(" (1)")
@@ -1750,8 +1761,8 @@ def test_burst_review_surfaces_and_switches_multi_subject_predictions(
     _write_multi_subject_pipeline_cache(live_server, photo_ids)
 
     page.goto(f"{live_server['url']}/pipeline/review")
-    page.wait_for_function("() => window.pipelineResults !== null")
-    page.evaluate("(photoId) => openGroupReview(0, 0, photoId)", photo_ids[0])
+    page.wait_for_function("() => pipelineReviewState.pipelineResults !== null")
+    page.evaluate("(photoId) => pageModules.groupSession.openGroupReview(0, 0, photoId)", photo_ids[0])
 
     expect(page.locator('[data-testid="multi-subject-badge"]')).to_have_count(1)
     review = page.locator('[data-testid="multi-subject-review"]')
@@ -1774,8 +1785,8 @@ def test_burst_review_surfaces_and_switches_multi_subject_predictions(
     # produced a species row (the current _D856860.NEF state).
     page.evaluate(
         """() => {
-          grmState.items[0].subjects[1].predictions = [];
-          grmRefreshSelectedLoupe();
+          pageModules.groupSession.grmState.items[0].subjects[1].predictions = [];
+          pageModules.groupRender.grmRefreshSelectedLoupe();
         }"""
     )
     expect(page.locator('[data-testid="subject-unclassified"]')).to_contain_text(
@@ -1785,7 +1796,7 @@ def test_burst_review_surfaces_and_switches_multi_subject_predictions(
     # The second cached photo has no multi-subject payload, so selecting it
     # follows the legacy single-subject detail path without extra controls.
     page.evaluate(
-        "(photoId) => { grmState.selected = photoId; grmRefreshSelectedLoupe(); }",
+        "(photoId) => { pageModules.groupSession.grmState.selected = photoId; pageModules.groupRender.grmRefreshSelectedLoupe(); }",
         photo_ids[1],
     )
     expect(page.locator('[data-testid="multi-subject-review"]')).to_have_count(0)
@@ -1824,8 +1835,8 @@ def test_pipeline_review_species_confirm_ignores_duplicate_inflight_clicks(live_
         () => {
           const event = { stopPropagation() {} };
           window.__confirmPromises = [
-            confirmSpecies(event, 1, null, null),
-            confirmSpecies(event, 1, null, null),
+            pageModules.speciesEditor.confirmSpecies(event, 1, null, null),
+            pageModules.speciesEditor.confirmSpecies(event, 1, null, null),
           ];
         }
         """
@@ -1852,8 +1863,8 @@ def test_pipeline_review_species_confirm_ignores_duplicate_inflight_clicks(live_
 def test_species_name_arg_keeps_nullish_values_empty(live_server, page):
     page.goto(f"{live_server['url']}/pipeline/review")
 
-    assert page.evaluate("speciesNameArg(null)") == "''"
-    assert page.evaluate("speciesNameArg(undefined)") == "''"
+    assert page.evaluate("pageModules.viewControls.speciesNameArg(null)") == ""
+    assert page.evaluate("pageModules.viewControls.speciesNameArg(undefined)") == ""
 
 
 def test_pipeline_review_explains_partial_cache(live_server, page):
@@ -2009,31 +2020,31 @@ def test_pipeline_review_scope_guard_blocks_writes_to_hidden_photos(live_server,
     expect(page.locator(f".photo-card[data-photo-id='{hidden}']")).to_have_count(0)
 
     # Trace links for the hidden photo are not clickable.
-    page.evaluate("() => setFocusedEncounter(0)")
-    expect(page.locator(".trace-pair-photo[onclick]").first).to_be_attached()
-    assert page.locator(f".trace-pair-photo[onclick='openInspect({hidden})']").count() == 0
+    page.evaluate("() => pageModules.summary.setFocusedEncounter(0)")
+    expect(page.locator(".trace-pair-photo[data-pr-click='openInspect']").first).to_be_attached()
+    assert page.locator(f".trace-pair-photo[data-pr-photo='{hidden}']").count() == 0
 
     result = page.evaluate(
         """async (hidden) => {
           const out = {};
           // Native Photo menu commands resolve through getActiveSelection().
-          out.afterScopeChange = getActiveSelection();
-          pipelineReviewContextPhotoIds = [hidden];
-          out.staleContext = getActiveSelection();
+          out.afterScopeChange = pageModules.photoActions.getActiveSelection();
+          pipelineReviewState.pipelineReviewContextPhotoIds = [hidden];
+          out.staleContext = pageModules.photoActions.getActiveSelection();
           await window.handleNativeMenuCommand('photo_flag_pick');
           await window.handleNativeMenuCommand('photo_rate_3');
           await window.handleNativeMenuCommand('review_exclude_wildlife');
-          pipelineReviewContextPhotoIds = [];
+          pipelineReviewState.pipelineReviewContextPhotoIds = [];
           // Card click, filmstrip and trace links all call openInspect().
-          openInspect(hidden);
-          out.inspected = inspectPhotoId;
+          pageModules.inspection.openInspect(hidden);
+          out.inspected = pipelineReviewState.inspectPhotoId;
           out.inspectorOpen = document.getElementById('inspectOverlay')
             .classList.contains('open');
           // The shared lightbox and native menu call these page writers.
           out.flag = await Vireo.pageHook('setFlagFor')(hidden, 'rejected');
-          out.rating = await setRatingFor(hidden, 2);
+          out.rating = await pageModules.photoActions.setRatingFor(hidden, 2);
           out.wildlife = await Vireo.pageHook('setWildlifeExcludedFor')(hidden, true);
-          out.lightbox = openPipelineLightbox(hidden);
+          out.lightbox = pageModules.lightboxIntegration.openPipelineLightbox(hidden);
           out.lightboxReadOnly = Vireo.pageHook('getLightboxOpenOptions')(hidden).readOnly;
           return out;
         }""",
@@ -2052,9 +2063,9 @@ def test_pipeline_review_scope_guard_blocks_writes_to_hidden_photos(live_server,
     # The inspector's P/X shortcuts, left pointing at the hidden photo.
     page.locator(f".photo-card[data-photo-id='{visible}'] img").click()
     expect(page.locator("#inspectOverlay")).to_have_class(re.compile(r"\bopen\b"))
-    page.evaluate("(hidden) => { inspectPhotoId = hidden; }", hidden)
+    page.evaluate("(hidden) => { pipelineReviewState.inspectPhotoId = hidden; }", hidden)
     page.keyboard.press("x")
-    page.evaluate("() => closeInspect()")
+    page.evaluate("() => pageModules.inspection.closeInspect()")
 
     # The in-scope photo is still writable, and its write is the only one.
     with page.expect_request(f"**/api/photos/{visible}/flag"):
@@ -2170,13 +2181,13 @@ def test_pipeline_review_marks_photo_and_burst_species_conflicts(live_server, pa
     threshold_examples = page.evaluate(
         """
         () => ({
-          possible: analyzePhotoSpeciesConflict({
+          possible: pageModules.speciesConflicts.analyzePhotoSpeciesConflict({
             species_top5: [
               ['Little Grebe', 0.62, 'Bird model'],
               ['Mute Swan', 0.31, 'Bird model'],
             ],
           }, 'Mute Swan').severity,
-          matching: analyzePhotoSpeciesConflict({
+          matching: pageModules.speciesConflicts.analyzePhotoSpeciesConflict({
             species_top5: [
               ['Mute Swan', 0.94, 'Bird model'],
               ['Little Grebe', 0.03, 'Bird model'],

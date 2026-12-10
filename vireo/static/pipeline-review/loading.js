@@ -1,5 +1,16 @@
 // Page initialization, empty states, readiness, and Browse handoff.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { renderedAction } from './action-markup.js';
+import { openGroupReview, openRequestedGroupReviewFromUrl } from './group-session.js';
+import { renderResults } from './results.js';
+import {
+  applyReviewResults, cloneReviewData, loadReviewScopeOptions, renderDegradedBanner,
+} from './scope.js';
+import { loadingPhotos, safeFetch, showToast } from './shared.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { updateSummaryBar } from './summary.js';
+import { initPipelineSidebarState, restorePipelineReviewViewState } from './view-controls.js';
 
 /** @param {ReviewReadiness | null} readiness */
 function renderEmptyState(readiness) {
@@ -64,11 +75,11 @@ function renderEmptyState(readiness) {
       + labels.join(', ') + '. Re-run those stages on the Process page later to improve.';
   }
   body.textContent += pendingNotice;
-  actions.innerHTML = '<button class="compute-btn" onclick="computeReviewNow()">'
+  actions.innerHTML = '<button class="compute-btn"' + renderedAction('click', 'computeReviewNow') + '>'
     + 'Compute results now</button>';
 }
 
-function computeReviewNow() {
+export function computeReviewNow() {
   var btn = /** @type {HTMLButtonElement | null} */ (document.querySelector('.readiness-actions .compute-btn'));
   if (btn) { btn.disabled = true; btn.textContent = 'Computing…'; }
   safeFetch('/api/pipeline/regroup-live', {
@@ -82,11 +93,11 @@ function computeReviewNow() {
     }
     // Hide empty state, render results inline
     /** @type {HTMLElement} */ (document.getElementById('emptyState')).style.display = 'none';
-    resultsCacheInfo = {
-      workspace_photo_count: reviewReadiness ? reviewReadiness.total_photos : data.summary.total_photos,
+    state.resultsCacheInfo = {
+      workspace_photo_count: state.reviewReadiness ? state.reviewReadiness.total_photos : data.summary.total_photos,
       cached_photo_count: data.summary.total_photos,
       missing_photo_count: Math.max(
-        (reviewReadiness ? reviewReadiness.total_photos : data.summary.total_photos)
+        (state.reviewReadiness ? state.reviewReadiness.total_photos : data.summary.total_photos)
           - data.summary.total_photos,
         0
       ),
@@ -94,16 +105,16 @@ function computeReviewNow() {
       group_fingerprint_status: 'current',
       review_mode: data.review_mode || null
     };
-    cachedPipelineResults = cloneReviewData(data);
-    cachedResultsCacheInfo = cloneReviewData(resultsCacheInfo);
+    state.cachedPipelineResults = cloneReviewData(data);
+    state.cachedResultsCacheInfo = cloneReviewData(state.resultsCacheInfo);
     // Parity with initPipelineReviewPage's happy path:
-    if (workspaceOverrides && workspaceOverrides.review_min_confidence != null) {
-      minConfidence = workspaceOverrides.review_min_confidence;
-      /** @type {HTMLInputElement} */ (document.getElementById('confSlider')).value = String(minConfidence);
-      /** @type {HTMLElement} */ (document.getElementById('confSliderVal')).textContent = minConfidence + '%';
+    if (state.workspaceOverrides && state.workspaceOverrides.review_min_confidence != null) {
+      state.minConfidence = state.workspaceOverrides.review_min_confidence;
+      /** @type {HTMLInputElement} */ (document.getElementById('confSlider')).value = String(state.minConfidence);
+      /** @type {HTMLElement} */ (document.getElementById('confSliderVal')).textContent = state.minConfidence + '%';
     }
     restorePipelineReviewViewState();
-    applyReviewResults(data, resultsCacheInfo);
+    applyReviewResults(data, state.resultsCacheInfo);
     openRequestedGroupReviewFromUrl();
     loadReviewScopeOptions();
   }).catch(function() {
@@ -112,7 +123,7 @@ function computeReviewNow() {
   });
 }
 
-function initPipelineReviewPage() {
+export function initPipelineReviewPage() {
   initPipelineSidebarState();
   if (isBrowseBurstReviewRequest()) {
     openBrowseBurstReviewFromStorage();
@@ -122,8 +133,8 @@ function initPipelineReviewPage() {
 }
 
 function loadPipelinePageInit() {
-  window.loadingPhotos.clear();
-  void window.loadingPhotos.load('/api/pipeline/review-preview', 'Photos from your saved review');
+  loadingPhotos.clear();
+  void loadingPhotos.load('/api/pipeline/review-preview', 'Photos from your saved review');
   // Readiness counts every photo in the workspace and takes longer than the
   // saved review, so it loads beside the results and never holds up the
   // photos. Captured so computeReviewNow() can re-render the degraded banner
@@ -131,18 +142,18 @@ function loadPipelinePageInit() {
   /** @type {Promise<ReviewReadiness | null>} */
   var readinessRequest = safeFetch('/api/pipeline/page-init?include=readiness', {}, { toast: false })
     .then(function(data) {
-      reviewReadiness = (data && data.review_readiness) || null;
-      return reviewReadiness;
+      state.reviewReadiness = (data && data.review_readiness) || null;
+      return state.reviewReadiness;
     });
   // Each branch below reports a failure where it reads the readiness.
   readinessRequest.catch(function() {});
   safeFetch('/api/pipeline/page-init?include=results', {}, { toast: false })
   .then(function(data) {
-    window.loadingPhotos.clear();
-    pipelineReviewWorkspaceId = data.workspace_id ?? null;
+    loadingPhotos.clear();
+    state.pipelineReviewWorkspaceId = data.workspace_id ?? null;
     // Capture overrides regardless of state so computeReviewNow() can apply
     // the same review_min_confidence logic when the user clicks Compute.
-    workspaceOverrides = (data && data.workspace_overrides) || null;
+    state.workspaceOverrides = (data && data.workspace_overrides) || null;
     if (!data || !data.results) {
       // The empty state is the readiness counts, so it waits for them.
       return readinessRequest.then(function(readiness) {
@@ -158,22 +169,22 @@ function loadPipelinePageInit() {
     var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
     if (empty) empty.style.display = 'none';
 
-    resultsCacheInfo = data.results_cache_info || null;
-    cachedPipelineResults = cloneReviewData(data.results);
-    cachedResultsCacheInfo = cloneReviewData(resultsCacheInfo);
+    state.resultsCacheInfo = data.results_cache_info || null;
+    state.cachedPipelineResults = cloneReviewData(data.results);
+    state.cachedResultsCacheInfo = cloneReviewData(state.resultsCacheInfo);
 
     if (data.workspace_overrides && data.workspace_overrides.review_min_confidence != null) {
-      minConfidence = data.workspace_overrides.review_min_confidence;
-      /** @type {HTMLInputElement} */ (document.getElementById('confSlider')).value = String(minConfidence);
-      /** @type {HTMLElement} */ (document.getElementById('confSliderVal')).textContent = minConfidence + '%';
+      state.minConfidence = data.workspace_overrides.review_min_confidence;
+      /** @type {HTMLInputElement} */ (document.getElementById('confSlider')).value = String(state.minConfidence);
+      /** @type {HTMLElement} */ (document.getElementById('confSliderVal')).textContent = state.minConfidence + '%';
     }
 
     restorePipelineReviewViewState();
-    applyReviewResults(data.results, resultsCacheInfo);
+    applyReviewResults(data.results, state.resultsCacheInfo);
     openRequestedGroupReviewFromUrl();
     loadReviewScopeOptions();
   }).catch(function(error) {
-    window.loadingPhotos.clear();
+    loadingPhotos.clear();
     var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
     if (empty) {
       empty.style.display = '';
@@ -190,9 +201,9 @@ function loadPipelinePageInit() {
  * current-run misses — e.g. when miss_enabled=false or the stage was
  * skipped. The link is scoped to that same timestamp so /misses only
  * shows misses written during this run. */
-function refreshMissesReviewBtn() {
+export function refreshMissesReviewBtn() {
   var btn = /** @type {HTMLAnchorElement} */ (document.getElementById('missesReviewBtn'));
-  if (!btn || !pipelineResults) return;
+  if (!btn || !state.pipelineResults) return;
   var sinceTs = currentReviewResults().miss_computed_at;
   if (!sinceTs) return;  // miss stage didn't run this pipeline
 
@@ -250,7 +261,7 @@ function renderBrowseBurstReviewShell() {
 // applied) or we've decided to degrade to normal review — clearing it while
 // the modal is still in play makes Esc/× and the /group/state retry path
 // non-recoverable.
-function clearBrowseBurstHandoff() {
+export function clearBrowseBurstHandoff() {
   try {
     window.sessionStorage.removeItem('vireo.browseBurstReviewIds');
     window.history.replaceState(null, '', '/pipeline/review');
@@ -262,7 +273,7 @@ function clearBrowseBurstHandoff() {
 // handoff state and degrade to the standard page-init flow so the route
 // stays self-recoverable on reload.
 /** @param {string} message */
-function fallbackToNormalPipelineReview(message) {
+export function fallbackToNormalPipelineReview(message) {
   clearBrowseBurstHandoff();
   if (message) showToast(message, 'error');
   loadPipelinePageInit();
@@ -300,11 +311,11 @@ function openBrowseBurstReviewFromStorage() {
       return;
     }
 
-    pipelineReviewWorkspaceId = data.workspace_id ?? null;
-    pipelineResults = data;
+    state.pipelineReviewWorkspaceId = data.workspace_id ?? null;
+    state.pipelineResults = data;
     currentReviewResults().source = 'browse-selection';
 
-    collapsedEncounters = new Set();
+    state.collapsedEncounters = new Set();
     renderBrowseBurstReviewShell();
     updateSummaryBar(currentReviewResults().summary);
     renderResults();
@@ -316,20 +327,4 @@ function openBrowseBurstReviewFromStorage() {
   }).catch(function() {
     fallbackToNormalPipelineReview('Could not open burst review — showing the latest pipeline review instead.');
   });
-}
-
-// Recover from a closed/errored burst modal. If the temporary group is still
-// in memory (same-page Esc/× or /group/state failure), just reopen it.
-// Otherwise (e.g. after a reload) re-run the handoff from session storage.
-function reopenBrowseBurstReview() {
-  if (pipelineResults && currentReviewResults().source === 'browse-selection') {
-    var enc = currentReviewResults().encounters && currentReviewResults().encounters[0];
-    var firstId = enc && enc.photo_ids && enc.photo_ids[0];
-    if (firstId) {
-      renderBrowseBurstReviewShell();
-      openGroupReview(0, 0, firstId);
-      return;
-    }
-  }
-  openBrowseBurstReviewFromStorage();
 }

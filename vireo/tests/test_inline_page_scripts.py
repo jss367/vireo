@@ -62,9 +62,7 @@ def test_inline_page_script_only_shrinks():
 # Pages split into a per-page directory of classic scripts under
 # vireo/static/, keyed by route. A page converted to ES modules moves from
 # here to frontend-module-pages.json, whose pages test_module_pages.py checks.
-SPLIT_PAGES = {
-    "/pipeline/review": "pipeline-review",
-}
+SPLIT_PAGES = {}
 
 
 def test_module_pages_are_not_listed_as_classic_split_pages():

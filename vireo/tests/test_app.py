@@ -5749,11 +5749,7 @@ def test_pipeline_detach_photo_confidence_weighted_override(app_and_db):
     """The derived species_override on a detached single-photo burst uses the
     same confidence-weighted vote as encounter_species_label — not the
     prediction count. For a photo whose top-5 is [A .90, B .44, B .44] the
-    override must be A (weight 0.90 > 0.88), even though B appears twice.
-    This is the invariant the client-side detach mirror
-    (candidateSpeciesOverrideFromPhotos in pipeline_review.html) has to
-    match; a divergence would let the local save-cache path persist a
-    different unconfirmed override than the server detach-photo endpoint."""
+    override must be A (weight 0.90 > 0.88), even though B appears twice."""
     import json as _json
     app, db = app_and_db
     client = app.test_client()

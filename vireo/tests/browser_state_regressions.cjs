@@ -16,12 +16,28 @@ function fn(file, name) {
   return found[0];
 }
 const browse = ['vireo/static/browse/loading.js', 'vireo/static/browse/selection.js'];
-const review = Array.from(
-  fs.readFileSync('vireo/templates/pipeline_review.html', 'utf8')
-    .matchAll(/<script(?: defer)? src="\/static\/(pipeline-review\/[^"]+\.js)"><\/script>/g),
-  match => 'vireo/static/' + match[1],
-);
-assert(review.length > 0, 'Pipeline Review scripts must be loaded by the template');
+// Pipeline Review is a module page: boot.js imports every other file in its
+// directory, and fn() extracts a function with or without its `export`.
+const review = fs.readdirSync('vireo/static/pipeline-review')
+  .filter(name => name.endsWith('.js')).sort()
+  .map(name => 'vireo/static/pipeline-review/' + name);
+assert(review.length > 0, 'Pipeline Review scripts must exist');
+// Pipeline Review's functions read page state as `state.<field>`; each context
+// stands in for that object. The page's shared.js forwarders and its rendered
+// action attributes are the real ones, run against the context's `window`.
+function reviewContext(values) {
+  // A function extracted on its own still names the collaborators its module
+  // imports; a context that does not exercise them gets inert ones.
+  const ctx = vm.createContext({
+    grmState: null, inspectPhotoId: null, refreshPipelineReviewLightboxReadOnlyState() {}, ...values,
+  });
+  ctx.state = ctx;
+  for (const name of ['nativeMenuPhotoIdsOverride', 'setNativeMenuPhotoIdsOverride', 'thumbnailUrl']) {
+    vm.runInContext(fn('vireo/static/pipeline-review/shared.js', name), ctx);
+  }
+  vm.runInContext(fn('vireo/static/pipeline-review/action-markup.js', 'renderedAction'), ctx);
+  return ctx;
+}
 async function main() {
   let complete;
   const ctx = vm.createContext({
@@ -58,7 +74,7 @@ async function main() {
   
 
   const flags = [];
-  const inspect = vm.createContext({
+  const inspect = reviewContext({
     inspectPhotoId: 10,
     setPipelineReviewFlag: (...args) => flags.push(args),
   });
@@ -70,7 +86,7 @@ async function main() {
   
 
   const sent = [];
-  const burst = vm.createContext({
+  const burst = reviewContext({
     reviewScopeMode: 'cache', reviewScopeRegrouped: false, pipelineResults: {source: 'browse-selection'},
     safeFetch: async (url, opts) => { sent.push([url, JSON.parse(opts.body)]); return {ok: false}; },
     notifyReadOnlyScopedView() {},
@@ -83,7 +99,7 @@ async function main() {
   // A scope change clears the right-click context selection so the next
   // native-menu keyboard action doesn't resolve to a photo now hidden by
   // the newly selected Folder/Collection scope.
-  const scopeChange = vm.createContext({
+  const scopeChange = reviewContext({
     window: {_vireoNativeMenuPhotoIdsOverride: [10]},
     pipelineReviewContextPhotoIds: [10],
     reviewScopeMode: 'cache',
@@ -118,7 +134,7 @@ async function main() {
   // id in pipelineReviewContextPhotoIds would let the next keyboard action
   // mutate a now-hidden photo. A multi-id override keeps the still-in-scope
   // ids and drops only the ones that fell out.
-  const membershipDrop = vm.createContext({
+  const membershipDrop = reviewContext({
     window: {_vireoNativeMenuPhotoIdsOverride: [10, 20]},
     pipelineReviewContextPhotoIds: [10],
     reviewScopeMode: 'collection',
@@ -159,7 +175,7 @@ async function main() {
   // leaving the inspector open on a photo that just left the collection
   // would let the next keyboard action mutate a now-hidden target.
   let inspectorClosed = 0;
-  const inspectorDrop = vm.createContext({
+  const inspectorDrop = reviewContext({
     window: {},
     pipelineReviewContextPhotoIds: [],
     reviewScopeMode: 'collection',
@@ -209,7 +225,7 @@ async function main() {
   // on change is what guards this: without it the stale response's local
   // seq, mode and collection-id checks would still pass.
   let resolveStale;
-  const staleRace = vm.createContext({
+  const staleRace = reviewContext({
     window: {},
     pipelineReviewContextPhotoIds: [],
     reviewScopeMode: 'collection',
@@ -256,7 +272,7 @@ async function main() {
   // and the hidden photo's clickable thumbnail disappears.
   let keepClosed = 0;
   const keepOpened = [];
-  const inspectorKeep = vm.createContext({
+  const inspectorKeep = reviewContext({
     window: {},
     pipelineReviewContextPhotoIds: [],
     reviewScopeMode: 'collection',
@@ -302,7 +318,7 @@ async function main() {
   // legacy inspector, and its P/X shortcut writes a flag against
   // inspectPhotoId with no scoped-view read-only guard. An in-scope pair
   // photo stays clickable.
-  const traceCtx = vm.createContext({
+  const traceCtx = reviewContext({
     window: {},
     pipelineResults: {
       photos: [
@@ -320,7 +336,7 @@ async function main() {
     reviewScopeMode: 'folder',
     reviewScopeRegrouped: false,
     reviewScopePhotoIds: new Set([1, 3]),
-    _focusedEncounterIdx: 0,
+    focusedEncounterIdx: 0,
     document: {getElementById: (id) => {
       if (id === 'algorithmTrace') return {set innerHTML(v) { tracePanelHtml = v; }};
       if (id === 'traceFocusLabel') return {textContent: ''};
@@ -337,9 +353,9 @@ async function main() {
     'renderAlgorithmTrace',
   ]) vm.runInContext(fn(review, name), traceCtx);
   traceCtx.renderAlgorithmTrace();
-  assert(tracePanelHtml.includes('openInspect(1)'), 'photo 1 is in scope and must be clickable');
-  assert(tracePanelHtml.includes('openInspect(3)'), 'photo 3 is in scope and must be clickable');
-  assert(!tracePanelHtml.includes('openInspect(2)'),
+  assert(tracePanelHtml.includes('data-pr-click="openInspect" data-pr-photo="1"'), 'photo 1 is in scope and must be clickable');
+  assert(tracePanelHtml.includes('data-pr-click="openInspect" data-pr-photo="3"'), 'photo 3 is in scope and must be clickable');
+  assert(!tracePanelHtml.includes('data-pr-click="openInspect" data-pr-photo="2"'),
     'out-of-scope photo 2 must not render an openInspect link in the trace');
 
 
@@ -347,7 +363,7 @@ async function main() {
   // a hidden thumbnail would navigate inspectPhotoId to an out-of-scope
   // photo, and the P/X shortcut writes a flag against it with no scoped
   // read-only guard. Only the in-scope encounter members should render.
-  const filmstripCtx = vm.createContext({
+  const filmstripCtx = reviewContext({
     window: {},
     inspectPhotoId: null,
     pipelineResults: {
@@ -393,9 +409,9 @@ async function main() {
   assert(panelHtml.includes('Absolute sharpness: unvalidated.'), 'inspector renders real quality evidence');
   const filmstrip = panelHtml.match(/<div class="context-filmstrip">[^]*?<\/div>/);
   assert(filmstrip, 'filmstrip markup rendered');
-  assert(filmstrip[0].includes('openInspect(1)'));
-  assert(filmstrip[0].includes('openInspect(3)'));
-  assert(!filmstrip[0].includes('openInspect(2)'),
+  assert(filmstrip[0].includes('data-pr-click="openInspect" data-pr-photo="1"'));
+  assert(filmstrip[0].includes('data-pr-click="openInspect" data-pr-photo="3"'));
+  assert(!filmstrip[0].includes('data-pr-click="openInspect" data-pr-photo="2"'),
     'out-of-scope photo 2 must not appear in the filmstrip');
 
 
@@ -404,7 +420,7 @@ async function main() {
   // renders through the pre-fetch empty scope set and the view stays at
   // zero photos until the user reselects the scope.
   let resolveScope;
-  const raceCtx = vm.createContext({
+  const raceCtx = reviewContext({
     window: {},
     pipelineReviewContextPhotoIds: [],
     reviewScopeMode: 'folder',
@@ -494,7 +510,7 @@ async function testReadinessAndRegroupRaces() {
   const indicator = {style: {display: 'block'}};
   const pending = [];
   let applied = 0;
-  const reviewCtx = vm.createContext({
+  const reviewCtx = reviewContext({
     reviewScopeRequestSeq: 0, getGroupingConfig: () => ({}), getScoringConfig: () => ({}),
     reviewScopePayload: s => s, scopedCacheInfoFor: () => ({}),
     applyReviewResults: () => applied++, document: {getElementById: () => indicator},

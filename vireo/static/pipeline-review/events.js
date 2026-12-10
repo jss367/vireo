@@ -1,29 +1,38 @@
 // Reconcile photo deletion and life-list changes with local review state.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
 
-function bindPipelineReviewPhotoEvents() {
+import { renderGroupModal } from './group-render.js';
+import { closeGroupReview, grmRenderKeepingCurrentSelection, grmState } from './group-session.js';
+import { closeInspect } from './inspection.js';
+import { renderResults } from './results.js';
+import {
+  refreshLatestScopeSnapshotIfCurrent, renderCacheScopeBanner, updateReviewScopeStatusFromResults,
+} from './scope.js';
+import { nativeMenuPhotoIdsOverride, setNativeMenuPhotoIdsOverride } from './shared.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { refreshLocalSummaryCounts, updateSummaryBar } from './summary.js';
+
+export function bindPipelineReviewPhotoEvents() {
     // The shared lightbox owns deletion, but Process Review owns additional
     // encounter and Group Review state. Remove the completed deletion from every
     // local structure before rendering or applying staged changes again.
     document.addEventListener('lightbox:photodeleted', function(e) {
       var photoId = Number(e && /** @type {CustomEvent<ReviewPhotoEvent>} */ (e).detail && /** @type {CustomEvent<ReviewPhotoEvent>} */ (e).detail.photoId);
-      if (!Number.isFinite(photoId) || !pipelineResults) return;
+      if (!Number.isFinite(photoId) || !state.pipelineResults) return;
       var groupOverlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
       var groupWasOpen = !!(
         groupOverlay && groupOverlay.classList.contains('open') && grmState
       );
 
-      pipelineReviewContextPhotoIds = pipelineReviewContextPhotoIds.filter(function(id) {
+      state.pipelineReviewContextPhotoIds = state.pipelineReviewContextPhotoIds.filter(function(id) {
         return id !== photoId;
       });
-      if (Array.isArray(window._vireoNativeMenuPhotoIdsOverride)) {
-        window._vireoNativeMenuPhotoIdsOverride =
-          window._vireoNativeMenuPhotoIdsOverride.filter(function(id) {
-            return id !== photoId;
-          });
-        if (!window._vireoNativeMenuPhotoIdsOverride.length) {
-          window._vireoNativeMenuPhotoIdsOverride = null;
-        }
+      var override = nativeMenuPhotoIdsOverride();
+      if (Array.isArray(override)) {
+        override = override.filter(function(id) {
+          return id !== photoId;
+        });
+        setNativeMenuPhotoIdsOverride(override.length ? override : null);
       }
       // Folder/Collection scope caches the scope's photo ids on the client.
       // Collection mode has a debounced /api/pipeline/scope-photos refresh,
@@ -33,10 +42,10 @@ function bindPipelineReviewPhotoEvents() {
       // ("N of T reviewed") reporting the deleted photo as unreviewed. Drop
       // it locally for both modes so the banner stays honest; collection
       // mode's own refresh will reconfirm against the server.
-      if (reviewScopePhotoIds && reviewScopePhotoIds.delete(photoId)) {
-        reviewScopeTotal = Math.max((reviewScopeTotal || 0) - 1, 0);
+      if (state.reviewScopePhotoIds && state.reviewScopePhotoIds.delete(photoId)) {
+        state.reviewScopeTotal = Math.max((state.reviewScopeTotal || 0) - 1, 0);
       }
-      if (inspectPhotoId === photoId) closeInspect();
+      if (state.inspectPhotoId === photoId) closeInspect();
 
       currentReviewResults().photos = (currentReviewResults().photos || []).filter(function(photo) {
         return photo.id !== photoId;
@@ -65,7 +74,7 @@ function bindPipelineReviewPhotoEvents() {
       currentReviewResults().encounters = (currentReviewResults().encounters || []).filter(function(encounter) {
         return encounter.photo_ids && encounter.photo_ids.length > 0;
       });
-      _focusedEncounterIdx = null;
+      state.focusedEncounterIdx = null;
 
       if (grmState && Array.isArray(grmState.items)) {
         grmState.items = grmState.items.filter(function(photo) { return photo.id !== photoId; });
@@ -116,8 +125,8 @@ function bindPipelineReviewPhotoEvents() {
       // "not in the saved review" banner, and a Folder scope has no
       // membership refresh that would, so redraw both after trimming the
       // deleted id from reviewScopePhotoIds above.
-      updateReviewScopeStatusFromResults(pipelineResults);
-      renderCacheScopeBanner(resultsCacheInfo);
+      updateReviewScopeStatusFromResults(state.pipelineResults);
+      renderCacheScopeBanner(state.resultsCacheInfo);
       refreshLatestScopeSnapshotIfCurrent();
       if (groupOverlay && groupOverlay.classList.contains('open')) {
         if (grmState.items.length) grmRenderKeepingCurrentSelection(grmState.items);
@@ -138,7 +147,7 @@ function bindPipelineReviewPhotoEvents() {
       var species = detail.species;
       var photoId = detail.photoId;
       if (!species || !photoId) return;
-      if (!pipelineResults || !Array.isArray(currentReviewResults().photos)) return;
+      if (!state.pipelineResults || !Array.isArray(currentReviewResults().photos)) return;
       var changed = false;
       currentReviewResults().photos.forEach(function(p) {
         var entries = Array.isArray(p.life_list) ? p.life_list : [];
@@ -180,10 +189,8 @@ function bindPipelineReviewPhotoEvents() {
       }
       if (changed) {
         renderResults();
-        if (typeof renderGroupModal === 'function') {
-          var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
-          if (overlay && overlay.classList.contains('open')) renderGroupModal();
-        }
+        var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
+        if (overlay && overlay.classList.contains('open')) renderGroupModal();
       }
     });
 }

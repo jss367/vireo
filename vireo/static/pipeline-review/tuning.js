@@ -1,5 +1,9 @@
 // Scoring and grouping controls, defaults, reflow, and regrouping.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { applyReviewResults, reviewScopePayload, scopedCacheInfoFor } from './scope.js';
+import { safeFetch, showToast, VireoPipelineConfig } from './shared.js';
+import { state } from './state.js';
 
 // -- Threshold tuning --
 
@@ -34,7 +38,7 @@ function updateSliderDisplay(slider) {
   }
 }
 
-function getScoringConfig() {
+export function getScoringConfig() {
   return {
     reject_crop_complete: sliderVal('slRejectCrop') / 100,
     reject_focus: sliderVal('slRejectFocus') / 100,
@@ -47,7 +51,7 @@ function getScoringConfig() {
   };
 }
 
-function getGroupingConfig() {
+export function getGroupingConfig() {
   function pct(/** @type {string} */ id) { return parseFloat(/** @type {HTMLInputElement} */ (document.getElementById(id)).value) / 100.0; }
   function num(/** @type {string} */ id) { return parseFloat(/** @type {HTMLInputElement} */ (document.getElementById(id)).value); }
   return {
@@ -71,7 +75,7 @@ function getGroupingConfig() {
 }
 
 /** @param {HTMLInputElement} slider */
-function onScoringChange(slider) {
+export function onScoringChange(slider) {
   updateSliderDisplay(slider);
   // Debounce: wait 250ms after last change before calling reflow
   clearTimeout(_reflowTimer || undefined);
@@ -81,7 +85,7 @@ function onScoringChange(slider) {
 }
 
 /** @param {HTMLInputElement} slider */
-function onGroupingChange(slider) {
+export function onGroupingChange(slider) {
   updateSliderDisplay(slider);
   clearTimeout(_regroupTimer || undefined);
   var indicator = /** @type {HTMLElement} */ (document.getElementById('reflowIndicator'));
@@ -103,21 +107,21 @@ function doReflow() {
   // switches back to the saved review would replace the cached view with
   // stale scoped data (and scopedCacheInfoFor would recompute against the
   // now-current scope).
-  var seq = ++reviewScopeRequestSeq;
+  var seq = ++state.reviewScopeRequestSeq;
   safeFetch('/api/pipeline/reflow', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(body),
   }, { toast: false })
   .then(function(data) {
-    if (seq !== reviewScopeRequestSeq) return;
+    if (seq !== state.reviewScopeRequestSeq) return;
     var indicator = /** @type {HTMLElement} */ (document.getElementById('reflowIndicator'));
     if (indicator) indicator.style.display = 'none';
     if (!data || data.error) return;
     applyReviewResults(data, scopedCacheInfoFor(data));
   })
   .catch(function() {
-    if (seq !== reviewScopeRequestSeq) return;
+    if (seq !== state.reviewScopeRequestSeq) return;
     var indicator = /** @type {HTMLElement} */ (document.getElementById('reflowIndicator'));
     if (indicator) indicator.style.display = 'none';
   });
@@ -131,21 +135,21 @@ function doRegroupLive() {
     if (noBodyIndicator) noBodyIndicator.style.display = 'none';
     return;
   }
-  var seq = ++reviewScopeRequestSeq;
+  var seq = ++state.reviewScopeRequestSeq;
   safeFetch('/api/pipeline/regroup-live', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(body),
   }, { toast: false })
   .then(function(data) {
-    if (seq !== reviewScopeRequestSeq) return;
+    if (seq !== state.reviewScopeRequestSeq) return;
     var indicator = /** @type {HTMLElement} */ (document.getElementById('reflowIndicator'));
     if (indicator) indicator.style.display = 'none';
     if (!data || data.error) return;
     applyReviewResults(data, scopedCacheInfoFor(data));
   })
   .catch(function() {
-    if (seq !== reviewScopeRequestSeq) return;
+    if (seq !== state.reviewScopeRequestSeq) return;
     var indicator = /** @type {HTMLElement} */ (document.getElementById('reflowIndicator'));
     if (indicator) indicator.style.display = 'none';
   });
@@ -165,7 +169,7 @@ function applyScoringDefaults() {
   });
 }
 
-function resetScoringDefaults() {
+export function resetScoringDefaults() {
   applyScoringDefaults();
   doReflow();
 }
@@ -195,12 +199,12 @@ function applyGroupingDefaults() {
   });
 }
 
-function resetGroupingDefaults() {
+export function resetGroupingDefaults() {
   applyGroupingDefaults();
   doRegroupLive();
 }
 
-function saveGroupingDefaults() {
+export function saveGroupingDefaults() {
   var config = getGroupingConfig();
   safeFetch('/api/pipeline/save-grouping-defaults', {
     method: 'POST',
@@ -211,7 +215,7 @@ function saveGroupingDefaults() {
   .catch(function() { /* error toast already shown by safeFetch */ });
 }
 
-function loadPipelineReviewTuningDefaults() {
+export function loadPipelineReviewTuningDefaults() {
     /* Load slider defaults from the backend config source of truth. */
     (async function() {
       try {

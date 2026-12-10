@@ -1,10 +1,24 @@
 // Cached and scoped results, read-only guards, and scope controls.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import {
+  clearPipelineReviewContextSelection, filterPipelineReviewContextSelectionToScope,
+} from './context-menu.js';
+import { refreshCollectionCoverage } from './coverage.js';
+import { grmState, refreshPipelineReviewLightboxReadOnlyState } from './group-session.js';
+import { closeInspect, openInspect } from './inspection.js';
+import { refreshMissesReviewBtn } from './loading.js';
+import { renderResults } from './results.js';
+import { checkPendingSync, escapeHtml, registerPageHooks, safeFetch, showToast } from './shared.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { updateSummaryBar } from './summary.js';
+import { getGroupingConfig, getScoringConfig } from './tuning.js';
+import { applyPipelineReviewToolbarState, updatePipelineReviewSidebarVisibility } from './view-controls.js';
 
 // -- Init --
 
 /** @param {string[] | null | undefined} enhancingMissing */
-function renderDegradedBanner(enhancingMissing) {
+export function renderDegradedBanner(enhancingMissing) {
   if (!enhancingMissing || enhancingMissing.length === 0) return;
   if (sessionStorage.getItem('degradedBannerDismissed')) return;
   /** @type {Record<string,string>} */ var labelMap = {
@@ -20,7 +34,7 @@ function renderDegradedBanner(enhancingMissing) {
   /** @type {HTMLElement} */ (document.getElementById('degradedBanner')).style.display = '';
 }
 
-function dismissDegradedBanner() {
+export function dismissDegradedBanner() {
   sessionStorage.setItem('degradedBannerDismissed', '1');
   /** @type {HTMLElement} */ (document.getElementById('degradedBanner')).style.display = 'none';
 }
@@ -42,7 +56,7 @@ function dismissDegradedBanner() {
  * failed entry's own inverse succeeds (``_historyCacheStaleEntryIds`` above).
  * @param {{pipeline_cache_stale?: boolean; undone?: string; redone?: string; entry_id?: number} | null | undefined} change
  */
-function renderHistoryCacheStaleBanner(change) {
+export function renderHistoryCacheStaleBanner(change) {
   var banner = /** @type {HTMLElement | null} */ (document.getElementById('historyCacheBanner'));
   var text = /** @type {HTMLElement | null} */ (document.getElementById('historyCacheBannerText'));
   if (!banner || !text || !change) return;
@@ -73,7 +87,7 @@ function renderHistoryCacheStaleBanner(change) {
 }
 
 /** @param {ReviewCacheInfo | null} info */
-function renderCacheScopeBanner(info) {
+export function renderCacheScopeBanner(info) {
   var banner = /** @type {HTMLElement} */ (document.getElementById('cacheScopeBanner'));
   var text = /** @type {HTMLElement} */ (document.getElementById('cacheScopeBannerText'));
   if (!banner || !text) return;
@@ -85,10 +99,10 @@ function renderCacheScopeBanner(info) {
     // picked is in the saved review, not whether the review covers the
     // whole workspace.
     var reviewed = countReviewedPhotosInScope(scopeIds);
-    var inScope = reviewScopeTotal || 0;
+    var inScope = state.reviewScopeTotal || 0;
     var unreviewed = Math.max(inScope - reviewed, 0);
     if (!unreviewed) return;
-    var noun = reviewScopeMode === 'folder' ? 'this folder' : 'this collection';
+    var noun = state.reviewScopeMode === 'folder' ? 'this folder' : 'this collection';
     text.innerHTML = '<strong>' + unreviewed + ' of ' + inScope + ' photo'
       + (inScope === 1 ? '' : 's') + ' in ' + noun + ' '
       + (unreviewed === 1 ? 'is' : 'are') + ' not in the saved review.</strong> '
@@ -108,7 +122,7 @@ function renderCacheScopeBanner(info) {
 }
 
 /** @template T @param {T} data @returns {T} */
-function cloneReviewData(data) {
+export function cloneReviewData(data) {
   return data ? JSON.parse(JSON.stringify(data)) : data;
 }
 
@@ -121,24 +135,24 @@ function cloneReviewData(data) {
 // use this to short-circuit those flows. Folder and Collection scopes that
 // only filter the saved review are not view-only: pipelineResults is still
 // the full saved review there.
-function isScopedReviewView() {
-  return reviewScopeMode === 'workspace' || reviewScopeRegrouped;
+export function isScopedReviewView() {
+  return state.reviewScopeMode === 'workspace' || state.reviewScopeRegrouped;
 }
 
 function isReviewScopeFilterMode() {
-  return reviewScopeMode === 'folder' || reviewScopeMode === 'collection';
+  return state.reviewScopeMode === 'folder' || state.reviewScopeMode === 'collection';
 }
 
 // The photo-ID set the saved review is filtered to, or null when every
 // photo shows (All reviewed photos, or a regrouped view, whose results
 // already contain only the scope's photos).
-function activeReviewScopeFilter() {
-  if (!isReviewScopeFilterMode() || reviewScopeRegrouped) return null;
-  return reviewScopePhotoIds;
+export function activeReviewScopeFilter() {
+  if (!isReviewScopeFilterMode() || state.reviewScopeRegrouped) return null;
+  return state.reviewScopePhotoIds;
 }
 
 /** @param {number} photoId */
-function photoInReviewScope(photoId) {
+export function photoInReviewScope(photoId) {
   var ids = activeReviewScopeFilter();
   return !ids || ids.has(photoId);
 }
@@ -163,7 +177,7 @@ function photoInReviewScope(photoId) {
 // is active (All reviewed photos, regrouped views, browse selection).
 /** @param {number} photoId */
 function photoInOpenGroupReview(photoId) {
-  if (typeof grmState === 'undefined' || !grmState || !Array.isArray(grmState.items)) {
+  if (!grmState || !Array.isArray(grmState.items)) {
     return false;
   }
   var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
@@ -172,7 +186,7 @@ function photoInOpenGroupReview(photoId) {
 }
 
 /** @param {number} photoId */
-function isPhotoActionableInReviewScope(photoId) {
+export function isPhotoActionableInReviewScope(photoId) {
   var ids = activeReviewScopeFilter();
   if (!ids) return true;
   var pid = parseInt(String(photoId), 10);
@@ -181,7 +195,7 @@ function isPhotoActionableInReviewScope(photoId) {
 }
 
 /** @param {number[]} photoIds */
-function photoIdsInReviewScope(photoIds) {
+export function photoIdsInReviewScope(photoIds) {
   return (photoIds || []).filter(isPhotoActionableInReviewScope);
 }
 
@@ -195,45 +209,40 @@ function photoIdsInReviewScope(photoIds) {
 // only).
 function reconcileReviewScopeTargets() {
   filterPipelineReviewContextSelectionToScope();
-  // refreshPipelineReviewLightboxReadOnlyState lives in group-session.js and
-  // is defined by the time any user action can reach us, but the regression
-  // harness extracts scope.js functions one at a time, so guard the call.
-  if (typeof refreshPipelineReviewLightboxReadOnlyState === 'function') {
-    refreshPipelineReviewLightboxReadOnlyState();
-  }
-  if (typeof inspectPhotoId === 'undefined' || inspectPhotoId == null) return;
-  if (!isPhotoActionableInReviewScope(inspectPhotoId)) {
+  refreshPipelineReviewLightboxReadOnlyState();
+  if (state.inspectPhotoId == null) return;
+  if (!isPhotoActionableInReviewScope(state.inspectPhotoId)) {
     closeInspect();
   } else {
-    openInspect(inspectPhotoId);
+    openInspect(state.inspectPhotoId);
   }
 }
 
 /** @param {Set<number>} ids */
 function countReviewedPhotosInScope(ids) {
-  if (!pipelineResults || !ids) return 0;
+  if (!state.pipelineResults || !ids) return 0;
   return (currentReviewResults().photos || []).filter(function(p) {
     return ids.has(p.id);
   }).length;
 }
 
-function scopedViewEditHint() {
-  if (pipelineResults && currentReviewResults().source === 'browse-selection') {
+export function scopedViewEditHint() {
+  if (state.pipelineResults && currentReviewResults().source === 'browse-selection') {
     return 'Browse selection is view-only';
   }
-  if (reviewScopeRegrouped) return 'Click Show saved grouping to make changes';
+  if (state.reviewScopeRegrouped) return 'Click Show saved grouping to make changes';
   return 'Switch Scope to All reviewed photos to make changes';
 }
 
-function scopedViewReadOnlyMessage() {
-  if (pipelineResults && currentReviewResults().source === 'browse-selection') {
+export function scopedViewReadOnlyMessage() {
+  if (state.pipelineResults && currentReviewResults().source === 'browse-selection') {
     return 'Browse selection is view-only.';
   }
-  var label = reviewScopeRegrouped ? 'This regrouped view' : 'Whole workspace (regrouped)';
+  var label = state.reviewScopeRegrouped ? 'This regrouped view' : 'Whole workspace (regrouped)';
   return label + ' is view-only. ' + scopedViewEditHint() + '.';
 }
 
-function notifyReadOnlyScopedView() {
+export function notifyReadOnlyScopedView() {
   showToast(scopedViewReadOnlyMessage(), 'warning');
 }
 
@@ -246,8 +255,8 @@ function setReviewScopeStatus(text, isError) {
 }
 
 function reviewScopeSelectionId() {
-  if (reviewScopeMode === 'folder') return reviewScopeFolderId;
-  if (reviewScopeMode === 'collection') return reviewScopeCollectionId;
+  if (state.reviewScopeMode === 'folder') return state.reviewScopeFolderId;
+  if (state.reviewScopeMode === 'collection') return state.reviewScopeCollectionId;
   return null;
 }
 
@@ -257,31 +266,31 @@ function updateReviewScopeControls() {
   var folderSel = /** @type {HTMLSelectElement} */ (document.getElementById('reviewScopeFolderSelect'));
   var collectionSel = /** @type {HTMLSelectElement} */ (document.getElementById('reviewScopeCollectionSelect'));
   var regroupBtn = /** @type {HTMLButtonElement} */ (document.getElementById('reviewScopeRegroupBtn'));
-  if (scopeSel) scopeSel.value = reviewScopeMode;
+  if (scopeSel) scopeSel.value = state.reviewScopeMode;
   if (folderSel) {
-    folderSel.style.display = reviewScopeMode === 'folder' ? '' : 'none';
-    folderSel.value = String(reviewScopeFolderId || '');
+    folderSel.style.display = state.reviewScopeMode === 'folder' ? '' : 'none';
+    folderSel.value = String(state.reviewScopeFolderId || '');
   }
   if (collectionSel) {
-    collectionSel.style.display = reviewScopeMode === 'collection' ? '' : 'none';
-    collectionSel.value = String(reviewScopeCollectionId || '');
+    collectionSel.style.display = state.reviewScopeMode === 'collection' ? '' : 'none';
+    collectionSel.value = String(state.reviewScopeCollectionId || '');
   }
   if (regroupBtn) {
     regroupBtn.style.display = isReviewScopeFilterMode() && reviewScopeSelectionId() ? '' : 'none';
-    regroupBtn.textContent = reviewScopeRegrouped ? 'Show saved grouping' : 'Regroup';
-    regroupBtn.setAttribute('aria-pressed', reviewScopeRegrouped ? 'true' : 'false');
-    regroupBtn.title = reviewScopeRegrouped
+    regroupBtn.textContent = state.reviewScopeRegrouped ? 'Show saved grouping' : 'Regroup';
+    regroupBtn.setAttribute('aria-pressed', state.reviewScopeRegrouped ? 'true' : 'false');
+    regroupBtn.title = state.reviewScopeRegrouped
       ? 'Go back to the saved review, limited to these photos'
       : 'Rerun grouping and scoring on only these photos. View-only: the saved review is unchanged.';
   }
 }
 
 /** @param {ReviewResults} data */
-function updateReviewScopeStatusFromResults(data) {
+export function updateReviewScopeStatusFromResults(data) {
   var scopeIds = activeReviewScopeFilter();
   if (scopeIds) {
     var reviewed = countReviewedPhotosInScope(scopeIds);
-    var total = reviewScopeTotal || 0;
+    var total = state.reviewScopeTotal || 0;
     setReviewScopeStatus(reviewed === total
       ? reviewed + ' photo' + (reviewed === 1 ? '' : 's')
       : reviewed + ' of ' + total + ' in saved results');
@@ -293,16 +302,16 @@ function updateReviewScopeStatusFromResults(data) {
     return;
   }
   setReviewScopeStatus(n + ' photo' + (n === 1 ? '' : 's')
-    + (reviewScopeRegrouped ? ', regrouped' : ''));
+    + (state.reviewScopeRegrouped ? ', regrouped' : ''));
 }
 
 /** @param {ReviewCollection[]} collections */
 function populateReviewScopeCollections(collections) {
-  reviewScopeCollections = Array.isArray(collections) ? collections : [];
+  state.reviewScopeCollections = Array.isArray(collections) ? collections : [];
   var sel = /** @type {HTMLSelectElement} */ (document.getElementById('reviewScopeCollectionSelect'));
   if (!sel) return;
   sel.innerHTML = '<option value="">Select collection...</option>';
-  reviewScopeCollections.forEach(function(c) {
+  state.reviewScopeCollections.forEach(function(c) {
     var opt = document.createElement('option');
     opt.value = String(c.id);
     // count_error collections have unresolvable rules; picking one would 400
@@ -340,15 +349,15 @@ function populateReviewScopeCollections(collections) {
 // whole subtree, because the scope includes subfolders.
 /** @param {ReviewFolder[]} folders */
 function populateReviewScopeFolders(folders) {
-  reviewScopeFolders = Array.isArray(folders) ? folders : [];
+  state.reviewScopeFolders = Array.isArray(folders) ? folders : [];
   var sel = /** @type {HTMLSelectElement} */ (document.getElementById('reviewScopeFolderSelect'));
   if (!sel) return;
   /** @type {Record<number,ReviewFolderNode>} */ var byId = {};
-  reviewScopeFolders.forEach(function(f) {
+  state.reviewScopeFolders.forEach(function(f) {
     byId[f.id] = {folder: f, children: [], total: Number(f.photo_count || 0)};
   });
   /** @type {ReviewFolderNode[]} */ var roots = [];
-  reviewScopeFolders.forEach(function(f) {
+  state.reviewScopeFolders.forEach(function(f) {
     var parent = f.parent_id != null ? byId[f.parent_id] : null;
     if (parent) parent.children.push(requireReviewValue(byId[f.id]));
     else roots.push(requireReviewValue(byId[f.id]));
@@ -372,7 +381,7 @@ function populateReviewScopeFolders(folders) {
   updateReviewScopeControls();
 }
 
-function loadReviewScopeOptions() {
+export function loadReviewScopeOptions() {
   safeFetch('/api/collections', {}, { toast: false })
     .then(populateReviewScopeCollections)
     .catch(function() { populateReviewScopeCollections([]); });
@@ -382,7 +391,7 @@ function loadReviewScopeOptions() {
 }
 
 /** @param {Record<string,unknown>} config */
-function reviewScopePayload(config) {
+export function reviewScopePayload(config) {
   // Saved review (All reviewed photos, or a folder/collection filter over
   // it): send the pre-scope request shape (config only) so the backend
   // defaults save_cache=true with no photo_ids filter and slider tuning
@@ -397,24 +406,24 @@ function reviewScopePayload(config) {
     config: config || {},
     save_cache: false,
   };
-  if (reviewScopeMode === 'collection') {
-    if (!reviewScopeCollectionId) return null;
-    body.collection_id = Number(reviewScopeCollectionId);
-  } else if (reviewScopeMode === 'folder') {
-    if (!reviewScopePhotoIds) return null;
-    body.photo_ids = Array.from(reviewScopePhotoIds);
+  if (state.reviewScopeMode === 'collection') {
+    if (!state.reviewScopeCollectionId) return null;
+    body.collection_id = Number(state.reviewScopeCollectionId);
+  } else if (state.reviewScopeMode === 'folder') {
+    if (!state.reviewScopePhotoIds) return null;
+    body.photo_ids = Array.from(state.reviewScopePhotoIds);
   }
   return body;
 }
 
 /** @param {ReviewResults} data @param {ReviewCacheInfo | null} info */
-function applyReviewResults(data, info) {
+export function applyReviewResults(data, info) {
   if (!data || !data.encounters) return;
   var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
   if (empty) empty.style.display = 'none';
-  pipelineResults = data;
-  resultsCacheInfo = info || null;
-  collapsedEncounters = new Set();
+  state.pipelineResults = data;
+  state.resultsCacheInfo = info || null;
+  state.collapsedEncounters = new Set();
   updatePipelineReviewSidebarVisibility();
   var sb = /** @type {HTMLElement} */ (document.getElementById('summaryBar'));
   if (sb) sb.style.display = '';
@@ -425,15 +434,15 @@ function applyReviewResults(data, info) {
   renderResults();
   checkPendingSync();
   refreshMissesReviewBtn();
-  renderDegradedBanner(reviewReadiness && reviewReadiness.enhancing_missing);
-  renderCacheScopeBanner(resultsCacheInfo);
+  renderDegradedBanner(state.reviewReadiness && state.reviewReadiness.enhancing_missing);
+  renderCacheScopeBanner(state.resultsCacheInfo);
   updateReviewScopeStatusFromResults(data);
   refreshLatestScopeSnapshotIfCurrent();
 }
 
 /** @param {ReviewResults} data */
-function scopedCacheInfoFor(data) {
-  var workspaceTotal = reviewReadiness ? reviewReadiness.total_photos : (
+export function scopedCacheInfoFor(data) {
+  var workspaceTotal = state.reviewReadiness ? state.reviewReadiness.total_photos : (
     data && data.summary ? data.summary.total_photos : 0
   );
   var shown = data && data.summary ? data.summary.total_photos : 0;
@@ -455,12 +464,12 @@ function scopedCacheInfoFor(data) {
 // the cache — would be lost the next time the user switched to a regrouped
 // view and back, and a later save-cache from that stale view would
 // overwrite the newer saved review on disk.
-function refreshLatestScopeSnapshotIfCurrent() {
+export function refreshLatestScopeSnapshotIfCurrent() {
   refreshCollectionCoverage();
   if (isScopedReviewView()) return;
-  if (!pipelineResults) return;
-  cachedPipelineResults = cloneReviewData(pipelineResults);
-  cachedResultsCacheInfo = cloneReviewData(resultsCacheInfo);
+  if (!state.pipelineResults) return;
+  state.cachedPipelineResults = cloneReviewData(state.pipelineResults);
+  state.cachedResultsCacheInfo = cloneReviewData(state.resultsCacheInfo);
   maybeRefreshCollectionScopeMembership();
 }
 
@@ -476,16 +485,16 @@ function refreshLatestScopeSnapshotIfCurrent() {
 var _reviewScopeMembershipRefreshSeq = 0;
 
 function maybeRefreshCollectionScopeMembership() {
-  if (reviewScopeMode !== 'collection' || reviewScopeRegrouped) return;
-  if (!reviewScopeCollectionId) return;
-  var selectionId = reviewScopeCollectionId;
+  if (state.reviewScopeMode !== 'collection' || state.reviewScopeRegrouped) return;
+  if (!state.reviewScopeCollectionId) return;
+  var selectionId = state.reviewScopeCollectionId;
   if (_reviewScopeMembershipRefreshTimer) {
     clearTimeout(_reviewScopeMembershipRefreshTimer || undefined);
   }
   _reviewScopeMembershipRefreshTimer = setTimeout(function() {
     _reviewScopeMembershipRefreshTimer = null;
-    if (reviewScopeMode !== 'collection' || reviewScopeRegrouped) return;
-    if (reviewScopeCollectionId !== selectionId) return;
+    if (state.reviewScopeMode !== 'collection' || state.reviewScopeRegrouped) return;
+    if (state.reviewScopeCollectionId !== selectionId) return;
     var seq = ++_reviewScopeMembershipRefreshSeq;
     // Also tag the scope-load generation. A switch to cache/workspace and
     // back to the same collection bumps reviewScopeMembershipSeq (through
@@ -493,18 +502,18 @@ function maybeRefreshCollectionScopeMembership() {
     // so without this capture a stale refresh response could still pass the
     // local-seq, mode, and collection-id checks and overwrite the freshly
     // loaded membership from the scope's own fetch.
-    var scopeSeq = reviewScopeMembershipSeq;
+    var scopeSeq = state.reviewScopeMembershipSeq;
     /** @type {Promise<{photo_ids?: number[]}>} */ (safeFetch(
       `/api/pipeline/scope-photos?collection_id=${encodeURIComponent(selectionId)}`,
       {}, { toast: false }
     )).then(function(/** @type {{photo_ids?: number[]}} */ data) {
       if (seq !== _reviewScopeMembershipRefreshSeq) return;
-      if (scopeSeq !== reviewScopeMembershipSeq) return;
+      if (scopeSeq !== state.reviewScopeMembershipSeq) return;
       if (!data || !Array.isArray(data.photo_ids)) return;
-      if (reviewScopeMode !== 'collection' || reviewScopeRegrouped) return;
-      if (reviewScopeCollectionId !== selectionId) return;
+      if (state.reviewScopeMode !== 'collection' || state.reviewScopeRegrouped) return;
+      if (state.reviewScopeCollectionId !== selectionId) return;
       var newIds = new Set(data.photo_ids);
-      var current = reviewScopePhotoIds;
+      var current = state.reviewScopePhotoIds;
       var unchanged = !!current && current.size === newIds.size;
       if (unchanged) {
         requireReviewValue(current).forEach(function(id) {
@@ -512,8 +521,8 @@ function maybeRefreshCollectionScopeMembership() {
         });
       }
       if (unchanged) return;
-      reviewScopePhotoIds = newIds;
-      reviewScopeTotal = newIds.size;
+      state.reviewScopePhotoIds = newIds;
+      state.reviewScopeTotal = newIds.size;
       // A dropped photo stays writable in filter mode, so the remembered
       // right-click selection, the native menu's pinned selection, and the
       // legacy inspector must be re-checked against the new membership.
@@ -523,18 +532,18 @@ function maybeRefreshCollectionScopeMembership() {
       // scope-filtered through scopedSummaryCounts, so a membership change
       // must redraw the summary bar too. Without this they continue showing
       // pre-edit totals even after the dropped photo correctly disappears.
-      if (pipelineResults) updateSummaryBar(currentReviewResults().summary);
+      if (state.pipelineResults) updateSummaryBar(currentReviewResults().summary);
       updateReviewScopeStatusFromResults(currentReviewResults());
-      renderCacheScopeBanner(resultsCacheInfo);
+      renderCacheScopeBanner(state.resultsCacheInfo);
     }).catch(function() { /* leave the stale set; the next mutation retries */ });
   }, 250);
 }
 
 function showSavedReview() {
-  if (cachedPipelineResults) {
+  if (state.cachedPipelineResults) {
     applyReviewResults(
-      cloneReviewData(cachedPipelineResults),
-      cloneReviewData(cachedResultsCacheInfo)
+      cloneReviewData(state.cachedPipelineResults),
+      cloneReviewData(state.cachedResultsCacheInfo)
     );
   }
 }
@@ -553,34 +562,34 @@ function loadRegroupedScopeResults(seq) {
     body: JSON.stringify(body),
   }, { toast: false })
   .then(function(data) {
-    if (seq !== reviewScopeRequestSeq || !data || data.error) return;
+    if (seq !== state.reviewScopeRequestSeq || !data || data.error) return;
     applyReviewResults(data, scopedCacheInfoFor(data));
   })
   .catch(function(e) {
-    if (seq !== reviewScopeRequestSeq) return;
+    if (seq !== state.reviewScopeRequestSeq) return;
     setReviewScopeStatus((e && e.message) || 'Could not load', true);
   });
 }
 
-function loadReviewScopeResults() {
+export function loadReviewScopeResults() {
   updateReviewScopeControls();
   // Bump the request sequence up front so that any scope fetch still in
   // flight from a prior scope choice is invalidated regardless of which
   // branch we take here. Otherwise a regroup request that resolves after
   // the user switches back to the saved review could pass its .then() guard
   // and replace the cached view with stale scoped results.
-  var seq = ++reviewScopeRequestSeq;
+  var seq = ++state.reviewScopeRequestSeq;
   // Also invalidate any inflight scope-photos membership load from the
   // previous selection, so a change to workspace/cache/regrouped (which
   // doesn't fire a new membership fetch) still drops the stale response.
-  ++reviewScopeMembershipSeq;
-  if (reviewScopeMode === 'cache') {
-    reviewScopePhotoIds = null;
-    reviewScopeTotal = null;
+  ++state.reviewScopeMembershipSeq;
+  if (state.reviewScopeMode === 'cache') {
+    state.reviewScopePhotoIds = null;
+    state.reviewScopeTotal = null;
     showSavedReview();
     return;
   }
-  if (reviewScopeMode === 'workspace') {
+  if (state.reviewScopeMode === 'workspace') {
     loadRegroupedScopeResults(seq);
     return;
   }
@@ -588,13 +597,13 @@ function loadReviewScopeResults() {
   // Folder / Collection.
   var selectionId = reviewScopeSelectionId();
   if (!selectionId) {
-    reviewScopePhotoIds = new Set();
-    reviewScopeTotal = 0;
+    state.reviewScopePhotoIds = new Set();
+    state.reviewScopeTotal = 0;
     showSavedReview();
     setReviewScopeStatus('Select one');
     return;
   }
-  if (reviewScopeRegrouped) {
+  if (state.reviewScopeRegrouped) {
     loadRegroupedScopeResults(seq);
     return;
   }
@@ -602,32 +611,32 @@ function loadReviewScopeResults() {
   // regrouped result left in pipelineResults while isScopedReviewView() is
   // already false would let an edit post its encounter indices against the
   // saved cache. Show nothing until the scope's photos are known.
-  reviewScopePhotoIds = new Set();
-  reviewScopeTotal = 0;
+  state.reviewScopePhotoIds = new Set();
+  state.reviewScopeTotal = 0;
   showSavedReview();
   setReviewScopeStatus('Loading...');
-  var param = reviewScopeMode === 'folder' ? 'folder_id' : 'collection_id';
+  var param = state.reviewScopeMode === 'folder' ? 'folder_id' : 'collection_id';
   // Membership gets its own sequence so a slider move (which bumps
   // reviewScopeRequestSeq) does not drop a valid membership response. We
   // still check reviewScopeRequestSeq below so a scope change in flight
   // through onReviewScope*Change (which also bumps membership seq) is caught.
-  var memSeq = ++reviewScopeMembershipSeq;
+  var memSeq = ++state.reviewScopeMembershipSeq;
   /** @type {Promise<{photo_ids?: number[]}>} */ (safeFetch(`/api/pipeline/scope-photos?${param}=${encodeURIComponent(selectionId)}`, {}, { toast: false }))
   .then(function(/** @type {{photo_ids?: number[]}} */ data) {
-    if (memSeq !== reviewScopeMembershipSeq || !data || !Array.isArray(data.photo_ids)) return;
-    reviewScopePhotoIds = new Set(data.photo_ids);
-    reviewScopeTotal = data.photo_ids.length;
+    if (memSeq !== state.reviewScopeMembershipSeq || !data || !Array.isArray(data.photo_ids)) return;
+    state.reviewScopePhotoIds = new Set(data.photo_ids);
+    state.reviewScopeTotal = data.photo_ids.length;
     reconcileReviewScopeTargets();
-    applyReviewResults(currentReviewResults(), resultsCacheInfo);
+    applyReviewResults(currentReviewResults(), state.resultsCacheInfo);
   })
   .catch(function(e) {
-    if (memSeq !== reviewScopeMembershipSeq) return;
+    if (memSeq !== state.reviewScopeMembershipSeq) return;
     setReviewScopeStatus((e && e.message) || 'Could not load', true);
   });
 }
 
 /** @param {string} mode */
-function onReviewScopeModeChange(mode) {
+export function onReviewScopeModeChange(mode) {
   if (['cache', 'folder', 'collection', 'workspace'].indexOf(mode) === -1) return;
   // Capture the current saved-review state before switching away so a later
   // return restores the post-mutation view. Must run before reviewScopeMode
@@ -635,39 +644,39 @@ function onReviewScopeModeChange(mode) {
   // mode.
   refreshLatestScopeSnapshotIfCurrent();
   clearPipelineReviewContextSelection();
-  reviewScopeMode = mode;
-  reviewScopeRegrouped = false;
+  state.reviewScopeMode = mode;
+  state.reviewScopeRegrouped = false;
   updateReviewScopeControls();
   loadReviewScopeResults();
 }
 
 /** @param {string} value */
-function onReviewScopeFolderChange(value) {
+export function onReviewScopeFolderChange(value) {
   refreshLatestScopeSnapshotIfCurrent();
   clearPipelineReviewContextSelection();
-  reviewScopeFolderId = value || null;
-  reviewScopeRegrouped = false;
+  state.reviewScopeFolderId = value || null;
+  state.reviewScopeRegrouped = false;
   updateReviewScopeControls();
   loadReviewScopeResults();
 }
 
 /** @param {string} value */
-function onReviewScopeCollectionChange(value) {
+export function onReviewScopeCollectionChange(value) {
   refreshLatestScopeSnapshotIfCurrent();
   clearPipelineReviewContextSelection();
-  reviewScopeCollectionId = value || null;
-  reviewScopeRegrouped = false;
+  state.reviewScopeCollectionId = value || null;
+  state.reviewScopeRegrouped = false;
   updateReviewScopeControls();
   loadReviewScopeResults();
 }
 
-function toggleReviewScopeRegroup() {
+export function toggleReviewScopeRegroup() {
   if (!isReviewScopeFilterMode() || !reviewScopeSelectionId()) return;
   clearPipelineReviewContextSelection();
-  if (reviewScopeRegrouped) {
-    reviewScopeRegrouped = false;
+  if (state.reviewScopeRegrouped) {
+    state.reviewScopeRegrouped = false;
     updateReviewScopeControls();
-    ++reviewScopeRequestSeq;
+    ++state.reviewScopeRequestSeq;
     showSavedReview();
     // maybeRefreshCollectionScopeMembership early-exits while regrouped, so a
     // mutation that queued the debounced membership refresh during filter
@@ -677,15 +686,15 @@ function toggleReviewScopeRegroup() {
     maybeRefreshCollectionScopeMembership();
     return;
   }
-  if (!reviewScopePhotoIds || !reviewScopeTotal) return;
+  if (!state.reviewScopePhotoIds || !state.reviewScopeTotal) return;
   refreshLatestScopeSnapshotIfCurrent();
-  reviewScopeRegrouped = true;
+  state.reviewScopeRegrouped = true;
   updateReviewScopeControls();
-  loadRegroupedScopeResults(++reviewScopeRequestSeq);
+  loadRegroupedScopeResults(++state.reviewScopeRequestSeq);
 }
 
-function registerPipelineReviewScopeHook() {
-  Vireo.registerPageHooks({
+export function registerPipelineReviewScopeHook() {
+  registerPageHooks({
     getPhotoExternalEditDisabledHint: function() {
       return isScopedReviewView() ? scopedViewEditHint() : null;
     },

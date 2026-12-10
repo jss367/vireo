@@ -1608,22 +1608,22 @@ input[type="range"]::-moz-range-thumb {
       <div class="slider-group">
         <div class="slider-row">
           <span class="slider-label" title="Min visible subject in frame — rejects birds clipped by edges">Crop complete</span>
-          <input type="range" min="0" max="100" value="60" step="1" id="slRejectCrop" oninput="onScoringChange(this)">
+          <input type="range" min="0" max="100" value="60" step="1" id="slRejectCrop" data-pipeline-review-on="input:onScoringChange">
           <span class="slider-val" id="valRejectCrop">0.60</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Inactive: relative focus ranks cannot establish absolute defocus">Relative focus (inactive)</span>
-          <input type="range" min="0" max="100" value="35" step="1" id="slRejectFocus" disabled oninput="onScoringChange(this)">
+          <input type="range" min="0" max="100" value="35" step="1" id="slRejectFocus" disabled data-pipeline-review-on="input:onScoringChange">
           <span class="slider-val" id="valRejectFocus">0.35</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Max blown-out highlight fraction on the subject">Clip highlights</span>
-          <input type="range" min="0" max="100" value="30" step="1" id="slRejectClip" oninput="onScoringChange(this)">
+          <input type="range" min="0" max="100" value="30" step="1" id="slRejectClip" data-pipeline-review-on="input:onScoringChange">
           <span class="slider-val" id="valRejectClip">0.30</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Min overall quality score (focus, exposure, composition, area, noise)">Composite</span>
-          <input type="range" min="0" max="100" value="40" step="1" id="slRejectComposite" oninput="onScoringChange(this)">
+          <input type="range" min="0" max="100" value="40" step="1" id="slRejectComposite" data-pipeline-review-on="input:onScoringChange">
           <span class="slider-val" id="valRejectComposite">0.40</span>
         </div>
       </div>
@@ -1633,27 +1633,27 @@ input[type="range"]::-moz-range-thumb {
       <div class="slider-group">
         <div class="slider-row">
           <span class="slider-label" title="Quality vs diversity within a burst — higher favors quality">Burst lambda</span>
-          <input type="range" min="0" max="100" value="85" step="1" id="slBurstLambda" oninput="onScoringChange(this)">
+          <input type="range" min="0" max="100" value="85" step="1" id="slBurstLambda" data-pipeline-review-on="input:onScoringChange">
           <span class="slider-val" id="valBurstLambda">0.85</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Max photos to keep from each burst">Burst keep</span>
-          <input type="range" min="1" max="10" value="3" step="1" id="slBurstKeep" oninput="onScoringChange(this)">
+          <input type="range" min="1" max="10" value="3" step="1" id="slBurstKeep" data-pipeline-review-on="input:onScoringChange">
           <span class="slider-val" id="valBurstKeep">3</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Quality vs diversity across the encounter — higher favors quality">Enc. lambda</span>
-          <input type="range" min="0" max="100" value="70" step="1" id="slEncLambda" oninput="onScoringChange(this)">
+          <input type="range" min="0" max="100" value="70" step="1" id="slEncLambda" data-pipeline-review-on="input:onScoringChange">
           <span class="slider-val" id="valEncLambda">0.70</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Max photos to keep from each encounter">Enc. keep</span>
-          <input type="range" min="1" max="20" value="5" step="1" id="slEncKeep" oninput="onScoringChange(this)">
+          <input type="range" min="1" max="20" value="5" step="1" id="slEncKeep" data-pipeline-review-on="input:onScoringChange">
           <span class="slider-val" id="valEncKeep">5</span>
         </div>
       </div>
 
-      <button class="reset-btn" onclick="resetScoringDefaults()">Reset to defaults</button>
+      <button class="reset-btn" data-pipeline-review-on="click:resetScoringDefaults">Reset to defaults</button>
     </div>
 
     <div class="sidebar-section" id="sidebarGrouping">
@@ -1664,27 +1664,27 @@ input[type="range"]::-moz-range-thumb {
       <div class="slider-group">
         <div class="slider-row">
           <span class="slider-label" title="Weight of time-proximity in S_enc">Time</span>
-          <input type="range" min="0" max="100" value="35" step="1" id="slWTime" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" value="35" step="1" id="slWTime" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valWTime">0.35</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Weight of DINO subject embedding">Subject embed</span>
-          <input type="range" min="0" max="100" value="35" step="1" id="slWSubj" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" value="35" step="1" id="slWSubj" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valWSubj">0.35</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Weight of DINO global embedding">Global embed</span>
-          <input type="range" min="0" max="100" value="15" step="1" id="slWGlobal" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" value="15" step="1" id="slWGlobal" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valWGlobal">0.15</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Weight of per-photo species agreement (Bhattacharyya overlap of top-5)">Species</span>
-          <input type="range" min="0" max="100" value="10" step="1" id="slWSpecies" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" value="10" step="1" id="slWSpecies" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valWSpecies">0.10</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Weight of GPS + focal length similarity">Meta (GPS+FL)</span>
-          <input type="range" min="0" max="100" value="5" step="1" id="slWMeta" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" value="5" step="1" id="slWMeta" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valWMeta">0.05</span>
         </div>
       </div>
@@ -1693,22 +1693,22 @@ input[type="range"]::-moz-range-thumb {
       <div class="slider-group">
         <div class="slider-row">
           <span class="slider-label" title="Time constant for time-similarity decay (seconds). Lower = closer-in-time pairs needed.">τ time (s)</span>
-          <input type="range" min="5" max="120" value="40" step="1" id="slTauEnc" oninput="onGroupingChange(this)">
+          <input type="range" min="5" max="120" value="40" step="1" id="slTauEnc" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valTauEnc">40</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Force a cut if the gap between two photos exceeds this (seconds)">Hard cut: time</span>
-          <input type="range" min="30" max="600" value="180" step="10" id="slHardCutTime" oninput="onGroupingChange(this)">
+          <input type="range" min="30" max="600" value="180" step="10" id="slHardCutTime" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valHardCutTime">180</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Force a cut if S_enc drops below this">Hard cut: score</span>
-          <input type="range" min="0" max="100" value="42" step="1" id="slEncCut" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" value="42" step="1" id="slEncCut" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valEncCut">0.42</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Soft-cut threshold: 2 of last 3 scores below this triggers a cut">Soft cut: score</span>
-          <input type="range" min="0" max="100" value="52" step="1" id="slSoftCut" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" value="52" step="1" id="slSoftCut" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valSoftCut">0.52</span>
         </div>
       </div>
@@ -1718,17 +1718,17 @@ input[type="range"]::-moz-range-thumb {
       <div class="slider-group">
         <div class="slider-row">
           <span class="slider-label" title="Merge if S_seg between segments exceeds this">Merge score</span>
-          <input type="range" min="0" max="100" value="62" step="1" id="slEncMerge" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" value="62" step="1" id="slEncMerge" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valEncMerge">0.62</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Only consider merge if time gap ≤ this (seconds)">Max gap (s)</span>
-          <input type="range" min="5" max="300" value="60" step="5" id="slMergeMaxGap" oninput="onGroupingChange(this)">
+          <input type="range" min="5" max="300" value="60" step="5" id="slMergeMaxGap" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valMergeMaxGap">60</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Time decay constant for merge gap scoring">τ merge (s)</span>
-          <input type="range" min="5" max="120" value="20" step="1" id="slMergeTau" oninput="onGroupingChange(this)">
+          <input type="range" min="5" max="120" value="20" step="1" id="slMergeTau" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valMergeTau">20</span>
         </div>
       </div>
@@ -1738,12 +1738,12 @@ input[type="range"]::-moz-range-thumb {
       <div class="slider-group">
         <div class="slider-row">
           <span class="slider-label" title="Max seconds between consecutive shots to stay in the same burst">Time gap (s)</span>
-          <input type="range" min="1" max="30" value="3" step="1" id="slBurstTime" oninput="onGroupingChange(this)">
+          <input type="range" min="1" max="30" value="3" step="1" id="slBurstTime" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valBurstTime">3</span>
         </div>
         <div class="slider-row">
           <span class="slider-label" title="Max embedding distance — higher tolerates more visually different shots">Emb. distance</span>
-          <input type="range" min="0" max="100" step="1" id="slBurstEmb" oninput="onGroupingChange(this)">
+          <input type="range" min="0" max="100" step="1" id="slBurstEmb" data-pipeline-review-on="input:onGroupingChange">
           <span class="slider-val" id="valBurstEmb"></span>
         </div>
       </div>
@@ -1753,8 +1753,8 @@ input[type="range"]::-moz-range-thumb {
       <div id="algorithmTrace" class="algo-trace"></div>
 
       <div class="button-row">
-        <button class="reset-btn" onclick="resetGroupingDefaults()">Reset</button>
-        <button class="save-btn" onclick="saveGroupingDefaults()">Save as default</button>
+        <button class="reset-btn" data-pipeline-review-on="click:resetGroupingDefaults">Reset</button>
+        <button class="save-btn" data-pipeline-review-on="click:saveGroupingDefaults">Save as default</button>
       </div>
     </div>
 
@@ -1763,15 +1763,15 @@ input[type="range"]::-moz-range-thumb {
       <div class="confidence-slider-wrap" title="Thumbnail size">
         <label for="thumbSizeSlider">Thumbnail size</label>
         <input type="range" id="thumbSizeSlider" min="100" max="320" step="20" value="160"
-               oninput="updateThumbSize(this.value)">
+               data-pipeline-review-on="input:updateThumbSize">
       </div>
       <div class="confidence-slider-wrap">
         <label for="confSlider">Min confidence:</label>
-        <input type="range" id="confSlider" min="0" max="100" value="40" oninput="setMinConfidence(this.value)">
+        <input type="range" id="confSlider" min="0" max="100" value="40" data-pipeline-review-on="input:setMinConfidence">
         <span class="slider-val" id="confSliderVal">40%</span>
       </div>
       <label class="view-setting-row">
-        <input type="checkbox" id="showPhotoLabelsChk" onchange="togglePhotoLabels(this.checked)">
+        <input type="checkbox" id="showPhotoLabelsChk" data-pipeline-review-on="change:togglePhotoLabels">
         <span>
           Show automated triage labels
           <small>Overlay pipeline-generated KEEP, REVIEW, and REJECT labels on thumbnails.</small>
@@ -1790,7 +1790,7 @@ input[type="range"]::-moz-range-thumb {
     <div class="review-heading">
       <h1>Process Review</h1>
       <button type="button" class="filter-btn" id="pipelineSidebarToggle"
-              data-testid="pipeline-sidebar-toggle" onclick="togglePipelineSidebar()"
+              data-testid="pipeline-sidebar-toggle" data-pipeline-review-on="click:togglePipelineSidebar"
               aria-controls="pipelineSidebarContent" aria-expanded="false">Adjust thresholds</button>
       <details id="summaryBar" style="display:none">
         <summary>Review details</summary>
@@ -1798,7 +1798,7 @@ input[type="range"]::-moz-range-thumb {
         <div class="degraded-banner" id="degradedBanner" style="display:none;">
           <span id="degradedBannerText"></span>
           <a href="/pipeline" class="degraded-banner-link">Open Pipeline</a>
-          <button class="degraded-banner-close" onclick="dismissDegradedBanner()" aria-label="Dismiss">&times;</button>
+          <button class="degraded-banner-close" data-pipeline-review-on="click:dismissDegradedBanner" aria-label="Dismiss">&times;</button>
         </div>
         <div class="summary-bar">
           <div class="summary-group" aria-label="Inventory counts">
@@ -1878,42 +1878,42 @@ input[type="range"]::-moz-range-thumb {
 
     <!-- Filter bar (hidden until data loads) -->
     <div class="filter-bar" id="filterBar" style="display:none">
-      <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All<span class="count" id="countAll"></span></button>
-      <button class="filter-btn" data-filter="KEEP" onclick="setFilter('KEEP')">Keep<span class="count" id="countKeep"></span></button>
-      <button class="filter-btn" data-filter="REVIEW" onclick="setFilter('REVIEW')">Review<span class="count" id="countReview"></span></button>
-      <button class="filter-btn" data-filter="REJECT" onclick="setFilter('REJECT')">Reject<span class="count" id="countReject"></span></button>
-      <button class="filter-btn species-conflicts" data-filter="SPECIES_CONFLICT" onclick="setFilter('SPECIES_CONFLICT')" title="Show photos whose classification conflicts with the species suggested for their encounter or burst">Species conflicts<span class="count" id="countSpeciesConflict"></span></button>
-      <button class="filter-btn" id="hideConfirmedBtn" onclick="toggleHideConfirmed()" title="Hide encounters/bursts whose species has been confirmed">Hide confirmed</button>
-      <button class="filter-btn" id="hideWithoutSuggestionsBtn" onclick="toggleHideWithoutSuggestions()" title="Hide encounters whose header shows Add species">Hide without suggestions</button>
+      <button class="filter-btn active" data-filter="all" data-pipeline-review-on="click:setFilter" data-pipeline-review-arg="all">All<span class="count" id="countAll"></span></button>
+      <button class="filter-btn" data-filter="KEEP" data-pipeline-review-on="click:setFilter" data-pipeline-review-arg="KEEP">Keep<span class="count" id="countKeep"></span></button>
+      <button class="filter-btn" data-filter="REVIEW" data-pipeline-review-on="click:setFilter" data-pipeline-review-arg="REVIEW">Review<span class="count" id="countReview"></span></button>
+      <button class="filter-btn" data-filter="REJECT" data-pipeline-review-on="click:setFilter" data-pipeline-review-arg="REJECT">Reject<span class="count" id="countReject"></span></button>
+      <button class="filter-btn species-conflicts" data-filter="SPECIES_CONFLICT" data-pipeline-review-on="click:setFilter" data-pipeline-review-arg="SPECIES_CONFLICT" title="Show photos whose classification conflicts with the species suggested for their encounter or burst">Species conflicts<span class="count" id="countSpeciesConflict"></span></button>
+      <button class="filter-btn" id="hideConfirmedBtn" data-pipeline-review-on="click:toggleHideConfirmed" title="Hide encounters/bursts whose species has been confirmed">Hide confirmed</button>
+      <button class="filter-btn" id="hideWithoutSuggestionsBtn" data-pipeline-review-on="click:toggleHideWithoutSuggestions" title="Hide encounters whose header shows Add species">Hide without suggestions</button>
       <div class="species-filter-wrap">
         <div class="search-control">
-          <input type="text" id="speciesFilterInput" placeholder="Search species or filename..." aria-label="Search process review by species or filename" oninput="setSpeciesFilter(this.value)">
-          <button id="speciesFilterMatchCaseBtn" class="search-option-btn" type="button" aria-pressed="false" onclick="toggleSpeciesFilterSearchOption('match_case')" title="Match case">Aa</button>
-          <button id="speciesFilterWholeWordBtn" class="search-option-btn" type="button" aria-pressed="false" onclick="toggleSpeciesFilterSearchOption('whole_word')" title="Match whole word">ab</button>
+          <input type="text" id="speciesFilterInput" placeholder="Search species or filename..." aria-label="Search process review by species or filename" data-pipeline-review-on="input:setSpeciesFilter">
+          <button id="speciesFilterMatchCaseBtn" class="search-option-btn" type="button" aria-pressed="false" data-pipeline-review-on="click:toggleSpeciesFilterSearchOption" data-pipeline-review-arg="match_case" title="Match case">Aa</button>
+          <button id="speciesFilterWholeWordBtn" class="search-option-btn" type="button" aria-pressed="false" data-pipeline-review-on="click:toggleSpeciesFilterSearchOption" data-pipeline-review-arg="whole_word" title="Match whole word">ab</button>
         </div>
-        <button class="species-filter-clear" id="speciesFilterClear" onclick="clearSpeciesFilter()" title="Clear filter">&times;</button>
+        <button class="species-filter-clear" id="speciesFilterClear" data-pipeline-review-on="click:clearSpeciesFilter" title="Clear filter">&times;</button>
       </div>
       <div class="scope-filter-wrap" title="Choose which photos are included in this review view">
         <label for="reviewScopeSelect">Scope:</label>
-        <select id="reviewScopeSelect" onchange="onReviewScopeModeChange(this.value)" data-testid="pipeline-review-scope">
+        <select id="reviewScopeSelect" data-pipeline-review-on="change:onReviewScopeModeChange" data-testid="pipeline-review-scope">
           <option value="cache" title="Every photo included in the saved results; inclusion does not prove inspection">Saved review results</option>
           <option value="folder" title="The saved review, limited to one folder and its subfolders">Folder</option>
           <option value="collection" title="The saved review, limited to one collection">Collection</option>
           <option value="workspace" title="Regroup every workspace photo without saving. View-only.">Whole workspace (regrouped)</option>
         </select>
-        <select id="reviewScopeFolderSelect" onchange="onReviewScopeFolderChange(this.value)" style="display:none;max-width:220px;" data-testid="pipeline-review-folder">
+        <select id="reviewScopeFolderSelect" data-pipeline-review-on="change:onReviewScopeFolderChange" style="display:none;max-width:220px;" data-testid="pipeline-review-folder">
           <option value="">Select folder...</option>
         </select>
-        <select id="reviewScopeCollectionSelect" onchange="onReviewScopeCollectionChange(this.value)" style="display:none;max-width:180px;" data-testid="pipeline-review-collection">
+        <select id="reviewScopeCollectionSelect" data-pipeline-review-on="change:onReviewScopeCollectionChange" style="display:none;max-width:180px;" data-testid="pipeline-review-collection">
           <option value="">Select collection...</option>
         </select>
-        <button type="button" id="reviewScopeRegroupBtn" onclick="toggleReviewScopeRegroup()" style="display:none;" aria-pressed="false" data-testid="pipeline-review-scope-regroup"
+        <button type="button" id="reviewScopeRegroupBtn" data-pipeline-review-on="click:toggleReviewScopeRegroup" style="display:none;" aria-pressed="false" data-testid="pipeline-review-scope-regroup"
           title="Rerun grouping and scoring on only these photos. View-only: the saved review is unchanged.">Regroup</button>
         <span class="scope-status" id="reviewScopeStatus"></span>
       </div>
       <div class="encounter-sort-wrap" title="Order encounters are listed in">
         <label for="encounterSortSelect">Sort:</label>
-        <select id="encounterSortSelect" onchange="setEncounterSort(this.value)">
+        <select id="encounterSortSelect" data-pipeline-review-on="change:setEncounterSort">
           <option value="default">Chronological</option>
           <option value="photos_desc">Most photos</option>
           <option value="photos_asc">Fewest photos</option>
@@ -1949,7 +1949,7 @@ input[type="range"]::-moz-range-thumb {
 </div>
 
 <!-- Inspection panel overlay -->
-<div class="inspect-overlay" id="inspectOverlay" onclick="if(event.target===this)closeInspect()">
+<div class="inspect-overlay" id="inspectOverlay" data-pipeline-review-on="click:closeInspectOnBackdrop">
   <div class="inspect-panel" id="inspectPanel"></div>
 </div>
 
@@ -1957,33 +1957,33 @@ input[type="range"]::-moz-range-thumb {
 
 <!-- Photo organization dialogs opened from the Process Review context menu. -->
 <div class="modal-overlay" id="pipelineKeywordModal"
-     onclick="if(event.target===this)hidePipelineKeywordModal()">
+     data-pipeline-review-on="click:hidePipelineKeywordModalOnBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pipelineKeywordTitle">
     <h3 id="pipelineKeywordTitle">Add Keyword</h3>
     <input class="modal-input" id="pipelineKeywordInput" placeholder="Keyword name"
-           autocomplete="off" onkeydown="if(event.key==='Enter')confirmPipelineKeyword()">
+           autocomplete="off" data-pipeline-review-on="keydown:confirmPipelineKeywordOnEnter">
     <div class="modal-actions">
       <button class="modal-btn modal-btn-primary" id="pipelineKeywordSubmitBtn"
-              onclick="confirmPipelineKeyword()">Add</button>
+              data-pipeline-review-on="click:confirmPipelineKeyword">Add</button>
       <button class="modal-btn modal-btn-cancel" id="pipelineKeywordCancelBtn"
-              onclick="hidePipelineKeywordModal()">Cancel</button>
+              data-pipeline-review-on="click:hidePipelineKeywordModal">Cancel</button>
     </div>
   </div>
 </div>
 
 <div class="modal-overlay" id="pipelineCollectionModal"
-     onclick="if(event.target===this)hidePipelineCollectionModal()">
+     data-pipeline-review-on="click:hidePipelineCollectionModalOnBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pipelineCollectionTitle">
     <h3 id="pipelineCollectionTitle">Add to Collection</h3>
     <div id="pipelineCollectionList" style="margin-bottom:12px;max-height:240px;overflow-y:auto;"></div>
     <input class="modal-input" id="pipelineCollectionNewName"
            placeholder="Or type a name to create a new collection"
-           onkeydown="if(event.key==='Enter')confirmPipelineCollection()">
+           data-pipeline-review-on="keydown:confirmPipelineCollectionOnEnter">
     <div class="modal-actions">
       <button class="modal-btn modal-btn-primary" id="pipelineCollectionSubmitBtn"
-              onclick="confirmPipelineCollection()">Add</button>
+              data-pipeline-review-on="click:confirmPipelineCollection">Add</button>
       <button class="modal-btn modal-btn-cancel" id="pipelineCollectionCancelBtn"
-              onclick="hidePipelineCollectionModal()">Cancel</button>
+              data-pipeline-review-on="click:hidePipelineCollectionModal">Cancel</button>
     </div>
   </div>
 </div>
@@ -1994,7 +1994,7 @@ input[type="range"]::-moz-range-thumb {
     <h3 id="grmTitle">Review Burst Group</h3>
     <span id="grmCount" style="font-size:12px;color:var(--text-dim);"></span>
     <span class="grm-keyword-summary" id="grmSpeciesKeywordSummary"></span>
-    <button class="grm-close" onclick="closeGroupReview()">&times;</button>
+    <button class="grm-close" data-pipeline-review-on="click:closeGroupReview">&times;</button>
   </div>
   <div class="grm-body">
     <div class="grm-strips">
@@ -2012,8 +2012,8 @@ input[type="range"]::-moz-range-thumb {
       </div>
     </div>
     <div class="grm-loupe" id="grmLoupe">
-      <div class="grm-loupe-img" id="grmLoupeImg" onmousedown="grmLoupeMouseDown(event)" onmousemove="grmLoupeMove(event)" onmouseleave="grmLoupeReset()" onclick="grmLoupeToggleLock(event)" onwheel="grmLoupeZoom(event)">
-        <img id="grmLoupePhoto" alt="" onload="grmLoupeImgLoaded(this)" draggable="false">
+      <div class="grm-loupe-img" id="grmLoupeImg" data-pipeline-review-on="mousedown:grmLoupeMouseDown mousemove:grmLoupeMove mouseleave:grmLoupeReset click:grmLoupeToggleLock wheel:grmLoupeZoom">
+        <img id="grmLoupePhoto" alt="" data-pipeline-review-on="load:grmLoupeImgLoaded" draggable="false">
         <div class="grm-loupe-crosshair-h" id="grmCrosshairH"></div>
         <div class="grm-loupe-crosshair-v" id="grmCrosshairV"></div>
         <div class="grm-loupe-eye-layer" id="grmSelectedEyeLayer" aria-hidden="true">
@@ -2021,44 +2021,44 @@ input[type="range"]::-moz-range-thumb {
         </div>
       </div>
       <div class="grm-loupe-info" id="grmLoupeInfo">Select a photo to preview. Hover to compare sharpness across all frames.</div>
-      <button type="button" class="grm-reset-offsets-btn" id="grmResetAllOffsets" onclick="grmResetAllOffsets()">Reset pan offsets</button>
-      <button type="button" class="grm-eye-align-btn" id="grmEyeAlignBtn" aria-pressed="false" onclick="grmToggleEyeAlign()">Center on eyes</button>
-      <button type="button" class="grm-region-sharpness-btn" id="grmBoxSharpnessBtn" onclick="grmCalculateBoxSharpness()">Score box sharpness</button>
+      <button type="button" class="grm-reset-offsets-btn" id="grmResetAllOffsets" data-pipeline-review-on="click:grmResetAllOffsets">Reset pan offsets</button>
+      <button type="button" class="grm-eye-align-btn" id="grmEyeAlignBtn" aria-pressed="false" data-pipeline-review-on="click:grmToggleEyeAlign">Center on eyes</button>
+      <button type="button" class="grm-region-sharpness-btn" id="grmBoxSharpnessBtn" data-pipeline-review-on="click:grmCalculateBoxSharpness">Score box sharpness</button>
       <button type="button" class="filter-btn" id="grmAnalysisRetryAction">Retry analysis for selected photos…</button>
       <div class="grm-loupe-detail" id="grmLoupeDetail"></div>
     </div>
   </div>
   <div class="grm-footer">
     <label style="font-size:12px;color:var(--text-muted);">Species:</label>
-    <input type="text" id="grmSpecies" oninput="grmOnSpeciesInput()" style="background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:13px;width:200px;">
-    <button id="grmRemoveBtn" onclick="grmRemoveFromGroup()" style="background:var(--bg-tertiary);color:var(--text-muted);border:none;border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">Remove from group</button>
+    <input type="text" id="grmSpecies" data-pipeline-review-on="input:grmOnSpeciesInput" style="background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:13px;width:200px;">
+    <button id="grmRemoveBtn" data-pipeline-review-on="click:grmRemoveFromGroup" style="background:var(--bg-tertiary);color:var(--text-muted);border:none;border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">Remove from group</button>
     <div class="grm-thumb-control" title="Thumbnail size">
       <label for="grmThumbSizeSlider">Thumbs</label>
-      <input type="range" id="grmThumbSizeSlider" min="100" max="320" step="20" value="180" oninput="grmSetThumbSize(this.value)">
+      <input type="range" id="grmThumbSizeSlider" min="100" max="320" step="20" value="180" data-pipeline-review-on="input:grmSetThumbSize">
       <span id="grmThumbSizeVal">180px</span>
     </div>
     <div class="grm-res-control" title="Image resolution — higher = slower but better for pixel-peeping">
       <label style="font-size:12px;color:var(--text-muted);">Res:</label>
-      <input type="range" id="grmResSlider" min="0" max="3" step="1" value="1" oninput="grmSetResolution(this.value)">
+      <input type="range" id="grmResSlider" min="0" max="3" step="1" value="1" data-pipeline-review-on="input:grmSetResolution">
       <span id="grmResLabel" style="font-size:11px;color:var(--text-dim);min-width:140px;">2560 · preview</span>
     </div>
     <div class="grm-loupe-zoom-control" title="Right preview zoom">
       <label for="grmLoupeZoomSlider">Right:</label>
-      <input type="range" id="grmLoupeZoomSlider" min="100" max="500" step="25" value="100" oninput="grmSetLoupeZoom(this.value)">
+      <input type="range" id="grmLoupeZoomSlider" min="100" max="500" step="25" value="100" data-pipeline-review-on="input:grmSetLoupeZoom">
       <span id="grmLoupeZoomVal">1×</span>
     </div>
     <div class="grm-commit-group" style="margin-left:auto;display:flex;align-items:center;gap:14px;">
       <label class="grm-commit-toggle">
-        <input type="checkbox" id="grmConfirmSpeciesChk" onchange="grmOnToggleChange('species')">
+        <input type="checkbox" id="grmConfirmSpeciesChk" data-pipeline-review-on="change:grmOnToggleChange" data-pipeline-review-arg="species">
         <span>Confirm species</span>
         <span class="grm-dirty-hint" id="grmSpeciesDirtyHint" style="display:none;"></span>
       </label>
       <label class="grm-commit-toggle">
-        <input type="checkbox" id="grmApplyFlagsChk" onchange="grmOnToggleChange('flags')">
+        <input type="checkbox" id="grmApplyFlagsChk" data-pipeline-review-on="change:grmOnToggleChange" data-pipeline-review-arg="flags">
         <span>Apply picks/rejects</span>
         <span class="grm-dirty-hint" id="grmFlagsDirtyHint" style="display:none;"></span>
       </label>
-      <button id="grmApplyBtn" onclick="grmApply()" class="btn-batch-accept"
+      <button id="grmApplyBtn" data-pipeline-review-on="click:grmApply" class="btn-batch-accept"
         style="padding:8px 20px;border:none;border-radius:4px;font-size:13px;font-weight:600;cursor:pointer;background:var(--accent);color:var(--accent-text);"
         title="Commit whichever boxes are checked, then close this burst.">Apply and close</button>
     </div>
@@ -2097,31 +2097,6 @@ input[type="range"]::-moz-range-thumb {
   </div>
 </dialog>
 
-<script defer src="/static/pipeline-review/state.js"></script>
-<script defer src="/static/pipeline-review/view-controls.js"></script>
-<script defer src="/static/pipeline-review/group-resolution.js"></script>
-<script defer src="/static/pipeline-review/summary.js"></script>
-<script defer src="/static/pipeline-review/species-conflicts.js"></script>
-<script defer src="/static/pipeline-review/results.js"></script>
-<script defer src="/static/pipeline-review/tuning.js"></script>
-<script defer src="/static/pipeline-review/inspection.js"></script>
-<script defer src="/static/pipeline-review/flags.js"></script>
-<script defer src="/static/pipeline-review/scope.js"></script>
-<script defer src="/static/pipeline-review/loading.js"></script>
-<script defer src="/static/pipeline-review/species-editor.js"></script>
-<script defer src="/static/pipeline-review/species-preview.js"></script>
-<script defer src="/static/pipeline-review/group-session.js"></script>
-<script defer src="/static/pipeline-review/group-render.js"></script>
-<script defer src="/static/pipeline-review/group-changes.js"></script>
-<script defer src="/static/pipeline-review/metadata.js"></script>
-<script defer src="/static/pipeline-review/group-viewport.js"></script>
-<script defer src="/static/pipeline-review/context-menu.js"></script>
-<script defer src="/static/pipeline-review/organization.js"></script>
-<script defer src="/static/pipeline-review/photo-actions.js"></script>
-<script defer src="/static/pipeline-review/lightbox-integration.js"></script>
-<script defer src="/static/pipeline-review/events.js"></script>
-<script defer src="/static/pipeline-review/coverage.js"></script>
-<script defer src="/static/pipeline-review/analysis-retry.js"></script>
-<script defer src="/static/pipeline-review/boot.js"></script>
+<script type="module" src="/static/pipeline-review/boot.js"></script>
 </body>
 </html>

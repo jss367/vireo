@@ -10,9 +10,18 @@ from playwright.sync_api import expect
 from services.photo_review import PhotoReviewService
 
 from e2e.in_page_dialogs import answer_dialogs
-from e2e.module_pages import expose_page_modules, import_page_modules
+from e2e.module_pages import expose_page_modules, import_page_modules, install_page_module_exposure
 
 pytestmark = pytest.mark.usefixtures("saved_pipeline_suggestions")
+
+
+@pytest.fixture
+def page(browser, page):
+    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    ``pipelineReviewState`` after every navigation to it (see
+    module_pages.py). Asks for ``browser`` first, as conftest's ``page``
+    does, so the browser launches before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "pipeline-review", "pipelineReviewState")
 
 
 def _open_rapid_review(page, url):
@@ -702,14 +711,14 @@ def test_lightbox_navigation_follows_visible_filtered_cards(live_server, page):
         int(cards.nth(i).get_attribute("data-photo-id")) for i in range(cards.count())
     ]
 
-    page.evaluate("pid => openPipelineLightbox(pid)", visible_ids[0])
+    page.evaluate("pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)", visible_ids[0])
     assert page.evaluate("_lightboxPhotoList.map(photo => photo.id)") == visible_ids
     page.keyboard.press("ArrowRight")
     assert page.evaluate("vireoLightboxSession.requestedPhotoId()") == visible_ids[1]
 
     page.evaluate("closeLightbox()")
     page.evaluate(
-        "pid => setTimeout(function() { openPipelinePhotoEditor(pid); }, 0)",
+        "pid => setTimeout(function() { pageModules.photoActions.openPipelinePhotoEditor(pid); }, 0)",
         visible_ids[0],
     )
     page.wait_for_url(f"**/edit/{visible_ids[0]}")
@@ -724,7 +733,7 @@ def test_native_photo_command_opens_pipeline_lightbox(live_server, page):
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
     photo_id = photo_ids[0]
     page.evaluate(
-        "pid => { pipelineReviewContextPhotoIds = [pid]; nativeMenuOpenLightbox(); }",
+        "pid => { pipelineReviewState.pipelineReviewContextPhotoIds = [pid]; nativeMenuOpenLightbox(); }",
         photo_id,
     )
     expect(page.locator("#lightboxOverlay")).to_have_class(re.compile(r"\bactive\b"))
@@ -772,10 +781,10 @@ def test_collection_load_failure_clears_native_selection_override(live_server, p
             return originalSafeFetch.apply(this, arguments);
           };
           try {
-            await addToCollection();
+            await pageModules.organization.addToCollection();
             return {
               override: window._vireoNativeMenuPhotoIdsOverride,
-              modalIds: pipelineReviewCollectionPhotoIds.slice(),
+              modalIds: pageModules.organization.pipelineReviewCollectionPhotoIds.slice(),
               modalOpen: document.getElementById('pipelineCollectionModal').classList.contains('open'),
             };
           } finally {
@@ -805,22 +814,22 @@ def test_organization_actions_release_native_selection_after_capture(live_server
           };
           try {
             window._vireoNativeMenuPhotoIdsOverride = [ids[0]];
-            const collectionOpen = addToCollection();
-            pipelineReviewContextPhotoIds = [ids[1]];
+            const collectionOpen = pageModules.organization.addToCollection();
+            pipelineReviewState.pipelineReviewContextPhotoIds = [ids[1]];
             const whileLoading = {
               override: window._vireoNativeMenuPhotoIdsOverride,
-              activeSelection: getActiveSelection(),
+              activeSelection: pageModules.photoActions.getActiveSelection(),
             };
             releaseCollections([]);
             await collectionOpen;
 
             window._vireoNativeMenuPhotoIdsOverride = [ids[2]];
-            batchAddKeyword();
+            pageModules.organization.batchAddKeyword();
             return {
               whileLoading: whileLoading,
-              collectionIds: pipelineReviewCollectionPhotoIds.slice(),
+              collectionIds: pageModules.organization.pipelineReviewCollectionPhotoIds.slice(),
               collectionOverride: window._vireoNativeMenuPhotoIdsOverride,
-              keywordIds: pipelineReviewKeywordPhotoIds.slice(),
+              keywordIds: pageModules.organization.pipelineReviewKeywordPhotoIds.slice(),
             };
           } finally {
             window.safeFetch = originalSafeFetch;
@@ -853,14 +862,14 @@ def test_latest_collection_load_owns_modal_selection(live_server, page):
             return originalSafeFetch.apply(this, arguments);
           };
           try {
-            const first = addToCollection([ids[0]]);
+            const first = pageModules.organization.addToCollection([ids[0]]);
             const secondIds = [ids[1], ids[2]];
-            const second = addToCollection(secondIds);
+            const second = pageModules.organization.addToCollection(secondIds);
             resolvers[0]([]);
             const firstResult = await first;
             const afterFirst = {
               open: document.getElementById('pipelineCollectionModal').classList.contains('open'),
-              ids: pipelineReviewCollectionPhotoIds.slice(),
+              ids: pageModules.organization.pipelineReviewCollectionPhotoIds.slice(),
             };
             resolvers[1]([]);
             const secondResult = await second;
@@ -868,7 +877,7 @@ def test_latest_collection_load_owns_modal_selection(live_server, page):
               firstResult,
               secondResult,
               afterFirst,
-              finalIds: pipelineReviewCollectionPhotoIds.slice(),
+              finalIds: pageModules.organization.pipelineReviewCollectionPhotoIds.slice(),
               title: document.getElementById('pipelineCollectionTitle').textContent,
             };
           } finally {
@@ -912,17 +921,16 @@ def test_new_collection_submission_is_single_flight_and_retryable(live_server, p
             }
             return originalSafeFetch.apply(this, arguments);
           };
-          pipelineReviewCollectionPhotoIds = ids.slice(0, 2);
+          await pageModules.organization.addToCollection(ids.slice(0, 2));
           document.getElementById('pipelineCollectionNewName').value = 'Retry Picks';
-          document.getElementById('pipelineCollectionModal').classList.add('open');
           try {
-            const first = confirmPipelineCollection();
-            const duplicate = confirmPipelineCollection();
+            const first = pageModules.organization.confirmPipelineCollection();
+            const duplicate = pageModules.organization.confirmPipelineCollection();
             const disabledWhilePending = document.getElementById('pipelineCollectionSubmitBtn').disabled;
             releaseCreate();
             const firstResults = await Promise.all([first, duplicate]);
-            const retainedId = pipelineReviewCreatedCollection && pipelineReviewCreatedCollection.id;
-            const retryResult = await confirmPipelineCollection();
+            const retainedId = pageModules.organization.pipelineReviewCreatedCollection && pageModules.organization.pipelineReviewCreatedCollection.id;
+            const retryResult = await pageModules.organization.confirmPipelineCollection();
             return {createCalls, addCalls, disabledWhilePending, firstResults, retainedId, retryResult};
           } finally {
             window.safeFetch = originalSafeFetch;
@@ -950,24 +958,25 @@ def test_collection_submission_blocks_close_and_reopen(live_server, page):
           const originalSafeFetch = window.safeFetch;
           let release;
           window.safeFetch = function(url) {
+            if (url === '/api/collections') {
+              return Promise.resolve([{id: 321, name: 'Existing Picks', can_add_photos: true}]);
+            }
             if (url === '/api/collections/321/add-photos') {
               return new Promise(resolve => { release = resolve; });
             }
             return originalSafeFetch.apply(this, arguments);
           };
-          pipelineReviewCollectionPhotoIds = [ids[0]];
-          pipelineReviewSelectedCollectionId = 321;
-          pipelineReviewCollections = [{id: 321, name: 'Existing Picks'}];
-          document.getElementById('pipelineCollectionModal').classList.add('open');
+          await pageModules.organization.addToCollection([ids[0]]);
+          pageModules.organization.pickPipelineCollection(321);
           try {
-            const submission = confirmPipelineCollection();
-            const closeResult = hidePipelineCollectionModal();
-            const reopenResult = await addToCollection([ids[1]]);
+            const submission = pageModules.organization.confirmPipelineCollection();
+            const closeResult = pageModules.organization.hidePipelineCollectionModal();
+            const reopenResult = await pageModules.organization.addToCollection([ids[1]]);
             const pending = {
               closeResult,
               reopenResult,
               open: document.getElementById('pipelineCollectionModal').classList.contains('open'),
-              ids: pipelineReviewCollectionPhotoIds.slice(),
+              ids: pageModules.organization.pipelineReviewCollectionPhotoIds.slice(),
               cancelDisabled: document.getElementById('pipelineCollectionCancelBtn').disabled,
             };
             release({ok: true});
@@ -1011,18 +1020,17 @@ def test_keyword_submission_blocks_close_and_reopen(live_server, page):
             }
             return originalSafeFetch.apply(this, arguments);
           };
-          pipelineReviewKeywordPhotoIds = [ids[0]];
+          pageModules.organization.batchAddKeyword([ids[0]]);
           document.getElementById('pipelineKeywordInput').value = 'First Keyword';
-          document.getElementById('pipelineKeywordModal').classList.add('open');
           try {
-            const submission = confirmPipelineKeyword();
-            const closeResult = hidePipelineKeywordModal();
-            const reopenResult = batchAddKeyword([ids[1]]);
+            const submission = pageModules.organization.confirmPipelineKeyword();
+            const closeResult = pageModules.organization.hidePipelineKeywordModal();
+            const reopenResult = pageModules.organization.batchAddKeyword([ids[1]]);
             const pending = {
               closeResult,
               reopenResult,
               open: document.getElementById('pipelineKeywordModal').classList.contains('open'),
-              ids: pipelineReviewKeywordPhotoIds.slice(),
+              ids: pageModules.organization.pipelineReviewKeywordPhotoIds.slice(),
               cancelDisabled: document.getElementById('pipelineKeywordCancelBtn').disabled,
             };
             release({ok: true});
@@ -1082,20 +1090,20 @@ def test_collection_and_keyword_dialogs_have_separate_selections(live_server, pa
           try {
             // Open Add to Collection for the first selection and pick a
             // collection so the dialog is fully configured.
-            const collectionOpen = await addToCollection([ids[0], ids[1]]);
-            pickPipelineCollection(555);
+            const collectionOpen = await pageModules.organization.addToCollection([ids[0], ids[1]]);
+            pageModules.organization.pickPipelineCollection(555);
             const afterCollectionOpen = {
-              collectionIds: pipelineReviewCollectionPhotoIds.slice(),
-              keywordIds: pipelineReviewKeywordPhotoIds.slice(),
+              collectionIds: pageModules.organization.pipelineReviewCollectionPhotoIds.slice(),
+              keywordIds: pageModules.organization.pipelineReviewKeywordPhotoIds.slice(),
             };
 
             // Open Add Keyword for a different selection while the collection
             // dialog is still open. This must not overwrite the collection
             // dialog's captured photo IDs.
-            batchAddKeyword([ids[2], ids[3]]);
+            pageModules.organization.batchAddKeyword([ids[2], ids[3]]);
             const afterKeywordOpen = {
-              collectionIds: pipelineReviewCollectionPhotoIds.slice(),
-              keywordIds: pipelineReviewKeywordPhotoIds.slice(),
+              collectionIds: pageModules.organization.pipelineReviewCollectionPhotoIds.slice(),
+              keywordIds: pageModules.organization.pipelineReviewKeywordPhotoIds.slice(),
               collectionOpen:
                 document.getElementById('pipelineCollectionModal').classList.contains('open'),
               keywordOpen:
@@ -1104,20 +1112,20 @@ def test_collection_and_keyword_dialogs_have_separate_selections(live_server, pa
 
             // Closing the keyword dialog must not clear the collection dialog's
             // captured IDs.
-            hidePipelineKeywordModal();
+            pageModules.organization.hidePipelineKeywordModal();
             const afterKeywordClose = {
-              collectionIds: pipelineReviewCollectionPhotoIds.slice(),
-              keywordIds: pipelineReviewKeywordPhotoIds.slice(),
+              collectionIds: pageModules.organization.pipelineReviewCollectionPhotoIds.slice(),
+              keywordIds: pageModules.organization.pipelineReviewKeywordPhotoIds.slice(),
               collectionOpen:
                 document.getElementById('pipelineCollectionModal').classList.contains('open'),
             };
 
             // Reopen the keyword dialog with yet another selection and confirm
             // both dialogs. Each request must carry its own captured IDs.
-            batchAddKeyword([ids[3]]);
+            pageModules.organization.batchAddKeyword([ids[3]]);
             document.getElementById('pipelineKeywordInput').value = 'Standalone';
-            const submitKeyword = confirmPipelineKeyword();
-            const submitCollection = confirmPipelineCollection();
+            const submitKeyword = pageModules.organization.confirmPipelineKeyword();
+            const submitCollection = pageModules.organization.confirmPipelineCollection();
             releaseCollectionAdd({ok: true});
             releaseKeyword({ok: true});
             const [collectionResult, keywordResult] =
@@ -1168,8 +1176,8 @@ def test_newest_organization_dialog_is_frontmost_and_owns_escape(live_server, pa
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    assert page.evaluate("ids => addToCollection([ids[0]])", photo_ids) is True
-    page.evaluate("ids => batchAddKeyword([ids[1]])", photo_ids)
+    assert page.evaluate("ids => pageModules.organization.addToCollection([ids[0]])", photo_ids) is True
+    page.evaluate("ids => pageModules.organization.batchAddKeyword([ids[1]])", photo_ids)
 
     collection = page.locator("#pipelineCollectionModal")
     keyword = page.locator("#pipelineKeywordModal")
@@ -1177,7 +1185,7 @@ def test_newest_organization_dialog_is_frontmost_and_owns_escape(live_server, pa
     expect(keyword).to_have_class(re.compile(r"\bopen\b"))
     stack = page.evaluate(
         "() => ({"
-        "active: pipelineReviewActiveOrganizationModal,"
+        "active: pageModules.organization.pipelineReviewActiveOrganizationModal,"
         "collection: Number(document.getElementById('pipelineCollectionModal').style.zIndex),"
         "keyword: Number(document.getElementById('pipelineKeywordModal').style.zIndex),"
         "})"
@@ -1187,7 +1195,7 @@ def test_newest_organization_dialog_is_frontmost_and_owns_escape(live_server, pa
     page.keyboard.press("Escape")
     expect(keyword).not_to_have_class(re.compile(r"\bopen\b"))
     expect(collection).to_have_class(re.compile(r"\bopen\b"))
-    assert page.evaluate("pipelineReviewActiveOrganizationModal") == "collection"
+    assert page.evaluate("pageModules.organization.pipelineReviewActiveOrganizationModal") == "collection"
 
 
 def test_photo_context_menu_updates_rating_and_adds_keyword(live_server, page):
@@ -1233,7 +1241,7 @@ def test_group_context_menu_preserves_selection_for_collection_action(
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
     cards = page.locator("#grmOverlay .grm-card[data-photo-id]")
     expect(cards).to_have_count(2)
     selected_ids = [
@@ -1242,7 +1250,7 @@ def test_group_context_menu_preserves_selection_for_collection_action(
     ]
     # The modal opens with the first card selected. Add the second without
     # toggling the first one off through grmSelect's click-again behavior.
-    page.evaluate("id => grmSelect(id, 'toggle')", selected_ids[1])
+    page.evaluate("id => pageModules.groupRender.grmSelect(id, 'toggle')", selected_ids[1])
     cards.nth(1).click(button="right")
 
     menu = page.locator(".vireo-ctx-menu")
@@ -1275,8 +1283,8 @@ def test_group_context_menu_move_uses_selection_captured_when_opened(
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     cards = page.locator("#grmOverlay .grm-card[data-photo-id]")
     captured_id = int(cards.nth(0).get_attribute("data-photo-id"))
     later_id = int(cards.nth(1).get_attribute("data-photo-id"))
@@ -1286,12 +1294,12 @@ def test_group_context_menu_move_uses_selection_captured_when_opened(
     expect(menu).to_be_visible()
     page.keyboard.press("ArrowRight")
     expect(menu).to_be_visible()
-    assert page.evaluate("grmState.selected") == later_id
+    assert page.evaluate("pageModules.groupSession.grmState.selected") == later_id
 
     menu.locator(".vireo-ctx-item", has_text="Move to Rejects").click()
     zones = page.evaluate(
-        "() => ({picks: Array.from(grmState.picks), "
-        "rejects: Array.from(grmState.rejects)})"
+        "() => ({picks: Array.from(pageModules.groupSession.grmState.picks), "
+        "rejects: Array.from(pageModules.groupSession.grmState.rejects)})"
     )
     assert captured_id in zones["rejects"]
     assert later_id not in zones["rejects"]
@@ -1307,7 +1315,7 @@ def test_lightbox_over_group_review_suppresses_group_shortcuts(live_server, page
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
     expect(page.locator("#grmOverlay")).to_have_class(re.compile(r"\bopen\b"))
     burst_ids = photo_ids[:2]
     expect(page.locator("#grmOverlay .grm-card[data-photo-id]")).to_have_count(2)
@@ -1317,7 +1325,7 @@ def test_lightbox_over_group_review_suppresses_group_shortcuts(live_server, page
     # first photo, so a stray Space or Delete would silently move it or drop
     # it from the group.
     page.evaluate(
-        "pid => openPipelineLightbox(pid)",
+        "pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)",
         burst_ids[0],
     )
     expect(page.locator("#lightboxOverlay")).to_have_class(
@@ -1331,10 +1339,10 @@ def test_lightbox_over_group_review_suppresses_group_shortcuts(live_server, page
     # Group Review's pending zones and touched set must be untouched.
     zones = page.evaluate(
         "() => ({"
-        "picks: Array.from(grmState.picks),"
-        "rejects: Array.from(grmState.rejects),"
-        "removed: Array.from(grmState.removed),"
-        "touched: Array.from(grmState.touched || []),"
+        "picks: Array.from(pageModules.groupSession.grmState.picks),"
+        "rejects: Array.from(pageModules.groupSession.grmState.rejects),"
+        "removed: Array.from(pageModules.groupSession.grmState.removed),"
+        "touched: Array.from(pageModules.groupSession.grmState.touched || []),"
         "})"
     )
     assert zones == {"picks": [], "rejects": [], "removed": [], "touched": []}
@@ -1346,12 +1354,12 @@ def test_lightbox_browse_uses_state_preserving_navigation_helper(live_server, pa
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     photo_id = photo_ids[0]
     page.evaluate(
         """pid => {
-          grmMoveReject();
+          pageModules.groupChanges.grmMoveReject();
           // openInBrowse opens Browse in a new tab so this page keeps its
           // state; record where that tab is sent instead of opening one.
           window.__lightboxBrowseUrl = null;
@@ -1362,7 +1370,7 @@ def test_lightbox_browse_uses_state_preserving_navigation_helper(live_server, pa
             });
             return tab;
           };
-          openPipelineLightbox(pid);
+          pageModules.lightboxIntegration.openPipelineLightbox(pid);
         }""",
         photo_id,
     )
@@ -1378,7 +1386,7 @@ def test_lightbox_browse_uses_state_preserving_navigation_helper(live_server, pa
     )
     assert page.evaluate("window.__lightboxBrowseUrl") == f"/browse?photo_id={photo_id}"
     expect(page.locator("#grmOverlay")).to_have_class(re.compile(r"\bopen\b"))
-    assert page.evaluate("grmState.rejects.has(grmState.selected)") is True
+    assert page.evaluate("pageModules.groupSession.grmState.rejects.has(pageModules.groupSession.grmState.selected)") is True
 
 
 def test_similar_photos_overlay_suppresses_group_shortcuts(live_server, page):
@@ -1387,9 +1395,9 @@ def test_similar_photos_overlay_suppresses_group_shortcuts(live_server, page):
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
-    page.evaluate("findSimilar(grmState.selected)")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
+    page.evaluate("findSimilar(pageModules.groupSession.grmState.selected)")
     expect(page.locator("#similarOverlay")).to_have_class(re.compile(r"\bactive\b"))
 
     page.keyboard.press("p")
@@ -1399,10 +1407,10 @@ def test_similar_photos_overlay_suppresses_group_shortcuts(live_server, page):
     page.keyboard.press("Backspace")
     zones = page.evaluate(
         "() => ({"
-        "picks: Array.from(grmState.picks),"
-        "rejects: Array.from(grmState.rejects),"
-        "removed: Array.from(grmState.removed),"
-        "touched: Array.from(grmState.touched || []),"
+        "picks: Array.from(pageModules.groupSession.grmState.picks),"
+        "rejects: Array.from(pageModules.groupSession.grmState.rejects),"
+        "removed: Array.from(pageModules.groupSession.grmState.removed),"
+        "touched: Array.from(pageModules.groupSession.grmState.touched || []),"
         "})"
     )
     assert zones == {"picks": [], "rejects": [], "removed": [], "touched": []}
@@ -1430,7 +1438,7 @@ def test_similar_result_lightbox_preserves_scoped_read_only_mode(live_server, pa
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
     page.evaluate(
-        "pid => { reviewScopeMode = 'workspace'; findSimilar(pid); }", photo_ids[0]
+        "pid => { pipelineReviewState.reviewScopeMode = 'workspace'; findSimilar(pid); }", photo_ids[0]
     )
     page.locator(".similar-card").click()
 
@@ -1443,11 +1451,11 @@ def test_similar_result_lightbox_preserves_scoped_read_only_mode(live_server, pa
     expect(page.locator("#lightboxDeleteBtn")).to_be_disabled()
 
     page.evaluate(
-        "closeLightbox(); reviewScopeMode = 'cache'; openGroupReview(0, 0)"
+        "closeLightbox(); pipelineReviewState.reviewScopeMode = 'cache'; pageModules.groupSession.openGroupReview(0, 0)"
     )
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     page.evaluate(
-        "pid => { grmSetApplying(true); findSimilar(pid); }", photo_ids[0]
+        "pid => { pageModules.groupSession.grmSetApplying(true); findSimilar(pid); }", photo_ids[0]
     )
     page.locator(".similar-card").click()
 
@@ -1487,7 +1495,7 @@ def test_similar_result_lightbox_preserves_scoped_read_only_mode(live_server, pa
     )
     assert native_write_state == {"calls": [], "flagWritesPending": 0}
 
-    page.evaluate("grmSetApplying(false)")
+    page.evaluate("pageModules.groupSession.grmSetApplying(false)")
     assert page.evaluate("_lbReadOnly") is False
     expect(page.locator("#lightboxDeleteBtn")).to_be_enabled()
     expect(page.locator("#lightboxEditPhoto")).to_be_enabled()
@@ -1503,12 +1511,12 @@ def test_lightbox_flag_over_group_review_updates_pending_zones(live_server, page
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
     expect(page.locator("#grmOverlay")).to_have_class(re.compile(r"\bopen\b"))
     burst_ids = photo_ids[:2]
 
     page.evaluate(
-        "pid => openPipelineLightbox(pid)",
+        "pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)",
         burst_ids[0],
     )
     expect(page.locator("#lightboxOverlay")).to_have_class(
@@ -1526,9 +1534,9 @@ def test_lightbox_flag_over_group_review_updates_pending_zones(live_server, page
 
     zones = page.evaluate(
         "() => ({"
-        "picks: Array.from(grmState.picks),"
-        "rejects: Array.from(grmState.rejects),"
-        "touched: Array.from(grmState.touched || []),"
+        "picks: Array.from(pageModules.groupSession.grmState.picks),"
+        "rejects: Array.from(pageModules.groupSession.grmState.rejects),"
+        "touched: Array.from(pageModules.groupSession.grmState.touched || []),"
         "})"
     )
     assert zones["rejects"] == [burst_ids[0]]
@@ -1548,10 +1556,10 @@ def test_lightbox_provisional_group_flag_does_not_poison_confirmed_cache(
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     photo_id = photo_ids[0]
-    page.evaluate("pid => openPipelineLightbox(pid)", photo_id)
+    page.evaluate("pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)", photo_id)
     expect(page.locator("#lightboxOverlay")).to_have_class(re.compile(r"\bactive\b"))
 
     page.evaluate("pid => _lbApplyFlag(pid, 'rejected')", photo_id)
@@ -1560,8 +1568,8 @@ def test_lightbox_provisional_group_flag_does_not_poison_confirmed_cache(
     state = page.evaluate(
         "pid => ({"
         "confirmed: _lbConfirmedFlagFor(pid),"
-        "cached: pipelineResults.photos.find(p => p.id === pid).flag,"
-        "rejected: grmState.rejects.has(pid),"
+        "cached: pipelineReviewState.pipelineResults.photos.find(p => p.id === pid).flag,"
+        "rejected: pageModules.groupSession.grmState.rejects.has(pid),"
         "status: document.getElementById('lightboxFlagStatus').textContent,"
         "})",
         photo_id,
@@ -1576,16 +1584,16 @@ def test_lightbox_provisional_group_flag_does_not_poison_confirmed_cache(
 
     # A later group shortcut supersedes the lightbox choice. Reopening the
     # lightbox must show the current pending zone, not the earlier cached one.
-    page.evaluate("closeLightbox(); grmMovePick()")
-    page.evaluate("pid => openPipelineLightbox(pid)", photo_id)
+    page.evaluate("closeLightbox(); pageModules.groupChanges.grmMovePick()")
+    page.evaluate("pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)", photo_id)
     expect(page.locator("#lightboxFlagStatus")).to_have_text("Flagged")
-    page.evaluate("closeLightbox(); grmMoveCandidate()")
-    page.evaluate("pid => openPipelineLightbox(pid)", photo_id)
+    page.evaluate("closeLightbox(); pageModules.groupChanges.grmMoveCandidate()")
+    page.evaluate("pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)", photo_id)
     expect(page.locator("#lightboxFlagStatus")).to_have_text("No flag")
 
     # Discard the group without Apply. The main grid must still reflect the
     # confirmed database/cache value rather than the abandoned pending zone.
-    page.evaluate("closeLightbox(); closeGroupReview(); renderResults()")
+    page.evaluate("closeLightbox(); pageModules.groupSession.closeGroupReview(); pageModules.results.renderResults()")
     expect(
         page.locator(f'.photo-card[data-photo-id="{photo_id}"] .flag-rejected')
     ).to_have_count(0)
@@ -1607,15 +1615,15 @@ def test_older_persisted_flag_does_not_clear_newer_group_provisional_flag(
           Vireo.registerPageHooks({setFlagFor: function() {
             return new Promise(resolve => { window.__resolvePersistedFlag = resolve; });
           }});
-          openPipelineLightbox(pid);
+          pageModules.lightboxIntegration.openPipelineLightbox(pid);
           _lbApplyFlag(pid, 'flagged');
           closeLightbox();
         }""",
         photo_id,
     )
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
-    page.evaluate("grmMoveReject()")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
+    page.evaluate("pageModules.groupChanges.grmMoveReject()")
     assert page.evaluate(
         "pid => _lbProvisionalFlags[String(pid)]", photo_id
     ) == "rejected"
@@ -1634,7 +1642,7 @@ def test_older_persisted_flag_does_not_clear_newer_group_provisional_flag(
             "confirmed": "flagged",
             "provisional": "rejected",
         }
-        page.evaluate("pid => openPipelineLightbox(pid)", photo_id)
+        page.evaluate("pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)", photo_id)
         expect(page.locator("#lightboxFlagStatus")).to_have_text("Rejected")
     finally:
         page.evaluate(
@@ -1665,17 +1673,17 @@ def test_group_apply_waits_for_earlier_direct_flag_write(live_server, page):
             }
             return window.__originalSafeFetchForFlagOrdering.apply(this, arguments);
           };
-          window.__earlierFlagWrite = setPipelineReviewFlag(pid, 'flagged');
+          window.__earlierFlagWrite = pageModules.flags.setPipelineReviewFlag(pid, 'flagged');
         }""",
         photo_id,
     )
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     page.evaluate(
         """() => {
-          grmMoveReject();
+          pageModules.groupChanges.grmMoveReject();
           window.__groupApplySettled = false;
-          window.__groupApplyPromise = grmApply().then(
+          window.__groupApplyPromise = pageModules.groupChanges.grmApply().then(
             () => { window.__groupApplySettled = true; },
             error => {
               window.__groupApplyError = String(error);
@@ -1694,7 +1702,7 @@ def test_group_apply_waits_for_earlier_direct_flag_write(live_server, page):
         assert page.evaluate("window.__groupApplyError || null") is None
         assert _flags(db, photo_ids) == ["rejected", "none", "none", "none"]
         assert page.evaluate(
-            "pid => !pipelineReviewDirectFlagWritesByPhoto[String(pid)]", photo_id
+            "pid => !pageModules.flags.pipelineReviewDirectFlagWritesByPhoto[String(pid)]", photo_id
         ) is True
     finally:
         page.evaluate(
@@ -1727,41 +1735,41 @@ def test_waiting_group_apply_aborts_after_another_group_opens(live_server, page)
             if (url === '/api/pipeline/group/apply') window.__groupApplyCalls += 1;
             return window.__originalSafeFetchForSessionGuard.apply(this, arguments);
           };
-          window.__sessionGuardFlagWrite = setPipelineReviewFlag(pid, 'flagged');
+          window.__sessionGuardFlagWrite = pageModules.flags.setPipelineReviewFlag(pid, 'flagged');
         }""",
         photo_id,
     )
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
-    original_session = page.evaluate("grmState.sessionId")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
+    original_session = page.evaluate("pageModules.groupSession.grmState.sessionId")
     page.evaluate(
         """() => {
-          grmMoveReject();
+          pageModules.groupChanges.grmMoveReject();
           window.__staleApplySettled = false;
-          window.__staleApplyPromise = grmApply().then(
+          window.__staleApplyPromise = pageModules.groupChanges.grmApply().then(
             () => { window.__staleApplySettled = true; },
             error => {
               window.__staleApplyError = String(error);
               window.__staleApplySettled = true;
             }
           );
-          closeGroupReview();
-          openGroupReview(0, 1);
+          pageModules.groupSession.closeGroupReview();
+          pageModules.groupSession.openGroupReview(0, 1);
         }"""
     )
     page.wait_for_function(
-        "session => grmState.sessionId !== session && grmState.seeded === true",
+        "session => pageModules.groupSession.grmState.sessionId !== session && pageModules.groupSession.grmState.seeded === true",
         arg=original_session,
     )
-    new_group_ids = page.evaluate("grmState.items.map(photo => photo.id)")
+    new_group_ids = page.evaluate("pageModules.groupSession.grmState.items.map(photo => photo.id)")
 
     try:
         page.evaluate("window.__releaseSessionGuardFlag()")
         page.wait_for_function("window.__staleApplySettled === true")
         assert page.evaluate("window.__staleApplyError || null") is None
         assert page.evaluate("window.__groupApplyCalls") == 0
-        assert page.evaluate("grmState.items.map(photo => photo.id)") == new_group_ids
-        assert page.evaluate("grmState.applying") is False
+        assert page.evaluate("pageModules.groupSession.grmState.items.map(photo => photo.id)") == new_group_ids
+        assert page.evaluate("pageModules.groupSession.grmState.applying") is False
         assert _flags(db, photo_ids) == ["flagged", "none", "none", "none"]
     finally:
         page.evaluate(
@@ -1778,9 +1786,9 @@ def test_group_apply_freezes_controls_and_aborts_after_later_session_change(
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
-    original_session = page.evaluate("grmState.sessionId")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
+    original_session = page.evaluate("pageModules.groupSession.grmState.sessionId")
     page.evaluate(
         """() => {
           window.__originalSafeFetchForApplyLifecycle = window.safeFetch;
@@ -1800,10 +1808,10 @@ def test_group_apply_freezes_controls_and_aborts_after_later_session_change(
             }
             return window.__originalSafeFetchForApplyLifecycle.apply(this, arguments);
           };
-          grmMoveReject();
-          openPipelineLightbox(grmState.selected);
+          pageModules.groupChanges.grmMoveReject();
+          pageModules.lightboxIntegration.openPipelineLightbox(pageModules.groupSession.grmState.selected);
           window.__lifecycleApplySettled = false;
-          window.__lifecycleApplyPromise = grmApply().then(
+          window.__lifecycleApplyPromise = pageModules.groupChanges.grmApply().then(
             () => { window.__lifecycleApplySettled = true; },
             error => {
               window.__lifecycleApplyError = String(error);
@@ -1816,14 +1824,14 @@ def test_group_apply_freezes_controls_and_aborts_after_later_session_change(
 
     frozen_state = page.evaluate(
         """() => {
-          const selected = grmState.selected;
-          const rejectedBefore = grmState.rejects.has(selected);
+          const selected = pageModules.groupSession.grmState.selected;
+          const rejectedBefore = pageModules.groupSession.grmState.rejects.has(selected);
           return {
-            applying: grmState.applying,
+            applying: pageModules.groupSession.grmState.applying,
             inert: document.getElementById('grmOverlay').inert,
-            closeResult: closeGroupReview(),
-            moveResult: grmMovePick(),
-            stillRejected: rejectedBefore && grmState.rejects.has(selected),
+            closeResult: pageModules.groupSession.closeGroupReview(),
+            moveResult: pageModules.groupChanges.grmMovePick(),
+            stillRejected: rejectedBefore && pageModules.groupSession.grmState.rejects.has(selected),
             stillOpen: document.getElementById('grmOverlay').classList.contains('open'),
           };
         }"""
@@ -1839,7 +1847,7 @@ def test_group_apply_freezes_controls_and_aborts_after_later_session_change(
 
     selected_id = page.evaluate(
         """() => {
-          const selected = grmState.selected;
+          const selected = pageModules.groupSession.grmState.selected;
           _lbApplyFlag(selected, 'flagged');
           return selected;
         }"""
@@ -1847,9 +1855,9 @@ def test_group_apply_freezes_controls_and_aborts_after_later_session_change(
     page.wait_for_function("_lbFlagPendingWrites === 0")
     late_lightbox_state = page.evaluate(
         """pid => ({
-          picked: grmState.picks.has(pid),
-          rejected: grmState.rejects.has(pid),
-          directWrite: !!pipelineReviewDirectFlagWritesByPhoto[String(pid)],
+          picked: pageModules.groupSession.grmState.picks.has(pid),
+          rejected: pageModules.groupSession.grmState.rejects.has(pid),
+          directWrite: !!pageModules.flags.pipelineReviewDirectFlagWritesByPhoto[String(pid)],
         })""",
         selected_id,
     )
@@ -1864,7 +1872,7 @@ def test_group_apply_freezes_controls_and_aborts_after_later_session_change(
         """pid => {
           closeLightbox();
           return {
-            result: openPipelineLightbox(pid),
+            result: pageModules.lightboxIntegration.openPipelineLightbox(pid),
             lightboxOpen: document.getElementById('lightboxOverlay')
               .classList.contains('active'),
           };
@@ -1873,18 +1881,18 @@ def test_group_apply_freezes_controls_and_aborts_after_later_session_change(
     )
     assert reopen_state == {"result": False, "lightboxOpen": False}
 
-    page.evaluate("openGroupReview(0, 1)")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 1)")
     page.wait_for_function(
-        "session => grmState.sessionId !== session && grmState.seeded === true",
+        "session => pageModules.groupSession.grmState.sessionId !== session && pageModules.groupSession.grmState.seeded === true",
         arg=original_session,
     )
     replacement_state = page.evaluate(
         """() => ({
-          sessionId: grmState.sessionId,
-          itemIds: grmState.items.map(photo => photo.id),
-          picks: Array.from(grmState.picks),
-          rejects: Array.from(grmState.rejects),
-          applying: grmState.applying,
+          sessionId: pageModules.groupSession.grmState.sessionId,
+          itemIds: pageModules.groupSession.grmState.items.map(photo => photo.id),
+          picks: Array.from(pageModules.groupSession.grmState.picks),
+          rejects: Array.from(pageModules.groupSession.grmState.rejects),
+          applying: pageModules.groupSession.grmState.applying,
           inert: document.getElementById('grmOverlay').inert,
         })"""
     )
@@ -1896,11 +1904,11 @@ def test_group_apply_freezes_controls_and_aborts_after_later_session_change(
         assert page.evaluate("window.__lifecycleSaveCacheCalls") == 0
         assert page.evaluate(
             """() => ({
-              sessionId: grmState.sessionId,
-              itemIds: grmState.items.map(photo => photo.id),
-              picks: Array.from(grmState.picks),
-              rejects: Array.from(grmState.rejects),
-              applying: grmState.applying,
+              sessionId: pageModules.groupSession.grmState.sessionId,
+              itemIds: pageModules.groupSession.grmState.items.map(photo => photo.id),
+              picks: Array.from(pageModules.groupSession.grmState.picks),
+              rejects: Array.from(pageModules.groupSession.grmState.rejects),
+              applying: pageModules.groupSession.grmState.applying,
               inert: document.getElementById('grmOverlay').inert,
             })"""
         ) == replacement_state
@@ -1919,15 +1927,15 @@ def test_read_only_scope_lightbox_flag_does_not_mutate_cache(live_server, page):
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
     photo_id = photo_ids[0]
-    page.evaluate("reviewScopeMode = 'workspace'")
-    page.evaluate("pid => openPipelineLightbox(pid)", photo_id)
+    page.evaluate("pipelineReviewState.reviewScopeMode = 'workspace'")
+    page.evaluate("pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)", photo_id)
     page.evaluate("pid => _lbApplyFlag(pid, 'rejected')", photo_id)
     page.wait_for_function("_lbFlagPendingWrites === 0")
 
     state = page.evaluate(
         "pid => ({"
         "confirmed: _lbConfirmedFlagFor(pid),"
-        "cached: pipelineResults.photos.find(p => p.id === pid).flag,"
+        "cached: pipelineReviewState.pipelineResults.photos.find(p => p.id === pid).flag,"
         "status: document.getElementById('lightboxFlagStatus').textContent,"
         "})",
         photo_id,
@@ -1945,7 +1953,7 @@ def test_read_only_scope_rating_does_not_mutate_cache_or_database(live_server, p
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
     photo_id = photo_ids[0]
     before_cache = page.evaluate(
-        "pid => pipelineResults.photos.find(photo => photo.id === pid).rating",
+        "pid => pipelineReviewState.pipelineResults.photos.find(photo => photo.id === pid).rating",
         photo_id,
     )
     before_db = db.conn.execute(
@@ -1955,13 +1963,13 @@ def test_read_only_scope_rating_does_not_mutate_cache_or_database(live_server, p
         value for value in range(6) if value not in {before_cache, before_db}
     )
     result = page.evaluate(
-        "args => { reviewScopeMode = 'workspace'; "
-        "return setRatingFor(args.photoId, args.rating); }",
+        "args => { pipelineReviewState.reviewScopeMode = 'workspace'; "
+        "return pageModules.photoActions.setRatingFor(args.photoId, args.rating); }",
         {"photoId": photo_id, "rating": attempted_rating},
     )
     assert result is False
     assert page.evaluate(
-        "pid => pipelineResults.photos.find(photo => photo.id === pid).rating",
+        "pid => pipelineReviewState.pipelineResults.photos.find(photo => photo.id === pid).rating",
         photo_id,
     ) == before_cache
     rating = db.conn.execute(
@@ -1987,16 +1995,16 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
     # Stage both dialogs in Latest, then switch scope before confirming. The
     # confirmation-time guards must prevent either POST even though the forms
     # already contain valid targets.
-    page.evaluate("pid => addToCollection([pid])", photo_id)
+    page.evaluate("pid => pageModules.organization.addToCollection([pid])", photo_id)
     expect(page.locator("#pipelineCollectionModal")).to_have_class(
         re.compile(r"\bopen\b")
     )
-    page.evaluate("cid => pickPipelineCollection(cid)", collection_id)
-    page.evaluate("pid => batchAddKeyword([pid])", photo_id)
+    page.evaluate("cid => pageModules.organization.pickPipelineCollection(cid)", collection_id)
+    page.evaluate("pid => pageModules.organization.batchAddKeyword([pid])", photo_id)
     page.locator("#pipelineKeywordInput").fill("must-not-write")
     results = page.evaluate(
-        "async () => { reviewScopeMode = 'workspace'; return Promise.all(["
-        "confirmPipelineCollection(), confirmPipelineKeyword()]); }"
+        "async () => { pipelineReviewState.reviewScopeMode = 'workspace'; return Promise.all(["
+        "pageModules.organization.confirmPipelineCollection(), pageModules.organization.confirmPipelineKeyword()]); }"
     )
     assert results == [False, False]
     assert db.collections.get_photos(collection_id, per_page=100) == []
@@ -2006,7 +2014,7 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
 
     # The action entry points are guarded as well, so native menu calls and
     # other direct invocations cannot open writable dialogs in a scoped view.
-    page.evaluate("hidePipelineKeywordModal(true); hidePipelineCollectionModal(true)")
+    page.evaluate("pageModules.organization.hidePipelineKeywordModal(true); pageModules.organization.hidePipelineCollectionModal(true)")
     page.locator(f'.photo-card[data-photo-id="{photo_id}"]').click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     for label in (
@@ -2027,11 +2035,11 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
     blocked = page.evaluate(
         """async pid => {
           window._vireoNativeMenuPhotoIdsOverride = [pid];
-          const collection = await addToCollection([pid]);
+          const collection = await pageModules.organization.addToCollection([pid]);
           const collectionOverride = window._vireoNativeMenuPhotoIdsOverride;
           window._vireoNativeMenuPhotoIdsOverride = [pid];
-          const keyword = batchAddKeyword([pid]);
-          const editor = openPipelinePhotoEditor(pid);
+          const keyword = pageModules.organization.batchAddKeyword([pid]);
+          const editor = pageModules.photoActions.openPipelinePhotoEditor(pid);
           return {
             collection: collection,
             keyword: keyword,
@@ -2092,7 +2100,7 @@ def test_read_only_scope_disables_lightbox_and_native_mutations(live_server, pag
         "SELECT wildlife_excluded FROM photos WHERE id = ?", (photo_id,)
     ).fetchone()["wildlife_excluded"]
     page.evaluate(
-        "pid => { reviewScopeMode = 'workspace'; openPipelineLightbox(pid); }",
+        "pid => { pipelineReviewState.reviewScopeMode = 'workspace'; pageModules.lightboxIntegration.openPipelineLightbox(pid); }",
         photo_id,
     )
     expect(page.locator("#lightboxOverlay")).to_have_class(
@@ -2165,36 +2173,36 @@ def test_lightbox_deletion_updates_process_and_open_group_state(live_server, pag
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
-    deleted_id = page.evaluate("grmState.selected")
-    page.evaluate("grmMoveReject()")
-    assert page.evaluate("grmHasPendingUserEdits()") is True
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
+    deleted_id = page.evaluate("pageModules.groupSession.grmState.selected")
+    page.evaluate("pageModules.groupChanges.grmMoveReject()")
+    assert page.evaluate("pageModules.lightboxIntegration.grmHasPendingUserEdits()") is True
 
     state = page.evaluate(
         """photoId => {
           document.dispatchEvent(new CustomEvent('lightbox:photodeleted', {
             detail: {photoId: photoId, result: {deleted: 1}},
           }));
-          const encounterIds = pipelineResults.encounters.flatMap(
+          const encounterIds = pipelineReviewState.pipelineResults.encounters.flatMap(
             encounter => encounter.photo_ids || []
           );
-          const burstIds = pipelineResults.encounters.flatMap(
+          const burstIds = pipelineReviewState.pipelineResults.encounters.flatMap(
             encounter => (encounter.bursts || []).flatMap(
               burst => burst.photo_ids || burst || []
             )
           );
           return {
-            photoIds: pipelineResults.photos.map(photo => photo.id),
+            photoIds: pipelineReviewState.pipelineResults.photos.map(photo => photo.id),
             encounterIds: encounterIds,
             burstIds: burstIds,
-            groupIds: grmState.items.map(photo => photo.id),
-            rejectedIds: Array.from(grmState.rejects),
-            selectedIds: Array.from(grmState.selectedIds),
-            selected: grmState.selected,
-            rejectDiff: grmComputeDiff().rejectNew,
+            groupIds: pageModules.groupSession.grmState.items.map(photo => photo.id),
+            rejectedIds: Array.from(pageModules.groupSession.grmState.rejects),
+            selectedIds: Array.from(pageModules.groupSession.grmState.selectedIds),
+            selected: pageModules.groupSession.grmState.selected,
+            rejectDiff: pageModules.groupChanges.grmComputeDiff().rejectNew,
             loupeSrc: document.getElementById('grmLoupePhoto').getAttribute('src'),
-            expectedLoupeSrc: grmState.selected ? grmPhotoUrl(grmState.selected) : null,
+            expectedLoupeSrc: pageModules.groupSession.grmState.selected ? pageModules.groupResolution.grmPhotoUrl(pageModules.groupSession.grmState.selected) : null,
           };
         }""",
         deleted_id,
@@ -2224,14 +2232,14 @@ def test_lightbox_deletion_skips_staged_removed_selection_fallback(
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
-    deleted_id = page.evaluate("grmState.selected")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
+    deleted_id = page.evaluate("pageModules.groupSession.grmState.selected")
     page.evaluate(
         """deletedId => {
-          const survivor = grmState.items.find(photo => photo.id !== deletedId);
-          grmState.removed.add(survivor.id);
-          grmSyncZoneCards();
+          const survivor = pageModules.groupSession.grmState.items.find(photo => photo.id !== deletedId);
+          pageModules.groupSession.grmState.removed.add(survivor.id);
+          pageModules.groupSession.grmSyncZoneCards();
         }""",
         deleted_id,
     )
@@ -2242,8 +2250,8 @@ def test_lightbox_deletion_skips_staged_removed_selection_fallback(
             detail: {photoId: photoId, result: {deleted: 1}},
           }));
           return {
-            selected: grmState.selected,
-            selectedIds: Array.from(grmState.selectedIds),
+            selected: pageModules.groupSession.grmState.selected,
+            selectedIds: Array.from(pageModules.groupSession.grmState.selectedIds),
             loupeSrc: document.getElementById('grmLoupePhoto').getAttribute('src'),
             loupeInfo: document.getElementById('grmLoupeInfo').textContent,
           };
@@ -2270,7 +2278,7 @@ def test_lightbox_deletion_remaps_open_group_after_pruning_earlier_units(
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
     page.evaluate(
         """ids => {
-          pipelineResults.encounters = [{
+          pipelineReviewState.pipelineResults.encounters = [{
             photo_ids: [ids[0]],
             photo_count: 1,
             burst_count: 1,
@@ -2301,12 +2309,12 @@ def test_lightbox_deletion_remaps_open_group_after_pruning_earlier_units(
               species_override: null,
             }],
           }];
-          renderResults();
-          openGroupReview(1, 1);
+          pageModules.results.renderResults();
+          pageModules.groupSession.openGroupReview(1, 1);
         }""",
         photo_ids,
     )
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     group_ids = photo_ids[2:4]
 
     first_shift = page.evaluate(
@@ -2314,12 +2322,12 @@ def test_lightbox_deletion_remaps_open_group_after_pruning_earlier_units(
           document.dispatchEvent(new CustomEvent('lightbox:photodeleted', {
             detail: {photoId: photoId, result: {deleted: 1}},
           }));
-          const burst = pipelineResults.encounters[grmState.encIdx]
-            .bursts[grmState.burstIdx];
+          const burst = pipelineReviewState.pipelineResults.encounters[pageModules.groupSession.grmState.encIdx]
+            .bursts[pageModules.groupSession.grmState.burstIdx];
           return {
-            encIdx: grmState.encIdx,
-            burstIdx: grmState.burstIdx,
-            groupIds: grmState.items.map(photo => photo.id),
+            encIdx: pageModules.groupSession.grmState.encIdx,
+            burstIdx: pageModules.groupSession.grmState.burstIdx,
+            groupIds: pageModules.groupSession.grmState.items.map(photo => photo.id),
             burstIds: (burst.photo_ids || burst).slice(),
           };
         }""",
@@ -2337,12 +2345,12 @@ def test_lightbox_deletion_remaps_open_group_after_pruning_earlier_units(
           document.dispatchEvent(new CustomEvent('lightbox:photodeleted', {
             detail: {photoId: photoId, result: {deleted: 1}},
           }));
-          const burst = pipelineResults.encounters[grmState.encIdx]
-            .bursts[grmState.burstIdx];
+          const burst = pipelineReviewState.pipelineResults.encounters[pageModules.groupSession.grmState.encIdx]
+            .bursts[pageModules.groupSession.grmState.burstIdx];
           return {
-            encIdx: grmState.encIdx,
-            burstIdx: grmState.burstIdx,
-            groupIds: grmState.items.map(photo => photo.id),
+            encIdx: pageModules.groupSession.grmState.encIdx,
+            burstIdx: pageModules.groupSession.grmState.burstIdx,
+            groupIds: pageModules.groupSession.grmState.items.map(photo => photo.id),
             burstIds: (burst.photo_ids || burst).slice(),
             open: document.getElementById('grmOverlay').classList.contains('open'),
           };
@@ -2366,33 +2374,33 @@ def test_lightbox_deletion_prunes_empty_encounter_from_summary(live_server, page
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
     state = page.evaluate(
         """photoId => {
-          const photo = pipelineResults.photos.find(item => item.id === photoId);
-          pipelineResults.photos = [photo];
-          pipelineResults.encounters = [{
+          const photo = pipelineReviewState.pipelineResults.photos.find(item => item.id === photoId);
+          pipelineReviewState.pipelineResults.photos = [photo];
+          pipelineReviewState.pipelineResults.encounters = [{
             photo_ids: [photoId],
             photo_count: 1,
             burst_count: 1,
             bursts: [{photo_ids: [photoId]}],
           }];
-          pipelineResults.summary = {total_photos: 1, encounter_count: 1, burst_count: 1};
-          pipelineReviewContextPhotoIds = [photoId];
+          pipelineReviewState.pipelineResults.summary = {total_photos: 1, encounter_count: 1, burst_count: 1};
+          pipelineReviewState.pipelineReviewContextPhotoIds = [photoId];
           window._vireoNativeMenuPhotoIdsOverride = [photoId];
-          inspectPhotoId = photoId;
+          pipelineReviewState.inspectPhotoId = photoId;
           document.getElementById('inspectOverlay').classList.add('open');
           document.dispatchEvent(new CustomEvent('lightbox:photodeleted', {
             detail: {photoId: photoId, result: {deleted: 1}},
           }));
           return {
-            photos: pipelineResults.photos.length,
-            encounters: pipelineResults.encounters.length,
-            totalPhotos: pipelineResults.summary.total_photos,
-            encounterCount: pipelineResults.summary.encounter_count,
-            burstCount: pipelineResults.summary.burst_count,
-            contextIds: pipelineReviewContextPhotoIds.slice(),
+            photos: pipelineReviewState.pipelineResults.photos.length,
+            encounters: pipelineReviewState.pipelineResults.encounters.length,
+            totalPhotos: pipelineReviewState.pipelineResults.summary.total_photos,
+            encounterCount: pipelineReviewState.pipelineResults.summary.encounter_count,
+            burstCount: pipelineReviewState.pipelineResults.summary.burst_count,
+            contextIds: pipelineReviewState.pipelineReviewContextPhotoIds.slice(),
             nativeOverride: window._vireoNativeMenuPhotoIdsOverride,
-            inspectPhotoId: inspectPhotoId,
+            inspectPhotoId: pipelineReviewState.inspectPhotoId,
             inspectOpen: document.getElementById('inspectOverlay').classList.contains('open'),
-            activeSelection: getActiveSelection(),
+            activeSelection: pageModules.photoActions.getActiveSelection(),
           };
         }""",
         photo_ids[0],
@@ -2417,9 +2425,9 @@ def test_tauri_disables_navigation_when_group_review_is_dirty(live_server, page)
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
-    page.evaluate("window.__TAURI_INTERNALS__ = {}; grmMoveReject()")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
+    page.evaluate("window.__TAURI_INTERNALS__ = {}; pageModules.groupChanges.grmMoveReject()")
 
     card = page.locator("#grmOverlay .grm-card[data-photo-id]").first
     card.click(button="right")
@@ -2431,7 +2439,7 @@ def test_tauri_disables_navigation_when_group_review_is_dirty(live_server, page)
             "title", "Apply or close Group Review before leaving this page"
         )
 
-    page.evaluate("pid => openPipelineLightbox(pid)", photo_ids[0])
+    page.evaluate("pid => pageModules.lightboxIntegration.openPipelineLightbox(pid)", photo_ids[0])
     page.locator("#lightboxImg").dispatch_event(
         "contextmenu", {"button": 2, "clientX": 400, "clientY": 300}
     )
@@ -2465,13 +2473,13 @@ def test_tauri_edit_photo_allows_untouched_suggested_species(live_server, page):
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
     page.evaluate(
-        "pipelineResults.encounters[0].species = ['American Robin']; "
-        "openGroupReview(0, 0)"
+        "pipelineReviewState.pipelineResults.encounters[0].species = ['American Robin']; "
+        "pageModules.groupSession.openGroupReview(0, 0)"
     )
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     assert page.locator("#grmSpecies").input_value() == "American Robin"
-    assert page.evaluate("grmState.speciesFieldTouched") is False
-    assert page.evaluate("grmHasPendingUserEdits()") is False
+    assert page.evaluate("pageModules.groupSession.grmState.speciesFieldTouched") is False
+    assert page.evaluate("pageModules.lightboxIntegration.grmHasPendingUserEdits()") is False
 
     page.evaluate("window.__TAURI_INTERNALS__ = {}")
     card = page.locator("#grmOverlay .grm-card[data-photo-id]").first
@@ -2490,9 +2498,9 @@ def test_popup_blocked_browse_preserves_dirty_group_review(live_server, page):
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
-    page.evaluate("grmMoveReject()")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
+    page.evaluate("pageModules.groupChanges.grmMoveReject()")
     original_url = page.url
 
     result = page.evaluate(
@@ -2503,7 +2511,7 @@ def test_popup_blocked_browse_preserves_dirty_group_review(live_server, page):
 
     assert result is False
     assert page.url == original_url
-    assert page.evaluate("grmHasPendingUserEdits()") is True
+    assert page.evaluate("pageModules.lightboxIntegration.grmHasPendingUserEdits()") is True
     expect(page.locator("#grmOverlay")).to_have_class(re.compile(r"\bopen\b"))
 
 
@@ -2513,29 +2521,29 @@ def test_tauri_browse_rechecks_dirty_state_after_menu_opens(live_server, page):
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     original_url = page.url
     state = page.evaluate(
         """() => {
           window.__TAURI_INTERNALS__ = {};
-          const photoId = grmState.selected;
-          const browseItem = buildPipelinePhotoContextMenu(
+          const photoId = pageModules.groupSession.grmState.selected;
+          const browseItem = pageModules.contextMenu.buildPipelinePhotoContextMenu(
             [photoId], photoId, true
           ).find(item => item.label === 'Open in Browse');
-          const editItem = buildPipelinePhotoContextMenu(
+          const editItem = pageModules.contextMenu.buildPipelinePhotoContextMenu(
             [photoId], photoId, true
           ).find(item => item.label === 'Edit Photo');
           const initiallyDisabled = {
             browse: !!browseItem.disabled,
             edit: !!editItem.disabled,
           };
-          grmMoveReject();
+          pageModules.groupChanges.grmMoveReject();
           browseItem.onClick();
           editItem.onClick();
           return {
             initiallyDisabled: initiallyDisabled,
-            dirty: grmHasPendingUserEdits(),
+            dirty: pageModules.lightboxIntegration.grmHasPendingUserEdits(),
           };
         }"""
     )
@@ -2555,10 +2563,10 @@ def test_tauri_treats_unseeded_group_touches_as_dirty(live_server, page):
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
     # Model the loading/error window before the live DB snapshot has seeded.
     page.evaluate(
-        "window.__TAURI_INTERNALS__ = {}; openGroupReview(0, 0); "
-        "grmState.seeded = false; grmMoveReject()"
+        "window.__TAURI_INTERNALS__ = {}; pageModules.groupSession.openGroupReview(0, 0); "
+        "pageModules.groupSession.grmState.seeded = false; pageModules.groupChanges.grmMoveReject()"
     )
-    assert page.evaluate("grmState.touched.size") == 1
+    assert page.evaluate("pageModules.groupSession.grmState.touched.size") == 1
 
     card = page.locator("#grmOverlay .grm-card[data-photo-id]").first
     card.click(button="right")
@@ -2597,8 +2605,8 @@ def test_apply_time_lightbox_read_only_refreshes_over_full_apply_lifecycle(
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     page.evaluate(
         """() => {
           window.__originalSafeFetchForReadOnlyLifecycle = window.safeFetch;
@@ -2615,9 +2623,9 @@ def test_apply_time_lightbox_read_only_refreshes_over_full_apply_lifecycle(
             return window.__originalSafeFetchForReadOnlyLifecycle
               .apply(this, arguments);
           };
-          grmMoveReject();
+          pageModules.groupChanges.grmMoveReject();
           window.__readOnlyLifecycleSettled = false;
-          window.__readOnlyLifecycleApplyPromise = grmApply().then(
+          window.__readOnlyLifecycleApplyPromise = pageModules.groupChanges.grmApply().then(
             () => { window.__readOnlyLifecycleSettled = true; },
             error => {
               window.__readOnlyLifecycleApplyError = String(error);
@@ -2629,7 +2637,7 @@ def test_apply_time_lightbox_read_only_refreshes_over_full_apply_lifecycle(
     page.wait_for_function(
         "typeof window.__releaseReadOnlyLifecycleApply === 'function'"
     )
-    assert page.evaluate("grmState.applying") is True
+    assert page.evaluate("pageModules.groupSession.grmState.applying") is True
 
     page.evaluate("pid => findSimilar(pid)", photo_ids[0])
     page.locator(".similar-card").click()
@@ -2680,8 +2688,8 @@ def test_native_rating_and_wildlife_writes_rejected_through_held_apply(
 
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card[data-photo-id]")).to_have_count(4)
-    page.evaluate("openGroupReview(0, 0)")
-    page.wait_for_function("grmState && grmState.seeded === true")
+    page.evaluate("pageModules.groupSession.openGroupReview(0, 0)")
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded === true")
     # Hold the flags-only endpoint even if catalog predictions make species
     # confirmation a smart default for this burst.
     page.locator("#grmConfirmSpeciesChk").uncheck()
@@ -2708,9 +2716,9 @@ def test_native_rating_and_wildlife_writes_rejected_through_held_apply(
             return window.__originalSafeFetchForApplyRating
               .apply(this, arguments);
           };
-          grmMoveReject();
+          pageModules.groupChanges.grmMoveReject();
           window.__applyRatingSettled = false;
-          window.__applyRatingPromise = grmApply().then(
+          window.__applyRatingPromise = pageModules.groupChanges.grmApply().then(
             () => { window.__applyRatingSettled = true; },
             error => {
               window.__applyRatingError = String(error);
@@ -2722,12 +2730,12 @@ def test_native_rating_and_wildlife_writes_rejected_through_held_apply(
     page.wait_for_function(
         "typeof window.__releaseApplyRatingLock === 'function'"
     )
-    assert page.evaluate("grmState.applying") is True
+    assert page.evaluate("pageModules.groupSession.grmState.applying") is True
 
     blocked = page.evaluate(
         """async args => ({
-          rating: await setRatingFor(args.photoId, args.rating),
-          wildlife: await setWildlifeExcludedFor(args.photoId, true),
+          rating: await pageModules.photoActions.setRatingFor(args.photoId, args.rating),
+          wildlife: await pageModules.photoActions.setWildlifeExcludedFor(args.photoId, true),
         })""",
         {"photoId": photo_id, "rating": attempted_rating},
     )
@@ -2740,7 +2748,7 @@ def test_native_rating_and_wildlife_writes_rejected_through_held_apply(
         "SELECT wildlife_excluded FROM photos WHERE id = ?", (photo_id,)
     ).fetchone()["wildlife_excluded"] == before_wildlife
     cached = page.evaluate(
-        "pid => pipelineResults.photos.find(photo => photo.id === pid)",
+        "pid => pipelineReviewState.pipelineResults.photos.find(photo => photo.id === pid)",
         photo_id,
     )
     assert cached["rating"] == before_rating
@@ -2752,7 +2760,7 @@ def test_native_rating_and_wildlife_writes_rejected_through_held_apply(
         assert page.evaluate("window.__applyRatingError || null") is None
         after = page.evaluate(
             """async args => ({
-              rating: await setRatingFor(args.photoId, args.rating),
+              rating: await pageModules.photoActions.setRatingFor(args.photoId, args.rating),
             })""",
             {"photoId": photo_id, "rating": attempted_rating},
         )
@@ -2808,9 +2816,9 @@ def test_grouping_and_photo_edit_undo_in_order_in_browser(live_server, page):
     _write_grouped_pipeline_cache(live_server, ids)
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.get_by_test_id('reject-burst')).to_have_count(2)
-    page.evaluate('detachBurst(0, 0)')
+    page.evaluate('pageModules.groupSession.detachBurst(0, 0)')
     expect(page.get_by_test_id('reject-encounter')).to_have_count(2)
-    page.evaluate('(id) => setPipelineReviewFlag(id, "flagged")', ids[0])
+    page.evaluate('(id) => pageModules.flags.setPipelineReviewFlag(id, "flagged")', ids[0])
     expect(page.locator('#undoMsg')).to_have_text('Set flag to flagged')
     page.locator('#historyUndoBtn').click()
     expect(page.locator('#undoMsg')).to_have_text('Burst detached from encounter')
@@ -2940,7 +2948,7 @@ def test_undo_refreshes_open_lightbox_flag(live_server, page):
     _write_grouped_pipeline_cache(live_server, ids)
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.get_by_test_id('reject-burst')).to_have_count(2)
-    page.evaluate('(id) => setPipelineReviewFlag(id, "flagged")', ids[0])
+    page.evaluate('(id) => pageModules.flags.setPipelineReviewFlag(id, "flagged")', ids[0])
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
     page.evaluate('(id) => openLightbox(id, "hawk1.jpg", [{id: id, flag: "flagged"}])', ids[0])
     expect(page.locator('#lightboxFlagBtn')).to_have_attribute('aria-pressed', 'true')
@@ -2954,12 +2962,12 @@ def test_group_review_removal_is_undoable_without_a_flag_change(live_server, pag
     _write_grouped_pipeline_cache(live_server, ids)
     page.goto(live_server['url'] + '/pipeline/review')
     expect(page.locator('.photo-card[data-photo-id]')).to_have_count(4)
-    page.evaluate('openGroupReview(0, 0)')
-    page.wait_for_function('grmState.seeded === true')
-    page.evaluate('(pid) => grmRemoveFromGroup([pid])', ids[1])
+    page.evaluate('pageModules.groupSession.openGroupReview(0, 0)')
+    page.wait_for_function('pageModules.groupSession.grmState.seeded === true')
+    page.evaluate('(pid) => pageModules.groupChanges.grmRemoveFromGroup([pid])', ids[1])
     page.locator('#grmConfirmSpeciesChk').uncheck()
     page.locator('#grmApplyFlagsChk').check()
-    page.evaluate('grmApply()')
+    page.evaluate('pageModules.groupChanges.grmApply()')
     expect(page.locator('#grmOverlay')).not_to_have_class(re.compile(r'\bopen\b'))
     expect(page.get_by_test_id('reject-burst')).to_have_count(3)
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
