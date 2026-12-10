@@ -185,10 +185,8 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
                 + 0.08 * noise
                 + 0.06 * (p.get("quality_score") or 0.0)
             )
-        elif p.get("scored_region_is_background"):
-            score = 0.0
         else:
-            score = p.get("quality_score") if p.get("quality_score") is not None else 0.0
+            score = p.get("quality_score") if _measures_subject(p) else 0.0
 
         rating = p.get("rating") or 0
         if rating >= 4:
