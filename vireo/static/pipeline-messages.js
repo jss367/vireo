@@ -9,8 +9,8 @@
 // notes existed have no ``notes`` key; every entry is then an error, which is
 // what those runs meant.
 //
-// Classic script: declares one page global, loaded before pipeline.html's
-// inline script.
+// Classic script: declares one page global, loaded before the Process page's
+// module entry, whose shared.js reads it.
 /* exported splitPipelineMessages */
 
 // splitPipelineMessages(errors, notes) -> {errors: {stage: msg},

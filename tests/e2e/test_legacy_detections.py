@@ -4,6 +4,8 @@ import pytest
 from playwright.sync_api import expect
 from services import detection_store
 
+from e2e.module_pages import import_page_modules
+
 
 def _legacy_library(live_server):
     db = live_server["db"]
@@ -126,6 +128,9 @@ def test_legacy_retry_waits_for_fresh_folder_state(live_server, page, refresh):
         body='event: complete\ndata: {"status":"completed"}\n\n',
     ))
     page.goto(f'{live_server["url"]}/pipeline')
+    # The page's own module instance, for the direct invocations below.
+    import_page_modules(page, "pipeline", ["legacy-detections"])
+    reclassify = "pageModules['legacy-detections'].reclassifyLegacyFolders()"
     page.locator("#legacyDetectionsCard > summary").click()
     expect(page.locator(".model-checkbox:checked")).to_have_count(1)
     # Hold the completion refresh independently of the successful queue/stream.
@@ -136,7 +141,7 @@ def test_legacy_retry_waits_for_fresh_folder_state(live_server, page, refresh):
     button = page.locator("#btnReclassifyLegacy")
     expect(button).to_be_disabled()
     # The in-flight guard must also reject direct invocations of the action.
-    page.evaluate("reclassifyLegacyFolders()")
+    page.evaluate(reclassify)
     assert len(queued) == 1
     assert len(held) == 1
 
@@ -144,12 +149,12 @@ def test_legacy_retry_waits_for_fresh_folder_state(live_server, page, refresh):
         held[0].fulfill(status=503, json={"error": "temporary discovery failure"})
         expect(status).to_contain_text("Could not refresh affected folders")
         expect(button).to_be_disabled()
-        page.evaluate("reclassifyLegacyFolders()")
+        page.evaluate(reclassify)
         assert len(queued) == 1
     elif refresh == "empty":
         held[0].fulfill(json={"folders": []})
         expect(page.locator("#legacyDetectionsCard")).to_be_hidden()
-        page.evaluate("reclassifyLegacyFolders()")
+        page.evaluate(reclassify)
         assert len(queued) == 1
     else:
         held[0].fulfill(json={"folders": [{

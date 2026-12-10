@@ -1,8 +1,10 @@
 // Classification readiness and the exiftool install.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { escapeHtml, safeFetch } from './shared.js';
 
 var readinessRequestSequence = 0;
-async function updateReadiness() {
+export async function updateReadiness() {
   var panel = /** @type {HTMLElement} */ (document.getElementById('readinessPanel'));
   var requestSequence = ++readinessRequestSequence;
   var modelIds = Array.from(/** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.model-checkbox:checked'))).map(function(cb) { return cb.value; });
@@ -70,7 +72,7 @@ async function updateReadiness() {
     if (r.exiftool && !r.exiftool.installed) {
       var exifMsg = '<span style="color:var(--warning,#f0c040);">&#9679;</span> ExifTool: not installed — metadata extraction will be skipped and scanning will be slower. ';
       if (r.exiftool.brew_available) {
-        exifMsg += '<button onclick="installExiftool(this)" style="background:var(--accent,#24E5CA);color:#000;border:none;border-radius:4px;padding:2px 10px;cursor:pointer;font-size:12px;">Install</button>';
+        exifMsg += '<button data-process-install-exiftool style="background:var(--accent,#24E5CA);color:#000;border:none;border-radius:4px;padding:2px 10px;cursor:pointer;font-size:12px;">Install</button>';
       } else {
         exifMsg += 'Install <a href="https://brew.sh" target="_blank" style="color:var(--accent,#24E5CA);">Homebrew</a>, then run <code>brew install exiftool</code>';
       }
@@ -89,8 +91,7 @@ async function updateReadiness() {
 }
 
 /** @param {HTMLButtonElement} btn */
-async function installExiftool(btn) {
-  var origText = btn.textContent;
+export async function installExiftool(btn) {
   btn.textContent = 'Installing...';
   btn.disabled = true;
   try {

@@ -1,5 +1,8 @@
 // Pipeline slot polling and the queued/running status line.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { safeFetch } from './shared.js';
+import { state } from './state.js';
 
 // -- Pipeline slot poller --
 // Server-side queue (Step 4 of pipeline-concurrency) lets a click
@@ -16,7 +19,7 @@ function _applySlotInfo(info) {
   _slotInfo = info || _slotInfo;
   // Label flip — only when *this tab* isn't itself running a pipeline,
   // because while it is, the same button is the Stop button.
-  if (!_pipelineRunning) {
+  if (!state.pipelineRunning) {
     var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
     if (btn) {
       var queueing = _slotInfo.active >= _slotInfo.slot_cap;
@@ -40,7 +43,7 @@ var _lastProcessRun = '';
 /** @type {number | null} */ var _processWorkspace = null;
 
 /** @param {number} workspaceId */
-function restoreProcessRun(workspaceId) {
+export function restoreProcessRun(workspaceId) {
   _processWorkspace = workspaceId;
   try {
     _lastProcessRun = sessionStorage.getItem('vireo.lastProcessRun.' + workspaceId) || '';
@@ -64,14 +67,14 @@ function showProcessRun(job) {
 }
 
 /** @param {string} id @param {number} workspaceId */
-function rememberProcessRun(id, workspaceId) {
+export function rememberProcessRun(id, workspaceId) {
   try { sessionStorage.setItem('vireo.lastProcessRun.' + workspaceId, id); } catch (e) {}
   if (_processWorkspace !== workspaceId) return;
   _lastProcessRun = id;
   refreshSlotInfo();
 }
 
-async function refreshSlotInfo() {
+export async function refreshSlotInfo() {
   try {
     var tracked = _lastProcessRun;
     var url = '/api/pipeline/slots' + (tracked ? '?job=' + encodeURIComponent(tracked) : '');
@@ -97,7 +100,7 @@ function _stopSlotPolling() {
 }
 
 // Slot polling follows tab visibility.
-function bindSlotPolling() {
+export function bindSlotPolling() {
   showProcessRun();
   document.addEventListener('visibilitychange', function() {
     if (document.hidden) {
