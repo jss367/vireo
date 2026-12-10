@@ -1,5 +1,22 @@
+// System information, platform support, metadata tools, raw rendering tools, and the MCP connection snippets.
+// ES module.
+
+import { loadPipelineModels } from './models.js';
+import { settingsErrorMessage } from './page.js';
+import {
+  appendRsyncInstallCommands, checkPendingSync, confirmInPage, escapeHtml, safeEventSource, safeFetch, showToast,
+} from './shared.js';
+
+// Platform must describe the Flask host (which will run the installer), not
+// the browser device (which could be a phone or a different desktop on the
+// LAN). /api/darktable/install/available carries the host's sys.platform;
+// _dtAsset caches it once we have looked, and darktableInstallPlatform() falls
+// back to the browser as a last resort so the panel is never blank before
+// the first API round-trip.
+/** @type {SettingsDarktableAsset|undefined} */ var _dtAsset;
+
 function darktableInstallPlatform() {
-  /** @type {SettingsDarktableAsset} */ var asset = window._dtAsset || {};
+  /** @type {SettingsDarktableAsset} */ var asset = _dtAsset || {};
   if (typeof asset.platform === 'string' && asset.platform) return asset.platform;
   var ua = navigator.userAgent || '';
   if (/Windows/.test(ua)) return 'win32';
@@ -16,7 +33,7 @@ function darktableIsWindows() {
   return darktableInstallPlatform() === 'win32';
 }
 
-async function loadLocationWriteStatus() {
+export async function loadLocationWriteStatus() {
   var el = /** @type {HTMLElement} */ (document.getElementById('locationWriteStatus'));
   if (!el) return;
   try {
@@ -42,28 +59,26 @@ async function loadLocationWriteStatus() {
   }
 }
 
-async function queueLocationWrites() {
+export async function queueLocationWrites() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('locationWriteQueueBtn'));
   if (btn) { btn.disabled = true; btn.textContent = String('Queueing...'); }
   try {
     var data = await safeFetch('/api/sync/location-writes', { method: 'POST' });
-    if (typeof showToast === 'function') {
-      showToast(
-        data.queued
-          ? 'Queued ' + data.queued.toLocaleString() + ' location change' + (data.queued === 1 ? '' : 's') +
-            '. Open the sync panel to review them.'
-          : 'Nothing new to queue \u2014 every located photo already has a location change waiting.',
-        data.queued ? 'success' : 'info',
-      );
-    }
+    showToast(
+      data.queued
+        ? 'Queued ' + data.queued.toLocaleString() + ' location change' + (data.queued === 1 ? '' : 's') +
+          '. Open the sync panel to review them.'
+        : 'Nothing new to queue \u2014 every located photo already has a location change waiting.',
+      data.queued ? 'success' : 'info',
+    );
     await loadLocationWriteStatus();
-    if (typeof checkPendingSync === 'function') checkPendingSync();
+    checkPendingSync();
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = String('Queue location writes'); }
   }
 }
 
-async function loadDarktableStatus() {
+export async function loadDarktableStatus() {
   try {
     var data = await safeFetch('/api/darktable/status', {}, { toast: false });
     var el = /** @type {HTMLElement} */ (document.getElementById('darktableStatus'));
@@ -133,10 +148,10 @@ async function renderDarktableGetOption() {
   } catch(e) {
     info = { available: false, reason: 'Could not check for a darktable release.' };
   }
-  // Publish _dtAsset before any darktableIsLinux()/darktableIsWindows() call
+  // Set _dtAsset before any darktableIsLinux()/darktableIsWindows() call
   // so those helpers see the server-derived platform for the Flask host
   // rather than falling back to navigator.userAgent.
-  window._dtAsset = info;
+  _dtAsset = info;
 
   if (!info.available) {
     // Never a dead button: a plain link, plus the reason verbatim. "GitHub
@@ -150,14 +165,14 @@ async function renderDarktableGetOption() {
   }
 
   var label = darktableIsLinux() ? 'Download and set up' : 'Download installer';
-  host.innerHTML = '<button class="btn" onclick="downloadDarktable()">' + label + '</button>' +
+  host.innerHTML = '<button class="btn" data-darktable-action="download">' + label + '</button>' +
     '<span style="color:var(--text-dim);font-size:12px;margin-left:8px;">' +
     'darktable ' + escapeHtml(info.version) + ' &mdash; ' + escapeHtml(info.name) + ', ' +
     Math.round(info.size / 1048576) + ' MB, from github.com/darktable-org</span>';
 }
 
-async function downloadDarktable() {
-  var a = window._dtAsset || {};
+export async function downloadDarktable() {
+  /** @type {SettingsDarktableAsset} */ var a = _dtAsset || {};
   var isLinux = darktableIsLinux();
   var isWindows = darktableIsWindows();
   var what = isLinux
@@ -182,7 +197,7 @@ async function downloadDarktable() {
   }
   // Name the exact artifact before any bytes move: version, filename, size,
   // source host.
-  if (!(await Vireo.confirm({
+  if (!(await confirmInPage({
     title: 'Download darktable ' + a.version + '?', message: what + osWarning, confirmLabel: 'Download',
     details: [a.name + ' (' + Math.round((a.size || 0) / 1048576) + ' MB)', 'From: github.com/darktable-org/darktable'],
   }))) return;
@@ -235,7 +250,7 @@ async function downloadDarktable() {
       // on now. Re-render the panel so it fetches the new availability info,
       // then explain in-panel why they were bounced back.
       text.innerHTML = escapeHtml(settingsErrorMessage(e) || 'The darktable release changed since this dialog opened.') +
-        '<br><button class="btn" style="margin-top:6px;" onclick="loadDarktableStatus()">Re-check</button>';
+        '<br><button class="btn" style="margin-top:6px;" data-darktable-action="recheck">Re-check</button>';
       return;
     }
     text.innerHTML = '<span style="color:var(--danger);">' +
@@ -276,7 +291,7 @@ async function downloadDarktable() {
         // (Task 4). Do not imply the bytes were thrown away.
         fill.style.width = '0%';
         text.innerHTML = 'Download cancelled &mdash; partial progress kept, retrying will resume.' +
-          '<br><button class="btn" style="margin-top:6px;" onclick="loadDarktableStatus()">Try again</button>';
+          '<br><button class="btn" style="margin-top:6px;" data-darktable-action="recheck">Try again</button>';
         return;
       }
       if (!r || r.status !== 'completed') {
@@ -284,7 +299,7 @@ async function downloadDarktable() {
                   ((r && r.errors) || []).join(', ') || 'Download failed';
         fill.style.width = '0%';
         text.innerHTML = '<span style="color:var(--danger);">' + escapeHtml(why) + '</span>' +
-          '<br><button class="btn" style="margin-top:6px;" onclick="loadDarktableStatus()">Try again</button>';
+          '<br><button class="btn" style="margin-top:6px;" data-darktable-action="recheck">Try again</button>';
         return;
       }
       fill.style.width = '100%';
@@ -315,19 +330,19 @@ async function downloadDarktable() {
         if (binInput) binInput.value = String(res.bin_path);
       }
       text.innerHTML = lines.map(escapeHtml).join('<br>') +
-        '<br><button class="btn" style="margin-top:6px;" onclick="loadDarktableStatus()">Re-check</button>';
+        '<br><button class="btn" style="margin-top:6px;" data-darktable-action="recheck">Re-check</button>';
     },
     // safeEventSource calls onError with NO arguments (_navbar.html:10242),
     // and only for connection loss. Do not try to read an error off it.
     onError: function() {
       text.innerHTML = '<span style="color:var(--danger);">Lost connection to the ' +
         'download job. It may still be running.</span>' +
-        '<br><button class="btn" style="margin-top:6px;" onclick="loadDarktableStatus()">Re-check</button>';
+        '<br><button class="btn" style="margin-top:6px;" data-darktable-action="recheck">Re-check</button>';
     }
   });
 }
 
-async function loadSystemInfo() {
+export async function loadSystemInfo() {
   try {
     var d = await safeFetch('/api/system/info', {}, { toast: false });
     /** @type {HTMLElement} */ (document.getElementById('deviceName')).textContent = String(d.device);
@@ -435,7 +450,7 @@ async function loadExiftoolStatus() {
   } catch(e) {}
 }
 
-async function loadMcpConnectInfo() {
+export async function loadMcpConnectInfo() {
   var commandEl = document.getElementById('mcpClaudeCodeCommand');
   var jsonEl = document.getElementById('mcpClaudeDesktopJson');
   if (!commandEl || !jsonEl) return;
@@ -464,7 +479,7 @@ async function loadMcpConnectInfo() {
   }
 }
 
-async function checkMcpConnection() {
+export async function checkMcpConnection() {
   var button = /** @type {HTMLButtonElement|null} */ (document.getElementById('mcpCheckButton'));
   var result = document.getElementById('mcpCheckResult');
   if (!button || !result || button.disabled) return;
@@ -491,7 +506,7 @@ async function checkMcpConnection() {
 }
 
 /** @param {string} id */
-function copyMcpSnippet(id) {
+export function copyMcpSnippet(id) {
   var el = document.getElementById(id);
   if (!el) return;
   var text = el.textContent || '';

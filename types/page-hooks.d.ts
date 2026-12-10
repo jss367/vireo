@@ -134,6 +134,10 @@ interface VireoPageHooks {
   // ---- Releasing local originals (vireo-release-originals.js) ----
   /** Reload the Storage overview after a release job frees space. */
   loadStoragePanel?(): Promise<void>;
+
+  // ---- Find (vireo-page-find.js) ----
+  /** Focus the Settings page's own search, which Find opens in place of the find panel. */
+  openSettingsFind?(): void;
 }
 
 interface VireoExportPreflightRequest {photo_ids: number[]; destination: string; metadata_fields?: string[]}

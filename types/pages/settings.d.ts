@@ -1,4 +1,5 @@
-// Settings page values, schema controls, and separately checked shared APIs.
+/// <reference path="../time.d.ts" />
+// Settings page values, schema controls, the state its modules share, and the shared globals its shared.js reads.
 type SettingsValue = null | boolean | number | string | SettingsValue[] | {[key:string]:SettingsValue};
 interface SettingsSpec {type:string;scope?:string;label:string;desc?:string;category?:string;enum?:string[];enum_labels?:Record<string,string>;nullable?:boolean;null_label?:string;step?:number;min?:number;max?:number;items_enum?:string[]}
 interface SettingsValues {workspace_id?:number|null;workspace:Record<string,SettingsValue>;global:Record<string,SettingsValue>;default:Record<string,SettingsValue>}
@@ -13,26 +14,59 @@ interface SettingsNasWizard {step:string;mounts:SettingsMount[];mount:SettingsMo
 interface SettingsJobProgress {phase?:string;percent?:number;current?:number;total?:number;current_file?:string;message?:string}
 interface SettingsJobComplete {status:string;result?:SettingsJobResult;failure?:{message?:string};errors?:string[]}
 interface SettingsQuotaError {requested_working_copy_quota_mb?:number;current_working_copy_usage_bytes?:number}
-declare function safeFetch<T>(url:string,options?:RequestInit,feedback?:{toast?:boolean}):Promise<T>;
-declare function safeEventSource(url:string,callbacks:{onProgress?:(progress:SettingsJobProgress)=>void;onComplete?:(result:SettingsJobComplete)=>void;onError?:()=>void}):unknown;
-declare function showToast(message:string,kind?:string):void;
-declare function escapeHtml(value:unknown):string;
-declare function escapeAttr(value:unknown):string;
-declare function formatBytes(value:number):string;
-declare function isTauri():boolean;
-declare function pickFile(options:{title:string}):Promise<string|null>;
-declare function pickDirectory(title:string,options?:{defaultPath?:string}):Promise<string|null>;
-declare function checkForAppUpdate():Promise<{available:boolean;version?:string;notes?:string}|null>;
-declare function downloadAndInstallUpdate():Promise<boolean>;
-declare function relaunchApp():void;
-declare function checkPendingSync():void;
-declare function appendRsyncInstallCommands(container:HTMLElement|null,commands:unknown):void;
-declare function preferredScrollBehavior():ScrollBehavior;
-declare const VireoFilter:{describeRule(rule:SettingsRule,fields:Record<string,SettingsFieldSpec>):string;opLabels():Record<string,string>};
-declare const VireoTextSearch:{readOptions(prefix:string):{caseSensitive?:boolean;wholeWord?:boolean;regex?:boolean};matchesFields(fields:string|string[],query:string,options:ReturnType<typeof VireoTextSearch.readOptions>):boolean};
-declare const VireoPipelineConfig:{pipelineFromConfig(config:SettingsConfig):Record<string,number|boolean>;percent(value:unknown,key:string):number;asNumber(value:unknown,key:string):number;embeddingThresholdToDistancePercent(value:unknown):number;embeddingDistancePercentToThreshold(value:number):number;buildSliderDefaults():{grouping:{burst_embedding_distance:number}};defaultPipeline():Record<string,number|boolean>};
-declare class VireoFolderBrowser {constructor(options:{overlayId:string;modes:Record<string,{title:string|(()=>string);startPath:()=>string;onSelect:(path:string)=>void}>});sequence:number;open(mode:string,options?:{skipInitialBrowse:boolean}):void}
-interface Window {VireoFilter?:typeof VireoFilter;VIREO_EDITOR_PATH_PLACEHOLDER:string;_dtAsset?:SettingsDarktableAsset;getThemeList?():{id:string;name:string;description?:string;color?:string;icon?:string}[];invalidateEditorsCache?():void;vireoSetNumberedNavigationMode(mode:string):void}
+// A stored-value snapshot of one curated form, keyed by setting.
+type SettingsSnapshot = Record<string,unknown>;
+// The state the page's modules share (vireo/static/settings/state.js).
+interface SettingsState {
+  saveStatus: {pending: Record<string,number>; inflight: Record<string,Record<number,boolean>>; lastResult: Record<string,{gen: number; phase: string}>; lastSavedAt: Date | null};
+  saveTimer: ReturnType<typeof setTimeout> | null;
+  autosaveSuspended: boolean;
+  editedWhileSuspended: boolean;
+  baseline: Record<string,SettingsSnapshot | null>;
+  failures: Record<string,string[]>;
+  workspaceName: string;
+  editors: SettingsEditor[];
+  remoteTargets: SettingsRemoteTarget[];
+  allSettings: {schema: Record<string,SettingsSpec> | null; categories: string[] | null; values: SettingsValues | null; curatedRevision: number};
+}
+// What a job stream reports to the page (the navbar's safeEventSource).
+interface SettingsStreamCallbacks {onProgress?(progress: SettingsJobProgress): void; onComplete?(result: SettingsJobComplete): void; onError?(): void;}
+// The filter bar's rule helpers (vireo-filter.js).
+interface SettingsFilterBar {describeRule(rule: SettingsRule, fields: Record<string,SettingsFieldSpec>): string; opLabels(): Record<string,string>;}
+// The shared folder browser (vireo-folder-browser.js).
+interface SettingsFolderBrowserOptions {overlayId: string; modes: Record<string,{title: string | (() => string); startPath: () => string; onSelect: (path: string) => void}>;}
+declare class VireoFolderBrowser {constructor(options: SettingsFolderBrowserOptions); sequence: number; open(mode: string, options?: {skipInitialBrowse: boolean}): void;}
+// The pipeline defaults and their slider conversions (vireo-utils.js).
+interface SettingsPipelineConfig {pipelineFromConfig(config: SettingsConfig): Record<string,number|boolean>; percent(value: unknown, key: string): number; asNumber(value: unknown, key: string): number; embeddingThresholdToDistancePercent(value: unknown): number; embeddingDistancePercentToThreshold(value: number): number; buildSliderDefaults(): {grouping: {burst_embedding_distance: number}}; defaultPipeline(): Record<string,number|boolean>;}
+// The shared globals the page's shared.js reads, and the page-hook registry
+// from vireo-page-hooks.js (types/page-hooks.d.ts).
+interface Window {
+  safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
+  safeEventSource(url: string, callbacks: SettingsStreamCallbacks): unknown;
+  showToast?(message: string, kind?: string): void;
+  escapeHtml(value: unknown): string;
+  escapeAttr(value: unknown): string;
+  formatBytes(value: number): string;
+  preferredScrollBehavior(): ScrollBehavior;
+  openExternalLink(event: Event, url: string): boolean;
+  getThemeList?(): {id: string; name: string; description?: string; color?: string; icon?: string}[];
+  setTheme(themeId: string): void;
+  invalidateEditorsCache?(): void;
+  vireoSetNumberedNavigationMode(mode: string): void;
+  VIREO_EDITOR_PATH_PLACEHOLDER: string;
+  VireoFilter?: SettingsFilterBar;
+  VireoFolderBrowser: typeof VireoFolderBrowser;
+  VireoPipelineConfig: SettingsPipelineConfig;
+  appendRsyncInstallCommands(container: HTMLElement | null, commands: unknown): void;
+  checkPendingSync?(): void;
+  isTauri?(): boolean;
+  pickFile(options: {title: string}): Promise<string | null>;
+  pickDirectory(title: string, options?: {defaultPath?: string}): Promise<string | null>;
+  checkForAppUpdate(): Promise<{available: boolean; version?: string; notes?: string} | null>;
+  downloadAndInstallUpdate(): Promise<boolean>;
+  relaunchApp(): void;
+  Vireo: VireoPageHookRegistry & VireoInPageDialogs;
+}
 
 interface SettingsConfig {
   move_keep_visible_in_other_workspaces?: boolean;
@@ -103,5 +137,3 @@ interface SettingsPlatformReadiness {platform?:string;support_tier?:string;windo
 interface SettingsDarktableAsset {platform?:string;version?:string;name?:string;size?:number;digest?:string;url?:string}
 
 interface ModelRemovalResponse {ok?:boolean;kept_path?:string|null;cache_cleanup?:{freed:number;failed:Array<{error:string}>};}
-// The page-hook registry from vireo-page-hooks.js (types/page-hooks.d.ts).
-declare var Vireo: VireoPageHookRegistry & VireoInPageDialogs;

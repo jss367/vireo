@@ -1,9 +1,13 @@
-const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
-const {test} = require('node:test');
-const vm = require('node:vm');
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import vm from 'node:vm';
+import {moduleAsScript} from './module-source.mjs';
 
-const source = readFileSync('vireo/static/settings/system-tools.js', 'utf8');
+// settings/system-tools.js is an ES module: its imports (safeFetch, showToast)
+// come from the context.
+const source = moduleAsScript(readFileSync(
+  new URL('../../vireo/static/settings/system-tools.js', import.meta.url), 'utf8'));
 const snippetIds = ['mcpClaudeCodeCommand', 'mcpClaudeDesktopJson', 'mcpCodexCommand', 'mcpCodexToml'];
 
 function harness(safeFetch) {

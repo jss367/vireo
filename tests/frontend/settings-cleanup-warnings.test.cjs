@@ -58,10 +58,12 @@ function harness() {
     loadConfig: async () => { if (control.loadError) throw control.loadError; return control.loadResult; },
     loadWsOverrides: async () => { if (control.loadError) throw control.loadError; return control.loadResult; },
     showToast: (...args) => toasts.push(args), setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {},
-    Vireo: {confirm: async () => true,
-      alert: async options => { alerts.push([options.title, options.message].join('\n')); }},
+    confirmInPage: async () => true,
+    alertInPage: async options => { alerts.push([options.title, options.message].join('\n')); },
     location: {reload() {}},
-    _saveStatus: {pending: {}}, _saveTimer: null, _autosaveSuspended: false, _editedWhileSuspended: false,
+    // Stands in for state.js: the fields all-settings.js reads and writes.
+    state: {saveStatus: {pending: {}}, saveTimer: null, autosaveSuspended: false, editedWhileSuspended: false,
+      allSettings: {schema: null, categories: null, values: null, curatedRevision: 0}},
     _cancelQueuedSaves: async () => {}, _saveStatusMark() {}, _nextSaveGen: () => 1,
     settingsErrorMessage: error => error.message, saveConfig() {},
   });
@@ -69,13 +71,16 @@ function harness() {
     '_settingControlSelector', 'rerenderSettingRow', 'cssEscape', 'scheduleSchemaSave', '_settingsScopeBaseFor', 'saveSchemaSetting', 'resetSchemaSetting',
     'showSettingSaveWarning', 'setRowStatus', 'formatSettingValue', 'reportSettingsImportRefused', 'importSettingsFile',
     'settingWarningToken', 'settingWarningOwnsStatus', 'settingRowStatus', 'claimSettingSave', 'reportSettingsImported', 'rememberSettingSaveWarning', 'restoreSettingSaveWarning', 'settingSaveRefreshFailed']);
-  const variables = new Set(['ALL_SETTINGS_CACHE', 'ALL_SETTINGS_DEBOUNCE', 'ALL_SETTINGS_SCOPE', 'ALL_SETTINGS_WARNINGS', 'ALL_SETTINGS_SAVE_GENERATIONS', 'ALL_SETTINGS_SAVE_COMMITS', 'ALL_SETTINGS_ROW_STATUSES']);
-  const nodes = parse(source, {ecmaVersion: 'latest'}).body.filter(node =>
-    node.type === 'FunctionDeclaration' && functions.has(node.id.name) ||
-    node.type === 'VariableDeclaration' && node.declarations.some(d => variables.has(d.id.name)));
+  const variables = new Set(['ALL_SETTINGS_DEBOUNCE', 'ALL_SETTINGS_SCOPE', 'ALL_SETTINGS_WARNINGS', 'ALL_SETTINGS_SAVE_GENERATIONS', 'ALL_SETTINGS_SAVE_COMMITS', 'ALL_SETTINGS_ROW_STATUSES']);
+  // all-settings.js is an ES module: take each wanted declaration, exported or not.
+  const nodes = parse(source, {ecmaVersion: 'latest', sourceType: 'module'}).body
+    .map(node => node.type === 'ExportNamedDeclaration' && node.declaration ? node.declaration : node)
+    .filter(node =>
+      node.type === 'FunctionDeclaration' && functions.has(node.id.name) ||
+      node.type === 'VariableDeclaration' && node.declarations.some(d => variables.has(d.id.name)));
   vm.runInContext(nodes.map(node => source.slice(node.start, node.end)).join('\n'), ctx);
-  ctx.ALL_SETTINGS_CACHE.schema = {[key]: {type: 'bool', label: 'Invented', desc: '', category: 'Metadata'}};
-  ctx.ALL_SETTINGS_CACHE.categories = ['Metadata']; ctx.ALL_SETTINGS_CACHE.values = values;
+  ctx.state.allSettings.schema = {[key]: {type: 'bool', label: 'Invented', desc: '', category: 'Metadata'}};
+  ctx.state.allSettings.categories = ['Metadata']; ctx.state.allSettings.values = values;
   ctx.renderAllSettings(container);
   return {ctx, rows, toasts, alerts, timers, control, values, container, writes};
 }
@@ -130,7 +135,7 @@ for (const failure of ['transport', 'values-json', 'curated', 'not-reloaded']) {
     assert(h.alerts.some(text => text.includes(warning)));
     assert(!h.toasts.some(args => args[0] === 'Settings imported. Workspace overrides preserved.'));
     assert.equal(h.rows.get(key).notice.textContent, warning);
-    assert.equal(h.ctx._autosaveSuspended, true);
+    assert.equal(h.ctx.state.autosaveSuspended, true);
   });
 }
 
@@ -163,7 +168,7 @@ test('a saved warning is not attached to another scope when its response arrives
 
 test('a different key write cannot clear the location warning', async () => {
   const h = harness();
-  h.ctx.ALL_SETTINGS_CACHE.schema.invented = {type: 'bool', label: 'Invented', desc: '', category: 'Metadata'};
+  h.ctx.state.allSettings.schema.invented = {type: 'bool', label: 'Invented', desc: '', category: 'Metadata'};
   h.values.default.invented = false;
   h.ctx.renderAllSettings(h.container);
   await h.ctx.saveSchemaSetting(key, false, 'global');
@@ -178,11 +183,11 @@ test('an unreadable successful import response never re-posts stale form values'
   const h = harness();
   let posted = 0;
   h.ctx.saveConfig = () => { posted++; };
-  h.ctx._saveStatus.pending.config = 1;
+  h.ctx.state.saveStatus.pending.config = 1;
   h.control.responseJsonError = true;
   await h.ctx.importSettingsFile({name: 'invented.json', text: async () => '{}'});
   assert.equal(posted, 0);
-  assert.equal(h.ctx._autosaveSuspended, true);
+  assert.equal(h.ctx.state.autosaveSuspended, true);
   assert(h.toasts.some(args => args[0].startsWith('Settings imported, but') && args[1] === 'error'));
   assert(h.alerts.some(text => text.includes('Vireo will reload it')));
 });

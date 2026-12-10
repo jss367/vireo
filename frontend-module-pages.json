@@ -228,6 +228,15 @@
       "_vireoShortcuts"
     ]
   },
+  "settings": {
+    "route": "/settings",
+    "template": "settings.html",
+    "pageHooks": [
+      "openSettingsFind",
+      "verifyAllModels"
+    ],
+    "sharedWrites": []
+  },
   "storage": {
     "route": "/storage",
     "template": "storage.html",
