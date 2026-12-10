@@ -2,8 +2,11 @@
 
 import io
 
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
+
+from e2e.module_pages import install_page_module_exposure
 
 READINESS = {
     "state": "computable", "total_photos": 4, "with_masks": 4, "mask_target_photos": 4,
@@ -12,6 +15,15 @@ READINESS = {
     "with_predictions": 4, "prediction_target_photos": 4,
     "missing_required": [], "enhancing_missing": ["embeddings"],
 }
+
+
+@pytest.fixture
+def page(browser, page):
+    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    ``pipelineReviewState`` after every navigation to it (see
+    module_pages.py). Asks for ``browser`` first, as conftest's ``page``
+    does, so the browser launches before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "pipeline-review", "pipelineReviewState")
 
 
 def _saved_review():
@@ -76,7 +88,7 @@ def test_review_without_saved_results_waits_for_readiness_to_explain_why(live_se
 
     # The results answer has arrived (it set the workspace id) and the empty
     # state still waits for the counts it is made of.
-    page.wait_for_function("() => pipelineReviewWorkspaceId === 1")
+    page.wait_for_function("() => pipelineReviewState.pipelineReviewWorkspaceId === 1")
     expect(page.locator("#emptyState")).to_be_hidden()
     assert len(asked["readiness"]) == 1
 

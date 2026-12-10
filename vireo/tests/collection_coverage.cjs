@@ -16,7 +16,17 @@ const page = vm.createContext({
   clearTimeout: id => {timers[id - 1] = null;},
   safeFetch: url => new Promise((resolve, reject) => requests.push({url, resolve, reject})),
 });
-vm.runInContext(fs.readFileSync('vireo/static/pipeline-review/coverage.js', 'utf8'), page);
+// coverage.js is an ES module. Run its body as a script, as
+// tests/frontend/module-source.mjs does: drop its imports (the context supplies
+// those names) and its `export` keywords. It reads page state as
+// `state.<field>`, and the context stands in for that object.
+function moduleAsScript(source) {
+  return source
+    .replace(/^import\s[^;]*?\sfrom\s+'[^']+';\n/gm, '')
+    .replace(/(^|\*\/ )export (?=(?:async\s+)?function|const |let |var |class )/gm, '$1');
+}
+page.state = page;
+vm.runInContext(moduleAsScript(fs.readFileSync('vireo/static/pipeline-review/coverage.js', 'utf8')), page);
 
 function response(original, catalog) {
   return {

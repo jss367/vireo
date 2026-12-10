@@ -1,11 +1,21 @@
 // Photo lookup and the inspection overlay.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { renderedAction } from './action-markup.js';
+import { setPipelineReviewFlag } from './flags.js';
+import { findBurstForPhoto, openGroupReview } from './group-session.js';
+import {
+  buildBurstConsensus, buildQualityEvidenceHtml, buildSpeciesPredictionsHtml, describeReviewRejectReason,
+} from './metadata.js';
+import { isPhotoActionableInReviewScope, photoIdsInReviewScope } from './scope.js';
+import { escapeAttr, escapeHtml, thumbnailUrl } from './shared.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
 
 // -- Photo inspection --
 
 /** @param {number} photoId */
-function findPhotoInResults(photoId) {
-  if (!pipelineResults) return null;
+export function findPhotoInResults(photoId) {
+  if (!state.pipelineResults) return null;
   for (var i = 0; i < currentReviewResults().photos.length; i++) {
     if (requireReviewValue(currentReviewResults().photos[i]).id === photoId) return currentReviewResults().photos[i];
   }
@@ -13,8 +23,8 @@ function findPhotoInResults(photoId) {
 }
 
 /** @param {number} photoId */
-function findEncounterForPhoto(photoId) {
-  if (!pipelineResults) return null;
+export function findEncounterForPhoto(photoId) {
+  if (!state.pipelineResults) return null;
   for (var i = 0; i < currentReviewResults().encounters.length; i++) {
     var enc = currentReviewResults().encounters[i];
     if (requireReviewValue(enc).photo_ids && requireReviewValue(enc).photo_ids.indexOf(photoId) >= 0) return enc;
@@ -22,19 +32,17 @@ function findEncounterForPhoto(photoId) {
   return null;
 }
 
-/** @type {number | null} */ var inspectPhotoId = null;
-
 /** @param {KeyboardEvent} e @param {string} key */
-function pipelineReviewBareKey(e, key) {
+export function pipelineReviewBareKey(e, key) {
   return !e.ctrlKey && !e.metaKey && !e.altKey && e.key && e.key.toLowerCase() === key;
 }
 
 // Every inspector entry point (photo cards, species-conflict badges, the
 // filmstrip, algorithm-trace links) goes through here, so the scope guard
 // keeps a photo the Folder/Collection scope hides from becoming
-// inspectPhotoId, which getActiveSelection() and the P/X shortcuts target.
+// state.inspectPhotoId, which getActiveSelection() and the P/X shortcuts target.
 /** @param {number} photoId */
-function openInspect(photoId) {
+export function openInspect(photoId) {
   if (!isPhotoActionableInReviewScope(photoId)) return;
   var photo = findPhotoInResults(photoId);
   if (!photo) return;
@@ -52,19 +60,19 @@ function openInspect(photoId) {
   var enc = findEncounterForPhoto(photoId);
   var panel = /** @type {HTMLElement} */ (document.getElementById('inspectPanel'));
   var overlay = /** @type {HTMLElement} */ (document.getElementById('inspectOverlay'));
-  inspectPhotoId = photoId;
+  state.inspectPhotoId = photoId;
 
   var label = (photo.label || '').toLowerCase();
 
-  var html = '<button class="inspect-close" onclick="closeInspect()">&times;</button>';
+  var html = '<button class="inspect-close"' + renderedAction('click', 'closeInspect') + '>&times;</button>';
   html += '<div class="inspect-title">' + escapeHtml(photo.filename || 'Photo ' + photoId) + '</div>';
 
   // Image with mask toggle
-  var thumbUrl = window.vireoThumbnailUrl ? window.vireoThumbnailUrl(photo) : '/thumbnails/' + photoId + '.jpg';
+  var thumbUrl = thumbnailUrl(photo);
   html += '<div class="inspect-img-wrap">';
   html += '<img src="' + escapeAttr(thumbUrl) + '" alt="">';
   html += '<img class="mask-overlay" id="maskOverlay" src="/masks/' + photoId + '.png" alt="">';
-  html += '<button class="mask-toggle" onclick="toggleMask()">Toggle Mask</button>';
+  html += '<button class="mask-toggle"' + renderedAction('click', 'toggleMask') + '>Toggle Mask</button>';
   html += '</div>';
 
   // Triage badge + reasoning
@@ -90,7 +98,7 @@ function openInspect(photoId) {
   var encPhotos = (enc && enc.photo_ids)
     ? enc.photo_ids.map(function(pid) { return findPhotoInResults(pid); }).filter((item) => item != null)
     : [];
-  html += buildSpeciesPredictionsHtml(photo, buildBurstConsensus(encPhotos), 'Encounter consensus', minConfidence / 100);
+  html += buildSpeciesPredictionsHtml(photo, buildBurstConsensus(encPhotos), 'Encounter consensus', state.minConfidence / 100);
 
   html += buildQualityEvidenceHtml(photo);
 
@@ -104,8 +112,8 @@ function openInspect(photoId) {
     filmstripIds.forEach(function(pid) {
       var isCurrent = pid === photoId ? ' current' : '';
       var contextPhoto = findPhotoInResults(pid) || pid;
-      var contextThumb = window.vireoThumbnailUrl ? window.vireoThumbnailUrl(contextPhoto) : '/thumbnails/' + pid + '.jpg';
-      html += '<img src="' + escapeAttr(contextThumb) + '" class="' + isCurrent + '" onclick="openInspect(' + pid + ')" alt="">';
+      var contextThumb = thumbnailUrl(contextPhoto);
+      html += '<img src="' + escapeAttr(contextThumb) + '" class="' + isCurrent + '"' + renderedAction('click', 'openInspect', {photo: pid}) + ' alt="">';
     });
     html += '</div>';
   }
@@ -139,10 +147,10 @@ function openInspect(photoId) {
   document.addEventListener('keydown', inspectKeyHandler);
 }
 
-function closeInspect() {
+export function closeInspect() {
   /** @type {HTMLElement} */ (document.getElementById('inspectOverlay')).classList.remove('open');
   document.removeEventListener('keydown', inspectKeyHandler);
-  inspectPhotoId = null;
+  state.inspectPhotoId = null;
 }
 
 /** @param {KeyboardEvent} e */
@@ -151,13 +159,13 @@ function inspectKeyHandler(e) {
   if (e.key === 'Escape') { closeInspect(); return; }
   if (pipelineReviewBareKey(e, 'p') || pipelineReviewBareKey(e, 'x')) {
     var flag = pipelineReviewBareKey(e, 'p') ? 'flagged' : 'rejected';
-    if (inspectPhotoId != null) setPipelineReviewFlag(inspectPhotoId, flag);
+    if (state.inspectPhotoId != null) setPipelineReviewFlag(state.inspectPhotoId, flag);
     e.preventDefault();
     e.stopPropagation();
   }
 }
 
-function toggleMask() {
+export function toggleMask() {
   var overlay = /** @type {HTMLImageElement} */ (document.getElementById('maskOverlay'));
   if (overlay) overlay.classList.toggle('show');
 }

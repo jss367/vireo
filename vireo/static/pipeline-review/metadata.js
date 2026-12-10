@@ -1,5 +1,17 @@
 // Species predictions, consensus, and photo metadata presentation.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { renderedAction } from './action-markup.js';
+import { grmPhotoSubjects, grmSelectedSubject, grmSubjectLabel, _grmVisibleItems } from './group-render.js';
+import { grmState } from './group-session.js';
+import { findEncounterForPhoto, findPhotoInResults } from './inspection.js';
+import { escapeHtml } from './shared.js';
+import {
+  analyzePhotoSpeciesConflict, formatSpeciesConfidence, speciesCandidateForReviewUnit,
+  speciesCandidateKeyForReviewUnit,
+} from './species-conflicts.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { hasQualityScore } from './view-controls.js';
 
 // Render a single species-prediction block (title + rows). Each row in `rows`
 // is {species, models: [{model, confidence}]}. Returns '' when there are no
@@ -78,8 +90,9 @@ function buildMultiSubjectReviewHtml(photo, threshold) {
   subjects.forEach(function(subject, index) {
     var isSelected = String(subject.detection_id) === String(requireReviewValue(requireReviewValue(selected).detection_id));
     html += '<button type="button" class="grm-subject-chip' + (isSelected ? ' selected' : '') +
-      '" data-testid="subject-chip" onclick="grmSelectSubject(' + photo.id + ', ' +
-      Number(subject.detection_id) + ')">' + escapeHtml(grmSubjectLabel(subject, index)) + '</button>';
+      '" data-testid="subject-chip"' +
+      renderedAction('click', 'grmSelectSubject', {photo: photo.id, detection: Number(subject.detection_id)}) +
+      '>' + escapeHtml(grmSubjectLabel(subject, index)) + '</button>';
   });
   html += '</div>';
 
@@ -118,7 +131,7 @@ function filterAggSpeciesRows(rows, threshold) {
 // predictions after a local detach so the cached/displayed "Burst consensus"
 // reflects only the photos still in that burst — not the ones split off.
 /** @param {ReviewPhoto[]} photos */
-function buildBurstConsensus(photos) {
+export function buildBurstConsensus(photos) {
   /** @type {Record<string,Record<string,{confs: number[]; count: number}>>} */ var modelData = {};   // species -> model -> {confs:[], count:0}
   /** @type {string[]} */ var order = [];       // species insertion order (stable tiebreak, matches server)
   (photos || []).forEach(function(p) {
@@ -156,36 +169,6 @@ function buildBurstConsensus(photos) {
   return rows;
 }
 
-// Client mirror of encounter_species_label() (vireo/encounters.py): pick the
-// species with the highest confidence-weighted sum across all photos' top-5
-// predictions, breaking ties by first-appearance order. Persists an
-// unconfirmed species override for a detached single-photo burst so the
-// local save-cache path agrees with the server detach endpoint, which
-// derives the same label via _rebuild_encounter_species_label. Sorting by
-// prediction count (as buildBurstConsensus does for display) can pick a
-// different species when a lower-confidence label repeats across
-// detections/models while a higher-confidence one appears once — e.g.
-// [A .90, B .44, B .44] where the server picks A but a count sort picks B.
-/** @param {ReviewPhoto[]} photos */
-function candidateSpeciesOverrideFromPhotos(photos) {
-  /** @type {Record<string,number>} */ var weights = {};
-  /** @type {string[]} */ var order = [];
-  (photos || []).forEach(function(p) {
-    ((p && p.species_top5) || []).forEach(function(entry) {
-      var sp = entry[0];
-      var conf = entry[1] || 0;
-      if (!(sp in weights)) { weights[sp] = 0; order.push(sp); }
-      weights[sp] = (weights[sp] || 0) + conf;
-    });
-  });
-  if (order.length === 0) return null;
-  var best = order[0] || '';
-  for (var i = 1; i < order.length; i++) {
-    if ((weights[order[i] || ''] || 0) > (weights[best] || 0)) best = order[i] || '';
-  }
-  return { species: best, confirmed: false };
-}
-
 // Build the per-photo + consensus species prediction blocks. The per-photo
 // block changes as you select different photos; the consensus block is the
 // per-species mean over the scope's frames. The title names only the scope
@@ -197,7 +180,7 @@ function candidateSpeciesOverrideFromPhotos(photos) {
 // the GRM, encounter for the flat-cache fallback. `threshold` (0..1) filters by
 // confidence; pass 0 for none.
 /** @param {ReviewPhoto} photo @param {ReviewSpeciesRow[]} consensusRows @param {string} consensusTitleText @param {number} [threshold] */
-function buildSpeciesPredictionsHtml(photo, consensusRows, consensusTitleText, threshold) {
+export function buildSpeciesPredictionsHtml(photo, consensusRows, consensusTitleText, threshold) {
   threshold = threshold || 0;
   var html = '';
   var subjects = grmPhotoSubjects(photo);
@@ -213,8 +196,10 @@ function buildSpeciesPredictionsHtml(photo, consensusRows, consensusTitleText, t
 }
 
 /** @param {ReviewPhoto} photo */
-function buildPipelineMetadataHtml(photo) {
-  var enc = currentReviewResults().encounters[grmState.encIdx ?? -1];
+export function buildPipelineMetadataHtml(photo) {
+  // Reading the reviewed encounter fails here, before any markup is built,
+  // when the results or the Group Review session are gone.
+  void currentReviewResults().encounters[grmState.encIdx ?? -1];
   var label = (photo.label || '').toLowerCase();
 
   var html = '';
@@ -234,7 +219,7 @@ function buildPipelineMetadataHtml(photo) {
     html += '</div>';
   }
 
-  var conflictEnc = pipelineResults && currentReviewResults().encounters &&
+  var conflictEnc = state.pipelineResults && currentReviewResults().encounters &&
     currentReviewResults().encounters[grmState.encIdx ?? -1];
   var conflictBurst = conflictEnc && conflictEnc.bursts &&
     conflictEnc.bursts[grmState.burstIdx ?? -1];
@@ -309,7 +294,7 @@ function buildPipelineMetadataHtml(photo) {
 }
 
 /** @param {ReviewPhoto} photo */
-function buildQualityEvidenceHtml(photo) {
+export function buildQualityEvidenceHtml(photo) {
   var html = '';
   if (hasQualityScore(photo)) {
     /** @type {{name: string; key: 'focus_score' | 'exposure_score' | 'composition_score' | 'area_score' | 'noise_score'; weight: number; cls: string}[]} */ var scores = [
@@ -331,7 +316,8 @@ function buildQualityEvidenceHtml(photo) {
   var status = photo.analysis_status || 'unknown';
   html += '<section aria-label="Subject analysis"><strong>Saved subject analysis: ' + escapeHtml(status) + '</strong>' +
     '<p>Check the current stages and any recorded failures before retrying.</p>' +
-    '<button type="button" onclick="openAnalysisRetry([' + photo.id + '])">Analysis details and retry…</button></section>';
+    '<button type="button"' + renderedAction('click', 'openAnalysisRetry', {photo: photo.id}) +
+    '>Analysis details and retry…</button></section>';
   return html + buildRelativeFocusHtml(photo);
 }
 
@@ -385,7 +371,7 @@ function buildFocusCohortHtml(photo, evidence) {
 }
 
 /** @param {string} reason */
-function describeReviewRejectReason(reason) {
+export function describeReviewRejectReason(reason) {
   if (/^(out_of_focus|eye_soft)\b/.test(reason)) {
     return 'Saved relative-focus warning: absolute defocus was not validated. Rerun scoring to refresh this suggestion.';
   }

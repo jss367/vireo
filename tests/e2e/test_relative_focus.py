@@ -6,7 +6,17 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
+from e2e.module_pages import install_page_module_exposure
 from e2e.test_pipeline_review_group_reject import _write_grouped_pipeline_cache
+
+
+@pytest.fixture
+def page(browser, page):
+    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    ``pipelineReviewState`` after every navigation to it (see
+    module_pages.py). Asks for ``browser`` first, as conftest's ``page``
+    does, so the browser launches before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "pipeline-review", "pipelineReviewState")
 
 
 @pytest.mark.parametrize("basis", ["eye", "subject", "legacy"])
@@ -46,7 +56,7 @@ def test_focus_evidence_is_visible_in_group_and_legacy_inspectors(live_server, p
     page.route("**/api/pipeline/page-init*", evidence_response)
     page.goto(f"{live_server['url']}/pipeline/review")
     expect(page.locator(".photo-card").first).to_be_visible()
-    page.evaluate("id => openInspect(id)", ids[0])
+    page.evaluate("id => pageModules.inspection.openInspect(id)", ids[0])
     evidence = page.locator(".relative-focus-evidence")
     expect(evidence).to_be_visible()
     expect(evidence).to_contain_text("Absolute sharpness: unvalidated")

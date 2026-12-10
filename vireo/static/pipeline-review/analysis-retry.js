@@ -1,8 +1,19 @@
 // Selected-photo analysis details, bounded retry, and background progress.
-// Classic page script; no staged Group Review decisions are submitted here.
+// ES module; no staged Group Review decisions are submitted here.
+
+import { confirmedReviewLabel, updatePipelineReviewPhotoFlag } from './flags.js';
+import { renderGroupModal } from './group-render.js';
+import { grmState } from './group-session.js';
+import { pipelineReviewUniquePhotoIds } from './organization.js';
+import { getActiveSelection } from './photo-actions.js';
+import { renderResults } from './results.js';
+import { isScopedReviewView, photoIdsInReviewScope, refreshLatestScopeSnapshotIfCurrent } from './scope.js';
+import { escapeHtml, safeFetch, showToast } from './shared.js';
+import { requireReviewValue, state } from './state.js';
+import { refreshLocalSummaryCounts, updateSummaryBar } from './summary.js';
 
 /** @type {{ids: number[]; sequence: number; jobId: string | null; workspaceId: number | null; readiness: ReviewAnalysisReadiness | null; snapshot: ReviewResults | null; scopeSequence: number; cancelRequested: boolean; submitting: boolean}} */
-var reviewAnalysisRetry = {ids: [], sequence: 0, jobId: null, workspaceId: null,
+export var reviewAnalysisRetry = {ids: [], sequence: 0, jobId: null, workspaceId: null,
   readiness: null, snapshot: null, scopeSequence: 0, cancelRequested: false, submitting: false};
 
 /** @param {string} id */
@@ -17,7 +28,7 @@ function setAnalysisRetryStatus(message) {
 }
 
 /** @param {number[]} photoIds */
-async function openAnalysisRetry(photoIds) {
+export async function openAnalysisRetry(photoIds) {
   var dialog = /** @type {HTMLDialogElement} */ (analysisRetryElement('analysisRetryDialog'));
   if (reviewAnalysisRetry.jobId || reviewAnalysisRetry.submitting) { if (!dialog.open) dialog.showModal(); return; }
   if (grmState && grmState.applying) { showToast('Wait for Group Review to finish applying.', 'warning'); return; }
@@ -26,7 +37,7 @@ async function openAnalysisRetry(photoIds) {
   if (ids.length > 200) { showToast('Select at most 200 photos for analysis retry.', 'warning'); return; }
   reviewAnalysisRetry.ids = ids.slice();
   reviewAnalysisRetry.readiness = null;
-  var workspaceId = pipelineReviewWorkspaceId;
+  var workspaceId = state.pipelineReviewWorkspaceId;
   reviewAnalysisRetry.workspaceId = workspaceId;
   var sequence = ++reviewAnalysisRetry.sequence;
   analysisRetryElement('analysisRetryPhotos').replaceChildren();
@@ -39,7 +50,7 @@ async function openAnalysisRetry(photoIds) {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({photo_ids: ids}),
     }, {toast: false});
     if (sequence !== reviewAnalysisRetry.sequence || !dialog.open) return;
-    if (workspaceId === null || data.workspace_id !== workspaceId || pipelineReviewWorkspaceId !== workspaceId) {
+    if (workspaceId === null || data.workspace_id !== workspaceId || state.pipelineReviewWorkspaceId !== workspaceId) {
       throw new Error('The active workspace changed. Reload the intended workspace before retrying analysis.');
     }
     renderAnalysisReadiness(data);
@@ -78,13 +89,13 @@ async function startAnalysisRetry() {
   if (reviewAnalysisRetry.jobId || reviewAnalysisRetry.submitting || !reviewAnalysisRetry.readiness) return;
   var ids = photoIdsInReviewScope(reviewAnalysisRetry.ids);
   if (isScopedReviewView() || (grmState && grmState.applying) || ids.length !== reviewAnalysisRetry.ids.length ||
-      reviewAnalysisRetry.workspaceId !== pipelineReviewWorkspaceId) {
+      reviewAnalysisRetry.workspaceId !== state.pipelineReviewWorkspaceId) {
     setAnalysisRetryStatus('The selection or view changed. Close this dialog and select the photos again.'); return;
   }
   /** @type {HTMLButtonElement} */ (analysisRetryElement('analysisRetryStart')).disabled = true;
   reviewAnalysisRetry.submitting = true;
-  reviewAnalysisRetry.snapshot = pipelineResults;
-  reviewAnalysisRetry.scopeSequence = reviewScopeRequestSeq;
+  reviewAnalysisRetry.snapshot = state.pipelineResults;
+  reviewAnalysisRetry.scopeSequence = state.reviewScopeRequestSeq;
   setAnalysisRetryStatus('Starting analysis for ' + ids.length + ' selected photos…');
   try {
     var data = await safeFetch('/api/photos/analysis-retry', {
@@ -171,7 +182,7 @@ async function cancelAnalysisRetry() {
 
 async function refreshAnalysisRetryView() {
   var snapshot = reviewAnalysisRetry.snapshot;
-  if (!snapshot || pipelineResults !== snapshot || reviewScopeRequestSeq !== reviewAnalysisRetry.scopeSequence) return false;
+  if (!snapshot || state.pipelineResults !== snapshot || state.reviewScopeRequestSeq !== reviewAnalysisRetry.scopeSequence) return false;
   var decisions = new Map(snapshot.photos.map(function(photo) { return [photo.id, {flag: photo.flag, confirmation: photo.flag_confirmation_status, rating: photo.rating}]; }));
   /** @type {ReviewResults | null | undefined} */ var fresh;
   if (snapshot.source === 'browse-selection') {
@@ -183,7 +194,7 @@ async function refreshAnalysisRetryView() {
     if (data.workspace_id !== reviewAnalysisRetry.workspaceId) throw new Error('The active workspace changed.');
     fresh = data.results;
   }
-  if (pipelineResults !== snapshot || reviewScopeRequestSeq !== reviewAnalysisRetry.scopeSequence) return false;
+  if (state.pipelineResults !== snapshot || state.reviewScopeRequestSeq !== reviewAnalysisRetry.scopeSequence) return false;
   if (!fresh) return false;
   const freshResults = fresh;
   var byId = new Map(fresh.photos.map(function(photo) { return [photo.id, photo]; }));
@@ -215,7 +226,7 @@ async function refreshAnalysisRetryView() {
   return true;
 }
 
-function bindAnalysisRetryControls() {
+export function bindAnalysisRetryControls() {
   ['analysisRetryAction', 'grmAnalysisRetryAction'].forEach(function(id) {
     analysisRetryElement(id).addEventListener('click', function() { openAnalysisRetry(getActiveSelection()); });
   });

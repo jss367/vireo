@@ -1,5 +1,20 @@
 // Species menus, search, confirmation, and history hooks.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { renderedAction } from './action-markup.js';
+import { pipelineReviewGroupFlagInFlight } from './flags.js';
+import { pipelineReviewRenderedCards, renderResults } from './results.js';
+import {
+  applyReviewResults, cloneReviewData, isScopedReviewView, loadReviewScopeResults, notifyReadOnlyScopedView,
+  photoIdsInReviewScope, refreshLatestScopeSnapshotIfCurrent, renderHistoryCacheStaleBanner,
+} from './scope.js';
+import {
+  checkPendingSync, escapeHtml, registerPageHooks, safeFetch, showToast, VireoTextSearch,
+} from './shared.js';
+import { reviewEncounterSpecies } from './species-preview.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { refreshLocalSummaryCounts, updateSummaryBar } from './summary.js';
+import { speciesNameArg } from './view-controls.js';
 
 // -- Species confirmation --
 
@@ -24,7 +39,7 @@ function speciesConfirmPendingFor(enc, burstIdx) {
 }
 
 /** @param {ReviewEncounter} enc @param {number} encIdx @param {string} level @param {number | null} [burstIdx] @param {string} [pos] */
-function renderSpeciesWidget(enc, encIdx, level, burstIdx, pos) {
+export function renderSpeciesWidget(enc, encIdx, level, burstIdx, pos) {
   // level: 'encounter' or 'burst'
   // pos:   'top' (default) or 'bot' — disambiguates the duplicated bottom widget
   pos = pos || 'top';
@@ -49,7 +64,7 @@ function renderSpeciesWidget(enc, encIdx, level, burstIdx, pos) {
   }
 
   var hasCandidate = !!candidateSpecies;
-  var identity = pipelineResults && currentReviewResults().species_identities && requireReviewValue(currentReviewResults().species_identities)[candidateSpecies || ''];
+  var identity = state.pipelineResults && currentReviewResults().species_identities && requireReviewValue(currentReviewResults().species_identities)[candidateSpecies || ''];
   if (identity) displayName = identity.display_name;
   var isPending = speciesConfirmPendingFor(enc, burstIdx);
   var cls = isConfirmed ? 'confirmed' : (hasCandidate ? 'unconfirmed' : 'missing');
@@ -59,11 +74,11 @@ function renderSpeciesWidget(enc, encIdx, level, burstIdx, pos) {
   var idKey = (burstIdx != null ? burstIdx : 'enc') + '_' + pos;
   var html = '<span class="' + widgetCls + '" data-species-widget="1" data-level="' + level + '" data-enc="' + encIdx + '" data-burst="' + (burstIdx != null ? burstIdx : '') + '" data-pos="' + pos + '">';
   html += '<span class="species-name ' + cls + '" title="' + (isPending ? 'Confirming species...' : (hasCandidate ? 'Change species' : 'Add species')) + '"'
-    + (isPending ? '' : ' onclick="toggleSpeciesDropdown(event, ' + encIdx + ',' + (burstIdx != null ? burstIdx : 'null') + ',\'' + pos + '\')"')
+    + (isPending ? '' : renderedAction('click', 'toggleSpeciesDropdown', {enc: encIdx, burst: burstIdx, pos: pos}))
     + '>' + escapeHtml(displayName) + '</span>';
   html += '<span class="species-badge ' + cls + '">' + badge + '</span>';
   if (!isConfirmed && hasCandidate) {
-    html += '<button class="species-confirm-btn" onclick="confirmSpecies(event, ' + encIdx + ',' + (burstIdx != null ? burstIdx : 'null') + ',null)" title="' + (isPending ? 'Confirming species...' : 'Confirm as ' + escapeHtml(displayName)) + '"' + (isPending ? ' disabled aria-busy="true"' : '') + '>&#10003;</button>';
+    html += '<button class="species-confirm-btn"' + renderedAction('click', 'confirmSpecies', {enc: encIdx, burst: burstIdx}) + ' title="' + (isPending ? 'Confirming species...' : 'Confirm as ' + escapeHtml(displayName)) + '"' + (isPending ? ' disabled aria-busy="true"' : '') + '>&#10003;</button>';
   }
 
   // Dropdown — bottom-bar widget opens upward to stay inside the card
@@ -82,14 +97,14 @@ function renderSpeciesDropdownContents(enc, encIdx, burstIdx, pos) {
     ? (requireReviewValue(requireReviewValue(enc.bursts)[burstIdx ?? -1]).species_predictions || []) : (enc.species_predictions || []);
   var idKey = (burstIdx != null ? burstIdx : 'enc') + '_' + pos;
   var html = '';
-  html += '<div class="species-dropdown-search"><div class="search-control"><input type="text" placeholder="Search or type a new name..." oninput="searchSpecies(event, ' + encIdx + ',' + (burstIdx != null ? burstIdx : 'null') + ',\'' + pos + '\')" onkeydown="speciesInputKey(event, ' + encIdx + ',' + (burstIdx != null ? burstIdx : 'null') + ')">';
-  html += '<button class="search-option-btn species-dropdown-match-case' + (speciesDropdownSearchOptions.matchCase ? ' active' : '') + '" type="button" aria-pressed="' + (speciesDropdownSearchOptions.matchCase ? 'true' : 'false') + '" onclick="toggleSpeciesDropdownSearchOption(event, \'match_case\')" title="Match case">Aa</button>';
-  html += '<button class="search-option-btn species-dropdown-whole-word' + (speciesDropdownSearchOptions.wholeWord ? ' active' : '') + '" type="button" aria-pressed="' + (speciesDropdownSearchOptions.wholeWord ? 'true' : 'false') + '" onclick="toggleSpeciesDropdownSearchOption(event, \'whole_word\')" title="Match whole word">ab</button></div></div>';
+  html += '<div class="species-dropdown-search"><div class="search-control"><input type="text" placeholder="Search or type a new name..."' + renderedAction('input', 'searchSpecies', {enc: encIdx, burst: burstIdx, pos: pos}) + renderedAction('keydown', 'speciesInputKey') + '>';
+  html += '<button class="search-option-btn species-dropdown-match-case' + (state.speciesDropdownSearchOptions.matchCase ? ' active' : '') + '" type="button" aria-pressed="' + (state.speciesDropdownSearchOptions.matchCase ? 'true' : 'false') + '"' + renderedAction('click', 'toggleSpeciesDropdownSearchOption', {option: 'match_case'}) + ' title="Match case">Aa</button>';
+  html += '<button class="search-option-btn species-dropdown-whole-word' + (state.speciesDropdownSearchOptions.wholeWord ? ' active' : '') + '" type="button" aria-pressed="' + (state.speciesDropdownSearchOptions.wholeWord ? 'true' : 'false') + '"' + renderedAction('click', 'toggleSpeciesDropdownSearchOption', {option: 'whole_word'}) + ' title="Match whole word">ab</button></div></div>';
 
   // "Use encounter label" option for burst level
   var encounterLabel = enc.confirmed_species || (enc.species ? enc.species[0] : null);
   if (level === 'burst' && encounterLabel) {
-    html += '<div class="species-dropdown-item" onclick="clearBurstOverride(event, ' + encIdx + ',' + burstIdx + ')">';
+    html += '<div class="species-dropdown-item"' + renderedAction('click', 'clearBurstOverride', {enc: encIdx, burst: burstIdx}) + '>';
     html += '<span class="sp-name" style="color:var(--text-dim);">Use encounter label (' + escapeHtml(encounterLabel) + ')</span>';
     html += '</div>';
   }
@@ -99,7 +114,7 @@ function renderSpeciesDropdownContents(enc, encIdx, burstIdx, pos) {
     var modelParts = (sp.models || []).map(function(m) {
       return escapeHtml(m.model) + ' ' + (m.confidence * 100).toFixed(0) + '%';
     });
-    html += '<div class="species-dropdown-item" onclick="confirmSpecies(event, ' + encIdx + ',' + (burstIdx != null ? burstIdx : 'null') + ',' + speciesNameArg(sp.species) + ')">';
+    html += '<div class="species-dropdown-item"' + renderedAction('click', 'confirmSpecies', {enc: encIdx, burst: burstIdx, species: speciesNameArg(sp.species)}) + '>';
     html += '<span class="sp-name">' + escapeHtml(sp.species) + '</span>';
     html += '<span class="sp-models">' + modelParts.join(', ') + '</span>';
     html += '</div>';
@@ -111,9 +126,9 @@ function renderSpeciesDropdownContents(enc, encIdx, burstIdx, pos) {
 }
 
 /** @param {Event} event @param {number} encIdx @param {number | null} [burstIdx] @param {string} [pos] */
-function toggleSpeciesDropdown(event, encIdx, burstIdx, pos) {
+export function toggleSpeciesDropdown(event, encIdx, burstIdx, pos) {
   event.stopPropagation();
-  if (pipelineResults && currentReviewResults().encounters && speciesConfirmPendingFor(requireReviewValue(currentReviewResults().encounters[encIdx]), burstIdx)) return;
+  if (state.pipelineResults && currentReviewResults().encounters && speciesConfirmPendingFor(requireReviewValue(currentReviewResults().encounters[encIdx]), burstIdx)) return;
   pos = pos || 'top';
   var id = 'spDrop_' + encIdx + '_' + (burstIdx != null ? burstIdx : 'enc') + '_' + pos;
   var el = /** @type {HTMLElement} */ (document.getElementById(id));
@@ -130,7 +145,7 @@ function toggleSpeciesDropdown(event, encIdx, burstIdx, pos) {
   }
 }
 
-function closeAllDropdowns() {
+export function closeAllDropdowns() {
   clearTimeout(_searchTimer || undefined);
   _searchTimer = null;
   _speciesSearchSeq++;
@@ -147,23 +162,23 @@ function closeAllDropdowns() {
 var _speciesSearchSeq = 0;
 function renderSpeciesDropdownSearchOptions() {
   /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.species-dropdown-match-case')).forEach(function(btn) {
-    btn.classList.toggle('active', speciesDropdownSearchOptions.matchCase);
-    btn.setAttribute('aria-pressed', speciesDropdownSearchOptions.matchCase ? 'true' : 'false');
+    btn.classList.toggle('active', state.speciesDropdownSearchOptions.matchCase);
+    btn.setAttribute('aria-pressed', state.speciesDropdownSearchOptions.matchCase ? 'true' : 'false');
   });
   /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.species-dropdown-whole-word')).forEach(function(btn) {
-    btn.classList.toggle('active', speciesDropdownSearchOptions.wholeWord);
-    btn.setAttribute('aria-pressed', speciesDropdownSearchOptions.wholeWord ? 'true' : 'false');
+    btn.classList.toggle('active', state.speciesDropdownSearchOptions.wholeWord);
+    btn.setAttribute('aria-pressed', state.speciesDropdownSearchOptions.wholeWord ? 'true' : 'false');
   });
 }
 
 /** @param {Event} event @param {'match_case' | 'whole_word'} option */
-function toggleSpeciesDropdownSearchOption(event, option) {
+export function toggleSpeciesDropdownSearchOption(event, option) {
   if (event) event.stopPropagation();
   if (option === 'match_case') {
-    speciesDropdownSearchOptions.matchCase = !speciesDropdownSearchOptions.matchCase;
+    state.speciesDropdownSearchOptions.matchCase = !state.speciesDropdownSearchOptions.matchCase;
   }
   if (option === 'whole_word') {
-    speciesDropdownSearchOptions.wholeWord = !speciesDropdownSearchOptions.wholeWord;
+    state.speciesDropdownSearchOptions.wholeWord = !state.speciesDropdownSearchOptions.wholeWord;
   }
   renderSpeciesDropdownSearchOptions();
   var dropdown = event && event.target ? /** @type {HTMLElement} */ (event.target).closest('.species-dropdown') : null;
@@ -172,7 +187,7 @@ function toggleSpeciesDropdownSearchOption(event, option) {
 }
 
 /** @param {Event} event @param {number} encIdx @param {number | null} [burstIdx] @param {string} [pos] */
-function searchSpecies(event, encIdx, burstIdx, pos) {
+export function searchSpecies(event, encIdx, burstIdx, pos) {
   pos = pos || 'top';
   var q = /** @type {HTMLInputElement} */ (event.target).value.trim();
   var targetId = 'spSearch_' + encIdx + '_' + (burstIdx != null ? burstIdx : 'enc') + '_' + pos;
@@ -188,7 +203,7 @@ function searchSpecies(event, encIdx, burstIdx, pos) {
 
   function renderInto(/** @type {HTMLElement} */ target, /** @type {string} */ typed, /** @type {string[]} */ results) {
     var hasExact = results.some(function(name) {
-      return speciesDropdownSearchOptions.matchCase
+      return state.speciesDropdownSearchOptions.matchCase
         ? name === typed
         : name.toLowerCase() === typed.toLowerCase();
     });
@@ -200,7 +215,7 @@ function searchSpecies(event, encIdx, burstIdx, pos) {
         + '</div>';
     }
     results.forEach(function(name) {
-      html += '<div class="species-dropdown-item" onclick="confirmSpecies(event, ' + encIdx + ',' + (burstIdx != null ? burstIdx : 'null') + ',' + speciesNameArg(name) + ')">';
+      html += '<div class="species-dropdown-item"' + renderedAction('click', 'confirmSpecies', {enc: encIdx, burst: burstIdx, species: speciesNameArg(name)}) + '>';
       html += '<span class="sp-name">' + escapeHtml(name) + '</span>';
       html += '<span class="sp-models" style="color:var(--text-dim);">search</span>';
       html += '</div>';
@@ -221,7 +236,7 @@ function searchSpecies(event, encIdx, burstIdx, pos) {
 
   _searchTimer = setTimeout(async function() {
     var params = new URLSearchParams({q: q});
-    VireoTextSearch.appendParams(params, speciesDropdownSearchOptions);
+    VireoTextSearch.appendParams(params, state.speciesDropdownSearchOptions);
     var results;
     try {
       results = await safeFetch('/api/species/search?' + params.toString(), {}, { toast: false });
@@ -235,7 +250,7 @@ function searchSpecies(event, encIdx, burstIdx, pos) {
 }
 
 /** @param {KeyboardEvent} event @param {number} encIdx @param {number | null} [burstIdx] */
-function speciesInputKey(event, encIdx, burstIdx) {
+export function speciesInputKey(event, encIdx, burstIdx) {
   if (event.key !== 'Enter') return;
   // Skip while an IME composition is active — Enter finalizes
   // character conversion in East Asian input methods.
@@ -247,7 +262,7 @@ function speciesInputKey(event, encIdx, burstIdx) {
 }
 
 /** @param {ReviewEncounter[]} encounters */
-function encounterStructureSignature(encounters) {
+export function encounterStructureSignature(encounters) {
   return JSON.stringify((encounters || []).map(function(enc) {
     return {
       photo_ids: enc.photo_ids || [],
@@ -260,7 +275,7 @@ function encounterStructureSignature(encounters) {
 
 /** @param {HTMLElement} node @param {number} encIdx @param {number | null} [burstIdx] */
 function replaceSpeciesWidgetNode(node, encIdx, burstIdx) {
-  if (!node || !pipelineResults || !currentReviewResults().encounters) return;
+  if (!node || !state.pipelineResults || !currentReviewResults().encounters) return;
   const enc = requireReviewValue(currentReviewResults().encounters[encIdx]);
   if (!enc) return;
   var level = node.getAttribute('data-level') || (burstIdx != null ? 'burst' : 'encounter');
@@ -285,7 +300,7 @@ function rerenderSpeciesWidgets(encIdx, burstIdx) {
 }
 
 function speciesConfirmNeedsFullRender() {
-  return hideConfirmed || !!speciesFilter;
+  return state.hideConfirmed || !!state.speciesFilter;
 }
 
 /** @param {number} encIdx @param {number | null} [burstIdx] @param {boolean} [forceFullRender] */
@@ -299,7 +314,7 @@ function refreshAfterSpeciesConfirm(encIdx, burstIdx, forceFullRender) {
 }
 
 /** @param {Event} event @param {number} encIdx @param {number | null | undefined} burstIdx @param {string | null | undefined} speciesName */
-async function confirmSpecies(event, encIdx, burstIdx, speciesName) {
+export async function confirmSpecies(event, encIdx, burstIdx, speciesName) {
   if (event && event.stopPropagation) event.stopPropagation();
   closeAllDropdowns();
 
@@ -308,7 +323,7 @@ async function confirmSpecies(event, encIdx, burstIdx, speciesName) {
   // overwrite the persisted review with only the scoped photo set. Block
   // it here — the inline species chip/dropdown buttons that call us have
   // no scope awareness of their own.
-  if (isScopedReviewView() || (pipelineResults && currentReviewResults().source === 'browse-selection')) {
+  if (isScopedReviewView() || (state.pipelineResults && currentReviewResults().source === 'browse-selection')) {
     notifyReadOnlyScopedView();
     return;
   }
@@ -391,7 +406,7 @@ async function applyReviewedSpecies(body, encIdx, burstIdx) {
 }
 
 /** @param {ReviewSpeciesResponse} resp @param {string} previousStructure */
-async function applySpeciesResponse(resp, previousStructure) {
+export async function applySpeciesResponse(resp, previousStructure) {
   var results = currentReviewResults();
   if (resp.response_mode === 'compact' && resp.encounter_changes) {
     var delta = resp.encounter_changes;
@@ -430,17 +445,17 @@ async function speciesStructureDigest(signature) {
 }
 
 async function reloadReviewAfterSpeciesChange() {
-  var seq = ++reviewScopeRequestSeq;
-  var workspaceId = pipelineReviewWorkspaceId;
+  var seq = ++state.reviewScopeRequestSeq;
+  var workspaceId = state.pipelineReviewWorkspaceId;
   try {
     var data = await safeFetch('/api/pipeline/page-init?include=results', {}, {toast: false});
-    if (seq !== reviewScopeRequestSeq || workspaceId !== pipelineReviewWorkspaceId || isScopedReviewView()) return false;
+    if (seq !== state.reviewScopeRequestSeq || workspaceId !== state.pipelineReviewWorkspaceId || isScopedReviewView()) return false;
     if (!data.results || (data.workspace_id != null && data.workspace_id !== workspaceId)) {
       showToast('Species saved, but the review changed. Reload to see the latest photo groups.', 'info');
       return false;
     }
-    cachedPipelineResults = cloneReviewData(data.results);
-    cachedResultsCacheInfo = cloneReviewData(data.results_cache_info || null);
+    state.cachedPipelineResults = cloneReviewData(data.results);
+    state.cachedResultsCacheInfo = cloneReviewData(data.results_cache_info || null);
     applyReviewResults(data.results, data.results_cache_info || null);
     return true;
   } catch (_) {
@@ -450,10 +465,10 @@ async function reloadReviewAfterSpeciesChange() {
 }
 
 /** @param {Event} event @param {number} encIdx @param {number | null} [burstIdx] */
-async function clearBurstOverride(event, encIdx, burstIdx) {
+export async function clearBurstOverride(event, encIdx, burstIdx) {
   event.stopPropagation();
   closeAllDropdowns();
-  if (isScopedReviewView() || (pipelineResults && currentReviewResults().source === 'browse-selection')) {
+  if (isScopedReviewView() || (state.pipelineResults && currentReviewResults().source === 'browse-selection')) {
     notifyReadOnlyScopedView();
     return;
   }
@@ -479,7 +494,7 @@ async function clearBurstOverride(event, encIdx, burstIdx) {
   refreshLatestScopeSnapshotIfCurrent();
 }
 
-function bindPipelineReviewSpeciesDropdown() {
+export function bindPipelineReviewSpeciesDropdown() {
     // Close dropdown on outside click
     document.addEventListener('click', function(e) {
       if (activeDropdown && !activeDropdown.contains(/** @type {Node | null} */ (e.target)) &&
@@ -489,9 +504,9 @@ function bindPipelineReviewSpeciesDropdown() {
     });
 }
 
-function registerPipelineReviewHistoryHooks() {
+export function registerPipelineReviewHistoryHooks() {
   // Grouping, flags and other photo edits share the durable workspace history.
-  Vireo.registerPageHooks({
+  registerPageHooks({
     beforeHistoryChange: function() {
       if (Object.keys(pipelineReviewGroupFlagInFlight).length) {
         showToast('A photo edit is still finishing — try again in a moment', 'info');
@@ -507,12 +522,12 @@ function registerPipelineReviewHistoryHooks() {
     /** @param {unknown} change */
     afterHistoryChange: async function(change) {
       renderHistoryCacheStaleBanner(/** @type {{pipeline_cache_stale?: boolean; undone?: string; redone?: string; entry_id?: number}} */ (change));
-      var seq = ++reviewScopeRequestSeq;
+      var seq = ++state.reviewScopeRequestSeq;
       var data = await safeFetch('/api/pipeline/page-init?include=results', {}, {toast: false});
-      if (seq !== reviewScopeRequestSeq || !data || !data.results) return;
+      if (seq !== state.reviewScopeRequestSeq || !data || !data.results) return;
       var results = data.results;
-      cachedPipelineResults = cloneReviewData(results);
-      cachedResultsCacheInfo = cloneReviewData(data.results_cache_info || null);
+      state.cachedPipelineResults = cloneReviewData(results);
+      state.cachedResultsCacheInfo = cloneReviewData(data.results_cache_info || null);
       if (!isScopedReviewView()) applyReviewResults(results, data.results_cache_info || null);
       else loadReviewScopeResults();
     },

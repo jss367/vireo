@@ -1,7 +1,11 @@
 // Every row comes from the live catalog. Model evidence stays per subject;
+// ES module.
+
+import { escapeHtml, safeFetch } from './shared.js';
+
 // adding a species preserves other subjects, and splitting is always opt-in.
 /** @param {ReviewSpeciesEdit} initial @returns {Promise<ReviewSpeciesEdit | null>} */
-function reviewEncounterSpecies(initial) {
+export function reviewEncounterSpecies(initial) {
   return new Promise(function(resolve) {
     var dialog = document.createElement('dialog');
     dialog.id = 'speciesConfirmationPreview';
