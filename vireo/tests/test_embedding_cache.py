@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -130,6 +131,16 @@ def test_equal_key_callers_compute_once_and_waiter_rereads_disk(tmp_path):
         first = pool.submit(cache.get_or_compute, identity, compute)
         assert producer_started.wait(synchronization_timeout(2))
         second = pool.submit(cache.get_or_compute, identity, compute)
+        # Release the producer only after the second caller has joined the
+        # in-flight computation; otherwise it can arrive after publication
+        # and take the disk-hit path instead of the waiter path.
+        deadline = time.monotonic() + synchronization_timeout(2)
+        while (
+            get_embedding_cache_diagnostics()["waiter_joins"]
+            == diagnostics_before["waiter_joins"]
+        ):
+            assert time.monotonic() < deadline, "second caller never joined"
+            time.sleep(0.005)
         release_producer.set()
         first_value, _ = first.result(timeout=2)
         second_value, _ = second.result(timeout=2)
