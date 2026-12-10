@@ -1,6 +1,23 @@
 // Applying a burst: the flags-only /group/apply request, the species
 // requests to /api/encounters/species, the cache save, and the next burst.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import {
+  rapidApplyLabelParts, rapidComputeApplyDiff, rapidPlural, rapidSpeciesSetDiff, renderApplyState,
+} from './apply-diff.js';
+import { zoneFor } from './decisions.js';
+import { openSession, refreshRapidReviewFromServer, showEmptyQueue } from './loading.js';
+import { rebuildFilteredSessions } from './queue-filters.js';
+import { findNearestFilteredIndex, findNextFilteredIndexAfterRaw, findSessionIndexByKey } from './queue.js';
+import { renderAll } from './render.js';
+import { buildSessions, photoSpeciesList, sessionKey } from './sessions.js';
+import { safeFetch, showToast } from './shared.js';
+import { rapidFrameHasKeyword } from './species-keywords.js';
+import {
+  encounterConfirmedList, joinSpecies, locateBurstByPhotoIds, overrideSpeciesList, parseSpeciesList,
+  speciesKey,
+} from './species-list.js';
+import { rapid } from './state.js';
 
 function updateSummaryFromPhotos() {
   var summary = /** @type {Required<RapidSummary>} */ (/** @type {RapidResults} */ (rapid.results).summary || {});
@@ -33,7 +50,7 @@ async function verifyAppliedRapidResults() {
 }
 
 /** @param {boolean} openNext */
-async function applyCurrent(openNext) {
+export async function applyCurrent(openNext) {
   if (!rapid.seeded || rapid.applying || rapid.sessionIndex < 0) return false;
   if (!rapidApplyLabelParts(rapidComputeApplyDiff()).length) {
     if (openNext && rapid.sessionIndex + 1 < rapid.sessions.length) await openSession(rapid.sessionIndex + 1);
@@ -309,7 +326,7 @@ async function applyBurstChanges(openNext) {
         var msg = 'Species change failed while ' + failedWhat + '. '
           + (applied ? applied + ' earlier ' + rapidPlural(applied, 'change') + ' stayed applied; ' : '')
           + remaining + ' ' + rapidPlural(remaining, 'change') + ' not applied. The field now shows what the server holds.';
-        if (typeof showToast === 'function') showToast(msg, 'error');
+        showToast(msg, 'error');
       }
     }
     updateSummaryFromPhotos();
@@ -350,7 +367,7 @@ async function applyBurstChanges(openNext) {
   }
 }
 
-function openClassic() {
+export function openClassic() {
   var session = rapid.sessions[rapid.sessionIndex];
   if (!session) {
     window.location.href = '/pipeline/review';

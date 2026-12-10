@@ -1,7 +1,11 @@
 // 1:1 zoom on the stage: layout, toggle, and pointer drag panning.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function resetRapidZoom() {
+import { currentPhoto } from './decisions.js';
+import { renderCurrent } from './render.js';
+import { rapid } from './state.js';
+
+export function resetRapidZoom() {
   rapid.zoomed = false;
   rapid.zoomPhotoId = null;
   rapid.zoomAnchor = null;
@@ -20,7 +24,7 @@ function resetRapidZoom() {
   }
 }
 
-function applyRapidZoomLayout() {
+export function applyRapidZoomLayout() {
   var p = currentPhoto();
   var stage = /** @type {HTMLElement} */ (document.getElementById('photoStage'));
   var img = /** @type {HTMLImageElement} */ (document.getElementById('currentPhoto'));
@@ -47,12 +51,12 @@ function applyRapidZoomLayout() {
   }
 }
 
-function rapidImageLoaded() {
+export function rapidImageLoaded() {
   applyRapidZoomLayout();
 }
 
 /** @param {MouseEvent} [e] */
-function toggleRapidZoom(e) {
+export function toggleRapidZoom(e) {
   if (e) e.stopPropagation();
   if (rapid.suppressZoomClick) {
     rapid.suppressZoomClick = false;
@@ -83,7 +87,7 @@ function toggleRapidZoom(e) {
 }
 
 /** @param {PointerEvent} e */
-function rapidZoomPointerDown(e) {
+export function rapidZoomPointerDown(e) {
   var p = currentPhoto();
   if (!p || !rapid.zoomed || rapid.zoomPhotoId !== p.id || e.button !== 0) return;
   var stage = /** @type {HTMLElement} */ (document.getElementById('photoStage'));
@@ -100,7 +104,7 @@ function rapidZoomPointerDown(e) {
 }
 
 /** @param {PointerEvent} e */
-function rapidZoomPointerMove(e) {
+export function rapidZoomPointerMove(e) {
   if (!rapid.zoomDrag) return;
   var stage = /** @type {HTMLElement} */ (document.getElementById('photoStage'));
   var dx = e.clientX - rapid.zoomDrag.startX;
@@ -115,7 +119,7 @@ function rapidZoomPointerMove(e) {
 }
 
 /** @param {PointerEvent} e */
-function rapidZoomPointerUp(e) {
+export function rapidZoomPointerUp(e) {
   if (!rapid.zoomDrag) return;
   var moved = rapid.zoomDrag.moved;
   rapid.zoomDrag = null;

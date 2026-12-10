@@ -1,9 +1,15 @@
 // What Apply will do: the flag and species set differences, and the Apply
 // and Apply & Next button labels, titles and enabled state.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { currentPhoto } from './decisions.js';
+import { renderHistoryControls } from './shared.js';
+import { rapidFrameHasKeyword } from './species-keywords.js';
+import { joinSpecies, parseSpeciesList, sameSpeciesSet, speciesKey } from './species-list.js';
+import { rapid } from './state.js';
 
 /** @param {number} n @param {string} one @param {string} [many] */
-function rapidPlural(n, one, many) {
+export function rapidPlural(n, one, many) {
   return n === 1 ? one : (many || one + 's');
 }
 
@@ -12,7 +18,7 @@ function rapidPlural(n, one, many) {
 // "no species work", not "strip every species", so an accidental clear can't
 // untag a burst.
 /** @param {string[]} targetList @param {string[]} currentList */
-function rapidSpeciesSetDiff(targetList, currentList) {
+export function rapidSpeciesSetDiff(targetList, currentList) {
   var currentKeys = /** @type {Record<string,boolean>} */ ({});
   currentList.forEach(function(name) { currentKeys[speciesKey(name)] = true; });
   var targetKeys = /** @type {Record<string,boolean>} */ ({});
@@ -25,7 +31,7 @@ function rapidSpeciesSetDiff(targetList, currentList) {
   };
 }
 
-function rapidComputeApplyDiff() {
+export function rapidComputeApplyDiff() {
   var speciesEl = /** @type {HTMLInputElement} */ (document.getElementById('speciesInput'));
   var targetList = parseSpeciesList(speciesEl ? speciesEl.value : '');
   var species = joinSpecies(targetList);
@@ -66,7 +72,7 @@ function rapidComputeApplyDiff() {
 }
 
 /** @param {RapidApplyDiff} diff */
-function rapidApplyLabelParts(diff) {
+export function rapidApplyLabelParts(diff) {
   var parts = [];
   if (diff.flagNew > 0) parts.push('Flag ' + diff.flagNew);
   if (diff.rejectNew > 0) parts.push('Reject ' + diff.rejectNew);
@@ -77,7 +83,7 @@ function rapidApplyLabelParts(diff) {
 }
 
 /** @param {RapidApplyDiff} diff @param {boolean} openNext */
-function rapidApplyTitle(diff, openNext) {
+export function rapidApplyTitle(diff, openNext) {
   var actions = [];
   if (diff.flagNew > 0) actions.push('flag ' + diff.flagNew + ' ' + rapidPlural(diff.flagNew, 'photo') + ' as ' + rapidPlural(diff.flagNew, 'a pick', 'picks'));
   if (diff.rejectNew > 0) actions.push('reject ' + diff.rejectNew + ' ' + rapidPlural(diff.rejectNew, 'photo'));
@@ -97,13 +103,13 @@ function rapidApplyTitle(diff, openNext) {
 }
 
 /** @param {string} prefix @param {RapidApplyDiff} diff */
-function rapidApplyButtonText(prefix, diff) {
+export function rapidApplyButtonText(prefix, diff) {
   var parts = rapidApplyLabelParts(diff);
   return parts.length ? (prefix + ': ' + parts.join(' · ')) : 'No changes to save';
 }
 
-function renderApplyState() {
-  window.renderHistoryControls?.();
+export function renderApplyState() {
+  renderHistoryControls();
   var disabled = !rapid.seeded || rapid.applying || rapid.sessionIndex < 0;
   /** @type {HTMLButtonElement} */ (document.getElementById('undoBtn')).disabled = disabled || rapid.history.length === 0;
   /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.decision-btn')).forEach(function(btn) {

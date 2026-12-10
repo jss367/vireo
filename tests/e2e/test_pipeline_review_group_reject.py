@@ -10,9 +10,18 @@ from playwright.sync_api import expect
 from services.photo_review import PhotoReviewService
 
 from e2e.in_page_dialogs import answer_dialogs
-from e2e.module_pages import expose_page_modules
+from e2e.module_pages import expose_page_modules, import_page_modules
 
 pytestmark = pytest.mark.usefixtures("saved_pipeline_suggestions")
+
+
+def _open_rapid_review(page, url):
+    """Open Rapid Review and publish its modules to the test as
+    ``pageModules.<name>`` and its state as ``rapidState``: the page is ES
+    modules, so it has no globals to read (see module_pages.py)."""
+    page.goto(url)
+    import_page_modules(page, "pipeline-rapid-review", ["state", "queue", "decisions", "apply"])
+    page.evaluate("window.rapidState = pageModules.state.rapid")
 
 
 def _write_grouped_pipeline_cache(live_server, photo_ids):
@@ -2963,23 +2972,23 @@ def test_group_review_removal_is_undoable_without_a_flag_change(live_server, pag
 def test_rapid_review_refreshes_saved_decisions_after_history(live_server, page):
     ids = live_server['data']['photos'][:4]
     _write_grouped_pipeline_cache(live_server, ids)
-    page.goto(live_server['url'] + '/pipeline/rapid-review')
-    page.wait_for_function('rapid.seeded')
-    page.evaluate("changeQueue({filter: 'all'})")
-    page.wait_for_function('rapid.seeded')
-    page.evaluate("decideCurrent('reject')")
-    page.evaluate('applyCurrent(false)')
-    page.wait_for_function('rapid.seeded && !rapid.applying')
-    rejected = page.evaluate("Object.values(rapid.photoMap).find(p => p.flag === 'rejected').id")
+    _open_rapid_review(page, live_server['url'] + '/pipeline/rapid-review')
+    page.wait_for_function('rapidState.seeded')
+    page.evaluate("pageModules.queue.changeQueue({filter: 'all'})")
+    page.wait_for_function('rapidState.seeded')
+    page.evaluate("pageModules.decisions.decideCurrent('reject')")
+    page.evaluate('pageModules.apply.applyCurrent(false)')
+    page.wait_for_function('rapidState.seeded && !rapidState.applying')
+    rejected = page.evaluate("Object.values(rapidState.photoMap).find(p => p.flag === 'rejected').id")
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
     page.locator('#historyUndoBtn').click()
-    page.wait_for_function('(id) => rapid.photoMap[id].flag === "none" && rapid.seeded', arg=rejected)
-    assert page.evaluate('(id) => rapid.rejects.has(id)', rejected) is False
+    page.wait_for_function('(id) => rapidState.photoMap[id].flag === "none" && rapidState.seeded', arg=rejected)
+    assert page.evaluate('(id) => rapidState.rejects.has(id)', rejected) is False
     page.locator('#historyRedoBtn').click()
-    page.wait_for_function('(id) => rapid.photoMap[id].flag === "rejected" && rapid.seeded', arg=rejected)
-    assert page.evaluate('(id) => rapid.rejects.has(id)', rejected) is True
+    page.wait_for_function('(id) => rapidState.photoMap[id].flag === "rejected" && rapidState.seeded', arg=rejected)
+    assert page.evaluate('(id) => rapidState.rejects.has(id)', rejected) is True
     # Staged local choices must not undo saved database edits behind the page.
-    page.evaluate("decideCurrent('pick')")
+    page.evaluate("pageModules.decisions.decideCurrent('pick')")
     page.evaluate('doUndo()')
     assert live_server['db'].photos.get(rejected)['flag'] == 'rejected'
 
@@ -3031,14 +3040,14 @@ def test_cull_history_preserves_analysis_scope_and_unrelated_suggestions(live_se
 def test_rapid_review_can_retry_a_failed_history_refresh(live_server, page):
     ids = live_server['data']['photos'][:4]
     _write_grouped_pipeline_cache(live_server, ids)
-    page.goto(live_server['url'] + '/pipeline/rapid-review')
-    page.wait_for_function('rapid.seeded')
-    page.evaluate("changeQueue({filter: 'all'})")
-    page.wait_for_function('rapid.seeded')
-    page.evaluate("decideCurrent('reject')")
-    page.evaluate('applyCurrent(false)')
-    page.wait_for_function('rapid.seeded && !rapid.applying')
-    rejected = page.evaluate("Object.values(rapid.photoMap).find(p => p.flag === 'rejected').id")
+    _open_rapid_review(page, live_server['url'] + '/pipeline/rapid-review')
+    page.wait_for_function('rapidState.seeded')
+    page.evaluate("pageModules.queue.changeQueue({filter: 'all'})")
+    page.wait_for_function('rapidState.seeded')
+    page.evaluate("pageModules.decisions.decideCurrent('reject')")
+    page.evaluate('pageModules.apply.applyCurrent(false)')
+    page.wait_for_function('rapidState.seeded && !rapidState.applying')
+    rejected = page.evaluate("Object.values(rapidState.photoMap).find(p => p.flag === 'rejected').id")
     page.route('**/api/pipeline/results', lambda route: route.fulfill(status=503, json={'error': 'Try again'}))
     page.locator('#historyUndoBtn').click()
     retry = page.get_by_role('button', name='Retry', exact=True)
@@ -3050,10 +3059,10 @@ def test_rapid_review_can_retry_a_failed_history_refresh(live_server, page):
     assert live_server['db'].photos.get(rejected)['flag'] == 'none'
     page.unroute('**/api/pipeline/results')
     retry.click()
-    page.wait_for_function('rapid.seeded && !rapid.applying && !rapid.loadError')
-    assert page.evaluate('(id) => rapid.photoMap[id].flag', rejected) == 'none'
+    page.wait_for_function('rapidState.seeded && !rapidState.applying && !rapidState.loadError')
+    assert page.evaluate('(id) => rapidState.photoMap[id].flag', rejected) == 'none'
     page.locator('#historyRedoBtn').click()
-    page.wait_for_function('(id) => rapid.photoMap[id].flag === "rejected" && rapid.seeded', arg=rejected)
+    page.wait_for_function('(id) => rapidState.photoMap[id].flag === "rejected" && rapidState.seeded', arg=rejected)
 
 
 @pytest.mark.parametrize('scoped', [False, True])
@@ -3177,7 +3186,8 @@ def test_review_apply_preserves_untouched_algorithmic_pick(live_server, page, ra
     page.goto(f"{live_server['url']}/pipeline/{view}?enc=0&burst=0")
     apply = page.locator("#applyBtn" if rapid else "#grmApplyBtn")
     if rapid:
-        page.wait_for_function("rapid.seeded")
+        import_page_modules(page, "pipeline-rapid-review", ["state"])
+        page.wait_for_function("pageModules.state.rapid.seeded")
         expect(apply).to_be_disabled()
         expect(page.locator("#pickCount")).to_have_text("0")
     else:

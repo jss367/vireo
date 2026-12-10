@@ -1,10 +1,67 @@
-// Page startup.
-// Classic page script; loads after every other Rapid Review definition.
+// Page startup: the module the template loads. Sets the Keymap scope, binds
+// the template's data-rapid-on controls, the delegated listeners for rendered
+// markup and the queue prompt, registers the history hooks, then loads the
+// shortcuts and the results.
+// ES module.
 
-if (window.Keymap && window.Keymap.setScope) {
-  window.Keymap.setScope(RAPID_SCOPE);
+import { applyCurrent, openClassic } from './apply.js';
+import { decideCurrent, undoLast } from './decisions.js';
+import { bindRapidRenderedMarkup } from './events.js';
+import { initRapidReview, registerRapidHistoryHooks } from './loading.js';
+import { bindQueuePromptChoices, changeQueue } from './queue.js';
+import { setKeymapScope } from './shared.js';
+import { RAPID_SCOPE, loadRapidShortcuts } from './shortcuts.js';
+import { rapidOnSpeciesInput } from './species-keywords.js';
+import {
+  rapidImageLoaded, rapidZoomPointerDown, rapidZoomPointerMove, rapidZoomPointerUp, toggleRapidZoom,
+} from './zoom.js';
+
+/**
+ * The template's controls name their handlers in `data-rapid-on="event:name"`
+ * instead of inline on*= attributes; an unknown name throws so a typo fails
+ * loudly. A handler that reads its control's value gets the element.
+ *
+ * @type {Record<string, (event: Event, element: HTMLElement) => unknown>}
+ */
+var RAPID_HANDLERS = {
+  changeQueueFilter: function(_event, el) {
+    return changeQueue({ filter: /** @type {HTMLSelectElement} */ (el).value });
+  },
+  toggleIncludeRejected: function(_event, el) {
+    return changeQueue({ includeRejected: /** @type {HTMLInputElement} */ (el).checked });
+  },
+  toggleMultiOnly: function(_event, el) {
+    return changeQueue({ multiOnly: /** @type {HTMLInputElement} */ (el).checked });
+  },
+  undoLast: function() { undoLast(); },
+  openClassic: function() { openClassic(); },
+  apply: function() { return applyCurrent(false); },
+  applyAndNext: function() { return applyCurrent(true); },
+  toggleZoom: function(event) { toggleRapidZoom(/** @type {MouseEvent} */ (event)); },
+  imageLoaded: function() { rapidImageLoaded(); },
+  speciesInput: function() { rapidOnSpeciesInput(); },
+  pick: function() { decideCurrent('pick'); },
+  leaveForReview: function() { decideCurrent('review'); },
+  reject: function() { decideCurrent('reject'); },
+};
+
+function bindRapidMarkup() {
+  document.querySelectorAll('[data-rapid-on]').forEach(function(node) {
+    var el = /** @type {HTMLElement} */ (node);
+    (el.dataset.rapidOn || '').split(/\s+/).filter(Boolean).forEach(function(spec) {
+      var parts = spec.split(':');
+      var found = RAPID_HANDLERS[parts[1] || ''];
+      if (!found) throw new Error('Unknown Rapid Review handler: ' + spec);
+      var handler = found;
+      el.addEventListener(parts[0] || '', function(event) { handler(event, el); });
+    });
+  });
 }
 
+setKeymapScope(RAPID_SCOPE);
+
+bindRapidMarkup();
+bindRapidRenderedMarkup();
 bindQueuePromptChoices();
 registerRapidHistoryHooks();
 

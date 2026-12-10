@@ -1,6 +1,8 @@
 // Multi-species helpers: the species field's list encoding, species identity
 // keys, and a burst's confirmed species from its override or encounter.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { burstIds } from './photo-urls.js';
 
 // -- Multi-species helpers --
 //
@@ -16,7 +18,7 @@
 // toLowerCase() would merge names the database keeps distinct (Éclair vs
 // éclair) and make a replace/remove skip the tag it should drop.
 /** @param {string|null|undefined} name */
-function speciesKey(name) {
+export function speciesKey(name) {
   return (name || '').trim().replace(/\s+/g, ' ').replace(/[A-Z]/g, function(ch) {
     return ch.toLowerCase();
   });
@@ -28,7 +30,7 @@ function speciesKey(name) {
 // produces exactly this encoding, so a stored keyword such as
 // `Mallard, domestic` round-trips through the field untouched.
 /** @param {string} text */
-function parseSpeciesList(text) {
+export function parseSpeciesList(text) {
   var out = /** @type {string[]} */ ([]);
   var seen = /** @type {Record<string,boolean>} */ ({});
   var parts = [];
@@ -72,12 +74,12 @@ function quoteSpeciesName(name) {
 }
 
 /** @param {string[]|null|undefined} list */
-function joinSpecies(list) {
+export function joinSpecies(list) {
   return (list || []).map(quoteSpeciesName).join(', ');
 }
 
 /** @param {string[]} a @param {string[]} b */
-function sameSpeciesSet(a, b) {
+export function sameSpeciesSet(a, b) {
   if (a.length !== b.length) return false;
   var keys = /** @type {Record<string,boolean>} */ ({});
   a.forEach(function(name) { keys[speciesKey(name)] = true; });
@@ -85,7 +87,7 @@ function sameSpeciesSet(a, b) {
 }
 
 /** @param {RapidOverride|null|undefined} ovr */
-function overrideSpeciesList(ovr) {
+export function overrideSpeciesList(ovr) {
   if (!ovr) return [];
   if (Array.isArray(ovr.species_list)) return ovr.species_list.filter(Boolean);
   return ovr.species ? [ovr.species] : [];
@@ -111,14 +113,14 @@ function overrideIsExplicit(ovr) {
 }
 
 /** @param {RapidEncounter|null|undefined} enc */
-function encounterConfirmedList(enc) {
+export function encounterConfirmedList(enc) {
   if (!enc) return [];
   if (Array.isArray(enc.confirmed_species_list)) return enc.confirmed_species_list.filter(Boolean);
   return enc.confirmed_species ? [enc.confirmed_species] : [];
 }
 
 /** @param {RapidEncounter|null|undefined} enc @param {RapidBurst|null|undefined} burst */
-function burstSpeciesList(enc, burst) {
+export function burstSpeciesList(enc, burst) {
   var ovr = burst && (Array.isArray(burst) ? undefined : burst.species_override);
   if (overrideIsExplicit(ovr)) return overrideSpeciesList(ovr);
   var confirmed = encounterConfirmedList(enc);
@@ -132,12 +134,12 @@ function burstSpeciesList(enc, burst) {
 }
 
 /** @param {RapidEncounter|null|undefined} enc @param {RapidBurst|null|undefined} burst */
-function burstSpecies(enc, burst) {
+export function burstSpecies(enc, burst) {
   return joinSpecies(burstSpeciesList(enc, burst));
 }
 
 /** @param {RapidBurst|null|undefined} burst */
-function hasBurstSpeciesOverride(burst) {
+export function hasBurstSpeciesOverride(burst) {
   return overrideIsExplicit(burst && (Array.isArray(burst) ? undefined : burst.species_override));
 }
 
@@ -146,7 +148,7 @@ function hasBurstSpeciesOverride(burst) {
 // auto-detach the burst into another encounter, shifting burst indices, so
 // each follow-up species request must target the burst's new position.
 /** @param {RapidEncounter[]} encounters @param {number[]} ids */
-function locateBurstByPhotoIds(encounters, ids) {
+export function locateBurstByPhotoIds(encounters, ids) {
   for (var e = 0; e < (encounters || []).length; e++) {
     var enc = /** @type {RapidEncounter} */ (encounters[e]);
     var bursts = enc.bursts && enc.bursts.length ? enc.bursts : [{ photo_ids: enc.photo_ids || [] }];

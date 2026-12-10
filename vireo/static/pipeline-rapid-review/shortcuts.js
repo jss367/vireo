@@ -1,6 +1,19 @@
+// The Keymap scope's shortcuts: the shared photo bindings and the staged
+// decision actions, and the key caps the buttons show.
+// ES module.
+
+import { applyCurrent } from './apply.js';
+import { clearCurrent, decideCurrent, moveRapidPhoto, undoLast } from './decisions.js';
+import { isQueuePromptOpen } from './queue.js';
+import {
+  formatShortcut, loadShortcutLabels, publishKeyboardShortcuts, registerScopedShortcut, safeFetch,
+} from './shared.js';
+import { rapid } from './state.js';
+import { toggleRapidZoom } from './zoom.js';
+
 // Each scoped action consumes one keystroke. Global shortcuts remain available
 // when the active view has no local work (for example, undo after Apply).
-var RAPID_SCOPE = 'pipeline_rapid_review';
+export var RAPID_SCOPE = 'pipeline_rapid_review';
 
 /** @param {string} action */
 function handleRapidShortcutAction(action) {
@@ -25,15 +38,15 @@ function handleRapidShortcutAction(action) {
   return true;
 }
 
-async function loadRapidShortcuts() {
-  const {effectiveRapidBindings, SHORTCUT_LABELS} = await import('../shortcuts/labels.js');
+export async function loadRapidShortcuts() {
+  const {effectiveRapidBindings, SHORTCUT_LABELS} = await loadShortcutLabels();
   const cfg = await safeFetch('/api/config', {}, {toast: false}).catch(() => (/** @type {RapidShortcutConfig} */ ({})));
   const shortcuts = cfg.keyboard_shortcuts || {};
   const bindings = effectiveRapidBindings(shortcuts);
-  window._vireoShortcuts = {...shortcuts, ...window._vireoShortcuts};
+  publishKeyboardShortcuts(shortcuts);
   for (const [action, key] of Object.entries(bindings)) {
     if (!key) continue;
-    window.Keymap.register?.(RAPID_SCOPE, {
+    registerScopedShortcut(RAPID_SCOPE, {
       key, name: action, description: SHORTCUT_LABELS.pipeline_rapid_review?.[action] || action,
       category: 'Rapid Review', action: () => handleRapidShortcutAction(action),
     });

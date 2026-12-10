@@ -1,12 +1,17 @@
 // Per-frame species keyword state: the seeded /group/state snapshot and the
 // debounced refetch as the species field changes.
-// Classic page script; load boot.js after all definitions.
+// ES module; the refetch timer and token are private to this file.
+
+import { renderApplyState } from './apply-diff.js';
+import { safeFetch } from './shared.js';
+import { joinSpecies, parseSpeciesList, speciesKey } from './species-list.js';
+import { rapid } from './state.js';
 
 /** @type {ReturnType<typeof setTimeout>|null} */
 var _rapidSpeciesRefetchTimer = null;
 var _rapidSpeciesRefetchToken = 0;
 
-function rapidOnSpeciesInput() {
+export function rapidOnSpeciesInput() {
   renderApplyState();
   if (_rapidSpeciesRefetchTimer) clearTimeout(_rapidSpeciesRefetchTimer);
   _rapidSpeciesRefetchTimer = setTimeout(rapidRefreshSpeciesKeywordState, 250);
@@ -16,7 +21,7 @@ function rapidOnSpeciesInput() {
 // speciesKey. Prefers the per-name map from /group/state; falls back to the
 // legacy single has_species_keyword flag for every name.
 /** @param {RapidKeywordRow|null|undefined} st @param {string[]} speciesList */
-function rapidKeywordStateFor(st, speciesList) {
+export function rapidKeywordStateFor(st, speciesList) {
   var map = /** @type {Record<string,boolean>} */ ({});
   var perName = (st && st.has_species_keywords) || null;
   speciesList.forEach(function(name) {
@@ -34,7 +39,7 @@ function rapidKeywordStateFor(st, speciesList) {
 // `pid` already carries `name`. A snapshot fetched for a different list is
 // treated as "missing" so the Apply label stays a conservative overestimate.
 /** @param {number} pid @param {string} name @param {string[]} targetList */
-function rapidFrameHasKeyword(pid, name, targetList) {
+export function rapidFrameHasKeyword(pid, name, targetList) {
   if (rapid.keywordStateSpecies !== joinSpecies(targetList)) return false;
   var st = rapid.initialSpeciesKeywords[pid];
   return !!(st && st[speciesKey(name)]);
