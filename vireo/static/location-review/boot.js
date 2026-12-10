@@ -1,8 +1,53 @@
-// Page startup: event binding and opening the review set.
-// Classic page script; loads after every other Location Review definition.
-'use strict';
+// Page startup: the module the template loads. Binds the template's
+// data-location-on controls, the delegated listeners for rendered markup and
+// the GPX dialog, then every control bound by id, opens the review set, and
+// registers the page hooks.
 
-// Preserve the inline script's order: bind every control, then initialize().
+import {
+  assignCurrentGroup, hasPartialAssignmentProgress, reconcileAssignmentForDeletion,
+  resetAssignmentProgress, updateAssignmentProgress,
+} from './assignment.js';
+import { normalizeCandidate, renderCandidates, selectChoice, setSuggestionMode } from './candidates.js';
+import { resolveDiscrepancies, updateDiscrepancySelection } from './discrepancies.js';
+import { bindRenderedMarkup } from './events.js';
+import { formatNumber } from './format.js';
+import { bindGpxDialog } from './gpx.js';
+import { initialize, refreshLocationReview } from './initialize.js';
+import { renderThumbnails } from './photos.js';
+import { currentGroup, moveGroup, refreshGroupMetadata, renderCurrentGroup } from './queue.js';
+import { openSyncPreview, registerPageHooks, showToast } from './shared.js';
+import { changeReviewSource, dropPhotoFromSelectionSource, returnToBrowse } from './source.js';
+import { state } from './state.js';
+import { renderSavedTimeLocations } from './suggestions.js';
+
+/**
+ * Handlers the template names in `data-location-on="event:name"`. An unknown
+ * name throws so a typo fails loudly.
+ *
+ * @type {Record<string, () => unknown>}
+ */
+var LOCATION_HANDLERS = {
+  openSyncPreview: function() { return openSyncPreview(); },
+};
+
+function bindLocationMarkup() {
+  document.querySelectorAll('[data-location-on]').forEach(function(node) {
+    var el = /** @type {HTMLElement} */ (node);
+    (el.dataset.locationOn || '').split(/\s+/).filter(Boolean).forEach(function(spec) {
+      var parts = spec.split(':');
+      var found = LOCATION_HANDLERS[parts[1] || ''];
+      if (!found) throw new Error('Unknown Location Review handler: ' + spec);
+      var handler = found;
+      el.addEventListener(parts[0] || '', function() { handler(); });
+    });
+  });
+}
+
+bindLocationMarkup();
+bindRenderedMarkup();
+bindGpxDialog();
+
+// The controls bound by id, in a fixed order, then initialize().
 /** @type {HTMLButtonElement} */ (document.getElementById('locationReviewBack')).addEventListener('click', returnToBrowse);
 /** @type {HTMLButtonElement} */ (document.getElementById('locationReviewEmptyBack')).addEventListener('click', returnToBrowse);
 
@@ -144,7 +189,7 @@ initialize();
 
 // The navbar's undo/redo transport (vireo-page-hooks.js). Keep a partly
 // completed assignment intact until it is retried or abandoned.
-Vireo.registerPageHooks({
+registerPageHooks({
   beforeHistoryChange: function() {
     return !state.isAssigning && !hasPartialAssignmentProgress();
   },

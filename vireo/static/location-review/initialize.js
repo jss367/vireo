@@ -1,8 +1,13 @@
 // Opening the review set: options, collections, config, the map, and the preview.
-// Classic page script; load boot.js after all definitions.
-'use strict';
 
-async function initialize() {
+import { formatNumber } from './format.js';
+import { initMap } from './map.js';
+import { renderCurrentGroup, showEmpty, updateProgress } from './queue.js';
+import { checkPendingSync, safeFetch, showToast } from './shared.js';
+import { loadCollectionChoices, parseSource } from './source.js';
+import { state } from './state.js';
+
+export async function initialize() {
   state.source = parseSource();
   var sourceParams = new URLSearchParams(window.location.search);
   if (state.mode !== 'coordinates' && !state.source && !sourceParams.has('source') && !sourceParams.has('collection_id')) {
@@ -64,7 +69,7 @@ async function initialize() {
   await refreshLocationReview();
 }
 
-async function refreshLocationReview() {
+export async function refreshLocationReview() {
   try {
     /** @type {LocationPreview} */ var preview = await safeFetch('/api/location-review/preview', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign({}, state.source, {mode: state.mode, gap_minutes: state.gapMinutes, minimum_distance_m: state.minimumDistance, include_reviewed: state.includeKept}))

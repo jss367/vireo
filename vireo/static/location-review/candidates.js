@@ -1,8 +1,14 @@
 // Location candidates: place types, merging, grouping, filters, and selection.
-// Classic page script; load boot.js after all definitions.
-'use strict';
 
-/** @type {Record<string,string>} */ var NATURAL_TYPES = {
+import { hasPartialAssignmentProgress, resetAssignmentProgress } from './assignment.js';
+import { formatDistance, formatNumber } from './format.js';
+import { renderCandidateMarkers } from './map.js';
+import { currentGroup } from './queue.js';
+import { escapeHtml, showToast } from './shared.js';
+import { state } from './state.js';
+import { finishSuggestionRender } from './suggestions.js';
+
+/** @type {Record<string,string>} */ const NATURAL_TYPES = {
   park: 'Park', state_park: 'State park', national_park: 'National park',
   wildlife_refuge: 'Wildlife refuge', nature_preserve: 'Nature preserve',
   natural_feature: 'Natural feature', hiking_area: 'Hiking area', campground: 'Campground',
@@ -10,7 +16,7 @@
   scenic_spot: 'Scenic spot',
 };
 
-/** @type {Record<string,{label:string;scope:string}>} */ var AREA_TYPES = {
+/** @type {Record<string,{label:string;scope:string}>} */ export const AREA_TYPES = {
   neighborhood: {label: 'Neighborhood', scope: 'local'},
   colloquial_area: {label: 'Local area', scope: 'local'},
   sublocality_level_5: {label: 'Local area', scope: 'local'},
@@ -27,12 +33,12 @@
   country: {label: 'Country', scope: 'broad'},
 };
 
-/** @type {Record<string,string>} */ var PLACE_TYPES = {
+/** @type {Record<string,string>} */ const PLACE_TYPES = {
   tourist_attraction: 'Landmark', museum: 'Museum', place_of_worship: 'Place of worship',
   lodging: 'Lodging', restaurant: 'Restaurant', store: 'Business', establishment: 'Place',
 };
 
-/** @param {LocationChoice|null} choice */ function candidateKey(choice) {
+/** @param {LocationChoice|null} choice */ export function candidateKey(choice) {
   if (!choice) return '';
   if (choice.place_id) return 'place:' + choice.place_id;
   if (choice.kind === 'keyword') return 'keyword:' + choice.keyword_id;
@@ -64,7 +70,7 @@
   return {category: 'places', type: types[0] || 'place', label: 'Place'};
 }
 
-/** @param {LocationChoice} choice */ function normalizeCandidate(choice) {
+/** @param {LocationChoice} choice */ export function normalizeCandidate(choice) {
   if (!choice) return choice;
   if (choice.kind === 'custom') {
     choice.category = 'places';
@@ -173,7 +179,7 @@ function allCandidates() {
   return values;
 }
 
-function visibleCandidates() {
+export function visibleCandidates() {
   var candidates = allCandidates();
   if (state.suggestionMode === 'recommended') return candidates;
   var selectedKey = candidateKey(state.selectedChoice);
@@ -204,7 +210,7 @@ function visibleCandidates() {
   }[group] || '';
 }
 
-/** @param {LocationChoice | undefined} choice */ function selectChoice(choice) {
+/** @param {LocationChoice | undefined} choice */ export function selectChoice(choice) {
   if (!choice || state.isAssigning) return;
   var choiceKey = candidateKey(choice);
   if (hasPartialAssignmentProgress() && state.assignment && state.selectedChoice && state.assignment.choiceKey !== choiceKey) {
@@ -230,9 +236,10 @@ function visibleCandidates() {
   }
 }
 
-function renderCandidates() {
+export function renderCandidates() {
   var container = /** @type {HTMLElement} */ (document.getElementById('locationReviewCandidates'));
   var candidates = visibleCandidates();
+  state.renderedCandidates = candidates;
   var setupPrompt = '';
   if (state.googleMapsUnavailableReason === 'missing_key') {
     setupPrompt = '<div class="location-review-setup-prompt">' +
@@ -284,11 +291,6 @@ function renderCandidates() {
           '</span></button>';
       }).join('') + '</div>';
   }).join('');
-  container.querySelectorAll(/** @type {'button'} */ ('[data-candidate-index]')).forEach(function(button) {
-    button.addEventListener('click', function() {
-      selectChoice(candidates[parseInt(button.dataset.candidateIndex || '', 10)]);
-    });
-  });
 }
 
 function updateSuggestionModeControls() {
@@ -299,7 +301,7 @@ function updateSuggestionModeControls() {
   });
 }
 
-/** @param {string} mode */ function setSuggestionMode(mode) {
+/** @param {string} mode */ export function setSuggestionMode(mode) {
   // Guard against programmatic calls that can bypass the disabled
   // attribute and detach a pending batch assignment from its choice.
   if (state.isAssigning || hasPartialAssignmentProgress()) return;

@@ -3,6 +3,8 @@
 import pytest
 from playwright.sync_api import expect
 
+from e2e.module_pages import import_page_modules
+
 
 @pytest.mark.parametrize('action', ['flag', 'rating', 'color_label', 'keyword', 'location', 'batch-location', 'reject', 'reviewed', 'edit-recipe'])
 def test_navbar_buttons_round_trip_saved_actions(live_server, page, action):
@@ -83,7 +85,8 @@ def test_location_review_rebuilds_queue_after_history_change(live_server, page):
     from e2e.test_location_review import LEAFLET_STUB
     page.add_init_script(LEAFLET_STUB)
     page.goto(live_server['url'] + '/locations/review?mode=time')
-    page.wait_for_function('state.groups.length > 0')
+    import_page_modules(page, 'location-review', ['state'])
+    page.wait_for_function('pageModules.state.state.groups.length > 0')
     pids = live_server['data']['photos']
     page.evaluate('''async photoIds => {
       await fetch('/api/batch/location/text', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({photo_ids: photoIds, name: 'Test place'})});
@@ -91,11 +94,11 @@ def test_location_review_rebuilds_queue_after_history_change(live_server, page):
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
     page.locator('#historyUndoBtn').click()
     expect(page.locator('#historyRedoBtn')).to_be_enabled()
-    assert page.evaluate('state.groups.flatMap(group => group.photo_ids).length') == len(pids)
+    assert page.evaluate('pageModules.state.state.groups.flatMap(group => group.photo_ids).length') == len(pids)
     page.locator('#historyRedoBtn').click()
     page.wait_for_function('!window.vireoHistoryBusy()')
     expect(page.locator('#historyRedoBtn')).to_be_disabled()
-    assert page.evaluate('state.groups.length') == 0
+    assert page.evaluate('pageModules.state.state.groups.length') == 0
     expect(page.locator('#locationReviewMain')).to_be_hidden()
     expect(page.locator('#locationReviewEmpty')).to_be_visible()
     page.locator('#historyUndoBtn').click()
