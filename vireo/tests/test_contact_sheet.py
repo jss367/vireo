@@ -68,6 +68,18 @@ def test_a_sheet_is_never_wider_than_the_bound(count, columns):
     assert _decoded(sheet.jpeg).size == (sheet.width, sheet.height)
 
 
+def test_a_subject_smaller_than_an_inset_pixel_still_draws():
+    # A distant subject's crop can round to nothing in the small inset; the
+    # outline is kept to at least a pixel instead of failing the whole sheet.
+    tiny = {"x": 0.5, "y": 0.5, "w": 0.001, "h": 0.001}
+    cells = [
+        SheetCell((f"{i + 1}",), Image.new("RGB", (600, 400), GREEN), Image.new("RGB", (600, 400), BLUE), tiny)
+        for i in range(6)
+    ]
+    sheet = compose_contact_sheet(cells, columns=6, labels=False)
+    assert _decoded(sheet.jpeg).size == (sheet.width, sheet.height)
+
+
 def test_labels_add_room_under_each_cell():
     cells = [SheetCell(("1. id 1  a.jpg", "flagged"), Image.new("RGB", (600, 400), GREEN))]
     assert compose_contact_sheet(cells).height > compose_contact_sheet(cells, labels=False).height

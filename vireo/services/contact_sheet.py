@@ -201,10 +201,12 @@ def _draw_inset(sheet: Image.Image, draw: ImageDraw.ImageDraw, cell: SheetCell,
     draw.rectangle((x - 1, y - 1, x + size[0], y + size[1]), outline=_INSET_OUTLINE, width=1)
     crop = cell.inset_box
     if crop is not None:
-        draw.rectangle((
-            x + round(crop["x"] * size[0]), y + round(crop["y"] * size[1]),
-            x + round((crop["x"] + crop["w"]) * size[0]) - 1, y + round((crop["y"] + crop["h"]) * size[1]) - 1,
-        ), outline=_BADGE, width=2)
+        # A subject smaller than an inset pixel still gets a visible (>= 1 px)
+        # outline; Pillow rejects rectangles whose far edge precedes the near one.
+        x0, y0 = x + round(crop["x"] * size[0]), y + round(crop["y"] * size[1])
+        x1 = max(x0, x + round((crop["x"] + crop["w"]) * size[0]) - 1)
+        y1 = max(y0, y + round((crop["y"] + crop["h"]) * size[1]) - 1)
+        draw.rectangle((x0, y0, x1, y1), outline=_BADGE, width=2)
 
 
 def _draw_cell(sheet: Image.Image, draw: ImageDraw.ImageDraw, cell: SheetCell, position: int,
