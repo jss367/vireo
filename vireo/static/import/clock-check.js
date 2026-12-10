@@ -6,6 +6,7 @@
 // says which frames are affected and what the Audit's Camera Clocks check will
 // offer to fix once they are in the catalog. clearImportPreviewGrid() empties
 // it with every new preview.
+// ES module.
 
 /**
  * @param {ImportClockFix} fix
@@ -20,7 +21,7 @@ function importClockFixText(fix) {
  * Show the camera-clock problems found on the card, or hide the panel.
  * @param {ImportClockProblem[]} problems
  */
-function renderImportClockProblems(problems) {
+export function renderImportClockProblems(problems) {
   const panel = /** @type {HTMLElement | null} */ (document.getElementById('importClockProblems'));
   if (!panel) return;
   panel.replaceChildren();

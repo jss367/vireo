@@ -1,5 +1,18 @@
 // Import mode, file types, tags, validation, and the Start button gate.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { updateAdvancedImportOptions, updateAfterMoveUI } from './after-import.js';
+import {
+  hideDestStructure, importIsAbsolutePath, importRemoteTarget, importRemoteTargetId, normalizeRemoteSubpath,
+  onImportDestModeChange,
+} from './destinations.js';
+import { importLocationChoicesProblem, importLocationsPending, refreshImportLocations } from './locations.js';
+import { newImagesIncludedFileCount } from './new-images.js';
+import { clearImportPreviewGrid } from './preview-grid.js';
+import { importPreviewSignatureChanged, scheduleImportPreview } from './preview.js';
+import { importCheckedCount, importCopyCount, importEligibleCount, updateImportSelectionUI } from './selection.js';
+import { preferredScrollBehavior, rsyncInstallHint } from './shared.js';
+import { state } from './state.js';
 
 /** @param {string} name */
 function normalizedImportTag(name) {
@@ -9,7 +22,7 @@ function normalizedImportTag(name) {
 function renderImportTags() {
   const list = /** @type {HTMLElement} */ (document.getElementById('importTagList'));
   list.innerHTML = '';
-  importTags.forEach((name, index) => {
+  state.importTags.forEach((name, index) => {
     const chip = document.createElement('span');
     chip.className = 'import-tag-chip';
     const label = document.createElement('span');
@@ -18,10 +31,10 @@ function renderImportTags() {
     remove.type = 'button';
     remove.setAttribute('aria-label', 'Remove tag ' + name);
     remove.textContent = '×';
-    remove.onclick = () => {
-      importTags.splice(index, 1);
+    remove.addEventListener('click', () => {
+      state.importTags.splice(index, 1);
       renderImportTags();
-    };
+    });
     chip.append(label, remove);
     list.appendChild(chip);
   });
@@ -31,26 +44,26 @@ function renderImportTags() {
 function addImportTag(name) {
   const clean = normalizedImportTag(name);
   if (!clean) return false;
-  if (!importTags.some(tag => tag.toLocaleLowerCase() === clean.toLocaleLowerCase())) {
-    importTags.push(clean);
+  if (!state.importTags.some(tag => tag.toLocaleLowerCase() === clean.toLocaleLowerCase())) {
+    state.importTags.push(clean);
     renderImportTags();
   }
   return true;
 }
 
-function addImportTagFromInput() {
+export function addImportTagFromInput() {
   const input = /** @type {HTMLInputElement} */ (document.getElementById('importTagInput'));
   if (addImportTag(input.value)) input.value = '';
 }
 
 /** @param {KeyboardEvent} event */
-function handleImportTagKeydown(event) {
+export function handleImportTagKeydown(event) {
   if (event.key !== 'Enter' && event.key !== ',') return;
   event.preventDefault();
   addImportTagFromInput();
 }
 
-function selectedImportMode() {
+export function selectedImportMode() {
   const checked = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="importMode"]:checked'));
   return checked ? checked.value : 'in_place';
 }
@@ -67,8 +80,8 @@ function selectedImportMode() {
 // restrict_dirs would change which directories get registered as workspace
 // roots — a core scanner change, deliberately deferred. The snapshot
 // (new-images) flow is a third state: it imports exactly one frozen list.
-function importSelectionEnabled() {
-  return newImagesSnapshotId === null && selectedImportMode() === 'copy';
+export function importSelectionEnabled() {
+  return state.newImagesSnapshotId === null && selectedImportMode() === 'copy';
 }
 
 // Why the boxes aren't there. An unexplained absence is the same class of
@@ -87,8 +100,8 @@ function importSelectionEnabled() {
 // DISABLED, so naming Copy to archive would point at a control the user
 // cannot reach, and that import adds exactly the captured list rather than
 // everything the source folders hold.
-function selectionUnavailableText() {
-  if (newImagesSnapshotId !== null) {
+export function selectionUnavailableText() {
+  if (state.newImagesSnapshotId !== null) {
     return 'File selection is not available for this import. It adds exactly'
       + ' the captured list of newly detected images, leaving the originals'
       + ' where they are. Use × on a source folder to leave that folder out.';
@@ -97,12 +110,12 @@ function selectionUnavailableText() {
     + ' catalogs every file it finds in your source folders.';
 }
 
-function updateImportMode() {
-  if (newImagesSnapshotId !== null) {
+export function updateImportMode() {
+  if (state.newImagesSnapshotId !== null) {
     /** @type {HTMLInputElement} */ (document.getElementById('modeInPlace')).checked = true;
   }
-  activeImportMode = selectedImportMode();
-  const copyMode = activeImportMode === 'copy';
+  state.activeImportMode = selectedImportMode();
+  const copyMode = state.activeImportMode === 'copy';
   /** @type {HTMLElement} */ (document.getElementById('destCard')).style.display = copyMode ? '' : 'none';
   /** @type {HTMLElement} */ (document.getElementById('fileTypesWrap')).style.display = copyMode ? '' : 'none';
   /** @type {HTMLButtonElement} */ (document.getElementById('btnPreview')).textContent =
@@ -121,8 +134,8 @@ function updateImportMode() {
   // previewImport() calls that AFTER capturing the signature, so resetting
   // there would push a completed empty preview back into "no preview run"
   // and re-enable Start over it.
-  importPreviewCapturedSignature = null;
-  importPreviewedPaths = [];
+  state.importPreviewCapturedSignature = null;
+  state.importPreviewedPaths = [];
   updateImportSelectionUI();
   showError('');
   updateFileTypeControls();
@@ -133,21 +146,21 @@ function updateImportMode() {
   updateStartGate();
 }
 
-function selectedFileTypes() {
+export function selectedFileTypes() {
   const preset = /** @type {HTMLSelectElement} */ (document.getElementById('fileTypePreset')).value;
   if (preset !== 'custom') return preset;
   return Array.from(/** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.file-ext:checked')))
     .map(el => el.value);
 }
 
-function updateFileTypeControls() {
+export function updateFileTypeControls() {
   const preset = /** @type {HTMLSelectElement} */ (document.getElementById('fileTypePreset'));
   const custom = /** @type {HTMLElement} */ (document.getElementById('customFileTypes'));
   if (!preset || !custom) return;
   custom.style.display = preset.value === 'custom' ? '' : 'none';
 }
 
-function updateWorkspaceMode() {
+export function updateWorkspaceMode() {
   const newMode = !!/** @type {HTMLInputElement} */ (document.getElementById('workspaceNew'))?.checked;
   const row = /** @type {HTMLElement} */ (document.getElementById('newWorkspaceRow'));
   if (row) row.style.display = newMode ? '' : 'none';
@@ -161,14 +174,14 @@ function updateWorkspaceMode() {
   updateStartGate();
 }
 
-function importFormProblem() {
-  if (!sources.length && newImagesSnapshotId === null) {
+export function importFormProblem() {
+  if (!state.sources.length && state.newImagesSnapshotId === null) {
     return {
       message: 'Add at least one source folder.',
       target: /** @type {HTMLElement} */ (document.getElementById('sourceCard')),
     };
   }
-  if (newImagesSnapshotId !== null && newImagesFileCount > 0
+  if (state.newImagesSnapshotId !== null && state.newImagesFileCount > 0
       && newImagesIncludedFileCount() === 0) {
     return {
       message: 'Every folder is left out. Include at least one to import.',
@@ -178,7 +191,7 @@ function importFormProblem() {
   const allowMissingExiftool =
     !!/** @type {HTMLInputElement} */ (document.getElementById('chkAllowMissingExiftool'))?.checked;
   if (
-    importExiftoolRequired && importExiftoolReady === false
+    state.importExiftoolRequired && state.importExiftoolReady === false
     && !allowMissingExiftool
   ) {
     return {
@@ -204,7 +217,7 @@ function importFormProblem() {
     };
   }
   const copyMode =
-    newImagesSnapshotId === null && selectedImportMode() === 'copy';
+    state.newImagesSnapshotId === null && selectedImportMode() === 'copy';
   if (!copyMode) return null;
   const fileTypes = selectedFileTypes();
   if (Array.isArray(fileTypes) && !fileTypes.length) {
@@ -224,7 +237,7 @@ function importFormProblem() {
         target: /** @type {HTMLSelectElement} */ (document.getElementById('destMode')),
       };
     }
-    if (!importRsyncAvailable) {
+    if (!state.importRsyncAvailable) {
       return {
         message: 'Direct NAS transfer needs GNU rsync. ' + rsyncInstallHint(),
         target: /** @type {HTMLSelectElement} */ (document.getElementById('destMode')),
@@ -259,7 +272,7 @@ function importFormProblem() {
 }
 
 /** @param {string} msg @param {HTMLElement | null | undefined} [target] */
-function showError(msg, target) {
+export function showError(msg, target) {
   const el = /** @type {HTMLElement} */ (document.getElementById('importError'));
   el.textContent = msg;
   el.style.display = msg ? 'block' : 'none';
@@ -284,7 +297,7 @@ function showError(msg, target) {
 //   preview in flight .... disabled; the grid is cleared before the disk
 //                          walk starts, and on a 5,000-file card that walk
 //                          is long enough to click through.
-function updateStartGate() {
+export function updateStartGate() {
   const btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStart'));
   if (!btn) return;
   // Every change that can move the gate can move the location suggestions.
@@ -296,19 +309,19 @@ function updateStartGate() {
   // on disk when it runs rather than the three cards on screen.
   const copyMode = importSelectionEnabled();
   let reason = null;
-  if (activeJobId !== null || importStartPending) reason = 'Importing…';
-  else if (copyMode && importPreviewInFlight) reason = 'Previewing…';
-  else if (copyMode && importPreviewCapturedSignature !== null
-           && importPreviewSignatureChanged(importPreviewCapturedSignature)) {
+  if (state.activeJobId !== null || state.importStartPending) reason = 'Importing…';
+  else if (copyMode && state.importPreviewInFlight) reason = 'Previewing…';
+  else if (copyMode && state.importPreviewCapturedSignature !== null
+           && importPreviewSignatureChanged(state.importPreviewCapturedSignature)) {
     reason = 'Preview again before importing';
-  } else if (copyMode && importDupStreamPending) reason = 'Checking duplicates…';
-  else if (copyMode && importPreviewFailed) {
+  } else if (copyMode && state.importDupStreamPending) reason = 'Checking duplicates…';
+  else if (copyMode && state.importPreviewFailed) {
     // The failed run already cleared the grid, so the screen shows nothing
     // while the signature still matches — "not stale, nothing eligible"
     // would read as safe and re-enable Start over an empty preview.
     reason = 'Preview again before importing';
-  } else if (copyMode && importPreviewCapturedSignature !== null
-             && importPreviewedPaths.length === 0) {
+  } else if (copyMode && state.importPreviewCapturedSignature !== null
+             && state.importPreviewedPaths.length === 0) {
     // A completed preview that found nothing is NOT "no preview run". Leaving
     // Start live here would import whatever lands on the card later, unseen.
     reason = 'No files to import';
@@ -335,12 +348,12 @@ function updateStartGate() {
   // already rendered beside that field. A form problem must not
   // overwrite "Importing…".
   const problem = importFormProblem();
-  btn.disabled = reason !== null || newImagesStartBlocked || !!problem;
+  btn.disabled = reason !== null || state.newImagesStartBlocked || !!problem;
   btn.title = problem ? problem.message : '';
   btn.setAttribute('aria-disabled', btn.disabled ? 'true' : 'false');
   const checked = importCheckedCount();
   btn.textContent = reason
-    || (copyMode && importPreviewCapturedSignature !== null
+    || (copyMode && state.importPreviewCapturedSignature !== null
         ? 'Start import (' + checked.toLocaleString() + ' file'
           + (checked === 1 ? '' : 's') + ')'
         : 'Start import');
@@ -350,7 +363,7 @@ function updateStartGate() {
     // A stale or unfinished preview must not promise a copy count.
     summary.textContent = reason
       || (problem ? problem.message
-          : copyMode && importPreviewCapturedSignature !== null
+          : copyMode && state.importPreviewCapturedSignature !== null
           ? checked.toLocaleString() + ' file' + (checked === 1 ? '' : 's')
             + ' selected · ' + importCopyCount().toLocaleString() + ' to copy'
           : copyMode ? 'All matching files will be copied'

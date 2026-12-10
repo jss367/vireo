@@ -1,13 +1,21 @@
 // Archive targets, folder templates, recent destinations, and structure preview.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function selectedFolderTemplate() {
+import {
+  afterMoveNormPath, deferNasTransferRequest, localProcessingRequest, updateAfterMoveUI,
+} from './after-import.js';
+import { selectedFileTypes, updateStartGate } from './form.js';
+import { scheduleImportPreview } from './preview.js';
+import { rsyncInstallHint } from './shared.js';
+import { state } from './state.js';
+
+export function selectedFolderTemplate() {
   const preset = /** @type {HTMLSelectElement} */ (document.getElementById('folderTemplatePreset'));
   if (preset.value !== '__custom__') return preset.value;
   return (/** @type {HTMLInputElement} */ (document.getElementById('folderTemplate')).value || '').trim();
 }
 
-function updateFolderTemplateControls() {
+export function updateFolderTemplateControls() {
   const preset = /** @type {HTMLSelectElement} */ (document.getElementById('folderTemplatePreset'));
   const custom = /** @type {HTMLInputElement} */ (document.getElementById('folderTemplate'));
   if (!preset || !custom) return;
@@ -36,7 +44,7 @@ function applyFolderTemplateSamples(templateSamples) {
 }
 
 /** @param {string} template */
-function setFolderTemplate(template) {
+export function setFolderTemplate(template) {
   const preset = /** @type {HTMLSelectElement} */ (document.getElementById('folderTemplatePreset'));
   const custom = /** @type {HTMLInputElement} */ (document.getElementById('folderTemplate'));
   const commonOption = Array.from(preset.options)
@@ -64,7 +72,7 @@ function selectRecentDestination(path) {
 }
 
 /** @param {string[]} recents */
-function renderRecentDestinations(recents) {
+export function renderRecentDestinations(recents) {
   const section = /** @type {HTMLElement} */ (document.getElementById('recentDestinations'));
   const list = /** @type {HTMLElement} */ (document.getElementById('recentDestinationList'));
   if (!section || !list) return;
@@ -93,13 +101,13 @@ function selectImportSshDestination(targetId, subpath) {
 }
 
 /** @param {ImportRequest | undefined} choice @param {Promise<void>} targetsReady */
-async function restoreImportDestination(choice, targetsReady) {
+export async function restoreImportDestination(choice, targetsReady) {
   if (!choice) return;
   if (choice.remote_target_id) {
     await targetsReady;
     if (importDestinationEdited || typeof choice.remote_subpath !== 'string') return;
     const sub = normalizeRemoteSubpath(choice.remote_subpath);
-    if (sub.error || !sub.value || !importRemoteTargets.some(t => t.id === choice.remote_target_id)) return;
+    if (sub.error || !sub.value || !state.importRemoteTargets.some(t => t.id === choice.remote_target_id)) return;
     selectImportSshDestination(choice.remote_target_id, sub.value);
   } else if (!importDestinationEdited && typeof choice.destination === 'string' && importIsAbsolutePath(choice.destination)) {
     const input = /** @type {HTMLInputElement} */ (document.getElementById('destInput'));
@@ -108,7 +116,7 @@ async function restoreImportDestination(choice, targetsReady) {
   }
 }
 
-function wireDestStructureInvalidation() {
+export function wireDestStructureInvalidation() {
   [
     'chkRecursive', 'fileTypePreset', 'destMode', 'remoteSubpath',
     'chkSkipDuplicates', 'chkTrustLikelyDuplicates', 'chkVerifyByHash', 'destInput',
@@ -142,20 +150,20 @@ function wireDestStructureInvalidation() {
   });
 }
 
-function importRemoteTargetId() {
+export function importRemoteTargetId() {
   const el = /** @type {HTMLSelectElement} */ (document.getElementById('destMode'));
   const v = el ? el.value : 'local';
   return v.indexOf('remote:') === 0 ? v.slice(7) : '';
 }
 
-function importRemoteTarget() {
+export function importRemoteTarget() {
   const id = importRemoteTargetId();
   if (!id) return null;
-  return importRemoteTargets.find(t => t.id === id) || null;
+  return state.importRemoteTargets.find(t => t.id === id) || null;
 }
 
 /** @param {string} raw */
-function normalizeRemoteSubpath(raw) {
+export function normalizeRemoteSubpath(raw) {
   const trimmed = (raw || '').trim();
   if (!trimmed) return {value: '', error: ''};
   const s = trimmed.replace(/\\/g, '/');
@@ -172,7 +180,7 @@ function normalizeRemoteSubpath(raw) {
 }
 
 /** @param {string | undefined} p */
-function importIsAbsolutePath(p) {
+export function importIsAbsolutePath(p) {
   if (!p) return false;
   return p.charAt(0) === '/' || /^[A-Za-z]:[\\/]/.test(p) || /^\\\\/.test(p);
 }
@@ -184,14 +192,14 @@ function rsyncDestSpec(user, host, path) {
 }
 
 /** @param {string} text */
-function remotePreviewWarn(text) {
+export function remotePreviewWarn(text) {
   const d = document.createElement('div');
   d.style.color = 'var(--warning,#bf8700)';
   d.textContent = text;
   return d;
 }
 
-function updateRemoteDestPreview() {
+export function updateRemoteDestPreview() {
   const el = /** @type {HTMLElement} */ (document.getElementById('remoteDestPreview'));
   if (!el) return;
   el.textContent = '';
@@ -239,7 +247,7 @@ function updateRemoteDestPreview() {
     errorEl.classList.toggle('visible', !!fieldError);
   }
   if (input) input.classList.toggle('input-invalid', !!fieldError);
-  if (!importRsyncAvailable) {
+  if (!state.importRsyncAvailable) {
     el.appendChild(remotePreviewWarn('Warning: no GNU rsync found. ' + rsyncInstallHint()));
   }
   if (!t.mount_path) {
@@ -250,20 +258,20 @@ function updateRemoteDestPreview() {
   updateStartGate();
 }
 
-function remoteArchiveSelectionReady() {
+export function remoteArchiveSelectionReady() {
   const t = importRemoteTarget();
-  if (!t || !importRsyncAvailable) return false;
+  if (!t || !state.importRsyncAvailable) return false;
   if (!t.mount_path || !importIsAbsolutePath(t.mount_path)) return false;
   const subResult = normalizeRemoteSubpath(/** @type {HTMLInputElement} */ (document.getElementById('remoteSubpath')).value);
   return !subResult.error && !!subResult.value;
 }
 
-function updateDestinationModeHint() {
+export function updateDestinationModeHint() {
   const hint = /** @type {HTMLElement} */ (document.getElementById('destModeHint'));
   if (!hint) return;
   const destination =
     (/** @type {HTMLInputElement} */ (document.getElementById('destInput'))?.value || '').trim();
-  const matches = importRemoteTargetId() ? [] : importRemoteTargets.filter(t => {
+  const matches = importRemoteTargetId() ? [] : state.importRemoteTargets.filter(t => {
     const mount = afterMoveNormPath(t.mount_path);
     const path = afterMoveNormPath(destination);
     return mount && (path === mount || path.startsWith(mount + '/'));
@@ -282,7 +290,7 @@ function updateDestinationModeHint() {
       ? 'Using ' + mountedTarget.name + ' through its Finder-mounted path ' + mountedTarget.mount_path + '. Your connection to the NAS sets the copy and verification pace.'
       : 'Use this for folders on this Mac and NAS volumes mounted in Finder. For a NAS, your connection sets the copy and verification pace.';
   }
-  if (!mountedTarget || !importRsyncAvailable || !importSshAvailable) return;
+  if (!mountedTarget || !state.importRsyncAvailable || !state.importSshAvailable) return;
   // A backslash in a POSIX filename is literal; SSH subpaths treat it as a separator.
   if (destination.startsWith('/') && destination.includes('\\')) return;
   const mount = afterMoveNormPath(mountedTarget.mount_path);
@@ -292,11 +300,11 @@ function updateDestinationModeHint() {
   button.type = 'button';
   button.className = 'btn';
   button.textContent = 'Use ' + mountedTarget.name + ' over SSH';
-  button.onclick = () => selectImportSshDestination(mountedTarget.id, sub.value);
+  button.addEventListener('click', () => selectImportSshDestination(mountedTarget.id, sub.value));
   hint.append(' ', button);
 }
 
-function onImportDestModeChange() {
+export function onImportDestModeChange() {
   const remoteId = importRemoteTargetId();
   const localRows = /** @type {HTMLElement} */ (document.getElementById('destLocalRows'));
   const remoteRows = /** @type {HTMLElement} */ (document.getElementById('destRemoteRows'));
@@ -321,7 +329,7 @@ function onImportDestModeChange() {
 let _remoteTargetsRequestSeq = 0;
 let _remoteTargetsAppliedSeq = 0;
 /** @returns {Promise<ImportRemoteResponse>} */
-async function fetchImportRemoteTargets() {
+export async function fetchImportRemoteTargets() {
   const seq = ++_remoteTargetsRequestSeq;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 10000);
@@ -336,7 +344,7 @@ async function fetchImportRemoteTargets() {
 }
 
 /** @param {ImportRemoteResponse} res */
-function remoteTargetsResponseIsStale(res) {
+export function remoteTargetsResponseIsStale(res) {
   return !res || res.seq < _remoteTargetsAppliedSeq;
 }
 
@@ -345,20 +353,19 @@ function remoteTargetsResponseIsStale(res) {
 // leaving importRsyncAvailable/importSshAvailable at their initial false
 // while repopulating the dropdown would block the very SSH destinations it
 // just restored.
-/** @type {ImportRemoteTarget[]} */ let _previousRemoteTargets = [];
 /** @param {ImportRemoteResponse} res */
-function applyImportRemoteTargets(res) {
+export function applyImportRemoteTargets(res) {
   const data = res.data;
   _remoteTargetsAppliedSeq = Math.max(_remoteTargetsAppliedSeq, res.seq);
-  _previousRemoteTargets = importRemoteTargets;
-  importRemoteTargets = (data && data.targets) || [];
-  importRsyncAvailable = !!(data && data.rsync_available);
-  importSshAvailable = !!(data && data.ssh_available);
-  _afterMoveTargetsCheckedAt = Date.now();
+  state.previousRemoteTargets = state.importRemoteTargets;
+  state.importRemoteTargets = (data && data.targets) || [];
+  state.importRsyncAvailable = !!(data && data.rsync_available);
+  state.importSshAvailable = !!(data && data.ssh_available);
+  state.afterMoveTargetsCheckedAt = Date.now();
 }
 
 /** @param {boolean} failed */
-function renderRemoteTargetsError(failed) {
+export function renderRemoteTargetsError(failed) {
   const errEl = /** @type {HTMLElement} */ (document.getElementById('remoteTargetsError'));
   if (!errEl) return;
   errEl.textContent = '';
@@ -368,7 +375,7 @@ function renderRemoteTargetsError(failed) {
   errEl.append(
     'Couldn’t load the SSH archive destinations — the ' +
     'server didn’t answer. ' +
-    (importRemoteTargets.length
+    (state.importRemoteTargets.length
       ? 'Showing the last known list. '
       : 'Only local or mounted destinations are shown. '));
   const retry = document.createElement('button');
@@ -379,13 +386,13 @@ function renderRemoteTargetsError(failed) {
   errEl.appendChild(retry);
 }
 
-function remoteTargetsLoadFailed() {
+export function remoteTargetsLoadFailed() {
   const errEl = /** @type {HTMLElement} */ (document.getElementById('remoteTargetsError'));
   return !!(errEl && errEl.classList.contains('visible')
     && errEl.dataset.kind === 'load-failed');
 }
 
-async function loadImportRemoteTargets() {
+export async function loadImportRemoteTargets() {
   // A failure here must not silently wipe the SSH options and leave a
   // local-only dropdown with no explanation — and a HUNG endpoint would
   // never settle this promise at all, so the dropdown would never grow its
@@ -411,14 +418,14 @@ async function loadImportRemoteTargets() {
 // back to "Local" — put the selection back if its target survived (matters
 // for the Retry link and for the after-move refresh: a filled-in remote
 // form must not reset itself when the list is re-fetched).
-function renderImportDestModes() {
+export function renderImportDestModes() {
   const sel = /** @type {HTMLSelectElement} */ (document.getElementById('destMode'));
   if (!sel) return;
   const prevValue = sel.value;
-  const prevTarget = _previousRemoteTargets.find(
+  const prevTarget = state.previousRemoteTargets.find(
     (t) => 'remote:' + t.id === prevValue) || null;
   while (sel.options.length > 1) sel.remove(1);
-  importRemoteTargets.forEach((t) => {
+  state.importRemoteTargets.forEach((t) => {
     const opt = document.createElement('option');
     opt.value = 'remote:' + t.id;
     opt.textContent = t.name + ' — direct transfer over SSH';
@@ -435,7 +442,7 @@ function renderImportDestModes() {
     // this host") could turn a deleted target into a different NAS path
     // while keeping remote mode selected, so that case falls through to
     // the visible selection-lost fallback instead.
-    const same = migratedRemoteTarget(prevTarget, importRemoteTargets, _previousRemoteTargets);
+    const same = migratedRemoteTarget(prevTarget, state.importRemoteTargets, state.previousRemoteTargets);
     if (same) {
       sel.value = 'remote:' + same.id;
       restored = true;
@@ -461,7 +468,7 @@ function renderImportDestModes() {
 // a different target, not a migration — treating it as one would keep a
 // selection pointing at a configuration the user never chose.
 /** @param {ImportRemoteTarget} prev @param {ImportRemoteTarget[]} targets @param {ImportRemoteTarget[]} previousTargets */
-function migratedRemoteTarget(prev, targets, previousTargets) {
+export function migratedRemoteTarget(prev, targets, previousTargets) {
   if (!prev) return null;
   const known = new Set((previousTargets || []).map((t) => t.id));
   const matches = targets.filter(
@@ -482,8 +489,8 @@ function noteRemoteSelectionLost(name) {
   errEl.classList.add('visible');
 }
 
-function hideDestStructure() {
-  destStructureSeq += 1;
+export function hideDestStructure() {
+  state.destStructureSeq += 1;
   // The folder-template examples describe the same file set as the structure
   // table, so they retire with it. This is the shared invalidation path —
   // several callers (removing the last source, a preview that finds no
@@ -503,7 +510,7 @@ function hideDestStructure() {
 // same path the import job catalogs at (mount_final). Returns '' when the
 // path isn't known/absolute yet, in which case the structure preview is
 // skipped (the duplicate summary still stands).
-function resolvedCopyDestination() {
+export function resolvedCopyDestination() {
   if (importRemoteTargetId()) {
     const t = importRemoteTarget();
     if (!t || !t.mount_path || !importIsAbsolutePath(t.mount_path)) return '';
@@ -524,7 +531,7 @@ function resolvedCopyDestination() {
 /** @param {string} destination @param {string | string[]} fileTypes @param {boolean} recursive @param {string[] | undefined} excludePaths */
 function destStructureSignature(destination, fileTypes, recursive, excludePaths) {
   return JSON.stringify({
-    sources: sources.slice(),
+    sources: state.sources.slice(),
     destination: destination,
     folder_template: selectedFolderTemplate(),
     file_types: fileTypes,
@@ -544,7 +551,7 @@ function destStructureSignature(destination, fileTypes, recursive, excludePaths)
 // source files that will be skipped as duplicates — excluding them keeps the
 // new/existing folder counts matching the files that actually land.
 /** @param {string[] | undefined} [excludePaths] @param {AbortSignal | undefined} [signal] */
-async function renderDestStructure(excludePaths, signal) {
+export async function renderDestStructure(excludePaths, signal) {
   // hideDestStructure() also drops the previous run's example folder names.
   // Unlike the move page — where the examples depend only on the selected
   // folder — an import's examples come from the set of source files that will
@@ -556,7 +563,7 @@ async function renderDestStructure(excludePaths, signal) {
   if (!destination) return null;
   const fileTypes = selectedFileTypes();
   const recursive = /** @type {HTMLInputElement} */ (document.getElementById('chkRecursive')).checked;
-  const requestSeq = destStructureSeq;
+  const requestSeq = state.destStructureSeq;
   const requestSignature = destStructureSignature(
     destination, fileTypes, recursive, excludePaths);
   /** @type {ImportDestinationPreview} */ let data;
@@ -566,7 +573,7 @@ async function renderDestStructure(excludePaths, signal) {
       headers: { 'Content-Type': 'application/json' },
       signal: signal,
       body: JSON.stringify({
-        sources: sources,
+        sources: state.sources,
         destination: destination,
         folder_template: selectedFolderTemplate(),
         file_types: fileTypes,
@@ -581,7 +588,7 @@ async function renderDestStructure(excludePaths, signal) {
   }
   const el = /** @type {HTMLElement} */ (document.getElementById('destStructure'));
   if (
-    requestSeq !== destStructureSeq ||
+    requestSeq !== state.destStructureSeq ||
     requestSignature !== destStructureSignature(
       resolvedCopyDestination(), selectedFileTypes(),
       /** @type {HTMLInputElement} */ (document.getElementById('chkRecursive')).checked, excludePaths)

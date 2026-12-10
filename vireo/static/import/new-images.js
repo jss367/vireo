@@ -1,5 +1,10 @@
 // Captured new-image lists and their import deep links.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { showError, updateImportMode, updateStartGate } from './form.js';
+import { previewImport, scheduleImportPreview } from './preview.js';
+import { renderSources } from './sources.js';
+import { state } from './state.js';
 
 /** @param {number} ms */
 function sleepNewImagesImport(ms) {
@@ -25,9 +30,9 @@ async function createNewImagesImportSnapshot(onPending) {
 }
 
 /** @param {number | string} snapshotId */
-async function activateNewImagesImport(snapshotId) {
+export async function activateNewImagesImport(snapshotId) {
   const sourceNote = /** @type {HTMLElement} */ (document.getElementById('newImagesImportSource'));
-  newImagesStartBlocked = true;
+  state.newImagesStartBlocked = true;
   updateStartGate();
   sourceNote.style.display = '';
   sourceNote.textContent = 'Loading the captured list of newly detected images…';
@@ -38,14 +43,14 @@ async function activateNewImagesImport(snapshotId) {
   /** @type {{snapshot_id: number; error?: string; folder_paths?: string[]; folder_counts?: Record<string, number>; file_count?: number}} */ const data = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error(data.error || 'snapshot expired');
 
-  newImagesSnapshotId = Number(snapshotId);
-  newImagesFolderCounts = data.folder_counts || {};
-  newImagesFileCount = Number(data.file_count || 0);
-  newImagesExcludedFolders = new Set();
-  sources = data.folder_paths || [];
-  sourceCounts = {};
-  sources.forEach(path => {
-    sourceCounts[path] = newImagesSourceCount(path);
+  state.newImagesSnapshotId = Number(snapshotId);
+  state.newImagesFolderCounts = data.folder_counts || {};
+  state.newImagesFileCount = Number(data.file_count || 0);
+  state.newImagesExcludedFolders = new Set();
+  state.sources = data.folder_paths || [];
+  state.sourceCounts = {};
+  state.sources.forEach(path => {
+    state.sourceCounts[path] = newImagesSourceCount(path);
   });
 
   /** @type {HTMLInputElement} */ (document.getElementById('modeInPlace')).checked = true;
@@ -60,9 +65,9 @@ async function activateNewImagesImport(snapshotId) {
   renderSources();
   updateImportMode();
   /** @type {HTMLButtonElement} */ (document.getElementById('btnPreview')).textContent = 'Refresh preview';
-  newImagesStartBlocked = Number(data.file_count || 0) === 0;
+  state.newImagesStartBlocked = Number(data.file_count || 0) === 0;
   updateStartGate();
-  await previewImport({ automatic: true });
+  await previewImport();
 }
 
 /** @param {number} n */
@@ -71,32 +76,32 @@ function formatNewImageCount(n) {
 }
 
 // The folders left out, in the order the source list shows them.
-function newImagesExcludedFolderList() {
-  return sources.filter(path => newImagesExcludedFolders.has(path));
+export function newImagesExcludedFolderList() {
+  return state.sources.filter(path => state.newImagesExcludedFolders.has(path));
 }
 
 function newImagesExcludedFileCount() {
   return newImagesExcludedFolderList().reduce(
-    (sum, path) => sum + Number(newImagesFolderCounts[path] || 0), 0);
+    (sum, path) => sum + Number(state.newImagesFolderCounts[path] || 0), 0);
 }
 
 // What Start will add: the capture minus the folders left out.
-function newImagesIncludedFileCount() {
-  return Math.max(0, newImagesFileCount - newImagesExcludedFileCount());
+export function newImagesIncludedFileCount() {
+  return Math.max(0, state.newImagesFileCount - newImagesExcludedFileCount());
 }
 
 /** @param {string} path */
 function newImagesSourceCount(path) {
-  const count = formatNewImageCount(Number(newImagesFolderCounts[path] || 0));
+  const count = formatNewImageCount(Number(state.newImagesFolderCounts[path] || 0));
   return {
     status: 'loaded',
-    text: newImagesExcludedFolders.has(path) ? 'Left out · ' + count : count,
+    text: state.newImagesExcludedFolders.has(path) ? 'Left out · ' + count : count,
   };
 }
 
 function newImagesSourceNoteText() {
-  const captured = newImagesFileCount.toLocaleString() +
-    ' newly detected image' + (newImagesFileCount === 1 ? '' : 's') +
+  const captured = state.newImagesFileCount.toLocaleString() +
+    ' newly detected image' + (state.newImagesFileCount === 1 ? '' : 's') +
     ' captured from registered folders.';
   const folders = newImagesExcludedFolderList().length;
   if (!folders) return captured + ' Import will add exactly this list in place.';
@@ -111,16 +116,16 @@ function newImagesSourceNoteText() {
 }
 
 /** @returns {ImportRequest} */
-function newImagesImportBody() {
+export function newImagesImportBody() {
   return {
-    source_snapshot_id: Number(newImagesSnapshotId),
+    source_snapshot_id: Number(state.newImagesSnapshotId),
     exclude_folders: newImagesExcludedFolderList(),
   };
 }
 
-function newImagesPreviewBody() {
+export function newImagesPreviewBody() {
   return {
-    snapshot_id: newImagesSnapshotId,
+    snapshot_id: state.newImagesSnapshotId,
     exclude_folders: newImagesExcludedFolderList(),
   };
 }
@@ -129,9 +134,9 @@ function newImagesPreviewBody() {
 // folder's own files: its captured subfolders are separate rows.
 /** @param {string} path */
 function toggleNewImagesFolder(path) {
-  if (newImagesExcludedFolders.has(path)) newImagesExcludedFolders.delete(path);
-  else newImagesExcludedFolders.add(path);
-  sourceCounts[path] = newImagesSourceCount(path);
+  if (state.newImagesExcludedFolders.has(path)) state.newImagesExcludedFolders.delete(path);
+  else state.newImagesExcludedFolders.add(path);
+  state.sourceCounts[path] = newImagesSourceCount(path);
   /** @type {HTMLElement} */ (document.getElementById('newImagesImportSource')).textContent =
     newImagesSourceNoteText();
   renderSources();
@@ -145,20 +150,20 @@ function toggleNewImagesFolder(path) {
  * @param {HTMLButtonElement} btn
  * @param {string} path
  */
-function configureNewImagesFolderRow(row, btn, path) {
-  const excluded = newImagesExcludedFolders.has(path);
+export function configureNewImagesFolderRow(row, btn, path) {
+  const excluded = state.newImagesExcludedFolders.has(path);
   row.classList.toggle('source-item-excluded', excluded);
   btn.textContent = excluded ? 'Include' : '×';
   btn.title = excluded
     ? 'Include this folder in the import'
     : 'Leave this folder out of the import';
-  btn.onclick = () => toggleNewImagesFolder(path);
+  btn.addEventListener('click', () => toggleNewImagesFolder(path));
 }
 
 /** @param {string} deepLinkId */
-async function initNewImagesImport(deepLinkId) {
+export async function initNewImagesImport(deepLinkId) {
   const sourceNote = /** @type {HTMLElement} */ (document.getElementById('newImagesImportSource'));
-  newImagesStartBlocked = true;
+  state.newImagesStartBlocked = true;
   updateStartGate();
   sourceNote.style.display = '';
   try {
@@ -184,7 +189,7 @@ async function initNewImagesImport(deepLinkId) {
   } catch (e) {
     sourceNote.textContent = 'The list of newly detected images could not be loaded.';
     showError(String(e instanceof Error ? e.message : e));
-    newImagesStartBlocked = true;
+    state.newImagesStartBlocked = true;
     updateStartGate();
   }
 }

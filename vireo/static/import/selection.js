@@ -1,19 +1,23 @@
 // Individual, range, folder, and select-all file selection.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { importSelectionEnabled, selectionUnavailableText, updateStartGate } from './form.js';
+import { refreshImportDaySummary, rerenderImportPreviewGridSafe } from './preview-grid.js';
+import { state } from './state.js';
 
 // Called from initImportPage() alongside wireDestStructureInvalidation():
 // #chkSelectAllImport is static template markup, so it already exists, and
 // wiring before the first await closes the window where a preview could
 // render with a dead master checkbox.
-function wireImportSelectAll() {
+export function wireImportSelectAll() {
   const master = /** @type {HTMLInputElement} */ (document.getElementById('chkSelectAllImport'));
   if (!master) return;
   master.addEventListener('change', () => {
     // Include collapsed days. Only shift-click ranges are scoped to visible cards.
     importSelectableCardPaths(importGridCards())
       .forEach(p => {
-        if (master.checked) importDeselected.delete(p);
-        else importDeselected.add(p);
+        if (master.checked) state.importDeselected.delete(p);
+        else state.importDeselected.add(p);
       });
     updateImportSelectionUI();
     rerenderImportPreviewGridSafe();
@@ -21,14 +25,14 @@ function wireImportSelectAll() {
 }
 
 // Every card in the rendered grid, in render order.
-function importGridCards() {
+export function importGridCards() {
   const grid = /** @type {HTMLElement} */ (document.getElementById('importPreviewGrid'));
   return grid ? Array.from(/** @type {NodeListOf<HTMLElement>} */ (grid.querySelectorAll('.import-preview-thumb'))) : [];
 }
 
 // Shift-click ranges exclude collapsed days; duplicate filtering omits cards entirely.
 /** @param {HTMLElement | null} [root] */
-function importVisibleCards(root) {
+export function importVisibleCards(root) {
   const scope = root || /** @type {HTMLElement} */ (document.getElementById('importPreviewGrid'));
   if (!scope) return [];
   return Array.from(/** @type {NodeListOf<HTMLElement>} */ (scope.querySelectorAll('.import-preview-thumb')))
@@ -44,7 +48,7 @@ function importVisibleCards(root) {
 // argument the card was, leaving the user with a dead control and no
 // explanation. Over SMB with verify_by_hash that window is minutes long.
 /** @param {HTMLElement[]} cards */
-function importSelectableCardPaths(cards) {
+export function importSelectableCardPaths(cards) {
   const skipDupes = /** @type {HTMLInputElement} */ (document.getElementById('chkSkipDuplicates')).checked;
   return cards
     .filter(el => !(el.classList.contains('duplicate') && skipDupes))
@@ -57,7 +61,7 @@ function importSelectableCardPaths(cards) {
 // them (it can't) nor record a deselection for them (that would turn an
 // eligibility verdict into user intent, and it would outlive the verdict).
 /** @param {HTMLElement | null} groupEl */
-function importFolderPaths(groupEl) {
+export function importFolderPaths(groupEl) {
   if (!groupEl) return [];
   return importSelectableCardPaths(Array.from(/** @type {NodeListOf<HTMLElement>} */ (groupEl.querySelectorAll('.import-preview-thumb'))));
 }
@@ -65,14 +69,14 @@ function importFolderPaths(groupEl) {
 // Folder headers are a tally of the cards under them, so they have to be
 // recomputed after ANY selection change — including a single per-file click,
 // which otherwise leaves the header claiming "all selected".
-function refreshImportFolderHeaders() {
+export function refreshImportFolderHeaders() {
   const grid = /** @type {HTMLElement} */ (document.getElementById('importPreviewGrid'));
   if (!grid) return;
   /** @type {NodeListOf<HTMLElement>} */ (grid.querySelectorAll('.import-preview-folder')).forEach((groupEl) => {
     const folderCheck = /** @type {HTMLInputElement} */ (groupEl.querySelector('.folder-check'));
     if (!folderCheck) return;
     const paths = importFolderPaths(groupEl);
-    const onCount = paths.filter(p => !importDeselected.has(p)).length;
+    const onCount = paths.filter(p => !state.importDeselected.has(p)).length;
     // "All", not "any" — matches chkSelectAll on pipeline.html so the same
     // widget means the same thing on both pages. Consequence: clicking a
     // dashed header SELECTS the rest of the folder rather than clearing it,
@@ -101,7 +105,7 @@ function refreshImportFolderHeaders() {
 }
 
 /** @param {string} path @param {boolean} checked @param {boolean} shiftKey */
-function toggleImportSelection(path, checked, shiftKey) {
+export function toggleImportSelection(path, checked, shiftKey) {
   // Range runs over VISIBLE RENDER order — not importPreviewedPaths order,
   // which is the API's. The renderer groups by subfolder and sorts the group
   // keys, so the two diverge whenever subfolders don't arrive alphabetically,
@@ -110,8 +114,8 @@ function toggleImportSelection(path, checked, shiftKey) {
   const cards = importVisibleCards();
   const visible = cards.map(el => (el.dataset.path || ''));
   let targets = [path];
-  if (shiftKey && importSelectionAnchor !== null) {
-    const a = visible.indexOf(importSelectionAnchor);
+  if (shiftKey && state.importSelectionAnchor !== null) {
+    const a = visible.indexOf(state.importSelectionAnchor);
     const b = visible.indexOf(path);
     if (a !== -1 && b !== -1) {
       // min/max, not a..b: the anchor can sit after the click target.
@@ -122,12 +126,12 @@ function toggleImportSelection(path, checked, shiftKey) {
   targets
     .filter(p => selectable.has(p))
     .forEach(p => {
-      if (checked) importDeselected.delete(p);
-      else importDeselected.add(p);
+      if (checked) state.importDeselected.delete(p);
+      else state.importDeselected.add(p);
     });
   // Re-anchor on every click, shift-click included, so the next range starts
   // from where this one ended.
-  importSelectionAnchor = path;
+  state.importSelectionAnchor = path;
   updateImportSelectionUI();
   rerenderImportPreviewGridSafe();
 }
@@ -146,21 +150,21 @@ function toggleImportSelection(path, checked, shiftKey) {
 // would put "Start import (3 files)" on a run that copies 2, and would send
 // a checked_count the route rejects: it enforces
 // checked_count <= len(set(include_paths)).
-function importEligibleCount() {
+export function importEligibleCount() {
   return new Set(importSelectableCardPaths(importGridCards())).size;
 }
 
-function importCheckedCount() {
+export function importCheckedCount() {
   return new Set(importSelectableCardPaths(importGridCards())
-    .filter(p => !importDeselected.has(p))).size;
+    .filter(p => !state.importDeselected.has(p))).size;
 }
 
-function importCopyCount() {
+export function importCopyCount() {
   return new Set(importSelectableCardPaths(importGridCards())
-    .filter(p => !importDeselected.has(p) && !importRecoveredPaths.has(p))).size;
+    .filter(p => !state.importDeselected.has(p) && !state.importRecoveredPaths.has(p))).size;
 }
 
-function updateImportSelectionUI() {
+export function updateImportSelectionUI() {
   refreshImportDaySummary();
   const el = /** @type {HTMLElement} */ (document.getElementById('previewSelectedCount'));
   if (el) {
@@ -171,7 +175,7 @@ function updateImportSelectionUI() {
     // importEligibleCount(): a file discovered twice is still one file, and
     // "3 of 3" over a two-file import is the same lie as the numerator's.
     el.textContent = importCheckedCount().toLocaleString() + ' of '
-      + new Set(importPreviewedPaths).size.toLocaleString() + ' selected';
+      + new Set(state.importPreviewedPaths).size.toLocaleString() + ' selected';
   }
   const master = /** @type {HTMLInputElement} */ (document.getElementById('chkSelectAllImport'));
   if (master) {
@@ -200,7 +204,7 @@ function updateImportSelectionUI() {
   const selectionEnabled = importSelectionEnabled();
   if (row) {
     row.style.display =
-      (selectionEnabled && importPreviewedPaths.length) ? '' : 'none';
+      (selectionEnabled && state.importPreviewedPaths.length) ? '' : 'none';
   }
   // Owned here rather than by the renderer, and NOT gated on a rendered
   // grid: updateImportMode() throws the preview away, so a note that only

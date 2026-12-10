@@ -19,12 +19,17 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
     if surface == 'browse':
         page.wait_for_selector('.grid-card')
     elif surface == 'import':
+        # Import is a module page: its functions and state are module exports.
+        import_page_modules(page, 'import', ['form', 'jobs', 'staging', 'state'])
         # Exercise the retry response without starting a filesystem job.
         page.evaluate('''() => {
-          retryBodyFromFinishedJob = () => ({sources: ['/example'], destination: '/archive'});
-          updateStartGate = () => {};
-          // Simulate completion so each motion preference can start a retry.
-          watchJob = () => { activeJobId = null; importStartPending = false; };
+          // A finished copy import the retry can rebuild its request from.
+          pageModules.state.state.lastFinishedImportJob = {
+            id: 'motion-parent', type: 'import', status: 'failed',
+            config: {sources: ['/example'], destination: '/archive'},
+          };
+          // The retry's job stream stays silent; the loop below ends the job.
+          window.EventSource = class { addEventListener() {} close() {} };
           const originalFetch = window.fetch;
           window.fetch = (url, ...args) => url === '/api/jobs/import-photos'
             ? Promise.resolve({ok: true, json: async () => ({job_id: 'motion-test'})})
@@ -54,9 +59,14 @@ def test_scripted_scroll_uses_current_motion_preference(live_server, page, surfa
             assert len(calls) == 1 and calls[0]['card']
             assert calls[0]['block'] == 'nearest'
         elif surface == 'import':
-            page.evaluate("showError('Example validation failure', document.getElementById('destInput'))")
-            page.evaluate("useStagingAsImportSource({source_root: '/example'})")
-            page.evaluate('retryFailedImport()')
+            page.evaluate("pageModules.form.showError('Example validation failure', document.getElementById('destInput'))")
+            page.evaluate("pageModules.staging.useStagingAsImportSource({source_root: '/example'})")
+            # Simulate completion so each motion preference can start a retry.
+            page.evaluate('''async () => {
+              await pageModules.jobs.retryFailedImport();
+              pageModules.state.state.activeJobId = null;
+              pageModules.state.state.importStartPending = false;
+            }''')
             calls = page.evaluate('motionScrollCalls')
             assert [(c['id'], c['block']) for c in calls] == [
                 ('destInput', 'center'), ('sourceCard', 'start'), ('progressCard', 'center')]

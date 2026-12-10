@@ -1,4 +1,5 @@
-// Import endpoint payloads and external helpers loaded before this page.
+// Import endpoint payloads, the page's state object, and the shared globals
+// shared.js reads.
 interface ImportRemoteTarget { id: string; name: string; user: string; host: string; remote_path: string; mount_path?: string; local_archive_root?: string; local_archive_root_present?: boolean; local_archive_root_accessible?: boolean; local_archive_root_volume_offline?: boolean; }
 interface ImportRemoteTargets { targets?: ImportRemoteTarget[]; rsync_available?: boolean; ssh_available?: boolean; }
 interface ImportRemoteResponse { seq: number; data: ImportRemoteTargets; }
@@ -18,15 +19,22 @@ interface ImportProgress {phase?: string; current?: number; total?: number; phas
 interface ImportStaging { path: string; name?: string; source_root: string; file_count: number; bytes: number; verified?: number; verified_bytes?: number; unaccounted?: number; unreachable?: number; unchecked?: number; inferred_destination?: string; can_delete?: boolean; details?: {status: string; rel_path: string; reason: string}[]; details_total?: number; deleted?: number; deleted_bytes?: number; delete_failed?: number; kept?: number; folder_removed?: boolean; }
 interface ImportConfig { ingest?: {recent_destinations?: string[]; last_import_destination?: Pick<ImportRequest, "destination" | "remote_target_id" | "remote_subpath">; folder_template?: string}; pipeline?: {default_process_id?: string | number | null}; google_maps_api_key?: string; }
 interface ImportFolderBrowserOptions {skipInitialBrowse?: boolean;}
-declare class VireoFolderBrowser {constructor(options: {overlayId: string; defaultMode: string; onError(message: string): void; modes: {source: {title: string; multiple: true; showCounts: boolean; fileTypes(): string | string[]; startPath: string; onSelect(paths: string[]): void}; destination: {title: string; multiple: false; showCounts: boolean; startPath(): string; onSelect(path: string): void}}}); sequence: number; open(mode: string, opts?: ImportFolderBrowserOptions): void; close(): void; browse(path: string): Promise<void>; confirm(): void;}
-declare function pickDirectory(title: string, options?: {multiple?: boolean}): Promise<string | string[] | null>;
-declare function isTauri(): boolean;
-declare function rsyncInstallHint(): string;
-declare function preferredScrollBehavior(): ScrollBehavior;
-declare function formatBytes(bytes: number): string;
-declare function canRetryImportDirectToNas(job: ImportJob | null): boolean;
-declare function directNasImportRetryBody(job: ImportJob | null, body: ImportRequest | null): ImportRequest | null;
-declare function importFailedBeforeStart(result: ImportResult): boolean;
+interface ImportFolderBrowserConfig {overlayId: string; defaultMode: string; onError(message: string): void; modes: {source: {title: string; multiple: true; showCounts: boolean; fileTypes(): string | string[]; startPath: string; onSelect(paths: string[]): void}; destination: {title: string; multiple: false; showCounts: boolean; startPath(): string; onSelect(path: string): void}}}
+declare class VireoFolderBrowser {constructor(options: ImportFolderBrowserConfig); sequence: number; open(mode: string, opts?: ImportFolderBrowserOptions): void; close(): void; browse(path: string): Promise<void>; confirm(): void;}
+// The classic shared scripts' globals, read only by shared.js.
+interface Window {
+  VireoFolderBrowser: typeof VireoFolderBrowser;
+  // tauri-bridge.js defines the picker only in the desktop shell.
+  pickDirectory(title: string, options?: {multiple?: boolean}): Promise<string | string[] | null>;
+  isTauri?(): boolean;
+  rsyncInstallHint(): string;
+  preferredScrollBehavior(): ScrollBehavior;
+  formatBytes(bytes: number): string;
+  canRetryImportDirectToNas(job: ImportJob | null): boolean;
+  directNasImportRetryBody(job: ImportJob | null, body: ImportRequest | null): ImportRequest | null;
+  importFailedBeforeStart(result: ImportResult): boolean;
+  Vireo: VireoInPageDialogs;
+}
 interface ImportDestinationPreview {template_samples: {samples?: Record<string,string>; dated_count?: number}; folders?: {full_path?: string; path: string; count: number; exists: boolean}[]; managed_archives?: {path: string; photo_count: number; coverage: string}[]; managed_archive?: {path: string; photo_count: number}; total_photos: number; total_folders: number; new_folders: number; existing_folders: number; files?: ImportDestinationFile[]; }
 interface ImportClockFix {group: string; count: number; first: string; last: string; recorded_offset: string | null; target_offset: string | null; shift_minutes: number; label: string; explanation: string; recommended: boolean;}
 interface ImportClockProblem {camera: string | null; summary: string; evidence: string[]; fixes: ImportClockFix[]; photo_count: number; jump_count: number;}
@@ -41,4 +49,52 @@ interface ImportLocationFrame extends Partial<ImportLocationSuggestions> { done?
 type ImportLocationTarget = { kind: 'skip'; reason: string } | { kind: 'keyword'; keyword_id?: number; name: string } | { kind: 'google'; place_id?: string; name: string } | { kind: 'new'; name: string; latitude: number; longitude: number };
 type ImportLocationChoice = Exclude<ImportLocationTarget, { kind: 'skip' }> & { cells: string[] };
 interface ImportLocationState { signature: string | null; pending: boolean; error: string; reading: number; naming: number; nearby: number; total: number; data: ImportLocationSuggestions | null; choices: Map<string, {enabled: boolean; value: string; pick?: string}>; abort: AbortController | null; }
-declare var Vireo: {confirm: VireoConfirm};
+// state.js's exported object; each field is described there.
+interface ImportState {
+  sources: string[];
+  activeJobId: number | null;
+  es: EventSource | null;
+  cardCleanupImportSources: string[];
+  stagingResultsByPath: Record<string, ImportStaging>;
+  sourceCounts: Record<string, ImportSourceCount>;
+  sourceCountTickTimer: ReturnType<typeof setInterval> | null;
+  sourceScanStallMs: number;
+  activeImportMode: string;
+  importRemoteTargets: ImportRemoteTarget[];
+  previousRemoteTargets: ImportRemoteTarget[];
+  importRsyncAvailable: boolean;
+  importSshAvailable: boolean;
+  afterMoveTargetsCheckedAt: number;
+  destStructureSeq: number;
+  importPreviewSeq: number;
+  importPreviewTimer: ReturnType<typeof setTimeout> | null;
+  importPreviewAbort: AbortController | null;
+  importThumbSchedulerCancel: (() => void) | null;
+  lastImportPreviewRender: ImportGridRender | null;
+  importTags: string[];
+  importDeselected: Set<string>;
+  importPreviewedPaths: string[];
+  importRecoveredPaths: Set<string>;
+  importSelectionAnchor: string | null;
+  importDayGroups: Map<string, ImportDayEntry[]>;
+  importCollapsedDays: Set<string>;
+  newImagesSnapshotId: number | null;
+  newImagesFolderCounts: Record<string, number>;
+  newImagesFileCount: number;
+  newImagesExcludedFolders: Set<string>;
+  importPreviewInFlight: boolean;
+  importDupStreamPending: boolean;
+  importPreviewFailed: boolean;
+  importPreviewCapturedSignature: string | null;
+  importStartPending: boolean;
+  newImagesStartBlocked: boolean;
+  importExiftoolReady: boolean | null;
+  importExiftoolRequired: boolean;
+  lastFinishedImportJob: ImportJob | null;
+  importRecoveryGeneration: number;
+  afterImportConfigLoaded: boolean;
+  afterImportHidingDefault: boolean;
+  afterImportUserTouched: boolean;
+  globalDefaultProcessId: string | number | null;
+  workspaceDefaultProcessId: string | number | null;
+}

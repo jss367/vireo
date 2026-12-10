@@ -18,6 +18,7 @@
     "../vireo/static/import/readiness.js",
     "../vireo/static/import/results.js",
     "../vireo/static/import/selection.js",
+    "../vireo/static/import/shared.js",
     "../vireo/static/import/sources.js",
     "../vireo/static/import/staging.js",
     "../vireo/static/import/state.js"

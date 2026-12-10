@@ -1,7 +1,22 @@
 // Initial configuration, form wiring, workspace defaults, and deep-link dispatch.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-async function initImportPage() {
+import {
+  loadAfterImportProcesses, retireHiddenDefaultOption, updateAdvancedImportOptions, updateAfterMoveUI,
+} from './after-import.js';
+import {
+  loadImportRemoteTargets, renderRecentDestinations, restoreImportDestination, setFolderTemplate,
+  wireDestStructureInvalidation,
+} from './destinations.js';
+import { browseForSource } from './folder-browser.js';
+import { updateImportMode } from './form.js';
+import { initNewImagesImport } from './new-images.js';
+import { loadImportReadiness } from './readiness.js';
+import { wireImportSelectAll } from './selection.js';
+import { loadOrphanedStaging } from './staging.js';
+import { state } from './state.js';
+
+export async function initImportPage() {
   // Install destination-structure invalidation before the first await —
   // the form controls it listens on are all static template markup, so
   // they're already in the DOM. Wiring after the /api/volumes,
@@ -93,36 +108,36 @@ async function initImportPage() {
   // Capture the unscoped global default so the "New workspace default"
   // placeholder can name the process the server will actually apply
   // to a freshly-created workspace (which starts with no overrides).
-  _globalDefaultProcessId =
+  state.globalDefaultProcessId =
     (cfg && cfg.pipeline && cfg.pipeline.default_process_id != null)
       ? cfg.pipeline.default_process_id : null;
   // Capture the effective (workspace-scoped) default so switching out of
   // "New workspace" mode without touching the dropdown restores this
   // value rather than sticking on the placeholder.
-  _workspaceDefaultProcessId = (def != null) ? def : null;
-  // updateAdvancedImportOptions() may flip _afterImportHidingDefault
+  state.workspaceDefaultProcessId = (def != null) ? def : null;
+  // updateAdvancedImportOptions() may flip state.afterImportHidingDefault
   // when the resolved default is an advanced-only strategy the current
   // mode hides. Wire the change listener first so a user-driven change
   // afterwards (advanced toggle keeps it, explicit dropdown pick clears
   // it) is always tracked.
   sel.addEventListener('change', () => {
-    _afterImportHidingDefault = false;
-    _afterImportUserTouched = true;
+    state.afterImportHidingDefault = false;
+    state.afterImportUserTouched = true;
     // Once the user actively picks a real option, the "Workspace
     // default (hidden)" placeholder is no longer relevant — retire it
     // so it doesn't clutter the dropdown on the next open.
     if (sel.value !== '__hidden_default__') retireHiddenDefaultOption(sel);
     updateAfterMoveUI();
   });
-  _afterImportHidingDefault = false;
+  state.afterImportHidingDefault = false;
   // Only mark the resolved default as trustworthy when BOTH config
   // fetches actually succeeded. Otherwise the select value reflects the
   // HTML placeholder rather than the workspace default, and startImport
   // should omit the key so the server applies pipeline.default_process_id.
   // Set this BEFORE the initial updateAdvancedImportOptions() call so
-  // that call can use _workspaceDefaultProcessId to derive the visible
+  // that call can use state.workspaceDefaultProcessId to derive the visible
   // dropdown value.
-  _afterImportConfigLoaded = cfgOk && overridesOk;
+  state.afterImportConfigLoaded = cfgOk && overridesOk;
   updateAdvancedImportOptions();
   loadOrphanedStaging();
   updateImportMode();
