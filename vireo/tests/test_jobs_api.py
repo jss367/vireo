@@ -470,6 +470,76 @@ def test_ingest_job_starts(app_and_db, tmp_path):
         assert data["job_id"].startswith("ingest-")
 
 
+def _fail_copy_of(monkeypatch, name):
+    import staged_copy
+
+    real_copy2 = staged_copy.shutil.copy2
+
+    def fake_copy2(src_path, dst_path, *args, **kwargs):
+        if os.path.basename(str(src_path)) == name:
+            raise OSError("simulated copy failure")
+        return real_copy2(src_path, dst_path, *args, **kwargs)
+
+    monkeypatch.setattr(staged_copy.shutil, "copy2", fake_copy2)
+
+
+def test_ingest_job_fails_and_names_a_file_it_could_not_copy(
+    app_and_db, tmp_path, monkeypatch,
+):
+    """The ingest job ends failed, with the uncopied card file and its
+    reason in the job's errors, and keeps its counts."""
+    app, _db = app_and_db
+    src = tmp_path / "sd_card"
+    dst = tmp_path / "nas_dest"
+    src.mkdir()
+    dst.mkdir()
+    Image.new("RGB", (100, 100)).save(str(src / "bird.jpg"))
+    Image.new("RGB", (100, 100), color="red").save(str(src / "boom.jpg"))
+    _fail_copy_of(monkeypatch, "boom.jpg")
+
+    with app.test_client() as c:
+        resp = c.post("/api/jobs/ingest", json={
+            "source": str(src), "destination": str(dst),
+        })
+        job = wait_for_job_via_client(c, resp.get_json()["job_id"])
+
+    assert job["status"] == "failed"
+    assert job["errors"] == [f"{src / 'boom.jpg'}: simulated copy failure"]
+    assert job["result"]["copied"] == 1
+    assert job["result"]["failed"] == 1
+
+
+def test_import_full_job_fails_and_names_a_file_it_could_not_copy(
+    app_and_db, tmp_path, monkeypatch,
+):
+    """A copy import that left a card file behind ends failed: the file is in
+    the job's errors and the copy step says how many were not copied."""
+    app, _db = app_and_db
+    src = tmp_path / "sd_card"
+    dst = tmp_path / "nas_dest"
+    src.mkdir()
+    dst.mkdir()
+    Image.new("RGB", (100, 100)).save(str(src / "bird.jpg"))
+    Image.new("RGB", (100, 100), color="red").save(str(src / "boom.jpg"))
+    _fail_copy_of(monkeypatch, "boom.jpg")
+
+    with app.test_client() as c:
+        resp = c.post("/api/jobs/import-full", json={
+            "source": str(src), "destination": str(dst), "copy": True,
+        })
+        assert resp.status_code == 200, resp.get_json()
+        job = wait_for_job_via_client(c, resp.get_json()["job_id"])
+
+    assert job["status"] == "failed"
+    assert f"{src / 'boom.jpg'}: simulated copy failure" in job["errors"]
+    assert job["result"]["copied"] == 1
+    assert job["result"]["failed"] == 1
+    ingest_step = next(s for s in job["steps"] if s["id"] == "ingest")
+    assert ingest_step["status"] == "failed"
+    assert ingest_step["summary"] == "1 copied, 1 not copied"
+    assert ingest_step["error_count"] == 1
+
+
 def test_ingest_missing_params(app_and_db, tmp_path):
     """POST /api/jobs/ingest returns error when source or destination missing."""
     app, db = app_and_db

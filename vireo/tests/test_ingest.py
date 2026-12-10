@@ -1109,6 +1109,70 @@ def test_ingest_skip_duplicates_false_does_not_skip_db_hash_match(tmp_path):
     assert list(dst.rglob("new_copy.jpg"))
 
 
+def _fail_copies_named(monkeypatch, *names):
+    real_copy2 = staged_copy.shutil.copy2
+
+    def fake_copy2(src_path, dst_path, *args, **kwargs):
+        if os.path.basename(str(src_path)) in names:
+            raise OSError("simulated copy failure")
+        return real_copy2(src_path, dst_path, *args, **kwargs)
+
+    monkeypatch.setattr(staged_copy.shutil, "copy2", fake_copy2)
+
+
+def test_ingest_result_names_each_file_that_was_not_copied(tmp_path, monkeypatch):
+    """A card file that fails to copy is named with its reason, and the
+    result's verdict is a failure: a bare count would not tell the user
+    which photos are still only on the card."""
+    src = tmp_path / "sd_card"
+    dst = tmp_path / "nas"
+    src.mkdir()
+    dst.mkdir()
+    Image.new("RGB", (50, 50)).save(str(src / "ok.jpg"))
+    Image.new("RGB", (50, 50), color="red").save(str(src / "boom.jpg"))
+    _fail_copies_named(monkeypatch, "boom.jpg")
+
+    result = ingest(str(src), str(dst), db=Database(str(tmp_path / "test.db")))
+
+    assert result["copied"] == 1
+    assert result["failed"] == 1
+    assert result["ok"] is False
+    assert result["errors"] == [f"{src / 'boom.jpg'}: simulated copy failure"]
+    assert "errors_total" not in result
+
+
+def test_ingest_result_is_ok_when_every_file_copies(tmp_path):
+    src = tmp_path / "sd_card"
+    dst = tmp_path / "nas"
+    src.mkdir()
+    dst.mkdir()
+    Image.new("RGB", (50, 50)).save(str(src / "ok.jpg"))
+
+    result = ingest(str(src), str(dst), db=Database(str(tmp_path / "test.db")))
+
+    assert result["ok"] is True
+    assert result["errors"] == []
+
+
+def test_ingest_caps_listed_failures_and_reports_the_full_count(tmp_path, monkeypatch):
+    import ingest as ingest_mod
+
+    src = tmp_path / "sd_card"
+    dst = tmp_path / "nas"
+    src.mkdir()
+    dst.mkdir()
+    for i, color in enumerate(("red", "green", "blue")):
+        Image.new("RGB", (50, 50), color=color).save(str(src / f"boom{i}.jpg"))
+    _fail_copies_named(monkeypatch, "boom0.jpg", "boom1.jpg", "boom2.jpg")
+    monkeypatch.setattr(ingest_mod, "_MAX_INGEST_ERRORS", 2)
+
+    result = ingest(str(src), str(dst), db=Database(str(tmp_path / "test.db")))
+
+    assert result["failed"] == 3
+    assert len(result["errors"]) == 2
+    assert result["errors_total"] == 3
+
+
 def test_ingest_progress_callback_fires_on_failure(tmp_path, monkeypatch):
     """The progress callback fires once per iteration even when copy fails."""
     src = tmp_path / "sd_card"

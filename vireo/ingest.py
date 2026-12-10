@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 
 _WINDOWS = sys.platform == "win32"
 _METADATA_PREP_BATCH_SIZE = 100
+# Failure lines kept on the result; ``failed`` and ``errors_total`` count the rest.
+_MAX_INGEST_ERRORS = 50
 
 
 def _escape_sql_like(s):
@@ -601,7 +603,10 @@ def ingest(
             ``verify_by_hash`` takes precedence over the argument above.
 
     Returns:
-        dict with counts: copied, skipped_duplicate, failed, total
+        dict with counts (copied, skipped_duplicate, failed, total), ``ok``
+        (False when any file was not copied) and ``errors``, one
+        "<card file>: <reason>" line per failed file, capped at
+        ``_MAX_INGEST_ERRORS`` with the full count in ``errors_total``.
     """
     def discovery_checkpoint():
         pause_callback()
@@ -796,6 +801,9 @@ class _IngestRun:
         self.copied = 0
         self.skipped_duplicate = 0
         self.failed = 0
+        # One "<card file>: <reason>" line per file that was not copied, capped
+        # at ``_MAX_INGEST_ERRORS``; ``failed`` holds the full count.
+        self.errors: list[str] = []
         self.copied_paths = []
         self.duplicate_folders: set[str] = set()
         self.emitted = 0
@@ -836,15 +844,32 @@ class _IngestRun:
         if self.progress_callback:
             self.progress_callback(self.emitted, self.total, source_file.name)
 
+    def record_failure(self, source_file, exc):
+        """Count a card file that was not copied and keep its reason.
+
+        The job result names the file, so the user knows which photos are
+        still only on the card before they format it.
+        """
+        log.warning("Failed to ingest %s: %s", source_file, exc, exc_info=exc)
+        self.failed += 1
+        if len(self.errors) < _MAX_INGEST_ERRORS:
+            self.errors.append(f"{source_file}: {str(exc) or type(exc).__name__}")
+
     def result(self):
-        return {
+        result = {
             "copied": self.copied,
             "skipped_duplicate": self.skipped_duplicate,
             "failed": self.failed,
             "total": self.total,
             "copied_paths": self.copied_paths,
             "duplicate_folders": sorted(self.duplicate_folders),
+            # The job's verdict: one card file left uncopied fails the run.
+            "ok": self.failed == 0,
+            "errors": self.errors,
         }
+        if self.failed > len(self.errors):
+            result["errors_total"] = self.failed
+        return result
 
     def partition_duplicates(self):
         """Pass 1: partition into duplicates vs. survivors. The checker's EXIF
@@ -863,8 +888,7 @@ class _IngestRun:
             try:
                 token = checker.match(source_file) if checker is not None else None
             except Exception as e:  # broad: per-file boundary; the duplicate check reads metadata and hashes, and one file must not stop the batch
-                log.warning("Failed to ingest %s: %s", source_file, e, exc_info=True)
-                self.failed += 1
+                self.record_failure(source_file, e)
             else:
                 if token is None:
                     to_copy.append(source_file)
@@ -929,8 +953,7 @@ class _IngestRun:
                 self._copy_survivor(source_file)
 
             except Exception as e:  # broad: per-file boundary; the copy failure is counted and the batch continues
-                log.warning("Failed to ingest %s: %s", source_file, e, exc_info=True)
-                self.failed += 1
+                self.record_failure(source_file, e)
 
             finally:
                 # Includes duplicate skips, while callback failures stay outside

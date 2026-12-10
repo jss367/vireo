@@ -2701,6 +2701,49 @@ def test_eye_keypoint_stage_scopes_to_collection(tmp_path, monkeypatch):
     assert captured["photo_ids"] == {pid}
 
 
+def test_eye_keypoint_stage_returns_how_many_photos_raised(tmp_path, monkeypatch):
+    """A photo whose detection raises is counted, so the pipeline stage can
+    report it; the loop still visits the photo and emits its progress."""
+    import keypoints as kp
+    import pipeline as pipeline_mod
+    from pipeline import detect_eye_keypoints_stage
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    _make_fake_weights(str(models_dir), "superanimal-quadruped")
+    monkeypatch.setattr(kp, "MODELS_DIR", str(models_dir))
+    db, _pid = _setup_eligible_mammal_photo(tmp_path)
+
+    def _raise(*_a, **_kw):
+        raise RuntimeError("inference exploded")
+
+    monkeypatch.setattr(pipeline_mod, "_process_photo_for_eye", _raise)
+    progress_events = []
+
+    failed = detect_eye_keypoints_stage(
+        db, config={"eye_detect_enabled": True},
+        progress_callback=lambda phase, cur, tot: progress_events.append((cur, tot)),
+    )
+
+    assert failed == 1
+    assert progress_events[-1] == (1, 1)
+
+
+def test_eye_keypoint_stage_returns_zero_when_no_photo_raised(tmp_path, monkeypatch):
+    import keypoints as kp
+    import pipeline as pipeline_mod
+    from pipeline import detect_eye_keypoints_stage
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    _make_fake_weights(str(models_dir), "superanimal-quadruped")
+    monkeypatch.setattr(kp, "MODELS_DIR", str(models_dir))
+    db, _pid = _setup_eligible_mammal_photo(tmp_path)
+    monkeypatch.setattr(pipeline_mod, "_process_photo_for_eye", lambda *a, **k: None)
+
+    assert detect_eye_keypoints_stage(db, config={"eye_detect_enabled": True}) == 0
+
+
 def test_eye_keypoint_stage_resource_cancel_does_not_count_photo_as_processed(
     tmp_path, monkeypatch,
 ):

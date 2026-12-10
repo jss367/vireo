@@ -11452,6 +11452,93 @@ def test_pipeline_eye_keypoints_cancel_marks_stage_cancelled(
     )
 
 
+def test_pipeline_eye_keypoints_reports_photos_whose_detection_raised(
+    tmp_path, monkeypatch,
+):
+    """When eye detection raised on some photos the stage ends failed and says
+    how many, instead of "N of N photos processed" for photos that got no eye
+    measurement."""
+    import pipeline as pipeline_mod
+
+    db_path, db, ws_id = _open_db(tmp_path)
+
+    folder_path = str(tmp_path / "photos")
+    os.makedirs(folder_path, exist_ok=True)
+    folder_id = workspace_folders.add_folder(db, folder_path)
+    pids = []
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        pid = photo_ingest.add_photo(db, folder_id, name, ".jpg", 100, 1_000_000.0)
+        _drop_jpeg(folder_path, name)
+        db.detections.save(
+            pid,
+            [{"box": {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5},
+              "confidence": 0.9, "category": "animal"}],
+            detector_model="MegaDetector",
+        )
+        pids.append(pid)
+    db.commit()
+    col_id = db.collections.add(
+        "Test", json.dumps([{"field": "photo_ids", "value": pids}]),
+    )
+    db.commit()
+
+    _stub_extract_masks_heavy_ops(monkeypatch)
+    monkeypatch.setattr(
+        pipeline_mod, "eye_keypoint_stage_preflight", lambda config: None,
+    )
+    monkeypatch.setattr(
+        subject_masks, "list_photos_for_eye_keypoint_stage",
+        lambda _db, **k: [{"id": pid} for pid in pids],
+    )
+    import keypoints as _kp_mod
+    monkeypatch.setattr(
+        _kp_mod, "ensure_keypoint_weights",
+        lambda name, progress_callback=None: "/fake/model.onnx",
+    )
+
+    def fake_detect_eye_keypoints_stage(
+        db_, config, progress_callback=None,
+        collection_id=None, exclude_photo_ids=None,
+        abort_check=None,
+    ):
+        if progress_callback:
+            progress_callback("Eye keypoints", 3, 3)
+        return 2
+
+    monkeypatch.setattr(
+        pipeline_mod, "detect_eye_keypoints_stage",
+        fake_detect_eye_keypoints_stage,
+    )
+
+    params = PipelineParams(
+        collection_id=col_id,
+        skip_classify=True,
+        skip_extract_masks=False,
+        skip_regroup=True,
+    )
+    runner = FakeRunner()
+    job = _make_job()
+    # A failed stage fails the job once every stage has run; the result
+    # stays on the job.
+    with pytest.raises(RuntimeError, match="2 of 3 photos failed eye detection"):
+        run_pipeline_job(job, runner, db_path, ws_id, params)
+    result = job["result"]
+
+    final = [
+        kw for (_, sid, kw) in runner.step_updates
+        if sid == "eye_keypoints" and "summary" in kw
+    ][-1]
+    assert final["status"] == "failed"
+    assert final["summary"] == "1 of 3 photos processed, 2 failed"
+    assert final["error_count"] == 2
+    assert result["stages"]["eye_keypoints"] == {
+        "processed": 1, "total": 3, "failed": 2,
+    }
+    eye_errors = [e for e in result["errors"] if e.startswith("[eye_keypoints]")]
+    assert len(eye_errors) == 1
+    assert "2 of 3 photos failed eye detection" in eye_errors[0]
+
+
 def test_pipeline_eye_keypoints_stage_auto_downloads_superanimal_weights(
     tmp_path, monkeypatch,
 ):
