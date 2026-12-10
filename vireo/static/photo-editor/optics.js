@@ -1,8 +1,20 @@
+// Automatic lens-profile status, the rendered-source receipt and the footer's source line,
+// and calibrated inverse brush geometry.
+// ES module.
+
+import { markChanged } from './crop.js';
+import { refreshMaskOverlay } from './local-adjustments.js';
+import { updateMaskBrushCursor } from './mask-brush.js';
+import { editorPreviewSession } from './preview.js';
+import { safeFetch } from './shared.js';
+import { cloneRecipe, state } from './state.js';
+import { editorImageMatchesZoomRecipe } from './zoom.js';
+
 // Profile availability is photo-specific; only the enable flag goes in recipes.
-function syncLensProfileControls() {
-  var enabled = !!(editorState.recipe.adjustments || {}).lens_profile;
+export function syncLensProfileControls() {
+  var enabled = !!(state.recipe.adjustments || {}).lens_profile;
   /** @type {HTMLInputElement} */ (document.getElementById('lensProfileEnabled')).checked = enabled;
-  var profile = (editorState.photo || {}).lens_profile;
+  var profile = (state.photo || {}).lens_profile;
   var status = /** @type {HTMLElement} */ (document.getElementById('lensProfileStatus'));
   if (!profile) { status.textContent = 'Lens metadata is unavailable.'; return; }
   var message = (profile.lens ? profile.lens + '. ' : '') + profile.message;
@@ -18,13 +30,13 @@ function syncLensProfileControls() {
   status.textContent = message;
 }
 
-/** @param {boolean} enabled */ function setLensProfile(enabled) {
-  if (editorState.loading || editorState.showBefore) return;
-  var adj = cloneRecipe(editorState.recipe.adjustments || {});
+/** @param {boolean} enabled */ export function setLensProfile(enabled) {
+  if (state.loading || state.showBefore) return;
+  var adj = cloneRecipe(state.recipe.adjustments || {});
   if (enabled) adj.lens_profile = true;
   else delete adj.lens_profile;
-  if (Object.keys(adj).length) editorState.recipe.adjustments = adj;
-  else delete editorState.recipe.adjustments;
+  if (Object.keys(adj).length) state.recipe.adjustments = adj;
+  else delete state.recipe.adjustments;
   markChanged(true);
   syncLensProfileControls();
 }
@@ -49,7 +61,7 @@ function syncLensProfileControls() {
 
 // `origin` undefined clears the line (no photo, or one still loading); null
 // says the receipt could not be read, which is not the same as a fallback.
-/** @param {string|null|undefined} origin @param {boolean=} originalIsRaw */ function showPreviewSource(origin, originalIsRaw) {
+/** @param {string|null|undefined} origin @param {boolean=} originalIsRaw */ export function showPreviewSource(origin, originalIsRaw) {
   var label = /** @type {HTMLElement} */ (document.getElementById('previewSource'));
   var entry = origin ? (originalIsRaw && EDITOR_PREVIEW_SOURCES[origin + ':raw']) || EDITOR_PREVIEW_SOURCES[origin] : null;
   if (origin === undefined) entry = ['', '', false];
@@ -60,15 +72,15 @@ function syncLensProfileControls() {
 }
 
 /** @param {EditorRecipe} recipe */ function lensProfileNeedsSource(recipe) {
-  return !!(recipe.adjustments || {}).lens_profile && !!(editorState.photo || {}).lens_profile?.matched;
+  return !!(recipe.adjustments || {}).lens_profile && !!(state.photo || {}).lens_profile?.matched;
 }
 
 // Image elements cannot read response headers. Query the bounded per-render
 // source receipt after decoding; this does not load or render the RAW again.
 // Lens geometry needs the receipt for every render. The source line asks only
 // for refined renders, and keeps the last answer while quick renders pass.
-/** @param {EditorPreviewRequest} request @param {HTMLImageElement} image */ async function loadPreviewSource(request, image) {
-  var lens = lensProfileNeedsSource(editorState.showBefore ? editorState.savedRecipe : editorState.recipe);
+/** @param {EditorPreviewRequest} request @param {HTMLImageElement} image */ export async function loadPreviewSource(request, image) {
+  var lens = lensProfileNeedsSource(state.showBefore ? state.savedRecipe : state.recipe);
   if (!lens && request.interactive) return;
   if (image.dataset.previewSourceOrigin && (!lens || image.dataset.previewSourceKind)) {
     // A reused render already has its receipt; the line may have been cleared since.
@@ -81,7 +93,7 @@ function syncLensProfileControls() {
   var url = request.url + '&preview_session=' + editorPreviewSession +
     '&preview_seq=' + (request.serverSequence ?? image.dataset.previewServerSequence) + '&source_status=1';
   /** @returns {boolean} */ function current() {
-    return document.getElementById('editorImg') === image && request.seq === editorState.previewSeq;
+    return document.getElementById('editorImg') === image && request.seq === state.previewSeq;
   }
   try {
     /** @type {{source:string|null;origin:string|null;original_is_raw:boolean}} */ var result = await safeFetch(url, {}, {toast: false});
@@ -105,31 +117,31 @@ function syncLensProfileControls() {
   }
 }
 
-/** @param {EditorRecipe} recipe */ function lensProfileSourcePending(recipe) {
+/** @param {EditorRecipe} recipe */ export function lensProfileSourcePending(recipe) {
   var image = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
   return lensProfileNeedsSource(recipe) && !image.dataset.previewSourceKind;
 }
 
-/** @param {EditorRecipe} recipe @returns {number[]|null} */ function lensProfileWarp(recipe) {
+/** @param {EditorRecipe} recipe @returns {number[]|null} */ export function lensProfileWarp(recipe) {
   var image = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
   return (recipe.adjustments || {}).lens_profile && image.dataset.previewSourceKind === 'linear'
-    ? (editorState.photo || {}).lens_profile?.warp || null : null;
+    ? (state.photo || {}).lens_profile?.warp || null : null;
 }
 
-/** @param {number} radius @param {number} amount @param {number[]} warp */ function lensRadialFactor(radius, amount, warp) {
+/** @param {number} radius @param {number} amount @param {number[]} warp */ export function lensRadialFactor(radius, amount, warp) {
   var manual = 1 - 0.2 * amount / 100 * radius * radius;
   var r = radius * manual, value = 0;
   for (var i = warp.length - 1; i >= 0; i--) value = value * r + (warp[i] || 0);
   return manual * value;
 }
 
-/** @param {EditorRecipe} recipe @returns {EditorBrushOptics|null} */ function maskBrushOptics(recipe) {
+/** @param {EditorRecipe} recipe @returns {EditorBrushOptics|null} */ export function maskBrushOptics(recipe) {
   var amount = (recipe.adjustments || {}).distortion || 0;
   var warp = lensProfileWarp(recipe);
   return amount || warp ? {distortion: amount, warp: warp ? warp.slice() : null} : null;
 }
 
-/** @param {number} amount @param {number[]} warp */ function lensProfileInset(amount, warp) {
+/** @param {number} amount @param {number[]} warp */ export function lensProfileInset(amount, warp) {
   var lower = 0, upper = 1;
   for (var i = 0; i < 32; i++) {
     var middle = (lower + upper) / 2, largest = 0;

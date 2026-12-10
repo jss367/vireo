@@ -1,55 +1,164 @@
 # Photo Editor page JavaScript
 
-`vireo/templates/photo_editor.html` loads these classic scripts after the shared
-navbar, folder-browser, export, and batch-edit scripts. Functions remain global
-for the page's inline event handlers, and the editor's shared state lives on
-`editorState` in `state.js`.
+`vireo/templates/photo_editor.html` (the Photo Editor, at `/edit` and
+`/edit/<photo id>`) is a **module page** (`frontend-module-pages.json`): its
+scripts are ES modules, not classic scripts sharing page globals. The template
+loads one entry module after the shared navbar, folder-browser, export and
+batch-edit scripts:
+
+```html
+<script type="module" src="/static/photo-editor/boot.js"></script>
+```
+
+and the browser loads every other file through `boot.js`'s imports. Each file
+imports what it uses from its siblings (`import { state } from './state.js'`)
+and exports what they use. See `vireo/static/misses/README.md` for the module
+page rules.
 
 | File | Responsibility |
 | --- | --- |
-| `state.js` | Shared editor state, the loading freeze, dirty tracking, and status text |
+| `state.js` | Page state (the `state` object), the loading freeze, dirty tracking, and status text |
+| `shared.js` | The boundary with shared code: the navbar, `vireo-utils.js`, `tauri-bridge.js` and export-modal globals the page uses, and `registerPageHooks()` |
 | `recipe.js` | Recipe values, save normalization, dirty state, the summary, and control sync |
 | `zoom.js` | Zoom levels, fit/actual sizing, orientation, and the before/after toggle |
 | `preview.js` | Histogram feedback, progressive preview queue, bounded latency samples, and histogram/mask scheduling |
 | `crop-geometry.js` | Crop clamping and how rotation, flip, and straighten carry a crop |
 | `crop.js` | Crop box, crop fields, rotate/flip/straighten, aspect ratios, and committing a crop |
-| `crop-ratio.js` | The remembered crop ratio, its revisions, and cross-tab sync through localStorage |
-| `crop-drag.js` | Pointer dragging of crop handles and panning the zoomed image |
+| `crop-ratio.js` | The remembered crop ratio (`rememberedCropRatio`), its revisions, and cross-tab sync through localStorage |
+| `crop-drag.js` | Pointer dragging of crop handles, panning the zoomed image, and Space-to-pan (`setEditorSpacePan`) |
 | `adjustments.js` | Basic, tone curve, color mixer, color grading, manual lens corrections, defringing, and detail (denoise) controls |
 | `optics.js` | Per-photo automatic lens-profile status, the rendered-source receipt and the footer's source line, and calibrated inverse brush geometry |
 | `presets.js` | Edit presets: loading, applying, saving, and deleting |
 | `local-adjustments.js` | Subject/background adjustments, the mask snapshot, and the mask overlay |
-| `mask-brush.js` | Add/subtract mask painting, inverse geometry, and immutable correction requests |
+| `mask-brush.js` | Add/subtract mask painting, inverse geometry, immutable correction requests, and the brush's listeners (`bindMaskBrush`) |
 | `auto-tone.js` | Auto Tone requests (Balanced, Subject and Gentle styles) and their result messages |
+| `color.js` | Point curves and sampled Point Color, and their listeners (`bindPointColorEditor`) |
+| `history.js` | Undo/redo of unsaved edits, one step per gesture, and the undo/redo key and pointer listeners (`bindEditorHistoryEvents`) |
 | `versions.js` | The compact copy selector, named snapshots, and version switching; copies are created in Browse |
 | `save.js` | Resetting all edits and saving the recipe |
 | `checkpoints.js` | Edit History checkpoints and the saved-edit undo/redo hooks |
-| `export.js` | The Export dialog: presets, filename preview, preflight, and starting the job |
+| `export.js` | The Export dialog: its folder browser, presets, filename preview, preflight, and starting the job |
 | `navigation.js` | Back to Browse, the unsaved-edits guard, and Prev/Next photo navigation |
 | `search.js` | The editor's photo search box and its results |
 | `context-menu.js` | Copy settings, revert, export, iNaturalist, and the right-click menu |
 | `keyboard.js` | Editor keyboard shortcuts |
 | `loading.js` | Loading a photo, the empty state, and `initEditor()` |
-| `boot.js` | The edit-history busy listener, the export folder browser and controls, and page startup |
+| `boot.js` | The entry module: the page hooks, the `data-editor-on` handler table, the listener bindings in their fixed order, and page startup |
 
-Load `boot.js` last. Every other file only declares functions and initializes
-passive state, so their relative order does not matter at load time. Boot binds
-the edit-history busy listener, constructs the export folder browser, binds the
-export controls, and schedules `initEditor()` for `DOMContentLoaded`, in the
-order the inline script used to run them. Adding a script requires an explicit
-template tag before boot. These are not ES modules and need no bundler.
+## State
 
-`photo_editor_color.js` (point curves and sampled color) and
-`photo_editor_history.js` (undo/redo of unsaved edits) predate this directory
-and still load after `boot.js`. Both bind their own listeners at load, and the
-undo/redo capture-phase key handler must stay registered as it is today.
+Page state lives in one exported object, `state` in `state.js`. An ES module
+cannot reassign another module's binding, so files write its fields
+(`state.recipe = recipe`) and never rebind it. State one controller owns stays
+in that controller's module as an exported object whose fields other files
+read or replace: `editorPreviewQueue` (`preview.js`), `rememberedCropRatio`
+(`crop-ratio.js`), `maskBrush` (`mask-brush.js`), `colorEditor` (`color.js`)
+and `editorHistory` (`history.js`). Nothing the page declares is a global.
+
+## The shared-code boundary
+
+Page files never reach for a navbar or `vireo-utils.js` global directly
+(ESLint's `no-undef` fails on a bare `showToast`); they import it from
+`shared.js`, which is the one list of what the page uses from shared code:
+
+- from the navbar: `safeFetch`, `showToast` / `hasToast`, `openContextMenu` /
+  `hasContextMenu`, `renderHistoryControls`, `doUndo` / `doRedo`, `editNav()`
+  (the edit navigation: photo list, last photo, copied recipe),
+  `refreshEditRecipeCache`, `refreshNavigationHrefs` and `submitToInat`
+- from `vireo-utils.js` and `vireo-time.js`: `confirmInPage`, `promptInPage`,
+  `VireoViewPreferences` and `VireoTime`
+- from `tauri-bridge.js`: `pickDirectory` / `hasDirectoryPicker` and `isTauri`
+- the classic scripts the template loads before the page: `VireoFolderBrowser`,
+  `VireoExportPresets`, `VireoExportCollisions`, `VireoExportJob` and
+  `VireoBatchEdits`
+
+The functions are forwarders that look the global up at call time, so a
+function a test replaces (`safeFetch`, `submitToInat`) is still the one
+called, and a navbar function that may be absent keeps its guard there. The
+page writes no `window` value, so its `sharedWrites` in
+`frontend-module-pages.json` is empty.
+
+The other direction: shared code calls page functions. `boot.js` hands them to
+`registerPageHooks()` in `shared.js`, which registers them with
+`Vireo.registerPageHooks` (`vireo-page-hooks.js`):
+
+- `localHistoryStatus` and `changeLocalHistory`: the navbar's undo/redo asks
+  the editor's working history before it undoes a saved edit
+- `beforeHistoryChange` and `afterHistoryChange`: the saved-edit undo/redo
+  guards and reload in `checkpoints.js`
+- `openExportModal`: the navbar's native Export command
+- `applyExportPreset`, `markExportCustom`, `updateExportFormatControls`,
+  `updateExportPreview`, `selectedExportMetadataFields` and
+  `buildExportPreflightRequest`: the export modal's shared controllers
+  (`vireo-export-presets.js`, `vireo-export-collisions.js`)
+
+These names are the page's `pageHooks` in `frontend-module-pages.json`, which
+`vireo/tests/test_module_pages.py` checks against the registration.
+
+## Load order and events
+
+Module scripts are deferred: `boot.js` runs after the document is parsed and
+before `DOMContentLoaded`, so every element it looks up exists. The imported
+modules only declare functions and initialize passive state, so the import
+cycles between them are safe and their evaluation order does not matter. Boot
+then, in order:
+
+1. registers the page hooks,
+2. binds the template's controls (`bindEditorMarkup()`). A control names its
+   handler in `data-editor-on="event:name"` (several pairs separated by
+   spaces), and the name is looked up in `EDITOR_HANDLERS`; an unknown name
+   throws. A handler with a fixed argument reads it from the control's
+   `data-editor-arg` (`data-editor-on="click:rotateRecipe"
+   data-editor-arg="-90"`), and the Basic, Lens and Detail sliders name their
+   recipe key in `data-adjustment`. These listeners are bound first, so each
+   is the first listener on its control,
+3. binds the preview's `pagehide` cancellation (`bindPreviewPageHide`),
+4. binds the mask brush (`bindMaskBrush`),
+5. binds the edit-history busy listener, builds the export folder browser and
+   binds the export controls,
+6. schedules `initEditor()` for `DOMContentLoaded`,
+7. binds Point Color and the point-curve editor (`bindPointColorEditor`),
+8. binds the working-history listeners (`bindEditorHistoryEvents`).
+
+Steps 4, 7 and 8 share events on the same targets, and their order is part of
+the page's behavior: the mask brush's capture-phase pointer and key listeners
+run ahead of Point Color's, and both run ahead of the capture-phase undo/redo
+key handler. Add a listener that shares one of those events in the position it
+needs, not at the end.
+
+`initEditor()` binds the rest after it reconciles the remembered crop ratio:
+the cross-tab `storage` listener, crop dragging and panning (`initCropDrag`),
+the keyboard shortcuts, the right-click menu and the unsaved-edits guard.
+Markup the page builds (the Edit History rows, the subject and background
+sliders, the version picker) binds its own listeners with `addEventListener`
+when it is built. No file assigns an `on*` property or writes an inline
+handler.
+
+## Tests
+
+Browser tests cannot read `state` or call `saveRecipe()` as globals. Each
+editor test file overrides the `page` fixture with
+`install_page_module_exposure(page, "photo-editor", "editorState")`
+(`tests/e2e/module_pages.py`), which after every navigation imports the page's
+modules from the test (`import()` returns the instances the page loaded). The
+tests read `editorState.recipe` and call `pageModules.<file>.<export>`, with
+the file name camelCased (`pageModules.localAdjustments.updateLocalMask()`).
+
+A module export cannot be replaced from a test, so tests change behavior at a
+boundary the page reaches at call time: `window.safeFetch`, the network
+(`page.route`), `window.Image` for the point-color sample, or a field of an
+exported object (`pageModules.preview.editorPreviewQueue.timeoutMs`).
+`tests/e2e/test_photo_editor_controls.py` drives the template's controls with
+real events and checks that each reaches its handler with its argument.
+
+## Guards
 
 Keep these lifecycle boundaries intact when changing this code:
 
 - `setEditorLoading()` freezes the editing surface while a photo loads, so a
   slider tweak or crop drag cannot land on the photo that is loading. Anything
-  that mutates `editorState.recipe` must respect `editorState.loading`.
-- `loadPhoto()` owns `editorState.loadSeq`. Responses for an older load,
+  that mutates `state.recipe` must respect `state.loading`.
+- `loadPhoto()` owns `state.loadSeq`. Responses for an older load,
   preview (`previewSeq`), mask (`localMaskUpdateSeq`, `maskOverlaySeq`) or search
   (`searchSeq`) request must be dropped, not applied.
 - `crop-ratio.js` reconciles the server's remembered ratio with other open
@@ -62,9 +171,12 @@ server renderer. One request per tab runs at a time; newer input supersedes the
 active request, while refinement for the same input waits for its quick tier.
 Only the latest pending request is retained. A decoded image is moved into the page only if its input revision
 is still current. Photo navigation invalidates timers and pending results.
-`editorState.previewTimings` retains at most 100 input-to-display samples in
+`state.previewTimings` retains at most 100 input-to-display samples in
 memory, with size and tier but no photo identifiers or recipes.
-Each dispatched image has a 60-second deadline. Timeout detaches the image and
+Each dispatched image has a 60-second deadline (`editorPreviewQueue.timeoutMs`).
+Its load and error listeners share one `AbortController`, aborted when the
+request finishes or is detached, so an event from a superseded image is never
+delivered. Timeout detaches the image and
 releases the slot for the latest pending edit. A current failure offers Retry
 preview without an automatic retry loop; navigation clears the old timer.
 Each page has a random preview session and a separate transport sequence. Every

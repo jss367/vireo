@@ -1,11 +1,20 @@
 // Recipe values, save normalization, dirty state, summary, and control sync.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-/** @type {Record<string,number>} */ var TONE_CURVE_DEFAULTS = {black: 0, shadows: 25, midtones: 50, highlights: 75, white: 100};
+import { syncAdvancedColorControls, syncDenoiseControls } from './adjustments.js';
+import { canonicalPointControls } from './color.js';
+import { clampCrop, isFullCrop } from './crop-geometry.js';
+import { renderCropBox, updateAspectButtons } from './crop.js';
+import { syncLocalControls } from './local-adjustments.js';
+import { syncLensProfileControls } from './optics.js';
+import { cloneRecipe, setStatus, state } from './state.js';
+import { editorPreviewAppliesCrop } from './zoom.js';
+
+/** @type {Record<string,number>} */ export var TONE_CURVE_DEFAULTS = {black: 0, shadows: 25, midtones: 50, highlights: 75, white: 100};
 var HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'];
 /** @type {EditorGradeZone[]} */ var COLOR_GRADE_ZONES = ['shadows', 'midtones', 'highlights'];
 
-/** @param {EditorRecipe} recipe */ function adjustmentValues(recipe) {
+/** @param {EditorRecipe} recipe */ export function adjustmentValues(recipe) {
   var adj = recipe && recipe.adjustments || {};
   var wb = adj.white_balance || {};
   return {
@@ -32,7 +41,7 @@ var HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 
   };
 }
 
-/** @param {EditorRecipe} recipe */ function advancedColorValues(recipe) {
+/** @param {EditorRecipe} recipe */ export function advancedColorValues(recipe) {
   var adj = recipe && recipe.adjustments || {};
   var curveIn = adj.tone_curve || {};
   /** @type {Record<string,number>} */ var curve = {};
@@ -47,7 +56,7 @@ var HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 
   };
 }
 
-/** @param {EditorRecipe} recipe */ function recipeForSave(recipe) {
+/** @param {EditorRecipe} recipe */ export function recipeForSave(recipe) {
   var out = cloneRecipe(recipe);
   delete out.version;
   if (!Number(out.rotation)) delete out.rotation;
@@ -135,12 +144,12 @@ var HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 
   return out;
 }
 
-/** @param {EditorRecipe|null} recipe */ function recipeKey(recipe) {
+/** @param {EditorRecipe|null} recipe */ export function recipeKey(recipe) {
   return JSON.stringify(recipeForSave(recipe || {}));
 }
 
-function updateDirtyState() {
-  var dirty = recipeKey(editorState.recipe) !== recipeKey(editorState.savedRecipe);
+export function updateDirtyState() {
+  var dirty = recipeKey(state.recipe) !== recipeKey(state.savedRecipe);
   /** @type {HTMLButtonElement} */ (document.getElementById('saveBtn')).disabled = !dirty;
   if (dirty) setStatus('Unsaved');
   else setStatus('');
@@ -148,7 +157,7 @@ function updateDirtyState() {
 }
 
 function updateRecipeSummary() {
-  var r = recipeForSave(editorState.recipe);
+  var r = recipeForSave(state.recipe);
   var parts = [];
   if (r.rotation) parts.push('rotate ' + r.rotation);
   if (r.flip && r.flip.horizontal) parts.push('flip H');
@@ -180,8 +189,8 @@ function updateRecipeSummary() {
   /** @type {HTMLElement} */ (document.getElementById('recipeSummary')).textContent = parts.length ? parts.join(' | ') : 'No edits';
 }
 
-function syncControls() {
-  var r = editorState.recipe;
+export function syncControls() {
+  var r = state.recipe;
   var vals = adjustmentValues(r);
   /** @param {string} id @param {number} value @param {boolean=} fixed */ var set = function(id, value, fixed) {
     var input = /** @type {HTMLInputElement} */ (document.getElementById(id + 'Range'));
@@ -228,12 +237,12 @@ function syncControls() {
   updateDirtyState();
 }
 
-/** @param {EditorRecipe} recipe @param {boolean} applyCrop */ function previewRecipeFor(recipe, applyCrop) {
+/** @param {EditorRecipe} recipe @param {boolean} applyCrop */ export function previewRecipeFor(recipe, applyCrop) {
   var r = recipeForSave(recipe || {});
   if (!applyCrop) delete r.crop;
   return r;
 }
 
-function previewRecipe() {
-  return previewRecipeFor(editorState.recipe, editorPreviewAppliesCrop());
+export function previewRecipe() {
+  return previewRecipeFor(state.recipe, editorPreviewAppliesCrop());
 }

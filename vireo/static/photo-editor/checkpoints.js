@@ -1,8 +1,19 @@
 // Edit History checkpoints and the saved-edit undo/redo hooks.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function beforeHistoryChange() {
-  if (editorState.loading || Object.keys(editorState.savingPhotoIds).length || isEditorDirty()) {
+import { cancelPointColorPicker } from './color.js';
+import { ensureCrop } from './crop-geometry.js';
+import { updateAspectButtons } from './crop.js';
+import { loadPhoto } from './loading.js';
+import { updatePreview } from './preview.js';
+import { recipeForSave, recipeKey, syncControls } from './recipe.js';
+import { saveRecipe } from './save.js';
+import { safeFetch, showToast, VireoTime } from './shared.js';
+import { cloneRecipe, isEditorDirty, setEditorLoading, state } from './state.js';
+import { editorRecipeUrl } from './versions.js';
+
+export function beforeHistoryChange() {
+  if (state.loading || Object.keys(state.savingPhotoIds).length || isEditorDirty()) {
     showToast('Save or discard your editor changes before undoing saved edits.', 'info');
     return false;
   }
@@ -12,48 +23,48 @@ function beforeHistoryChange() {
 // Undo/redo of saved edits (navbar history controls) announces when its request
 // is in flight so the editor freezes until the reload it triggers takes over.
 /** @type {number|null} */ var editorHistoryLoadSeq = null;
-function bindEditHistoryBusyEvents() {
+export function bindEditHistoryBusyEvents() {
   document.addEventListener('vireo:edit-history-busy', function(event) {
     if (event.detail.busy) {
-      editorHistoryLoadSeq = editorState.loadSeq;
+      editorHistoryLoadSeq = state.loadSeq;
       setEditorLoading(true);
     } else {
       // A reload (including its failure state) owns the controls once it starts.
       // Only release our freeze if the history request failed before that reload.
-      if (editorHistoryLoadSeq === editorState.loadSeq) setEditorLoading(false);
+      if (editorHistoryLoadSeq === state.loadSeq) setEditorLoading(false);
       editorHistoryLoadSeq = null;
     }
   });
 }
 
-async function afterHistoryChange() {
-  if (!editorState.photoId) return;
-  var photoId = editorState.photoId, versionId = editorState.versionId, seq = editorState.loadSeq;
+export async function afterHistoryChange() {
+  if (!state.photoId) return;
+  var photoId = state.photoId, versionId = state.versionId, seq = state.loadSeq;
   if (versionId) {
     // A probe rejection must still fall through to loadPhoto, which owns the
     // editor-specific load and error state; without the guard the shared
     // dispatcher's generic toast would stand in for an actual reload.
     try {
       var response = await fetch(editorRecipeUrl(photoId, versionId));
-      if (seq !== editorState.loadSeq) return;
+      if (seq !== state.loadSeq) return;
       if (response.status === 404) versionId = null;
     } catch (_) {
-      if (seq !== editorState.loadSeq) return;
+      if (seq !== state.loadSeq) return;
     }
   }
   await loadPhoto(photoId, {versionId: versionId});
 }
 
-/** @param {EditorRecipe|null} recipe */ async function restoreRecipe(recipe) {
+/** @param {EditorRecipe|null} recipe */ export async function restoreRecipe(recipe) {
   // The history panel is also pointer-events: none while loading, but guard
   // here too so a programmatic restore (or any escape from the CSS gate) can't
   // copy a previous photo's checkpoint onto the photoId currently loading.
-  if (editorState.loading || Object.keys(editorState.savingPhotoIds).length) return;
+  if (state.loading || Object.keys(state.savingPhotoIds).length) return;
   cancelPointColorPicker();
-  editorState.recipe = cloneRecipe(recipe || {});
-  ensureCrop(editorState.recipe);
+  state.recipe = cloneRecipe(recipe || {});
+  ensureCrop(state.recipe);
   // The restored checkpoint's crop needn't match the locked ratio.
-  editorState.cropAspect = null;
+  state.cropAspect = null;
   updateAspectButtons();
   syncControls();
   updatePreview();
@@ -64,7 +75,7 @@ async function afterHistoryChange() {
   if (!value) return '';
   var d = new Date(value + 'Z');
   if (Number.isNaN(d.getTime())) return value;
-  return window.VireoTime.dateTime(d, {
+  return VireoTime.dateTime(d, {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
   });
 }
@@ -95,27 +106,27 @@ async function afterHistoryChange() {
   btn.type = 'button';
   btn.textContent = current ? 'Current' : 'Restore';
   btn.disabled = !!disabled || !!current;
-  btn.onclick = function() { restoreRecipe(recipe); };
+  btn.addEventListener('click', function() { restoreRecipe(recipe); });
   row.appendChild(text);
   row.appendChild(btn);
   return row;
 }
 
-/** @param {number|null=} photoId */ async function loadHistory(photoId) {
+/** @param {number|null=} photoId */ export async function loadHistory(photoId) {
   // Rapid Next/Prev can leave multiple /edit-history requests in flight; bail
   // out if the editor has moved on so an earlier response can't paint Restore
   // rows pointing at another photo's recipes.
-  if (photoId == null) photoId = editorState.photoId;
-  var versionId = editorState.versionId, seq = editorState.loadSeq;
+  if (photoId == null) photoId = state.photoId;
+  var versionId = state.versionId, seq = state.loadSeq;
   var list = /** @type {HTMLElement} */ (document.getElementById('historyList'));
   list.innerHTML = '<div class="history-empty">Loading history...</div>';
   try {
     /** @type {{history?:{new_recipe?:EditorRecipe;created_at?:string;description?:string;undone?:boolean}[]}} */ var data = await safeFetch('/api/photos/' + photoId + (versionId ? '/versions/' + versionId + '/history' : '/edit-history?limit=100'), {}, {toast: false});
-    if (seq !== editorState.loadSeq) return;
+    if (seq !== state.loadSeq) return;
     list.innerHTML = '';
-    var currentKey = recipeKey(editorState.savedRecipe);
+    var currentKey = recipeKey(state.savedRecipe);
     var visibleHistoryRows = 0;
-    list.appendChild(historyRow('Current saved edit', checkpointName(editorState.savedRecipe), editorState.savedRecipe, true, true));
+    list.appendChild(historyRow('Current saved edit', checkpointName(state.savedRecipe), state.savedRecipe, true, true));
     list.appendChild(historyRow('Original', 'No edit recipe', null, currentKey === '{}', false));
     (data.history || []).forEach(function(entry) {
       var recipe = entry.new_recipe || null;
@@ -133,7 +144,7 @@ async function afterHistoryChange() {
       list.appendChild(empty);
     }
   } catch (e) {
-    if (seq !== editorState.loadSeq) return;
+    if (seq !== state.loadSeq) return;
     list.innerHTML = '<div class="history-empty">Could not load history.</div>';
   }
 }

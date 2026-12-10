@@ -160,6 +160,24 @@
     ],
     "sharedWrites": []
   },
+  "photo-editor": {
+    "route": "/edit",
+    "template": "photo_editor.html",
+    "pageHooks": [
+      "afterHistoryChange",
+      "applyExportPreset",
+      "beforeHistoryChange",
+      "buildExportPreflightRequest",
+      "changeLocalHistory",
+      "localHistoryStatus",
+      "markExportCustom",
+      "openExportModal",
+      "selectedExportMetadataFields",
+      "updateExportFormatControls",
+      "updateExportPreview"
+    ],
+    "sharedWrites": []
+  },
   "move": {
     "route": "/move",
     "template": "move.html",

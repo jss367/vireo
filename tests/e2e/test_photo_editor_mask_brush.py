@@ -9,6 +9,17 @@ from PIL import Image
 from playwright.sync_api import expect
 
 from e2e import test_photo_editor_show_mask
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
+
 
 masked_photo = test_photo_editor_show_mask.masked_photo
 
@@ -21,12 +32,12 @@ def open_mask(page, live_server, photo):
 
 def stroke(page, mode, x, y):
     page.locator('#maskBrushAdd' if mode == 'add' else '#maskBrushSubtract').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
     box = page.locator('#editorImg').bounding_box()
     with page.expect_response('**/local-mask/correct') as response:
         page.mouse.click(box['x'] + x * box['width'], box['y'] + y * box['height'])
     assert response.value.ok
-    page.wait_for_function('!maskBrush.busy')
+    page.wait_for_function('!pageModules.maskBrush.maskBrush.busy')
     return page.evaluate('editorState.recipe.local.mask.ref')
 
 
@@ -38,10 +49,10 @@ def test_brush_save_reload_undo_and_local_render(page, live_server, masked_photo
     assert page.evaluate('editorState.recipe.local || null') is None
     assert page.evaluate('doRedo()') is True
     assert page.evaluate('editorState.recipe.local.mask.ref') == added
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
     removed = stroke(page, 'subtract', 0.2, 0.5)
     assert removed != added
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     page.reload()
     page.wait_for_function('!editorState.loading && !!editorState.recipe.local')
     assert page.evaluate('editorState.recipe.local.mask.ref') == removed
@@ -51,9 +62,9 @@ def test_brush_save_reload_undo_and_local_render(page, live_server, masked_photo
     alpha = np.asarray(Image.open(io.BytesIO(response.value.body())))[..., 3]
     assert alpha[64, 205] > 60  # added background now belongs to subject
     assert alpha[64, 51] == 0  # removed foreground no longer belongs to subject
-    page.evaluate("setLocalAdjustment('subject', 'exposure', 1, true)")
+    page.evaluate("pageModules.localAdjustments.setLocalAdjustment('subject', 'exposure', 1, true)")
     assert page.evaluate('editorState.recipe.local.mask.ref') == removed
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     saved = live_server['db'].get_photo_edit_recipe(masked_photo)
     assert saved['local']['mask']['corrected'] is True
     # Exact saved recipe drives the same preview after reopening.
@@ -63,10 +74,10 @@ def test_brush_save_reload_undo_and_local_render(page, live_server, masked_photo
     assert preview.ok
     pixels = np.asarray(Image.open(io.BytesIO(preview.body())))
     assert pixels[64, 205].mean() > pixels[64, 51].mean() + 15
-    page.evaluate('editorState.localStale = true; updateLocalBandVisibility()')
+    page.evaluate('editorState.localStale = true; pageModules.localAdjustments.updateLocalBandVisibility()')
     expect(page.locator('#localStaleBanner')).to_contain_text('clears painted corrections')
     expect(page.locator('#localStaleBanner button')).to_have_text('Replace Mask')
-    page.evaluate('updateLocalMask()')
+    page.evaluate('pageModules.localAdjustments.updateLocalMask()')
     assert page.evaluate('!!editorState.recipe.local.mask.corrected') is False
     assert page.evaluate('doUndo()') is True
     assert page.evaluate('editorState.recipe.local.mask.ref') == removed
@@ -89,7 +100,7 @@ def test_brush_inverse_geometry(page, live_server, masked_photo, rotation, flip)
       const a=17*Math.PI/180, px=(x-0.5)*w, py=(y-0.5)*h;
       x=(Math.cos(a)*px-Math.sin(a)*py)/w+0.5;
       y=(Math.sin(a)*px+Math.cos(a)*py)/h+0.5;
-      return maskBrushSourcePoint((x-0.1)/0.8,(y-0.1)/0.8,recipe,true,{width:256,height:128});
+      return pageModules.maskBrush.maskBrushSourcePoint((x-0.1)/0.8,(y-0.1)/0.8,recipe,true,{width:256,height:128});
     }''', {'rotation': rotation, 'flip': flip})
     assert point == pytest.approx([0.3, 0.6])
 
@@ -97,17 +108,17 @@ def test_brush_inverse_geometry(page, live_server, masked_photo, rotation, flip)
 @pytest.mark.parametrize('amount', [-100, 100])
 def test_distorted_brush_paints_the_visible_cursor_footprint(page, live_server, masked_photo, amount):
     open_mask(page, live_server, masked_photo)
-    page.evaluate("amount => setAdjustment('distortion', amount)", amount)
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    page.evaluate("amount => pageModules.adjustments.setAdjustment('distortion', amount)", amount)
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
     page.locator('#maskBrushSize').fill('80')
-    radius = page.evaluate('maskBrushFootprint(document.getElementById("editorImg")).radius')
+    radius = page.evaluate('pageModules.maskBrush.maskBrushFootprint(document.getElementById("editorImg")).radius')
     requests = []
     page.on('request', lambda request: requests.append(request.post_data_json)
             if request.url.endswith('/local-mask/correct') else None)
     stroke(page, 'add', 0.83, 0.75)
     assert requests[-1]['optics'] == {'distortion': amount, 'warp': None}
     assert requests[-1]['points'][0] == pytest.approx([0.83, 0.75], abs=0.005)
-    recipe = page.evaluate('recipeForSave(editorState.recipe)')
+    recipe = page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe)')
     response = page.request.get(f"{live_server['url']}/photos/{masked_photo}/edit-mask-preview",
                                 params={'recipe': json.dumps(recipe), 'size': 256})
     assert response.ok
@@ -125,13 +136,13 @@ def test_brush_failure_and_cancel_preserve_recipe(page, live_server, masked_phot
     open_mask(page, live_server, masked_photo)
     page.route('**/local-mask/correct', lambda route: route.fulfill(status=400, json={'error': 'Mask unavailable'}))
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
     box = page.locator('#editorImg').bounding_box()
     page.mouse.click(box['x'] + box['width'] * 0.8, box['y'] + box['height'] * 0.5)
     expect(page.locator('#maskBrushStatus')).to_contain_text('Mask unavailable')
     assert page.evaluate('editorState.recipe.local || null') is None
     page.keyboard.press('Escape')
-    assert page.evaluate('maskBrush.mode') is None
+    assert page.evaluate('pageModules.maskBrush.maskBrush.mode') is None
 
 
 def test_reset_discards_a_late_brush_response(page, live_server, masked_photo):
@@ -139,19 +150,19 @@ def test_reset_discards_a_late_brush_response(page, live_server, masked_photo):
     held = []
     page.route('**/local-mask/correct', lambda route: held.append(route))
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
     box = page.locator('#editorImg').bounding_box()
     page.mouse.click(box['x'] + box['width'] * 0.8, box['y'] + box['height'] * 0.5)
-    page.wait_for_function('maskBrush.busy')
-    assert page.evaluate('saveRecipe()') is False
-    page.evaluate('resetAllEdits()')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.busy')
+    assert page.evaluate('pageModules.save.saveRecipe()') is False
+    page.evaluate('pageModules.save.resetAllEdits()')
     assert len(held) == 1
     response = held[0].fetch()
     assert response.ok
     held[0].fulfill(response=response)
     page.wait_for_timeout(100)
     assert page.evaluate('editorState.recipe.local || null') is None
-    assert page.evaluate('maskBrush.busy') is False
+    assert page.evaluate('pageModules.maskBrush.maskBrush.busy') is False
 
 
 def test_painted_mask_follows_rotated_cropped_preview(page, live_server, masked_photo):
@@ -160,9 +171,9 @@ def test_painted_mask_follows_rotated_cropped_preview(page, live_server, masked_
       editorState.recipe = {rotation: 90, flip: {horizontal: true}, straighten: 12,
         crop: {x: 0.1, y: 0.1, w: 0.8, h: 0.8}};
       editorState.cropEditing = false;
-      syncControls(); updatePreview();
+      pageModules.recipe.syncControls(); pageModules.preview.updatePreview();
     }''')
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
     # The original left half maps to the upper half after rotation + flip.
     # Paint the lower half and check its rendered overlay, not just helper math.
     stroke(page, 'add', 0.5, 0.8)
@@ -177,46 +188,46 @@ def test_painted_mask_follows_rotated_cropped_preview(page, live_server, masked_
 def test_point_color_picker_exits_mask_brush_without_painting(page, live_server, masked_photo):
     open_mask(page, live_server, masked_photo)
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
     corrections = []
     page.on('request', lambda request: corrections.append(request.url)
             if '/local-mask/correct' in request.url else None)
     page.locator('#pointColorPick').click()
     expect(page.locator('#pointColorStatus')).to_contain_text('Click a color')
-    assert page.evaluate('maskBrush.mode') is None
+    assert page.evaluate('pageModules.maskBrush.maskBrush.mode') is None
     box = page.locator('#editorImg').bounding_box()
     page.mouse.click(box['x'] + box['width'] * 0.8, box['y'] + box['height'] * 0.5)
-    page.wait_for_function('pointColorSamples().length === 1')
+    page.wait_for_function('pageModules.color.pointColorSamples().length === 1')
     assert corrections == []
     assert page.evaluate('editorState.recipe.local || null') is None
     # Selecting the brush again exits the picker in the other direction too.
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
-    assert page.evaluate('colorEditor.picking') is False
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
+    assert page.evaluate('pageModules.color.colorEditor.picking') is False
 
 def test_brush_reacquires_mask_after_feather_only_edit(page, live_server, masked_photo):
     open_mask(page, live_server, masked_photo)
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
     page.locator('#featherRange').evaluate("el => {el.value='10'; el.dispatchEvent(new Event('input', {bubbles:true}));}")
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg")) && !editorPreviewQueue.active')
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg")) && !pageModules.preview.editorPreviewQueue.active')
     assert page.evaluate('editorState.localMask') is None
     box = page.locator('#editorImg').bounding_box()
     with page.expect_response('**/local-mask/correct') as response:
         page.mouse.click(box['x'] + box['width'] * 0.8, box['y'] + box['height'] * 0.5)
     assert response.value.ok
-    page.wait_for_function('!maskBrush.busy')
+    page.wait_for_function('!pageModules.maskBrush.maskBrush.busy')
     assert page.evaluate('editorState.recipe.local.mask.corrected') is True
     assert page.evaluate('editorState.recipe.local.mask.feather') == 10
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
 
 
 def test_cancel_during_brush_mask_reacquisition_never_paints(page, live_server, masked_photo):
     open_mask(page, live_server, masked_photo)
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
-    page.evaluate('setLocalFeather(10)')
-    page.wait_for_function('!editorPreviewQueue.active')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
+    page.evaluate('pageModules.localAdjustments.setLocalFeather(10)')
+    page.wait_for_function('!pageModules.preview.editorPreviewQueue.active')
     held = []
     corrections = []
     page.route('**/local-mask/snapshot', lambda route: held.append(route))
@@ -224,7 +235,7 @@ def test_cancel_during_brush_mask_reacquisition_never_paints(page, live_server, 
             if '/local-mask/correct' in request.url else None)
     box = page.locator('#editorImg').bounding_box()
     page.mouse.click(box['x'] + box['width'] * 0.8, box['y'] + box['height'] * 0.5)
-    page.wait_for_function('maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.busy')
     page.wait_for_timeout(50)
     assert len(held) == 1
     page.keyboard.press('Escape')
@@ -232,7 +243,7 @@ def test_cancel_during_brush_mask_reacquisition_never_paints(page, live_server, 
     page.wait_for_timeout(100)
     assert corrections == []
     assert page.evaluate('editorState.recipe.local || null') is None
-    assert page.evaluate('maskBrush.mode') is None
+    assert page.evaluate('pageModules.maskBrush.maskBrush.mode') is None
 
 
 def set_brush_control(page, name, value):
@@ -253,7 +264,7 @@ def test_soft_brush_controls_persist_and_alt_temporarily_subtracts(page, live_se
     added = stroke(page, 'add', 0.8, 0.5)
     assert requests[-1]['softness'] == 1
     assert requests[-1]['strength'] == 0.5
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
     box = page.locator('#editorImg').bounding_box()
     page.mouse.move(box['x'] + box['width'] * 0.2, box['y'] + box['height'] * 0.5)
     page.keyboard.down('Alt')
@@ -265,7 +276,7 @@ def test_soft_brush_controls_persist_and_alt_temporarily_subtracts(page, live_se
         set_brush_control(page, 'Strength', 100)
         page.mouse.up()
     assert response.value.ok
-    page.wait_for_function('!maskBrush.busy')
+    page.wait_for_function('!pageModules.maskBrush.maskBrush.busy')
     assert requests[-1]['mode'] == 'subtract'
     assert requests[-1]['strength'] == 0.5
     expect(page.locator('#maskBrushAdd')).to_have_attribute('aria-pressed', 'true')
@@ -274,7 +285,7 @@ def test_soft_brush_controls_persist_and_alt_temporarily_subtracts(page, live_se
     assert page.evaluate('doUndo()') is True
     assert page.evaluate('editorState.recipe.local.mask.ref') == added
     assert page.evaluate('doRedo()') is True
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     page.reload()
     page.wait_for_function('!editorState.loading && !!editorState.recipe.local')
     assert page.evaluate('editorState.recipe.local.mask.ref') == corrected
@@ -289,7 +300,7 @@ def test_soft_brush_controls_persist_and_alt_temporarily_subtracts(page, live_se
 def test_brush_cursor_shortcuts_and_focus_boundaries(page, live_server, masked_photo):
     open_mask(page, live_server, masked_photo)
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
     box = page.locator('#editorImg').bounding_box()
     page.mouse.move(box['x'] + box['width'] * 0.8, box['y'] + box['height'] * 0.5)
     cursor = page.locator('#maskBrushCursor')
@@ -312,59 +323,59 @@ def test_brush_cursor_shortcuts_and_focus_boundaries(page, live_server, masked_p
     expect(page.locator('#maskBrushSize')).to_have_value('8')
     page.locator('#editorSearchInput').fill('')
     page.locator('#editorSearchInput').blur()
-    page.evaluate('setEditorSpacePan(true)')
+    page.evaluate('pageModules.cropDrag.setEditorSpacePan(true)')
     expect(cursor).to_be_hidden()
-    page.evaluate('setEditorSpacePan(false)')
+    page.evaluate('pageModules.cropDrag.setEditorSpacePan(false)')
     expect(cursor).to_be_visible()
     page.keyboard.down('Alt')
     page.evaluate("window.dispatchEvent(new Event('blur'))")
     expect(cursor).to_be_hidden()
-    assert page.evaluate('maskBrush.erase') is False
+    assert page.evaluate('pageModules.maskBrush.maskBrush.erase') is False
     page.keyboard.up('Alt')
     page.mouse.move(box['x'] + box['width'] * 0.7, box['y'] + box['height'] * 0.5)
     expect(cursor).to_be_visible()
     page.keyboard.press('Escape')
     expect(cursor).to_be_hidden()
-    assert page.evaluate('maskBrush.mode') is None
+    assert page.evaluate('pageModules.maskBrush.maskBrush.mode') is None
 
 
 def test_brush_outline_tracks_radius_limit_and_zoom(page, live_server, masked_photo):
     open_mask(page, live_server, masked_photo)
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
     set_brush_control(page, 'Size', 120)
-    page.evaluate('setEditorZoomToActual()')
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    page.evaluate('pageModules.zoom.setEditorZoomToActual()')
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
     box = page.locator('#editorImg').bounding_box()
     page.mouse.move(box['x'] + box['width'] * 0.7, box['y'] + box['height'] * 0.5)
     cursor = page.locator('#maskBrushCursor')
     expect(cursor).to_be_visible()
     # The server caps radius at a quarter of the native short side (128px).
     assert cursor.bounding_box()['width'] == pytest.approx(64)
-    page.evaluate('setEditorZoom(200)')
-    page.wait_for_function('editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
+    page.evaluate('pageModules.zoom.setEditorZoom(200)')
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.getElementById("editorImg"))')
     box = page.locator('#editorImg').bounding_box()
     page.mouse.move(box['x'] + box['width'] * 0.7, box['y'] + box['height'] * 0.5)
     assert cursor.bounding_box()['width'] == pytest.approx(120)
     with page.expect_request('**/local-mask/correct') as request:
         page.mouse.click(box['x'] + box['width'] * 0.7, box['y'] + box['height'] * 0.5)
     assert request.value.post_data_json['radius'] * 128 * 2 * 2 == pytest.approx(120)
-    page.wait_for_function('!maskBrush.busy')
+    page.wait_for_function('!pageModules.maskBrush.maskBrush.busy')
 
 
 def test_escape_finishes_brush_from_text_field_but_leaves_dialogs_in_control(page, live_server, masked_photo):
     open_mask(page, live_server, masked_photo)
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
     page.locator('#editorSearchInput').fill('heron')
     page.keyboard.press('Escape')
-    assert page.evaluate('maskBrush.mode') is None
+    assert page.evaluate('pageModules.maskBrush.maskBrush.mode') is None
     expect(page.locator('#editorSearchInput')).to_have_value('heron')
     expect(page.locator('#maskBrushCursor')).to_be_hidden()
     page.locator('#maskBrushAdd').click()
-    page.wait_for_function('maskBrush.mode && !maskBrush.busy')
-    page.evaluate('openExportModal()')
+    page.wait_for_function('pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy')
+    page.evaluate('pageModules.export.openExportModal()')
     expect(page.locator('#exportOverlay')).to_be_visible()
     page.keyboard.press('Escape')
     expect(page.locator('#exportOverlay')).to_be_hidden()
-    assert page.evaluate('maskBrush.mode') == 'add'
+    assert page.evaluate('pageModules.maskBrush.maskBrush.mode') == 'add'

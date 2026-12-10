@@ -1,5 +1,10 @@
 // Auto Tone requests and their result messages.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { markChanged } from './crop.js';
+import { previewRecipeFor, recipeKey, syncControls } from './recipe.js';
+import { safeFetch, showToast } from './shared.js';
+import { cloneRecipe, editorErrorMessage, state } from './state.js';
 
 // --- Auto Tone -------------------------------------------------------------
 // The server fits Auto Tone by rendering candidates through the real tone
@@ -44,11 +49,11 @@
     '. White balance left unchanged.';
 }
 
-/** @param {string} src @returns {Promise<HTMLImageElement>} */ function _loadImage(src) {
+/** @param {string} src @returns {Promise<HTMLImageElement>} */ export function _loadImage(src) {
   return new Promise(function(resolve, reject) {
     var im = new Image();
-    im.onload = function() { resolve(im); };
-    im.onerror = function() { reject(new Error('image load failed')); };
+    im.addEventListener('load', function() { resolve(im); });
+    im.addEventListener('error', function() { reject(new Error('image load failed')); });
     im.src = src;
   });
 }
@@ -59,11 +64,11 @@ function autoToneButtons() {
   }).filter(function(button) { return button instanceof HTMLButtonElement; });
 }
 
-/** @param {string} style */ async function autoTone(style) {
-  if (!editorState.photoId) return;
+/** @param {string} style */ export async function autoTone(style) {
+  if (!state.photoId) return;
   if (!AUTO_TONE_STYLES[style]) style = 'balanced';
-  var photoId = editorState.photoId;
-  var loadSeq = editorState.loadSeq;
+  var photoId = state.photoId;
+  var loadSeq = state.loadSeq;
   var buttons = autoToneButtons();
   if (buttons.some(function(b) { return b.disabled; })) return;
   var btn = /** @type {HTMLElement} */ (document.getElementById(AUTO_TONE_STYLES[style]?.button || ''));
@@ -76,18 +81,18 @@ function autoToneButtons() {
     // so repeated clicks are idempotent. Snapshot the recipe: if the user
     // edits while the fit runs, the result describes a stale frame and
     // applying it would overwrite newer edits.
-    var startKey = recipeKey(editorState.recipe);
-    var analysed = previewRecipeFor(editorState.recipe, true);
+    var startKey = recipeKey(state.recipe);
+    var analysed = previewRecipeFor(state.recipe, true);
     delete analysed.local;
     /** @type {EditorAutoTone} */ var result = await safeFetch('/api/photos/' + photoId + '/auto-tone?style=' + style +
       '&recipe=' + encodeURIComponent(JSON.stringify(analysed)), {}, {toast: false});
-    if (editorState.photoId !== photoId || editorState.loadSeq !== loadSeq ||
-        recipeKey(editorState.recipe) !== startKey) return;
+    if (state.photoId !== photoId || state.loadSeq !== loadSeq ||
+        recipeKey(state.recipe) !== startKey) return;
     var auto = result.adjustments || {};
 
     // Replace the fitted controls; keep every other choice (white balance,
     // presence, detail, curves, HSL, grading, denoise mode) as it was.
-    var adj = cloneRecipe(editorState.recipe.adjustments || {});
+    var adj = cloneRecipe(state.recipe.adjustments || {});
     var changedControls = false;
     AUTO_TONE_KEYS.forEach(function(k) {
       var value = Number(auto[k] || 0);
@@ -95,18 +100,16 @@ function autoToneButtons() {
       if (Math.abs(value) > 0.000001) adj[k] = value;
       else delete adj[k];
     });
-    if (Object.keys(adj).length) editorState.recipe.adjustments = adj;
-    else delete editorState.recipe.adjustments;
+    if (Object.keys(adj).length) state.recipe.adjustments = adj;
+    else delete state.recipe.adjustments;
 
     syncControls();
     markChanged(true);
-    if (typeof showToast === 'function') showToast(autoToneMessage(result, changedControls), 'success');
+    showToast(autoToneMessage(result, changedControls), 'success');
   } catch (e) {
-    if (editorState.photoId !== photoId || editorState.loadSeq !== loadSeq) return;
-    if (typeof showToast === 'function') {
-      showToast('Could not analyze this photo for Auto Tone' +
-        (e && editorErrorMessage(e) ? ': ' + editorErrorMessage(e) : ''), 'error');
-    }
+    if (state.photoId !== photoId || state.loadSeq !== loadSeq) return;
+    showToast('Could not analyze this photo for Auto Tone' +
+      (e && editorErrorMessage(e) ? ': ' + editorErrorMessage(e) : ''), 'error');
   } finally {
     buttons.forEach(function(b) { b.disabled = false; });
     if (btn) btn.textContent = prevLabel;

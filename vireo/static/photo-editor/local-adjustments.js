@@ -1,5 +1,14 @@
 // Subject/background adjustments, the mask snapshot, and the mask overlay.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { markChanged } from './crop.js';
+import { cancelMaskBrush } from './mask-brush.js';
+import { lensProfileSourcePending } from './optics.js';
+import { previewRenderSize, scheduleMaskOverlayRefresh } from './preview.js';
+import { recipeForSave } from './recipe.js';
+import { renderHistoryControls, safeFetch, showToast } from './shared.js';
+import { editorErrorMessage, setButtonActive, state } from './state.js';
+import { editorPreviewAppliesCrop } from './zoom.js';
 
 // --- Local (mask-weighted) adjustments --------------------------------------
 // Subject/Background deltas driven by the photo's SAM mask, frozen into an
@@ -16,7 +25,7 @@
   ['noise_reduction', 'Denoise', -100, 100, 1, false],
 ];
 
-function buildLocalControls() {
+export function buildLocalControls() {
   LOCAL_REGIONS.forEach(function(region) {
     const host = /** @type {HTMLElement} */ (document.getElementById(region + 'LocalControls'));
     if (!host || host.childElementCount) return;
@@ -52,8 +61,8 @@ function buildLocalControls() {
   return out;
 }
 
-function rebuildLocalSection() {
-  var draft = editorState.localDraft;
+export function rebuildLocalSection() {
+  var draft = state.localDraft;
   /** @type {EditorLocalRegion[]} */ var regions = [];
   LOCAL_REGIONS.forEach(function(region) {
     /** @type {Record<string,number>} */ var adj = {};
@@ -66,43 +75,43 @@ function rebuildLocalSection() {
   // Mirror normalize_recipe's canonical region order so the dirty-state
   // comparison stays stable against the server's saved form.
   regions.sort(function(a, b) { return a.region < b.region ? -1 : 1; });
-  if (!regions.length && !draft.backgroundDenoise && !(editorState.localMask && editorState.localMask.corrected)) {
-    delete editorState.recipe.local;
+  if (!regions.length && !draft.backgroundDenoise && !(state.localMask && state.localMask.corrected)) {
+    delete state.recipe.local;
     // No adjustment retains this snapshot. Preview and the next adjustment
     // must both use the current active generation, including after zeroing
     // the last region while a snapshot request is still in flight.
-    editorState.localMask = null;
-    editorState.localMaskPromise = null;
-    editorState.localMaskUpdateSeq++;
+    state.localMask = null;
+    state.localMaskPromise = null;
+    state.localMaskUpdateSeq++;
     return;
   }
-  if (!editorState.localMask) {
-    delete editorState.recipe.local;
+  if (!state.localMask) {
+    delete state.recipe.local;
     return;
   }
   /** @type {EditorMask} */ var mask = {
-    ref: editorState.localMask.ref,
-    source_digest: editorState.localMask.source_digest,
+    ref: state.localMask.ref,
+    source_digest: state.localMask.source_digest,
   };
-  if (editorState.localMask.corrected) mask.corrected = true;
+  if (state.localMask.corrected) mask.corrected = true;
   if (Math.abs(Number(draft.feather || 0)) > 0.000001) {
     mask.feather = Number(draft.feather);
   }
-  editorState.recipe.local = {mask: mask, regions: regions};
-  if (draft.backgroundDenoise) editorState.recipe.local.background_denoise = draft.backgroundDenoise;
+  state.recipe.local = {mask: mask, regions: regions};
+  if (draft.backgroundDenoise) state.recipe.local.background_denoise = draft.backgroundDenoise;
 }
 
-function syncLocalControls() {
-  var vals = localRegionValues(editorState.recipe);
-  editorState.localDraft = {
+export function syncLocalControls() {
+  var vals = localRegionValues(state.recipe);
+  state.localDraft = {
     subject: vals.subject,
     background: vals.background,
     feather: vals.feather,
     backgroundDenoise: vals.backgroundDenoise,
   };
-  var savedMask = (editorState.recipe.local || {}).mask;
+  var savedMask = (state.recipe.local || {}).mask;
   if (savedMask && savedMask.ref) {
-    editorState.localMask = {
+    state.localMask = {
       ref: savedMask.ref,
       source_digest: savedMask.source_digest,
       corrected: savedMask.corrected === true,
@@ -111,8 +120,8 @@ function syncLocalControls() {
     // No saved local recipe: clear the cached snapshot so the next local
     // slider touch re-freezes the CURRENT active mask instead of taking the
     // stale-ref fast path in ensureLocalMask().
-    editorState.localMask = null;
-    editorState.localMaskPromise = null;
+    state.localMask = null;
+    state.localMaskPromise = null;
   }
   LOCAL_REGIONS.forEach(function(region) {
     LOCAL_CONTROL_DEFS.forEach(function(def) {
@@ -133,7 +142,7 @@ function syncLocalControls() {
 }
 
 function syncBackgroundDenoiseControl() {
-  var amount = editorState.localDraft.backgroundDenoise;
+  var amount = state.localDraft.backgroundDenoise;
   var input = /** @type {HTMLInputElement|null} */ (document.getElementById('backgroundDenoiseRange'));
   var value = document.getElementById('backgroundDenoiseValue');
   var overlay = document.getElementById('maskOverlayBtn');
@@ -142,39 +151,39 @@ function syncBackgroundDenoiseControl() {
   if (overlay) overlay.textContent = amount ? 'Show Protection' : 'Show Mask';
 }
 
-/** @param {string} raw */ function setBackgroundDenoise(raw) {
-  if (editorState.loading) return;
-  editorState.localDraft.backgroundDenoise = Math.max(0, Math.min(100, Number(raw) || 0));
+/** @param {string} raw */ export function setBackgroundDenoise(raw) {
+  if (state.loading) return;
+  state.localDraft.backgroundDenoise = Math.max(0, Math.min(100, Number(raw) || 0));
   syncBackgroundDenoiseControl();
-  if (editorState.localMask) {
+  if (state.localMask) {
     rebuildLocalSection();
     markChanged(true);
     return;
   }
-  if (!editorState.localDraft.backgroundDenoise) return;
-  var photoId = editorState.photoId;
-  var updateSeq = editorState.localMaskUpdateSeq;
+  if (!state.localDraft.backgroundDenoise) return;
+  var photoId = state.photoId;
+  var updateSeq = state.localMaskUpdateSeq;
   ensureLocalMask().then(function() {
-    if (editorState.photoId !== photoId || editorState.localMaskUpdateSeq !== updateSeq) return;
+    if (state.photoId !== photoId || state.localMaskUpdateSeq !== updateSeq) return;
     rebuildLocalSection();
     markChanged(true);
   }).catch(function() {
-    if (editorState.photoId !== photoId || editorState.localMaskUpdateSeq !== updateSeq) return;
-    editorState.localDraft.backgroundDenoise = 0;
+    if (state.photoId !== photoId || state.localMaskUpdateSeq !== updateSeq) return;
+    state.localDraft.backgroundDenoise = 0;
     syncBackgroundDenoiseControl();
   });
 }
 
-function updateLocalBandVisibility() {
-  var available = editorState.localAvailable || !!editorState.recipe.local;
+export function updateLocalBandVisibility() {
+  var available = state.localAvailable || !!state.recipe.local;
   var band = /** @type {HTMLElement} */ (document.getElementById('localBand'));
   var unavailable = /** @type {HTMLElement} */ (document.getElementById('localUnavailableBand'));
   if (band) band.style.display = available ? '' : 'none';
   if (unavailable) unavailable.style.display = available ? 'none' : '';
   var banner = /** @type {HTMLElement} */ (document.getElementById('localStaleBanner'));
   if (banner) {
-    banner.style.display = editorState.localStale ? '' : 'none';
-    var corrected = ((editorState.recipe.local || {}).mask || {}).corrected === true;
+    banner.style.display = state.localStale ? '' : 'none';
+    var corrected = ((state.recipe.local || {}).mask || {}).corrected === true;
     var text = banner.querySelector('span'); if (text) text.textContent = corrected
       ? 'Newer subject mask available. Replacing it clears painted corrections; Undo restores them.'
       : 'Newer subject mask available';
@@ -182,10 +191,10 @@ function updateLocalBandVisibility() {
   }
 }
 
-function ensureLocalMask() {
-  if (editorState.localMask) return Promise.resolve(editorState.localMask);
-  if (!editorState.localMaskPromise) {
-    var photoId = editorState.photoId;
+export function ensureLocalMask() {
+  if (state.localMask) return Promise.resolve(state.localMask);
+  if (!state.localMaskPromise) {
+    var photoId = state.photoId;
     // A concurrent resetLocal() / photo change clears localMaskPromise while
     // the snapshot POST is in flight; without the identity guard below, the
     // late resolver would re-cache a pre-reset snapshot and the next slider
@@ -194,121 +203,118 @@ function ensureLocalMask() {
       '/api/photos/' + photoId + '/local-mask/snapshot',
       {method: 'POST'}, {toast: false}
     ).then(/** @param {{mask:EditorMask}} data */ function(data) {
-      if (editorState.photoId === photoId && editorState.localMaskPromise === pending) {
-        editorState.localMask = data.mask;
+      if (state.photoId === photoId && state.localMaskPromise === pending) {
+        state.localMask = data.mask;
       }
       return data.mask;
     }).catch(function(e) {
-      if (editorState.photoId === photoId && editorState.localMaskPromise === pending) {
-        editorState.localMaskPromise = null;
-        editorState.localAvailable = false;
-        if (window.renderHistoryControls) window.renderHistoryControls();
+      if (state.photoId === photoId && state.localMaskPromise === pending) {
+        state.localMaskPromise = null;
+        state.localAvailable = false;
+        renderHistoryControls();
         updateLocalBandVisibility();
-        if (typeof showToast === 'function') {
-          showToast(editorErrorMessage(e) || 'Could not snapshot the subject mask', 'error');
-        }
+        showToast(editorErrorMessage(e) || 'Could not snapshot the subject mask', 'error');
       }
       throw e;
     });
-    editorState.localMaskPromise = pending;
-    if (window.renderHistoryControls) window.renderHistoryControls();
+    state.localMaskPromise = pending;
+    renderHistoryControls();
   }
-  return editorState.localMaskPromise;
+  return state.localMaskPromise;
 }
 
-/** @param {'subject'|'background'} region @param {string} key @param {string} raw @param {boolean} fixed */ function setLocalAdjustment(region, key, raw, fixed) {
-  if (editorState.loading) return;
+/** @param {'subject'|'background'} region @param {string} key @param {string} raw @param {boolean} fixed */ export function setLocalAdjustment(region, key, raw, fixed) {
+  if (state.loading) return;
   var v = Number(raw) || 0;
-  editorState.localDraft[region][key] = v;
+  state.localDraft[region][key] = v;
   var label = /** @type {HTMLElement} */ (document.getElementById('local_' + region + '_' + key + 'Value'));
   if (label) label.textContent = fixed ? v.toFixed(1) : String(Math.round(v));
-  if (editorState.localMask) {
+  if (state.localMask) {
     rebuildLocalSection();
     markChanged(true);
   } else {
     // First touch: freeze the active mask into a snapshot, then attach the
     // pending slider state. The snapshot is content-addressed, so repeat
     // calls are idempotent.
-    var photoId = editorState.photoId;
-    var updateSeq = editorState.localMaskUpdateSeq;
+    var photoId = state.photoId;
+    var updateSeq = state.localMaskUpdateSeq;
     ensureLocalMask().then(function() {
-      if (editorState.photoId !== photoId || editorState.localMaskUpdateSeq !== updateSeq) return;
+      if (state.photoId !== photoId || state.localMaskUpdateSeq !== updateSeq) return;
       rebuildLocalSection();
       markChanged(true);
     }).catch(function() {});
   }
 }
 
-/** @param {string} raw */ function setLocalFeather(raw) {
-  if (editorState.loading) return;
+/** @param {string} raw */ export function setLocalFeather(raw) {
+  if (state.loading) return;
   var v = Number(raw) || 0;
-  editorState.localDraft.feather = v;
+  state.localDraft.feather = v;
   var label = /** @type {HTMLElement} */ (document.getElementById('featherValue'));
   if (label) label.textContent = String(Math.round(v));
   // Feather alone previews the live mask. Freeze it only when a region
   // adjustment begins, so the overlay and that adjustment use the same mask.
-  if (!editorState.recipe.local && !editorState.localMask) {
+  if (!state.recipe.local && !state.localMask) {
     scheduleMaskOverlayRefresh();
     return;
   }
-  if (editorState.localMask) {
+  if (state.localMask) {
     rebuildLocalSection();
     markChanged(true);
   } else {
-    var photoId = editorState.photoId;
-    var updateSeq = editorState.localMaskUpdateSeq;
+    var photoId = state.photoId;
+    var updateSeq = state.localMaskUpdateSeq;
     ensureLocalMask().then(function() {
-      if (editorState.photoId !== photoId || editorState.localMaskUpdateSeq !== updateSeq) return;
+      if (state.photoId !== photoId || state.localMaskUpdateSeq !== updateSeq) return;
       rebuildLocalSection();
       markChanged(true);
     }).catch(function() {});
   }
 }
 
-function resetLocal() {
+export function resetLocal() {
   cancelMaskBrush();
-  editorState.localMaskUpdateSeq++;
-  editorState.localDraft = {subject: {}, background: {}, feather: 0, backgroundDenoise: 0};
-  delete editorState.recipe.local;
+  state.localMaskUpdateSeq++;
+  state.localDraft = {subject: {}, background: {}, feather: 0, backgroundDenoise: 0};
+  delete state.recipe.local;
   syncLocalControls();
   markChanged(true);
 }
 
-async function updateLocalMask() {
+export async function updateLocalMask() {
   cancelMaskBrush();
-  var photoId = editorState.photoId;
-  var updateSeq = ++editorState.localMaskUpdateSeq;
+  var photoId = state.photoId;
+  var updateSeq = ++state.localMaskUpdateSeq;
   try {
     /** @type {{mask:EditorMask}} */ var data = await safeFetch(
       '/api/photos/' + photoId + '/local-mask/snapshot',
       {method: 'POST'}, {toast: false}
     );
-    if (editorState.photoId !== photoId ||
-        editorState.localMaskUpdateSeq !== updateSeq) return;
-    editorState.localMask = data.mask;
-    editorState.localStale = false;
+    if (state.photoId !== photoId ||
+        state.localMaskUpdateSeq !== updateSeq) return;
+    state.localMask = data.mask;
+    state.localStale = false;
     rebuildLocalSection();
     updateLocalBandVisibility();
     markChanged(true);
-    if (typeof showToast === 'function') {
-      showToast('Subject mask updated — save to keep it', 'success');
-    }
+    showToast('Subject mask updated — save to keep it', 'success');
   } catch (e) {
-    if (editorState.photoId !== photoId ||
-        editorState.localMaskUpdateSeq !== updateSeq) return;
-    if (typeof showToast === 'function') {
-      showToast(editorErrorMessage(e) || 'Could not update the subject mask', 'error');
-    }
+    if (state.photoId !== photoId ||
+        state.localMaskUpdateSeq !== updateSeq) return;
+    showToast(editorErrorMessage(e) || 'Could not update the subject mask', 'error');
   }
 }
 
-function toggleMaskOverlay() {
-  editorState.maskOverlay = !editorState.maskOverlay;
-  setButtonActive('maskOverlayBtn', editorState.maskOverlay);
+export function toggleMaskOverlay() {
+  state.maskOverlay = !state.maskOverlay;
+  setButtonActive('maskOverlayBtn', state.maskOverlay);
   refreshMaskOverlay();
 }
 
-function refreshMaskOverlay() {
+// The load and error listeners of the overlay request in flight; aborting detaches both.
+/** @type {AbortController|null} */ var maskOverlayListeners = null;
+
+export function refreshMaskOverlay() {
   var overlay = /** @type {HTMLImageElement} */ (document.getElementById('maskOverlayImg'));
   if (!overlay) return;
   // Keep crop in the overlay recipe. /edit-mask-preview strips crop only
@@ -319,19 +325,19 @@ function refreshMaskOverlay() {
   // would let the endpoint recompute the scale from the uncropped
   // dimensions and the overlay halo would drift from the pixels the
   // saved cropped render actually weights.
-  var source = editorState.showBefore ? editorState.savedRecipe : editorState.recipe;
+  var source = state.showBefore ? state.savedRecipe : state.recipe;
   var recipe = recipeForSave(source || {});
   // With no local section yet, the endpoint previews the photo's active
   // mask at the Feather slider's value — the mask the first local slider
   // would freeze — so the user can check it before adjusting anything.
-  var previewActiveMask = !recipe.local && editorState.localAvailable;
-  if (!editorState.maskOverlay || !(recipe.local || previewActiveMask) || lensProfileSourcePending(recipe)) {
+  var previewActiveMask = !recipe.local && state.localAvailable;
+  if (!state.maskOverlay || !(recipe.local || previewActiveMask) || lensProfileSourcePending(recipe)) {
     // Bump the sequence and clear handlers so any in-flight preview load
     // can't win the race and re-show an overlay the user just hid (or one
     // from a previous photo during navigation).
-    editorState.maskOverlaySeq++;
-    overlay.onload = null;
-    overlay.onerror = null;
+    state.maskOverlaySeq++;
+    maskOverlayListeners?.abort();
+    maskOverlayListeners = null;
     overlay.style.display = 'none';
     overlay.removeAttribute('src');
     return;
@@ -340,34 +346,36 @@ function refreshMaskOverlay() {
   // needs to exceed 3840 even when the preview is a native-resolution 1:1
   // render — a full-res RGBA weight map would just burn memory and encode time.
   var size = Math.min(previewRenderSize(), 3840);
-  var url = '/photos/' + editorState.photoId + '/edit-mask-preview?size=' +
+  var url = '/photos/' + state.photoId + '/edit-mask-preview?size=' +
     size + '&apply_crop=' + (editorPreviewAppliesCrop() ? '1' : '0') +
     '&recipe=' + encodeURIComponent(JSON.stringify(recipe)) +
     '&profile_source=' + (document.getElementById('editorImg')?.dataset.previewSourceKind || 'srgb');
   if (previewActiveMask) {
-    url += '&feather=' + encodeURIComponent(Number(editorState.localDraft.feather) || 0);
+    url += '&feather=' + encodeURIComponent(Number(state.localDraft.feather) || 0);
   }
   if (overlay.getAttribute('src') === url && overlay.complete && overlay.naturalWidth) {
     // Identical overlay already loaded — just make sure it's placed and shown.
-    editorState.maskOverlaySeq++;
+    state.maskOverlaySeq++;
     positionMaskOverlay();
     overlay.style.display = '';
     return;
   }
-  var seq = ++editorState.maskOverlaySeq;
-  overlay.onload = function() {
-    if (seq !== editorState.maskOverlaySeq) return;
+  var seq = ++state.maskOverlaySeq;
+  maskOverlayListeners?.abort();
+  var listeners = maskOverlayListeners = new AbortController();
+  overlay.addEventListener('load', function() {
+    if (seq !== state.maskOverlaySeq) return;
     positionMaskOverlay();
     overlay.style.display = '';
-  };
-  overlay.onerror = function() {
-    if (seq !== editorState.maskOverlaySeq) return;
+  }, {signal: listeners.signal});
+  overlay.addEventListener('error', function() {
+    if (seq !== state.maskOverlaySeq) return;
     overlay.style.display = 'none';
-  };
+  }, {signal: listeners.signal});
   overlay.src = url;
 }
 
-function positionMaskOverlay() {
+export function positionMaskOverlay() {
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
   var overlay = /** @type {HTMLImageElement} */ (document.getElementById('maskOverlayImg'));
   if (!img || !overlay) return;

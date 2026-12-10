@@ -1,7 +1,20 @@
+import io
+
 import pytest
 from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
+
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
 
 
 def _set_range(page, selector, value):
@@ -210,7 +223,7 @@ def test_reset_adjustments_preserves_advanced_color(live_server, page):
     _set_range(page, "#colorGradeHueRange", 220)
     _set_range(page, "#colorGradeSaturationRange", 18)
 
-    page.locator('button[onclick="resetAdjustments()"]').click()
+    page.locator('button[data-editor-on="click:resetAdjustments"]').click()
 
     # Basic sliders return to neutral, but advanced sections stay intact.
     expect(page.locator("#exposureRange")).to_have_value("0")
@@ -237,14 +250,14 @@ def test_toolbar_history_refreshes_editor_recipe_and_next_save(live_server, page
     page.goto(f"{live_server['url']}/edit/{photo_id}")
     expect(page.locator('#editorFilename')).to_have_text('hawk1.jpg')
     _set_range(page, '#exposureRange', 1)
-    page.evaluate('saveRecipe()')
+    page.evaluate('pageModules.save.saveRecipe()')
     _set_range(page, '#exposureRange', 2)
-    page.evaluate('saveRecipe()')
+    page.evaluate('pageModules.save.saveRecipe()')
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
     page.locator('#historyUndoBtn').click()
     expect(page.locator('#historyRedoBtn')).to_be_enabled()
     expect(page.locator('#exposureRange')).to_have_value('1')
-    assert page.evaluate('isEditorDirty()') is False
+    assert page.evaluate('pageModules.state.isEditorDirty()') is False
     page.locator('#historyRedoBtn').click()
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
     expect(page.locator('#exposureRange')).to_have_value('2')
@@ -256,7 +269,7 @@ def test_toolbar_history_refreshes_editor_recipe_and_next_save(live_server, page
     expect(page.locator('#exposureRange')).to_have_value('1')
     assert page.evaluate('doRedo()') is True
     expect(page.locator('#contrastRange')).to_have_value('15')
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     recipe = live_server['db'].get_photo_edit_recipe(photo_id)
     assert recipe['adjustments']['exposure'] == 1
     assert recipe['adjustments']['contrast'] == 15
@@ -267,7 +280,7 @@ def test_editor_history_failure_releases_request_freeze_but_keeps_failed_load_fr
     page.goto(f"{live_server['url']}/edit/{photo_id}")
     expect(page.locator('#editorFilename')).to_have_text('hawk1.jpg')
     _set_range(page, '#exposureRange', 1)
-    page.evaluate('saveRecipe()')
+    page.evaluate('pageModules.save.saveRecipe()')
     page.route('**/api/undo', lambda route: route.abort())
     assert page.evaluate('doUndo()') is False
     assert page.evaluate('editorState.loading') is False
@@ -276,7 +289,7 @@ def test_editor_history_failure_releases_request_freeze_but_keeps_failed_load_fr
     assert page.evaluate('doUndo()') is True
     expect(page.locator('#editorFilename')).to_have_text('Photo unavailable')
     assert page.evaluate('editorState.loading') is True
-    assert page.evaluate('saveRecipe()') is False
+    assert page.evaluate('pageModules.save.saveRecipe()') is False
 
 
 @pytest.fixture
@@ -292,10 +305,54 @@ def color_photo(live_server, tmp_path):
                         width=600, height=400)
 
 
+# Holds the next image the page loads outside the preview queue, which is the
+# point-color sample: its URL lands in `heldSampleUrl` and nothing is fetched
+# until the test calls `releaseHeldSample(fails)`. A failed release reports an
+# error. A successful one loads the held URL, so the page receives the real
+# render's pixels, and resolves once the page has handled it. Queue requests
+# carry `preview_session` and load normally.
+HOLD_NEXT_COLOR_SAMPLE = """() => {
+  const NativeImage = window.Image;
+  const nativeSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  window.Image = function() {
+    const image = new NativeImage();
+    Object.defineProperty(image, 'src', {
+      configurable: true,
+      get() { return nativeSrc.get.call(image); },
+      set(url) {
+        if (new URL(url, location.href).searchParams.has('preview_session')) {
+          nativeSrc.set.call(image, url);
+          return;
+        }
+        window.Image = NativeImage;
+        window.heldSampleUrl = url;
+        window.releaseHeldSample = fails => new Promise(resolve => {
+          if (fails) {
+            image.dispatchEvent(new Event('error'));
+            resolve();
+            return;
+          }
+          // The page added its listeners before it set src, so these run
+          // after the page has taken the outcome.
+          image.addEventListener('load', () => resolve(), {once: true});
+          image.addEventListener('error', () => resolve(), {once: true});
+          nativeSrc.set.call(image, url);
+        });
+      },
+    });
+    return image;
+  };
+}"""
+
+
+def _is_color_sample(response):
+    return '/edit-preview?' in response.url and 'preview_session' not in response.url
+
+
 def _wait_color_preview(page):
     page.wait_for_function("""() => {
       const img = document.getElementById('editorImg');
-      return img.complete && img.naturalWidth && editorImageMatchesZoomRecipe(img);
+      return img.complete && img.naturalWidth && pageModules.zoom.editorImageMatchesZoomRecipe(img);
     }""")
 
 
@@ -317,7 +374,7 @@ def test_interactive_curve_and_point_color_persist_with_history(live_server, pag
     _set_range(page, '#pointColor_hue', 60)
     _set_range(page, '#pointColor_saturation', -20)
     _set_range(page, '#pointColor_luminance', 10)
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     saved = live_server['db'].get_photo_edit_recipe(photo_id)
     assert saved['adjustments']['point_curves']['red'] == [[0, 0], [50, 65], [100, 100]]
     sample = saved['adjustments']['point_color'][0]
@@ -330,17 +387,17 @@ def test_interactive_curve_and_point_color_persist_with_history(live_server, pag
     expect(page.locator('#curveOutput')).to_have_value('65')
     expect(page.locator('#pointColor_hue')).to_have_value('60')
     _set_range(page, '#pointColor_hue', 90)
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     assert page.evaluate('doUndo()') is True
     expect(page.locator('#pointColor_hue')).to_have_value('60')
     assert page.evaluate('doRedo()') is True
     expect(page.locator('#pointColor_hue')).to_have_value('90')
-    page.locator('button[onclick="resetAdjustments()"]').click()
-    assert page.evaluate('recipeForSave(editorState.recipe).adjustments.point_color[0].hue') == 90
-    page.locator('button[onclick="resetCurveChannel()"]').click()
-    assert page.evaluate('(recipeForSave(editorState.recipe).adjustments || {}).point_curves || null') is None
-    page.locator('button[onclick="resetPointColor()"]').click()
-    assert page.evaluate('recipeForSave(editorState.recipe)') == {}
+    page.locator('button[data-editor-on="click:resetAdjustments"]').click()
+    assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments.point_color[0].hue') == 90
+    page.locator('button[data-editor-on="click:resetCurveChannel"]').click()
+    assert page.evaluate('(pageModules.recipe.recipeForSave(editorState.recipe).adjustments || {}).point_curves || null') is None
+    page.locator('button[data-editor-on="click:resetPointColor"]').click()
+    assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe)') == {}
     assert not errors
 
 
@@ -349,7 +406,7 @@ def test_curve_mouse_keyboard_and_legacy_promotion(live_server, page, color_phot
     page.goto(f"{live_server['url']}/edit/{photo_id}")
     expect(page.locator('#editorFilename')).to_have_text('color-study.png')
     _set_range(page, '#curve_midtonesRange', 60)
-    assert page.evaluate('currentCurvePoints()')[2] == [50, 60]
+    assert page.evaluate('pageModules.color.currentCurvePoints()')[2] == [50, 60]
     graph = page.locator('#pointCurveGraph')
     graph.scroll_into_view_if_needed()
     box = graph.bounding_box()
@@ -360,22 +417,22 @@ def test_curve_mouse_keyboard_and_legacy_promotion(live_server, page, color_phot
     page.mouse.down()
     page.mouse.move(*graph_xy(58, 70), steps=6)
     page.mouse.up()
-    recipe = page.evaluate('recipeForSave(editorState.recipe)')
+    recipe = page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe)')
     assert 'tone_curve' not in recipe['adjustments']
     points = recipe['adjustments']['point_curves']['rgb']
     assert abs(points[2][0] - 58) < 1 and abs(points[2][1] - 70) < 1
     graph.press('ArrowUp')
-    moved = page.evaluate('currentCurvePoints()')[2]
+    moved = page.evaluate('pageModules.color.currentCurvePoints()')[2]
     assert moved[1] == points[2][1] + 1
     graph.press('Delete')
-    assert len(page.evaluate('currentCurvePoints()')) == 4
+    assert len(page.evaluate('pageModules.color.currentCurvePoints()')) == 4
     page.locator('#curvePointSelect').select_option('0')
     expect(page.locator('#curveInput')).to_be_disabled()
     expect(page.locator('#curveDeletePoint')).to_be_disabled()
     page.locator('#curveOutput').fill('10')
     page.locator('#curveOutput').press('Tab')
-    assert page.evaluate('currentCurvePoints()')[0] == [0, 10]
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.color.currentCurvePoints()')[0] == [0, 10]
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
 
 
 def test_find_escape_preserves_active_color_picker(live_server, page, color_photo):
@@ -407,14 +464,14 @@ def test_photo_color_picker_samples_before_point_color_and_cancels(live_server, 
     page.locator('#pointColorPick').click()
     page.locator('#editorImg').click(force=True)
     expect(page.locator('#pointColorStatus')).to_contain_text('Color sampled')
-    original = page.evaluate('pointColorSamples()[0].sample')
+    original = page.evaluate('pageModules.color.pointColorSamples()[0].sample')
     assert abs(original[0] - 120) < 2
     _set_range(page, '#pointColor_hue', 90)
     _wait_color_preview(page)
     page.locator('#pointColorPick').click()
     page.locator('#editorImg').click(force=True)
     expect(page.locator('#pointColorSelect option')).to_have_count(2)
-    assert page.evaluate('pointColorSamples()[1].sample') == original
+    assert page.evaluate('pageModules.color.pointColorSamples()[1].sample') == original
     page.locator('#pointColorRemove').click()
     expect(page.locator('#pointColorSelect option')).to_have_count(1)
 
@@ -428,21 +485,21 @@ def test_new_color_controls_survive_presets_and_copy(live_server, page, color_ph
     page.locator('#curveOutput').press('Tab')
     page.locator('#pointColorCustom').evaluate("el => {el.value='#c08040'; el.dispatchEvent(new Event('change'));}")
     _set_range(page, '#pointColor_hue', -25)
-    expected = page.evaluate('recipeForSave(editorState.recipe).adjustments')
+    expected = page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments')
     page.locator('#presetNameInput').fill('Warm wildlife colors')
     page.locator('#savePresetBtn').click()
     page.get_by_role('dialog').get_by_role('button', name='Save preset', exact=True).click()
     expect(page.locator('#presetSelect')).not_to_have_value('')
-    page.locator('button[onclick="resetToneCurve()"]').click()
-    page.locator('button[onclick="resetPointColor()"]').click()
+    page.locator('button[data-editor-on="click:resetToneCurve"]').click()
+    page.locator('button[data-editor-on="click:resetPointColor"]').click()
     page.locator('#applyPresetBtn').click()
     page.get_by_role('dialog').get_by_role('button', name='Apply selected settings').click()
     page.wait_for_function("document.getElementById('toastContainer').textContent.includes('Applied preset')")
-    assert page.evaluate('recipeForSave(editorState.recipe).adjustments') == expected
+    assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments') == expected
     # Clipboard settings use the canonical recipe, including both new sections.
-    page.evaluate('copyEditSettings()')
+    page.evaluate('pageModules.contextMenu.copyEditSettings()')
     assert page.evaluate('vireoEditNav.getCopiedRecipe().recipe.adjustments') == expected
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     assert live_server['db'].get_photo_edit_recipe(photo_id)['adjustments'] == expected
 
 
@@ -450,26 +507,18 @@ def test_new_color_controls_survive_presets_and_copy(live_server, page, color_ph
 def test_reopening_color_picker_ignores_previous_pending_sample(live_server, page, color_photo, old_request_fails):
     page.goto(f"{live_server['url']}/edit/{color_photo}")
     _wait_color_preview(page)
-    page.evaluate("""() => {
-      window.originalColorImageLoader = _loadImage;
-      _loadImage = () => new Promise((resolve, reject) => {
-        window.releaseOldColorSample = fails => fails
-          ? reject(new Error('delayed sample failed'))
-          : resolve(document.getElementById('editorImg'));
-      });
-    }""")
+    page.evaluate(HOLD_NEXT_COLOR_SAMPLE)
     page.locator('#pointColorPick').click()
     page.locator('#editorImg').click(force=True)
     expect(page.locator('#pointColorStatus')).to_have_text('Sampling color…')
     page.locator('#pointColorPick').click()
-    page.evaluate('async fails => { releaseOldColorSample(fails); await Promise.resolve(); }', old_request_fails)
-    assert page.evaluate('pointColorSamples()') == []
+    page.evaluate('async fails => { await releaseHeldSample(fails); await Promise.resolve(); }', old_request_fails)
+    assert page.evaluate('pageModules.color.pointColorSamples()') == []
     expect(page.locator('#pointColorPick')).to_have_attribute('aria-pressed', 'true')
     expect(page.locator('#pointColorStatus')).to_have_text('Click a color in the photo. Escape cancels.')
-    page.evaluate('() => { _loadImage = originalColorImageLoader; }')
     page.locator('#editorImg').click(force=True)
     expect(page.locator('#pointColorStatus')).to_contain_text('Color sampled')
-    assert len(page.evaluate('pointColorSamples()')) == 1
+    assert len(page.evaluate('pageModules.color.pointColorSamples()')) == 1
 
 
 @pytest.mark.parametrize('hex_color', ['#000000', '#808080', '#ffffff', '#808180', '#636565'])
@@ -481,11 +530,11 @@ def test_custom_point_color_rejects_neutral_samples(live_server, page, color_pho
       el.dispatchEvent(new Event('change'));
     }""", hex_color)
     expect(page.locator('#pointColorStatus')).to_contain_text('Choose a more saturated color')
-    assert page.evaluate('pointColorSamples()') == []
+    assert page.evaluate('pageModules.color.pointColorSamples()') == []
     expect(page.locator('#pointColor_hue')).to_be_disabled()
     expect(page.locator('#saveBtn')).to_be_disabled()
     page.locator('#pointColorCustom').evaluate("el => { el.value='#008000'; el.dispatchEvent(new Event('change')); }")
-    assert len(page.evaluate('pointColorSamples()')) == 1
+    assert len(page.evaluate('pageModules.color.pointColorSamples()')) == 1
     expect(page.locator('#pointColor_hue')).to_be_enabled()
     expect(page.locator('#pointColorStatus')).to_have_text('')
 
@@ -504,18 +553,12 @@ def test_point_color_samples_the_displayed_native_resolution(live_server, page, 
                             width=2600, height=400)
     page.goto(f"{live_server['url']}/edit/{photo_id}")
     _wait_color_preview(page)
-    page.evaluate("setZoomMode('actual')")
+    page.evaluate("pageModules.zoom.setZoomMode('actual')")
     page.wait_for_function("document.getElementById('editorImg').naturalWidth === 2600")
     _wait_color_preview(page)
     page.evaluate("""() => {
-      const original = _loadImage;
-      _loadImage = async url => {
-        const image = await original(url);
-        window.sampledRender = {url, width: image.naturalWidth};
-        return image;
-      };
       window.addEventListener('pointerdown', e => {
-        if (!colorEditor.picking) return;
+        if (!pageModules.color.colorEditor.picking) return;
         const img = document.getElementById('editorImg');
         const r = img.getBoundingClientRect();
         const x = Math.floor((e.clientX - r.left) / r.width * img.naturalWidth);
@@ -525,7 +568,7 @@ def test_point_color_samples_the_displayed_native_resolution(live_server, page, 
         const context = canvas.getContext('2d');
         context.drawImage(img, x, y, 1, 1, 0, 0, 1, 1);
         const pixel = context.getImageData(0, 0, 1, 1).data;
-        window.clickedColorSample = rgbToPointSample(...pixel.slice(0, 3)).map(colorRound);
+        window.clickedColorSample = pageModules.color.rgbToPointSample(...pixel.slice(0, 3)).map(pageModules.color.colorRound);
       }, true);
     }""")
     page.locator('#pointColorPick').click()
@@ -541,31 +584,45 @@ def test_point_color_samples_the_displayed_native_resolution(live_server, page, 
         y: (Math.max(bounds.top, image.top) + Math.min(bounds.bottom, image.bottom)) / 2,
       };
     }""")
-    page.mouse.click(position['x'], position['y'])
+    with page.expect_response(_is_color_sample) as sampled:
+        page.mouse.click(position['x'], position['y'])
     expect(page.locator('#pointColorStatus')).to_contain_text('Color sampled')
-    assert page.evaluate("new URL(sampledRender.url).searchParams.has('preview_session')") is False
-    assert page.evaluate("new URL(sampledRender.url).searchParams.has('preview_seq')") is False
-    assert page.evaluate('sampledRender.width') == 2600
-    assert page.evaluate("new URL(sampledRender.url).searchParams.get('size')") == '2600'
-    assert page.evaluate('pointColorSamples()[0].sample') == page.evaluate('clickedColorSample')
+    sampled_url = sampled.value.url
+    assert page.evaluate("url => new URL(url).searchParams.has('preview_seq')", sampled_url) is False
+    assert Image.open(io.BytesIO(sampled.value.body())).width == 2600
+    assert page.evaluate("url => new URL(url).searchParams.get('size')", sampled_url) == '2600'
+    assert page.evaluate('pageModules.color.pointColorSamples()[0].sample') == page.evaluate('clickedColorSample')
 
 
 @pytest.mark.parametrize('change', ['recipe', 'photo'])
 def test_pending_color_sample_ignores_changed_editor(live_server, page, color_photo, change):
     page.goto(f"{live_server['url']}/edit/{color_photo}")
     _wait_color_preview(page)
-    page.evaluate("""() => {
-      _loadImage = url => new Promise(resolve => {
-        window.pendingSampleUrl = url;
-        window.releaseColorSample = () => resolve(document.getElementById('editorImg'));
-      });
-    }""")
+    page.evaluate(HOLD_NEXT_COLOR_SAMPLE)
     page.locator('#pointColorPick').click()
     page.locator('#editorImg').click(force=True)
     expect(page.locator('#pointColorStatus')).to_have_text('Sampling color…')
-    assert page.evaluate("new URL(pendingSampleUrl).searchParams.has('preview_session')") is False
-    assert page.evaluate("new URL(pendingSampleUrl).searchParams.has('preview_seq')") is False
+    assert page.evaluate("new URL(heldSampleUrl).searchParams.has('preview_session')") is False
+    assert page.evaluate("new URL(heldSampleUrl).searchParams.has('preview_seq')") is False
     assert page.evaluate("new URL(document.getElementById('editorImg').src).searchParams.has('preview_session')") is True
-    page.evaluate("change => { if (change === 'recipe') setAdjustment('exposure', 0.4); else editorState.photoId += 1; }", change)
-    page.evaluate('async () => { releaseColorSample(); await Promise.resolve(); }')
-    assert page.evaluate('pointColorSamples()') == []
+    page.evaluate("change => { if (change === 'recipe') pageModules.adjustments.setAdjustment('exposure', 0.4); else editorState.photoId += 1; }", change)
+    page.evaluate('async () => { await releaseHeldSample(false); await Promise.resolve(); }')
+    assert page.evaluate('pageModules.color.pointColorSamples()') == []
+    if change == 'recipe':
+        expect(page.locator('#pointColorStatus')).to_have_text('Edits changed while sampling. Pick the color again.')
+
+
+def test_held_color_sample_is_added_when_the_editor_is_unchanged(live_server, page, color_photo):
+    """The control for the held-sample tests above: released with nothing
+    changed, the same sample is added, so an empty list there is the guard's
+    doing and not the held image's."""
+    page.goto(f"{live_server['url']}/edit/{color_photo}")
+    _wait_color_preview(page)
+    page.evaluate(HOLD_NEXT_COLOR_SAMPLE)
+    page.locator('#pointColorPick').click()
+    page.locator('#editorImg').click(force=True)
+    expect(page.locator('#pointColorStatus')).to_have_text('Sampling color…')
+    assert page.evaluate('pageModules.color.pointColorSamples()') == []
+    page.evaluate('async () => { await releaseHeldSample(false); await Promise.resolve(); }')
+    expect(page.locator('#pointColorStatus')).to_contain_text('Color sampled')
+    assert len(page.evaluate('pageModules.color.pointColorSamples()')) == 1

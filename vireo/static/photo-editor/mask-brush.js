@@ -1,10 +1,27 @@
-// Brush strokes publish new immutable snapshots; recipes and history retain refs.
-/** @type {{mode:string|null;stroke:EditorMaskStroke|null;busy:boolean;sequence:number;pointer:EditorPoint|null;erase:boolean}} */ var maskBrush = {mode: null, stroke: null, busy: false, sequence: 0, pointer: null, erase: false};
+// Add/subtract mask painting, inverse geometry, and immutable correction requests.
+// ES module.
 
-/** @param {HTMLImageElement} img */ function maskBrushFootprint(img) {
+import { cancelPointColorPicker } from './color.js';
+import { markChanged } from './crop.js';
+import { editorHistoryOwnsEvent, finishEditorHistoryGesture } from './history.js';
+import { ensureLocalMask, rebuildLocalSection, refreshMaskOverlay } from './local-adjustments.js';
+import {
+  lensProfileInset, lensProfileSourcePending, lensProfileWarp, lensRadialFactor, maskBrushOptics,
+} from './optics.js';
+import { recipeKey } from './recipe.js';
+import { renderHistoryControls, safeFetch } from './shared.js';
+import { cloneRecipe, editorErrorMessage, setButtonActive, state } from './state.js';
+import {
+  editorImageMatchesZoomRecipe, editorNativeRecipeDimensions, editorPreviewAppliesCrop, toggleBeforePreview,
+} from './zoom.js';
+
+// Brush strokes publish new immutable snapshots; recipes and history retain refs.
+/** @type {{mode:string|null;stroke:EditorMaskStroke|null;busy:boolean;sequence:number;pointer:EditorPoint|null;erase:boolean}} */ export var maskBrush = {mode: null, stroke: null, busy: false, sequence: 0, pointer: null, erase: false};
+
+/** @param {HTMLImageElement} img */ export function maskBrushFootprint(img) {
   var rect = img.getBoundingClientRect();
   var native = editorNativeRecipeDimensions({}, false);
-  var dims = editorNativeRecipeDimensions(editorState.recipe, editorPreviewAppliesCrop());
+  var dims = editorNativeRecipeDimensions(state.recipe, editorPreviewAppliesCrop());
   if (!native || !dims || !rect.width) return null;
   var size = Number(/** @type {HTMLInputElement} */ (document.getElementById('maskBrushSize')).value);
   var radius = Math.max(0.001, Math.min(0.25, size / 2 * dims.width / rect.width / Math.min(native.width, native.height)));
@@ -12,13 +29,13 @@
     screenSize: radius * 2 * Math.min(native.width, native.height) * rect.width / dims.width};
 }
 
-function updateMaskBrushCursor() {
+export function updateMaskBrushCursor() {
   var cursor = /** @type {HTMLElement} */ (document.getElementById('maskBrushCursor'));
   var pointer = maskBrush.pointer;
   var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
   cursor.hidden = true;
-  if (!maskBrush.mode || !pointer || maskBrush.busy || editorState.loading ||
-      editorState.showBefore || editorState.spacePan || !img.naturalWidth ||
+  if (!maskBrush.mode || !pointer || maskBrush.busy || state.loading ||
+      state.showBefore || state.spacePan || !img.naturalWidth ||
       document.querySelector('.modal-overlay.open')) return;
   var footprint = maskBrush.stroke || maskBrushFootprint(img);
   if (!footprint) return;
@@ -35,7 +52,7 @@ function updateMaskBrushCursor() {
   cursor.hidden = false;
 }
 
-function updateMaskBrushControls() {
+export function updateMaskBrushControls() {
   ['Size', 'Softness', 'Strength'].forEach(function(name) {
     /** @type {HTMLElement} */ (document.getElementById('maskBrush' + name + 'Value')).textContent =
       /** @type {HTMLInputElement} */ (document.getElementById('maskBrush' + name)).value + (name === 'Size' ? '' : '%');
@@ -43,11 +60,11 @@ function updateMaskBrushControls() {
   updateMaskBrushCursor();
 }
 
-/** @param {string} text */ function maskBrushStatus(text) {
+/** @param {string} text */ export function maskBrushStatus(text) {
   /** @type {HTMLElement} */ (document.getElementById('maskBrushStatus')).textContent = text;
 }
 
-function cancelMaskBrush() {
+export function cancelMaskBrush() {
   var stroke = maskBrush.stroke;
   maskBrush.sequence++;
   maskBrush.mode = null;
@@ -70,25 +87,25 @@ function syncMaskBrushButtons() {
   });
   /** @type {HTMLElement} */ (document.getElementById('editorCanvasWrap')).classList.toggle('mask-brushing', !!maskBrush.mode);
   updateMaskBrushCursor();
-  if (window.renderHistoryControls) window.renderHistoryControls();
+  renderHistoryControls();
 }
 
-/** @param {string} mode */ async function setMaskBrushMode(mode) {
-  if (maskBrush.busy || editorState.loading) return;
+/** @param {string} mode */ export async function setMaskBrushMode(mode) {
+  if (maskBrush.busy || state.loading) return;
   cancelMaskBrush();
   if (!mode) { maskBrushStatus('Mask corrections stay with your edits. Save Changes to keep them.'); return; }
   cancelPointColorPicker();
-  if (editorState.showBefore) toggleBeforePreview();
+  if (state.showBefore) toggleBeforePreview();
   var sequence = maskBrush.sequence;
-  var loadSeq = editorState.loadSeq;
+  var loadSeq = state.loadSeq;
   maskBrush.busy = true;
   syncMaskBrushButtons();
   maskBrushStatus('Preparing subject mask…');
   try {
     await ensureLocalMask();
-    if (sequence !== maskBrush.sequence || loadSeq !== editorState.loadSeq) return;
+    if (sequence !== maskBrush.sequence || loadSeq !== state.loadSeq) return;
     maskBrush.mode = mode;
-    editorState.maskOverlay = true;
+    state.maskOverlay = true;
     setButtonActive('maskOverlayBtn', true);
     refreshMaskOverlay();
     maskBrushStatus('Drag to ' + (mode === 'add' ? 'add to' : 'subtract from') + ' the subject. Space pans. Escape finishes.');
@@ -102,7 +119,7 @@ function syncMaskBrushButtons() {
 // Invert crop, straighten, flip, then clockwise quarter-turn rotation. These
 // By default return EXIF-oriented source coordinates. Optical brush strokes
 // stop before the lens map: the server transforms their entire coverage.
-/** @param {number} x @param {number} y @param {EditorRecipe} recipe @param {boolean} applyCrop @param {{width:number;height:number}} native @param {boolean=} applyLens @returns {[number,number]} */ function maskBrushSourcePoint(x, y, recipe, applyCrop, native, applyLens) {
+/** @param {number} x @param {number} y @param {EditorRecipe} recipe @param {boolean} applyCrop @param {{width:number;height:number}} native @param {boolean=} applyLens @returns {[number,number]} */ export function maskBrushSourcePoint(x, y, recipe, applyCrop, native, applyLens) {
   var rotation = Number(recipe.rotation || 0);
   var w = native.width, h = native.height;
   if (rotation === 90 || rotation === 270) { w = native.height; h = native.width; }
@@ -181,9 +198,9 @@ function syncMaskBrushButtons() {
     return;
   }
   var sequence = ++maskBrush.sequence;
-  var photoId = editorState.photoId;
-  var loadSeq = editorState.loadSeq;
-  var recipeAtStart = recipeKey(editorState.recipe);
+  var photoId = state.photoId;
+  var loadSeq = state.loadSeq;
+  var recipeAtStart = recipeKey(state.recipe);
   maskBrush.busy = true;
   syncMaskBrushButtons();
   maskBrushStatus('Applying mask correction…');
@@ -192,8 +209,8 @@ function syncMaskBrushButtons() {
     // release an unreferenced snapshot. Brush mode can outlive that snapshot,
     // so reacquire it before publishing rather than sending a null mask.
     var mask = await ensureLocalMask();
-    if (sequence !== maskBrush.sequence || loadSeq !== editorState.loadSeq) return;
-    if (recipeAtStart !== recipeKey(editorState.recipe)) {
+    if (sequence !== maskBrush.sequence || loadSeq !== state.loadSeq) return;
+    if (recipeAtStart !== recipeKey(state.recipe)) {
       maskBrushStatus('Edits changed while preparing the mask. Paint the stroke again.');
       return;
     }
@@ -203,13 +220,13 @@ function syncMaskBrushButtons() {
         radius: stroke.radius, points: stroke.points,
         softness: stroke.softness, strength: stroke.strength, optics: stroke.optics}),
     }, {toast: false});
-    if (sequence !== maskBrush.sequence || loadSeq !== editorState.loadSeq) return;
-    if (recipeAtStart !== recipeKey(editorState.recipe)) {
+    if (sequence !== maskBrush.sequence || loadSeq !== state.loadSeq) return;
+    if (recipeAtStart !== recipeKey(state.recipe)) {
       maskBrushStatus('Edits changed while applying the stroke. Paint it again.');
       return;
     }
     finishEditorHistoryGesture();
-    editorState.localMask = data.mask;
+    state.localMask = data.mask;
     rebuildLocalSection();
     markChanged(true);
     refreshMaskOverlay();
@@ -225,14 +242,14 @@ function syncMaskBrushButtons() {
   }
 }
 
-(function bindMaskBrush() {
+export function bindMaskBrush() {
   var wrap = /** @type {HTMLElement} */ (document.getElementById('editorCanvasWrap'));
   wrap.addEventListener('pointerdown', function(event) {
-    if (!maskBrush.mode || editorState.spacePan || event.button !== 0) return;
+    if (!maskBrush.mode || state.spacePan || event.button !== 0) return;
     event.preventDefault(); event.stopImmediatePropagation();
-    if (maskBrush.busy || editorState.loading || editorState.showBefore) return;
+    if (maskBrush.busy || state.loading || state.showBefore) return;
     var img = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
-    if (!img.complete || !img.naturalWidth || !editorImageMatchesZoomRecipe(img) || lensProfileSourcePending(editorState.recipe)) {
+    if (!img.complete || !img.naturalWidth || !editorImageMatchesZoomRecipe(img) || lensProfileSourcePending(state.recipe)) {
       maskBrushStatus('Wait for the current photo preview, then paint.'); return;
     }
     var rect = img.getBoundingClientRect();
@@ -240,7 +257,7 @@ function syncMaskBrushButtons() {
     var footprint = maskBrushFootprint(img);
     if (!footprint) return;
     var native = footprint.native;
-    var recipe = cloneRecipe(editorState.recipe);
+    var recipe = cloneRecipe(state.recipe);
     var applyCrop = editorPreviewAppliesCrop();
     var screenSize = footprint.screenSize;
     var radius = footprint.radius;
@@ -303,4 +320,4 @@ function syncMaskBrushButtons() {
     if (maskBrush.stroke) cancelMaskBrush();
     else updateMaskBrushCursor();
   });
-})();
+}

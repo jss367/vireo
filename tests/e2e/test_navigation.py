@@ -1,5 +1,7 @@
 from playwright.sync_api import expect
 
+from e2e.module_pages import import_page_modules
+
 
 def test_navbar_links_navigate_to_pipeline(live_server, page):
     """Clicking Pipeline in navbar navigates to the pipeline page."""
@@ -44,7 +46,8 @@ def test_editor_browse_nav_focuses_current_photo(live_server, page):
 
     # The editor changes photos in place, so verify the Browse target follows
     # the current photo instead of retaining the route used on first render.
-    page.evaluate("photoId => loadPhoto(photoId)", next_photo_id)
+    import_page_modules(page, "photo-editor", ["loading"])
+    page.evaluate("photoId => pageModules.loading.loadPhoto(photoId)", next_photo_id)
     expect(page).to_have_url(f"{url}/edit/{next_photo_id}")
 
     browse_link = page.locator("[data-testid='nav-browse']")

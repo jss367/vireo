@@ -1,10 +1,18 @@
 // The remembered crop ratio, its revisions, and cross-tab sync via localStorage.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-/** @type {EditorCropRatio} */ var cropRatioPreference = {enabled: false, aspect: null};
-/** @type {Promise<unknown>} */ var cropRatioSave = Promise.resolve();
+import { updateAspectButtons } from './crop.js';
+import { safeFetch, showToast, VireoViewPreferences } from './shared.js';
+import { state } from './state.js';
 
-var COMMITTED_CROP_RATIO_KEY = 'vireo_committed_crop_ratio';
+// `preference` is the ratio new photos open with; `save` settles when every
+// write issued so far has. Fields, because other modules replace the preference.
+/** @type {{preference:EditorCropRatio;save:Promise<unknown>}} */ export var rememberedCropRatio = {
+  preference: {enabled: false, aspect: null},
+  save: Promise.resolve(),
+};
+
+export var COMMITTED_CROP_RATIO_KEY = 'vireo_committed_crop_ratio';
 var MAX_CROP_RATIO_REVISION = Number.MAX_SAFE_INTEGER;
 
 /** @param {unknown} value @returns {value is EditorPendingCropRatio} */ function isValidCropRatioPreference(value) {
@@ -47,7 +55,7 @@ function readCommittedCropRatioPreference() {
   } catch (_) { return null; }
 }
 
-/** @param {EditorCropRatio} preference */ function writeCommittedCropRatioPreference(preference) {
+/** @param {EditorCropRatio} preference */ export function writeCommittedCropRatioPreference(preference) {
   if (!isValidCropRatioPreference(preference)) return;
   var existing = readCommittedCropRatioPreference();
   // Once the cached revision reaches the ceiling, any subsequent write is a
@@ -64,31 +72,31 @@ function readCommittedCropRatioPreference() {
   } catch (_) {}
 }
 
-function adoptCommittedCropRatioPreference() {
+export function adoptCommittedCropRatioPreference() {
   // Another tab may have persisted a newer preference after this tab's last
   // PUT resolved; that write leaves no callback in this tab, so line-of-sight
   // navigation would otherwise keep applying the stale in-memory value.
   var committed = readCommittedCropRatioPreference();
   if (!committed) return false;
-  var current = cropRatioPreference.revision || 0;
+  var current = rememberedCropRatio.preference.revision || 0;
   // The server accepts a lower rollover revision once the counter hits the
   // ceiling. When the in-memory revision is at the ceiling, treat any valid
   // committed snapshot as authoritative so a sibling tab's rollover writes
   // — or a settings-import restoration — are not ignored as older.
   var accept = committed.revision > current || cropRatioRevisionAtCeiling(current);
   if (!accept) return false;
-  cropRatioPreference = committed;
+  rememberedCropRatio.preference = committed;
   updateAspectButtons();
   return true;
 }
 
-function pendingCropRatioPreference() {
+export function pendingCropRatioPreference() {
   return pendingCropRatioRecords().reduce(function(latest, record) {
     return !latest || record.preference.revision > latest.revision ? record.preference : latest;
   }, /** @type {EditorPendingCropRatio|null} */ (null));
 }
 
-/** @param {number} revision */ function acknowledgeCropRatioPreference(revision) {
+/** @param {number} revision */ export function acknowledgeCropRatioPreference(revision) {
   // Each write owns an immutable key. Another tab can add a newer record
   // between this read and removal without having its pending value erased.
   pendingCropRatioRecords().forEach(function(record) {
@@ -98,7 +106,7 @@ function pendingCropRatioPreference() {
   });
 }
 
-/** @param {EditorCropRatio} preference */ function saveCropRatioPreference(preference) {
+/** @param {EditorCropRatio} preference */ export function saveCropRatioPreference(preference) {
   // Issue every write before teardown can discard JavaScript callbacks.
   // The server compares revisions so a slow older request cannot win.
   /** @type {Promise<EditorPendingCropRatio>} */ var response = safeFetch('/api/editor/crop-ratio', {
@@ -109,8 +117,8 @@ function pendingCropRatioPreference() {
   }, {toast: false}); var request = response.then(function(saved) {
     // Another tab may have won with a newer (or tied) revision. Adopt the
     // persisted preference for future photos without recropping this one.
-    if (saved.revision >= (cropRatioPreference.revision || 0)) {
-      cropRatioPreference = saved;
+    if (saved.revision >= (rememberedCropRatio.preference.revision || 0)) {
+      rememberedCropRatio.preference = saved;
       updateAspectButtons();
     }
     // Publish the accepted revision so other editor tabs adopt it via the
@@ -120,10 +128,10 @@ function pendingCropRatioPreference() {
   }).catch(function() {
     showToast('Could not remember the crop ratio. Please try again.', 'error');
   });
-  cropRatioSave = Promise.all([cropRatioSave, request]);
+  rememberedCropRatio.save = Promise.all([rememberedCropRatio.save, request]);
 }
 
-/** @param {number|undefined} previous */ function nextCropRatioRevision(previous) {
+/** @param {number|undefined} previous */ export function nextCropRatioRevision(previous) {
   // A previous revision at Number.MAX_SAFE_INTEGER has no safe successor.
   // Fall back to Date.now() so future writes stay within safe-integer
   // range; the server accepts this rollover instead of rejecting it as
@@ -142,20 +150,20 @@ function pendingCropRatioPreference() {
   return Number.isSafeInteger(next) ? next : candidate;
 }
 
-/** @param {boolean=} force */ function rememberCropRatio(force) {
-  if (!cropRatioPreference.enabled && !force) return;
-  cropRatioPreference.aspect = cropRatioPreference.enabled ? editorState.cropAspect : null;
-  cropRatioPreference.revision = nextCropRatioRevision(cropRatioPreference.revision);
+/** @param {boolean=} force */ export function rememberCropRatio(force) {
+  if (!rememberedCropRatio.preference.enabled && !force) return;
+  rememberedCropRatio.preference.aspect = rememberedCropRatio.preference.enabled ? state.cropAspect : null;
+  rememberedCropRatio.preference.revision = nextCropRatioRevision(rememberedCropRatio.preference.revision);
   // A reloaded page can issue its GET before this PUT reaches the server.
   // Keep the pending value synchronously until its revision is acknowledged.
   var writeId = window.crypto && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID() : Date.now() + ':' + Math.random().toString(36).slice(2);
   VireoViewPreferences.write('vireo_pending_crop_ratio:' + writeId,
-    JSON.stringify(cropRatioPreference));
-  saveCropRatioPreference(cropRatioPreference);
+    JSON.stringify(rememberedCropRatio.preference));
+  saveCropRatioPreference(rememberedCropRatio.preference);
 }
 
-/** @param {boolean} enabled */ function setRememberCropRatio(enabled) {
-  cropRatioPreference.enabled = enabled;
+/** @param {boolean} enabled */ export function setRememberCropRatio(enabled) {
+  rememberedCropRatio.preference.enabled = enabled;
   rememberCropRatio(true);
 }

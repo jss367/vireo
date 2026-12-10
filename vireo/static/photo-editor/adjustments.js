@@ -1,13 +1,18 @@
 // Tone, color, manual lens corrections, defringing, and detail controls.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-/** @param {EditorNumericKey} key @param {string|number} value */ function setAdjustment(key, value) {
-  if (editorState.loading || editorState.showBefore) return;
-  var vals = adjustmentValues(editorState.recipe);
+import { syncPointControls } from './color.js';
+import { markChanged } from './crop.js';
+import { adjustmentValues, advancedColorValues, syncControls, TONE_CURVE_DEFAULTS } from './recipe.js';
+import { cloneRecipe, state } from './state.js';
+
+/** @param {EditorNumericKey} key @param {string|number} value */ export function setAdjustment(key, value) {
+  if (state.loading || state.showBefore) return;
+  var vals = adjustmentValues(state.recipe);
   vals[key] = Number(value) || 0;
   if (key === 'exposure' || key === 'sharpen_radius') /** @type {HTMLElement} */ (document.getElementById(key + 'Value')).textContent = vals[key].toFixed(1);
   else /** @type {HTMLElement} */ (document.getElementById(key + 'Value')).textContent = String(Math.round(vals[key]));
-  var adj = cloneRecipe(editorState.recipe.adjustments || {});
+  var adj = cloneRecipe(state.recipe.adjustments || {});
   /** @type {EditorNumericKey[]} */ (['exposure', 'highlights', 'shadows', 'whites', 'blacks', 'contrast', 'vibrance', 'saturation', 'texture', 'clarity', 'dehaze', 'sharpen', 'noise_reduction', 'distortion', 'vignetting', 'defringe_purple', 'defringe_green']).forEach(function(name) {
     if (Math.abs(vals[name]) > 0.000001) adj[name] = vals[name];
     else delete adj[name];
@@ -19,16 +24,16 @@
   if (Math.abs(vals.tint) > 0.000001) wb.tint = vals.tint;
   if (Object.keys(wb).length) adj.white_balance = wb;
   else delete adj.white_balance;
-  if (Object.keys(adj).length) editorState.recipe.adjustments = adj;
-  else delete editorState.recipe.adjustments;
+  if (Object.keys(adj).length) state.recipe.adjustments = adj;
+  else delete state.recipe.adjustments;
   markChanged(true);
 }
 
-function resetAdjustments() {
+export function resetAdjustments() {
   // Detail, lens corrections, tone curve, color mixer, and color grading live in their
   // own panel band with a dedicated reset button; only clear the basic
   // tone, presence, and white-balance keys owned by this panel.
-  var adj = cloneRecipe(editorState.recipe.adjustments || {});
+  var adj = cloneRecipe(state.recipe.adjustments || {});
   /** @type {EditorAdjustments} */ var kept = {};
   [
     'sharpen', 'sharpen_radius', 'noise_reduction', 'denoise_mode',
@@ -37,25 +42,25 @@ function resetAdjustments() {
   ].forEach(function(key) {
     copyEditorAdjustment(kept, adj, /** @type {keyof EditorAdjustments} */ (key));
   });
-  if (Object.keys(kept).length) editorState.recipe.adjustments = kept;
-  else delete editorState.recipe.adjustments;
+  if (Object.keys(kept).length) state.recipe.adjustments = kept;
+  else delete state.recipe.adjustments;
   syncControls();
   markChanged(true);
 }
 
 // --- Advanced colour and tone ---------------------------------------------
 
-/** @template {'tone_curve'|'point_curves'|'point_color'|'hsl'|'color_grading'} K @param {K} name @param {EditorAdjustments[K]|null} value */ function _setAdjustmentSection(name, value) {
-  var adj = cloneRecipe(editorState.recipe.adjustments || {});
+/** @template {'tone_curve'|'point_curves'|'point_color'|'hsl'|'color_grading'} K @param {K} name @param {EditorAdjustments[K]|null} value */ export function _setAdjustmentSection(name, value) {
+  var adj = cloneRecipe(state.recipe.adjustments || {});
   if (value && typeof value === 'object' && Object.keys(value).length) adj[name] = value;
   else delete adj[name];
-  if (Object.keys(adj).length) editorState.recipe.adjustments = adj;
-  else delete editorState.recipe.adjustments;
+  if (Object.keys(adj).length) state.recipe.adjustments = adj;
+  else delete state.recipe.adjustments;
 }
 
-function syncAdvancedColorControls() {
+export function syncAdvancedColorControls() {
   syncPointControls();
-  var values = advancedColorValues(editorState.recipe);
+  var values = advancedColorValues(state.recipe);
   Object.keys(TONE_CURVE_DEFAULTS).forEach(function(key) {
     var input = /** @type {HTMLInputElement} */ (document.getElementById('curve_' + key + 'Range'));
     var label = /** @type {HTMLElement} */ (document.getElementById('curve_' + key + 'Value'));
@@ -94,8 +99,8 @@ function syncAdvancedColorControls() {
   if (balanceLabel) balanceLabel.textContent = String(Math.round(balance));
 }
 
-/** @param {string} key @param {string} raw */ function setToneCurvePoint(key, raw) {
-  var values = advancedColorValues(editorState.recipe).tone_curve;
+/** @param {string} key @param {string} raw */ export function setToneCurvePoint(key, raw) {
+  var values = advancedColorValues(state.recipe).tone_curve;
   values[key] = Number(raw);
   /** @type {HTMLElement} */ (document.getElementById('curve_' + key + 'Value')).textContent = String(Math.round(values[key]));
   /** @type {Record<string,number>} */ var section = {};
@@ -107,17 +112,17 @@ function syncAdvancedColorControls() {
   markChanged(true);
 }
 
-function resetToneCurve() {
+export function resetToneCurve() {
   _setAdjustmentSection('point_curves', null);
   _setAdjustmentSection('tone_curve', null);
   syncAdvancedColorControls();
   markChanged(true);
 }
 
-/** @param {string} key @param {string} raw */ function setHslControl(key, raw) {
+/** @param {string} key @param {string} raw */ export function setHslControl(key, raw) {
   var select = /** @type {HTMLSelectElement} */ (document.getElementById('hslColorSelect'));
   var color = select ? select.value : 'red';
-  var values = advancedColorValues(editorState.recipe).hsl;
+  var values = advancedColorValues(state.recipe).hsl;
   var section = cloneRecipe(values[color] || {});
   var value = Number(raw) || 0;
   if (Math.abs(value) > 0.000001) section[key] = value;
@@ -130,26 +135,26 @@ function resetToneCurve() {
   markChanged(true);
 }
 
-function resetHslColor() {
+export function resetHslColor() {
   var select = /** @type {HTMLSelectElement} */ (document.getElementById('hslColorSelect'));
   var color = select ? select.value : 'red';
-  var values = advancedColorValues(editorState.recipe).hsl;
+  var values = advancedColorValues(state.recipe).hsl;
   delete values[color];
   _setAdjustmentSection('hsl', values);
   syncAdvancedColorControls();
   markChanged(true);
 }
 
-function resetHslMixer() {
+export function resetHslMixer() {
   _setAdjustmentSection('hsl', null);
   syncAdvancedColorControls();
   markChanged(true);
 }
 
-/** @param {string} key @param {string} raw */ function setColorGradeControl(key, raw) {
+/** @param {string} key @param {string} raw */ export function setColorGradeControl(key, raw) {
   var select = /** @type {HTMLSelectElement & {value:EditorGradeZone}} */ (document.getElementById('colorGradeZoneSelect'));
   var zone = select ? select.value : 'shadows';
-  var values = advancedColorValues(editorState.recipe).color_grading;
+  var values = advancedColorValues(state.recipe).color_grading;
   var section = cloneRecipe(values[zone] || {});
   section[key] = Number(raw) || 0;
   values[zone] = section;
@@ -161,8 +166,8 @@ function resetHslMixer() {
   markChanged(true);
 }
 
-/** @param {string} raw */ function setColorGradeBalance(raw) {
-  var values = advancedColorValues(editorState.recipe).color_grading;
+/** @param {string} raw */ export function setColorGradeBalance(raw) {
+  var values = advancedColorValues(state.recipe).color_grading;
   var value = Number(raw) || 0;
   if (Math.abs(value) > 0.000001) values.balance = value;
   else delete values.balance;
@@ -171,31 +176,31 @@ function resetHslMixer() {
   markChanged(true);
 }
 
-function resetColorGradeZone() {
+export function resetColorGradeZone() {
   var select = /** @type {HTMLSelectElement & {value:EditorGradeZone}} */ (document.getElementById('colorGradeZoneSelect'));
   var zone = select ? select.value : 'shadows';
-  var values = advancedColorValues(editorState.recipe).color_grading;
+  var values = advancedColorValues(state.recipe).color_grading;
   delete values[zone];
   _setAdjustmentSection('color_grading', values);
   syncAdvancedColorControls();
   markChanged(true);
 }
 
-function resetColorGrading() {
+export function resetColorGrading() {
   _setAdjustmentSection('color_grading', null);
   syncAdvancedColorControls();
   markChanged(true);
 }
 
-function syncDenoiseControls() {
-  var mode = (editorState.recipe.adjustments || {}).denoise_mode || 'standard';
+export function syncDenoiseControls() {
+  var mode = (state.recipe.adjustments || {}).denoise_mode || 'standard';
   /** @type {HTMLSelectElement} */ (document.getElementById('denoiseModeSelect')).value = mode;
   var status = /** @type {HTMLElement} */ (document.getElementById('denoiseProfileStatus'));
   if (mode !== 'camera') {
     status.textContent = '';
     return;
   }
-  var profile = (editorState.photo || {}).denoise_profile || {};
+  var profile = (state.photo || {}).denoise_profile || {};
   var camera = profile.camera_model || profile.camera_make || 'Unknown camera';
   var iso = profile.iso ? ' · ISO ' + profile.iso : '';
   var message = profile.source === 'camera'
@@ -206,25 +211,25 @@ function syncDenoiseControls() {
   status.textContent = camera + iso + '. ' + message + '. Adjust Denoise below; inspect at 100% zoom. Larger previews and exports can take longer.';
 }
 
-/** @param {string} mode */ function setDenoiseMode(mode) {
-  if (editorState.loading || editorState.showBefore) return;
-  var adj = cloneRecipe(editorState.recipe.adjustments || {});
+/** @param {string} mode */ export function setDenoiseMode(mode) {
+  if (state.loading || state.showBefore) return;
+  var adj = cloneRecipe(state.recipe.adjustments || {});
   if (mode === 'camera') adj.denoise_mode = 'camera';
   else delete adj.denoise_mode;
-  if (Object.keys(adj).length) editorState.recipe.adjustments = adj;
-  else delete editorState.recipe.adjustments;
+  if (Object.keys(adj).length) state.recipe.adjustments = adj;
+  else delete state.recipe.adjustments;
   syncDenoiseControls();
   markChanged(true);
 }
 
-function resetDetail() {
-  var adj = cloneRecipe(editorState.recipe.adjustments || {});
+export function resetDetail() {
+  var adj = cloneRecipe(state.recipe.adjustments || {});
   delete adj.sharpen;
   delete adj.sharpen_radius;
   delete adj.noise_reduction;
   delete adj.denoise_mode;
-  if (Object.keys(adj).length) editorState.recipe.adjustments = adj;
-  else delete editorState.recipe.adjustments;
+  if (Object.keys(adj).length) state.recipe.adjustments = adj;
+  else delete state.recipe.adjustments;
   syncControls();
   markChanged(true);
 }
@@ -235,16 +240,16 @@ function copyEditorAdjustment(target, source, key) {
   if (value) target[key] = value;
 }
 
-function resetOptics() {
-  if (editorState.loading || editorState.showBefore) return;
-  var adj = cloneRecipe(editorState.recipe.adjustments || {});
+export function resetOptics() {
+  if (state.loading || state.showBefore) return;
+  var adj = cloneRecipe(state.recipe.adjustments || {});
   delete adj.lens_profile;
   delete adj.distortion;
   delete adj.vignetting;
   delete adj.defringe_purple;
   delete adj.defringe_green;
-  if (Object.keys(adj).length) editorState.recipe.adjustments = adj;
-  else delete editorState.recipe.adjustments;
+  if (Object.keys(adj).length) state.recipe.adjustments = adj;
+  else delete state.recipe.adjustments;
   syncControls();
   markChanged(true);
 }
