@@ -161,6 +161,7 @@ dependencies; pure helpers are imported by the modules that use them.
 | `web.media_masks` | Mask files, variant listing and immutable mask readers |
 | `web.media_crops` | Detection and focus crops, geometry checks and evidence revalidation |
 | `web.media_previews` | Display previews, `/full`, paired preview cache and preview flights |
+| `web.media_contact_sheet` | `/api/photos/contact-sheet`: gathers each photo's preview and subject crop and reports per-cell status; `services.contact_sheet` draws the sheet |
 | `web.media_editing` | Editor image/mask previews, cancellation, auto tone and rendering worker entry point |
 | `web.media_originals` | Full-resolution originals, RAW/JPEG choice, prepared renders and extraction |
 | `web.media_common` | Shared source selection, publication guards and response helpers; no route-owner imports |

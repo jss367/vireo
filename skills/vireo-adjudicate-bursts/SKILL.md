@@ -49,7 +49,10 @@ detector found the right animal. You look at those and decide.
    appear only now. Leave a burst of more than 500 frames undecided and report
    it: the tool cannot rank all of it.
 6. **Compare the frames at 1:1.** Call `focus_crop(photo_id=...)` on every
-   frame that is not labeled `REJECT`. Read `notes` before the image.
+   frame that is not labeled `REJECT`. Read `notes` before the image. To see
+   how pose and framing differ across a long burst first, call
+   `contact_sheet(photo_ids=[...])` with up to 12 frames; its cells are
+   downsized, so it never replaces the 1:1 crops.
    - When the crop misses the head, call
      `view_photo(photo_id=..., view="source")`, estimate the eye's position as
      fractions of that frame's width and height, and call

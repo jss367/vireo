@@ -271,24 +271,45 @@ class _PreviewServer:
         response.headers["X-Vireo-Subject-Frame"] = issue_frame_token(db, photo_id, identity)
         return response
 
-    def _serve_source_frame(self, photo_id: int, size: int) -> ResponseReturnValue:
-        """Serve the cached upright, unedited frame used for manual placement."""
+    def source_frame_jpeg(self, photo_id: int, size: int) -> bytes | None:
+        """The cached upright, unedited frame as JPEG bytes; ``None`` when unavailable."""
         import config as cfg
         from services.source_frame_preview import SourceFrameUnavailable, source_frame_bytes
 
         db = self._get_db()
         effective = db.get_effective_config(cfg.load())
         try:
-            data = source_frame_bytes(
+            return source_frame_bytes(
                 db, photo_id, size, media_root(self._config["THUMB_CACHE_DIR"]),
                 config_value(effective, "preview_quality"),
                 lambda photo, folder: _focus_source_image(self._config, photo, folder, "auto"),
             )
         except SourceFrameUnavailable:
-            return "Full frame unavailable; refresh and try again", 404
+            return None
         except ArtifactProducerFailed as error:
             if not isinstance(error.__cause__, SourceFrameUnavailable):
                 raise
+            return None
+
+    def preview_jpeg(self, photo_id: int, size: int) -> tuple[bytes | None, str]:
+        """The display preview as ``(JPEG bytes, "")``, or ``(None, why not)``.
+
+        Runs the same cache and render path as ``/photos/<id>/preview``, for a
+        route that draws the preview into another image instead of serving it.
+        """
+        response = make_response(self._serve_preview(photo_id, size))
+        try:
+            if response.status_code != 200:
+                return None, response.get_data(as_text=True).strip()[:200]
+            response.direct_passthrough = False
+            return response.get_data(), ""
+        finally:
+            response.close()
+
+    def _serve_source_frame(self, photo_id: int, size: int) -> ResponseReturnValue:
+        """Serve the cached upright, unedited frame used for manual placement."""
+        data = self.source_frame_jpeg(photo_id, size)
+        if data is None:
             return "Full frame unavailable; refresh and try again", 404
         response = Response(data, mimetype="image/jpeg")
         response.cache_control.private = True

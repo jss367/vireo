@@ -51,10 +51,14 @@ by eye still works. Say that animal boxes and burst rankings may be missing.
 
 ## 2. Choose one photo per view
 
-Sort the candidates by what they show before comparing sharpness. Use
-`view_photo(photo_id=..., view="thumbnail")` for that, and
-`view_photo(photo_id=..., view="subject")` when the animal is small. Neither is
-enough to judge focus. For a long session start from
+Sort the candidates by what they show before comparing sharpness. Call
+`contact_sheet(photo_ids=[...])` with up to 12 candidates at a time: one image
+shows each animal cropped, with the whole frame inset, numbered in the order
+you gave. Read its `cells` first, because a cell whose `status` is
+`unavailable` holds words instead of a photo. For one photo use
+`view_photo(photo_id=..., view="thumbnail")`, or
+`view_photo(photo_id=..., view="subject")` when the animal is small. None of
+these is enough to judge focus. For a long session start from
 `list_bursts(folder_id=...)`: the frames of a burst usually share a pose, so
 each burst contributes one or two candidates.
 

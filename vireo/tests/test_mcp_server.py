@@ -102,6 +102,7 @@ def test_tools_are_the_documented_set(mcp):
         "vireo_status", "list_workspaces", "activate_workspace", "list_folders",
         "list_collections", "search_keywords", "search_photos",
         "find_photos_by_text", "get_photo", "view_photo", "burst", "list_bursts", "focus_crop",
+        "contact_sheet",
         "set_flag", "set_rating", "add_keyword", "remove_keyword",
         "get_species_evidence", "preview_species_assignment", "apply_species_assignment",
         "list_assignment_conflicts", "review_species_assignment", "reject_region", "restore_region",
@@ -948,10 +949,57 @@ def test_view_photo_source_shows_the_unedited_frame(mcp, app_and_db):
         f"/photos/{pid}/preview", {"size": mcp_server.PREVIEW_SIZE, "view": "source"})
 
 
+def _sheet(server, **kwargs):
+    facts, image = call_blocks(server, "contact_sheet", **kwargs)
+    assert image.type == "image" and image.mime_type == "image/jpeg"
+    with PILImage.open(io.BytesIO(base64.b64decode(image.data))) as decoded:
+        return json.loads(facts.text), decoded.size
+
+
+def test_contact_sheet_returns_the_facts_then_one_image(mcp, tmp_path):
+    server, db, transport = mcp
+    pid, _ = _editable_photo(db, tmp_path)
+    _save_boxes(db, pid, (.4, .4, .2, .2))
+    offline = next(p["id"] for p in db.photos.list_page() if p["filename"] == "bird2.jpg")
+    facts, size = _sheet(server, photo_ids=[pid, offline, pid])
+
+    assert list(size) == facts["size"] and facts["view"] == "subject" and facts["unavailable"] == 1
+    shown, missing = facts["cells"]
+    assert (shown["position"], shown["photo_id"], shown["status"]) == (1, pid, "ok")
+    assert (shown["shown"], shown["pixels"]) == ("subject", "preview")
+    assert (missing["position"], missing["photo_id"], missing["status"]) == (2, offline, "unavailable")
+    assert any(note.startswith(f"Cell 2 (photo {offline}) has no image") for note in facts["notes"])
+    assert "focus_crop" in facts["notes"][-1]
+    _, path, params, _ = transport.calls[-1]
+    assert path == "/api/v1/photos/contact-sheet"
+    assert params == {"photo_ids": f"{pid},{offline}", "view": "subject", "columns": None, "labels": None}
+
+    facts, _ = _sheet(server, photo_ids=[pid], view="frame", columns=1, labels=False)
+    assert facts["cells"][0]["shown"] == "frame"
+    assert transport.calls[-1][2]["labels"] == "0" and transport.calls[-1][2]["columns"] == 1
+
+
+def test_contact_sheet_refuses_what_it_cannot_draw(mcp):
+    server, db, transport = mcp
+    from services.contact_sheet import MAX_SHEET_PHOTOS
+
+    assert mcp_server.MAX_SHEET_PHOTOS == MAX_SHEET_PHOTOS
+    pid = db.photos.list_page()[0]["id"]
+    before = len(transport.calls)
+    assert "at least one" in call_error(server, "contact_sheet", photo_ids=[])
+    assert "at most 12" in call_error(server, "contact_sheet", photo_ids=list(range(1, 14)))
+    assert "view must be" in call_error(server, "contact_sheet", photo_ids=[pid], view="mask")
+    assert len(transport.calls) == before
+    assert "Vireo answered 403" in call_error(server, "contact_sheet", photo_ids=[pid, 999_999])
+    assert "Vireo answered 400" in call_error(server, "contact_sheet", photo_ids=[pid], columns=9)
+    with pytest.raises(mcp_server.VireoError, match="older than this connector"):
+        mcp_server.contact_sheet_facts({})
+
+
 def test_burst_tools_are_read_only(mcp):
     server, _, _ = mcp
     tools = {tool.name: tool for tool in anyio.run(server.list_tools)}
-    for name in ("list_bursts", "burst", "focus_crop"):
+    for name in ("list_bursts", "burst", "focus_crop", "contact_sheet"):
         assert tools[name].model_dump(by_alias=True)["annotations"]["readOnlyHint"] is True
 
 

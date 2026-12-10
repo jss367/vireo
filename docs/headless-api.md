@@ -38,7 +38,8 @@ Tools: `vireo_status`, `list_workspaces`, `activate_workspace`,
 `list_folders`, `list_collections`, `search_keywords`, `search_photos`,
 `find_photos_by_text`, `get_photo`, `view_photo` (the preview, the
 thumbnail, the unedited source frame or the detected subject as an image),
-`list_bursts`, `burst`, `focus_crop`, `set_flag`,
+`list_bursts`, `burst`, `focus_crop`, `contact_sheet` (up to 12 photos in one
+labeled image; see [contact sheets](#contact-sheets)), `set_flag`,
 `set_rating`, `add_keyword` and `remove_keyword`. Identification tools are
 `get_species_evidence`, `preview_species_assignment` and
 `apply_species_assignment`; see [species review evidence](species-review-evidence.md).
@@ -207,6 +208,7 @@ Current stable set:
 | POST | `/api/v1/photos/burst-evidence` | The same pack for an explicit `{"photo_ids": [...]}` selection (2–500 ids). |
 | POST | `/api/v1/photos/species-evidence` | Read-only identification evidence for 1–100 exact unique `photo_ids`: subjects, model candidates, score meanings, uncertainty, list provenance and bound crop URLs. No automatic continuity or assignment claim. |
 | GET  | `/api/v1/photos/<id>/focus-crop` | Unresampled JPEG inspection window. Unmasked crops default to head inspection for the active subject or a pinned subject generation. `size` (128–1024, default 512); `basis` (`auto`, `head`, `eye`, `subject`, `frame`); `basis=head` inspects current head landmarks or the measured eye for `detection_id` (defaults to the active subject) on the matching original rendition, falling back to the subject center when unavailable. Add `anchor=eye` to prefer a measured eye before head landmarks. An eye-centered response includes the stored `X-Vireo-Focus-Eye-Detail` when available. New subject analyses also supply `X-Vireo-Focus-Eye-Box` as normalized x, y, width and height in the upright source frame. Pass `analysis_key` to pin the generation. `X-Vireo-Focus-Source-Edges` lists the source boundaries reached by the window. `center=x,y` uses normalized coordinates in the unedited upright source raster, before any crop/rotation recipe; `source` (`auto` default, `working`, `original`): working requires a usable working copy and returns 404 without decoding an original when absent; auto prefers the aligned original for RAW photos, selected subjects, and masks. For other crops it prefers the working copy unless it is downsized; `mask=1` shades pixels outside the SAM mask at the default or manual center. An unavailable, stale, or geometry-incompatible mask returns a JSON error (404). An empty valid mask shades the entire window. Headers: `X-Vireo-Focus-Basis` (`head`, `eye`, `subject`, `frame`, `point`), `X-Vireo-Focus-Center`, `X-Vireo-Focus-Window`, `X-Vireo-Focus-Source` (`working_copy`, `original`), `X-Vireo-Focus-Raster-Size`, `X-Vireo-Focus-Original-Scale` (decoded pixels per original pixel, `unknown` without catalog dimensions), `X-Vireo-Focus-Mask`. |
+| GET  | `/api/v1/photos/contact-sheet` | One JPEG holding up to 12 photos, each in a numbered, labeled cell, with per-cell status in the `X-Vireo-Contact-Sheet` header. `photo_ids` (comma-separated), `view` (`subject` or `frame`), `columns`, `labels`. See [contact sheets](#contact-sheets). |
 | GET  | `/api/v1/species-best` | The best photos of each species within a scope, each with the decision behind its first photo. See [the best photo of each species](#the-best-photo-of-each-species). |
 | POST | `/api/v1/species-best/choose` | Record that one photo is the best of a species among others: `{"species": str, "photo_id": int, "over"?: [int], "folder_id"?, "collection_id"?, "rules"?, "source"?: str, "reason"?: str}`. |
 | GET  | `/api/v1/folders/<id>/bursts` | Every burst in one folder with coverage, the scorer's pick and ambiguity; folder-level coverage too. `margin` (relative sharpness gap for a close call, default 0.10). Folders over 5000 photos answer 400. |
@@ -279,6 +281,55 @@ uses this path. `POST /api/photos/<id>/subjects/analyze` measures retained
 boxes for crop and exposure suggestions. With a `detection_id`, it also
 computes or reuses comparison evidence for that detection. The job returns
 the detection and verified generation in `result.photos` on success.
+
+### Contact sheets
+
+`GET /api/v1/photos/contact-sheet?photo_ids=12,15,19` returns one JPEG, at most
+2000 pixels wide, with a cell for each photo in the order given, so a reviewer
+comparing many candidates reads one image instead of one per photo. It saves
+nothing. The MCP tool is `contact_sheet(photo_ids, view="subject", columns=None,
+labels=True)`, which returns the facts below and then the image.
+
+| Parameter | Meaning |
+| --- | --- |
+| `photo_ids` | 1 to 12 comma-separated photo ids, each visible in the active workspace. A repeated id is one cell. |
+| `view` | `subject` (default): the primary animal, padded by 0.35 of its box at 3:2, with the whole frame inset in the cell's corner and the crop outlined on it. `frame`: the whole preview. |
+| `columns` | 1 to 6. The default is up to 3 across, and 4 for 7, 8 or 10 to 12 photos. |
+| `labels` | `0` leaves out the two lines under each cell (position, id and filename; then flag, rating and any note). The position number on each cell is always drawn. |
+
+A malformed list, more than 12 ids, or a bad `view`, `columns` or `labels`
+answers 400, and an id that is missing or outside the active workspace answers
+403; neither draws a sheet.
+
+Every requested photo gets a cell. A photo whose image cannot be made (the
+original is offline and no preview is cached, or the preview cannot be decoded)
+gets a cell that says so in words. The `X-Vireo-Contact-Sheet` response header
+is JSON describing the sheet, so a caller knows which cells are photos:
+
+```json
+{"view": "subject", "columns": 3, "rows": 1, "size": [2000, 517], "unavailable": 1,
+ "cells": [
+  {"position": 1, "photo_id": 12, "filename": "A.CR3", "status": "ok",
+   "shown": "subject", "pixels": "preview", "detection_id": 88, "note": null},
+  {"position": 2, "photo_id": 15, "filename": "B.CR3", "status": "ok",
+   "shown": "frame", "pixels": "preview", "detection_id": null,
+   "note": "no animal detected, whole frame"},
+  {"position": 3, "photo_id": 19, "filename": "C.CR3", "status": "unavailable",
+   "shown": null, "pixels": null, "detection_id": null,
+   "note": "Could not load image; the original may be offline and no preview is cached"}]}
+```
+
+`status` is `ok` or `unavailable`. `shown` is `subject` or `frame`: a `subject`
+request shows the whole frame, with a `note`, when no animal was detected or
+its box is unusable. `pixels` is `preview` (the 1920-pixel display preview,
+with the photo's saved edit) or `unedited_frame`: when a saved edit crops,
+rotates, flips or straightens the photo, the animal's box no longer matches
+the preview, so the crop is cut from the upright unedited frame and shows no
+edits. If that frame is unavailable, the cell shows the edited preview whole
+and says so. `detection_id` is the animal a subject cell shows.
+
+Cells are downsized, so a sheet is for comparing pose, framing and light.
+Judge focus with `/api/v1/photos/<id>/focus-crop`.
 
 ### Edits and export previews for scripts
 

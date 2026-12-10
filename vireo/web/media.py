@@ -2,7 +2,7 @@
 
 URLs and media.<view> endpoint names remain stable. The original and preview
 views are also called directly by the prepare-full-resolution job. Thumbnail
-repair, masks, crops, previews, editor rendering and originals live in their
+repair, masks, crops, previews, contact sheets, editor rendering and originals live in their
 respective media_* modules; tests patch collaborators in the module using them.
 """
 
@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from flask import Blueprint
+from web.media_contact_sheet import ContactSheetRoutes
 from web.media_crops import CropRoutes
 from web.media_editing import EditingRoutes
 from web.media_editing import render_edit_preview_job as render_edit_preview_job
@@ -49,6 +50,7 @@ def create_media_blueprint(
     )
     editing = EditingRoutes(get_db, db_path, config, json_error, render_edit_preview, cancel_edit_preview)
     originals = OriginalRoutes(get_db, config)
+    sheets = ContactSheetRoutes(get_db, json_error, previews)
     for rule, view in (
         ('/thumbnails/<filename>', thumbnails.serve_thumbnail),
         ('/thumbnails/duplicate/<filename>', thumbnails.serve_duplicate_thumbnail),
@@ -63,6 +65,7 @@ def create_media_blueprint(
         ('/photos/<int:photo_id>/edit-preview', editing.serve_photo_edit_preview),
         ('/api/photos/<int:photo_id>/auto-tone', editing.api_auto_tone),
         ('/photos/<int:photo_id>/original', originals.serve_original_photo),
+        ('/api/photos/contact-sheet', sheets.serve_contact_sheet),
     ):
         blueprint.add_url_rule(rule, endpoint=view.__name__, view_func=view)
     blueprint.add_url_rule(
