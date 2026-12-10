@@ -16,6 +16,7 @@ from operator import itemgetter
 
 from db import text_search_match
 from photo_payload import attach_edit_recipes
+from scoring import eye_measurement_reliable, subject_focus_claimable
 from species_memberships import (
     HighlightMembership,
     candidate_subjects,
@@ -166,7 +167,9 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
         if _species_is_subject(p) and not p.get("scored_region_is_background")
     ]
     subject_values = _Ranks(p.get("subject_tenengrad") for p in ranked)
-    eye_values = _Ranks(p.get("eye_tenengrad") for p in ranked)
+    # Only eyes measured on a subject large enough for the eye window
+    # (``focus_evidence``) are ranked as eyes; the others rank on the subject.
+    eye_values = _Ranks(p.get("eye_tenengrad") for p in ranked if p.get("eye_reliable"))
     bg_values = _Ranks(p.get("bg_tenengrad") for p in ranked)
     bg_sep_values = [p.get("bg_separation") for p in ranked if p.get("bg_separation") is not None]
     noise_values = _Ranks(p.get("noise_estimate") for p in ranked)
@@ -265,12 +268,13 @@ def _detail_share(p, detail_reference):
 def _highlight_focus(p, eye_values, subject_values, detail_reference=None):
     """``(focus score, reason label)`` for one photo in a bucket.
 
-    The score is the photo's rank among the bucket's eye windows, or its
-    subject gradients where no eye was located. A photo low on subject
-    detail (``_detail_share``) scores no higher than its share of the
-    reference, under the ``LOW_DETAIL_REASON`` label.
+    The score is the photo's rank among the bucket's reliable eye windows
+    (``focus_evidence``), or its subject gradients where no eye was reliably
+    measured. A photo low on subject detail (``_detail_share``) scores no
+    higher than its share of the reference, under the ``LOW_DETAIL_REASON``
+    label.
     """
-    if p.get("eye_tenengrad") is not None and eye_values:
+    if p.get("eye_reliable") and p.get("eye_tenengrad") is not None and eye_values:
         focus = eye_values.rank01(p.get("eye_tenengrad"))
         focus_label = "eye focus"
     else:
@@ -292,6 +296,21 @@ def _highlight_focus(p, eye_values, subject_values, detail_reference=None):
     return focus, focus_label
 
 
+def focus_evidence(row):
+    """What a candidate row's focus measurements can support, for its entry.
+
+    ``eye_reliable``: the stored eye sharpness was measured on a located eye
+    of a subject large enough for the eye window, so the photo may be ranked
+    on it and called "strong eye focus". ``focus_claimable``: the subject is
+    not known to be too small for "strong focus" to mean anything. Both
+    come from ``scoring``, which states the sizes.
+    """
+    return {
+        "eye_reliable": eye_measurement_reliable(row),
+        "focus_claimable": subject_focus_claimable(row),
+    }
+
+
 def _highlight_reasons(p, rating, focus, focus_label, rich_available,
                        exposure, crop, area):
     """The compact reason labels shown for one scored photo."""
@@ -309,7 +328,10 @@ def _highlight_reasons(p, rating, focus, focus_label, rich_available,
     if focus_label == LOW_DETAIL_REASON:
         reasons.append(LOW_DETAIL_REASON)
     elif focus >= 0.72:
-        reasons.append(f"strong {focus_label}")
+        # A subject too small to judge gets no focus claim; an entry built
+        # without ``focus_evidence`` has no known size and keeps the label.
+        if p.get("focus_claimable", True):
+            reasons.append(f"strong {focus_label}")
     elif focus < 0.35 and rich_available:
         reasons.append("soft subject")
     if exposure >= 0.70:
@@ -811,6 +833,7 @@ def _highlight_candidate_photo(
         "subject_y_median": r.get("subject_y_median"),
         "noise_estimate": r.get("noise_estimate"),
         "eye_tenengrad": r.get("eye_tenengrad"),
+        **focus_evidence(r),
         "subject_detail": r.get("subject_detail"),
         "species": accepted,
         "canonical_species": species if accepted is not None else None,
@@ -1350,6 +1373,7 @@ def _life_list_buckets(rows, identities, class_by_taxon):
             "subject_y_median": r.get("subject_y_median"),
             "noise_estimate": r.get("noise_estimate"),
             "eye_tenengrad": r.get("eye_tenengrad"),
+            **focus_evidence(r),
             "subject_detail": r.get("subject_detail"),
         })
     return buckets

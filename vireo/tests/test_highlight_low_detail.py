@@ -32,6 +32,9 @@ def _bucket(*, with_detail=True):
         data = json.load(handle)
     photos = [dict(zip(data["columns"], row, strict=True)) for row in data["rows"]]
     for photo in photos:
+        # Exercise the detail limit on otherwise eligible eye measurements.
+        # Production supplies this flag before calling _highlight_score_bucket.
+        photo["eye_reliable"] = photo["eye_tenengrad"] is not None
         photo["flag"] = "none"
         if not with_detail:
             del photo["subject_detail"]

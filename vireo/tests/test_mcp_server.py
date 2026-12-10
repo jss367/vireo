@@ -932,6 +932,18 @@ def test_focus_crop_notes_downsized_pixels(scale, source, expected):
         assert len(facts["notes"]) == 1 and expected in facts["notes"][0]
 
 
+def test_focus_crop_notes_say_what_a_photo_eye_crop_and_a_box_center_crop_show():
+    base = {"X-Vireo-Focus-Original-Scale": "1.0000", "X-Vireo-Focus-Subject-Clipped": "0"}
+    eye = mcp_server.focus_crop_facts(
+        {**base, "X-Vireo-Focus-Basis": "photo_eye", "X-Vireo-Focus-Eye-Status": "photo_level"})
+    body = mcp_server.focus_crop_facts(
+        {**base, "X-Vireo-Focus-Basis": "subject", "X-Vireo-Focus-Eye-Status": "unbound"})
+
+    assert eye["eye_status"] == "photo_level"
+    assert len(eye["notes"]) == 1 and "not tied to this subject analysis" in eye["notes"][0]
+    assert len(body["notes"]) == 1 and "usually the body" in body["notes"][0]
+
+
 def test_full_scale_matches_the_routes_downsized_line():
     import inspect
 

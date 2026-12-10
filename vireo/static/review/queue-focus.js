@@ -66,7 +66,7 @@ async function rqLoadCrop() {
     if (actual.length === 2 && actual.every(Number.isFinite)) rqMarkCenter(/** @type {[number,number]} */ (actual));
     var basis = h.get('X-Vireo-Focus-Basis');
     var label = basis === 'head' ? 'Centered on estimated head landmarks. Verify visibility in the full frame. ' :
-      basis === 'eye' ? 'Eye-centered on the selected animal. ' : basis === 'point' ? 'Manual center. ' :
+      basis === 'eye' ? 'Eye-centered on the selected animal. ' : basis === 'photo_eye' ? 'Centered on the eye located for this photo. Verify the head is in view. ' : basis === 'point' ? 'Manual center. ' :
         'No verified head location for this source. Showing the subject box center. ';
     if (basis === 'subject' && reviewQueue.source === 'working') label += 'Choose Original to check for head landmarks. ';
     var edges = h.get('X-Vireo-Focus-Source-Edges');

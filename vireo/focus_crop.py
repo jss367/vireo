@@ -223,6 +223,31 @@ def focus_evidence_headers(photo, boxes, *, bound=False):
     return headers
 
 
+def photo_eye_on_mask(photo, box, mask_bytes, image_api):
+    """The photo's stored eye when it lies on the crop subject's mask, else None.
+
+    The eye-keypoint stage stores one eye per photo, located on the subject
+    the active mask was prompted with, without recording which detection or
+    mask generation that was. The location is therefore no measurement of
+    the crop's subject, but when it still falls on that subject's current
+    mask it is a point on the animal the keypoint model called its eye, and
+    a better place to look for the head than the middle of the box. An
+    unreadable mask raises ``OSError``.
+    """
+    import io
+
+    try:
+        eye = (float(photo["eye_x"]), float(photo["eye_y"]))
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(v) and 0 <= v < 1 for v in eye) or not point_in_subject(eye, box):
+        return None
+    with image_api.open(io.BytesIO(mask_bytes)) as mask:
+        gray = mask.convert("L")
+        on_mask = gray.getpixel((int(eye[0] * gray.width), int(eye[1] * gray.height))) > 127
+    return eye if on_mask else None
+
+
 def head_focus_point(features, box, raster, size, *, prefer_eye=False):
     """Fit the measured head landmarks when possible, retaining the eye as anchor."""
     def location(pair):

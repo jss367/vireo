@@ -15,7 +15,7 @@ import logging
 import numpy as np
 from frame_identity import frame_matches
 from PIL import Image
-from scoring import DETAIL_SCALE_PX
+from scoring import DETAIL_SCALE_PX, EYE_WINDOW_FLOOR_PX
 
 log = logging.getLogger(__name__)
 
@@ -302,7 +302,7 @@ def eye_measurement_window(image_size, eye_xy, bbox, k):
     """Pixel bounds of the eye measurement on the analysis raster."""
     x, y = eye_xy
     x0, y0, x1, y1 = bbox
-    side = max(8, int(round(k * min(x1 - x0, y1 - y0))))
+    side = max(EYE_WINDOW_FLOOR_PX, int(round(k * min(x1 - x0, y1 - y0))))
     half = side // 2
     img_w, img_h = image_size
     wx0 = max(0, int(x - half))
@@ -315,7 +315,8 @@ def eye_measurement_window(image_size, eye_xy, bbox, k):
 def compute_eye_tenengrad(image, eye_xy, bbox, k=0.08):
     """Multi-scale Tenengrad in a small window around an eye keypoint.
 
-    Window side length = ``k * min(bbox_w, bbox_h)``, minimum 8 px, clamped
+    Window side length = ``k * min(bbox_w, bbox_h)``, minimum
+    ``scoring.EYE_WINDOW_FLOOR_PX``, clamped
     to the image bounds. Reuses _multiscale_tenengrad so the raw scale of
     this value is directly comparable to subject_tenengrad (same operator,
     different region).
