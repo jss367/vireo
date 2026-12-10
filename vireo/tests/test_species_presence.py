@@ -122,6 +122,87 @@ def test_a_much_smaller_second_bird_is_only_in_frame():
     assert presence["Black-bellied plover"].frame_share == pytest.approx(0.01)
 
 
+KINGBIRD = _subject(
+    "Tropical Kingbird", (0.483, 0.431, 0.191, 0.125), rank=1,
+    detector_confidence=0.854,
+)
+# Perched at the top of the frame, which cuts it off: the box starts at y=0
+# and is 80% of the kingbird's area.
+CUT_OFF_COWBIRD = _subject(
+    "Shiny Cowbird", (0.747, 0.0, 0.136, 0.140), rank=2,
+    detector_confidence=0.880,
+)
+
+
+def test_a_similar_sized_bird_the_frame_cuts_off_is_only_in_frame():
+    """A kingbird whole in the middle of the frame and a cowbird running off
+    its top border, both tagged: the photo is a kingbird photo, and the
+    cowbird stays listed as in frame."""
+    presence = _presence(
+        ["Tropical Kingbird", "Shiny Cowbird"], [KINGBIRD, CUT_OFF_COWBIRD],
+    )
+    assert _kinds(presence) == {
+        "Tropical Kingbird": SUBJECT, "Shiny Cowbird": IN_FRAME,
+    }
+    assert presence["Shiny Cowbird"].frame_share == pytest.approx(0.136 * 0.140)
+
+
+@pytest.mark.parametrize("box", [
+    (0.0, 0.4, 0.136, 0.140),      # left border
+    (0.864, 0.4, 0.136, 0.140),    # right border
+    (0.6, 0.86, 0.136, 0.140),     # bottom border
+    (0.6, 0.003, 0.136, 0.140),    # within the detector's rounding of the top
+])
+def test_any_border_cuts_a_second_bird_off(box):
+    cowbird = {**CUT_OFF_COWBIRD, **dict(zip(
+        ("box_x", "box_y", "box_w", "box_h"), box, strict=True,
+    ))}
+    presence = _presence(
+        ["Tropical Kingbird", "Shiny Cowbird"], [KINGBIRD, cowbird],
+    )
+    assert _kinds(presence)["Shiny Cowbird"] == IN_FRAME
+
+
+def test_the_same_bird_clear_of_the_border_is_a_subject():
+    cowbird = {**CUT_OFF_COWBIRD, "box_y": 0.05}
+    presence = _presence(
+        ["Tropical Kingbird", "Shiny Cowbird"], [KINGBIRD, cowbird],
+    )
+    assert _kinds(presence) == {
+        "Tropical Kingbird": SUBJECT, "Shiny Cowbird": SUBJECT,
+    }
+
+
+def test_a_cut_off_main_bird_stays_the_subject():
+    """The border demotes a second bird, never the photo's main one."""
+    presence = _presence(
+        ["Tropical Kingbird", "Shiny Cowbird"],
+        [{**CUT_OFF_COWBIRD, "subject_rank": 1}, {**KINGBIRD, "subject_rank": 2}],
+    )
+    assert _kinds(presence) == {
+        "Tropical Kingbird": SUBJECT, "Shiny Cowbird": SUBJECT,
+    }
+
+
+def test_a_frame_filling_pair_that_both_touch_the_border_are_both_subjects():
+    heron = _subject("Great Blue Heron", (0.0, 0.1, 0.5, 0.8), rank=1)
+    egret = _subject("Great Egret", (0.55, 0.15, 0.45, 0.7), rank=2)
+    presence = _presence(["Great Blue Heron", "Great Egret"], [heron, egret])
+    assert _kinds(presence) == {
+        "Great Blue Heron": SUBJECT, "Great Egret": SUBJECT,
+    }
+
+
+def test_a_cut_off_bird_is_the_subject_of_a_crop_made_on_it():
+    presence = _presence(
+        ["Tropical Kingbird", "Shiny Cowbird"], [KINGBIRD, CUT_OFF_COWBIRD],
+        crop={"x": 0.7, "y": 0.0, "w": 0.25, "h": 0.25},
+    )
+    assert _kinds(presence) == {
+        "Tropical Kingbird": OUTSIDE_CROP, "Shiny Cowbird": SUBJECT,
+    }
+
+
 def test_both_species_inside_the_crop_at_similar_size_are_subjects():
     dunlin = _subject("Dunlin", (0.30, 0.30, 0.10, 0.10), rank=2)
     plover = _subject("Black-bellied Plover", (0.45, 0.30, 0.10, 0.10), rank=3)
