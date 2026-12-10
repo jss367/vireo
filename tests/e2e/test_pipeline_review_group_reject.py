@@ -10,7 +10,7 @@ from playwright.sync_api import expect
 from services.photo_review import PhotoReviewService
 
 from e2e.in_page_dialogs import answer_dialogs
-from e2e.module_pages import import_page_modules
+from e2e.module_pages import expose_page_modules, import_page_modules
 
 pytestmark = pytest.mark.usefixtures("saved_pipeline_suggestions")
 
@@ -2999,26 +2999,27 @@ def test_cull_history_preserves_analysis_scope_and_unrelated_suggestions(live_se
     ids = live_server['data']['photos'][:4]
     _write_grouped_pipeline_cache(live_server, ids)
     page.goto(live_server['url'] + '/cull')
+    expose_page_modules(page, 'cull', 'cullState')
     expect(page.locator('.cull-card')).to_have_count(4)
     page.evaluate('''({ids, scoped}) => {
-      const results = JSON.parse(JSON.stringify(pipelineResults));
+      const results = JSON.parse(JSON.stringify(cullState.pipelineResults));
       results.photos[0].label = 'KEEP';
       results.photos[0].automatic_keep_eligible = true;
       results.photos[1].label = 'REJECT';
       if (scoped) {
-        selectedCollectionId = 123;
+        cullState.selectedCollectionId = 123;
         results.photos = results.photos.filter(photo => ids.slice(0, 2).includes(photo.id));
         results.encounters = ids.slice(0, 2).map(id => ({
           photo_ids: [id], bursts: [{photo_ids: [id]}],
           photo_count: 1, burst_count: 1, species: ['Scoped bird']
         }));
       }
-      setPipelineResults(results);
-      window.cullAnalysisBefore = JSON.stringify(pipelineResults.encounters);
+      pageModules.analysis.setPipelineResults(results);
+      window.cullAnalysisBefore = JSON.stringify(cullState.pipelineResults.encounters);
     }''', {'ids': ids, 'scoped': scoped})
     if not scoped:
         # The unscoped read returns the same analysis, with live fields attached.
-        snapshot = page.evaluate('pipelineResults')
+        snapshot = page.evaluate('cullState.pipelineResults')
         page.route('**/api/pipeline/cull-results', lambda route: route.fulfill(json={'results': snapshot}))
     page.evaluate('''({id, action}) => safeFetch('/api/photos/' + id + '/' + action, {
       method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -3033,7 +3034,7 @@ def test_cull_history_preserves_analysis_scope_and_unrelated_suggestions(live_se
     actions = ['keep', 'review']
     for pid, action in zip(ids[:2], actions, strict=True):
         expect(page.locator(f'.cull-card[data-photo-id="{pid}"]')).to_have_class(re.compile(r'\b' + action + r'\b'))
-    assert page.evaluate('JSON.stringify(pipelineResults.encounters) === window.cullAnalysisBefore')
+    assert page.evaluate('JSON.stringify(cullState.pipelineResults.encounters) === window.cullAnalysisBefore')
 
 
 def test_rapid_review_can_retry_a_failed_history_refresh(live_server, page):
@@ -3069,24 +3070,25 @@ def test_cull_apply_keeps_saved_decisions_after_rating_undo(live_server, page, s
     ids = live_server['data']['photos'][:4]
     _write_grouped_pipeline_cache(live_server, ids)
     page.goto(live_server['url'] + '/cull')
+    expose_page_modules(page, 'cull', 'cullState')
     expect(page.locator('.cull-card')).to_have_count(4)
     page.evaluate('''({scoped}) => {
-      pipelineResults.photos.forEach(photo => { photo.label = 'REJECT'; });
-      if (scoped) selectedCollectionId = 123;
-      rebuildCullDataFromPipeline();
+      cullState.pipelineResults.photos.forEach(photo => { photo.label = 'REJECT'; });
+      if (scoped) cullState.selectedCollectionId = 123;
+      pageModules.analysis.rebuildCullDataFromPipeline();
     }''', {'scoped': scoped})
     # AI rejection labels stay undecided. Explicit choices are pinned and
     # survive undoing an unrelated rating edit.
     page.locator(f'.cull-card[data-photo-id="{ids[0]}"]').get_by_role('button', name='Add favorite', exact=True).click()
     expect(page.locator(f'.cull-card[data-photo-id="{ids[0]}"]')).to_have_class(re.compile(r'\bkeep\b'))
     for pid in ids[1:]:
-        page.evaluate('id => setCullAction(id, "review")', pid)
+        page.evaluate('id => pageModules.actions.setCullAction(id, "review")', pid)
         expect(page.locator(f'.cull-card[data-photo-id="{pid}"]')).to_have_class(re.compile(r'\breview\b'))
     answer_dialogs(page)
     page.locator('#applyBtn').click()
     expect(page.locator('#cullStatus')).to_contain_text('Applied!')
-    assert page.evaluate('cullDirty') is False
-    assert page.evaluate('id => pipelineResults.photos.find(p => p.id === id).flag', ids[0]) == 'flagged'
+    assert page.evaluate('cullState.cullDirty') is False
+    assert page.evaluate('id => cullState.pipelineResults.photos.find(p => p.id === id).flag', ids[0]) == 'flagged'
     page.evaluate('''id => safeFetch('/api/photos/' + id + '/rating', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rating: 1})
     })''', ids[0])
@@ -3104,19 +3106,21 @@ def test_cull_pending_analysis_blocks_history_until_response(live_server, page, 
     ids = live_server['data']['photos'][:4]
     _write_grouped_pipeline_cache(live_server, ids)
     page.goto(live_server['url'] + '/cull')
+    expose_page_modules(page, 'cull', 'cullState')
     expect(page.locator('.cull-card')).to_have_count(4)
     page.evaluate('''id => safeFetch('/api/photos/' + id + '/flag', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({flag: 'flagged'})
     })''', ids[0])
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
-    snapshot = page.evaluate('pipelineResults')
+    snapshot = page.evaluate('cullState.pipelineResults')
     held = []
     endpoint = 'reflow' if analysis in ('doReflow', 'onScoringChange') else 'regroup-live'
     page.route('**/api/pipeline/' + endpoint, lambda route: held.append(route))
     page.evaluate('''analysis => {
-      selectedCollectionId = 123;
+      cullState.selectedCollectionId = 123;
       const slider = document.getElementById(analysis === 'onScoringChange' ? 'slRejectFocus' : 'slWTime');
-      window.pendingAnalysis = window[analysis](slider);
+      const run = pageModules.analysis[analysis] || pageModules.settings[analysis];
+      window.pendingAnalysis = run(slider);
     }''', analysis)
     expect(page.locator('#applyBtn')).to_be_disabled()
     assert page.evaluate('doUndo()') is False
@@ -3131,7 +3135,7 @@ def test_cull_pending_analysis_blocks_history_until_response(live_server, page, 
     else:
         held[0].abort()
     page.evaluate('window.pendingAnalysis')
-    page.wait_for_function('cullAnalysisPending === 0 && _reflowTimer == null && _regroupTimer == null')
+    page.wait_for_function('cullState.cullAnalysisPending === 0 && cullState.reflowTimer == null && cullState.regroupTimer == null')
     expect(page.locator('#applyBtn')).to_be_enabled()
     assert page.evaluate('doUndo()') is True
     assert live_server['db'].photos.get(ids[0])['flag'] == 'none'

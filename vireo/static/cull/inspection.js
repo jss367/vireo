@@ -1,4 +1,10 @@
-// Each inspection owns its requests and object URLs until the pair changes or the dialog closes.
+// The burst and pair inspector: unedited frames, native focus crops and the
+// filmstrip. Each inspection owns its requests and object URLs until the
+// pair changes or the dialog closes.
+
+import { popEsc, pushEsc } from './shared.js';
+import { state } from './state.js';
+
 const cullInspection = /** @type {HTMLDialogElement} */ (document.getElementById('cullInspection'));
 const cullPair = /** @type {HTMLElement} */ (document.getElementById('cullInspectPair'));
 const cullFlip = /** @type {HTMLButtonElement} */ (document.getElementById('cullBlink'));
@@ -31,19 +37,22 @@ function flipCullCrops() {
   cullFlipIndex = 1 - cullFlipIndex;
 }
 
-cullFlip.addEventListener('click', flipCullCrops);
-cullInspection.addEventListener('keydown', e => {
-  e.stopPropagation();
-  if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    e.preventDefault();
-    flipCullCrops();
-  }
-});
-cullInspection.addEventListener('close', () => {
-  clearCullInspectionPair();
-  if (cullInspectEsc !== null) window.Keymap?.popEsc(cullInspectEsc);
-  cullInspectEsc = null;
-});
+/** Bind the flip button, the dialog's F key and its cleanup on close. */
+export function bindCullInspection() {
+  cullFlip.addEventListener('click', flipCullCrops);
+  cullInspection.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      flipCullCrops();
+    }
+  });
+  cullInspection.addEventListener('close', () => {
+    clearCullInspectionPair();
+    if (cullInspectEsc !== null) popEsc(cullInspectEsc);
+    cullInspectEsc = null;
+  });
+}
 
 /** @param {CullSourcePhoto} photo @param {string} label */
 function addCullInspectionPane(photo, label) {
@@ -160,8 +169,8 @@ function cullCropCaption(h) {
 }
 
 /** @param {number} id @param {number|null} [reference] */
-function openCullInspection(id, reference) {
-  const data = pipelineResults || cullSourceResults;
+export function openCullInspection(id, reference) {
+  const data = state.pipelineResults || state.cullSourceResults;
   if (!data) return;
   const photos = new Map(data.photos.map(p => [p.id, p]));
   const current = photos.get(id);
@@ -198,7 +207,7 @@ function openCullInspection(id, reference) {
   }
   if (!cullInspection.open) {
     cullInspection.showModal();
-    cullInspectEsc = window.Keymap?.pushEsc(() => cullInspection.close()) ?? null;
+    cullInspectEsc = pushEsc(() => cullInspection.close());
   }
   const alternatives = frames.filter(frame => frame.id !== id && frame.comparable_quality);
   alternatives.sort((a, b) => (b.comparable_quality?.detail ?? 0) - (a.comparable_quality?.detail ?? 0));

@@ -1,17 +1,22 @@
 // Relational rejects: which kept photo a reject loses to, the measurement
 // the two share, the Apply payload that records it, and the orphan check
 // (saved rejects whose keeper has since been deleted or rejected).
-// Classic page script.
+
+import { cullOperationPending, rebuildCullDataFromPipeline, updateCullApplyButton } from './analysis.js';
+import { cullFavoritesForSpecies } from './favorites.js';
+import { cullGroupsForSpecies } from './focus.js';
+import { safeFetch, showToast } from './shared.js';
+import { state } from './state.js';
 
 /** @param {number} id @returns {CullSourcePhoto | null} */
-function cullSourcePhoto(id) {
-  var photos = pipelineResults ? pipelineResults.photos : [];
+export function cullSourcePhoto(id) {
+  var photos = state.pipelineResults ? state.pipelineResults.photos : [];
   return photos.find(function(p) { return p.id === id; }) || null;
 }
 
 /** Every photo on screen under every species, so a keeper is found whichever species lists it. */
 function cullAllDisplayPhotos() {
-  return (cullData ? cullData.species_groups : []).flatMap(function(sg) {
+  return (state.cullData ? state.cullData.species_groups : []).flatMap(function(sg) {
     return cullGroupsForSpecies(sg).flatMap(function(g) { return g.photos; });
   });
 }
@@ -27,7 +32,7 @@ function cullAllDisplayPhotos() {
  * @returns {CullKeeperChoice | null}
  */
 function resolveCullKeeper(photo, group, sg) {
-  var chosen = cullRejectKeepers[photo.photo_id];
+  var chosen = state.cullRejectKeepers[photo.photo_id];
   if (chosen) {
     var ref = cullAllDisplayPhotos().find(function(p) { return p.photo_id === chosen && p.action === 'keep'; });
     if (ref) return {keeper: ref, scope: 'compared'};
@@ -36,7 +41,7 @@ function resolveCullKeeper(photo, group, sg) {
     .sort(function(a, b) { return b.quality - a.quality || a.photo_id - b.photo_id; })[0];
   if (best) return {keeper: best, scope: 'encounter'};
   var favorites = cullFavoritesForSpecies(sg);
-  var favorite = favorites.find(function(p) { return p.photo_id === cullFavoriteReferences[sg.species_key]; }) || favorites[0];
+  var favorite = favorites.find(function(p) { return p.photo_id === state.cullFavoriteReferences[sg.species_key]; }) || favorites[0];
   if (favorite && favorite.photo_id !== photo.photo_id) return {keeper: favorite, scope: 'species'};
   return null;
 }
@@ -47,7 +52,7 @@ function resolveCullKeeper(photo, group, sg) {
  * @param {number} photoId @param {number} keeperId
  */
 function cullSameEncounter(photoId, keeperId) {
-  return (pipelineResults ? pipelineResults.encounters : []).some(function(enc) {
+  return (state.pipelineResults ? state.pipelineResults.encounters : []).some(function(enc) {
     var ids = enc.photo_ids || [];
     return ids.indexOf(photoId) >= 0 && ids.indexOf(keeperId) >= 0;
   });
@@ -112,7 +117,7 @@ function cullComparison(photoId, keeperId, scope) {
  *
  * @param {CullDisplayPhoto} a @param {CullDisplayPhoto} b
  */
-function cullQualityOrder(a, b) {
+export function cullQualityOrder(a, b) {
   var ac = a.comparable;
   var bc = b.comparable;
   if (typeof ac === 'number' && typeof bc === 'number') {
@@ -152,7 +157,7 @@ function cullKeeperText(keeperName, comparison) {
  *
  * @param {number} photoId @returns {{text: string, title: string} | null}
  */
-function cullDetailLine(photoId) {
+export function cullDetailLine(photoId) {
   var source = cullSourcePhoto(photoId);
   var cq = source && source.comparable_quality;
   if (!cq || typeof cq.detail !== 'number') return null;
@@ -171,7 +176,7 @@ function cullDetailLine(photoId) {
  * @param {CullDisplayPhoto} photo @param {CullSceneGroup} group @param {CullSpeciesGroup} sg
  * @returns {{photo_id: number | null, name: string, text: string, saved: boolean} | null}
  */
-function cullCardKeeper(photo, group, sg) {
+export function cullCardKeeper(photo, group, sg) {
   var source = cullSourcePhoto(photo.photo_id);
   if (photo.decision_source !== 'manual' && source && source.reject_keeper) {
     var saved = source.reject_keeper;
@@ -200,7 +205,7 @@ function cullCardKeeper(photo, group, sg) {
  *
  * @param {CullData} data @returns {CullRejection[]}
  */
-function cullRejectionsPayload(data) {
+export function cullRejectionsPayload(data) {
   /** @type {CullRejection[]} */
   var out = [];
   var seen = new Set();
@@ -221,12 +226,12 @@ function cullRejectionsPayload(data) {
 }
 
 /** Fetch the saved rejects whose keeper is gone or rejected, and show the banner. */
-async function loadCullOrphans() {
+export async function loadCullOrphans() {
   try {
     var data = /** @type {{orphans?: CullOrphan[]}} */ (await safeFetch('/api/culling/orphans', {}, {toast: false}));
-    cullOrphans = data && data.orphans || [];
+    state.cullOrphans = data && data.orphans || [];
   } catch (e) {
-    cullOrphans = [];
+    state.cullOrphans = [];
   }
   renderCullOrphans();
 }
@@ -234,7 +239,7 @@ async function loadCullOrphans() {
 function renderCullOrphans() {
   var banner = document.getElementById('cullOrphans');
   if (!banner) return;
-  var count = cullOrphans.length;
+  var count = state.cullOrphans.length;
   banner.hidden = !count;
   var text = /** @type {HTMLElement} */ (document.getElementById('cullOrphansText'));
   if (text) {
@@ -250,10 +255,10 @@ function cullOrphanReason(orphan) {
 }
 
 /** List the orphaned rejects so each can go back to undecided. */
-function reviewCullOrphans() {
+export function reviewCullOrphans() {
   var list = /** @type {HTMLElement} */ (document.getElementById('cullOrphanPhotos'));
   list.replaceChildren();
-  cullOrphans.forEach(function(orphan) {
+  state.cullOrphans.forEach(function(orphan) {
     var card = document.createElement('div');
     var img = document.createElement('img');
     img.src = '/thumbnails/' + orphan.photo_id + '.jpg'; img.alt = orphan.filename;
@@ -267,7 +272,7 @@ function reviewCullOrphans() {
   if (!dialog.open) dialog.showModal();
 }
 
-function closeCullOrphans() {
+export function closeCullOrphans() {
   var dialog = /** @type {HTMLDialogElement} */ (document.getElementById('cullOrphansDialog'));
   if (dialog && dialog.open) dialog.close();
 }
@@ -280,13 +285,13 @@ function closeCullOrphans() {
  */
 async function restoreCullOrphan(photoId) {
   if (cullOperationPending()) return;
-  cullBusy = true; updateCullApplyButton();
+  state.cullBusy = true; updateCullApplyButton();
   try {
     await safeFetch('/api/culling/apply', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({keepers: [], rejects: [], unflag: [photoId]}),
     }, {toast: false});
-    [pipelineResults, cullSourceResults].forEach(function(source) {
+    [state.pipelineResults, state.cullSourceResults].forEach(function(source) {
       (source && source.photos || []).forEach(function(photo) {
         if (photo.id !== photoId) return;
         photo.flag = 'none';
@@ -294,16 +299,16 @@ async function restoreCullOrphan(photoId) {
         delete photo.reject_keeper;
       });
     });
-    delete cullManualDecisions[photoId];
-    delete cullAppliedDecisions[photoId];
-    cullOrphans = cullOrphans.filter(function(o) { return o.photo_id !== photoId; });
-    if (!cullOrphans.length) closeCullOrphans();
+    delete state.cullManualDecisions[photoId];
+    delete state.cullAppliedDecisions[photoId];
+    state.cullOrphans = state.cullOrphans.filter(function(o) { return o.photo_id !== photoId; });
+    if (!state.cullOrphans.length) closeCullOrphans();
     else reviewCullOrphans();
     renderCullOrphans();
-    if (pipelineResults) rebuildCullDataFromPipeline();
+    if (state.pipelineResults) rebuildCullDataFromPipeline();
   } catch (error) {
     showToast('Could not restore the photo: ' + (error instanceof Error ? error.message : String(error)), 'error');
   } finally {
-    cullBusy = false; updateCullApplyButton();
+    state.cullBusy = false; updateCullApplyButton();
   }
 }

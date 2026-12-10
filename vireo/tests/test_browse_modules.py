@@ -66,7 +66,9 @@ def test_compare_overlay_controls_are_the_ones_bind_controls_handles():
     assert used == handled, (used, handled)
     # Both pages that include the overlay bind it.
     assert "VireoBrowseCompare.bindControls(" in (BROWSE / "boot.js").read_text(encoding="utf-8")
-    assert "VireoBrowseCompare.bindControls(" in (STATIC / "cull" / "favorites.js").read_text(encoding="utf-8")
+    # Cull's boot.js binds it through the forwarder in its shared.js.
+    assert "VireoBrowseCompare.bindControls(" in (STATIC / "cull" / "shared.js").read_text(encoding="utf-8")
+    assert "bindBrowseCompareControls(" in (STATIC / "cull" / "boot.js").read_text(encoding="utf-8")
 
 
 def test_shared_js_reads_globals_and_writes_only_the_listed_latches():

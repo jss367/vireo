@@ -1,8 +1,26 @@
-// Page startup: registers the undo/redo page hooks, binds the template's
-// data-cull-on controls and the group-focus arrow keys, and loads the page.
-// Classic page script; loads after every other Cull page script.
+// Page startup: the module the template loads. Registers the undo/redo page
+// hooks, binds the template's data-cull-on controls, the delegated listeners
+// on rendered markup and the group-focus arrow keys, and loads the page.
 
-Vireo.registerPageHooks({
+import { applyCulling } from './actions.js';
+import { loadCullingResults, runCulling, toggleCullSettings } from './analysis.js';
+import { loadCollections, loadPipelineSliderDefaults } from './collections.js';
+import { bindCullRenderedMarkup } from './events.js';
+import {
+  clearCullFilters, clearCullSpecies, closeCullRejected, deleteCullRejected, initializeCullFavorites,
+  onCullScopeChange, renderCullSpeciesOptions,
+} from './favorites.js';
+import { cullKeyTargetIsEditable, moveFocusedCullGroup } from './focus.js';
+import { cullAfterHistoryChange, cullBeforeHistoryChange } from './history.js';
+import { bindCullInspection } from './inspection.js';
+import { closeCullOrphans, loadCullOrphans, reviewCullOrphans } from './keepers.js';
+import {
+  onGroupingChange, onScoringChange, resetGroupingDefaults, resetScoringDefaults, saveGroupingDefaults,
+} from './settings.js';
+import { bindBrowseCompareControls, registerPageHooks } from './shared.js';
+import { state } from './state.js';
+
+registerPageHooks({
   beforeHistoryChange: cullBeforeHistoryChange,
   afterHistoryChange: cullAfterHistoryChange,
 });
@@ -10,12 +28,12 @@ Vireo.registerPageHooks({
 /**
  * The template's controls name their handlers in
  * `data-cull-on="event:name"` instead of inline on*= attributes; an unknown
- * name throws so a typo fails loudly. The sliders pass themselves, as
- * `onScoringChange(this)` did.
+ * name throws so a typo fails loudly. Each handler gets the bound element,
+ * which the sliders need.
  *
  * @type {Record<string, (element: HTMLElement) => unknown>}
  */
-var CULL_HANDLERS = {
+const CULL_HANDLERS = {
   renderCullSpeciesOptions: function() { renderCullSpeciesOptions(); },
   clearCullSpecies: function() { clearCullSpecies(); },
   onCullScopeChange: function() { onCullScopeChange(); },
@@ -47,7 +65,10 @@ function bindCullMarkup() {
   });
 }
 
+bindCullInspection();
+bindBrowseCompareControls(function() { return state.browseCompare; });
 bindCullMarkup();
+bindCullRenderedMarkup();
 
 // Left/Right move the focused scene group.
 document.addEventListener('keydown', function(e) {
@@ -61,6 +82,8 @@ document.addEventListener('keydown', function(e) {
   }
 });
 
+// The first requests and the comparison setup run on DOMContentLoaded, after
+// the listeners the navbar registered for it.
 document.addEventListener('DOMContentLoaded', async function() {
   var defaultsReady = loadPipelineSliderDefaults();
   await Promise.all([loadCollections(), loadCullingResults(defaultsReady)]);

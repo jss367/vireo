@@ -8,9 +8,20 @@ many it kept rather than letting a preserved decision look like agreement.
 
 import re
 
+import pytest
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import answer_dialogs
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Cull page's modules as ``pageModules.<file>`` and its state as
+    ``cullState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "cull", "cullState")
 
 
 def _results(photo_overrides=None):
@@ -177,7 +188,7 @@ def test_apply_clears_the_flag_behind_a_review_decision(live_server, page):
     # so it no longer blocks undo as unsaved work.
     expect(_card(page, 1)).to_have_class(re.compile(r"\breview\b"))
     expect(_card(page, 1).locator(".cull-card-source")).to_have_text("Pinned")
-    assert page.evaluate("cullDirty") is False
+    assert page.evaluate("cullState.cullDirty") is False
 
 
 def test_apply_turns_keep_and_reject_pins_into_saved_flags(live_server, page):
@@ -201,4 +212,4 @@ def test_apply_turns_keep_and_reject_pins_into_saved_flags(live_server, page):
     expect(_card(page, 2)).to_have_class(re.compile(r"\breject\b"))
     expect(_card(page, 2).locator(".cull-card-source")).to_have_text("Applied")
     expect(page.locator(".summary-stat", has_text="Pinned by you")).to_have_count(0)
-    assert page.evaluate("cullDirty") is False
+    assert page.evaluate("cullState.cullDirty") is False

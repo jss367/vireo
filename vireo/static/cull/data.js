@@ -2,7 +2,12 @@
 // species group per species (a photo showing two species is listed under
 // each), one scene group per encounter, each photo's resolved decision, and
 // the totals the summary shows (counted once per photo).
-// Classic page script.
+
+import { actionForFlag, encounterLabel, manualDecisionCount, resolveCullDecision } from './decisions.js';
+import {
+  assignCullFavorites, cullBurstId, cullPhotoDay, cullPhotoMatches, cullPhotoSpecies,
+  qualifyCullSpeciesNames, shareCullSuggestedFavorites,
+} from './favorites.js';
 
 /**
  * An encounter's photos in burst order, then any outside a burst in
@@ -130,7 +135,7 @@ function labelCullSpeciesGroup(group, names, speciesById) {
 }
 
 /** @param {CullSourceResults | null} results @returns {CullData | null} */
-function pipelineToCullData(results) {
+export function pipelineToCullData(results) {
   if (!results || !results.photos || !results.encounters) return null;
   /** @type {Record<number, CullSourcePhoto>} */
   var photoMap = {};
@@ -193,7 +198,7 @@ function pipelineToCullData(results) {
     pinned_count: counts.pinned,
     confirmed_count: counts.confirmed,
     saved_flag_count: counts.saved,
-    // Pins on photos outside the current scope stay in cullManualDecisions
+    // Pins on photos outside the current scope stay in state.cullManualDecisions
     // but aren't on screen; count them separately so "Clear N pinned" can
     // say what it will actually drop.
     pinned_offscreen: Math.max(0, manualDecisionCount() - counts.pinned),

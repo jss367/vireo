@@ -1,18 +1,24 @@
 // Changing decisions: expanding a species, cycling and setting a photo's
 // action, releasing and clearing pins, and Apply.
-// Classic page script.
+
+import { cullOperationPending, rebuildCullDataFromPipeline, updateCullApplyButton } from './analysis.js';
+import { cullCount, manualDecisionCount, unappliedPinCount } from './decisions.js';
+import { syncCullSourceFlags } from './favorites.js';
+import { cullRejectionsPayload, cullSourcePhoto, loadCullOrphans } from './keepers.js';
+import { confirmInPage, safeFetch } from './shared.js';
+import { state } from './state.js';
 
 /** @param {number} idx */
-function toggleSpecies(idx) {
-  expandedSpecies[idx] = !expandedSpecies[idx];
+export function toggleSpecies(idx) {
+  state.expandedSpecies[idx] = !state.expandedSpecies[idx];
   var body = /** @type {HTMLElement} */ (document.getElementById('speciesBody' + idx));
   body.style.display = body.style.display === 'none' ? '' : 'none';
 }
 
 /** @param {number} speciesIdx @param {number} poseIdx @param {number} photoId */
-function toggleCullAction(speciesIdx, poseIdx, photoId) {
-  if (cullOperationPending() || !cullData) return;
-  var sg = /** @type {CullSpeciesGroup} */ (cullData.species_groups[speciesIdx]);
+export function toggleCullAction(speciesIdx, poseIdx, photoId) {
+  if (cullOperationPending() || !state.cullData) return;
+  var sg = /** @type {CullSpeciesGroup} */ (state.cullData.species_groups[speciesIdx]);
   var groups = sg.scene_groups || sg.pose_groups || [];
   var pg = /** @type {CullSceneGroup} */ (groups[poseIdx]);
   var photo = pg.photos.find(function(p) { return p.photo_id === photoId; });
@@ -24,32 +30,32 @@ function toggleCullAction(speciesIdx, poseIdx, photoId) {
 }
 
 /** @param {number} photoId @param {CullAction} action */
-function setCullAction(photoId, action) {
+export function setCullAction(photoId, action) {
   if (cullOperationPending()) return;
-  cullManualDecisions[photoId] = action;
-  if (action !== 'reject') delete cullRejectKeepers[photoId];
-  cullDirty = unappliedPinCount() > 0;
+  state.cullManualDecisions[photoId] = action;
+  if (action !== 'reject') delete state.cullRejectKeepers[photoId];
+  state.cullDirty = unappliedPinCount() > 0;
   rebuildCullDataFromPipeline();
 }
 
 /** @param {number} photoId */
-function releaseCullDecision(photoId) {
+export function releaseCullDecision(photoId) {
   if (cullOperationPending()) return;
-  if (!cullManualDecisions[photoId]) return;
-  delete cullManualDecisions[photoId];
-  delete cullAppliedDecisions[photoId];
-  delete cullRejectKeepers[photoId];
-  cullDirty = unappliedPinCount() > 0;
+  if (!state.cullManualDecisions[photoId]) return;
+  delete state.cullManualDecisions[photoId];
+  delete state.cullAppliedDecisions[photoId];
+  delete state.cullRejectKeepers[photoId];
+  state.cullDirty = unappliedPinCount() > 0;
   rebuildCullDataFromPipeline();
 }
 
-function clearPinnedDecisions() {
+export function clearPinnedDecisions() {
   if (cullOperationPending()) return;
   if (!manualDecisionCount()) return;
-  cullManualDecisions = {};
-  cullAppliedDecisions = {};
-  cullRejectKeepers = {};
-  cullDirty = false;
+  state.cullManualDecisions = {};
+  state.cullAppliedDecisions = {};
+  state.cullRejectKeepers = {};
+  state.cullDirty = false;
   rebuildCullDataFromPipeline();
   var status = /** @type {HTMLElement} */ (document.getElementById('cullStatus'));
   if (status) {
@@ -102,7 +108,7 @@ function collectCullingApplyPayload(data) {
 function splitUnflagByCurrentState(unflag) {
   /** @type {Record<number, string>} */
   var currentFlag = {};
-  (pipelineResults ? pipelineResults.photos : []).forEach(function(photo) {
+  (state.pipelineResults ? state.pipelineResults.photos : []).forEach(function(photo) {
     currentFlag[photo.id] = photo.flag || 'none';
   });
   var clearing = unflag.filter(function(pid) {
@@ -118,7 +124,7 @@ function updateCullStateAfterApply(keepers, rejects, unflag, appliedPins) {
   var keeperIds = new Set(keepers);
   var rejectIds = new Set(rejects);
   var clearedIds = new Set(unflag);
-  (pipelineResults ? pipelineResults.photos : []).forEach(function(photo) {
+  (state.pipelineResults ? state.pipelineResults.photos : []).forEach(function(photo) {
     if (keeperIds.has(photo.id)) photo.flag = 'flagged';
     else if (rejectIds.has(photo.id)) photo.flag = 'rejected';
     else if (clearedIds.has(photo.id)) photo.flag = 'none';
@@ -132,14 +138,14 @@ function updateCullStateAfterApply(keepers, rejects, unflag, appliedPins) {
   // outside this view were never sent, so they stay untouched.
   Object.keys(appliedPins).forEach(function(pid) {
     if (appliedPins[pid] === 'review') {
-      cullAppliedDecisions[pid] = 'review';
+      state.cullAppliedDecisions[pid] = 'review';
     } else {
-      delete cullManualDecisions[pid];
-      delete cullAppliedDecisions[pid];
+      delete state.cullManualDecisions[pid];
+      delete state.cullAppliedDecisions[pid];
     }
   });
-  syncCullSourceFlags(/** @type {CullSourceResults} */ (pipelineResults));
-  cullDirty = unappliedPinCount() > 0;
+  syncCullSourceFlags(/** @type {CullSourceResults} */ (state.pipelineResults));
+  state.cullDirty = unappliedPinCount() > 0;
   rebuildCullDataFromPipeline();
 }
 
@@ -153,10 +159,10 @@ function recordAppliedRejectKeepers(rejections) {
   /** @type {Record<number, CullRejection>} */
   var byId = Object.create(null);
   rejections.forEach(function(r) { byId[r.photo_id] = r; });
-  (pipelineResults ? pipelineResults.photos : []).forEach(function(photo) {
+  (state.pipelineResults ? state.pipelineResults.photos : []).forEach(function(photo) {
     var rejection = byId[photo.id];
     if (!rejection) return;
-    delete cullRejectKeepers[photo.id];
+    delete state.cullRejectKeepers[photo.id];
     if (rejection.keeper_photo_id == null) {
       delete photo.reject_keeper;
       return;
@@ -185,10 +191,10 @@ function describeRejections(rejects, rejections) {
   return parts.join('; ');
 }
 
-async function applyCulling() {
-  if (!cullData || cullOperationPending()) return;
+export async function applyCulling() {
+  if (!state.cullData || cullOperationPending()) return;
 
-  var payload = collectCullingApplyPayload(cullData);
+  var payload = collectCullingApplyPayload(state.cullData);
   var keepers = payload.keepers;
   var rejects = payload.rejects;
   var unflag = payload.unflag;
@@ -203,15 +209,15 @@ async function applyCulling() {
   ];
   if (split.clearing) changes.push(cullCount(split.clearing, 'photo') + ' cleared back to no flag (moved to Review)');
   if (split.reviewOnly) changes.push(cullCount(split.reviewOnly, 'photo') + ' saved as Review');
-  if (!(await Vireo.confirm({
+  if (!(await confirmInPage({
     title: 'Apply culling decisions?',
     message: 'This sets the flag on each photo. Use Undo below to restore the previous flags.',
     details: changes,
     confirmLabel: 'Apply decisions',
   }))) return;
-  if (!cullData || cullOperationPending()) return;
+  if (!state.cullData || cullOperationPending()) return;
 
-  cullBusy = true;
+  state.cullBusy = true;
   /** @type {HTMLButtonElement} */ (document.getElementById('applyBtn')).disabled = true;
   try {
     var resp = /** @type {{ok?: boolean, keepers?: number, rejects?: number, cleared?: number} | null | undefined} */ (
@@ -234,7 +240,7 @@ async function applyCulling() {
   } catch(e) {
     /** @type {HTMLElement} */ (document.getElementById('cullStatus')).textContent = 'Error: ' + (e instanceof Error ? e.message : String(e));
   } finally {
-    cullBusy = false;
+    state.cullBusy = false;
     updateCullApplyButton();
   }
 }
