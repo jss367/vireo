@@ -1,14 +1,27 @@
 // Preview scheduling, request cancellation, signatures, and duplicate-check lifecycle.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function clearScheduledImportPreview() {
-  if (importPreviewTimer) {
-    clearTimeout(importPreviewTimer);
-    importPreviewTimer = null;
+import { renderImportClockProblems } from './clock-check.js';
+import {
+  hideDestStructure, importRemoteTargetId, renderDestStructure, resolvedCopyDestination, selectedFolderTemplate,
+} from './destinations.js';
+import { selectedFileTypes, selectedImportMode, showError, updateStartGate } from './form.js';
+import { newImagesExcludedFolderList, newImagesPreviewBody } from './new-images.js';
+import { clearImportPreviewGrid, renderImportPreviewGrid, retireHideDuplicatesOptIn } from './preview-grid.js';
+import { updateImportSelectionUI } from './selection.js';
+import {
+  applyDoneFrameSourceCounts, failActiveSourceScans, readFolderPreviewStream, resetActiveSourceScans,
+} from './sources.js';
+import { state } from './state.js';
+
+export function clearScheduledImportPreview() {
+  if (state.importPreviewTimer) {
+    clearTimeout(state.importPreviewTimer);
+    state.importPreviewTimer = null;
   }
 }
 
-function scheduleImportPreview() {
+export function scheduleImportPreview() {
   clearScheduledImportPreview();
   showError('');
   // Everything that schedules a re-preview has just changed something the
@@ -18,7 +31,7 @@ function scheduleImportPreview() {
   // import. (wireDestStructureInvalidation also calls this directly; the
   // call is a pure recompute, so running it twice costs nothing.)
   updateStartGate();
-  if (!sources.length) {
+  if (!state.sources.length) {
     // No successor preview will run, so previewImport()'s own abort at
     // the top of the next flight won't happen. If we don't cancel the
     // in-flight request here, removing the last source leaves the server
@@ -26,13 +39,13 @@ function scheduleImportPreview() {
     // contention the AbortController plumbing was added to prevent. The
     // sequence bump makes the old run's staleness guards fail so its
     // finally block can't re-enable Start or overwrite the summary.
-    if (importPreviewAbort) {
-      importPreviewAbort.abort();
-      importPreviewAbort = null;
-      importPreviewSeq += 1;
-      importPreviewInFlight = false;
-      importDupStreamPending = false;
-      importPreviewFailed = false;
+    if (state.importPreviewAbort) {
+      state.importPreviewAbort.abort();
+      state.importPreviewAbort = null;
+      state.importPreviewSeq += 1;
+      state.importPreviewInFlight = false;
+      state.importDupStreamPending = false;
+      state.importPreviewFailed = false;
       // Retire the captured preview along with the flight. When discovery
       // had already populated importPreviewCapturedSignature and
       // importPreviewedPaths before the removal, leaving them behind lets a
@@ -44,24 +57,24 @@ function scheduleImportPreview() {
       // retained importPreviewedPaths as include_paths — importing every
       // previously-discovered file behind an empty screen. Collapse the
       // state back to "no preview run" so the next preview owns the truth.
-      importPreviewCapturedSignature = null;
-      importPreviewedPaths = [];
+      state.importPreviewCapturedSignature = null;
+      state.importPreviewedPaths = [];
       updateImportSelectionUI();
       updateStartGate();
     }
     return;
   }
-  importPreviewTimer = setTimeout(() => {
-    importPreviewTimer = null;
-    previewImport({ automatic: true });
+  state.importPreviewTimer = setTimeout(() => {
+    state.importPreviewTimer = null;
+    previewImport();
   }, 350);
 }
 
 function importPreviewSignature() {
-  const copyMode = newImagesSnapshotId === null && selectedImportMode() === 'copy';
+  const copyMode = state.newImagesSnapshotId === null && selectedImportMode() === 'copy';
   return JSON.stringify({
-    sources: sources.slice(),
-    source_snapshot_id: newImagesSnapshotId,
+    sources: state.sources.slice(),
+    source_snapshot_id: state.newImagesSnapshotId,
     exclude_folders: newImagesExcludedFolderList(),
     mode: copyMode ? 'copy' : 'in_place',
     file_types: copyMode ? selectedFileTypes() : 'both',
@@ -80,7 +93,7 @@ function importPreviewSignature() {
 }
 
 /** @param {string} signature */
-function importPreviewSignatureChanged(signature) {
+export function importPreviewSignatureChanged(signature) {
   return signature !== importPreviewSignature();
 }
 
@@ -90,9 +103,9 @@ function importPreviewSignatureChanged(signature) {
 // walking the disk behind a cleared grid.
 /** @param {number} requestSeq */
 function endImportPreviewFlight(requestSeq) {
-  if (requestSeq !== importPreviewSeq) return;
-  importPreviewInFlight = false;
-  importDupStreamPending = false;
+  if (requestSeq !== state.importPreviewSeq) return;
+  state.importPreviewInFlight = false;
+  state.importDupStreamPending = false;
   updateStartGate();
 }
 
@@ -130,7 +143,7 @@ function importDuplicateCheckBody(files, destination, skipDuplicates = true) {
     skip_duplicates: skipDuplicates,
     include_capture_dates: true,
     ...(destination ? {
-      sources: sources.slice(),
+      sources: state.sources.slice(),
       destination,
       folder_template: selectedFolderTemplate(),
       // A remote-target import's destination is checked over SSH, never
@@ -174,22 +187,21 @@ function duplicateStreamProgressText(d, fileCount) {
   return '';
 }
 
-/** @param {{automatic?: boolean} | undefined} [opts] */
-async function previewImport(opts) {
+export async function previewImport() {
   // Abort before advancing the sequence. abort() only schedules the rejected
   // fetch continuation; this synchronous function advances importPreviewSeq
   // before that continuation can run, so the old catch/finally paths already
   // recognize that they no longer own the UI.
-  if (importPreviewAbort) {
-    importPreviewAbort.abort();
-    importPreviewAbort = null;
+  if (state.importPreviewAbort) {
+    state.importPreviewAbort.abort();
+    state.importPreviewAbort = null;
   }
   clearScheduledImportPreview();
   showError('');
   hideDestStructure();
   clearImportPreviewGrid();
-  importPreviewSeq += 1;
-  const requestSeq = importPreviewSeq;
+  state.importPreviewSeq += 1;
+  const requestSeq = state.importPreviewSeq;
   // In flight from HERE, before the disk walk. The selection itself is NOT
   // reset here and must never be: clearImportPreviewGrid() has already wiped
   // the cards, so between this line and the render the signature still
@@ -197,23 +209,23 @@ async function previewImport(opts) {
   // user who picked 100 of 5,000 files, toggled a file-type box and clicked
   // Start during the walk would copy all 5,000. The completed preview
   // REPLACES the selection on success instead.
-  importPreviewInFlight = true;
-  importDupStreamPending = false;
-  importPreviewFailed = false;
+  state.importPreviewInFlight = true;
+  state.importDupStreamPending = false;
+  state.importPreviewFailed = false;
   updateStartGate();
   const summary = /** @type {HTMLElement} */ (document.getElementById('previewSummary'));
   // Both bail-outs below are settled: the run stops before discovery, so
   // nothing can be hidden and the opt-in must not linger behind the
   // now-hidden row. (Contrast the in-flight path further down, which
   // keeps the opt-in until the duplicate count is actually known.)
-  if (!sources.length && newImagesSnapshotId === null) {
+  if (!state.sources.length && state.newImagesSnapshotId === null) {
     retireHideDuplicatesOptIn();
     summary.textContent = '';
     showError('Add at least one source folder.');
     endImportPreviewFlight(requestSeq);
     return;
   }
-  const copyMode = newImagesSnapshotId === null && selectedImportMode() === 'copy';
+  const copyMode = state.newImagesSnapshotId === null && selectedImportMode() === 'copy';
   const fileTypes = copyMode ? selectedFileTypes() : 'both';
   if (copyMode && Array.isArray(fileTypes) && !fileTypes.length) {
     // This run already aborted its predecessor at the top of the function.
@@ -231,9 +243,9 @@ async function previewImport(opts) {
   if (btnPreview) btnPreview.disabled = true;
   summary.textContent = 'Discovering files…';
   const previewAbort = new AbortController();
-  importPreviewAbort = previewAbort;
+  state.importPreviewAbort = previewAbort;
   try {
-    const snapshotMode = newImagesSnapshotId !== null;
+    const snapshotMode = state.newImagesSnapshotId !== null;
     // Duplicate/recovery preparation already reads capture metadata. Only
     // ask discovery to read it when no follow-up check will run.
     const captureDatesDuringDiscovery = copyMode &&
@@ -246,7 +258,7 @@ async function previewImport(opts) {
       headers: { 'Content-Type': 'application/json' },
       signal: previewAbort.signal,
       body: JSON.stringify(snapshotMode ? newImagesPreviewBody() : {
-          folders: sources,
+          folders: state.sources,
           file_types: fileTypes,
           recursive: /** @type {HTMLInputElement} */ (document.getElementById('chkRecursive')).checked,
           include_capture_dates: captureDatesDuringDiscovery,
@@ -264,7 +276,7 @@ async function previewImport(opts) {
     // it owns the summary and any structure preview now, so bail without
     // touching either. Clearing summary here would erase the newer run's
     // "Discovering files…" or completed results.
-    if (requestSeq !== importPreviewSeq) return;
+    if (requestSeq !== state.importPreviewSeq) return;
     if (importPreviewSignatureChanged(requestSignature)) {
       return;
     }
@@ -285,13 +297,13 @@ async function previewImport(opts) {
     // preview owns it, so what the user last saw and what Start would send
     // are the same list. Doing this at the top of the function instead is the
     // 5,000-file hazard described there.
-    importPreviewCapturedSignature = requestSignature;
-    importDeselected = new Set();
-    importCollapsedDays = new Set();
-    importPreviewedPaths = files.map(f => f.path);
+    state.importPreviewCapturedSignature = requestSignature;
+    state.importDeselected = new Set();
+    state.importCollapsedDays = new Set();
+    state.importPreviewedPaths = files.map(f => f.path);
     // The walk is over — the duplicate stream, if any, is gated separately
     // so the label can say "Checking duplicates…" rather than "Previewing…".
-    importPreviewInFlight = false;
+    state.importPreviewInFlight = false;
     if (!files.length) {
       summary.textContent = 'No importable files found.';
       clearImportPreviewGrid();
@@ -359,7 +371,7 @@ async function previewImport(opts) {
         summary.textContent = files.length +
           ' files found · duplicates will be copied';
         const destData = await renderDestStructure([], previewAbort.signal);
-        if (requestSeq !== importPreviewSeq) return;
+        if (requestSeq !== state.importPreviewSeq) return;
         if (importPreviewSignatureChanged(requestSignature)) return;
         if (destData && destData.files) {
           renderImportPreviewGrid(files, [], destData.files);
@@ -368,7 +380,7 @@ async function previewImport(opts) {
       }
       summary.textContent = files.length +
         ' files found — checking for interrupted-run leftovers…';
-      importDupStreamPending = true;
+      state.importDupStreamPending = true;
       updateImportSelectionUI();
       // Reuse the check-duplicates SSE endpoint with skip_duplicates:
       // false — the server matches the import job's own gate and streams
@@ -399,7 +411,7 @@ async function previewImport(opts) {
             /** @type {ImportDuplicateFrame} */ const d = JSON.parse(m[1] || '');
             applyCaptureDates(d.capture_dates);
             if (d.recovered) recoveredPathsNoDedup.push(...d.recovered);
-            if (requestSeq !== importPreviewSeq || importPreviewSignatureChanged(requestSignature)) continue;
+            if (requestSeq !== state.importPreviewSeq || importPreviewSignatureChanged(requestSignature)) continue;
             if (d.clock_problems) renderImportClockProblems(d.clock_problems);
             if (!d.done && Number.isFinite(Number(d.checked)) && Number.isFinite(Number(d.total))) {
               summary.textContent = files.length + ' files found — checking for interrupted-run leftovers… ' +
@@ -408,11 +420,11 @@ async function previewImport(opts) {
           } catch (e) { /* partial frame */ }
         }
       }
-      if (requestSeq !== importPreviewSeq) return;
+      if (requestSeq !== state.importPreviewSeq) return;
       if (importPreviewSignatureChanged(requestSignature)) return;
       const recCountNoDedup = recoveredPathsNoDedup.length;
-      importRecoveredPaths = new Set(recoveredPathsNoDedup);
-      importDupStreamPending = false;
+      state.importRecoveredPaths = new Set(recoveredPathsNoDedup);
+      state.importDupStreamPending = false;
       renderImportPreviewGrid(files, [], null);
       updateImportSelectionUI();
       summary.textContent = files.length + ' files found · ' +
@@ -424,7 +436,7 @@ async function previewImport(opts) {
       // No dedup gate, so every discovered file lands — pass no exclusions
       // so the folder-structure counts match the full copy set.
       const destData = await renderDestStructure([], previewAbort.signal);
-      if (requestSeq !== importPreviewSeq) return;
+      if (requestSeq !== state.importPreviewSeq) return;
       if (importPreviewSignatureChanged(requestSignature)) return;
       if (destData && destData.files) renderImportPreviewGrid(files, [], destData.files);
       return;
@@ -433,7 +445,7 @@ async function previewImport(opts) {
     // Eligibility is not final until the verdicts land, so Start stays shut
     // until the stream drains: submitting mid-stream would send a selection
     // that doesn't match the boxes the user is looking at.
-    importDupStreamPending = true;
+    state.importDupStreamPending = true;
     // updateImportSelectionUI(), not a bare updateStartGate(): this path
     // renders nothing until the stream drains, so between here and
     // then the grid is empty while "N of M selected" would still be showing
@@ -477,7 +489,7 @@ async function previewImport(opts) {
           applyCaptureDates(d.capture_dates);
           if (d.duplicates) duplicatePaths.push(...d.duplicates);
           noteRecoveryFrame(d, recoveredPaths);
-          if (requestSeq !== importPreviewSeq || importPreviewSignatureChanged(requestSignature)) continue;
+          if (requestSeq !== state.importPreviewSeq || importPreviewSignatureChanged(requestSignature)) continue;
           if (d.clock_problems) renderImportClockProblems(d.clock_problems);
           const progress = duplicateStreamProgressText(d, files.length);
           if (progress) summary.textContent = progress;
@@ -487,7 +499,7 @@ async function previewImport(opts) {
     // Same guard as above for the duplicate-stream leg: a newer
     // previewImport() may have started while the SSE was draining, and
     // owns the summary now.
-    if (requestSeq !== importPreviewSeq) return;
+    if (requestSeq !== state.importPreviewSeq) return;
     if (importPreviewSignatureChanged(requestSignature)) {
       return;
     }
@@ -503,14 +515,14 @@ async function previewImport(opts) {
     // collision would have been advanced past on the server and
     // reappeared in the "to copy" count.
     const recCount = recoveredPaths.length;
-    importRecoveredPaths = new Set(recoveredPaths);
+    state.importRecoveredPaths = new Set(recoveredPaths);
     summary.textContent = files.length + ' files found · ' + dupCount +
       ' already in your library (will be skipped) · ' +
       (recCount ? recCount +
         ' already at destination from an interrupted import' +
         ' (verified & adopted on import, not re-copied) · ' : '') +
       (files.length - dupCount - recCount) + ' to copy' + nasUncheckedNote();
-    importDupStreamPending = false;
+    state.importDupStreamPending = false;
     renderImportPreviewGrid(files, duplicatePaths, null);
     updateImportSelectionUI();
     // Skipped duplicates aren't copied, so exclude them from the
@@ -518,7 +530,7 @@ async function previewImport(opts) {
     // reflect the files that will actually land in the archive.
     const destData = await renderDestStructure(
       duplicatePaths, previewAbort.signal);
-    if (requestSeq !== importPreviewSeq) return;
+    if (requestSeq !== state.importPreviewSeq) return;
     if (importPreviewSignatureChanged(requestSignature)) return;
     if (destData && destData.files) renderImportPreviewGrid(files, duplicatePaths, destData.files);
   } catch (e) {
@@ -528,7 +540,7 @@ async function previewImport(opts) {
     if (e instanceof Error && e.name === 'AbortError') return;
     // Don't let a stale run's error clobber a newer preview's summary
     // or surface a stale error banner — the newer run owns the UI.
-    if (requestSeq !== importPreviewSeq) return;
+    if (requestSeq !== state.importPreviewSeq) return;
     if (importPreviewSignatureChanged(requestSignature)) return;
     // The walk died with rows possibly mid-"Scanning…" — settle them so
     // the list doesn't advertise a scan nothing is running.
@@ -538,10 +550,10 @@ async function previewImport(opts) {
     // The grid was cleared at the top and nothing replaced it, so the screen
     // shows no preview at all while the signature still matches — the
     // staleness check would call that "current". Say so explicitly.
-    importPreviewFailed = true;
+    state.importPreviewFailed = true;
   } finally {
-    if (importPreviewAbort === previewAbort) importPreviewAbort = null;
-    if (requestSeq === importPreviewSeq && btnPreview) {
+    if (state.importPreviewAbort === previewAbort) state.importPreviewAbort = null;
+    if (requestSeq === state.importPreviewSeq && btnPreview) {
       btnPreview.disabled = false;
     }
     endImportPreviewFlight(requestSeq);

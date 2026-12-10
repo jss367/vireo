@@ -1,14 +1,21 @@
 // Preview cards, duplicate visibility, capture-day summaries, and thumbnail scheduling.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function clearImportPreviewGrid() {
-  if (importThumbSchedulerCancel) {
-    importThumbSchedulerCancel();
-    importThumbSchedulerCancel = null;
+import { renderImportClockProblems } from './clock-check.js';
+import { importSelectionEnabled } from './form.js';
+import {
+  importFolderPaths, importGridCards, refreshImportFolderHeaders, toggleImportSelection, updateImportSelectionUI,
+} from './selection.js';
+import { state } from './state.js';
+
+export function clearImportPreviewGrid() {
+  if (state.importThumbSchedulerCancel) {
+    state.importThumbSchedulerCancel();
+    state.importThumbSchedulerCancel = null;
   }
-  lastImportPreviewRender = null;
-  importRecoveredPaths.clear();
-  importDayGroups = new Map();
+  state.lastImportPreviewRender = null;
+  state.importRecoveredPaths.clear();
+  state.importDayGroups = new Map();
   /** @type {HTMLElement} */ (document.getElementById('importDaySummary')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('importDayRows')).replaceChildren();
   renderImportClockProblems([]);
@@ -46,16 +53,16 @@ function hideDuplicatesEnabled() {
 // finishes, so clearing on any zero count (including inside
 // updateHideDuplicatesControl) would silently flip the filter off every
 // time an import option change schedules a fresh preview.
-function retireHideDuplicatesOptIn() {
+export function retireHideDuplicatesOptIn() {
   const el = /** @type {HTMLInputElement} */ (document.getElementById('chkHideDuplicates'));
   if (el) el.checked = false;
 }
 
 // Re-run the last grid render with the current filter state. Purely a view
 // toggle — it never re-requests the preview or the duplicate check.
-function rerenderImportPreviewGrid() {
-  if (!lastImportPreviewRender) return;
-  const last = lastImportPreviewRender;
+export function rerenderImportPreviewGrid() {
+  if (!state.lastImportPreviewRender) return;
+  const last = state.lastImportPreviewRender;
   renderImportPreviewGrid(last.files, last.duplicatePaths, last.destinationFiles);
 }
 
@@ -114,7 +121,7 @@ function renderImportDaySummary(files, duplicateFlags) {
   const container = /** @type {HTMLElement} */ (document.getElementById('importDaySummary'));
   const rows = /** @type {HTMLElement} */ (document.getElementById('importDayRows'));
   rows.replaceChildren();
-  importDayGroups = new Map();
+  state.importDayGroups = new Map();
   container.style.display = importSelectionEnabled() && files.length ? '' : 'none';
   if (!importSelectionEnabled()) return;
   // A source path can occur twice with overlapping source folders. Count
@@ -128,10 +135,10 @@ function renderImportDaySummary(files, duplicateFlags) {
   });
   unique.forEach(entry => {
     const day = importCaptureDay(entry.file);
-    if (!importDayGroups.has(day)) importDayGroups.set(day, []);
-    importDayGroups.get(day)?.push(entry);
+    if (!state.importDayGroups.has(day)) state.importDayGroups.set(day, []);
+    state.importDayGroups.get(day)?.push(entry);
   });
-  Array.from(importDayGroups.keys()).sort().forEach((day, index) => {
+  Array.from(state.importDayGroups.keys()).sort().forEach((day, index) => {
     const row = document.createElement('tr');
     row.dataset.day = day;
     const selectCell = row.insertCell();
@@ -140,9 +147,9 @@ function renderImportDaySummary(files, duplicateFlags) {
     check.className = 'day-check';
     check.setAttribute('aria-label', 'Import photos from ' + day);
     check.addEventListener('change', () => {
-      importDaySelectablePaths(importDayGroups.get(day) || []).forEach(path => {
-        if (check.checked) importDeselected.delete(path);
-        else importDeselected.add(path);
+      importDaySelectablePaths(state.importDayGroups.get(day) || []).forEach(path => {
+        if (check.checked) state.importDeselected.delete(path);
+        else state.importDeselected.add(path);
       });
       updateImportSelectionUI();
       rerenderImportPreviewGridSafe();
@@ -154,8 +161,8 @@ function renderImportDaySummary(files, duplicateFlags) {
     toggle.className = 'import-day-toggle';
     toggle.setAttribute('aria-controls', 'import-day-' + index);
     toggle.addEventListener('click', () => {
-      if (importCollapsedDays.has(day)) importCollapsedDays.delete(day);
-      else importCollapsedDays.add(day);
+      if (state.importCollapsedDays.has(day)) state.importCollapsedDays.delete(day);
+      else state.importCollapsedDays.add(day);
       refreshImportDaySummary();
     });
     dateCell.appendChild(toggle);
@@ -168,12 +175,12 @@ function renderImportDaySummary(files, duplicateFlags) {
   refreshImportDaySummary();
 }
 
-function refreshImportDaySummary() {
+export function refreshImportDaySummary() {
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#importDayRows tr')).forEach(row => {
     const day = row.dataset.day || '';
-    const entries = importDayGroups.get(day) || [];
+    const entries = state.importDayGroups.get(day) || [];
     const paths = importDaySelectablePaths(entries);
-    const selected = paths.filter(path => !importDeselected.has(path)).length;
+    const selected = paths.filter(path => !state.importDeselected.has(path)).length;
     const check = /** @type {HTMLInputElement} */ (row.querySelector('.day-check'));
     check.checked = paths.length > 0 && selected === paths.length;
     check.indeterminate = selected > 0 && selected < paths.length;
@@ -181,11 +188,11 @@ function refreshImportDaySummary() {
     check.title = paths.length ? 'Select or deselect photos from ' + day
       : 'All photos from ' + day + ' will be skipped as duplicates';
     /** @type {HTMLElement} */ (row.querySelector('.day-files')).textContent = entries.length.toLocaleString();
-    /** @type {HTMLElement} */ (row.querySelector('.day-duplicates')).textContent = importDupStreamPending ? 'Checking…'
+    /** @type {HTMLElement} */ (row.querySelector('.day-duplicates')).textContent = state.importDupStreamPending ? 'Checking…'
       : !/** @type {HTMLInputElement} */ (document.getElementById('chkSkipDuplicates')).checked ? 'Not checked'
       : entries.filter(entry => entry.isDuplicate).length.toLocaleString();
     /** @type {HTMLElement} */ (row.querySelector('.day-selected')).textContent = selected.toLocaleString();
-    const expanded = !importCollapsedDays.has(day);
+    const expanded = !state.importCollapsedDays.has(day);
     const toggle = /** @type {HTMLElement} */ (row.querySelector('.import-day-toggle'));
     toggle.textContent = (expanded ? '▾ ' : '▸ ') + day;
     toggle.setAttribute('aria-expanded', String(expanded));
@@ -195,25 +202,25 @@ function refreshImportDaySummary() {
 }
 
 /** @param {ImportPreviewFile[]} files @param {string[] | undefined} [duplicatePaths] @param {ImportDestinationFile[] | null | undefined} [destinationFiles] */
-function renderImportPreviewGrid(files, duplicatePaths, destinationFiles) {
+export function renderImportPreviewGrid(files, duplicatePaths, destinationFiles) {
   const grid = /** @type {HTMLElement} */ (document.getElementById('importPreviewGrid'));
   if (!grid) return;
-  if (importThumbSchedulerCancel) {
-    importThumbSchedulerCancel();
-    importThumbSchedulerCancel = null;
+  if (state.importThumbSchedulerCancel) {
+    state.importThumbSchedulerCancel();
+    state.importThumbSchedulerCancel = null;
   }
   grid.innerHTML = '';
   const destMap = importDestinationMap(destinationFiles);
   if (!files || !files.length) {
     renderImportDaySummary([], []);
-    lastImportPreviewRender = null;
+    state.lastImportPreviewRender = null;
     updateHideDuplicatesControl(0);
     grid.style.display = 'none';
     return;
   }
   // Remember the inputs so the filter toggle can re-render without
   // re-running the preview or the duplicate check.
-  lastImportPreviewRender = {
+  state.lastImportPreviewRender = {
     files: files,
     duplicatePaths: duplicatePaths,
     destinationFiles: destinationFiles,
@@ -274,7 +281,7 @@ function renderImportPreviewGrid(files, duplicatePaths, destinationFiles) {
         const section = document.createElement('section');
         section.className = 'import-preview-day';
         section.id = 'import-day-' + dayContainers.size;
-        section.hidden = importCollapsedDays.has(day);
+        section.hidden = state.importCollapsedDays.has(day);
         const title = document.createElement('div');
         title.className = 'import-preview-day-title';
         title.textContent = day;
@@ -305,8 +312,8 @@ function renderImportPreviewGrid(files, duplicatePaths, destinationFiles) {
       // from exactly the same source and cannot disagree.
       folderCheck.addEventListener('change', () => {
         importFolderPaths(header.parentElement).forEach((p) => {
-          if (folderCheck.checked) importDeselected.delete(p);
-          else importDeselected.add(p);
+          if (folderCheck.checked) state.importDeselected.delete(p);
+          else state.importDeselected.add(p);
         });
         updateImportSelectionUI();
         rerenderImportPreviewGridSafe();
@@ -357,7 +364,7 @@ function renderImportPreviewGrid(files, duplicatePaths, destinationFiles) {
         // Derived, never seeded. The renderer runs up to three times per
         // preview and duplicate verdicts arrive late; recomputing from state
         // each pass means a late verdict just changes the answer.
-        check.checked = !importDeselected.has(f.path)
+        check.checked = !state.importDeselected.has(f.path)
           && !(isDuplicate && skipDupes);
         check.disabled = !!isDuplicate && skipDupes;
         check.addEventListener('click', (e) => {
@@ -449,13 +456,13 @@ function renderImportPreviewGrid(files, duplicatePaths, destinationFiles) {
 // The one thing a targeted refresh cannot do is honor a change in WHICH cards
 // exist — that only happens when the filter itself is toggled, which calls
 // rerenderImportPreviewGrid() directly (see onHideDuplicatesToggle).
-function rerenderImportPreviewGridSafe() {
+export function rerenderImportPreviewGridSafe() {
   const skipDupes = /** @type {HTMLInputElement} */ (document.getElementById('chkSkipDuplicates')).checked;
   importGridCards().forEach((el) => {
     const cb = /** @type {HTMLInputElement} */ (el.querySelector('.thumb-check'));
     if (!cb) return;
     const isDup = el.classList.contains('duplicate');
-    cb.checked = !importDeselected.has(el.dataset.path || '') && !(isDup && skipDupes);
+    cb.checked = !state.importDeselected.has(el.dataset.path || '') && !(isDup && skipDupes);
     cb.disabled = isDup && skipDupes;
   });
   // A header left claiming "all selected" after a per-file click is exactly
@@ -470,7 +477,7 @@ function rerenderImportPreviewGridSafe() {
 // cards (importGridCards()), so the readouts have to resync afterwards or the
 // select-all row, the "N of M selected" line and the Start label go on
 // describing a grid that is no longer there.
-function onHideDuplicatesToggle() {
+export function onHideDuplicatesToggle() {
   rerenderImportPreviewGrid();
   updateImportSelectionUI();
 }
@@ -485,7 +492,7 @@ function setupImportThumbnailScheduler() {
   const concurrency = 4;
   /** @type {IntersectionObserver | null} */ let observer = null;
 
-  importThumbSchedulerCancel = function() {
+  state.importThumbSchedulerCancel = function() {
     cancelled = true;
     pendingQueue.length = 0;
     if (observer) observer.disconnect();
@@ -502,8 +509,8 @@ function setupImportThumbnailScheduler() {
       inFlight -= 1;
       if (!cancelled) pump();
     };
-    img.onload = done;
-    img.onerror = done;
+    img.addEventListener('load', done);
+    img.addEventListener('error', done);
     img.src = el.dataset.thumbUrl || ('/api/import/folder-preview/thumbnail?path=' + encodeURIComponent(path));
   }
 

@@ -97,6 +97,12 @@
     "pageHooks": [],
     "sharedWrites": []
   },
+  "import": {
+    "route": "/import",
+    "template": "import.html",
+    "pageHooks": [],
+    "sharedWrites": []
+  },
   "jobs": {
     "route": "/jobs",
     "template": "jobs.html",

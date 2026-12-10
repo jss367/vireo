@@ -1,7 +1,12 @@
 // Location suggestions: once the preview settles, read the files' GPS, show
 // one suggested place per spot, and turn the user's choices into the
 // request's location_choices. The import applies exactly what is on screen.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { importSelectionEnabled, updateStartGate } from './form.js';
+import { importPreviewSignatureChanged } from './preview.js';
+import { importGridCards, importSelectableCardPaths } from './selection.js';
+import { state } from './state.js';
 
 /** @type {ImportLocationState} */
 let importLocations = {
@@ -17,14 +22,14 @@ function importLocationsEnabled() {
 // The preview on screen is final: discovery and the duplicate check are done
 // and the controls still match it. Suggestions are only read for that list.
 function importLocationPreviewReady() {
-  return importPreviewCapturedSignature !== null && !importPreviewInFlight
-    && !importDupStreamPending && !importPreviewFailed
-    && importPreviewedPaths.length > 0
-    && !importPreviewSignatureChanged(importPreviewCapturedSignature);
+  return state.importPreviewCapturedSignature !== null && !state.importPreviewInFlight
+    && !state.importDupStreamPending && !state.importPreviewFailed
+    && state.importPreviewedPaths.length > 0
+    && !importPreviewSignatureChanged(state.importPreviewCapturedSignature);
 }
 
 // Start waits for suggestions: what the panel shows is what the import does.
-function importLocationsPending() {
+export function importLocationsPending() {
   return importLocationsEnabled() && importLocationPreviewReady()
     && (importLocations.pending || importLocations.data === null) && !importLocations.error;
 }
@@ -32,9 +37,9 @@ function importLocationsPending() {
 // The files Start would import: the checked cards in copy mode, every
 // previewed file otherwise.
 function importLocationCandidatePaths() {
-  if (!importSelectionEnabled()) return new Set(importPreviewedPaths);
+  if (!importSelectionEnabled()) return new Set(state.importPreviewedPaths);
   return new Set(importSelectableCardPaths(importGridCards())
-    .filter(p => !importDeselected.has(p)));
+    .filter(p => !state.importDeselected.has(p)));
 }
 
 function cancelImportLocations() {
@@ -46,7 +51,7 @@ function cancelImportLocations() {
 }
 
 // Called whenever the preview, the selection, or the checkbox changes.
-function refreshImportLocations() {
+export function refreshImportLocations() {
   const panel = /** @type {HTMLElement | null} */ (document.getElementById('importLocationPanel'));
   if (!panel) return;
   if (!importLocationsEnabled()) {
@@ -65,7 +70,7 @@ function refreshImportLocations() {
     panel.appendChild(note);
     return;
   }
-  const signature = String(importPreviewCapturedSignature) + '|' + importPreviewedPaths.length;
+  const signature = String(state.importPreviewCapturedSignature) + '|' + state.importPreviewedPaths.length;
   if (importLocations.signature !== signature) {
     cancelImportLocations();
     importLocations.signature = signature;
@@ -81,13 +86,13 @@ async function fetchImportLocations(signature) {
   const abort = new AbortController();
   importLocations.abort = abort;
   importLocations.pending = true;
-  importLocations.total = new Set(importPreviewedPaths).size;
+  importLocations.total = new Set(state.importPreviewedPaths).size;
   try {
     const resp = await fetch('/api/import/location-suggestions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: abort.signal,
-      body: JSON.stringify({ paths: Array.from(new Set(importPreviewedPaths)) }),
+      body: JSON.stringify({ paths: Array.from(new Set(state.importPreviewedPaths)) }),
     });
     if (!resp.ok) throw new Error((await resp.json()).error || 'location suggestions failed');
     const reader = /** @type {ReadableStream<Uint8Array>} */ (resp.body).getReader();
@@ -168,9 +173,9 @@ function importLocationSuggestedValue(group) {
 
 /** @param {ImportLocationGroup} group @returns {ImportLocationTarget} */
 function importLocationTarget(group) {
-  const state = importLocations.choices.get(group.key);
-  const value = (state ? state.value : importLocationSuggestedValue(group)).trim();
-  if ((!state && group.suggestion?.warning) || (state && !state.enabled)) return { kind: 'skip', reason: 'Skipped: these photos won’t get a location.' };
+  const chosen = importLocations.choices.get(group.key);
+  const value = (chosen ? chosen.value : importLocationSuggestedValue(group)).trim();
+  if ((!chosen && group.suggestion?.warning) || (chosen && !chosen.enabled)) return { kind: 'skip', reason: 'Skipped: these photos won’t get a location.' };
   if (!value) return { kind: 'skip', reason: 'Type a name to tag these photos, or leave it blank to skip them.' };
   const suggestion = group.suggestion;
   const folded = value.toLocaleLowerCase();
@@ -178,7 +183,7 @@ function importLocationTarget(group) {
   // Checked before the suggestion-name branch: a nearby park can share its
   // normalized name with the broad suggestion's county but have a different
   // place_id, so matching on name alone would submit the wrong place.
-  const picked = (group.nearby_places || []).find(p => p.place_id === state?.pick);
+  const picked = (group.nearby_places || []).find(p => p.place_id === chosen?.pick);
   if (picked && folded === picked.name.toLocaleLowerCase()) {
     return { kind: 'google', place_id: picked.place_id, name: picked.name };
   }
@@ -377,7 +382,7 @@ function appendOutingMembers(source, group) {
 }
 
 /** @param {ImportLocationGroup} group */
-function renderImportLocationGroup(group) {
+export function renderImportLocationGroup(group) {
   const row = document.createElement('div');
   row.className = 'import-location-group';
   row.dataset.key = group.key;
@@ -404,16 +409,16 @@ function renderImportLocationGroup(group) {
   input.setAttribute('list', 'importLocationOptions');
   input.setAttribute('aria-label', 'Location for this group');
   input.placeholder = 'Location name';
-  const state = importLocations.choices.get(group.key);
-  input.value = state ? state.value : importLocationSuggestedValue(group);
-  toggle.checked = state ? state.enabled : !!group.suggestion && !group.suggestion.warning;
+  const chosen = importLocations.choices.get(group.key);
+  input.value = chosen ? chosen.value : importLocationSuggestedValue(group);
+  toggle.checked = chosen ? chosen.enabled : !!group.suggestion && !group.suggestion.warning;
   const source = document.createElement('div');
   source.className = 'hint';
   source.textContent = importLocationSourceText(group) + (group.suggestion?.warning ? ' ' + group.suggestion.warning : '');
   appendOutingMembers(source, group);
   const outcome = document.createElement('div');
   outcome.className = 'hint import-location-outcome';
-  /** @type {string | undefined} */ let pick = state ? state.pick : undefined;
+  /** @type {string | undefined} */ let pick = chosen ? chosen.pick : undefined;
   const remember = () => {
     importLocations.choices.set(group.key, { enabled: toggle.checked, value: input.value, pick });
     outcome.textContent = importLocationOutcomeText(importLocationTarget(group));
@@ -480,7 +485,7 @@ function updateImportLocationCounts() {
 
 // The request's location_choices: one entry per group the user is tagging.
 /** @returns {ImportLocationChoice[]} */
-function importLocationChoices() {
+export function importLocationChoices() {
   const data = importLocations.data;
   if (!importLocationsEnabled() || !data) return [];
   const counts = importLocationCellCounts(importLocationCandidatePaths());
@@ -499,7 +504,7 @@ function importLocationChoices() {
 
 // Keep these admission limits aligned with services/import_locations.py.
 /** @returns {string | null} */
-function importLocationChoicesProblem() {
+export function importLocationChoicesProblem() {
   if (importLocationsEnabled() && importLocations.data?.work_limit_error) {
     return importLocations.data.work_limit_error;
   }

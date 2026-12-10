@@ -5,6 +5,16 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import accept_dialog, answer_dialogs
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture(autouse=True)
+def _import_modules(page):
+    """Import is a module page: publish its modules to these tests as
+    ``pageModules.<file>`` and its shared state as ``importState`` (see
+    tests/e2e/module_pages.py)."""
+    install_page_module_exposure(page, "import", "importState")
+
 
 # The preview endpoint streams SSE frames and ends with a `done` frame that
 # carries the old synchronous folder-preview payload. These helpers let
@@ -55,13 +65,26 @@ def _suppress_auto_preview(page):
     race against how fast Playwright drives the form, so suppress it rather
     than let the machine's speed decide.
 
-    This hooks window.scheduleImportPreview, so it stops working silently if
-    a caller is ever changed to reach previewImport() directly. Assert
-    #btnStart is enabled immediately before clicking it in tests that rely on
-    this, so the failure surfaces as an assertion rather than as a 30s
-    actionability timeout with no explanation.
+    scheduleImportPreview() is a module export, which a test cannot replace,
+    so this drops the page's 350ms timers instead: the debounce is the only
+    timer with that delay these tests reach (the lightbox's edit debounce
+    shares it, and Import never opens the lightbox). The rest of
+    scheduleImportPreview() (clearing the error, recomputing the Start gate)
+    still runs.
+
+    This stops working silently if the delay changes or a caller is ever
+    changed to reach previewImport() directly. Assert #btnStart is enabled
+    immediately before clicking it in tests that rely on this, so the failure
+    surfaces as an assertion rather than as a 30s actionability timeout with
+    no explanation.
     """
-    page.evaluate("() => { window.scheduleImportPreview = () => {}; }")
+    page.evaluate(
+        """() => {
+          const setTimer = window.setTimeout;
+          window.setTimeout = (fn, ms, ...args) => (
+            ms === 350 ? 0 : setTimer(fn, ms, ...args));
+        }"""
+    )
 
 
 def test_import_source_browse_button_adds_source_folder(live_server, page):
@@ -286,7 +309,7 @@ def test_superseded_preview_stream_is_aborted(live_server, page):
     page.goto(f"{url}/import")
     page.evaluate(CONTROLLED_STREAM_STUB)
 
-    page.evaluate("() => addSourcePath('/tmp/card-a')")
+    page.evaluate("() => pageModules.sources.addSourcePath('/tmp/card-a')")
     page.wait_for_function("() => window.__streams.length === 1")
     _push_frame(page, 0, """{type: 'policy', sources: [
       {path: '/tmp/card-a', storage: 'network', position: 1, total: 1},
@@ -297,7 +320,7 @@ def test_superseded_preview_stream_is_aborted(live_server, page):
     metas = page.locator("#sourceList .source-meta")
     expect(metas.nth(0)).to_contain_text("Scanning")
 
-    page.evaluate("() => addSourcePath('/tmp/card-b')")
+    page.evaluate("() => pageModules.sources.addSourcePath('/tmp/card-b')")
     page.wait_for_function("() => window.__streams.length === 2")
     assert page.evaluate("() => window.__streamAborts") == 1
     # The successor walks the full selection in one traversal.
@@ -313,18 +336,18 @@ def test_no_file_types_settles_rows_from_aborted_preview(live_server, page):
     _suppress_auto_preview(page)
     page.evaluate(
         """() => {
-          sources = ['/tmp/card-a'];
+          importState.sources = ['/tmp/card-a'];
           document.getElementById('modeCopy').checked = true;
-          sourceCounts['/tmp/card-a'] = {
+          importState.sourceCounts['/tmp/card-a'] = {
             status: 'loading', position: 1, total: 1,
             storage: 'network', startedAt: Date.now(),
             lastEventAt: Date.now(),
           };
-          ensureSourceCountClock();
-          renderSources();
+          pageModules.sources.ensureSourceCountClock();
+          pageModules.sources.renderSources();
           window.__previewAborted = false;
-          importPreviewAbort = new AbortController();
-          importPreviewAbort.signal.addEventListener(
+          importState.importPreviewAbort = new AbortController();
+          importState.importPreviewAbort.signal.addEventListener(
             'abort', () => { window.__previewAborted = true; }, {once: true});
         }"""
     )
@@ -336,7 +359,7 @@ def test_no_file_types_settles_rows_from_aborted_preview(live_server, page):
           document.getElementById('fileTypePreset').value = 'custom';
           document.querySelectorAll('.file-ext').forEach(
             (el) => { el.checked = false; });
-          await previewImport();
+          await pageModules.preview.previewImport();
         }"""
     )
 
@@ -344,7 +367,7 @@ def test_no_file_types_settles_rows_from_aborted_preview(live_server, page):
     expect(meta).to_have_text("Waiting to scan")
     expect(page.locator("#sourceCountProgress")).not_to_have_class(
         re.compile(r"\bvisible\b"))
-    assert page.evaluate("() => sourceCountTickTimer") is None
+    assert page.evaluate("() => importState.sourceCountTickTimer") is None
 
 
 def test_no_file_types_clears_completed_counts_from_old_filter(
@@ -355,12 +378,12 @@ def test_no_file_types_clears_completed_counts_from_old_filter(
     _suppress_auto_preview(page)
     page.evaluate(
         """() => {
-          sources = ['/tmp/card-a'];
+          importState.sources = ['/tmp/card-a'];
           document.getElementById('modeCopy').checked = true;
-          sourceCounts['/tmp/card-a'] = {
+          importState.sourceCounts['/tmp/card-a'] = {
             status: 'loaded', count: 42, text: '42 photos',
           };
-          renderSources();
+          pageModules.sources.renderSources();
         }"""
     )
     meta = page.locator("#sourceList .source-meta")
@@ -371,7 +394,7 @@ def test_no_file_types_clears_completed_counts_from_old_filter(
           document.getElementById('fileTypePreset').value = 'custom';
           document.querySelectorAll('.file-ext').forEach(
             (el) => { el.checked = false; });
-          await previewImport();
+          await pageModules.preview.previewImport();
         }"""
     )
 
@@ -386,9 +409,9 @@ def test_stalled_network_scan_shows_no_response_hint(live_server, page):
     page.goto(f"{url}/import")
     page.evaluate(CONTROLLED_STREAM_STUB)
     # Shrink the stall threshold so the hint appears within one clock tick.
-    page.evaluate("() => { SOURCE_SCAN_STALL_MS = 300; }")
+    page.evaluate("() => { importState.sourceScanStallMs = 300; }")
 
-    page.evaluate("() => addSourcePath('/tmp/card-a')")
+    page.evaluate("() => pageModules.sources.addSourcePath('/tmp/card-a')")
     page.wait_for_function("() => window.__streams.length === 1")
     _push_frame(page, 0, """{type: 'policy', sources: [
       {path: '/tmp/card-a', storage: 'network', position: 1, total: 1},
@@ -666,7 +689,7 @@ def test_hide_duplicates_all_duplicate_banner_has_no_phantom_tiles(
             filename: 'IMG_0002.jpg',
             subfolder: 'card-a',
           };
-          renderImportPreviewGrid(
+          pageModules.previewGrid.renderImportPreviewGrid(
             [file],
             [file.path],
             [],
@@ -1365,7 +1388,7 @@ def test_import_destination_structure_ignores_stale_response(live_server, page):
             }
             return originalFetch(input, init);
           };
-          addSourcePath('/tmp/card-a');
+          pageModules.sources.addSourcePath('/tmp/card-a');
         }
         """
     )
@@ -1440,7 +1463,7 @@ def test_import_destination_structure_hides_on_duplicate_control_toggle(
     page.locator("#btnPreview").click()
     expect(page.locator("#destStructure")).to_be_visible()
 
-    page.evaluate("() => addSourcePath('/tmp/card-b')")
+    page.evaluate("() => pageModules.sources.addSourcePath('/tmp/card-b')")
     expect(page.locator("#destStructure")).to_be_hidden()
 
     page.locator("#btnPreview").click()
@@ -1500,7 +1523,7 @@ def test_import_duplicate_stream_result_ignored_after_controls_change(
             }
             return originalFetch(input, init);
           };
-          addSourcePath('/tmp/card-a');
+          pageModules.sources.addSourcePath('/tmp/card-a');
         }
         """
     )
@@ -1517,7 +1540,7 @@ def test_import_duplicate_stream_result_ignored_after_controls_change(
     # stale preview's own finally block instead of an arbitrary timeout.
     page.evaluate(
         """() => {
-          clearScheduledImportPreview();
+          pageModules.preview.clearScheduledImportPreview();
           window.__resolveDuplicates();
         }"""
     )
@@ -1541,7 +1564,7 @@ def test_new_import_preview_aborts_superseded_duplicate_stream(
     page.evaluate(
         """
         () => {
-          clearScheduledImportPreview();
+          pageModules.preview.clearScheduledImportPreview();
           const originalFetch = window.fetch.bind(window);
           window.__duplicateFetchCount = 0;
           window.__firstDuplicateAborted = false;
@@ -1581,15 +1604,15 @@ def test_new_import_preview_aborts_superseded_duplicate_stream(
             }
             return originalFetch(input, init);
           };
-          addSourcePath('/tmp/card-a');
-          clearScheduledImportPreview();
+          pageModules.sources.addSourcePath('/tmp/card-a');
+          pageModules.preview.clearScheduledImportPreview();
         }
         """
     )
 
     page.locator("#btnPreview").click()
     page.wait_for_function("window.__duplicateFetchCount === 1")
-    page.evaluate("() => { void previewImport(); }")
+    page.evaluate("() => { void pageModules.preview.previewImport(); }")
 
     page.wait_for_function("window.__firstDuplicateAborted === true")
     page.wait_for_function("window.__duplicateFetchCount === 2")
@@ -1616,7 +1639,7 @@ def test_removing_last_source_aborts_in_flight_duplicate_stream(
     page.evaluate(
         """
         () => {
-          clearScheduledImportPreview();
+          pageModules.preview.clearScheduledImportPreview();
           const originalFetch = window.fetch.bind(window);
           window.__duplicateAborted = false;
           window.__duplicateStarted = false;
@@ -1644,8 +1667,8 @@ def test_removing_last_source_aborts_in_flight_duplicate_stream(
             }
             return originalFetch(input, init);
           };
-          addSourcePath('/tmp/card-a');
-          clearScheduledImportPreview();
+          pageModules.sources.addSourcePath('/tmp/card-a');
+          pageModules.preview.clearScheduledImportPreview();
         }
         """
     )
@@ -1659,8 +1682,8 @@ def test_removing_last_source_aborts_in_flight_duplicate_stream(
     page.evaluate(
         """
         () => {
-          sources.splice(0, sources.length);
-          scheduleImportPreview();
+          importState.sources.splice(0, importState.sources.length);
+          pageModules.preview.scheduleImportPreview();
         }
         """
     )
@@ -1689,7 +1712,7 @@ def test_re_adding_the_last_source_after_abort_does_not_reuse_stale_paths(
     page.evaluate(
         """
         () => {
-          clearScheduledImportPreview();
+          pageModules.preview.clearScheduledImportPreview();
           const originalFetch = window.fetch.bind(window);
           window.__duplicateStarted = false;
           window.fetch = (input, init = {}) => {
@@ -1716,8 +1739,8 @@ def test_re_adding_the_last_source_after_abort_does_not_reuse_stale_paths(
             }
             return originalFetch(input, init);
           };
-          addSourcePath('/tmp/card-a');
-          clearScheduledImportPreview();
+          pageModules.sources.addSourcePath('/tmp/card-a');
+          pageModules.preview.clearScheduledImportPreview();
         }
         """
     )
@@ -1728,23 +1751,23 @@ def test_re_adding_the_last_source_after_abort_does_not_reuse_stale_paths(
     # the duplicate stream started. The bug hinges on those still being
     # set at this point.
     page.wait_for_function(
-        "() => importPreviewCapturedSignature !== null "
-        "&& importPreviewedPaths.length > 0"
+        "() => importState.importPreviewCapturedSignature !== null "
+        "&& importState.importPreviewedPaths.length > 0"
     )
     # Remove the last source mid-stream. This is the empty-source abort
     # branch inside scheduleImportPreview().
     page.evaluate(
         """
         () => {
-          sources.splice(0, sources.length);
-          scheduleImportPreview();
+          importState.sources.splice(0, importState.sources.length);
+          pageModules.preview.scheduleImportPreview();
         }
         """
     )
     # The fix retires the captured preview alongside the flight flags.
     page.wait_for_function(
-        "() => importPreviewCapturedSignature === null "
-        "&& importPreviewedPaths.length === 0"
+        "() => importState.importPreviewCapturedSignature === null "
+        "&& importState.importPreviewedPaths.length === 0"
     )
     # Re-add the same source inside the 350ms debounce (no timer fired
     # yet — clearScheduledImportPreview keeps it that way). Before the
@@ -1752,8 +1775,8 @@ def test_re_adding_the_last_source_after_abort_does_not_reuse_stale_paths(
     page.evaluate(
         """
         () => {
-          addSourcePath('/tmp/card-a');
-          clearScheduledImportPreview();
+          pageModules.sources.addSourcePath('/tmp/card-a');
+          pageModules.preview.clearScheduledImportPreview();
         }
         """
     )
@@ -1820,7 +1843,7 @@ def test_import_preview_older_response_does_not_clobber_newer_summary(
             }
             return originalFetch(input, init);
           };
-          addSourcePath('/tmp/card-a');
+          pageModules.sources.addSourcePath('/tmp/card-a');
         }
         """
     )
@@ -1864,7 +1887,7 @@ def test_import_dest_structure_invalidation_survives_slow_startup(live_server, p
     # Wait until initImportPage() has at least started so its synchronous
     # prefix (including wireDestStructureInvalidation) has run.
     page.wait_for_function(
-        "() => typeof wireDestStructureInvalidation === 'function'"
+        "() => typeof window.pageModules?.destinations?.wireDestStructureInvalidation === 'function'"
     )
     # Fake a rendered destination structure — bypass the full preview
     # flow, since /api/volumes is stalled and the button pipeline would
@@ -1970,7 +1993,7 @@ def test_import_remote_destination_requires_visible_folder_inside_nas(
         "Enter the folder inside /volume1/Photography"
     )
     expect(page.locator("#btnStart")).to_be_disabled()
-    assert page.evaluate("resolvedCopyDestination()") == ""
+    assert page.evaluate("pageModules.destinations.resolvedCopyDestination()") == ""
 
     page.locator("#remoteSubpath").fill("/Raw Files/USA")
     expect(inline_error).to_contain_text("Subpath must be relative")
@@ -1978,7 +2001,7 @@ def test_import_remote_destination_requires_visible_folder_inside_nas(
 
     page.locator("#remoteSubpath").fill("Raw Files/USA")
     expect(inline_error).to_be_hidden()
-    assert page.evaluate("resolvedCopyDestination()") == (
+    assert page.evaluate("pageModules.destinations.resolvedCopyDestination()") == (
         "/Volumes/Photography/Raw Files/USA"
     )
 
@@ -2003,7 +2026,7 @@ def test_import_failure_before_copy_result_offers_retry(live_server, page, resul
         "include_paths": ["/Volumes/CARD/DCIM/selected.jpg"],
         "previewed_count": 2, "checked_count": 1,
     }
-    page.evaluate("job => { lastFinishedImportJob = job; renderResult(job.result, job.status); }", {
+    page.evaluate("job => { importState.lastFinishedImportJob = job; pageModules.results.renderResult(job.result, job.status); }", {
         "id": "space-failure", "type": "import", "status": "failed",
         "config": config, "result": result,
     })
@@ -2041,10 +2064,11 @@ def test_direct_retry_label_resets_for_next_import_result(live_server, page):
     job = {"id": "failed-import", "type": "import", "status": "failed",
            "config": {"sources": ["/card"], "destination": "/nas", "local_processing": True},
            "result": {"import_not_started": True, "error": "No space"}}
-    page.evaluate("job => { watchJob = () => {}; lastFinishedImportJob = job; renderResult(job.result, job.status); }", job)
+    # The retry's job stream stays silent, so nothing finishes the retry job.
+    page.evaluate("job => { window.EventSource = class { addEventListener() {} close() {} }; importState.lastFinishedImportJob = job; pageModules.results.renderResult(job.result, job.status); }", job)
     page.locator("#btnRetryImportDirectToNas").click()
     expect(page.locator("#resultCard")).to_be_hidden()
-    page.evaluate("job => { activeJobId = null; importStartPending = false; lastFinishedImportJob = job; renderResult(job.result, job.status); }", job)
+    page.evaluate("job => { importState.activeJobId = null; importState.importStartPending = false; importState.lastFinishedImportJob = job; pageModules.results.renderResult(job.result, job.status); }", job)
     expect(page.locator("#btnRetryImportDirectToNas")).to_have_text("Retry directly to NAS")
     expect(page.locator("#btnRetryImportDirectToNas")).to_be_enabled()
 
@@ -2058,7 +2082,7 @@ def test_import_direct_retry_rechecks_live_recovery_eligibility(live_server, pag
     job = {"id": "failed-import", "type": "import", "status": "failed",
            "config": {"sources": ["/card"], "destination": "/nas", "local_processing": True},
            "result": {"import_not_started": True, "error": "No space"}}
-    page.evaluate("job => { lastFinishedImportJob = job; renderResult(job.result, job.status); }", job)
+    page.evaluate("job => { importState.lastFinishedImportJob = job; pageModules.results.renderResult(job.result, job.status); }", job)
     direct = page.locator("#btnRetryImportDirectToNas")
     expect(direct).to_be_visible()
     allowed = False  # A different tab started recovery or left local work.
@@ -2073,7 +2097,7 @@ def test_import_direct_retry_rechecks_live_recovery_eligibility(live_server, pag
     expect(page.locator("#btnRetryImport")).to_be_enabled()
     expect(page.locator("#retryImportHint")).to_contain_text("no longer available")
     assert posted == []
-    page.evaluate("job => renderResult(job.result, job.status)", job)
+    page.evaluate("job => pageModules.results.renderResult(job.result, job.status)", job)
     expect(direct).to_be_hidden()
     page.wait_for_function("!document.querySelector('#retryImportHint').textContent.includes('Direct to NAS skips')")
 
@@ -2100,7 +2124,7 @@ def test_failed_import_result_offers_preconfigured_retry(live_server, page):
     page.evaluate(
         """
         () => {
-          lastFinishedImportJob = {
+          importState.lastFinishedImportJob = {
             id: 'import-original',
             type: 'import',
             status: 'failed',
@@ -2125,7 +2149,7 @@ def test_failed_import_result_offers_preconfigured_retry(live_server, page):
               failed: 1,
             },
           };
-          renderResult({
+          pageModules.results.renderResult({
             discovered: 985,
             copied: 984,
             verified: 984,
@@ -2207,7 +2231,7 @@ def test_failed_import_retry_preserves_parent_include_paths(live_server, page):
     page.evaluate(
         """
         () => {
-          lastFinishedImportJob = {
+          importState.lastFinishedImportJob = {
             id: 'import-original',
             type: 'import',
             status: 'failed',
@@ -2238,7 +2262,7 @@ def test_failed_import_retry_preserves_parent_include_paths(live_server, page):
               failed: 1,
             },
           };
-          renderResult({
+          pageModules.results.renderResult({
             discovered: 5,
             copied: 1,
             verified: 1,
@@ -2620,29 +2644,29 @@ def test_mounted_nas_offers_managed_local_processing(live_server, page):
     expect(page.locator("#afterMoveUnavailable")).to_be_hidden()
     expect(page.locator("#afterMoveRow")).to_be_hidden()
     expect(page.locator("#destModeHint")).to_contain_text("final NAS destination")
-    assert page.evaluate("localProcessingRequest()") is True
+    assert page.evaluate("pageModules.afterImport.localProcessingRequest()") is True
     expect(page.locator("#chkDeferNasTransfer")).to_be_checked()
-    assert page.evaluate("deferNasTransferRequest()") is True
+    assert page.evaluate("pageModules.afterImport.deferNasTransferRequest()") is True
     expect(page.locator("#destModeHint")).to_contain_text("until you choose Send to NAS")
     page.locator("#chkDeferNasTransfer").uncheck()
-    assert page.evaluate("deferNasTransferRequest()") is False
+    assert page.evaluate("pageModules.afterImport.deferNasTransferRequest()") is False
     expect(page.locator("#destModeHint")).to_contain_text("then transferred here")
     page.locator("#chkDeferNasTransfer").check()
-    assert page.evaluate("afterMoveRequest()") is None
+    assert page.evaluate("pageModules.afterImport.afterMoveRequest()") is None
     page.locator("#chkLocalProcessing").uncheck()
-    assert page.evaluate("localProcessingRequest()") is False
-    assert page.evaluate("deferNasTransferRequest()") is False
+    assert page.evaluate("pageModules.afterImport.localProcessingRequest()") is False
+    assert page.evaluate("pageModules.afterImport.deferNasTransferRequest()") is False
     hint = page.locator("#destModeHint")
     expect(hint).to_contain_text("Synology NAS")
     expect(hint).to_contain_text("/Volumes/Photography")
     page.locator("#chkLocalProcessing").check()
     page.locator("#afterImportSelect").select_option("__none__")
     expect(page.locator("#localProcessingRow")).to_be_hidden()
-    assert page.evaluate("localProcessingRequest()") is False
+    assert page.evaluate("pageModules.afterImport.localProcessingRequest()") is False
     page.locator("#afterImportSelect").select_option(str(identify_id))
     page.locator("#destInput").fill("/Users/me/Pictures")
     expect(page.locator("#localProcessingRow")).to_be_hidden()
-    assert page.evaluate("localProcessingRequest()") is False
+    assert page.evaluate("pageModules.afterImport.localProcessingRequest()") is False
 
 
 def test_import_restores_destination_and_offers_ssh_for_matching_mount(live_server, page):
@@ -2668,7 +2692,7 @@ def test_import_restores_destination_and_offers_ssh_for_matching_mount(live_serv
     switch.click()
     expect(page.locator("#destMode")).to_have_value("remote:nas1")
     expect(page.locator("#remoteSubpath")).to_have_value("Raw Files/Brazil")
-    assert page.evaluate("localProcessingRequest()") is True
+    assert page.evaluate("pageModules.afterImport.localProcessingRequest()") is True
 
     choice = {"remote_target_id": "nas1", "remote_subpath": "Raw Files/Brazil"}
     page.reload()
@@ -2816,8 +2840,8 @@ def test_import_after_move_hint_blames_the_right_field(live_server, page):
     page.evaluate(
         """
         () => {
-          importRemoteTargets[0].local_archive_root_present = true;
-          updateAfterMoveUI();
+          importState.importRemoteTargets[0].local_archive_root_present = true;
+          pageModules.afterImport.updateAfterMoveUI();
         }
         """
     )
@@ -2830,26 +2854,26 @@ def test_import_after_move_hint_blames_the_right_field(live_server, page):
     page.evaluate(
         """
         () => {
-          importRemoteTargets.push({
+          importState.importRemoteTargets.push({
             id: "nas2", name: "Backup NAS", user: "photo", host: "backup.local",
             remote_path: "/volume1/Backup", mount_path: "/Volumes/Backup",
             local_archive_root: "/archive-b", local_archive_root_present: false,
           });
-          updateAfterMoveUI();
+          pageModules.afterImport.updateAfterMoveUI();
         }
         """
     )
     expect(hint).to_contain_text("the destination is outside the local archive root of")
     expect(hint).to_contain_text("Backup NAS (/archive-b — does not exist on this machine)")
     expect(hint).not_to_contain_text("Create it")
-    page.evaluate("() => { importRemoteTargets.pop(); }")
+    page.evaluate("() => { importState.importRemoteTargets.pop(); }")
 
     # No target has a root at all.
     page.evaluate(
         """
         () => {
-          importRemoteTargets[0].local_archive_root = "";
-          updateAfterMoveUI();
+          importState.importRemoteTargets[0].local_archive_root = "";
+          pageModules.afterImport.updateAfterMoveUI();
         }
         """
     )
@@ -2860,9 +2884,9 @@ def test_import_after_move_hint_blames_the_right_field(live_server, page):
     page.evaluate(
         """
         () => {
-          importRemoteTargets[0].local_archive_root = "/Users/me/Pictures/Vireo Archive";
-          importRemoteTargets[0].local_archive_root_present = false;
-          updateAfterMoveUI();
+          importState.importRemoteTargets[0].local_archive_root = "/Users/me/Pictures/Vireo Archive";
+          importState.importRemoteTargets[0].local_archive_root_present = false;
+          pageModules.afterImport.updateAfterMoveUI();
         }
         """
     )
@@ -2877,8 +2901,8 @@ def test_import_after_move_hint_blames_the_right_field(live_server, page):
     page.evaluate(
         """
         () => {
-          importRemoteTargets[0].local_archive_root_present = true;
-          updateAfterMoveUI();
+          importState.importRemoteTargets[0].local_archive_root_present = true;
+          pageModules.afterImport.updateAfterMoveUI();
         }
         """
     )
@@ -2890,9 +2914,9 @@ def test_import_after_move_hint_blames_the_right_field(live_server, page):
     page.evaluate(
         """
         () => {
-          importRemoteTargets[0].local_archive_root_present = null;
-          importRemoteTargets[0].local_archive_root_volume_offline = true;
-          updateAfterMoveUI();
+          importState.importRemoteTargets[0].local_archive_root_present = null;
+          importState.importRemoteTargets[0].local_archive_root_volume_offline = true;
+          pageModules.afterImport.updateAfterMoveUI();
         }
         """
     )
@@ -3021,7 +3045,7 @@ def test_import_after_move_recovers_when_archive_root_is_corrected(
 
     # Let the refresh that the hint triggered settle on the unchanged list,
     # so what follows is not riding on that first fetch.
-    page.wait_for_function("() => _afterMoveTargetsCheckedAt > 0")
+    page.wait_for_function("() => importState.afterMoveTargetsCheckedAt > 0")
 
     # The user fixes the underscore in Settings (another tab). Settings
     # re-saves the legacy entry under a generated id. They come back to
@@ -3096,7 +3120,7 @@ def test_import_after_move_refresh_recovers_failed_initial_target_load(
     expect(page.locator("#afterMoveRow")).to_be_visible(timeout=10000)
     expect(banner).to_be_hidden()
     expect(page.locator("#destMode option")).to_have_count(2)
-    assert page.evaluate("importRsyncAvailable && importSshAvailable")
+    assert page.evaluate("importState.importRsyncAvailable && importState.importSshAvailable")
 
 
 def test_import_after_move_drops_eligibility_when_root_changes_elsewhere(
@@ -3211,7 +3235,7 @@ def test_import_remote_selection_survives_target_refresh(live_server, page):
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
 
     expect(page.locator("#destMode")).to_have_value("remote:rt-9f3a", timeout=10000)
-    assert page.evaluate("resolvedCopyDestination()") == (
+    assert page.evaluate("pageModules.destinations.resolvedCopyDestination()") == (
         "/Volumes/Photography/2026/kenya"
     )
     expect(page.locator("#remoteTargetsError")).to_be_hidden()
@@ -3220,10 +3244,10 @@ def test_import_remote_selection_survives_target_refresh(live_server, page):
     # the page's copy must still be refreshed (Start posts only the id and
     # the server will use the new value).
     state["remote_path"] = "/volume1/Photos"
-    page.evaluate("() => { _afterMoveTargetsCheckedAt = 0; }")
+    page.evaluate("() => { importState.afterMoveTargetsCheckedAt = 0; }")
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     page.wait_for_function(
-        "() => importRemoteTargets[0].remote_path === '/volume1/Photos'",
+        "() => importState.importRemoteTargets[0].remote_path === '/volume1/Photos'",
         timeout=10000,
     )
     expect(page.locator("#destMode")).to_have_value("remote:rt-9f3a")
@@ -3233,7 +3257,7 @@ def test_import_remote_selection_survives_target_refresh(live_server, page):
     # migration. Fall back to Local, and say so.
     state["id"] = "rt-0000"
     state["remote_path"] = "/volume1/Other"
-    page.evaluate("() => { _afterMoveTargetsCheckedAt = 0; }")
+    page.evaluate("() => { importState.afterMoveTargetsCheckedAt = 0; }")
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     expect(page.locator("#destMode")).to_have_value("local", timeout=10000)
     banner = page.locator("#remoteTargetsError")
@@ -3295,7 +3319,7 @@ def test_import_after_move_target_pick_survives_refresh_or_unchecks(
 
     # Legacy id migration for the picked target: pick follows it.
     state["nas2_id"] = "rt-b4ck"
-    page.evaluate("() => { _afterMoveTargetsCheckedAt = 0; }")
+    page.evaluate("() => { importState.afterMoveTargetsCheckedAt = 0; }")
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     expect(sel).to_have_value("rt-b4ck", timeout=10000)
     expect(chk).to_be_checked()
@@ -3304,7 +3328,7 @@ def test_import_after_move_target_pick_survives_refresh_or_unchecks(
     # The picked target is deleted: another eligible target remains, but
     # the move must not silently retarget to it.
     state["nas2"] = False
-    page.evaluate("() => { _afterMoveTargetsCheckedAt = 0; }")
+    page.evaluate("() => { importState.afterMoveTargetsCheckedAt = 0; }")
     page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
     expect(chk).not_to_be_checked(timeout=10000)
     note = page.locator("#afterMoveUnavailable")
@@ -3315,7 +3339,7 @@ def test_import_after_move_target_pick_survives_refresh_or_unchecks(
         '"Then move to NAS" was unchecked: Backup NAS is no longer available'
     )
     expect(page.locator("#afterMovePreview")).to_be_hidden()
-    assert page.evaluate("afterMoveRequest()") is None
+    assert page.evaluate("pageModules.afterImport.afterMoveRequest()") is None
     # The note survives an unrelated re-render, and clears once the user
     # re-checks the box (acknowledging it) — the remaining target is then
     # offered normally.
@@ -3427,7 +3451,7 @@ def test_import_slow_initial_target_load_does_not_overwrite_newer_refresh(
                           body=body("/Users/me/Pictures/Vireo_Archive"))
     page.wait_for_timeout(700)
 
-    assert page.evaluate("importRemoteTargets[0].local_archive_root") == (
+    assert page.evaluate("importState.importRemoteTargets[0].local_archive_root") == (
         "/Users/me/Pictures/Vireo Archive"
     )
     expect(page.locator("#afterMoveRow")).to_be_visible()
@@ -3490,7 +3514,7 @@ def test_import_after_move_destination_change_unchecks_instead_of_retargeting(
     expect(note).to_contain_text(
         '"Then move to NAS" was unchecked: NAS inner is no longer available'
     )
-    assert page.evaluate("afterMoveRequest()") is None
+    assert page.evaluate("pageModules.afterImport.afterMoveRequest()") is None
 
 
 def test_import_new_workspace_shows_target_default_in_after_import_display(
@@ -3814,7 +3838,7 @@ def test_import_folder_browser_selects_volumes_from_synthetic_root(live_server, 
     page.locator("[data-testid='import-source-browse-btn']").click()
     # Non-Mac branch fetches /api/volumes (stubbed) and renders the drives
     # as selectable rows in a synthetic root with browserPath = ''.
-    page.evaluate("async () => { await browseImportFolderTo('__volumes__'); }")
+    page.evaluate("async () => { await pageModules.folderBrowser.browseImportFolderTo('__volumes__'); }")
 
     items = page.locator("#folderBrowserList .folder-browser-item[data-folder-path]")
     expect(items).to_have_count(2)
@@ -3896,7 +3920,7 @@ def test_use_staging_as_import_source_forces_copy_mode(live_server, page):
 
     page.evaluate(
         """
-        () => useStagingAsImportSource({
+        () => pageModules.staging.useStagingAsImportSource({
           source_root: '/tmp/staging-src',
           inferred_destination: '/tmp/archive-dest',
         })
@@ -4246,7 +4270,7 @@ def test_import_action_stays_above_jobs_with_long_error(live_server, page, width
     _set_destination(page)
     _preview(page)
     page.evaluate("toggleBottomPanel()")
-    page.evaluate("""showError(
+    page.evaluate("""pageModules.form.showError(
         'The archive could not be reached. Please reconnect and try again. '
         + 'Additional error details. '.repeat(30), document.getElementById('btnStart'))""")
     page.wait_for_function("""() => {
@@ -4443,12 +4467,12 @@ def test_import_preview_deselection_survives_a_later_render(live_server, page):
 
     # The duplicate verdict is an eligibility overlay, not user intent: it
     # must never be written into importDeselected.
-    assert page.evaluate("() => Array.from(importDeselected)") == [
+    assert page.evaluate("() => Array.from(importState.importDeselected)") == [
         files[0]["path"]]
 
     # Re-render with the same inputs, as the destination-data pass does.
     page.evaluate(
-        "([files, dupes]) => renderImportPreviewGrid(files, dupes, null)",
+        "([files, dupes]) => pageModules.previewGrid.renderImportPreviewGrid(files, dupes, null)",
         [files, [files[1]["path"]]],
     )
 
@@ -4467,7 +4491,7 @@ def test_import_preview_deselection_survives_a_later_render(live_server, page):
         "() => { document.getElementById('chkSkipDuplicates').checked ="
         " false; }")
     page.evaluate(
-        "([files, dupes]) => renderImportPreviewGrid(files, dupes, null)",
+        "([files, dupes]) => pageModules.previewGrid.renderImportPreviewGrid(files, dupes, null)",
         [files, [files[1]["path"]]],
     )
     expect(box(files[1]["path"])).to_be_checked()
@@ -4493,7 +4517,7 @@ def _drop_skip_duplicates_and_rerender(page, files, dupes):
         "() => { document.getElementById('chkSkipDuplicates').checked ="
         " false; }")
     page.evaluate(
-        "([files, dupes]) => renderImportPreviewGrid(files, dupes, null)",
+        "([files, dupes]) => pageModules.previewGrid.renderImportPreviewGrid(files, dupes, null)",
         [files, dupes],
     )
 
@@ -4840,7 +4864,7 @@ def test_a_stale_duplicate_verdict_cannot_disable_a_fresh_card(
     expect(_box(page, files[1]["path"])).to_be_disabled()
 
     # The re-preview's first pass: same files, no verdicts yet.
-    page.evaluate("(f) => renderImportPreviewGrid(f, [], null)", files)
+    page.evaluate("(f) => pageModules.previewGrid.renderImportPreviewGrid(f, [], null)", files)
     for f in files:
         expect(_box(page, f["path"])).to_be_enabled()
         expect(_box(page, f["path"])).to_be_checked()
@@ -4870,7 +4894,7 @@ def test_a_stale_duplicate_verdict_cannot_shrink_a_bulk_toggle(
     _stub_preview(page, files, duplicates=[files[1]["path"]])
     _preview(page)
 
-    page.evaluate("(f) => renderImportPreviewGrid(f, [], null)", files)
+    page.evaluate("(f) => pageModules.previewGrid.renderImportPreviewGrid(f, [], null)", files)
 
     page.locator("#chkSelectAllImport").uncheck()
     for f in files:
@@ -4899,8 +4923,8 @@ def test_a_stale_duplicate_verdict_cannot_kill_the_master_checkbox(
     expect(page.locator("#chkSelectAllImport")).to_be_disabled()
 
     # The re-preview's first pass: same files, no verdicts yet.
-    page.evaluate("(f) => renderImportPreviewGrid(f, [], null)", files)
-    page.evaluate("() => updateImportSelectionUI()")
+    page.evaluate("(f) => pageModules.previewGrid.renderImportPreviewGrid(f, [], null)", files)
+    page.evaluate("() => pageModules.selection.updateImportSelectionUI()")
 
     master = page.locator("#chkSelectAllImport")
     expect(master).to_be_enabled()
@@ -4963,7 +4987,7 @@ def test_a_single_render_pass_produces_a_correct_folder_header(
     _suppress_auto_preview(page)
     page.locator("#modeCopy").check()
     expect(page.locator("#importPreviewGrid")).to_be_hidden()
-    page.evaluate("(f) => renderImportPreviewGrid(f, [], null)", _files(3))
+    page.evaluate("(f) => pageModules.previewGrid.renderImportPreviewGrid(f, [], null)", _files(3))
 
     header = page.locator(".import-preview-folder-header .folder-check").first
     expect(header).to_be_enabled()
@@ -5045,7 +5069,7 @@ def test_shift_range_over_the_real_hide_duplicates_filter(live_server, page):
     expect(_box(page, files[4]["path"])).to_be_checked()
     # The card the filter removed was never in scope, so it collected no
     # deselection to carry back when the filter comes off.
-    assert page.evaluate("() => Array.from(importDeselected)") == [
+    assert page.evaluate("() => Array.from(importState.importDeselected)") == [
         files[1]["path"], files[3]["path"],
     ]
 
@@ -5204,7 +5228,7 @@ def test_changing_a_source_after_selecting_disables_start(live_server, page):
     _preview(page)
     page.locator(".import-preview-thumb .thumb-check").first.click()
 
-    page.evaluate("() => { window.scheduleImportPreview = () => {}; }")
+    _suppress_auto_preview(page)
     page.locator("#chkRecursive").click()   # invalidates the signature
     # Label first, like every other gating assertion here: `disabled` alone
     # matches several unrelated states this test doesn't mean.
@@ -5238,7 +5262,7 @@ def test_start_is_disabled_while_a_preview_is_in_flight(live_server, page):
     expect(page.locator("#btnStart")).to_have_text("Previewing…")
     expect(page.locator("#btnStart")).to_be_disabled()
     # The prior selection survives the in-flight window.
-    assert page.evaluate("() => importDeselected.size") == 1
+    assert page.evaluate("() => importState.importDeselected.size") == 1
 
 
 def test_start_is_disabled_while_the_duplicate_stream_is_draining(
@@ -5381,8 +5405,8 @@ def test_a_superseded_preview_does_not_reopen_the_gate(live_server, page):
             }
             return f(input, init);
           };
-          previewImport();
-          previewImport();
+          pageModules.preview.previewImport();
+          pageModules.preview.previewImport();
         }"""
     )
     # Run 1 fails; run 2 is still walking the disk and owns the gate.
@@ -5415,9 +5439,9 @@ def test_start_is_disabled_while_an_import_is_running(live_server, page):
             this.close = () => {};
             this.addEventListener = () => {};
           };
-          window.scheduleImportPreview = () => {};
         }"""
     )
+    _suppress_auto_preview(page)
     page.locator("#sourceInput").fill("/tmp/card-a")
     page.locator("#btnAddSource").click()
     page.locator("#btnStart").click()
@@ -5470,9 +5494,9 @@ def test_start_is_re_enabled_when_the_import_finishes(live_server, page):
               if (name === 'complete') setTimeout(() => fn({}), 0);
             };
           };
-          window.scheduleImportPreview = () => {};
         }"""
     )
+    _suppress_auto_preview(page)
     page.locator("#sourceInput").fill("/tmp/card-a")
     page.locator("#btnAddSource").click()
     page.locator("#btnStart").click()
@@ -5645,9 +5669,9 @@ def test_start_re_opens_when_the_import_fails_to_start(live_server, page):
             }
             return f(input, init);
           };
-          window.scheduleImportPreview = () => {};
         }"""
     )
+    _suppress_auto_preview(page)
     page.locator("#sourceInput").fill("/tmp/card-a")
     page.locator("#btnAddSource").click()
     page.locator("#btnStart").click()
@@ -5667,9 +5691,9 @@ def test_previewing_with_no_sources_does_not_latch_start_shut(
     state rather than on the moment before the early return.
     """
     page.goto(f"{live_server['url']}/import")
-    page.evaluate("async () => { await previewImport(); }")
+    page.evaluate("async () => { await pageModules.preview.previewImport(); }")
 
-    assert page.evaluate("() => importPreviewInFlight") is False
+    assert page.evaluate("() => importState.importPreviewInFlight") is False
     # The LABEL is what pins this: a latched lifecycle gate would caption the
     # button "Previewing…". Start itself is still disabled, but by the form
     # gate #1387 added (title, not label) -- with no sources there is nothing
@@ -5698,9 +5722,9 @@ def test_previewing_with_no_file_types_does_not_latch_start_shut(
             (el) => { el.checked = false; });
         }"""
     )
-    page.evaluate("async () => { await previewImport(); }")
+    page.evaluate("async () => { await pageModules.preview.previewImport(); }")
 
-    assert page.evaluate("() => importPreviewInFlight") is False
+    assert page.evaluate("() => importState.importPreviewInFlight") is False
     # Stale, not "Previewing…": the file types no longer match the grid.
     expect(page.locator("#btnStart")).to_have_text(
         "Preview again before importing")
@@ -5987,7 +6011,7 @@ def test_snapshot_mode_leaves_a_captured_folder_out(live_server, page):
         "Import will add the other 2 in place.")
     expect(page.locator(".import-preview-thumb")).to_have_count(2)
     assert preview_bodies[-1]["exclude_folders"] == ["/tmp/card/trip"]
-    assert page.evaluate("newImagesImportBody()") == {
+    assert page.evaluate("pageModules.newImages.newImagesImportBody()") == {
         "source_snapshot_id": 42, "exclude_folders": ["/tmp/card/trip"],
     }
 
@@ -5999,7 +6023,7 @@ def test_snapshot_mode_leaves_a_captured_folder_out(live_server, page):
     expect(rows.nth(1)).to_contain_text("3 new images")
     expect(rows.nth(1)).not_to_contain_text("Left out")
     expect(page.locator(".import-preview-thumb")).to_have_count(3)
-    assert page.evaluate("newImagesImportBody()")["exclude_folders"] == [
+    assert page.evaluate("pageModules.newImages.newImagesImportBody()")["exclude_folders"] == [
         "/tmp/card",
     ]
 
@@ -6057,8 +6081,8 @@ def test_snapshot_mode_withholds_selection_even_if_the_mode_radio_flips(
         """(files) => {
           document.getElementById('modeCopy').disabled = false;
           document.getElementById('modeCopy').checked = true;
-          renderImportPreviewGrid(files, [], null);
-          updateImportSelectionUI();
+          pageModules.previewGrid.renderImportPreviewGrid(files, [], null);
+          pageModules.selection.updateImportSelectionUI();
         }""",
         files,
     )
@@ -6157,7 +6181,7 @@ def test_a_duplicate_unchecked_before_verdicts_still_reaches_the_job(
     _capture_start(page)
     # Simulate the pre-verdict click: the path IS a duplicate, but the user
     # unchecked it before the stream landed, so it sits in importDeselected.
-    page.evaluate("(p) => importDeselected.add(p)", files[2]["path"])
+    page.evaluate("(p) => importState.importDeselected.add(p)", files[2]["path"])
     page.locator("#btnStart").click()
 
     body = page.evaluate("() => window.__body")
@@ -6328,7 +6352,7 @@ def test_snapshot_start_sends_no_selection_fields(live_server, page):
     page.goto(f"{live_server['url']}/import?new_images=42")
     expect(page.locator("#importPreviewGrid")).to_be_visible()
     _capture_start(page)
-    assert page.evaluate("() => importPreviewCapturedSignature !== null")
+    assert page.evaluate("() => importState.importPreviewCapturedSignature !== null")
 
     expect(page.locator("#btnStart")).to_be_enabled()
     page.locator("#btnStart").click()

@@ -1,10 +1,17 @@
 // Source folders, streamed scan counts, and stalled-scan progress.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function renderSources() {
+import { hideDestStructure } from './destinations.js';
+import { selectedFileTypes, selectedImportMode, updateStartGate } from './form.js';
+import { configureNewImagesFolderRow } from './new-images.js';
+import { clearImportPreviewGrid, retireHideDuplicatesOptIn } from './preview-grid.js';
+import { scheduleImportPreview } from './preview.js';
+import { state } from './state.js';
+
+export function renderSources() {
   const list = /** @type {HTMLElement} */ (document.getElementById('sourceList'));
   list.innerHTML = '';
-  sources.forEach((s, i) => {
+  state.sources.forEach((s, i) => {
     const div = document.createElement('div');
     div.className = 'source-item';
     const span = document.createElement('span');
@@ -12,15 +19,15 @@ function renderSources() {
     span.style.flex = '1';
     const meta = document.createElement('span');
     meta.className = 'source-meta';
-    meta.textContent = sourceCountRowText(sourceCounts[s]);
+    meta.textContent = sourceCountRowText(state.sourceCounts[s]);
     const btn = document.createElement('button');
     btn.textContent = '×';
     btn.title = 'Remove';
-    btn.onclick = () => {
-      sources.splice(i, 1);
-      delete sourceCounts[s];
+    const removeSource = () => {
+      state.sources.splice(i, 1);
+      delete state.sourceCounts[s];
       hideDestStructure();
-      if (!sources.length) {
+      if (!state.sources.length) {
         clearImportPreviewGrid();
         // Emptying the source list ends this card's session, so the
         // filter retires with it — the row is already hidden here, and
@@ -34,7 +41,10 @@ function renderSources() {
       renderSources();
       scheduleImportPreview();
     };
-    if (newImagesSnapshotId !== null) configureNewImagesFolderRow(div, btn, s);
+    // A captured new-images list keeps its folders: the button leaves one out
+    // of this import or puts it back instead of removing the row.
+    if (state.newImagesSnapshotId !== null) configureNewImagesFolderRow(div, btn, s);
+    else btn.addEventListener('click', removeSource);
     div.appendChild(span);
     div.appendChild(meta);
     div.appendChild(btn);
@@ -44,43 +54,38 @@ function renderSources() {
   updateStartGate();
 }
 
-// No frame for this long from a folder that is being walked means the walk
-// is probably blocked on the storage itself (dead NAS mount, sleeping
-// removable drive) — the walker emits heartbeats while it makes progress.
-let SOURCE_SCAN_STALL_MS = 15000;
-
-/** @param {ImportSourceCount} state */
-function sourceScanLooksStalled(state) {
-  return state.status === 'loading' &&
-    state.storage !== 'local' &&
-    Number.isFinite(state.lastEventAt) &&
-    Date.now() - Number(state.lastEventAt) > SOURCE_SCAN_STALL_MS;
+/** @param {ImportSourceCount} scan */
+function sourceScanLooksStalled(scan) {
+  return scan.status === 'loading' &&
+    scan.storage !== 'local' &&
+    Number.isFinite(scan.lastEventAt) &&
+    Date.now() - Number(scan.lastEventAt) > state.sourceScanStallMs;
 }
 
-/** @param {ImportSourceCount | undefined} state */
-function sourceCountRowText(state) {
-  if (!state) return 'Waiting to scan';
-  if (state.status === 'queued') {
-    return 'Waiting · ' + state.position + ' of ' + state.total;
+/** @param {ImportSourceCount | undefined} scan */
+function sourceCountRowText(scan) {
+  if (!scan) return 'Waiting to scan';
+  if (scan.status === 'queued') {
+    return 'Waiting · ' + scan.position + ' of ' + scan.total;
   }
-  if (state.status === 'loading') {
-    const elapsed = Math.max(0, Math.floor((Date.now() - Number(state.startedAt)) / 1000));
+  if (scan.status === 'loading') {
+    const elapsed = Math.max(0, Math.floor((Date.now() - Number(scan.startedAt)) / 1000));
     let text = 'Scanning…' + (elapsed ? ' ' + elapsed + 's' : '');
-    if (['metadata', 'capture_dates'].includes(state.stage || '') && state.found) {
-      text = (state.stage === 'capture_dates' ? 'Reading capture dates…' : 'Reading file info…') +
+    if (['metadata', 'capture_dates'].includes(scan.stage || '') && scan.found) {
+      text = (scan.stage === 'capture_dates' ? 'Reading capture dates…' : 'Reading file info…') +
         (elapsed ? ' ' + elapsed + 's' : '') +
-        ' · ' + Number(state.checked).toLocaleString() + ' of ' +
-        Number(state.found).toLocaleString();
-    } else if (Number.isFinite(state.checked) && Number(state.checked) > 0) {
-      text += ' · ' + Number(state.checked).toLocaleString() + ' checked' +
-        (state.found
-          ? ' (' + Number(state.found).toLocaleString() + ' photos)'
+        ' · ' + Number(scan.checked).toLocaleString() + ' of ' +
+        Number(scan.found).toLocaleString();
+    } else if (Number.isFinite(scan.checked) && Number(scan.checked) > 0) {
+      text += ' · ' + Number(scan.checked).toLocaleString() + ' checked' +
+        (scan.found
+          ? ' (' + Number(scan.found).toLocaleString() + ' photos)'
           : '');
     }
-    if (sourceScanLooksStalled(state)) text += ' · no response';
+    if (sourceScanLooksStalled(scan)) text += ' · no response';
     return text;
   }
-  return state.text || 'Count unavailable';
+  return scan.text || 'Count unavailable';
 }
 
 function renderSourceCountProgress() {
@@ -90,28 +95,28 @@ function renderSourceCountProgress() {
   // "Captured source folder" text with no `count`, so summing them would
   // render a bogus "N folders counted · 0 photos found" underneath the
   // snapshot's own photo-count message.
-  if (newImagesSnapshotId !== null) {
+  if (state.newImagesSnapshotId !== null) {
     el.textContent = '';
     el.classList.remove('visible');
     return;
   }
-  const states = sources.map(path => sourceCounts[path]).filter((state) => state !== undefined);
-  const active = states.filter(state => state.status === 'loading');
-  const queued = states.filter(state => state.status === 'queued').length;
-  const loaded = states.filter(state => state.status === 'loaded');
-  const errors = states.filter(state => state.status === 'error').length;
-  const photos = loaded.reduce((sum, state) => sum + Number(state.count || 0), 0);
+  const states = state.sources.map(path => state.sourceCounts[path]).filter((scan) => scan !== undefined);
+  const active = states.filter(scan => scan.status === 'loading');
+  const queued = states.filter(scan => scan.status === 'queued').length;
+  const loaded = states.filter(scan => scan.status === 'loaded');
+  const errors = states.filter(scan => scan.status === 'error').length;
+  const photos = loaded.reduce((sum, scan) => sum + Number(scan.count || 0), 0);
 
   if (active.length) {
-    const oldestStart = Math.min(...active.map(state => Number(state.startedAt)));
+    const oldestStart = Math.min(...active.map(scan => Number(scan.startedAt)));
     const elapsed = Math.max(0, Math.floor((Date.now() - oldestStart) / 1000));
     const counted = loaded.length + errors;
     const countedText = counted
       ? counted.toLocaleString() + ' folder' + (counted === 1 ? '' : 's') +
         ' counted (' + formatPhotoCount(photos) + ')'
       : 'no folders finished yet';
-    const positions = active.map(state => state.position).join(' and ');
-    const storageKinds = new Set(active.map(state => state.storage).filter(Boolean));
+    const positions = active.map(scan => scan.position).join(' and ');
+    const storageKinds = new Set(active.map(scan => scan.storage).filter(Boolean));
     /** @type {Record<string, string>} */ const storageLabels = {
       local: ' on local storage',
       network: ' on network storage',
@@ -149,8 +154,8 @@ function renderSourceCountProgress() {
   el.classList.remove('visible');
 }
 
-function selectedSourceCountOptions() {
-  const copyMode = newImagesSnapshotId === null && selectedImportMode() === 'copy';
+export function selectedSourceCountOptions() {
+  const copyMode = state.newImagesSnapshotId === null && selectedImportMode() === 'copy';
   return {
     file_types: copyMode ? selectedFileTypes() : 'both',
     recursive: /** @type {HTMLInputElement} */ (document.getElementById('chkRecursive')).checked,
@@ -163,38 +168,38 @@ function formatPhotoCount(n) {
   return count.toLocaleString() + ' photo' + (count === 1 ? '' : 's');
 }
 
-function refreshSourceCounts() {
-  // Counts ride the shared preview traversal now — one walk feeds the
-  // per-folder rows and the grid. Kept as a named alias because every
-  // option control's inline handler calls it.
+export function refreshSourceCounts() {
+  // Counts ride the shared preview traversal — one walk feeds the
+  // per-folder rows and the grid. A named handler because every option
+  // control's data-import-on binding calls it.
   scheduleImportPreview();
 }
 
-function ensureSourceCountClock() {
-  if (!sourceCountTickTimer) {
-    sourceCountTickTimer = setInterval(updateSourceCountClock, 1000);
+export function ensureSourceCountClock() {
+  if (!state.sourceCountTickTimer) {
+    state.sourceCountTickTimer = setInterval(updateSourceCountClock, 1000);
   }
 }
 
 function stopSourceCountClock() {
-  if (sourceCountTickTimer) {
-    clearInterval(sourceCountTickTimer);
-    sourceCountTickTimer = null;
+  if (state.sourceCountTickTimer) {
+    clearInterval(state.sourceCountTickTimer);
+    state.sourceCountTickTimer = null;
   }
 }
 
 function updateSourceCountClock() {
   const metas = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#sourceList .source-meta'));
-  sources.forEach((sourcePath, index) => {
+  state.sources.forEach((sourcePath, index) => {
     if (metas[index]) metas[index].textContent =
-      sourceCountRowText(sourceCounts[sourcePath]);
+      sourceCountRowText(state.sourceCounts[sourcePath]);
   });
   renderSourceCountProgress();
   // Self-stopping: an aborted stream with no successor leaves no active
   // states, so the next tick retires the timer instead of leaking it.
-  const anyActive = sources.some(path => {
-    const state = sourceCounts[path];
-    return state && (state.status === 'loading' || state.status === 'queued');
+  const anyActive = state.sources.some(path => {
+    const scan = state.sourceCounts[path];
+    return scan && (scan.status === 'loading' || scan.status === 'queued');
   });
   if (!anyActive) stopSourceCountClock();
 }
@@ -208,8 +213,8 @@ function updateSourceCountClock() {
 function applyFolderPreviewStreamFrame(frame) {
   if (frame.type === 'policy') {
     (frame.sources || []).forEach(src => {
-      if (!sources.includes(src.path)) return;
-      sourceCounts[src.path] = {
+      if (!state.sources.includes(src.path)) return;
+      state.sourceCounts[src.path] = {
         status: 'queued',
         position: Number(src.position),
         total: Number(src.total),
@@ -220,28 +225,28 @@ function applyFolderPreviewStreamFrame(frame) {
     renderSources();
     return;
   }
-  const state = sourceCounts[frame.path];
+  const scan = state.sourceCounts[frame.path];
   if (frame.type === 'folder_started') {
-    if (!state) return;
-    state.status = 'loading';
-    state.startedAt = Date.now();
-    state.lastEventAt = Date.now();
-    if (frame.storage) state.storage = frame.storage;
+    if (!scan) return;
+    scan.status = 'loading';
+    scan.startedAt = Date.now();
+    scan.lastEventAt = Date.now();
+    if (frame.storage) scan.storage = frame.storage;
     renderSources();
     return;
   }
   if (frame.type === 'folder_progress') {
-    if (!state || state.status !== 'loading') return;
-    state.checked = Number(frame.checked);
-    state.found = Number(frame.found);
-    state.stage = frame.stage;
-    state.lastEventAt = Date.now();
+    if (!scan || scan.status !== 'loading') return;
+    scan.checked = Number(frame.checked);
+    scan.found = Number(frame.found);
+    scan.stage = frame.stage;
+    scan.lastEventAt = Date.now();
     updateSourceCountClock();
     return;
   }
   if (frame.type === 'folder_done') {
-    if (!state) return;
-    sourceCounts[frame.path] = {
+    if (!scan) return;
+    state.sourceCounts[frame.path] = {
       status: frame.error ? 'error' : 'loaded',
       count: Number(frame.count || 0),
       text: frame.error ? 'Count unavailable' : formatPhotoCount(frame.count),
@@ -251,12 +256,12 @@ function applyFolderPreviewStreamFrame(frame) {
 }
 
 function totalDiscoveredSoFar() {
-  return sources.reduce((sum, path) => {
-    const state = sourceCounts[path];
-    if (!state) return sum;
-    if (state.status === 'loaded') return sum + Number(state.count || 0);
-    if (state.status === 'loading' && Number.isFinite(state.found)) {
-      return sum + Number(state.found);
+  return state.sources.reduce((sum, path) => {
+    const scan = state.sourceCounts[path];
+    if (!scan) return sum;
+    if (scan.status === 'loaded') return sum + Number(scan.count || 0);
+    if (scan.status === 'loading' && Number.isFinite(scan.found)) {
+      return sum + Number(scan.found);
     }
     return sum;
   }, 0);
@@ -266,7 +271,7 @@ function totalDiscoveredSoFar() {
 // arrive, and returns the final done payload (the old synchronous
 // folder-preview response shape) — or null if the stream ended without one.
 /** @param {Response} resp @param {number} requestSeq */
-async function readFolderPreviewStream(resp, requestSeq) {
+export async function readFolderPreviewStream(resp, requestSeq) {
   const reader = /** @type {ReadableStream<Uint8Array>} */ (resp.body).getReader();
   const decoder = new TextDecoder();
   const summary = /** @type {HTMLElement} */ (document.getElementById('previewSummary'));
@@ -293,7 +298,7 @@ async function readFolderPreviewStream(resp, requestSeq) {
       }
       // A newer preview owns the rows now; keep draining so the final
       // done frame (needed for nothing, but cheap) doesn't wedge parsing.
-      if (requestSeq !== importPreviewSeq) continue;
+      if (requestSeq !== state.importPreviewSeq) continue;
       applyFolderPreviewStreamFrame(frame);
       if (frame.type === 'folder_progress' || frame.type === 'folder_done') {
         const found = totalDiscoveredSoFar();
@@ -302,18 +307,18 @@ async function readFolderPreviewStream(resp, requestSeq) {
       }
     }
   }
-  if (requestSeq === importPreviewSeq) stopSourceCountClock();
+  if (requestSeq === state.importPreviewSeq) stopSourceCountClock();
   return done;
 }
 
 // A preview run that failed outright would otherwise strand rows on
 // "Scanning…" with no walker behind them.
-function failActiveSourceScans() {
+export function failActiveSourceScans() {
   let changed = false;
-  sources.forEach(path => {
-    const state = sourceCounts[path];
-    if (state && (state.status === 'loading' || state.status === 'queued')) {
-      sourceCounts[path] = { status: 'error', count: 0, text: 'Count unavailable' };
+  state.sources.forEach(path => {
+    const scan = state.sourceCounts[path];
+    if (scan && (scan.status === 'loading' || scan.status === 'queued')) {
+      state.sourceCounts[path] = { status: 'error', count: 0, text: 'Count unavailable' };
       changed = true;
     }
   });
@@ -327,12 +332,12 @@ function failActiveSourceScans() {
 // Return every row to the neutral pre-scan state until the options are valid.
 // Completed/error rows describe the old filter just as much as active rows
 // do, so retaining them would show stale counts after validation aborts.
-function resetActiveSourceScans() {
+export function resetActiveSourceScans() {
   let changed = false;
-  sources.forEach(path => {
-    const state = sourceCounts[path];
-    if (state) {
-      delete sourceCounts[path];
+  state.sources.forEach(path => {
+    const scan = state.sourceCounts[path];
+    if (scan) {
+      delete state.sourceCounts[path];
       changed = true;
     }
   });
@@ -344,14 +349,14 @@ function resetActiveSourceScans() {
 // (e.g. a stub or proxy that only delivers the final frame): the done
 // payload's per-source totals settle any row still waiting or scanning.
 /** @param {Record<string, number> | undefined} counts */
-function applyDoneFrameSourceCounts(counts) {
+export function applyDoneFrameSourceCounts(counts) {
   if (!counts || typeof counts !== 'object' || Array.isArray(counts)) return;
   let changed = false;
-  sources.forEach(path => {
+  state.sources.forEach(path => {
     if (!Object.prototype.hasOwnProperty.call(counts, path)) return;
-    const state = sourceCounts[path];
-    if (state && (state.status === 'loaded' || state.status === 'error')) return;
-    sourceCounts[path] = {
+    const scan = state.sourceCounts[path];
+    if (scan && (scan.status === 'loaded' || scan.status === 'error')) return;
+    state.sourceCounts[path] = {
       status: 'loaded',
       count: Number(counts[path] || 0),
       text: formatPhotoCount(counts[path]),
@@ -363,11 +368,11 @@ function applyDoneFrameSourceCounts(counts) {
 }
 
 /** @param {string} path */
-function addSourcePath(path) {
+export function addSourcePath(path) {
   const v = (path || '').trim();
   if (!v) return false;
-  if (!sources.includes(v)) {
-    sources.push(v);
+  if (!state.sources.includes(v)) {
+    state.sources.push(v);
     hideDestStructure();
     renderSources();
     scheduleImportPreview();
@@ -376,7 +381,7 @@ function addSourcePath(path) {
   return false;
 }
 
-function addSource() {
+export function addSource() {
   const input = /** @type {HTMLInputElement} */ (document.getElementById('sourceInput'));
   const v = (input.value || '').trim();
   if (!v) return;
