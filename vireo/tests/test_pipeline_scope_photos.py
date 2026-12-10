@@ -2,6 +2,7 @@
 filter the saved review to a folder or collection."""
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -155,12 +156,23 @@ def _render_burst_conflict(scope_ids):
         pytest.skip("Node is required to execute the review renderer")
     source = (Path(__file__).parents[1]
               / "static/pipeline-review/species-conflicts.js").read_text(encoding="utf-8")
-    # ``species-conflicts.js`` reaches ``pipelineResults`` through two review-state
-    # helpers that live in ``pipeline-review/state.js``. This test extracts the
-    # module without that one, so provide shims matching the live contract.
+    markup = (Path(__file__).parents[1]
+              / "static/pipeline-review/action-markup.js").read_text(encoding="utf-8")
+    # ``species-conflicts.js`` is an ES module: its imports are dropped and its
+    # ``export`` keywords removed so it runs as a plain script. It reaches the
+    # results through the ``state`` object and two helpers that live in
+    # ``pipeline-review/state.js``, so provide shims matching the live contract;
+    # the Split button's action attributes come from the real action-markup.js.
+    def strip(text):
+        text = re.sub(r"^import\s[^;]*?\sfrom\s+'[^']+';\n", "", text, flags=re.MULTILINE)
+        return re.sub(r"(^|\*/ )export (?=(?:async\s+)?function|const |let |var |class )",
+                      r"\1", text, flags=re.MULTILINE)
+
+    source = strip(markup) + strip(source)
     script = (
         "function escapeHtml(s) { return String(s); }\n"
         "function escapeAttr(s) { return String(s); }\n"
+        "var state = {pipelineResults: null};\n"
         "function requireReviewValue(v) {"
         " if (v == null) throw new Error('review value missing'); return v; }\n"
         "function currentReviewResults() { return requireReviewValue(null); }\n"

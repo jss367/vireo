@@ -1,5 +1,9 @@
 // Species identity comparison, conflict evidence, and warnings.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { renderedAction } from './action-markup.js';
+import { escapeAttr, escapeHtml } from './shared.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
 
 // Species-conflict review aid. These thresholds are deliberately conservative:
 // a warning needs both a credible alternative and a meaningful margin over the
@@ -16,7 +20,7 @@ var SPECIES_CONFLICT_THRESHOLDS = {
 
 /** @param {string | null} name */
 function normalizedSpeciesName(name) {
-  var identity = typeof pipelineResults !== 'undefined' && pipelineResults && currentReviewResults().species_identities && requireReviewValue(currentReviewResults().species_identities)[name || ''];
+  var identity = state.pipelineResults && currentReviewResults().species_identities && requireReviewValue(currentReviewResults().species_identities)[name || ''];
   if (identity) return identity.key;
   return String(name || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
 }
@@ -35,7 +39,7 @@ function speciesKeyIsUnidentified(key) {
 }
 
 /** @param {ReviewEncounter | null | undefined} enc @param {ReviewBurst | null | undefined} burst */
-function speciesCandidateForReviewUnit(enc, burst) {
+export function speciesCandidateForReviewUnit(enc, burst) {
   var override = burst && burst.species_override;
   if (override && override.species) return override.species;
   if (enc && enc.confirmed_species) return enc.confirmed_species;
@@ -44,7 +48,7 @@ function speciesCandidateForReviewUnit(enc, burst) {
 }
 
 /** @param {ReviewPhoto} photo @param {string | null} expectedSpecies @param {((name: string | null) => string) | null} [normalizeSpecies] @param {string | null | undefined} [expectedIdentityKey] */
-function analyzePhotoSpeciesConflict(photo, expectedSpecies, normalizeSpecies, expectedIdentityKey) {
+export function analyzePhotoSpeciesConflict(photo, expectedSpecies, normalizeSpecies, expectedIdentityKey) {
   normalizeSpecies = normalizeSpecies || normalizedSpeciesName;
   var expectedKey = expectedIdentityKey || normalizeSpecies(expectedSpecies);
   if (!expectedIdentityKey && photo) {
@@ -169,7 +173,7 @@ function analyzePhotoSpeciesConflict(photo, expectedSpecies, normalizeSpecies, e
 }
 
 /** @param {ReviewEncounter | null | undefined} enc @param {ReviewBurst | null | undefined} burst @param {string | null} expected */
-function speciesCandidateKeyForReviewUnit(enc, burst, expected) {
+export function speciesCandidateKeyForReviewUnit(enc, burst, expected) {
   var override = burst && burst.species_override;
   if ((override && (override.confirmed || Array.isArray(override.species_list))) ||
       (!override && enc && enc.confirmed_species)) return null;
@@ -183,7 +187,7 @@ function speciesCandidateKeyForReviewUnit(enc, burst, expected) {
 }
 
 /** @param {number[]} photoIds @param {Record<number,ReviewPhoto>} photoMap */
-function savedSpeciesConflict(photoIds, photoMap) {
+export function savedSpeciesConflict(photoIds, photoMap) {
   /** @type {Set<string> | undefined} */ var common;
   /** @type {Map<string,string>} */ var names = new Map();
   for (var pid of photoIds) {
@@ -202,7 +206,7 @@ function savedSpeciesConflict(photoIds, photoMap) {
 }
 
 /** @param {Record<number,ReviewPhoto>} [photoMap] */
-function buildSpeciesConflictEvidence(photoMap) {
+export function buildSpeciesConflictEvidence(photoMap) {
   /** @type {ReviewConflictEvidence} */ var evidence = {};
   // The same species names recur across predictions, models and photos.
   // Locale-aware normalization is expensive in WebKit; do it once per name
@@ -233,12 +237,12 @@ function buildSpeciesConflictEvidence(photoMap) {
 }
 
 /** @param {number | undefined} value */
-function formatSpeciesConfidence(value) {
+export function formatSpeciesConfidence(value) {
   return Math.round((Number(value) || 0) * 100) + '%';
 }
 
 /** @param {ReviewConflict | null | undefined} issue */
-function speciesConflictTitle(issue) {
+export function speciesConflictTitle(issue) {
   if (!issue || !issue.severity) return '';
   var strength = issue.severity === 'strong' ? 'Strong' : 'Possible';
   var classifiers = issue.modelCount + ' classifier' + (issue.modelCount === 1 ? '' : 's');
@@ -285,7 +289,7 @@ function summarizeSpeciesConflicts(photoIds, evidence) {
 }
 
 /** @param {ReviewEncounter} enc @param {ReviewConflictEvidence} evidence @param {Set<number> | null} [hiddenIds] @param {(photoId: number) => boolean} [inScope] */
-function renderEncounterSpeciesConflict(enc, evidence, hiddenIds, inScope) {
+export function renderEncounterSpeciesConflict(enc, evidence, hiddenIds, inScope) {
   // Match the set of photos that renderResults() will actually draw for this
   // encounter: when hide-confirmed is on, confirmed bursts are skipped, so a
   // conflict living only in a confirmed burst shouldn't be tallied here (the
@@ -320,7 +324,7 @@ function renderEncounterSpeciesConflict(enc, evidence, hiddenIds, inScope) {
 }
 
 /** @param {ReviewEncounter} enc @param {number} encIdx @param {ReviewBurst} burst @param {number | null | undefined} burstIdx @param {ReviewConflictEvidence} evidence @param {(photoId: number) => boolean} [inScope] */
-function renderBurstSpeciesConflict(enc, encIdx, burst, burstIdx, evidence, inScope) {
+export function renderBurstSpeciesConflict(enc, encIdx, burst, burstIdx, evidence, inScope) {
   // Under a Folder/Collection scope filter, hidden out-of-scope photos
   // could otherwise drive the dominant count and the Split burst action,
   // producing a badge and a split offer the user can't justify from the
@@ -347,21 +351,21 @@ function renderBurstSpeciesConflict(enc, encIdx, burst, burstIdx, evidence, inSc
     '" title="' + escapeAttr(title) + '">&#9888; ' + summary.dominantCount +
     ' suggest ' + escapeHtml(summary.dominantSpecies) + '</span>';
   if (splitAllowed && enc.bursts && enc.bursts.length > 1) {
-    html += '<button class="burst-conflict-split" onclick="event.stopPropagation();detachBurst(' +
-      encIdx + ',' + burstIdx + ')" title="Move this burst into its own encounter">Split burst</button>';
+    html += '<button class="burst-conflict-split"' +
+      renderedAction('click', 'detachBurst', {enc: encIdx, burst: burstIdx, stop: true}) + ' title="Move this burst into its own encounter">Split burst</button>';
   }
   html += '</span>';
   return html;
 }
 
 /** @param {ReviewPhoto} photo @param {ReviewConflict | null | undefined} issue */
-function photoMatchesPipelineFilter(photo, issue) {
-  if (activeFilter === 'all') return true;
-  if (activeFilter === 'SPECIES_CONFLICT') return !!(issue && issue.severity);
-  return photo.label === activeFilter;
+export function photoMatchesPipelineFilter(photo, issue) {
+  if (state.activeFilter === 'all') return true;
+  if (state.activeFilter === 'SPECIES_CONFLICT') return !!(issue && issue.severity);
+  return photo.label === state.activeFilter;
 }
 
 /** @param {ReviewEncounter} enc */
-function encounterHasSpeciesSuggestion(enc) {
+export function encounterHasSpeciesSuggestion(enc) {
   return !!(enc && (enc.confirmed_species || (enc.species && enc.species[0])));
 }

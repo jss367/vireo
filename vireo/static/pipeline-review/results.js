@@ -1,10 +1,27 @@
 // Encounter grid reconciliation and photo card rendering.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { renderedAction } from './action-markup.js';
+import { renderGroupRejectButton } from './flags.js';
+import { activeReviewScopeFilter } from './scope.js';
+import { escapeAttr, escapeHtml, thumbnailUrl } from './shared.js';
+import {
+  buildSpeciesConflictEvidence, encounterHasSpeciesSuggestion, formatSpeciesConfidence,
+  photoMatchesPipelineFilter, renderBurstSpeciesConflict, renderEncounterSpeciesConflict,
+  savedSpeciesConflict, speciesConflictTitle,
+} from './species-conflicts.js';
+import { closeAllDropdowns, renderSpeciesWidget } from './species-editor.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { missingTimestampBadge, renderAlgorithmTrace, setFocusedEncounter } from './summary.js';
+import {
+  encounterKey, encounterMatchesSearch, encounterSortOrder, formatEncounterTimeRange, hasQualityScore,
+  isBurstConfirmed,
+} from './view-controls.js';
 
 // Compare the generated markup rather than object identity: review actions
 // update photos and encounters in place. Retaining unchanged cards also keeps
 // their decoded thumbnails and horizontal burst scroll positions intact.
-/** @type {Map<number,{node: Element; html: string | null}>} */ var pipelineReviewRenderedCards = new Map();
+/** @type {Map<number,{node: Element; html: string | null}>} */ export var pipelineReviewRenderedCards = new Map();
 
 /** @param {HTMLElement} container @param {{html: string; index: number}[]} cards */
 function reconcilePipelineReviewCards(container, cards) {
@@ -34,10 +51,10 @@ function reconcilePipelineReviewCards(container, cards) {
   pipelineReviewRenderedCards = nextCards;
 }
 
-function renderResults() {
-  clearTimeout(_speciesFilterRenderTimer || undefined);
-  _speciesFilterRenderTimer = null;
-  if (!pipelineResults) return;
+export function renderResults() {
+  clearTimeout(state.speciesFilterRenderTimer || undefined);
+  state.speciesFilterRenderTimer = null;
+  if (!state.pipelineResults) return;
   var container = /** @type {HTMLElement} */ (document.getElementById('encountersContainer'));
   if (!container) return;
   // Build photo lookup
@@ -52,7 +69,7 @@ function renderResults() {
   // Build the photo set for encounters matching the species/filename search.
   /** @type {Set<number> | null} */ var speciesVisibleIds = null;
   /** @type {Set<number> | null} */ var speciesVisibleEncounters = null;
-  if (speciesFilter) {
+  if (state.speciesFilter) {
     speciesVisibleIds = new Set();
     speciesVisibleEncounters = new Set();
     currentReviewResults().encounters.forEach(function(enc, ei) {
@@ -65,7 +82,7 @@ function renderResults() {
 
   // Build set of photos hidden because their burst/encounter is confirmed
   /** @type {Set<number> | null} */ var confirmedHiddenIds = null;
-  if (hideConfirmed) {
+  if (state.hideConfirmed) {
     confirmedHiddenIds = new Set();
     currentReviewResults().encounters.forEach(function(enc) {
       if (enc.bursts && enc.bursts.length > 0) {
@@ -85,7 +102,7 @@ function renderResults() {
   // would render "Add species", hide the entire encounter and exclude its
   // photos from the toolbar counts.
   /** @type {Set<number> | null} */ var withoutSuggestionHiddenIds = null;
-  if (hideWithoutSuggestions) {
+  if (state.hideWithoutSuggestions) {
     withoutSuggestionHiddenIds = new Set();
     currentReviewResults().encounters.forEach(function(enc) {
       if (encounterHasSpeciesSuggestion(enc)) return;
@@ -119,14 +136,14 @@ function renderResults() {
   /** @type {number[]} */ var renderedIndices = [];
   // Reset the click-time target cache; it's rebuilt below to mirror the exact
   // set of photos each Reject/Clear button represents on screen.
-  pipelineReviewVisibleTargets = {};
+  state.pipelineReviewVisibleTargets = {};
   encounterSortOrder().forEach(function(ei) {
     const enc = requireReviewValue(currentReviewResults().encounters[ei]);
     var timeRange = formatEncounterTimeRange(requireReviewValue(enc).time_range);
 
     // Check if the encounter passes the species/filename search.
     if (speciesVisibleEncounters && !speciesVisibleEncounters.has(ei)) return;
-    if (hideWithoutSuggestions && !encounterHasSpeciesSuggestion(enc)) return;
+    if (state.hideWithoutSuggestions && !encounterHasSpeciesSuggestion(enc)) return;
 
     // Build the set of photos this encounter will actually draw: skip
     // hide-confirmed photos and photos filtered out by the active label /
@@ -143,18 +160,18 @@ function renderResults() {
       return photoMatchesPipelineFilter(p, speciesConflictEvidence[pid]);
     });
     if (!visibleEncIds.length) return;
-    pipelineReviewVisibleTargets['encounter:' + ei] = visibleEncIds;
+    state.pipelineReviewVisibleTargets['encounter:' + ei] = visibleEncIds;
 
     renderedIndices.push(ei);
 
     var encKey = encounterKey(enc);
-    var isCollapsed = encKey != null && collapsedEncounters.has(encKey);
+    var isCollapsed = encKey != null && state.collapsedEncounters.has(encKey);
     function burstInScope(/** @type {ReviewBurst} */ burst) {
       return !scopeIds || (burst.photo_ids || burst || []).some(inScope);
     }
     var visibleBurstCount = requireReviewValue(enc).bursts && requireReviewValue(enc).bursts.length
       ? requireReviewValue(enc).bursts.filter(function(burst) {
-        return (!hideConfirmed || !isBurstConfirmed(enc, burst)) && burstInScope(burst);
+        return (!state.hideConfirmed || !isBurstConfirmed(enc, burst)) && burstInScope(burst);
       }).length
       : visibleEncIds.length;
     var encMeta = encounterScopeMeta(enc, scopeIds, burstInScope);
@@ -164,10 +181,10 @@ function renderResults() {
       : 'calc(100px + ' + visibleBurstCount + ' * (var(--photo-card-size, 160px) * 2 / 3 + 60px))';
     var html = '<div class="encounter-card" data-encounter-index="' + ei +
       '" style="--encounter-estimated-height:' + estimatedHeight + '">';
-    html += '<div class="encounter-header" onclick="setFocusedEncounter(' + ei + ')">';
-    html += '<span class="encounter-chevron' + (isCollapsed ? ' collapsed' : '') + '" id="encChev' + ei + '" onclick="toggleEncounter(' + ei + ')">&#9660;</span>';
+    html += '<div class="encounter-header"' + renderedAction('click', 'setFocusedEncounter', {enc: ei}) + '>';
+    html += '<span class="encounter-chevron' + (isCollapsed ? ' collapsed' : '') + '" id="encChev' + ei + '"' + renderedAction('click', 'toggleEncounter', {enc: ei}) + '>&#9660;</span>';
     html += renderSpeciesWidget(enc, ei, 'encounter', null);
-    html += '<span class="encounter-meta" onclick="toggleEncounter(' + ei + ')" style="cursor:pointer;flex:1;">';
+    html += '<span class="encounter-meta"' + renderedAction('click', 'toggleEncounter', {enc: ei}) + ' style="cursor:pointer;flex:1;">';
     if (timeRange) encMeta += '<span>' + escapeHtml(timeRange) + '</span>';
     encMeta += missingTimestampBadge(enc);
     var savedConflict = savedSpeciesConflict(visibleEncIds, photoMap);
@@ -181,7 +198,7 @@ function renderResults() {
 
     if (requireReviewValue(enc).bursts && requireReviewValue(enc).bursts.length > 0) {
       requireReviewValue(enc).bursts.forEach(function(burst, bi) {
-        if (hideConfirmed && isBurstConfirmed(enc, burst)) return;
+        if (state.hideConfirmed && isBurstConfirmed(enc, burst)) return;
         if (!burstInScope(burst)) return;
         var burstIds = burst.photo_ids || burst;
         // Narrow the burst's Reject/Clear target to photos that actually
@@ -193,7 +210,7 @@ function renderResults() {
           if (!inScope(pid)) return false;
           return photoMatchesPipelineFilter(p, speciesConflictEvidence[pid]);
         });
-        pipelineReviewVisibleTargets['burst:' + ei + ':' + bi] = visibleBurstIds;
+        state.pipelineReviewVisibleTargets['burst:' + ei + ':' + bi] = visibleBurstIds;
         html += '<div class="burst-strip">';
         html += '<div class="burst-controls">';
         if (requireReviewValue(enc).bursts.length > 1) {
@@ -204,11 +221,11 @@ function renderResults() {
           html += renderSpeciesWidget(enc, ei, 'burst', bi);
         }
         if (!burst.species_override && requireReviewValue(enc).bursts.length > 1) {
-          html += '<span class="burst-species-edit" onclick="toggleSpeciesDropdown(event,' + ei + ',' + bi + ',\'top\')">&#9998;</span>';
+          html += '<span class="burst-species-edit"' + renderedAction('click', 'toggleSpeciesDropdown', {enc: ei, burst: bi, pos: 'top'}) + '>&#9998;</span>';
         }
         html += renderBurstSpeciesConflict(enc, ei, burst, bi, speciesConflictEvidence, inScope);
         html += renderGroupRejectButton('burst', ei, bi, visibleBurstIds, photoMap);
-        html += '<button class="detach-btn" onclick="detachBurst(' + ei + ',' + bi + ')" title="Detach burst">&times;</button>';
+        html += '<button class="detach-btn"' + renderedAction('click', 'detachBurst', {enc: ei, burst: bi}) + ' title="Detach burst">&times;</button>';
         html += '</div>';
         burstIds.forEach(function(pid) {
           var p = photoMap[pid];
@@ -250,15 +267,15 @@ function renderResults() {
   // label filter), the trace panel would show data for a card the user
   // can't see, with no .focused highlight visible anywhere — confusing.
   if (renderedIndices.length === 0) {
-    _focusedEncounterIdx = null;
+    state.focusedEncounterIdx = null;
     renderAlgorithmTrace();
-  } else if (_focusedEncounterIdx === null || renderedIndices.indexOf(_focusedEncounterIdx) === -1) {
+  } else if (state.focusedEncounterIdx === null || renderedIndices.indexOf(state.focusedEncounterIdx) === -1) {
     // No focus yet, or current focus is hidden — fall back to the first
     // visible encounter.
     setFocusedEncounter(requireReviewValue(renderedIndices[0]));
   } else {
     // Re-apply focus highlight (DOM was rebuilt) and refresh trace panel.
-    setFocusedEncounter(_focusedEncounterIdx);
+    setFocusedEncounter(state.focusedEncounterIdx);
   }
 }
 
@@ -305,18 +322,18 @@ function renderPhotoCard(p, encIdx, burstIdx, speciesConflict) {
     manualLabel = 'REJECT';
     visibleLabelClass = 'reject';
   }
-  visibleLabel = manualLabel || (showPhotoLabels ? (p.label || '') : '');
-  var cardLabelClass = manualLabel ? visibleLabelClass : (showPhotoLabels ? label : '');
-  var thumbUrl = window.vireoThumbnailUrl ? window.vireoThumbnailUrl(p) : '/thumbnails/' + p.id + '.jpg';
+  visibleLabel = manualLabel || (state.showPhotoLabels ? (p.label || '') : '');
+  var cardLabelClass = manualLabel ? visibleLabelClass : (state.showPhotoLabels ? label : '');
+  var thumbUrl = thumbnailUrl(p);
   var html = '<div class="photo-card ' + cardLabelClass + '" data-photo-id="' + p.id + '">';
-  html += '<img src="' + escapeAttr(thumbUrl) + '" loading="lazy" alt="" onclick="openInspect(' + p.id + ')">';
+  html += '<img src="' + escapeAttr(thumbUrl) + '" loading="lazy" alt=""' + renderedAction('click', 'openInspect', {photo: p.id}) + '>';
   if (visibleLabel) html += '<span class="photo-label ' + visibleLabelClass + '">' + visibleLabel + '</span>';
   if (p.rarity_protected) html += '<span class="photo-rarity">protected</span>';
   if (p.is_species_representative) html += '<span class="photo-representative">Top highlight</span>';
   if (p.flag === 'flagged') html += '<span class="photo-flag-badge flag-flagged">P</span>';
   else if (p.flag === 'rejected') html += '<span class="photo-flag-badge flag-rejected">X</span>';
   if (encIdx != null && burstIdx != null) {
-    html += '<button class="detach-btn" onclick="event.stopPropagation();detachPhoto(' + encIdx + ',' + burstIdx + ',' + p.id + ')" title="Detach photo" style="position:absolute;top:2px;right:2px;">&times;</button>';
+    html += '<button class="detach-btn"' + renderedAction('click', 'detachPhoto', {enc: encIdx, burst: burstIdx, photo: p.id, stop: true}) + ' title="Detach photo" style="position:absolute;top:2px;right:2px;">&times;</button>';
   }
   if (hasQuality) {
     html += '<div class="photo-score-bar"><div class="photo-score-fill" style="width:' + qPct + '%"></div></div>';
@@ -327,8 +344,8 @@ function renderPhotoCard(p, encIdx, burstIdx, speciesConflict) {
   if (speciesConflict && speciesConflict.severity) {
     var conflictTitle = escapeAttr(speciesConflictTitle(speciesConflict));
     html += '<button class="species-conflict-badge photo-species-conflict ' + speciesConflict.severity +
-      '" data-species-conflict="' + speciesConflict.severity + '" onclick="event.stopPropagation();openInspect(' +
-      p.id + ')" title="' + conflictTitle + '" aria-label="' + conflictTitle + '">';
+      '" data-species-conflict="' + speciesConflict.severity + '"' +
+      renderedAction('click', 'openInspect', {photo: p.id, stop: true}) + ' title="' + conflictTitle + '" aria-label="' + conflictTitle + '">';
     html += '<span aria-hidden="true">&#9888;</span><span class="species-conflict-label">' +
       escapeHtml(speciesConflict.alternativeSpecies) + ' ' +
       formatSpeciesConfidence(speciesConflict.alternativeSupport) + '</span></button>';

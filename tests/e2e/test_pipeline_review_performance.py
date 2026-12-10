@@ -3,9 +3,21 @@
 import io
 from copy import deepcopy
 
+import pytest
 from PIL import Image
 from playwright.sync_api import expect
 from services.species_assignment_results import encounter_changes
+
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    ``pipelineReviewState`` after every navigation to it (see
+    module_pages.py). Asks for ``browser`` first, as conftest's ``page``
+    does, so the browser launches before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "pipeline-review", "pipelineReviewState")
 
 
 def _open_grid(page, live_server, encounter_count=1124):
@@ -59,8 +71,8 @@ def test_large_review_grid_keeps_unchanged_photos_and_scroll_position(live_serve
         strip.scrollLeft = 200;
         const scrollLeft = strip.scrollLeft;
         const before = performance.now();
-        pipelineResults.photos[pipelineResults.photos.length - 1].flag = 'rejected';
-        renderResults();
+        pipelineReviewState.pipelineResults.photos[pipelineReviewState.pipelineResults.photos.length - 1].flag = 'rejected';
+        pageModules.results.renderResults();
         const height = container.offsetHeight;
         return {elapsed: performance.now() - before, height, nodes: container.querySelectorAll('*').length,
                 sameImage: container.querySelector('.photo-card img') === image,
@@ -75,7 +87,7 @@ def test_large_review_grid_keeps_unchanged_photos_and_scroll_position(live_serve
     # Sorting keeps canonical encounter indices, image nodes and burst actions.
     sorted_result = page.evaluate("""() => {
         const first = document.querySelector('.encounter-card[data-encounter-index="0"]');
-        setEncounterSort('photos_asc');
+        pageModules.viewControls.setEncounterSort('photos_asc');
         return {firstIndex: document.querySelector('.encounter-card').dataset.encounterIndex,
                 sameCard: document.querySelector('.encounter-card[data-encounter-index="0"]') === first};
     }""")
@@ -84,7 +96,7 @@ def test_large_review_grid_keeps_unchanged_photos_and_scroll_position(live_serve
     page.locator("#speciesFilterInput").fill("bird-12480.NEF")
     expect(page.locator(".encounter-card")).to_have_count(1)
     expect(page.locator(".encounter-card")).to_have_attribute("data-encounter-index", "1123")
-    assert page.evaluate("groupFlagTarget(1123, 0).photoIds") == list(range(12470, 12481))
+    assert page.evaluate("pageModules.flags.groupFlagTarget(1123, 0).photoIds") == list(range(12470, 12481))
     page.locator("#speciesFilterInput").fill("")
     expect(page.locator(".encounter-card")).to_have_count(1124)
 
@@ -135,7 +147,7 @@ def test_review_grid_species_menu_opens_offscreen_and_confirms(live_server, page
 
     # A full render after partial widget updates must retain the confirmed
     # state, and Hide confirmed must remove exactly that encounter.
-    page.evaluate("renderResults()")
+    page.evaluate("pageModules.results.renderResults()")
     expect(last.locator(".species-name").first).to_have_class("species-name confirmed")
     page.locator("#hideConfirmedBtn").click()
     expect(page.locator(".encounter-card")).to_have_count(2)
@@ -145,18 +157,18 @@ def test_review_grid_species_menu_opens_offscreen_and_confirms(live_server, page
 def test_review_grid_conflict_evidence_refreshes_after_in_place_edits(live_server, page):
     _open_grid(page, live_server, encounter_count=1)
     page.evaluate("""() => {
-        pipelineResults.photos[0].species_top5[0][1] = .05;
-        pipelineResults.photos[0].species_top5[1][1] = .95;
-        renderResults();
+        pipelineReviewState.pipelineResults.photos[0].species_top5[0][1] = .05;
+        pipelineReviewState.pipelineResults.photos[0].species_top5[1][1] = .95;
+        pageModules.results.renderResults();
     }""")
     conflict = page.locator('.photo-card[data-photo-id="1"] .photo-species-conflict')
     expect(conflict).to_have_attribute("data-species-conflict", "strong")
     expect(conflict).to_contain_text("Red-crowned Amazon")
     page.evaluate("""() => {
-        pipelineResults.encounters[0].bursts[0].species_override = {
+        pipelineReviewState.pipelineResults.encounters[0].bursts[0].species_override = {
             species: 'Red-crowned Amazon', confirmed: true
         };
-        renderResults();
+        pageModules.results.renderResults();
     }""")
     expect(conflict).to_have_count(0)
 
@@ -165,11 +177,11 @@ def test_review_grid_reload_resets_collapsed_encounters(live_server, page):
     _open_grid(page, live_server, encounter_count=2)
     page.locator("#encChev0").click()
     expect(page.locator("#encBody0")).to_be_hidden()
-    page.evaluate("applyReviewResults(cloneReviewData(pipelineResults), resultsCacheInfo)")
+    page.evaluate("pageModules.scope.applyReviewResults(pageModules.scope.cloneReviewData(pipelineReviewState.pipelineResults), pipelineReviewState.resultsCacheInfo)")
     expect(page.locator("#encBody0")).to_be_visible()
     expect(page.locator("#encChev0")).not_to_have_class("encounter-chevron collapsed")
-    assert page.evaluate("collapsedEncounters.size") == 0
-    page.evaluate("renderResults()")
+    assert page.evaluate("pipelineReviewState.collapsedEncounters.size") == 0
+    page.evaluate("pageModules.results.renderResults()")
     expect(page.locator("#encBody0")).to_be_visible()
 
 
@@ -187,7 +199,7 @@ def test_review_grid_releases_closed_species_menus(live_server, page):
 
     # Reused cards must not retain closed controls after a full render, and
     # opening the same menu again must restore its predictions.
-    page.evaluate("renderResults()")
+    page.evaluate("pageModules.results.renderResults()")
     expect(page.locator(".species-dropdown input")).to_have_count(0)
     card.locator(".species-name").first.click()
     expect(page.locator(".species-dropdown.open input")).to_be_visible()

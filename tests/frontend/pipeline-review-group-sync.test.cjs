@@ -7,6 +7,15 @@ const {readFileSync} = require('node:fs');
 const {test} = require('node:test');
 const vm = require('node:vm');
 
+// flags.js is an ES module. Run its body as a script, as
+// tests/frontend/module-source.mjs does: drop its imports (the context supplies
+// those names) and its `export` keywords.
+function moduleAsScript(source) {
+  return source
+    .replace(/^import\s[^;]*?\sfrom\s+'[^']+';\n/gm, '')
+    .replace(/(^|\*\/ )export (?=(?:async\s+)?function|const |let |var |class )/gm, '$1');
+}
+
 function harness({photo, live}) {
   const requests = [];
   const ctx = vm.createContext({
@@ -26,7 +35,7 @@ function harness({photo, live}) {
       return Promise.resolve({ok: true});
     },
   });
-  vm.runInContext(readFileSync('vireo/static/pipeline-review/flags.js', 'utf8'), ctx);
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/pipeline-review/flags.js', 'utf8')), ctx);
   return {ctx, requests};
 }
 

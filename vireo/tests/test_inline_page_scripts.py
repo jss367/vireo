@@ -65,7 +65,6 @@ def test_inline_page_script_only_shrinks():
 SPLIT_PAGES = {
     "/settings": "settings",
     "/import": "import",
-    "/pipeline/review": "pipeline-review",
 }
 
 

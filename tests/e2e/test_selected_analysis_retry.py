@@ -5,16 +5,26 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from e2e.module_pages import install_page_module_exposure
 from e2e.test_pipeline_review_species import _write_predictionless_pipeline_cache
+
+
+@pytest.fixture
+def page(browser, page):
+    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    ``pipelineReviewState`` after every navigation to it (see
+    module_pages.py). Asks for ``browser`` first, as conftest's ``page``
+    does, so the browser launches before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "pipeline-review", "pipelineReviewState")
 
 
 def _open_review(live_server, page):
     ids = live_server["data"]["photos"][:3]
     _write_predictionless_pipeline_cache(live_server, ids)
     page.goto(f"{live_server['url']}/pipeline/review")
-    page.wait_for_function("pipelineResults && pipelineResults.photos.length === 3")
-    page.evaluate("pid => openGroupReview(0, 0, pid)", ids[0])
-    page.wait_for_function("grmState && grmState.seeded")
+    page.wait_for_function("pipelineReviewState.pipelineResults && pipelineReviewState.pipelineResults.photos.length === 3")
+    page.evaluate("pid => pageModules.groupSession.openGroupReview(0, 0, pid)", ids[0])
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded")
     return ids
 
 
@@ -84,7 +94,7 @@ def _install_retry(live_server, page, ids, *, failed=False, held=False, workspac
 def test_retry_previews_exact_selection_and_refreshes_without_losing_staged_flags(live_server, page):
     ids = _open_review(live_server, page)
     state = _install_retry(live_server, page, ids)
-    page.evaluate("ids => grmMovePick([ids[1]])", ids)
+    page.evaluate("ids => pageModules.groupChanges.grmMovePick([ids[1]])", ids)
     page.locator("#grmAnalysisRetryAction").click()
     expect(page.locator("#analysisRetryPhotos li")).to_have_count(1)
     expect(page.locator("#analysisRetryPhotos")).to_contain_text("segmentation missing; historical cause unknown")
@@ -93,8 +103,8 @@ def test_retry_previews_exact_selection_and_refreshes_without_losing_staged_flag
     expect(page.locator("#analysisRetryStatus")).to_contain_text("1 ready for comparison")
     expect(page.locator("#analysisRetryStatus")).to_contain_text("0 without current subject measurements")
     assert state["submitted"] == [{"photo_ids": [ids[0]], "expected_workspace_id": live_server["db"].active_workspace_id}]
-    assert page.evaluate("pid => findPhotoInResults(pid).subject_tenengrad", ids[0]) == 777
-    assert page.evaluate("pid => grmState.picks.has(pid)", ids[1])
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad", ids[0]) == 777
+    assert page.evaluate("pid => pageModules.groupSession.grmState.picks.has(pid)", ids[1])
     assert live_server["db"].photos.get(ids[1])["flag"] == "none"
     expect(page.locator("#analysisRetryStart")).to_have_text("Refresh saved suggestions")
     expect(page.locator("#analysisRetryStart")).to_be_enabled()
@@ -108,7 +118,7 @@ def test_failed_analysis_displays_recorded_error_and_allows_retry(live_server, p
     expect(page.locator("#analysisRetryStatus")).to_contain_text("1 failed")
     expect(page.locator("#analysisRetryPhotos")).to_contain_text("Mask could not be produced")
     expect(page.locator("#analysisRetryStart")).to_be_enabled()
-    assert page.evaluate("pid => findPhotoInResults(pid).label", ids[0]) == "REVIEW"
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).label", ids[0]) == "REVIEW"
 
 
 def test_cancelled_analysis_keeps_the_selection_and_allows_another_attempt(live_server, page):
@@ -126,11 +136,11 @@ def test_cancelled_analysis_keeps_the_selection_and_allows_another_attempt(live_
 def test_retry_refuses_to_refresh_from_another_workspace(live_server, page):
     ids = _open_review(live_server, page)
     _install_retry(live_server, page, ids, workspace_mismatch=True)
-    before = page.evaluate("pid => findPhotoInResults(pid).subject_tenengrad ?? null", ids[0])
+    before = page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad ?? null", ids[0])
     page.locator("#grmAnalysisRetryAction").click()
     page.locator("#analysisRetryStart").click()
     expect(page.locator("#analysisRetryStatus")).to_contain_text("active workspace changed")
-    assert page.evaluate("pid => findPhotoInResults(pid).subject_tenengrad ?? null", ids[0]) == before
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad ?? null", ids[0]) == before
 
 
 def test_scope_change_after_preview_cannot_retry_hidden_photos(live_server, page):
@@ -138,7 +148,7 @@ def test_scope_change_after_preview_cannot_retry_hidden_photos(live_server, page
     state = _install_retry(live_server, page, ids)
     page.locator("#grmAnalysisRetryAction").click()
     expect(page.locator("#analysisRetryStart")).to_be_enabled()
-    page.evaluate("ids => { closeGroupReview(true); reviewScopeMode = 'folder'; reviewScopePhotoIds = new Set([ids[1]]); }", ids)
+    page.evaluate("ids => { pageModules.groupSession.closeGroupReview(true); pipelineReviewState.reviewScopeMode = 'folder'; pipelineReviewState.reviewScopePhotoIds = new Set([ids[1]]); }", ids)
     page.locator("#analysisRetryStart").click()
     expect(page.locator("#analysisRetryStatus")).to_contain_text("selection or view changed")
     assert state["submitted"] == []
@@ -153,7 +163,7 @@ def test_closing_while_submit_is_pending_does_not_change_job_targets(live_server
     with page.expect_request("**/api/photos/analysis-retry"):
         page.locator("#analysisRetryStart").click()
     page.locator("#analysisRetryClose").click()
-    page.evaluate("pid => grmSelect(pid, 'replace')", ids[1])
+    page.evaluate("pid => pageModules.groupRender.grmSelect(pid, 'replace')", ids[1])
     page.locator("#grmAnalysisRetryAction").click()
     expect(page.locator("#analysisRetryPhotos")).to_contain_text(f"selected-{ids[0]}.jpg")
     assert len(pending) == 1
@@ -175,24 +185,24 @@ def test_decision_changed_during_view_refresh_wins_over_the_old_response(live_se
     expect(page.locator("#analysisRetryPhotos")).to_have_attribute("data-refresh-held", "1")
     # A later user action in this page must win even if the response was read earlier.
     page.evaluate("""([id, flag, confirmation]) => {
-        const photo = findPhotoInResults(id);
-        updatePipelineReviewPhotoFlag(photo, flag, confirmation);
+        const photo = pageModules.inspection.findPhotoInResults(id);
+        pageModules.flags.updatePipelineReviewPhotoFlag(photo, flag, confirmation);
         photo.rating = 2;
     }""", [ids[0], flag, confirmation])
     assert len(state["refresh_held"]) == 1
     route, payload = state["refresh_held"][0]
     route.fulfill(json=payload)
     expect(page.locator("#analysisRetryStatus")).not_to_contain_text("Reloading current analysis")
-    assert page.evaluate("pid => findPhotoInResults(pid).flag", ids[0]) == flag
-    assert page.evaluate("pid => findPhotoInResults(pid).rating", ids[0]) == 2
-    assert page.evaluate("pid => findPhotoInResults(pid).label", ids[0]) == label
-    assert page.evaluate("pid => findPhotoInResults(pid).subject_tenengrad", ids[0]) == 777
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).flag", ids[0]) == flag
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).rating", ids[0]) == 2
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).label", ids[0]) == label
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad", ids[0]) == 777
 
 
 def test_read_only_regrouped_view_can_explain_but_cannot_start_retry(live_server, page):
     ids = _open_review(live_server, page)
     state = _install_retry(live_server, page, ids)
-    page.evaluate("reviewScopeRegrouped = true")
+    page.evaluate("pipelineReviewState.reviewScopeRegrouped = true")
     page.locator("#grmAnalysisRetryAction").click()
     expect(page.locator("#analysisRetryPhotos li")).to_have_count(1)
     expect(page.locator("#analysisRetryStatus")).to_contain_text("regrouped view is read-only")
@@ -206,7 +216,7 @@ def test_preview_cannot_adopt_another_workspace_for_shared_photos(live_server, p
     page.locator("#grmAnalysisRetryAction").click()
     expect(page.locator("#analysisRetryStatus")).to_contain_text("active workspace changed")
     expect(page.locator("#analysisRetryStart")).to_be_disabled()
-    assert page.evaluate("reviewAnalysisRetry.workspaceId") == live_server["db"].active_workspace_id
+    assert page.evaluate("pageModules.analysisRetry.reviewAnalysisRetry.workspaceId") == live_server["db"].active_workspace_id
     assert state["submitted"] == []
 
 
@@ -220,20 +230,20 @@ def test_scope_change_while_submission_pending_does_not_overlay_regrouped_scores
         page.locator("#analysisRetryStart").click()
     page.locator("#analysisRetryClose").click()
     page.evaluate("""pid => {
-        closeGroupReview(true);
-        pipelineResults = structuredClone(pipelineResults);
-        reviewScopeRegrouped = true;
-        reviewScopeRequestSeq++;
-        const photo = findPhotoInResults(pid);
+        pageModules.groupSession.closeGroupReview(true);
+        pipelineReviewState.pipelineResults = structuredClone(pipelineReviewState.pipelineResults);
+        pipelineReviewState.reviewScopeRegrouped = true;
+        pipelineReviewState.reviewScopeRequestSeq++;
+        const photo = pageModules.inspection.findPhotoInResults(pid);
         photo.subject_tenengrad = 999;
         photo.quality_composite = .123;
         photo.label = 'REJECT';
     }""", ids[0])
     pending[0].fulfill(json={"job_id": "selected-analysis-test", "photo_ids": [ids[0]]})
     expect(page.locator("#analysisRetryBanner")).to_contain_text("view changed during analysis")
-    assert page.evaluate("pid => findPhotoInResults(pid).subject_tenengrad", ids[0]) == 999
-    assert page.evaluate("pid => findPhotoInResults(pid).quality_composite", ids[0]) == .123
-    assert page.evaluate("pid => findPhotoInResults(pid).label", ids[0]) == "REJECT"
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad", ids[0]) == 999
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).quality_composite", ids[0]) == .123
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).label", ids[0]) == "REJECT"
     assert state["refreshes"] == 0
 
 
@@ -251,8 +261,8 @@ def test_partial_cancel_explains_deferred_refresh_then_shows_published_analysis(
     route, payload = state["refresh_held"][0]
     route.fulfill(json=payload)
     expect(page.locator("#analysisRetryStatus")).not_to_contain_text("Waiting for the current regroup")
-    assert page.evaluate("pid => findPhotoInResults(pid).subject_tenengrad", ids[0]) == 777
-    assert page.evaluate("pid => findPhotoInResults(pid).analysis_status", ids[0]) == "complete"
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).subject_tenengrad", ids[0]) == 777
+    assert page.evaluate("pid => pageModules.inspection.findPhotoInResults(pid).analysis_status", ids[0]) == "complete"
     expect(page.locator("#analysisRetryStart")).to_have_text("Refresh saved suggestions")
     expect(page.locator("#analysisRetryStart")).to_be_enabled()
 
@@ -264,11 +274,11 @@ def test_failed_saved_refresh_is_explicit_and_can_retry_without_model_work(live_
     page.locator("#analysisRetryStart").click()
     expect(page.locator("#analysisRetryStatus")).to_contain_text("Saved suggestions could not refresh: Disk full")
     expect(page.locator("#analysisRetryStart")).to_be_enabled()
-    assert page.evaluate("reviewAnalysisRetry.readiness.photos[0].required_stages") == []
+    assert page.evaluate("pageModules.analysisRetry.reviewAnalysisRetry.readiness.photos[0].required_stages") == []
     expect(page.locator("#analysisRetryStart")).to_have_text("Refresh saved suggestions")
     state["refresh_failed"] = False
     page.locator("#analysisRetryStart").click()
-    page.wait_for_function("reviewAnalysisRetry.jobId === null && !reviewAnalysisRetry.submitting")
+    page.wait_for_function("pageModules.analysisRetry.reviewAnalysisRetry.jobId === null && !pageModules.analysisRetry.reviewAnalysisRetry.submitting")
     expect(page.locator("#analysisRetryStart")).to_be_enabled()
     expect(page.locator("#analysisRetryStatus")).to_contain_text("1 ready for comparison")
     expect(page.locator("#analysisRetryStatus")).not_to_contain_text("could not refresh")
@@ -283,21 +293,21 @@ def test_refresh_only_recovery_survives_another_selection_and_page_reload(live_s
     expect(page.locator("#analysisRetryStatus")).to_contain_text("Saved suggestions could not refresh")
     expect(page.locator("#analysisRetryStart")).to_be_enabled()
     page.locator("#analysisRetryClose").click()
-    page.evaluate("pid => grmSelect(pid, 'replace')", ids[1])
+    page.evaluate("pid => pageModules.groupRender.grmSelect(pid, 'replace')", ids[1])
     page.locator("#grmAnalysisRetryAction").click()
     expect(page.locator("#analysisRetryStart")).to_have_text("Refresh saved suggestions")
     page.locator("#analysisRetryClose").click()
     page.reload()
-    page.wait_for_function("pipelineResults && pipelineResults.photos.length === 3")
-    page.evaluate("pid => openGroupReview(0, 0, pid)", ids[0])
-    page.wait_for_function("grmState && grmState.seeded")
+    page.wait_for_function("pipelineReviewState.pipelineResults && pipelineReviewState.pipelineResults.photos.length === 3")
+    page.evaluate("pid => pageModules.groupSession.openGroupReview(0, 0, pid)", ids[0])
+    page.wait_for_function("pageModules.groupSession.grmState && pageModules.groupSession.grmState.seeded")
     page.locator("#grmAnalysisRetryAction").click()
     expect(page.locator("#analysisRetryStatus")).to_contain_text("without running analysis again")
     expect(page.locator("#analysisRetryStart")).to_be_enabled()
-    assert page.evaluate("reviewAnalysisRetry.readiness.photos[0].required_stages") == []
+    assert page.evaluate("pageModules.analysisRetry.reviewAnalysisRetry.readiness.photos[0].required_stages") == []
     state["refresh_failed"] = False
     page.locator("#analysisRetryStart").click()
-    page.wait_for_function("reviewAnalysisRetry.jobId === null && !reviewAnalysisRetry.submitting")
+    page.wait_for_function("pageModules.analysisRetry.reviewAnalysisRetry.jobId === null && !pageModules.analysisRetry.reviewAnalysisRetry.submitting")
     expect(page.locator("#analysisRetryStatus")).not_to_contain_text("could not refresh")
     assert state["submitted"][-1]["photo_ids"] == [ids[0]]
     assert len(state["submitted"]) == 2

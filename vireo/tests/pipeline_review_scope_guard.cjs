@@ -1,8 +1,14 @@
 // Pipeline Review's Folder/Collection scope hides photos but keeps the saved
-// review editable. This loads every Pipeline Review script the template loads
-// (except boot.js, which starts requests) into one context, the way the page
-// does, then drives every entry point that can turn a photo ID into a write
-// target with the ID of a photo the scope hides. No request may name it.
+// review editable. This loads every Pipeline Review module (except boot.js,
+// which starts requests) into one context, then drives every entry point that
+// can turn a photo ID into a write target with the ID of a photo the scope
+// hides. No request may name it.
+//
+// The files are ES modules. Each one's body runs as a script, as
+// tests/frontend/module-source.mjs does: its imports are dropped (the shared
+// context holds every file's declarations) and its `export` keywords removed.
+// shared.js runs first, against the `window` stub below, so the page reaches
+// the navbar and lightbox through its real forwarders; state.js runs next.
 //
 // A new entry point that skips the scope guard in scope.js fails here, not
 // one Codex review round later.
@@ -10,12 +16,18 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
-const scripts = Array.from(
-  fs.readFileSync('vireo/templates/pipeline_review.html', 'utf8')
-    .matchAll(/<script(?: defer)? src="\/static\/(pipeline-review\/[^"]+\.js)"><\/script>/g),
-  match => 'vireo/static/' + match[1],
-).filter(file => !file.endsWith('/boot.js'));
-assert(scripts.length > 10, 'Pipeline Review scripts must be loaded by the template');
+function moduleAsScript(source) {
+  return source
+    .replace(/^import\s[^;]*?\sfrom\s+'[^']+';\n/gm, '')
+    .replace(/(^|\*\/ )export (?=(?:async\s+)?function|const |let |var |class )/gm, '$1');
+}
+
+const FIRST = ['shared.js', 'state.js'];
+const scripts = FIRST.concat(
+  fs.readdirSync('vireo/static/pipeline-review')
+    .filter(name => name.endsWith('.js') && name !== 'boot.js' && !FIRST.includes(name)).sort(),
+).map(name => 'vireo/static/pipeline-review/' + name);
+assert(scripts.length > 10, 'Pipeline Review modules must exist');
 
 const IN_SCOPE = 1;
 const HIDDEN = 2;
@@ -40,30 +52,20 @@ function makePage() {
     }
     return elements.get(id);
   };
-  const requests = [];
   const listeners = {};
-  const toasts = [];
-  const lightboxOpens = [];
   const lightboxReadOnlyCalls = [];
   const lightboxSession = {_photoId: null, requestedPhotoId() { return this._photoId; }};
   const location = {href: '/pipeline/review'};
-  const windowStub = {location, setLightboxReadOnlyMode: (readOnly, message) => {
-    lightboxReadOnlyCalls.push({readOnly: readOnly, message: message});
-  }};
-  const ctx = vm.createContext({
-    console, setTimeout: fn => { fn(); return 0; }, clearTimeout() {},
-    window: windowStub,
-    vireoLightboxSession: lightboxSession,
+  const requests = [];
+  const toasts = [];
+  const lightboxOpens = [];
+  // The shared globals the page's shared.js reads.
+  const windowStub = {
     location,
-    document: {
-      getElementById: element,
-      querySelector: () => null, querySelectorAll: () => [],
-      addEventListener(type, fn) { listeners[type] = fn; }, removeEventListener() {},
-      createElement: () => element('created-' + Math.random()),
+    setLightboxReadOnlyMode: (readOnly, message) => {
+      lightboxReadOnlyCalls.push({readOnly: readOnly, message: message});
     },
-    localStorage: {getItem: () => null, setItem() {}},
-    sessionStorage: {getItem: () => null, setItem() {}},
-    navigator: {clipboard: {writeText: async () => {}}},
+    vireoLightboxSession: lightboxSession,
     escapeHtml: s => String(s == null ? '' : s),
     escapeAttr: s => String(s == null ? '' : s),
     // Minimal stand-in for the real helper in vireo-utils.js (which the
@@ -96,9 +98,23 @@ function makePage() {
       }
       return {ok: true};
     },
+  };
+  const ctx = vm.createContext({
+    console, setTimeout: fn => { fn(); return 0; }, clearTimeout() {},
+    window: windowStub,
+    location,
+    document: {
+      getElementById: element,
+      querySelector: () => null, querySelectorAll: () => [],
+      addEventListener(type, fn) { listeners[type] = fn; }, removeEventListener() {},
+      createElement: () => element('created-' + Math.random()),
+    },
+    localStorage: {getItem: () => null, setItem() {}},
+    sessionStorage: {getItem: () => null, setItem() {}},
+    navigator: {clipboard: {writeText: async () => {}}},
   });
   for (const file of scripts) {
-    vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, {filename: file});
+    vm.runInContext(moduleAsScript(fs.readFileSync(file, 'utf8')), ctx, {filename: file});
   }
   // The grid renderer needs the full page DOM; these checks are about which
   // requests go out, so stub the redraws.
@@ -108,10 +124,10 @@ function makePage() {
   ctx.grmSyncZoneCards = () => {};
   // The shared navbar's native-menu resolver (navbar-shared-helpers.js) asks
   // the page for its selection through getActiveSelection().
-  ctx.nativeMenuActivePhotoIds = () => ctx.getActiveSelection();
+  windowStub.nativeMenuActivePhotoIds = () => ctx.getActiveSelection();
 
   vm.runInContext(`
-    pipelineResults = {
+    state.pipelineResults = {
       source: 'cache',
       photos: [
         {id: 1, filename: 'a.jpg', label: 'REVIEW', flag: 'none', rating: 0},
@@ -126,11 +142,11 @@ function makePage() {
       }],
       summary: {total_photos: 3},
     };
-    reviewScopeMode = 'folder';
-    reviewScopeFolderId = 'f1';
-    reviewScopeRegrouped = false;
-    reviewScopePhotoIds = new Set([${IN_SCOPE}]);
-    reviewScopeTotal = 1;
+    state.reviewScopeMode = 'folder';
+    state.reviewScopeFolderId = 'f1';
+    state.reviewScopeRegrouped = false;
+    state.reviewScopePhotoIds = new Set([${IN_SCOPE}]);
+    state.reviewScopeTotal = 1;
   `, ctx);
   return {ctx, requests, toasts, lightboxOpens, lightboxReadOnlyCalls,
           lightboxSession, element, location, listeners};
@@ -155,16 +171,16 @@ async function hiddenPhotoIsNeverAWriteTarget() {
   const {ctx, requests, lightboxOpens, element, location} = makePage();
 
   // Selection sources the native Photo menu reads.
-  run(ctx, `pipelineReviewContextPhotoIds = [${HIDDEN}]`);
+  run(ctx, `state.pipelineReviewContextPhotoIds = [${HIDDEN}]`);
   assert.deepEqual(Array.from(ctx.getActiveSelection()), []);
   run(ctx, `window._vireoNativeMenuPhotoIdsOverride = [${HIDDEN}, ${IN_SCOPE}]`);
   assert.deepEqual(Array.from(ctx.getActiveSelection()), [IN_SCOPE]);
-  run(ctx, `window._vireoNativeMenuPhotoIdsOverride = null; inspectPhotoId = ${HIDDEN}`);
+  run(ctx, `window._vireoNativeMenuPhotoIdsOverride = null; state.inspectPhotoId = ${HIDDEN}`);
   assert.deepEqual(Array.from(ctx.getActiveSelection()), [],
     'a stale inspectPhotoId must not become the native menu target');
 
   // Native menu commands that resolve through that selection.
-  run(ctx, `pipelineReviewContextPhotoIds = [${HIDDEN}]; inspectPhotoId = null`);
+  run(ctx, `state.pipelineReviewContextPhotoIds = [${HIDDEN}]; state.inspectPhotoId = null`);
   await ctx.batchSetRating(4);
   await ctx.batchSetFlag('rejected');
   await ctx.addToCollection();
@@ -175,17 +191,17 @@ async function hiddenPhotoIsNeverAWriteTarget() {
   // The inspector: opening it (card click, filmstrip, trace link) and its
   // P/X shortcuts on a stale inspectPhotoId.
   ctx.openInspect(HIDDEN);
-  assert.equal(run(ctx, 'inspectPhotoId'), null);
+  assert.equal(run(ctx, 'state.inspectPhotoId'), null);
   assert(!element('inspectOverlay').classList.contains('open'));
-  run(ctx, `inspectPhotoId = ${HIDDEN}`);
+  run(ctx, `state.inspectPhotoId = ${HIDDEN}`);
   ctx.inspectKeyHandler({key: 'x', target: {tagName: 'DIV'}, preventDefault() {}, stopPropagation() {}});
-  run(ctx, 'inspectPhotoId = null');
+  run(ctx, 'state.inspectPhotoId = null');
 
-  // Algorithm trace links render no openInspect() for the hidden photo.
-  run(ctx, '_focusedEncounterIdx = 0');
+  // Algorithm trace links render no openInspect action for the hidden photo.
+  run(ctx, 'state.focusedEncounterIdx = 0');
   ctx.renderAlgorithmTrace();
-  assert(element('algorithmTrace').innerHTML.includes('openInspect(' + IN_SCOPE + ')'));
-  assert(!element('algorithmTrace').innerHTML.includes('openInspect(' + HIDDEN + ')'));
+  assert(element('algorithmTrace').innerHTML.includes('data-pr-click="openInspect" data-pr-photo="' + IN_SCOPE + '"'));
+  assert(!element('algorithmTrace').innerHTML.includes('data-pr-click="openInspect" data-pr-photo="' + HIDDEN + '"'));
 
   // Direct writers, as the shared lightbox and native menu call them.
   assert.equal(await ctx.setPipelineReviewFlag(HIDDEN, 'flagged'), false);
@@ -230,12 +246,12 @@ async function hiddenPhotoIsNeverAWriteTarget() {
 
 async function inScopePhotosStayWritable() {
   const {ctx, requests} = makePage();
-  run(ctx, `pipelineReviewContextPhotoIds = [${IN_SCOPE}]`);
+  run(ctx, `state.pipelineReviewContextPhotoIds = [${IN_SCOPE}]`);
   assert.deepEqual(Array.from(ctx.getActiveSelection()), [IN_SCOPE]);
   await ctx.setPipelineReviewFlag(IN_SCOPE, 'flagged');
   await ctx.setRatingFor(IN_SCOPE, 2);
   ctx.openInspect(IN_SCOPE);
-  assert.equal(run(ctx, 'inspectPhotoId'), IN_SCOPE);
+  assert.equal(run(ctx, 'state.inspectPhotoId'), IN_SCOPE);
   await settle();
   assert.deepEqual(writes(requests).map(r => r.url),
     ['/api/photos/' + IN_SCOPE + '/flag', '/api/batch/rating']);
@@ -262,7 +278,7 @@ async function groupReviewStillEditsTheWholeBurst() {
 
 async function allReviewedPhotosIsUnfiltered() {
   const {ctx, requests} = makePage();
-  run(ctx, "reviewScopeMode = 'cache'; reviewScopePhotoIds = null;");
+  run(ctx, "state.reviewScopeMode = 'cache'; state.reviewScopePhotoIds = null;");
   await ctx.setPipelineReviewFlag(HIDDEN, 'flagged');
   await settle();
   assert.deepEqual(writes(requests).map(r => r.url), ['/api/photos/' + HIDDEN + '/flag']);
@@ -270,33 +286,33 @@ async function allReviewedPhotosIsUnfiltered() {
 
 async function membershipRefreshDropsTheInspectedPhoto() {
   const {ctx, element} = makePage();
-  run(ctx, `reviewScopeMode = 'collection'; reviewScopeCollectionId = 'c1';
-            reviewScopePhotoIds = new Set([${IN_SCOPE}, ${HIDDEN}]);
-            pipelineReviewContextPhotoIds = [${HIDDEN}];`);
+  run(ctx, `state.reviewScopeMode = 'collection'; state.reviewScopeCollectionId = 'c1';
+            state.reviewScopePhotoIds = new Set([${IN_SCOPE}, ${HIDDEN}]);
+            state.pipelineReviewContextPhotoIds = [${HIDDEN}];`);
   ctx.openInspect(HIDDEN);
-  assert.equal(run(ctx, 'inspectPhotoId'), HIDDEN);
-  ctx.safeFetch = async () => ({photo_ids: [IN_SCOPE]});
+  assert.equal(run(ctx, 'state.inspectPhotoId'), HIDDEN);
+  ctx.window.safeFetch = async () => ({photo_ids: [IN_SCOPE]});
   ctx.maybeRefreshCollectionScopeMembership();
   await settle();
-  assert.equal(run(ctx, 'inspectPhotoId'), null);
+  assert.equal(run(ctx, 'state.inspectPhotoId'), null);
   assert(!element('inspectOverlay').classList.contains('open'));
-  assert.deepEqual(Array.from(run(ctx, 'pipelineReviewContextPhotoIds')), []);
+  assert.deepEqual(Array.from(run(ctx, 'state.pipelineReviewContextPhotoIds')), []);
 }
 
 async function staleMembershipRefreshIsDropped() {
   // A refresh that started before a scope load (cache and back to the same
   // collection) must not overwrite the membership that load brought back.
   const {ctx} = makePage();
-  run(ctx, `reviewScopeMode = 'collection'; reviewScopeCollectionId = 'c1';
-            reviewScopePhotoIds = new Set([${IN_SCOPE}, ${HIDDEN}]);`);
+  run(ctx, `state.reviewScopeMode = 'collection'; state.reviewScopeCollectionId = 'c1';
+            state.reviewScopePhotoIds = new Set([${IN_SCOPE}, ${HIDDEN}]);`);
   let answerRefresh;
-  ctx.safeFetch = () => new Promise(resolve => { answerRefresh = resolve; });
+  ctx.window.safeFetch = () => new Promise(resolve => { answerRefresh = resolve; });
   ctx.maybeRefreshCollectionScopeMembership();
   // The newer scope load lands first.
-  run(ctx, `++reviewScopeMembershipSeq; reviewScopePhotoIds = new Set([${IN_SCOPE}]);`);
+  run(ctx, `++state.reviewScopeMembershipSeq; state.reviewScopePhotoIds = new Set([${IN_SCOPE}]);`);
   answerRefresh({photo_ids: [IN_SCOPE, HIDDEN, 3]});
   await settle();
-  assert.deepEqual(Array.from(run(ctx, 'reviewScopePhotoIds')), [IN_SCOPE]);
+  assert.deepEqual(Array.from(run(ctx, 'state.reviewScopePhotoIds')), [IN_SCOPE]);
 }
 
 async function membershipRefreshReconcilesTheOpenLightbox() {
@@ -305,11 +321,11 @@ async function membershipRefreshReconcilesTheOpenLightbox() {
   // must refresh _lbReadOnly against the current lightbox photo so shared
   // actions that guard only on it (lightboxDelete, adjustments) stop writing.
   const {ctx, element, lightboxReadOnlyCalls, lightboxSession} = makePage();
-  run(ctx, `reviewScopeMode = 'collection'; reviewScopeCollectionId = 'c1';
-            reviewScopePhotoIds = new Set([${IN_SCOPE}, ${HIDDEN}]);`);
+  run(ctx, `state.reviewScopeMode = 'collection'; state.reviewScopeCollectionId = 'c1';
+            state.reviewScopePhotoIds = new Set([${IN_SCOPE}, ${HIDDEN}]);`);
   element('lightboxOverlay').classList.add('active');
   lightboxSession._photoId = HIDDEN;
-  ctx.safeFetch = async () => ({photo_ids: [IN_SCOPE]});
+  ctx.window.safeFetch = async () => ({photo_ids: [IN_SCOPE]});
   ctx.maybeRefreshCollectionScopeMembership();
   await settle();
   const last = lightboxReadOnlyCalls[lightboxReadOnlyCalls.length - 1];
@@ -327,8 +343,8 @@ function arrowNavigationUsesPerPhotoReadOnly() {
   const {ctx} = makePage();
   // boot.js registers the hook; the harness skips boot.js so expose it here.
   run(ctx, 'window.getLightboxOpenOptions = pipelineReviewLightboxOptions;');
-  run(ctx, `reviewScopeMode = 'folder'; reviewScopeFolderId = 'f1';
-            reviewScopePhotoIds = new Set([${IN_SCOPE}]); reviewScopeRegrouped = false;`);
+  run(ctx, `state.reviewScopeMode = 'folder'; state.reviewScopeFolderId = 'f1';
+            state.reviewScopePhotoIds = new Set([${IN_SCOPE}]); state.reviewScopeRegrouped = false;`);
   const inScopeOpts = ctx.window.getLightboxOpenOptions(IN_SCOPE);
   assert.equal(inScopeOpts.readOnly, false,
     'in-scope photo must open editable');
@@ -344,11 +360,11 @@ async function deletedPhotoLeavesTheFolderScope() {
   // Folder membership is never re-fetched from this page, so a photo deleted
   // from the lightbox must leave the scope set and its total locally.
   const {ctx, element, listeners} = makePage();
-  run(ctx, `reviewScopePhotoIds = new Set([${IN_SCOPE}, 99]); reviewScopeTotal = 2;`);
+  run(ctx, `state.reviewScopePhotoIds = new Set([${IN_SCOPE}, 99]); state.reviewScopeTotal = 2;`);
   ctx.bindPipelineReviewPhotoEvents();
   listeners['lightbox:photodeleted']({detail: {photoId: IN_SCOPE}});
-  assert.deepEqual(Array.from(run(ctx, 'reviewScopePhotoIds')), [99]);
-  assert.equal(run(ctx, 'reviewScopeTotal'), 1);
+  assert.deepEqual(Array.from(run(ctx, 'state.reviewScopePhotoIds')), [99]);
+  assert.equal(run(ctx, 'state.reviewScopeTotal'), 1);
   assert.equal(element('reviewScopeStatus').textContent, '0 of 1 in saved results');
 }
 
@@ -359,12 +375,12 @@ function speciesSearchHidesEncountersWithOnlyOutOfScopeEvidence() {
   // encounter and show its unrelated in-scope burst's content.
   const {ctx} = makePage();
   run(ctx, `
-    hideConfirmed = false;
-    minConfidence = 40;
-    speciesFilter = 'Mute Swan';
-    speciesFilterText = 'Mute Swan';
-    speciesFilterSearchOptions = {wordMode: false, caseSensitive: false};
-    reviewScopePhotoIds = new Set([1, 2]);
+    state.hideConfirmed = false;
+    state.minConfidence = 40;
+    state.speciesFilter = 'Mute Swan';
+    state.speciesFilterText = 'Mute Swan';
+    state.speciesFilterSearchOptions = {wordMode: false, caseSensitive: false};
+    state.reviewScopePhotoIds = new Set([1, 2]);
   `);
   const photos = {
     1: {id: 1, filename: 'in1.jpg'}, 2: {id: 2, filename: 'in2.jpg'},
@@ -401,12 +417,12 @@ function speciesSearchHidesEncountersWithOnlyOutOfScopeEvidence() {
     'search must match when the in-scope burst backs the species');
 
   // Filename of an out-of-scope photo must not surface the encounter either.
-  run(ctx, "speciesFilter = 'out1.jpg'; speciesFilterText = 'out1.jpg';");
+  run(ctx, "state.speciesFilter = 'out1.jpg'; state.speciesFilterText = 'out1.jpg';");
   assert.equal(ctx.encounterMatchesSearch(enc, photos, inScope), false,
     'filename search must not match a hidden out-of-scope photo');
 
   // Burst-level confirmed overrides on a hidden burst must not match either.
-  run(ctx, "speciesFilter = 'Great Egret'; speciesFilterText = 'Great Egret';");
+  run(ctx, "state.speciesFilter = 'Great Egret'; state.speciesFilterText = 'Great Egret';");
   const encWithHiddenOverride = {
     photo_ids: [1, 2, 10, 11],
     bursts: [
@@ -426,13 +442,13 @@ function speciesSearchIsUnchangedWhenNoScopeIsActive() {
   // still matches when no scope filter is active.
   const {ctx} = makePage();
   run(ctx, `
-    hideConfirmed = false;
-    minConfidence = 40;
-    speciesFilter = 'Mute Swan';
-    speciesFilterText = 'Mute Swan';
-    speciesFilterSearchOptions = {wordMode: false, caseSensitive: false};
-    reviewScopePhotoIds = null;
-    reviewScopeMode = 'cache';
+    state.hideConfirmed = false;
+    state.minConfidence = 40;
+    state.speciesFilter = 'Mute Swan';
+    state.speciesFilterText = 'Mute Swan';
+    state.speciesFilterSearchOptions = {wordMode: false, caseSensitive: false};
+    state.reviewScopePhotoIds = null;
+    state.reviewScopeMode = 'cache';
   `);
   const photos = {
     1: {id: 1, filename: 'a.jpg'}, 2: {id: 2, filename: 'b.jpg'},

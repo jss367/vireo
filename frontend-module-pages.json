@@ -205,6 +205,32 @@
     ],
     "sharedWrites": []
   },
+  "pipeline-review": {
+    "route": "/pipeline/review",
+    "template": "pipeline_review.html",
+    "pageHooks": [
+      "addToCollection",
+      "afterHistoryChange",
+      "batchAddKeyword",
+      "batchSetFlag",
+      "batchSetRating",
+      "beforeHistoryChange",
+      "copyPhotoPaths",
+      "getActiveSelection",
+      "getGroupModalSelection",
+      "getLightboxBrowseDisabledHint",
+      "getLightboxOpenOptions",
+      "getPhotoExternalEditDisabledHint",
+      "openPipelineLightbox",
+      "revealPhoto",
+      "setFlagFor",
+      "setRatingFor",
+      "setWildlifeExcludedFor"
+    ],
+    "sharedWrites": [
+      "_vireoNativeMenuPhotoIdsOverride"
+    ]
+  },
   "shortcuts": {
     "route": "/shortcuts",
     "template": "shortcuts.html",

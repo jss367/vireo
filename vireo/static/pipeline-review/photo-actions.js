@@ -1,27 +1,43 @@
 // Selection, ratings, reveal/copy, wildlife exclusion, and photo editing.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { _grmActionTargetIds } from './group-changes.js';
+import { renderGroupModal } from './group-render.js';
+import { grmState } from './group-session.js';
+import { findPhotoInResults } from './inspection.js';
+import { grmHasPendingUserEdits, pipelineReviewVisiblePhotoList } from './lightbox-integration.js';
+import { pipelineReviewUniquePhotoIds } from './organization.js';
+import {
+  isPhotoActionableInReviewScope, isScopedReviewView, notifyReadOnlyScopedView, photoIdsInReviewScope,
+  refreshLatestScopeSnapshotIfCurrent,
+} from './scope.js';
+import {
+  isTauri, nativeMenuPhotoIdsOverride, safeFetch, setEditNavList, showRevealFeedback, showToast,
+} from './shared.js';
+import { state } from './state.js';
 
 // Expose the last explicit Process Review selection to the shared native
 // Photo menu. The burst modal owns a real multi-selection; the main results
 // grid is single-select and remembers the card most recently right-clicked.
 // The non-Group-Review sources pass through the scope guard, so a photo a
 // Folder/Collection scope hides never comes back as the native menu's target.
-function getActiveSelection() {
-  if (window._vireoNativeMenuPhotoIdsOverride && window._vireoNativeMenuPhotoIdsOverride.length) {
+export function getActiveSelection() {
+  var override = nativeMenuPhotoIdsOverride();
+  if (override && override.length) {
     return photoIdsInReviewScope(
-      pipelineReviewUniquePhotoIds(window._vireoNativeMenuPhotoIdsOverride)
+      pipelineReviewUniquePhotoIds(override)
     );
   }
   var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
   if (overlay && overlay.classList.contains('open') && grmState) {
     return pipelineReviewUniquePhotoIds(_grmActionTargetIds());
   }
-  if (inspectPhotoId) return photoIdsInReviewScope([inspectPhotoId]);
-  return photoIdsInReviewScope(pipelineReviewContextPhotoIds.slice());
+  if (state.inspectPhotoId) return photoIdsInReviewScope([state.inspectPhotoId]);
+  return photoIdsInReviewScope(state.pipelineReviewContextPhotoIds.slice());
 }
 
 /** @param {number[]} photoIds @param {number} rating */
-async function setPipelineReviewRating(photoIds, rating) {
+export async function setPipelineReviewRating(photoIds, rating) {
   if (isScopedReviewView()) {
     notifyReadOnlyScopedView();
     return false;
@@ -52,30 +68,30 @@ async function setPipelineReviewRating(photoIds, rating) {
 }
 
 /** @param {number} photoId @param {number} rating */
-function setRatingFor(photoId, rating) {
+export function setRatingFor(photoId, rating) {
   return setPipelineReviewRating([photoId], rating);
 }
 
 /** @param {number} rating */
-function batchSetRating(rating) {
+export function batchSetRating(rating) {
   return setPipelineReviewRating(getActiveSelection(), rating);
 }
 
 /** @param {number} photoId */
-function revealPhoto(photoId) {
+export function revealPhoto(photoId) {
   return safeFetch('/api/files/reveal', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({photo_id: photoId}),
   }, {toast: false}).then(function(data) {
-    if (typeof showRevealFeedback === 'function') showRevealFeedback(data);
+    showRevealFeedback(data);
   }).catch(function(err) {
     showToast('Reveal failed: ' + (err.message || 'request failed'), 'error');
   });
 }
 
 /** @param {number[]} photoIds */
-async function copyPhotoPaths(photoIds) {
+export async function copyPhotoPaths(photoIds) {
   var ids = pipelineReviewUniquePhotoIds(photoIds);
   var settled = await Promise.allSettled(ids.map(function(id) {
     return /** @type {Promise<{path?: string}>} */ (safeFetch('/api/photos/' + id, {}, {toast: false}));
@@ -96,7 +112,7 @@ async function copyPhotoPaths(photoIds) {
 }
 
 /** @param {number} photoId @param {boolean} excluded */
-async function setWildlifeExcludedFor(photoId, excluded) {
+export async function setWildlifeExcludedFor(photoId, excluded) {
   if (isScopedReviewView()) {
     notifyReadOnlyScopedView();
     return false;
@@ -125,20 +141,16 @@ async function setWildlifeExcludedFor(photoId, excluded) {
 }
 
 /** @param {number} photoId */
-function openPipelinePhotoEditor(photoId) {
+export function openPipelinePhotoEditor(photoId) {
   if (isScopedReviewView()) {
     notifyReadOnlyScopedView();
     return false;
   }
   if (!isPhotoActionableInReviewScope(photoId)) return false;
-  if (window.vireoEditNav) {
-    var list = pipelineReviewVisiblePhotoList(photoId);
-    window.vireoEditNav.setList(list, photoId);
-    window.vireoEditNav.setLastPhoto(photoId);
-  }
+  setEditNavList(pipelineReviewVisiblePhotoList(photoId), photoId);
   var url = '/edit/' + photoId;
   var groupOpen = /** @type {HTMLElement} */ (document.getElementById('grmOverlay')).classList.contains('open');
-  var tauri = typeof isTauri === 'function' && isTauri();
+  var tauri = isTauri();
   if (groupOpen && tauri && grmHasPendingUserEdits()) {
     showToast('Apply or close Group Review before leaving this page', 'warning');
     return false;

@@ -1,21 +1,26 @@
 // Collection counts use live catalog data. Cached results never prove inspection.
+// ES module.
+
+import { safeFetch } from './shared.js';
+import { state } from './state.js';
+
 var _collectionCoverageSequence = 0;
 /** @type {ReturnType<typeof setTimeout> | null} */ var _collectionCoverageTimer = null;
 
-function refreshCollectionCoverage() {
+export function refreshCollectionCoverage() {
   var sequence = ++_collectionCoverageSequence;
   if (_collectionCoverageTimer) clearTimeout(_collectionCoverageTimer);
   var panel = document.getElementById('collectionCoverage');
   if (!panel) return;
   panel.style.display = 'none';
-  if (reviewScopeMode !== 'collection' || !reviewScopeCollectionId) return;
-  var id = reviewScopeCollectionId;
+  if (state.reviewScopeMode !== 'collection' || !state.reviewScopeCollectionId) return;
+  var id = state.reviewScopeCollectionId;
   _collectionCoverageTimer = setTimeout(function() {
     _collectionCoverageTimer = null;
     /** @type {Promise<ReviewCollectionCoverage>} */ (safeFetch('/api/collections/' + encodeURIComponent(id) + '/coverage', {}, {toast: false}))
       .then(function(/** @type {ReviewCollectionCoverage} */ data) {
         if (sequence !== _collectionCoverageSequence) return;
-        if (reviewScopeMode !== 'collection' || reviewScopeCollectionId !== id) return;
+        if (state.reviewScopeMode !== 'collection' || state.reviewScopeCollectionId !== id) return;
         renderCollectionCoverage(data);
       }).catch(function() {
         if (sequence !== _collectionCoverageSequence || !panel) return;
@@ -66,7 +71,7 @@ function renderCollectionCoverage(data) {
   panel.style.display = 'flex';
 }
 
-function bindCollectionCoverage() {
+export function bindCollectionCoverage() {
   var button = document.getElementById('refreshCollectionCoverage');
   if (button) button.addEventListener('click', refreshCollectionCoverage);
 }
