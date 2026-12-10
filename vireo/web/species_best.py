@@ -3,7 +3,9 @@
 ``GET /api/species-best`` lists the best photos of each species within a
 scope (a folder, a collection, a universal-filter rule tree, or everything),
 each with the decision that put its first photo there
-(``species_best.build_species_best_payload``).
+(``species_best.build_species_best_payload``). ``distinct_bursts=1`` lists
+only the best-ranked frame of each burst, and ``meta.missing_folders`` counts
+the photos left out because their folder is marked missing.
 
 ``POST /api/species-best/choose`` records that one photo is the best of a
 species among others (``services.species_choices.choose_best``): over the
@@ -139,6 +141,7 @@ def create_species_best_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
             species=species,
             per_species=request.args.get("per_species", 1, type=int),
             include_unconfirmed=request_bool_arg("include_unconfirmed"),
+            distinct_bursts=request_bool_arg("distinct_bursts"),
             confidence_threshold=request.args.get(
                 "confidence_threshold", 0.70, type=float,
             ),

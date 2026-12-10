@@ -1659,6 +1659,30 @@ def test_best_tools_list_choose_and_scope_by_date(mcp):
     assert year["species"][0]["decision"]["kind"] != "highlight"
 
 
+def test_best_of_each_species_reports_missing_folders_and_distinct_bursts(mcp):
+    server, db, transport = mcp
+    _eagles(db)
+
+    listed = call(server, "best_of_each_species", per_species=5, distinct_bursts=True)
+
+    assert transport.calls[-1][2]["distinct_bursts"] == "1"
+    eagle = listed["species"][0]
+    assert [p["burst_frame_count"] for p in eagle["photos"]] == [1, 1]
+    assert eagle["distinct_photo_count"] == 2
+    assert listed["meta"]["missing_folders"]["photo_count"] == 0
+
+    db.conn.execute("UPDATE folders SET status = 'missing'")
+    db.commit()
+    listed = call(server, "best_of_each_species")
+
+    assert listed["species"] == []
+    missing = listed["meta"]["missing_folders"]
+    # The two eagles and the fixture's three untagged photos.
+    assert (missing["photo_count"], missing["species"]) == (5, ["Bald Eagle"])
+    assert missing["folders"][0]["path"] == "/photos/2024"
+    assert "marked missing" in missing["note"]
+
+
 def test_choose_best_photo_requires_a_reason_and_reports_the_apps_refusal(mcp):
     server, db, _ = mcp
     old, _new = _eagles(db)

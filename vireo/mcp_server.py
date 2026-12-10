@@ -119,7 +119,8 @@ flagged pick, by Vireo's score), score or unanalyzed (nothing is highlighted
 there; Vireo ordered it). A species has one list of highlights, shown as
 Highlight 1, 2, ... on the Highlights page; the number is a photo's place
 among the highlights in the set being shown. To settle a tie or replace a
-guess, list more of that species (species=..., per_species=N), compare the
+guess, list more of that species (species=..., per_species=N, with
+distinct_bursts=true so the N are different moments), compare the
 candidates with view_photo(view="subject") and view_photo(view="preview"),
 then call choose_best_photo with the photos it beat in over and a reason. That
 makes the photo a highlight ahead of them. A choice claims only what it names:
@@ -1194,6 +1195,7 @@ def _register_best_tools(server, client):
         species: str | None = None,
         per_species: int = 1,
         include_unconfirmed: bool = False,
+        distinct_bursts: bool = False,
     ) -> dict:
         """The best photos of each species in a folder (a trip), a
         collection, an ISO date range (``2025-01-01`` to ``2025-12-31`` for a
@@ -1208,6 +1210,21 @@ def _register_best_tools(server, client):
         comparison and the ones Vireo guessed. Species held only
         by an unconfirmed prediction are left out and counted in
         ``meta.unconfirmed_species_omitted`` unless ``include_unconfirmed``.
+
+        Photos in a folder marked missing (an unmounted drive) are never
+        listed. ``meta.missing_folders`` says what that left out:
+        ``photo_count``, the ``folders``, the confirmed ``species`` on those
+        photos that are nowhere in the list, and a ``note`` to pass on to
+        the user. When ``photo_count`` is not 0 the list is incomplete; say
+        so. Each species' ``missing_folder_photo_count`` counts its own
+        photos there, any of which could be its best.
+
+        ``distinct_bursts`` lists only the best-ranked frame of each burst,
+        so ``per_species`` photos are that many different moments rather
+        than frames of one burst. Each photo then carries
+        ``burst_frame_count`` (frames of the species in its burst, itself
+        included) and ``burst_frame_ids`` (the others, best first), and each
+        species ``distinct_photo_count``.
         """
         rules = _date_rules(date_from, date_to)
         return client.get_json("/api/species-best", {
@@ -1217,6 +1234,7 @@ def _register_best_tools(server, client):
             "species": species,
             "per_species": per_species,
             "include_unconfirmed": "1" if include_unconfirmed else None,
+            "distinct_bursts": "1" if distinct_bursts else None,
         })
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))

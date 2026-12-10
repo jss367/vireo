@@ -219,7 +219,8 @@ export async function loadMoreBucket(species, isUnidentified) {
   return true;
 }
 
-/** "N species with … · X of Y photos scored", naming the active filters. @param {number} bucketCount */
+/** "N species with … · X of Y photos scored", naming the active filters and
+ * the photos left out because their folder is marked missing. @param {number} bucketCount */
 export function highlightsMetaText(bucketCount) {
   var search = /** @type {HTMLInputElement} */ (document.getElementById('highlightSearch')).value.trim();
   var speciesSearch = /** @type {HTMLInputElement} */ (document.getElementById('speciesSearch')).value.trim();
@@ -232,9 +233,12 @@ export function highlightsMetaText(bucketCount) {
   if (highlightSelection === 'yes') filterLabel += ' with highlights chosen';
   if (highlightSelection === 'no') filterLabel += ' without highlights chosen';
   var data = /** @type {HighlightsData} */ (state.currentData);
+  var missing = data.meta.missing_folder_photos || 0;
   return bucketCount + filterLabel + ' · '
     + data.meta.eligible + ' of '
-    + data.meta.total_in_scope + ' photos scored';
+    + data.meta.total_in_scope + ' photos scored'
+    + (missing ? ' · ' + missing + (missing === 1 ? ' photo' : ' photos')
+      + ' not shown (folder marked missing)' : '');
 }
 
 /** Each row's Show more / Show less button. @param {HTMLElement} content */
