@@ -6,13 +6,11 @@ import { bindDetailPaneActions } from './actions.js';
 import { applyFilters, applyOriginFilter, bindJobListClicks } from './list.js';
 import { fetchHistory, fetchJobs, resolvePendingLinkedJob, retryJobsPolling } from './polling.js';
 import { bindSourceCleanupConfirm } from './source-cleanup.js';
-import { bindStepRetryButtons } from './steps.js';
 
 // Preserve the old inline script's order: list clicks, the cleanup checkbox,
 // detail pane clicks, then the initial fetches and pollers.
 bindJobListClicks();
 bindSourceCleanupConfirm();
-bindStepRetryButtons();
 bindDetailPaneActions();
 jobsElement('retryJobsPolling', HTMLButtonElement).addEventListener('click', retryJobsPolling);
 jobsElement('includeRoutine', HTMLInputElement).addEventListener('change', () => fetchHistory());

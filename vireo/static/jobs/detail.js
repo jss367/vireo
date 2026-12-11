@@ -1,6 +1,6 @@
 // The detail pane: one job, step toggling, and the Active/History overviews.
 
-import { jobsElement, state } from './state.js';
+import { jobsElement, state, stepView } from './state.js';
 import { renderJobCard } from './job-card.js';
 import { groupOperations } from './lineage.js';
 import { filteredActiveJobs, filteredHistory } from './list.js';
@@ -28,9 +28,12 @@ function renderOperationCards(rows, optionsFor) {
   if (activeStep) activeStep.closest('.tree-step')?.scrollIntoView({ block: 'nearest' });
 }
 
-/** @param {string} stepId */ export function toggleStep(stepId) {
-  if (state.collapsedSteps[stepId] === undefined) state.collapsedSteps[stepId] = true;
-  else state.collapsedSteps[stepId] = !state.collapsedSteps[stepId];
+/** @param {Element} header */ export function toggleStep(header) {
+  const jobId = header.getAttribute('data-step-job');
+  const stepId = header.getAttribute('data-toggle-step');
+  if (!jobId || !stepId) return;
+  stepView(jobId, stepId).collapsed = header.getAttribute('aria-expanded') === 'true';
+  if (!state.selectedJobId) return renderMainPane();
   var job = state.activeJobs.find(function(j) { return j.id === state.selectedJobId; });
   if (job) renderDetail(job);
   else {

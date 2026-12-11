@@ -283,7 +283,7 @@ function renderProgressMeta(job) {
   if (steps.length > 0) {
     html += '<div class="job-tree">';
     steps.forEach(function(step) {
-      html += renderRichStep(step, job, isLive);
+      html += renderRichStep(step, job);
     });
     html += '</div>';
   } else if (isLive && job.progress) {

@@ -1,17 +1,8 @@
 // A job's step tree: progress, throughput and ETA, errors, and file leaves.
 
-import { jobsElement, LEAF_MAX, state } from './state.js';
+import { LEAF_MAX, stepView } from './state.js';
 import { formatElapsed, statusIcon, toggleIcon } from './format.js';
-import { escapeHtml } from './shared.js';
-
-// A failed step's Retry click must not reach the detail pane's step toggle.
-// Stop it at the pane in the capture phase, before the pane's own click
-// listener.
-export function bindStepRetryButtons() {
-  jobsElement('jobDetailPane', HTMLElement).addEventListener('click', function(e) {
-    if (e.target instanceof Element && e.target.closest('[data-step-retry]')) e.stopPropagation();
-  }, true);
-}
+import { escapeAttr, escapeHtml } from './shared.js';
 
 // Seconds a running step has spent working: wall clock since it started,
 // less the time the job has spent paused since then. Without the pauses
@@ -100,28 +91,25 @@ function stepProgressHtml(step) {
   return html;
 }
 
-// "key: value" lines for a finished job's result, in place of a raw
-// JSON dump. Keys the interruption bookkeeping adds (and the error,
-// which renders on its own line) are skipped; nested objects stay as
-// compact JSON so nothing is hidden.
-/** @param {JobsStep} step @param {JobsRow} job @param {boolean} isLive */ export function renderRichStep(step, job, isLive) {
+/** @param {JobsStep} step @param {JobsRow} job */ export function renderRichStep(step, job) {
   var isRunning = step.status === 'running';
   var warningCount = step.error_count || (step.error ? 1 : 0);
-  var isExpanded = isRunning || step.status === 'failed' || (step.status === 'completed' && warningCount > 0);
-  if (state.collapsedSteps[step.id] === true) isExpanded = false;
-  if (state.collapsedSteps[step.id] === false) isExpanded = true;
+  const view = stepView(job.id, step.id);
+  const defaultExpanded = isRunning || step.status === 'failed' || (step.status === 'completed' && warningCount > 0);
+  const isExpanded = view.collapsed === undefined ? defaultExpanded : !view.collapsed;
   // Import-in-place reuses one scan step across every source. Clear the
   // prior source's filenames as soon as the backend advances that source
   // index, even if the step is currently collapsed.
   if (job.type === 'import-in-place' &&
       typeof step.source_index === 'number' &&
-      state.leafBufferSources[step.id] !== step.source_index) {
-    delete state.leafBuffers[step.id];
-    state.leafBufferSources[step.id] = step.source_index;
+      view.sourceIndex !== step.source_index) {
+    view.leaves = [];
+    view.sourceIndex = step.source_index;
   }
 
   var html = '<div class="tree-step" data-step-id="' + escapeHtml(step.id) + '">';
-  html += '<div class="tree-step-header" data-toggle-step="' + escapeHtml(step.id) + '">';
+  html += '<div class="tree-step-header" data-toggle-step="' + escapeAttr(step.id) +
+    '" data-step-job="' + escapeAttr(job.id) + '" aria-expanded="' + isExpanded + '">';
   html += toggleIcon(isExpanded);
   html += statusIcon(step.status, warningCount);
   html += '<span class="tree-step-label' + (step.status === 'pending' ? ' pending' : '') + '">' + escapeHtml(step.label) + '</span>';
@@ -151,11 +139,6 @@ function stepProgressHtml(step) {
     var issueLabel = step.status === 'completed' ? 'warning' : 'error';
     var issueClass = step.status === 'completed' ? ' warning' : '';
     html += '<span class="tree-step-errors' + issueClass + '">' + ec + ' ' + issueLabel + (ec > 1 ? 's' : '') + '</span>';
-  }
-
-  // Retry button for failed steps on live jobs
-  if (step.status === 'failed' && isLive) {
-    html += '<button class="btn-retry" data-step-retry>Retry</button>';
   }
 
   html += '</div>'; // end header
@@ -268,23 +251,16 @@ function stepProgressHtml(step) {
     // stands alone instead of looking like it applies to the previous
     // source's leaves.
     if (isRunning && !importInPlacePhaseActive) {
-      var leaves = state.leafBuffers[step.id] || [];
-      if (step.current_file) {
-        var found = leaves.find(function(l) { return l.name === step.current_file; });
-        if (!found) {
-          leaves.push({ name: step.current_file, status: 'current' });
-          if (leaves.length > LEAF_MAX) {
-            var nonFailed = leaves.filter(function(l) { return l.status !== 'failed'; });
-            var first = nonFailed[0]; if (nonFailed.length > LEAF_MAX && first) leaves.splice(leaves.indexOf(first), 1);
-          }
-          state.leafBuffers[step.id] = leaves;
-        }
+      const leaves = view.leaves;
+      if (step.current_file && !leaves.includes(step.current_file)) {
+        leaves.push(step.current_file);
+        if (leaves.length > LEAF_MAX) leaves.shift();
       }
       if (leaves.length > 0) {
         html += '<div class="tree-leaves">';
-        leaves.forEach(function(l) {
-          var cls = l.status === 'current' ? ' current' : l.status === 'failed' ? ' failed' : '';
-          html += '<div class="tree-leaf' + cls + '">' + escapeHtml(l.name) + '</div>';
+        leaves.forEach(function(name) {
+          var cls = name === step.current_file ? ' current' : '';
+          html += '<div class="tree-leaf' + cls + '">' + escapeHtml(name) + '</div>';
         });
         html += '</div>';
       }
