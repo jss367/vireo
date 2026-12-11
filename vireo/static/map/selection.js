@@ -1,11 +1,20 @@
 // Selection mode for the Map page. Browse's View on Map on several photos
 // stores their ids in sessionStorage and opens /map?source=selection; the map
 // then plots only those photos (still narrowed by the filter bar) and says why
-// each selected photo it leaves off is missing.
-// Classic script: load before map.html's inline script, which calls these.
-'use strict';
+// each selected photo it leaves off is missing. boot.js reads the selection
+// once into `state.selectionIds`.
 
-var mapSelectionIds = (function() {
+import { safeFetch, showToast } from './shared.js';
+import { state } from './state.js';
+
+/**
+ * The photo ids of the selection the URL asks for, or null when the map shows
+ * the library. Says so in a toast when the URL asks for a selection that is
+ * no longer stored.
+ *
+ * @returns {number[] | null}
+ */
+export function readMapSelectionIds() {
   if (new URLSearchParams(window.location.search).get('source') !== 'selection') {
     return null;
   }
@@ -21,23 +30,21 @@ var mapSelectionIds = (function() {
   } catch (e) {}
   // Opened in a new tab, or the tab's session storage was cleared: there is
   // no selection to show, so say so rather than silently mapping everything.
-  if (typeof showToast === 'function') {
-    showToast('The selection to show on the map is no longer available, so the map shows all photos.', 'error');
-  }
+  showToast('The selection to show on the map is no longer available, so the map shows all photos.', 'error');
   return null;
-})();
+}
 
-function mapSelectionScopeLabel() {
-  if (!mapSelectionIds) return null;
-  return 'Map \u00b7 ' + mapSelectionIds.length.toLocaleString() + ' selected photos';
+export function mapSelectionScopeLabel() {
+  if (!state.selectionIds) return null;
+  return 'Map · ' + state.selectionIds.length.toLocaleString() + ' selected photos';
 }
 
 // The selection travels in a POST body: a large one would not fit in a URL.
 /** @param {unknown} rules @param {unknown} visual @returns {Promise<MapGeoResponse>} */
-function fetchMapSelection(rules, visual) {
-  return /** @type {Promise<MapGeoResponse>} */ (safeFetch('/api/photos/geo', {
+export function fetchMapSelection(rules, visual) {
+  return safeFetch('/api/photos/geo', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({photo_ids: mapSelectionIds, rules: rules, visual: visual}),
-  }));
+    body: JSON.stringify({photo_ids: state.selectionIds, rules: rules, visual: visual}),
+  });
 }

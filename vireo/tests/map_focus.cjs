@@ -1,12 +1,21 @@
-// Unit tests for describeUnplottableFocus (vireo/static/map-focus.js): the
+// Unit tests for describeUnplottableFocus (vireo/static/map/focus.js): the
 // notice the Map page shows when "View on Map" lands on a photo it cannot
 // place. The file runs in a fresh VM context with no DOM.
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
+// focus.js is an ES module. Run its body as a script, as
+// tests/frontend/module-source.mjs does: drop its imports and its `export`
+// keywords, so its declarations become context properties.
+function moduleAsScript(source) {
+  return source
+    .replace(/^import\s[^;]*?\sfrom\s+'[^']+';\n/gm, '')
+    .replace(/(^|\*\/ )export (?=(?:async\s+)?function|const |let |var |class )/gm, '$1');
+}
+
 const ctx = vm.createContext({encodeURIComponent});
-vm.runInContext(fs.readFileSync('vireo/static/map-focus.js', 'utf8'), ctx);
+vm.runInContext(moduleAsScript(fs.readFileSync('vireo/static/map/focus.js', 'utf8')), ctx);
 const {describeUnplottableFocus} = ctx;
 
 function same(actual, expected) {

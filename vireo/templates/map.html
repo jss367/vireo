@@ -26,7 +26,7 @@
   position: relative;
 }
 
-/* "View on Map" for a photo with no map location (static/map-focus.js). */
+/* "View on Map" for a photo with no map location (static/map/focus.js). */
 .map-focus-notice {
   position: absolute;
   top: 50%;
@@ -320,15 +320,12 @@
 
 <div class="cluster-preview" id="clusterPreview" style="display:none; position:absolute;"></div>
 
-{# Deferred, so a slow CDN does not hold up the navbar (a module, which runs
-   once the document is parsed). map-page.js was the page's inline script and
-   still runs before map-selection.js, map-status.js and map-focus.js. #}
+{# Leaflet is deferred, so a slow CDN does not hold up the navbar (a module,
+   which runs once the document is parsed). Deferred classic scripts and
+   module scripts run in document order, so both Leaflet scripts have run
+   before the page's entry module, which builds the map as it starts. #}
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script defer src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-<script defer src="/static/map-container-size.js"></script>
-<script defer src="/static/map-page.js"></script>
-<script defer src="/static/map-selection.js"></script>
-<script defer src="/static/map-status.js"></script>
-<script defer src="/static/map-focus.js"></script>
+<script type="module" src="/static/map/boot.js"></script>
 </body>
 </html>

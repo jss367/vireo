@@ -155,6 +155,12 @@
     "pageHooks": [],
     "sharedWrites": []
   },
+  "map": {
+    "route": "/map",
+    "template": "map.html",
+    "pageHooks": [],
+    "sharedWrites": []
+  },
   "misses": {
     "route": "/misses",
     "template": "misses.html",

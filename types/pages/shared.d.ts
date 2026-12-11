@@ -20,16 +20,6 @@ interface VireoApi {
 }
 interface VireoNamespace { api?: VireoApi; }
 
-interface MapSelectionSummary {
-  selected: number; hidden_by_filters: number; without_location: number;
-  folder_unavailable: number; not_in_workspace: number; shown: number;
-}
-interface MapGeoResponse {
-  photos: {id: number; latitude: number; longitude: number}[];
-  selection?: MapSelectionSummary;
-  total_without_coordinates: number; total_photos: number; total_geolocated: number;
-  truncated: boolean; total_filtered: number; render_limit: number;
-}
 interface Window { VIREO_RSYNC_INSTALL?: {hint?: string}; }
 
 interface KeymapShortcut { key: string; action(event: KeyboardEvent): unknown; }

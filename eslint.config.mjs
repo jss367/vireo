@@ -140,7 +140,6 @@ const checkedControllers = [
   // for it below.
   'vireo/static/import-recovery.js',
   'vireo/static/pipeline-messages.js',
-  'vireo/static/map-focus.js',
   'vireo/static/vireo-export-job.js',
   'vireo/static/vireo-visible-poll.js',
   'vireo/static/vireo-thumbnail-queue.js',
