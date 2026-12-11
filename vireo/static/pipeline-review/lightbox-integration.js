@@ -1,8 +1,15 @@
 // Pipeline Review options and guards for the shared lightbox.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { grmComputeDiff, grmFlagsDirty } from './group-changes.js';
+import { grmState } from './group-session.js';
+import { findPhotoInResults } from './inspection.js';
+import { isPhotoActionableInReviewScope, isScopedReviewView, scopedViewReadOnlyMessage } from './scope.js';
+import { hasLightbox, isTauri, openLightbox, registerPageHooks, showToast } from './shared.js';
+import { state } from './state.js';
 
 /** @param {number} photoId */
-function pipelineReviewVisiblePhotoList(photoId) {
+export function pipelineReviewVisiblePhotoList(photoId) {
   var photo = findPhotoInResults(photoId);
   if (!photo) return [];
   var groupOverlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
@@ -34,7 +41,7 @@ function pipelineReviewVisiblePhotoList(photoId) {
 // be on screen (Find Similar). Under a Folder/Collection scope a photo the
 // scope hides opens read-only, matching the scope guard on the writers.
 /** @param {number} [photoId] */
-function pipelineReviewLightboxOptions(photoId) {
+export function pipelineReviewLightboxOptions(photoId) {
   var groupOverlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
   var groupApplying = !!(
     groupOverlay && groupOverlay.classList.contains('open') &&
@@ -48,14 +55,14 @@ function pipelineReviewLightboxOptions(photoId) {
   else if (scoped) readOnlyMessage = scopedViewReadOnlyMessage();
   else if (outOfScope) {
     readOnlyMessage = 'This photo is outside the selected '
-      + (reviewScopeMode === 'folder' ? 'folder' : 'collection')
+      + (state.reviewScopeMode === 'folder' ? 'folder' : 'collection')
       + '. Switch Scope to All reviewed photos to edit it.';
   }
   return {readOnly: readOnly, readOnlyMessage: readOnlyMessage};
 }
 
 /** @param {number} photoId */
-function openPipelineLightbox(photoId) {
+export function openPipelineLightbox(photoId) {
   var groupOverlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
   if (groupOverlay && groupOverlay.classList.contains('open') &&
       grmState && grmState.applying) {
@@ -64,13 +71,13 @@ function openPipelineLightbox(photoId) {
   }
   if (!isPhotoActionableInReviewScope(photoId)) return false;
   var photo = findPhotoInResults(photoId);
-  if (!photo || typeof openLightbox !== 'function') return false;
+  if (!photo || !hasLightbox()) return false;
   var list = pipelineReviewVisiblePhotoList(photoId);
   openLightbox(photoId, photo.filename || '', list, pipelineReviewLightboxOptions(photoId));
   return true;
 }
 
-function grmHasPendingUserEdits() {
+export function grmHasPendingUserEdits() {
   if (!grmState) return false;
   // Movement and species controls remain usable while the DB seed request is
   // in flight. We cannot diff those choices against an unknown snapshot yet,
@@ -89,13 +96,13 @@ function grmHasPendingUserEdits() {
     (!!grmState.speciesFieldTouched && diff.speciesChanged);
 }
 
-function registerPipelineReviewLightboxBrowseHook() {
-  Vireo.registerPageHooks({
+export function registerPipelineReviewLightboxBrowseHook() {
+  registerPageHooks({
     getLightboxBrowseDisabledHint: function(photoId, willNavigateInPlace) {
       var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
       var groupOpen = overlay && overlay.classList.contains('open');
       var sameWindowNavigation = !!willNavigateInPlace ||
-        (typeof isTauri === 'function' && isTauri());
+        isTauri();
       if (groupOpen && sameWindowNavigation && grmHasPendingUserEdits()) {
         return 'Apply or close Group Review before leaving this page';
       }

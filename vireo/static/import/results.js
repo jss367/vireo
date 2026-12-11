@@ -1,5 +1,9 @@
 // Import result presentation and the card-cleanup handoff.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { refreshImportRecoveryOptions, renderFolderTable, retryBodyFromFinishedJob } from './jobs.js';
+import { importFailedBeforeStart } from './shared.js';
+import { state } from './state.js';
 
 /** @param {ImportResult} res @param {string} status */
 function snapshotImportSummary(res, status) {
@@ -22,7 +26,7 @@ function snapshotImportSummary(res, status) {
 }
 
 /** @param {ImportResult} res @param {string} status */
-function renderResult(res, status) {
+export function renderResult(res, status) {
   /** @type {HTMLElement} */ (document.getElementById('resultCard')).style.display = '';
   const retryRow = /** @type {HTMLElement} */ (document.getElementById('retryImportRow'));
   const retryButton = /** @type {HTMLButtonElement} */ (document.getElementById('btnRetryImport'));
@@ -30,7 +34,7 @@ function renderResult(res, status) {
   directRetryButton.textContent = 'Retry directly to NAS';
   directRetryButton.style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('retryImportDirectHint')).style.display = 'none';
-  ++importRecoveryGeneration;
+  ++state.importRecoveryGeneration;
   directRetryButton.disabled = false;
   const retryHint = /** @type {HTMLElement} */ (document.getElementById('retryImportHint'));
   retryRow.style.display = 'none';
@@ -40,7 +44,7 @@ function renderResult(res, status) {
   // copy run doesn't inherit the previous run's button and source path.
   const freeUpCardBtn = /** @type {HTMLButtonElement} */ (document.getElementById('btnFreeUpCardSpace'));
   freeUpCardBtn.style.display = 'none';
-  cardCleanupImportSources = [];
+  state.cardCleanupImportSources = [];
   const pill = /** @type {HTMLElement} */ (document.getElementById('safeToFormatPill'));
   const unsafe = /** @type {HTMLElement} */ (document.getElementById('unsafeList'));
   unsafe.innerHTML = '';
@@ -146,10 +150,10 @@ function renderResult(res, status) {
   // page here — including (especially) when the card is NOT safe to
   // format, where deleting only the verified subset is the point. The
   // finished job's config carries the card paths the user picked.
-  const importedSources = (((lastFinishedImportJob || {}).config || {}).sources
+  const importedSources = (((state.lastFinishedImportJob || {}).config || {}).sources
     || []).filter(s => typeof s === 'string' && s);
   if (importedSources.length) {
-    cardCleanupImportSources = importedSources;
+    state.cardCleanupImportSources = importedSources;
     freeUpCardBtn.style.display = '';
   }
   const importNotStarted = status === 'failed' && importFailedBeforeStart(res);
@@ -161,7 +165,7 @@ function renderResult(res, status) {
   renderFolderTable(/** @type {HTMLElement} */ (document.getElementById('resultFolders')), res.folders || {});
 
   const failedCount = Number(res.failed || 0);
-  if ((failedCount > 0 || importNotStarted) && retryBodyFromFinishedJob(lastFinishedImportJob)) {
+  if ((failedCount > 0 || importNotStarted) && retryBodyFromFinishedJob(state.lastFinishedImportJob)) {
     retryRow.style.display = '';
     retryButton.textContent = importNotStarted
       ? 'Retry import'
@@ -169,7 +173,7 @@ function renderResult(res, status) {
     retryHint.textContent = importNotStarted
       ? 'Fix the error above, then retry with the same selection and settings.'
       : 'Uses the same source and destination; successful files are skipped.';
-    refreshImportRecoveryOptions(lastFinishedImportJob);
+    refreshImportRecoveryOptions(state.lastFinishedImportJob);
   }
 
   renderResultNotes(res);
@@ -362,11 +366,11 @@ function renderModelWarning(res) {
 // page (/card-cleanup); hand it this import's card folder so the user does
 // not have to find it again. Multi-source imports send the first folder as
 // `source` and the rest as `others`, which that page names in its hint.
-function openCardCleanupPage() {
+export function openCardCleanupPage() {
   const params = new URLSearchParams();
-  if (cardCleanupImportSources.length) {
-    params.set('source', cardCleanupImportSources[0] || '');
-    cardCleanupImportSources.slice(1).forEach((s) => params.append('others', s));
+  if (state.cardCleanupImportSources.length) {
+    params.set('source', state.cardCleanupImportSources[0] || '');
+    state.cardCleanupImportSources.slice(1).forEach((s) => params.append('others', s));
   }
   const qs = params.toString();
   window.location.href = '/card-cleanup' + (qs ? '?' + qs : '');

@@ -3,6 +3,7 @@
 // fields; nothing here is a global.
 
 /**
+ * @typedef {{collapsed?: boolean, sourceIndex?: number, leaves: string[]}} StepView
  * @typedef {object} JobsState
  * @property {JobsRow[]} activeJobs
  * @property {JobsRow[]} historyJobs
@@ -19,8 +20,7 @@
  *   poll retries resolution; a job selection or view change clears it.
  * @property {string | null} historyRefreshSelectionId
  * @property {EventSource | null} sseSource
- * @property {Record<string, {name: string; status: string}[]>} leafBuffers
- * @property {Record<string, number>} leafBufferSources
+ * @property {Map<string, Map<string, StepView>>} stepViews
  * @property {Record<string, boolean>} cancellingJobIds
  *   Job ids the user has clicked Cancel on but the server hasn't yet moved
  *   out of the active list. Tracked here so subsequent renders (every 2s
@@ -31,7 +31,6 @@
  * @property {Record<string, boolean>} pendingImportRetries
  * @property {Record<string, JobsSourceCleanup>} sourceCleanupReviews
  *   Original-folder cleanup after a date-organized move, per job.
- * @property {Record<string, boolean>} collapsedSteps
  * @property {number | null} activeWsId
  * @property {Record<number, string>} workspaceNames
  * @property {string} currentView
@@ -54,19 +53,41 @@ export const state = {
   pendingLinkedJobId: null,
   historyRefreshSelectionId: null,
   sseSource: null,
-  leafBuffers: {},
-  leafBufferSources: {},
+  stepViews: new Map(),
   cancellingJobIds: {},
   inPlaceRestarts: {},
   pendingImportRetries: {},
   sourceCleanupReviews: {},
-  collapsedSteps: {},
   activeWsId: null,
   workspaceNames: {},
   currentView: 'active',
 };
 
 export const LEAF_MAX = 20;
+
+/** Step ids like "scan" are unique only within a job.
+ * @param {string} jobId @param {string} stepId @returns {StepView}
+ */
+export function stepView(jobId, stepId) {
+  let steps = state.stepViews.get(jobId);
+  if (!steps) {
+    steps = new Map();
+    state.stepViews.set(jobId, steps);
+  }
+  let view = steps.get(stepId);
+  if (!view) {
+    view = {leaves: []};
+    steps.set(stepId, view);
+  }
+  return view;
+}
+
+export function pruneStepViews() {
+  const shown = new Set([...state.activeJobs, ...state.historyJobs].map(job => job.id));
+  for (const id of state.stepViews.keys()) {
+    if (!shown.has(id)) state.stepViews.delete(id);
+  }
+}
 
 /** Require a template-owned element and verify its DOM interface.
  * @template {Element} T

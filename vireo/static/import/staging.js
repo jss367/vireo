@@ -1,5 +1,12 @@
 // Orphaned staging comparison, cleanup, and paused-job polling.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { hideDestStructure } from './destinations.js';
+import { showError, updateImportMode } from './form.js';
+import { scheduleImportPreview } from './preview.js';
+import { confirmInPage, formatBytes, preferredScrollBehavior } from './shared.js';
+import { renderSources } from './sources.js';
+import { state } from './state.js';
 
 // What the last cleanup did, shown above the folder list until the next one.
 let stagingOutcomeNote = '';
@@ -36,7 +43,7 @@ function stagingCount(count, singular, plural) {
   return count + ' ' + (count === 1 ? singular : plural);
 }
 
-async function loadOrphanedStaging() {
+export async function loadOrphanedStaging() {
   try {
     const resp = await fetch('/api/import/orphaned-staging');
     if (!resp.ok) return;
@@ -81,14 +88,14 @@ function renderOrphanedStaging(items) {
     const verify = document.createElement('button');
     verify.className = 'btn';
     verify.textContent = 'Compare with the archive';
-    verify.onclick = () => verifyStaging(item.path, verify);
+    verify.addEventListener('click', () => verifyStaging(item.path, verify));
     actions.appendChild(verify);
 
     row.append(title, meta, actions);
     box.appendChild(row);
     // A folder compared earlier on this page keeps its result when another
     // folder's cleanup redraws the list.
-    const compared = stagingResultsByPath[item.path];
+    const compared = state.stagingResultsByPath[item.path];
     if (compared) renderStagingVerification(compared);
   });
 }
@@ -147,7 +154,7 @@ function stagingDeleteLabel(result) {
 
 /** @param {ImportStaging} result */
 function renderStagingVerification(result) {
-  stagingResultsByPath[result.path] = result;
+  state.stagingResultsByPath[result.path] = result;
   const row = stagingRow(result.path);
   if (!row) return;
   const identical = result.verified || 0;
@@ -166,19 +173,19 @@ function renderStagingVerification(result) {
     const del = document.createElement('button');
     del.className = result.can_delete ? 'btn btn-primary' : 'btn';
     del.textContent = stagingDeleteLabel(result);
-    del.onclick = () => deleteStaging(result.path, del);
+    del.addEventListener('click', () => deleteStaging(result.path, del));
     actions.appendChild(del);
   }
   if (!result.can_delete) {
     const use = document.createElement('button');
     use.className = 'btn';
     use.textContent = 'Use as import source';
-    use.onclick = () => useStagingAsImportSource(result);
+    use.addEventListener('click', () => useStagingAsImportSource(result));
     actions.appendChild(use);
     const again = document.createElement('button');
     again.className = 'btn';
     again.textContent = 'Compare again';
-    again.onclick = () => verifyStaging(result.path, again);
+    again.addEventListener('click', () => verifyStaging(result.path, again));
     actions.appendChild(again);
   }
   appendStagingDetail(row, result, 'Not deletable, because no identical archive copy was found:');
@@ -221,7 +228,7 @@ function confirmStagingDelete(path, compared) {
   const identical = compared.verified || 0;
   const others = compared.details_total || 0;
   if (!identical) {
-    return Vireo.confirm({
+    return confirmInPage({
       title: 'Remove this empty staging folder?',
       message: 'Vireo found no files in this folder. It removes the folder only if it is still empty.',
       details: [path],
@@ -238,7 +245,7 @@ function confirmStagingDelete(path, compared) {
     message += '\n\n' + stagingCount(others, 'other entry has', 'other entries have') +
       ' no identical archive copy and ' + (others === 1 ? 'stays' : 'stay') + ' in the folder.';
   }
-  return Vireo.confirm({
+  return confirmInPage({
     title: 'Delete ' + stagingCount(identical, 'staged file', 'staged files') + ' permanently?',
     message,
     details: [path],
@@ -256,7 +263,7 @@ async function renderStagingCleanup(result) {
   const freed = deleted ? ' (' + formatBytes(result.deleted_bytes || 0) + ')' : '';
   const did = 'Deleted ' + stagingCount(deleted, 'file', 'files') + freed + ' after matching ' +
     (deleted === 1 ? 'it' : 'each') + ' with the archive copy';
-  delete stagingResultsByPath[result.path];
+  delete state.stagingResultsByPath[result.path];
   if (result.folder_removed) {
     stagingOutcomeNote = (result.name || result.path) + ': ' + did + '. The folder was removed.';
     await loadOrphanedStaging();
@@ -273,7 +280,7 @@ async function renderStagingCleanup(result) {
   const again = document.createElement('button');
   again.className = 'btn';
   again.textContent = 'Compare again';
-  again.onclick = () => verifyStaging(result.path, again);
+  again.addEventListener('click', () => verifyStaging(result.path, again));
   actions.appendChild(again);
   appendStagingDetail(row, result, 'Kept in the folder:');
 }
@@ -281,7 +288,7 @@ async function renderStagingCleanup(result) {
 /** @param {string} path @param {HTMLButtonElement} btn */
 async function deleteStaging(path, btn) {
   if (btn.disabled) return;
-  const accepted = await confirmStagingDelete(path, stagingResultsByPath[path]);
+  const accepted = await confirmStagingDelete(path, state.stagingResultsByPath[path]);
   if (!accepted || btn.disabled) return;
   const oldText = btn.textContent;
   btn.disabled = true;
@@ -306,15 +313,15 @@ async function deleteStaging(path, btn) {
     showError(String(e instanceof Error ? e.message : e));
     btn.disabled = false;
     btn.textContent = oldText;
-    delete stagingResultsByPath[path];
+    delete state.stagingResultsByPath[path];
     stagingOutcomeNote = '';
     await loadOrphanedStaging();
   }
 }
 
 /** @param {ImportStaging} result */
-function useStagingAsImportSource(result) {
-  sources = [result.source_root];
+export function useStagingAsImportSource(result) {
+  state.sources = [result.source_root];
   hideDestStructure();
   renderSources();
   // Staging recovery must copy the temporary staging tree into the archive.

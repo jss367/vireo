@@ -1,5 +1,27 @@
 // Group Review staged decisions, zone moves, keyboard actions, and apply.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import {
+  confirmedReviewLabel, pipelineReviewGroupFlagInFlightPhotoIds, updatePipelineReviewPhotoFlag,
+  waitForPipelineReviewDirectFlagWrites,
+} from './flags.js';
+import {
+  grmHasSpeciesKeyword, grmKeywordStats, _grmKeywordSummaryMembers, grmRefreshSelectedLoupe, grmSelect,
+  grmUpdateKeywordSummary, _grmVisibleItems, renderGroupModal,
+} from './group-render.js';
+import { grmToggleLoupeOneToOne } from './group-resolution.js';
+import { closeGroupReview, grmSetApplying, grmState, grmSyncZoneCards } from './group-session.js';
+import { pipelineReviewBareKey } from './inspection.js';
+import { clearBrowseBurstHandoff, fallbackToNormalPipelineReview } from './loading.js';
+import { renderResults } from './results.js';
+import {
+  isScopedReviewView, notifyReadOnlyScopedView, refreshLatestScopeSnapshotIfCurrent, scopedViewEditHint,
+} from './scope.js';
+import { safeFetch, showToast } from './shared.js';
+import { applySpeciesResponse, encounterStructureSignature } from './species-editor.js';
+import { reviewEncounterSpecies } from './species-preview.js';
+import { currentReviewResults, requireReviewValue } from './state.js';
+import { refreshLocalSummaryCounts, updateSummaryBar } from './summary.js';
 
 // Debounce species-keyword refetches so we don't hit /group/state on every
 // keystroke. The Apply label still updates synchronously; only the keyword
@@ -12,7 +34,7 @@ var _grmSpeciesRefetchToken = 0;
 // schedule a debounced refetch of has_species_keyword so missing-keyword
 // markers + Tag-N preview reflect the *currently typed* species, not the one
 // the modal opened with.
-function grmOnSpeciesInput() {
+export function grmOnSpeciesInput() {
   if (grmState) grmState.speciesFieldTouched = true;
   renderGroupModal();
   grmUpdateApplyLabel();
@@ -61,7 +83,7 @@ function grmRefreshSpeciesKeywordState() {
 // fired, then re-sync labels. Recording both would pin the untouched box's
 // override and break its smart default (null = follow the dirty heuristic).
 /** @param {string} which */
-function grmOnToggleChange(which) {
+export function grmOnToggleChange(which) {
   if (which === 'species') {
     var spChk = /** @type {HTMLInputElement} */ (document.getElementById('grmConfirmSpeciesChk'));
     if (spChk) grmState.confirmSpeciesOverride = spChk.checked;
@@ -78,7 +100,7 @@ function grmOnToggleChange(which) {
 
 // Smart default: is there a real pending change for each side?
 /** @param {ReviewGroupDiff} diff */
-function grmFlagsDirty(diff) {
+export function grmFlagsDirty(diff) {
   return (diff.flagNew + diff.rejectNew + diff.clearNew + diff.detachNew) > 0;
 }
 // The species side is dirty when the confirmed species changes OR when the
@@ -97,7 +119,7 @@ function grmSpeciesDirty(diff, flagsResolved) {
 
 // Resolve the effective checked state: user override wins, else smart default.
 /** @param {ReviewGroupDiff} diff */
-function grmResolveChecks(diff) {
+export function grmResolveChecks(diff) {
   var sp = grmState.confirmSpeciesOverride ?? null;
   var fl = grmState.applyFlagsOverride ?? null;
   var flags = fl === null ? grmFlagsDirty(diff) : fl;
@@ -111,7 +133,7 @@ function grmResolveChecks(diff) {
 // happen — not the totals in each zone — so the user can see at a glance
 // what they're committing to. A photo already flagged in the DB and still
 // in the picks zone is a no-op and isn't counted.
-function grmUpdateApplyLabel() {
+export function grmUpdateApplyLabel() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('grmApplyBtn'));
   if (!btn) return;
   if (grmState && grmState.applying) return;
@@ -174,7 +196,7 @@ function grmUpdateApplyLabel() {
 // Diff the current modal zones against the DB snapshot we opened with.
 // Returns counts of new flag/reject/clear writes plus tag adds that the
 // apply call will perform.
-function grmComputeDiff() {
+export function grmComputeDiff() {
   var speciesEl = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
   var species = speciesEl ? (speciesEl.value || '').trim() : '';
   var diff = {
@@ -219,7 +241,7 @@ function grmPlural(n, one, many) {
 // commits (checks.flags); when flags are unchecked the removal is
 // discarded, so the photo stays a member and is tagged.
 /** @param {ReviewGroupChecks} checks */
-function grmSpeciesMemberItems(checks) {
+export function grmSpeciesMemberItems(checks) {
   return grmState.items.filter(function(p) {
     return checks.flags ? !grmState.removed.has(p.id) : true;
   });
@@ -262,13 +284,13 @@ function _grmGetZone(photoId) {
 }
 
 /** @param {number} photoId */
-function _grmMarkTouched(photoId) {
+export function _grmMarkTouched(photoId) {
   if (!grmState.touched) grmState.touched = new Set();
   if (photoId) grmState.touched.add(photoId);
 }
 
 /** @param {number[]} [explicitIds] */
-function _grmActionTargetIds(explicitIds) {
+export function _grmActionTargetIds(explicitIds) {
   /** @type {Record<number,boolean>} */ var visible = {};
   _grmVisibleItems().forEach(function(p) { visible[p.id] = true; });
   /** @type {number[]} */ var ids = [];
@@ -332,7 +354,7 @@ function grmMoveDown(photoIds) {
 }
 
 /** @param {number[]} [photoIds] */
-function grmMovePick(photoIds) {
+export function grmMovePick(photoIds) {
   if (grmState && grmState.applying) return false;
   var ids = _grmActionTargetIds(photoIds);
   if (!ids.length) return;
@@ -345,7 +367,7 @@ function grmMovePick(photoIds) {
 }
 
 /** @param {number[]} [photoIds] */
-function grmMoveReject(photoIds) {
+export function grmMoveReject(photoIds) {
   if (grmState && grmState.applying) return false;
   var ids = _grmActionTargetIds(photoIds);
   if (!ids.length) return;
@@ -358,7 +380,7 @@ function grmMoveReject(photoIds) {
 }
 
 /** @param {number[]} [photoIds] */
-function grmMoveCandidate(photoIds) {
+export function grmMoveCandidate(photoIds) {
   if (grmState && grmState.applying) return false;
   var ids = _grmActionTargetIds(photoIds);
   if (!ids.length) return;
@@ -371,7 +393,7 @@ function grmMoveCandidate(photoIds) {
 }
 
 /** @param {number[]} [photoIds] */
-function grmRemoveFromGroup(photoIds) {
+export function grmRemoveFromGroup(photoIds) {
   if (grmState && grmState.applying) return false;
   if (grmState && grmState.allowRemove === false) return;
   var ids = _grmActionTargetIds(photoIds);
@@ -466,7 +488,7 @@ function grmGroupApplyBody(sessionId) {
   };
 }
 
-async function grmApply() {
+export async function grmApply() {
   // Belt-and-suspenders: the button is disabled until seed completes, but
   // a stuck-open modal whose /group/state never resolved (offline, server
   // error after retry) must not let Apply clear flags.
@@ -631,7 +653,7 @@ async function grmApply() {
   }
 }
 
-function bindGroupReviewKeyboard() {
+export function bindGroupReviewKeyboard() {
     /* --- Keyboard handling --- */
 
     document.addEventListener('keydown', function(e) {

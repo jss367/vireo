@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import vm from 'node:vm';
+import {moduleAsScript} from './module-source.mjs';
+
+function harness() {
+  class Element {
+    addEventListener(type, handler) { this[type] = handler; }
+    querySelector() { return null; }
+  }
+  const pane = new Element();
+  const context = vm.createContext({
+    Element, HTMLElement: Element, document: {getElementById: () => pane},
+    escapeHtml: String, escapeAttr: String,
+    groupOperations: rows => rows.map(root => ({root, followUps: []})),
+    filteredActiveJobs: () => state.activeJobs,
+    filteredHistory: () => state.historyJobs,
+    renderJobCard: job => context.renderRichStep(job.steps[0], job),
+  });
+  for (const name of ['state', 'format', 'steps', 'detail', 'actions']) {
+    vm.runInContext(moduleAsScript(readFileSync(`vireo/static/jobs/${name}.js`, 'utf8')), context);
+  }
+  const state = vm.runInContext('state', context);
+  state.jobsPollState.active.loaded = state.jobsPollState.history.loaded = true;
+  context.bindDetailPaneActions();
+  function click(index = 0) {
+    const header = pane.innerHTML.match(/<div class="tree-step-header"[^>]*>/g)[index];
+    const target = new Element();
+    target.closest = selector => selector === '[data-toggle-step]' ? target : null;
+    target.getAttribute = name => header.match(new RegExp(name + '="([^"]*)"'))?.[1] ?? null;
+    pane.click({target});
+  }
+  return {state, context, pane, click};
+}
+
+function job(id, step) {
+  return {id, type: 'scan', status: 'running', steps: [{id: 'scan', label: 'Scan', status: 'running', ...step}]};
+}
+
+test('a failed step shows its error without offering an unsupported retry', () => {
+  const {context, pane} = harness();
+  context.renderDetail(job('one', {status: 'failed', error: 'Drive disconnected'}));
+  assert.match(pane.innerHTML, /Drive disconnected/);
+  assert.doesNotMatch(pane.innerHTML, /data-step-retry|>Retry</);
+});
+
+test('the first click expands a completed step and the next click closes it', () => {
+  const {context, pane, state, click} = harness();
+  const row = job('one', {status: 'completed', label_source: 'Regional list'});
+  row.status = 'completed';
+  state.selectedJobId = row.id;
+  state.historyJobs = [row];
+  context.renderHistoryDetail(row);
+  assert.doesNotMatch(pane.innerHTML, /Regional list/);
+  click();
+  assert.match(pane.innerHTML, /Regional list/);
+  click();
+  assert.doesNotMatch(pane.innerHTML, /Regional list/);
+});
+
+test('overview toggles immediately redraw only the chosen step as collapsed', () => {
+  const {context, pane, state, click} = harness();
+  state.activeJobs = [job('one', {current_file: 'first.jpg'}), job('two', {current_file: 'second.jpg'})];
+  context.renderActiveOverview();
+  assert.equal(pane.innerHTML.match(/tree-leaf current/g).length, 2);
+  click();
+  assert.doesNotMatch(pane.innerHTML, /first.jpg/);
+  assert.match(pane.innerHTML, /second.jpg/);
+  context.renderActiveOverview();
+  assert.doesNotMatch(pane.innerHTML, /first.jpg/);
+  click();
+  assert.match(pane.innerHTML, /first.jpg/);
+});
+
+test('recent files are isolated across jobs, source changes and expired rows', () => {
+  const {context, state} = harness();
+  const row = (id, file, source = 0) => ({...job(id, {current_file: file, source_index: source}), type: 'import-in-place'});
+  context.renderJobCard(row('one', 'first.jpg'));
+  assert.doesNotMatch(context.renderJobCard(row('two', 'second.jpg')), /first.jpg/);
+  assert.match(context.renderJobCard(row('one', 'third.jpg')), /first.jpg/);
+  assert.doesNotMatch(context.renderJobCard(row('one', 'fourth.jpg', 1)), /first.jpg|third.jpg/);
+  state.activeJobs = [row('two', 'next.jpg')];
+  context.pruneStepViews();
+  assert.match(context.renderJobCard(state.activeJobs[0]), /second.jpg/);
+  assert.doesNotMatch(context.renderJobCard(row('one', 'new.jpg', 1)), /fourth.jpg/);
+});

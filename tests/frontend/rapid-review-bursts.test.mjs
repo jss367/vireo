@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
+import {moduleAsScript} from './module-source.mjs';
 
+// The page's modules run as scripts in one context: their imports are dropped,
+// so their top-level functions and `rapid` are context properties and the
+// names they import from shared.js are the globals supplied here.
 function page() {
   const elements = new Map();
   const context = vm.createContext({
@@ -16,7 +20,8 @@ function page() {
     safeFetch() { throw new Error('Unexpected transport in inert burst test'); },
   });
   for (const file of ['state', 'photo-urls', 'species-list', 'sessions', 'queue-filters', 'queue', 'render', 'decisions', 'species-keywords', 'apply-diff', 'apply']) {
-    vm.runInContext(readFileSync(new URL(`../../vireo/static/pipeline-rapid-review/${file}.js`, import.meta.url), 'utf8'), context);
+    const source = readFileSync(new URL(`../../vireo/static/pipeline-rapid-review/${file}.js`, import.meta.url), 'utf8');
+    vm.runInContext(moduleAsScript(source), context);
   }
   return {context, elements};
 }

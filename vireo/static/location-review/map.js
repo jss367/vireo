@@ -1,6 +1,13 @@
 // The Google Maps or Leaflet map, photo and candidate markers, and place search.
-// Classic page script; load boot.js after all definitions.
-'use strict';
+
+import { candidateKey, selectChoice, visibleCandidates } from './candidates.js';
+import { openPhotoPreview } from './photos.js';
+import { locationAssignedPlace } from './queue.js';
+import {
+  googleMaps, googleMapsIfLoaded, leaflet, leafletIfLoaded, setGoogleMapsCallback,
+} from './shared.js';
+import { state } from './state.js';
+import { googleResultToChoice } from './suggestions.js';
 
 function clearMapObjects() {
   if (state.mapMode === 'google') {
@@ -14,7 +21,7 @@ function clearMapObjects() {
   state.candidateMarkers = [];
 }
 
-/** @param {LocationGroup} group */ function renderPhotoMarkers(group) {
+/** @param {LocationGroup} group */ export function renderPhotoMarkers(group) {
   clearMapObjects();
   if (!state.map || !group || !group.center) return;
   /** @type {(LocationPhoto | {latitude:number;longitude:number;filename:string;assigned:true})[]} */ var mapPhotos = group.photos.slice();
@@ -23,6 +30,7 @@ function clearMapObjects() {
       filename: 'Assigned place: ' + locationAssignedPlace(group).name, assigned: true});
   }
   if (state.mapMode === 'google') {
+    var google = googleMaps();
     var bounds = new google.maps.LatLngBounds();
     mapPhotos.forEach(function(photo) {
       var position = {lat: photo.latitude, lng: photo.longitude};
@@ -49,6 +57,7 @@ function clearMapObjects() {
       if (locationGoogleMap().getZoom() > 17) locationGoogleMap().setZoom(17);
     });
   } else {
+    var L = leaflet();
     /** @type {[number,number][]} */ var latLngs = [];
     mapPhotos.forEach(function(photo) {
       var marker = L.marker([photo.latitude, photo.longitude], {
@@ -65,7 +74,7 @@ function clearMapObjects() {
   }
 }
 
-function renderCandidateMarkers() {
+export function renderCandidateMarkers() {
   if (!state.map) return;
   if (state.mapMode === 'google') {
     state.candidateMarkers.forEach(function(marker) { removeLocationMarker(marker); });
@@ -77,6 +86,7 @@ function renderCandidateMarkers() {
     if (choice.latitude == null || choice.longitude == null) return;
     var selected = candidateKey(choice) === candidateKey(state.selectedChoice);
     if (state.mapMode === 'google') {
+      var google = googleMaps();
       var marker = new google.maps.Marker({
         position: {lat: Number(choice.latitude), lng: Number(choice.longitude)},
         map: locationGoogleMap(),
@@ -88,6 +98,7 @@ function renderCandidateMarkers() {
       marker.addListener('click', function() { selectChoice(choice); });
       state.candidateMarkers.push(marker);
     } else if (choice.kind === 'keyword') {
+      var L = leaflet();
       var leafletMarker = L.marker([choice.latitude, choice.longitude], {title: choice.name})
         .addTo(locationLeafletMap()).bindTooltip(choice.name);
       leafletMarker.on('click', function() { selectChoice(choice); });
@@ -98,23 +109,26 @@ function renderCandidateMarkers() {
 
 /** @param {string} apiKey @param {boolean} preferEnglish */ function loadGoogleMaps(apiKey, preferEnglish) {
   return new Promise(function(resolve, reject) {
-    if (window.google && window.google.maps) { resolve(window.google); return; }
-    window._vireoLocationReviewMapsReady = function() { resolve(window.google); };
+    var loaded = googleMapsIfLoaded();
+    if (loaded && loaded.maps) { resolve(loaded); return; }
+    setGoogleMapsCallback(function() { resolve(googleMapsIfLoaded()); });
     var script = document.createElement('script');
     script.src = 'https://maps.googleapis.com/maps/api/js?key=' +
       encodeURIComponent(apiKey) + '&libraries=places' +
       (preferEnglish ? '&language=en' : '') +
-      '&loading=async&callback=_vireoLocationReviewMapsReady';
+      '&loading=async&callback=_gmapsCallback';
     script.async = true;
-    script.onerror = function() { reject(new Error('maps_load_failed')); };
+    script.addEventListener('error', function() { reject(new Error('maps_load_failed')); });
     document.head.appendChild(script);
   });
 }
 
+/** @type {Promise<typeof L | undefined> | null} */ let leafletPromise = null;
+
 function loadLeaflet() {
-  if (window._vireoLeafletPromise) return window._vireoLeafletPromise;
-  window._vireoLeafletPromise = new Promise(function(resolve, reject) {
-    if (window.L) { resolve(window.L); return; }
+  if (leafletPromise) return leafletPromise;
+  leafletPromise = new Promise(function(resolve, reject) {
+    if (leafletIfLoaded()) { resolve(leafletIfLoaded()); return; }
     var link = document.createElement('link');
     link.rel = 'stylesheet';
     link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
@@ -122,14 +136,14 @@ function loadLeaflet() {
     var script = document.createElement('script');
     script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
     script.async = true;
-    script.onload = function() { resolve(window.L); };
-    script.onerror = function() { reject(new Error('leaflet_load_failed')); };
+    script.addEventListener('load', function() { resolve(leafletIfLoaded()); });
+    script.addEventListener('error', function() { reject(new Error('leaflet_load_failed')); });
     document.head.appendChild(script);
   });
-  return window._vireoLeafletPromise;
+  return leafletPromise;
 }
 
-async function initMap() {
+export async function initMap() {
   var message = /** @type {HTMLElement} */ (document.getElementById('locationReviewMapMessage'));
   if (state.config && state.config.google_maps_api_key) {
     try {
@@ -137,6 +151,7 @@ async function initMap() {
         state.config.google_maps_api_key,
         state.config.google_maps_prefer_english !== false
       );
+      var google = googleMaps();
       state.mapMode = 'google';
       state.map = new google.maps.Map(/** @type {HTMLElement} */ (document.getElementById('locationReviewMap')), {
         center: {lat: 20, lng: 0}, zoom: 2, mapTypeId: 'roadmap',
@@ -178,7 +193,8 @@ async function initMap() {
   } catch (e) {
     console.warn('Leaflet unavailable; disabling map', e);
   }
-  if (!window.L) {
+  var L = leafletIfLoaded();
+  if (!L) {
     state.mapMode = 'none';
     state.map = null;
     message.textContent = 'The map could not be loaded. You can still review photo details and assign a custom location name.';
@@ -197,6 +213,7 @@ async function initMap() {
 }
 
 function bindGoogleSearch() {
+  var google = googleMaps();
   var input = /** @type {HTMLInputElement} */ (document.getElementById('locationReviewSearch'));
   state.autocomplete = new google.maps.places.Autocomplete(input, {
     fields: ['place_id','name','types','formatted_address','geometry','address_components'],

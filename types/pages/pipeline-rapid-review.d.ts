@@ -1,4 +1,4 @@
-// Rapid Review's classic scripts share this page-specific program.
+// API and state shapes for the Rapid Review page's modules, and the shared globals its shared.js reads.
 interface RapidPhoto {flag_confirmation_status?:string;id:number; filename?:string; flag?:string; label?:string; confirmed_species?:string|null; confirmed_species_list?:string[]; confirmed_species_identities?:{name:string;key:string}[]; quality_composite?:number|null; subject_tenengrad?:number|null;}
 interface RapidOverride {species?:string; species_list?:string[]; confirmed?:boolean;}
 interface RapidObjectBurst {photo_ids:number[]; species_override?:RapidOverride|null;}
@@ -18,20 +18,28 @@ interface RapidSpeciesRequest {species:string;remove?:boolean;add?:boolean;previ
 interface RapidApplyDiff {flagNew:number;rejectNew:number;clearNew:number;tagNew:number;speciesChanged:boolean;species:string;speciesList:string[];removedSpecies:string[];}
 interface RapidState {results:RapidResults|null;photoMap:Record<number,RapidPhoto>;allSessions:RapidSession[];sessions:RapidSession[];sessionIndex:number;items:RapidPhoto[];picks:Set<number>;rejects:Set<number>;reviewed:Set<number>;touched:Set<number>;initialFlags:Record<number,string>;initialSpeciesKeywords:Record<number,Record<string,boolean>>;keywordStateSpecies:string;initialSpecies:string;history:RapidHistory[];currentIndex:number;seeded:boolean;applying:boolean;loadError:boolean;historyRefreshFailed:boolean;zoomed:boolean;zoomPhotoId:number|null;zoomAnchor:{x:number;y:number}|null;zoomDrag:{pointerId:number;startX:number;startY:number;scrollLeft:number;scrollTop:number;moved:boolean}|null;suppressZoomClick:boolean;openToken:number;queue:RapidQueue;queuePromptResolve:((choice:string|null)=>void)|null;}
 interface RapidShortcutConfig {keyboard_shortcuts?:Record<string,Record<string,string>>;}
-interface RapidKeymap {pushEsc(handler:()=>void):number;popEsc(token:number):boolean;setScope(scope:string):void;matchesShortcut?(event:KeyboardEvent,shortcut:string):boolean;register?(scope:string,item:{key:string;name:string;description:string;category:string;action:()=>boolean}):void;}
-interface Window {renderHistoryControls?():void;Keymap:RapidKeymap;_vireoShortcuts?:Record<string,Record<string,string>>;vireoThumbnailUrl?:(photo:RapidPhoto|number)=>string;}
-declare var Keymap:RapidKeymap;
-declare function formatShortcut(shortcut:string):string;
-declare function matchesShortcut(event:KeyboardEvent,shortcut:string):boolean;
-declare function showToast(message:string,kind?:string):void;
-declare function escapeHtml(value:unknown):string;
-declare function escapeAttr(value:unknown):string;
-declare function safeFetch(url:'/api/config',init?:RequestInit,options?:{toast?:boolean}):Promise<RapidShortcutConfig>;
-declare function safeFetch(url:'/api/pipeline/results',init?:RequestInit,options?:{toast?:boolean}):Promise<RapidResults>;
-declare function safeFetch(url:'/api/pipeline/group/state'|'/api/pipeline/group/apply',init?:RequestInit,options?:{toast?:boolean}):Promise<RapidGroupResponse>;
-declare function safeFetch(url:'/api/encounters/species',init?:RequestInit,options?:{toast?:boolean}):Promise<RapidSpeciesResponse>;
-declare function safeFetch(url:'/api/pipeline/save-cache',init?:RequestInit,options?:{toast?:boolean}):Promise<unknown>;
+interface RapidKeymap {pushEsc(handler:()=>void):number;popEsc(token:number):boolean;setScope(scope:string):void;register?(scope:string,item:{key:string;name:string;description:string;category:string;action:()=>boolean}):void;}
+// safeFetch as this page calls it: one signature per endpoint it reads.
+interface RapidSafeFetch {
+  (url:'/api/config',init?:RequestInit,options?:{toast?:boolean}):Promise<RapidShortcutConfig>;
+  (url:'/api/pipeline/results',init?:RequestInit,options?:{toast?:boolean}):Promise<RapidResults>;
+  (url:'/api/pipeline/group/state'|'/api/pipeline/group/apply',init?:RequestInit,options?:{toast?:boolean}):Promise<RapidGroupResponse>;
+  (url:'/api/encounters/species',init?:RequestInit,options?:{toast?:boolean}):Promise<RapidSpeciesResponse>;
+  (url:'/api/pipeline/save-cache',init?:RequestInit,options?:{toast?:boolean}):Promise<unknown>;
+}
+// The shared globals the page's shared.js reads, and the page-hook registry
+// from vireo-page-hooks.js (types/page-hooks.d.ts).
+interface Window {
+  renderHistoryControls?():void;
+  Keymap:RapidKeymap;
+  _vireoShortcuts?:Record<string,Record<string,string>>;
+  vireoThumbnailUrl?:(photo:RapidPhoto|number)=>string;
+  formatShortcut(shortcut:string):string;
+  showToast?(message:string,kind?:string):void;
+  escapeHtml(value:unknown):string;
+  escapeAttr(value:unknown):string;
+  safeFetch(url:string,init?:RequestInit,options?:{toast?:boolean}):Promise<unknown>;
+  Vireo:VireoPageHookRegistry;
+}
 // WebIDL coerces assigned numeric counts to text; the implementation relies on that setter.
 interface RapidTextOutput {textContent:string|number|null;}
-// The page-hook registry from vireo-page-hooks.js (types/page-hooks.d.ts).
-declare var Vireo: VireoPageHookRegistry;

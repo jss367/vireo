@@ -249,10 +249,16 @@ def ssh_base_args(remote):
     Non-interactive (BatchMode) so a headless job thread can never hang on a
     password prompt; ``accept-new`` trust-on-first-use for the host key so the
     first move from a freshly configured target doesn't fail host-key
-    verification. Port and identity file are added only when set.
+    verification. Keepalives end a connection whose link went silent. Port
+    and identity file are added only when set.
     """
     args = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-            "-o", "ConnectTimeout=10"]
+            "-o", "ConnectTimeout=10",
+            # A link that silently drops (Wi-Fi roam, a VPN tunnel stalling)
+            # otherwise leaves ssh waiting on TCP for many minutes; with
+            # keepalives it exits after about a minute without an answer, so
+            # the move can retry instead of hanging until the stall watchdog.
+            "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4"]
     port = remote.get("port") or 22
     with contextlib.suppress(TypeError, ValueError):
         if int(port) != 22:

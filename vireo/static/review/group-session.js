@@ -1,15 +1,23 @@
 // Group Review state, opening and closing the modal, and loading a burst.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { grmRefreshResetAllVisibility } from './group-cards.js';
+import { grmLoupeMouseMove, grmLoupeMouseUp } from './group-loupe.js';
+import { grmRefreshSelectedLoupe, renderGroupModal } from './group-render.js';
+import {
+  GRM_CARD_W, grmResolutionIdx, grmSetLoupeZoom, grmSetThumbSize, grmUpdateResLabel, grmView,
+} from './group-resolution.js';
+import { safeFetch } from './shared.js';
 
 /* ==================== Group Review Modal ==================== */
-/** @type {ReviewGroupState} */ var grmState = { groupId: null, model: null, items: [], picks: new Set(), rejects: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
+/** @type {ReviewGroupState} */ export var grmState = { groupId: null, model: null, items: [], picks: new Set(), rejects: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
 
 /**
  * The Group Review selection the shared navbar's native menu acts on while
  * the modal is open (the getGroupModalSelection page hook).
  * @returns {number[]}
  */
-function grmNativeMenuSelection() {
+export function grmNativeMenuSelection() {
   if (grmState.selectedIds && grmState.selectedIds.size) {
     return /** @type {number[]} */ (Array.from(grmState.selectedIds));
   }
@@ -17,42 +25,42 @@ function grmNativeMenuSelection() {
   return [];
 }
 
-/** @param {string} groupId @param {string} model */ function openGroupReview(groupId, model) {
+/** @param {string} groupId @param {string} model */ export function openGroupReview(groupId, model) {
   grmState = { groupId: groupId, model: model, items: [], picks: new Set(), rejects: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
-  _grmLoupeLocked = false;
+  grmView.loupeLocked = false;
   // Reset zoom state so a high zoom from a prior burst doesn't leak in. With
   // the natural-size layout, _grmZoomLevel is now a multiplier above
   // cover-fit (1 = no zoom).
-  _grmZoomLevel = 1;
-  _grmLoupeZoomLevel = 1;
-  _grmOffsets = {};
-  _grmDragging = null;
-  _grmLoupeAlignDragging = null;
+  grmView.zoomLevel = 1;
+  grmView.loupeZoomLevel = 1;
+  grmView.offsets = {};
+  grmView.dragging = null;
+  grmView.loupeAlignDragging = null;
   document.removeEventListener('mousemove', grmLoupeMouseMove);
   document.removeEventListener('mouseup', grmLoupeMouseUp);
-  _grmSuppressNextClick = false;
-  _grmSuppressLoupeClick = false;
-  _grmLoupeLastX = 50;
-  _grmLoupeLastY = 50;
-  _grmLoupeHovering = false;
-  _grmPendingSnap = false;
-  _grmLoupeOneToOne = false;
-  _grmLoupePendingOneToOne = false;
+  grmView.suppressNextClick = false;
+  grmView.suppressLoupeClick = false;
+  grmView.loupeLastX = 50;
+  grmView.loupeLastY = 50;
+  grmView.loupeHovering = false;
+  grmView.pendingSnap = false;
+  grmView.loupeOneToOne = false;
+  grmView.loupePendingOneToOne = false;
   grmRefreshResetAllVisibility();
   /** @type {HTMLElement} */ (document.getElementById('grmOverlay')).classList.add('open');
   grmSetThumbSize(GRM_CARD_W, false);
   var resSlider = /** @type {HTMLInputElement} */ (document.getElementById('grmResSlider'));
   if (resSlider) resSlider.value = String(grmResolutionIdx);
-  grmSetLoupeZoom(100, false);
+  grmSetLoupeZoom(100);
   grmUpdateResLabel();
   loadGroupData(groupId);
 }
 
-function closeGroupReview() {
+export function closeGroupReview() {
   /** @type {HTMLElement} */ (document.getElementById('grmOverlay')).classList.remove('open');
-  _grmOffsets = {};
-  _grmDragging = null;
-  _grmLoupeAlignDragging = null;
+  grmView.offsets = {};
+  grmView.dragging = null;
+  grmView.loupeAlignDragging = null;
   document.removeEventListener('mousemove', grmLoupeMouseMove);
   document.removeEventListener('mouseup', grmLoupeMouseUp);
   grmRefreshResetAllVisibility();

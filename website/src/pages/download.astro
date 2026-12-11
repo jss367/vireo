@@ -6,9 +6,9 @@ const base = import.meta.env.BASE_URL;
 const releaseUrl = (v: string) => `https://github.com/jss367/vireo/releases/download/v${v}`;
 
 // Per-platform versions — updated independently by CI when each platform builds
-const macosArm64Version = '0.80.3';
-const windowsVersion = '0.80.3';
-const linuxVersion = '0.80.3';
+const macosArm64Version = '0.80.4';
+const windowsVersion = '0.80.4';
+const linuxVersion = '0.80.4';
 ---
 
 <Base title="Download — Vireo" description="Download Vireo for macOS, Windows, or Linux. Free, open source, no account required.">
@@ -16,9 +16,9 @@ const linuxVersion = '0.80.3';
   <!-- Hero -->
   <section class="section section--dark download-hero">
     <div class="container download-hero__inner">
-      <h1 class="download-hero__title">Download Vireo</h1>
+      <h1 class="display">Download Vireo</h1>
       <p class="download-hero__subtitle">
-        Free, open source, and runs entirely on your machine. No account, no cloud, no subscription.
+        Free and open source. No account or subscription required.
       </p>
 
       <div class="download-hero__buttons">
@@ -117,7 +117,6 @@ const linuxVersion = '0.80.3';
   /* Hero */
   .download-hero {
     text-align: center;
-    padding-bottom: var(--space-5xl);
   }
 
   .download-hero__inner {
@@ -126,8 +125,7 @@ const linuxVersion = '0.80.3';
     align-items: center;
   }
 
-  .download-hero__title {
-    font-size: var(--text-4xl);
+  .display {
     margin-bottom: var(--space-md);
   }
 
@@ -201,7 +199,7 @@ const linuxVersion = '0.80.3';
 
   .sysreq__grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
     gap: var(--space-xl);
   }
 
@@ -214,7 +212,7 @@ const linuxVersion = '0.80.3';
 
   .sysreq__card h3 {
     font-size: var(--text-lg);
-    color: var(--color-accent-hover);
+    color: var(--color-ink-accent);
     margin-bottom: var(--space-md);
   }
 
@@ -244,7 +242,7 @@ const linuxVersion = '0.80.3';
   }
 
   .sysreq__note a {
-    color: var(--color-accent-hover);
+    color: var(--color-ink-accent);
     text-decoration: underline;
   }
 
@@ -275,7 +273,9 @@ const linuxVersion = '0.80.3';
 
     .download-hero__buttons {
       flex-direction: column;
-      align-items: center;
+      align-items: stretch;
+      width: min(100%, 340px);
+      gap: 1rem;
     }
   }
 </style>

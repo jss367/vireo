@@ -1,8 +1,14 @@
 // Group Review image resolution and loupe zoom levels.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { grmState } from './group-session.js';
+import {
+  grmApplyCardTransforms, grmNaturalDims, grmUpdateSelectedEyeCrosshair, grmView,
+} from './group-viewport.js';
+import { requireReviewValue } from './state.js';
 
 // GRM resolution slider — index into GRM_RES_STOPS. Persists across photos within a session.
-var GRM_RES_STOPS = [
+export var GRM_RES_STOPS = [
   {size: 1920, label: '1920', kind: 'preview'},
   {size: 2560, label: '2560', kind: 'preview'},
   {size: 3840, label: '4K',   kind: 'preview'},
@@ -11,16 +17,16 @@ var GRM_RES_STOPS = [
 // Start with bounded previews so opening a burst does not decode an original
 // for every comparison tile. The resolution slider and 1:1 action still
 // provide originals when the user needs to inspect fine detail.
-var grmResolutionIdx = 1;
+export var grmResolutionIdx = 1;
 
 /** @param {number} photoId */
-function grmPhotoUrl(photoId) {
+export function grmPhotoUrl(photoId) {
   var stop = GRM_RES_STOPS[grmResolutionIdx];
   if (requireReviewValue(stop).kind === 'original') return '/photos/' + photoId + '/original';
   return '/photos/' + photoId + '/preview?size=' + requireReviewValue(stop).size;
 }
 
-function grmUpdateResLabel() {
+export function grmUpdateResLabel() {
   var el = /** @type {HTMLElement} */ (document.getElementById('grmResLabel'));
   if (!el) return;
   var stop = GRM_RES_STOPS[grmResolutionIdx];
@@ -49,12 +55,12 @@ function grmUpdateResLabel() {
   el.textContent = prefix + ' · ' + (mpStr ? mpStr + ' · ' : '') + requireReviewValue(stop).kind;
 }
 
-/** @param {number} idx */
-function grmSetResolution(idx) {
+/** @param {number | string} idx */
+export function grmSetResolution(idx) {
   grmResolutionIdx = Number(idx) || 0;
-  var wasOneToOne = _grmLoupeOneToOne || _grmLoupePendingOneToOne;
-  _grmLoupePendingOneToOne = false;
-  _grmLoupeOneToOne = false;
+  var wasOneToOne = grmView.loupeOneToOne || grmView.loupePendingOneToOne;
+  grmView.loupePendingOneToOne = false;
+  grmView.loupeOneToOne = false;
   if (wasOneToOne) {
     // Resolution change invalidates the prior 1:1 calculation; mirror the
     // toggle-off path so the zoom label stops showing "1:1".
@@ -92,34 +98,34 @@ function grmSetResolution(idx) {
 }
 
 /** @param {number | string} value */
-function grmSetLoupeZoom(value) {
+export function grmSetLoupeZoom(value) {
   var pct = Number(value);
   if (!pct) pct = 100;
   pct = Math.max(100, Math.min(_grmLoupeSliderMax(), pct));
-  _grmLoupePendingOneToOne = false;
-  _grmLoupeOneToOne = false;
-  _grmLoupeZoomLevel = pct / 100;
+  grmView.loupePendingOneToOne = false;
+  grmView.loupeOneToOne = false;
+  grmView.loupeZoomLevel = pct / 100;
   var slider = /** @type {HTMLInputElement} */ (document.getElementById('grmLoupeZoomSlider'));
   if (slider) slider.value = String(pct);
   var label = /** @type {HTMLElement} */ (document.getElementById('grmLoupeZoomVal'));
-  if (label) label.textContent = _grmLoupeZoomLevel.toFixed(_grmLoupeZoomLevel >= 2 ? 1 : 2).replace(/\.0$/, '') + '×';
+  if (label) label.textContent = grmView.loupeZoomLevel.toFixed(grmView.loupeZoomLevel >= 2 ? 1 : 2).replace(/\.0$/, '') + '×';
   grmApplyLoupeZoom();
 }
 
-function grmApplyLoupeZoom() {
+export function grmApplyLoupeZoom() {
   var img = /** @type {HTMLImageElement} */ (document.getElementById('grmLoupePhoto'));
   if (!img) return;
-  var x = _grmLastHoverX == null ? 50 : _grmLastHoverX;
-  var y = _grmLastHoverY == null ? 50 : _grmLastHoverY;
+  var x = grmView.lastHoverX == null ? 50 : grmView.lastHoverX;
+  var y = grmView.lastHoverY == null ? 50 : grmView.lastHoverY;
   img.style.transformOrigin = x + '% ' + y + '%';
-  img.style.transform = 'scale(' + _grmLoupeZoomLevel + ')';
+  img.style.transform = 'scale(' + grmView.loupeZoomLevel + ')';
   grmUpdateSelectedEyeCrosshair();
 }
 
-function _grmAfterLoupeSourceChange() {
-  if (_grmLoupeOneToOne || _grmLoupePendingOneToOne) {
-    _grmLoupeOneToOne = false;
-    _grmLoupePendingOneToOne = true;
+export function _grmAfterLoupeSourceChange() {
+  if (grmView.loupeOneToOne || grmView.loupePendingOneToOne) {
+    grmView.loupeOneToOne = false;
+    grmView.loupePendingOneToOne = true;
     _grmFinishLoupeOneToOne();
   } else {
     grmApplyLoupeZoom();
@@ -150,8 +156,8 @@ function _grmLoupeNativeZoom(img) {
 
 /** @param {number} zoom @param {string} [labelText] */
 function _grmSetLoupeZoomLevel(zoom, labelText) {
-  _grmLoupeZoomLevel = Math.max(1, zoom || 1);
-  var pct = Math.round(_grmLoupeZoomLevel * 100);
+  grmView.loupeZoomLevel = Math.max(1, zoom || 1);
+  var pct = Math.round(grmView.loupeZoomLevel * 100);
   var slider = /** @type {HTMLInputElement} */ (document.getElementById('grmLoupeZoomSlider'));
   if (slider) {
     slider.max = String(Math.max(500, pct));
@@ -159,7 +165,7 @@ function _grmSetLoupeZoomLevel(zoom, labelText) {
   }
   var label = /** @type {HTMLElement} */ (document.getElementById('grmLoupeZoomVal'));
   if (label) {
-    label.textContent = labelText || _grmLoupeZoomLevel.toFixed(_grmLoupeZoomLevel >= 2 ? 1 : 2).replace(/\.0$/, '') + '×';
+    label.textContent = labelText || grmView.loupeZoomLevel.toFixed(grmView.loupeZoomLevel >= 2 ? 1 : 2).replace(/\.0$/, '') + '×';
   }
   grmApplyLoupeZoom();
 }
@@ -193,22 +199,21 @@ function _grmSetOriginalResolutionForLoupe() {
   grmUpdateResLabel();
 }
 
-/** @param {HTMLImageElement} img */
-function grmLoupeImgLoaded(img) {
+export function grmLoupeImgLoaded() {
   grmUpdateSelectedEyeCrosshair();
-  if (_grmLoupePendingOneToOne) {
+  if (grmView.loupePendingOneToOne) {
     _grmFinishLoupeOneToOne();
   }
 }
 
-function grmToggleLoupeOneToOne() {
-  if (_grmLoupeOneToOne || _grmLoupePendingOneToOne) {
-    _grmLoupePendingOneToOne = false;
-    _grmLoupeOneToOne = false;
+export function grmToggleLoupeOneToOne() {
+  if (grmView.loupeOneToOne || grmView.loupePendingOneToOne) {
+    grmView.loupePendingOneToOne = false;
+    grmView.loupeOneToOne = false;
     _grmSetLoupeZoomLevel(1);
     return;
   }
-  _grmLoupePendingOneToOne = true;
+  grmView.loupePendingOneToOne = true;
   _grmSetOriginalResolutionForLoupe();
   _grmFinishLoupeOneToOne();
 }
@@ -218,7 +223,7 @@ function _grmFinishLoupeOneToOne() {
   if (!img || !img.complete || !img.naturalWidth || !img.naturalHeight) return;
   var zoom = _grmLoupeNativeZoom(img);
   if (zoom == null) return;
-  _grmLoupePendingOneToOne = false;
-  _grmLoupeOneToOne = true;
+  grmView.loupePendingOneToOne = false;
+  grmView.loupeOneToOne = true;
   _grmSetLoupeZoomLevel(zoom, '1:1');
 }

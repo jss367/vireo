@@ -1,5 +1,6 @@
 /* Tauri Bridge — provides native OS dialogs when running inside Tauri.
    In the browser, all functions are no-ops and isTauri() returns false. */
+/* exported pickDirectory, pickFile, downloadAndInstallUpdate, relaunchApp, startupUpdateCheck */
 
 function isTauri() {
   return !!(window.__TAURI_INTERNALS__);

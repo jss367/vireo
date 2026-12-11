@@ -551,8 +551,8 @@ def test_match_score_compatibility_preserves_subject_order_without_source_writes
             conn.execute(f"CREATE TABLE classifier_match_scores({columns})")
             # Same-time runs must use the newest rowid: the older .99 score
             # must not outrank the newer .1 score for detection 1.
-            for detection, score in [(1, .99), (1, .1), (100, .9)]:
-                values = [detection, score, "2026-01-02"]
+            for detection, match_score in [(1, .99), (1, .1), (100, .9)]:
+                values = [detection, match_score, "2026-01-02"]
                 if score_schema != "legacy":
                     values.append("cosine")
                 if score_schema == "current":

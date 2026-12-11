@@ -848,8 +848,6 @@ def test_jobs_page_returns_200(app_and_db):
     # rendering the previous source's filenames under the new phase.
     assert 'step.started_at && !importInPlacePhaseActive' in html
     assert 'isRunning && !importInPlacePhaseActive' in html
-    assert 'delete state.leafBuffers[step.id]' in html
-    assert 'state.leafBufferSources[step.id] !== step.source_index' in html
     # A classify step names its model in the header; the label space it
     # compares photos against (regional lists vs Tree of Life) is published
     # as step.label_source and must render under the step.
@@ -1245,6 +1243,22 @@ def test_update_step_current_file(app_and_db):
     }
     steps.update_step(job_id, "scan", current_file="DSC_0001.NEF")
     assert jobs[job_id]["steps"][0]["current_file"] == "DSC_0001.NEF"
+
+
+def test_update_step_records_the_pause_total_when_a_step_starts():
+    """A step keeps the job's pause total from the moment it began, so the
+    jobs page can subtract only the pauses that happened during the step."""
+    from job_runner.steps import StepTree
+    jobs = {"j": {"id": "j", "paused_seconds": 42.5, "steps": [
+        {"id": "copy", "label": "Copy", "status": "pending", "started_at": None},
+    ]}}
+    steps = StepTree(__import__('threading').Lock(), jobs)
+
+    steps.update_step("j", "copy", status="running")
+    jobs["j"]["paused_seconds"] = 3642.5
+    steps.update_step("j", "copy", status="running")
+
+    assert jobs["j"]["steps"][0]["paused_seconds_at_start"] == 42.5
 
 
 def test_start_job_ids_unique_within_same_millisecond(app_and_db, monkeypatch):

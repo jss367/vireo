@@ -1,7 +1,14 @@
 // Editor keyboard shortcuts.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-function initEditorKeyboard() {
+import { setEditorSpacePan } from './crop-drag.js';
+import { commitCropView, setCropField } from './crop.js';
+import { closeExportModal } from './export.js';
+import { editorNav } from './navigation.js';
+import { recipeForSave } from './recipe.js';
+import { state } from './state.js';
+
+export function initEditorKeyboard() {
   /** @param {HTMLElement|null} t @param {string} tag */ function isActivationControl(t, tag) {
     var role = t && t.getAttribute ? t.getAttribute('role') : null;
     return tag === 'button' || tag === 'a' || tag === 'summary' || tag === 'label' ||
@@ -30,7 +37,7 @@ function initEditorKeyboard() {
         !isTextEntry && !isActivationControl(t, tag)) {
       // Skip when focus is on a button/link/summary/role="button" so Space
       // still triggers the control's native activation instead of pan mode.
-      window.setEditorSpacePan(true);
+      setEditorSpacePan(true);
       e.preventDefault();
       return;
     }
@@ -58,15 +65,15 @@ function initEditorKeyboard() {
       if (isActivationControl(t, tag)) return;
       var saveBtn = /** @type {HTMLButtonElement} */ (document.getElementById('saveBtn'));
       if ((saveBtn && !saveBtn.disabled) ||
-          (editorState.cropEditing && recipeForSave(editorState.recipe).crop)) {
+          (state.cropEditing && recipeForSave(state.recipe).crop)) {
         e.preventDefault();
         commitCropView();
       }
     }
   });
   document.addEventListener('keyup', function(e) {
-    if ((e.key === ' ' || e.code === 'Space') && editorState.spacePan) {
-      window.setEditorSpacePan(false);
+    if ((e.key === ' ' || e.code === 'Space') && state.spacePan) {
+      setEditorSpacePan(false);
       e.preventDefault();
     }
   });

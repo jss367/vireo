@@ -1,6 +1,18 @@
 from playwright.sync_api import expect
 
 from e2e.leaflet_stub import stub_leaflet
+from e2e.module_pages import import_page_modules
+
+
+def _wait_for_focused_marker(page, pid):
+    """Wait until the page has highlighted ``pid`` and opened its popup. The
+    page's state is a module export, which the test imports to read it."""
+    import_page_modules(page, "map", ["state"])
+    page.wait_for_function(
+        "pid => pageModules.state.state.activePhotoId === pid && !!window.__openedPopup",
+        arg=pid,
+        timeout=3000,
+    )
 
 
 def test_map_photo_id_deep_link_focuses_marker(live_server, page):
@@ -15,11 +27,7 @@ def test_map_photo_id_deep_link_focuses_marker(live_server, page):
     page.route("https://unpkg.com/**", stub_leaflet)
     page.goto(f"{live_server['url']}/map?photo_id={pid}")
 
-    page.wait_for_function(
-        "pid => window.activePhotoId === pid && !!window.__openedPopup",
-        arg=pid,
-        timeout=3000,
-    )
+    _wait_for_focused_marker(page, pid)
     active_card = page.locator(f".sidebar-card.active[data-id='{pid}']")
     expect(active_card).to_be_visible()
     expect(page.locator("#mapStatus")).to_contain_text("Showing 1 of 1 geolocated photos")
@@ -70,11 +78,7 @@ def test_map_photo_id_deep_link_is_one_shot_for_later_filters(live_server, page)
 
     page.route("https://unpkg.com/**", stub_leaflet)
     page.goto(f"{live_server['url']}/map?photo_id={linked_pid}")
-    page.wait_for_function(
-        "pid => window.activePhotoId === pid && !!window.__openedPopup",
-        arg=linked_pid,
-        timeout=3000,
-    )
+    _wait_for_focused_marker(page, linked_pid)
 
     # Filter down to just the robin via the shared filter bar. The old
     # `#filterSpecies` select was removed when Map adopted the universal bar.

@@ -1161,3 +1161,64 @@ def test_confident_bystander_still_triggers_focus_crop(monkeypatch, tmp_path, sh
         assert infer.call_args_list[-1].args[2].mean() > infer.call_args_list[-2].args[2].mean()
     assert detections[0] == bystander
     assert focus.match(detections[1]["box"]) == FocusMatch.CENTER
+
+
+def test_a_bird_larger_than_the_focus_crop_gets_its_whole_outline(monkeypatch, tmp_path):
+    """A close perched bird the whole frame scores at 0.15, as a "person".
+
+    The 0.25 focus crop sees its head and shoulders at 0.82, but the crop's
+    bottom edge cuts that box, so the seam filter drops it.  The confident
+    cut view and the weak whole-frame outline together give the animal box.
+    """
+    from unittest.mock import MagicMock
+
+    import detector
+    from focus_point import FocusArea
+    from PIL import Image
+
+    path = tmp_path / "thrush.jpg"
+    Image.new("RGB", (640, 640), (90, 90, 90)).save(path)
+    outline = {"box": {"x": .38, "y": .18, "w": .24, "h": .62}, "confidence": .15, "category": "person"}
+    # Crop-relative: inside the 160px focus crop at (240, 112), cut at the bottom.
+    head = {"box": {"x": .1, "y": .05, "w": .8, "h": .95}, "confidence": .82, "category": "animal"}
+    infer = MagicMock(side_effect=[
+        [outline], [outline],      # fast pass, then the tiling rendition
+        *([[]] * 9),               # the tile grid
+        [], [head], [],            # focus 0.60, focus 0.25, lifted 0.40
+        [],                        # the window grown past the head view's cut side
+    ])
+    monkeypatch.setattr(detector, "_infer_array", infer)
+    monkeypatch.setattr(detector, "_get_session", MagicMock())
+
+    detections = detector.detect_animals(path, focus=FocusArea(.5, .3, .04, .04))
+
+    assert infer.call_count == 15
+    best = detections[0]
+    assert best["category"] == "animal"
+    assert best["confidence"] == pytest.approx(.82)
+    assert best["box"] == pytest.approx(outline["box"])
+    # The detector's own weak "person" outline is kept alongside it.
+    assert any(d["category"] == "person" and d["confidence"] == pytest.approx(.15) for d in detections)
+
+
+def test_a_weak_outline_without_a_confident_view_adds_no_animal(monkeypatch, tmp_path):
+    """Empty bush frames keep only what the detector drew; nothing is promoted."""
+    from unittest.mock import MagicMock
+
+    import detector
+    from focus_point import FocusArea
+    from PIL import Image
+
+    path = tmp_path / "bush.jpg"
+    Image.new("RGB", (640, 640), (40, 90, 40)).save(path)
+    leaf = {"box": {"x": .38, "y": .18, "w": .24, "h": .3}, "confidence": .12, "category": "animal"}
+    # A cut box below the seed confidence is not evidence of an animal.
+    weak_cut = {"box": {"x": .1, "y": .05, "w": .8, "h": .95}, "confidence": .45, "category": "animal"}
+    infer = MagicMock(side_effect=[[leaf], [leaf], *([[]] * 9), [], [weak_cut], []])
+    monkeypatch.setattr(detector, "_infer_array", infer)
+    monkeypatch.setattr(detector, "_get_session", MagicMock())
+
+    detections = detector.detect_animals(path, focus=FocusArea(.5, .3, .04, .04))
+
+    assert infer.call_count == 14
+    assert max(d["confidence"] for d in detections) == pytest.approx(.12)

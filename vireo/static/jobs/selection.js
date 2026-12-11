@@ -13,9 +13,6 @@ import { fetchHistory, fetchJobs } from './polling.js';
   state.currentView = jobId;
   state.selectedJobId = jobId;
   state.selectedSource = source;
-  state.leafBuffers = {};
-  state.leafBufferSources = {};
-  state.collapsedSteps = {};
   if (state.sseSource) { state.sseSource.close(); state.sseSource = null; }
   if (source === 'active') {
     var job = state.activeJobs.find(function(j) { return j.id === jobId; });

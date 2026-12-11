@@ -1,10 +1,19 @@
 // After-import process defaults, local processing, and archive transfer options.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import {
+  applyImportRemoteTargets, fetchImportRemoteTargets, importIsAbsolutePath, importRemoteTargetId,
+  migratedRemoteTarget, remotePreviewWarn, remoteTargetsLoadFailed, remoteTargetsResponseIsStale,
+  renderImportDestModes, renderRemoteTargetsError, updateDestinationModeHint,
+} from './destinations.js';
+import { selectedImportMode } from './form.js';
+import { rsyncInstallHint } from './shared.js';
+import { state } from './state.js';
 
 // Populate the After Import dropdown from the saved-process library. Keeps
 // the two static options (hidden default + None) and appends one option per
 // saved process, value = its id.
-async function loadAfterImportProcesses() {
+export async function loadAfterImportProcesses() {
   const sel = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
   if (!sel) return;
   try {
@@ -43,7 +52,7 @@ function updateImportClassifierWarning() {
   warning.hidden = !(importClassifierMissing && process?.dataset.classifies === 'true');
 }
 
-function selectedAfterImport() {
+export function selectedAfterImport() {
   const v = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect')).value;
   // __hidden_default__ is a display-only placeholder — the request path
   // omits after_import in that state, so callers never read this value.
@@ -71,7 +80,7 @@ function afterImportChainsProcess() {
 // trailing slash. Case is PRESERVED — this feeds the visible move preview
 // (NAS-side paths are case-sensitive) and the rel-subpath slicing.
 /** @param {string | undefined} p */
-function afterMoveNormPath(p) {
+export function afterMoveNormPath(p) {
   return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
 }
 
@@ -102,7 +111,7 @@ function afterMovePathInsideRoot(destination, root) {
 function afterMoveEligibleTargets() {
   const destination = (/** @type {HTMLInputElement} */ (document.getElementById('destInput')).value || '').trim();
   if (!importIsAbsolutePath(destination)) return [];
-  return importRemoteTargets.filter(
+  return state.importRemoteTargets.filter(
     (t) => t.local_archive_root
       && t.local_archive_root_present !== false
       && !t.local_archive_root_volume_offline
@@ -124,7 +133,7 @@ function afterMoveEligibleTargets() {
 //      folder that would not make any target eligible.
 /** @param {string} destination */
 function afterMoveUnavailableReason(destination) {
-  const configured = importRemoteTargets.filter((t) => t.local_archive_root);
+  const configured = state.importRemoteTargets.filter((t) => t.local_archive_root);
   if (!configured.length) {
     return 'no remote target has a local archive root configured. ';
   }
@@ -162,7 +171,6 @@ function afterMoveUnavailableReason(destination) {
 // the targets — throttled so typing in the destination field doesn't
 // hammer the server — and re-render if anything the gate reads changed.
 /** @type {Promise<void> | null} */ let _afterMoveTargetsRefresh = null;
-let _afterMoveTargetsCheckedAt = 0;
 /** @type {ReturnType<typeof setTimeout> | null} */ let _afterMoveTargetsTimer = null;
 let _afterMoveTargetsRerun = false;
 const AFTER_MOVE_TARGETS_TTL_MS = 5000;
@@ -182,7 +190,7 @@ function refreshAfterMoveTargets() {
     _afterMoveTargetsRerun = true;
     return;
   }
-  const wait = AFTER_MOVE_TARGETS_TTL_MS - (Date.now() - _afterMoveTargetsCheckedAt);
+  const wait = AFTER_MOVE_TARGETS_TTL_MS - (Date.now() - state.afterMoveTargetsCheckedAt);
   if (wait > 0) {
     // Throttled — but never drop the trigger. The native picker fires a
     // single input event; if the user created and picked the folder within
@@ -198,7 +206,7 @@ function refreshAfterMoveTargets() {
   }
   _afterMoveTargetsRefresh = fetchImportRemoteTargets()
     .then((res) => {
-      _afterMoveTargetsCheckedAt = Date.now();
+      state.afterMoveTargetsCheckedAt = Date.now();
       if (remoteTargetsResponseIsStale(res)) return;
       const data = res.data;
       if (!data || !Array.isArray(data.targets)) return;
@@ -209,9 +217,9 @@ function refreshAfterMoveTargets() {
       // exactly the entry that changed. renderImportDestModes() keeps the
       // current dropdown selection when its target survived.
       const listChanged = data.targets.map(remoteTargetKey).join('\n')
-        !== importRemoteTargets.map(remoteTargetKey).join('\n');
-      const capsChanged = !!data.rsync_available !== importRsyncAvailable
-        || !!data.ssh_available !== importSshAvailable;
+        !== state.importRemoteTargets.map(remoteTargetKey).join('\n');
+      const capsChanged = !!data.rsync_available !== state.importRsyncAvailable
+        || !!data.ssh_available !== state.importSshAvailable;
       // A success after a failed initial load is a recovery: apply it in
       // full (tools, banner) exactly as the Retry link would.
       if (listChanged || capsChanged || remoteTargetsLoadFailed()) {
@@ -224,7 +232,7 @@ function refreshAfterMoveTargets() {
       // Failed or timed out: keep the last known list. Stamp the check so
       // a hung server is re-polled at the throttle cadence, not per
       // keystroke.
-      _afterMoveTargetsCheckedAt = Date.now();
+      state.afterMoveTargetsCheckedAt = Date.now();
     })
     .finally(() => {
       _afterMoveTargetsRefresh = null;
@@ -240,19 +248,19 @@ function localProcessingAvailable() {
   if (selectedImportMode() !== 'copy' || !afterImportChainsProcess()) return false;
   if (importRemoteTargetId()) return true;
   const destination = (/** @type {HTMLInputElement} */ (document.getElementById('destInput'))?.value || '').trim();
-  return importRemoteTargets.some((t) => t.mount_path
+  return state.importRemoteTargets.some((t) => t.mount_path
     && afterMovePathInsideRoot(destination, t.mount_path));
 }
 
-function localProcessingRequest() {
+export function localProcessingRequest() {
   return localProcessingAvailable() && !!/** @type {HTMLInputElement} */ (document.getElementById('chkLocalProcessing'))?.checked;
 }
 
-function deferNasTransferRequest() {
+export function deferNasTransferRequest() {
   return localProcessingRequest() && !!/** @type {HTMLInputElement} */ (document.getElementById('chkDeferNasTransfer'))?.checked;
 }
 
-function updateAfterMoveUI() {
+export function updateAfterMoveUI() {
   updateImportClassifierWarning();
   const localAvailable = localProcessingAvailable();
   /** @type {HTMLElement} */ (document.getElementById('localProcessingRow')).style.display = localAvailable ? '' : 'none';
@@ -330,11 +338,11 @@ function updateAfterMoveUI() {
     // list (it merely became ineligible, e.g. the destination moved out of
     // its root), or no replacement happened at all, there is nothing to
     // migrate and a same-tuple neighbour must not inherit the pick.
-    const prevReplaced = _previousRemoteTargets.find((t) => t.id === previous) || null;
+    const prevReplaced = state.previousRemoteTargets.find((t) => t.id === previous) || null;
     const prevTarget = prevReplaced
-      || importRemoteTargets.find((t) => t.id === previous) || null;
-    const same = prevReplaced && !importRemoteTargets.some((t) => t.id === previous)
-      ? migratedRemoteTarget(prevReplaced, eligible, _previousRemoteTargets)
+      || state.importRemoteTargets.find((t) => t.id === previous) || null;
+    const same = prevReplaced && !state.importRemoteTargets.some((t) => t.id === previous)
+      ? migratedRemoteTarget(prevReplaced, eligible, state.previousRemoteTargets)
       : null;
     if (same) {
       sel.value = same.id;
@@ -374,11 +382,11 @@ function updateAfterMoveUI() {
         : '.')
     + " Photos leave this computer's archive.";
   preview.appendChild(line);
-  if (!importRsyncAvailable) {
+  if (!state.importRsyncAvailable) {
     preview.appendChild(remotePreviewWarn(
       'Warning: no GNU rsync found, so the move to NAS would fail. ' + rsyncInstallHint()));
   }
-  if (!importSshAvailable) {
+  if (!state.importSshAvailable) {
     preview.appendChild(remotePreviewWarn(
       'Warning: no OpenSSH client found, so the move to NAS would fail.'));
   }
@@ -392,7 +400,7 @@ function updateAfterMoveUI() {
   preview.style.display = '';
 }
 
-function afterMoveRequest() {
+export function afterMoveRequest() {
   // Reads the row visibility updateAfterMoveUI maintains — keeping the
   // writer and this reader adjacent so a refactor can't silently split them.
   const row = /** @type {HTMLElement} */ (document.getElementById('afterMoveRow'));
@@ -404,7 +412,7 @@ function afterMoveRequest() {
 }
 
 /** @param {HTMLSelectElement} sel */
-function retireHiddenDefaultOption(sel) {
+export function retireHiddenDefaultOption(sel) {
   const placeholder = /** @type {HTMLOptionElement} */ (document.getElementById('afterImportHiddenDefault'));
   if (!placeholder) return;
   placeholder.hidden = true;
@@ -429,7 +437,7 @@ function afterImportOptionLabel(processId) {
 // (Named for the advanced-mode listener it's still wired to; saved processes
 // no longer have an "advanced" tier, so there's nothing to hide/show — the
 // only remaining job is the new-workspace default placeholder.)
-function updateAdvancedImportOptions() {
+export function updateAdvancedImportOptions() {
   const sel = /** @type {HTMLSelectElement} */ (document.getElementById('afterImportSelect'));
   if (!sel) return;
   const placeholder = /** @type {HTMLOptionElement} */ (document.getElementById('afterImportHiddenDefault'));
@@ -437,9 +445,9 @@ function updateAdvancedImportOptions() {
 
   // Once the user actively picks an option, that pick is authoritative
   // and no placeholder mode should override it.
-  if (_afterImportUserTouched) {
+  if (state.afterImportUserTouched) {
     retireHiddenDefaultOption(sel);
-    _afterImportHidingDefault = false;
+    state.afterImportHidingDefault = false;
     return;
   }
 
@@ -451,15 +459,15 @@ function updateAdvancedImportOptions() {
   // overrides yet). The visible dropdown, prefilled from the currently-
   // active workspace's default, would otherwise lie about what the
   // server is going to do — show a placeholder that names the real target.
-  if (newMode && _afterImportConfigLoaded) {
-    const label = afterImportOptionLabel(_globalDefaultProcessId);
+  if (newMode && state.afterImportConfigLoaded) {
+    const label = afterImportOptionLabel(state.globalDefaultProcessId);
     placeholder.textContent =
       'New workspace default: ' + label + ' (applied to the new workspace)';
     placeholder.dataset.maskedValue =
-      _globalDefaultProcessId == null ? '' : String(_globalDefaultProcessId);
+      state.globalDefaultProcessId == null ? '' : String(state.globalDefaultProcessId);
     placeholder.hidden = false;
     placeholder.disabled = false;
-    _afterImportHidingDefault = true;
+    state.afterImportHidingDefault = true;
     sel.value = '__hidden_default__';
     return;
   }
@@ -468,14 +476,14 @@ function updateAdvancedImportOptions() {
   // fallback if config didn't load). Re-derive it every call so switching
   // workspaceNew off restores the workspace default rather than sticking on
   // whatever placeholder we were showing.
-  const wsDef = _afterImportConfigLoaded
-    ? (_workspaceDefaultProcessId == null
-        ? '__none__' : String(_workspaceDefaultProcessId))
+  const wsDef = state.afterImportConfigLoaded
+    ? (state.workspaceDefaultProcessId == null
+        ? '__none__' : String(state.workspaceDefaultProcessId))
     : '__none__';
   sel.value = wsDef;
   if (sel.selectedIndex === -1) sel.value = '__none__';
   retireHiddenDefaultOption(sel);
-  _afterImportHidingDefault = false;
+  state.afterImportHidingDefault = false;
 }
 
 // Combined into one listener per event (rather than registering
@@ -492,61 +500,11 @@ function updateAdvancedImportOptions() {
 const _afterMoveOnReturn = () => {
   if (document.hidden) return;
   refreshImportClassifier();
-  if (importRemoteTargets.length) refreshAfterMoveTargets();
+  if (state.importRemoteTargets.length) refreshAfterMoveTargets();
   updateAfterMoveUI();
 };
 
-// True once initImportPage() has resolved the workspace's after-import
-// default into the select. Until then, the select still shows its HTML
-// initial value (__none__), which selectedAfterImport() would surface as
-// an explicit null. Posting `after_import: null` tells the import
-// endpoint to run import-only and skip the workspace's
-// pipeline.default_process_id. Guarding the body key with this flag makes
-// an unresolved default
-// fall back to the endpoint's "key omitted → apply workspace default"
-// branch, which is what the user actually expects.
-let _afterImportConfigLoaded = false;
-
-// True when updateAdvancedImportOptions() has visually reset the select
-// to __none__ solely because the workspace's stored default is an
-// advanced-only strategy (full / cull_ready) and advanced mode is off.
-// In that state the __none__ display is a UI artifact, not a user
-// choice, so startImport() must omit the after_import key and let the
-// server apply the workspace default rather than posting an explicit
-// null (which would run import-only). Cleared as soon as the user
-// actively changes the select.
-let _afterImportHidingDefault = false;
-
-// True once the user actively picks something in the After Import
-// dropdown. Until then the visible selection is whatever
-// initImportPage() prefilled from the CURRENTLY-active workspace's
-// default — which is the wrong basis for a new-workspace import, where
-// the server should apply the new workspace's (or global) default
-// instead. startImport() omits the after_import key for new-workspace
-// imports that this flag hasn't been set on, so the resolution happens
-// server-side after the workspace switch. An explicit user pick
-// (including "None — import only") flips this flag and gets forwarded
-// verbatim.
-let _afterImportUserTouched = false;
-
-// The unscoped global pipeline.default_process_id from /api/config, captured
-// during initImportPage. A brand-new workspace has no config_overrides yet,
-// so this is the strategy the server will apply when the new-workspace
-// import path omits `after_import`. It fills the honest "New
-// workspace default: X" placeholder so the visible dropdown selection
-// isn't misled by whatever was prefilled from the currently-active
-// workspace's (possibly-overridden) default.
-/** @type {string | number | null} */ let _globalDefaultProcessId = null;
-
-// The effective pipeline.default_process_id for the CURRENTLY-active
-// workspace (global config merged with the workspace's overrides). Used
-// so updateAdvancedImportOptions() can re-derive the visible dropdown
-// selection when the user toggles "New workspace" off without touching
-// the dropdown — the underlying target reverts to the current workspace's
-// default rather than sticking on whatever placeholder was showing.
-/** @type {string | number | null} */ let _workspaceDefaultProcessId = null;
-
-function bindAfterImportEvents() {
+export function bindAfterImportEvents() {
   refreshImportClassifier();
   window.addEventListener('focus', _afterMoveOnReturn);
   window.addEventListener('pageshow', _afterMoveOnReturn);

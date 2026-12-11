@@ -1,20 +1,28 @@
-// ---------- Remote targets (SSH) list ----------
-// Source-of-truth for the remote-target editor. Populated by loadConfig()
-// and read back on save via collectRemoteTargets().
-/** @type {SettingsRemoteTarget[]} */ var _remoteTargetsState = [];
+// Remote destination editor, folder browser, and connection checks.
+// ES module.
 
-function _genTargetId() {
+import { saveConfig } from './config.js';
+import { settingsErrorMessage } from './page.js';
+import {
+  appendRsyncInstallCommands, createFolderBrowser, isTauri, pickDirectory, safeFetch, showToast,
+} from './shared.js';
+import { state } from './state.js';
+
+// ---------- Remote targets (SSH) list ----------
+// state.remoteTargets (state.js) is the source of truth for the editor.
+
+export function _genTargetId() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
   return 'rt-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
 }
 
-var _rtInputCss = 'background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:12px;';
+export var _rtInputCss = 'background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:12px;';
 
 /** @type {HTMLInputElement|null} */ var _rtFolderInput = null;
 /** @type {VireoFolderBrowser|null} */ var _rtFolderBrowser = null;
 
-function setupSettingsFolderBrowser() {
-  _rtFolderBrowser = new VireoFolderBrowser({
+export function setupSettingsFolderBrowser() {
+  _rtFolderBrowser = createFolderBrowser({
     overlayId: 'folderBrowser',
     modes: {
       local: {
@@ -36,7 +44,7 @@ function setupSettingsFolderBrowser() {
 /** @param {HTMLInputElement} input @param {HTMLButtonElement} button */ async function _rtBrowseFolder(input, button) {
   button.disabled = true;
   try {
-    if (typeof isTauri === 'function' && isTauri()) {
+    if (isTauri()) {
       var path = await pickDirectory('Choose ' + input.getAttribute('aria-label'), {
         defaultPath: input.value.trim() || undefined,
       });
@@ -80,7 +88,7 @@ function setupSettingsFolderBrowser() {
     browse.className = 'btn-sm';
     browse.textContent = String('Browse…');
     browse.setAttribute('aria-label', 'Browse for ' + label);
-    browse.onclick = function() { _rtBrowseFolder(inp, browse); };
+    browse.addEventListener('click', function() { _rtBrowseFolder(inp, browse); });
     row.append(inp, browse);
     wrap.appendChild(row);
   } else {
@@ -89,18 +97,18 @@ function setupSettingsFolderBrowser() {
   return wrap;
 }
 
-function renderRemoteTargets() {
+export function renderRemoteTargets() {
   var container = /** @type {HTMLElement} */ (document.getElementById('cfgRemoteTargetsList'));
   if (!container) return;
   container.replaceChildren();
-  if (_remoteTargetsState.length === 0) {
+  if (state.remoteTargets.length === 0) {
     var empty = document.createElement('div');
     empty.style.cssText = 'color:var(--text-dim);font-size:12px;font-style:italic;';
     empty.textContent = String('No remote targets configured.');
     container.appendChild(empty);
     return;
   }
-  _remoteTargetsState.forEach(function(t, i) {
+  state.remoteTargets.forEach(function(t, i) {
     var card = document.createElement('div');
     card.style.cssText = 'border:1px solid var(--border-secondary);border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--bg-secondary);';
 
@@ -145,7 +153,7 @@ function renderRemoteTargets() {
     removeBtn.textContent = String('Remove');
     removeBtn.style.cssText = 'background:var(--bg-tertiary);color:var(--text-dim);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;';
     removeBtn.addEventListener('click', function() {
-      _remoteTargetsState.splice(i, 1);
+      state.remoteTargets.splice(i, 1);
       renderRemoteTargets();
       saveConfig();
     });
@@ -158,8 +166,8 @@ function renderRemoteTargets() {
   });
 }
 
-function addRemoteTarget() {
-  _remoteTargetsState.push({
+export function addRemoteTarget() {
+  state.remoteTargets.push({
     id: _genTargetId(), name: '', host: '', user: '', port: 22,
     ssh_key: '', remote_path: '', mount_path: '', bwlimit_kbps: 0,
     local_archive_root: '',
@@ -169,12 +177,12 @@ function addRemoteTarget() {
   // entries server-side anyway, so an empty save would be a no-op write.
 }
 
-function collectRemoteTargets() {
+export function collectRemoteTargets() {
   // Mirror config._coerce_remote_target: drop entries missing host/user/
   // remote_path; coerce numeric fields. Keep ids stable across edits.
   /** @param {unknown} v */ var asStr = function(v) { return typeof v === 'string' ? v.trim() : (v == null ? '' : String(v).trim()); };
   /** @param {number|string} v @param {number} d */ var asInt = function(v, d) { var n = parseInt(String(v), 10); return isNaN(n) ? d : n; };
-  return _remoteTargetsState
+  return state.remoteTargets
     .map(function(t) {
       return {
         id: t.id || _genTargetId(),
@@ -189,7 +197,7 @@ function collectRemoteTargets() {
 }
 
 /** @param {number} i @param {HTMLButtonElement} btn @param {HTMLElement} statusEl */ async function testRemoteTarget(i, btn, statusEl) {
-  var t = _remoteTargetsState[i];
+  var t = state.remoteTargets[i];
   btn.disabled = true;
   var orig = btn.textContent;
   btn.textContent = String('Testing…');
@@ -225,7 +233,7 @@ function collectRemoteTargets() {
       mk.type = 'button';
       mk.textContent = String('Create folder');
       mk.style.cssText = 'background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border-secondary);border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;';
-      mk.onclick = async function() {
+      mk.addEventListener('click', async function() {
         mk.disabled = true;
         try {
           await safeFetch('/api/browse/mkdir', {
@@ -239,7 +247,7 @@ function collectRemoteTargets() {
             + (e && settingsErrorMessage(e) ? settingsErrorMessage(e) : 'unknown error'));
           statusEl.style.color = 'var(--warning)';
         }
-      };
+      });
       statusEl.appendChild(mk);
     }
   } catch (e) {

@@ -1,9 +1,18 @@
+// Species lists, taxonomy, place search, and embedding precomputation.
+// ES module.
+
+import { loadEmbeddingMatrix } from './maintenance.js';
+import { settingsErrorMessage } from './page.js';
+import {
+  confirmInPage, escapeAttr, escapeHtml, formatBytes, safeEventSource, safeFetch, showToast,
+} from './shared.js';
+
 /* ---------- Labels ---------- */
 /** @type {number|null} */ var selectedPlaceId = null;
 var selectedPlaceName = '';
 /** @type {ReturnType<typeof setTimeout>|null} */ var searchTimer = null;
 
-async function loadLabels() {
+export async function loadLabels() {
   try {
     /** @type {{labels?:SettingsLabel[];active?:SettingsLabel[]}} */ var data = await safeFetch('/api/labels', {}, { toast: false });
     var labels = data.labels || [];
@@ -23,7 +32,7 @@ async function loadLabels() {
       html += '<div style="padding:8px 0;border-bottom:1px solid var(--border-subtle);display:flex;align-items:center;gap:8px;">';
       html += '<label style="display:flex;align-items:center;gap:8px;flex:1;cursor:pointer;">';
       html += '<input type="checkbox" class="label-active-cb" value="' + escapeAttr(l.labels_file) + '"' +
-              (isActive ? ' checked' : '') + ' onchange="updateActiveLabels()" style="accent-color:var(--accent);">';
+              (isActive ? ' checked' : '') + ' style="accent-color:var(--accent);">';
       html += '<div>';
       html += '<span data-find-name="' + escapeAttr(l.name) + '" style="font-size:13px;color:var(--text-primary);font-weight:600;">' + escapeHtml(l.name) + '</span>';
       // The count a run receives, not the count on disk: they differ when
@@ -44,7 +53,7 @@ async function loadLabels() {
       }
       html += '</div>';
       html += '</label>';
-      html += '<button data-label-path="' + escapeAttr(l.labels_file) + '" data-label-name="' + escapeAttr(l.name) + '" onclick="deleteLabelSet(this.dataset.labelPath,this.dataset.labelName)" ' +
+      html += '<button data-label-path="' + escapeAttr(l.labels_file) + '" data-label-name="' + escapeAttr(l.name) + '" data-label-action="delete" ' +
               'style="background:none;color:var(--danger);border:1px solid var(--danger);border-radius:4px;padding:3px 10px;font-size:11px;cursor:pointer;white-space:nowrap;" ' +
               'title="Delete this label set">Delete</button>';
       html += '</div>';
@@ -67,7 +76,7 @@ async function loadLabels() {
   }
 }
 
-async function updateActiveLabels() {
+export async function updateActiveLabels() {
   /** @type {string[]} */ var paths = [];
   document.querySelectorAll(/** @type {'input'} */ ('.label-active-cb:checked')).forEach(function(cb) {
     paths.push(cb.value);
@@ -82,8 +91,8 @@ async function updateActiveLabels() {
   loadLabels();
 }
 
-/** @param {string} labelsFile @param {string} name */ async function deleteLabelSet(labelsFile, name) {
-  if (!(await Vireo.confirm({
+/** @param {string} labelsFile @param {string} name */ export async function deleteLabelSet(labelsFile, name) {
+  if (!(await confirmInPage({
     title: 'Delete label set "' + name + '"?', confirmLabel: 'Delete label set', danger: true,
   }))) return;
   try {
@@ -96,11 +105,11 @@ async function updateActiveLabels() {
   loadLabels();
 }
 
-async function loadTaxonGroups() {
+export async function loadTaxonGroups() {
   try {
     /** @type {{key:string;name:string}[]} */ var groups = await safeFetch('/api/labels/taxon-groups', {}, { toast: false });
     var html = '';
-    groups.forEach(function(g, i) {
+    groups.forEach(function(g) {
       var checked = (g.key === 'birds') ? ' checked' : '';
       html += '<label style="font-size:12px;color:var(--text-secondary);display:flex;align-items:center;gap:4px;cursor:pointer;">' +
         '<input type="checkbox" class="taxon-cb" value="' + g.key + '"' + checked + ' style="accent-color:var(--accent);"> ' +
@@ -110,7 +119,7 @@ async function loadTaxonGroups() {
   } catch(e) {}
 }
 
-async function loadObservationFilters() {
+export async function loadObservationFilters() {
   try {
     /** @type {{key:string;name:string;description:string}[]} */ var filters = await safeFetch('/api/labels/observation-filters', {}, { toast: false });
     var html = '';
@@ -124,7 +133,7 @@ async function loadObservationFilters() {
   } catch(e) {}
 }
 
-function searchPlacesDebounced() {
+export function searchPlacesDebounced() {
   // Clear selection if user is typing something new
   if (selectedPlaceId) {
     selectedPlaceId = null;
@@ -152,10 +161,10 @@ async function searchPlaces() {
     var html = '';
     places.slice(0, 8).forEach(function(p) {
       var dn = p.display_name || p.name || '';
+      // The dropdown's delegated listeners (events.js) highlight the row
+      // under the pointer and select the one clicked.
       html += '<div style="padding:8px 10px;font-size:13px;color:var(--text-secondary);cursor:pointer;border-bottom:1px solid var(--border-secondary);" ' +
-        'onmouseover="this.style.background=\'var(--bg-tertiary)\'" onmouseout="this.style.background=\'\'" ' +
-        'data-place-id="' + p.id + '" data-place-name="' + escapeAttr(dn) + '" ' +
-        'onclick="selectPlace(this.dataset.placeId, this.dataset.placeName)">' +
+        'data-place-id="' + p.id + '" data-place-name="' + escapeAttr(dn) + '">' +
         escapeHtml(dn) + '</div>';
     });
     dropdown.innerHTML = html;
@@ -164,7 +173,7 @@ async function searchPlaces() {
   }
 }
 
-/** @param {number} id @param {string} name */ function selectPlace(id, name) {
+/** @param {number|string} id @param {string} name */ export function selectPlace(id, name) {
   selectedPlaceId = parseInt(String(id), 10);
   selectedPlaceName = name;
   /** @type {HTMLElement} */ (document.getElementById('placeDropdown')).innerHTML = '';
@@ -173,7 +182,7 @@ async function searchPlaces() {
   /** @type {HTMLButtonElement} */ (document.getElementById('fetchLabelsBtn')).disabled = false;
 }
 
-async function fetchLabels() {
+export async function fetchLabels() {
   if (!selectedPlaceId) return;
   /** @type {string[]} */ var groups = [];
   document.querySelectorAll(/** @type {'input'} */ ('.taxon-cb:checked')).forEach(function(cb) {
@@ -331,7 +340,7 @@ function taxonomyStateNote(d) {
   return '';
 }
 
-async function loadTaxonomy() {
+export async function loadTaxonomy() {
   try {
     var d = await safeFetch('/api/taxonomy/info', {}, { toast: false });
     var html = '';
@@ -348,7 +357,7 @@ async function loadTaxonomy() {
       if (d.file_size) html += ' &middot; ' + formatBytes(d.file_size);
       html += '</div></div>';
       var taxonomyNote = taxonomyStateNote(d);
-      html += '<button onclick="downloadTaxonomy()" style="margin-left:auto;background:' + (taxonomyNote ? 'var(--accent);color:var(--accent-text)' : 'var(--bg-tertiary);color:var(--text-secondary)') + ';border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;">Re-download</button>';
+      html += '<button data-taxonomy-action="download" style="margin-left:auto;background:' + (taxonomyNote ? 'var(--accent);color:var(--accent-text)' : 'var(--bg-tertiary);color:var(--text-secondary)') + ';border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;">Re-download</button>';
       html += '</div>';
       if (taxonomyNote) html += '<div style="font-size:12px;color:var(--warning, #F0A030);margin-top:8px;">' + taxonomyNote + '</div>';
     } else {
@@ -356,7 +365,7 @@ async function loadTaxonomy() {
       html += '<div style="font-size:13px;color:var(--text-dim);">No taxonomy downloaded.</div>';
       html += '<div style="font-size:12px;color:var(--text-dim);margin-top:4px;">The taxonomy adds taxonomic hierarchy to predictions (order, family, genus), enables filtering by group (e.g. Raptors, Waterfowl), and auto-types existing and newly-synced keywords as species. Classification works without it — if you don\'t need these features, you can skip this.</div>';
       html += '</div>';
-      html += '<button onclick="downloadTaxonomy()" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:8px 20px;font-size:13px;cursor:pointer;">Download iNaturalist Taxonomy</button>';
+      html += '<button data-taxonomy-action="download" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:8px 20px;font-size:13px;cursor:pointer;">Download iNaturalist Taxonomy</button>';
     }
     /** @type {HTMLElement} */ (document.getElementById('taxonomyContent')).innerHTML = html;
   } catch(e) {
@@ -364,7 +373,7 @@ async function loadTaxonomy() {
   }
 }
 
-async function downloadTaxonomy() {
+export async function downloadTaxonomy() {
   try {
     var data = await safeFetch('/api/jobs/download-taxonomy', { method: 'POST' }, { toast: false });
     /** @type {HTMLElement} */ (document.getElementById('taxonomyContent')).innerHTML = '<span style="color:var(--text-dim);font-size:13px;">Downloading... (check Jobs panel for progress)</span>';

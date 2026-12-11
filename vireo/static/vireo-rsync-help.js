@@ -1,4 +1,6 @@
 // The server supplies the platform: a browser may be running on another OS.
+/* exported rsyncInstallHint, appendRsyncInstallCommands */
+
 function rsyncInstallHint() {
   return (window.VIREO_RSYNC_INSTALL || {}).hint ||
     'Install GNU rsync and configure its executable under Settings → Paths.';

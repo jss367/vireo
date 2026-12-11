@@ -1,7 +1,25 @@
 // Photo context menu construction and event routing.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
 
-/** @type {number[]} */ var pipelineReviewContextPhotoIds = [];
+import { openAnalysisRetry } from './analysis-retry.js';
+import { setPipelineReviewFlag } from './flags.js';
+import {
+  _grmActionTargetIds, grmMoveCandidate, grmMovePick, grmMoveReject, grmRemoveFromGroup,
+} from './group-changes.js';
+import { grmRefreshSelectedLoupe } from './group-render.js';
+import { grmState, grmSyncSelectionClasses } from './group-session.js';
+import { grmHasPendingUserEdits, openPipelineLightbox } from './lightbox-integration.js';
+import { addToCollection, batchAddKeyword, pipelineReviewUniquePhotoIds } from './organization.js';
+import {
+  copyPhotoPaths, openPipelinePhotoEditor, revealPhoto, setPipelineReviewRating,
+} from './photo-actions.js';
+import { isScopedReviewView, photoIdsInReviewScope, scopedViewEditHint } from './scope.js';
+import {
+  canDevelopPhotos, canFindSimilar, developPhotos, findSimilar, hasContextMenu, isTauri, nativeMenuPhotoIdsOverride,
+  openContextMenu, openInBrowse, openInEditorMenuItems, revealLabel, setNativeMenuPhotoIdsOverride,
+  speciesHighlightMenuItems, speciesRepresentativeMenuItems,
+} from './shared.js';
+import { state } from './state.js';
 
 // A right-click sets pipelineReviewContextPhotoIds, and the shared native
 // Photo menu resolves it through getActiveSelection() for keyboard-driven
@@ -10,10 +28,10 @@
 // the next action would silently edit a hidden out-of-scope photo. Scope
 // changes clear the stale selection so the next action starts from a known
 // in-scope target.
-function clearPipelineReviewContextSelection() {
-  pipelineReviewContextPhotoIds = [];
-  if (window._vireoNativeMenuPhotoIdsOverride) {
-    window._vireoNativeMenuPhotoIdsOverride = null;
+export function clearPipelineReviewContextSelection() {
+  state.pipelineReviewContextPhotoIds = [];
+  if (nativeMenuPhotoIdsOverride()) {
+    setNativeMenuPhotoIdsOverride(null);
   }
 }
 
@@ -23,17 +41,17 @@ function clearPipelineReviewContextSelection() {
 // still-in-scope ones so a multi-photo override keeps the parts that are
 // still visible. getActiveSelection() filters on read as well; this keeps the
 // stored state honest for anything that inspects it directly.
-function filterPipelineReviewContextSelectionToScope() {
-  if (pipelineReviewContextPhotoIds && pipelineReviewContextPhotoIds.length) {
-    pipelineReviewContextPhotoIds = photoIdsInReviewScope(pipelineReviewContextPhotoIds);
+export function filterPipelineReviewContextSelectionToScope() {
+  if (state.pipelineReviewContextPhotoIds && state.pipelineReviewContextPhotoIds.length) {
+    state.pipelineReviewContextPhotoIds = photoIdsInReviewScope(state.pipelineReviewContextPhotoIds);
   }
-  var override = window._vireoNativeMenuPhotoIdsOverride;
+  var override = nativeMenuPhotoIdsOverride();
   if (override && override.length) {
     var filteredOverride = photoIdsInReviewScope(override);
     if (filteredOverride.length !== override.length) {
-      window._vireoNativeMenuPhotoIdsOverride = filteredOverride.length
+      setNativeMenuPhotoIdsOverride(filteredOverride.length
         ? filteredOverride
-        : null;
+        : null);
     }
   }
 }
@@ -77,7 +95,7 @@ function analysisRetryMenuItem(ids, disabledHint) {
 }
 
 /** @param {number[]} photoIds @param {number} clickedPhotoId @param {boolean} inGroupReview */
-function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupReview) {
+export function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupReview) {
   // Scope guard: the menu's actions close over these ids, so drop any the
   // Folder/Collection scope hides (Group Review members stay allowed).
   photoIds = photoIdsInReviewScope(pipelineReviewUniquePhotoIds(photoIds));
@@ -88,7 +106,7 @@ function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupReview) 
     : undefined;
   var tauriNavigationBlocked = !!(
     inGroupReview &&
-    typeof isTauri === 'function' && isTauri() &&
+    isTauri() &&
     grmHasPendingUserEdits()
   );
   var navigationHint = tauriNavigationBlocked
@@ -116,33 +134,31 @@ function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupReview) 
   items.push({label: 'Open in Lightbox', disabled: !one, disabledHint: singleHint,
     onClick: function() { openPipelineLightbox(clickedPhotoId); }});
   items.push({label: 'Open in Browse', disabled: !one || tauriNavigationBlocked, disabledHint: navigationHint,
-    onClick: function() { window.openInBrowse?.(clickedPhotoId); }});
-  if (typeof window.findSimilar === 'function') {
+    onClick: function() { openInBrowse(clickedPhotoId); }});
+  if (canFindSimilar()) {
     items.push({label: 'Find Similar', disabled: !one, disabledHint: singleHint,
-      onClick: function() { window.findSimilar?.(clickedPhotoId); }});
+      onClick: function() { findSimilar(clickedPhotoId); }});
   }
-  items.push({label: window.VIREO_REVEAL_LABEL, disabled: !one, disabledHint: singleHint,
+  items.push({label: revealLabel(), disabled: !one, disabledHint: singleHint,
     onClick: function() { revealPhoto(clickedPhotoId); }});
   items.push({label: one ? 'Copy Path' : 'Copy Paths',
     onClick: function() { copyPhotoPaths(photoIds); }});
   items.push({separator: true});
-  if (!scopedWriteHint && typeof window.buildSpeciesHighlightMenuItems === 'function') {
-    items = items.concat(window.buildSpeciesHighlightMenuItems(photoIds, {showFetchFallback: true}));
+  if (!scopedWriteHint) {
+    items = items.concat(speciesHighlightMenuItems(photoIds));
   }
-  if (!scopedWriteHint && typeof window.buildSpeciesRepresentativeMenuItems === 'function') {
-    items = items.concat(window.buildSpeciesRepresentativeMenuItems(photoIds, {showFetchFallback: true}));
+  if (!scopedWriteHint) {
+    items = items.concat(speciesRepresentativeMenuItems(photoIds));
   }
   items.push({separator: true});
   items.push({label: 'Edit Photo', disabled: !one || !!scopedWriteHint || tauriNavigationBlocked,
     disabledHint: scopedWriteHint || navigationHint,
     onClick: function() { openPipelinePhotoEditor(clickedPhotoId); }});
-  if (typeof window.buildOpenInEditorMenuItems === 'function') {
-    items = items.concat(window.buildOpenInEditorMenuItems(photoIds));
-  }
-  if (typeof window.developPhotos === 'function') {
+  items = items.concat(openInEditorMenuItems(photoIds));
+  if (canDevelopPhotos()) {
     items.push({label: 'Develop in darktable', disabled: !!scopedWriteHint,
       disabledHint: scopedWriteHint,
-      onClick: function() { window.developPhotos?.(photoIds); }});
+      onClick: function() { developPhotos(photoIds); }});
   }
   if (inGroupReview && grmState && grmState.allowRemove !== false) {
     items.push({separator: true});
@@ -173,7 +189,6 @@ function pipelineContextPhotoIdFromEvent(e) {
     loupe &&
     overlay &&
     overlay.classList.contains('open') &&
-    typeof grmState !== 'undefined' &&
     grmState &&
     grmState.selected
   ) {
@@ -186,7 +201,7 @@ function pipelineContextPhotoIdFromEvent(e) {
   return null;
 }
 
-function bindPipelineReviewContextMenu() {
+export function bindPipelineReviewContextMenu() {
     /* --- Right-click menu ---
      * Catches contextmenu on photo cards (main grid), grm-cards (group review
      * modal), and the group-review loupe preview. Browse opens in a new tab
@@ -200,7 +215,7 @@ function bindPipelineReviewContextMenu() {
       e.preventDefault();
       var inGroupReview = !!(card && card.classList.contains('grm-card')) ||
         !!/** @type {HTMLElement} */ (e.target).closest('#grmLoupeImg, #grmLoupePhoto');
-      if (inGroupReview && typeof grmState !== 'undefined' && grmState) {
+      if (inGroupReview && grmState) {
         var prevSelected = grmState.selected;
         grmState.selected = pid;
         if (!grmState.selectedIds) grmState.selectedIds = new Set();
@@ -211,16 +226,16 @@ function bindPipelineReviewContextMenu() {
         grmSyncSelectionClasses();
         // Keep the right-hand loupe in sync with the newly selected card so it
         // doesn't stay on the previous photo if the user dismisses the menu.
-        if (prevSelected !== pid && typeof grmRefreshSelectedLoupe === 'function') {
+        if (prevSelected !== pid) {
           grmRefreshSelectedLoupe();
         }
       }
       var ids = inGroupReview ? _grmActionTargetIds() : [pid];
-      pipelineReviewContextPhotoIds = pipelineReviewUniquePhotoIds(ids);
-      if (typeof openContextMenu === 'function') {
+      state.pipelineReviewContextPhotoIds = pipelineReviewUniquePhotoIds(ids);
+      if (hasContextMenu()) {
         openContextMenu(e, buildPipelinePhotoContextMenu(ids, pid, inGroupReview));
       } else {
-        window.openInBrowse?.(pid);
+        openInBrowse(pid);
       }
     });
 }

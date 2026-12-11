@@ -1,73 +1,88 @@
 // Copy settings, revert, export, iNaturalist, and the right-click menu.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-async function copyEditSettings() {
-  if (!editorState.photoId || !window.vireoEditNav) return;
-  var recipe = recipeForSave(editorState.recipe);
+import { autoTone } from './auto-tone.js';
+import { cancelPointColorPicker } from './color.js';
+import { ensureCrop } from './crop-geometry.js';
+import { beginCropEdit, flipRecipe, resetCrop, rotateRecipe, updateAspectButtons } from './crop.js';
+import { openExportModal } from './export.js';
+import { recordEditorHistory } from './history.js';
+import { confirmDiscardEdits } from './navigation.js';
+import { updatePreview } from './preview.js';
+import { recipeForSave, syncControls } from './recipe.js';
+import { resetAllEdits, saveRecipe } from './save.js';
+import { editNav, hasContextMenu, hasToast, openContextMenu, showToast, submitToInat } from './shared.js';
+import { cloneRecipe, isEditorDirty, setStatus, state } from './state.js';
+import {
+  editorIsActualZoom, setEditorZoomToActual, setEditorZoomToFit, toggleBeforePreview,
+} from './zoom.js';
+
+export async function copyEditSettings() {
+  var nav = editNav();
+  if (!state.photoId || !nav) return;
+  var recipe = recipeForSave(state.recipe);
   if (!recipe || Object.keys(recipe).length === 0) {
-    if (typeof showToast === 'function') showToast('No edits to copy', 'error');
+    if (hasToast()) showToast('No edits to copy', 'error');
     else setStatus('No edits to copy', true);
     return;
   }
-  await window.vireoEditNav.setCopiedRecipe(recipe, {
-    source: (editorState.photo && editorState.photo.filename) || null,
+  await nav.setCopiedRecipe(recipe, {
+    source: (state.photo && state.photo.filename) || null,
     at: Date.now(),
   });
-  if (typeof showToast === 'function') showToast('Edit settings copied — paste onto a selection in Browse', 'success');
+  if (hasToast()) showToast('Edit settings copied — paste onto a selection in Browse', 'success');
   else setStatus('Settings copied');
 }
 
 function revertBlocked() {
-  return editorState.loading || !!editorState.savingPhotoIds[String(editorState.photoId)] || !isEditorDirty();
+  return state.loading || !!state.savingPhotoIds[String(state.photoId)] || !isEditorDirty();
 }
 
 async function revertUnsavedEdits() {
   if (revertBlocked()) return;
-  var photoId = editorState.photoId;
+  var photoId = state.photoId;
   if (!(await confirmDiscardEdits('Discard unsaved edits and return to the last saved version?'))) return;
-  if (revertBlocked() || editorState.photoId !== photoId) return;
+  if (revertBlocked() || state.photoId !== photoId) return;
   // A mask update may still be awaiting its snapshot POST. Its result belongs
   // to the discarded working state and must not make the restored recipe dirty.
-  editorState.localMaskUpdateSeq++;
+  state.localMaskUpdateSeq++;
   cancelPointColorPicker();
-  editorState.recipe = cloneRecipe(editorState.savedRecipe);
-  editorState.localStale = editorState.savedLocalStale;
-  ensureCrop(editorState.recipe);
-  editorState.showBefore = false;
-  editorState.cropEditing = !recipeForSave(editorState.recipe).crop;
-  editorState.cropAspect = null;
-  editorState.zoomMode = 'fit';
+  state.recipe = cloneRecipe(state.savedRecipe);
+  state.localStale = state.savedLocalStale;
+  ensureCrop(state.recipe);
+  state.showBefore = false;
+  state.cropEditing = !recipeForSave(state.recipe).crop;
+  state.cropAspect = null;
+  state.zoomMode = 'fit';
   updateAspectButtons();
   recordEditorHistory();
   syncControls();
   updatePreview();
-  if (typeof showToast === 'function') showToast('Unsaved edits discarded', 'success');
+  if (hasToast()) showToast('Unsaved edits discarded', 'success');
   else setStatus('Unsaved edits discarded');
 }
 
 function exportCurrentEditedPhoto() {
-  if (!editorState.photoId || editorState.loading ||
-      editorState.savingPhotoIds[String(editorState.photoId)]) return;
+  if (!state.photoId || state.loading ||
+      state.savingPhotoIds[String(state.photoId)]) return;
   return openExportModal();
 }
 
 function sendCurrentEditedPhotoToInat() {
-  if (!editorState.photoId || editorState.loading ||
-      editorState.savingPhotoIds[String(editorState.photoId)] || isEditorDirty()) return;
-  if (editorState.versionId) { showToast('Export this virtual copy to upload it to iNaturalist.', 'info'); return; }
-  if (typeof window.submitToInat === 'function') {
-    window.submitToInat(editorState.photoId);
-  }
+  if (!state.photoId || state.loading ||
+      state.savingPhotoIds[String(state.photoId)] || isEditorDirty()) return;
+  if (state.versionId) { showToast('Export this virtual copy to upload it to iNaturalist.', 'info'); return; }
+  submitToInat(state.photoId);
 }
 
-function buildPhotoEditorContextMenu() {
-  var unavailable = !editorState.photoId || editorState.loading;
+export function buildPhotoEditorContextMenu() {
+  var unavailable = !state.photoId || state.loading;
   var dirty = !unavailable && isEditorDirty();
   var savePending = !unavailable &&
-    !!editorState.savingPhotoIds[String(editorState.photoId)];
-  var recipe = unavailable ? {} : recipeForSave(editorState.recipe);
+    !!state.savingPhotoIds[String(state.photoId)];
+  var recipe = unavailable ? {} : recipeForSave(state.recipe);
   var hasEdits = Object.keys(recipe || {}).length > 0;
-  var beforeLabel = editorState.showBefore ? 'Show Current Edits' : 'Show Saved Version';
+  var beforeLabel = state.showBefore ? 'Show Current Edits' : 'Show Saved Version';
 
   return [
     {
@@ -89,13 +104,13 @@ function buildPhotoEditorContextMenu() {
     { separator: true },
     {
       label: beforeLabel,
-      disabled: !dirty && !editorState.showBefore,
+      disabled: !dirty && !state.showBefore,
       disabledHint: unavailable ? 'No photo is ready to edit' : 'Make an edit to compare it with the saved version',
       onClick: toggleBeforePreview,
     },
     {
       label: 'Fit to Window',
-      disabled: unavailable || editorState.zoomMode === 'fit',
+      disabled: unavailable || state.zoomMode === 'fit',
       disabledHint: unavailable ? 'No photo is ready to edit' : 'Already fit to the window',
       onClick: setEditorZoomToFit,
     },
@@ -132,12 +147,12 @@ function buildPhotoEditorContextMenu() {
     },
     {
       label: 'Edit Crop',
-      disabled: unavailable || savePending || editorState.cropEditing || editorState.showBefore,
+      disabled: unavailable || savePending || state.cropEditing || state.showBefore,
       disabledHint: unavailable
         ? 'No photo is ready to edit'
         : (savePending
           ? 'Saving changes'
-          : (editorState.showBefore ? 'Return to the current edit first' : 'Crop editing is already active')),
+          : (state.showBefore ? 'Return to the current edit first' : 'Crop editing is already active')),
       onClick: beginCropEdit,
     },
     {
@@ -206,19 +221,19 @@ function buildPhotoEditorContextMenu() {
     },
     {
       label: 'Send to iNaturalist',
-      disabled: unavailable || dirty || savePending || !!editorState.versionId,
+      disabled: unavailable || dirty || savePending || !!state.versionId,
       disabledHint: unavailable
         ? 'No photo is ready to send'
         : (savePending ? 'Saving changes' :
-          (dirty ? 'Save changes before sending to iNaturalist' : (editorState.versionId ? 'Export this virtual copy to upload it to iNaturalist' : undefined))),
+          (dirty ? 'Save changes before sending to iNaturalist' : (state.versionId ? 'Export this virtual copy to upload it to iNaturalist' : undefined))),
       onClick: sendCurrentEditedPhotoToInat,
     },
   ];
 }
 
-function initEditorContextMenu() {
+export function initEditorContextMenu() {
   var shell = document.querySelector(/** @type {'div'} */ ('.editor-shell'));
-  if (!shell || typeof window.openContextMenu !== 'function') return;
+  if (!shell || !hasContextMenu()) return;
   shell.addEventListener('contextmenu', function(e) {
     // Keep the browser's native spelling/copy/paste menu anywhere text can be
     // entered or selected. The Vireo menu owns the rest of the editor surface.

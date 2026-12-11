@@ -301,12 +301,14 @@ def test_waiting_transfer_names_the_jobs_it_waits_for():
     phrases = []
     waiting_seen = []
     admitted = threading.Event()
+    reported = threading.Event()
     scan = runner.start("scan", lambda job: scan_release.wait(synchronization_timeout(10)), workspace_id=1)
 
     def move(job):
         def report(phrase):
             phrases.append(phrase)
             waiting_seen.append(list(job["waiting_on"]))
+            reported.set()
 
         if runner.wait_for_workspace_transfer(job["id"], on_blocked=report):
             admitted.set()
@@ -315,6 +317,7 @@ def test_waiting_transfer_names_the_jobs_it_waits_for():
 
     move_id = runner.start("move-folder", move, workspace_id=1, workspace_transfer_batch="b")
     try:
+        assert reported.wait(synchronization_timeout(10))
         assert not admitted.wait(0.3)
         assert phrases == ["the scan job (running)"]
         assert waiting_seen == [[{"id": scan, "type": "scan", "status": "running"}]]

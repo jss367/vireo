@@ -4,6 +4,7 @@
 // leaves the expanded panel into the row above it, jumping backward past
 // unrelated compact controls. Moving the opened node to the end of
 // .review-tools keeps tab order aligned with what the user sees.
+// ES module.
 
 /** @param {Element} el */
 function reviewToolIsOpen(el) {
@@ -48,7 +49,7 @@ function reorderReviewTools() {
   }
 }
 
-function bindReviewToolReorder() {
+export function bindReviewToolReorder() {
   var container = /** @type {HTMLElement|null} */ (document.querySelector('.review-tools'));
   if (!container) return;
   reorderReviewTools();

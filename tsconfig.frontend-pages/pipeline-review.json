@@ -3,6 +3,7 @@
   "files": [
     "../types/pages/pipeline-review.d.ts",
     "../types/page-hooks.d.ts",
+    "../vireo/static/pipeline-review/action-markup.js",
     "../vireo/static/pipeline-review/analysis-retry.js",
     "../vireo/static/pipeline-review/boot.js",
     "../vireo/static/pipeline-review/context-menu.js",
@@ -20,8 +21,10 @@
     "../vireo/static/pipeline-review/metadata.js",
     "../vireo/static/pipeline-review/organization.js",
     "../vireo/static/pipeline-review/photo-actions.js",
+    "../vireo/static/pipeline-review/rendered-actions.js",
     "../vireo/static/pipeline-review/results.js",
     "../vireo/static/pipeline-review/scope.js",
+    "../vireo/static/pipeline-review/shared.js",
     "../vireo/static/pipeline-review/species-conflicts.js",
     "../vireo/static/pipeline-review/species-editor.js",
     "../vireo/static/pipeline-review/species-preview.js",

@@ -1,3 +1,13 @@
+// Per-scope load state, changed-field baselines, serialized writes, failure links, and retries.
+// ES module.
+
+import { cssEscape, rerenderSettingRow } from './all-settings.js';
+import { loadConfig, _readSecretFields, saveConfig } from './config.js';
+import { goToSettings, renderOverrideLinks, settingsLabel } from './page.js';
+import { formatTime } from './shared.js';
+import { state } from './state.js';
+import { loadWsOverrides, saveWsConfig } from './workspace.js';
+
 /* ---------- Initial load readiness ----------
  * The curated forms are populated asynchronously from /api/config and
  * /api/workspaces/active/config. Tests (and any code that interacts with
@@ -7,7 +17,7 @@
  * no-op. The body's data-settings-ready attribute flips to "true" after
  * both initial loads have settled (success OR handled failure). */
 var _settingsInitialLoads = { config: false, ws: false };
-/** @param {'config'|'ws'} kind */ function _markSettingsInitialLoad(kind) {
+/** @param {'config'|'ws'} kind */ export function _markSettingsInitialLoad(kind) {
   _settingsInitialLoads[kind] = true;
   renderSettingsIssues();
   if (_settingsInitialLoads.config && _settingsInitialLoads.ws) {
@@ -16,28 +26,12 @@ var _settingsInitialLoads = { config: false, ws: false };
 }
 
 // ---------- Autosave status ----------
-// The curated forms on this page (global config and workspace overrides)
-// autosave on every change. Each save path reports its lifecycle here so
-// the pill at the top-right answers "did my edit persist?" honestly:
-//   pending  — a debounced write is queued but not yet sent
-//   inflight — the POST is on the wire
-//   ok       — the server accepted it
-//   error    — the server rejected it or the network failed
-// Paths are tracked separately so a failed config save is not masked by a
-// later successful workspace-override save (they persist to different
-// places; only a retry of the SAME path clears its failure).
-//
-// Every save carries a monotonically increasing generation token so that
-// the completion of an OLDER request cannot clear pending/inflight state
-// belonging to a NEWER edit. Without this, editing a second field while a
-// POST for the first is in flight would show "Saved" as soon as the first
-// completes — during the second edit's debounce window or even while its
-// request was already running.
-/** @type {{pending:Record<string,number>;inflight:Record<string,Record<number,boolean>>;lastResult:Record<string,{gen:number;phase:string}>;lastSavedAt:Date|null}} */ var _saveStatus = { pending: {}, inflight: {}, lastResult: {}, lastSavedAt: null };
+// Each save path reports its lifecycle to state.saveStatus (state.js), which
+// the pill at the top-right renders.
 /** @type {ReturnType<typeof setTimeout>|null} */ var _saveStatusFlashTimer = null;
 var _saveGenCounter = 0;
 
-function _nextSaveGen() { return ++_saveGenCounter; }
+export function _nextSaveGen() { return ++_saveGenCounter; }
 
 // Saves for the same path are serialized: the next POST starts only after
 // the previous one has settled. Generation tokens order the UI
@@ -50,9 +44,7 @@ function _nextSaveGen() { return ++_saveGenCounter; }
 // latest values.
 /** @type {Record<string,Promise<unknown>>} */ var _saveChains = {};
 /** @type {Record<string,number>} */ var _saveChainEpochs = {};
-var _autosaveSuspended = false;
-var _editedWhileSuspended = false;
-/** @template T @param {string} path @param {()=>Promise<T>} doSave */ function _serializedSave(path, doSave) {
+/** @template T @param {string} path @param {()=>Promise<T>} doSave */ export function _serializedSave(path, doSave) {
   var epoch = _saveChainEpochs[path] || 0;
   var prev = _saveChains[path] || Promise.resolve();
   var run = prev.catch(function() {}).then(function() {
@@ -70,49 +62,49 @@ var _editedWhileSuspended = false;
 // Drop every save queued for a path that has not started yet, and wait
 // for the one in flight (if any) to settle. Used before replacing the
 // whole config so no pre-import snapshot can land after the import.
-/** @param {string} path */ function _cancelQueuedSaves(path) {
+/** @param {string} path */ export function _cancelQueuedSaves(path) {
   _saveChainEpochs[path] = (_saveChainEpochs[path] || 0) + 1;
   var chain = _saveChains[path] || Promise.resolve();
   _saveStatusMark(path, 'cancel', 0);
   return chain.catch(function() {});
 }
 
-/** @param {string} path @param {'pending'|'inflight'|'ok'|'error'|'cancel'} phase @param {number} gen */ function _saveStatusMark(path, phase, gen) {
+/** @param {string} path @param {'pending'|'inflight'|'ok'|'error'|'cancel'} phase @param {number} gen */ export function _saveStatusMark(path, phase, gen) {
   if (phase === 'pending') {
     // Debounced writes are singleton per path (clearTimeout drops any
     // older timer), so overwrite rather than accumulate — otherwise a
     // superseded pending gen would linger forever.
-    _saveStatus.pending[path] = gen;
+    state.saveStatus.pending[path] = gen;
   } else if (phase === 'inflight') {
     // A request reads all pending edits when its turn starts. This
     // matters for direct _saveConfigNow() callers (the NAS wizard clears
     // the debounce timer and flushes with a freshly minted gen): without
     // the <= the superseded pending gen would never clear and the pill
     // would read "Saving…" forever.
-    if (_saveStatus.pending[path] !== undefined && _saveStatus.pending[path] <= gen) {
-      delete _saveStatus.pending[path];
+    if (state.saveStatus.pending[path] !== undefined && state.saveStatus.pending[path] <= gen) {
+      delete state.saveStatus.pending[path];
     }
-    if (!_saveStatus.inflight[path]) _saveStatus.inflight[path] = {};
-    _saveStatus.inflight[path][gen] = true;
+    if (!state.saveStatus.inflight[path]) state.saveStatus.inflight[path] = {};
+    state.saveStatus.inflight[path][gen] = true;
   } else if (phase === 'ok' || phase === 'error') {
-    if (_saveStatus.inflight[path]) {
-      delete _saveStatus.inflight[path][gen];
-      if (Object.keys(_saveStatus.inflight[path]).length === 0) {
-        delete _saveStatus.inflight[path];
+    if (state.saveStatus.inflight[path]) {
+      delete state.saveStatus.inflight[path][gen];
+      if (Object.keys(state.saveStatus.inflight[path]).length === 0) {
+        delete state.saveStatus.inflight[path];
       }
     }
     // Only let the LATEST completion define the visible outcome. An older
     // 'ok' arriving after a newer 'error' must not overwrite the failure,
     // and vice versa. Ties (same gen) update in call order.
-    var prev = _saveStatus.lastResult[path];
+    var prev = state.saveStatus.lastResult[path];
     if (!prev || gen >= prev.gen) {
-      _saveStatus.lastResult[path] = { gen: gen, phase: phase };
+      state.saveStatus.lastResult[path] = { gen: gen, phase: phase };
     }
-    if (phase === 'ok') _saveStatus.lastSavedAt = new Date();
+    if (phase === 'ok') state.saveStatus.lastSavedAt = new Date();
   } else if (phase === 'cancel') {
     // A queued write was dropped on purpose (settings import replaces the
     // whole config). Nothing was persisted, so don't claim a save happened.
-    delete _saveStatus.pending[path];
+    delete state.saveStatus.pending[path];
   }
   _renderSaveStatus();
 }
@@ -120,10 +112,10 @@ var _editedWhileSuspended = false;
 function _renderSaveStatus() {
   var el = /** @type {HTMLElement} */ (document.getElementById('settingsSaveStatus'));
   if (!el) return;
-  var busy = Object.keys(_saveStatus.pending).length > 0 ||
-             Object.keys(_saveStatus.inflight).length > 0;
-  var failed = Object.keys(_saveStatus.lastResult).some(function(p) {
-    return _saveStatus.lastResult[p]?.phase === 'error';
+  var busy = Object.keys(state.saveStatus.pending).length > 0 ||
+             Object.keys(state.saveStatus.inflight).length > 0;
+  var failed = Object.keys(state.saveStatus.lastResult).some(function(p) {
+    return state.saveStatus.lastResult[p]?.phase === 'error';
   });
   clearTimeout(_saveStatusFlashTimer ?? undefined);
   el.classList.remove('flash');
@@ -135,8 +127,8 @@ function _renderSaveStatus() {
     el.setAttribute('data-state', 'error');
     el.textContent = String('Save failed \u2014 changes not saved');
     el.title = 'Use Retry for the affected settings.';
-  } else if (_saveStatus.lastSavedAt) {
-    var t = window.VireoTime.time(_saveStatus.lastSavedAt, {
+  } else if (state.saveStatus.lastSavedAt) {
+    var t = formatTime(state.saveStatus.lastSavedAt, {
       hour: '2-digit', minute: '2-digit', second: '2-digit'
     });
     el.setAttribute('data-state', 'saved');
@@ -151,26 +143,20 @@ function _renderSaveStatus() {
   }
 }
 
-/** @type {ReturnType<typeof setTimeout>|null} */ var _saveTimer = null;
-
-/** @typedef {Record<string,unknown>} SettingsSnapshot */
-/** @type {Record<string,SettingsSnapshot|null>} */
-var settingsBaseline = {config:null, workspace:null};
-var settingsWorkspaceName = 'Workspace';
-/** @type {Record<string,string[]>} */
-var settingsFailures = {};
+// The keys of failed changes that a reload replaced with stored values, per
+// scope.
 /** @type {Record<string,string[]>} */
 var settingsDiscarded = {};
 
 /** @param {SettingsSnapshot} values */
-function flattenSettings(values) {
+export function flattenSettings(values) {
   const {pipeline,...flat} = values;
   for (const [key,value] of Object.entries(pipeline || {})) flat['pipeline.'+key] = value;
   return flat;
 }
 
 /** @param {SettingsSnapshot} flat */
-function settingsPayload(flat) {
+export function settingsPayload(flat) {
   /** @type {SettingsSnapshot} */ const payload = {};
   /** @type {SettingsSnapshot} */ const pipeline = {};
   for (const [key,value] of Object.entries(flat)) {
@@ -182,35 +168,35 @@ function settingsPayload(flat) {
 }
 
 /** @param {string} scope @param {SettingsSnapshot} values */
-function settingsChanges(scope,values) {
-  const baseline = settingsBaseline[scope];
+export function settingsChanges(scope,values) {
+  const baseline = state.baseline[scope];
   if (!baseline) throw new Error('Settings have not loaded.');
   return Object.fromEntries(Object.entries(values).filter(([key,value]) =>
-    settingsFailures[scope]?.includes(key) || JSON.stringify(value) !== JSON.stringify(baseline[key])));
+    state.failures[scope]?.includes(key) || JSON.stringify(value) !== JSON.stringify(baseline[key])));
 }
 
 /** @param {string} scope @param {SettingsSnapshot} values */
-function recordSettingsFailure(scope,values) {
+export function recordSettingsFailure(scope,values) {
   // A lost POST response can hide a committed change from an in-flight Advanced read.
-  if (Object.keys(values).length) ALL_SETTINGS_CACHE.curatedRevision++;
-  settingsFailures[scope] = Array.from(new Set([...(settingsFailures[scope] || []), ...Object.keys(values)]));
+  if (Object.keys(values).length) state.allSettings.curatedRevision++;
+  state.failures[scope] = Array.from(new Set([...(state.failures[scope] || []), ...Object.keys(values)]));
   delete settingsDiscarded[scope];
   renderSettingsIssues();
 }
 
 /** @param {string} scope @param {SettingsSnapshot} values @param {SettingsSnapshot} [formValues] */
-function commitSettingsChanges(scope,values,formValues = values) {
-  Object.assign(settingsBaseline[scope] || {},formValues);
-  const remaining = settingsFailures[scope]?.filter(key => !Object.hasOwn(values,key));
-  if (remaining?.length) settingsFailures[scope] = remaining;
-  else delete settingsFailures[scope];
+export function commitSettingsChanges(scope,values,formValues = values) {
+  Object.assign(state.baseline[scope] || {},formValues);
+  const remaining = state.failures[scope]?.filter(key => !Object.hasOwn(values,key));
+  if (remaining?.length) state.failures[scope] = remaining;
+  else delete state.failures[scope];
   delete settingsDiscarded[scope];
-  if (Object.keys(values).length) ALL_SETTINGS_CACHE.curatedRevision++;
-  const layers = ALL_SETTINGS_CACHE.values;
+  if (Object.keys(values).length) state.allSettings.curatedRevision++;
+  const layers = state.allSettings.values;
   if (layers) {
     const layer = scope === 'workspace' ? layers.workspace : layers.global;
     for (const [key,value] of Object.entries(values)) {
-      if (!ALL_SETTINGS_CACHE.schema?.[key]) continue;
+      if (!state.allSettings.schema?.[key]) continue;
       const inherits = scope === 'workspace' ? value === null :
         JSON.stringify(value) === JSON.stringify(layers.default[key]);
       if (inherits) delete layer[key];
@@ -223,19 +209,19 @@ function commitSettingsChanges(scope,values,formValues = values) {
 }
 
 /** @param {string} scope @param {SettingsSnapshot|null} baseline @param {SettingsSnapshot} prior */
-function setSettingsBaseline(scope,baseline,prior = {}) {
-  settingsBaseline[scope] = baseline;
+export function setSettingsBaseline(scope,baseline,prior = {}) {
+  state.baseline[scope] = baseline;
   if (scope === 'config') {
     document.getElementById('resetPipeline')?.toggleAttribute('disabled', !baseline);
   }
-  if (baseline && settingsFailures[scope]?.length) {
+  if (baseline && state.failures[scope]?.length) {
     const loaded = scope === 'config' ? {...baseline,..._readSecretFields()} : baseline;
-    const replaced = (settingsFailures[scope] || []).filter(key =>
+    const replaced = (state.failures[scope] || []).filter(key =>
       JSON.stringify(prior[key]) !== JSON.stringify(loaded[key]));
     if (replaced.length) settingsDiscarded[scope] = replaced;
     else delete settingsDiscarded[scope];
-    delete settingsFailures[scope];
-    delete _saveStatus.lastResult[scope];
+    delete state.failures[scope];
+    delete state.saveStatus.lastResult[scope];
     _renderSaveStatus();
   }
   const selector = scope === 'workspace' ? '[id^=wsOverride_],[id^=wsVal_]' : '[data-setting-keys]';
@@ -249,14 +235,14 @@ function setSettingsBaseline(scope,baseline,prior = {}) {
 const reloadingSettingsScopes = new Set();
 
 /** @param {string} scope */
-function settingsReloadButton(scope) {
+export function settingsReloadButton(scope) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn-sm';
   button.textContent = scope === 'config' ? 'Reload global settings' : 'Reload workspace settings';
   button.dataset.reloadScope = scope;
   button.disabled = reloadingSettingsScopes.has(scope);
-  button.onclick = async () => {
+  button.addEventListener('click', async () => {
     if (reloadingSettingsScopes.has(scope)) return;
     reloadingSettingsScopes.add(scope);
     const buttons = () => document.querySelectorAll(/** @type {'button'} */ ('button[data-reload-scope="'+scope+'"]'));
@@ -269,24 +255,24 @@ function settingsReloadButton(scope) {
       reloadingSettingsScopes.delete(scope);
       buttons().forEach(item => { item.disabled = false; });
     }
-  };
+  });
   return button;
 }
 
-function renderSettingsIssues() {
+export function renderSettingsIssues() {
   const container = document.getElementById('settingsSaveIssues');
   if (!container) return;
   container.replaceChildren();
   for (const scope of ['config','workspace']) {
-    const name = scope === 'config' ? 'Global' : settingsWorkspaceName;
+    const name = scope === 'config' ? 'Global' : state.workspaceName;
     const group = document.createElement('div');
-    if (!settingsBaseline[scope]) {
+    if (!state.baseline[scope]) {
       if (!_settingsInitialLoads[scope === 'config' ? 'config' : 'ws']) continue;
       group.append(name+' settings could not be loaded. ',settingsReloadButton(scope));
     } else {
-      const keys = settingsFailures[scope] || settingsDiscarded[scope];
+      const keys = state.failures[scope] || settingsDiscarded[scope];
       if (!keys) continue;
-      group.append(name + (settingsFailures[scope] ? ' changes could not be saved.' : ' unsaved changes were replaced by stored values.'));
+      group.append(name + (state.failures[scope] ? ' changes could not be saved.' : ' unsaved changes were replaced by stored values.'));
       for (const key of keys) {
         const el = document.querySelector(/** @type {'div'} */ ('[data-setting-keys~="'+cssEscape(key)+'"]'));
         const panel = el?.closest('section');
@@ -294,15 +280,15 @@ function renderSettingsIssues() {
         const link = document.createElement('a');
         link.href = '?category='+panel.dataset.settingsCategory+'#'+(scope === 'workspace' ? 'wsOverride_'+key : el.id);
         link.textContent = settingsLabel(el);
-        link.onclick = event => {event.preventDefault(); goToSettings(panel.dataset.settingsCategory || '',link.hash.slice(1));};
+        link.addEventListener('click', event => {event.preventDefault(); goToSettings(panel.dataset.settingsCategory || '',link.hash.slice(1));});
         group.append(link);
       }
-      if (settingsFailures[scope]) {
+      if (state.failures[scope]) {
         const retry = document.createElement('button');
         retry.className = 'btn-sm';
         retry.textContent = 'Retry';
         retry.setAttribute('aria-label','Retry '+name+' changes');
-        retry.onclick = () => scope === 'config' ? saveConfig() : saveWsConfig();
+        retry.addEventListener('click', () => { if (scope === 'config') saveConfig(); else saveWsConfig(); });
         group.append(retry);
       }
     }

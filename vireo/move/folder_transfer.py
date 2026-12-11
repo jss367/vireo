@@ -5,6 +5,7 @@ import logging
 import os
 import posixpath
 import sys
+import time
 
 from job_runner.work_control import JobCancelled
 
@@ -82,6 +83,72 @@ def _folder_move_rsync_args(remote, dest_exists):
     else:
         rsync_flags = ["--ignore-existing"] if dest_exists else ["--checksum"]
     return rsync_bin, extra_args, rsync_flags, None
+
+
+# rsync exit codes for a lost connection (rsync(1) "EXIT VALUES": 10 socket
+# I/O, 12 protocol data stream, 30 send/receive timeout, 35 daemon timeout)
+# and 255, ssh's own exit status when the connection drops.
+_CONNECTION_LOST_EXIT_CODES = frozenset({10, 12, 30, 35, 255})
+# ssh refusals that exit 255 but that no retry fixes.
+_PERMANENT_SSH_ERRORS = ("Permission denied", "Host key verification failed",
+                         "Could not resolve hostname")
+# Seconds to wait before each retry of a remote copy whose connection
+# dropped. Each retry resumes: complete files are skipped and partial files
+# continue from ``.rsync-partial``.
+REMOTE_COPY_RETRY_DELAYS = (15, 60, 180)
+
+
+def _connection_lost(returncode, stderr, timed_out):
+    """Whether a remote rsync ended because the connection dropped.
+
+    A stall stopped by the watchdog is not retried: it can be a wedged
+    source file that a retry would only wait on again for the full timeout.
+    """
+    if timed_out or returncode not in _CONNECTION_LOST_EXIT_CODES:
+        return False
+    return not any(text in stderr for text in _PERMANENT_SSH_ERRORS)
+
+
+def _resume_flags(flags):
+    """``flags`` for a copy that continues into files already transferred.
+
+    Complete destination files stay as they are (``--ignore-existing``), and
+    ``--checksum`` is dropped because it would rewrite none of them anyway;
+    the post-copy verification still compares every file.
+    """
+    flags = [flag for flag in flags if flag != "--checksum"]
+    if "--ignore-existing" not in flags:
+        flags.append("--ignore-existing")
+    return flags
+
+
+class _CumulativeCopyProgress:
+    """Count copied files across every rsync run of one copy.
+
+    A Pause or a dropped connection ends rsync, and the next run skips the
+    files already at the destination (``--ignore-existing``), so its own
+    count starts again at 1. Each run counts up by one per file, so a count
+    that does not grow marks a new run, and the files the earlier runs
+    copied are added to it. The total is capped at ``total`` because a run
+    may name a file it did not finish before it was stopped.
+    """
+
+    def __init__(self, progress_cb, total):
+        self._progress_cb = progress_cb
+        self._total = total
+        self._earlier_runs = 0
+        self._last = 0
+
+    @property
+    def copied(self):
+        """Files copied so far by every run."""
+        return min(self._total, self._earlier_runs + self._last)
+
+    def __call__(self, current, total, filename, phase):
+        if current <= self._last:
+            self._earlier_runs += self._last
+        self._last = current
+        self._progress_cb(self.copied, total, filename, phase)
 
 
 def _rsync_copy_error(returncode, stderr, timed_out):
@@ -263,6 +330,42 @@ class _FolderTransfer:
         self.progress(current, total, filename, phase)
 
     def _copy_rsync(self, flags, total, progress_cb, rsync_bin, extra_args):
+        """Copy with rsync, resuming a remote copy whose connection dropped.
+
+        A remote move retries up to ``len(REMOTE_COPY_RETRY_DELAYS)`` times
+        after a lost connection, each time keeping the files already copied.
+        The job's progress line says when it is waiting to reconnect.
+        """
+        retries = REMOTE_COPY_RETRY_DELAYS if self.remote else ()
+        counter = _CumulativeCopyProgress(progress_cb, total) if progress_cb else None
+        progress_cb = counter
+        for attempt, delay in enumerate(retries, start=1):
+            result = self._copy_rsync_attempt(
+                flags, total, progress_cb, rsync_bin, extra_args)
+            if not _connection_lost(*result):
+                return result
+            log.warning(
+                "Connection to %s dropped during the copy (rsync exit %s); "
+                "retrying in %ss (%s of %s): %s", self.remote.get("host"),
+                result[0], delay, attempt, len(retries), result[1].strip())
+            self.progress(counter.copied if counter else 0, total, "", (
+                f"Connection to the NAS dropped; reconnecting in {delay}s "
+                f"(retry {attempt} of {len(retries)})"))
+            self._wait_before_retry(delay)
+            flags = _resume_flags(flags)
+        return self._copy_rsync_attempt(
+            flags, total, progress_cb, rsync_bin, extra_args)
+
+    def _wait_before_retry(self, delay):
+        """Sleep ``delay`` seconds, honoring Pause and Cancel each second."""
+        deadline = time.monotonic() + delay
+        while (remaining := deadline - time.monotonic()) > 0:
+            if self.control is not None:
+                self.control.checkpoint()
+            time.sleep(min(1.0, remaining))
+
+    def _copy_rsync_attempt(self, flags, total, progress_cb, rsync_bin,
+                            extra_args):
         """Reap rsync on Pause; keep completed files and resume partials."""
         if self.control is None:
             return _run_rsync_streamed(
@@ -276,9 +379,7 @@ class _FolderTransfer:
             if self.control.generation:
                 # Files may have arrived while the transfer slot was released.
                 # Resume must preserve them, even if this began as a fresh copy.
-                flags = [flag for flag in flags if flag != "--checksum"]
-                if "--ignore-existing" not in flags:
-                    flags.append("--ignore-existing")
+                flags = _resume_flags(flags)
             stopped = False
 
             def stop_requested():

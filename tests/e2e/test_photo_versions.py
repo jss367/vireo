@@ -1,9 +1,20 @@
 from pathlib import Path
 
+import pytest
 from PIL import Image, ImageDraw
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import answer_dialogs
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
 
 
 def open_editor(live_server, page):
@@ -42,17 +53,17 @@ def create_copy(page, name):
 
 def test_copy_save_switch_reload_and_export_identity(live_server, page):
     pid = open_editor(live_server, page)
-    page.evaluate("() => rotateRecipe(90)")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     page.locator("#saveBtn").click()
-    page.wait_for_function("() => !isEditorDirty() && !Object.keys(editorState.savingPhotoIds).length")
+    page.wait_for_function("() => !pageModules.state.isEditorDirty() && !Object.keys(editorState.savingPhotoIds).length")
     create_copy(page, "Portrait crop")
     version_id = page.evaluate("() => editorState.versionId")
     assert "version=" + version_id in page.url
     assert live_server["db"].get_photo_edit_recipe(pid)["rotation"] == 90
     assert page.evaluate("() => editorState.recipe.rotation") == 90
-    page.evaluate("() => rotateRecipe(90)")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     page.locator("#saveBtn").click()
-    page.wait_for_function("() => !isEditorDirty() && !Object.keys(editorState.savingPhotoIds).length")
+    page.wait_for_function("() => !pageModules.state.isEditorDirty() && !Object.keys(editorState.savingPhotoIds).length")
     page.get_by_label("Editing", exact=True).select_option("")
     page.wait_for_function("() => !editorState.loading && editorState.versionId === null")
     assert page.evaluate("() => editorState.recipe.rotation") == 90
@@ -63,10 +74,10 @@ def test_copy_save_switch_reload_and_export_identity(live_server, page):
     page.wait_for_function("() => !editorState.loading && !!editorState.versionId")
     assert page.evaluate("() => editorState.recipe.rotation") == 180
     page.locator("#exportBtn").click()
-    request = page.evaluate("() => buildExportPreflightRequest()")
+    request = page.evaluate("() => pageModules.export.buildExportPreflightRequest()")
     assert request["version_id"] == version_id
     assert request["version_revision"]
-    page.evaluate("closeExportModal()")
+    page.evaluate("pageModules.export.closeExportModal()")
     page.locator("#editorVersions").scroll_into_view_if_needed()
     page.screenshot(path=str(Path(__file__).resolve().parents[2] / ".context" / "photo-versions.png"))
 
@@ -74,16 +85,16 @@ def test_copy_save_switch_reload_and_export_identity(live_server, page):
 def test_snapshot_restore_does_not_change_original(live_server, page):
     pid = open_editor(live_server, page)
     create_copy(page, "Warm")
-    page.evaluate("() => rotateRecipe(90)")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     answer_dialogs(page, text="Quarter turn", times=1)
     page.get_by_role("button", name="Save Snapshot", exact=True).click()
     expect(page.get_by_label("Snapshots", exact=True).locator("option")).to_have_count(2)
     page.wait_for_function("() => !editorState.loading")
-    page.evaluate("() => resetAllEdits()")
+    page.evaluate("() => pageModules.save.resetAllEdits()")
     answer_dialogs(page, times=1)
     page.get_by_label("Snapshots", exact=True).select_option(label="Quarter turn")
     page.get_by_role("button", name="Restore", exact=True).click()
-    page.wait_for_function("() => !isEditorDirty() && editorState.recipe.rotation === 90")
+    page.wait_for_function("() => !pageModules.state.isEditorDirty() && editorState.recipe.rotation === 90")
     assert live_server["db"].get_photo_edit_recipe(pid) is None
 
 
@@ -94,10 +105,10 @@ def test_stale_tab_cannot_overwrite_a_copy(live_server, page):
     response = page.request.put(f"{live_server['url']}/api/photos/{pid}/versions/{version['id']}",
                                 data={"revision": version["revision"], "recipe": {"rotation": 180}})
     assert response.ok
-    page.evaluate("() => rotateRecipe(90)")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     page.locator("#saveBtn").click()
     expect(page.locator("#editorStatus")).to_contain_text("changed in another editor")
-    assert page.evaluate("isEditorDirty()")
+    assert page.evaluate("pageModules.state.isEditorDirty()")
     assert live_server["db"].photo_versions.get(pid, version["id"])["recipe"]["rotation"] == 180
 
 
@@ -146,30 +157,30 @@ def test_copy_selector_keeps_current_version_when_discard_is_canceled(live_serve
     expect(page.get_by_label("Snapshots", exact=True)).to_have_count(0)
     create_copy(page, "Color")
     version_id = page.evaluate("() => editorState.versionId")
-    page.evaluate("() => rotateRecipe(90)")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     answer_dialogs(page, accept=False, times=1)
     page.get_by_label("Editing", exact=True).select_option("")
     expect(page.get_by_label("Editing", exact=True)).to_have_value(version_id)
     assert page.evaluate("() => editorState.versionId") == version_id
-    assert page.evaluate("isEditorDirty()")
+    assert page.evaluate("pageModules.state.isEditorDirty()")
     answer_dialogs(page, times=1)
     page.get_by_label("Editing", exact=True).select_option("")
     page.wait_for_function("() => !editorState.loading && editorState.versionId === null")
     expect(page.get_by_label("Editing", exact=True)).to_have_value("")
-    assert not page.evaluate("isEditorDirty()")
+    assert not page.evaluate("pageModules.state.isEditorDirty()")
 
 
 def test_snapshot_picker_supports_restore_rename_and_delete(live_server, page):
     pid = open_editor(live_server, page)
-    page.evaluate("() => rotateRecipe(90)")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     answer_dialogs(page, text="Quarter turn", times=1)
     page.get_by_role("button", name="Save Snapshot", exact=True).click()
     snapshots = page.get_by_label("Snapshots", exact=True)
     expect(snapshots.locator("option")).to_have_count(2)
     page.wait_for_function("() => !editorState.loading")
-    assert page.evaluate("isEditorDirty()")
+    assert page.evaluate("pageModules.state.isEditorDirty()")
     assert live_server["db"].get_photo_edit_recipe(pid) is None
-    page.evaluate("() => rotateRecipe(90)")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     snapshots.select_option(label="Quarter turn")
     picker = snapshots.locator("..")
     answer_dialogs(page, accept=False, times=1)
@@ -177,7 +188,7 @@ def test_snapshot_picker_supports_restore_rename_and_delete(live_server, page):
     assert page.evaluate("() => editorState.recipe.rotation") == 180
     answer_dialogs(page, times=1)
     picker.get_by_role("button", name="Restore", exact=True).click()
-    page.wait_for_function("() => !isEditorDirty() && !Object.keys(editorState.savingPhotoIds).length")
+    page.wait_for_function("() => !pageModules.state.isEditorDirty() && !Object.keys(editorState.savingPhotoIds).length")
     assert live_server["db"].get_photo_edit_recipe(pid)["rotation"] == 90
     assert page.evaluate("() => editorState.versionId") is None
     snapshots.select_option(label="Quarter turn")

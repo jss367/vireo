@@ -657,13 +657,13 @@ body {
 <main class="editor-shell">
   <section class="editor-stage">
     <div class="editor-topbar">
-      <button class="editor-btn" type="button" onclick="goBackToBrowse()">Back</button>
-      <button class="editor-btn" id="prevBtn" type="button" onclick="editorNav(-1)" title="Previous photo (←)" hidden>‹ Prev</button>
-      <button class="editor-btn" id="nextBtn" type="button" onclick="editorNav(1)" title="Next photo (→)" hidden>Next ›</button>
+      <button class="editor-btn" type="button" data-editor-on="click:goBackToBrowse">Back</button>
+      <button class="editor-btn" id="prevBtn" type="button" data-editor-on="click:editorNav" data-editor-arg="-1" title="Previous photo (←)" hidden>‹ Prev</button>
+      <button class="editor-btn" id="nextBtn" type="button" data-editor-on="click:editorNav" data-editor-arg="1" title="Next photo (→)" hidden>Next ›</button>
       <span class="editor-navpos" id="editorNavPos"></span>
       <div class="editor-search" role="search">
-        <input id="editorSearchInput" type="search" placeholder="Find bird or filename..." autocomplete="off" aria-label="Find bird or filename" oninput="scheduleEditorSearch()" onkeydown="if(event.key==='Enter'){event.preventDefault(); runEditorSearch({immediate:true});}">
-        <button class="editor-btn" type="button" onclick="runEditorSearch({immediate:true})">Search</button>
+        <input id="editorSearchInput" type="search" placeholder="Find bird or filename..." autocomplete="off" aria-label="Find bird or filename" data-editor-on="input:scheduleEditorSearch keydown:searchOnEnter">
+        <button class="editor-btn" type="button" data-editor-on="click:runEditorSearch">Search</button>
         <span class="editor-search-status" id="editorSearchStatus" role="status" aria-live="polite"></span>
       </div>
       <div class="editor-title">
@@ -671,22 +671,22 @@ body {
         <span id="editorSubhead">Non-destructive editor</span>
       </div>
       <div class="editor-status" id="editorStatus"></div>
-      <button class="editor-btn" id="beforeBtn" type="button" onclick="toggleBeforePreview()">Before</button>
+      <button class="editor-btn" id="beforeBtn" type="button" data-editor-on="click:toggleBeforePreview">Before</button>
       <div class="editor-zoom-control" role="group" aria-label="Zoom controls">
-        <button class="editor-zoom-step" id="editorZoomOut" type="button" onclick="stepEditorZoom(-1)" aria-label="Zoom out" title="Zoom out">&minus;</button>
+        <button class="editor-zoom-step" id="editorZoomOut" type="button" data-editor-on="click:stepEditorZoom" data-editor-arg="-1" aria-label="Zoom out" title="Zoom out">&minus;</button>
         <div class="editor-zoom-track">
-          <input class="editor-zoom-slider" id="editorZoomSlider" type="range" min="0" max="1000" step="1" value="0" aria-label="Zoom level" aria-valuetext="Fit" oninput="setEditorZoomFromSlider(this.value)">
-          <button class="editor-zoom-stop editor-zoom-stop-fit" id="fitBtn" type="button" onclick="setEditorZoomToFit()">Fit</button>
-          <button class="editor-zoom-stop editor-zoom-stop-actual" id="actualBtn" type="button" onclick="setEditorZoomToActual()">100%</button>
+          <input class="editor-zoom-slider" id="editorZoomSlider" type="range" min="0" max="1000" step="1" value="0" aria-label="Zoom level" aria-valuetext="Fit" data-editor-on="input:setEditorZoomFromSlider">
+          <button class="editor-zoom-stop editor-zoom-stop-fit" id="fitBtn" type="button" data-editor-on="click:setEditorZoomToFit">Fit</button>
+          <button class="editor-zoom-stop editor-zoom-stop-actual" id="actualBtn" type="button" data-editor-on="click:setEditorZoomToActual">100%</button>
           <span class="editor-zoom-max">400%</span>
         </div>
-        <button class="editor-zoom-step" id="editorZoomIn" type="button" onclick="stepEditorZoom(1)" aria-label="Zoom in" title="Zoom in">+</button>
+        <button class="editor-zoom-step" id="editorZoomIn" type="button" data-editor-on="click:stepEditorZoom" data-editor-arg="1" aria-label="Zoom in" title="Zoom in">+</button>
         <output class="editor-zoom-value" id="editorZoomValue">Fit</output>
       </div>
-      <button class="editor-btn" id="copySettingsBtn" type="button" onclick="copyEditSettings()" title="Copy these edit settings to paste onto other photos">Copy Settings</button>
-      <button class="editor-btn" id="resetAllBtn" type="button" onclick="resetAllEdits()">Reset All</button>
-      <button class="editor-btn primary" id="saveBtn" type="button" onclick="saveRecipe()" disabled>Save Changes</button>
-      <button class="editor-btn" id="exportBtn" type="button" onclick="openExportModal()" disabled>Export&hellip;</button>
+      <button class="editor-btn" id="copySettingsBtn" type="button" data-editor-on="click:copyEditSettings" title="Copy these edit settings to paste onto other photos">Copy Settings</button>
+      <button class="editor-btn" id="resetAllBtn" type="button" data-editor-on="click:resetAllEdits">Reset All</button>
+      <button class="editor-btn primary" id="saveBtn" type="button" data-editor-on="click:saveRecipe" disabled>Save Changes</button>
+      <button class="editor-btn" id="exportBtn" type="button" data-editor-on="click:openExportModal" disabled>Export&hellip;</button>
     </div>
 
     <div class="editor-canvas-wrap" id="editorCanvasWrap">
@@ -708,7 +708,7 @@ body {
       <span id="recipeSummary">No edits</span>
       <span id="previewSource" aria-live="polite"></span>
       <span id="previewStatus">Preview uses the current unsaved recipe</span>
-      <button id="previewRetryBtn" class="editor-btn" type="button" onclick="retryEditorPreview()" hidden>Retry preview</button>
+      <button id="previewRetryBtn" class="editor-btn" type="button" data-editor-on="click:retryEditorPreview" hidden>Retry preview</button>
     </div>
   </section>
 
@@ -716,91 +716,91 @@ body {
     <div class="panel-band">
       <div class="panel-title">Adjustments</div>
       <div class="button-row">
-        <button class="editor-btn" type="button" id="autoToneBtn" onclick="autoTone('balanced')" title="Balance the whole photo, weighting the subject">Auto Tone</button>
-        <button class="editor-btn" type="button" id="autoToneSubjectBtn" onclick="autoTone('subject')" title="Expose for the subject; the background may go bright or white">Auto: Subject</button>
-        <button class="editor-btn" type="button" id="autoToneGentleBtn" onclick="autoTone('gentle')" title="Auto Tone at half strength, keeping the photo's mood">Auto: Gentle</button>
+        <button class="editor-btn" type="button" id="autoToneBtn" data-editor-on="click:autoTone" data-editor-arg="balanced" title="Balance the whole photo, weighting the subject">Auto Tone</button>
+        <button class="editor-btn" type="button" id="autoToneSubjectBtn" data-editor-on="click:autoTone" data-editor-arg="subject" title="Expose for the subject; the background may go bright or white">Auto: Subject</button>
+        <button class="editor-btn" type="button" id="autoToneGentleBtn" data-editor-on="click:autoTone" data-editor-arg="gentle" title="Auto Tone at half strength, keeping the photo's mood">Auto: Gentle</button>
       </div>
       <div class="control-row">
         <label for="exposureRange">Exposure</label>
-        <input id="exposureRange" data-adjustment="exposure" type="range" min="-5" max="5" step="0.1" value="0" oninput="setAdjustment('exposure', this.value)">
+        <input id="exposureRange" data-adjustment="exposure" type="range" min="-5" max="5" step="0.1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="exposureValue">0.0</span>
       </div>
       <div class="control-row">
         <label for="highlightsRange">Highlights</label>
-        <input id="highlightsRange" data-adjustment="highlights" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('highlights', this.value)">
+        <input id="highlightsRange" data-adjustment="highlights" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="highlightsValue">0</span>
       </div>
       <div class="control-row">
         <label for="shadowsRange">Shadows</label>
-        <input id="shadowsRange" data-adjustment="shadows" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('shadows', this.value)">
+        <input id="shadowsRange" data-adjustment="shadows" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="shadowsValue">0</span>
       </div>
       <div class="control-row">
         <label for="whitesRange">Whites</label>
-        <input id="whitesRange" data-adjustment="whites" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('whites', this.value)">
+        <input id="whitesRange" data-adjustment="whites" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="whitesValue">0</span>
       </div>
       <div class="control-row">
         <label for="blacksRange">Blacks</label>
-        <input id="blacksRange" data-adjustment="blacks" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('blacks', this.value)">
+        <input id="blacksRange" data-adjustment="blacks" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="blacksValue">0</span>
       </div>
       <div class="control-row">
         <label for="contrastRange">Contrast</label>
-        <input id="contrastRange" data-adjustment="contrast" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('contrast', this.value)">
+        <input id="contrastRange" data-adjustment="contrast" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="contrastValue">0</span>
       </div>
       <div class="control-row">
         <label for="textureRange" title="Enhance or soften fine detail">Texture</label>
-        <input id="textureRange" data-adjustment="texture" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('texture', this.value)">
+        <input id="textureRange" data-adjustment="texture" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="textureValue">0</span>
       </div>
       <div class="control-row">
         <label for="clarityRange" title="Increase or soften local contrast">Clarity</label>
-        <input id="clarityRange" data-adjustment="clarity" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('clarity', this.value)">
+        <input id="clarityRange" data-adjustment="clarity" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="clarityValue">0</span>
       </div>
       <div class="control-row">
         <label for="dehazeRange" title="Reduce haze or add a misty effect">Dehaze</label>
-        <input id="dehazeRange" data-adjustment="dehaze" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('dehaze', this.value)">
+        <input id="dehazeRange" data-adjustment="dehaze" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="dehazeValue">0</span>
       </div>
       <div class="control-row">
         <label for="temperatureRange">Temp</label>
-        <input id="temperatureRange" data-adjustment="temperature" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('temperature', this.value)">
+        <input id="temperatureRange" data-adjustment="temperature" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="temperatureValue">0</span>
       </div>
       <div class="control-row">
         <label for="tintRange">Tint</label>
-        <input id="tintRange" data-adjustment="tint" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('tint', this.value)">
+        <input id="tintRange" data-adjustment="tint" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="tintValue">0</span>
       </div>
       <div class="control-row">
         <label for="vibranceRange">Vibrance</label>
-        <input id="vibranceRange" data-adjustment="vibrance" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('vibrance', this.value)">
+        <input id="vibranceRange" data-adjustment="vibrance" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="vibranceValue">0</span>
       </div>
       <div class="control-row">
         <label for="saturationRange">Saturation</label>
-        <input id="saturationRange" data-adjustment="saturation" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('saturation', this.value)">
+        <input id="saturationRange" data-adjustment="saturation" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="saturationValue">0</span>
       </div>
       <div class="button-row">
-        <button class="editor-btn" type="button" onclick="resetAdjustments()">Reset Adjustments</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetAdjustments">Reset Adjustments</button>
       </div>
     </div>
 
     <div class="panel-band">
       <div class="panel-title">Transform</div>
       <div class="button-row">
-        <button class="editor-btn" type="button" onclick="rotateRecipe(-90)">Rotate Left</button>
-        <button class="editor-btn" type="button" onclick="rotateRecipe(90)">Rotate Right</button>
-        <button class="editor-btn" type="button" onclick="flipRecipe('horizontal')">Flip H</button>
-        <button class="editor-btn" type="button" onclick="flipRecipe('vertical')">Flip V</button>
+        <button class="editor-btn" type="button" data-editor-on="click:rotateRecipe" data-editor-arg="-90">Rotate Left</button>
+        <button class="editor-btn" type="button" data-editor-on="click:rotateRecipe" data-editor-arg="90">Rotate Right</button>
+        <button class="editor-btn" type="button" data-editor-on="click:flipRecipe" data-editor-arg="horizontal">Flip H</button>
+        <button class="editor-btn" type="button" data-editor-on="click:flipRecipe" data-editor-arg="vertical">Flip V</button>
       </div>
       <div class="control-row">
         <label for="straightenRange">Straighten</label>
-        <input id="straightenRange" type="range" min="-10" max="10" step="0.1" value="0" oninput="setStraighten(this.value)">
+        <input id="straightenRange" type="range" min="-10" max="10" step="0.1" value="0" data-editor-on="input:setStraighten">
         <span class="control-value" id="straightenValue">0.0</span>
       </div>
     </div>
@@ -808,22 +808,22 @@ body {
     <div class="panel-band">
       <div class="panel-title">Crop</div>
       <div class="button-row">
-        <button class="editor-btn" type="button" id="editCropBtn" onclick="beginCropEdit()">Edit Crop</button>
-        <button class="editor-btn" type="button" onclick="resetCrop()">Full Frame</button>
-        <button class="editor-btn" type="button" id="aspectLockBtn" onclick="toggleAspectLock()" title="Keep the current crop aspect ratio while resizing">Lock Ratio</button>
-        <button class="editor-btn" type="button" id="aspect32Btn" onclick="setAspect(1.5)" title="Set a 3:2 crop and lock the ratio; click again to unlock">3:2</button>
-        <button class="editor-btn" type="button" id="aspect43Btn" onclick="setAspect(1.3333333333)" title="Set a 4:3 crop and lock the ratio; click again to unlock">4:3</button>
-        <button class="editor-btn" type="button" id="aspect11Btn" onclick="setAspect(1)" title="Set a 1:1 crop and lock the ratio; click again to unlock">1:1</button>
+        <button class="editor-btn" type="button" id="editCropBtn" data-editor-on="click:beginCropEdit">Edit Crop</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetCrop">Full Frame</button>
+        <button class="editor-btn" type="button" id="aspectLockBtn" data-editor-on="click:toggleAspectLock" title="Keep the current crop aspect ratio while resizing">Lock Ratio</button>
+        <button class="editor-btn" type="button" id="aspect32Btn" data-editor-on="click:setAspect" data-editor-arg="1.5" title="Set a 3:2 crop and lock the ratio; click again to unlock">3:2</button>
+        <button class="editor-btn" type="button" id="aspect43Btn" data-editor-on="click:setAspect" data-editor-arg="1.3333333333" title="Set a 4:3 crop and lock the ratio; click again to unlock">4:3</button>
+        <button class="editor-btn" type="button" id="aspect11Btn" data-editor-on="click:setAspect" data-editor-arg="1" title="Set a 1:1 crop and lock the ratio; click again to unlock">1:1</button>
       </div>
       <label class="crop-remember" title="Start each photo with your last ratio lock. Saved crops stay unchanged until you resize them.">
-        <input id="rememberCropRatio" type="checkbox" onchange="setRememberCropRatio(this.checked)">
+        <input id="rememberCropRatio" type="checkbox" data-editor-on="change:setRememberCropRatio">
         Remember crop ratio
       </label>
       <div class="crop-meta">
-        <div><label for="cropX">x</label><input id="cropX" type="number" min="0" max="100" step="0.1" value="0" onfocus="beginCropEdit()" onchange="setCropField('x', this.value)" aria-label="Crop x (percent)"></div>
-        <div><label for="cropY">y</label><input id="cropY" type="number" min="0" max="100" step="0.1" value="0" onfocus="beginCropEdit()" onchange="setCropField('y', this.value)" aria-label="Crop y (percent)"></div>
-        <div><label for="cropW">w</label><input id="cropW" type="number" min="2" max="100" step="0.1" value="100" onfocus="beginCropEdit()" onchange="setCropField('w', this.value)" aria-label="Crop width (percent)"></div>
-        <div><label for="cropH">h</label><input id="cropH" type="number" min="2" max="100" step="0.1" value="100" onfocus="beginCropEdit()" onchange="setCropField('h', this.value)" aria-label="Crop height (percent)"></div>
+        <div><label for="cropX">x</label><input id="cropX" type="number" min="0" max="100" step="0.1" value="0" data-editor-on="focus:beginCropEdit change:setCropField" data-editor-arg="x" aria-label="Crop x (percent)"></div>
+        <div><label for="cropY">y</label><input id="cropY" type="number" min="0" max="100" step="0.1" value="0" data-editor-on="focus:beginCropEdit change:setCropField" data-editor-arg="y" aria-label="Crop y (percent)"></div>
+        <div><label for="cropW">w</label><input id="cropW" type="number" min="2" max="100" step="0.1" value="100" data-editor-on="focus:beginCropEdit change:setCropField" data-editor-arg="w" aria-label="Crop width (percent)"></div>
+        <div><label for="cropH">h</label><input id="cropH" type="number" min="2" max="100" step="0.1" value="100" data-editor-on="focus:beginCropEdit change:setCropField" data-editor-arg="h" aria-label="Crop height (percent)"></div>
       </div>
     </div>
 
@@ -847,7 +847,7 @@ body {
       <div class="panel-title">Versions</div>
       <div id="editorVersions" aria-label="Photo versions" aria-live="polite"></div>
       <div class="button-row">
-        <button class="editor-btn" type="button" onclick="saveEditorSnapshot()">Save Snapshot</button>
+        <button class="editor-btn" type="button" data-editor-on="click:saveEditorSnapshot">Save Snapshot</button>
       </div>
     </div>
     <details class="history-panel">
@@ -863,71 +863,71 @@ body {
     <div class="panel-band">
       <div class="panel-title">Presets</div>
       <div class="preset-row">
-        <select id="presetSelect" onchange="onPresetSelected()">
+        <select id="presetSelect" data-editor-on="change:onPresetSelected">
           <option value="">Select a preset...</option>
         </select>
         <input id="presetNameInput" type="text" maxlength="80" placeholder="Preset name" aria-label="Preset name">
       </div>
       <div class="button-row">
-        <button class="editor-btn" type="button" id="applyPresetBtn" onclick="applySelectedPreset()" disabled>Apply</button>
-        <button class="editor-btn" type="button" id="savePresetBtn" onclick="saveCurrentAsPreset()">Save</button>
-        <button class="editor-btn" type="button" id="deletePresetBtn" onclick="deleteSelectedPreset()" disabled>Delete</button>
+        <button class="editor-btn" type="button" id="applyPresetBtn" data-editor-on="click:applySelectedPreset" disabled>Apply</button>
+        <button class="editor-btn" type="button" id="savePresetBtn" data-editor-on="click:saveCurrentAsPreset">Save</button>
+        <button class="editor-btn" type="button" id="deletePresetBtn" data-editor-on="click:deleteSelectedPreset" disabled>Delete</button>
       </div>
     </div>
 
     <div class="panel-band">
       <div class="panel-title">Tone Curve</div>
-      <select id="curveChannel" class="advanced-select" aria-label="Curve channel" onchange="colorEditor.curveIndex = 0; syncPointControls()">
+      <select id="curveChannel" class="advanced-select" aria-label="Curve channel" data-editor-on="change:selectCurveChannel">
         <option value="rgb">Composite RGB</option><option value="red">Red</option>
         <option value="green">Green</option><option value="blue">Blue</option>
       </select>
       <svg id="pointCurveGraph" viewBox="0 0 240 240" tabindex="0" role="group" aria-label="Tone curve. Click to add a point, drag to move, or use the controls below." aria-describedby="curveHelp"></svg>
       <p class="color-help" id="curveHelp">Click to add a point; drag to shape the curve. Arrow keys move the selected point. Delete removes it.</p>
-      <select id="curvePointSelect" class="advanced-select" aria-label="Selected curve point" onchange="colorEditor.curveIndex = Number(this.value); syncPointControls()"></select>
+      <select id="curvePointSelect" class="advanced-select" aria-label="Selected curve point" data-editor-on="change:selectCurvePoint"></select>
       <div class="curve-coordinates">
-        <label>Input <input id="curveInput" type="number" min="0" max="100" step="0.1" onchange="setCurveCoordinate(0, this.value)"></label>
-        <label>Output <input id="curveOutput" type="number" min="0" max="100" step="0.1" onchange="setCurveCoordinate(1, this.value)"></label>
+        <label>Input <input id="curveInput" type="number" min="0" max="100" step="0.1" data-editor-on="change:setCurveCoordinate" data-editor-arg="0"></label>
+        <label>Output <input id="curveOutput" type="number" min="0" max="100" step="0.1" data-editor-on="change:setCurveCoordinate" data-editor-arg="1"></label>
       </div>
       <div class="button-row">
-        <button class="editor-btn" type="button" id="curveAddPoint" onclick="addCurvePoint()">Add Point</button>
-        <button class="editor-btn" type="button" id="curveDeletePoint" onclick="deleteCurvePoint()">Delete Point</button>
-        <button class="editor-btn" type="button" onclick="resetCurveChannel()">Reset Channel</button>
+        <button class="editor-btn" type="button" id="curveAddPoint" data-editor-on="click:addCurvePoint">Add Point</button>
+        <button class="editor-btn" type="button" id="curveDeletePoint" data-editor-on="click:deleteCurvePoint">Delete Point</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetCurveChannel">Reset Channel</button>
       </div>
       <details id="legacyCurveControls"><summary>Five-point controls</summary>
       <div class="control-row">
         <label for="curve_blackRange">Black</label>
-        <input id="curve_blackRange" type="range" min="0" max="100" step="1" value="0" oninput="setToneCurvePoint('black', this.value)">
+        <input id="curve_blackRange" type="range" min="0" max="100" step="1" value="0" data-editor-on="input:setToneCurvePoint" data-editor-arg="black">
         <span class="control-value" id="curve_blackValue">0</span>
       </div>
       <div class="control-row">
         <label for="curve_shadowsRange">Shadows</label>
-        <input id="curve_shadowsRange" type="range" min="0" max="100" step="1" value="25" oninput="setToneCurvePoint('shadows', this.value)">
+        <input id="curve_shadowsRange" type="range" min="0" max="100" step="1" value="25" data-editor-on="input:setToneCurvePoint" data-editor-arg="shadows">
         <span class="control-value" id="curve_shadowsValue">25</span>
       </div>
       <div class="control-row">
         <label for="curve_midtonesRange">Midtones</label>
-        <input id="curve_midtonesRange" type="range" min="0" max="100" step="1" value="50" oninput="setToneCurvePoint('midtones', this.value)">
+        <input id="curve_midtonesRange" type="range" min="0" max="100" step="1" value="50" data-editor-on="input:setToneCurvePoint" data-editor-arg="midtones">
         <span class="control-value" id="curve_midtonesValue">50</span>
       </div>
       <div class="control-row">
         <label for="curve_highlightsRange">Highlights</label>
-        <input id="curve_highlightsRange" type="range" min="0" max="100" step="1" value="75" oninput="setToneCurvePoint('highlights', this.value)">
+        <input id="curve_highlightsRange" type="range" min="0" max="100" step="1" value="75" data-editor-on="input:setToneCurvePoint" data-editor-arg="highlights">
         <span class="control-value" id="curve_highlightsValue">75</span>
       </div>
       <div class="control-row">
         <label for="curve_whiteRange">White</label>
-        <input id="curve_whiteRange" type="range" min="0" max="100" step="1" value="100" oninput="setToneCurvePoint('white', this.value)">
+        <input id="curve_whiteRange" type="range" min="0" max="100" step="1" value="100" data-editor-on="input:setToneCurvePoint" data-editor-arg="white">
         <span class="control-value" id="curve_whiteValue">100</span>
       </div>
       </details>
       <div class="button-row">
-        <button class="editor-btn" type="button" onclick="resetToneCurve()">Reset All Curves</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetToneCurve">Reset All Curves</button>
       </div>
     </div>
 
     <div class="panel-band">
       <div class="panel-title">Color Mixer</div>
-      <select id="hslColorSelect" class="advanced-select" aria-label="Color mixer color" onchange="syncAdvancedColorControls()">
+      <select id="hslColorSelect" class="advanced-select" aria-label="Color mixer color" data-editor-on="change:syncAdvancedColorControls">
         <option value="red">Red</option><option value="orange">Orange</option>
         <option value="yellow">Yellow</option><option value="green">Green</option>
         <option value="aqua">Aqua</option><option value="blue">Blue</option>
@@ -935,22 +935,22 @@ body {
       </select>
       <div class="control-row">
         <label for="hslHueRange">Hue</label>
-        <input id="hslHueRange" type="range" min="-100" max="100" step="1" value="0" oninput="setHslControl('hue', this.value)">
+        <input id="hslHueRange" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setHslControl" data-editor-arg="hue">
         <span class="control-value" id="hslHueValue">0</span>
       </div>
       <div class="control-row">
         <label for="hslSaturationRange">Saturation</label>
-        <input id="hslSaturationRange" type="range" min="-100" max="100" step="1" value="0" oninput="setHslControl('saturation', this.value)">
+        <input id="hslSaturationRange" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setHslControl" data-editor-arg="saturation">
         <span class="control-value" id="hslSaturationValue">0</span>
       </div>
       <div class="control-row">
         <label for="hslLuminanceRange">Luminance</label>
-        <input id="hslLuminanceRange" type="range" min="-100" max="100" step="1" value="0" oninput="setHslControl('luminance', this.value)">
+        <input id="hslLuminanceRange" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setHslControl" data-editor-arg="luminance">
         <span class="control-value" id="hslLuminanceValue">0</span>
       </div>
       <div class="button-row">
-        <button class="editor-btn" type="button" onclick="resetHslColor()">Reset Selected</button>
-        <button class="editor-btn" type="button" onclick="resetHslMixer()">Reset Mixer</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetHslColor">Reset Selected</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetHslMixer">Reset Mixer</button>
       </div>
     </div>
 
@@ -958,134 +958,134 @@ body {
       <div class="panel-title">Point Color</div>
       <p class="color-help">Pick a color in the photo, then adjust its hue, saturation, or luminance. Ranges control how far the selection extends from the sampled color, with soft edges.</p>
       <div class="button-row">
-        <button class="editor-btn" type="button" id="pointColorPick" aria-pressed="false" onclick="togglePointColorPicker()">Pick from Photo</button>
-        <label class="color-swatch-label">Add color <input id="pointColorCustom" type="color" value="#c08040" aria-label="Add a custom Point Color sample" onchange="addPointColorHex(this.value)"></label>
+        <button class="editor-btn" type="button" id="pointColorPick" aria-pressed="false" data-editor-on="click:togglePointColorPicker">Pick from Photo</button>
+        <label class="color-swatch-label">Add color <input id="pointColorCustom" type="color" value="#c08040" aria-label="Add a custom Point Color sample" data-editor-on="change:addPointColorHex"></label>
       </div>
       <p id="pointColorStatus" class="color-help" role="status" aria-live="polite"></p>
-      <select id="pointColorSelect" class="advanced-select" aria-label="Point Color sample" onchange="colorEditor.sampleIndex = Number(this.value); syncPointControls()"></select>
+      <select id="pointColorSelect" class="advanced-select" aria-label="Point Color sample" data-editor-on="change:selectPointColorSample"></select>
       <div id="pointColorSwatch" aria-hidden="true"></div>
       <fieldset id="pointColorFields" disabled>
       <div class="control-row">
         <label for="pointColor_hue_range">Hue range</label>
-        <input id="pointColor_hue_range" type="range" min="1" max="180" step="1" value="30" oninput="setPointColorControl('hue_range', this.value)">
+        <input id="pointColor_hue_range" type="range" min="1" max="180" step="1" value="30" data-editor-on="input:setPointColorControl" data-editor-arg="hue_range">
         <span class="control-value" id="pointColor_hue_rangeValue">30</span>
       </div>
       <div class="control-row">
         <label for="pointColor_saturation_range">Saturation range</label>
-        <input id="pointColor_saturation_range" type="range" min="1" max="100" step="1" value="100" oninput="setPointColorControl('saturation_range', this.value)">
+        <input id="pointColor_saturation_range" type="range" min="1" max="100" step="1" value="100" data-editor-on="input:setPointColorControl" data-editor-arg="saturation_range">
         <span class="control-value" id="pointColor_saturation_rangeValue">100</span>
       </div>
       <div class="control-row">
         <label for="pointColor_luminance_range">Luminance range</label>
-        <input id="pointColor_luminance_range" type="range" min="1" max="100" step="1" value="100" oninput="setPointColorControl('luminance_range', this.value)">
+        <input id="pointColor_luminance_range" type="range" min="1" max="100" step="1" value="100" data-editor-on="input:setPointColorControl" data-editor-arg="luminance_range">
         <span class="control-value" id="pointColor_luminance_rangeValue">100</span>
       </div>
       <div class="control-row">
         <label for="pointColor_hue">Hue shift</label>
-        <input id="pointColor_hue" type="range" min="-180" max="180" step="1" value="0" oninput="setPointColorControl('hue', this.value)">
+        <input id="pointColor_hue" type="range" min="-180" max="180" step="1" value="0" data-editor-on="input:setPointColorControl" data-editor-arg="hue">
         <span class="control-value" id="pointColor_hueValue">0</span>
       </div>
       <div class="control-row">
         <label for="pointColor_saturation">Saturation</label>
-        <input id="pointColor_saturation" type="range" min="-100" max="100" step="1" value="0" oninput="setPointColorControl('saturation', this.value)">
+        <input id="pointColor_saturation" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setPointColorControl" data-editor-arg="saturation">
         <span class="control-value" id="pointColor_saturationValue">0</span>
       </div>
       <div class="control-row">
         <label for="pointColor_luminance">Luminance</label>
-        <input id="pointColor_luminance" type="range" min="-100" max="100" step="1" value="0" oninput="setPointColorControl('luminance', this.value)">
+        <input id="pointColor_luminance" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setPointColorControl" data-editor-arg="luminance">
         <span class="control-value" id="pointColor_luminanceValue">0</span>
       </div>
       </fieldset>
       <div class="button-row">
-        <button class="editor-btn" type="button" id="pointColorRemove" onclick="removePointColor()">Remove Sample</button>
-        <button class="editor-btn" type="button" onclick="resetPointColor()">Reset Point Color</button>
+        <button class="editor-btn" type="button" id="pointColorRemove" data-editor-on="click:removePointColor">Remove Sample</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetPointColor">Reset Point Color</button>
       </div>
     </div>
 
     <div class="panel-band">
       <div class="panel-title">Color Grading</div>
-      <select id="colorGradeZoneSelect" class="advanced-select" aria-label="Color grading tonal range" onchange="syncAdvancedColorControls()">
+      <select id="colorGradeZoneSelect" class="advanced-select" aria-label="Color grading tonal range" data-editor-on="change:syncAdvancedColorControls">
         <option value="shadows">Shadows</option>
         <option value="midtones">Midtones</option>
         <option value="highlights">Highlights</option>
       </select>
       <div class="control-row">
         <label for="colorGradeHueRange">Hue</label>
-        <input id="colorGradeHueRange" type="range" min="0" max="360" step="1" value="0" oninput="setColorGradeControl('hue', this.value)">
+        <input id="colorGradeHueRange" type="range" min="0" max="360" step="1" value="0" data-editor-on="input:setColorGradeControl" data-editor-arg="hue">
         <span class="control-value" id="colorGradeHueValue">0°</span>
       </div>
       <div class="control-row">
         <label for="colorGradeSaturationRange">Saturation</label>
-        <input id="colorGradeSaturationRange" type="range" min="0" max="100" step="1" value="0" oninput="setColorGradeControl('saturation', this.value)">
+        <input id="colorGradeSaturationRange" type="range" min="0" max="100" step="1" value="0" data-editor-on="input:setColorGradeControl" data-editor-arg="saturation">
         <span class="control-value" id="colorGradeSaturationValue">0</span>
       </div>
       <div class="control-row">
         <label for="colorGradeBalanceRange">Balance</label>
-        <input id="colorGradeBalanceRange" type="range" min="-100" max="100" step="1" value="0" oninput="setColorGradeBalance(this.value)">
+        <input id="colorGradeBalanceRange" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setColorGradeBalance">
         <span class="control-value" id="colorGradeBalanceValue">0</span>
       </div>
       <div class="button-row">
-        <button class="editor-btn" type="button" onclick="resetColorGradeZone()">Reset Selected</button>
-        <button class="editor-btn" type="button" onclick="resetColorGrading()">Reset Grading</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetColorGradeZone">Reset Selected</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetColorGrading">Reset Grading</button>
       </div>
     </div>
 
     <div class="panel-band" id="opticsBand">
       <div class="panel-title">Lens Corrections</div>
-      <label><input id="lensProfileEnabled" type="checkbox" onchange="setLensProfile(this.checked)"> Use matched lens profile</label>
+      <label><input id="lensProfileEnabled" type="checkbox" data-editor-on="change:setLensProfile"> Use matched lens profile</label>
       <p id="lensProfileStatus" class="local-unavailable-note" aria-live="polite"></p>
       <p class="local-unavailable-note">Manual fine-tuning. Positive Distortion corrects barrel distortion; negative corrects pincushion. Edges are inset as needed to avoid empty borders. Positive Vignetting brightens dark corners.</p>
       <div class="control-row">
         <label for="distortionRange">Distortion</label>
-        <input id="distortionRange" data-adjustment="distortion" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('distortion', this.value)">
+        <input id="distortionRange" data-adjustment="distortion" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="distortionValue">0</span>
       </div>
       <div class="control-row">
         <label for="vignettingRange">Vignetting</label>
-        <input id="vignettingRange" data-adjustment="vignetting" type="range" min="-100" max="100" step="1" value="0" oninput="setAdjustment('vignetting', this.value)">
+        <input id="vignettingRange" data-adjustment="vignetting" type="range" min="-100" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="vignettingValue">0</span>
       </div>
       <div class="control-row">
         <label for="defringe_purpleRange">Purple fringe</label>
-        <input id="defringe_purpleRange" data-adjustment="defringe_purple" type="range" min="0" max="100" step="1" value="0" oninput="setAdjustment('defringe_purple', this.value)">
+        <input id="defringe_purpleRange" data-adjustment="defringe_purple" type="range" min="0" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="defringe_purpleValue">0</span>
       </div>
       <div class="control-row">
         <label for="defringe_greenRange">Green fringe</label>
-        <input id="defringe_greenRange" data-adjustment="defringe_green" type="range" min="0" max="100" step="1" value="0" oninput="setAdjustment('defringe_green', this.value)">
+        <input id="defringe_greenRange" data-adjustment="defringe_green" type="range" min="0" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="defringe_greenValue">0</span>
       </div>
       <p class="local-unavailable-note">Defringing reduces purple or green color near strong edges. Inspect at 100% and use the lowest effective amount to protect feather and foliage colors. Matched profiles apply to decoded RAW originals; JPEG fallbacks skip them.</p>
       <div class="button-row">
-        <button class="editor-btn" type="button" onclick="resetOptics()">Reset Lens Corrections</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetOptics">Reset Lens Corrections</button>
       </div>
     </div>
 
     <div class="panel-band">
       <div class="panel-title">Detail</div>
       <label for="denoiseModeSelect">Denoise method</label>
-      <select id="denoiseModeSelect" class="advanced-select" onchange="setDenoiseMode(this.value)">
+      <select id="denoiseModeSelect" class="advanced-select" data-editor-on="change:setDenoiseMode">
         <option value="standard">Standard</option>
         <option value="camera">Camera-aware</option>
       </select>
       <p id="denoiseProfileStatus" class="local-unavailable-note" aria-live="polite"></p>
       <div class="control-row">
         <label for="sharpenRange">Sharpen</label>
-        <input id="sharpenRange" data-adjustment="sharpen" type="range" min="0" max="100" step="1" value="0" oninput="setAdjustment('sharpen', this.value)">
+        <input id="sharpenRange" data-adjustment="sharpen" type="range" min="0" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="sharpenValue">0</span>
       </div>
       <div class="control-row">
         <label for="sharpen_radiusRange">Radius</label>
-        <input id="sharpen_radiusRange" data-adjustment="sharpen_radius" type="range" min="0.5" max="3" step="0.1" value="1" oninput="setAdjustment('sharpen_radius', this.value)">
+        <input id="sharpen_radiusRange" data-adjustment="sharpen_radius" type="range" min="0.5" max="3" step="0.1" value="1" data-editor-on="input:setAdjustment">
         <span class="control-value" id="sharpen_radiusValue">1.0</span>
       </div>
       <div class="control-row">
         <label for="noise_reductionRange">Denoise</label>
-        <input id="noise_reductionRange" data-adjustment="noise_reduction" type="range" min="0" max="100" step="1" value="0" oninput="setAdjustment('noise_reduction', this.value)">
+        <input id="noise_reductionRange" data-adjustment="noise_reduction" type="range" min="0" max="100" step="1" value="0" data-editor-on="input:setAdjustment">
         <span class="control-value" id="noise_reductionValue">0</span>
       </div>
       <div class="button-row">
-        <button class="editor-btn" type="button" onclick="resetDetail()">Reset Detail</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetDetail">Reset Detail</button>
       </div>
     </div>
 
@@ -1093,41 +1093,41 @@ body {
       <div class="panel-title">Local (Subject / Background)</div>
       <div class="control-row">
         <label for="backgroundDenoiseRange">Smooth background</label>
-        <input id="backgroundDenoiseRange" type="range" min="0" max="100" step="1" value="0" oninput="setBackgroundDenoise(this.value)" aria-describedby="backgroundDenoiseHelp">
+        <input id="backgroundDenoiseRange" type="range" min="0" max="100" step="1" value="0" data-editor-on="input:setBackgroundDenoise" aria-describedby="backgroundDenoiseHelp">
         <span class="control-value" id="backgroundDenoiseValue">Off</span>
       </div>
       <p id="backgroundDenoiseHelp" class="local-unavailable-note">Extra camera-aware denoising outside the subject mask, with a soft transition around its edges. Show Protection to check the protected area; paint corrections below if needed. Zero turns it off.</p>
       <div class="local-stale-banner" id="localStaleBanner" style="display:none">
         <span>Newer subject mask available</span>
-        <button class="editor-btn" type="button" onclick="updateLocalMask()">Update</button>
+        <button class="editor-btn" type="button" data-editor-on="click:updateLocalMask">Update</button>
       </div>
       <div class="button-row">
-        <button class="editor-btn" id="maskOverlayBtn" type="button" onclick="toggleMaskOverlay()">Show Mask</button>
-        <button class="editor-btn" type="button" onclick="resetLocal()">Reset Local</button>
+        <button class="editor-btn" id="maskOverlayBtn" type="button" data-editor-on="click:toggleMaskOverlay">Show Mask</button>
+        <button class="editor-btn" type="button" data-editor-on="click:resetLocal">Reset Local</button>
       </div>
       <div class="control-row">
         <label for="featherRange">Feather</label>
-        <input id="featherRange" type="range" min="0" max="200" step="1" value="0" oninput="setLocalFeather(this.value)">
+        <input id="featherRange" type="range" min="0" max="200" step="1" value="0" data-editor-on="input:setLocalFeather">
         <span class="control-value" id="featherValue">0</span>
       </div>
       <div class="button-row" role="group" aria-label="Correct subject mask">
-        <button class="editor-btn" id="maskBrushAdd" type="button" aria-pressed="false" onclick="setMaskBrushMode('add')">Add to Subject</button>
-        <button class="editor-btn" id="maskBrushSubtract" type="button" aria-pressed="false" onclick="setMaskBrushMode('subtract')">Subtract from Subject</button>
-        <button class="editor-btn" id="maskBrushDone" type="button" onclick="setMaskBrushMode(null)">Done</button>
+        <button class="editor-btn" id="maskBrushAdd" type="button" aria-pressed="false" data-editor-on="click:setMaskBrushMode" data-editor-arg="add">Add to Subject</button>
+        <button class="editor-btn" id="maskBrushSubtract" type="button" aria-pressed="false" data-editor-on="click:setMaskBrushMode" data-editor-arg="subtract">Subtract from Subject</button>
+        <button class="editor-btn" id="maskBrushDone" type="button" data-editor-on="click:setMaskBrushMode">Done</button>
       </div>
       <div class="control-row">
         <label for="maskBrushSize">Brush size</label>
-        <input id="maskBrushSize" type="range" min="8" max="120" value="40" oninput="updateMaskBrushControls()">
+        <input id="maskBrushSize" type="range" min="8" max="120" value="40" data-editor-on="input:updateMaskBrushControls">
         <span class="control-value" id="maskBrushSizeValue">40</span>
       </div>
       <div class="control-row">
         <label for="maskBrushSoftness">Softness</label>
-        <input id="maskBrushSoftness" type="range" min="0" max="100" value="0" oninput="updateMaskBrushControls()">
+        <input id="maskBrushSoftness" type="range" min="0" max="100" value="0" data-editor-on="input:updateMaskBrushControls">
         <span class="control-value" id="maskBrushSoftnessValue">0%</span>
       </div>
       <div class="control-row">
         <label for="maskBrushStrength">Strength</label>
-        <input id="maskBrushStrength" type="range" min="1" max="100" value="100" oninput="updateMaskBrushControls()">
+        <input id="maskBrushStrength" type="range" min="1" max="100" value="100" data-editor-on="input:updateMaskBrushControls">
         <span class="control-value" id="maskBrushStrengthValue">100%</span>
       </div>
       <p class="local-unavailable-note">[ / ] resize the brush. Hold Option/Alt before painting to subtract. Softness fades the stroke edge; strength limits each stroke. Colored strokes are guides; the mask updates on release.</p>
@@ -1181,7 +1181,7 @@ body {
                      placeholder="Same folder as the original"
                      style="flex:1;min-width:0;margin-bottom:0;">
               <button class="modal-btn modal-btn-cancel" type="button"
-                      onclick="browseForExportDestination()">Browse&hellip;</button>
+                      data-editor-on="click:browseForExportDestination">Browse&hellip;</button>
             </div>
             <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px;">
               Leave blank to export the photo beside its original.
@@ -1203,13 +1203,13 @@ body {
             <label for="exportTemplate" style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:4px;">Naming template</label>
             <input id="exportTemplate" class="modal-input" type="text" value="{original}">
             <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;">
-              <button class="export-var-pill" type="button" onclick="insertTemplateVar('{original}')">{original}</button>
-              <button class="export-var-pill" type="button" onclick="insertTemplateVar('{date}')">{date}</button>
-              <button class="export-var-pill" type="button" onclick="insertTemplateVar('{datetime}')">{datetime}</button>
-              <button class="export-var-pill" type="button" onclick="insertTemplateVar('{species}')">{species}</button>
-              <button class="export-var-pill" type="button" onclick="insertTemplateVar('{rating}')">{rating}</button>
-              <button class="export-var-pill" type="button" onclick="insertTemplateVar('{seq}')">{seq}</button>
-              <button class="export-var-pill" type="button" onclick="insertTemplateVar('{folder}')">{folder}</button>
+              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{original}">{original}</button>
+              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{date}">{date}</button>
+              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{datetime}">{datetime}</button>
+              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{species}">{species}</button>
+              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{rating}">{rating}</button>
+              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{seq}">{seq}</button>
+              <button class="export-var-pill" type="button" data-editor-on="click:insertTemplateVar" data-editor-arg="{folder}">{folder}</button>
             </div>
           </div>
           <div class="export-settings-group">
@@ -1252,8 +1252,8 @@ body {
       </section>
     </div>
     <div class="modal-actions">
-      <button id="exportSubmitBtn" class="modal-btn modal-btn-primary" type="button" onclick="startExport()">Export Photo</button>
-      <button class="modal-btn modal-btn-cancel" type="button" data-export-cancel onclick="closeExportModal()">Cancel</button>
+      <button id="exportSubmitBtn" class="modal-btn modal-btn-primary" type="button" data-editor-on="click:startExport">Export Photo</button>
+      <button class="modal-btn modal-btn-cancel" type="button" data-export-cancel data-editor-on="click:closeExportModal">Cancel</button>
     </div>
   </div>
 </div>
@@ -1268,31 +1268,6 @@ body {
 <link rel="stylesheet" href="/static/vireo-batch-edits.css">
 <script defer src="/static/vireo-batch-edits.js"></script>
 
-<script defer src="/static/photo-editor/state.js"></script>
-<script defer src="/static/photo-editor/recipe.js"></script>
-<script defer src="/static/photo-editor/zoom.js"></script>
-<script defer src="/static/photo-editor/preview.js"></script>
-<script defer src="/static/photo-editor/crop-geometry.js"></script>
-<script defer src="/static/photo-editor/crop.js"></script>
-<script defer src="/static/photo-editor/crop-ratio.js"></script>
-<script defer src="/static/photo-editor/crop-drag.js"></script>
-<script defer src="/static/photo-editor/adjustments.js"></script>
-<script defer src="/static/photo-editor/optics.js"></script>
-<script defer src="/static/photo-editor/presets.js"></script>
-<script defer src="/static/photo-editor/local-adjustments.js"></script>
-<script defer src="/static/photo-editor/mask-brush.js"></script>
-<script defer src="/static/photo-editor/auto-tone.js"></script>
-<script defer src="/static/photo-editor/versions.js"></script>
-<script defer src="/static/photo-editor/save.js"></script>
-<script defer src="/static/photo-editor/checkpoints.js"></script>
-<script defer src="/static/photo-editor/export.js"></script>
-<script defer src="/static/photo-editor/navigation.js"></script>
-<script defer src="/static/photo-editor/search.js"></script>
-<script defer src="/static/photo-editor/context-menu.js"></script>
-<script defer src="/static/photo-editor/keyboard.js"></script>
-<script defer src="/static/photo-editor/loading.js"></script>
-<script defer src="/static/photo-editor/boot.js"></script>
-<script defer src="/static/photo_editor_color.js"></script>
-<script defer src="/static/photo_editor_history.js"></script>
+<script type="module" src="/static/photo-editor/boot.js"></script>
 </body>
 </html>

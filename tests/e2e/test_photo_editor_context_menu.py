@@ -1,8 +1,19 @@
 import re
 
+import pytest
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import answer_dialogs
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
 
 
 def _open_editor(live_server, page):
@@ -65,7 +76,7 @@ def test_photo_editor_context_disables_save_while_request_is_pending(
     _open_editor(live_server, page)
     page.evaluate(
         """() => {
-          rotateRecipe(90);
+          pageModules.crop.rotateRecipe(90);
           const originalSafeFetch = window.safeFetch;
           window.safeFetch = function(url, options, config) {
             if (url.includes('/edit-recipe') && options && options.method === 'PUT') {
@@ -73,7 +84,7 @@ def test_photo_editor_context_disables_save_while_request_is_pending(
             }
             return originalSafeFetch(url, options, config);
           };
-          window.__pendingEditorSave = saveRecipe();
+          window.__pendingEditorSave = pageModules.save.saveRecipe();
         }"""
     )
 
@@ -84,7 +95,7 @@ def test_photo_editor_context_disables_save_while_request_is_pending(
             'Full Frame', 'Rotate Left', 'Rotate Right', 'Flip Horizontal',
             'Flip Vertical', 'Reset All Edits', 'Export…', 'Send to iNaturalist'
           ]);
-          return buildPhotoEditorContextMenu()
+          return pageModules.contextMenu.buildPhotoEditorContextMenu()
             .filter(entry => wanted.has(entry.label))
             .map(entry => ({
               label: entry.label,
@@ -114,13 +125,13 @@ def test_photo_editor_context_disables_save_while_request_is_pending(
     # temporarily becomes clean while the request is unresolved.
     page.evaluate(
         """() => {
-          editorState.recipe = cloneRecipe(editorState.savedRecipe);
-          ensureCrop(editorState.recipe);
-          syncControls();
+          editorState.recipe = pageModules.state.cloneRecipe(editorState.savedRecipe);
+          pageModules.cropGeometry.ensureCrop(editorState.recipe);
+          pageModules.recipe.syncControls();
         }"""
     )
     assert page.evaluate(
-        """() => buildPhotoEditorContextMenu()
+        """() => pageModules.contextMenu.buildPhotoEditorContextMenu()
           .filter(item => item.label === 'Export…' || item.label === 'Send to iNaturalist')
           .every(item => item.disabled && item.disabledHint === 'Saving changes')"""
     ) is True
@@ -131,10 +142,10 @@ def test_photo_editor_context_disables_save_while_request_is_pending(
     assert page.evaluate("window.__pendingEditorSave") is False
     assert page.evaluate("editorState.savedRecipe.rotation") == 90
     assert page.evaluate("editorState.recipe.rotation || 0") == 0
-    assert page.evaluate("isEditorDirty()") is True
+    assert page.evaluate("pageModules.state.isEditorDirty()") is True
     expect(page.locator("#saveBtn")).to_be_enabled()
     assert page.evaluate(
-        """() => buildPhotoEditorContextMenu()
+        """() => pageModules.contextMenu.buildPhotoEditorContextMenu()
           .find(item => item.label === 'Save Changes').disabled"""
     ) is False
 
@@ -147,7 +158,7 @@ def test_photo_editor_save_uses_authoritative_staleness_from_response(
         """() => {
           editorState.localStale = true;
           editorState.savedLocalStale = true;
-          rotateRecipe(90);
+          pageModules.crop.rotateRecipe(90);
           const originalSafeFetch = window.safeFetch;
           window.safeFetch = function(url, options, config) {
             if (url.includes('/edit-recipe') && options && options.method === 'PUT') {
@@ -155,7 +166,7 @@ def test_photo_editor_save_uses_authoritative_staleness_from_response(
             }
             return originalSafeFetch(url, options, config);
           };
-          window.__staleMaskSave = saveRecipe();
+          window.__staleMaskSave = pageModules.save.saveRecipe();
         }"""
     )
 
@@ -188,7 +199,7 @@ def test_photo_editor_ignores_staleness_for_an_older_saved_recipe(
           editorState.savedRecipeSeq += 1;
           editorState.localStale = false;
           editorState.savedLocalStale = false;
-          return applyLoadedLocalStaleness(
+          return pageModules.loading.applyLoadedLocalStaleness(
             editorState.photoId,
             editorState.loadSeq,
             requestedSavedRecipeSeq,
@@ -204,14 +215,14 @@ def test_photo_editor_ignores_staleness_for_an_older_saved_recipe(
 
 def test_photo_editor_context_revert_restores_saved_recipe(live_server, page):
     _open_editor(live_server, page)
-    page.evaluate("() => rotateRecipe(90)")
-    assert page.evaluate("() => isEditorDirty()") is True
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
+    assert page.evaluate("() => pageModules.state.isEditorDirty()") is True
 
     answer_dialogs(page, times=1)
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
     page.locator(".vireo-ctx-menu").get_by_text("Revert to Saved", exact=True).click()
 
-    page.wait_for_function("() => !isEditorDirty()")
+    page.wait_for_function("() => !pageModules.state.isEditorDirty()")
     assert page.evaluate("() => Number(editorState.recipe.rotation || 0)") == 0
     expect(page.locator("#saveBtn")).to_be_disabled()
 
@@ -225,7 +236,7 @@ def test_photo_editor_context_revert_restores_saved_stale_mask_state(
           editorState.savedLocalStale = true;
           editorState.localStale = false;
           editorState.localAvailable = true;
-          rotateRecipe(90);
+          pageModules.crop.rotateRecipe(90);
         }"""
     )
 
@@ -243,7 +254,7 @@ def test_photo_editor_context_revert_ignores_pending_mask_update(
     _open_editor(live_server, page)
     page.evaluate(
         """() => {
-          const saved = cloneRecipe(editorState.savedRecipe);
+          const saved = pageModules.state.cloneRecipe(editorState.savedRecipe);
           saved.local = {
             mask: {ref: 'saved-mask', source_digest: 'saved-digest'},
             regions: [
@@ -252,11 +263,11 @@ def test_photo_editor_context_revert_ignores_pending_mask_update(
           };
           editorState.savedRecipe = saved;
           editorState.savedRecipeSeq += 1;
-          editorState.recipe = cloneRecipe(saved);
+          editorState.recipe = pageModules.state.cloneRecipe(saved);
           editorState.savedLocalStale = true;
           editorState.localStale = true;
-          syncControls();
-          rotateRecipe(90);
+          pageModules.recipe.syncControls();
+          pageModules.crop.rotateRecipe(90);
 
           const originalSafeFetch = window.safeFetch;
           window.safeFetch = function(url, options, config) {
@@ -268,7 +279,7 @@ def test_photo_editor_context_revert_ignores_pending_mask_update(
             }
             return originalSafeFetch(url, options, config);
           };
-          window.__pendingMaskUpdate = updateLocalMask();
+          window.__pendingMaskUpdate = pageModules.localAdjustments.updateLocalMask();
         }"""
     )
 
@@ -276,7 +287,7 @@ def test_photo_editor_context_revert_ignores_pending_mask_update(
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
     page.locator(".vireo-ctx-menu").get_by_text("Revert to Saved", exact=True).click()
 
-    page.wait_for_function("() => !isEditorDirty()")
+    page.wait_for_function("() => !pageModules.state.isEditorDirty()")
     page.evaluate(
         """() => {
           window.__resolvePendingMaskUpdate({
@@ -286,7 +297,7 @@ def test_photo_editor_context_revert_ignores_pending_mask_update(
         }"""
     )
 
-    assert page.evaluate("() => !isEditorDirty()") is True
+    assert page.evaluate("() => !pageModules.state.isEditorDirty()") is True
     assert page.evaluate("() => editorState.recipe.local.mask.ref") == "saved-mask"
     assert page.evaluate("() => editorState.localMask.ref") == "saved-mask"
     assert page.evaluate("() => editorState.localStale") is True
@@ -338,7 +349,7 @@ def test_photo_editor_inaturalist_requires_saved_changes_but_export_saves_them(
     live_server, page
 ):
     _open_editor(live_server, page)
-    page.evaluate("() => rotateRecipe(90)")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
 
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
     menu = page.locator(".vireo-ctx-menu")
@@ -351,4 +362,4 @@ def test_photo_editor_inaturalist_requires_saved_changes_but_export_saves_them(
 
     menu.get_by_text("Export…", exact=True).click()
     expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")
-    page.wait_for_function("() => !isEditorDirty()")
+    page.wait_for_function("() => !pageModules.state.isEditorDirty()")

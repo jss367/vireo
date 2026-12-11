@@ -5,6 +5,8 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 
+from e2e.module_pages import import_page_modules
+
 VENDOR = Path(__file__).parent / 'vendor'
 
 
@@ -32,20 +34,30 @@ def test_map_size_tracks_panel_toggle_and_drag(live_server, page):
     page.route('https://unpkg.com/**', dependency)
     page.route('**/*.png', lambda route: route.abort())
     page.goto(f"{live_server['url']}/map")
-    page.wait_for_function('window.map && markers.getLayers().length > 1')
+    # The map and its marker group are fields of the page's state module.
+    import_page_modules(page, 'map', ['state', 'loading'])
+    page.wait_for_function('''() => {
+      const {map, markers} = pageModules.state.state;
+      return map && markers.getLayers().length > 1;
+    }''')
     assert page.evaluate('L.version') == '1.9.4'
 
     def assert_current_size_and_fit():
-        page.wait_for_function('!map._animatingZoom && !(map._panAnim && map._panAnim._inProgress)')
         page.wait_for_function('''() => {
+          const {map} = pageModules.state.state;
+          return !map._animatingZoom && !(map._panAnim && map._panAnim._inProgress);
+        }''')
+        page.wait_for_function('''() => {
+          const {map} = pageModules.state.state;
           const element = map.getContainer();
           const size = map.getSize();
           return size.x === element.clientWidth && size.y === element.clientHeight;
         }''', timeout=3000)
         # A filter reload follows the panel change, using Leaflet's actual
         # cached size and fitBounds. Every visible marker must still fit.
-        page.evaluate('loadPhotos()')
+        page.evaluate('pageModules.loading.loadPhotos()')
         page.wait_for_function('''() => {
+          const {map, markers} = pageModules.state.state;
           const size = map.getSize();
           return markers.getLayers().length > 1 && markers.getLayers().every(marker => {
             const point = map.latLngToContainerPoint(marker.getLatLng());

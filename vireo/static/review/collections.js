@@ -1,7 +1,12 @@
 // The collection picker and switching the Review scope to a collection.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-async function loadCollectionFilter() {
+import { renderAll, renderButtons } from './controls.js';
+import { clearReviewPreview, loadPredictions, reviewLoadStatus } from './loading.js';
+import { safeFetch, showToast } from './shared.js';
+import { state } from './state.js';
+
+export async function loadCollectionFilter() {
   try {
     /** @type {{collections:{id:number;name:string;degraded:boolean;has_visual:boolean}[]}} */
     var options = await safeFetch('/api/dashboard/options', {}, {toast:false});
@@ -44,10 +49,10 @@ async function loadCollectionFilter() {
 // stale collection state and the Review grid stays wrong.
 var _switchCollectionEpoch = 0;
 
-/** @param {string} val */ async function switchCollection(val) {
+/** @param {string} val */ export async function switchCollection(val) {
   var mySwitchEpoch = ++_switchCollectionEpoch;
-  currentCollection = val;
-  ++_loadPredictionsEpoch;
+  state.currentCollection = val;
+  ++state.loadPredictionsEpoch;
   clearReviewPreview();
   // Gate mutation entry points immediately: currentCollection has already
   // changed, but the /api/collections/<id>/photos fetch below may take a
@@ -55,11 +60,11 @@ var _switchCollectionEpoch = 0;
   // Without setting this now, Accept All and per-card handlers stay
   // enabled under the newly selected collection and iterate the STALE
   // ``predictions`` array from the previous collection during that gap.
-  _predictionsReloading = true;
+  state.predictionsReloading = true;
   renderButtons();
   reviewLoadStatus().start('Loading photos…');
   if (val === 'all') {
-    collectionPhotoIds = null;
+    state.collectionPhotoIds = null;
   } else {
     // Fetch photo IDs in this collection so ``loadPredictions``' existing
     // safety intersection (allPredictions ∩ collectionPhotoIds) still
@@ -67,7 +72,7 @@ var _switchCollectionEpoch = 0;
     try {
       /** @type {{photos:{id:number}[]}} */ var data = await safeFetch('/api/collections/' + val + '/photos?per_page=999999', {}, { toast: false });
       if (mySwitchEpoch !== _switchCollectionEpoch) return;  // superseded — drop
-      collectionPhotoIds = new Set(data.photos.map(function(p) { return p.id; }));
+      state.collectionPhotoIds = new Set(data.photos.map(function(p) { return p.id; }));
     } catch(e) {
       if (mySwitchEpoch !== _switchCollectionEpoch) return;  // superseded — drop
       // The old catch fell back to allPredictions.slice(), which silently
@@ -76,15 +81,13 @@ var _switchCollectionEpoch = 0;
       // instead so a broken rule can't quietly turn "just this collection"
       // into "everything".
       console.error('Failed to load photos for collection ' + val + ':', e);
-      collectionPhotoIds = new Set();
-      predictions = [];
+      state.collectionPhotoIds = new Set();
+      state.predictions = [];
       // Release the reload guard so ``renderButtons`` shows the correct
       // hidden/disabled state for the empty ``predictions`` array instead
       // of a stuck "Reloading…" button.
-      _predictionsReloading = false;
-      if (typeof showToast === 'function') {
-        showToast('Could not load photos for this collection — check its rules', 'error');
-      }
+      state.predictionsReloading = false;
+      showToast('Could not load photos for this collection — check its rules', 'error');
       reviewLoadStatus().fail('Could not load photos for this collection. Check its rules.', {
         retry: function() { switchCollection(val); },
       });

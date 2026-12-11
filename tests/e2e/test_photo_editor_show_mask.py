@@ -8,6 +8,17 @@ from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, subject_masks, workspace_folders
 
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
+
 
 @pytest.fixture
 def masked_photo(live_server, tmp_path):
@@ -79,9 +90,9 @@ def test_background_smoothing_save_reload_undo_and_off(live_server, page, masked
         page.locator('#maskOverlayBtn').click()
     assert overlay.value.ok
     with page.expect_response('**/edit-preview?*preview_session=*') as preview:
-        page.evaluate('updatePreview()')
+        page.evaluate('pageModules.preview.updatePreview()')
     assert preview.value.ok
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     recipe = live_server['db'].get_photo_edit_recipe(masked_photo)
     assert recipe['local']['background_denoise'] == 65
     assert recipe['local']['regions'] == []
@@ -93,7 +104,7 @@ def test_background_smoothing_save_reload_undo_and_off(live_server, page, masked
     page.screenshot(path=str(tmp_path / 'background-smoothing.png'))
     page.locator('#backgroundDenoiseRange').fill('0')
     expect(page.locator('#backgroundDenoiseValue')).to_have_text('Off')
-    assert page.evaluate('saveRecipe()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
     assert live_server['db'].get_photo_edit_recipe(masked_photo) is None
     assert page.evaluate('doUndo()') is True
     expect(page.locator('#backgroundDenoiseRange')).to_have_value('65')
@@ -104,7 +115,7 @@ def test_background_smoothing_save_reload_undo_and_off(live_server, page, masked
 def test_background_smoothing_does_not_clear_other_local_edits(live_server, page, masked_photo):
     page.goto(f"{live_server['url']}/edit/{masked_photo}")
     page.wait_for_function('!editorState.loading')
-    page.evaluate("setLocalAdjustment('subject', 'exposure', '1', true)")
+    page.evaluate("pageModules.localAdjustments.setLocalAdjustment('subject', 'exposure', '1', true)")
     page.wait_for_function('!!editorState.recipe.local')
     page.locator('#backgroundDenoiseRange').fill('50')
     page.locator('#backgroundDenoiseRange').fill('0')
@@ -127,9 +138,9 @@ def test_feather_only_does_not_freeze_an_obsolete_active_mask(
     expect(page.locator('#localBand')).to_be_visible()
     page.locator('#maskOverlayBtn').click()
     if zero_region_first:
-        page.evaluate("setLocalAdjustment('subject', 'exposure', 1, true)")
+        page.evaluate("pageModules.localAdjustments.setLocalAdjustment('subject', 'exposure', 1, true)")
         page.wait_for_function('!!editorState.recipe.local')
-        page.evaluate("setLocalAdjustment('subject', 'exposure', 0, true)")
+        page.evaluate("pageModules.localAdjustments.setLocalAdjustment('subject', 'exposure', 0, true)")
         assert page.evaluate('editorState.localMask') is None
         assert not page.evaluate('!!editorState.recipe.local')
     with page.expect_response(lambda r: '/edit-mask-preview?' in r.url and 'feather=60' in r.url):
@@ -153,7 +164,7 @@ def test_feather_only_does_not_freeze_an_obsolete_active_mask(
     live_alpha = np.asarray(Image.open(io.BytesIO(live.value.body())))[..., 3]
     assert live_alpha[:, 3 * live_alpha.shape[1] // 5:].mean() > 60
     with page.expect_response('**/edit-mask-preview?*') as frozen:
-        page.evaluate("setLocalAdjustment('subject', 'exposure', 1, true)")
+        page.evaluate("pageModules.localAdjustments.setLocalAdjustment('subject', 'exposure', 1, true)")
     frozen_alpha = np.asarray(Image.open(io.BytesIO(frozen.value.body())))[..., 3]
     assert np.array_equal(live_alpha, frozen_alpha)
 

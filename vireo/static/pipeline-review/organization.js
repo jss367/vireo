@@ -1,18 +1,25 @@
 // Collection and keyword dialogs and their ownership state.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { renderedAction } from './action-markup.js';
+import { getActiveSelection } from './photo-actions.js';
+import {
+  isScopedReviewView, notifyReadOnlyScopedView, photoIdsInReviewScope, refreshLatestScopeSnapshotIfCurrent,
+} from './scope.js';
+import { escapeHtml, safeFetch, setNativeMenuPhotoIdsOverride, showToast } from './shared.js';
 
 // Each organization dialog owns its own captured selection so opening one
 // cannot silently overwrite the photos the other is about to submit, and
 // closing one cannot clear the selection the other is still using.
-/** @type {number[]} */ var pipelineReviewCollectionPhotoIds = [];
-/** @type {number[]} */ var pipelineReviewKeywordPhotoIds = [];
+/** @type {number[]} */ export var pipelineReviewCollectionPhotoIds = [];
+/** @type {number[]} */ export var pipelineReviewKeywordPhotoIds = [];
 /** @type {ReviewCollection[]} */ var pipelineReviewCollections = [];
 /** @type {number | null} */ var pipelineReviewSelectedCollectionId = null;
 /** @type {Promise<unknown> | null} */ var pipelineReviewCollectionSubmitPromise = null;
-/** @type {{id: number; name: string} | null} */ var pipelineReviewCreatedCollection = null;
+/** @type {{id: number; name: string} | null} */ export var pipelineReviewCreatedCollection = null;
 var pipelineReviewCollectionLoadSeq = 0;
 /** @type {Promise<unknown> | null} */ var pipelineReviewKeywordSubmitPromise = null;
-/** @type {string | null} */ var pipelineReviewActiveOrganizationModal = null;
+/** @type {string | null} */ export var pipelineReviewActiveOrganizationModal = null;
 
 function pipelineReviewAnyOrganizationModalOpen() {
   var collection = /** @type {HTMLElement} */ (document.getElementById('pipelineCollectionModal'));
@@ -45,7 +52,7 @@ function pipelineReviewDeactivateOrganizationModal(kind) {
 }
 
 /** @param {number[]} photoIds */
-function pipelineReviewUniquePhotoIds(photoIds) {
+export function pipelineReviewUniquePhotoIds(photoIds) {
   /** @type {Record<number,boolean>} */ var seen = {};
   return (photoIds || []).map(function(id) { return parseInt(String(id), 10); }).filter(function(id) {
     if (!id || seen[id]) return false;
@@ -66,22 +73,22 @@ function pipelineCollectionAcceptsManualPhotos(collection) {
 }
 
 /** @param {number[]} [photoIds] */
-async function addToCollection(photoIds) {
+export async function addToCollection(photoIds) {
   if (pipelineReviewCollectionSubmitPromise) return false;
   if (isScopedReviewView()) {
-    window._vireoNativeMenuPhotoIdsOverride = null;
+    setNativeMenuPhotoIdsOverride(null);
     notifyReadOnlyScopedView();
     return false;
   }
   var ids = photoIdsInReviewScope(pipelineReviewUniquePhotoIds(photoIds || getActiveSelection()));
   if (!ids.length) {
-    window._vireoNativeMenuPhotoIdsOverride = null;
+    setNativeMenuPhotoIdsOverride(null);
     return false;
   }
   // Native menu dispatch pins its selection only long enough for this action
   // to capture it. The dialog owns `ids` from here on; leaving the override
   // active would make unrelated native commands target this stale selection.
-  window._vireoNativeMenuPhotoIdsOverride = null;
+  setNativeMenuPhotoIdsOverride(null);
   var loadSeq = ++pipelineReviewCollectionLoadSeq;
   var collections;
   try {
@@ -94,7 +101,7 @@ async function addToCollection(photoIds) {
     // but only when no other organization dialog is still relying on it.
     pipelineReviewCollectionPhotoIds = [];
     if (!pipelineReviewAnyOrganizationModalOpen()) {
-      window._vireoNativeMenuPhotoIdsOverride = null;
+      setNativeMenuPhotoIdsOverride(null);
     }
     return false;
   }
@@ -110,7 +117,7 @@ async function addToCollection(photoIds) {
     'Add ' + ids.length + ' photo' + (ids.length === 1 ? '' : 's') + ' to Collection';
   var listHtml = pipelineReviewCollections.map(function(collection) {
     return '<button type="button" class="pipeline-collection-choice" data-id="' + collection.id +
-      '" onclick="pickPipelineCollection(' + collection.id + ')" style="display:block;width:100%;padding:7px 10px;text-align:left;cursor:pointer;border:0;border-radius:4px;background:transparent;color:var(--text-primary);font-size:13px;">' +
+      '"' + renderedAction('click', 'pickPipelineCollection', {collection: collection.id}) + ' style="display:block;width:100%;padding:7px 10px;text-align:left;cursor:pointer;border:0;border-radius:4px;background:transparent;color:var(--text-primary);font-size:13px;">' +
       escapeHtml(collection.name) + '</button>';
   }).join('');
   if (!listHtml) {
@@ -125,7 +132,7 @@ async function addToCollection(photoIds) {
 }
 
 /** @param {number} collectionId */
-function pickPipelineCollection(collectionId) {
+export function pickPipelineCollection(collectionId) {
   pipelineReviewSelectedCollectionId = collectionId;
   pipelineReviewCreatedCollection = null;
   /** @type {HTMLInputElement} */ (document.getElementById('pipelineCollectionNewName')).value = '';
@@ -135,7 +142,7 @@ function pickPipelineCollection(collectionId) {
 }
 
 /** @param {boolean} [force] */
-function hidePipelineCollectionModal(force) {
+export function hidePipelineCollectionModal(force) {
   if (pipelineReviewCollectionSubmitPromise && force !== true) return false;
   /** @type {HTMLElement} */ (document.getElementById('pipelineCollectionModal')).classList.remove('open');
   pipelineReviewDeactivateOrganizationModal('collection');
@@ -145,7 +152,7 @@ function hidePipelineCollectionModal(force) {
   // Preserve the native selection override while the keyword dialog is still
   // open, so its own confirmation reads the pinned photo IDs.
   if (!pipelineReviewAnyOrganizationModalOpen()) {
-    window._vireoNativeMenuPhotoIdsOverride = null;
+    setNativeMenuPhotoIdsOverride(null);
   }
   return true;
 }
@@ -160,7 +167,7 @@ function setPipelineCollectionSubmitting(submitting) {
   if (input) input.disabled = submitting;
 }
 
-function confirmPipelineCollection() {
+export function confirmPipelineCollection() {
   if (pipelineReviewCollectionSubmitPromise) return pipelineReviewCollectionSubmitPromise;
   if (isScopedReviewView()) {
     notifyReadOnlyScopedView();
@@ -227,20 +234,20 @@ function confirmPipelineCollection() {
 }
 
 /** @param {number[]} [photoIds] */
-function batchAddKeyword(photoIds) {
+export function batchAddKeyword(photoIds) {
   if (pipelineReviewKeywordSubmitPromise) return false;
   if (isScopedReviewView()) {
-    window._vireoNativeMenuPhotoIdsOverride = null;
+    setNativeMenuPhotoIdsOverride(null);
     notifyReadOnlyScopedView();
     return false;
   }
   var ids = photoIdsInReviewScope(pipelineReviewUniquePhotoIds(photoIds || getActiveSelection()));
   if (!ids.length) {
-    window._vireoNativeMenuPhotoIdsOverride = null;
+    setNativeMenuPhotoIdsOverride(null);
     return false;
   }
   pipelineReviewKeywordPhotoIds = ids;
-  window._vireoNativeMenuPhotoIdsOverride = null;
+  setNativeMenuPhotoIdsOverride(null);
   /** @type {HTMLElement} */ (document.getElementById('pipelineKeywordTitle')).textContent =
     'Add Keyword to ' + ids.length + ' Photo' + (ids.length === 1 ? '' : 's');
   /** @type {HTMLInputElement} */ (document.getElementById('pipelineKeywordInput')).value = '';
@@ -250,7 +257,7 @@ function batchAddKeyword(photoIds) {
 }
 
 /** @param {boolean} [force] */
-function hidePipelineKeywordModal(force) {
+export function hidePipelineKeywordModal(force) {
   if (pipelineReviewKeywordSubmitPromise && force !== true) return false;
   /** @type {HTMLElement} */ (document.getElementById('pipelineKeywordModal')).classList.remove('open');
   pipelineReviewDeactivateOrganizationModal('keyword');
@@ -258,7 +265,7 @@ function hidePipelineKeywordModal(force) {
   // Preserve the native selection override while the collection dialog is
   // still open, so its own confirmation reads the pinned photo IDs.
   if (!pipelineReviewAnyOrganizationModalOpen()) {
-    window._vireoNativeMenuPhotoIdsOverride = null;
+    setNativeMenuPhotoIdsOverride(null);
   }
   return true;
 }
@@ -273,7 +280,7 @@ function setPipelineKeywordSubmitting(submitting) {
   if (input) input.disabled = submitting;
 }
 
-function confirmPipelineKeyword() {
+export function confirmPipelineKeyword() {
   if (pipelineReviewKeywordSubmitPromise) return pipelineReviewKeywordSubmitPromise;
   if (isScopedReviewView()) {
     notifyReadOnlyScopedView();
@@ -306,7 +313,7 @@ function confirmPipelineKeyword() {
   return pipelineReviewKeywordSubmitPromise;
 }
 
-function bindPipelineReviewOrganizationKeyboard() {
+export function bindPipelineReviewOrganizationKeyboard() {
     document.addEventListener('keydown', function(e) {
       if (e.key !== 'Escape') return;
       if (pipelineReviewActiveOrganizationModal === 'keyword' &&

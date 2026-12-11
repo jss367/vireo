@@ -270,6 +270,65 @@ def test_missing_staged_copy_changes_nothing(tmp_path):
     assert cb.last_restore(db_path)["ok"] is False
 
 
+def test_restore_refuses_empty_database_with_valid_manifest(tmp_path):
+    db_path = _catalog(tmp_path)
+    backup = cb.create_backup(db_path, kind="daily", keep=3, hooks=_hooks()[0])["backup"]
+    (tmp_path / "backups" / backup / cb.BACKUP_DB).write_bytes(b"")
+
+    assert not cb.list_backups(db_path)[0]["restorable"]
+    with pytest.raises(cb.BackupError, match="empty"):
+        cb.stage_restore(db_path, backup, _hooks()[0])
+    assert cb.pending_restore(db_path) is None
+    assert _photo_count(db_path) == 3
+
+
+def test_restore_checks_actual_catalog_even_when_sqlite_quick_check_passes(tmp_path):
+    db_path = _catalog(tmp_path)
+    backup = cb.create_backup(db_path, kind="daily", keep=3, hooks=_hooks()[0])["backup"]
+    path = tmp_path / "backups" / backup / cb.BACKUP_DB
+    path.unlink()
+    with sqlite3.connect(path) as conn:
+        conn.execute(f"PRAGMA user_version = {cb.SCHEMA_VERSION}")
+        conn.execute("CREATE TABLE unrelated (id INTEGER)")
+    conn.close()
+
+    with pytest.raises(cb.BackupError, match="catalog"):
+        cb.stage_restore(db_path, backup, _hooks()[0])
+    assert cb.pending_restore(db_path) is None
+    assert not (tmp_path / "backups" / cb.STAGED_DB).exists()
+    assert _photo_count(db_path) == 3
+
+
+def test_restore_refuses_copy_truncated_after_staging(tmp_path):
+    db_path = _catalog(tmp_path)
+    backup = cb.create_backup(db_path, kind="daily", keep=3, hooks=_hooks()[0])["backup"]
+    cb.stage_restore(db_path, backup, _hooks()[0])
+    (tmp_path / "backups" / cb.STAGED_DB).write_bytes(b"")
+
+    assert not cb.apply_pending_restore(db_path)["ok"]
+    assert _photo_count(db_path) == 3
+    assert cb.pending_restore(db_path) is None
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_restore_rolls_back_if_backup_folder_disappears(tmp_path, interrupted):
+    db_path = _catalog(tmp_path)
+    backup = cb.create_backup(db_path, kind="daily", keep=3, hooks=_hooks()[0])["backup"]
+    _add_photos(db_path, 1)
+    _results(tmp_path, 1, "live")
+    cb.stage_restore(db_path, backup, _hooks()[0])
+    if interrupted:
+        cb._set_aside_live_catalog(db_path, cb.backups_dir(db_path), cb.pending_restore(db_path), str(tmp_path))
+    (tmp_path / "backups" / backup).rename(tmp_path / "relocated")
+
+    outcome = cb.apply_pending_restore(db_path)
+    assert not outcome["ok"]
+    assert backup in outcome["error"]
+    assert _photo_count(db_path) == 4
+    assert (tmp_path / "pipeline_results_ws1.json").read_text() == "live"
+    assert cb.apply_pending_restore(db_path) is None
+
+
 def test_backup_from_a_newer_vireo_is_not_restorable(tmp_path):
     db_path = _catalog(tmp_path)
     backup = cb.create_backup(db_path, kind="daily", keep=3, hooks=_hooks()[0])["backup"]

@@ -1,13 +1,17 @@
 // Review totals and the focused encounter algorithm trace.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { renderedAction } from './action-markup.js';
+import { activeReviewScopeFilter, isPhotoActionableInReviewScope } from './scope.js';
+import { escapeAttr, escapeHtml } from './shared.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { isBurstConfirmed } from './view-controls.js';
 
 // -- Rendering --
 
-/** @type {number | null} */ var _focusedEncounterIdx = null;
-
 /** @param {number} idx */
-function setFocusedEncounter(idx) {
-  _focusedEncounterIdx = idx;
+export function setFocusedEncounter(idx) {
+  state.focusedEncounterIdx = idx;
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.encounter-card.focused')).forEach(function(el) {
     el.classList.remove('focused');
   });
@@ -54,16 +58,16 @@ function traceThresholdsHtml(thr) {
     ? '<div class="trace-thresholds">cut if: ' + thrParts.join(' · ') + '</div>' : '';
 }
 
-function renderAlgorithmTrace() {
+export function renderAlgorithmTrace() {
   var panel = /** @type {HTMLElement} */ (document.getElementById('algorithmTrace'));
   var label = /** @type {HTMLElement} */ (document.getElementById('traceFocusLabel'));
   if (!panel) return;
-  if (_focusedEncounterIdx === null || !pipelineResults || !currentReviewResults().encounters) {
+  if (state.focusedEncounterIdx === null || !state.pipelineResults || !currentReviewResults().encounters) {
     panel.innerHTML = '';
     if (label) label.textContent = 'Click an encounter to see how it was formed';
     return;
   }
-  var enc = currentReviewResults().encounters[_focusedEncounterIdx];
+  var enc = currentReviewResults().encounters[state.focusedEncounterIdx];
   if (!enc) {
     panel.innerHTML = '';
     if (label) label.textContent = 'Click an encounter to see how it was formed';
@@ -72,7 +76,7 @@ function renderAlgorithmTrace() {
   var visualEvidence = visualNeighborSummary(enc);
   if (!enc.trace) {
     panel.innerHTML = visualEvidence + '<div class="trace-empty">Trace not available &mdash; drag a slider to recompute.</div>';
-    if (label) label.textContent = 'Encounter ' + (_focusedEncounterIdx + 1);
+    if (label) label.textContent = 'Encounter ' + (state.focusedEncounterIdx + 1);
     return;
   }
   if (enc.trace.length === 0) {
@@ -80,11 +84,11 @@ function renderAlgorithmTrace() {
       ? 'Single-photo encounter &mdash; no internal cut points.'
       : 'No adjacent-pair scores (encounter has no internal pairs).';
     panel.innerHTML = visualEvidence + '<div class="trace-empty">' + emptyMsg + '</div>';
-    if (label) label.textContent = 'Encounter ' + (_focusedEncounterIdx + 1);
+    if (label) label.textContent = 'Encounter ' + (state.focusedEncounterIdx + 1);
     return;
   }
   if (label) {
-    label.textContent = 'Encounter ' + (_focusedEncounterIdx + 1) + ' — ' + enc.trace.length + ' adjacent pair' + (enc.trace.length > 1 ? 's' : '');
+    label.textContent = 'Encounter ' + (state.focusedEncounterIdx + 1) + ' — ' + enc.trace.length + ' adjacent pair' + (enc.trace.length > 1 ? 's' : '');
   }
   /** @type {Record<number,ReviewPhoto>} */ var photoMap = {};
   (currentReviewResults().photos || []).forEach(function(p) { photoMap[p.id] = p; });
@@ -107,7 +111,7 @@ function renderAlgorithmTrace() {
         + '<span class="name">' + escapeHtml(label) + '</span>'
         + '</div>';
     }
-    return '<div class="trace-pair-photo" onclick="openInspect(' + pid + ')" title="' + escapeHtml(p?.filename || label) + '">'
+    return '<div class="trace-pair-photo"' + renderedAction('click', 'openInspect', {photo: pid}) + ' title="' + escapeHtml(p?.filename || label) + '">'
       + '<span class="name">' + escapeHtml(label) + '</span>'
       + '</div>';
   }
@@ -227,7 +231,7 @@ function renderAlgorithmTrace() {
 }
 
 /** @param {ReviewEncounter} enc */
-function missingTimestampBadge(enc) {
+export function missingTimestampBadge(enc) {
   // Warn when an encounter contains photos with no EXIF timestamp (scan I/O
   // errors / unreadable files). Those photos can't be placed on the timeline,
   // so the group was assembled by file order — say so rather than letting it
@@ -262,8 +266,8 @@ function countConfirmationUnits(results) {
   return counts;
 }
 
-function refreshLocalSummaryCounts() {
-  if (!pipelineResults) return null;
+export function refreshLocalSummaryCounts() {
+  if (!state.pipelineResults) return null;
   var summary = currentReviewResults().summary || {};
   var photos = currentReviewResults().photos || [];
   summary.total_photos = photos.length;
@@ -281,7 +285,7 @@ function refreshLocalSummaryCounts() {
     else if (p.label === 'REJECT') summary.reject_count++;
     if (p.rarity_protected) summary.rarity_protected++;
   });
-  var confirmCounts = countConfirmationUnits(pipelineResults);
+  var confirmCounts = countConfirmationUnits(state.pipelineResults);
   summary.confirmed_count = confirmCounts.confirmed;
   summary.unconfirmed_count = confirmCounts.unconfirmed;
   currentReviewResults().summary = summary;
@@ -359,12 +363,12 @@ function formatConfirmationDetail(count, unitName, suffix) {
 }
 
 /** @param {ReviewSummary | null} summary */
-function updateSummaryBar(summary) {
-  if (pipelineResults && (requireReviewValue(summary).confirmed_count == null || requireReviewValue(summary).unconfirmed_count == null)) {
+export function updateSummaryBar(summary) {
+  if (state.pipelineResults && (requireReviewValue(summary).confirmed_count == null || requireReviewValue(summary).unconfirmed_count == null)) {
     summary = refreshLocalSummaryCounts() || summary;
   }
   var scopeIds = activeReviewScopeFilter();
-  if (scopeIds && pipelineResults) summary = scopedSummaryCounts(pipelineResults, scopeIds);
+  if (scopeIds && state.pipelineResults) summary = scopedSummaryCounts(state.pipelineResults, scopeIds);
   var confirmed = Number(requireReviewValue(summary).confirmed_count || 0);
   var unconfirmed = Number(requireReviewValue(summary).unconfirmed_count || 0);
   var confirmationTotal = confirmed + unconfirmed;

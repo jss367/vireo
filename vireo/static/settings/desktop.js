@@ -1,5 +1,14 @@
+// Version, native file pickers, and updater controls.
+// ES module.
+
+import { saveConfig } from './config.js';
+import {
+  checkForAppUpdate, downloadAndInstallUpdate, isTauri, pickDirectory, pickFile, relaunchApp, safeFetch,
+} from './shared.js';
+import { loadDarktableStatus } from './system-tools.js';
+
 /* ---------- Version ---------- */
-async function loadVersion() {
+export async function loadVersion() {
   try {
     var d = await safeFetch('/api/version', {}, { toast: false });
     var cv = /** @type {HTMLElement} */ (document.getElementById('currentVersion'));
@@ -8,15 +17,15 @@ async function loadVersion() {
 }
 
 /* ---------- Native file picker ---------- */
-function setupSettingsNativeFilePickers() {
-  if (typeof isTauri === 'function' && isTauri()) {
+export function setupSettingsNativeFilePickers() {
+  if (isTauri()) {
     document.querySelectorAll(/** @type {'div'} */ ('.tauri-only')).forEach(function(el) {
       el.style.display = '';
     });
   }
 }
 
-async function browseForDarktable() {
+export async function browseForDarktable() {
   var path = await pickFile({ title: 'Select darktable-cli binary' });
   if (path) {
     /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableBin')).value = String(path);
@@ -24,7 +33,7 @@ async function browseForDarktable() {
   }
 }
 
-async function browseForDngConverter() {
+export async function browseForDngConverter() {
   var path = await pickFile({ title: 'Select Adobe DNG Converter binary' });
   if (path) {
     /** @type {HTMLInputElement} */ (document.getElementById('cfgDngConverterBin')).value = String(path);
@@ -33,7 +42,7 @@ async function browseForDngConverter() {
   }
 }
 
-async function browseForOutputDir() {
+export async function browseForOutputDir() {
   var path = await pickDirectory('Select output directory');
   if (path) {
     /** @type {HTMLInputElement} */ (document.getElementById('cfgDarktableOutputDir')).value = String(path);
@@ -41,7 +50,7 @@ async function browseForOutputDir() {
   }
 }
 
-async function browseForWeights() {
+export async function browseForWeights() {
   var path = await pickFile({ title: 'Select model weights file' });
   if (path) {
     /** @type {HTMLInputElement} */ (document.getElementById('customModelPath')).value = String(path);
@@ -51,7 +60,7 @@ async function browseForWeights() {
 /* ---------- Auto-Update (Tauri only) ---------- */
 /* Updater disabled — no update commands registered. Section stays hidden. */
 
-async function doCheckForUpdate() {
+export async function doCheckForUpdate() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('checkUpdateBtn'));
   var status = /** @type {HTMLElement} */ (document.getElementById('updateStatus'));
   var panel = /** @type {HTMLElement} */ (document.getElementById('updateAvailable'));
@@ -75,7 +84,7 @@ async function doCheckForUpdate() {
   panel.style.display = '';
 }
 
-async function doInstallUpdate() {
+export async function doInstallUpdate() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('installUpdateBtn'));
   var status = /** @type {HTMLElement} */ (document.getElementById('installStatus'));
   btn.disabled = true;

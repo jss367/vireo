@@ -30,7 +30,7 @@ runs the selected process in the archive instead of staging.
 | `source-cleanup.js` | Original-folder cleanup after a date-organized move (`state.sourceCleanupReviews`), and the confirm checkbox listener |
 | `import-retry.js` | Import Retry, Resume and Restart: in-place restart eligibility and takeover, archive retry gates, `importResumeTakeover` (mirrors `import_resume_takeover` in `services/imports.py`), hints, and the retry request body |
 | `job-card.js` | The job card: header controls (pause/resume/cancel), meta, the retry/resume row, pause and interrupted banners, and finished results |
-| `steps.js` | A job's step tree: progress bars, throughput and ETA, current file, errors, repair lists, and file leaves; and the failed step's Retry button guard |
+| `steps.js` | A job's step tree: progress bars, throughput and ETA, current file, errors, repair lists, and recent files |
 | `polling.js` | `fetchJobs()` (`/api/jobs`) and `fetchHistory()` (`/api/jobs/history`) |
 | `lineage.js` | Who started a job and what it follows: `groupOperations` (a root job with the follow-ups it started, at any depth), the "Started by Vireo" / "Following your Import" text, the repeat note for a system task's collapsed failures, and the origin filter |
 | `list.js` | The job list pane: the type, status and origin filters (`filteredHistory`, `applyFilters`), list items grouped by operation, the running badge, and the list click listener |
@@ -45,14 +45,17 @@ no page hooks and writes no `window` globals.
 
 The other files only declare functions and initialize passive state. Boot
 calls `bindJobListClicks()` (`list.js`), `bindSourceCleanupConfirm()`
-(`source-cleanup.js`), `bindStepRetryButtons()` (`steps.js`) and
+(`source-cleanup.js`) and
 `bindDetailPaneActions()` (`actions.js`), binds the polling Retry button and
 the type, status and origin filters (the first two used to carry `onchange="applyFilters()"`),
 then runs `fetchJobs()`, `fetchHistory()`, the 2 s `fetchJobs` poller (kept
-in `state.pollTimer`) and the 10 s `fetchHistory` poller. A failed step's
-Retry button (`data-step-retry`) used to stop its click with an inline
-`onclick`; `bindStepRetryButtons()` stops it at the detail pane in the
-capture phase, before the pane's step toggle.
+in `state.pollTimer`) and the 10 s `fetchHistory` poller.
+
+A failed step shows its error. Only the job can offer recovery actions such
+as Retry import or Resume. The runner cannot retry an individual step.
+Each job keeps its own step expansion choices and recent filenames across
+polls. A change of source within an in-place import clears that step's
+filenames. When a job leaves both lists, its step state is discarded.
 
 Browser tests reach the modules through `tests/e2e/module_pages.py`: the
 Jobs test files override the `page` fixture with

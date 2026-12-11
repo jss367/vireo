@@ -2,6 +2,11 @@
 // and its load (token, abort controller, timers, display limit), the change
 // type filters, the modal and lightbox-panel state, and the sync job.
 // Classic script; loads first among the sync panel scripts.
+/* exported _syncPreviewData, _syncThumbSize, _syncActiveFilters, _syncModalOpen, _syncEscToken,
+  _syncLightboxPanelEl, _syncPreviewLoading, _syncPreviewComplete, _syncPreviewLoadToken,
+  _syncPreviewAbortController, _syncPreviewStartedAt, _syncPreviewElapsedTimer,
+  _syncPreviewDisplayLimit, _syncActiveJob, _syncReviewWaiting, _syncStatusTimer,
+  _syncStatusRequest */
 
 /* ---------- Sync Panel ---------- */
 

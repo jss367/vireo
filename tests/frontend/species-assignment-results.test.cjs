@@ -7,7 +7,9 @@ const {parse} = require('acorn');
 
 function declarations(file, names) {
   const source = readFileSync(file, 'utf8');
-  return parse(source, {ecmaVersion: 'latest'}).body
+  // The files are ES modules; an exported function runs without its `export`.
+  return parse(source, {ecmaVersion: 'latest', sourceType: 'module'}).body
+    .map(node => node.type === 'ExportNamedDeclaration' && node.declaration ? node.declaration : node)
     .filter(node => node.type === 'FunctionDeclaration' && names.includes(node.id.name))
     .map(node => source.slice(node.start, node.end)).join('\n');
 }
@@ -38,6 +40,9 @@ function harness() {
       return reply;
     },
   });
+  // Pipeline Review reads page state as `state.<field>`; the context stands
+  // in for that object.
+  ctx.state = ctx;
   vm.runInContext(declarations('vireo/static/pipeline-review/species-editor.js', [
     'encounterStructureSignature', 'applySpeciesResponse', 'applyReviewedSpecies',
     'speciesStructureDigest', 'reloadReviewAfterSpeciesChange',

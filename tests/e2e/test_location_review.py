@@ -164,7 +164,7 @@ GOOGLE_MAPS_STUB = """
       Autocomplete: Autocomplete
     }
   }};
-  window._vireoLocationReviewMapsReady();
+  window._gmapsCallback();
 })();
 """
 
@@ -1993,6 +1993,33 @@ def test_location_review_thumbnail_opens_the_photo_preview(
         "src", f"/photos/{photo_id}/full"
     )
     page.wait_for_function("lightboxImg.complete && lightboxImg.naturalWidth > 0")
+
+
+def test_location_review_hides_a_thumbnail_that_fails_to_load(live_server, page):
+    """A thumbnail whose image cannot load is hidden, leaving its filename."""
+    photo_id = live_server["data"]["photos"][0]
+    with live_server["db"].conn:
+        live_server["db"].conn.execute(
+            "UPDATE photos SET latitude = ?, longitude = ? WHERE id = ?",
+            (33.2550, -116.4050, photo_id),
+        )
+
+    page.route("https://unpkg.com/**", _stub_leaflet)
+    page.route(
+        f"**/thumbnails/{photo_id}.jpg",
+        lambda route: route.fulfill(status=404, body=""),
+    )
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate(
+        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
+        "JSON.stringify({photo_ids: [photoId]}))",
+        photo_id,
+    )
+    page.goto(f"{live_server['url']}/locations/review?source=selection")
+
+    thumb = page.locator(f'.location-review-thumb[data-photo-id="{photo_id}"]')
+    expect(thumb.locator("img")).to_have_css("visibility", "hidden")
+    expect(thumb.locator("span")).to_be_visible()
 
 
 def test_browse_review_on_map_opens_the_selected_photos(live_server, page):

@@ -1,6 +1,12 @@
 // Match a local track within the location review's current photo source.
-'use strict';
-(() => {
+// bindGpxDialog() binds the dialog's controls; its state is private to it.
+
+import { hasPartialAssignmentProgress } from './assignment.js';
+import { refreshLocationReview } from './initialize.js';
+import { safeFetch } from './shared.js';
+import { state } from './state.js';
+
+export function bindGpxDialog() {
   const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('gpxDialog'));
   /** @param {string} id */
   const input = id => /** @type {HTMLInputElement} */ (document.getElementById(id));
@@ -88,4 +94,4 @@
   }
   document.getElementById('gpxPreview')?.addEventListener('click', () => run(false));
   apply.addEventListener('click', () => run(true));
-})();
+}

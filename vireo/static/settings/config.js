@@ -1,7 +1,25 @@
-async function loadConfig() {
+// Curated form loading and saving, secret-field tracking, and pipeline defaults.
+// ES module.
+
+import {
+  commitSettingsChanges, flattenSettings, _markSettingsInitialLoad, _nextSaveGen, recordSettingsFailure,
+  _saveStatusMark, _serializedSave, setSettingsBaseline, settingsChanges, settingsPayload,
+} from './autosave.js';
+import { collectExternalEditors, renderExternalEditors } from './external-editors.js';
+import { loadPreviewCacheStatus } from './maintenance.js';
+import { settingsErrorMessage } from './page.js';
+import { collectFilterShortcuts, loadFilterShortcuts } from './quick-filters.js';
+import { collectRemoteTargets, _genTargetId, renderRemoteTargets } from './remote-targets.js';
+import {
+  escapeHtml, invalidateEditorsCache, safeFetch, setNumberedNavigationMode, setTimeFormat, VireoPipelineConfig,
+} from './shared.js';
+import { state } from './state.js';
+import { loadDarktableStatus } from './system-tools.js';
+
+export async function loadConfig() {
   try {
     /** @type {SettingsConfig} */ var cfg = await safeFetch('/api/config', {}, { toast: false });
-    const prior = settingsFailures.config ? {...flattenSettings(readConfigForm()), ..._readSecretFields()} : {};
+    const prior = state.failures.config ? {...flattenSettings(readConfigForm()), ..._readSecretFields()} : {};
     populateConfigForm(cfg);
     setSettingsBaseline('config', flattenSettings(readConfigForm()), prior);
   } catch (e) {
@@ -38,28 +56,28 @@ function populateConfigForm(cfg) {
     // config.json or any non-validating /api/config writer) so we don't crash
     // the settings page on load.
     var rawList = Array.isArray(cfg.external_editors) ? cfg.external_editors : [];
-    _editorsState = [];
+    state.editors = [];
     rawList.forEach(function(e) {
       if (!e || typeof e !== 'object') return;
       var path = typeof e.path === 'string' ? e.path : '';
       var name = typeof e.name === 'string' ? e.name : '';
-      _editorsState.push({ name: name, path: path });
+      state.editors.push({ name: name, path: path });
     });
-    if (_editorsState.length === 0 && typeof cfg.external_editor === 'string'
+    if (state.editors.length === 0 && typeof cfg.external_editor === 'string'
         && cfg.external_editor.trim()) {
-      _editorsState = [{ name: 'Editor', path: cfg.external_editor.trim() }];
+      state.editors = [{ name: 'Editor', path: cfg.external_editor.trim() }];
     }
     renderExternalEditors();
     // Remote (SSH) move targets. Coerce defensively against a hand-edited
     // config.json so a malformed entry can't crash the settings page.
     var rawTargets = Array.isArray(cfg.remote_targets) ? cfg.remote_targets : [];
-    _remoteTargetsState = [];
+    state.remoteTargets = [];
     rawTargets.forEach(function(t) {
       if (!t || typeof t !== 'object') return;
       // Adding a target field? Also update the row builder, addRemoteTarget,
       // and collectRemoteTargets — a miss HERE silently erases the field on
       // the next save after a page reload.
-      _remoteTargetsState.push({
+      state.remoteTargets.push({
         id: typeof t.id === 'string' && t.id ? t.id : _genTargetId(),
         name: typeof t.name === 'string' ? t.name : '',
         host: typeof t.host === 'string' ? t.host : '',
@@ -216,6 +234,8 @@ var CARD_FIELD_OPTIONS = [
   { id: 'prediction_confidence', label: 'Prediction confidence', desc: 'Score of the strongest current species prediction' },
 ];
 
+// A change to one of these checkboxes saves through the container's delegated
+// listener (events.js).
 /** @param {string[]} activeFields */ function loadCardFieldCheckboxes(activeFields) {
   var container = /** @type {HTMLElement} */ (document.getElementById('cfgCardFieldsContainer'));
   container.innerHTML = '';
@@ -223,7 +243,7 @@ var CARD_FIELD_OPTIONS = [
     var checked = activeFields.indexOf(opt.id) !== -1 ? ' checked' : '';
     container.innerHTML += '<label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-primary);cursor:pointer;">' +
       '<input type="checkbox" id="cfgCardField_' + opt.id + '" value="' + opt.id + '"' + checked +
-      ' onchange="saveConfig()" style="accent-color:var(--accent);">' +
+      ' style="accent-color:var(--accent);">' +
       '<span>' + opt.label + '</span>' +
       '<span style="color:var(--text-dim);font-size:11px;">' + opt.desc + '</span>' +
     '</label>';
@@ -239,16 +259,16 @@ function getSelectedCardFields() {
   return fields;
 }
 
-/** @param {number=} gen */ function _saveConfigNow(gen) {
+/** @param {number=} gen */ export function _saveConfigNow(gen) {
     // Direct callers (NAS wizard, etc.) don't hand us a generation, so mint
     // one here. Threading a fresh gen through inflight/ok/error keeps the
     // autosave pill honest when this call overlaps a debounced write.
-    if (!settingsBaseline.config) return Promise.reject(new Error('Reload global settings before saving.'));
+    if (!state.baseline.config) return Promise.reject(new Error('Reload global settings before saving.'));
     if (gen === undefined) gen = _nextSaveGen();
     // Settings import is replacing the whole config; a direct flush would
     // post the pre-import form over it. Refuse so the caller reports a
     // failed save instead of the import being silently overwritten.
-    if (_autosaveSuspended) {
+    if (state.autosaveSuspended) {
       return Promise.reject(new Error('Settings import in progress; try again in a moment.'));
     }
     return _serializedSave('config', function() { return _postConfigSnapshot(gen); });
@@ -262,7 +282,7 @@ function getSelectedCardFields() {
 };
 /** @type {Record<string,string>} */ var _savedSecrets = {};
 
-function _readSecretFields() {
+export function _readSecretFields() {
   /** @type {Record<string,string>} */ var values = {};
   Object.keys(_SECRET_FIELDS).forEach(function(key) {
     values[key] = /** @type {HTMLInputElement} */ (document.getElementById(_SECRET_FIELDS[key] || '')).value.trim();
@@ -274,7 +294,7 @@ function _editedSecrets() {
   var current = _readSecretFields();
   /** @type {Record<string,string>} */ var edited = {};
   Object.keys(current).forEach(function(key) {
-    if (settingsFailures.config?.includes(key) || current[key] !== _savedSecrets[key]) edited[key] = current[key] || '';
+    if (state.failures.config?.includes(key) || current[key] !== _savedSecrets[key]) edited[key] = current[key] || '';
   });
   return edited;
 }
@@ -391,7 +411,7 @@ function readPipelineControls() {
 
 /** @param {number} gen */
 async function _postConfigSnapshot(gen) {
-    if (!settingsBaseline.config) throw new Error('Reload global settings before saving.');
+    if (!state.baseline.config) throw new Error('Reload global settings before saving.');
     const form = readConfigForm();
     const changed = settingsChanges('config', flattenSettings(form));
     const secrets = _editedSecrets();
@@ -413,12 +433,10 @@ async function _postConfigSnapshot(gen) {
     commitSettingsChanges('config', changed);
     applyDisplayConfig(form);
     _saveStatusMark('config', 'ok', gen);
-    if (typeof loadPreviewCacheStatus === 'function') loadPreviewCacheStatus();
+    loadPreviewCacheStatus();
     // Drop the cached editor list so the next "Open in Editor" action
     // sees changes to the editors list without a page reload.
-    if (typeof window.invalidateEditorsCache === 'function') {
-      window.invalidateEditorsCache();
-    }
+    invalidateEditorsCache();
 }
 
 /** @param {SettingsConfig} cfg */
@@ -439,32 +457,32 @@ function readDisplayConfig() {
 
 /** @param {{numbered_navigation_mode: string; time_format: string}} display */
 function applyDisplayConfig(display) {
-  window.vireoSetNumberedNavigationMode(display.numbered_navigation_mode);
-  window.VireoTime.setFormat(display.time_format);
+  setNumberedNavigationMode(display.numbered_navigation_mode);
+  setTimeFormat(display.time_format);
 }
 
-function saveConfig() {
-  if (!settingsBaseline.config) return;
-  // Debounced fire-and-forget for the settings-page inline handlers. The
+export function saveConfig() {
+  if (!state.baseline.config) return;
+  // Debounced fire-and-forget for the settings-page controls. The
   // outcome is reported through the autosave pill (_saveStatusMark) and the
   // network layer toasts on failure; the next change re-tries. Callers that
   // need to KNOW the write landed (e.g. the NAS wizard, before it tears down
   // its modal) must call _saveConfigNow() directly and await it.
-  if (_autosaveSuspended) {
+  if (state.autosaveSuspended) {
     // Settings import is replacing the config. Remember that an edit was
     // made so it can be saved if the import does not go through.
-    _editedWhileSuspended = true;
+    state.editedWhileSuspended = true;
     return;
   }
-  clearTimeout(_saveTimer ?? undefined);
+  clearTimeout(state.saveTimer ?? undefined);
   var gen = _nextSaveGen();
   _saveStatusMark('config', 'pending', gen);
-  _saveTimer = setTimeout(function() {
+  state.saveTimer = setTimeout(function() {
     _saveConfigNow(gen).catch(function() {});
   }, 500);
 }
 
-function resetPipelineDefaults() {
+export function resetPipelineDefaults() {
   var p = VireoPipelineConfig.defaultPipeline();
   /** @param {string} id @param {string} key */ function setPercent(id, key) {
     setValue(id, VireoPipelineConfig.percent(p[key], key), '%');
@@ -533,17 +551,17 @@ function resetPipelineDefaults() {
   saveConfig();
 }
 
-function toggleInatTokenVisibility() {
+export function toggleInatTokenVisibility() {
   var inp = /** @type {HTMLInputElement} */ (document.getElementById('cfgInatToken'));
   inp.type = inp.type === 'password' ? 'text' : 'password';
 }
 
-function toggleGoogleMapsKeyVisibility() {
+export function toggleGoogleMapsKeyVisibility() {
   var inp = /** @type {HTMLInputElement} */ (document.getElementById('cfgGoogleMapsApiKey'));
   inp.type = inp.type === 'password' ? 'text' : 'password';
 }
 
-async function validateInatToken() {
+export async function validateInatToken() {
   var token = /** @type {HTMLInputElement} */ (document.getElementById('cfgInatToken')).value.trim();
   var status = /** @type {HTMLElement} */ (document.getElementById('inatTokenStatus'));
   if (!token) { status.innerHTML = ''; return; }
@@ -563,10 +581,3 @@ async function validateInatToken() {
     status.innerHTML = '<span style="color:var(--danger);">&#10007; ' + escapeHtml(settingsErrorMessage(e)) + '</span>';
   }
 }
-
-// Platform must describe the Flask host (which will run the installer), not
-// the browser device (which could be a phone or a different desktop on the
-// LAN). /api/darktable/install/available carries the host's sys.platform;
-// window._dtAsset caches it once we have looked, and installPlatform() falls
-// back to the browser as a last resort so the panel is never blank before
-// the first API round-trip.

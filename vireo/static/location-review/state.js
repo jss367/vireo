@@ -1,8 +1,6 @@
 // Page state: the review source, options from the URL, the group queue, and the map.
-// Classic page script; load boot.js after all definitions.
-'use strict';
 
-/** @type {LocationState} */ var state = {
+/** @type {LocationState} */ export const state = {
   source: null,
   mode: ['time', 'discrepancies'].includes(new URLSearchParams(window.location.search).get('mode') || '') ? new URLSearchParams(window.location.search).get('mode') || 'coordinates' : 'coordinates',
   minimumDistance: Number(new URLSearchParams(window.location.search).get('minimum_distance_m') || 500),
@@ -12,6 +10,7 @@
   gapMinutes: Number(new URLSearchParams(window.location.search).get('gap_minutes') || 60),
   inspectAll: false,
   photoPage: 0,
+  thumbnailGroup: null,
   savedLocations: [],
   returnUrl: sessionStorage.getItem('vireoLocationReviewReturn') || '/browse',
   collections: [],
@@ -27,6 +26,7 @@
   googleCandidatesLoaded: false,
   regionCandidates: [],
   searchedCandidate: null,
+  renderedCandidates: [],
   suggestionMode: 'recommended',
   config: null,
   mapMode: null,

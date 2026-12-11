@@ -1,8 +1,13 @@
 // Inspection evidence stays with its workspace, photo and region generation.
-var rqAnimalStates = ['Unresolved', 'Inspected animal', 'Excluded background', 'Excluded duplicate'];
+// ES module.
+
+import { rqLoadCrop, rqRenderSubjects } from './queue-focus.js';
+import { reviewQueue, rqElement, rqItem, rqSave } from './queue-state.js';
+
+export var rqAnimalStates = ['Unresolved', 'Inspected animal', 'Excluded background', 'Excluded duplicate'];
 
 /** @param {ReviewQueueItemState} item @param {string} generation */
-function rqPrepareCoverage(item, generation) {
+export function rqPrepareCoverage(item, generation) {
   if (item.generation && item.generation !== generation) {
     delete item.entry;
     item.subject = null;
@@ -15,7 +20,7 @@ function rqPrepareCoverage(item, generation) {
   }))};
 }
 
-function rqActiveCoverage() {
+export function rqActiveCoverage() {
   if (!reviewQueue.current || !reviewQueue.inspection) return;
   return rqItem(reviewQueue.current.id).coverage?.[reviewQueue.inspection.generation];
 }
@@ -30,7 +35,7 @@ function rqCoverageStatus(record) {
     (complete && !animals ? ' · full frame confirmed empty' : '');
 }
 
-function rqRenderCoverage() {
+export function rqRenderCoverage() {
   const record = rqActiveCoverage();
   var comparison = rqElement('rqComparison');
   comparison.textContent = '';
@@ -82,28 +87,28 @@ function rqAnimalRow(record, note) {
   var region = reviewQueue.subjects.find(s => s.id === note.region);
   reference.textContent = note.label + (region?.inspection_reason ? ' · ' + region.inspection_reason : '');
 
-  reference.onclick = function() {
+  reference.addEventListener('click', function() {
     if (!reviewQueue.current) return;
     var item = rqItem(reviewQueue.current.id);
     item.entry = record.notes.indexOf(note);
     item.subject = note.region;
     item.center = note.center || null;
     rqSave(); rqRenderSubjects(); rqLoadCrop();
-  };
+  });
   var state = document.createElement('select');
   state.setAttribute('aria-label', note.label + ' review state');
   rqAnimalStates.forEach(s => state.add(new Option(s, s)));
   state.value = note.state;
-  state.onchange = function() {
+  state.addEventListener('change', function() {
     note.state = state.value;
     record.confirmed = false;
     rqSave(); rqRenderCoverage();
-  };
+  });
   var evidence = document.createElement('input');
   evidence.setAttribute('aria-label', note.label + ' evidence reference or description');
   evidence.placeholder = 'Evidence reference or description';
   evidence.value = note.evidence;
-  evidence.oninput = function() { note.evidence = evidence.value; rqSave(); };
+  evidence.addEventListener('input', function() { note.evidence = evidence.value; rqSave(); });
   row.append(reference, state, evidence);
   return row;
 }
@@ -114,11 +119,11 @@ function rqCanConfirm(record) {
   return frame.complete && frame.naturalWidth > 0 && !record.notes.some(n => n.state === 'Unresolved');
 }
 
-function rqBindCoverage() {
+export function rqBindCoverage() {
   rqElement('rqFull').addEventListener('load', rqRenderCoverage);
   rqElement('rqFull').addEventListener('error', rqRenderCoverage);
   for (const [id, label] of Object.entries({rqSplit: 'Shared region', rqUnlocalized: 'Unlocalized animal', rqClipped: 'Source-clipped animal'})) {
-    rqElement(id).onclick = function() {
+    rqElement(id).addEventListener('click', function() {
       const record = rqActiveCoverage();
       if (!record || !reviewQueue.current) return;
       var region = id === 'rqSplit' ? rqItem(reviewQueue.current.id).subject : null;
@@ -127,12 +132,12 @@ function rqBindCoverage() {
         label: label + (region ? ' ' + region : '') + ' · entry ' + (record.notes.length + 1)});
       record.confirmed = false;
       rqSave(); rqRenderCoverage();
-    };
+    });
   }
-  rqElement('rqConfirmCoverage').onchange = function(event) {
+  rqElement('rqConfirmCoverage').addEventListener('change', function(event) {
     const record = rqActiveCoverage();
     if (!record || !rqCanConfirm(record)) return;
     record.confirmed = /** @type {HTMLInputElement} */ (event.target).checked;
     rqSave(); rqRenderCoverage();
-  };
+  });
 }

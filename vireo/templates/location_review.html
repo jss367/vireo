@@ -609,7 +609,7 @@ body {
           <button class="location-review-button" id="locationReviewSelectAll" type="button">Select all photos</button>
           <button class="location-review-button" id="locationReviewSelectNone" type="button">Clear selection</button>
           <p id="locationReviewCorrectionStatus" aria-live="polite"></p>
-          <button class="location-review-button" type="button" onclick="openSyncPreview()">Review queued metadata changes</button>
+          <button class="location-review-button" type="button" data-location-on="click:openSyncPreview">Review queued metadata changes</button>
         </section>
         <section class="location-review-section regular-location-section">
           <div class="location-review-section-title">
@@ -668,7 +668,7 @@ body {
   <section class="location-review-empty location-review-hidden" id="locationReviewEmpty">
     <h2 id="locationReviewEmptyTitle">All locations reviewed</h2>
     <p id="locationReviewEmptyMessage">There are no remaining groups in this set.</p>
-    <button class="location-review-button discrepancy-only" hidden type="button" onclick="openSyncPreview()">Review queued metadata changes</button>
+    <button class="location-review-button discrepancy-only" hidden type="button" data-location-on="click:openSyncPreview">Review queued metadata changes</button>
     <button class="location-review-button" id="locationReviewEmptyBack" type="button">Return to Browse</button>
   </section>
   <dialog id="gpxDialog" aria-labelledby="gpxHeading">
@@ -688,18 +688,6 @@ body {
   </dialog>
 </main>
 
-<script defer src="/static/location-review/state.js"></script>
-<script defer src="/static/location-review/format.js"></script>
-<script defer src="/static/location-review/source.js"></script>
-<script defer src="/static/location-review/queue.js"></script>
-<script defer src="/static/location-review/assignment.js"></script>
-<script defer src="/static/location-review/photos.js"></script>
-<script defer src="/static/location-review/map.js"></script>
-<script defer src="/static/location-review/candidates.js"></script>
-<script defer src="/static/location-review/suggestions.js"></script>
-<script defer src="/static/location-review/discrepancies.js"></script>
-<script defer src="/static/location-review/initialize.js"></script>
-<script defer src="/static/location-review/gpx.js"></script>
-<script defer src="/static/location-review/boot.js"></script>
+<script type="module" src="/static/location-review/boot.js"></script>
 </body>
 </html>

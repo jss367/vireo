@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
 
+import {moduleAsScript} from './module-source.mjs';
+
 class Element {
   constructor() { this.textContent = ''; this.style = {}; this.children = []; }
   appendChild(child) { this.children.push(child); }
@@ -34,8 +36,12 @@ function harness(skipDuplicates, {stale = null, clearWarning = false} = {}) {
   const requests = [];
   const exclusions = [];
   const ctx = vm.createContext({
-    AbortController, TextDecoder, sources: ['/synthetic/card'], newImagesSnapshotId: null,
-    importPreviewTimer: null, importPreviewAbort: null, importPreviewSeq: 0,
+    AbortController, TextDecoder,
+    // The page state preview.js imports from state.js.
+    state: {
+      sources: ['/synthetic/card'], newImagesSnapshotId: null,
+      importPreviewTimer: null, importPreviewAbort: null, importPreviewSeq: 0,
+    },
     selectedImportMode: () => 'copy', selectedFileTypes: () => ['jpg'],
     selectedFolderTemplate: () => '%Y/%m/%d', resolvedCopyDestination: () => '/synthetic/archive',
     newImagesExcludedFolderList: () => [],
@@ -58,7 +64,7 @@ function harness(skipDuplicates, {stale = null, clearWarning = false} = {}) {
       let offset = 0;
       return {ok: true, body: {getReader: () => ({read: async () => {
         if (offset === 0) {
-          if (stale === 'sequence') ctx.importPreviewSeq++;
+          if (stale === 'sequence') ctx.state.importPreviewSeq++;
           if (stale === 'signature') elements.get('chkRecursive').checked = false;
         }
         if (offset >= bytes.length) return {done: true};
@@ -71,7 +77,8 @@ function harness(skipDuplicates, {stale = null, clearWarning = false} = {}) {
   });
   for (const name of ['preview', 'clock-check']) {
     const source = readFileSync(new URL(`../../vireo/static/import/${name}.js`, import.meta.url), 'utf8');
-    vm.runInContext(source, ctx);
+    // ES modules: run each file's declarations as a script.
+    vm.runInContext(moduleAsScript(source), ctx);
   }
   return {ctx, elements, files, renders, errors, requests, exclusions, run: () => ctx.previewImport()};
 }
@@ -88,12 +95,12 @@ for (const skipDuplicates of [false, true]) {
     assert.equal(panel.style.display, '');
     assert.match(panel.text(), /Synthetic Camera: Clock moved back/);
     assert.match(panel.text(), /DSC_0001.jpg–DSC_0002.jpg/);
-    assert.deepEqual(Array.from(h.ctx.importRecoveredPaths), [h.files[1].path]);
+    assert.deepEqual(Array.from(h.ctx.state.importRecoveredPaths), [h.files[1].path]);
     assert.deepEqual(h.renders.at(-1), skipDuplicates ? [h.files[0].path] : []);
     assert.deepEqual(h.exclusions.at(-1), skipDuplicates ? [h.files[0].path] : []);
     assert.equal(h.files[0].capture_date, '2026-05-30');
     assert.match(h.elements.get('previewSummary').textContent, skipDuplicates ? /1 to copy/ : /2 to copy · duplicates will be copied/);
-    assert.equal(h.ctx.importDupStreamPending, false);
+    assert.equal(h.ctx.state.importDupStreamPending, false);
   });
 
   for (const stale of ['sequence', 'signature']) {

@@ -1138,3 +1138,133 @@ def test_remote_free_bytes_returns_none_on_failure(monkeypatch):
         raise OSError("ssh: not found")
     monkeypatch.setattr(move_mod.remote.subprocess, "run", boom)
     assert move_mod._remote_free_bytes(_PROBE_REMOTE, "/p") is None
+
+
+def _flaky_rsync(results, calls):
+    """A fake rsync that returns ``results`` in order and records its flags."""
+    def fake_rsync(src_path, dest_spec, flags, total, cb, rsync_bin="rsync",
+                   extra_args=None, **kw):
+        calls.append(list(flags))
+        return results[min(len(calls), len(results)) - 1]
+    return fake_rsync
+
+
+@pytest.fixture
+def instant_retries(monkeypatch):
+    monkeypatch.setattr(move_mod.folder_transfer, "REMOTE_COPY_RETRY_DELAYS",
+                        (0, 0, 0))
+
+
+DROPPED = (255, "Read from remote host nas: Operation timed out\n"
+                "client_loop: send disconnect: Broken pipe", False)
+
+
+def test_remote_move_resumes_after_dropped_connection(
+        remote_env, monkeypatch, instant_retries):
+    """A link that drops mid-copy is retried, keeping the files already
+    copied, and the move finishes."""
+    env = remote_env
+    calls = []
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda r, p: False)
+    monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed",
+                        _flaky_rsync([DROPPED, (0, "", False)], calls))
+    monkeypatch.setattr(move_mod.folder_transfer, "_remote_verify_complete",
+                        lambda *a, **k: None)
+
+    result = move_mod.move_folder(
+        db=env["db"], folder_id=env["fid"], destination="",
+        remote=env["remote"])
+
+    assert result["errors"] == []
+    assert result["moved"] == 2
+    assert len(calls) == 2
+    assert "--ignore-existing" not in calls[0]
+    assert "--ignore-existing" in calls[1], (
+        "the retry must keep complete destination files, not recopy them")
+
+
+def test_remote_move_counts_copied_files_across_a_reconnect(
+        remote_env, monkeypatch, instant_retries):
+    """rsync's own count starts again at 1 after a reconnect, because it
+    skips the files already copied. The progress count keeps the earlier
+    run's files, so the job never shows fewer copied files than it has."""
+    env = remote_env
+    runs = []
+
+    def fake_rsync(src_path, dest_spec, flags, total, cb, rsync_bin="rsync",
+                   extra_args=None, **kw):
+        runs.append(list(flags))
+        if len(runs) == 1:
+            cb(1, total, "a.nef", "Copying files")
+            return DROPPED
+        cb(1, total, "b.nef", "Copying files")
+        return (0, "", False)
+
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda r, p: False)
+    monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed", fake_rsync)
+    monkeypatch.setattr(move_mod.folder_transfer, "_remote_verify_complete",
+                        lambda *a, **k: None)
+    calls = []
+
+    result = move_mod.move_folder(
+        db=env["db"], folder_id=env["fid"], destination="",
+        remote=env["remote"], progress_cb=lambda *a: calls.append(a))
+
+    assert result["errors"] == []
+    copy = [(cur, total) for cur, total, _, phase in calls if phase == "Copying files"]
+    # The copy phase opens at 0 and closes at the total; b.nef in between
+    # is the second run's first file.
+    assert copy == [(0, 2), (1, 2), (2, 2), (2, 2)]
+    reconnect = [cur for cur, _, _, phase in calls if phase.startswith("Connection to the NAS")]
+    assert reconnect == [1], "the reconnect message keeps the files already copied"
+
+
+def test_remote_move_gives_up_after_the_retries(
+        remote_env, monkeypatch, instant_retries):
+    env = remote_env
+    calls = []
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda r, p: False)
+    monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed",
+                        _flaky_rsync([(12, "connection unexpectedly closed", False)],
+                                     calls))
+
+    result = move_mod.move_folder(
+        db=env["db"], folder_id=env["fid"], destination="",
+        remote=env["remote"])
+
+    assert len(calls) == 4
+    assert result["moved"] == 0
+    assert any("connection unexpectedly closed" in e for e in result["errors"])
+    assert (env["src"] / "a.nef").exists()
+
+
+@pytest.mark.parametrize("outcome", [
+    (255, "me@nas: Permission denied (publickey).", False),
+    (23, "some files could not be transferred", False),
+    (0, "rsync stalled", True),
+])
+def test_remote_move_does_not_retry_other_failures(
+        remote_env, monkeypatch, instant_retries, outcome):
+    """A refused login, a partial-transfer error and a watchdog stall are
+    not dropped connections; retrying them only delays the error."""
+    env = remote_env
+    calls = []
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda r, p: False)
+    monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed",
+                        _flaky_rsync([outcome], calls))
+
+    result = move_mod.move_folder(
+        db=env["db"], folder_id=env["fid"], destination="",
+        remote=env["remote"])
+
+    assert len(calls) == 1
+    assert result["moved"] == 0
+
+
+def test_ssh_args_end_a_silent_connection():
+    from move.remote import ssh_base_args
+
+    args = ssh_base_args({"port": 22})
+
+    assert "ServerAliveInterval=15" in args
+    assert "ServerAliveCountMax=4" in args

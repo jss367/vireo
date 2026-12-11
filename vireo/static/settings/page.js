@@ -1,12 +1,19 @@
-/** @param {HTMLElement} header */ function toggleSection(header) {
+// Category routing, cross-category search, workspace override links, and theme selection.
+// ES module.
+
+import { setSettingsScope } from './all-settings.js';
+import { escapeAttr, isTauri, themeList } from './shared.js';
+import { state } from './state.js';
+
+/** @param {HTMLElement} header */ export function toggleSection(header) {
   header.setAttribute('aria-expanded', String(header.classList.toggle('open')));
   var body = header.nextElementSibling;
   body?.classList.toggle('open');
 }
 
 /* ---------- Theme Picker ---------- */
-function loadThemePicker() {
-  var themes = window.getThemeList ? window.getThemeList() : [];
+export function loadThemePicker() {
+  var themes = themeList();
   var current = document.documentElement.getAttribute('data-theme') || 'vireo-dark';
   var picker = /** @type {HTMLElement} */ (document.getElementById('themePicker'));
   if (!picker || themes.length === 0) return;
@@ -16,7 +23,7 @@ function loadThemePicker() {
     var isActive = t.id === current;
     var borderColor = isActive ? 'var(--accent)' : 'var(--border-secondary)';
     var bg = isActive ? 'var(--bg-tertiary)' : 'var(--bg-input)';
-    html += '<button onclick="setTheme(\'' + t.id + '\'); loadThemePicker();" ' +
+    html += '<button data-theme-id="' + escapeAttr(t.id) + '" ' +
       'style="background:' + bg + ';color:var(--text-primary);border:2px solid ' + borderColor + ';' +
       'border-radius:6px;padding:8px 14px;font-size:12px;cursor:pointer;min-width:100px;text-align:center;">' +
       '<span style="font-size:18px;display:block;margin-bottom:2px;">' + t.icon + '</span>' +
@@ -27,12 +34,12 @@ function loadThemePicker() {
 }
 
 /** @param {unknown} error */
-function settingsErrorMessage(error) {
+export function settingsErrorMessage(error) {
   return error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : '';
 }
 
 /** @param {string} id */
-function settingsElement(id) {
+export function settingsElement(id) {
   return /** @type {HTMLElement} */ (document.getElementById(id));
 }
 
@@ -40,7 +47,7 @@ function settingsSearchInput() {
   return /** @type {HTMLInputElement} */ (settingsElement('settingsFindInput'));
 }
 
-function openSettingsFind() {
+export function openSettingsFind() {
   const input = settingsSearchInput();
   input.focus();
   input.select();
@@ -48,7 +55,7 @@ function openSettingsFind() {
 }
 
 /** @param {HTMLElement} target */
-function revealSettingsTarget(target) {
+export function revealSettingsTarget(target) {
   for (let node = target; node; node = /** @type {HTMLElement} */ (node.parentElement)) {
     if (node instanceof HTMLDetailsElement) node.open = true;
     if (node.classList.contains('collapsible-body')) {
@@ -67,7 +74,7 @@ function revealSettingsTarget(target) {
   target.scrollIntoView({block:'center'});
 }
 
-function applySettingsAddress() {
+export function applySettingsAddress() {
   const url = new URL(location.href);
   const id = url.hash.slice(1);
   const target = document.getElementById(id === 'nas-setup' ? 'cfgRemoteTargetsList' : id);
@@ -88,7 +95,7 @@ function applySettingsAddress() {
 }
 
 /** @param {string} category @param {string} [id] @param {string} [scope] */
-function goToSettings(category, id = '', scope = '') {
+export function goToSettings(category, id = '', scope = '') {
   const url = new URL(location.href);
   url.searchParams.set('category',category);
   if (scope) url.searchParams.set('scope',scope);
@@ -99,7 +106,7 @@ function goToSettings(category, id = '', scope = '') {
 }
 
 /** @param {HTMLElement} el */
-function settingsLabel(el) {
+export function settingsLabel(el) {
   const row = el.closest('.setting-row');
   const label = row?.querySelector('.setting-label');
   const first = label?.querySelector('label')?.textContent?.trim() || label?.firstChild?.textContent?.trim();
@@ -109,11 +116,11 @@ function settingsLabel(el) {
 
 /** @typedef {{title:string, terms:string, target:HTMLElement, category:string}} SettingsDestination */
 /** @param {string} query */
-function settingsMatches(query) {
+export function settingsMatches(query) {
   /** @type {SettingsDestination[]} */ const matches = [];
   const keys = new Set();
   const seen = new Set();
-  const schema = ALL_SETTINGS_CACHE.schema || {};
+  const schema = state.allSettings.schema || {};
   /** @param {HTMLElement} target @param {string} title @param {string} terms */
   function add(target,title,terms) {
     const panel = target.closest('section[data-settings-category]');
@@ -167,7 +174,7 @@ function showSettingsResults() {
   if (!matches.length) {
     const clear = document.createElement('button');
     clear.textContent = 'No matches for “'+settingsSearchInput().value.trim()+'”. Clear search';
-    clear.onclick = () => {settingsSearchInput().value = ''; openSettingsFind();};
+    clear.addEventListener('click', () => {settingsSearchInput().value = ''; openSettingsFind();});
     box.append(clear);
   }
   for (const result of matches) {
@@ -176,19 +183,19 @@ function showSettingsResults() {
     const category = document.createElement('small');
     category.textContent = document.querySelector('[data-category-link="'+result.category+'"]')?.textContent || '';
     button.append(category);
-    button.onclick = () => {
+    button.addEventListener('click', () => {
       box.hidden = true;
       settingsSearchInput().value = '';
       const key = result.target.dataset.key;
-      const scope = key && ALL_SETTINGS_CACHE.schema?.[key]?.scope === 'workspace' ? 'workspace' : '';
+      const scope = key && state.allSettings.schema?.[key]?.scope === 'workspace' ? 'workspace' : '';
       goToSettings(result.category,result.target.id,scope);
       if (!result.target.id) revealSettingsTarget(result.target);
-    };
+    });
     box.append(button);
   }
 }
 
-function setupSettingsFind() {
+export function setupSettingsFind() {
   const input = settingsSearchInput();
   const box = settingsElement('settingsResults');
   input.addEventListener('input',showSettingsResults);
@@ -215,13 +222,13 @@ function setupSettingsFind() {
     if (event.target instanceof Element && !event.target.closest('#settingsFindPanel')) box.hidden = true;
   });
   document.querySelectorAll(/** @type {'a'} */ ('[data-category-link]')).forEach(link => {
-    link.onclick = event => {
+    link.addEventListener('click', event => {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); goToSettings(link.dataset.categoryLink || 'browsing');
-    };
+    });
   });
   const picker = /** @type {HTMLSelectElement} */ (settingsElement('settingsCategoryPicker'));
-  picker.onchange = () => goToSettings(picker.value);
+  picker.addEventListener('change', () => goToSettings(picker.value));
   const updates = new MutationObserver(() => {
     if (document.activeElement === input && input.value && !box.hidden) showSettingsResults();
   });
@@ -230,8 +237,8 @@ function setupSettingsFind() {
   applySettingsAddress();
 }
 
-function renderOverrideLinks() {
-  const cache = ALL_SETTINGS_CACHE;
+export function renderOverrideLinks() {
+  const cache = state.allSettings;
   if (!cache.schema || !cache.values) return;
   for (const el of Array.from(document.querySelectorAll(/** @type {'div'} */ ('[data-setting-keys]')))) {
     const row = el.closest('.setting-row');
@@ -247,13 +254,13 @@ function renderOverrideLinks() {
       link.href = '?category=advanced&scope=workspace#setting-'+key;
       if (Object.hasOwn(cache.values.workspace,key)) {
         const qualifier = el.dataset.settingKeys?.includes(' ') ? spec.label+' · ' : '';
-        link.textContent = qualifier+settingsWorkspaceName+' uses '+cache.values.workspace[key]+' · Edit override';
+        link.textContent = qualifier+state.workspaceName+' uses '+cache.values.workspace[key]+' · Edit override';
       } else {
         link.className = 'inherited';
         link.textContent = 'Override for this workspace';
       }
       link.setAttribute('aria-label',link.textContent+' — '+spec.label);
-      link.onclick = event => {event.preventDefault();goToSettings('advanced','setting-'+key,'workspace');};
+      link.addEventListener('click', event => {event.preventDefault();goToSettings('advanced','setting-'+key,'workspace');});
       links.append(link);
     }
     if (links.childElementCount) row.append(links);

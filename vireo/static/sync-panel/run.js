@@ -1,6 +1,7 @@
 // Sync to XMP: starting the sync job, following its stream, and reporting
 // what actually reached the sidecars.
 // Classic script.
+/* exported runSync */
 
 /**
  * Say a finished sync's outcome as a toast as well. The pending-changes

@@ -1,7 +1,15 @@
+// Cache management, scan roots, and keyword cleanup.
+// ES module.
+
+import { settingsErrorMessage } from './page.js';
+import {
+  confirmInPage, escapeAttr, escapeHtml, formatBytes, safeEventSource, safeFetch, showToast,
+} from './shared.js';
+
 /* ---------- Dashboard ---------- */
 
 /* ---------- Embedding Matrix ---------- */
-async function loadEmbeddingMatrix() {
+export async function loadEmbeddingMatrix() {
   var matrixEl = /** @type {HTMLElement} */ (document.getElementById('matrixContent'));
   if (!matrixEl) return;
   try {
@@ -40,7 +48,7 @@ async function loadEmbeddingMatrix() {
         } else if (cell && cell.cached) {
           html += '<span style="color:var(--accent);">cached</span>';
         } else {
-          html += '<button data-model-id="' + escapeAttr(m.id) + '" data-label-path="' + escapeAttr(row.labels_file) + '" onclick="precomputeEmbeddings(this.dataset.modelId,this.dataset.labelPath)" ' +
+          html += '<button data-model-id="' + escapeAttr(m.id) + '" data-label-path="' + escapeAttr(row.labels_file) + '" data-embedding-action="compute" ' +
             'style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:3px;padding:3px 10px;font-size:11px;cursor:pointer;">Compute</button>';
         }
         html += '</td>';
@@ -49,6 +57,11 @@ async function loadEmbeddingMatrix() {
     });
     html += '</tbody></table>';
     matrixEl.innerHTML = html;
+    matrixEl.querySelectorAll(/** @type {'button'} */ ('[data-embedding-action="compute"]')).forEach(function(button) {
+      button.addEventListener('click', function() {
+        precomputeEmbeddings(button.dataset.modelId || '', button.dataset.labelPath || '');
+      });
+    });
   } catch(e) {
     matrixEl.innerHTML = '<span style="color:var(--danger);font-size:13px;">Failed to load</span>';
   }
@@ -71,7 +84,7 @@ async function loadEmbeddingMatrix() {
 }
 
 /* ---------- Preview Cache ---------- */
-async function loadPreviewCacheStatus() {
+export async function loadPreviewCacheStatus() {
   var statusEl = /** @type {HTMLElement} */ (document.getElementById('previewCacheStatus'));
   var warnEl = /** @type {HTMLElement} */ (document.getElementById('previewCacheWarning'));
   if (!statusEl) return;
@@ -97,8 +110,8 @@ async function loadPreviewCacheStatus() {
   }
 }
 
-async function clearPreviewCache() {
-  if (!(await Vireo.confirm({
+export async function clearPreviewCache() {
+  if (!(await confirmInPage({
     title: 'Clear all cached preview images?',
     message: 'They will regenerate on demand from the originals.',
     confirmLabel: 'Clear previews',
@@ -114,7 +127,7 @@ async function clearPreviewCache() {
 }
 
 /* ---------- Detection Cache ---------- */
-async function loadDetectionCacheStats() {
+export async function loadDetectionCacheStats() {
   var el = /** @type {HTMLElement} */ (document.getElementById('detectionCacheStats'));
   if (!el) return;
   try {
@@ -130,7 +143,7 @@ async function loadDetectionCacheStats() {
 }
 
 /* ---------- Portable Computation Cache ---------- */
-async function loadComputationCacheStatus() {
+export async function loadComputationCacheStatus() {
   var el = /** @type {HTMLElement} */ (document.getElementById('computationCacheStatus'));
   if (!el) return;
   try {
@@ -152,7 +165,7 @@ function selectedComputationCacheTypes() {
   return types;
 }
 
-function exportComputationCache() {
+export function exportComputationCache() {
   var types = selectedComputationCacheTypes();
   if (!types.length) {
     showToast('Select at least one result type to export.', 'warning');
@@ -166,7 +179,7 @@ function exportComputationCache() {
   }, 500);
 }
 
-/** @param {File} file */ async function importComputationCache(file) {
+/** @param {File|undefined} file */ export async function importComputationCache(file) {
   if (!file) return;
   var button = /** @type {HTMLButtonElement} */ (document.getElementById('computationCacheImportBtn'));
   var action = /** @type {HTMLElement} */ (document.getElementById('computationCacheAction'));
@@ -213,7 +226,7 @@ function exportComputationCache() {
 }
 
 /* ---------- Embedding Cache ---------- */
-async function loadEmbeddingCache() {
+export async function loadEmbeddingCache() {
   try {
     /** @type {{total_size:number;entries?:{label_count?:number}[]}} */ var d = await safeFetch('/api/embedding-cache', {}, { toast: false });
     /** @type {HTMLElement} */ (document.getElementById('embeddingCacheSize')).textContent = String(formatBytes(d.total_size));
@@ -228,8 +241,8 @@ async function loadEmbeddingCache() {
   } catch(e) {}
 }
 
-async function clearEmbeddingCache() {
-  if (!(await Vireo.confirm({
+export async function clearEmbeddingCache() {
+  if (!(await confirmInPage({
     title: 'Clear all cached label embeddings?',
     message: 'The next classification run will recompute them (slow on CPU).',
     confirmLabel: 'Clear embeddings',
@@ -242,7 +255,7 @@ async function clearEmbeddingCache() {
 }
 
 /* ---------- Scan Roots ---------- */
-async function loadScanRoots() {
+export async function loadScanRoots() {
   try {
     /** @type {SettingsConfig} */ var cfg = await safeFetch('/api/config', {}, { toast: false });
     var roots = cfg.scan_roots || [];
@@ -254,7 +267,7 @@ async function loadScanRoots() {
     roots.forEach(function(r, i) {
       html += '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border-subtle);">';
       html += '<span style="font-size:13px;color:var(--text-secondary);flex:1;font-family:monospace;">' + escapeHtml(r) + '</span>';
-      html += '<button onclick="removeScanRoot(' + i + ')" style="background:none;border:none;color:var(--text-faint);font-size:14px;cursor:pointer;padding:2px 6px;" title="Remove">&times;</button>';
+      html += '<button data-scan-root-index="' + i + '" style="background:none;border:none;color:var(--text-faint);font-size:14px;cursor:pointer;padding:2px 6px;" title="Remove">&times;</button>';
       html += '</div>';
     });
     /** @type {HTMLElement} */ (document.getElementById('scanRootsContent')).innerHTML = html;
@@ -263,7 +276,7 @@ async function loadScanRoots() {
   }
 }
 
-/** @param {number} index */ async function removeScanRoot(index) {
+/** @param {number} index */ export async function removeScanRoot(index) {
   try {
     /** @type {SettingsConfig} */ var cfg = await safeFetch('/api/config', {}, { toast: false });
     var roots = cfg.scan_roots || [];
@@ -277,7 +290,7 @@ async function loadScanRoots() {
   loadScanRoots();
 }
 
-async function cleanKeywords() {
+export async function cleanKeywords() {
   var status = /** @type {HTMLElement} */ (document.getElementById('cleanKeywordsStatus'));
   status.textContent = String('Checking...');
   status.style.color = '';
@@ -296,7 +309,7 @@ async function cleanKeywords() {
       });
       return variants.join(' + ') + '  \u2192  keep "' + d.keep + '"';
     });
-    if (!(await Vireo.confirm({
+    if (!(await confirmInPage({
       title: 'Merge all duplicate keywords?',
       message: dupes.length + ' duplicate group(s) found:',
       details: groups,

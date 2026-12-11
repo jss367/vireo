@@ -1,3 +1,9 @@
+// Filter-shortcut editing, validation, and serialization.
+// ES module.
+
+import { saveConfig } from './config.js';
+import { filterBar, safeFetch, showToast } from './shared.js';
+
 // ---- Quick filters (filter-bar button row) ---------------------------------
 // Stored entries are {id, label, group, rules}; `rules` is an ordinary filter
 // rule node, the same JSON the filter bar's rule builder and saved collections
@@ -23,7 +29,7 @@ var SHORTCUT_FORM_OPS = ['is', 'is not', 'contains', 'not_contains', 'starts_wit
   return (spec.ops || []).filter(function(op) { return SHORTCUT_FORM_OPS.indexOf(op) >= 0; });
 }
 
-/** @param {unknown} list */ function loadFilterShortcuts(list) {
+/** @param {unknown} list */ export function loadFilterShortcuts(list) {
   _filterShortcutsState = (Array.isArray(list) ? list : []).filter(function(entry) {
     return entry && typeof entry === 'object' && entry.rules;
   }).map(function(entry) {
@@ -70,8 +76,9 @@ var SHORTCUT_FORM_OPS = ['is', 'is not', 'contains', 'not_contains', 'starts_wit
 }
 
 /** @param {SettingsRule} rules */ function describeShortcutRules(rules) {
-  if (window.VireoFilter && _filterFieldSpecs) {
-    try { return VireoFilter.describeRule(rules, _filterFieldSpecs); }
+  var filter = filterBar();
+  if (filter && _filterFieldSpecs) {
+    try { return filter.describeRule(rules, _filterFieldSpecs); }
     catch (e) { /* fall through to the raw shape below */ }
   }
   if (rules && rules.field) return rules.field + ' ' + rules.op + ' ' + rules.value;
@@ -253,7 +260,9 @@ function buildShortcutFieldSelect() {
   });
   select.value = String('rating');
   if (!select.value) select.value = String(select.options.length ? select.options[0]?.value || '' : '');
-  select.onchange = function() { buildShortcutOpSelect(); };
+  // The same function each time, so building the picker again adds no second
+  // listener.
+  select.addEventListener('change', buildShortcutOpSelect);
   buildShortcutOpSelect();
 }
 
@@ -261,7 +270,8 @@ function buildShortcutOpSelect() {
   var spec = _filterFieldSpecs && _filterFieldSpecs[/** @type {HTMLSelectElement} */ (document.getElementById('cfgShortcutField')).value];
   var opSelect = /** @type {HTMLSelectElement} */ (document.getElementById('cfgShortcutOp'));
   if (!spec || !opSelect) return;
-  var labels = (window.VireoFilter && VireoFilter.opLabels) ? VireoFilter.opLabels() : {};
+  var filter = filterBar();
+  var labels = (filter && filter.opLabels) ? filter.opLabels() : {};
   opSelect.innerHTML = '';
   shortcutFieldOptions(spec).forEach(function(op) {
     var option = document.createElement('option');
@@ -269,7 +279,7 @@ function buildShortcutOpSelect() {
     option.textContent = String(labels[op] || op);
     opSelect.appendChild(option);
   });
-  opSelect.onchange = function() { buildShortcutValueInput(); };
+  opSelect.addEventListener('change', buildShortcutValueInput);
   buildShortcutValueInput();
 }
 
@@ -373,7 +383,12 @@ function refreshShortcutPreview() {
   }
 }
 
-function addFilterShortcut() {
+// The user typed a button text, so the add-form stops filling it in.
+export function markShortcutLabelEdited() {
+  _shortcutLabelEdited = true;
+}
+
+export function addFilterShortcut() {
   if (_filterShortcutsState.length >= MAX_FILTER_SHORTCUTS) {
     showToast('The filter bar holds ' + MAX_FILTER_SHORTCUTS +
               ' quick filters — remove one first.', 'error');
@@ -402,7 +417,7 @@ function addFilterShortcut() {
   saveConfig();
 }
 
-function restoreDefaultFilterShortcuts() {
+export function restoreDefaultFilterShortcuts() {
   // Additive on purpose: bring back the built-ins that were removed without
   // discarding anything the user built.
   /** @type {Record<string,boolean>} */ var have = {};
@@ -434,7 +449,7 @@ function restoreDefaultFilterShortcuts() {
   saveConfig();
 }
 
-function collectFilterShortcuts() {
+export function collectFilterShortcuts() {
   return _filterShortcutsState
     .filter(function(entry) { return entry && entry.rules; })
     .map(function(entry) {

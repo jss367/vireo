@@ -51,11 +51,13 @@ def _sources():
 
 def _shared_scripts():
     """The shared navbar and lightbox scripts, which every page loads, and the
-    shared export-modal controllers that call back into their pages."""
+    other shared scripts that call back into their pages: the export-modal
+    controllers, Work Locally, releasing originals and Find."""
     return (sorted(STATIC.glob("navbar-*.js")) + sorted((STATIC / "lightbox").glob("*.js"))
             + [STATIC / "vireo-export-presets.js", STATIC / "vireo-export-collisions.js",
                STATIC / "vireo-work-locally.js",
-               STATIC / "vireo-release-originals.js"])
+               STATIC / "vireo-release-originals.js",
+               STATIC / "vireo-page-find.js"])
 
 
 def _registered_names(text):

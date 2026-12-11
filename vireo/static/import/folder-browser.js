@@ -1,8 +1,16 @@
 // Native folder pickers and the shared folder-browser integration.
-// Classic page script; load boot.js after all definitions.
+// ES module.
 
-async function browseForSource() {
-  if (typeof pickDirectory === 'function') {
+import { showError } from './form.js';
+import { createFolderBrowser, hasPickDirectory, isTauri, pickDirectory } from './shared.js';
+import { addSourcePath, selectedSourceCountOptions } from './sources.js';
+
+// The page's one folder browser, built by createImportFolderBrowser() when
+// boot.js starts the page.
+/** @type {VireoFolderBrowser} */ let importFolderBrowser;
+
+export async function browseForSource() {
+  if (hasPickDirectory()) {
     const seqBeforePicker = importFolderBrowser.sequence;
     const result = await pickDirectory('Select source folders', { multiple: true });
     if (result) {
@@ -10,7 +18,7 @@ async function browseForSource() {
       paths.forEach(addSourcePath);
       return;
     }
-    if (typeof isTauri === 'function' && isTauri()) return;
+    if (isTauri()) return;
     if (importFolderBrowser.sequence !== seqBeforePicker) {
       openImportFolderBrowser('source', { skipInitialBrowse: true });
       return;
@@ -19,8 +27,8 @@ async function browseForSource() {
   openImportFolderBrowser('source');
 }
 
-async function browseForDestination() {
-  if (typeof pickDirectory === 'function') {
+export async function browseForDestination() {
+  if (hasPickDirectory()) {
     const seqBeforePicker = importFolderBrowser.sequence;
     const result = await pickDirectory('Select archive folder');
     if (result) {
@@ -35,7 +43,7 @@ async function browseForDestination() {
       }
       return;
     }
-    if (typeof isTauri === 'function' && isTauri()) return;
+    if (isTauri()) return;
     if (importFolderBrowser.sequence !== seqBeforePicker) {
       openImportFolderBrowser('destination', { skipInitialBrowse: true });
       return;
@@ -44,8 +52,8 @@ async function browseForDestination() {
   openImportFolderBrowser('destination');
 }
 
-function createImportFolderBrowser() {
-  return new VireoFolderBrowser({
+export function createImportFolderBrowser() {
+  importFolderBrowser = createFolderBrowser({
     overlayId: 'folderBrowser',
     defaultMode: 'source',
     onError: (message) => showError(message),
@@ -74,22 +82,14 @@ function createImportFolderBrowser() {
   });
 }
 
-// Compatibility wrappers keep existing inline callers, deep-link behavior,
-// and browser-level tests stable while all behavior lives in the shared module.
+// Open the shared folder browser in the page's source or destination mode.
 /** @param {string} mode @param {ImportFolderBrowserOptions} opts */
 function openImportFolderBrowser(mode, opts = {}) {
   importFolderBrowser.open(mode === 'destination' ? 'destination' : 'source', opts);
 }
 
-function closeImportFolderBrowser() {
-  importFolderBrowser.close();
-}
-
+// Navigate the open folder browser to a path.
 /** @param {string} path */
-function browseImportFolderTo(path) {
+export function browseImportFolderTo(path) {
   return importFolderBrowser.browse(path);
-}
-
-function selectImportBrowserFolder() {
-  importFolderBrowser.confirm();
 }

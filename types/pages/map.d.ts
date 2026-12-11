@@ -1,7 +1,8 @@
 /// <reference path="../time.d.ts" />
-// The Map page (map-page.js): the parts of Leaflet and Leaflet.markercluster
-// it uses, the photos /api/photos/geo returns, and the functions the other
-// map scripts and the shared navbar give it.
+// The Map page (vireo/static/map/): the photos and counts /api/photos/geo
+// returns, the page's state object, the parts of Leaflet and
+// Leaflet.markercluster the page uses, and the shared globals its shared.js
+// reads.
 
 interface MapPhoto {
   id: number;
@@ -14,16 +15,37 @@ interface MapPhoto {
   coord_source?: string | null;
   keyword_location_name?: string | null;
 }
-interface MapPageUnplottableFocus {
+interface MapUnplottableFocus {
   id?: number; filename?: string; reason?: string;
   location_keywords?: {id: number; name: string}[];
 }
-interface MapPageResponse {
+interface MapSelectionSummary {
+  selected: number; hidden_by_filters: number; without_location: number;
+  folder_unavailable: number; not_in_workspace: number; shown: number;
+}
+interface MapGeoResponse {
   photos: MapPhoto[];
-  selection?: unknown;
-  total_filtered: number;
+  selection?: MapSelectionSummary;
+  total_without_coordinates: number; total_photos: number; total_geolocated: number;
+  truncated: boolean; total_filtered: number; render_limit: number;
   visual?: unknown;
-  unplottable_focus?: MapPageUnplottableFocus | null;
+  unplottable_focus?: MapUnplottableFocus | null;
+}
+
+interface MapState {
+  map: L.Map | null;
+  markers: L.MarkerClusterGroup | null;
+  legendDiv: HTMLElement | null;
+  speciesColorMap: Record<string, string>;
+  photoMarkers: Record<string, L.Marker>;
+  activePhotoId: number | null;
+  sidebarPhotos: MapPhoto[];
+  sidebarPhotoIndexes: Record<string, number>;
+  sidebarSpacer: HTMLElement | null;
+  sidebarRenderFrame: number | null;
+  requestedPhotoId: number | null;
+  selectionIds: number[] | null;
+  loadPhotosEpoch: number;
 }
 
 declare namespace L {
@@ -64,6 +86,7 @@ declare namespace L {
   }
   interface Control { addTo(map: Map): this }
   interface ControlOptions { position: string }
+  function map(containerId: string, options: Record<string, unknown>): Map;
   function tileLayer(url: string, options: {attribution: string; maxZoom: number}): TileLayer;
   function markerClusterGroup(): MarkerClusterGroup;
   function marker(point: LatLngTuple, options: {icon: Icon}): Marker;
@@ -87,24 +110,14 @@ interface MapFilterController {
   setResultTotal?(total: number): void;
   setVisualInfo?(info: unknown): void;
 }
+// What shared.js reads: Leaflet, the filter bar (vireo-filter.js),
+// vireo-utils.js and the navbar's bridge (navbar-globals.js).
 interface Window {
+  L?: typeof L;
   VireoFilter?: MapFilterController;
+  escapeHtml(value: unknown): string;
+  escapeAttr(value: unknown): string;
+  photoThumbnailUrl(photo: MapPhoto | null | undefined): string;
+  safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
+  showToast?(message: string, kind?: string): void;
 }
-declare var VireoFilter: MapFilterController;
-
-// map-container-size.js
-declare function createMapWithContainerResize(containerId: string, options: Record<string, unknown>): L.Map;
-// map-selection.js
-declare var mapSelectionIds: number[] | null;
-declare function mapSelectionScopeLabel(): string | null;
-declare function fetchMapSelection(rules: unknown, visual: unknown): Promise<MapPageResponse>;
-// map-status.js
-declare function mapStatusHtml(data: MapPageResponse): string;
-// map-focus.js
-declare function hideUnplottableFocusNotice(): void;
-declare function showUnplottableFocusNotice(focus: MapPageUnplottableFocus | null | undefined, onShowAll: () => void): void;
-// vireo-utils.js and the navbar (navbar-globals.js)
-declare function escapeHtml(value: unknown): string;
-declare function escapeAttr(value: unknown): string;
-declare function photoThumbnailUrl(photo: MapPhoto | null | undefined): string;
-declare function safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;

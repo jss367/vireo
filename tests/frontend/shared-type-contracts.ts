@@ -21,5 +21,3 @@ window.Keymap.parseShortcut(123);
 VireoViewPreferences.restore(document.createElement('select'));
 // @ts-expect-error restore accepts DOM elements, not element IDs
 VireoViewPreferences.restore('sort');
-// @ts-expect-error map status requires coverage counters and photo rows
-mapStatusHtml({photos: []});

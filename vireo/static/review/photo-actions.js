@@ -1,5 +1,10 @@
 // Per-photo actions (rating, flag, reveal, copy path, lightbox) and keeping Representative badges current.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { renderAll } from './controls.js';
+import { reviewGridPhotoList } from './grid.js';
+import { openLightbox, safeFetch, showRevealFeedback, showToast } from './shared.js';
+import { state } from './state.js';
 
 // Serialize each photo/field separately. Adjacent identical pending actions
 // share one result and notification; a different choice runs after its predecessor.
@@ -44,7 +49,7 @@ var enqueueReviewPhotoAction = (function() {
   });
 }
 
-/** @param {number} photoId @param {number} rating */ function setReviewRating(photoId, rating) {
+/** @param {number} photoId @param {number} rating */ export function setReviewRating(photoId, rating) {
   return saveReviewPhotoValue(photoId, 'rating', rating);
 }
 
@@ -55,10 +60,10 @@ var enqueueReviewPhotoAction = (function() {
 // true until a full reload. Un-rejecting is intentionally left alone: the
 // client can't know whether the DB preference still points at this photo,
 // so the badge stays hidden until reload rather than lighting up incorrectly.
-/** @param {number} photoId @param {string|number} flag */ function _clearPredictionRepresentativeStateIfIneligible(photoId, flag) {
+/** @param {number} photoId @param {string|number} flag */ export function _clearPredictionRepresentativeStateIfIneligible(photoId, flag) {
   if (flag !== 'rejected') return false;
   var changed = false;
-  allPredictions.forEach(function(pred) {
+  state.allPredictions.forEach(function(pred) {
     if (!pred || pred.photo_id !== photoId) return;
     if (pred.is_species_representative) {
       pred.is_species_representative = false;
@@ -75,27 +80,23 @@ var enqueueReviewPhotoAction = (function() {
   return changed;
 }
 
-/** @param {number} photoId @param {string} flag */ function setReviewFlag(photoId, flag) {
+/** @param {number} photoId @param {string} flag */ export function setReviewFlag(photoId, flag) {
   return saveReviewPhotoValue(photoId, 'flag', flag);
 }
 
-/** @param {number} photoId */ function revealReviewPhoto(photoId) {
+/** @param {number} photoId */ export function revealReviewPhoto(photoId) {
   safeFetch('/api/files/reveal', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ photo_id: photoId }),
   }, { toast: false }).then(function(data) {
-    if (typeof showRevealFeedback === 'function') showRevealFeedback(data);
+    showRevealFeedback(data);
   }).catch(function(err) {
-    if (typeof showToast === 'function') {
-      showToast('Reveal failed: ' + (err.message || 'request failed'), 'error');
-    } else {
-      console.error('revealReviewPhoto failed', err);
-    }
+    showToast('Reveal failed: ' + (err.message || 'request failed'), 'error');
   });
 }
 
-/** @param {number} photoId */ function copyReviewPhotoPath(photoId) {
+/** @param {number} photoId */ export function copyReviewPhotoPath(photoId) {
   return enqueueReviewPhotoAction('copy-path', photoId, async function() {
     try {
       /** @type {{path?:string}} */ var data = await safeFetch('/api/photos/' + photoId, {}, {toast: false});
@@ -115,7 +116,7 @@ var enqueueReviewPhotoAction = (function() {
   });
 }
 
-/** @param {number} photoId @param {string} filename */ function openReviewLightbox(photoId, filename) {
+/** @param {number} photoId @param {string} filename */ export function openReviewLightbox(photoId, filename) {
   // The same list the grid click handler passes, so arrow-key navigation
   // inside the lightbox walks the current review grid.
   openLightbox(photoId, filename || '', reviewGridPhotoList());
@@ -129,14 +130,14 @@ var enqueueReviewPhotoAction = (function() {
 // (predictions is a filtered .slice() over the same object references, so
 // updating in place propagates) and flip the species entry's flags, then
 // re-render.
-function bindReviewLifeListEvents() {
+export function bindReviewLifeListEvents() {
   document.addEventListener('lifelist:changed', function(e) {
     var detail = e && e.detail ? e.detail : {};
     const species = detail.species;
     var photoId = detail.photoId;
     if (!species || !photoId) return;
     var changed = false;
-    allPredictions.forEach(function(pred) {
+    state.allPredictions.forEach(function(pred) {
       var entries = Array.isArray(pred.life_list) ? pred.life_list : [];
       var touched = false;
       entries.forEach(function(entry) {
@@ -167,7 +168,7 @@ function bindReviewLifeListEvents() {
 }
 
 /** @param {unknown} error @param {string} fallback */
-function reviewErrorMessage(error, fallback) {
+export function reviewErrorMessage(error, fallback) {
   return error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
     ? error.message : fallback;
 }

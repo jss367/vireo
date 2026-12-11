@@ -1,8 +1,12 @@
 // Standalone Classify and Extract step runs.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import { _extractStepOutcome } from './completion.js';
+import { safeEventSource, safeFetch } from './shared.js';
+import { state } from './state.js';
 
 /** @param {number} collectionId */
-async function runClassifyStep(collectionId) {
+export async function runClassifyStep(collectionId) {
   /** @type {{id: string; name?: string}[]} */ var selectedModels = [];
   /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.model-checkbox:checked')).forEach(function(cb) {
     selectedModels.push({id: cb.value, name: cb.dataset.name});
@@ -37,7 +41,7 @@ async function runClassifyStep(collectionId) {
   var total = selectedModels.length;
 
   for (var i = 0; i < selectedModels.length; i++) {
-    if (_pipelineAbort) return false;
+    if (state.pipelineAbort) return false;
     const model = selectedModels[i]; if (!model) continue;
     status.textContent = (total > 1 ? 'Model ' + (i+1) + '/' + total + ': ' : '') + 'Starting ' + model.name + '...';
 
@@ -53,7 +57,7 @@ async function runClassifyStep(collectionId) {
         }),
       }, { toast: false });
 
-      var ok = await new Promise(function(resolve) {
+      await new Promise(function(resolve) {
         var resolved = false;
         /** @param {boolean} success */
         function done(success) { if (!resolved) { resolved = true; if (success) completed++; resolve(success); } }
@@ -103,7 +107,7 @@ async function runClassifyStep(collectionId) {
 }
 
 /** @param {number} collectionId */
-async function runExtractStep(collectionId) {
+export async function runExtractStep(collectionId) {
   var num = /** @type {HTMLElement} */ (document.getElementById('numExtract'));
   var status = /** @type {HTMLElement} */ (document.getElementById('statusExtract'));
   var progressWrap = /** @type {HTMLElement} */ (document.getElementById('progressExtract'));

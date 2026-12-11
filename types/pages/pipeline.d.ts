@@ -1,4 +1,4 @@
-// Endpoint contracts and shared script dependencies for Process.
+// Endpoint contracts and state shapes for the Process page's modules, and the shared globals its shared.js reads.
 interface PipelineStage {suffix: string; label: string; enable: string | null;}
 interface PipelineWarning {message: string;}
 interface PipelinePlanEntry {state?: string; summary?: string; detail?: {pending?: number; eligible?: number; fingerprint_outdated?: boolean; fingerprint_invalidated?: boolean; fingerprint_reason?: string; import_no_new?: boolean; sam_variant_warning?: PipelineWarning | null; label_read_error?: string};}
@@ -22,32 +22,60 @@ interface PipelineFolder {id: number; parent_id?: number | null; path: string; w
 interface PipelineReadiness {model_ready?: boolean; needs_download?: boolean; model_name?: string; model_size_mb: number; use_tol?: boolean; labels_blocked?: boolean; labels_name: string; labels_skipped?: number; labels_count: number; embeddings_cached?: boolean; exiftool?: {installed?: boolean; brew_available?: boolean};}
 interface PipelineSlotInfo {job?: {id: string; status: string; phase?: string | null}; active: number; queued: number; slot_cap: number;}
 interface PipelineLabelFile {labels_file: string; usable_count?: number; species_count?: number; path?: string; name?: string; count?: number; active?: boolean;}
-interface Window {_pageInitPending?: boolean;}
-declare function safeFetch<T = unknown>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
-declare function safeFetch(url: '/api/pipeline/plan', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelinePlan>;
-declare function safeFetch(url: '/api/pipeline/legacy-detections', init?: RequestInit, options?: {toast?: boolean}): Promise<{folders: {id: number; path: string; photo_count: number}[]}>;
-declare function safeFetch(url: '/api/pipeline/config', init?: RequestInit, options?: {toast?: boolean}): Promise<{status?: string}>;
-declare function safeFetch(url: '/api/pipeline/page-init?include=masks', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelinePageInit>;
-declare function safeFetch(url: '/api/models', init?: RequestInit, options?: {toast?: boolean}): Promise<{models: {id: string; name: string; downloaded?: boolean; supports_label_lists?: boolean; model_str: string; label_list_tag?: string}[]; active_id?: string}>;
-declare function safeFetch(url: '/api/collections', init?: RequestInit, options?: {toast?: boolean}): Promise<{id: number; name: string; count_error?: boolean; has_visual?: boolean}[]>;
-declare function safeFetch(url: '/api/workspaces/active', init?: RequestInit, options?: {toast?: boolean}): Promise<{id: number}>;
-declare function safeFetch(url: '/api/labels/taxon-groups', init?: RequestInit, options?: {toast?: boolean}): Promise<{key: string; name: string}[]>;
-declare function safeFetch(url: '/api/labels/observation-filters', init?: RequestInit, options?: {toast?: boolean}): Promise<{key: string; name: string; description?: string}[]>;
-declare function safeFetch(url: '/api/jobs/precompute-embeddings', init?: RequestInit, options?: {toast?: boolean}): Promise<{job_id: number; error?: string; model_warning?: string}>;
-declare function safeFetch(url: '/api/jobs/fetch-labels', init?: RequestInit, options?: {toast?: boolean}): Promise<{job_id: number; error?: string; model_warning?: string}>;
-declare function safeFetch(url: '/api/jobs/classify', init?: RequestInit, options?: {toast?: boolean}): Promise<{job_id: number; error?: string; model_warning?: string}>;
-declare function safeFetch(url: '/api/jobs/extract-masks', init?: RequestInit, options?: {toast?: boolean}): Promise<{job_id: number; error?: string; model_warning?: string}>;
-declare function safeFetch(url: '/api/jobs/pipeline', init?: RequestInit, options?: {toast?: boolean}): Promise<{workspace_id: number; job_id: number; error?: string; model_warning?: string}>;
-declare function safeFetch(url: '/api/labels', init?: RequestInit, options?: {toast?: boolean}): Promise<{labels?: PipelineLabelFile[]; active?: {labels_file: string}[]}>;
-declare function safeFetch(url: '/api/system/install-exiftool', init?: RequestInit, options?: {toast?: boolean}): Promise<{success?: boolean; error?: string}>;
-declare function safeEventSource(url: string, callbacks: {onProgress?(progress: PipelineProgress): void; onComplete?(result: PipelineCompletion): void; onError?(): void;}): EventSource;
-declare function escapeHtml(value: unknown): string;
-declare function formatBytes(value: number): string;
-declare function preferredScrollBehavior(): ScrollBehavior;
-declare function showToast(message: string, kind?: string): void;
-declare function splitPipelineMessages(errors?: string[], notes?: string[]): {errors: Record<string,string>; notes: Record<string,string>; noteList: string[]};
-
 interface PipelineCardAggregate {running: boolean; failed: boolean; warning: boolean; completed: number; skipped: number; present: number;}
-declare function safeFetch(url: '/api/pipeline/slots', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelineSlotInfo>;
-// The page-hook registry from vireo-page-hooks.js (types/page-hooks.d.ts).
-declare var Vireo: VireoPageHookRegistry;
+interface PipelineJobStart {job_id: number; error?: string; model_warning?: string;}
+// The state the page's modules share (vireo/static/pipeline/state.js).
+interface PipelineState {
+  pageInitPending: boolean;
+  dashboardActionScopeError: string;
+  prefillFolderPaths: string[];
+  sourceMode: string;
+  applyingProcess: boolean;
+  previewData: PipelinePreview | null;
+  previewSelected: Record<string,boolean>;
+  previewLoading: boolean;
+  pipelineRunning: boolean;
+  pipelineAbort: boolean;
+  pipelineCancelling: boolean;
+  pipelineEventSource: EventSource | null;
+  pipelineResolve: (() => void) | null;
+  runningStages: Record<string,boolean>;
+  stageOutcomes: Record<string,string>;
+  pipelinePlan: PipelinePlan | null;
+  planFetchSeq: number;
+  planDebounceTimer: ReturnType<typeof setTimeout> | null;
+  planRefreshPending: boolean;
+}
+// safeFetch as this page calls it: one signature per endpoint whose response
+// it reads by shape, then the caller-typed form for the rest.
+interface PipelineSafeFetch {
+  (url: '/api/pipeline/plan', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelinePlan>;
+  (url: '/api/pipeline/legacy-detections', init?: RequestInit, options?: {toast?: boolean}): Promise<{folders: {id: number; path: string; photo_count: number}[]}>;
+  (url: '/api/pipeline/config', init?: RequestInit, options?: {toast?: boolean}): Promise<{status?: string}>;
+  (url: '/api/pipeline/page-init?include=masks', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelinePageInit>;
+  (url: '/api/pipeline/slots', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelineSlotInfo>;
+  (url: '/api/models', init?: RequestInit, options?: {toast?: boolean}): Promise<{models: {id: string; name: string; downloaded?: boolean; supports_label_lists?: boolean; model_str: string; label_list_tag?: string}[]; active_id?: string}>;
+  (url: '/api/collections', init?: RequestInit, options?: {toast?: boolean}): Promise<{id: number; name: string; count_error?: boolean; has_visual?: boolean}[]>;
+  (url: '/api/workspaces/active', init?: RequestInit, options?: {toast?: boolean}): Promise<{id: number}>;
+  (url: '/api/labels/taxon-groups', init?: RequestInit, options?: {toast?: boolean}): Promise<{key: string; name: string}[]>;
+  (url: '/api/labels/observation-filters', init?: RequestInit, options?: {toast?: boolean}): Promise<{key: string; name: string; description?: string}[]>;
+  (url: '/api/jobs/precompute-embeddings' | '/api/jobs/fetch-labels' | '/api/jobs/classify' | '/api/jobs/extract-masks', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelineJobStart>;
+  (url: '/api/jobs/pipeline', init?: RequestInit, options?: {toast?: boolean}): Promise<PipelineJobStart & {workspace_id: number}>;
+  (url: '/api/labels', init?: RequestInit, options?: {toast?: boolean}): Promise<{labels?: PipelineLabelFile[]; active?: {labels_file: string}[]}>;
+  (url: '/api/system/install-exiftool', init?: RequestInit, options?: {toast?: boolean}): Promise<{success?: boolean; error?: string}>;
+  <T = unknown>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
+}
+// What a job stream reports to the page (the navbar's safeEventSource).
+interface PipelineStreamCallbacks {onProgress?(progress: PipelineProgress): void; onComplete?(result: PipelineCompletion): void; onError?(): void;}
+// The shared globals the page's shared.js reads, and the page-hook registry
+// from vireo-page-hooks.js (types/page-hooks.d.ts).
+interface Window {
+  safeFetch(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<unknown>;
+  safeEventSource(url: string, callbacks: PipelineStreamCallbacks): EventSource;
+  escapeHtml(value: unknown): string;
+  formatBytes(value: number): string;
+  preferredScrollBehavior(): ScrollBehavior;
+  showToast?(message: string, kind?: string): void;
+  splitPipelineMessages(errors?: string[], notes?: string[]): {errors: Record<string,string>; notes: Record<string,string>; noteList: string[]};
+  Vireo: VireoPageHookRegistry;
+}

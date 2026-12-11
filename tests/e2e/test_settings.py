@@ -6,6 +6,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.in_page_dialogs import answer_dialogs, dialogs
+from e2e.module_pages import import_page_modules
 
 
 def test_corrupt_config_warns_once_after_settings_are_saved(live_server, page):
@@ -268,10 +269,11 @@ def test_remote_target_folder_browse_saves_and_cancel_preserves(live_server, pag
 def test_remote_target_native_picker_cancel_and_selection(live_server, page):
     page.goto(live_server["url"] + "/settings?category=storage")
     _wait_for_settings_idle(page)
+    import_page_modules(page, "settings", ["state", "remote-targets"])
     page.evaluate("""() => {
-      _remoteTargetsState = [{id: 'nas', host: 'nas', user: 'me', remote_path: '/photos',
-                             mount_path: '/original'}];
-      renderRemoteTargets();
+      pageModules.state.state.remoteTargets = [{id: 'nas', host: 'nas', user: 'me', remote_path: '/photos',
+                                               mount_path: '/original'}];
+      pageModules['remote-targets'].renderRemoteTargets();
       window.isTauri = () => true;
       window.pickDirectory = async () => null;
     }""")
@@ -294,9 +296,10 @@ def test_remote_target_rsync_hint_copies_install_command(live_server, page):
     }))
     page.goto(live_server["url"] + "/settings?category=storage")
     _wait_for_settings_idle(page)
+    import_page_modules(page, "settings", ["state", "remote-targets"])
     page.evaluate("""() => {
-      _remoteTargetsState = [{id: 'nas', host: 'nas', user: 'me', remote_path: '/photos'}];
-      renderRemoteTargets();
+      pageModules.state.state.remoteTargets = [{id: 'nas', host: 'nas', user: 'me', remote_path: '/photos'}];
+      pageModules['remote-targets'].renderRemoteTargets();
       Object.defineProperty(navigator, 'clipboard', {value: {
         writeText: async text => { window.copiedCommand = text; }
       }, configurable: true});
@@ -1079,7 +1082,8 @@ def test_global_load_can_recover_while_workspace_remains_editable(live_server, p
     page.route("**/api/config", lambda route: held.append(route))
     with page.expect_request(lambda request: request.url.endswith("/api/config")):
         retry.click()
-    page.evaluate("renderSettingsIssues()")
+    import_page_modules(page, "settings", ["autosave"])
+    page.evaluate("pageModules.autosave.renderSettingsIssues()")
     expect(retry).to_be_disabled()
     expect(reset_pipeline).to_be_disabled()
     assert len(held) == 1
@@ -1128,9 +1132,11 @@ def test_settings_search_covers_schema_and_curated_controls(live_server, page):
     page.goto(live_server["url"] + "/settings")
     page.wait_for_selector("#allSettingsCategories [data-key]", state="attached")
     _wait_for_settings_idle(page)
+    import_page_modules(page, "settings", ["state", "page"])
     problems = page.evaluate("""() => {
         const errors = [];
-        for (const key of Object.keys(ALL_SETTINGS_CACHE.schema)) {
+        const settingsMatches = pageModules.page.settingsMatches;
+        for (const key of Object.keys(pageModules.state.state.allSettings.schema)) {
             const hits = settingsMatches(key);
             if (hits.length !== 1 || hits[0].target.dataset.key !== key) errors.push(key);
         }

@@ -1,9 +1,32 @@
 // Group Review session state, opening, seeding, closing, and detaching.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { grmUpdateApplyLabel } from './group-changes.js';
+import {
+  grmKeywordStats, _grmKeywordSummaryMembers, grmRefreshSelectedLoupe, grmUpdateKeywordSummary,
+  _grmVisibleItems, renderGroupModal,
+} from './group-render.js';
+import { grmResolutionIdx, grmSetLoupeZoom, grmUpdateResLabel } from './group-resolution.js';
+import {
+  GRM_CARD_W, grmCancelHoverFrame, grmLoupeMouseMove, grmLoupeMouseUp, grmRefreshResetAllVisibility,
+  _grmSetCrosshairLocked, grmSetThumbSize, grmView,
+} from './group-viewport.js';
+import { pipelineReviewLightboxOptions } from './lightbox-integration.js';
+import { renderResults } from './results.js';
+import {
+  activeReviewScopeFilter, isPhotoActionableInReviewScope, isScopedReviewView, notifyReadOnlyScopedView,
+  refreshLatestScopeSnapshotIfCurrent,
+} from './scope.js';
+import {
+  canSetLightboxReadOnly, canShowProvisionalFlags, clearLightboxProvisionalFlags, lightboxRequestedPhotoId, safeFetch,
+  setLightboxProvisionalFlag, setLightboxReadOnlyMode, showToast,
+} from './shared.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { updateSummaryBar } from './summary.js';
 
 /** @param {number} encIdx @param {number | null | undefined} [burstIdx] */
-async function detachBurst(encIdx, burstIdx) {
-  if (isScopedReviewView() || (pipelineResults && currentReviewResults().source === 'browse-selection')) {
+export async function detachBurst(encIdx, burstIdx) {
+  if (isScopedReviewView() || (state.pipelineResults && currentReviewResults().source === 'browse-selection')) {
     notifyReadOnlyScopedView();
     return;
   }
@@ -14,7 +37,7 @@ async function detachBurst(encIdx, burstIdx) {
   // because its button is only rendered next to in-scope cards.
   var scopeIds = activeReviewScopeFilter();
   if (scopeIds) {
-    var enc = pipelineResults && currentReviewResults().encounters && currentReviewResults().encounters[encIdx];
+    var enc = state.pipelineResults && currentReviewResults().encounters && currentReviewResults().encounters[encIdx];
     var burst = enc && enc.bursts && enc.bursts[burstIdx ?? -1];
     var burstIds = burst ? (burst.photo_ids || burst || []) : [];
     var outside = 0;
@@ -22,7 +45,7 @@ async function detachBurst(encIdx, burstIdx) {
       if (!scopeIds.has(burstIds[i] ?? -1)) outside++;
     }
     if (outside) {
-      var noun = reviewScopeMode === 'folder' ? 'folder' : 'collection';
+      var noun = state.reviewScopeMode === 'folder' ? 'folder' : 'collection';
       showToast(
         'This burst has ' + outside + ' photo' + (outside === 1 ? '' : 's')
           + ' outside the ' + noun + ' and would be rewritten too. '
@@ -50,8 +73,8 @@ async function detachBurst(encIdx, burstIdx) {
 }
 
 /** @param {number} encIdx @param {number | null | undefined} burstIdx @param {number} photoId */
-async function detachPhoto(encIdx, burstIdx, photoId) {
-  if (isScopedReviewView() || (pipelineResults && currentReviewResults().source === 'browse-selection')) {
+export async function detachPhoto(encIdx, burstIdx, photoId) {
+  if (isScopedReviewView() || (state.pipelineResults && currentReviewResults().source === 'browse-selection')) {
     notifyReadOnlyScopedView();
     return;
   }
@@ -75,7 +98,7 @@ async function detachPhoto(encIdx, burstIdx, photoId) {
 
 /* ==================== Group Review Modal ==================== */
 
-/** @type {ReviewGroupState} */ var grmState = {
+/** @type {ReviewGroupState} */ export var grmState = {
     dbState: {},
   encIdx: null,       // encounter index in pipelineResults
   burstIdx: null,     // burst index within encounter
@@ -97,7 +120,7 @@ async function detachPhoto(encIdx, burstIdx, photoId) {
  * the modal is open (the getGroupModalSelection page hook).
  * @returns {number[]}
  */
-function grmNativeMenuSelection() {
+export function grmNativeMenuSelection() {
   if (grmState.selectedIds && grmState.selectedIds.size) {
     return /** @type {number[]} */ (Array.from(grmState.selectedIds));
   }
@@ -106,8 +129,8 @@ function grmNativeMenuSelection() {
 }
 
 /** @param {number} photoId */
-function findBurstForPhoto(photoId) {
-  if (!pipelineResults) return null;
+export function findBurstForPhoto(photoId) {
+  if (!state.pipelineResults) return null;
   for (var ei = 0; ei < currentReviewResults().encounters.length; ei++) {
     var enc = currentReviewResults().encounters[ei];
     if (!requireReviewValue(enc).bursts) continue;
@@ -166,7 +189,7 @@ function grmCurrentSelectionId(items) {
 }
 
 /** @param {ReviewPhoto[]} items @param {number | null | undefined} [fallbackId] */
-function grmRenderKeepingCurrentSelection(items, fallbackId) {
+export function grmRenderKeepingCurrentSelection(items, fallbackId) {
   var currentId = grmCurrentSelectionId(items);
   if (currentId != null) {
     if (!grmState.selectedIds) grmState.selectedIds = new Set();
@@ -195,8 +218,8 @@ function grmRenderKeepingCurrentSelection(items, fallbackId) {
   grmRefreshSelectedLoupe();
 }
 
-function openRequestedGroupReviewFromUrl() {
-  if (!pipelineResults) return;
+export function openRequestedGroupReviewFromUrl() {
+  if (!state.pipelineResults) return;
   var params = new URLSearchParams(window.location.search || '');
   if (!params.has('enc') || !params.has('burst')) return;
   var encIdx = Number(params.get('enc'));
@@ -209,11 +232,11 @@ function openRequestedGroupReviewFromUrl() {
 }
 
 /** @param {number} encIdx @param {number | null | undefined} [burstIdx] @param {number | null | undefined} [selectPhotoId] */
-function openGroupReview(encIdx, burstIdx, selectPhotoId) {
+export function openGroupReview(encIdx, burstIdx, selectPhotoId) {
   var enc = currentReviewResults().encounters[encIdx];
   var burst = requireReviewValue(enc).bursts[burstIdx ?? -1];
   var photoIds = requireReviewValue(burst).photo_ids || burst;
-  var source = pipelineResults && currentReviewResults().source === 'browse-selection'
+  var source = state.pipelineResults && currentReviewResults().source === 'browse-selection'
     ? 'browse-selection'
     : 'pipeline';
 
@@ -315,23 +338,23 @@ function openGroupReview(encIdx, burstIdx, selectPhotoId) {
     speciesFieldTouched: false,
     applying: false
   };
-  _grmLoupeLocked = false;
-  _grmEyeAlign = false;
+  grmView.loupeLocked = false;
+  grmView.eyeAlign = false;
   _grmSetCrosshairLocked(false);
   grmCancelHoverFrame();
-  _grmZoomMultiplier = 1;
-  _grmLoupeZoomLevel = 1;
-  _grmLoupeOneToOne = false;
-  _grmLoupePendingOneToOne = false;
-  _grmLastHoverX = null;
-  _grmLastHoverY = null;
-  _grmOffsets = {};
-  _grmDragging = null;
-  _grmLoupeAlignDragging = null;
+  grmView.zoomMultiplier = 1;
+  grmView.loupeZoomLevel = 1;
+  grmView.loupeOneToOne = false;
+  grmView.loupePendingOneToOne = false;
+  grmView.lastHoverX = null;
+  grmView.lastHoverY = null;
+  grmView.offsets = {};
+  grmView.dragging = null;
+  grmView.loupeAlignDragging = null;
   document.removeEventListener('mousemove', grmLoupeMouseMove);
   document.removeEventListener('mouseup', grmLoupeMouseUp);
-  _grmSuppressNextClick = false;
-  _grmSuppressLoupeClick = false;
+  grmView.suppressNextClick = false;
+  grmView.suppressLoupeClick = false;
   grmRefreshResetAllVisibility();
 
   var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
@@ -404,22 +427,20 @@ function openGroupReview(encIdx, burstIdx, selectPhotoId) {
   });
 }
 
-function refreshPipelineReviewLightboxReadOnlyState() {
+export function refreshPipelineReviewLightboxReadOnlyState() {
   var lightbox = /** @type {HTMLElement} */ (document.getElementById('lightboxOverlay'));
   if (!lightbox || !lightbox.classList.contains('active') ||
-      typeof window.setLightboxReadOnlyMode !== 'function') return;
+      !canSetLightboxReadOnly()) return;
   // Pass the lightbox's current photo so a collection-membership refresh
   // that drops the open photo re-evaluates out-of-scope for it, not just
   // the always-false default from a missing photoId.
-  var currentPhotoId = (typeof vireoLightboxSession !== 'undefined' && vireoLightboxSession)
-    ? vireoLightboxSession.requestedPhotoId()
-    : null;
+  var currentPhotoId = lightboxRequestedPhotoId();
   var options = pipelineReviewLightboxOptions(currentPhotoId ?? undefined);
-  window.setLightboxReadOnlyMode(options.readOnly, options.readOnlyMessage);
+  setLightboxReadOnlyMode(options.readOnly, options.readOnlyMessage);
 }
 
 /** @param {boolean} isApplying */
-function grmSetApplying(isApplying) {
+export function grmSetApplying(isApplying) {
   if (!grmState) return;
   grmState.applying = isApplying;
   var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
@@ -504,7 +525,7 @@ function grmSeedFromDbState(dbPhotos, items, selectPhotoId) {
   grmUpdateApplyLabel();
 }
 
-function grmSyncSelectionClasses() {
+export function grmSyncSelectionClasses() {
   var selectedIds = grmState && grmState.selectedIds ? grmState.selectedIds : new Set();
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card[data-photo-id]')).forEach(function(card) {
     var id = card.getAttribute('data-photo-id') || '';
@@ -523,7 +544,7 @@ function grmZonePlaceholder(text) {
   return span;
 }
 
-function grmSyncZoneCards() {
+export function grmSyncZoneCards() {
   if (!grmState) return;
   /** @type {{picks: string[]; candidates: string[]; rejects: string[]}} */ var zones = { picks: [], candidates: [], rejects: [] };
   /** @type {Record<string,boolean>} */ var visible = {};
@@ -565,12 +586,12 @@ function grmSyncZoneCards() {
   // A lightbox flag action stages the same pending zone state. Keep its
   // provisional display synchronized when a later P/X/Space/context-menu
   // move changes that state before Apply.
-  if (grmState.touched && typeof window.setLightboxProvisionalFlag === 'function') {
+  if (grmState.touched && canShowProvisionalFlags()) {
     grmState.touched.forEach(function(photoId) {
       var flag = grmState.picks.has(photoId)
         ? 'flagged'
         : (grmState.rejects.has(photoId) ? 'rejected' : 'none');
-      window.setLightboxProvisionalFlag?.(photoId, flag);
+      setLightboxProvisionalFlag(photoId, flag);
     });
   }
   grmUpdateKeywordSummary(grmKeywordStats(_grmKeywordSummaryMembers()));
@@ -580,20 +601,19 @@ function grmSyncZoneCards() {
 }
 
 /** @param {boolean} [force] */
-function closeGroupReview(force) {
+export function closeGroupReview(force) {
   if (grmState && grmState.applying && force !== true) return false;
   grmCancelHoverFrame();
-  if (grmState && Array.isArray(grmState.items) &&
-      typeof window.clearLightboxProvisionalFlags === 'function') {
-    window.clearLightboxProvisionalFlags(grmState.items.map(function(photo) { return photo.id; }));
+  if (grmState && Array.isArray(grmState.items)) {
+    clearLightboxProvisionalFlags(grmState.items.map(function(photo) { return photo.id; }));
   }
   /** @type {HTMLElement} */ (document.getElementById('grmOverlay')).classList.remove('open');
   if (grmState) grmState.applying = false;
   refreshPipelineReviewLightboxReadOnlyState();
-  _grmOffsets = {};
-  _grmEyeAlign = false;
-  _grmDragging = null;
-  _grmLoupeAlignDragging = null;
+  grmView.offsets = {};
+  grmView.eyeAlign = false;
+  grmView.dragging = null;
+  grmView.loupeAlignDragging = null;
   document.removeEventListener('mousemove', grmLoupeMouseMove);
   document.removeEventListener('mouseup', grmLoupeMouseUp);
   grmRefreshResetAllVisibility();

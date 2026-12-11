@@ -132,20 +132,125 @@ const classicSharedGlobals = {
 };
 const globalWrite = `AssignmentExpression > MemberExpression.left[object.name=${GLOBAL_OBJECTS}]`;
 
-const checkedControllers = [
-  'vireo/static/vireo-dialog.js',
-  'vireo/static/vireo-panel-loader.js',
-  // Small shared classic scripts: each names the page globals it exports in
-  // an `exported` directive, and the navbar globals it calls are declared
-  // for it below.
-  'vireo/static/import-recovery.js',
-  'vireo/static/pipeline-messages.js',
-  'vireo/static/map-focus.js',
-  'vireo/static/vireo-export-job.js',
-  'vireo/static/vireo-visible-poll.js',
-  'vireo/static/vireo-thumbnail-queue.js',
-  'vireo/static/vireo-predictions.js',
-];
+// What each classic script reads from other scripts, under the script that
+// defines it (navbar-globals.js publishes the navbar modules' functions). A
+// script gets the names it uses and no others, so a misspelled call is still
+// an undefined name; tests/frontend/checks.test.mjs fails on a name listed
+// here that its script does not use. `Vireo` is listed under each script
+// whose part of the namespace the file calls.
+const SYNC = 'sync-panel/';
+const classicScriptGlobals = {
+  'help.js': {'vireo-utils.js': ['VireoTextSearch'], 'vendor/fuse.min.js': ['Fuse']},
+  'keywords-link-place-url.js': {'navbar-globals.js': ['showToast']},
+  [SYNC + 'boot.js']: {
+    [SYNC + 'state.js']: ['_syncActiveFilters', '_syncModalOpen', '_syncPreviewData'],
+    [SYNC + 'run.js']: ['runSync'],
+    [SYNC + 'preview-load.js']: ['openSyncPreview', 'updateSyncThumbSize'],
+    [SYNC + 'preview-actions.js']: ['closeSyncPreview', 'discardAllChanges', 'runVisibleSync'],
+    [SYNC + 'lightbox-panel.js']: ['_syncDestroyLightboxPanel', '_syncRenderLightboxPanel'],
+    'vireo-page-hooks.js': ['Vireo'],
+    'navbar-globals.js': ['openLightbox'],
+  },
+  [SYNC + 'lightbox-panel.js']: {
+    [SYNC + 'state.js']: ['_syncActiveFilters', '_syncModalOpen', '_syncPreviewComplete', '_syncPreviewData'],
+    [SYNC + 'preview-render.js']: ['_syncChangePresentation', '_syncChangeStyle', 'renderSyncPreview'],
+    [SYNC + 'preview-actions.js']: ['_syncRefreshPreviewAfterDiscard'],
+    'vireo-utils.js': ['escapeHtml'],
+    'navbar-globals.js': ['closeLightbox', 'openLightbox', 'safeFetch', 'vireoLightboxSession'],
+  },
+  [SYNC + 'preview-actions.js']: {
+    [SYNC + 'state.js']: ['_syncPreviewComplete', '_syncPreviewData'],
+    [SYNC + 'status.js']: ['checkPendingSync'],
+    [SYNC + 'run.js']: ['runSync'],
+    [SYNC + 'preview-load.js']: ['_syncStartPreviewLoad', '_syncStopPreviewLoad'],
+    [SYNC + 'preview-render.js']: ['renderSyncPreview'],
+    [SYNC + 'lightbox-panel.js']: ['_syncDestroyLightboxPanel'],
+    'vireo-utils.js': ['Vireo'],
+    'keymap.js': ['Keymap'],
+    'navbar-globals.js': ['safeFetch'],
+  },
+  [SYNC + 'preview-load.js']: {
+    [SYNC + 'status.js']: ['_syncShowActiveJob', 'checkPendingSync'],
+    [SYNC + 'preview-render.js']: ['renderSyncPreview'],
+    [SYNC + 'preview-actions.js']: ['closeSyncPreview'],
+    'vireo-utils.js': ['VireoViewPreferences'],
+    'keymap.js': ['Keymap'],
+    'navbar-globals.js': ['safeFetch'],
+  },
+  [SYNC + 'preview-render.js']: {
+    [SYNC + 'state.js']: [
+      '_syncLightboxPanelEl', '_syncPreviewComplete', '_syncPreviewData', '_syncPreviewLoading', '_syncThumbSize',
+    ],
+    [SYNC + 'preview-load.js']: ['_syncSetPreviewActionsEnabled'],
+    [SYNC + 'lightbox-panel.js']: ['_syncRenderLightboxPanel'],
+    'vireo-utils.js': ['escapeAttr', 'escapeHtml'],
+    'navbar-globals.js': ['vireoLightboxSession'],
+  },
+  [SYNC + 'run.js']: {
+    [SYNC + 'state.js']: ['_syncActiveJob'],
+    [SYNC + 'status.js']: ['_syncProgressText', '_syncShowActiveJob', 'checkPendingSync'],
+    'navbar-globals.js': ['safeEventSource', 'safeFetch', 'showToast'],
+  },
+  [SYNC + 'status.js']: {
+    [SYNC + 'state.js']: ['_syncModalOpen'],
+    [SYNC + 'preview-load.js']: ['_syncSetPreviewActionsEnabled', '_syncStartPreviewLoad', '_syncStopPreviewLoad'],
+    'navbar-globals.js': ['safeFetch'],
+  },
+  'tauri-bridge.js': {'navbar-globals.js': ['showToast']},
+  'vireo-batch-edits.js': {'navbar-globals.js': ['safeFetch']},
+  'vireo-export-collisions.js': {'vireo-page-hooks.js': ['Vireo'], 'navbar-globals.js': ['safeFetch']},
+  'vireo-export-job.js': {'navbar-globals.js': ['safeEventSource', 'showToast']},
+  'vireo-export-presets.js': {
+    'vireo-utils.js': ['VireoViewPreferences'],
+    'vireo-page-hooks.js': ['Vireo'],
+    'navbar-globals.js': ['safeFetch', 'showToast'],
+  },
+  'vireo-filter.js': {'vireo-utils.js': ['escapeHtml']},
+  'vireo-folder-browser.js': {'vireo-utils.js': ['escapeHtml']},
+  'vireo-panorama.js': {'navbar-globals.js': ['safeEventSource', 'safeFetch', 'showToast']},
+  'vireo-pending-archives.js': {'vireo-utils.js': ['Vireo', 'VireoViewPreferences']},
+  'vireo-release-originals.js': {
+    'vireo-utils.js': ['Vireo', 'formatBytes'],
+    'vireo-page-hooks.js': ['Vireo'],
+    'navbar-globals.js': ['safeEventSource', 'safeFetch', 'showToast'],
+  },
+  'vireo-rsync-help.js': {'tauri-bridge.js': ['isTauri']},
+  // A Node test loads this file with require(), so it also fills in
+  // CommonJS's module.exports when there is one.
+  'vireo-search.js': {node: ['module']},
+  'vireo-utils.js': {'navbar-globals.js': ['safeFetch']},
+  'vireo-work-locally.js': {
+    'vireo-api.js': ['Vireo'],
+    'vireo-utils.js': ['Vireo', 'escapeAttr', 'escapeHtml', 'formatBytes'],
+    'vireo-page-hooks.js': ['Vireo'],
+    'tauri-bridge.js': ['pickDirectory'],
+    'navbar-globals.js': ['safeEventSource', 'showToast'],
+  },
+};
+// The state.js variables each sync panel script assigns as well as reads.
+const syncPanelStateWrites = {
+  [SYNC + 'lightbox-panel.js']: ['_syncLightboxPanelEl'],
+  [SYNC + 'preview-actions.js']: [
+    '_syncActiveFilters', '_syncEscToken', '_syncModalOpen', '_syncPreviewDisplayLimit', '_syncReviewWaiting',
+  ],
+  [SYNC + 'preview-load.js']: [
+    '_syncActiveFilters', '_syncEscToken', '_syncModalOpen', '_syncPreviewAbortController',
+    '_syncPreviewComplete', '_syncPreviewData', '_syncPreviewDisplayLimit', '_syncPreviewElapsedTimer',
+    '_syncPreviewLoadToken', '_syncPreviewLoading', '_syncPreviewStartedAt', '_syncReviewWaiting',
+    '_syncThumbSize',
+  ],
+  [SYNC + 'preview-render.js']: ['_syncActiveFilters', '_syncPreviewDisplayLimit'],
+  [SYNC + 'status.js']: [
+    '_syncActiveJob', '_syncPreviewData', '_syncReviewWaiting', '_syncStatusRequest', '_syncStatusTimer',
+  ],
+};
+/** @param {string} file @param {string[]} names @param {'readonly' | 'writable'} access */
+function classicGlobalsConfig(file, names, access) {
+  return {
+    files: ['vireo/static/' + file],
+    languageOptions: {globals: Object.fromEntries(names.map(name => [name, access]))},
+  };
+}
 
 export default [
   {ignores: ['vireo/static/vendor/**', '**/*.min.js']},
@@ -157,11 +262,13 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      // Legacy classic scripts share page globals and expose functions to
-      // other scripts/inline handlers. Tighten these checks as their state
-      // moves into controllers with explicit dependencies (see below).
-      'no-undef': 'off',
-      'no-unused-vars': 'off',
+      // A classic script shares globals with other scripts, and both
+      // directions are written down. A name it defines only for other code
+      // (another script, a page's shared.js, inline markup, a test) is
+      // listed in its `exported` directive, and the names it reads from
+      // other scripts are declared for it in classicScriptGlobals.
+      'no-undef': 'error',
+      'no-unused-vars': ['error', {caughtErrors: 'none'}],
       'no-empty': ['error', {allowEmptyCatch: true}],
       // The desktop app's webview replaces window.confirm() with an async
       // function, so `if (!confirm(...)) return;` sees a promise (always
@@ -171,22 +278,9 @@ export default [
       'no-alert': 'error',
     },
   },
-  {
-    files: checkedControllers,
-    rules: {
-      'no-undef': 'error',
-      'no-unused-vars': 'error',
-    },
-  },
-  {
-    files: ['vireo/static/vireo-export-job.js'],
-    languageOptions: {
-      globals: {
-        safeEventSource: 'readonly',
-        showToast: 'readonly',
-      },
-    },
-  },
+  ...Object.entries(classicScriptGlobals).map(
+    ([file, sources]) => classicGlobalsConfig(file, Object.values(sources).flat(), 'readonly')),
+  ...Object.entries(syncPanelStateWrites).map(([file, names]) => classicGlobalsConfig(file, names, 'writable')),
   {
     files: navbarModules,
     languageOptions: {sourceType: 'module', globals: {...globals.browser, ...classicSharedGlobals}},

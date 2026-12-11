@@ -1,15 +1,28 @@
 // Group Review cards, subject selection, and loupe selection.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import {
+  grmComputeDiff, grmResolveChecks, grmSpeciesMemberItems, grmUpdateApplyLabel,
+} from './group-changes.js';
+import { _grmAfterLoupeSourceChange, grmPhotoUrl, grmUpdateResLabel } from './group-resolution.js';
+import { grmState, grmSyncSelectionClasses } from './group-session.js';
+import {
+  grmApplyCardTransforms, grmHideSelectedEyeCrosshair, grmLoupeReset, grmNaturalDims,
+  grmRefreshResetAllVisibility, _grmUpdateIndicator, grmUpdateSelectedEyeCrosshair,
+} from './group-viewport.js';
+import { buildPipelineMetadataHtml } from './metadata.js';
+import { escapeHtml } from './shared.js';
+import { currentReviewResults, requireReviewValue } from './state.js';
 
 /** @param {number} photoId @param {string} species */
-function grmHasSpeciesKeyword(photoId, species) {
+export function grmHasSpeciesKeyword(photoId, species) {
   if (!species || !grmState || grmState.keywordStateSpecies !== species) return false;
   var st = (grmState.dbState && grmState.dbState[photoId]) || {};
   return !!st.has_species_keyword;
 }
 
 /** @param {ReviewPhoto[]} items */
-function grmKeywordStats(items) {
+export function grmKeywordStats(items) {
   var speciesEl = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
   var species = speciesEl ? (speciesEl.value || '').trim() : '';
   var stats = {
@@ -28,7 +41,7 @@ function grmKeywordStats(items) {
 }
 
 /** @param {ReviewKeywordStats} stats */
-function grmUpdateKeywordSummary(stats) {
+export function grmUpdateKeywordSummary(stats) {
   var summary = /** @type {HTMLElement} */ (document.getElementById('grmSpeciesKeywordSummary'));
   if (!summary) return;
   summary.className = 'grm-keyword-summary';
@@ -58,7 +71,7 @@ function grmKeywordBadgeHtml(p, stats) {
 }
 
 /** @param {ReviewPhoto} photo */
-function grmPhotoSubjects(photo) {
+export function grmPhotoSubjects(photo) {
   return photo && Array.isArray(photo.subjects) ? photo.subjects : [];
 }
 
@@ -73,7 +86,7 @@ function grmSubjectTopPrediction(subject) {
 }
 
 /** @param {ReviewSubject} subject @param {number} index */
-function grmSubjectLabel(subject, index) {
+export function grmSubjectLabel(subject, index) {
   var top = grmSubjectTopPrediction(subject);
   return 'Subject ' + (index + 1) + ' · ' + (top ? top[0] : 'Unclassified');
 }
@@ -87,7 +100,7 @@ function grmSubjectBadgeHtml(photo) {
 }
 
 /** @param {ReviewPhoto} photo */
-function grmSelectedSubject(photo) {
+export function grmSelectedSubject(photo) {
   var subjects = grmPhotoSubjects(photo);
   if (!subjects.length) return null;
   if (!grmState.selectedSubjectByPhoto) grmState.selectedSubjectByPhoto = {};
@@ -103,7 +116,7 @@ function grmSelectedSubject(photo) {
 }
 
 /** @param {number} photoId @param {number} detectionId */
-function grmSelectSubject(photoId, detectionId) {
+export function grmSelectSubject(photoId, detectionId) {
   if (!grmState || !grmState.items) return;
   var photo = grmState.items.find(function(item) { return item.id === photoId; });
   if (!photo) return;
@@ -117,7 +130,7 @@ function grmSelectSubject(photoId, detectionId) {
   grmRefreshSelectedLoupe();
 }
 
-function renderGroupModal() {
+export function renderGroupModal() {
   var items = grmState.items.filter(function(p) { return !grmState.removed.has(p.id); });
   // Per-card badges are keyed off the *visible* items — a removed frame has
   // no card to decorate, so its keyword state can't drive per-card markers
@@ -156,13 +169,10 @@ function renderGroupModal() {
     var scoresHtml = 'Q: <span class="score-val">' + qScore + '</span> S: <span class="score-val">' + sharp + '</span>';
     if (boxSharp != null) scoresHtml += ' Box: <span class="score-val">' + boxSharp + '</span>';
     return '<div class="' + cls + '" data-photo-id="' + p.id + '"' +
-        ' data-nat-w="' + nat.w + '" data-nat-h="' + nat.h + '"' +
-        ' onmousedown="grmCardMouseDown(event)"' +
-        ' onclick="grmCardClick(event, ' + p.id + ')"' +
-        ' ondblclick="grmCardDblClick(event)">' +
+        ' data-nat-w="' + nat.w + '" data-nat-h="' + nat.h + '">' +
       '<div class="grm-card-img-box">' +
         '<img src="' + grmPhotoUrl(p.id) + '" style="' + imgStyle + '"' +
-          ' onload="grmCardImgLoaded(this)" loading="lazy" draggable="false">' +
+          ' loading="lazy" draggable="false">' +
         flagHtml +
         kwHtml +
         subjectHtml +
@@ -218,7 +228,7 @@ function renderGroupModal() {
   grmUpdateApplyLabel();
 }
 
-function _grmVisibleItems() {
+export function _grmVisibleItems() {
   return grmState.items.filter(function(p) { return !grmState.removed.has(p.id); });
 }
 
@@ -228,13 +238,13 @@ function _grmVisibleItems() {
 // otherwise the removal is discarded on close and Apply still tags it, so
 // the summary must count it too. Falls back to visible items before the
 // modal is seeded (no diff/checks yet).
-function _grmKeywordSummaryMembers() {
+export function _grmKeywordSummaryMembers() {
   if (!grmState || !grmState.seeded) return _grmVisibleItems();
   var checks = grmResolveChecks(grmComputeDiff());
   return grmSpeciesMemberItems(checks);
 }
 
-function _grmEnsureSelectedIds() {
+export function _grmEnsureSelectedIds() {
   if (!grmState.selectedIds) grmState.selectedIds = new Set();
   return grmState.selectedIds;
 }
@@ -257,7 +267,7 @@ function _grmSelectRange(anchorId, photoId) {
 }
 
 /** @param {number} photoId @param {string | undefined} [mode] */
-function grmSelect(photoId, mode) {
+export function grmSelect(photoId, mode) {
   var selectedIds = _grmEnsureSelectedIds();
   if (mode === 'toggle') {
     if (selectedIds.has(photoId)) {
@@ -291,7 +301,7 @@ function grmSelect(photoId, mode) {
   grmRefreshSelectedLoupe();
 }
 
-function grmRefreshSelectedLoupe() {
+export function grmRefreshSelectedLoupe() {
   var loupeImg = /** @type {HTMLImageElement} */ (document.getElementById('grmLoupePhoto'));
   var loupeInfo = /** @type {HTMLElement} */ (document.getElementById('grmLoupeInfo'));
   var detailEl = /** @type {HTMLElement} */ (document.getElementById('grmLoupeDetail'));

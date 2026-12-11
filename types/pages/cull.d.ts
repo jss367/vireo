@@ -83,21 +83,25 @@ interface CullCompare {
   controller: CullCompareController; close(event?: Event): void; isOpen(): boolean;
   resetViews(): void; step(delta: number): void;
 }
-declare function openLightbox(id: number, filename: string, photos: {id: number; filename: string}[]): void;
-declare function showDeleteDialog(ids: number[], count: number, onComplete: (data: {failed_photo_ids?: number[]}) => void): void;
-declare function safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
-declare function showToast(message: string, type?: string): void;
-declare var Vireo: VireoPageHookRegistry & VireoInPageDialogs;
-declare var VireoPipelineConfig: {embeddingDistancePercentToThreshold(value: number): number; buildSliderDefaults(config?: unknown): {scoring: Record<string, number>; grouping: Record<string, number>}};
-declare function escapeHtml(value: unknown): string;
-declare function escapeAttr(value: unknown): string;
-declare const VireoBrowseCompare: {create(options: {
-  findPhoto(id: number): CullSourcePhoto | undefined;
-  fetch: typeof safeFetch; showToast: typeof showToast; syncZoom: boolean;
-}): CullCompareController;
-  bindControls(document: Document, getCompare: () => Pick<CullCompare, 'close' | 'resetViews' | 'step'> | null): void;
-};
-interface Window {vireoThumbnailUrl?(photo: CullDisplayPhoto): string; vireoHistoryBusy?(): boolean;}
+// The shared globals the page's shared.js reads.
+interface Window {
+  openLightbox(id: number, filename: string, photos: {id: number; filename: string}[]): void;
+  showDeleteDialog(ids: number[], count: number, onComplete: (data: {failed_photo_ids?: number[]}) => void): void;
+  safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
+  showToast?(message: string, kind?: string): void;
+  Vireo: VireoPageHookRegistry & VireoInPageDialogs;
+  VireoPipelineConfig: {embeddingDistancePercentToThreshold(value: number): number; buildSliderDefaults(config?: unknown): {scoring: Record<string, number>; grouping: Record<string, number>}};
+  escapeHtml(value: unknown): string;
+  escapeAttr(value: unknown): string;
+  VireoBrowseCompare: {create(options: {
+    findPhoto(id: number): CullSourcePhoto | undefined;
+    fetch: Window['safeFetch']; showToast(message: string, kind?: string): void; syncZoom: boolean;
+  }): CullCompareController;
+    bindControls(document: Document, getCompare: () => Pick<CullCompare, 'close' | 'resetViews' | 'step'> | null): void;
+  };
+  vireoThumbnailUrl?(photo: CullDisplayPhoto): string;
+  vireoHistoryBusy?(): boolean;
+}
 interface DocumentEventMap {
   'lightbox:flagchanged': CustomEvent<{photoId: number; flag: string}>;
   'lightbox:photodeleted': CustomEvent<{photoId: number}>;

@@ -15,8 +15,7 @@ made from ``shared.js``. The functions the navbar and lightbox call on the
 page are registered with ``Vireo.registerPageHooks`` (``pageHooks``), not
 published on ``window``.
 
-Converting a page: move its route out of ``SPLIT_PAGES`` in
-``test_inline_page_scripts.py`` and add it here (see CLAUDE.md and
+Adding a page: list it in ``frontend-module-pages.json`` (see CLAUDE.md and
 ``vireo/static/misses/README.md``).
 """
 import re

@@ -5,6 +5,17 @@ from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
+from e2e.module_pages import install_page_module_exposure
+
+
+@pytest.fixture
+def page(browser, page):
+    """The Photo Editor's modules as ``pageModules.<file>`` and its state as
+    ``editorState`` after every navigation (see module_pages.py). Asks for
+    ``browser`` first, as conftest's ``page`` does, so the browser launches
+    before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "photo-editor", "editorState")
+
 
 @pytest.fixture
 def dark_photo(live_server, tmp_path):
@@ -51,7 +62,7 @@ def test_auto_tone_button_sets_sliders_and_reports_metering(live_server, page, d
     expect(toast).to_contain_text('White balance left unchanged.')
     assert fitted['exposure'] > 0
     expect(page.locator('#exposureValue')).to_have_text(f"{fitted['exposure']:.1f}")
-    adjustments = page.evaluate('recipeForSave(editorState.recipe).adjustments')
+    adjustments = page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments')
     for key, value in fitted.items():
         assert adjustments.get(key, 0) == value
     assert adjustments['white_balance'] == {'temperature': 25}
@@ -61,7 +72,7 @@ def test_auto_tone_button_sets_sliders_and_reports_metering(live_server, page, d
     with page.expect_response('**/api/photos/*/auto-tone?*'):
         page.locator('#autoToneBtn').click()
     expect(toast).to_contain_text('already balanced, nothing changed')
-    assert page.evaluate('recipeForSave(editorState.recipe).adjustments') == adjustments
+    assert page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments') == adjustments
 
 
 def test_auto_tone_reports_resetting_previous_controls(live_server, page, dark_photo):
@@ -106,7 +117,7 @@ def test_stale_auto_tone_response_does_not_edit_loaded_photo(live_server, page, 
     with page.expect_request('**/api/photos/*/auto-tone?*'):
         page.locator('#autoToneBtn').click()
     target = dark_photo if reload_same_photo else other
-    page.evaluate('id => loadPhoto(id)', target)
+    page.evaluate('id => pageModules.loading.loadPhoto(id)', target)
     page.wait_for_function('!editorState.loading')
     expect(page.locator('#editorFilename')).to_have_text('dim-meadow.png' if reload_same_photo else 'other.png')
     intercepted[0].fulfill(json={
@@ -115,7 +126,7 @@ def test_stale_auto_tone_response_does_not_edit_loaded_photo(live_server, page, 
     page.wait_for_function('!document.getElementById("autoToneBtn").disabled')
     assert page.evaluate('editorState.photoId') == target
     expect(page.locator('#exposureValue')).to_have_text('0.0')
-    assert not page.evaluate('recipeForSave(editorState.recipe).adjustments')
+    assert not page.evaluate('pageModules.recipe.recipeForSave(editorState.recipe).adjustments')
     expect(page.locator('#saveBtn')).to_be_disabled()
 
 

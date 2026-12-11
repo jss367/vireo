@@ -1,18 +1,35 @@
 // Photo and group flags, including in-flight write coordination.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
 
-/** @type {Record<string,boolean>} */ var pipelineReviewGroupFlagInFlight = {};
+import { renderedAction } from './action-markup.js';
+import {
+  _grmActionTargetIds, _grmMarkTouched, grmMoveCandidate, grmMovePick, grmMoveReject,
+} from './group-changes.js';
+import { grmState, grmSyncZoneCards } from './group-session.js';
+import { findPhotoInResults, openInspect } from './inspection.js';
+import { renderResults } from './results.js';
+import {
+  isPhotoActionableInReviewScope, isScopedReviewView, notifyReadOnlyScopedView,
+  refreshLatestScopeSnapshotIfCurrent,
+} from './scope.js';
+import {
+  escapeAttr, escapeHtml, historyBusy, nativeMenuActivePhotoIds, safeFetch, showToast,
+} from './shared.js';
+import { currentReviewResults, requireReviewValue, state } from './state.js';
+import { visibleEncounterPhotoIds } from './view-controls.js';
+
+/** @type {Record<string,boolean>} */ export var pipelineReviewGroupFlagInFlight = {};
 // Photo IDs that any in-flight bulk reject/clear is currently mutating. We
 // check for overlap so an encounter action and one of its burst actions
 // cannot make competing decisions from the same live-state read. The server
 // records each completed write in history. Disjoint groups can still proceed
 // in parallel.
-/** @type {Set<number>} */ var pipelineReviewGroupFlagInFlightPhotoIds = new Set();
+/** @type {Set<number>} */ export var pipelineReviewGroupFlagInFlightPhotoIds = new Set();
 // Direct per-photo flag writes can already be in flight when Group Review
 // opens. Track them by photo so Apply can wait before persisting a newer
 // staged decision for the same ID; otherwise network reordering could let the
 // older request land last and overwrite the Group Review choice.
-/** @type {Record<string,Set<Promise<unknown>>>} */ var pipelineReviewDirectFlagWritesByPhoto = {};
+/** @type {Record<string,Set<Promise<unknown>>>} */ export var pipelineReviewDirectFlagWritesByPhoto = {};
 
 /** @param {number} photoId @param {Promise<unknown>} promise */
 function trackPipelineReviewDirectFlagWrite(photoId, promise) {
@@ -31,7 +48,7 @@ function trackPipelineReviewDirectFlagWrite(photoId, promise) {
 }
 
 /** @param {number[]} photoIds */
-function waitForPipelineReviewDirectFlagWrites(photoIds) {
+export function waitForPipelineReviewDirectFlagWrites(photoIds) {
   /** @type {Promise<unknown>[]} */ var pending = [];
   (photoIds || []).forEach(function(photoId) {
     var writes = pipelineReviewDirectFlagWritesByPhoto[String(photoId)];
@@ -41,13 +58,6 @@ function waitForPipelineReviewDirectFlagWrites(photoIds) {
     return Promise.resolve(promise).catch(function() { return false; });
   }));
 }
-// Photo IDs each rendered bulk-reject button actually represents, keyed by the
-// same 'encounter:ei' / 'burst:ei:bi' strings that group flag targets use.
-// renderResults() rebuilds this every render so hide-confirmed AND the label /
-// species-conflict filter both narrow the target to what the user can see.
-// groupFlagTarget() reads from here so the click applies to the visible set,
-// not the raw underlying photo list.
-/** @type {Record<string,number[]>} */ var pipelineReviewVisibleTargets = {};
 
 /** @param {string | undefined} flag */
 function normalizedPipelineReviewFlag(flag) {
@@ -55,14 +65,14 @@ function normalizedPipelineReviewFlag(flag) {
 }
 
 /** @param {ReviewPhoto} photo */
-function confirmedReviewLabel(photo) {
+export function confirmedReviewLabel(photo) {
   if (photo.flag_confirmation_status !== 'confirmed') return 'REVIEW';
   if (photo.flag === 'flagged' || photo.flag === 'picked') return 'KEEP';
   return photo.flag === 'rejected' ? 'REJECT' : 'REVIEW';
 }
 
 /** @param {ReviewPhoto | null | undefined} photo @param {string} flag @param {string | undefined} confirmation */
-function updatePipelineReviewPhotoFlag(photo, flag, confirmation) {
+export function updatePipelineReviewPhotoFlag(photo, flag, confirmation) {
   if (!photo) return;
   photo.flag = flag;
   photo.flag_confirmation_status = confirmation === 'confirmed' ? 'confirmed' : 'unverified';
@@ -82,7 +92,7 @@ function updatePipelineReviewPhotoFlag(photo, flag, confirmation) {
 }
 
 /** @param {string} kind @param {number} encIdx @param {number | null | undefined} burstIdx @param {number[]} photoIds @param {Record<number,ReviewPhoto>} photoMap */
-function renderGroupRejectButton(kind, encIdx, burstIdx, photoIds, photoMap) {
+export function renderGroupRejectButton(kind, encIdx, burstIdx, photoIds, photoMap) {
   photoIds = Array.isArray(photoIds) ? photoIds : [];
   var allRejected = photoIds.length > 0 && photoIds.every(function(/** @type {number} */ pid) {
     return requireReviewValue(photoMap)[pid] && requireReviewValue(requireReviewValue(photoMap)[pid]).flag === 'rejected';
@@ -92,19 +102,19 @@ function renderGroupRejectButton(kind, encIdx, burstIdx, photoIds, photoMap) {
   var title = allRejected
     ? 'Clear the rejected flag from every photo in this ' + noun
     : 'Mark every photo in this ' + noun + ' as rejected';
-  var handler = kind === 'burst'
-    ? 'toggleBurstRejected(event,' + encIdx + ',' + burstIdx + ')'
-    : 'toggleEncounterRejected(event,' + encIdx + ')';
+  var action = kind === 'burst'
+    ? renderedAction('click', 'toggleBurstRejected', {enc: encIdx, burst: burstIdx})
+    : renderedAction('click', 'toggleEncounterRejected', {enc: encIdx});
   var testId = kind === 'burst' ? 'reject-burst' : 'reject-encounter';
   return '<button type="button" class="group-reject-btn' + (allRejected ? ' all-rejected' : '') +
-    '" data-testid="' + testId + '" onclick="' + handler + '" title="' + escapeAttr(title) +
+    '" data-testid="' + testId + '"' + action + ' title="' + escapeAttr(title) +
     '" aria-label="' + escapeAttr(label) + '"><span aria-hidden="true">&times;</span>' +
     escapeHtml(label) + '</button>';
 }
 
 /** @param {number} encIdx @param {number | null} [burstIdx] */
-function groupFlagTarget(encIdx, burstIdx) {
-  if (!pipelineResults || !currentReviewResults().encounters) return null;
+export function groupFlagTarget(encIdx, burstIdx) {
+  if (!state.pipelineResults || !currentReviewResults().encounters) return null;
   var enc = currentReviewResults().encounters[encIdx];
   if (!enc) return null;
   if (burstIdx == null) {
@@ -115,14 +125,14 @@ function groupFlagTarget(encIdx, burstIdx) {
     // user can't see. Fall back to the hide-confirmed-only set only when
     // the cache is missing (e.g. no render has happened yet).
     var encKey = 'encounter:' + encIdx;
-    var encIds = pipelineReviewVisibleTargets[encKey];
+    var encIds = state.pipelineReviewVisibleTargets[encKey];
     if (!encIds) encIds = visibleEncounterPhotoIds(enc);
     return {key: encKey, noun: 'encounter', photoIds: encIds};
   }
   var burst = enc.bursts && enc.bursts[burstIdx];
   if (!burst) return null;
   var burstKey = 'burst:' + encIdx + ':' + burstIdx;
-  var burstIds = pipelineReviewVisibleTargets[burstKey];
+  var burstIds = state.pipelineReviewVisibleTargets[burstKey];
   if (!burstIds) burstIds = burst.photo_ids || burst || [];
   return {
     key: burstKey,
@@ -230,7 +240,7 @@ function setPipelineReviewGroupFlag(target, flag) {
 }
 
 /** @param {Event} event @param {number} encIdx */
-function toggleEncounterRejected(event, encIdx) {
+export function toggleEncounterRejected(event, encIdx) {
   if (event && event.stopPropagation) event.stopPropagation();
   var target = groupFlagTarget(encIdx, null);
   if (!target) return;
@@ -242,7 +252,7 @@ function toggleEncounterRejected(event, encIdx) {
 }
 
 /** @param {Event} event @param {number} encIdx @param {number | null} [burstIdx] */
-function toggleBurstRejected(event, encIdx, burstIdx) {
+export function toggleBurstRejected(event, encIdx, burstIdx) {
   if (event && event.stopPropagation) event.stopPropagation();
   var target = groupFlagTarget(encIdx, burstIdx);
   if (!target) return;
@@ -258,7 +268,7 @@ function toggleBurstRejected(event, encIdx, burstIdx) {
 // same behavior as its P/X/Space shortcuts) rather than writing directly to
 // /api/batch/flag behind the modal's Apply workflow.
 /** @param {string} flag */
-function batchSetFlag(flag) {
+export function batchSetFlag(flag) {
   if (flag !== 'flagged' && flag !== 'rejected' && flag !== 'none') {
     return Promise.resolve(false);
   }
@@ -282,9 +292,7 @@ function batchSetFlag(flag) {
     return Promise.resolve(true);
   }
 
-  var activeIds = typeof nativeMenuActivePhotoIds === 'function'
-    ? nativeMenuActivePhotoIds()
-    : [];
+  var activeIds = nativeMenuActivePhotoIds();
   if (!activeIds.length) return Promise.resolve(false);
   return Promise.all(activeIds.map(function(/** @type {number} */ pid) {
     return setPipelineReviewFlag(pid, flag);
@@ -294,8 +302,8 @@ function batchSetFlag(flag) {
 }
 
 /** @param {number} photoId @param {string} flag */
-function setPipelineReviewFlag(photoId, flag) {
-  if (window.vireoHistoryBusy && window.vireoHistoryBusy()) {
+export function setPipelineReviewFlag(photoId, flag) {
+  if (historyBusy()) {
     showToast('Undo or redo is still finishing — try again in a moment', 'warning');
     return Promise.resolve(false);
   }
@@ -370,7 +378,7 @@ function setPipelineReviewFlag(photoId, flag) {
       updatePipelineReviewPhotoFlag(photo, flag, 'confirmed');
     }
     renderResults();
-    if (inspectPhotoId === photoId && /** @type {HTMLElement} */ (document.getElementById('inspectOverlay')).classList.contains('open')) {
+    if (state.inspectPhotoId === photoId && /** @type {HTMLElement} */ (document.getElementById('inspectOverlay')).classList.contains('open')) {
       openInspect(photoId);
     }
     var msg = flag === 'flagged' ? 'Marked as pick' : (flag === 'rejected' ? 'Marked as reject' : 'Flag cleared');

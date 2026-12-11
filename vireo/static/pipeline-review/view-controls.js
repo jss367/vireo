@@ -1,5 +1,13 @@
 // Sidebar, sorting, searching, filters, and display preferences.
-// Classic page script; shared globals are initialized before boot.js runs.
+// ES module.
+
+import { pipelineReviewRenderedCards, renderResults } from './results.js';
+import { photoInReviewScope } from './scope.js';
+import { captureTime, VireoTextSearch } from './shared.js';
+import {
+  currentReviewResults, PIPELINE_ENCOUNTER_SORTS, PIPELINE_REVIEW_FILTERS, PIPELINE_SIDEBAR_STORAGE_KEY,
+  PIPELINE_VIEW_STATE_STORAGE_KEY, requireReviewValue, state,
+} from './state.js';
 
 /** @param {boolean} collapsed @param {boolean} [persist] */
 function setPipelineSidebarCollapsed(collapsed, persist) {
@@ -16,14 +24,14 @@ function setPipelineSidebarCollapsed(collapsed, persist) {
   }
 }
 
-function togglePipelineSidebar() {
+export function togglePipelineSidebar() {
   var layout = /** @type {HTMLElement} */ (document.getElementById('pipelineLayout'));
   var opening = layout && layout.classList.contains('sidebar-collapsed');
   setPipelineSidebarCollapsed(!opening);
   if (opening) document.getElementById('pipelineSidebarContent')?.focus();
 }
 
-function initPipelineSidebarState() {
+export function initPipelineSidebarState() {
   var collapsed = true;
   try {
     collapsed = window.localStorage.getItem(PIPELINE_SIDEBAR_STORAGE_KEY) !== '0';
@@ -35,13 +43,13 @@ function persistPipelineReviewViewState() {
   var speciesInput = /** @type {HTMLInputElement} */ (document.getElementById('speciesFilterInput'));
   try {
     window.localStorage.setItem(PIPELINE_VIEW_STATE_STORAGE_KEY, JSON.stringify({
-      activeFilter: activeFilter,
-      speciesFilter: speciesInput ? speciesInput.value : speciesFilterText,
-      speciesFilterSearchOptions: speciesFilterSearchOptions,
-      hideConfirmed: !!hideConfirmed,
-      hideWithoutSuggestions: !!hideWithoutSuggestions,
-      encounterSort: encounterSort,
-      showPhotoLabels: !!showPhotoLabels,
+      activeFilter: state.activeFilter,
+      speciesFilter: speciesInput ? speciesInput.value : state.speciesFilterText,
+      speciesFilterSearchOptions: state.speciesFilterSearchOptions,
+      hideConfirmed: !!state.hideConfirmed,
+      hideWithoutSuggestions: !!state.hideWithoutSuggestions,
+      encounterSort: state.encounterSort,
+      showPhotoLabels: !!state.showPhotoLabels,
       thumbSize: /** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider'))
         ? /** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value
         : null,
@@ -49,64 +57,64 @@ function persistPipelineReviewViewState() {
   } catch (e) {}
 }
 
-function applyPipelineReviewToolbarState() {
+export function applyPipelineReviewToolbarState() {
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.filter-btn[data-filter]')).forEach(function(btn) {
-    var selected = btn.getAttribute('data-filter') === activeFilter;
+    var selected = btn.getAttribute('data-filter') === state.activeFilter;
     btn.classList.toggle('active', selected);
     btn.setAttribute('aria-pressed', String(selected));
   });
 
   var hideBtn = /** @type {HTMLButtonElement} */ (document.getElementById('hideConfirmedBtn'));
-  if (hideBtn) hideBtn.classList.toggle('active', hideConfirmed);
+  if (hideBtn) hideBtn.classList.toggle('active', state.hideConfirmed);
 
   var hideWithoutSuggestionsBtn = /** @type {HTMLButtonElement} */ (document.getElementById('hideWithoutSuggestionsBtn'));
   if (hideWithoutSuggestionsBtn) {
-    hideWithoutSuggestionsBtn.classList.toggle('active', hideWithoutSuggestions);
+    hideWithoutSuggestionsBtn.classList.toggle('active', state.hideWithoutSuggestions);
   }
 
   var input = /** @type {HTMLInputElement} */ (document.getElementById('speciesFilterInput'));
-  if (input) input.value = speciesFilterText || '';
+  if (input) input.value = state.speciesFilterText || '';
   var clearBtn = /** @type {HTMLButtonElement} */ (document.getElementById('speciesFilterClear'));
-  if (clearBtn) clearBtn.style.display = speciesFilter ? 'block' : 'none';
-  VireoTextSearch.renderOptions('speciesFilter', speciesFilterSearchOptions);
+  if (clearBtn) clearBtn.style.display = state.speciesFilter ? 'block' : 'none';
+  VireoTextSearch.renderOptions('speciesFilter', state.speciesFilterSearchOptions);
 
   var sortSel = /** @type {HTMLSelectElement} */ (document.getElementById('encounterSortSelect'));
-  if (sortSel) sortSel.value = encounterSort;
+  if (sortSel) sortSel.value = state.encounterSort;
 
   var labelsChk = /** @type {HTMLInputElement} */ (document.getElementById('showPhotoLabelsChk'));
-  if (labelsChk) labelsChk.checked = !!showPhotoLabels;
+  if (labelsChk) labelsChk.checked = !!state.showPhotoLabels;
 }
 
-function restorePipelineReviewViewState() {
-  var state = null;
+export function restorePipelineReviewViewState() {
+  var saved = null;
   try {
-    state = JSON.parse(window.localStorage.getItem(PIPELINE_VIEW_STATE_STORAGE_KEY) || 'null');
+    saved = JSON.parse(window.localStorage.getItem(PIPELINE_VIEW_STATE_STORAGE_KEY) || 'null');
   } catch (e) {}
-  if (!state || typeof state !== 'object') {
+  if (!saved || typeof saved !== 'object') {
     applyPipelineReviewToolbarState();
     return;
   }
 
-  if (PIPELINE_REVIEW_FILTERS.indexOf(state.activeFilter) !== -1) {
-    activeFilter = state.activeFilter;
+  if (PIPELINE_REVIEW_FILTERS.indexOf(saved.activeFilter) !== -1) {
+    state.activeFilter = saved.activeFilter;
   }
-  speciesFilterText = typeof state.speciesFilter === 'string' ? state.speciesFilter : '';
-  speciesFilter = speciesFilterText;
-  if (state.speciesFilterSearchOptions && typeof state.speciesFilterSearchOptions === 'object') {
-    speciesFilterSearchOptions = {
-      matchCase: !!state.speciesFilterSearchOptions.matchCase,
-      wholeWord: !!state.speciesFilterSearchOptions.wholeWord,
+  state.speciesFilterText = typeof saved.speciesFilter === 'string' ? saved.speciesFilter : '';
+  state.speciesFilter = state.speciesFilterText;
+  if (saved.speciesFilterSearchOptions && typeof saved.speciesFilterSearchOptions === 'object') {
+    state.speciesFilterSearchOptions = {
+      matchCase: !!saved.speciesFilterSearchOptions.matchCase,
+      wholeWord: !!saved.speciesFilterSearchOptions.wholeWord,
     };
   }
-  hideConfirmed = !!state.hideConfirmed;
-  hideWithoutSuggestions = !!state.hideWithoutSuggestions;
-  showPhotoLabels = !!state.showPhotoLabels;
+  state.hideConfirmed = !!saved.hideConfirmed;
+  state.hideWithoutSuggestions = !!saved.hideWithoutSuggestions;
+  state.showPhotoLabels = !!saved.showPhotoLabels;
 
-  if (PIPELINE_ENCOUNTER_SORTS.indexOf(state.encounterSort) !== -1) {
-    encounterSort = state.encounterSort;
+  if (PIPELINE_ENCOUNTER_SORTS.indexOf(saved.encounterSort) !== -1) {
+    state.encounterSort = saved.encounterSort;
   }
 
-  var thumbSize = parseInt(state.thumbSize, 10);
+  var thumbSize = parseInt(saved.thumbSize, 10);
   if (!isNaN(thumbSize)) {
     thumbSize = Math.max(100, Math.min(320, thumbSize));
     var slider = /** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider'));
@@ -118,9 +126,9 @@ function restorePipelineReviewViewState() {
 }
 
 /** @param {string} val */
-function setEncounterSort(val) {
+export function setEncounterSort(val) {
   if (PIPELINE_ENCOUNTER_SORTS.indexOf(val) === -1) return;
-  encounterSort = val;
+  state.encounterSort = val;
   persistPipelineReviewViewState();
   renderResults();
 }
@@ -130,15 +138,15 @@ function setEncounterSort(val) {
 // so every encounter's canonical index stays stable. Falls back to natural
 // (chronological) order for 'default'. Ties break on original index so the
 // result is deterministic regardless of Array.sort stability.
-function encounterSortOrder() {
-  var encs = (pipelineResults && currentReviewResults().encounters) || [];
+export function encounterSortOrder() {
+  var encs = (state.pipelineResults && currentReviewResults().encounters) || [];
   var order = encs.map(function(_, i) { return i; });
-  if (encounterSort === 'default') return order;
+  if (state.encounterSort === 'default') return order;
   /** @type {Record<number,string> | null} */ var tsByPhoto = null;
   function photoTimestamps() {
     if (tsByPhoto) return tsByPhoto;
     tsByPhoto = {};
-    ((pipelineResults && currentReviewResults().photos) || []).forEach(function(p) {
+    ((state.pipelineResults && currentReviewResults().photos) || []).forEach(function(p) {
       if (p && p.timestamp) requireReviewValue(tsByPhoto)[p.id] = p.timestamp;
     });
     return tsByPhoto;
@@ -158,7 +166,7 @@ function encounterSortOrder() {
   function cmpStr(/** @type {string} */ a, /** @type {string} */ b) { return a < b ? -1 : (a > b ? 1 : 0); }
   order.sort(function(ia, ib) {
     var a = encs[ia], b = encs[ib], d = 0;
-    switch (encounterSort) {
+    switch (state.encounterSort) {
       case 'photos_desc': d = (requireReviewValue(b).photo_count || 0) - (requireReviewValue(a).photo_count || 0); break;
       case 'photos_asc':  d = (requireReviewValue(a).photo_count || 0) - (requireReviewValue(b).photo_count || 0); break;
       case 'bursts_desc': d = (requireReviewValue(b).burst_count || 0) - (requireReviewValue(a).burst_count || 0); break;
@@ -171,13 +179,13 @@ function encounterSortOrder() {
 }
 
 /** @param {ReviewEncounter | null | undefined} enc */
-function encounterKey(enc) {
+export function encounterKey(enc) {
   if (!enc || !enc.photo_ids || !enc.photo_ids.length) return null;
   return enc.photo_ids.slice().sort(function(a, b) { return a - b; }).join(',');
 }
 
 /** @param {[string | null, string | null] | undefined} timeRange */
-function formatEncounterTimeRange(timeRange) {
+export function formatEncounterTimeRange(timeRange) {
   if (!timeRange || !timeRange[0]) return '';
 
   var monthNames = [
@@ -194,7 +202,7 @@ function formatEncounterTimeRange(timeRange) {
     return {
       dayKey: match[1] + '-' + match[2] + '-' + match[3],
       date: monthNames[monthIndex] + ' ' + Number(match[3]) + ', ' + match[1],
-      time: window.VireoTime.captureTime(value),
+      time: captureTime(value),
     };
   }
 
@@ -218,37 +226,36 @@ function formatEncounterTimeRange(timeRange) {
   return start.date + ' ' + start.time + ' – ' + end.date + ' ' + end.time;
 }
 
-/** @param {string} name */
-function speciesNameArg(name) {
-  if (name == null) return "''";
-  return "'" + escapeHtml(String(name).replace(/\\/g, '\\\\').replace(/'/g, "\\'")) + "'";
+// The species a rendered row confirms. A missing name is the empty string,
+// which confirmSpecies() reads as "use the current suggestion".
+/** @param {string | null | undefined} name */
+export function speciesNameArg(name) {
+  return name == null ? '' : String(name);
 }
 
-/** @type {ReturnType<typeof setTimeout> | null} */ var _speciesFilterRenderTimer = null;
-
 /** @param {string} val */
-function setSpeciesFilter(val) {
-  speciesFilterText = val;
-  speciesFilter = val;
+export function setSpeciesFilter(val) {
+  state.speciesFilterText = val;
+  state.speciesFilter = val;
   var clearBtn = /** @type {HTMLButtonElement} */ (document.getElementById('speciesFilterClear'));
   if (clearBtn) clearBtn.style.display = val ? 'block' : 'none';
   persistPipelineReviewViewState();
-  clearTimeout(_speciesFilterRenderTimer || undefined);
-  _speciesFilterRenderTimer = setTimeout(renderResults, 120);
+  clearTimeout(state.speciesFilterRenderTimer || undefined);
+  state.speciesFilterRenderTimer = setTimeout(renderResults, 120);
 }
 
-/** @param {'matchCase' | 'wholeWord'} option */
-function toggleSpeciesFilterSearchOption(option) {
+/** @param {'match_case' | 'whole_word'} option */
+export function toggleSpeciesFilterSearchOption(option) {
   VireoTextSearch.toggle('speciesFilter', option, function(options) {
-    speciesFilterSearchOptions = options;
+    state.speciesFilterSearchOptions = options;
     persistPipelineReviewViewState();
     renderResults();
   });
 }
 
-function clearSpeciesFilter() {
-  speciesFilter = '';
-  speciesFilterText = '';
+export function clearSpeciesFilter() {
+  state.speciesFilter = '';
+  state.speciesFilterText = '';
   var input = /** @type {HTMLInputElement} */ (document.getElementById('speciesFilterInput'));
   if (input) input.value = '';
   var clearBtn = /** @type {HTMLButtonElement} */ (document.getElementById('speciesFilterClear'));
@@ -258,10 +265,10 @@ function clearSpeciesFilter() {
 }
 
 /** @param {ReviewEncounter} enc @param {Record<number,ReviewPhoto>} [photoMap] @param {(photoId: number) => boolean} [inScope] */
-function encounterMatchesSearch(enc, photoMap, inScope) {
-  if (!speciesFilter) return true;
+export function encounterMatchesSearch(enc, photoMap, inScope) {
+  if (!state.speciesFilter) return true;
   if (typeof inScope !== 'function') inScope = function() { return true; };
-  var threshold = minConfidence / 100;
+  var threshold = state.minConfidence / 100;
   var fields = [];
 
   // When Hide confirmed is on, the render loop below skips confirmed bursts
@@ -277,7 +284,7 @@ function encounterMatchesSearch(enc, photoMap, inScope) {
     return (burst && burst.photo_ids || burst || []).some(inScope || (() => true));
   }
   function burstVisible(/** @type {ReviewBurst} */ burst) {
-    if (hideConfirmed && isBurstConfirmed(enc, burst)) return false;
+    if (state.hideConfirmed && isBurstConfirmed(enc, burst)) return false;
     if (!burstInScope(burst)) return false;
     return true;
   }
@@ -405,7 +412,7 @@ function encounterMatchesSearch(enc, photoMap, inScope) {
         filenamePids.push(pid);
       });
     });
-  } else if (hideConfirmed && enc.species_confirmed) {
+  } else if (state.hideConfirmed && enc.species_confirmed) {
     filenamePids = [];
   } else {
     filenamePids = enc.photo_ids || [];
@@ -421,21 +428,21 @@ function encounterMatchesSearch(enc, photoMap, inScope) {
   // from one field (e.g. "Mute Grouse") with "Swan" from another (e.g.
   // "Trumpeter Swan"). A single field must contain every token to match.
   return fields.some(function(field) {
-    return VireoTextSearch.matchesFields(field, speciesFilter, speciesFilterSearchOptions);
+    return VireoTextSearch.matchesFields(field, state.speciesFilter, state.speciesFilterSearchOptions);
   });
 }
 
 /** @param {ReviewPhoto} photo */
-function hasQualityScore(photo) {
+export function hasQualityScore(photo) {
   return photo && photo.quality_composite != null && isFinite(Number(photo.quality_composite));
 }
 
 function hasQualityResults() {
-  if (!pipelineResults || currentReviewResults().review_mode === 'species') return false;
+  if (!state.pipelineResults || currentReviewResults().review_mode === 'species') return false;
   return (currentReviewResults().photos || []).some(hasQualityScore);
 }
 
-function updatePipelineReviewSidebarVisibility() {
+export function updatePipelineReviewSidebarVisibility() {
   var ss = /** @type {HTMLElement} */ (document.getElementById('sidebarScoring'));
   if (ss) ss.style.display = hasQualityResults() ? '' : 'none';
   var sg = /** @type {HTMLElement} */ (document.getElementById('sidebarGrouping'));
@@ -445,11 +452,11 @@ function updatePipelineReviewSidebarVisibility() {
   // triage results, reintroducing the culling pipeline that identify mode
   // is meant to skip. Hide the grouping sidebar in that mode; users who
   // want to change grouping can switch to advanced mode and rerun.
-  if (sg) sg.style.display = (pipelineResults && currentReviewResults().review_mode === 'species') ? 'none' : '';
+  if (sg) sg.style.display = (state.pipelineResults && currentReviewResults().review_mode === 'species') ? 'none' : '';
 }
 
 /** @param {number} idx */
-function toggleEncounter(idx) {
+export function toggleEncounter(idx) {
   var body = /** @type {HTMLElement} */ (document.getElementById('encBody' + idx));
   if (!body) return;
   // Collapsing changes the retained node directly. A later results reload
@@ -460,24 +467,24 @@ function toggleEncounter(idx) {
   body.style.display = collapsed ? 'none' : '';
   var chev = /** @type {HTMLElement} */ (document.getElementById('encChev' + idx));
   if (chev) chev.classList.toggle('collapsed', collapsed);
-  var enc = pipelineResults && currentReviewResults().encounters && currentReviewResults().encounters[idx];
+  var enc = state.pipelineResults && currentReviewResults().encounters && currentReviewResults().encounters[idx];
   var key = encounterKey(enc);
   if (key != null) {
-    if (collapsed) collapsedEncounters.add(key);
-    else collapsedEncounters.delete(key);
+    if (collapsed) state.collapsedEncounters.add(key);
+    else state.collapsedEncounters.delete(key);
   }
 }
 
 /** @param {string} f */
-function setFilter(f) {
-  activeFilter = f;
+export function setFilter(f) {
+  state.activeFilter = f;
   applyPipelineReviewToolbarState();
   persistPipelineReviewViewState();
   renderResults();
 }
 
 /** @param {ReviewEncounter} enc @param {ReviewBurst} burst */
-function isBurstConfirmed(enc, burst) {
+export function isBurstConfirmed(enc, burst) {
   var ovr = burst && burst.species_override;
   if (ovr) return !!ovr.confirmed;
   return !!(enc && enc.species_confirmed);
@@ -489,9 +496,9 @@ function isBurstConfirmed(enc, burst) {
 // encounter) are excluded so encounter-level actions only touch what's on
 // screen.
 /** @param {ReviewEncounter} enc */
-function visibleEncounterPhotoIds(enc) {
+export function visibleEncounterPhotoIds(enc) {
   var ids = ((enc && enc.photo_ids) || []).filter(photoInReviewScope);
-  if (!hideConfirmed) return ids.slice();
+  if (!state.hideConfirmed) return ids.slice();
   if (enc.bursts && enc.bursts.length > 0) {
     var hidden = new Set();
     enc.bursts.forEach(function(burst) {
@@ -504,23 +511,23 @@ function visibleEncounterPhotoIds(enc) {
   return enc.species_confirmed ? [] : ids.slice();
 }
 
-function toggleHideConfirmed() {
-  hideConfirmed = !hideConfirmed;
+export function toggleHideConfirmed() {
+  state.hideConfirmed = !state.hideConfirmed;
   applyPipelineReviewToolbarState();
   persistPipelineReviewViewState();
   renderResults();
 }
 
-function toggleHideWithoutSuggestions() {
-  hideWithoutSuggestions = !hideWithoutSuggestions;
+export function toggleHideWithoutSuggestions() {
+  state.hideWithoutSuggestions = !state.hideWithoutSuggestions;
   applyPipelineReviewToolbarState();
   persistPipelineReviewViewState();
   renderResults();
 }
 
 /** @param {boolean} show */
-function togglePhotoLabels(show) {
-  showPhotoLabels = !!show;
+export function togglePhotoLabels(show) {
+  state.showPhotoLabels = !!show;
   applyPipelineReviewToolbarState();
   persistPipelineReviewViewState();
   renderResults();
@@ -529,22 +536,22 @@ function togglePhotoLabels(show) {
 /** @type {ReturnType<typeof setTimeout> | null} */ var _confTimer = null;
 
 /** @param {string | number} val @param {boolean} [persist] */
-function updateThumbSize(val, persist) {
+export function updateThumbSize(val, persist) {
   /** @type {HTMLElement} */ (document.getElementById('encountersContainer')).style.setProperty('--photo-card-size', val + 'px');
   if (persist !== false) persistPipelineReviewViewState();
 }
 
 /** @param {string} val */
-function setMinConfidence(val) {
-  minConfidence = parseInt(val, 10);
-  /** @type {HTMLElement} */ (document.getElementById('confSliderVal')).textContent = minConfidence + '%';
-  if (speciesFilter) renderResults();
+export function setMinConfidence(val) {
+  state.minConfidence = parseInt(val, 10);
+  /** @type {HTMLElement} */ (document.getElementById('confSliderVal')).textContent = state.minConfidence + '%';
+  if (state.speciesFilter) renderResults();
   clearTimeout(_confTimer || undefined);
   _confTimer = setTimeout(function() {
     fetch('/api/workspaces/active/config')
       .then(function(r) { return r.json(); })
       .then(function(existing) {
-        existing.review_min_confidence = minConfidence;
+        existing.review_min_confidence = state.minConfidence;
         return fetch('/api/workspaces/active/config', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},

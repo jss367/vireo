@@ -1,8 +1,16 @@
 // Loading saved, nearby Google, and broader-area suggestions for a group.
-// Classic page script; load boot.js after all definitions.
-'use strict';
 
-function renderSavedTimeLocations() {
+import { hasPartialAssignmentProgress } from './assignment.js';
+import {
+  AREA_TYPES, candidateKey, normalizeCandidate, renderCandidates, visibleCandidates,
+} from './candidates.js';
+import { distanceBetween } from './format.js';
+import { renderCandidateMarkers } from './map.js';
+import { locationGroupCenter } from './queue.js';
+import { googleMaps, safeFetch } from './shared.js';
+import { state } from './state.js';
+
+export function renderSavedTimeLocations() {
   if (state.isAssigning || hasPartialAssignmentProgress()) return;
   var query = /** @type {HTMLInputElement} */ (document.getElementById('locationReviewSearch')).value.trim().toLocaleLowerCase();
   state.savedCandidates = state.savedLocations.filter(function(keyword) {
@@ -30,7 +38,7 @@ function renderSavedTimeLocations() {
   } catch (e) {}
 }
 
-/** @param {LocationPlace|null} result @param {string=} typeLabel */ function googleResultToChoice(result, typeLabel) {
+/** @param {LocationPlace|null} result @param {string=} typeLabel */ export function googleResultToChoice(result, typeLabel) {
   if (!result) return null;
   var placeId = result.place_id || result.id;
   var name = result.name || (result.displayName && (typeof result.displayName === 'string' ? result.displayName : result.displayName.text)) || '';
@@ -51,7 +59,7 @@ function renderSavedTimeLocations() {
   return new Promise(function(resolve) {
     if (!state.placesService) { resolve([]); return; }
     state.placesService.nearbySearch(request, function(results, status) {
-      var ok = status === google.maps.places.PlacesServiceStatus.OK;
+      var ok = status === googleMaps().maps.places.PlacesServiceStatus.OK;
       resolve(ok ? (results || []) : []);
     });
   });
@@ -59,7 +67,7 @@ function renderSavedTimeLocations() {
 
 /** @param {google.maps.LatLng} location @returns {Promise<LocationPlace[]>} */ function geocodeLocation(location) {
   return new Promise(function(resolve) {
-    var geocoder = new google.maps.Geocoder();
+    var geocoder = new (googleMaps().maps.Geocoder)();
     geocoder.geocode({location: location}, function(results, status) {
       resolve(status === 'OK' ? (results || []) : []);
     });
@@ -125,6 +133,7 @@ function renderSavedTimeLocations() {
 /** @param {LocationGroup} group @param {number} token */ async function loadGoogleSuggestions(group, token) {
   if (state.mapMode !== 'google' || !state.placesService) return;
   if (state.googleCandidatesLoaded) return;
+  var google = googleMaps();
   var location = new google.maps.LatLng(locationGroupCenter(group).lat, locationGroupCenter(group).lng);
   var radius = Math.min(50000, Math.max(10000, Number(group.spread_m || 0) + 12000));
   var requests = [
@@ -186,7 +195,7 @@ function renderSavedTimeLocations() {
   state.googleCandidatesLoaded = true;
 }
 
-/** @param {number} token */ function finishSuggestionRender(token) {
+/** @param {number} token */ export function finishSuggestionRender(token) {
   if (token !== state.renderToken) return;
   renderCandidates();
   renderCandidateMarkers();
@@ -200,7 +209,7 @@ function renderSavedTimeLocations() {
   /** @type {HTMLElement} */ (document.getElementById('locationReviewSuggestionStatus')).textContent = status;
 }
 
-/** @param {LocationGroup} group @param {number} token */ async function loadSuggestions(group, token) {
+/** @param {LocationGroup} group @param {number} token */ export async function loadSuggestions(group, token) {
   if (state.mode === 'time') { renderSavedTimeLocations(); return; }
   await Promise.all([
     loadSavedSuggestions(group, token),

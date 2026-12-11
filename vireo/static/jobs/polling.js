@@ -1,6 +1,6 @@
 // Fetching active jobs and history from the server.
 
-import { state } from './state.js';
+import { pruneStepViews, state } from './state.js';
 import { renderActiveOverview, renderDetail, renderHistoryDetail, renderHistoryOverview } from './detail.js';
 import { jobConfig } from './format.js';
 import { importChainProcessJobIds } from './import-retry.js';
@@ -202,6 +202,7 @@ export async function jobsServerError(response) {
 /** @param {boolean=} background */ export function fetchJobs(background) {
   return fetchJobsSnapshot('active', '/api/jobs', validateActiveJobs, function(data) {
     state.activeJobs = data.active || [];
+    pruneStepViews();
     state.activeWsId = data.active_workspace_id ?? null;
     state.workspaceNames = data.workspace_names || {};
     var awakeNote = /** @type {HTMLElement} */ (document.getElementById('keepingAwakeNote'));
@@ -255,6 +256,7 @@ export async function jobsServerError(response) {
   if (!includeRoutineHistory()) url += '&hide_routine=1';
   return fetchJobsSnapshot('history', url, validateJobRows, function(data) {
     state.historyJobs = data || [];
+    pruneStepViews();
     state.historyJobs.forEach(function(j) {
       if (typeof j.tree === 'string') {
         try { j.tree = JSON.parse(j.tree); } catch(e) { j.tree = []; }

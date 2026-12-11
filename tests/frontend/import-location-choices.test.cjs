@@ -14,6 +14,15 @@ const fixture = process.env.VIREO_LOCATION_GROUP_FIXTURE
       {id: 34, name: 'Beach · City', label: 'Beach · City'}],
   };
 
+// The Import and Jobs pages are ES modules: run a file's declarations as a
+// script, as tests/frontend/module-source.mjs does. Its imports are dropped
+// (the context supplies those names, the page `state` object among them).
+function moduleAsScript(source) {
+  return source
+    .replace(/^import\s[^;]*?\sfrom\s+'[^']+';\n/gm, '')
+    .replace(/(^|\*\/ )export (?=(?:async\s+)?function|const |let |var |class )/gm, '$1');
+}
+
 function harness({uniqueKeys = false} = {}) {
   class Element {
     constructor() { this.children = []; this.dataset = {}; this.handlers = {}; this.value = ''; }
@@ -24,11 +33,11 @@ function harness({uniqueKeys = false} = {}) {
   }
   const ctx = vm.createContext({
     document: {getElementById: () => ({checked: true}), createElement: () => new Element()},
-    importPreviewedPaths: Object.keys(fixture.file_cells), importSelectionEnabled: () => false,
-    updateStartGate: () => {},
+    state: {importPreviewedPaths: Object.keys(fixture.file_cells), importDeselected: new Set()},
+    importSelectionEnabled: () => false, updateStartGate: () => {},
     fetch: () => { throw new Error('HTTP forbidden in fake-DOM control'); },
   });
-  vm.runInContext(readFileSync('vireo/static/import/locations.js', 'utf8'), ctx);
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/import/locations.js', 'utf8')), ctx);
   ctx.data = structuredClone(fixture);
   if (uniqueKeys) ctx.data.groups.forEach((group, i) => { group.key = "isolated:" + i; });
   vm.runInContext('importLocations.data = data;', ctx);
@@ -107,10 +116,7 @@ test('legacy GPS intent survives both copy retry builders without invented choic
   for (const [file, name] of [['jobs/import-retry.js', 'importRetryBody'],
     ['import/jobs.js', 'retryBodyFromFinishedJob']]) {
     const ctx = vm.createContext({jobConfig: job => job.config});
-    // jobs/ is an ES module page: run its declarations as a script.
-    vm.runInContext(readFileSync('vireo/static/' + file, 'utf8')
-      .replace(/^import\s[^;]*?\sfrom\s+'[^']+';\n/gm, '')
-      .replace(/(^|\*\/ )export (?=(?:async\s+)?function|const |let |var |class )/gm, '$1'), ctx);
+    vm.runInContext(moduleAsScript(readFileSync('vireo/static/' + file, 'utf8')), ctx);
     for (const legacy of [true, false, undefined]) {
       ctx.job = {id: 17, type: 'import', config: {sources: ['/invented'],
         destination: '/invented-output', location_from_gps: legacy}};
@@ -122,14 +128,15 @@ test('legacy GPS intent survives both copy retry builders without invented choic
 });
 
 test('form admission blocks excessive location selections in both import modes', () => {
-  const ctx = vm.createContext({sources: ['/invented'], newImagesSnapshotId: null,
-    importExiftoolRequired: false, document: {getElementById: () => ({checked: false})},
+  const ctx = vm.createContext({
+    state: {sources: ['/invented'], newImagesSnapshotId: null, importExiftoolRequired: false},
+    document: {getElementById: () => ({checked: false})},
     importLocationChoicesProblem: () => 'Select at most 1,000 location groups.',
     selectedImportMode: () => { throw new Error('must reject before mode-specific admission'); }});
-  vm.runInContext(readFileSync('vireo/static/import/form.js', 'utf8'), ctx);
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/import/form.js', 'utf8')), ctx);
   assert.match(vm.runInContext('importFormProblem().message', ctx), /1,000/);
-  ctx.newImagesSnapshotId = 123;
-  ctx.newImagesFileCount = 0;
+  ctx.state.newImagesSnapshotId = 123;
+  ctx.state.newImagesFileCount = 0;
   assert.match(vm.runInContext('importFormProblem().message', ctx), /1,000/);
 });
 
@@ -160,7 +167,7 @@ test('large choices and keystroke validation read candidate cells only linearly'
       if (++reads > size * 8) throw new Error('quadratic candidate-path scan');
       return target[key];
     }}), no_gps_paths: [], location_options: []};
-    h.ctx.importPreviewedPaths = paths;
+    h.ctx.state.importPreviewedPaths = paths;
     h.run(`importLocations.data = large;
       large.groups.forEach(group => importLocations.choices.set(group.key,
         {enabled: true, value: 'Invented ' + group.key}));`);
@@ -174,12 +181,12 @@ test('large choices and keystroke validation read candidate cells only linearly'
     h.ctx.importSelectionEnabled = () => true;
     h.ctx.importGridCards = () => [];
     h.ctx.importSelectableCardPaths = () => [paths[0]];
-    h.ctx.importDeselected = new Set();
+    h.ctx.state.importDeselected = new Set();
     assert.equal(h.choices().length, 1, 'selection replacement takes effect immediately');
     assert.equal(reads, 1);
-    h.ctx.importDeselected.add(paths[0]);
+    h.ctx.state.importDeselected.add(paths[0]);
     assert.deepEqual(h.choices(), [], 'deselection is never cached');
-    h.ctx.importPreviewedPaths = ['/invented/replacement'];
+    h.ctx.state.importPreviewedPaths = ['/invented/replacement'];
     h.ctx.importSelectionEnabled = () => false;
     h.ctx.large.file_cells = {'/invented/replacement': '1'};
     assert.deepEqual(h.choices()[0].cells, ['1'], 'new preview mapping replaces old counts');
@@ -230,7 +237,7 @@ test('a picked nearby place is sent with every cell of its outing', () => {
   h.ctx.data.groups[0].nearby_places = [
     {place_id: 'lake', name: 'Big Laguna Lake', type: 'natural_feature',
       distance_m: 574, farthest_m: 2186}];
-  h.ctx.importPreviewedPaths = ['/invented/0', '/invented/1', '/invented/2'];
+  h.ctx.state.importPreviewedPaths = ['/invented/0', '/invented/1', '/invented/2'];
   h.run(`importLocations.data = data;
     globalThis.nearby = renderImportLocationGroup(data.groups[0]).children[2].children[4];`);
   assert.deepEqual(h.choices()[0].cells, ['0,0', '1,0', '2,0']);

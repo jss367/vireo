@@ -1,8 +1,24 @@
 // Import submission, job progress, completion, and failed-file retries.
-// Classic page script; load boot.js after all definitions.
+// ES module.
+
+import {
+  afterMoveRequest, deferNasTransferRequest, localProcessingRequest, selectedAfterImport,
+} from './after-import.js';
+import {
+  importRemoteTargetId, normalizeRemoteSubpath, remoteArchiveSelectionReady, selectedFolderTemplate,
+} from './destinations.js';
+import {
+  addImportTagFromInput, importFormProblem, selectedFileTypes, selectedImportMode, showError, updateStartGate,
+} from './form.js';
+import { importLocationChoices } from './locations.js';
+import { newImagesImportBody } from './new-images.js';
+import { renderResult } from './results.js';
+import { importCheckedCount, importGridCards, importSelectableCardPaths } from './selection.js';
+import { canRetryImportDirectToNas, directNasImportRetryBody, preferredScrollBehavior } from './shared.js';
+import { state } from './state.js';
 
 /** @param {HTMLElement} el @param {Record<string,ImportFolderCounts>} folders */
-function renderFolderTable(el, folders) {
+export function renderFolderTable(el, folders) {
   el.innerHTML = '';
   Object.keys(folders).sort().forEach((rel) => {
     const c = folders[rel]; if (!c) return;
@@ -24,7 +40,7 @@ function renderFolderTable(el, folders) {
   });
 }
 
-async function startImport() {
+export async function startImport() {
   showError('');
   addImportTagFromInput();
   const problem = importFormProblem();
@@ -34,13 +50,13 @@ async function startImport() {
     return;
   }
   const allowMissingExiftool = !!/** @type {HTMLInputElement} */ (document.getElementById('chkAllowMissingExiftool'))?.checked;
-  const copyMode = newImagesSnapshotId === null && selectedImportMode() === 'copy';
-  /** @type {ImportRequest} */ const body = newImagesSnapshotId !== null ? newImagesImportBody() : {
-      sources: sources,
+  const copyMode = state.newImagesSnapshotId === null && selectedImportMode() === 'copy';
+  /** @type {ImportRequest} */ const body = state.newImagesSnapshotId !== null ? newImagesImportBody() : {
+      sources: state.sources,
       recursive: /** @type {HTMLInputElement} */ (document.getElementById('chkRecursive')).checked,
     };
   if (allowMissingExiftool) body.allow_missing_exiftool = true;
-  if (importTags.length) body.tags = importTags.slice();
+  if (state.importTags.length) body.tags = state.importTags.slice();
   const locationChoices = importLocationChoices();
   if (locationChoices.length) body.location_choices = locationChoices;
   if (/** @type {HTMLInputElement} */ (document.getElementById('workspaceNew')).checked) {
@@ -80,7 +96,7 @@ async function startImport() {
     // previewImport() captures the signature BEFORE its `if (!copyMode)`
     // return, so an in-place preview leaves it non-null and the guard alone
     // would post a file list to a route that scans whatever is on disk.
-    if (importPreviewCapturedSignature !== null) {
+    if (state.importPreviewCapturedSignature !== null) {
       // include_paths is NOT the checked boxes. A deselection only counts if
       // the file was eligible in the first place, so a click landing on a
       // duplicate before its verdict arrived is discarded here — nothing
@@ -101,14 +117,14 @@ async function startImport() {
       // cards the hide-duplicates checkbox happens to be hiding.
       const selectable = new Set(importSelectableCardPaths(importGridCards()));
       const eligibleDeselections = new Set(
-        Array.from(importDeselected).filter(p => selectable.has(p)));
-      body.include_paths = importPreviewedPaths.filter(
+        Array.from(state.importDeselected).filter(p => selectable.has(p)));
+      body.include_paths = state.importPreviewedPaths.filter(
         p => !eligibleDeselections.has(p));
       // UNIQUE, for the nested-sources reason on importEligibleCount():
       // folder-preview appends per source, so /card and /card/DCIM emit the
       // same file twice and previewed_count would over-count the discovery
       // the job is asked to compare itself against.
-      body.previewed_count = new Set(importPreviewedPaths).size;
+      body.previewed_count = new Set(state.importPreviewedPaths).size;
       body.checked_count = importCheckedCount();
     }
   }
@@ -119,10 +135,10 @@ async function startImport() {
   // global) one. Omit the key so the server resolves it against the
   // freshly-created workspace after the switch.
   const newWorkspaceUntouched =
-    !!body.new_workspace_name && !_afterImportUserTouched;
+    !!body.new_workspace_name && !state.afterImportUserTouched;
   if (
-    _afterImportConfigLoaded
-    && !_afterImportHidingDefault
+    state.afterImportConfigLoaded
+    && !state.afterImportHidingDefault
     && !newWorkspaceUntouched
   ) {
     body.after_import = selectedAfterImport();
@@ -133,7 +149,7 @@ async function startImport() {
   body.after_process_move = afterMoveRequest();
   body.local_processing = localProcessingRequest();
   body.defer_nas_transfer = deferNasTransferRequest();
-  importStartPending = true;
+  state.importStartPending = true;
   updateStartGate();
   try {
     const resp = await fetch(copyMode ? '/api/jobs/import-photos' : '/api/jobs/import-in-place', {
@@ -147,31 +163,31 @@ async function startImport() {
       const activeName = /** @type {HTMLElement} */ (document.getElementById('activeWorkspaceName'));
       if (activeName) activeName.textContent = '(' + data.workspace.name + ')';
     }
-    activeJobId = data.job_id;
-    importStartPending = false;
+    state.activeJobId = data.job_id;
+    state.importStartPending = false;
     updateStartGate();
     /** @type {HTMLElement} */ (document.getElementById('progressCard')).style.display = '';
     /** @type {HTMLElement} */ (document.getElementById('resultCard')).style.display = 'none';
     watchJob(data.job_id);
   } catch (e) {
-    importStartPending = false;
+    state.importStartPending = false;
     showError(String(e instanceof Error ? e.message : e), /** @type {HTMLButtonElement} */ (document.getElementById('btnStart')));
     updateStartGate();
   }
 }
 
 /** @param {number} jobId */
-function watchJob(jobId) {
-  if (es) { es?.close(); es = null; }
-  es = new EventSource('/api/jobs/' + jobId + '/stream');
-  es.addEventListener('progress', (evt) => {
+export function watchJob(jobId) {
+  if (state.es) { state.es?.close(); state.es = null; }
+  state.es = new EventSource('/api/jobs/' + jobId + '/stream');
+  state.es.addEventListener('progress', (evt) => {
     try { renderProgress(JSON.parse(evt.data)); } catch (e) { /* ignore */ }
   });
-  es.addEventListener('complete', () => { es?.close(); es = null; finishJob(jobId); });
-  es.addEventListener('error', () => {
+  state.es.addEventListener('complete', () => { state.es?.close(); state.es = null; finishJob(jobId); });
+  state.es.addEventListener('error', () => {
     // Stream dropped (server restart, network) — fall back to polling the
     // job once rather than pretending progress continues.
-    if (es) { es?.close(); es = null; }
+    if (state.es) { state.es?.close(); state.es = null; }
     finishJob(jobId);
   });
 }
@@ -211,7 +227,7 @@ function renderProgress(data) {
 }
 
 /** @param {number} jobId */
-async function finishJob(jobId) {
+export async function finishJob(jobId) {
   /** @type {ImportJob | null} */ let job = null;
   for (let i = 0; i < 30; i++) {
     const resp = await fetch('/api/jobs/' + jobId);
@@ -225,25 +241,25 @@ async function finishJob(jobId) {
   // The job is over, so drop the id the gate reads as "Importing…". Nothing
   // else consumes activeJobId once watchJob() has its stream, and leaving it
   // set would keep Start disabled for the rest of the page's life.
-  activeJobId = null;
-  importStartPending = false;
+  state.activeJobId = null;
+  state.importStartPending = false;
   updateStartGate();
   if (!job || !job.result) {
     showError('Import ended but its result could not be loaded — check the Jobs page.');
     return;
   }
-  lastFinishedImportJob = job;
+  state.lastFinishedImportJob = job;
   renderResult(job.result, job.status);
 }
 
 /** @param {ImportJob | null} job */
-async function refreshImportRecoveryOptions(job) {
-  const generation = ++importRecoveryGeneration;
+export async function refreshImportRecoveryOptions(job) {
+  const generation = ++state.importRecoveryGeneration;
   if (!job || !canRetryImportDirectToNas(job)) return;
   try {
     const response = await fetch('/api/import/' + encodeURIComponent(job.id) + '/recovery-options', {cache: 'no-store'});
     /** @type {{direct_to_nas_allowed?: boolean}} */ const options = await response.json();
-    if (generation !== importRecoveryGeneration || lastFinishedImportJob !== job) return;
+    if (generation !== state.importRecoveryGeneration || state.lastFinishedImportJob !== job) return;
     if (response.ok && options.direct_to_nas_allowed === true) {
       /** @type {HTMLButtonElement} */ (document.getElementById('btnRetryImportDirectToNas')).style.display = '';
       const directHint = /** @type {HTMLElement} */ (document.getElementById('retryImportDirectHint'));
@@ -256,19 +272,19 @@ async function refreshImportRecoveryOptions(job) {
   }
 }
 
-function bindImportRecoveryRefresh() {
+export function bindImportRecoveryRefresh() {
   function refresh() {
-    if (document.hidden || importStartPending || activeJobId || !lastFinishedImportJob) return;
+    if (document.hidden || state.importStartPending || state.activeJobId || !state.lastFinishedImportJob) return;
     /** @type {HTMLButtonElement} */ (document.getElementById('btnRetryImportDirectToNas')).style.display = 'none';
     /** @type {HTMLElement} */ (document.getElementById('retryImportDirectHint')).style.display = 'none';
-    refreshImportRecoveryOptions(lastFinishedImportJob);
+    refreshImportRecoveryOptions(state.lastFinishedImportJob);
   }
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', refresh);
 }
 
 /** @param {ImportJob | null} job */
-function retryBodyFromFinishedJob(job) {
+export function retryBodyFromFinishedJob(job) {
   const cfg = (job && job.config) || {};
   // Recovery retry always POSTs to /api/jobs/import-photos, which rejects
   // requests without a destination. An in-place import finishes with a
@@ -373,19 +389,19 @@ function retryBodyFromFinishedJob(job) {
 }
 
 /** @param {boolean} [directToNas] */
-async function retryFailedImport(directToNas) {
-  if (importStartPending || activeJobId) return;
+export async function retryFailedImport(directToNas) {
+  if (state.importStartPending || state.activeJobId) return;
   const button = /** @type {HTMLButtonElement} */ (document.getElementById(directToNas ? 'btnRetryImportDirectToNas' : 'btnRetryImport'));
   const otherButton = /** @type {HTMLButtonElement} */ (document.getElementById(directToNas ? 'btnRetryImport' : 'btnRetryImportDirectToNas'));
   const hint = /** @type {HTMLElement} */ (document.getElementById('retryImportHint'));
-  let body = retryBodyFromFinishedJob(lastFinishedImportJob);
-  if (directToNas) body = directNasImportRetryBody(lastFinishedImportJob, body);
+  let body = retryBodyFromFinishedJob(state.lastFinishedImportJob);
+  if (directToNas) body = directNasImportRetryBody(state.lastFinishedImportJob, body);
   if (!body) {
     hint.textContent = 'The original import settings are no longer available. Start a new import from the source card.';
     return;
   }
   const originalLabel = button.textContent;
-  ++importRecoveryGeneration;
+  ++state.importRecoveryGeneration;
   button.disabled = true;
   otherButton.disabled = true;
   button.textContent = 'Starting retry…';
@@ -400,7 +416,7 @@ async function retryFailedImport(directToNas) {
   // and the two runs race over the same card and destination. Mirror what
   // startImport() does: flag first, updateStartGate(), then fetch;
   // clear the flag on failure so the button re-enables.
-  importStartPending = true;
+  state.importStartPending = true;
   updateStartGate();
   let directAllowed = !directToNas;
   try {
@@ -417,7 +433,7 @@ async function retryFailedImport(directToNas) {
     });
     /** @type {{job_id: number; error?: string; workspace?: {id: number; name: string}}} */ const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || 'retry failed to start');
-    activeJobId = data.job_id;
+    state.activeJobId = data.job_id;
     /** @type {HTMLElement} */ (document.getElementById('progressCard')).style.display = '';
     /** @type {HTMLElement} */ (document.getElementById('resultCard')).style.display = 'none';
     /** @type {HTMLElement} */ (document.getElementById('progressCard')).scrollIntoView({
@@ -425,7 +441,7 @@ async function retryFailedImport(directToNas) {
     });
     watchJob(data.job_id);
   } catch (e) {
-    importStartPending = false;
+    state.importStartPending = false;
     updateStartGate();
     button.disabled = false;
     otherButton.disabled = false;

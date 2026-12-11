@@ -1,10 +1,13 @@
 // The review source: Back to Browse, the collection picker, and changing review options.
-// Classic page script; load boot.js after all definitions.
-'use strict';
 
-function returnToBrowse() { window.location.href = state.returnUrl || '/browse'; }
+import { hasPartialAssignmentProgress } from './assignment.js';
+import { formatNumber } from './format.js';
+import { safeFetch, showToast } from './shared.js';
+import { state } from './state.js';
 
-function parseSource() {
+export function returnToBrowse() { window.location.href = state.returnUrl || '/browse'; }
+
+export function parseSource() {
   var params = new URLSearchParams(window.location.search);
   var collectionId = parseInt(params.get('collection_id') || '', 10);
   if (!isNaN(collectionId)) return { collection_id: collectionId };
@@ -29,7 +32,7 @@ function parseSource() {
     (offline ? ', ' + formatNumber(offline) + ' offline' : '') + ')';
 }
 
-async function loadCollectionChoices() {
+export async function loadCollectionChoices() {
   var select = /** @type {HTMLSelectElement} */ (document.getElementById('locationReviewCollection'));
   try {
     state.collections = await safeFetch('/api/collections', {}, {toast: false});
@@ -69,7 +72,7 @@ async function loadCollectionChoices() {
   }
 }
 
-/** @param {LocationSource|null} source */ function changeReviewSource(source) {
+/** @param {LocationSource|null} source */ export function changeReviewSource(source) {
   if (state.isAssigning || hasPartialAssignmentProgress()) return;
   if (!source) {
     /** @type {HTMLSelectElement} */ (document.getElementById('locationReviewMode')).value = state.mode;
@@ -95,7 +98,7 @@ async function loadCollectionChoices() {
   window.location.href = '/locations/review?' + params.toString();
 }
 
-/** @param {number} photoId */ function dropPhotoFromSelectionSource(photoId) {
+/** @param {number} photoId */ export function dropPhotoFromSelectionSource(photoId) {
   if (!state.source || !Array.isArray(state.source.photo_ids)) return;
   if (state.source.photo_ids.indexOf(photoId) === -1) return;
   state.source.photo_ids = state.source.photo_ids.filter(function(id) {

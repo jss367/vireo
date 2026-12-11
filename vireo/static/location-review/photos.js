@@ -1,10 +1,14 @@
 // Photo thumbnails, the time-review sample and split controls, and the lightbox preview.
-// Classic page script; load boot.js after all definitions.
-'use strict';
 
-/** @param {LocationPhoto|undefined} photo */ function openPhotoPreview(photo) {
+import { hasPartialAssignmentProgress } from './assignment.js';
+import { formatDateTime, formatNumber } from './format.js';
+import { currentGroup, refreshGroupMetadata, renderCurrentGroup } from './queue.js';
+import { escapeAttr, escapeHtml, hasLightbox, openLightbox, showToast } from './shared.js';
+import { state } from './state.js';
+
+/** @param {LocationPhoto|undefined} photo */ export function openPhotoPreview(photo) {
   var group = currentGroup();
-  if (!photo || !group || typeof openLightbox !== 'function') return;
+  if (!photo || !group || !hasLightbox()) return;
   // While an assignment is in flight or a partial batch is waiting for
   // retry, opening the lightbox lets the user delete a photo; the
   // 'lightbox:photodeleted' handler then runs renderCurrentGroup() which
@@ -25,23 +29,17 @@
   openLightbox(photo.id, photo.filename || '', group.photos.slice());
 }
 
-/** @param {LocationGroup} group */ function renderThumbnails(group) {
+/** @param {LocationGroup} group */ export function renderThumbnails(group) {
   var container = /** @type {HTMLElement} */ (document.getElementById('locationReviewThumbnails'));
+  state.thumbnailGroup = group;
   if (state.mode === 'time') { renderTimeThumbnails(group); return; }
   var visible = group.photos.slice(0, 24);
   container.innerHTML = visible.filter(function(photo) { return photo !== undefined; }).map(function(photo) {
     return '<button class="location-review-thumb" type="button" data-photo-id="' + photo.id + '" title="Open ' + escapeAttr(photo.filename) + '">' +
-      '<img src="/thumbnails/' + photo.id + '.jpg" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">' +
+      '<img src="/thumbnails/' + photo.id + '.jpg" alt="" loading="lazy" data-hide-on-error>' +
       '<span>' + escapeHtml(photo.filename) + '</span></button>';
   }).join('') + (group.photos.length > visible.length
     ? '<div class="location-review-more">+' + formatNumber(group.photos.length - visible.length) + ' more</div>' : '');
-  container.querySelectorAll(/** @type {'button'} */ ('[data-photo-id]')).forEach(function(button) {
-    button.addEventListener('click', function() {
-      var photoId = parseInt(button.dataset.photoId || '', 10);
-      var photo = group.photos.find(function(item) { return item.id === photoId; });
-      openPhotoPreview(photo);
-    });
-  });
 }
 
 /** @param {LocationGroup} group */ function renderTimeThumbnails(group) {
@@ -72,35 +70,34 @@
         (index ? '<button class="location-review-button" type="button" data-split-before="' + photo.id + '">Split before this</button>' : '') +
         '<button class="location-review-button" type="button" data-review-separately="' + photo.id + '">Review separately</button></div>' : '') + '</div>';
   }).join('');
-  container.querySelectorAll(/** @type {'button'} */ ('[data-photo-id]')).forEach(function(button) {
-    button.addEventListener('click', function() {
-      openPhotoPreview(group.photos.find(function(photo) { return photo.id === Number(button.dataset.photoId); }));
-    });
-  });
-  container.querySelectorAll(/** @type {'button'} */ ('[data-split-before], [data-review-separately]')).forEach(function(button) {
-    button.addEventListener('click', function() {
-      if (state.isAssigning || hasPartialAssignmentProgress()) return;
-      var split = !!button.dataset.splitBefore;
-      var id = Number(button.dataset.splitBefore || button.dataset.reviewSeparately);
-      var index = group.photo_ids.indexOf(id);
-      if (index < 0 || group.count < 2 || (split && index === 0)) return;
-      var moved = group.photos.splice(index, split ? group.count - index : 1);
-      var next = Object.assign({}, group, {id: group.id + '-split-' + id, photos: moved});
-      [group, next].forEach(function(part) {
-        part.photo_ids = part.photos.map(function(photo) { return photo.id; });
-        part.count = part.photos.length;
-        refreshGroupMetadata(part);
-      });
-      if (split) state.groups.splice(state.currentIndex + 1, 0, next);
-      else state.groups.push(next);
-      state.initialGroupCount += 1;
-      renderCurrentGroup();
-      showToast(split ? 'Group split. The remaining photos are next in the queue.' : 'Photo moved to its own group at the end of the queue.');
-    });
-  });
 }
 
-function lightboxIsOpen() {
+/**
+ * Split a time group before a photo, so that photo and the ones after it
+ * become the next group, or move one photo to its own group at the end of
+ * the queue.
+ *
+ * @param {LocationGroup} group @param {number} id @param {boolean} split
+ */
+export function splitTimeGroup(group, id, split) {
+  if (state.isAssigning || hasPartialAssignmentProgress()) return;
+  var index = group.photo_ids.indexOf(id);
+  if (index < 0 || group.count < 2 || (split && index === 0)) return;
+  var moved = group.photos.splice(index, split ? group.count - index : 1);
+  var next = Object.assign({}, group, {id: group.id + '-split-' + id, photos: moved});
+  [group, next].forEach(function(part) {
+    part.photo_ids = part.photos.map(function(photo) { return photo.id; });
+    part.count = part.photos.length;
+    refreshGroupMetadata(part);
+  });
+  if (split) state.groups.splice(state.currentIndex + 1, 0, next);
+  else state.groups.push(next);
+  state.initialGroupCount += 1;
+  renderCurrentGroup();
+  showToast(split ? 'Group split. The remaining photos are next in the queue.' : 'Photo moved to its own group at the end of the queue.');
+}
+
+export function lightboxIsOpen() {
   var overlay = /** @type {HTMLElement} */ (document.getElementById('lightboxOverlay'));
   return !!(overlay && overlay.classList.contains('active'));
 }

@@ -1,3 +1,9 @@
+// Model downloads, verification, selection, and removal.
+// ES module.
+
+import { revealSettingsTarget, settingsElement, settingsErrorMessage } from './page.js';
+import { confirmInPage, escapeAttr, escapeHtml, safeEventSource, safeFetch, showToast } from './shared.js';
+
 // Use the management card’s existing action and progress display from the summary.
 /** @param {HTMLElement} summary @param {Element|null|undefined} card */
 function addModelRecoveryAction(summary, card) {
@@ -7,14 +13,14 @@ function addModelRecoveryAction(summary, card) {
   button.type = 'button';
   button.className = 'btn-sm';
   button.textContent = action.textContent;
-  button.onclick = () => {
+  button.addEventListener('click', () => {
     revealSettingsTarget(action);
     action.click();
-  };
+  });
   summary.append(button);
 }
 
-async function loadPipelineModels() {
+export async function loadPipelineModels() {
   var container = /** @type {HTMLElement} */ (document.getElementById('pipelineModelsContainer'));
   if (!container) return;
   try {
@@ -37,12 +43,12 @@ async function loadPipelineModels() {
       html += '<td style="padding:8px;color:var(--text-dim);">' + (m.size || m.size_estimate) + '</td>';
       html += '<td style="padding:8px;text-align:right;">';
       if (m.status === 'downloaded') {
-        html += '<button class="btn-sm btn-danger" onclick="deletePipelineModel(\'' + m.id + '\',\'' + m.name + '\')">Delete</button>';
+        html += '<button class="btn-sm btn-danger" data-pipeline-model-action="delete" data-model-id="' + escapeAttr(m.id) + '" data-model-name="' + escapeAttr(m.name) + '">Delete</button>';
       } else if (m.status === 'corrupt' || m.status === 'incomplete') {
-        html += '<button class="btn-sm btn-danger" onclick="deletePipelineModel(\'' + m.id + '\',\'' + m.name + '\')">Delete</button> ';
-        html += '<button class="btn-sm" data-model-recovery onclick="downloadPipelineModel(\'' + m.id + '\',this)">Re-download</button>';
+        html += '<button class="btn-sm btn-danger" data-pipeline-model-action="delete" data-model-id="' + escapeAttr(m.id) + '" data-model-name="' + escapeAttr(m.name) + '">Delete</button> ';
+        html += '<button class="btn-sm" data-model-recovery data-pipeline-model-action="download" data-model-id="' + escapeAttr(m.id) + '">Re-download</button>';
       } else {
-        html += '<button class="btn-sm" data-model-recovery onclick="downloadPipelineModel(\'' + m.id + '\',this)">Download</button>';
+        html += '<button class="btn-sm" data-model-recovery data-pipeline-model-action="download" data-model-id="' + escapeAttr(m.id) + '">Download</button>';
       }
       html += '</td></tr>';
     });
@@ -66,7 +72,7 @@ async function loadPipelineModels() {
   }
 }
 
-/** @param {string} modelId @param {HTMLButtonElement=} btn */ async function downloadPipelineModel(modelId, btn) {
+/** @param {string} modelId @param {HTMLButtonElement=} btn */ export async function downloadPipelineModel(modelId, btn) {
   if (btn) { btn.disabled = true; btn.textContent = String('Downloading...'); }
   try {
     var data = await safeFetch('/api/models/pipeline/download', {
@@ -97,8 +103,8 @@ async function loadPipelineModels() {
   }
 }
 
-/** @param {string} modelId @param {string} modelName */ async function deletePipelineModel(modelId, modelName) {
-  if (!(await Vireo.confirm({
+/** @param {string} modelId @param {string} modelName */ export async function deletePipelineModel(modelId, modelName) {
+  if (!(await confirmInPage({
     title: 'Delete ' + modelName + ' weights?', confirmLabel: 'Delete weights', danger: true,
   }))) return;
   try {
@@ -133,7 +139,7 @@ function speciesModelStatus(state, hasMissingOptional) {
   return {statusColor,statusText};
 }
 
-async function loadModels() {
+export async function loadModels() {
   try {
     /** @type {{models?:SettingsModel[];active_id?:string}} */ var data = await safeFetch('/api/models', {}, { toast: false });
     var models = data.models || [];
@@ -198,25 +204,25 @@ async function loadModels() {
 
       html += '<span style="margin-left:auto;display:flex;gap:6px;">';
       if (state === 'incomplete' && m.source !== 'custom') {
-        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-recovery onclick="downloadModel(this.dataset.modelId)" style="background:var(--warning);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:600;">Repair</button>';
+        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-recovery data-model-action="download" style="background:var(--warning);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:600;">Repair</button>';
       } else if (state === 'unverified' && hasMissingOptional && m.source !== 'custom') {
         // Missing optionals need download_model (Repair); retry-verification
         // alone would leave them absent. Offer both so the user can pick a
         // lighter re-check once they've handled the optional artifacts.
-        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-recovery onclick="downloadModel(this.dataset.modelId)" style="background:var(--warning);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:600;">Repair</button>';
-        html += '<button data-model-recovery onclick="verifyAllModels()" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Retry verification</button>';
+        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-recovery data-model-action="download" style="background:var(--warning);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:600;">Repair</button>';
+        html += '<button data-model-recovery data-model-action="verify-all" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Retry verification</button>';
       } else if (state === 'unverified' && m.source !== 'custom') {
-        html += '<button data-model-recovery onclick="verifyAllModels()" style="background:var(--warning);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:600;">Retry verification</button>';
+        html += '<button data-model-recovery data-model-action="verify-all" style="background:var(--warning);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:600;">Retry verification</button>';
       } else if (hasMissingOptional && m.source !== 'custom') {
-        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-recovery onclick="downloadModel(this.dataset.modelId)" style="background:var(--warning);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:600;">Repair</button>';
+        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-recovery data-model-action="download" style="background:var(--warning);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;font-weight:600;">Repair</button>';
       } else if (state === 'missing' && m.source !== 'custom') {
-        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-recovery onclick="downloadModel(this.dataset.modelId)" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Download</button>';
+        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-recovery data-model-action="download" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Download</button>';
       }
       if (!isActive && (state === 'ok' || state === 'unverified')) {
-        html += '<button data-model-id="' + escapeAttr(m.id) + '" onclick="setActiveModel(this.dataset.modelId)" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Use This</button>';
+        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-action="activate" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Use This</button>';
       }
       if (state !== 'missing' || m.source === 'custom') {
-        html += '<button data-model-id="' + escapeAttr(m.id) + '" onclick="removeModel(this.dataset.modelId)" style="background:none;color:var(--danger);border:1px solid var(--danger);border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Remove</button>';
+        html += '<button data-model-id="' + escapeAttr(m.id) + '" data-model-action="remove" style="background:none;color:var(--danger);border:1px solid var(--danger);border-radius:4px;padding:4px 12px;font-size:11px;cursor:pointer;">Remove</button>';
       }
       html += '</span>';
       html += '</div>';
@@ -243,7 +249,7 @@ async function loadModels() {
     : '';
 }
 
-/** @param {string} modelId */ async function downloadModel(modelId) {
+/** @param {string} modelId */ export async function downloadModel(modelId) {
   try {
     var data = await safeFetch('/api/jobs/download-model', {
       method: 'POST',
@@ -289,7 +295,7 @@ async function loadModels() {
   } catch(e) {}
 }
 
-async function verifyAllModels() {
+export async function verifyAllModels() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('verifyAllBtn'));
   var status = /** @type {HTMLElement} */ (document.getElementById('verifyAllStatus'));
   btn.disabled = true;
@@ -338,8 +344,8 @@ async function verifyAllModels() {
   }
 }
 
-/** @param {string} modelId */ async function removeModel(modelId) {
-  if (!(await Vireo.confirm({
+/** @param {string} modelId */ export async function removeModel(modelId) {
+  if (!(await confirmInPage({
     title: 'Remove this model?',
     message: 'Weights Vireo downloaded are deleted from disk, including its copy in the Hugging Face cache; weights in your own folders are left in place.',
     confirmLabel: 'Remove model',
@@ -365,7 +371,7 @@ function showModelCacheCleanupWarning(result) {
   return true;
 }
 
-/** @param {string} modelId */ async function setActiveModel(modelId) {
+/** @param {string} modelId */ export async function setActiveModel(modelId) {
   var m = _modelsById[modelId];
   if (m && !m.downloaded) {
     var sizeStr = m.size_mb ? (m.size_mb >= 1000 ? (m.size_mb / 1000).toFixed(1) + ' GB' : m.size_mb + ' MB') : '';
@@ -431,7 +437,7 @@ function showModelCacheCleanupWarning(result) {
   loadModels();
 }
 
-async function addHfModel() {
+export async function addHfModel() {
   var repoId = /** @type {HTMLInputElement} */ (document.getElementById('hfRepoId')).value.trim();
   if (!repoId) return;
   // Clean up input — handle full URLs or repo IDs
@@ -474,7 +480,7 @@ async function addHfModel() {
   }
 }
 
-async function addCustomModel() {
+export async function addCustomModel() {
   var name = /** @type {HTMLInputElement} */ (document.getElementById('customModelName')).value.trim();
   var path = /** @type {HTMLInputElement} */ (document.getElementById('customModelPath')).value.trim();
   if (!name || !path) return;

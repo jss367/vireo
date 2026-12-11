@@ -1,14 +1,33 @@
+import base64
 import re
 
 import pytest
 from playwright.sync_api import expect
 
 from e2e.leaflet_stub import stub_leaflet
+from e2e.module_pages import install_page_module_exposure
 
 _PNG_1X1 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
     "/x8AAwMCAO+/p9sAAAAASUVORK5CYII="
 )
+
+
+@pytest.fixture
+def page(browser, page):
+    """Pipeline Review's modules as ``pageModules.<file>`` and its state as
+    ``pipelineReviewState`` after every navigation to it (see
+    module_pages.py). Asks for ``browser`` first, as conftest's ``page``
+    does, so the browser launches before ``live_server`` moves HOME."""
+    return install_page_module_exposure(page, "pipeline-review", "pipelineReviewState")
+
+
+def _serve_group_review_photos_as_one_pixel(page):
+    """Answer Group Review's preview and original requests with a 1x1 PNG, so
+    its cards and loupe load an image of a known size without a photo file."""
+    body = base64.b64decode(_PNG_1X1)
+    for pattern in ("**/photos/*/preview?*", "**/photos/*/original*"):
+        page.route(pattern, lambda route: route.fulfill(body=body, content_type="image/png"))
 
 
 def test_right_click_photo_opens_menu(live_server, page):
@@ -396,6 +415,7 @@ def test_browse_selection_opens_burst_review(live_server, page):
 
 def test_browse_selection_review_marks_the_active_photos_eye(live_server, page):
     """The eye marker follows the active photo within a selected review set."""
+    _serve_group_review_photos_as_one_pixel(page)
     page.goto(f"{live_server['url']}/browse")
 
     cards = page.locator(".grid-card")
@@ -422,18 +442,14 @@ def test_browse_selection_review_marks_the_active_photos_eye(live_server, page):
     # The overlay opens before /group/state finishes seeding its selection.
     # Wait before clearing it, or a late seed can reselect the first photo
     # and turn the click below into a deselection (leaving the loupe empty).
-    page.wait_for_function("() => grmState.seeded")
-    page.evaluate(
-        "png => { window.grmPhotoUrl = () => 'data:image/png;base64,' + png; }",
-        _PNG_1X1,
-    )
+    page.wait_for_function("() => window.pageModules?.groupSession?.grmState?.seeded")
     page.evaluate(
         """() => {
-          grmState.selected = null;
-          grmState.selectedIds.clear();
-          grmState.selectionAnchor = null;
-          renderGroupModal();
-          grmRefreshSelectedLoupe();
+          pageModules.groupSession.grmState.selected = null;
+          pageModules.groupSession.grmState.selectedIds.clear();
+          pageModules.groupSession.grmState.selectionAnchor = null;
+          pageModules.groupRender.renderGroupModal();
+          pageModules.groupRender.grmRefreshSelectedLoupe();
         }"""
     )
 
@@ -459,7 +475,7 @@ def test_browse_selection_review_marks_the_active_photos_eye(live_server, page):
         "left => parseFloat(document.getElementById('grmSelectedEyeCrosshair').style.left) !== left",
         arg=first_left,
     )
-    assert page.evaluate("grmState.selectedIds.size") == 2
+    assert page.evaluate("pageModules.groupSession.grmState.selectedIds.size") == 2
     assert marker.evaluate("el => parseFloat(el.style.left)") > first_left
 
     loupe_box = page.locator("#grmLoupeImg").bounding_box()
@@ -476,9 +492,9 @@ def test_browse_selection_review_marks_the_active_photos_eye(live_server, page):
 
     page.evaluate(
         """() => {
-          const active = grmState.items.find(item => item.id === grmState.selected);
+          const active = pageModules.groupSession.grmState.items.find(item => item.id === pageModules.groupSession.grmState.selected);
           active.edit_recipe = {rotation: 90};
-          grmUpdateSelectedEyeCrosshair();
+          pageModules.groupViewport.grmUpdateSelectedEyeCrosshair();
         }"""
     )
     expect(marker).to_be_hidden()
@@ -486,6 +502,7 @@ def test_browse_selection_review_marks_the_active_photos_eye(live_server, page):
 
 def test_browse_selection_review_centers_every_card_on_its_eye(live_server, page):
     """"Center on eyes" zooms each card on its own eye, not one shared spot."""
+    _serve_group_review_photos_as_one_pixel(page)
     page.goto(f"{live_server['url']}/browse")
 
     cards = page.locator(".grid-card")
@@ -506,17 +523,15 @@ def test_browse_selection_review_centers_every_card_on_its_eye(live_server, page
         "() => document.querySelector('#grmOverlay.open')",
         timeout=5000,
     )
-    page.wait_for_function("() => grmState.seeded")
+    page.wait_for_function("() => window.pageModules?.groupSession?.grmState?.seeded")
     page.evaluate(
-        """png => {
-          window.grmPhotoUrl = () => 'data:image/png;base64,' + png;
-          grmState.selected = null;
-          grmState.selectedIds.clear();
-          grmState.selectionAnchor = null;
-          renderGroupModal();
-          grmRefreshSelectedLoupe();
-        }""",
-        _PNG_1X1,
+        """() => {
+          pageModules.groupSession.grmState.selected = null;
+          pageModules.groupSession.grmState.selectedIds.clear();
+          pageModules.groupSession.grmState.selectionAnchor = null;
+          pageModules.groupRender.renderGroupModal();
+          pageModules.groupRender.grmRefreshSelectedLoupe();
+        }"""
     )
 
     button = page.locator("#grmEyeAlignBtn")
@@ -544,12 +559,12 @@ def test_browse_selection_review_centers_every_card_on_its_eye(live_server, page
               const img = card.querySelector('img');
               const m = img.style.transform.match(
                 /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/);
-              const photo = grmState.items.find(item => item.id === pid);
+              const photo = pageModules.groupSession.grmState.items.find(item => item.id === pid);
               return {
                 tx: parseFloat(m[1]), ty: parseFloat(m[2]), s: parseFloat(m[3]),
                 w: parseFloat(card.dataset.natW), h: parseFloat(card.dataset.natH),
                 eyeX: photo.eye_x, eyeY: photo.eye_y,
-                cardW: GRM_CARD_W, cardH: GRM_CARD_H,
+                cardW: pageModules.groupViewport.GRM_CARD_W, cardH: pageModules.groupViewport.GRM_CARD_H,
               };
             }""",
             pid,
@@ -590,7 +605,7 @@ def test_browse_selection_review_centers_every_card_on_its_eye(live_server, page
     expect(button).to_have_text("Center on eyes \u00b7 2 of 3")
     expect(button).to_have_attribute("aria-pressed", "false")
     page.mouse.move(0, 0)
-    page.wait_for_function("() => _grmLastHoverX === null")
+    page.wait_for_function("() => pageModules.groupViewport.grmView.lastHoverX === null")
     g = card_geometry(photo_ids[0])
     assert g["tx"] == pytest.approx((g["cardW"] - g["w"] * g["s"]) / 2, abs=0.5)
 

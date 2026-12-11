@@ -1,20 +1,28 @@
 // Browser-local inspection notes and unsaved choices never replay catalog writes.
+// ES module.
+
+import { getVisibleItems } from './grid.js';
+import { rqAnimalStates } from './queue-coverage.js';
+import { rqClearCrop } from './queue-focus.js';
+import { VireoFilter, safeFetch } from './shared.js';
+import { state } from './state.js';
+
 /** @type {ReviewQueueState} */
-var reviewQueue = {workspace: null, key: '', session: {photoId: null, items: {}, followUpOnly: false},
+export var reviewQueue = {workspace: null, key: '', session: {photoId: null, items: {}, followUpOnly: false},
   enabled: false, items: [], current: null, subjects: [], sequence: 0, cropSequence: 0,
   savedRules: null, savedVisual: null, source: 'auto', manual: false, busy: false, storageError: false};
 
 /** @param {string} id @returns {HTMLElement} */
-function rqElement(id) { return /** @type {HTMLElement} */ (document.getElementById(id)); }
+export function rqElement(id) { return /** @type {HTMLElement} */ (document.getElementById(id)); }
 
 /** @param {string} key @returns {unknown} */
-function rqRead(key) {
+export function rqRead(key) {
   try { return JSON.parse(localStorage.getItem(key) || 'null'); }
   catch (_error) { return null; }
 }
 
 /** @param {string} key @param {unknown} value */
-function rqWrite(key, value) {
+export function rqWrite(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); }
   catch (_error) {
     reviewQueue.storageError = true;
@@ -29,7 +37,7 @@ function rqValidCenter(center) {
 }
 
 /** @param {unknown} value @returns {ReviewQueueSession} */
-function rqSession(value) {
+export function rqSession(value) {
   var session = /** @type {Partial<ReviewQueueSession>|null} */ (value);
   var items = /** @type {Record<string, ReviewQueueItemState>} */ ({});
   if (session && session.items && typeof session.items === 'object') {
@@ -64,27 +72,27 @@ function rqSession(value) {
 }
 
 function rqViewSettings() {
-  return {collection: currentCollection, tab: currentTab, model: currentModel, sort: currentSort,
-    evidence: reviewEvidenceFilter, confidence: minConfidence, fingerprint: currentLabelsFingerprint, photoId: currentPhotoIdFilter,
+  return {collection: state.currentCollection, tab: state.currentTab, model: state.currentModel, sort: state.currentSort,
+    evidence: state.reviewEvidenceFilter, confidence: state.minConfidence, fingerprint: state.currentLabelsFingerprint, photoId: state.currentPhotoIdFilter,
     enabled: reviewQueue.enabled, source: reviewQueue.source,
     rules: VireoFilter.getRules(), visual: VireoFilter.getVisual()};
 }
 
-function rqScopeKey() {
+export function rqScopeKey() {
   return 'vireo:review-queue:' + reviewQueue.workspace + ':' + JSON.stringify({
-    collection: currentCollection, tab: currentTab, model: currentModel, evidence: reviewEvidenceFilter, confidence: minConfidence,
-    fingerprint: currentLabelsFingerprint, photoId: currentPhotoIdFilter,
+    collection: state.currentCollection, tab: state.currentTab, model: state.currentModel, evidence: state.reviewEvidenceFilter, confidence: state.minConfidence,
+    fingerprint: state.currentLabelsFingerprint, photoId: state.currentPhotoIdFilter,
     rules: VireoFilter.getRules(), visual: VireoFilter.getVisual(),
   });
 }
 
-function rqSave() {
+export function rqSave() {
   if (reviewQueue.workspace === null) return;
   if (reviewQueue.key) rqWrite(reviewQueue.key, reviewQueue.session);
   rqWrite('vireo:review-view:' + reviewQueue.workspace, rqViewSettings());
 }
 
-async function initializeReviewQueue() {
+export async function initializeReviewQueue() {
   /** @type {{id:number}} */ var workspace = await safeFetch('/api/workspaces/active?include_folders=0', {}, {toast: false});
   reviewQueue.workspace = workspace.id;
   var view = /** @type {Partial<ReturnType<typeof rqViewSettings>>|null} */ (rqRead('vireo:review-view:' + workspace.id));
@@ -93,43 +101,43 @@ async function initializeReviewQueue() {
     reviewQueue.savedRules = view.rules;
     reviewQueue.savedVisual = view.visual || null;
   }
-  currentCollection = typeof view.collection === 'string' ? view.collection : 'all';
-  currentTab = ['all', 'pending', 'accepted', 'rejected'].includes(view.tab || '') ? view.tab || 'all' : 'all';
-  reviewEvidenceFilter = ['all', 'questionable', 'deferred'].includes(view.evidence || '') ? view.evidence || 'all' : 'all';
-  /** @type {HTMLSelectElement} */ (rqElement('reviewEvidenceFilter')).value = reviewEvidenceFilter;
-  currentModel = typeof view.model === 'string' ? view.model : 'all';
-  currentSort = typeof view.sort === 'string' ? view.sort : 'filename';
-  minConfidence = typeof view.confidence === 'number' && view.confidence >= 0 && view.confidence <= 1 ? view.confidence : 0;
-  currentLabelsFingerprint = typeof view.fingerprint === 'string' ? view.fingerprint : null;
-  currentPhotoIdFilter = Number.isSafeInteger(view.photoId) ? view.photoId || null : null;
+  state.currentCollection = typeof view.collection === 'string' ? view.collection : 'all';
+  state.currentTab = ['all', 'pending', 'accepted', 'rejected'].includes(view.tab || '') ? view.tab || 'all' : 'all';
+  state.reviewEvidenceFilter = ['all', 'questionable', 'deferred'].includes(view.evidence || '') ? view.evidence || 'all' : 'all';
+  /** @type {HTMLSelectElement} */ (rqElement('reviewEvidenceFilter')).value = state.reviewEvidenceFilter;
+  state.currentModel = typeof view.model === 'string' ? view.model : 'all';
+  state.currentSort = typeof view.sort === 'string' ? view.sort : 'filename';
+  state.minConfidence = typeof view.confidence === 'number' && view.confidence >= 0 && view.confidence <= 1 ? view.confidence : 0;
+  state.currentLabelsFingerprint = typeof view.fingerprint === 'string' ? view.fingerprint : null;
+  state.currentPhotoIdFilter = Number.isSafeInteger(view.photoId) ? view.photoId || null : null;
   reviewQueue.enabled = view.enabled === true;
   reviewQueue.source = ['auto', 'working', 'original'].includes(view.source || '') ? view.source || 'auto' : 'auto';
-  /** @type {HTMLSelectElement} */ (rqElement('sortSelect')).value = currentSort;
-  /** @type {HTMLInputElement} */ (rqElement('confFilter')).value = String(minConfidence * 100);
-  rqElement('confFilterVal').textContent = Math.round(minConfidence * 100) + '%';
+  /** @type {HTMLSelectElement} */ (rqElement('sortSelect')).value = state.currentSort;
+  /** @type {HTMLInputElement} */ (rqElement('confFilter')).value = String(state.minConfidence * 100);
+  rqElement('confFilterVal').textContent = Math.round(state.minConfidence * 100) + '%';
 }
 
-function reviewQueueSelectCollection() {
+export function reviewQueueSelectCollection() {
   var select = /** @type {HTMLSelectElement} */ (rqElement('collectionFilter'));
-  select.value = currentCollection;
+  select.value = state.currentCollection;
   var option = select.selectedOptions[0];
   if (!option || option.disabled) {
     // Keep the missing scope closed; never silently broaden it to the workspace.
-    select.add(new Option('Saved collection unavailable (' + currentCollection + ')', currentCollection, true, true));
+    select.add(new Option('Saved collection unavailable (' + state.currentCollection + ')', state.currentCollection, true, true));
   }
 }
 
 /** @param {number} id @returns {ReviewQueueItemState} */
-function rqItem(id) {
+export function rqItem(id) {
   var key = String(id);
   return reviewQueue.session.items[key] || (reviewQueue.session.items[key] =
     {inspected: false, unresolved: false, subject: null, center: null});
 }
 
-function rqPhotos() {
-  if (reviewQueue.linkedPhoto && currentPhotoIdFilter === reviewQueue.linkedPhoto.photo_id &&
-      currentCollection === 'all' && currentModel === 'all' && currentTab === 'all' &&
-      minConfidence === 0 && reviewEvidenceFilter === 'all' && !currentLabelsFingerprint &&
+export function rqPhotos() {
+  if (reviewQueue.linkedPhoto && state.currentPhotoIdFilter === reviewQueue.linkedPhoto.photo_id &&
+      state.currentCollection === 'all' && state.currentModel === 'all' && state.currentTab === 'all' &&
+      state.minConfidence === 0 && state.reviewEvidenceFilter === 'all' && !state.currentLabelsFingerprint &&
       !VireoFilter.hasFilters() && !VireoFilter.getVisual()) return [reviewQueue.linkedPhoto];
   var seen = new Set();
   return getVisibleItems(true).filter(function(p) {
@@ -138,7 +146,7 @@ function rqPhotos() {
   });
 }
 
-function rqProgress() {
+export function rqProgress() {
   var photos = rqPhotos();
   return {total: photos.length,
     inspected: photos.filter(function(p) { return reviewQueue.session.items[String(p.photo_id)]?.inspected; }).length,
@@ -147,8 +155,8 @@ function rqProgress() {
 }
 
 // Clear visible inspection snapshots as soon as a filter/catalog refresh starts.
-function rqBeginReload() {
-  _predictionsReloading = true;
+export function rqBeginReload() {
+  state.predictionsReloading = true;
   reviewQueue.linkedPhoto = null;
   rqElement('rqComparison').textContent = '';
   rqElement('rqCoverage').hidden = true;
@@ -159,7 +167,7 @@ function rqBeginReload() {
 
 // Snapshot the effective expression alongside the photo anchor. A delayed
 // workspace UI-state write must not send a resumed queue to a different scope.
-function rqRestoreFilters() {
+export function rqRestoreFilters() {
   var params = new URLSearchParams(window.location.search);
   var explicitFilters = Array.from(params.keys()).some(function(key) {
     return !['model', 'labels_fingerprint', 'photo_id'].includes(key);

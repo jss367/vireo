@@ -1,4 +1,4 @@
-// Pipeline Review page data and the shared helpers supplied by the navbar.
+// Pipeline Review page data and the shared globals its shared.js reads.
 interface ReviewCollectionCoverage {
   snapshot_at: string;
   original_import: {count: number | null; recorded_at: string | null};
@@ -33,55 +33,144 @@ interface ReviewConflict {alternativeKey?: string;severity: string | null; expec
 interface ReviewConflictEvidence { [key: number]: ReviewConflict | null; }
 interface ReviewMenuItem {chips?: ReviewMenuItem[]; disabledHint?: string; onClick?: () => unknown;label?: string; icon?: string; title?: string; action?: () => unknown; separator?: boolean; disabled?: boolean; children?: ReviewMenuItem[]; shortcut?: string;}
 interface ReviewLightboxOptions {readOnly?: boolean; readOnlyMessage?: string;}
-interface Window {setLightboxReadOnlyMode?: (readOnly: boolean, message?: string) => void; setLightboxProvisionalFlag?: (photoId: number, flag: string) => void; clearLightboxProvisionalFlags?: (photoIds?: number[]) => void;developPhotos?: (photoIds: number[]) => unknown; vireoHistoryBusy?: () => boolean;     vireoThumbnailUrl?: (photo: ReviewPhoto | number) => string; vireoEditNav?: {setList(photos: ReviewPhoto[], selectedId: number): void; setLastPhoto(photoId: number): void;}; _vireoNativeMenuPhotoIdsOverride?: number[] | null;   openInBrowse?: (photoId: number) => unknown; findSimilar?: (photoId: number) => unknown; VIREO_REVEAL_LABEL?: string; VIREO_REVEAL_ICON?: string; buildSpeciesHighlightMenuItems?: (photoIds: number[], options?: unknown) => ReviewMenuItem[]; buildSpeciesRepresentativeMenuItems?: (photoIds: number[], options?: unknown) => ReviewMenuItem[]; buildOpenInEditorMenuItems?: (photoIds: number[], options?: unknown) => ReviewMenuItem[]; }
-declare function safeFetch<T = unknown>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
-declare function escapeHtml(value: unknown): string;
-declare function escapeAttr(value: unknown): string;
-declare function showToast(message: string, kind?: string): void;
-declare function isTauri(): boolean;
-declare function nativeMenuActivePhotoIds(): number[];
-declare function openContextMenu(event: MouseEvent, items: ReviewMenuItem[]): void;
-declare function openLightbox(photoId: number, filename: string, photos?: ReviewPhoto[], options?: ReviewLightboxOptions): void;
-declare function showRevealFeedback(response: unknown): void;
-declare function checkPendingSync(): void;
-declare function _lbRecipeHasGeometricEdit(recipe: unknown): boolean;
-declare var vireoLightboxSession: {requestedPhotoId(): number | null;} | null;
-declare var VireoTextSearch: {matches(text: string, query: string, options?: ReviewSearchOptions): boolean; matchesFields(field: string | null | undefined, query: string, options?: ReviewSearchOptions): boolean; appendParams(params: URLSearchParams, options: ReviewSearchOptions): void; renderOptions(namespace: string, options: ReviewSearchOptions): string; toggle(namespace: string, option: string, callback: (options: ReviewSearchOptions) => void): void;};
-declare var VireoPipelineConfig: {embeddingDistancePercentToThreshold(value: number): number; buildSliderDefaults(config?: unknown): {scoring: Record<string,number>; grouping: Record<string,number>};};
+// The shared globals the page's shared.js reads, the navbar latch it writes
+// (_vireoNativeMenuPhotoIdsOverride), and the page-hook registry from
+// vireo-page-hooks.js (types/page-hooks.d.ts).
+interface Window {
+  Vireo: VireoPageHookRegistry;
+  VireoTextSearch: {matches(text: string, query: string, options?: ReviewSearchOptions): boolean; matchesFields(field: string | null | undefined, query: string, options?: ReviewSearchOptions): boolean; appendParams(params: URLSearchParams, options: ReviewSearchOptions): void; renderOptions(namespace: string, options: ReviewSearchOptions): string; toggle(namespace: string, option: string, callback: (options: ReviewSearchOptions) => void): void;};
+  VireoPipelineConfig: {embeddingDistancePercentToThreshold(value: number): number; buildSliderDefaults(config?: unknown): {scoring: Record<string,number>; grouping: Record<string,number>};};
+  escapeHtml(value: unknown): string;
+  escapeAttr(value: unknown): string;
+  safeFetch(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<unknown>;
+  showToast(message: string, kind?: string): void;
+  showRevealFeedback?(response: unknown): void;
+  isTauri?(): boolean;
+  nativeMenuActivePhotoIds?(): number[];
+  openContextMenu?(event: MouseEvent, items: ReviewMenuItem[]): void;
+  openLightbox(photoId: number, filename: string, photos?: ReviewPhoto[], options?: ReviewLightboxOptions): void;
+  setLightboxReadOnlyMode?(readOnly: boolean, message?: string): void;
+  setLightboxProvisionalFlag?(photoId: number, flag: string): void;
+  clearLightboxProvisionalFlags?(photoIds?: number[]): void;
+  vireoLightboxSession?: {requestedPhotoId(): number | null} | null;
+  _lbRecipeHasGeometricEdit(recipe: unknown): boolean;
+  checkPendingSync(): void;
+  developPhotos?(photoIds: number[]): unknown;
+  vireoHistoryBusy?(): boolean;
+  vireoThumbnailUrl?(photo: ReviewPhoto | number): string;
+  vireoEditNav?: {setList(photos: ReviewPhoto[], selectedId: number): void; setLastPhoto(photoId: number): void};
+  _vireoNativeMenuPhotoIdsOverride?: number[] | null;
+  openInBrowse?(photoId: number): unknown;
+  findSimilar?(photoId: number): unknown;
+  VIREO_REVEAL_LABEL?: string;
+  buildSpeciesHighlightMenuItems?(photoIds: number[], options?: unknown): ReviewMenuItem[];
+  buildSpeciesRepresentativeMenuItems?(photoIds: number[], options?: unknown): ReviewMenuItem[];
+  buildOpenInEditorMenuItems?(photoIds: number[], options?: unknown): ReviewMenuItem[];
+}
+// The navbar's safeFetch as the page's shared.js exports it: each endpoint the
+// page calls has its response type, and any other URL takes the caller's.
+interface ReviewSafeFetch {
+  (url: '/api/pipeline/page-init?include=results', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewPageInit>;
+  (url: '/api/pipeline/page-init?include=readiness', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewPageInit>;
+  (url: '/api/pipeline/regroup-live', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
+  (url: '/api/pipeline/reflow', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
+  (url: '/api/pipeline/selection-results', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
+  (url: '/api/pipeline/detach-burst', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
+  (url: '/api/pipeline/detach-photo', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
+  (url: '/api/pipeline/group/state', init?: RequestInit, options?: {toast?: boolean}): Promise<{photos?: Record<number,ReviewDbPhoto>}>;
+  (url: '/api/pipeline/save-cache', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
+  (url: '/api/folders', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewFolder[]>;
+  (url: '/api/collections', init?: RequestInit & {method?: 'GET'}, options?: {toast?: boolean}): Promise<ReviewCollection[]>;
+  (url: '/api/collections', init: RequestInit & {method: 'POST'}, options?: {toast?: boolean}): Promise<ReviewCollection>;
+  (url: '/api/encounters/species', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewSpeciesResponse>;
+  (url: '/api/pipeline/group/apply', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewGroupApplyResponse>;
+  (url: `/api/pipeline/scope-photos?${string}`, init?: RequestInit, options?: {toast?: boolean}): Promise<{photo_ids?: number[]}>;
+  (url: '/api/photos/analysis-readiness', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewAnalysisReadiness>;
+  (url: '/api/photos/analysis-retry', init?: RequestInit, options?: {toast?: boolean}): Promise<{job_id: string; photo_ids: number[]}>;
+  (url: `/api/jobs/${string}`, init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewAnalysisJob>;
+  <T = unknown>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
+}
+// The page data in state.js that more than one module writes.
+interface ReviewPageState {
+  pipelineResults: ReviewResults | null;
+  pipelineReviewWorkspaceId: number | null;
+  activeFilter: string;
+  minConfidence: number;
+  speciesFilter: string;
+  speciesFilterText: string;
+  speciesFilterSearchOptions: ReviewSearchOptions;
+  speciesDropdownSearchOptions: ReviewSearchOptions;
+  hideConfirmed: boolean;
+  hideWithoutSuggestions: boolean;
+  workspaceOverrides: {review_min_confidence?: number} | null;
+  reviewReadiness: ReviewReadiness | null;
+  resultsCacheInfo: ReviewCacheInfo | null;
+  cachedPipelineResults: ReviewResults | null;
+  cachedResultsCacheInfo: ReviewCacheInfo | null;
+  reviewScopeMode: string;
+  reviewScopeCollectionId: string | null;
+  reviewScopeCollections: ReviewCollection[];
+  reviewScopeFolderId: string | null;
+  reviewScopeFolders: ReviewFolder[];
+  reviewScopePhotoIds: Set<number> | null;
+  reviewScopeTotal: number | null;
+  reviewScopeRegrouped: boolean;
+  reviewScopeRequestSeq: number;
+  reviewScopeMembershipSeq: number;
+  showPhotoLabels: boolean;
+  collapsedEncounters: Set<string>;
+  encounterSort: string;
+  pipelineReviewContextPhotoIds: number[];
+  pipelineReviewVisibleTargets: Record<string, number[]>;
+  focusedEncounterIdx: number | null;
+  inspectPhotoId: number | null;
+  speciesFilterRenderTimer: ReturnType<typeof setTimeout> | null;
+}
+// Group Review's zoom, pan and loupe state (group-viewport.js).
+interface ReviewGroupView {
+  zoomMultiplier: number;
+  loupeZoomLevel: number;
+  loupeOneToOne: boolean;
+  loupePendingOneToOne: boolean;
+  loupeLocked: boolean;
+  lastHoverX: number | null;
+  lastHoverY: number | null;
+  offsets: Record<string, {tx: number; ty: number}>;
+  dragging: ReviewCardDrag | null;
+  loupeAlignDragging: ReviewLoupeDrag | null;
+  suppressNextClick: boolean;
+  suppressLoupeClick: boolean;
+  eyeAlign: boolean;
+}
+// The arguments a rendered element carries for its action (action-markup.js).
+interface ReviewActionArgs {
+  enc?: number | null;
+  burst?: number | null;
+  pos?: string | null;
+  photo?: number | null;
+  species?: string | null;
+  option?: string | null;
+  detection?: number | null;
+  collection?: number | null;
+  stop?: boolean;
+}
 interface ReviewCardDrag {card: HTMLElement; photoId: string; startX: number; startY: number; moved: boolean; targets: ReviewOffsetTarget[];}
 interface ReviewLoupeDrag {startX: number; startY: number; moved: boolean; targets: ReviewOffsetTarget[];}
 interface ReviewOffsetTarget {card: HTMLElement; photoId: string; origTx: number; origTy: number;}
 interface ReviewPageInit {workspace_id?: number; results?: ReviewResults | null; results_cache_info?: ReviewCacheInfo | null; workspace_overrides?: {review_min_confidence?: number} | null; review_readiness?: ReviewReadiness | null;}
-declare function safeFetch(url: '/api/pipeline/page-init?include=results', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewPageInit>;
-declare function safeFetch(url: '/api/pipeline/page-init?include=readiness', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewPageInit>;
-declare function safeFetch(url: '/api/pipeline/regroup-live', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
-declare function safeFetch(url: '/api/pipeline/reflow', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
-declare function safeFetch(url: '/api/pipeline/selection-results', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
-declare function safeFetch(url: '/api/pipeline/detach-burst', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
-declare function safeFetch(url: '/api/pipeline/detach-photo', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
-declare function safeFetch(url: '/api/pipeline/group/state', init?: RequestInit, options?: {toast?: boolean}): Promise<{photos?: Record<number,ReviewDbPhoto>}>;
-declare function safeFetch(url: '/api/pipeline/save-cache', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewResults>;
-declare function safeFetch(url: '/api/folders', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewFolder[]>;
-declare function safeFetch(url: '/api/collections', init?: RequestInit & {method?: 'GET'}, options?: {toast?: boolean}): Promise<ReviewCollection[]>;
 
 interface ReviewTraceComponent {value?: number; weight: number; used?: boolean; absent_a?: boolean; absent_b?: boolean; uncertain_a?: boolean; uncertain_b?: boolean; missing_a?: boolean; missing_b?: boolean;}
 
 interface ReviewPhotoEvent {photo_id?: number; photo_ids?: number[]; species?: string; [key: string]: unknown;}
 
-declare function safeFetch(url: '/api/collections', init: RequestInit & {method: 'POST'}, options?: {toast?: boolean}): Promise<ReviewCollection>;
 
 interface ReviewSearchOptions {matchCase: boolean; wholeWord: boolean;}
 interface ReviewFolderNode {total: number; folder: ReviewFolder; children: ReviewFolderNode[];}
 interface ReviewEncounterChanges {base_structure_digest: string; removed: number[][]; upserts: {index: number; encounter: ReviewEncounter}[];}
 interface ReviewSpeciesResponse {response_mode?: "full" | "compact"; encounter_changes?: ReviewEncounterChanges;group_photos?: Record<string, ReviewDbPhoto>; photos?: ReviewSpeciesPreviewPhoto[]; preview_token?: string; previous_species_choices?: string[]; photo_count?: number; ok?: boolean; encounters?: ReviewEncounter[]; summary?: ReviewSummary; low_confidence_photo_ids?: number[];}
-declare function safeFetch(url: '/api/encounters/species', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewSpeciesResponse>;
 
 interface ReviewGroupApplyResponse {photos?: Record<string,ReviewDbPhoto>; encounters?: ReviewEncounter[]; summary?: ReviewSummary; [key: string]: unknown;}
-declare function safeFetch(url: '/api/pipeline/group/apply', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewGroupApplyResponse>;
 
-declare function safeFetch(url: `/api/pipeline/scope-photos?${string}`, init?: RequestInit, options?: {toast?: boolean}): Promise<{photo_ids?: number[]}>;
-// The page-hook registry from vireo-page-hooks.js (types/page-hooks.d.ts).
-declare var Vireo: VireoPageHookRegistry;
 
 interface ReviewSpeciesEdit {group_changes?: ReviewGroupChanges; species: string; photo_ids: number[]; source_photo_ids?: number[]; burst_index?: number; add?: boolean; previous_species?: string; split?: boolean; preview_token?: string;}
 interface ReviewSpeciesPreviewPhoto {id: number; filename: string; timestamp?: string | null; flag?: string | null; selected: boolean; existing_species: string[]; additions: string[]; removals: string[]; subjects: {detection_id: number; detector_model: string; detector_confidence: number | null; below_threshold: boolean; box_x: number | null; box_y: number | null; box_w: number | null; box_h: number | null; predictions: {species: string | null; confidence: number | null; classifier_model: string; labels_fingerprint: string; status: string; historical: boolean}[]}[];}
@@ -100,6 +189,3 @@ interface ReviewAnalysisJob {
   progress?: {total?: number; current?: number; current_file?: string; phase?: string};
   result?: {ok?: boolean; photos?: {photo_id: number; status: string; stages_run?: string[]; stage?: string; error?: string}[]; readiness?: ReviewAnalysisReadiness; review_refresh?: {status: string; photo_ids?: number[]; error?: string}};
 }
-declare function safeFetch(url: '/api/photos/analysis-readiness', init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewAnalysisReadiness>;
-declare function safeFetch(url: '/api/photos/analysis-retry', init?: RequestInit, options?: {toast?: boolean}): Promise<{job_id: string; photo_ids: number[]}>;
-declare function safeFetch(url: `/api/jobs/${string}`, init?: RequestInit, options?: {toast?: boolean}): Promise<ReviewAnalysisJob>;

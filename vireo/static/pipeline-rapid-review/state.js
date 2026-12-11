@@ -1,9 +1,9 @@
 // Page state: the loaded results and photo map, the burst sessions and the
 // active queue, the staged decisions for the open burst, and the zoom state.
-// Classic page script; load boot.js after all definitions.
+// ES module; other modules write fields of `rapid`, never rebind it.
 
 /** @type {RapidState} */
-var rapid = {
+export var rapid = {
   results: null,
   photoMap: {},
   allSessions: [],
@@ -41,7 +41,7 @@ var rapid = {
 };
 
 /** @type {Record<string,{label:string;empty:string}> & {all:{label:string;empty:string}}} */
-var QUEUE_FILTERS = {
+export var QUEUE_FILTERS = {
   'needs-species': { label: 'Needs species', empty: 'No bursts need species review.' },
   'needs-culling': { label: 'Needs culling', empty: 'No bursts need culling review.' },
   'unreviewed': { label: 'Unreviewed', empty: 'No unreviewed bursts.' },

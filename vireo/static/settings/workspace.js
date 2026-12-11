@@ -1,14 +1,25 @@
+// Workspace overrides and their debounced saves.
+// ES module.
+
+import {
+  commitSettingsChanges, _markSettingsInitialLoad, _nextSaveGen, recordSettingsFailure, _saveStatusMark,
+  _serializedSave, setSettingsBaseline, settingsChanges,
+} from './autosave.js';
+import { renderOverrideLinks } from './page.js';
+import { safeFetch, showToast } from './shared.js';
+import { state } from './state.js';
+
 /* ---------- Workspace Config Overrides ---------- */
 var _wsOverridesLoaded = false;
-async function loadWsOverrides() {
+export async function loadWsOverrides() {
   try {
     var ws = await safeFetch('/api/workspaces/active', {}, { toast: false });
     if (ws && ws.name) {
-      settingsWorkspaceName = ws.name;
+      state.workspaceName = ws.name;
       document.querySelectorAll(/** @type {'div'} */ ('.ws-override-name')).forEach(function(el) { el.textContent = String(ws.name); });
     }
     var overrides = await safeFetch('/api/workspaces/active/config', {}, { toast: false });
-    const prior = settingsFailures.workspace ? readWorkspaceForm([]) : {};
+    const prior = state.failures.workspace ? readWorkspaceForm([]) : {};
     ['classification_threshold', 'grouping_window_seconds', 'similarity_threshold', 'detector_confidence'].forEach(function(key) {
       _applyWsOverrideField(key, overrides);
     });
@@ -61,7 +72,7 @@ async function loadWsOverrides() {
   }
 }
 
-/** @param {string} key */ function toggleWsOverride(key) {
+/** @param {string} key */ export function toggleWsOverride(key) {
   var checkbox = /** @type {HTMLInputElement} */ (document.getElementById('wsOverride_' + key));
   var input = /** @type {HTMLInputElement} */ (document.getElementById('wsVal_' + key));
   var ctrl = /** @type {HTMLElement} */ (document.getElementById('wsOverrideCtrl_' + key));
@@ -78,7 +89,7 @@ async function loadWsOverrides() {
 }
 
 /** @type {ReturnType<typeof setTimeout>|null} */ var _wsSaveTimer = null;
-function saveWsConfig() {
+export function saveWsConfig() {
   // If the initial load failed, every checkbox shows unchecked even though the
   // server may have overrides. Saving now would send null for every key and
   // wipe persisted state we never displayed. Bail out instead.
@@ -126,7 +137,7 @@ function readWorkspaceForm(invalidKeys) {
 
 /** @param {number} gen */
 async function _postWsOverrides(gen) {
-    if (!settingsBaseline.workspace) throw new Error('Reload workspace settings before saving.');
+    if (!state.baseline.workspace) throw new Error('Reload workspace settings before saving.');
     /** @type {string[]} */ const invalidKeys = [];
     const overrides = settingsChanges('workspace', readWorkspaceForm(invalidKeys));
     _saveStatusMark('workspace', 'inflight', gen);
@@ -161,19 +172,17 @@ async function _postWsOverrides(gen) {
       // override edit was queued while the GET was in flight: that edit's
       // save reads the form when its turn comes, so overwriting fields
       // here would post the server's old value over the user's newer one.
-      if (_saveStatus.pending.workspace === undefined) {
+      if (state.saveStatus.pending.workspace === undefined) {
         invalidKeys.forEach(function(key) { _applyWsOverrideField(key, current); });
         const normalized = readWorkspaceForm([]);
         const restored = Object.fromEntries(invalidKeys.map(key => [key,current[key] ?? null]));
         const displayed = Object.fromEntries(invalidKeys.map(key => [key,normalized[key]]));
         commitSettingsChanges('workspace', restored, displayed);
-        if (typeof showToast === 'function') {
-          showToast(
-            'Blank or invalid override for ' + invalidKeys.join(', ') +
-            ' was not saved; showing the value currently in effect.',
-            'warning'
-          );
-        }
+        showToast(
+          'Blank or invalid override for ' + invalidKeys.join(', ') +
+          ' was not saved; showing the value currently in effect.',
+          'warning'
+        );
       }
     }
     _saveStatusMark('workspace', 'ok', gen);
