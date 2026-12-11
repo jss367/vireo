@@ -42,6 +42,15 @@ class JobControl:
         # the rest of the pass. Cleared alongside the other flags in
         # ``forget_locked``.
         self._pause_elapsed = {}
+        # Wall-clock seconds each live job has had at least one thread parked
+        # in ``wait_if_paused``. Unlike ``_pause_elapsed`` (a per-thread sum),
+        # overlapping waits from a multi-worker job count once, so this is
+        # what the job publishes as ``paused_seconds``. ``_pause_waiters``
+        # counts the threads currently parked and ``_pause_wall_start`` holds
+        # when the first of them started waiting.
+        self._pause_wall = {}
+        self._pause_waiters = {}
+        self._pause_wall_start = {}
 
     # ------------------------------------------------------------------
     # Lifecycle bookkeeping (runner lock held)
@@ -53,6 +62,9 @@ class JobControl:
         self.pause_requested.discard(job_id)
         self.uncancellable.discard(job_id)
         self._pause_elapsed.pop(job_id, None)
+        self._pause_wall.pop(job_id, None)
+        self._pause_waiters.pop(job_id, None)
+        self._pause_wall_start.pop(job_id, None)
 
     def cancel_live_locked(self):
         """Flag every live, cancellable job for cancellation (shutdown).
@@ -233,14 +245,34 @@ class JobControl:
                 if publish_paused and job.get("status") != "paused":
                     self._streams.publish_status_locked(job, "paused")
                 wait_start = self._clock()
-                self._pause_condition.wait()
+                waiters = self._pause_waiters.get(job_id, 0)
+                if waiters == 0:
+                    self._pause_wall_start[job_id] = wait_start
+                self._pause_waiters[job_id] = waiters + 1
+                try:
+                    self._pause_condition.wait()
+                finally:
+                    now = self._clock()
+                    waiters = self._pause_waiters.get(job_id, 1) - 1
+                    if waiters <= 0:
+                        self._pause_waiters.pop(job_id, None)
+                        wall_start = self._pause_wall_start.pop(job_id, wait_start)
+                        self._pause_wall[job_id] = (
+                            self._pause_wall.get(job_id, 0.0)
+                            + max(0.0, now - wall_start)
+                        )
+                    else:
+                        self._pause_waiters[job_id] = waiters
                 self._pause_elapsed[job_id] = (
                     self._pause_elapsed.get(job_id, 0.0)
-                    + max(0.0, self._clock() - wait_start)
+                    + max(0.0, now - wait_start)
                 )
                 # Published so the jobs page can leave paused time out of a
-                # step's rate (see ``StepTree.update_step``).
-                job["paused_seconds"] = round(self._pause_elapsed[job_id], 1)
+                # step's rate (see ``StepTree.update_step``). Wall-clock, so
+                # several workers parked through the same pause count once.
+                job["paused_seconds"] = round(
+                    self._pause_wall.get(job_id, 0.0), 1
+                )
 
     def pause_elapsed_seconds(self, job_id):
         """Return cumulative seconds *job_id* has spent parked in a pause.
