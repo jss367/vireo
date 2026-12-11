@@ -76,6 +76,7 @@ FOUNDATION = frozenset({
     "background_match",
     "cache_identity",
     "catalog_stamps",
+    "clipped_subjects",
     "compare",
     "config_schema",
     "detection_id",

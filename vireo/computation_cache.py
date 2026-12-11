@@ -99,6 +99,7 @@ def sha256_file(path):
 
 def megadetector_runtime_fingerprint(weights_path=None):
     """Resolve the exact installed MegaDetector runtime without loading ONNX."""
+    import clipped_subjects
     from detector import (
         CLASS_NAMES,
         FOCUS_CROP_FRACTIONS,
@@ -145,6 +146,18 @@ def megadetector_runtime_fingerprint(weights_path=None):
             "categories": [[key, CLASS_NAMES[key]] for key in sorted(CLASS_NAMES)],
             "tiled_nms_iou": TILED_NMS_IOU,
             "tiled_max_additions_per_category": TILED_MAX_ADDITIONS_PER_CATEGORY,
+            "clipped_subjects": {
+                "version": 1,
+                "seed_confidence": clipped_subjects.SEED_CONFIDENCE,
+                "seed_coverage": clipped_subjects.SEED_COVERAGE,
+                "edge_tolerance": clipped_subjects.EDGE_TOLERANCE,
+                "cut_edge_slack": clipped_subjects.CUT_EDGE_SLACK,
+                "max_subject_area": clipped_subjects.MAX_SUBJECT_AREA,
+                "support_iou": clipped_subjects.SUPPORT_IOU,
+                "refine_growth": clipped_subjects.REFINE_GROWTH,
+                "refine_padding": clipped_subjects.REFINE_PADDING,
+                "max_refined_seeds": clipped_subjects.MAX_REFINED_SEEDS,
+            },
         },
         "comparison_policy": "provider-tolerance-experimental-v1",
     })

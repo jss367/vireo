@@ -131,6 +131,21 @@ def test_megadetector_runtime_identity_includes_tiled_fallback(tmp_path, monkeyp
     assert changed != baseline
 
 
+def test_megadetector_runtime_identity_includes_clipped_subject_recovery(tmp_path, monkeypatch):
+    """Changing how cut crop boxes become whole-animal boxes re-runs detection."""
+    import clipped_subjects
+    import computation_cache
+
+    weights = tmp_path / "model.onnx"
+    weights.write_bytes(b"model")
+    baseline = computation_cache.megadetector_runtime_fingerprint(str(weights))
+
+    monkeypatch.setattr(clipped_subjects, "SEED_CONFIDENCE", 0.6)
+    changed = computation_cache.megadetector_runtime_fingerprint(str(weights))
+
+    assert changed != baseline
+
+
 def test_input_fingerprint_and_numeric_bounds_are_verified():
     artifact = detection_artifact()
     artifact["input_fingerprint"] = "9" * 64

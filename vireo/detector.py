@@ -9,6 +9,16 @@ import threading
 
 import numpy as np
 from app_paths import default_path
+from clipped_subjects import (
+    SEED_CONFIDENCE,
+    Extent,
+    Seed,
+    cut_sides,
+    refine_window,
+    seeds_to_refine,
+    usable_seed,
+    whole_subjects,
+)
 from focus_point import FocusMatch
 from resource_ledger import ResourceWaitCancelled
 from services.hf_cache_lock import cache_access
@@ -416,8 +426,17 @@ def _map_tile_detection(detection, window, full_width, full_height):
     A proposal clipped by an *internal* crop boundary is ambiguous and often
     comes from the artificial tile edge.  Overlap gives the same real subject
     another tile where it is interior, so discard the clipped copy.  Boxes on
-    the actual outer image boundary remain valid.
+    the actual outer image boundary remain valid.  A subject larger than
+    every crop that holds it is never interior; ``_RetryEvidence`` keeps its
+    confident clipped copies for ``clipped_subjects``.
     """
+    if cut_sides(detection["box"], window, full_width, full_height, TILED_EDGE_MARGIN):
+        return None
+    return _map_box(detection, window, full_width, full_height)
+
+
+def _map_box(detection, window, full_width, full_height):
+    """Map one tile-relative box to normalized full-image coordinates."""
     left, top, right, bottom = window
     tile_w = right - left
     tile_h = bottom - top
@@ -426,15 +445,6 @@ def _map_tile_detection(detection, window, full_width, full_height):
     y1 = float(box["y"])
     x2 = x1 + float(box["w"])
     y2 = y1 + float(box["h"])
-    margin = TILED_EDGE_MARGIN
-    if (
-        (left > 0 and x1 <= margin)
-        or (top > 0 and y1 <= margin)
-        or (right < full_width and x2 >= 1.0 - margin)
-        or (bottom < full_height and y2 >= 1.0 - margin)
-    ):
-        return None
-
     mapped_x1 = (left + x1 * tile_w) / full_width
     mapped_y1 = (top + y1 * tile_h) / full_height
     mapped_x2 = (left + x2 * tile_w) / full_width
@@ -552,8 +562,44 @@ def _infer_array(session, input_name, image_array, confidence_threshold):
     return _postprocess(outputs, preprocess_info, confidence_threshold)
 
 
-def _tiled_fallback(session, input_name, image_array):
+class _RetryEvidence:
+    """What the retry windows of one photo saw, for ``clipped_subjects``.
+
+    ``seeds`` are confident proposals an internal crop edge cut; ``extents``
+    are uncut proposals at any confidence, each tagged with its window so
+    agreement between windows can be counted.
+    """
+
+    def __init__(self):
+        self.seeds = []
+        self.extents = []
+        self._windows = 0
+
+    def add_full_frame(self, detections):
+        """Record the whole-frame pass, whose boxes no crop edge can cut."""
+        self._windows += 1
+        self.extents.extend(Extent(d, self._windows) for d in detections)
+
+    def add_window(self, proposals, window, width, height, *, accept=None, seeds=True):
+        """Sort one crop's proposals and return its uncut, accepted boxes."""
+        self._windows += 1
+        interior = []
+        for proposal in proposals:
+            mapped = _map_box(proposal, window, width, height)
+            if accept is not None and not accept(mapped["box"]):
+                continue
+            cut = cut_sides(proposal["box"], window, width, height, TILED_EDGE_MARGIN)
+            if not cut:
+                interior.append(mapped)
+                self.extents.append(Extent(mapped, self._windows))
+            elif seeds and proposal["confidence"] >= SEED_CONFIDENCE and usable_seed(cut):
+                self.seeds.append(Seed(mapped, cut))
+        return interior
+
+
+def _tiled_fallback(session, input_name, image_array, evidence=None):
     """Run overlapping high-effective-resolution crops for a weak full pass."""
+    evidence = evidence if evidence is not None else _RetryEvidence()
     height, width = image_array.shape[:2]
     tiled = []
     for window in _tile_windows(width, height):
@@ -562,17 +608,13 @@ def _tiled_fallback(session, input_name, image_array):
         detections = _infer_array(
             session, input_name, crop, RAW_CONF_FLOOR,
         )
-        for detection in detections:
-            mapped = _map_tile_detection(
-                detection, window, width, height,
-            )
-            if mapped is not None:
-                tiled.append(mapped)
+        tiled.extend(evidence.add_window(detections, window, width, height))
     return tiled
 
 
-def _focus_crop(session, input_name, image, point, fraction, *, lift_shadows=False):
+def _focus_crop(session, input_name, image, point, fraction, evidence=None, *, lift_shadows=False):
     """Map proposals near the AF area back to the full image."""
+    evidence = evidence if evidence is not None else _RetryEvidence()
     height, width = image.shape[:2]
     side = max(1, round(min(height, width) * fraction))
     left = min(width - side, max(0, round(point.x * width - side / 2)))
@@ -582,12 +624,27 @@ def _focus_crop(session, input_name, image, point, fraction, *, lift_shadows=Fal
     if lift_shadows:
         crop = _SHADOW_LIFT[crop]
     proposals = _infer_array(session, input_name, crop, RAW_CONF_FLOOR)
-    result = []
-    for proposal in proposals:
-        mapped = _map_tile_detection(proposal, window, width, height)
-        if mapped and point.match(mapped["box"]):
-            result.append(mapped)
-    return result
+    return evidence.add_window(proposals, window, width, height, accept=point.match)
+
+
+def _clipped_subjects(session, input_name, image, evidence):
+    """Whole-animal boxes for subjects every retry crop cut (``clipped_subjects``).
+
+    Each distinct seed gets one more window, grown past its cut sides, whose
+    uncut proposals join the extents; that view often holds the only box the
+    detector draws around the whole animal.
+    """
+    height, width = image.shape[:2]
+    for seed in seeds_to_refine(evidence.seeds):
+        window = refine_window(seed, width, height)
+        if window == (0, 0, width, height):
+            continue
+        left, top, right, bottom = window
+        proposals = _infer_array(
+            session, input_name, image[top:bottom, left:right], RAW_CONF_FLOOR,
+        )
+        evidence.add_window(proposals, window, width, height, seeds=False)
+    return whole_subjects(evidence.seeds, evidence.extents)
 
 
 def detect_animals(image_path, *, focus=None):
@@ -667,14 +724,17 @@ def detect_animals(image_path, *, focus=None):
             detections = _infer_array(
                 session, input_name, tiled_array, RAW_CONF_FLOOR,
             )
-            tiled = _tiled_fallback(session, input_name, tiled_array) if weak_frame else []
+            evidence = _RetryEvidence()
+            evidence.add_full_frame(detections)
+            tiled = _tiled_fallback(session, input_name, tiled_array, evidence) if weak_frame else []
             if focus_retry:
                 for fraction in FOCUS_CROP_FRACTIONS:
-                    tiled.extend(_focus_crop(session, input_name, tiled_array, focus, fraction))
+                    tiled.extend(_focus_crop(session, input_name, tiled_array, focus, fraction, evidence))
                 if not any(d["category"] == "animal" and d["confidence"] >= TILED_FALLBACK_TRIGGER_CONFIDENCE
                            and focus.match(d["box"]) >= FocusMatch.AREA for d in detections + tiled):
                     tiled.extend(_focus_crop(session, input_name, tiled_array, focus, FOCUS_SHADOW_CROP_FRACTION,
-                                             lift_shadows=True))
+                                             evidence, lift_shadows=True))
+            tiled.extend(_clipped_subjects(session, input_name, tiled_array, evidence))
             if tiled:
                 detections = _merge_detections(detections, tiled)
         for detection in detections:
