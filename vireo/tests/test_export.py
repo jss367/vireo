@@ -1203,8 +1203,9 @@ def test_export_falls_back_to_original_when_working_copy_evicted(
     assert os.path.isfile(os.path.join(env["dest"], "bird1.jpg"))
 
 
+@pytest.mark.parametrize("template", ["{original}", "{original}_{seq}"])
 def test_export_falls_back_when_working_copy_evicted_before_isfile_check(
-    export_env, monkeypatch,
+    export_env, monkeypatch, template,
 ):
     """Eviction that hits the microsecond window between
     _select_export_source and the pre-loop isfile check must not drop the
@@ -1244,12 +1245,13 @@ def test_export_falls_back_when_working_copy_evicted_before_isfile_check(
         vireo_dir=env["vireo_dir"],
         photo_ids=[env["p1"]],
         destination=env["dest"],
-        options={"naming_template": "{original}", "max_size": 400},
+        options={"naming_template": template, "max_size": 400},
     )
 
     assert result["errors"] == [], result
     assert result["exported"] == 1
-    assert os.path.isfile(os.path.join(env["dest"], "bird1.jpg"))
+    expected = "bird1_0001.jpg" if "{seq}" in template else "bird1.jpg"
+    assert os.path.isfile(os.path.join(env["dest"], expected))
 
 
 def test_export_does_not_retry_when_working_copy_still_present(
@@ -2672,6 +2674,19 @@ def test_preview_export_renames_skips_missing_source_before_sequence(
     assert result["errors"] == ["missing.jpg: source file missing"]
     assert result["files"] == [os.path.join(env["dest"], renames[0]["export_name"])]
     assert result["renamed"] == 1
+
+
+def test_export_preserves_preview_numbering_after_decode_failure(export_env):
+    """A present file gets a number at preflight even if it later fails to decode."""
+    env = export_env
+    (env["src"] / "bird1.jpg").write_bytes(b"unreadable image")
+    ids = [env["p1"], env["p2"]]
+    options = {"naming_template": "{seq}", "collect_files": True}
+    preview = export_mod.preview_export(env["db"], ids, env["dest"], options)
+    result = export_photos(env["db"], env["vireo_dir"], ids, env["dest"], options)
+
+    assert len(result["errors"]) == 1
+    assert result["files"] == [preview["files"][1]["path"]]
 
 
 def test_export_photos_convert_png_batch_deduplicates_extension(export_env):

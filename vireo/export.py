@@ -1090,6 +1090,20 @@ class _PhotoExportBatch:
         # Load, resize, and save
         claimed_out_path = None
         try:
+            # Preflight numbers existing sources, even if a later decode fails.
+            # Only probe alternate sources when the original is unavailable.
+            if "{seq}" in self.template and not (
+                folder_path and os.path.isfile(os.path.join(folder_path, photo["filename"]))
+            ):
+                source_path = self._source_path(photo)
+                if not source_path or not os.path.isfile(source_path):
+                    raise FileNotFoundError("source file missing")
+            requested_out_path = _export_requested_path(
+                photo, folder_path, photo_destination, self.template, self.output_ext,
+                species_list[0] if species_list else None, self.seq_counters,
+            )
+            if requested_out_path is None:
+                raise ValueError("unsafe output path rejected")
             img = load_export_image(
                 photo, self.vireo_dir, self.folders, recipe=self.edit_recipes.get(pid),
                 exif_data=self.exif_data_map.get(pid), max_size=self.max_size,
@@ -1097,13 +1111,6 @@ class _PhotoExportBatch:
                 developed_index=self.developed_index, output_ext=self.output_ext,
             )
             try:
-                # As in preflight, a missing source must not consume a sequence number.
-                requested_out_path = _export_requested_path(
-                    photo, folder_path, photo_destination, self.template, self.output_ext,
-                    species_list[0] if species_list else None, self.seq_counters,
-                )
-                if requested_out_path is None:
-                    raise ValueError("unsafe output path rejected")
                 out_path, output_stream = self._claim_output(photo, requested_out_path)
                 claimed_out_path = out_path
                 try:
