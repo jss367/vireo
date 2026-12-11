@@ -1052,11 +1052,9 @@ class _PhotoExportBatch:
             raise FileExistsError(f"{path} appeared after the export was previewed") from None
 
     def _export_photo(self, photo):
-        """Resolve the destination and safe output name for one photo."""
+        """Resolve the destination for one photo."""
         pid = photo["id"]
-        # Get species (first species keyword, or None)
         species_list = self.species_map.get(pid, [])
-        species = species_list[0] if species_list else None
 
         folder_path = self.folders.get(photo["folder_id"], "")
 
@@ -1084,21 +1082,13 @@ class _PhotoExportBatch:
             self.resolved_destinations.append(photo_destination)
             self.resolved_destination_set.add(photo_destination)
 
-        out_path = _export_requested_path(
-            photo, folder_path, photo_destination, self.template, self.output_ext,
-            species, self.seq_counters,
-        )
-        if out_path is None:
-            self.errors.append(f"{photo['filename']}: unsafe output path rejected")
-            return
-        self._write_photo(photo, species_list, photo_destination, out_path)
+        self._write_photo(photo, species_list, photo_destination, folder_path)
 
-    def _write_photo(self, photo, species_list, photo_destination, out_path):
+    def _write_photo(self, photo, species_list, photo_destination, folder_path):
         """Render one derivative and count it or queue its requested metadata."""
         pid = photo["id"]
         # Load, resize, and save
         claimed_out_path = None
-        requested_out_path = out_path
         try:
             img = load_export_image(
                 photo, self.vireo_dir, self.folders, recipe=self.edit_recipes.get(pid),
@@ -1107,7 +1097,14 @@ class _PhotoExportBatch:
                 developed_index=self.developed_index, output_ext=self.output_ext,
             )
             try:
-                out_path, output_stream = self._claim_output(photo, out_path)
+                # As in preflight, a missing source must not consume a sequence number.
+                requested_out_path = _export_requested_path(
+                    photo, folder_path, photo_destination, self.template, self.output_ext,
+                    species_list[0] if species_list else None, self.seq_counters,
+                )
+                if requested_out_path is None:
+                    raise ValueError("unsafe output path rejected")
+                out_path, output_stream = self._claim_output(photo, requested_out_path)
                 claimed_out_path = out_path
                 try:
                     _save_export_image(

@@ -2665,6 +2665,14 @@ def test_preview_export_renames_skips_missing_source_before_sequence(
         ("bird1_0001.jpg", "bird1_0001_2.jpg"),
     ]
 
+    result = export_photos(
+        env["db"], env["vireo_dir"], [missing_id, env["p1"]], env["dest"],
+        options={"naming_template": "{original}_{seq}", "format": "jpg", "collect_files": True},
+    )
+    assert result["errors"] == ["missing.jpg: source file missing"]
+    assert result["files"] == [os.path.join(env["dest"], renames[0]["export_name"])]
+    assert result["renamed"] == 1
+
 
 def test_export_photos_convert_png_batch_deduplicates_extension(export_env):
     """Batch conversion uses the selected extension for every output/collision."""
