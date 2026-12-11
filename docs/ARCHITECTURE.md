@@ -213,10 +213,13 @@ comments with acorn and owns the `.js` entries of
 `vireo/tests/comment_hygiene_baseline.json`.
 
 ESLint checks first-party JavaScript under `vireo/static`, excluding vendor and
-minified files. Classic scripts still share page globals and expose inline-handler
-functions, so `no-undef` and `no-unused-vars` are enabled only for the encapsulated
-controllers listed in `eslint.config.mjs`. Other recommended correctness rules
-apply across the static scripts; intentionally empty catch blocks are allowed.
+minified files. `no-undef` and `no-unused-vars` apply to every script. A classic
+script shares globals with other scripts, and both directions are written down:
+the names it defines only for other code are in its `/* exported ... */`
+directive, and the names it reads from other scripts are declared for it in
+`classicScriptGlobals` in `eslint.config.mjs`. Other recommended correctness rules
+apply across the static scripts; intentionally empty catch blocks and unused
+catch bindings are allowed.
 Inline template scripts continue to use the existing rendered-script parsing and
 browser tests.
 
@@ -248,15 +251,16 @@ Run `npx tsc --project tsconfig.frontend-pages/<page>.json` for a focused check.
 
 When adding a controller, include its implementation in the appropriate strict
 page project, describe its dependencies with narrow JSDoc or declaration types,
-and add meaningful negative cases for public contracts. Enable the strict ESLint
-rules as its shared-global dependencies become explicit.
+and add meaningful negative cases for public contracts.
 Avoid `any` or blanket suppression to make a controller pass. The expected type
 errors and ESLint regression tests ensure the checks continue rejecting invalid
 code as configuration changes. A classic script whose top-level functions are
-called from other scripts names them in an `/* exported ... */` directive so
-`no-unused-vars` knows they are the file's API, and the navbar globals a strict
-file calls (`showToast`, `safeEventSource`, ...) are declared in
-`types/navbar.d.ts` and listed as that file's ESLint `globals`.
+called only from other scripts names them in an `/* exported ... */` directive so
+`no-unused-vars` knows they are the file's API, and the globals it calls
+(`showToast`, `safeEventSource`, ...) are declared in `types/` and listed for
+that file in `classicScriptGlobals`, under the script that defines them. List
+only the names the file uses, so a misspelled call stays an error;
+`tests/frontend/checks.test.mjs` fails on a listed name the file does not use.
 
 ### Performance budgets
 

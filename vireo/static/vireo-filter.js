@@ -2538,7 +2538,7 @@
     const menu = /** @type {HTMLElement} */ ($('.vf-handoff-menu'));
     if (!menu.hidden) { menu.hidden = true; return; }
     menu.innerHTML = HANDOFF_PAGES.filter(([key]) =>
-      key !== state.page && handoffPageAvailable(key)).map(([key, path, label, detail]) =>
+      key !== state.page && handoffPageAvailable(key)).map(([, path, label, detail]) =>
       `<button type="button" data-handoff-path="${path}"><span>${label}</span><small>${escapeHtml(detail)}</small></button>`).join('');
     menu.hidden = false;
   }

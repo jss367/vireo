@@ -1,6 +1,7 @@
 // Rendering the review: change-type labels and styles, grouping changes,
 // and the dialog's filters, summary, groups and photos.
 // Classic script.
+/* exported showMoreSyncPreview */
 
 /** @param {string} type */
 function _syncTypeLabel(type) {

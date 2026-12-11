@@ -1,4 +1,6 @@
 /* Panorama selection is captured when the dialog opens, before asynchronous work. */
+/* exported openPanoramaModal, startPanorama */
+
 /** @type {number[]} */
 var panoramaPhotoIds = [];
 var panoramaBusy = false;
