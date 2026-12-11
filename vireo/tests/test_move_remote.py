@@ -1212,7 +1212,9 @@ def test_remote_move_counts_copied_files_across_a_reconnect(
 
     assert result["errors"] == []
     copy = [(cur, total) for cur, total, _, phase in calls if phase == "Copying files"]
-    assert copy == [(1, 2), (2, 2)]
+    # The copy phase opens at 0 and closes at the total; b.nef in between
+    # is the second run's first file.
+    assert copy == [(0, 2), (1, 2), (2, 2), (2, 2)]
     reconnect = [cur for cur, _, _, phase in calls if phase.startswith("Connection to the NAS")]
     assert reconnect == [1], "the reconnect message keeps the files already copied"
 
