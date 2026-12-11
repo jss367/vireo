@@ -322,7 +322,7 @@ test('boot.js sets pendingLinkedJobId from ?job=X and defers to the resolver', a
     jobsPollState: {active: {loaded: false}, history: {loaded: false}}};
   const context = vm.createContext({state, URLSearchParams, window: {location: {search: '?job=export-1'}},
     HTMLButtonElement: Element, HTMLSelectElement: Element, HTMLInputElement: Element, jobsElement: () => new Element(),
-    bindJobListClicks() {}, bindSourceCleanupConfirm() {}, bindStepRetryButtons() {}, bindDetailPaneActions() {},
+    bindJobListClicks() {}, bindSourceCleanupConfirm() {}, bindDetailPaneActions() {},
     retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {}, setInterval() {},
     fetchJobs: () => Promise.resolve(true), fetchHistory: () => Promise.resolve(true),
     resolvePendingLinkedJob: () => resolveCalls.push(null)});

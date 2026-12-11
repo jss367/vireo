@@ -472,6 +472,8 @@ def list_backups(db_path: str) -> list[JsonDict]:
         if manifest is None or not os.path.isfile(os.path.join(entry.path, BACKUP_DB)):
             continue
         restorable, reason = _restorable(manifest.get("schema_version"))
+        if not _file_size(os.path.join(entry.path, BACKUP_DB)):
+            restorable, reason = False, "The backup's catalog file is empty or unreadable."
         found.append({
             **manifest,
             "name": entry.name,
@@ -622,14 +624,21 @@ def stage_restore(db_path: str, name: str, hooks: BackupHooks, now: datetime | N
         partial = staged + ".partial"
         try:
             _copy_file(source, partial, hooks)
-            _describe_db(partial, hooks)
+            # SQLite accepts an empty file as a healthy database. Check the
+            # actual catalog against the manifest before publishing the copy.
+            facts = _describe_db(partial, hooks)
+            if facts["photos"] is None or facts["workspaces"] is None or any(
+                facts[key] != backup[key] for key in facts if key in backup
+            ):
+                raise BackupError("The copied catalog does not match the selected backup.")
+            staged_bytes = os.path.getsize(partial)
             _stop_if_cancelled(hooks, "Restore preparation")
             replace_file(partial, staged)
         finally:
             _remove(partial)
         _write_json(marker_path, {
             "backup": name, "backup_created_at": backup.get("created_at"),
-            "staged_at": _iso(now or _now()), "phase": "staged",
+            "staged_at": _iso(now or _now()), "phase": "staged", "staged_bytes": staged_bytes,
         })
     finally:
         _LOCK.release()
@@ -737,7 +746,8 @@ def _set_aside_live_catalog(
 
 
 def _restore_result_files(source_dir: str, catalog_dir: str) -> None:
-    with contextlib.suppress(FileNotFoundError), os.scandir(source_dir) as entries:
+    # A missing backup folder must trigger rollback, even on a resumed launch.
+    with os.scandir(source_dir) as entries:
         names = [e.name for e in entries if RESULT_NAME.fullmatch(e.name)]
     for name in names:
         tmp = os.path.join(catalog_dir, name + ".restore-tmp")
@@ -797,9 +807,15 @@ def _put_live_catalog_back(db_path: str, root: str, marker: JsonDict) -> None:
 def _apply_phases(
     db_path: str, root: str, marker: JsonDict, media_dir: str,
 ) -> JsonDict:
+    staged = os.path.join(root, STAGED_DB)
+    # After the swap an interrupted launch can still say moved_live, with
+    # the staged file already renamed into place. Older markers lack a size.
+    if marker.get("phase") == "staged" or (marker.get("phase") == "moved_live" and os.path.exists(staged)):
+        size = _file_size(staged)
+        if not size or size != marker.get("staged_bytes", size):
+            _put_live_catalog_back(db_path, root, marker)
+            raise BackupError("The prepared copy of the backup is missing or incomplete.")
     if marker.get("phase") == "staged":
-        if not os.path.exists(os.path.join(root, STAGED_DB)):
-            raise BackupError("The prepared copy of the backup is missing, so nothing was changed.")
         try:
             marker = _set_aside_live_catalog(db_path, root, marker, media_dir)
         except (OSError, sqlite3.Error, BackupError) as exc:

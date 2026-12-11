@@ -192,7 +192,7 @@ export function bindDetailPaneActions() {
     }
     let stepHeader = e.target.closest('[data-toggle-step]');
     if (stepHeader) {
-      var stepId = stepHeader.getAttribute('data-toggle-step'); if (stepId) toggleStep(stepId);
+      toggleStep(stepHeader);
       return;
     }
     let pauseBtn = /** @type {HTMLButtonElement | null} */ (e.target.closest('[data-pause-job]'));
