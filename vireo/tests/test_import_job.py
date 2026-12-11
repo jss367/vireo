@@ -497,6 +497,9 @@ def test_job_runner_tracks_pause_elapsed_from_wait_if_paused():
         ):
             _time.sleep(0.01)
         assert runner.pause_elapsed_seconds(job_id) == pytest.approx(3600.0)
+        # The jobs page reads the same total off the job to leave paused
+        # time out of a step's rate.
+        assert runner.get(job_id)["paused_seconds"] == pytest.approx(3600.0)
     finally:
         finish.set()
         runner.shutdown(timeout=3)

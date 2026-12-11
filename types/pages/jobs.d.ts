@@ -11,6 +11,7 @@ interface JobsStep {
   id: string; label: string; status: string; error_count?: number; error?: string;
   source_index?: number; progress?: JobsProgress; summary?: string; started_at?: string;
   duration?: number; label_source?: string; current_file?: string;
+  paused_seconds_at_start?: number;
 }
 interface JobsConfig {
   source_snapshot_id?: string; sources?: string[]; restarted_from?: string;
@@ -48,6 +49,7 @@ interface JobsRow {
   started_at: string; finished_at?: string; duration?: number | null; workspace_id?: number | null;
   steps?: JobsStep[]; tree?: JobsStep[]; progress?: JobsProgress; errors?: string[]; error?: string;
   summary?: string; result_details?: string[]; pausable?: boolean; cancellable?: boolean;
+  paused_seconds?: number;
   pause_unavailable_reason?: string | null; control_unavailable_reason?: string | null;
   import_resume_pending?: boolean; import_direct_pending?: boolean;
   import_resume_allowed?: boolean; import_recovery_options?: JobsRecoveryOptions;

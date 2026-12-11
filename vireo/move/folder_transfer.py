@@ -122,6 +122,35 @@ def _resume_flags(flags):
     return flags
 
 
+class _CumulativeCopyProgress:
+    """Count copied files across every rsync run of one copy.
+
+    A Pause or a dropped connection ends rsync, and the next run skips the
+    files already at the destination (``--ignore-existing``), so its own
+    count starts again at 1. Each run counts up by one per file, so a count
+    that does not grow marks a new run, and the files the earlier runs
+    copied are added to it. The total is capped at ``total`` because a run
+    may name a file it did not finish before it was stopped.
+    """
+
+    def __init__(self, progress_cb, total):
+        self._progress_cb = progress_cb
+        self._total = total
+        self._earlier_runs = 0
+        self._last = 0
+
+    @property
+    def copied(self):
+        """Files copied so far by every run."""
+        return min(self._total, self._earlier_runs + self._last)
+
+    def __call__(self, current, total, filename, phase):
+        if current <= self._last:
+            self._earlier_runs += self._last
+        self._last = current
+        self._progress_cb(self.copied, total, filename, phase)
+
+
 def _rsync_copy_error(returncode, stderr, timed_out):
     """``move_folder``'s refusal dict for a stalled or failed rsync, or None."""
     if timed_out:
@@ -308,6 +337,8 @@ class _FolderTransfer:
         The job's progress line says when it is waiting to reconnect.
         """
         retries = REMOTE_COPY_RETRY_DELAYS if self.remote else ()
+        counter = _CumulativeCopyProgress(progress_cb, total) if progress_cb else None
+        progress_cb = counter
         for attempt, delay in enumerate(retries, start=1):
             result = self._copy_rsync_attempt(
                 flags, total, progress_cb, rsync_bin, extra_args)
@@ -317,7 +348,7 @@ class _FolderTransfer:
                 "Connection to %s dropped during the copy (rsync exit %s); "
                 "retrying in %ss (%s of %s): %s", self.remote.get("host"),
                 result[0], delay, attempt, len(retries), result[1].strip())
-            self.progress(0, total, "", (
+            self.progress(counter.copied if counter else 0, total, "", (
                 f"Connection to the NAS dropped; reconnecting in {delay}s "
                 f"(retry {attempt} of {len(retries)})"))
             self._wait_before_retry(delay)

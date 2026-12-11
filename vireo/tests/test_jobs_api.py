@@ -1177,6 +1177,22 @@ def test_update_step_current_file(app_and_db):
     assert jobs[job_id]["steps"][0]["current_file"] == "DSC_0001.NEF"
 
 
+def test_update_step_records_the_pause_total_when_a_step_starts():
+    """A step keeps the job's pause total from the moment it began, so the
+    jobs page can subtract only the pauses that happened during the step."""
+    from job_runner.steps import StepTree
+    jobs = {"j": {"id": "j", "paused_seconds": 42.5, "steps": [
+        {"id": "copy", "label": "Copy", "status": "pending", "started_at": None},
+    ]}}
+    steps = StepTree(__import__('threading').Lock(), jobs)
+
+    steps.update_step("j", "copy", status="running")
+    jobs["j"]["paused_seconds"] = 3642.5
+    steps.update_step("j", "copy", status="running")
+
+    assert jobs["j"]["steps"][0]["paused_seconds_at_start"] == 42.5
+
+
 def test_start_job_ids_unique_within_same_millisecond(app_and_db, monkeypatch):
     """start() ids carry a monotonic suffix — two same-type jobs started in
     the same millisecond previously collided, overwriting each other's

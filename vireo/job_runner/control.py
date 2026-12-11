@@ -238,6 +238,9 @@ class JobControl:
                     self._pause_elapsed.get(job_id, 0.0)
                     + max(0.0, self._clock() - wait_start)
                 )
+                # Published so the jobs page can leave paused time out of a
+                # step's rate (see ``StepTree.update_step``).
+                job["paused_seconds"] = round(self._pause_elapsed[job_id], 1)
 
     def pause_elapsed_seconds(self, job_id):
         """Return cumulative seconds *job_id* has spent parked in a pause.
