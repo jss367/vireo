@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {globSync, readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {ESLint} from 'eslint';
+import browserGlobals from 'globals';
 import vm from 'node:vm';
-import {parse} from 'acorn';
+import {parse, tokenizer} from 'acorn';
 import {moduleAsScript} from './module-source.mjs';
 
 const eslint = new ESLint();
@@ -12,10 +13,15 @@ async function lint(code, filePath) {
   return (await eslint.lintText(code, {filePath}))[0].messages;
 }
 
+// Every first-party script is checked for undefined names and unused
+// variables: classic scripts by the base rules, modules by their own blocks.
+// `a-new-shared-script.js` stands for a classic script added later.
 for (const file of ['browse/panel-requests.js', 'browse/panel-loaders.js', 'vireo-panel-loader.js',
   'import-recovery.js', 'pipeline-messages.js', 'vireo-export-job.js',
-  'vireo-visible-poll.js', 'vireo-thumbnail-queue.js', 'vireo-predictions.js']) {
-  test(file + ': strict controllers reject undefined names and unused variables', async () => {
+  'vireo-visible-poll.js', 'vireo-thumbnail-queue.js', 'vireo-predictions.js',
+  'vireo-filter.js', 'vireo-utils.js', 'vireo-work-locally.js', 'tauri-bridge.js',
+  'sync-panel/state.js', 'sync-panel/status.js', 'a-new-shared-script.js']) {
+  test(file + ': undefined names and unused variables are rejected', async () => {
     const messages = await lint(
       '(function() { const unused = 1; misspelledPanelAction(); })();',
       'vireo/static/' + file,
@@ -24,15 +30,59 @@ for (const file of ['browse/panel-requests.js', 'browse/panel-loaders.js', 'vire
   });
 }
 
-test('classic scripts accept shared globals but still reject correctness errors', async () => {
-  const messages = await lint(
-    'renderGrid(); switch (status) { case 1: break; case 1: break; }',
-    'vireo/static/sync-panel/status.js',
-  );
-  assert.deepEqual(messages.map(message => message.ruleId), ['no-duplicate-case']);
+/** @param {string} code @param {string} file */
+async function ruleIds(code, file) {
+  return (await lint(code, 'vireo/static/' + file)).map(message => message.ruleId);
+}
+
+test('a classic script reads only the globals declared for it', async () => {
+  // run.js is given checkPendingSync (status.js) and safeFetch
+  // (navbar-globals.js), but not renderSyncPreview or a misspelling.
+  assert.deepEqual(await ruleIds('checkPendingSync(); safeFetch("/api/sync/status");', 'sync-panel/run.js'), []);
+  assert.deepEqual(await ruleIds('renderSyncPreview();', 'sync-panel/run.js'), ['no-undef']);
+  assert.deepEqual(await ruleIds('checkPendingSynk();', 'sync-panel/run.js'), ['no-undef']);
+  // A script with no declared globals gets none of another script's.
+  assert.deepEqual(await ruleIds('safeFetch("/api/x"); showToast("x");', 'a-new-shared-script.js'),
+    ['no-undef', 'no-undef']);
+  assert.deepEqual(await ruleIds('switch (status) { case 1: break; case 1: break; }', 'sync-panel/status.js'),
+    ['no-duplicate-case']);
 });
 
-test('strict controllers recognize browser globals and reject undeclared names', async () => {
+test('a sync panel script assigns only the state it is declared to write', async () => {
+  assert.deepEqual(await ruleIds('_syncStatusTimer = null;', 'sync-panel/status.js'), []);
+  // run.js reads the running job; status.js is the script that replaces it.
+  assert.deepEqual(await ruleIds('_syncActiveJob = null;', 'sync-panel/run.js'), ['no-global-assign']);
+});
+
+test('a classic script names the globals it defines for other code as exported', async () => {
+  assert.deepEqual(await ruleIds('function onlyOtherFilesCallThis() {}', 'vireo-utils.js'), ['no-unused-vars']);
+  assert.deepEqual(
+    await ruleIds('/* exported onlyOtherFilesCallThis */ function onlyOtherFilesCallThis() {}', 'vireo-utils.js'), []);
+  assert.deepEqual(await ruleIds('try { window.focus(); } catch (e) {}', 'vireo-utils.js'), []);
+});
+
+// A declared global the file no longer uses would let a misspelling of a
+// neighbor's name pass, so a classic script's declarations are held to the
+// names it uses.
+test('every global declared for a classic script is one the script uses', async () => {
+  const browser = new Set(Object.keys(browserGlobals.browser));
+  const scripts = globSync('vireo/static/**/*.js', {exclude: name => name === 'vendor' || name.endsWith('.min.js')});
+  let checked = 0;
+  for (const file of scripts) {
+    const {sourceType, globals} = (await eslint.calculateConfigForFile(file)).languageOptions;
+    const declared = Object.keys(globals).filter(name => !browser.has(name));
+    if (sourceType !== 'script' || !declared.length) continue;
+    checked += 1;
+    const used = new Set();
+    for (const token of tokenizer(readFileSync(file, 'utf8'), {ecmaVersion: 'latest'})) {
+      if (token.type.label === 'name') used.add(token.value);
+    }
+    assert.deepEqual(declared.filter(name => !used.has(name)), [], file + ' is declared globals it does not use');
+  }
+  assert.ok(checked > 20, 'the classic scripts with declared globals were found');
+});
+
+test('classic scripts recognize browser globals', async () => {
   assert.deepEqual(await lint(
     'window.addEventListener("click", function() {});',
     'vireo/static/vireo-panel-loader.js',

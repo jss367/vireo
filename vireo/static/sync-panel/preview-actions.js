@@ -1,6 +1,7 @@
 // Closing the dialog, the visible change ids, Sync to XMP for those,
 // discarding changes, and the change-type filters.
 // Classic script.
+/* exported runVisibleSync, discardChange, discardAllChanges, toggleSyncFilter */
 
 function closeSyncPreview() {
   var wasOpen = _syncModalOpen;
@@ -72,11 +73,6 @@ async function discardSyncChanges(changeIds) {
 /** @param {number} changeId */
 function discardChange(changeId) {
   return discardSyncChanges([changeId]);
-}
-
-/** @param {number[]} changeIds */
-function discardPhotoChanges(changeIds) {
-  return discardSyncChanges(changeIds);
 }
 
 async function discardAllChanges() {

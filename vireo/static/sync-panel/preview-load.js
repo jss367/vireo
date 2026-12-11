@@ -1,6 +1,7 @@
 // The Review Changes dialog's progressive load: thumbnail size, the
 // progress line, enabling actions, and paging /api/sync/preview.
 // Classic script.
+/* exported openSyncPreview */
 
 /** @param {string} val */
 function updateSyncThumbSize(val) {

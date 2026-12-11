@@ -1,4 +1,7 @@
 /* Vireo shared utilities — loaded by _navbar.html on every page. */
+/* exported VireoViewPreferences, escapeAttr, formatBytes, exposureSummaryParts,
+  photoThumbnailUrl, timeAgo, VireoLoadingStatus, VireoTextInputs, VireoTextSearch,
+  VireoPipelineConfig */
 
 window.Vireo = window.Vireo || /** @type {VireoNamespace} */ ({});
 window.Vireo.dom = window.Vireo.dom || {

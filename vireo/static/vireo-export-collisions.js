@@ -27,6 +27,8 @@
  * the location on screen; changing the destination shows "checking" until
  * the server answers.
  */
+/* exported VireoExportCollisions */
+
 var VireoExportCollisions = (function() {
   var DEBOUNCE_MS = 350;
   var VISIBLE_RENAMES = 5;

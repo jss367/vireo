@@ -15,6 +15,8 @@
  * null immediately (Save… appeared dead) and a confirm returns a truthy
  * promise (Delete skipped the question and deleted anyway).
  */
+/* exported VireoExportPresets */
+
 var VireoExportPresets = (function() {
   var SAVED_PREFIX = 'saved:';
   var LAST_USED_KEY = 'vireo.export.lastPreset';
