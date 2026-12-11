@@ -42,9 +42,11 @@ def _seed_two_species_photo(db, data):
     hawk_det, coopers_det = db.detections.save(
         pid,
         # About the size of the seeded hawk region (0.5 x 0.5), so both
-        # birds are subjects of the photo and a pick counts for each.
+        # birds are subjects of the photo and a pick counts for each. Both
+        # boxes stay clear of the frame's border: a bird the border cuts off
+        # is only in the frame (species_presence.FRAME_EDGE_MARGIN).
         [{"box": {"x": x, "y": 0.1, "w": 0.4, "h": 0.4}, "confidence": 0.9,
-          "category": "animal"} for x in (0.1, 0.6)],
+          "category": "animal"} for x in (0.1, 0.55)],
         detector_model="MDV6",
     )
     db.predictions.add(hawk_det, "Red-tailed Hawk", 0.92, "m")
@@ -177,7 +179,7 @@ def test_picking_promotes_photo_into_unloaded_second_bucket(live_server, page, r
     hawk_det, robin_det = db.detections.save(
         pid,
         [{"box": {"x": x, "y": 0.1, "w": 0.4, "h": 0.4}, "confidence": 0.9,
-          "category": "animal"} for x in (0.1, 0.6)],
+          "category": "animal"} for x in (0.1, 0.55)],
         detector_model="MDV6",
     )
     db.predictions.add(hawk_det, "Red-tailed Hawk", 0.92, "m")
