@@ -87,6 +87,11 @@ class StepTree:
                     new_status = kwargs.get("status")
                     if new_status == "running" and step["status"] == "pending":
                         step["started_at"] = datetime.now().isoformat()
+                        # The job's pause total when the step began: the
+                        # jobs page subtracts the pauses since then from the
+                        # step's elapsed time, so a pause does not slow its
+                        # rate and stretch its ETA.
+                        step["paused_seconds_at_start"] = job.get("paused_seconds", 0.0)
                     # "cancelled" is terminal too — classify/pipeline steps
                     # report it on user cancel; without it here those steps
                     # persist with no finished_at/duration.

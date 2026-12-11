@@ -13,6 +13,41 @@ export function bindStepRetryButtons() {
   }, true);
 }
 
+// Seconds a running step has spent working: wall clock since it started,
+// less the time the job has spent paused since then. Without the pauses
+// taken out, a step resumed after an hour's pause divides its files by that
+// hour too, and its rate and ETA read as if every file took far longer.
+/** @param {JobsRow} job @param {JobsStep} step @returns {number} */
+function activeStepSeconds(job, step) {
+  var wallSecs = (Date.now() - new Date(String(step.started_at)).getTime()) / 1000;
+  var pausedSecs = (Number(job.paused_seconds) || 0) -
+    (Number(step.paused_seconds_at_start) || 0);
+  return wallSecs - Math.max(0, pausedSecs);
+}
+
+// A running step's rate and ETA from its count and active time, or '' while
+// there is no time to divide by. A paused job shows "Paused": its count is
+// not moving, so a rate would only fall for as long as the pause lasts.
+/** @param {JobsRow} job @param {JobsStep} step @returns {string} */
+function stepRateLine(job, step) {
+  if (job.status === 'paused' || job.status === 'pausing') return 'Paused';
+  var progress = step.progress || {};
+  var current = progress.current || 0;
+  var total = progress.total || 0;
+  var stepSecs = activeStepSeconds(job, step);
+  if (!(stepSecs > 0)) return '';
+  var perSec = current / stepSecs;
+  var perMin = perSec * 60;
+  var line = perMin >= 1
+    ? '~' + Math.round(perMin) + '/min'
+    : '~' + (1 / perSec).toFixed(1) + 's each';
+  // ETA only when we know the total and have a non-zero rate
+  if (total > 0 && perSec > 0 && total - current > 0) {
+    line += ' &middot; ETA ' + formatElapsed((total - current) / perSec);
+  }
+  return line;
+}
+
 // Import's visible counter advances while a batch is prepared, before its
 // transfer and restricted catalog scan finish, so current / elapsed is badly
 // skewed by fast duplicate checks and queued files. Use the backend's own
@@ -193,26 +228,8 @@ function stepProgressHtml(step) {
         html += '<div class="tree-step-throughput">' +
           classifyParts.join(' &middot; ') + '</div>';
       } else {
-        var stepSecs = (Date.now() - new Date(step.started_at).getTime()) / 1000;
-        if (stepSecs > 0) {
-          var perSec = (step.progress.current || 0) / stepSecs;
-          var perMin = perSec * 60;
-          var throughput;
-          if (perMin >= 1) {
-            throughput = '~' + Math.round(perMin) + '/min';
-          } else {
-            throughput = '~' + (1 / perSec).toFixed(1) + 's each';
-          }
-          var statusLine = throughput;
-          // ETA only when we know the total and have a non-zero rate
-          if ((step.progress.total || 0) > 0 && perSec > 0) {
-            var remaining = (step.progress.total || 0) - (step.progress.current || 0);
-            if (remaining > 0) {
-              statusLine += ' &middot; ETA ' + formatElapsed(remaining / perSec);
-            }
-          }
-          html += '<div class="tree-step-throughput">' + statusLine + '</div>';
-        }
+        var rateLine = stepRateLine(job, step);
+        if (rateLine) html += '<div class="tree-step-throughput">' + rateLine + '</div>';
       }
     }
 

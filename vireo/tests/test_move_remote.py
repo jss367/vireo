@@ -1183,6 +1183,42 @@ def test_remote_move_resumes_after_dropped_connection(
         "the retry must keep complete destination files, not recopy them")
 
 
+def test_remote_move_counts_copied_files_across_a_reconnect(
+        remote_env, monkeypatch, instant_retries):
+    """rsync's own count starts again at 1 after a reconnect, because it
+    skips the files already copied. The progress count keeps the earlier
+    run's files, so the job never shows fewer copied files than it has."""
+    env = remote_env
+    runs = []
+
+    def fake_rsync(src_path, dest_spec, flags, total, cb, rsync_bin="rsync",
+                   extra_args=None, **kw):
+        runs.append(list(flags))
+        if len(runs) == 1:
+            cb(1, total, "a.nef", "Copying files")
+            return DROPPED
+        cb(1, total, "b.nef", "Copying files")
+        return (0, "", False)
+
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda r, p: False)
+    monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed", fake_rsync)
+    monkeypatch.setattr(move_mod.folder_transfer, "_remote_verify_complete",
+                        lambda *a, **k: None)
+    calls = []
+
+    result = move_mod.move_folder(
+        db=env["db"], folder_id=env["fid"], destination="",
+        remote=env["remote"], progress_cb=lambda *a: calls.append(a))
+
+    assert result["errors"] == []
+    copy = [(cur, total) for cur, total, _, phase in calls if phase == "Copying files"]
+    # The copy phase opens at 0 and closes at the total; b.nef in between
+    # is the second run's first file.
+    assert copy == [(0, 2), (1, 2), (2, 2), (2, 2)]
+    reconnect = [cur for cur, _, _, phase in calls if phase.startswith("Connection to the NAS")]
+    assert reconnect == [1], "the reconnect message keeps the files already copied"
+
+
 def test_remote_move_gives_up_after_the_retries(
         remote_env, monkeypatch, instant_retries):
     env = remote_env

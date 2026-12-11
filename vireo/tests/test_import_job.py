@@ -497,9 +497,72 @@ def test_job_runner_tracks_pause_elapsed_from_wait_if_paused():
         ):
             _time.sleep(0.01)
         assert runner.pause_elapsed_seconds(job_id) == pytest.approx(3600.0)
+        # The jobs page reads the same total off the job to leave paused
+        # time out of a step's rate.
+        assert runner.get(job_id)["paused_seconds"] == pytest.approx(3600.0)
     finally:
         finish.set()
         runner.shutdown(timeout=3)
+
+
+def test_job_control_paused_seconds_counts_overlapping_waits_once():
+    """Pipelines park several worker threads in ``wait_if_paused`` for the
+    same pause. The published ``paused_seconds`` is wall-clock pause time,
+    so two workers parked for one hour report 3600 seconds, not 7200."""
+    import threading
+    import time as _time
+
+    from job_runner.control import JobControl
+
+    jobs = {"j1": {"id": "j1", "pausable": True, "status": "running"}}
+    lock = threading.RLock()
+    cond = threading.Condition(lock)
+
+    class _StubStreams:
+        def publish_status_locked(self, job, status):
+            job["status"] = status
+
+    class _FakeClock:
+        def __init__(self):
+            self.now = 0.0
+
+        def __call__(self):
+            return self.now
+    clock = _FakeClock()
+    control = JobControl(lock, cond, jobs, _StubStreams(), clock=clock)
+    assert control.pause_job("j1") is True
+
+    results = []
+    workers = [
+        threading.Thread(
+            target=lambda: results.append(control.wait_if_paused("j1")),
+            daemon=True,
+        )
+        for _ in range(2)
+    ]
+    for worker in workers:
+        worker.start()
+    try:
+        deadline = _time.monotonic() + synchronization_timeout(3)
+        while _time.monotonic() < deadline:
+            with lock:
+                if control._pause_waiters.get("j1") == 2:  # noqa: SLF001
+                    break
+            _time.sleep(0.01)
+        with lock:
+            assert control._pause_waiters.get("j1") == 2  # noqa: SLF001
+        clock.now = 3600.0
+        assert control.resume_job("j1") is True
+    finally:
+        with cond:
+            control.pause_requested.discard("j1")
+            cond.notify_all()
+        for worker in workers:
+            worker.join(timeout=synchronization_timeout(3))
+    assert results == [False, False]
+    assert jobs["j1"]["paused_seconds"] == pytest.approx(3600.0)
+    # The per-thread sum ETA estimators read stays as it was.
+    assert control.pause_elapsed_seconds("j1") == pytest.approx(7200.0)
 
 
 def test_job_control_forget_locked_clears_pause_elapsed():
