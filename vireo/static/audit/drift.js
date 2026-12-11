@@ -37,7 +37,7 @@ function renderDrift() {
   var html = '<table class="audit-table"><thead><tr><th>File</th><th>Field</th><th>Database</th><th>XMP</th><th>Actions</th></tr></thead><tbody>';
   state.driftData.forEach(function(d) {
     var dbVal = Array.isArray(d.db_value) ? d.db_value.join(', ') : d.db_value;
-    var unreadable = d.direction === 'sidecar_unreadable';
+    var unreadable = d.direction === 'sidecar_unreadable' || d.xmp_problem === 'missing';
     // Vireo never saw an unreadable sidecar's keywords; say why instead.
     var xmpCell = unreadable
       ? '<span class="drift-unreadable">Could not read this sidecar: ' + escapeHtml(d.xmp_error || 'unknown error') + '.</span>'

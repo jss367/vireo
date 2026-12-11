@@ -1,5 +1,6 @@
 """API tests for /api/duplicates/scan and /api/duplicates/apply."""
 import os
+from pathlib import Path
 
 import pytest
 from services import catalog_deletion, photo_ingest, workspace_folders
@@ -246,6 +247,55 @@ def _seed_pair_with_real_files(db, tmp_path, file_hash):
     assert flag1 != "rejected"
     assert flag2 == "rejected"
     return p1, p2, str(winner_path), str(loser_path)
+
+
+@pytest.mark.parametrize("network", [False, True])
+@pytest.mark.parametrize("changed", ["keeper", "rejected"])
+def test_cleanup_refuses_replaced_duplicate(app_and_db, tmp_path, fake_trash, network, changed):
+    app, db = app_and_db
+    keeper, rejected, first, second = _seed_pair_with_real_files(db, tmp_path, "REPLACED")
+    fake_trash.report_network_roots([os.path.dirname(first)] if network else [])
+    path = first if changed == "keeper" else second
+    # An external editor can preserve size and modification time.
+    old = os.stat(path)
+    Path(path).write_bytes(b"x" * 99 + b"y")
+    os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+    requested = []
+
+    def record_trash(paths, **kwargs):
+        requested.extend(paths)
+        return len(paths), set(paths), []
+
+    fake_trash.handle_trash(record_trash)
+    response = app.test_client().post("/api/duplicates/delete-loser-files", json={"photo_ids": [rejected]})
+    assert response.status_code == 200
+    assert response.json["trashed"] == 0
+    assert response.json["skipped"][0]["id"] == rejected
+    assert not requested
+    assert db.photos.get(keeper) and db.photos.get(rejected)
+
+
+@pytest.mark.parametrize("old_rating", [None, 1])
+def test_keep_syncs_promoted_rating_to_new_keeper(app_and_db, tmp_path, old_rating):
+    from services.photo_review import PhotoReviewService
+    from sync import sync_to_xmp
+    from xmp import read_sync_preview_metadata, write_sidecar
+
+    app, db = app_and_db
+    keeper, rejected, first, second = _seed_pair_with_real_files(db, tmp_path, "MERGERATING")
+    for path in (first, second):
+        write_sidecar(str(Path(path).with_suffix(".xmp")), flat_keywords=set(), hierarchical_keywords=set())
+    review = PhotoReviewService(db)
+    if old_rating is not None:
+        review.set_rating(rejected, old_rating)
+    review.set_rating(keeper, 5)
+    response = app.test_client().post("/api/duplicates/keep", json={"photo_id": rejected})
+    assert response.status_code == 200
+    assert db.photos.get(rejected)["rating"] == 5
+    assert [row["value"] for row in db.pending_changes.list_all()
+            if row["photo_id"] == rejected and row["change_type"] == "rating"] == ["5"]
+    assert sync_to_xmp(db)["ok"]
+    assert read_sync_preview_metadata(str(Path(second).with_suffix(".xmp")))["rating"] == "5"
 
 
 def test_delete_loser_files_trashes_loser_and_keeps_winner(app_and_db, tmp_path):

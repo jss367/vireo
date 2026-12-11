@@ -4,7 +4,7 @@ import pytest
 from PIL import Image, ImageDraw
 from playwright.sync_api import expect
 
-from e2e.in_page_dialogs import answer_dialogs
+from e2e.in_page_dialogs import accept_dialog, answer_dialogs, dismiss_dialog
 from e2e.module_pages import install_page_module_exposure
 
 
@@ -98,13 +98,43 @@ def test_snapshot_restore_does_not_change_original(live_server, page):
     assert live_server["db"].get_photo_edit_recipe(pid) is None
 
 
-def test_stale_tab_cannot_overwrite_a_copy(live_server, page):
+def test_checkpoint_restore_asks_before_replacing_unsaved_edits(live_server, page):
+    pid = open_editor(live_server, page)
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
+    page.locator("#saveBtn").click()
+    page.wait_for_function("() => !pageModules.state.isEditorDirty() && !Object.keys(editorState.savingPhotoIds).length")
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
+    page.locator(".history-panel summary").click()
+    restore = page.locator("#historyList .history-row").filter(has_text="No edit recipe").locator("button")
+    restore.click()
+    dismiss_dialog(page)
+    assert page.evaluate("() => editorState.recipe.rotation") == 180
+    assert live_server["db"].get_photo_edit_recipe(pid)["rotation"] == 90
+    expect(page.locator("#saveBtn")).to_be_enabled()
+    restore.click()
+    accept_dialog(page)
+    page.wait_for_function("() => !pageModules.state.isEditorDirty() && !Object.keys(editorState.savingPhotoIds).length")
+    assert live_server["db"].get_photo_edit_recipe(pid) is None
+
+
+@pytest.mark.parametrize("refresh_and_rename", [False, True])
+def test_stale_tab_cannot_overwrite_a_copy(live_server, page, refresh_and_rename):
     pid = open_editor(live_server, page)
     create_copy(page, "Color")
     version = page.evaluate("() => editorState.version")
     response = page.request.put(f"{live_server['url']}/api/photos/{pid}/versions/{version['id']}",
                                 data={"revision": version["revision"], "recipe": {"rotation": 180}})
     assert response.ok
+    if refresh_and_rename:
+        answer_dialogs(page, text="Snapshot", times=1)
+        page.get_by_role("button", name="Save Snapshot", exact=True).click()
+        expect(page.locator("#editorSnapshotSelect option")).to_have_count(2)
+        page.wait_for_function("() => !editorState.loading")
+        answer_dialogs(page, text="Renamed", times=1)
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(version["id"])) as rename:
+            page.locator("#editorVersions").get_by_role("button", name="Rename", exact=True).click()
+        assert rename.value.status == 409
+        page.wait_for_function("() => !editorState.loading")
     page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     page.locator("#saveBtn").click()
     expect(page.locator("#editorStatus")).to_contain_text("changed in another editor")

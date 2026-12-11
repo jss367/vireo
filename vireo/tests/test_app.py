@@ -10507,7 +10507,7 @@ def test_api_duplicates_delete_loser_files_invalidates_missing_cache(
     winner_file = real_dir / "winner.jpg"
     winner_file.write_bytes(b"jpeg-winner")
     loser_file = real_dir / "loser.jpg"
-    loser_file.write_bytes(b"jpeg-loser")
+    loser_file.write_bytes(b"jpeg-winner")
 
     # Add the photos without a hash so the ``add_photo`` auto-resolve
     # hook doesn't reject either row on insert. We then set the shared
@@ -10519,7 +10519,7 @@ def test_api_duplicates_delete_loser_files_invalidates_missing_cache(
     )
     pid_loser = photo_ingest.add_photo(
         db, folder_id=fid, filename="loser.jpg", extension=".jpg",
-        file_size=len(b"jpeg-loser"), file_mtime=2.0,
+        file_size=len(b"jpeg-winner"), file_mtime=2.0,
     )
     db.conn.execute(
         "UPDATE photos SET file_hash='deadbeef' WHERE id IN (?, ?)",

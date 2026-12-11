@@ -137,7 +137,8 @@ def test_skipped_xmp_repair_has_no_history(app_and_db, tmp_path, sidecar):
         path.with_suffix('.xmp').write_text('not XML')
     before = db.photo_keywords.get_for_photo(pid)
     response = app.test_client().post('/api/audit/resolve', json={'photo_id': pid, 'direction': 'use_xmp'})
-    assert response.status_code == (409 if sidecar == 'corrupt' else 200)
+    assert response.status_code == 409
+    assert response.json['code'] == 'drift_resolution_unavailable'
     assert db.photo_keywords.get_for_photo(pid) == before
     assert db.edit_history.list_recent() == []
 
@@ -153,10 +154,12 @@ def test_empty_maintenance_preserves_redo(app_and_db, tmp_path):
     for url, body in (
         ('/api/audit/remove-orphans', {'photo_ids': [pid]}),
         ('/api/keywords/clean', {}),
-        ('/api/audit/resolve', {'photo_id': pid, 'direction': 'use_xmp'}),
     ):
         assert client.post(url, json=body).status_code == 200
         assert client.get('/api/redo/status').json['available']
+    response = client.post('/api/audit/resolve', json={'photo_id': pid, 'direction': 'use_xmp'})
+    assert response.status_code == 409
+    assert client.get('/api/redo/status').json['available']
     assert client.get('/api/edit-history').json == []
 
 
@@ -281,7 +284,7 @@ def test_skipped_xmp_repair_blocks_concurrent_writes_until_history_compared(app_
 
     monkeypatch.setattr(AuditRepository, 'drift_history_state', state)
     response = app.test_client().post('/api/audit/resolve', json={'photo_id': pid, 'direction': 'use_xmp'})
-    assert response.status_code == 200
+    assert response.status_code == 409
     assert snapshots == [pid, pid]
     assert db.edit_history.list_recent() == []
 

@@ -5,6 +5,7 @@ import { cancelPointColorPicker } from './color.js';
 import { ensureCrop } from './crop-geometry.js';
 import { updateAspectButtons } from './crop.js';
 import { loadPhoto } from './loading.js';
+import { confirmDiscardEdits } from './navigation.js';
 import { updatePreview } from './preview.js';
 import { recipeForSave, recipeKey, syncControls } from './recipe.js';
 import { saveRecipe } from './save.js';
@@ -55,11 +56,15 @@ export async function afterHistoryChange() {
   await loadPhoto(photoId, {versionId: versionId});
 }
 
-/** @param {EditorRecipe|null} recipe */ export async function restoreRecipe(recipe) {
+/** @param {EditorRecipe|null} recipe @param {string=} prompt */
+export async function restoreRecipe(recipe, prompt = 'Replace unsaved edits with this checkpoint?') {
   // The history panel is also pointer-events: none while loading, but guard
   // here too so a programmatic restore (or any escape from the CSS gate) can't
   // copy a previous photo's checkpoint onto the photoId currently loading.
   if (state.loading || Object.keys(state.savingPhotoIds).length) return;
+  var seq = state.loadSeq;
+  if (!(await confirmDiscardEdits(prompt, 'Replace edits'))) return;
+  if (seq !== state.loadSeq || state.loading || Object.keys(state.savingPhotoIds).length) return;
   cancelPointColorPicker();
   state.recipe = cloneRecipe(recipe || {});
   ensureCrop(state.recipe);

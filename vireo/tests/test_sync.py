@@ -32,6 +32,66 @@ def _setup_photo_with_xmp(tmp_path, db, keywords=None):
     return pid, xmp_path
 
 
+@pytest.mark.parametrize("claimed", [False, True])
+def test_use_xmp_retires_discarded_additions_but_keeps_other_edits(app_and_db, tmp_path, claimed):
+    from audit import drift_for_photo
+    from services.photo_review import PhotoReviewService
+    from sync import sync_to_xmp
+    from xmp import read_hierarchical_keywords, read_keywords, read_sync_preview_metadata, write_sidecar
+
+    app, db = app_and_db
+    pid, path = _setup_photo_with_xmp(tmp_path, db, keywords={"Owl"})
+    write_sidecar(path, flat_keywords=set(), hierarchical_keywords={"Eagle|Golden eagle"})
+    db.commit()
+    client = app.test_client()
+    assert client.post(f"/api/photos/{pid}/keywords", json={"name": "Eagle"}).status_code == 200
+    if claimed:
+        with db.transaction():
+            db.pending_changes.claim_for_sync(db.pending_changes.list_all())
+    PhotoReviewService(db).set_rating(pid, 4)
+    assert client.post("/api/audit/resolve", json={"photo_id": pid, "direction": "use_xmp"}).status_code == 200
+    assert drift_for_photo(db, pid) is None
+    if claimed:
+        # A writer that claimed the old add before repair can still finish.
+        write_sidecar(path, flat_keywords={"Eagle"}, hierarchical_keywords=set())
+    assert sync_to_xmp(db)["ok"]
+    assert read_keywords(path) == {"Owl"}
+    assert read_hierarchical_keywords(path) == ["Eagle|Golden eagle"]
+    assert read_sync_preview_metadata(path)["rating"] == "4"
+    assert drift_for_photo(db, pid) is None
+
+
+@pytest.mark.parametrize("catalog", [set(), {"Owl"}])
+def test_use_db_replaces_flat_keywords_without_dropping_hierarchies(app_and_db, tmp_path, catalog):
+    from audit import drift_for_photo
+    from sync import sync_to_xmp
+    from xmp import read_hierarchical_keywords, read_keywords, write_sidecar
+
+    app, db = app_and_db
+    pid, path = _setup_photo_with_xmp(tmp_path, db, keywords={"Birds"})
+    write_sidecar(path, flat_keywords=set(), hierarchical_keywords={"Animals|Birds|Owl"})
+    for name in catalog:
+        keyword_tagging.tag_photo(db, pid, db.keywords.add(name))
+    db.commit()
+    response = app.test_client().post("/api/audit/resolve", json={"photo_id": pid, "direction": "use_db"})
+    assert response.status_code == 200
+    assert sync_to_xmp(db)["ok"]
+    assert read_keywords(path) == catalog
+    assert read_hierarchical_keywords(path) == ["Animals|Birds|Owl"]
+    assert drift_for_photo(db, pid) is None
+
+
+def test_drift_uses_the_same_keyword_equivalence_as_xmp_import(app_and_db, tmp_path):
+    from audit import drift_for_photo
+
+    _, db = app_and_db
+    pid, path = _setup_photo_with_xmp(tmp_path, db, keywords={"Apapane"})
+    keyword_tagging.tag_photo(db, pid, db.keywords.add("Apapane"))
+    sidecar = Path(path)
+    sidecar.write_text(sidecar.read_text(encoding="utf-8").replace("Apapane", "‘APAPANE"), encoding="utf-8")
+    assert drift_for_photo(db, pid) is None
+
+
 @pytest.mark.parametrize("batch", [False, True])
 @pytest.mark.parametrize("history", ["none", "undo", "redo"])
 def test_rating_return_to_previous_value_syncs_latest(tmp_path, db, batch, history):

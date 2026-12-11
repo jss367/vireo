@@ -301,7 +301,11 @@ def create_audit_blueprint(
                 code="drift_resolution_unavailable",
                 message=drift["advice"],
             )
-        resolve_drift_with_history(db, photo_id, direction)
+        if not resolve_drift_with_history(db, photo_id, direction):
+            return json_error(
+                "The XMP sidecar is unavailable. Check for drift again.",
+                409, code="drift_resolution_unavailable",
+            )
         return jsonify({"ok": True})
 
     @blueprint.route("/api/audit/resolve-all", methods=["POST"])
@@ -316,14 +320,12 @@ def create_audit_blueprint(
         drifts = check_drift(db)
         resolved = skipped = 0
         for d in drifts:
-            if direction not in d["resolutions"]:
+            if direction in d["resolutions"] and resolve_drift_with_history(db, d["photo_id"], direction):
+                resolved += 1
+            else:
                 skipped += 1
-                continue
-            resolve_drift_with_history(db, d["photo_id"], direction)
-            resolved += 1
         response = {"ok": True, "resolved": resolved}
         if skipped:
-            # Only an unreadable sidecar's row lacks a direction.
             response["skipped"] = skipped
             response["warning"] = _resolve_all_skipped_warning(direction, skipped)
         return jsonify(response)
