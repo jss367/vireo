@@ -2,114 +2,125 @@
 const base = import.meta.env.BASE_URL;
 ---
 
-<section class="hero section section--dark">
-  <div class="hero__inner container">
-    <div class="hero__text">
-      <p class="hero__eyebrow">Works with your files and XMP metadata</p>
-      <h1 class="hero__headline">
-        A wildlife photo manager<br />for your existing library.
-      </h1>
-      <p class="hero__subtitle">
-        Vireo runs wildlife detection, species classification, and photo scoring
-        on your computer. It reads photos in place and saves metadata to standard
-        XMP sidecars.
-      </p>
-      <div class="hero__actions">
-        <a href={`${base}download/`} class="btn btn--primary btn--large">
-          Download for Free
-        </a>
-        <a href={`${base}features/`} class="btn btn--outline btn--large">
-          See Features
-        </a>
-      </div>
+<section class="hero section--dark">
+  <picture>
+    <source media="(max-width: 700px)" srcset={`${base}images/field/robin-small.webp`} />
+    <img src={`${base}images/field/robin.webp`} alt="An American robin catching a red berry in its beak" width="2560" height="1440" fetchpriority="high" />
+  </picture>
+  <div class="container">
+    <div class="eyebrow">Wildlife photography software</div>
+    <h1>More time in the field.<br /><em>Less time sorting.</em></h1>
+    <p>Vireo identifies wildlife, finds your sharpest shots, and helps you edit and organize your photos. All on your computer.</p>
+    <div class="actions">
+      <a href={`${base}download/`} class="btn btn--primary">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>
+        </svg>
+        Download Vireo
+      </a>
+      <a href="#demo" class="demo-link">Try the demo <span aria-hidden="true">↓</span></a>
     </div>
-    <div class="hero__image">
-      <img
-        src={`${base}images/vireo-hero.png`}
-        alt="Vireo application screenshot showing AI-powered wildlife photo classification"
-        class="screenshot"
-        width="1440"
-        height="900"
-        fetchpriority="high"
-        decoding="async"
-      />
+    <div class="platforms">Free &amp; open source <span>·</span> macOS, Windows &amp; Linux</div>
+    <div class="caption">
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="3"/>
+      </svg>
+      American Robin <i>Turdus migratorius</i>
     </div>
   </div>
 </section>
 
 <style>
   .hero {
-    min-height: calc(100vh - var(--nav-height));
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+  }
+  picture, picture::after {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+  picture img {
+    position: absolute;
+    width: 132%;
+    max-width: none;
+    right: -30%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 45%;
+    transform: scaleX(-1);
+  }
+  picture::after {
+    content: "";
+    z-index: 0;
+    background: linear-gradient(90deg, rgba(18,15,9,.96), rgba(24,18,10,.81) 32%, rgba(23,17,10,.57) 51%, transparent 68%),
+                linear-gradient(0deg, rgba(15,11,6,.68), transparent 26%);
+  }
+  .container {
+    position: relative;
+    min-height: clamp(580px, 79svh, 820px);
     display: flex;
-    align-items: center;
-  }
-
-  .hero__inner {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-4xl);
-    align-items: center;
-  }
-
-  .hero__headline {
-    font-size: var(--text-5xl);
-    line-height: var(--leading-tight);
-    margin-bottom: var(--space-lg);
-  }
-
-  .hero__eyebrow {
-    margin-bottom: var(--space-md);
-    color: var(--color-accent);
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  .hero__subtitle {
-    font-size: var(--text-xl);
-    color: var(--color-text-muted);
-    line-height: var(--leading-normal);
-    max-width: 520px;
-    margin-bottom: var(--space-2xl);
-  }
-
-  .hero__actions {
-    display: flex;
-    gap: var(--space-md);
-    flex-wrap: wrap;
-  }
-
-  .hero__image {
-    display: flex;
+    flex-direction: column;
     justify-content: center;
+    align-items: flex-start;
+    padding-block: 6rem;
+  }
+  h1 {
+    font: 450 clamp(2rem, 4.7vw, 4.35rem)/1.04 var(--font-display);
+    letter-spacing: -.04em;
+    margin: 1.8rem 0 1.25rem;
+  }
+  em { color: var(--color-accent); }
+  p {
+    color: #f3eee4;
+    max-width: min(455px, 44vw);
+    font-size: clamp(1.06rem, 1.45vw, 1.25rem);
+  }
+  .actions, .demo-link, .caption {
+    display: flex;
     align-items: center;
+    gap: .75rem;
   }
-
-  .hero__image img {
-    width: 100%;
-    max-width: 560px;
+  .actions { margin: 2rem 0 1.15rem; gap: 2rem; }
+  .demo-link { color: white; font-weight: 600; }
+  .demo-link:hover { text-decoration: underline; text-underline-offset: 5px; }
+  .demo-link span { font-size: 1.35rem; }
+  .platforms { font-size: .9rem; color: #e1dacf; }
+  .platforms span { margin-inline: .3rem; }
+  .caption {
+    position: absolute;
+    right: var(--gutter);
+    bottom: 2rem;
+    color: white;
+    text-shadow: 0 1px 4px #20180a;
+    font-size: .9rem;
+    font-weight: 600;
   }
-
-  @media (max-width: 768px) {
-    .hero__inner {
-      grid-template-columns: 1fr;
-      gap: var(--space-2xl);
-      text-align: center;
+  .caption i { font: italic 400 1rem var(--font-display); padding-top: .2rem; }
+  @media (max-width: 900px) {
+    .actions { gap: 1.25rem; }
+    .btn { padding-inline: 1rem; }
+  }
+  @media (max-width: 700px) {
+    picture { height: clamp(240px, 73vw, 390px); }
+    picture img { width: 126%; right: -5%; object-position: 55% 40%; }
+    picture::after {
+      background: linear-gradient(0deg, var(--color-bg-dark), transparent 43%);
     }
-
-    .hero__subtitle {
-      margin-left: auto;
-      margin-right: auto;
-    }
-
-    .hero__actions {
-      justify-content: center;
-    }
-
-    .hero__image img {
-      max-width: 320px;
-    }
+    .container { padding-block: clamp(211px, 64vw, 342px) 3rem; min-height: 0; }
+    .caption { display: none; }
+    h1 { font-size: clamp(1.9rem, 9.6vw, 4rem); margin-block: 1.4rem .9rem; }
+    p { max-width: 32rem; font-size: 1rem; }
+    .actions { gap: 1.1rem; margin-block: 1.5rem 1rem; font-size: .9rem; }
+    .btn { font-size: inherit; padding: .9rem .85rem; }
+    .demo-link { gap: .35rem; }
+    .platforms { font-size: .8rem; }
+  }
+  @media (max-width: 360px) {
+    .actions { gap: .75rem; font-size: .85rem; }
+    .btn svg { display: none; }
+    .eyebrow { font-size: .65rem; }
+    .platforms { font-size: .75rem; }
   }
 </style>

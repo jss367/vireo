@@ -1,0 +1,148 @@
+---
+// Scores and suggestions from the demo catalog. Guides are percentages of each original.
+const photos = [
+  { file: 'robin', species: 'American Robin', alt: 'Robin catching a berry', score: '0.94', suggestion: 'Keep', box: [21, 29, 33, 32], eye: [47, 34] },
+  { file: 'perched', species: 'American Robin', alt: 'Robin perched above red berries', score: '0.61', suggestion: 'Reject', box: [11, 21, 73, 55], eye: [71, 26] },
+  { file: 'eagle', species: 'Bald Eagle', alt: 'Adult bald eagle on a bare branch', score: '0.96', suggestion: 'Keep', box: [45, 8, 33, 87], eye: [60, 14] },
+  { file: 'juvenile', species: 'Bald Eagle', alt: 'Young bald eagle in a snowy tree', score: '0.78', suggestion: 'Review', box: [16, 12, 29, 84], eye: [39, 18] },
+];
+const images = `${import.meta.env.BASE_URL}images/`;
+
+// At 3× magnification a shift beyond one third exposes the edge of the photo.
+const centerEye = (position: number) => Math.max(-33, Math.min(33, 50 - position));
+---
+
+<section id="demo" class="section section--light">
+  <div class="container review">
+    <div>
+      <p class="eyebrow">Interactive demo</p>
+      <h2 class="display">Which frame would you keep?</h2>
+      <p class="intro">The branch is in focus, but is the bird? Vireo locates the animal and scores the detail on the subject, so you can start with the most promising shots.</p>
+      <p class="intro">Pick a photo, then zoom in to check the eye. You make the final call.</p>
+      <p class="note">Sample results from <a href={`${images}vireo-cull.png`}>Vireo’s demo catalog</a> with illustrated subject guides.</p>
+    </div>
+    <div class="viewer">
+      <label class="zoom">
+        <input type="checkbox" />
+        <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true">
+          <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6M6 10h8M10 6v8"/>
+        </svg>
+        Zoom to eye
+      </label>
+      <fieldset>
+        <legend>Sample photos</legend>
+        {photos.map(({ file, species, alt, score, suggestion, box, eye }, i) => (
+          <div class="choice">
+            <label>
+              <input type="radio" name="sample" checked={i === 0} aria-label={alt} aria-describedby={`result-${file}`} />
+              <img class="thumbnail" src={`${images}field/${file}.webp`} alt="" loading="lazy" />
+            </label>
+            <figure>
+              <div class="frame">
+                <div class="photo" style={`--x: ${centerEye(eye[0])}%; --y: ${centerEye(eye[1])}%`}>
+                  <img src={`${images}field/${file}.webp`} alt={alt} loading="lazy" />
+                  <div class="guide" style={`left:${box[0]}%; top:${box[1]}%; width:${box[2]}%; height:${box[3]}%`}></div>
+                </div>
+              </div>
+              <figcaption id={`result-${file}`}>
+                <strong>{species}</strong>
+                <span>Quality <b>{score}</b></span>
+                <span>Suggestion <b>{suggestion}</b></span>
+              </figcaption>
+            </figure>
+          </div>
+        ))}
+      </fieldset>
+    </div>
+  </div>
+</section>
+
+<style>
+  .review {
+    display: grid;
+    grid-template-columns: 2fr 3fr;
+    align-items: center;
+    gap: clamp(2rem, 6vw, 6rem);
+  }
+  h2 { margin-block: 1.5rem; }
+  .intro { font-size: 1.125rem; color: var(--color-text-muted); margin-bottom: 1rem; }
+  .note { font-size: .9rem; margin-top: 2rem; color: var(--color-text-muted); }
+  a { color: var(--color-ink-accent); text-decoration: underline; }
+  .viewer {
+    background: var(--color-bg-dark);
+    color: var(--color-warm-white);
+    border-radius: 14px;
+    padding: 1.25rem;
+    box-shadow: 0 16px 45px #251c0d24;
+    position: relative;
+  }
+  .zoom {
+    position: absolute;
+    right: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    cursor: pointer;
+    font-size: .9rem;
+    user-select: none;
+  }
+  .zoom input { width: 1rem; height: 1rem; accent-color: var(--color-accent); }
+  fieldset {
+    border: 0;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: .75rem;
+  }
+  legend { font-weight: 600; padding: 0 0 1rem; }
+  .choice { display: contents; }
+  .choice label { position: relative; cursor: pointer; grid-row: 2; }
+  .choice input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .thumbnail { width: 100%; aspect-ratio: 1.7; object-fit: cover; border-radius: 5px; opacity: .65; }
+  .choice label:hover img, input:checked + img { opacity: 1; }
+  input:checked + img { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  input:focus-visible + img { box-shadow: 0 0 0 6px white; }
+  figure { display: none; grid-area: 1 / 1 / 2 / -1; }
+  .choice:has(:checked) figure { display: block; }
+  .frame {
+    aspect-ratio: 16/10;
+    background: #090907;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 5px;
+    container-type: size;
+  }
+  .photo { position: relative; transition: transform .35s ease; }
+  .photo img { max-height: 100cqh; }
+  .guide {
+    position: absolute;
+    border: 2px solid var(--color-accent);
+    box-shadow: 0 0 0 1px #0006, inset 0 0 0 1px #0006;
+    border-radius: 4px;
+  }
+  .viewer:has(.zoom :checked) .photo { transform: scale(3) translate(var(--x), var(--y)); }
+  .viewer:has(.zoom :checked) .guide { display: none; }
+  figcaption {
+    display: flex;
+    gap: .4rem 1.25rem;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: 1rem 0 .4rem;
+    font-size: .88rem;
+  }
+  strong { margin-right: auto; font-size: 1.05rem; }
+  b { color: var(--color-accent); margin-left: .25rem; }
+  @media (max-width: 900px) {
+    .review { grid-template-columns: 1fr; max-width: 775px; }
+    .note { margin-top: 1rem; }
+  }
+  @media (max-width: 550px) {
+    strong { flex-basis: 100%; }
+    .viewer { padding: .85rem; }
+    .zoom { right: .85rem; font-size: .8rem; }
+    legend, figcaption { font-size: .8rem; }
+    figcaption { column-gap: .65rem; }
+    .zoom svg { display: none; }
+  }
+</style>

@@ -1,88 +1,47 @@
 ---
 interface Props {
+  label: string;
   title: string;
-  description: string;
   image: string;
   imageAlt: string;
   reverse?: boolean;
 }
 
-const { title, description, image, imageAlt, reverse = false } = Astro.props;
+const { label, title, image, imageAlt, reverse } = Astro.props;
 ---
 
-<div class:list={['feature', { 'feature--reverse': reverse }]}>
-  <div class="feature__image">
-    <img
-      src={image}
-      alt={imageAlt}
-      class="screenshot"
-      width="1440"
-      height="900"
-      loading="lazy"
-      decoding="async"
-    />
+<div class:list={['feature', { reverse }]}>
+  <div class="copy">
+    <p class="eyebrow">{label}</p>
+    <h2 class="display">{title}</h2>
+    <slot />
   </div>
-  <div class="feature__text">
-    <h3 class="feature__title">{title}</h3>
-    <p class="feature__description">{description}</p>
-  </div>
+  <a class="preview" href={image} aria-label={`Enlarge screenshot of ${imageAlt}`}>
+    <img src={image} alt={imageAlt} class="screenshot" width="1440" height="900" loading="lazy" decoding="async" />
+  </a>
 </div>
 
 <style>
   .feature {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-4xl);
+    grid-template-columns: 2fr 3fr;
+    gap: clamp(2rem, 5vw, 5rem);
     align-items: center;
-    padding: var(--space-3xl) 0;
+    padding-block: clamp(4rem, 7vw, 7rem);
   }
-
-  .feature--reverse {
-    direction: rtl;
-  }
-
-  .feature--reverse > * {
-    direction: ltr;
-  }
-
-  .feature__image img {
-    width: 100%;
-    max-width: 520px;
-  }
-
-  .feature__title {
-    font-size: var(--text-3xl);
-    line-height: var(--leading-tight);
-    margin-bottom: var(--space-md);
+  .reverse { grid-template-columns: 3fr 2fr; }
+  .reverse .preview { order: -1; }
+  .preview { cursor: zoom-in; }
+  .copy { font-size: 1.08rem; color: var(--color-text-muted); }
+  h2 {
     color: var(--color-text-on-light);
+    margin-block: 1.25rem;
+    font-size: clamp(2.1rem, 3.5vw, 3rem);
   }
-
-  .feature__description {
-    font-size: var(--text-lg);
-    color: var(--color-text-muted);
-    line-height: var(--leading-normal);
-    max-width: 480px;
-  }
-
-  @media (max-width: 768px) {
-    .feature {
-      grid-template-columns: 1fr;
-      gap: var(--space-xl);
-      text-align: center;
-    }
-
-    .feature--reverse {
-      direction: ltr;
-    }
-
-    .feature__image img {
-      max-width: 100%;
-      margin: 0 auto;
-    }
-
-    .feature__description {
-      max-width: 100%;
-      margin: 0 auto;
-    }
+  .copy :global(p + p), .copy :global(a) { margin-top: 1rem; }
+  .copy :global(a) { display: inline-block; color: var(--color-ink-accent); }
+  @media (max-width: 850px) {
+    .feature { grid-template-columns: 1fr; }
+    .reverse .preview { order: 0; }
   }
 </style>
