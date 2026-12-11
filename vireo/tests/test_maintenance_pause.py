@@ -604,14 +604,34 @@ def test_final_file_write_pauses_after_completion(
     if endpoint == "capture-time":
         import capture_time
 
-        def run(*args, **kwargs):
-            finish_write()
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        # shutil and subprocess are shared modules: other threads may run
+        # their own subprocesses meanwhile. Only the job's ExifTool write on
+        # this photo is the boundary under test.
+        real_which = capture_time.shutil.which
+        real_run = capture_time.subprocess.run
+        fake_exiftool = "/usr/bin/exiftool"
+
+        def which(name, *args, **kwargs):
+            if name == "exiftool":
+                return fake_exiftool
+            return real_which(name, *args, **kwargs)
+
+        def run(cmd, *args, **kwargs):
+            if (
+                isinstance(cmd, (list, tuple))
+                and cmd
+                and cmd[0] == fake_exiftool
+                and "--" in cmd
+                and str(cmd[-1]).endswith("test.jpg")
+            ):
+                finish_write()
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return real_run(cmd, *args, **kwargs)
 
         def refresh(database, ident, path, **kwargs):
             database.conn.execute("UPDATE photos SET rating=2 WHERE id=?", (ident,))
 
-        monkeypatch.setattr(capture_time.shutil, "which", lambda _: "/usr/bin/exiftool")
+        monkeypatch.setattr(capture_time.shutil, "which", which)
         monkeypatch.setattr(capture_time.subprocess, "run", run)
         monkeypatch.setattr(capture_time, "_refresh_photo_metadata", refresh)
         url = "/api/jobs/capture-time"
