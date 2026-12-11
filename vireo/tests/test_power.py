@@ -382,3 +382,82 @@ def test_process_inhibitor_exits_when_watched_pid_dies():
         if dummy.poll() is None:
             dummy.kill()
             dummy.wait(timeout=5)
+
+
+class _FakeRun:
+    """Records ``subprocess.run`` calls and answers ioreg with ``capabilities``."""
+
+    def __init__(self, capabilities=None, ioreg_error=None):
+        self.capabilities = capabilities
+        self.ioreg_error = ioreg_error
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        import subprocess
+
+        self.calls.append(argv)
+        if argv[0] == "ioreg":
+            if self.ioreg_error is not None:
+                raise self.ioreg_error
+            out = "" if self.capabilities is None else (
+                f'  "System Capabilities" = {self.capabilities}\n'
+            )
+            return subprocess.CompletedProcess(argv, 0, stdout=out)
+        return subprocess.CompletedProcess(argv, 0)
+
+
+@pytest.fixture
+def fake_mac(monkeypatch):
+    import power
+
+    def install(**kwargs):
+        fake = _FakeRun(**kwargs)
+        monkeypatch.setattr(power.sys, "platform", "darwin")
+        monkeypatch.setattr(power.subprocess, "run", fake)
+        return fake
+
+    return install
+
+
+def test_dark_wake_declares_user_activity(fake_mac):
+    """Capabilities 9 (CPU and network, no graphics) is Dark Wake: the
+    idle-sleep assertion does nothing there, so the Mac must be woken."""
+    from power import wake_from_dark_wake
+
+    fake = fake_mac(capabilities=9)
+
+    assert wake_from_dark_wake() is True
+    assert fake.calls[-1] == ["caffeinate", "-u", "-t", "1"]
+
+
+def test_full_wake_leaves_the_display_alone(fake_mac):
+    from power import wake_from_dark_wake
+
+    fake = fake_mac(capabilities=15)
+
+    assert wake_from_dark_wake() is False
+    assert [argv[0] for argv in fake.calls] == ["ioreg"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"capabilities": None},
+    {"ioreg_error": OSError("ioreg not found")},
+])
+def test_unreadable_power_state_does_not_wake(fake_mac, kwargs):
+    from power import wake_from_dark_wake
+
+    fake = fake_mac(**kwargs)
+
+    assert wake_from_dark_wake() is False
+    assert all(argv[0] != "caffeinate" for argv in fake.calls)
+
+
+def test_other_platforms_never_probe(monkeypatch):
+    import power
+
+    calls = []
+    monkeypatch.setattr(power.sys, "platform", "linux")
+    monkeypatch.setattr(power.subprocess, "run", lambda *a, **k: calls.append(a))
+
+    assert power.wake_from_dark_wake() is False
+    assert calls == []

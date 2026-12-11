@@ -194,3 +194,33 @@ def test_jobs_api_reports_keeping_awake(app_and_db, monkeypatch):
         assert client.get("/api/jobs").get_json()["keeping_awake"] is True
     finally:
         app._job_runner.sleep_blocker.release()
+
+
+@pytest.mark.parametrize("lineage_kind, expected_wakes", [
+    ("user", 1),
+    ("system", 0),
+])
+def test_only_user_jobs_wake_the_mac(
+    runner_with_recorder, monkeypatch, lineage_kind, expected_wakes,
+):
+    """A job someone asked for may start while the Mac is in Dark Wake,
+    where the idle-sleep assertion does nothing, so it wakes the Mac before
+    its work runs. Vireo's own background jobs never light the display."""
+    import power
+    from jobs import JobLineage
+
+    runner, _recorder = runner_with_recorder
+    wakes = []
+    monkeypatch.setattr(power, "wake_from_dark_wake", lambda: wakes.append(1))
+    observed = {}
+
+    def work(job):
+        observed["wakes_before_work"] = len(wakes)
+        return {"ok": True}
+
+    lineage = (JobLineage.system("hourly check") if lineage_kind == "system"
+               else None)
+    job_id = runner.start("import", work, lineage=lineage)
+    wait_for_job_via_runner(runner, job_id)
+
+    assert observed["wakes_before_work"] == expected_wakes

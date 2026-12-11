@@ -12,6 +12,7 @@ user's import is not.
 
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -178,6 +179,62 @@ def start_platform_inhibitor(reason):
         "--mode=block",
         "tail", "--pid", str(os.getpid()), "-f", "/dev/null",
     ])
+
+
+# IOPMrootDomain's "System Capabilities" bit for graphics. macOS clears it
+# in Dark Wake (the short maintenance wakes of a sleeping Mac), when the CPU
+# and network run but the display is off and cannot be lit by the system.
+_CAPABILITY_GRAPHICS = 0x2
+_PROBE_TIMEOUT_S = 5
+
+
+def _in_dark_wake():
+    """Whether this Mac is in Dark Wake rather than full wake.
+
+    False whenever the probe fails or its output is unreadable: waking the
+    Mac on a guess would light the display for nothing.
+    """
+    try:
+        out = subprocess.run(
+            ["ioreg", "-n", "IOPMrootDomain", "-r", "-d1"],
+            capture_output=True, text=True, timeout=_PROBE_TIMEOUT_S,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        log.warning("Could not read the power state", exc_info=True)
+        return False
+    match = re.search(r'"System Capabilities" = (\d+)', out)
+    if match is None:
+        return False
+    return not int(match.group(1)) & _CAPABILITY_GRAPHICS
+
+
+def wake_from_dark_wake():
+    """Bring a Mac in Dark Wake to full wake; return whether it tried.
+
+    The idle-sleep assertion ``start_platform_inhibitor`` takes has no
+    effect in Dark Wake (Apple's IOPMLib.h says so), so a job started while
+    the Mac sleeps, by an agent or a remote client, runs only in the short
+    maintenance wakes and the Mac returns to "Maintenance Sleep" with the
+    assertion held. Declaring user activity (``caffeinate -u``) moves it to
+    full wake, where the assertion keeps it up. The display turns on and
+    then sleeps on its own timer. Lid close still sleeps the Mac.
+
+    Only macOS needs this; elsewhere it does nothing.
+    """
+    if sys.platform != "darwin" or not _in_dark_wake():
+        return False
+    try:
+        subprocess.run(
+            ["caffeinate", "-u", "-t", "1"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=_PROBE_TIMEOUT_S, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        log.warning("Could not wake the Mac for a job", exc_info=True)
+        return False
+    log.info("Woke the Mac from Dark Wake so a job keeps running")
+    return True
 
 
 class SleepBlocker:
