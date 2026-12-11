@@ -1,0 +1,21 @@
+---
+const base = import.meta.env.BASE_URL;
+---
+
+<section class="section section--dark">
+  <div class="container">
+    <h2 class="display">Start with one folder.</h2>
+    <p>Try Vireo for free on macOS, Windows, or Linux.</p>
+    <div class="links">
+      <a href={`${base}download/`} class="btn btn--primary">Download Vireo</a>
+      <a href={`${base}docs/#getting-started`}>Follow the getting started guide →</a>
+    </div>
+  </div>
+</section>
+
+<style>
+  section { text-align: center; }
+  p { color: var(--color-text-muted); margin: 1rem 0 2rem; font-size: 1.15rem; }
+  .links { display: flex; justify-content: center; align-items: center; gap: 1.5rem; flex-wrap: wrap; font-weight: 600; }
+  a:not(.btn):hover { text-decoration: underline; }
+</style>
