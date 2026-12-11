@@ -2,6 +2,22 @@
   "extends": "../tsconfig.frontend.base.json",
   "files": [
     "../types/pages/map.d.ts",
-    "../vireo/static/map-page.js"
+    "../vireo/static/map/boot.js",
+    "../vireo/static/map/cluster-preview.js",
+    "../vireo/static/map/container-size.js",
+    "../vireo/static/map/focus.js",
+    "../vireo/static/map/format.js",
+    "../vireo/static/map/images.js",
+    "../vireo/static/map/leaflet-map.js",
+    "../vireo/static/map/legend.js",
+    "../vireo/static/map/loading.js",
+    "../vireo/static/map/markers.js",
+    "../vireo/static/map/selection.js",
+    "../vireo/static/map/shared.js",
+    "../vireo/static/map/sidebar.js",
+    "../vireo/static/map/species.js",
+    "../vireo/static/map/state.js",
+    "../vireo/static/map/status.js",
+    "../tests/frontend/map-type-contracts.ts"
   ]
 }

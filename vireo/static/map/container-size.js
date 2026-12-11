@@ -1,7 +1,10 @@
 /* Leaflet must observe panel-driven container changes as well as window resize. */
+
+import { leaflet } from './shared.js';
+
 /** @param {string} containerId @param {Record<string, unknown>} options */
-function createMapWithContainerResize(containerId, options) {
-  var map = L.map(containerId, options);
+export function createMapWithContainerResize(containerId, options) {
+  var map = leaflet().map(containerId, options);
   var observer = new ResizeObserver(function() {
     map.invalidateSize({ pan: false, debounceMoveend: true });
   });

@@ -1,8 +1,9 @@
 """Page JavaScript lives in vireo/static/, not inline in templates.
 
-No template carries an inline ``<script>`` body: page code is the ES modules
-of a module page (``frontend-module-pages.json``, checked by
-``test_module_pages.py``) or a classic script loaded with ``<script src>``.
+No template carries an inline ``<script>`` body: every page's code is the ES
+modules of a module page (``frontend-module-pages.json``, checked by
+``test_module_pages.py``), and the shared classic scripts a template or
+partial loads come from ``<script src>``.
 """
 import re
 from pathlib import Path

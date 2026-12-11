@@ -6,22 +6,17 @@
  * instead of the rest of the library, so a map full of other photos is never
  * presented as the answer to "where was this photo taken".
  *
- * Classic script loaded before map.html's inline script. The pure
+ * loadPhotos() (loading.js) shows and hides the notice. The pure
  * describeUnplottableFocus is unit-tested in vireo/tests/map_focus.cjs.
  */
-/* exported showUnplottableFocusNotice */
+
+/** @typedef {{label: string, href: string}} FocusAction */
 
 /**
- * @typedef {{id?: number, filename?: string, reason?: string,
- *   location_keywords?: {id: number, name: string}[]}} UnplottableFocus
- * @typedef {{label: string, href: string}} FocusAction
- */
-
-/**
- * @param {UnplottableFocus | null | undefined} focus
+ * @param {MapUnplottableFocus | null | undefined} focus
  * @returns {{title: string, detail: string, actions: FocusAction[]}}
  */
-function describeUnplottableFocus(focus) {
+export function describeUnplottableFocus(focus) {
   var id = focus && focus.id;
   var name = (focus && focus.filename) || 'This photo';
   var browse = { label: 'Open in Browse', href: '/browse?photo_id=' + encodeURIComponent(String(id)) };
@@ -68,7 +63,7 @@ function describeUnplottableFocus(focus) {
   };
 }
 
-function hideUnplottableFocusNotice() {
+export function hideUnplottableFocusNotice() {
   var notice = document.getElementById('mapFocusNotice');
   if (notice) notice.hidden = true;
 }
@@ -77,10 +72,10 @@ function hideUnplottableFocusNotice() {
  * deep link; the URL drops ``photo_id`` too, so a reload stays on the full
  * map instead of bringing the notice back. */
 /**
- * @param {UnplottableFocus | null | undefined} focus
+ * @param {MapUnplottableFocus | null | undefined} focus
  * @param {() => void} onShowAll
  */
-function showUnplottableFocusNotice(focus, onShowAll) {
+export function showUnplottableFocusNotice(focus, onShowAll) {
   var view = describeUnplottableFocus(focus);
   var notice = document.getElementById('mapFocusNotice');
   if (!notice) return;

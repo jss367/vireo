@@ -1,10 +1,9 @@
 // The Map page's status line: what the map is showing out of what, and a way
-// to reach the photos it cannot plot. Classic script: load before map.html's
-// inline script, which calls mapStatusHtml with each /api/photos/geo response.
-'use strict';
+// to reach the photos it cannot plot. loadPhotos() (loading.js) calls
+// mapStatusHtml with each /api/photos/geo response. Pure: no DOM, no state.
 
 /** @param {MapGeoResponse} data @returns {string} */
-function mapStatusHtml(data) {
+export function mapStatusHtml(data) {
   if (data.selection) return mapSelectionStatusHtml(data);
   var missingCoordinates = data.total_without_coordinates;
   if (data.photos.length === 0) {
@@ -38,7 +37,7 @@ function mapStatusHtml(data) {
 // A Browse selection opened with View on Map: the counts partition the
 // selection, so every selected photo the map leaves off is accounted for.
 /** @param {MapGeoResponse} data @returns {string} */
-function mapSelectionStatusHtml(data) {
+export function mapSelectionStatusHtml(data) {
   var sel = data.selection;
   if (!sel) return mapStatusHtml(data);
   var drawn = data.photos.length;

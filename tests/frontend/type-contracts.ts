@@ -31,12 +31,6 @@ function verifyFrontendContracts() {
   // @ts-expect-error Split messages are strings keyed by stage, not objects.
   splitPipelineMessages([], []).errors.classify?.stage;
 
-  describeUnplottableFocus({reason: 'not_found'}).actions.length;
-  // @ts-expect-error Location keywords carry numeric ids.
-  describeUnplottableFocus({location_keywords: [{id: '7', name: 'Park'}]});
-  // @ts-expect-error Show-all is a callback.
-  showUnplottableFocusNotice({reason: 'unavailable'}, 'reload');
-
   canRetryImportDirectToNas({id: 'j1', type: 'import', status: 'failed'}, []);
   // @ts-expect-error A job row needs an id.
   canRetryImportDirectToNas({type: 'import', status: 'failed'}, []);

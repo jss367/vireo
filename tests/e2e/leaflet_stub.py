@@ -1,4 +1,4 @@
-"""Deterministic Leaflet replacement for map-page browser tests.
+"""Deterministic Leaflet replacement for the Map page's browser tests.
 
 The application intentionally loads Leaflet from unpkg, but E2E coverage
 should not depend on third-party network availability.
