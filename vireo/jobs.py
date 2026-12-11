@@ -832,6 +832,11 @@ class JobRunner:
             # finally, so a crash, cancel, or early return can't strand
             # the inhibitor and hold the machine awake indefinitely.
             self.sleep_blocker.acquire()
+            if job.get("origin") == "user":
+                # Someone asked for this job, possibly while the Mac slept;
+                # the assertion above holds only in full wake. Vireo's own
+                # system jobs do not wake the Mac.
+                power.wake_from_dark_wake()
         try:
             job_id = job["id"]
             # Bind the job's cancellation probe so resource-ledger waits
