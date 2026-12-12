@@ -9,35 +9,35 @@ const base = import.meta.env.BASE_URL;
 
 <Base
   title="Vireo — Free, open-source wildlife photo manager"
-  description="Identify wildlife, compare bursts, and edit your best shots on your own computer. Free wildlife photography software for macOS, Windows, and Linux."
+  description="Compare shots from a burst, check species suggestions, and edit wildlife photos on your computer. Vireo is free and open source for macOS, Windows, and Linux."
 >
   <Hero />
   <PhotoReview />
 
   <section class="section workflow">
     <div class="container">
-      <p class="eyebrow">The workflow</p>
-      <h2 class="display">From memory card to final edit</h2>
+      <p class="eyebrow">After a shoot</p>
+      <h2 class="display">Sorting through a memory card</h2>
       <div class="steps">
         <ol>
           <li>
-            <h3>Bring in a shoot</h3>
-            <p>Copy a card to your archive or open a folder where it already lives. Vireo groups related frames into bursts and encounters.</p>
+            <h3>Choose a card or folder</h3>
+            <p>Copy photos from a card to your archive. If they’re already on your computer, choose <strong>Add in place</strong> to leave them where they are.</p>
           </li>
           <li>
-            <h3>Check the species and pick a frame</h3>
-            <p>Compare suggestions, correct an identification, and flag your favorites. Find them again by species, place, or rating.</p>
+            <h3>Check the species</h3>
+            <p>Compare Vireo’s suggestion with the markings you can see. If you’re unsure, save a few possible species and come back to them later.</p>
           </li>
           <li>
             <h3>Edit and export</h3>
-            <p>Crop for the pose, lift shadows on the subject, or soften noise in the background. Export a copy and keep the original intact.</p>
+            <p>Flag your favorite frame, crop out a stray branch, or lighten dark feathers. Export a copy without changing the original.</p>
           </li>
         </ol>
         <a href={`${base}images/vireo-browse.png`}>
           <img class="screenshot" src={`${base}images/vireo-browse.png`} loading="lazy" width="1440" height="900" alt="Enlarge the Vireo Browse view showing a wildlife photo library" />
         </a>
       </div>
-      <a class="more" href={`${base}features/`}>Explore all features →</a>
+      <a class="more" href={`${base}features/`}>See more features →</a>
     </div>
   </section>
 
@@ -45,12 +45,12 @@ const base = import.meta.env.BASE_URL;
     <div class="container">
       <div>
         <p class="eyebrow">Your library</p>
-        <h2 class="display">Your photos stay with you.</h2>
+        <h2 class="display">Where does Vireo save my work?</h2>
       </div>
       <div>
-        <p>Vireo runs detection and identification on your computer. Once you’ve downloaded the models, you can review a shoot offline. No account or subscription required.</p>
-        <p>Keep your folders and your Lightroom workflow. Sync ratings and keywords to standard XMP files beside your photos. Back up the Vireo catalog too, for collections, edits, and history.</p>
-        <a href={`${base}features/#library`}>See how Vireo works with your tools →</a>
+        <p>Vireo analyzes your photos on your computer. Once you’ve downloaded the models, you can work offline without an account.</p>
+        <p>Edits, collections, and history live in Vireo’s catalog. Back it up along with your photo folders. You can also sync ratings and keywords to XMP files that Lightroom can read.</p>
+        <a href={`${base}features/#library`}>Lightroom, backups, and other tools →</a>
       </div>
     </div>
   </section>
