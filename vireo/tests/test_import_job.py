@@ -14819,3 +14819,20 @@ def test_reimport_checks_existing_sidecar_without_replacing_it(tmp_path):
     _, _, result = _run_import(tmp_path, params)
     assert not result["safe_to_format"]
     assert target.read_bytes() == b"independent archive edit"
+
+
+def test_import_without_metadata_avoids_an_orphan_sidecar(tmp_path):
+    from import_job import ImportParams
+    from xmp import write_sidecar
+
+    card = _make_card(tmp_path, [("bird.jpg", datetime(2025, 12, 1))])
+    archive = tmp_path / "archive"
+    folder = archive / "2025" / "2025-12-01"
+    folder.mkdir(parents=True)
+    orphan = folder / "bird.xmp"
+    write_sidecar(str(orphan), {"Unrelated"}, set())
+    old = orphan.read_bytes()
+    db, _, result = _run_import(tmp_path, ImportParams(sources=[str(card)], destination=str(archive)))
+    assert result["safe_to_format"]
+    assert [row["filename"] for row in _photo_rows(db)] == ["bird_1.jpg"]
+    assert orphan.read_bytes() == old

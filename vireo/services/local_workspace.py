@@ -1515,7 +1515,6 @@ def _retire_local_files(
         if os.path.lexists(path):
             raise LocalWorkspaceError(f"Local files were left at {path}")
 
-
     # Discard and staging may erase a whole managed directory. Sync may
     # remove only the session's own metadata and empty directories.
     for name in ("manifest.json", "sync-recovery.json"):

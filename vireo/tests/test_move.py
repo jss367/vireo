@@ -7873,3 +7873,15 @@ def test_mixed_case_sibling_keeps_shared_xmp(move_env, monkeypatch):
     result = photos.move_photos(env["db"], [env["p1"]], str(env["dst"]))
     assert not result["errors"]
     assert (env["src"] / "bird1.xmp").read_text() == "<xmp/>"
+
+
+def test_photo_move_refuses_unrelated_sidecar(move_env):
+    from move import move_photos
+
+    env = move_env
+    orphan = env["dst"] / "bird2.jpg.xmp"
+    orphan.write_bytes(b"unrelated edit")
+    result = move_photos(env["db"], [env["p2"]], str(env["dst"]))
+    assert result["errors"] and result["moved"] == 0
+    assert orphan.read_bytes() == b"unrelated edit"
+    assert (env["src"] / "bird2.jpg").exists()

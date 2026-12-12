@@ -985,7 +985,8 @@ class _IngestRun:
                 if not path.is_file() or self._on_source(source_file, path):
                     continue
                 # The metadata-only mode deliberately avoids reading bodies.
-                if kind == "key" and path.stat().st_size == value[1] or digest is not None and compute_file_hash(str(path)) == digest:
+                if ((kind == "key" and path.stat().st_size == value[1])
+                        or (digest is not None and compute_file_hash(str(path)) == digest)):
                     verified.add(row["folder_path"])
             except OSError:
                 continue

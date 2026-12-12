@@ -12,7 +12,7 @@ import stat
 from dataclasses import dataclass, field
 
 from services import workspace_folders
-from sidecar_identity import directory_folds_case, photo_sidecars, sidecar_owner_key, stem_sidecar
+from sidecar_identity import directory_folds_case, is_sidecar_name, photo_sidecars, sidecar_owner_key
 
 from .contents import files_match
 from .mounted_verify import _file_signature
@@ -229,7 +229,7 @@ class _PhotoToMove:
     stem_key: str
     dst_file: str = ""
     companions: list = field(default_factory=list)
-    xmp_companion: str = ""
+    shared_sidecars: set[str] = field(default_factory=set)
     preserve_source_render: bool = False
     verified: dict = field(default_factory=dict)
 
@@ -671,14 +671,17 @@ class _PhotoPreflight:
 
         # Gather companion files
         item.companions = _companion_files(photo, src_dir)
-        _src_xmp = stem_sidecar(item.src_file)
-        item.xmp_companion = (
-            os.path.basename(_src_xmp) if _src_xmp
-            else os.path.splitext(photo["filename"])[0] + ".xmp"
-        )
+        item.shared_sidecars = {
+            name for name in item.companions
+            if is_sidecar_name(name) and sidecar_owner_key(name) == item.stem.lower()
+        }
 
         # Even a photo without an XMP would inherit an orphan at the new path.
-        if any(os.path.basename(xmp) not in item.companions for xmp in photo_sidecars(item.dst_file)):
+        destinations = [item.dst_file]
+        if photo["companion_path"]:
+            destinations.append(os.path.join(self.destination, photo["companion_path"]))
+        if any(os.path.basename(xmp) not in item.companions
+               for path in destinations for xmp in photo_sidecars(path)):
             self.errors.append(f"{photo['filename']}: unrelated sidecar already exists at destination")
             return True
 
@@ -690,7 +693,7 @@ class _PhotoPreflight:
                 # source sidecar into this destination, reuse the verified
                 # copy instead of treating the later sibling as a
                 # collision. A pre-existing untracked XMP still blocks.
-                if comp == item.xmp_companion and \
+                if comp in item.shared_sidecars and \
                         (src_dir, comp) in self.files.copied_xmp_companions:
                     continue
                 self.errors.append(f"{comp}: companion file already exists at destination")
@@ -766,7 +769,7 @@ class _PhotoFileTransfer:
         for comp in item.companions:
             comp_src = os.path.join(src_dir, comp)
             comp_dst = os.path.join(destination, comp)
-            if comp == item.xmp_companion and \
+            if comp in item.shared_sidecars and \
                     (src_dir, comp) in copied_xmp_companions:
                 continue
             not_compared = False
@@ -792,7 +795,7 @@ class _PhotoFileTransfer:
                     self.discard_partial_copies(item, copied_companions)
                 return False
             copied_companions.append(comp)
-            if comp == item.xmp_companion:
+            if comp in item.shared_sidecars:
                 copied_xmp_companions.add((src_dir, comp))
         return True
 
@@ -820,7 +823,7 @@ class _PhotoFileTransfer:
                 # The leftover sidecar is still a verified copy of this
                 # source XMP, so a same-stem sibling may keep sharing it.
                 continue
-            if name == item.xmp_companion:
+            if name in item.shared_sidecars:
                 self.copied_xmp_companions.discard((item.src_dir, name))
         if leftovers:
             log.warning("Could not remove partial copies of %s: %s",
@@ -855,8 +858,7 @@ class _PhotoFileTransfer:
         # removes it.
         companions = [
             comp for comp in item.companions
-            if not (item.preserve_source_render and comp.lower().endswith(".xmp")
-                    and sidecar_owner_key(comp) == item.stem.lower())
+            if not (item.preserve_source_render and comp in item.shared_sidecars)
         ]
         if not self._unchanged(item, item.src_file):
             return

@@ -1268,3 +1268,18 @@ def test_ssh_args_end_a_silent_connection():
 
     assert "ServerAliveInterval=15" in args
     assert "ServerAliveCountMax=4" in args
+
+
+def test_remote_move_keeps_originals_if_nas_copy_disappears_before_cleanup(remote_env, monkeypatch):
+    env = remote_env
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda *args: False)
+    monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed", lambda *args, **kwargs: (0, "", False))
+    checks = iter([None, ("b.nef", None)])
+    monkeypatch.setattr(move_mod.folder_transfer, "_remote_verify_complete", lambda *args, **kwargs: next(checks))
+
+    result = move_mod.move_folder(env["db"], env["fid"], "", remote=env["remote"])
+
+    assert result["destination_changed"]
+    assert "b.nef" in result["cleanup_error"]
+    assert (env["src"] / "a.nef").read_bytes() == bytes(50)
+    assert (env["src"] / "b.nef").read_bytes() == bytes(60)
