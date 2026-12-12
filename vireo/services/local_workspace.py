@@ -717,7 +717,11 @@ def _scan_walk_directory(
                 # entry.stat with the fd-based scandir routes through
                 # fstatat on the parent descriptor, so an intermediate
                 # swap cannot redirect the stat of the final component.
-                st = entry.stat(follow_symlinks=False)
+                # On Windows DirEntry.stat leaves st_dev/st_ino zero, so
+                # versions taken here would never match a later os.lstat.
+                # Windows scandir has no dir_fd, so lstat by path is no
+                # weaker there.
+                st = os.lstat(full) if os.name == "nt" else entry.stat(follow_symlinks=False)
                 if stat.S_ISDIR(st.st_mode):
                     child_directories.append((full, st))
                 else:
