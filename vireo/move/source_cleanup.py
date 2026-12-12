@@ -147,8 +147,15 @@ def _destination_intact(relative, entries):
 
 
 def changed_destination(entries):
-    """The first verified path that can no longer back a catalog update."""
-    return next((name for name in entries or () if not _destination_intact(name, entries)), None)
+    """The first verified path that can no longer back a catalog update.
+
+    A regular ``.DS_Store`` at the destination is skipped: Finder rewrites it
+    whenever the folder is open, and source cleanup discards it the same way.
+    A ``.DS_Store`` that is a symlink or other non-regular entry is checked.
+    """
+    return next((name for name in entries or ()
+                 if not _is_finder_metadata(entries[name][0], os.path.basename(name))
+                 and not _destination_intact(name, entries)), None)
 
 
 def _is_finder_metadata(path, name):

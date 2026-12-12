@@ -739,3 +739,61 @@ def test_concurrent_destination_change_preserves_both_versions(tmp_path, monkeyp
         assert result["errors"]
         assert target.read_bytes() == b"concurrent edit"
         assert db.folders.get(fid)["path"] == str(src)
+
+
+def test_finder_rewriting_destination_layout_does_not_abort_a_merge(tmp_path):
+    """Finder rewrites the destination's ``.DS_Store`` while it is open; a
+    merge never copies or verifies it, so it must not stop the move."""
+    import move
+
+    db, src, dst, fid, _ = _folder(tmp_path)
+    (src / ".DS_Store").write_bytes(b"source window layout")
+    (dst / "shoot").mkdir()
+    layout = dst / "shoot" / ".DS_Store"
+    layout.write_bytes(b"archive window layout")
+    rewritten = False
+
+    def finder_rewrites_layout(done, total, name, step):
+        nonlocal rewritten
+        if not rewritten and step == "Updating catalog":
+            rewritten = True
+            layout.write_bytes(b"archive window layout, rearranged")
+
+    result = move.move_folder(db, fid, str(dst), merge=True, progress_cb=finder_rewrites_layout)
+
+    assert rewritten
+    assert result["errors"] == []
+    assert result["moved"] == 2
+    assert db.folders.get(fid)["path"] == str(dst / "shoot")
+    assert (dst / "shoot" / "a.jpg").exists()
+    assert (dst / "shoot" / "b.jpg").exists()
+    assert not (src / "a.jpg").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs a privilege on Windows")
+def test_a_changed_destination_ds_store_symlink_still_aborts_a_merge(tmp_path):
+    """Only a regular ``.DS_Store`` is Finder's; a symlink by that name is
+    copied and verified, so a change to it still keeps the originals."""
+    import move
+
+    db, src, dst, fid, _ = _folder(tmp_path)
+    os.symlink("a.jpg", str(src / ".DS_Store"))
+    link = dst / "shoot" / ".DS_Store"
+    retargeted = False
+
+    def retarget_link(done, total, name, step):
+        nonlocal retargeted
+        if not retargeted and step == "Updating catalog":
+            retargeted = True
+            link.unlink()
+            os.symlink("b.jpg-elsewhere", str(link))
+
+    result = move.move_folder(db, fid, str(dst), merge=True, progress_cb=retarget_link)
+
+    assert retargeted
+    assert result["moved"] == 0
+    assert any("Destination changed after verification: .DS_Store" in error
+               for error in result["errors"])
+    assert (src / "a.jpg").exists()
+    assert (src / "b.jpg").exists()
+    assert db.folders.get(fid)["path"] == str(src)
