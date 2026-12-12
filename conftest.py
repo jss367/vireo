@@ -7,7 +7,6 @@ tests; other fixtures live in the per-suite ``conftest.py`` files.
 """
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -100,6 +99,7 @@ def isolated_trash(tmp_path, monkeypatch):
     only with a synthetic volume inside tmp_path. Finder tests must mock
     subprocess.run explicitly.
     """
+    from file_replace import replace_file
     from services import trash as trash_module
     from services import volumes
 
@@ -126,7 +126,10 @@ def isolated_trash(tmp_path, monkeypatch):
             # Separate destinations preserve same-named photos, including
             # calls from concurrent background workers.
             destination = Path(tempfile.mkdtemp(dir=trash)) / source.name
-            shutil.move(source, destination)
+            # Same volume as the source (both under tmp_path), so a rename.
+            # ``replace_file`` retries the transient PermissionError Windows
+            # runners raise while Defender still holds a freshly written file.
+            replace_file(source, destination)
 
     real_volume_trash = trash_module.move_to_volume_trash
 
