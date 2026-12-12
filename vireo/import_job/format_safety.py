@@ -36,8 +36,25 @@ def _version(fs: DestFS, path: str) -> tuple[int, ...] | None:
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
-def remember_verified(state: _ImportRunState, fs: DestFS, path: str) -> None:
+# Windows reports creation time as st_ctime, so a same-size rewrite that
+# restores mtime keeps the same version there. Recheck those bytes.
+_STAT_MISSES_REWRITES = os.name == "nt"
+
+
+def remember_verified(state: _ImportRunState, fs: DestFS, path: str, digest: str | None = None) -> None:
     state.verified_versions.setdefault(path, _version(fs, path))
+    if digest is not None:
+        state.verified_hashes.setdefault(path, digest)
+
+
+def _content_changed(state: _ImportRunState, fs: DestFS, path: str, stop: StopCheck) -> bool:
+    digest = state.verified_hashes.get(path)
+    if not _STAT_MISSES_REWRITES or digest is None or (fs.remote is not None and fs.remote.covers(path)):
+        return False
+    try:
+        return fs.twin_hash(path, stop) != digest
+    except (OSError, RemoteToolError):
+        return True
 
 
 def _sidecar_key(path: str | Path) -> tuple[int, int]:
@@ -51,9 +68,9 @@ def _sidecar_target(src: str, dest: str, sidecar: str) -> str:
     return (dest if base == src else os.path.splitext(dest)[0]) + ext
 
 
-def remember_twin(state: _ImportRunState, fs: DestFS, src: str, dest: str) -> None:
+def remember_twin(state: _ImportRunState, fs: DestFS, src: str, dest: str, digest: str | None = None) -> None:
     """A duplicate may already have identical metadata. Never modify it."""
-    remember_verified(state, fs, dest)
+    remember_verified(state, fs, dest, digest)
     for sidecar in photo_sidecars(src):
         try:
             key = _sidecar_key(sidecar)
@@ -72,7 +89,7 @@ def protect_landings(
             state.cancelled = True
             return
         src, dest = item.source_path, item.dest_path
-        remember_verified(state, ctx.fs, dest)
+        remember_verified(state, ctx.fs, dest, item.verified_hash)
         for sidecar in photo_sidecars(src):
             target = _sidecar_target(src, dest, sidecar)
             try:
@@ -121,7 +138,7 @@ def check_format_safety(
         if stop():
             state.cancelled = True
             return
-        if expected is None or _version(fs, path) != expected:
+        if expected is None or _version(fs, path) != expected or _content_changed(state, fs, path, stop):
             state.unsafe_files.append({"path": path, "reason": "Archive file changed or disappeared after verification"})
 
     files = []

@@ -99,7 +99,7 @@ def _duplicate_gate(
         return _GATE_CANCELLED
     if accept:
         for twin in verified_twin_rows:
-            remember_twin(state, ctx.fs, str(source_file), os.path.join(twin["folder_path"], twin["filename"]))
+            remember_twin(state, ctx.fs, str(source_file), os.path.join(twin["folder_path"], twin["filename"]), src_hash)
         if not _grant_twin_visibility(
             state, batch_st, db, rel, source_file, verified_twin_rows,
         ):
