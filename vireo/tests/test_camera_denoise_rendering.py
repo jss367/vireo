@@ -95,23 +95,14 @@ def test_camera_metadata_reaches_all_render_paths(app_and_db, tmp_path, backgrou
 @pytest.mark.parametrize('background', [False, True])
 @pytest.mark.parametrize('metadata_source', ['promoted_columns', 'grouped_exif'])
 def test_cached_renders_refresh_after_camera_metadata_changes(app_and_db, tmp_path, monkeypatch, metadata_source, background):
-    import subprocess
-
     import config as cfg
     import inat
-    import web.media_thumbnails as media_thumbnails
     from web.media_common import _paired_render_state_hash
+    from web.photos import _OpenExternal
 
     app, db = app_and_db
-    # Popen is stubbed out below, so the thumbnail route's volume gate could
-    # not read the mount table; the source is a local temp file anyway.
-    monkeypatch.setattr(
-        media_thumbnails, 'shared_volume_reachability',
-        lambda: type('_Reachable', (), {
-            'check': staticmethod(lambda path: (None, True)),
-            'current_generation': staticmethod(lambda: 0),
-        })(),
-    )
+    # Leave subprocess available for mount checks while rendering the handoff.
+    monkeypatch.setattr(_OpenExternal, 'launch', lambda self, file_paths: None)
     folder = tmp_path / 'cache-photos'
     folder.mkdir()
     source = folder / 'noise.png'
@@ -127,8 +118,6 @@ def test_cached_renders_refresh_after_camera_metadata_changes(app_and_db, tmp_pa
     db.commit()
     client = app.test_client()
     vireo_dir = Path(app.config['THUMB_CACHE_DIR']).parent
-    monkeypatch.setattr(subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a[0] if a else [], 0))
-    monkeypatch.setattr(subprocess, 'Popen', lambda *a, **k: None)
     monkeypatch.setattr(inat, 'submit_observation', lambda **kwargs: (123, 'https://www.inaturalist.org/observations/123'))
     cfg.save({'inat_token': 'fake-token'})
 

@@ -13,6 +13,7 @@ import time
 import numpy as np
 import onnx_runtime
 from app_paths import default_path
+from model_manifest import BIOCLIP_DIRECTORIES as _MODEL_DIR_MAP
 
 log = logging.getLogger(__name__)
 
@@ -22,13 +23,6 @@ _session_cache = {}
 # both run the expensive ONNX session creation for the same model and race on
 # the dict assignment.
 _session_cache_lock = threading.Lock()
-
-# Map model_str identifiers to local model directory names
-_MODEL_DIR_MAP = {
-    "ViT-B-16": "bioclip-vit-b-16",
-    "hf-hub:imageomics/bioclip-2": "bioclip-2",
-    "hf-hub:imageomics/bioclip-2.5-vith14": "bioclip-2.5-vith14",
-}
 
 _MODELS_ROOT = default_path("models")
 

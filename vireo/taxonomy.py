@@ -39,8 +39,10 @@ from datetime import date
 import certifi
 import requests
 from app_paths import default_path
+from bundled_data import load_bundled_json
 from catalog_stamps import COMMON_NAME_IDENTITY_VERSION
 from file_replace import replace_file
+from keyword_normalization import keyword_match_key
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +52,41 @@ _ssl_ctx = ssl.create_default_context(cafile=certifi.where())
 
 class DownloadCancelled(Exception):
     """Raised when should_cancel() asked us to stop."""
+
+
+def _index_corrections(records):
+    """Index aliases by lookup key. Only identity fields enter the repair digest."""
+    corrections = {}
+    for record in records:
+        taxon_id = record["taxon_id"]
+        if type(taxon_id) is not int or taxon_id <= 0:
+            raise ValueError(f"Invalid correction taxon ID {taxon_id!r}")
+        evidence = {"taxon_id": taxon_id}
+        for field in ("scientific_name", "common_name", "rank"):
+            value = record[field]
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Invalid {field} for taxon {taxon_id}")
+            evidence[field] = value
+        names = record["names"]
+        if not isinstance(names, list) or not names:
+            raise ValueError(f"Missing correction names for taxon {taxon_id}")
+        for name in names:
+            key = keyword_match_key(name) if isinstance(name, str) else ""
+            if not key or key in corrections:
+                raise ValueError(f"Empty or duplicate correction name {name!r}")
+            corrections[key] = evidence
+    return corrections
+
+
+COMMON_NAME_CORRECTIONS = _index_corrections(load_bundled_json("common_name_corrections.json"))
+
+
+def correct_common_name_index(by_common, by_scientific):
+    """Overlay verified corrections without mutating the on-disk taxonomy."""
+    for name, evidence in COMMON_NAME_CORRECTIONS.items():
+        entry = by_scientific.get(evidence["scientific_name"].lower())
+        if entry and entry.get("taxon_id") == evidence["taxon_id"]:
+            by_common[name] = entry
 
 
 # Old scientific name (lowercase) -> current accepted scientific name.
@@ -1127,7 +1164,6 @@ class Taxonomy:
         # A name shared by several taxa can't identify one: lookups by that
         # name return None rather than an arbitrary kingdom's lineage.
         self._scientific_homonyms = data.get("scientific_homonyms", {})
-        from species_identity import COMMON_NAME_CORRECTIONS, correct_common_name_index
         self._ambiguous_common = _common_name_ambiguity(data) - set(COMMON_NAME_CORRECTIONS)
         for name in self._ambiguous_common:
             self._by_common.pop(name, None)
@@ -1708,7 +1744,6 @@ def populate_taxa_db_from_json(db, taxonomy_json_path, progress_callback=None):
     taxa_by_sci = data.get("taxa_by_scientific", {})
     taxa_by_common = data.get("taxa_by_common", {})
 
-    from species_identity import COMMON_NAME_CORRECTIONS, correct_common_name_index
     ambiguous_common = _common_name_ambiguity(data) - set(COMMON_NAME_CORRECTIONS)
     for name in ambiguous_common:
         taxa_by_common.pop(name, None)
@@ -1801,16 +1836,7 @@ def fetch_common_names(db, locale='en'):
 
 # Default informal groups for wildlife photography.
 # Each maps a common name to a list of scientific names (order or family level).
-DEFAULT_INFORMAL_GROUPS = {
-    "Raptors": ["Accipitriformes", "Falconiformes", "Strigiformes"],
-    "Shorebirds": ["Charadriiformes"],
-    "Waterfowl": ["Anseriformes"],
-    "Songbirds": ["Passeriformes"],
-    "Hummingbirds": ["Trochilidae"],
-    "Wading birds": ["Ardeidae", "Ciconiidae", "Threskiornithidae"],
-    "Woodpeckers": ["Picidae"],
-    "Gamebirds": ["Galliformes"],
-}
+DEFAULT_INFORMAL_GROUPS = load_bundled_json("informal_groups.json")
 
 
 def seed_informal_groups(db):

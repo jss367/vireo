@@ -22,6 +22,11 @@ ImageNet templates, normalized per-template, averaged, re-normalized. This
 matches both imageomics/bioclip and Vireo's own custom-label path
 (`classifier._compute_embeddings_with_progress`).
 
+The generator and runtime classifier share the ordered `imagenet` list in
+`vireo/data/classifier_prompts.json`. Each template contains one `{}` slot
+for the label. Changing a template or its position changes the embedding
+cache key. The same file lists background prompts used in species comparisons.
+
 **Template count.** The generator averages over the first `--n-templates`
 templates (default 80). Empirically, top-1 retrieval among the hardest-negative
 (taxonomically-adjacent) taxa is already perfect at **N=1**, so a small N (we
@@ -40,14 +45,15 @@ not raw cosine.
 
 ## Enabling ToL for a new BioCLIP model
 
-Four steps. The single source of truth for "which model types support ToL"
-is `TOL_SUPPORTED_MODEL_STRS` / `supports_tree_of_life()` in
-`vireo/models.py`. `tree_of_life_ready(model_str, model_dir)` is the
-disk-aware readiness gate that also verifies `tol_embeddings.npy` and
-`tol_classes.json` exist on disk before the classifier, pipeline planner,
-or UI advertise label-free mode — otherwise a model whose artifacts are
-declared optional and were skipped at download time would route into
-`Classifier(labels=None)` and crash with FileNotFoundError.
+The classifier entries in `vireo/data/model_manifest.json` specify the
+local directory (`id`), remote download folder (`hf_subdir`), and runtime
+identifier (`model_str`). The classifier and text encoder derive their
+directory mappings from these entries. The `pipeline` section lists the
+other models Vireo can download and remove.
+
+`supports_tree_of_life()` checks the sources marked `tree_of_life` in the
+manifest. `tree_of_life_ready()` also checks that both embedding and class
+files are installed before Vireo offers label-free classification.
 
 1. **Generate the embeddings** with the model's text encoder (GPU strongly
    recommended). On an 11 GB GPU the ViT-H/14 text encoder OOMs in fp32 beyond
@@ -99,8 +105,8 @@ declared optional and were skipped at download time would route into
        bioclip-2.5-vith14/tol_classes.json --repo-type model
    ```
 
-3. **List the files** in the model's manifest in `vireo/models.py` so the
-   downloader fetches them. Two options:
+3. **List the files** under the classifier in `vireo/data/model_manifest.json`.
+   Choose the download behavior for the two files.
    - **`files`** — required. Install is marked `incomplete` if these are
      missing, and `download_model` fails hard on a missing HF entry. Use
      this once the artifacts are uploaded and stable.
@@ -111,8 +117,9 @@ declared optional and were skipped at download time would route into
      ToL support ahead of the HF upload landing, or when a user's local
      copy may lack the artifacts for any other reason.
 
-4. **Register support** by adding the model's `model_str` to
-   `TOL_SUPPORTED_MODEL_STRS` in `vireo/models.py`.
+4. **Register support** by setting `tree_of_life` to `true` on the classifier.
+   For new models, use the same identifier for `source` and `model_str`.
+   The original BioCLIP retains its separate legacy identifiers.
 
 > Advertising ToL support (step 4) before the HF upload (step 2) is safe
 > when the artifacts are declared under `optional_files`: the model is

@@ -16,6 +16,7 @@ from collections import OrderedDict
 
 import certifi
 from app_paths import default_path
+from bundled_data import load_bundled_json
 from file_replace import replace_file
 
 log = logging.getLogger(__name__)
@@ -344,15 +345,7 @@ def disambiguate_labels(records):
 
 
 # Major taxonomic groups with their iNaturalist taxon IDs
-TAXON_GROUPS = {
-    "birds": {"id": 3, "name": "Birds", "class": "Aves"},
-    "mammals": {"id": 40151, "name": "Mammals", "class": "Mammalia"},
-    "reptiles": {"id": 26036, "name": "Reptiles", "class": "Reptilia"},
-    "amphibians": {"id": 20978, "name": "Amphibians", "class": "Amphibia"},
-    "insects": {"id": 47158, "name": "Insects", "class": "Insecta"},
-    "plants": {"id": 47126, "name": "Plants", "kingdom": "Plantae"},
-    "fungi": {"id": 47170, "name": "Fungi", "kingdom": "Fungi"},
-}
+TAXON_GROUPS = load_bundled_json("taxon_groups.json")
 
 
 def search_places(query):

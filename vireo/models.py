@@ -17,36 +17,13 @@ import model_verify
 from app_paths import default_path
 from file_replace import replace_file
 from hub_download import DownloadBatch, fetch_hub_file
+from model_manifest import DEFAULT_MODEL_ID, KNOWN_MODELS, ONNX_REPO, TOL_SUPPORTED_MODEL_STRS
 from services.hf_cache_lock import cache_access
 
 log = logging.getLogger(__name__)
 
 DEFAULT_MODELS_DIR = default_path("models")
 CONFIG_PATH = default_path("model_config")
-
-# HuggingFace repo containing all ONNX models
-ONNX_REPO = "jss367/vireo-onnx-models"
-
-# BioCLIP model_strs whose model *type* can classify with no label list
-# (open-vocabulary all-species Tree of Life). This is the capability
-# question — "if the artifacts were installed, could this model do ToL?"
-# — not the readiness question. A model's ToL artifacts (tol_embeddings.npy
-# + tol_classes.json) can be declared in either its KNOWN_MODELS "files"
-# manifest (required — the model is 'incomplete' without them) or
-# "optional_files" (best-effort — the model still installs for label-list
-# classification if the artifacts aren't on HF yet or on disk).
-#
-# Callers that route into Classifier(labels=None) or advertise
-# "classification ready" in the UI must use tree_of_life_ready() below,
-# which also checks the artifacts are on disk — otherwise the readiness
-# signal lies about a bioclip-2.5 install whose optional ToL files were
-# skipped (HF hadn't uploaded them, list_repo_files failed, etc.) and
-# the pipeline crashes in Classifier's constructor with FileNotFoundError.
-TOL_SUPPORTED_MODEL_STRS = frozenset({
-    "hf-hub:imageomics/bioclip",
-    "hf-hub:imageomics/bioclip-2",
-    "hf-hub:imageomics/bioclip-2.5-vith14",
-})
 
 # Filenames that make up a Tree of Life install for a supporting model.
 TOL_ARTIFACT_FILES = ("tol_embeddings.npy", "tol_classes.json")
@@ -88,117 +65,6 @@ def tree_of_life_ready(model_str, model_dir):
         os.path.isfile(os.path.join(model_dir, f))
         for f in TOL_ARTIFACT_FILES
     )
-
-
-# iNat21 includes its species classes in the model download.
-DEFAULT_MODEL_ID = "timm-inat21-eva02-l"
-
-# Known models that can be downloaded.
-# Each entry specifies which ONNX files are needed and the subdirectory
-# within the HF repo where they live.
-KNOWN_MODELS = [
-    {
-        "id": "bioclip-vit-b-16",
-        "name": "BioCLIP",
-        "model_type": "bioclip",
-        "model_str": "ViT-B-16",
-        "source": "hf-hub:imageomics/bioclip",
-        "hf_subdir": "bioclip-vit-b-16",
-        "files": [
-            "image_encoder.onnx",
-            "image_encoder.onnx.data",
-            "text_encoder.onnx",
-            "text_encoder.onnx.data",
-            "tokenizer.json",
-            "config.json",
-        ],
-        "description": "2024 model trained on TreeOfLife-10M. Smallest and fastest BioCLIP variant.",
-        "size_mb": 400,
-        "architecture": "ViT-B/16",
-        "parameters": "150M",
-        "supports_label_lists": True,
-        "label_list_tag": "uses label list",
-    },
-    {
-        "id": "bioclip-2",
-        "name": "BioCLIP-2",
-        "model_type": "bioclip",
-        "model_str": "hf-hub:imageomics/bioclip-2",
-        "source": "hf-hub:imageomics/bioclip-2",
-        "hf_subdir": "bioclip-2",
-        "files": [
-            "image_encoder.onnx",
-            "image_encoder.onnx.data",
-            "text_encoder.onnx",
-            "text_encoder.onnx.data",
-            "tokenizer.json",
-            "config.json",
-            "tol_embeddings.npy",
-            "tol_classes.json",
-        ],
-        "description": "2025 model with ViT-L/14 backbone, 428M parameters. Higher accuracy than v1, slower on CPU.",
-        "size_mb": 1500,
-        "architecture": "ViT-L/14",
-        "parameters": "428M",
-        "supports_label_lists": True,
-        "label_list_tag": "uses label list",
-    },
-    {
-        "id": "bioclip-2.5-vith14",
-        "name": "BioCLIP-2.5",
-        "model_type": "bioclip",
-        "model_str": "hf-hub:imageomics/bioclip-2.5-vith14",
-        "source": "hf-hub:imageomics/bioclip-2.5-vith14",
-        "hf_subdir": "bioclip-2.5-vith14",
-        "files": [
-            "image_encoder.onnx",
-            "image_encoder.onnx.data",
-            "text_encoder.onnx",
-            "text_encoder.onnx.data",
-            "tokenizer.json",
-            "config.json",
-        ],
-        # ToL artifacts are optional so that 2.5 installs stay usable for
-        # normal label-list classification even while the artifacts are
-        # being uploaded to ONNX_REPO — listing them under "files" would
-        # cause download_model() to fail on the missing HF entry and mark
-        # existing 2.5 installs as `incomplete` on any state check. See
-        # docs/tol-embeddings.md for the enablement runbook.
-        "optional_files": [
-            "tol_embeddings.npy",
-            "tol_classes.json",
-        ],
-        "description": "2025 model with ViT-H/14 backbone, 986M parameters. Largest BioCLIP variant.",
-        "size_mb": 3900,
-        "architecture": "ViT-H/14",
-        "parameters": "986M",
-        "supports_label_lists": True,
-        "label_list_tag": "uses label list",
-    },
-    {
-        "id": "timm-inat21-eva02-l",
-        "name": "iNat21 (EVA-02 Large)",
-        "model_type": "timm",
-        "model_str": "hf-hub:timm/eva02_large_patch14_clip_336.merged2b_ft_inat21",
-        "source": "timm",
-        "hf_subdir": "timm-eva02-large-inat21",
-        "files": [
-            "model.onnx",
-            "model.onnx.data",
-            "class_names.json",
-            "config.json",
-        ],
-        "optional_files": [
-            "label_descriptions.json",
-        ],
-        "description": "EVA-02 Large fine-tuned on iNaturalist 2021. 10K species, 92% top-1. No label files needed.",
-        "size_mb": 1200,
-        "architecture": "EVA-02 Large",
-        "parameters": "304M",
-        "supports_label_lists": False,
-        "label_list_tag": "fixed 10K species",
-    },
-]
 
 
 # Serializes every read-modify-write of models.json in this process, so a

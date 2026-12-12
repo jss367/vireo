@@ -1,0 +1,162 @@
+{
+  "repository": "jss367/vireo-onnx-models",
+  "default_classifier": "timm-inat21-eva02-l",
+  "classifiers": [
+    {
+      "id": "bioclip-vit-b-16",
+      "name": "BioCLIP",
+      "model_type": "bioclip",
+      "model_str": "ViT-B-16",
+      "source": "hf-hub:imageomics/bioclip",
+      "hf_subdir": "bioclip-vit-b-16",
+      "files": [
+        "image_encoder.onnx",
+        "image_encoder.onnx.data",
+        "text_encoder.onnx",
+        "text_encoder.onnx.data",
+        "tokenizer.json",
+        "config.json"
+      ],
+      "description": "2024 model trained on TreeOfLife-10M. Smallest and fastest BioCLIP variant.",
+      "size_mb": 400,
+      "architecture": "ViT-B/16",
+      "parameters": "150M",
+      "supports_label_lists": true,
+      "label_list_tag": "uses label list",
+      "tree_of_life": true
+    },
+    {
+      "id": "bioclip-2",
+      "name": "BioCLIP-2",
+      "model_type": "bioclip",
+      "model_str": "hf-hub:imageomics/bioclip-2",
+      "source": "hf-hub:imageomics/bioclip-2",
+      "hf_subdir": "bioclip-2",
+      "files": [
+        "image_encoder.onnx",
+        "image_encoder.onnx.data",
+        "text_encoder.onnx",
+        "text_encoder.onnx.data",
+        "tokenizer.json",
+        "config.json",
+        "tol_embeddings.npy",
+        "tol_classes.json"
+      ],
+      "description": "2025 model with ViT-L/14 backbone, 428M parameters. Higher accuracy than v1, slower on CPU.",
+      "size_mb": 1500,
+      "architecture": "ViT-L/14",
+      "parameters": "428M",
+      "supports_label_lists": true,
+      "label_list_tag": "uses label list",
+      "tree_of_life": true
+    },
+    {
+      "id": "bioclip-2.5-vith14",
+      "name": "BioCLIP-2.5",
+      "model_type": "bioclip",
+      "model_str": "hf-hub:imageomics/bioclip-2.5-vith14",
+      "source": "hf-hub:imageomics/bioclip-2.5-vith14",
+      "hf_subdir": "bioclip-2.5-vith14",
+      "files": [
+        "image_encoder.onnx",
+        "image_encoder.onnx.data",
+        "text_encoder.onnx",
+        "text_encoder.onnx.data",
+        "tokenizer.json",
+        "config.json"
+      ],
+      "optional_files": [
+        "tol_embeddings.npy",
+        "tol_classes.json"
+      ],
+      "description": "2025 model with ViT-H/14 backbone, 986M parameters. Largest BioCLIP variant.",
+      "size_mb": 3900,
+      "architecture": "ViT-H/14",
+      "parameters": "986M",
+      "supports_label_lists": true,
+      "label_list_tag": "uses label list",
+      "tree_of_life": true
+    },
+    {
+      "id": "timm-inat21-eva02-l",
+      "name": "iNat21 (EVA-02 Large)",
+      "model_type": "timm",
+      "model_str": "hf-hub:timm/eva02_large_patch14_clip_336.merged2b_ft_inat21",
+      "source": "timm",
+      "hf_subdir": "timm-eva02-large-inat21",
+      "files": [
+        "model.onnx",
+        "model.onnx.data",
+        "class_names.json",
+        "config.json"
+      ],
+      "optional_files": [
+        "label_descriptions.json"
+      ],
+      "description": "EVA-02 Large fine-tuned on iNaturalist 2021. 10K species, 92% top-1. No label files needed.",
+      "size_mb": 1200,
+      "architecture": "EVA-02 Large",
+      "parameters": "304M",
+      "supports_label_lists": false,
+      "label_list_tag": "fixed 10K species",
+      "tree_of_life": false
+    }
+  ],
+  "pipeline": {
+    "megadetector-v6": {
+      "subfolder": "megadetector-v6",
+      "files": [
+        "model.onnx"
+      ]
+    },
+    "sam2-tiny": {
+      "subfolder": "sam2-tiny",
+      "files": [
+        "image_encoder.onnx",
+        "mask_decoder.onnx"
+      ]
+    },
+    "sam2-small": {
+      "subfolder": "sam2-small",
+      "files": [
+        "image_encoder.onnx",
+        "mask_decoder.onnx"
+      ]
+    },
+    "sam2-base-plus": {
+      "subfolder": "sam2-base-plus",
+      "files": [
+        "image_encoder.onnx",
+        "mask_decoder.onnx"
+      ]
+    },
+    "sam2-large": {
+      "subfolder": "sam2-large",
+      "files": [
+        "image_encoder.onnx",
+        "mask_decoder.onnx"
+      ]
+    },
+    "vit-s14": {
+      "subfolder": "dinov2-vit-s14",
+      "files": [
+        "model.onnx",
+        "model.onnx.data"
+      ]
+    },
+    "vit-b14": {
+      "subfolder": "dinov2-vit-b14",
+      "files": [
+        "model.onnx",
+        "model.onnx.data"
+      ]
+    },
+    "vit-l14": {
+      "subfolder": "dinov2-vit-l14",
+      "files": [
+        "model.onnx",
+        "model.onnx.data"
+      ]
+    }
+  }
+}

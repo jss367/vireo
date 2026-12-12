@@ -21,6 +21,7 @@ from classification_readiness import classification_readiness
 from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, jsonify, request
+from model_manifest import PIPELINE_MODELS
 from services import workspace_config
 from services.hf_cache_lock import cache_access
 from web.background_jobs import make_background_job
@@ -32,45 +33,6 @@ if TYPE_CHECKING:
     from web.web_types import GetDb, GetRunner
 
 log = logging.getLogger(__name__)
-
-# Pipeline models (ONNX) by ID: the HF subfolder under ``jss367/vireo-onnx-models``
-# and the local directory name under ``~/.vireo/models``, plus the files each
-# needs. Download and delete both key off this table, so an ID that isn't
-# listed here can neither fetch nor remove anything on disk.
-PIPELINE_MODELS = {
-    "megadetector-v6": {
-        "subfolder": "megadetector-v6",
-        "files": ["model.onnx"],
-    },
-    "sam2-tiny": {
-        "subfolder": "sam2-tiny",
-        "files": ["image_encoder.onnx", "mask_decoder.onnx"],
-    },
-    "sam2-small": {
-        "subfolder": "sam2-small",
-        "files": ["image_encoder.onnx", "mask_decoder.onnx"],
-    },
-    "sam2-base-plus": {
-        "subfolder": "sam2-base-plus",
-        "files": ["image_encoder.onnx", "mask_decoder.onnx"],
-    },
-    "sam2-large": {
-        "subfolder": "sam2-large",
-        "files": ["image_encoder.onnx", "mask_decoder.onnx"],
-    },
-    "vit-s14": {
-        "subfolder": "dinov2-vit-s14",
-        "files": ["model.onnx", "model.onnx.data"],
-    },
-    "vit-b14": {
-        "subfolder": "dinov2-vit-b14",
-        "files": ["model.onnx", "model.onnx.data"],
-    },
-    "vit-l14": {
-        "subfolder": "dinov2-vit-l14",
-        "files": ["model.onnx", "model.onnx.data"],
-    },
-}
 
 
 def pipeline_models_dir() -> str:
