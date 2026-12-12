@@ -193,6 +193,11 @@ class _LocalTransport:
         self._params = params
         self._ctx = ctx
 
+    def copy_sidecar(self, state: _ImportRunState, src: str, dest: str, digest: str) -> None:
+        ok, _ = copy_and_hash_verify(src, dest, src_hash=digest, raise_on_io_error=True)
+        if not ok:
+            raise OSError(f"Could not verify {dest}")
+
     def enqueue(
         self, state: _ImportRunState, batch_st: _ImportBatchState, *, source_file: Path, rel: str,
         checker: DuplicateChecker | None, stop_requested: StopCheck,
@@ -585,6 +590,26 @@ class _RsyncTransport:
                 if str(sf) not in booked:
                     _fail(state, rel, sf, f"the NAS stopped answering after this file was sent: {e}")
         self._close_stage(state, view, stage)
+
+    def copy_sidecar(self, state: _ImportRunState, src: str, dest: str, digest: str) -> None:
+        """Use the same private stage and exclusive publication as the photos."""
+        view = cast("RemoteDestination", self._ctx.fs.remote)
+        final = view.nas_path(dest)
+        stage = self._open_stage(view, posixpath.dirname(final))
+        staged = posixpath.join(stage, posixpath.basename(final))
+        try:
+            rc, stderr, stalled = self._do_rsync(
+                [src], self._move_mod.rsync_dest_spec(self._remote, staged), False,
+                self._rsync_extra_args(),
+            )
+            if self._rsync_cancelled(rc):
+                state.cancelled = True
+            if rc or stalled or view.hash_files([staged])[staged].sha256 != digest:
+                raise OSError(f"Could not verify the staged sidecar {src}: {stderr}")
+            if view.publish([(staged, final)])[final].result != "published":
+                raise OSError(f"Could not publish {dest} without replacing an existing file")
+        finally:
+            self._close_stage(state, view, stage)
 
     def _open_stage(self, view: RemoteDestination, nas_folder: str) -> str:
         """The job's staging folder inside ``nas_folder``, created if needed."""

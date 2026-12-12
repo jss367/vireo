@@ -154,7 +154,7 @@ def _copy_tree_with_progress(src_path, dest_path, skip_existing, total_files,
     # primary rsync -a path and the shutil.copytree this fallback replaced.
     # os.makedirs creates dirs with default permissions, so without this a
     # private 0700 source folder would land as 0755 and the original metadata
-    # is lost once the source is deleted. copy2 above already preserves file
+    # is lost once the source is deleted. The staged copies already preserve file
     # metadata. Run after all contents exist so child writes don't re-bump a
     # parent's mtime. Skipped on a merge: a pre-existing destination dir keeps
     # the user's own metadata rather than being overwritten with the source's.
@@ -193,7 +193,7 @@ def _copy_tree_file(source, destination, is_merge, skip_existing):
     if os.path.islink(source):
         os.symlink(os.readlink(source), destination)
     else:
-        shutil.copy2(source, destination)
+        copy_via_temp(source, destination)
     return True
 
 

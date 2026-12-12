@@ -288,8 +288,8 @@ def test_fresh_folder_move_keeps_originals_when_a_copy_has_wrong_bytes(tmp_path,
     assert any("'a.jpg' contents differ at destination" in error
                and "Originals preserved" in error for error in result["errors"])
     assert {name: (src / name).read_bytes() for name in originals} == originals
-    # The destination was created by this move, so the bad copy is removed.
-    assert not (dst / "shoot").exists()
+    # A concurrent writer can also produce a same-size mismatch.
+    assert (dst / "shoot" / "a.jpg").read_bytes() != originals["a.jpg"]
     assert db.conn.execute(
         "SELECT path FROM folders WHERE id = ?", (fid,)).fetchone()["path"] == str(src)
 
@@ -328,7 +328,7 @@ def test_merge_into_a_new_destination_keeps_originals_when_a_copy_has_wrong_byte
                for error in result["errors"])
     assert (src / "a.jpg").exists()
     assert (src / "b.jpg").exists()
-    assert not (dst / "shoot").exists()
+    assert (dst / "shoot" / "a.jpg").read_bytes() != (src / "a.jpg").read_bytes()
 
 
 def test_a_copy_is_kept_when_the_source_can_no_longer_be_read(tmp_path, monkeypatch):
@@ -488,8 +488,8 @@ def test_a_copy_is_kept_when_a_source_file_vanishes_before_recording(tmp_path, m
     result = move_mod.move_folder(db=db, folder_id=fid, destination=str(dst))
 
     assert result["moved"] == 0
-    assert ("1 file at the destination has no original in the source folder any more"
-            in result["errors"][0])
+    assert "Kept 1 destination" in result["errors"][0]
+    assert "redundant" in result["errors"][0]
     assert (dst / "shoot" / "a.jpg").read_bytes() == original
     # The other copy can be made again from its original, so it is discarded.
     assert not (dst / "shoot" / "b.jpg").exists()
@@ -520,9 +520,9 @@ def test_a_copy_is_kept_when_its_original_vanishes_after_the_comparison_failed(t
 
     assert result["moved"] == 0
     assert "contents differ" in result["errors"][0]
-    assert "1 file at the destination has no original" in result["errors"][0]
+    assert "Kept 2 destination" in result["errors"][0]
     assert (dst / "shoot" / "a.jpg").read_bytes() == original
-    assert not (dst / "shoot" / "b.jpg").exists()
+    assert (dst / "shoot" / "b.jpg").read_bytes() != (src / "b.jpg").read_bytes()
     assert (src / "b.jpg").exists()
 
 
@@ -704,3 +704,96 @@ def test_verify_step_label_says_what_is_compared():
 
     assert verify_label(remote=False) == "Verify copy (compare every byte)"
     assert verify_label(remote=True) == "Verify copy (compare checksums with the NAS)"
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("phase", ["Copying files", "Verifying copy", "Updating catalog", "Removing originals"])
+def test_concurrent_destination_change_preserves_both_versions(tmp_path, monkeypatch, fallback, phase):
+    import move
+
+    if fallback:
+        def missing_rsync(*args, **kwargs):
+            raise FileNotFoundError
+        monkeypatch.setattr(move.folder_transfer, "_run_rsync_streamed", missing_rsync)
+    db, src, dst, fid, _ = _folder(tmp_path)
+    target = dst / "shoot" / "a.jpg"
+    original = (src / "a.jpg").read_bytes()
+    injected = False
+
+    def change_destination(done, total, name, step):
+        nonlocal injected
+        if not injected and step == phase and done == 0:
+            injected = True
+            target.parent.mkdir(exist_ok=True)
+            if step == "Removing originals":
+                target.unlink()
+            else:
+                target.write_bytes(b"concurrent edit")
+
+    result = move.move_folder(db, fid, str(dst), merge=True, progress_cb=change_destination)
+    assert injected
+    assert (src / "a.jpg").read_bytes() == original
+    if phase == "Removing originals":
+        assert result["cleanup_error"] and result["destination_changed"]
+    else:
+        assert result["errors"]
+        assert target.read_bytes() == b"concurrent edit"
+        assert db.folders.get(fid)["path"] == str(src)
+
+
+def test_finder_rewriting_destination_layout_does_not_abort_a_merge(tmp_path):
+    """Finder rewrites the destination's ``.DS_Store`` while it is open; a
+    merge never copies or verifies it, so it must not stop the move."""
+    import move
+
+    db, src, dst, fid, _ = _folder(tmp_path)
+    (src / ".DS_Store").write_bytes(b"source window layout")
+    (dst / "shoot").mkdir()
+    layout = dst / "shoot" / ".DS_Store"
+    layout.write_bytes(b"archive window layout")
+    rewritten = False
+
+    def finder_rewrites_layout(done, total, name, step):
+        nonlocal rewritten
+        if not rewritten and step == "Updating catalog":
+            rewritten = True
+            layout.write_bytes(b"archive window layout, rearranged")
+
+    result = move.move_folder(db, fid, str(dst), merge=True, progress_cb=finder_rewrites_layout)
+
+    assert rewritten
+    assert result["errors"] == []
+    assert result["moved"] == 2
+    assert db.folders.get(fid)["path"] == str(dst / "shoot")
+    assert (dst / "shoot" / "a.jpg").exists()
+    assert (dst / "shoot" / "b.jpg").exists()
+    assert not (src / "a.jpg").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="creating symlinks needs a privilege on Windows")
+def test_a_changed_destination_ds_store_symlink_still_aborts_a_merge(tmp_path):
+    """Only a regular ``.DS_Store`` is Finder's; a symlink by that name is
+    copied and verified, so a change to it still keeps the originals."""
+    import move
+
+    db, src, dst, fid, _ = _folder(tmp_path)
+    os.symlink("a.jpg", str(src / ".DS_Store"))
+    link = dst / "shoot" / ".DS_Store"
+    retargeted = False
+
+    def retarget_link(done, total, name, step):
+        nonlocal retargeted
+        if not retargeted and step == "Updating catalog":
+            retargeted = True
+            link.unlink()
+            os.symlink("b.jpg-elsewhere", str(link))
+
+    result = move.move_folder(db, fid, str(dst), merge=True, progress_cb=retarget_link)
+
+    assert retargeted
+    assert result["moved"] == 0
+    assert any("Destination changed after verification: .DS_Store" in error
+               for error in result["errors"])
+    assert (src / "a.jpg").exists()
+    assert (src / "b.jpg").exists()
+    assert db.folders.get(fid)["path"] == str(src)

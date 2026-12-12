@@ -14,6 +14,7 @@ from import_job.cataloging import (
 )
 from import_job.destination import _reject_source_backed_dest
 from import_job.duplicate_gate import _GATE_CANCELLED, _GATE_SKIPPED, _duplicate_gate
+from import_job.format_safety import protect_landings
 from import_job.preflight import (
     _batch_preflight,
     _drop_queued_transfers,
@@ -215,6 +216,7 @@ class _ImportBatchLoop:
             # whenever nothing was queued or Stop was observed.
             self._transport.flush_batch(
                 state, batch_st, rel=rel, checker=self._checker)
+            protect_landings(state, batch_st, self._ctx, self._transport, self._stop_requested)
 
         with timed(state, CATALOG):
             self._catalog_batch(batch_st, rel)
