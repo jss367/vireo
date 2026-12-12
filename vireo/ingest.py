@@ -26,6 +26,7 @@ from import_dedup import (
     stored_metadata_key,
 )
 from scanner import ScanCancelled, compute_file_hash
+from sidecar_identity import sidecar_slot_taken
 from staged_copy import copy_via_temp
 
 log = logging.getLogger(__name__)
@@ -467,7 +468,7 @@ def _walk_candidate_paths(source_path, onerror, cancel_check, report_progress):
 
 
 def discover_source_files(
-    source_dir, file_types="both", recursive=True, onerror=None,
+    source_dir, file_types: str | list[str] = "both", recursive=True, onerror=None,
     cancel_check=None, progress_callback=None,
 ):
     """Discover image files in source directory.
@@ -637,7 +638,7 @@ def ingest(
         dup_token_folders = _destination_duplicate_folders(db, destination_dir)
 
     run = _IngestRun(
-        files, destination_dir, folder_template, checker, dup_token_folders,
+        db, source_dir, files, destination_dir, folder_template, checker, dup_token_folders,
         progress_callback=progress_callback, pause_callback=pause_callback,
     )
     to_copy = run.partition_duplicates()
@@ -786,9 +787,11 @@ class _IngestRun:
     partition, folder-planning timestamps, and the per-file copy."""
 
     def __init__(
-        self, files, destination_dir, folder_template, checker,
+        self, db, source_dir, files, destination_dir, folder_template, checker,
         dup_token_folders, *, progress_callback, pause_callback,
     ):
+        self.db = db
+        self.source_root = Path(source_dir).resolve()
         self.files = files
         self.total = len(files)
         self.destination_dir = destination_dir
@@ -886,7 +889,7 @@ class _IngestRun:
             if self.pause_callback:
                 self.pause_callback()
             try:
-                token = checker.match(source_file) if checker is not None else None
+                token = self._verified_match(source_file) if checker is not None else None
             except Exception as e:  # broad: per-file boundary; the duplicate check reads metadata and hashes, and one file must not stop the batch
                 self.record_failure(source_file, e)
             else:
@@ -960,6 +963,40 @@ class _IngestRun:
                 # the file-operation handler and cannot trigger a second event.
                 self.report_completed(source_file)
 
+    def _verified_match(self, source_file):
+        """Catalog identities only nominate candidates. Prove a live off-card copy."""
+        token = self.checker.match(source_file)
+        if token is None or self.checker.recorded(token):
+            return token
+        kind, value = token
+        candidates = self.db.imports.destination_identity_rows(
+            "", (), file_hash=value if kind == "hash" else None,
+            file_size=value[1] if kind == "key" else None,
+        )
+        digest = self._source_hash(source_file) if kind == "hash" else None
+        verified = set()
+        for row in candidates:
+            if kind == "key" and stored_metadata_key(
+                row["filename"], row["file_size"], row["timestamp"],
+            ) != value:
+                continue
+            path = Path(row["folder_path"]) / row["filename"]
+            try:
+                if not path.is_file() or self._on_source(source_file, path):
+                    continue
+                # The metadata-only mode deliberately avoids reading bodies.
+                if kind == "key" and path.stat().st_size == value[1] or digest is not None and compute_file_hash(str(path)) == digest:
+                    verified.add(row["folder_path"])
+            except OSError:
+                continue
+        if not verified:
+            return None
+        self.dup_token_folders[token] = verified.intersection(self.dup_token_folders.get(token, ()))
+        return token
+
+    def _on_source(self, source_file, path):
+        return Path(path).resolve().is_relative_to(self.source_root) or os.path.samefile(source_file, path)
+
     def _source_hash(self, source_file):
         return (
             self.checker.content_hash(source_file)
@@ -984,6 +1021,8 @@ class _IngestRun:
         of the duplicate-identity index everywhere else, and
         this skip mirrors that.
         """
+        if self._on_source(source_file, dest_file):
+            return False, False
         zero_byte = src_size == 0 and dest_size == 0
         same_bytes = zero_byte
         # Same size could be the same bytes — settle it by exact
@@ -1035,6 +1074,8 @@ class _IngestRun:
                     else f"{stem}_{slot}{sibling.suffix}")
             candidate = dest_folder / name
             if not os.path.lexists(candidate):
+                if sidecar_slot_taken(str(candidate)):
+                    return True
                 continue
             try:
                 if not candidate.is_file():
@@ -1069,7 +1110,7 @@ class _IngestRun:
         # same name), the sibling still gets a chance to import the
         # bytes.
         if self.checker is not None:
-            token = self.checker.match(source_file)
+            token = self._verified_match(source_file)
             if token is not None:
                 self.skipped_duplicate += 1
                 dest = self.batch_dest_folders.get(token)
@@ -1111,7 +1152,7 @@ class _IngestRun:
             # Different file (or a split-making match), same name —
             # add numeric suffix
             needs_suffix = True
-        elif os.path.lexists(target.dest_file):
+        elif os.path.lexists(target.dest_file) or sidecar_slot_taken(str(target.dest_file)):
             # A directory entry sits at the primary name that does
             # not resolve to a follow-through (dangling symlink,
             # link to a non-file, etc.). See the comment above.
@@ -1228,6 +1269,8 @@ class _IngestRun:
                             return True, zero_byte
                 except OSError:
                     pass
+                continue
+            if sidecar_slot_taken(str(dest_file)):
                 continue
             if anchor is None and self._sibling_blocks_slot(
                 source_file, dest_folder, slot,

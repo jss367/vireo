@@ -3004,7 +3004,8 @@ def test_wc_extraction_falls_back_to_archive_when_card_vanishes(
     ))
 
     assert result["copied"] == 1
-    assert result["safe_to_format"] is True
+    assert result["safe_to_format"] is False
+    assert result["unsafe_files"]  # The final card inventory could not be confirmed.
 
     # The extractor was asked to read the archive path (which exists),
     # not the vanished card path. Without the fallback the extractor
@@ -14733,3 +14734,88 @@ def test_import_decodes_in_parallel_and_discards_uncommitted_copy_on_stop(tmp_pa
     assert result["verified"] == 2
     saved, = db.conn.execute("SELECT working_copy_path FROM photos WHERE working_copy_path IS NOT NULL")
     assert list((tmp_path / "vireo" / "working").iterdir()) == [tmp_path / "vireo" / saved[0]]
+
+
+@pytest.mark.parametrize("extension", [".xmp", ".jpg.xmp", ".XMP"])
+def test_import_carries_xmp_to_the_renamed_photo(tmp_path, extension):
+    from import_job import ImportParams
+    from xmp import write_sidecar
+
+    card = _make_card(tmp_path, [("bird.jpg", datetime(2025, 12, 1), "blue")])
+    archive = tmp_path / "archive"
+    day = archive / "2025" / "2025-12-01"
+    day.mkdir(parents=True)
+    orphan = day / "bird.xmp"
+    write_sidecar(str(orphan), {"Unrelated"}, set())
+    old = orphan.read_bytes()
+    sidecar = card / ("bird" + extension)
+    write_sidecar(str(sidecar), {"Card"}, set())
+    _, _, result = _run_import(tmp_path, ImportParams(sources=[str(card)], destination=str(archive)))
+    assert result["safe_to_format"], result["unsafe_files"]
+    assert orphan.read_bytes() == old
+    assert (day / "bird_1.jpg").read_bytes() == (card / "bird.jpg").read_bytes()
+    assert (day / ("bird_1" + extension)).read_bytes() == sidecar.read_bytes()
+
+
+@pytest.mark.parametrize("event", ["new photo", "new sidecar", "lost copy", "replaced copy", "lost twin"])
+def test_format_safety_checks_the_final_card_and_archive(tmp_path, monkeypatch, event):
+    import import_job.run as run
+    from import_job import ImportParams
+
+    card = _make_card(tmp_path, [("bird.jpg", datetime(2025, 12, 1), "blue")])
+    archive = tmp_path / "archive"
+    params = ImportParams(sources=[str(card)], destination=str(archive), verify_by_hash=True)
+    if event == "lost twin":
+        _, _, first = _run_import(tmp_path, params)
+        assert first["safe_to_format"]
+    extract = run._extract_deferred_working_copies
+
+    def change_after_copy(*args, **kwargs):
+        extract(*args, **kwargs)
+        target = next(archive.rglob("bird.jpg"))
+        if event == "new photo":
+            (card / "new.jpg").write_bytes(b"late arrival")
+        elif event == "new sidecar":
+            (card / "bird.xmp").write_bytes(b"late metadata")
+        elif event == "replaced copy":
+            st = target.stat()
+            target.write_bytes(b"x" * st.st_size)
+            os.utime(target, ns=(st.st_atime_ns, st.st_mtime_ns))
+        else:
+            target.unlink()
+
+    monkeypatch.setattr(run, "_extract_deferred_working_copies", change_after_copy)
+    _, _, result = _run_import(tmp_path, params)
+    assert result["safe_to_format"] is False
+    assert result["unsafe_files"]
+    if event == "lost twin":
+        assert result["skipped_duplicate"] == 1
+
+
+def test_unmatched_xmp_blocks_formatting(tmp_path):
+    from import_job import ImportParams
+
+    card = _make_card(tmp_path, [("bird.jpg", datetime(2025, 12, 1))])
+    xmp = card / "other.xmp"
+    xmp.write_bytes(b"only on card")
+    _, _, result = _run_import(tmp_path, ImportParams(sources=[str(card)], destination=str(tmp_path / "archive")))
+    assert not result["safe_to_format"]
+    assert str(xmp) in _unsafe_paths(result)
+
+
+def test_reimport_checks_existing_sidecar_without_replacing_it(tmp_path):
+    from import_job import ImportParams
+    from xmp import write_sidecar
+
+    card = _make_card(tmp_path, [("bird.jpg", datetime(2025, 12, 1))])
+    write_sidecar(str(card / "bird.xmp"), {"Card"}, set())
+    archive = tmp_path / "archive"
+    params = ImportParams(sources=[str(card)], destination=str(archive), verify_by_hash=True)
+    for _ in range(2):
+        _, _, result = _run_import(tmp_path, params)
+        assert result["safe_to_format"], result["unsafe_files"]
+    target = next(archive.rglob("bird.xmp"))
+    target.write_bytes(b"independent archive edit")
+    _, _, result = _run_import(tmp_path, params)
+    assert not result["safe_to_format"]
+    assert target.read_bytes() == b"independent archive edit"

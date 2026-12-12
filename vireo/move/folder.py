@@ -23,7 +23,7 @@ from .folder_catalog import _FolderCatalogRewrite
 from .folder_target import _FolderMoveTarget
 from .folder_transfer import _FolderTransfer
 from .paths import normalize_destination_name
-from .source_cleanup import SourceCleanup, remove_verified_originals
+from .source_cleanup import SourceCleanup, changed_destination, remove_verified_originals
 
 # The package's one logger, ``move``, shared by every module in it.
 log = logging.getLogger("move")
@@ -261,6 +261,12 @@ class _FolderMove:
             error = self.verify_and_begin_commit()
             if error is not None:
                 return error
+            self.progress(0, 0, "", "Updating catalog")
+            changed = changed_destination(transfer.destination_record)
+            if changed is not None:
+                return {"moved": 0, "errors": [
+                    f"Destination changed after verification: {changed}. Originals preserved."
+                ]}
             catalog.update_catalog()
             catalog.apply_mtime_corrections(transfer.mtime_updates)
             catalog.relocate_developed_dirs()
@@ -342,7 +348,17 @@ class _FolderMove:
         def report(done, total, name):
             self.progress(done, total, name, "Removing originals")
 
-        cleanup = remove_verified_originals(src_path, record, progress=report)
+        # An SSH-only transfer has no local destination entries to stat.
+        # Repeat the receiver checksum after the catalog work, before removal.
+        if self.transfer.remote:
+            problem = self.transfer._verify_remote_copy(report=False)
+            if problem:
+                self.cleanup.destination_changed = True
+                self.cleanup_error = problem
+                return
+        cleanup = remove_verified_originals(
+            src_path, record, progress=report, destination_record=self.transfer.destination_record,
+        )
         self.cleanup = cleanup
         if not cleanup.complete:
             log.warning("Post-commit cleanup of %s left %d unverified and %d "
@@ -387,6 +403,8 @@ class _FolderMove:
             if preserved_off_staging_identities:
                 result["preserved_off_staging_identities"] = (
                     preserved_off_staging_identities)
+        if self.cleanup.destination_changed:
+            result["destination_changed"] = True
         if self.cleanup_error is not None:
             result["cleanup_error"] = self.cleanup_error
         if not self.cleanup.complete:

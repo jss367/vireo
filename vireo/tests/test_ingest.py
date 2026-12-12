@@ -2418,3 +2418,29 @@ def test_ingest_file_type_paths_match_preview_and_staging_checks(tmp_path):
     (dst / "RAW/photo.nef").write_bytes(b"partial")
     conflicts = archive_conflict_report(str(dst), files, folder_template=template, indexed_paths=set())
     assert str(dst / "RAW/photo.nef") in conflicts["partial"]
+
+
+@pytest.mark.parametrize("state", ["missing", "changed", "on card"])
+def test_ingest_requires_a_live_off_card_duplicate(tmp_path, state):
+    from scanner import scan
+
+    card, archive = tmp_path / "card", tmp_path / "archive"
+    card.mkdir()
+    archive.mkdir()
+    photo = card / "bird.jpg"
+    Image.new("RGB", (16, 16), "blue").save(photo)
+    db = Database(str(tmp_path / "test.db"))
+    if state == "on card":
+        scan(str(card), db)
+    else:
+        twin = archive / "twin.jpg"
+        twin.write_bytes(photo.read_bytes())
+        scan(str(archive), db)
+        if state == "missing":
+            twin.unlink()
+        else:
+            twin.write_bytes(b"x" * photo.stat().st_size)
+    result = ingest(str(card), str(archive), db, verify_by_hash=True)
+    assert result["copied"] == 1
+    assert result["skipped_duplicate"] == 0
+    assert next(archive.rglob("bird.jpg")).read_bytes() == photo.read_bytes()

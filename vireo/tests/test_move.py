@@ -7466,7 +7466,7 @@ def test_a_differently_sized_copy_stops_a_fresh_move(tmp_path, monkeypatch):
     assert any("does not match the source's size" in e
                for e in result["errors"])
     assert (src / "a.jpg").exists()
-    assert not (dst / "shoot").exists()
+    assert (dst / "shoot" / "a.jpg").read_bytes() == b"\xff\xd8"
 
 
 def test_a_destination_truncated_after_planning_stops_a_fresh_move(
@@ -7502,10 +7502,10 @@ def test_a_destination_truncated_after_planning_stops_a_fresh_move(
 
     assert result["moved"] == 0
     assert any("size mismatch" in e for e in result["errors"])
-    # All-or-nothing: originals preserved, fresh destination removed.
+    # A different destination file could belong to another writer.
     assert (src / "a.jpg").exists()
     assert (src / "b.jpg").exists()
-    assert not transfer_dest.exists()
+    assert (transfer_dest / "a.jpg").read_bytes() == b"\xff\xd8"
 
 
 def test_restamping_carries_the_offline_cache_row(tmp_path, monkeypatch):
@@ -7821,7 +7821,55 @@ def test_creation_time_platform_preserves_originals_and_catalog_on_corruption(mo
     assert result['moved'] == 0 and result['errors']
     assert any("'bird1.jpg' contents differ at destination" in e for e in result['errors'])
     assert (env['src'] / 'bird1.jpg').read_bytes() == b"\xff\xd8" + b"\x00" * 100
-    # The destination was created by this move, so the bad copy is removed.
-    assert not (env['dst'] / 'src').exists()
+    # Preserve both versions when their contents differ.
+    assert (env["dst"] / "src" / "bird1.jpg").read_bytes() == b"x" * 102
     assert env['db'].folders.get(env['fid_src'])['path'] == str(env['src'])
     assert env['db'].photos.get(env['p1'])['folder_id'] == env['fid_src']
+
+
+@pytest.mark.parametrize("event", ["edit photo", "edit sidecar", "lose destination"])
+def test_move_photos_rechecks_files_after_catalog_update(move_env, monkeypatch, event):
+    import move.photos as photos
+
+    env = move_env
+    update = photos._PhotoCatalogRewrite.update_catalog
+    name = "bird1.xmp" if event == "edit sidecar" else "bird1.jpg"
+    original = (env["src"] / name).read_bytes()
+
+    def concurrent_edit(self, item):
+        update(self, item)
+        if event == "lose destination":
+            (env["dst"] / name).unlink()
+        else:
+            (env["src"] / name).write_bytes(b"edit")
+
+    monkeypatch.setattr(photos._PhotoCatalogRewrite, "update_catalog", concurrent_edit)
+    result = photos.move_photos(env["db"], [env["p1"]], str(env["dst"]))
+    assert result["errors"]
+    expected = original if event == "lose destination" else b"edit"
+    assert (env["src"] / name).read_bytes() == expected
+
+
+def test_move_photos_carries_both_sidecar_styles(move_env):
+    from move import move_photos
+
+    env = move_env
+    (env["src"] / "bird1.jpg.xmp").write_bytes(b"full name")
+    result = move_photos(env["db"], [env["p1"]], str(env["dst"]))
+    assert not result["errors"]
+    assert (env["dst"] / "bird1.jpg.xmp").read_bytes() == b"full name"
+    assert (env["dst"] / "bird1.xmp").read_text() == "<xmp/>"
+    assert not (env["src"] / "bird1.jpg.xmp").exists()
+
+
+def test_mixed_case_sibling_keeps_shared_xmp(move_env, monkeypatch):
+    import move.photos as photos
+
+    env = move_env
+    monkeypatch.setattr(photos, "directory_folds_case", lambda path: True)
+    (env["src"] / "BIRD1.CR3").write_bytes(b"raw")
+    photo_ingest.add_photo(env["db"], folder_id=env["fid_src"], filename="BIRD1.CR3",
+                           extension=".cr3", file_size=3, file_mtime=1.0)
+    result = photos.move_photos(env["db"], [env["p1"]], str(env["dst"]))
+    assert not result["errors"]
+    assert (env["src"] / "bird1.xmp").read_text() == "<xmp/>"

@@ -1459,7 +1459,75 @@ def _change_summary(manifest: JsonDict | None, manifest_error: str | None) -> Js
     }
 
 
-def _atomic_publish(local_path: str, remote_path: str) -> None:
+def _version(st: os.stat_result) -> tuple[int, ...]:
+    return (st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _current_version(path: str) -> tuple[int, ...] | None:
+    try:
+        return _version(os.lstat(path))
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def _source_versions(
+    manifest: JsonDict, changed: Sequence[ManifestKey], deleted: Sequence[ManifestKey],
+) -> dict[str, tuple[int, ...] | None]:
+    paths = (os.path.join(manifest["roots"][index]["source_path"], rel)
+             for index, rel in (*changed, *deleted))
+    return {path: _current_version(path) for path in paths}
+
+
+def _check_version(path: str, expected: tuple[int, ...] | None) -> None:
+    current = _current_version(path)
+    if current != expected:
+        # Removing confirmed children changes their directory's timestamps.
+        if current and expected and stat.S_ISDIR(current[2]) and current[:3] == expected[:3]:
+            return
+        raise LocalWorkspaceConflict([path])
+
+
+def _check_local_inventory(manifest: JsonDict, local: Mapping[ManifestKey, LocalEntry]) -> None:
+    """Keep the session recoverable when new edits arrive during sync."""
+    _, current = _manifest_maps(manifest)
+    conflicts = [entry[0] for key, entry in current.items()
+                 if key not in local or _version(entry[1]) != _version(local[key][1])]
+    conflicts.extend(local[key][0] for key in local.keys() - current.keys())
+    if conflicts:
+        raise LocalWorkspaceConflict(conflicts)
+
+
+def _retire_local_files(
+    manifest: JsonDict, local: Mapping[ManifestKey, LocalEntry], session: Path,
+) -> None:
+    """After catalog restore, never recursively remove an active photo tree."""
+    _check_local_inventory(manifest, local)
+    for path, st in local.values():
+        _check_version(path, _version(st))
+        os.unlink(path)
+    for root in manifest["roots"]:
+        path = root["local_path"]
+        for directory, _, _ in os.walk(path, topdown=False):
+            try:
+                os.rmdir(directory)
+            except OSError as exc:
+                raise LocalWorkspaceError(f"Could not remove local data at {directory}: {exc}") from exc
+        if os.path.lexists(path):
+            raise LocalWorkspaceError(f"Local files were left at {path}")
+
+
+    # Discard and staging may erase a whole managed directory. Sync may
+    # remove only the session's own metadata and empty directories.
+    for name in ("manifest.json", "sync-recovery.json"):
+        (session / name).unlink(missing_ok=True)
+    for directory, _, _ in os.walk(session, topdown=False):
+        try:
+            os.rmdir(directory)
+        except OSError as exc:
+            raise LocalWorkspaceError(f"Local data was left at {directory}: {exc}") from exc
+
+
+def _atomic_publish(local_path: str, remote_path: str, expected: tuple[int, ...] | None) -> None:
     os.makedirs(os.path.dirname(remote_path), exist_ok=True)
     fd, temp = tempfile.mkstemp(
         prefix=f".{os.path.basename(remote_path)}.vireo-syncing-",
@@ -1470,6 +1538,7 @@ def _atomic_publish(local_path: str, remote_path: str) -> None:
         try:
             os.unlink(temp)
             os.symlink(os.readlink(local_path), temp)
+            _check_version(remote_path, expected)
             replace_file(temp, remote_path)
             return
         except BaseException:
@@ -1482,6 +1551,9 @@ def _atomic_publish(local_path: str, remote_path: str) -> None:
         # rejects read-only handles with EBADF).
         with open(temp, "rb+") as handle:
             os.fsync(handle.fileno())
+        if not _same_content(local_path, temp):
+            raise LocalWorkspaceError(f"Copy verification failed for {remote_path}. Local file kept.")
+        _check_version(remote_path, expected)
         replace_file(temp, remote_path)
     except BaseException:
         with suppress(FileNotFoundError):
@@ -1810,6 +1882,7 @@ def _delete_from_source(
     source_deletion: SourceDeletion,
     permanent: AbstractSet[ManifestKey],
     report: StepProgress | None = None,
+    *, versions: Mapping[str, tuple[int, ...] | None],
 ) -> SourceRemoval:
     """Move to the Trash each source file the local copy no longer has.
 
@@ -1826,6 +1899,7 @@ def _delete_from_source(
         root_index, rel = key
         remote_path = os.path.join(manifest["roots"][root_index]["source_path"], rel)
         try:
+            _check_version(remote_path, versions[remote_path])
             is_link = stat.S_ISLNK(os.lstat(remote_path).st_mode)
         except FileNotFoundError:
             pass
@@ -1847,6 +1921,8 @@ def _delete_from_source(
         if report:
             report(done + current, total, name)
 
+    for path in to_trash:
+        _check_version(path, versions[path])
     moved, _successful, failures = source_deletion.trash.trash_paths(
         list(to_trash), progress_callback=trash_progress
     )
@@ -1866,6 +1942,7 @@ def _publish_sync_changes(
     *,
     source_deletion: SourceDeletion,
     permanent: AbstractSet[ManifestKey] = frozenset(),
+    versions: Mapping[str, tuple[int, ...] | None],
 ) -> SourceRemoval:
     """Apply local deletions, then publish created and modified files to source."""
     total = len(changed) + len(deleted)
@@ -1878,16 +1955,30 @@ def _publish_sync_changes(
     # versa) needs the old source entries gone before publishes create
     # their replacements. A file the Trash keeps stops the sync here, before
     # anything is published.
-    removal = _delete_from_source(manifest, deleted, source_deletion, permanent, report_deletion)
+    _check_local_inventory(manifest, local)
+    for path, expected in versions.items():
+        _check_version(path, expected)
+    removal = _delete_from_source(manifest, deleted, source_deletion, permanent, report_deletion, versions=versions)
+    published = {}
     done = len(deleted)
     for key in changed:
         root_index, rel = key
         remote_path = os.path.join(manifest["roots"][root_index]["source_path"], rel)
-        _prepare_publish_target(remote_path)
-        _atomic_publish(local[key][0], remote_path)
+        expected = versions[remote_path]
+        _check_version(remote_path, expected)
+        if expected and stat.S_ISDIR(expected[2]):
+            _prepare_publish_target(remote_path)
+            expected = None
+        _atomic_publish(local[key][0], remote_path, expected)
+        published[remote_path] = _current_version(remote_path)
+        if not _same_content(local[key][0], remote_path):
+            raise LocalWorkspaceError(f"Could not verify {remote_path}. Local file kept.")
         done += 1
         if progress:
             progress(done, total, rel)
+    _check_local_inventory(manifest, local)
+    for path, expected in published.items():
+        _check_version(path, expected)
     return removal
 
 
@@ -1985,6 +2076,7 @@ def _publish_or_record_refusal(
     *,
     source_deletion: SourceDeletion,
     permanent: AbstractSet[ManifestKey],
+    versions: Mapping[str, tuple[int, ...] | None],
 ) -> SourceRemoval:
     """Publish a sync's changes, recording the files the Trash refused.
 
@@ -1995,7 +2087,7 @@ def _publish_or_record_refusal(
     try:
         return _publish_sync_changes(
             manifest, local, changed, deleted, progress,
-            source_deletion=source_deletion, permanent=permanent,
+            source_deletion=source_deletion, permanent=permanent, versions=versions,
         )
     except LocalWorkspaceTrashRefused as refused:
         _write_manifest(recovery_path, _sync_recovery_payload(confirmed, set(refused.keys)))
@@ -2061,6 +2153,7 @@ def sync_back(
         )
         permanent = _permanent_deletions(deleted, source_deletion, trash_refused)
 
+        versions = _source_versions(manifest, changed, deleted)
         conflicts = _sync_conflicts(
             manifest, baseline, local, changed, deleted, recovery_republish, cancel_check
         )
@@ -2090,11 +2183,11 @@ def sync_back(
 
         removal = _publish_or_record_refusal(
             recovery_path, confirmed, manifest, local, changed, deleted, progress,
-            source_deletion=source_deletion, permanent=permanent,
+            source_deletion=source_deletion, permanent=permanent, versions=versions,
         )
 
         _restore_catalog(db, workspace_id)
-        _remove_workspace_dir(vireo_dir, workspace_id)
+        _retire_local_files(manifest, local, workspace_dir(vireo_dir, workspace_id))
         return {**_sync_result(changed, deleted, removal), "files_examined": len(local)}
 
 

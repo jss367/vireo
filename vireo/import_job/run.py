@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from db import Database
-from import_job.batch_loop import _ImportBatchLoop
+from import_job.batch_loop import _ImportBatchLoop, _make_stop_check
 from import_job.cataloging import _extract_deferred_working_copies
 from import_job.destination import _build_destination_context
+from import_job.format_safety import check_format_safety
 from import_job.planning import _plan_import
 from import_job.progress import _ImportEtaEstimator, _make_emitter
 from import_job.result import _finalize_import, _finalize_planned
@@ -117,12 +118,9 @@ def run_import_job(job: JobDict, runner: JobRunner, db_path: str, workspace_id: 
     _add_carried_working_copy_folders(state, params, db)
     _extract_deferred_working_copies(state, params, runner, job, db, ctx.fs)
 
-    # ``remote_unverified`` is the honesty gate — only a transport that
-    # independently confirms bytes at the destination may leave it
-    # False; see the append in ``_append_run_unsafe_files``. Degenerates to
-    # False on the local transport (every copy is hash-verified),
-    # exactly the parameter's old default there. ``attests_bytes`` is
-    # the run-constant binding of ``transport.attests_bytes`` above.
+    if loop.attests_bytes:
+        check_format_safety(state, params, plan, ctx.fs, _make_stop_check(runner, job))
+
     return _finalize_planned(
         job, runner, db, state, params, plan,
         remote_unverified=not loop.attests_bytes,

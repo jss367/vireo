@@ -47,7 +47,9 @@ from services.local_workspace import (
     _physical_is_within,
     _publish_or_record_refusal,
     _relative,
+    _retire_local_files,
     _source_state,
+    _source_versions,
     _sync_recovery_payload,
     _sync_result,
     _walk_entries,
@@ -1609,6 +1611,7 @@ def sync_folder(
         )
         permanent = _permanent_deletions(deleted, source_deletion, trash_refused)
 
+        versions = _source_versions(manifest, changed, deleted)
         conflicts = _folder_sync_conflicts(
             manifest, baseline, local, changed, deleted, recovery_republish,
             scan_progress=scan_progress, cancel_check=cancel_check,
@@ -1630,11 +1633,11 @@ def sync_folder(
 
         removal = _publish_or_record_refusal(
             recovery_path, confirmed, manifest, local, changed, deleted, progress,
-            source_deletion=source_deletion, permanent=permanent,
+            source_deletion=source_deletion, permanent=permanent, versions=versions,
         )
         workspace_ids = affected_workspace_ids(db, root_folder_id)
         _restore_catalog(db, root_folder_id)
-        _remove_folder_dir(vireo_dir, root_folder_id, root["local_path"])
+        _retire_local_files(manifest, local, folder_dir(vireo_dir, root_folder_id))
         _invalidate_new_images_for_source(
             db, root["source_path"], workspace_ids,
         )

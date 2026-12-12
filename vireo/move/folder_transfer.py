@@ -12,7 +12,7 @@ from job_runner.work_control import JobCancelled
 from .folder_catalog import _plan_moved_file_mtimes
 from .mounted_verify import mounted_verification_target, verification_notice, verify_mounted_copy
 from .remote import _remote_mkdir_p, _ssh_rsh_string, resolve_rsync_bin
-from .source_cleanup import discard_copies_with_originals, record_source_tree
+from .source_cleanup import discard_copies_with_originals, record_destination, record_source_tree
 from .transfer import (
     RSYNC_STALL_TIMEOUT,
     _copy_tree_with_progress,
@@ -35,17 +35,8 @@ def _folder_move_rsync_args(remote, dest_exists):
     Returns ``(rsync_bin, extra_args, rsync_flags, error)``; ``error`` is the
     move's refusal dict when a remote move has no usable GNU rsync.
     """
-    # Use rsync for a robust copy. A merge/resume uses --ignore-existing so
-    # rsync only creates files absent at the destination and NEVER overwrites
-    # a file already there: this resumes an interrupted move (missing files get
-    # copied, already-copied ones are left alone) while guaranteeing a merge
-    # cannot destroy pre-existing destination data. A local fresh move uses
-    # --checksum for integrity; a remote fresh move skips it (the destination
-    # is empty, and the post-transfer --checksum dry-run verifies integrity).
-    # Any genuine same-name collision (an existing dest file that differs from
-    # the source) is left untouched here and caught by the post-copy
-    # verification below, which then refuses to delete the originals.
-    #
+    # A fresh path can become occupied between preflight and rsync.
+    # Preserve every existing entry and let verification catch conflicts.
     # Remote uses --partial-dir (instead of plain --partial) so a stalled or
     # cancelled transfer leaves the partial in `.rsync-partial/` rather than
     # at the destination filename. That keeps --ignore-existing honest: only
@@ -79,9 +70,9 @@ def _folder_move_rsync_args(remote, dest_exists):
         ]
         if remote.get("bwlimit_kbps"):
             extra_args.append(f"--bwlimit={int(remote['bwlimit_kbps'])}")
-        rsync_flags = ["--ignore-existing"] if dest_exists else []
+        rsync_flags = ["--ignore-existing"]
     else:
-        rsync_flags = ["--ignore-existing"] if dest_exists else ["--checksum"]
+        rsync_flags = ["--ignore-existing"] if dest_exists else ["--ignore-existing", "--checksum"]
     return rsync_bin, extra_args, rsync_flags, None
 
 
@@ -455,10 +446,15 @@ class _FolderTransfer:
             # Listed before the verifier walks the tree: anything listed that
             # is missing or different at the destination fails the pass, and
             # anything that arrives later is not in the list.
+            reading = "source"
             record = record_source_tree(self.src_path)
+            reading = "destination"
+            self.destination_record = None if self.remote else record_destination(
+                self.target.transfer_dest, record,
+            )
         except OSError as exc:
             return self._refuse(
-                f"Verification failed: the source folder could not be read "
+                f"Verification failed: the {reading} folder could not be read "
                 f"({exc}). Originals preserved.", copy_disproven=False)
         try:
             error = (self._verify_remote_copy() if self.remote
@@ -481,28 +477,22 @@ class _FolderTransfer:
         is never touched. A remote destination is not reachable from this
         filesystem, so it is left for the next run to resume into.
 
-        The new copy is discarded only when it was compared with the source
-        and found wrong (``copy_disproven``), and then only file by file: a
-        destination file goes when its original is in the source at that
-        moment. A file whose original is gone or cannot be reached (it
-        vanished at any point after the copy, the drive disconnected, the
-        mount dropped) may be the only copy left, so it stays and the message
-        says so.
+        Even in a new tree, another writer may have replaced a destination
+        file. Discard only files whose original still has identical bytes.
         """
         if copy_disproven and not self.remote and self._owns_destination():
             kept = discard_copies_with_originals(self.target.transfer_dest, self.src_path)
             if kept:
                 message += (
-                    f" {kept} {'file' if kept == 1 else 'files'} at the destination "
-                    f"{'has' if kept == 1 else 'have'} no original in the source "
-                    f"folder any more and {'was' if kept == 1 else 'were'} left "
-                    f"there.")
+                    f" Kept {kept} destination {'file' if kept == 1 else 'files'} "
+                    "that Vireo could not confirm were redundant.")
         return {"moved": 0, "errors": [message]}
 
-    def _verify_remote_copy(self):
+    def _verify_remote_copy(self, *, report=True):
         """Ask rsync on the NAS for checksums; the error message, or None."""
         # One rsync dry-run with no per-file output: no count to show.
-        self.progress(0, 0, "", "Verifying copy")
+        if report:
+            self.progress(0, 0, "", "Verifying copy")
         # The local filesystem can't be walked to confirm a remote copy, so
         # run a --checksum dry-run over SSH: any file it would still transfer
         # is missing or differs at the destination. Covers both fresh and

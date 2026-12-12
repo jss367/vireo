@@ -25,6 +25,7 @@ import os
 import stat
 from dataclasses import dataclass, field
 
+from .contents import files_match
 from .mounted_verify import _file_signature
 from .transfer import FINDER_METADATA_FILES
 
@@ -43,6 +44,7 @@ class SourceCleanup:
     """
 
     removed: int = 0
+    destination_changed: bool = False
     kept: list[str] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
 
@@ -120,6 +122,35 @@ def record_source_tree(src_path):
     return record
 
 
+def record_destination(destination, source_record):
+    """Bind the byte comparison to the destination entries it will examine."""
+    entries = {}
+    for name in source_record:
+        path = os.path.join(destination, name)
+        try:
+            entries[name] = (path, _file_signature(path))
+        except (FileNotFoundError, NotADirectoryError):
+            # Let the existing verifier report the missing entry. Even if it
+            # appears during verification it cannot authorize deletion.
+            continue
+    return entries
+
+
+def _destination_intact(relative, entries):
+    if relative not in entries:
+        return False
+    path, signature = entries[relative]
+    try:
+        return signature == _file_signature(path)
+    except OSError:
+        return False
+
+
+def changed_destination(entries):
+    """The first verified path that can no longer back a catalog update."""
+    return next((name for name in entries or () if not _destination_intact(name, entries)), None)
+
+
 def _is_finder_metadata(path, name):
     """A regular ``.DS_Store``: Finder's window layout, not the user's data.
 
@@ -158,7 +189,7 @@ def _remove_entry(path, relative, name, record, cleanup):
     cleanup.removed += 1
 
 
-def remove_verified_originals(src_path, record, progress=None):
+def remove_verified_originals(src_path, record, progress=None, *, destination_record=None):
     """Delete the recorded, unchanged entries under ``src_path``.
 
     Walks bottom-up so each directory is removed once its contents are
@@ -183,6 +214,12 @@ def remove_verified_originals(src_path, record, progress=None):
             if progress:
                 progress(done, max(total, done + 1), name)
             done += 1
+            if (destination_record is not None and relative in record
+                    and not _is_finder_metadata(path, name)
+                    and not _destination_intact(relative, destination_record)):
+                cleanup.destination_changed = True
+                cleanup.failed.append((relative, "destination missing or changed after verification"))
+                continue
             _remove_entry(path, relative, name, record, cleanup)
         _remove_directory(root, src_path, cleanup)
     if progress:
@@ -232,25 +269,27 @@ def _remove_directory(directory, src_path, cleanup):
             "the source folder itself" if relative == "." else relative, str(exc)))
 
 
+def _redundant_copy(source, copy):
+    """A path alone cannot distinguish a failed copy from another writer's file."""
+    try:
+        before = _file_signature(copy)
+        original = _file_signature(source)
+        if not stat.S_ISREG(before[-1]) or not stat.S_ISREG(original[-1]):
+            return False
+        return (before[2] == original[2] and files_match(source, copy)
+                and original == _file_signature(source) and before == _file_signature(copy))
+    except OSError:
+        return False
+
+
 def discard_copies_with_originals(dest_path, src_path):
-    """Remove from a failed move's new destination the files the source still has.
-
-    ``dest_path`` is a destination this move created. Each entry under it is
-    removed only when an entry with the same relative path is in ``src_path``
-    at that moment, so nothing is deleted that the source cannot give back:
-    a file whose original vanished, or a whole copy whose source drive
-    dropped out, stays. The check and the removal are per entry, so no
-    earlier listing of the source is trusted. Directories are removed once
-    they are empty.
-
-    Returns how many entries were left at the destination.
-    """
+    """Only discard demonstrably redundant files. Preserve ambiguous replacements."""
     kept = 0
     for root, directories, files in os.walk(dest_path, topdown=False, onerror=lambda _error: None):
         relative_root = os.path.relpath(root, dest_path)
         for name in _entries(root, directories, files):
             relative = name if relative_root == "." else os.path.join(relative_root, name)
-            if not os.path.lexists(os.path.join(src_path, relative)):
+            if not _redundant_copy(os.path.join(src_path, relative), os.path.join(root, name)):
                 kept += 1
                 continue
             try:

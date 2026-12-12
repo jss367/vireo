@@ -1178,7 +1178,7 @@ def test_remote_move_resumes_after_dropped_connection(
     assert result["errors"] == []
     assert result["moved"] == 2
     assert len(calls) == 2
-    assert "--ignore-existing" not in calls[0]
+    assert "--ignore-existing" in calls[0]
     assert "--ignore-existing" in calls[1], (
         "the retry must keep complete destination files, not recopy them")
 

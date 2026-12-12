@@ -156,6 +156,9 @@ class _ImportRunState:
     # a resume can tell this run's rows from anyone else's. See
     # ``_record_landed_files``.
     landed_files: dict[str, LandedIdentity] = field(default_factory=dict)
+    # In-memory evidence for the final card check, including duplicate-only runs.
+    verified_versions: dict[str, tuple[int, ...] | None] = field(default_factory=dict)
+    sidecar_copies: dict[tuple[int, int], set[str]] = field(default_factory=dict)
     linked_dup_dirs: set[str] = field(default_factory=set)
     run_dest_folders: dict[DupToken, str] = field(default_factory=dict)
     run_verified_hashes: dict[DupToken, str | None] = field(default_factory=dict)
