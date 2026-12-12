@@ -7,23 +7,23 @@ import Base from '../layouts/Base.astro';
   <section class="section section--dark privacy-header">
     <div class="container">
       <h1>Privacy Policy</h1>
-      <p class="privacy-header__subtitle">Effective date: July 14, 2026</p>
+      <p class="privacy-header__subtitle">Effective date: December 11, 2026</p>
     </div>
   </section>
 
   <section class="section">
     <div class="container privacy-content">
-      <p class="privacy-intro">Vireo is a wildlife photo organizer that runs entirely on your device. This policy explains what data Vireo accesses, what stays on your device, and what leaves it.</p>
+      <p class="privacy-intro">Vireo analyzes wildlife photos on your computer. This policy explains what the app stores there and when it contacts other services.</p>
 
-      <h2>Data that stays on your device</h2>
-      <p>Vireo stores all data locally in <code>~/.vireo/</code> on your machine:</p>
+      <h2>What Vireo stores on your computer</h2>
+      <p>Your photos stay in the folders you choose. Vireo keeps its catalog, settings, and cache separately. Their locations depend on your operating system. Older installations may use <code>~/.vireo/</code>.</p>
       <ul>
-        <li>Your photo library (Vireo never modifies your original photo files, but does create and update XMP sidecar files alongside them for keywords and ratings)</li>
-        <li>A SQLite database containing photo metadata, keywords, predictions, and workspace settings</li>
-        <li>Thumbnails, AI model weights, text embeddings, segmentation masks, and taxonomy data</li>
-        <li>Configuration and preferences</li>
+        <li>When you sync ratings and keywords, Vireo writes them to XMP files beside your photos. If you use Adjust Capture Time, Vireo updates metadata in the original files and keeps backups by default.</li>
+        <li>The catalog is a SQLite database that stores photo metadata, keywords, predictions, edits, collections, and workspace settings.</li>
+        <li>Vireo also stores thumbnails, downloaded models, text embeddings, segmentation masks, and taxonomy data.</li>
+        <li>Vireo saves your settings and preferences in its data folder.</li>
       </ul>
-      <p>Photo metadata — including EXIF data such as GPS coordinates, timestamps, and camera information — is read from your photos and stored in the local database. This data never leaves your device unless you explicitly send it to a third party (see below).</p>
+      <p>The catalog can include GPS coordinates, timestamps, and camera information from your photos. The next section explains when features like maps and iNaturalist use that information.</p>
       <p>All AI classification and detection runs locally on your device. No photos are sent to any server for analysis.</p>
 
       <h2>Data that leaves your device</h2>
@@ -44,7 +44,7 @@ import Base from '../layouts/Base.astro';
       <p>Installer files are hosted by GitHub. GitHub provides the Vireo project with an aggregate download count for each release file and handles download requests under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">GitHub's privacy statement</a>. These counts are not connected to identifiable website visitors by Vireo.</p>
 
       <h2>Credentials</h2>
-      <p>API tokens and keys you provide (for iNaturalist, HuggingFace, and Google Maps) are stored in plaintext in <code>~/.vireo/config.json</code> on your device. Vireo does not transmit these credentials to anyone other than the respective service they belong to. Protect this file as you would any file containing credentials.</p>
+      <p>API tokens and keys you provide (for iNaturalist, HuggingFace, and Google Maps) are stored in plaintext in <code>config.json</code> in Vireo’s data folder. Vireo does not transmit these credentials to anyone other than the respective service they belong to. Protect this file as you would any file containing credentials.</p>
 
       <h2>Changes to this policy</h2>
       <p>If this policy changes, the updated version will be posted in the Vireo repository with a new effective date.</p>
