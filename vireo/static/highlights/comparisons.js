@@ -33,6 +33,12 @@ var activeBucket;
 var listeners = new AbortController();
 
 export function bindComparisons() {
+  // The shared compare partial ships pair navigation by default; Highlights
+  // compares one tie at a time, so swap in its favorite-choice controls.
+  document.querySelectorAll('#browseCompareOverlay .pair-navigation-control')
+    .forEach(el => { /** @type {HTMLElement} */ (el).hidden = true; });
+  document.querySelectorAll('#browseCompareOverlay .favorite-comparison-control')
+    .forEach(el => { /** @type {HTMLElement} */ (el).hidden = false; });
   viewer = VireoBrowseCompare.create({
     findPhoto: id => activeBucket?.photos.find(photo => photo.id === id),
     fetch: safeFetch, showToast, syncZoom: true,
