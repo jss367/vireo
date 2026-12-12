@@ -50,7 +50,7 @@
       "metadata",
       "lightroom"
     ],
-    "answer": "Use the Sync feature to write changes to XMP sidecar files. This writes standard metadata that Lightroom, Darktable, and other tools can read. Your original image files are never modified."
+    "answer": "Use Sync to save ratings and keywords in XMP files next to your photos. Lightroom and darktable can read those files. Back up the Vireo catalog separately to keep your edits, collections, and history."
   },
   {
     "question": "Where are my photos stored?",
@@ -63,7 +63,7 @@
       "move",
       "copy"
     ],
-    "answer": "On your filesystem, exactly where you put them. Vireo reads photos in place and never moves, copies, or uploads them. The database is just a cache — you can rebuild it anytime from your files."
+    "answer": "Add in place leaves your photos in their current folders. Copy to archive makes a copy in the folder you choose. Vireo stores your edits and collections in a separate catalog, so back up both your photo folders and Vireo’s data folder."
   },
   {
     "question": "Does Vireo modify my original photo files?",
@@ -76,7 +76,7 @@
       "alter",
       "safe"
     ],
-    "answer": "No. Metadata is written to XMP sidecar files (.xmp) alongside your photos. Your original image files are never touched."
+    "answer": "Cropping or adjusting exposure leaves the original unchanged. Sync writes ratings and keywords to a separate .xmp file. If you use Adjust Capture Time, Vireo updates metadata in the original files and keeps backups by default."
   },
   {
     "question": "How do I delete or remove a photo?",
@@ -87,7 +87,7 @@
       "trash",
       "discard"
     ],
-    "answer": "In Browse view, select a photo and use the reject action. This marks the photo for rejection but does not delete the file from disk. Vireo never deletes your files."
+    "answer": "Reject marks a photo and leaves the file in place. To remove it, open the photo in the lightbox and choose Delete. Choose Remove from Vireo to keep the file on disk. Delete from disk moves it to the Trash. If the Trash is unavailable, Vireo asks before deleting the file permanently."
   },
   {
     "question": "How do I move photos to a different folder?",
@@ -125,7 +125,7 @@
       "birds",
       "animals"
     ],
-    "answer": "Over 10,000 species, depending on the model. The iNaturalist-trained classifier covers the broadest range. You can run multiple models and compare predictions."
+    "answer": "It depends on the model and species list you use. The iNat21 model covers 10,000 species. You can compare suggestions from different models and correct a mistaken identification."
   },
   {
     "question": "How does culling work?",
@@ -139,7 +139,7 @@
       "review",
       "quality"
     ],
-    "answer": "The Cull page groups similar photos and lets you quickly decide which to keep. Vireo scores photos on focus, exposure, composition, and noise to suggest the best shots. Use keyboard shortcuts to move through photos rapidly."
+    "answer": "In Cull, compare similar shots and mark each one Keep, Review, or Reject. Vireo bases its suggestions on sharpness, exposure, composition, and noise. A Reject suggestion leaves the file in place."
   },
   {
     "question": "How do I add keywords to photos?",
@@ -212,7 +212,7 @@
       "upload",
       "network"
     ],
-    "answer": "Only for downloading AI models on first use. After that, everything runs locally on your machine. No cloud processing, no uploads, no accounts."
+    "answer": "You need a connection to download models and species lists. Once you have the ones you need, you can identify wildlife, sort photos, and edit offline. Loading online maps and submitting observations to iNaturalist require a connection."
   },
   {
     "question": "Do I need a GPU?",
@@ -226,7 +226,7 @@
       "performance",
       "hardware"
     ],
-    "answer": "No, but it helps. Classification runs on CPU if no GPU is available — it's just slower. A CUDA-compatible NVIDIA GPU will significantly speed up large scans."
+    "answer": "No. Vireo can run the models on your computer’s CPU. Processing a large folder can take a while. Speed depends on your hardware and which models you choose."
   },
   {
     "question": "How do I use Vireo with Darktable?",

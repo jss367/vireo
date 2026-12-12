@@ -43,7 +43,7 @@ const linuxVersion = '0.80.4';
       </div>
 
       <p class="download-hero__alt-arch">
-        macOS download is for Apple Silicon (M1 and later).
+        The Mac installer requires Apple silicon (M1 or later). Windows and Linux installers are for x86-64 computers.
       </p>
 
       <p class="download-hero__releases">
@@ -53,8 +53,8 @@ const linuxVersion = '0.80.4';
       </p>
 
       <p class="download-hero__privacy">
-        We use cookie-free analytics to count aggregate website visits and GitHub download counts.
-        The Vireo app sends no usage telemetry. <a href={`${base}privacy/`}>Privacy details</a>.
+        We use Cloudflare to count website visits without cookies. GitHub counts installer downloads.
+        The app doesn’t send usage statistics. <a href={`${base}privacy/`}>Privacy details</a>.
       </p>
     </div>
   </section>
@@ -81,7 +81,7 @@ const linuxVersion = '0.80.4';
             <li>x86-64 processor</li>
             <li>4 GB RAM minimum</li>
             <li>2 GB disk space (more for larger AI models)</li>
-            <li>CPU inference is fully supported</li>
+            <li>You can run the models without a dedicated graphics card</li>
           </ul>
           <p class="sysreq__note">
             ExifTool is included. Darktable, Lightroom, Adobe DNG Converter,
@@ -106,7 +106,7 @@ const linuxVersion = '0.80.4';
   <section class="section">
     <div class="container quickstart">
       <h2 class="quickstart__title">Quick Start</h2>
-      <p class="quickstart__subtitle">Follow one folder from installation to your first keeper.</p>
+      <p class="quickstart__subtitle">Start with a small folder of photos. Vireo downloads the models it needs during setup and on first use. After that, you can sort and edit those photos offline.</p>
       <a href={`${base}docs/#getting-started`} class="btn btn--primary">Getting started with Vireo</a>
     </div>
   </section>
