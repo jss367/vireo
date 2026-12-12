@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from services.service_types import JsonDict
 
 
-def resolve_drift_with_history(db: Database, photo_id: int, direction: str) -> None:
+def resolve_drift_with_history(db: Database, photo_id: int, direction: str) -> bool:
     """Audit one completed repair; bulk callers retain earlier successes on failure."""
     from audit import resolve_drift
 
@@ -24,17 +24,18 @@ def resolve_drift_with_history(db: Database, photo_id: int, direction: str) -> N
         before = db.audit.drift_history_state(photo_id)
         photo = db.audit.photo_location(photo_id)
         if photo is None:
-            return
-        resolve_drift(db, photo_id, direction)
+            return False
+        applied = resolve_drift(db, photo_id, direction)
         after = db.audit.drift_history_state(photo_id)
         if before == after:
-            return
+            return applied
         verb = 'Queued catalog keywords for XMP' if direction == 'use_db' else 'Read XMP keywords into catalog'
         db.record_edit(
             'audit_resolve', f'{verb}: {photo["filename"]} (cannot undo)',
             json.dumps({'photo_id': photo_id, 'direction': direction}),
             [{'photo_id': photo_id, 'old_value': before, 'new_value': after}],
         )
+        return applied
 
 
 def remove_orphans_with_history(db: Database, photo_ids: list[int]) -> JsonDict:

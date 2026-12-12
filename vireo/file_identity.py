@@ -100,8 +100,34 @@ def catalog_file_paths(db, paths):
     ]
 
 
-def distinct_existing_file(path, other, *, timeout=None, allow_missing_source=False):
-    """Prove two regular files are distinct; errors/timeouts fail closed.
+def _same_file_snapshot(expected, actual):
+    return (os.path.samestat(expected, actual)
+            and expected.st_size == actual.st_size
+            and expected.st_mtime_ns == actual.st_mtime_ns
+            and expected.st_ctime_ns == actual.st_ctime_ns)
+
+
+def _matching_contents(path, other, a, b):
+    """Compare the files themselves and reject replacements during the read."""
+    if a.st_size != b.st_size or os.path.samestat(a, b):
+        return False
+    with open(path, 'rb') as source, open(other, 'rb') as keeper:
+        if not (_same_file_snapshot(a, os.fstat(source.fileno()))
+                and _same_file_snapshot(b, os.fstat(keeper.fileno()))):
+            return False
+        remaining = a.st_size
+        while remaining:
+            size = min(remaining, 1024 * 1024)
+            data = source.read(size)
+            if len(data) != size or data != keeper.read(size):
+                return False
+            remaining -= size
+        return (_same_file_snapshot(a, os.stat(path))
+                and _same_file_snapshot(b, os.stat(other)))
+
+
+def verified_duplicate_file(path, other, *, timeout=None, allow_missing_source=False):
+    """Verify independent regular files with identical contents. Fail closed on errors.
 
     Network calls run in capped daemon probes. A wedged mount must neither
     hang a request nor accumulate an unbounded number of worker threads.
@@ -120,8 +146,7 @@ def distinct_existing_file(path, other, *, timeout=None, allow_missing_source=Fa
                 a = os.stat(path)
             except FileNotFoundError:
                 return allow_missing_source
-            return (stat.S_ISREG(a.st_mode)
-                    and (a.st_dev, a.st_ino) != (b.st_dev, b.st_ino))
+            return stat.S_ISREG(a.st_mode) and _matching_contents(path, other, a, b)
         except OSError:
             return False
 

@@ -387,6 +387,15 @@ class SyncRepository:
         )
         return change_token
 
+    def queue_merged_rating(self, photo_id: int, rating: int, workspace_ids: Iterable[int]) -> None:
+        """Supersede old ratings, even for partial syncs or a previously linked workspace."""
+        self.conn.execute(
+            "DELETE FROM pending_changes WHERE photo_id = ? AND change_type = 'rating'",
+            (photo_id,),
+        )
+        for workspace_id in workspace_ids:
+            self.queue(photo_id, "rating", str(rating), workspace_id=workspace_id)
+
     def claim_for_sync(self, changes: Sequence[Mapping[str, Any]]) -> list[sqlite3.Row]:
         """Mark selected edits as possibly written and return surviving rows.
 
@@ -475,18 +484,29 @@ class SyncRepository:
 
         """
         ws_id = workspace_id if workspace_id is not None else self._resolve_workspace_id()
-        repo = self
-        removed = repo.delete_matching(
-            photo_id, ws_id, change_type=change_type, value=value,
-        )
-        inverse = {"keyword_add": "keyword_remove", "keyword_remove": "keyword_add"}
+        return self._cancel(photo_id, ws_id, change_type, value, removal="keyword_remove")
+
+    def cancel_dropped_keyword_adds(self, photo_id: int, dropped: set[str]) -> None:
+        """Retire only additions superseded by a successful sidecar read, across workspaces."""
+        for row in self.keyword_intents_for_photo(photo_id):
+            if row["change_type"] == "keyword_add" and keyword_match_key(row["value"]) in dropped:
+                # A captured flat addition can still finish. Its inverse must
+                # leave any same-named segments in Lightroom hierarchies intact.
+                self._cancel(photo_id, row["workspace_id"], "keyword_add", row["value"],
+                             removal="keyword_remove_flat")
+
+    def _cancel(
+        self, photo_id: int, ws_id: int, change_type: str | None, value: str | None, *, removal: str,
+    ) -> int:
+        removed = self.delete_matching(photo_id, ws_id, change_type=change_type, value=value)
+        inverse = {"keyword_add": removal, "keyword_remove": "keyword_add"}
         for row in removed:
             if row["change_type"] in inverse and (
-                row["sync_started"] or repo.keyword_sidecar_alias(photo_id, ws_id, row["value"])
+                row["sync_started"] or self.keyword_sidecar_alias(photo_id, ws_id, row["value"])
             ):
                 kind = inverse[row["change_type"]]
                 self.queue(photo_id, kind, row["value"], workspace_id=ws_id)
-                repo.mark_sync_started(photo_id, ws_id, kind, row["value"])
+                self.mark_sync_started(photo_id, ws_id, kind, row["value"])
         return len(removed)
 
     def delete_matching(

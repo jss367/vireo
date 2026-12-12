@@ -10,6 +10,7 @@ from image_loader import (
     is_excluded_scan_path,
     safe_scan_walk,
 )
+from keyword_normalization import keyword_match_key
 from services import missing_originals
 from sidecar_identity import (
     is_sidecar_name,
@@ -117,7 +118,10 @@ def _photo_drift(db, photo, folder_path):
             "added_in_xmp": [],
             "removed_in_xmp": sorted(db_keywords),
             "direction": "db_ahead",
-            "resolutions": list(DRIFT_RESOLUTIONS),
+            "resolutions": ["use_db"],
+            "xmp_problem": "missing",
+            "xmp_error": "the file is missing",
+            "advice": "Use DB to queue the catalog keywords for the next sync, or restore the missing sidecar.",
         }
     except OSError as error:
         log.warning("Cannot inspect sidecar during drift check: %s", xmp_path, exc_info=True)
@@ -134,21 +138,15 @@ def _photo_drift(db, photo, folder_path):
         return _unreadable_sidecar_drift(photo, folder_path, db_keywords, *problem)
     xmp_keywords = snapshot[0]
 
-    # Compare case-insensitively: resolve_drift('use_xmp') reconciles
-    # via sync_from_xmp, which treats keywords differing only by case as
-    # already in sync, so a case-only difference reported here would be
-    # permanently unresolvable. Reported values keep the actual strings.
-    db_by_lower = {k.lower(): k for k in db_keywords}
-    xmp_by_lower = {k.lower(): k for k in xmp_keywords}
-
-    if set(xmp_by_lower) == set(db_by_lower):
+    # Use the reader's equivalence rules, including edge quotes, whitespace
+    # and ASCII case. Keep original spellings for the Drift table.
+    db_by_key = {keyword_match_key(k): k for k in db_keywords}
+    xmp_by_key = {keyword_match_key(k): k for k in xmp_keywords}
+    xmp_by_key.pop("", None)
+    if xmp_by_key.keys() == db_by_key.keys():
         return None
-    added_in_xmp = {
-        kw for low, kw in xmp_by_lower.items() if low not in db_by_lower
-    }
-    removed_in_xmp = {
-        kw for low, kw in db_by_lower.items() if low not in xmp_by_lower
-    }
+    added_in_xmp = {xmp_by_key[key] for key in xmp_by_key.keys() - db_by_key.keys()}
+    removed_in_xmp = {db_by_key[key] for key in db_by_key.keys() - xmp_by_key.keys()}
 
     # Determine direction
     if added_in_xmp and not removed_in_xmp:
@@ -705,14 +703,22 @@ def resolve_drift(db, photo_id, direction):
         direction: 'use_db' queues XMP write, 'use_xmp' updates DB from XMP
     """
     if direction == "use_db":
-        # Queue all current DB keywords as pending writes
-        keywords = db.photo_keywords.get_for_photo(photo_id)
-        for kw in keywords:
+        # Drift compares flat dc:subject values. An extra flat tag can
+        # also name a parent in a Lightroom hierarchy that must survive.
+        drift = drift_for_photo(db, photo_id)
+        if drift:
+            if direction not in drift["resolutions"]:
+                return False
+            for name in drift["added_in_xmp"]:
+                db.pending_changes.queue(photo_id, "keyword_remove_flat", name)
+        for kw in db.photo_keywords.get_for_photo(photo_id):
             db.pending_changes.queue(photo_id, "keyword_add", kw["name"])
-    elif direction == "use_xmp":
+        return True
+    if direction == "use_xmp":
         from sync import sync_from_xmp
 
-        sync_from_xmp(db, [photo_id])
+        return sync_from_xmp(db, [photo_id]) == 1
+    return False
 
 
 def remove_orphans(db, photo_ids):

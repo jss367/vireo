@@ -286,14 +286,14 @@ def create_duplicates_blueprint(
                     skipped.append({"id": pid, "reason": "file already missing"})
                     trashed_pids.append(pid)
                     continue
-            from file_identity import distinct_existing_file
+            from file_identity import verified_duplicate_file
 
             anchors = anchors_by_hash[row["file_hash"]]
-            # Reject aliases as well as unavailable winners: every retained
-            # row must continue to name a distinct, existing regular file.
+            # The catalog hash can predate an external edit to either file.
+            # Verify independent, byte-identical copies before allowing Trash.
             # Missing network sources still need Finder's bounded check and
             # mounted-volume revalidation before their catalog rows can go.
-            if not all(distinct_existing_file(
+            if not all(verified_duplicate_file(
                 filepath, anchor,
                 timeout=2.0 if network or trash.path_on_network_volume(anchor, network_roots) else None,
                 allow_missing_source=network,

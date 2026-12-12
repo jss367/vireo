@@ -1461,6 +1461,11 @@ class Database:
             repo.set_flag(winner_id, winner_flag)
         if merge.new_rating != winner_meta.rating:
             repo.set_rating(winner_id, merge.new_rating)
+            # Auto-resolution may run without an active workspace. The
+            # promoted rating belongs to the keeper wherever it is visible.
+            self.pending_changes.queue_merged_rating(
+                winner_id, merge.new_rating, self.photo_visibility.workspace_ids_for_photo(winner_id),
+            )
         # Carry every loser's durable provenance -- and its species
         # evidence -- onto the winner, including keyword IDs the winner
         # already has. merge_metadata() omits overlaps from

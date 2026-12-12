@@ -220,11 +220,14 @@ def test_resolve_all_skips_rows_that_do_not_offer_the_direction(app_and_db, tmp_
     assert [d["filename"] for d in unreadable] == ["bird1.jpg"]
 
     body = client.post("/api/audit/resolve-all", json={"direction": "use_xmp"}).get_json()
-    assert body["resolved"] == len(drift) - 1
-    assert body["skipped"] == 1
+    missing = [d for d in drift if d.get("xmp_problem") == "missing"]
+    assert len(missing) == 1
+    assert missing[0]["resolutions"] == ["use_db"]
+    assert body["resolved"] == 0
+    assert body["skipped"] == 2
     assert body["warning"] == (
-        "Sync All from XMP left 1 photo alone: Vireo could not read its XMP "
-        "sidecar. Its row on the Drift tab says why."
+        "Sync All from XMP left 2 photos alone: Vireo could not read their XMP "
+        "sidecars. Their rows on the Drift tab say why."
     )
 
     body = client.post("/api/audit/resolve-all", json={"direction": "use_db"}).get_json()

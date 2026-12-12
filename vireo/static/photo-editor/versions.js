@@ -79,11 +79,16 @@ async function changeEditorVersion(version, remove) {
     if (name === null) return;
   }
   if (editorVersionChangeBlocked() || state.photoId !== photoId || state.loadSeq !== seq) return;
+  // The picker can refresh independently of the canvas (for example after
+  // saving a snapshot). Only the revision loaded with the recipe can authorize
+  // a rename or deletion of the active copy.
+  var target = version.id === state.versionId ? state.version : version;
+  if (!target) return;
   setEditorLoading(true);
   try {
     /** @type {{version:EditorVersion}} */ var result = await safeFetch(editorRecipeUrl(photoId, version.id), {
       method: remove ? 'DELETE' : 'PUT', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({revision: version.revision, name: name}),
+      body: JSON.stringify({revision: target.revision, name: name}),
     }, {toast: false});
     if (seq !== state.loadSeq) return;
     if (version.id === state.versionId) {
@@ -149,12 +154,8 @@ function editorSnapshotPicker(versions) {
     actions.replaceChildren();
     const version = versions.find(function(item) { return item.id === picker.select.value; });
     if (!version) return;
-    actions.appendChild(versionButton('Restore', async function() {
-      if (editorVersionChangeBlocked()) return;
-      var photoId = state.photoId, seq = state.loadSeq;
-      if (!(await confirmDiscardEdits('Replace unsaved edits with this snapshot?', 'Replace edits'))) return;
-      if (editorVersionChangeBlocked() || state.photoId !== photoId || state.loadSeq !== seq) return;
-      restoreRecipe(version.recipe);
+    actions.appendChild(versionButton('Restore', function() {
+      return restoreRecipe(version.recipe, 'Replace unsaved edits with this snapshot?');
     }));
     appendEditorVersionActions(actions, version);
   });

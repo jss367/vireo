@@ -1130,6 +1130,7 @@ def _untag_keywords_missing_from_sidecar(
     pending_flat_only_removals,
 ):
     """Drop the photo's non-location keywords the sidecar no longer carries."""
+    dropped = set()
     for kw in db_keywords:
         kw_key = keyword_match_key(kw["name"])
         preserve_hierarchy = (
@@ -1149,17 +1150,23 @@ def _untag_keywords_missing_from_sidecar(
             # otherwise leak into a later unrelated ``record_edit`` call on
             # the same ``Database`` instance.
             keyword_tagging.untag_photo(db, photo_id, kw["id"], _record_history=False)
+            dropped.add(kw_key)
+
+    if dropped:
+        db.pending_changes.cancel_dropped_keyword_adds(photo_id, dropped)
 
 
 def sync_from_xmp(db, photo_ids):
     """Re-read XMP sidecars and update database keywords.
 
-    An existing transaction belongs to the caller, including commit/rollback.
+    Return the number of successful reads. An existing transaction belongs
+    to the caller, including commit/rollback.
 
     Args:
         db: Database instance
         photo_ids: list of photo ids to re-sync
     """
+    synced = 0
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
 
     for photo_id in photo_ids:
@@ -1244,6 +1251,8 @@ def sync_from_xmp(db, photo_ids):
                 db.rollback()
             raise
 
+        synced += 1
         log.info(
             "Synced XMP -> DB for photo %d: %d keywords", photo_id, len(xmp_keywords)
         )
+    return synced

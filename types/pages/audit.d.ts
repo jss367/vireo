@@ -3,7 +3,7 @@
 interface AuditDrift {
   photo_id: number; filename: string; field: string; db_value: unknown; xmp_value: unknown;
   direction?: string; resolutions?: string[];
-  xmp_problem?: 'corrupt' | 'unreadable'; xmp_error?: string; advice?: string;
+  xmp_problem?: 'corrupt' | 'unreadable' | 'missing'; xmp_error?: string; advice?: string;
 }
 interface AuditOrphan {photo_id: number; filename: string; folder_path: string}
 interface AuditFileEntry {path: string; folder: string}
