@@ -2753,11 +2753,14 @@ def detect_eye_keypoints_stage(
             run should stop. Polled once per photo; without it a user
             cancel during a long stage is swallowed until the loop exits
             naturally.
+
+    Returns the number of photos whose detection raised. Each is logged with
+    its traceback and keeps no eye measurement, so a later run retries it.
     """
     skip_reason = eye_keypoint_stage_preflight(config)
     if skip_reason is not None:
         log.info("Eye-keypoint stage skipped: %s", skip_reason)
-        return
+        return 0
 
     C = config_value(config, "eye_classifier_conf_gate", section="pipeline")
     T = config_value(config, "eye_detection_conf_gate", section="pipeline")
@@ -2765,13 +2768,14 @@ def detect_eye_keypoints_stage(
 
     photos = _eye_keypoint_stage_photos(db, collection_id, exclude_photo_ids)
     if not photos:
-        return
+        return 0
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
     total = len(photos)
 
     from resource_ledger import ResourceWaitCancelled
 
     aborted = False
+    failed = 0
     for i, row in enumerate(photos):
         if abort_check is not None and abort_check():
             aborted = True
@@ -2796,6 +2800,7 @@ def detect_eye_keypoints_stage(
             aborted = True
             break
         except Exception:  # broad: per-photo boundary; keypoint inference raises undocumented errors
+            failed += 1
             log.warning(
                 "Eye keypoint detection failed for photo %s", row["id"],
                 exc_info=True,
@@ -2809,3 +2814,4 @@ def detect_eye_keypoints_stage(
     # `processed["count"]` to `total` and surface "Cancelled (N of N processed)".
     if progress_callback and not aborted:
         progress_callback("Eye keypoints", total, total)
+    return failed

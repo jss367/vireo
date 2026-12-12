@@ -1959,6 +1959,7 @@ class _EyeKeypointPass:
         self.total = len(self.photos)
         self.start_time = time.time()
         self.processed = 0
+        self.failed = 0
 
     def _progress(self, phase: str, current: int, total_steps: int) -> None:
         run = self.run
@@ -2109,12 +2110,13 @@ class _EyeKeypointPass:
 
     def detect(self) -> None:
         run = self.run
-        self.detect_eye_keypoints_stage(
+        # Photos whose detection raised; ``processed`` counts them as visited.
+        self.failed = self.detect_eye_keypoints_stage(
             self.thread_db, config=self.pipeline_cfg, progress_callback=self._progress,
             collection_id=run.collection_id,
             exclude_photo_ids=self.eye_exclude_ids,
             abort_check=lambda: run.control.should_abort(run.abort),
-        )
+        ) or 0
 
     def finalize(self) -> None:
         run = self.run
@@ -2124,6 +2126,9 @@ class _EyeKeypointPass:
             # the job tree distinguishes a user cancel from a clean
             # finish that happened to process the same count.
             self._report_cancelled()
+            return
+        if self.failed:
+            self._report_failed_photos()
             return
         summary = (
             f"{self.processed} of {self.total} photos processed"
@@ -2135,6 +2140,30 @@ class _EyeKeypointPass:
         )
         run.result["stages"]["eye_keypoints"] = {
             "processed": self.processed, "total": self.total,
+        }
+
+    def _report_failed_photos(self) -> None:
+        """Fail the stage when detection raised on some photos.
+
+        Those photos keep no eye measurement, so "N of N processed" alone
+        would claim eye focus was measured where it was not.
+        """
+        run = self.run
+        done = self.processed - self.failed
+        message = (
+            f"[eye_keypoints] {self.failed} of {self.total} photos failed eye "
+            f"detection and have no eye-focus measurement. Run Process again "
+            f"to retry them; the log has each photo's error."
+        )
+        run.errors.append(message)
+        run.stages["eye_keypoints"]["status"] = "failed"
+        run.runner.update_step(
+            run.job["id"], "eye_keypoints", status="failed",
+            summary=f"{done} of {self.total} photos processed, {self.failed} failed",
+            error=message, error_count=self.failed,
+        )
+        run.result["stages"]["eye_keypoints"] = {
+            "processed": done, "total": self.total, "failed": self.failed,
         }
 
     def finish_cancelled(self) -> None:

@@ -925,6 +925,8 @@ class _ImportFullRun:
         self.scan_target = cast(str, None)
         self.restrict_dirs: list[str] | None = None
         self.ingest_result: JsonDict = {}
+        # Card files that failed to copy beyond the ones the ingest listed.
+        self.unlisted_ingest_failures = 0
         self.copied_paths: list[str] | None = None
         self.vireo_dir = cast(str, None)
 
@@ -1005,8 +1007,23 @@ class _ImportFullRun:
             params.destination, copied_paths, duplicate_folders,
         )
 
-        ctx.runner.update_step(job["id"], "ingest", status="completed",
-                           summary=f"{ingest_result.get('copied', 0)} copied")
+        # A card file that was not copied fails the job: each one is named in
+        # the job's errors, and the step says how many, so the user knows the
+        # card still holds photos the archive does not.
+        failed = ingest_result.get("failed", 0)
+        ingest_errors = ingest_result.get("errors", [])
+        job["errors"].extend(ingest_errors)
+        self.unlisted_ingest_failures = max(0, failed - len(ingest_errors))
+        summary = f"{ingest_result.get('copied', 0)} copied"
+        if failed:
+            summary += f", {failed} not copied"
+            ctx.runner.update_step(
+                job["id"], "ingest", status="failed", summary=summary,
+                error=ingest_errors[0] if ingest_errors else summary,
+                error_count=failed,
+            )
+        else:
+            ctx.runner.update_step(job["id"], "ingest", status="completed", summary=summary)
 
     def _scan(self, do_scan: Callable[..., object]) -> None:
         """Phase 2: Scan to index into DB."""
@@ -1202,6 +1219,8 @@ class _ImportFullRun:
             result["skipped_duplicate"] = ingest_result.get("skipped_duplicate", 0)
             result["failed"] = ingest_result.get("failed", 0)
             result["total"] = ingest_result.get("total", 0)
+            if self.unlisted_ingest_failures:
+                result["errors_total"] = len(job["errors"]) + self.unlisted_ingest_failures
 
         return result
 
