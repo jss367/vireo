@@ -848,3 +848,67 @@ def test_a_burst_is_one_moment_even_when_another_species_frame_joins_it(burst):
     assert eagle["photos"][0]["burst_frame_ids"] == [photos["0001"]]
     assert eagle["distinct_photo_count"] == 3
     assert species["Osprey"]["photos"][0]["burst_frame_ids"] == [photos["0003"]]
+
+
+@pytest.mark.parametrize("scope", ["workspace", "folder", "collection"])
+def test_highlights_year_intersects_scope_and_pages(trips, scope):
+    app, db, folders, photos = trips
+    client = app.test_client()
+    with db.transaction():
+        end = _photo(db, folders["first"], "late.jpg", "2025-12-31T23:59:59.999999")
+        start = _photo(db, folders["first"], "early.jpg", "2025-01-01T00:00:00")
+        _photo(db, folders["first"], "undated.jpg", None)
+        _photo(db, folders["first"], "later.jpg", "2026-01-01T00:00:00")
+        cid = db.collections.add("eagles", json.dumps([{
+            "field": "photo_ids", "value": [end, start, photos["a1"]],
+        }]))
+        choose_best(db, "Bald Eagle", photos["a1"])
+    selected = {"folder": {"folder_id": folders["first"]}, "collection": {"collection_id": cid},
+                "workspace": {"scope": "workspace", "view": "cards"}}[scope]
+    params = {**selected, "year": "2025", "limit_per_bucket": 1, "include_collections": 1}
+    data = client.get("/api/highlights", query_string=params).get_json()
+    assert data["years"] == ["2026", "2025", "2024"]
+    expected = {end, start}
+    if scope == "workspace":
+        expected.update([photos["b1"], photos["b2"]])
+    assert data["meta"]["total_in_scope"] == data["meta"]["eligible"] == len(expected)
+    bucket, = data["buckets"]
+    page = client.get("/api/highlights/bucket", query_string={
+        **params, "species": "Bald Eagle", "offset": 1,
+    }).get_json()
+    assert {p["id"] for p in bucket["photos"] + page["photos"]} == expected
+    assert client.get("/api/highlights", query_string={
+        **params, "highlight_selection": "yes",
+    }).get_json()["buckets"] == []
+
+
+def test_annual_favorite_and_comparisons_leave_unseen_highlights_tied(trips):
+    app, db, _, photos = trips
+    client = app.test_client()
+    with db.transaction():
+        for photo_id in photos.values():
+            choose_best(db, "Bald Eagle", photo_id, over=[])
+    base = {"purpose": "species_representative", "species": "Bald Eagle"}
+    annual = client.post("/api/photo-preferences", json={**base, "year": 2025, "photo_id": photos["b1"]})
+    assert annual.get_json()["over"] == [photos["b2"]]
+    pair = [photos["a1"], photos["b1"]]
+    choice = client.post("/api/photo-preferences", json={
+        **base, "photo_id": pair[0], "rules": [{"field": "photo_ids", "value": pair}],
+    })
+    assert choice.get_json()["over"] == [pair[1]]
+    assert set(_best(client)[1]["Bald Eagle"]["decision"]["tied_photo_ids"]) == {photos["a1"], photos["a2"]}
+    # An annual choice can still trail a previously selected all-time favorite.
+    client.post("/api/photo-preferences", json={**base, "photo_id": pair[0]})
+    annual = client.post("/api/photo-preferences", json={**base, "year": "2025", "photo_id": pair[1]})
+    assert annual.get_json()["workspace_leader"] == pair[0]
+
+
+@pytest.mark.parametrize("year", ["", "bad", "2025-01", 2025, "2025"])
+def test_invalid_or_wrong_year_cannot_promote_a_photo(trips, year):
+    app, db, _, photos = trips
+    client = app.test_client()
+    response = client.post("/api/photo-preferences", json={
+        "purpose": "species_representative", "species": "Bald Eagle", "photo_id": photos["a1"], "year": year,
+    })
+    assert response.status_code == 400
+    assert db.species_curation.get_highlights() == {}

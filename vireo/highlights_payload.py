@@ -976,7 +976,7 @@ def filter_highlight_sections(
 def filter_highlight_curation_state(
     buckets,
     unidentified_photos,
-    highlight_filter="all",
+    highlight_filter="all", *, within_view=False,
 ):
     """Keep the species that do (``yes``) or do not (``no``) have a highlight."""
     highlight_filter = _normalize_highlight_presence_filter(highlight_filter)
@@ -985,7 +985,7 @@ def filter_highlight_curation_state(
     wanted = highlight_filter == "yes"
     filtered = [
         bucket for bucket in buckets
-        if bool(bucket.get("has_highlight_selection")) == wanted
+        if bool(bucket.get("highlight_count" if within_view else "has_highlight_selection")) == wanted
     ]
     # Only a named species has a highlight list, so unidentified photos match
     # neither state.
@@ -1087,7 +1087,8 @@ class HighlightsQuery:
     highlight_filter: str = "all"
     collection_id: int | None = None
     rules: object = None
-    """Visual membership resolved for this collection, when applicable."""
+    """Capture date and visual membership restrictions, when applicable."""
+    year: str | None = None
 
     def resolved_folder(self, folders):
         """Use the most recent folder only when no broader scope was requested."""
@@ -1119,13 +1120,14 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     folder_id = query.resolved_folder(folders)
     confirmation_filter = normalize_highlight_confirmation_filter(query.confirmation_filter)
     highlight_filter = _normalize_highlight_presence_filter(query.highlight_filter)
-    if query.collection_id is None:
-        scope_name = "workspace" if folder_id is None else "folder"
+    scope_name = "workspace" if folder_id is None else "folder"
+    if query.collection_id is not None:
+        scope_name = "collection"
+    if query.collection_id is None and query.rules is None:
         total_in_scope = db.photos.count_filtered(folder_id=folder_id)
     else:
-        scope_name = "collection"
         total_in_scope = db.collections.count_photos_for_rules(
-            query.rules or [], collection_id=query.collection_id,
+            query.rules or [], collection_id=query.collection_id, folder_id=folder_id,
         )
 
     buckets, unidentified_photos = collect_highlight_buckets(
@@ -1153,7 +1155,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     buckets, unidentified_photos = filter_highlight_curation_state(
         buckets,
         unidentified_photos,
-        highlight_filter,
+        highlight_filter, within_view=bool(query.year),
     )
 
     return {

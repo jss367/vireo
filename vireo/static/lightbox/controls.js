@@ -213,7 +213,8 @@ function photoDestinationMenuItems(pid) {
     onClick: function() {
       openInBrowse(pid);
     } });
-  if (!lbState.readOnly && typeof buildSpeciesHighlightMenuItems === 'function') {
+  if (!lbState.readOnly && !Vireo.pageHook('updateHighlightsLightboxControls')
+      && typeof buildSpeciesHighlightMenuItems === 'function') {
     items = items.concat(buildSpeciesHighlightMenuItems([pid], {
       photoById: _lbPhotoDataByPhoto,
       showFetchFallback: true,

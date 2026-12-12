@@ -7,8 +7,11 @@
     <span class="browse-compare-hint">Scroll to zoom · drag to pan · double-click to toggle</span>
     <span class="browse-compare-spacer"></span>
     <button class="browse-compare-btn" data-compare-control="reset" title="Fit both photos to their panes">Reset views</button>
-    <button class="browse-compare-btn" id="browseComparePrev" data-compare-control="prev" title="Previous pair">Previous</button>
-    <button class="browse-compare-btn" id="browseCompareNext" data-compare-control="next" title="Next pair">Next</button>
+    <!-- Favorite-comparison controls stay hidden unless a page (Highlights)
+         reveals them and hides the pair navigation. -->
+    <button class="browse-compare-btn favorite-comparison-control" id="skipSpecies" hidden>Skip species</button>
+    <button class="browse-compare-btn pair-navigation-control" id="browseComparePrev" data-compare-control="prev" title="Previous pair">Previous</button>
+    <button class="browse-compare-btn pair-navigation-control" id="browseCompareNext" data-compare-control="next" title="Next pair">Next</button>
     <button class="browse-compare-close" data-compare-control="close" title="Close">&times;</button>
   </div>
   <div class="browse-compare-stage" data-compare-control="stop">
@@ -21,6 +24,7 @@
         <div class="browse-compare-name" id="browseCompareNameA"></div>
         <div class="browse-compare-sub" id="browseCompareMetaA"></div>
       </div>
+      <button class="browse-compare-btn favorite-choice favorite-comparison-control" id="chooseA" disabled hidden>Prefer this photo</button>
     </div>
     <div class="browse-compare-pane">
       <div class="browse-compare-image-wrap" id="browseCompareWrapB" data-pane="B" title="Scroll to zoom, then drag to pan">
@@ -31,7 +35,7 @@
         <div class="browse-compare-name" id="browseCompareNameB"></div>
         <div class="browse-compare-sub" id="browseCompareMetaB"></div>
       </div>
-
+      <button class="browse-compare-btn favorite-choice favorite-comparison-control" id="chooseB" disabled hidden>Prefer this photo</button>
     </div>
   </div>
 </div>

@@ -1,5 +1,17 @@
 [
   {
+    "question": "How do I choose my favorite photo of a species?",
+    "category": "Browsing",
+    "keywords": [
+      "highlights",
+      "representative",
+      "year",
+      "favorite",
+      "compare"
+    ],
+    "answer": "In Browse, right-click a single photo with a confirmed species. Choose Best of All Time for the workspace or Best of followed by the photo’s capture year. Undated photos only offer the all-time choice. Open Highlights and select a capture year to see your favorites. To show one chosen photo per species, set Highlight chosen to Yes and Per row to 1. Compare favorites lets you settle ties side by side. Skip species leaves the choice open for later."
+  },
+  {
     "question": "How do I add photos to Vireo?",
     "category": "Getting Started",
     "keywords": [

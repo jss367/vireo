@@ -198,7 +198,100 @@ def test_folder_highlights_menu_omits_unscoped_top_highlight(live_server, page, 
         page.keyboard.press("Shift+F10")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    expect(menu.locator(".vireo-ctx-item", has_text="Make Top Highlight")).to_have_count(0)
+    expect(menu.locator(".vireo-ctx-item", has_text="Best of")).to_have_count(0)
+    expect(menu.locator(".vireo-ctx-item", has_text="Add to Highlights")).to_have_count(0)
     expect(menu.locator(".vireo-ctx-item", has_text="Close Lightbox")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator('[data-lb-action="make-top-highlight"]')).to_be_visible()
+
+
+def test_capture_year_and_comparison_queue(live_server, page):
+    db = live_server["db"]
+    hawks = _seed_hawks(db, live_server["data"])
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp = '2025-01-01T00:00:00' WHERE id = ?", (hawks[2],))
+        for pid in hawks:
+            choose_best(db, "Red-tailed Hawk", pid, over=[])
+    page.route("**/photos/*/full**", lambda route: route.fulfill(
+        body='<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>',
+        content_type="image/svg+xml",
+    ))
+    _goto_highlights(page, live_server["url"])
+    row = _hawk_row(page)
+    start = page.locator("#compareFavorites")
+    expect(start).to_be_enabled()
+    page.select_option("#yearSelect", "2024")
+    expect(row.locator(".highlights-card")).to_have_count(2)
+    page.reload()
+    expect(page.locator("#yearSelect")).to_have_value("2024")
+    expect(row.locator(".highlights-card")).to_have_count(2)
+    start.click()
+    overlay = page.locator("#browseCompareOverlay")
+    expect(overlay).to_be_visible()
+    expect(overlay.locator(".browse-compare-title")).to_have_text("Red-tailed Hawk")
+    expect(page.locator("#chooseB")).to_be_enabled()
+    page.locator("#skipSpecies").click()
+    expect(overlay).to_be_hidden()
+    expect(start).to_be_enabled()
+    start.click()
+    expect(page.locator("#chooseB")).to_be_enabled()
+    winner = page.locator("#browseCompareImgB").get_attribute("data-photo-id")
+    page.locator("#chooseB").click()
+    expect(overlay).to_be_hidden()
+    expect(start).to_be_disabled()
+    expect(row.locator(".highlights-card").first).to_have_attribute("data-photo-id", winner)
+    page.select_option("#yearSelect", "")
+    expect(row.locator(".bucket-decision")).to_contain_text("newest of 2")
+    start.click()
+    expect(page.locator("#chooseA")).to_be_enabled()
+    page.locator("#chooseA").click()
+    expect(overlay).to_be_hidden()
+    expect(start).to_be_disabled()
+    expect(row.locator(".bucket-decision")).to_contain_text("top highlight here")
+
+
+def test_browse_favorite_only_beats_its_year(live_server, page):
+    db = live_server["db"]
+    first, second, later = _seed_hawks(db, live_server["data"])
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp = '2025-01-01T00:00:00' WHERE id = ?", (later,))
+        choose_best(db, "Red-tailed Hawk", second, over=[])
+        choose_best(db, "Red-tailed Hawk", later, over=[])
+    page.goto(live_server["url"] + "/browse")
+    page.locator(f'.grid-card[data-id="{first}"]').click(button="right")
+    action = page.locator(".vireo-ctx-item", has_text="Best of 2024 — Red-tailed Hawk")
+    with page.expect_response(lambda r: "/api/photo-preferences" in r.url) as saved:
+        action.click()
+    assert saved.value.json()["over"] == [second]
+    _goto_highlights(page, live_server["url"])
+    expect(_hawk_row(page).locator(".bucket-decision")).to_contain_text("newest of 2")
+    page.select_option("#yearSelect", "2024")
+    expect(_hawk_row(page).locator(".bucket-decision")).to_contain_text("top highlight here")
+    expect(_hawk_row(page).locator(".highlights-card").first).to_have_attribute("data-photo-id", str(first))
+
+
+def test_comparing_three_tied_highlights_advances_one_pair_at_a_time(live_server, page):
+    db = live_server["db"]
+    hawks = _seed_hawks(db, live_server["data"])
+    with db.transaction():
+        for pid in hawks:
+            choose_best(db, "Red-tailed Hawk", pid, over=[])
+    page.route("**/photos/*/full**", lambda route: route.fulfill(
+        body='<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>',
+        content_type="image/svg+xml",
+    ))
+    _goto_highlights(page, live_server["url"])
+    page.locator("#compareFavorites").click()
+    status = page.locator("#browseCompareCount")
+    expect(status).to_contain_text("3 tied photos")
+    left = page.locator("#browseCompareImgA")
+    right = page.locator("#browseCompareImgB")
+    first_pair = {int(image.get_attribute("data-photo-id")) for image in [left, right]}
+    page.locator("#chooseB").click()
+    expect(status).to_contain_text("2 tied photos")
+    next_pair = {int(image.get_attribute("data-photo-id")) for image in [left, right]}
+    assert first_pair | next_pair == set(hawks)
+    assert len(db.species_choices.comparisons()) == 1
+    page.locator("#chooseA").click()
+    expect(page.locator("#browseCompareOverlay")).to_be_hidden()
+    expect(page.locator("#compareFavorites")).to_be_disabled()
