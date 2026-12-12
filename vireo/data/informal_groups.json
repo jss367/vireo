@@ -1,0 +1,30 @@
+{
+  "Raptors": [
+    "Accipitriformes",
+    "Falconiformes",
+    "Strigiformes"
+  ],
+  "Shorebirds": [
+    "Charadriiformes"
+  ],
+  "Waterfowl": [
+    "Anseriformes"
+  ],
+  "Songbirds": [
+    "Passeriformes"
+  ],
+  "Hummingbirds": [
+    "Trochilidae"
+  ],
+  "Wading birds": [
+    "Ardeidae",
+    "Ciconiidae",
+    "Threskiornithidae"
+  ],
+  "Woodpeckers": [
+    "Picidae"
+  ],
+  "Gamebirds": [
+    "Galliformes"
+  ]
+}

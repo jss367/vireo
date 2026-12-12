@@ -16,6 +16,7 @@ import numpy as np
 import onnx_runtime
 from app_paths import default_path
 from match_confidence import LOGIT
+from model_manifest import TIMM_DIRECTORIES as _MODEL_DIR_MAP
 
 log = logging.getLogger(__name__)
 
@@ -25,11 +26,6 @@ log = logging.getLogger(__name__)
 #: completely different scale. Thresholds calibrated for one kind must never be
 #: applied to the other; ``match_confidence.assess`` enforces that.
 SCORE_KIND = LOGIT
-
-# Map model_str identifiers to local model directory names
-_MODEL_DIR_MAP = {
-    "hf-hub:timm/eva02_large_patch14_clip_336.merged2b_ft_inat21": "timm-inat21-eva02-l",
-}
 
 _MODELS_ROOT = default_path("models")
 

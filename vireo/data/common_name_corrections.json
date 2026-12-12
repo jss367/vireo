@@ -1,0 +1,17 @@
+[
+  {
+    "names": [
+      "Red-crowned Amazon",
+      "Red-crowned Parrot"
+    ],
+    "taxon_id": 18976,
+    "scientific_name": "Amazona viridigenalis",
+    "common_name": "Red-crowned Parrot",
+    "rank": "species",
+    "reason": "Older iNaturalist archives assign Red-crowned Amazon to Amazona rhodocorytha. The two species are distinct.",
+    "sources": [
+      "https://www.inaturalist.org/taxa/18976",
+      "https://birdnet.cornell.edu/taxonomy/species/Amazona%20viridigenalis"
+    ]
+  }
+]
