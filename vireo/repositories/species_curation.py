@@ -386,6 +386,17 @@ class SpeciesCurationRepository:
         ).fetchone()
         return int(row["next_order"] or 1)
 
+    def capture_years(self):
+        """Capture years available to the workspace, independent of the selected filters."""
+        return [row[0] for row in self.conn.execute(
+            """SELECT DISTINCT substr(p.timestamp, 1, 4) AS year
+               FROM photo_workspace_visibility wf JOIN photos p ON p.id = wf.photo_id
+               WHERE wf.workspace_id = ?
+                 AND p.timestamp GLOB '[1-9][0-9][0-9][0-9]-*'
+               ORDER BY year DESC""",
+            (self.workspace_id,),
+        )]
+
     def get_highlights_candidates(
         self, folder_id, min_quality=0.0, photo_id=None, rules=None,
         collection_id=None, *, preview_limit=None,

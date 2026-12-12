@@ -12,6 +12,7 @@ for the legacy ``purpose=highlights``, an ordered highlight).
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -739,6 +740,24 @@ def create_highlights_blueprint(
             or _photo_can_be_highlights_preference(db, species, photo_id)
         )
 
+    def highlight_scope(db: Database, values: JsonDict) -> PhotoScope | ErrorResponse:
+        """Intersect the capture year with the same folder or collection on reads and writes."""
+        year = values.get("year")
+        if year is not None and not re.fullmatch(r"[1-9][0-9]{3}", str(year)):
+            return json_error("year must be a four-digit capture year", 400)
+        scope = scope_from(db, values, json_error=json_error, visual_scope=visual_scope)
+        if year is None or not isinstance(scope, PhotoScope):
+            return scope
+        # Resolve visual collection membership before narrowing it to the year.
+        rules = scope.rules or []
+        if isinstance(rules, dict):
+            rules = [rules]
+        if not isinstance(rules, list):
+            return json_error("Invalid highlight rules", 400)
+        return replace(scope, rules=[*rules, {
+            "field": "timestamp", "op": "between", "value": [f"{year}-01-01", f"{year}-12-31"],
+        }])
+
     def _highlight_request(
         body: JsonDict, parsed: JsonDict,
     ) -> _HighlightWrite | ResponseReturnValue:
@@ -754,7 +773,7 @@ def create_highlights_blueprint(
         provenance, error = flag_provenance(body)
         if provenance is None:
             return json_error(error or "invalid source or reason")
-        scope = scope_from(db, body, json_error=json_error, visual_scope=visual_scope)
+        scope = highlight_scope(db, body)
         if not isinstance(scope, PhotoScope):
             return scope
         return _HighlightWrite(scope, provenance[0], provenance[1])
@@ -809,7 +828,14 @@ def create_highlights_blueprint(
                 )
         except ValueError as exc:
             return json_error(str(exc), 400)
-        return jsonify({"ok": True, **parsed, "over": choice["over"]})
+        result = {"ok": True, **parsed, "over": choice["over"]}
+        if body.get("year") is not None:
+            # Browse badges show the workspace leader, which can be a different photo.
+            leaders = db.species_curation.get_representative_lists(
+                species=parsed["species"], eligible_only=True,
+            ).get(parsed["species"], [])
+            result["workspace_leader"] = leaders[0] if leaders else None
+        return jsonify(result)
 
     @blueprint.route("/api/photo-preferences", methods=["DELETE"])
     def api_photo_preferences_clear() -> ResponseReturnValue:
@@ -922,16 +948,16 @@ def create_highlights_blueprint(
         return jsonify({"ok": True, **parsed, **result})
 
     def highlights_query(db: Database) -> HighlightsQuery | ErrorResponse:
-        scope = scope_from(
-            db, {"collection_id": request.args.get("collection_id")},
-            json_error=json_error, visual_scope=visual_scope,
-        )
+        scope = highlight_scope(db, {
+            "collection_id": request.args.get("collection_id"), "year": request.args.get("year"),
+        })
         if not isinstance(scope, PhotoScope):
             return scope
         return HighlightsQuery(
             collection_id=scope.collection_id,
             rules=scope.rules,
-            scope=request.args.get("scope", "folder"),
+            year=request.args.get("year"),
+            scope=request.args.get("scope", "workspace" if request.args.get("year") and not request.args.get("folder_id") else "folder"),
             folder_id=request.args.get("folder_id", type=int),
             min_quality=request.args.get("min_quality", 0.0, type=float),
             confidence_threshold=request.args.get(
@@ -958,7 +984,7 @@ def create_highlights_blueprint(
         query = highlights_query(db)
         if not isinstance(query, HighlightsQuery):
             return query
-        if (query.scope != "workspace" or query.folder_id is not None or query.collection_id is not None
+        if (query.year or query.scope != "workspace" or query.folder_id is not None or query.collection_id is not None
                 or query.search.text or query.species.text or query.highlight_filter != "all"):
             return jsonify(photos=[])
         candidates = db.species_curation.get_highlights_candidates(
@@ -1012,6 +1038,7 @@ def create_highlights_blueprint(
         except ValueError as exc:
             return json_error(str(exc), 400)
         if request_bool_arg("include_collections"):
+            payload["years"] = db.species_curation.capture_years()
             payload["collections"] = [
                 {"id": row["id"], "name": row["name"],
                  "degraded": collection_rules_state(db, row["rules"])[1]}
@@ -1192,7 +1219,7 @@ def create_highlights_blueprint(
         buckets, unidentified_photos = filter_highlight_curation_state(
             buckets,
             unidentified_photos,
-            query.highlight_filter,
+            query.highlight_filter, within_view=bool(query.year),
         )
         if species == "__unidentified__":
             photos = unidentified_photos

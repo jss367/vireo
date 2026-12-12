@@ -230,7 +230,7 @@ def test_lightbox_menu_makes_top_highlight(live_server, page):
     _fire_contextmenu_on_lightbox(page)
     item = page.locator(
         ".vireo-ctx-item",
-        has_text="Make Top Highlight — Red-tailed Hawk",
+        has_text="Best of All Time — Red-tailed Hawk",
     )
     expect(item).to_be_visible()
     with page.expect_response(

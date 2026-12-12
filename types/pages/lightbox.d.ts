@@ -12,6 +12,7 @@ interface LightboxRecipe {
 interface LightboxPhoto {
   id: number;
   filename?: string;
+  timestamp?: string;
   width?: number | null;
   height?: number | null;
   edit_recipe?: LightboxRecipe | null;

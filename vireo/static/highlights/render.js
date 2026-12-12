@@ -2,6 +2,7 @@
 // row, loading more of a bucket, and the whole page.
 // ES module.
 
+import { updateComparisonCount } from './comparisons.js';
 import { escapeAttr, safeFetch } from './shared.js';
 import { attachCardClicks, attachHighlightOrderButtons, renderCard, speciesIsSubject } from './cards.js';
 import { updateHighlightsLightboxControls } from './lightbox.js';
@@ -86,7 +87,7 @@ export function bucketDecision(bucket) {
       + (decision.reason ? ' (' + decision.reason + ')' : '');
   } else if (kind === 'tie') {
     text = 'First photo: the newest of ' + decision.tied_photo_ids.length
-      + ' highlights here that were never compared. Press Up on the better one to settle it.';
+      + ' highlights here that were never compared. Use Compare favorites to choose between them.';
   } else if (kind === 'in_frame') {
     text = 'First photo: ' + bucket.species + ' is not the subject of any photo here; '
       + 'ordered by how much of the frame it fills where Vireo found it';
@@ -331,7 +332,8 @@ export function render() {
   var hasUnidentified = !!(data.unidentified
     && data.unidentified.photo_count);
   var scopeSelect = /** @type {HTMLSelectElement} */ (document.getElementById('folderSelect'));
-  if (scopeSelect.options.length <= 1 && !hasBuckets && !hasUnidentified) {
+  if (scopeSelect.options.length <= 1 && !hasBuckets && !hasUnidentified && !data.meta.total_in_scope
+      && !highlightsScopeParams().has('year')) {
     content.innerHTML = '';
     empty.style.display = 'block';
     meta.textContent = '';
@@ -342,6 +344,7 @@ export function render() {
   controls.style.display = '';
 
   var buckets = sortedBuckets();
+  updateComparisonCount(buckets);
   meta.textContent = highlightsMetaText(buckets.length);
 
   var html = buckets.map(renderBucket).join('') + renderUnidentified();

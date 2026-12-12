@@ -11,6 +11,7 @@
 // VireoViewPreferences and VireoLoadingStatus come from vireo-utils.js, which _navbar.html loads
 // first and nobody replaces, so they are bound once.
 
+export const VireoBrowseCompare = window.VireoBrowseCompare;
 export const escapeAttr = window.escapeAttr;
 export const photoThumbnailUrl = window.photoThumbnailUrl;
 export const VireoTextSearch = window.VireoTextSearch;

@@ -105,6 +105,12 @@
   .highlight-lb-panel button:hover { background:rgba(255,255,255,0.2); border-color:rgba(255,255,255,0.72); }
   .highlight-lb-panel button:disabled { color:rgba(255,255,255,0.48); border-color:rgba(255,255,255,0.22); background:rgba(255,255,255,0.06); cursor:default; }
   .highlight-lb-panel button.primary { border-color:rgba(255,224,102,0.84); color:#ffe066; }
+  #saveBtn { margin-left:0; background:var(--bg-tertiary); color:var(--text-primary); border:1px solid var(--border-secondary); }
+  #compareFavorites:disabled { opacity:.55; cursor:default; }
+  #browseCompareOverlay .browse-compare-toolbar { flex-wrap:wrap; height:auto; padding:10px 16px; }
+  #browseCompareOverlay .favorite-choice { margin:0 18px 16px; padding:10px; border-color:var(--accent); }
+  #browseCompareOverlay .favorite-choice:hover:enabled { background:var(--accent); color:var(--accent-text); }
+  #browseCompareOverlay .browse-compare-hint { display:none; }
 </style>
 </head>
 <body>
@@ -114,6 +120,10 @@
   <div class="control-group">
     <label for="folderSelect">Show highlights from</label>
     <select id="folderSelect"></select>
+  </div>
+  <div class="control-group">
+    <label for="yearSelect">Capture year</label>
+    <select id="yearSelect"><option value="">All Time</option></select>
   </div>
   <div class="control-group">
     <label for="highlightSearch">Search</label>
@@ -178,6 +188,8 @@
       <option value="confirmed">Confirmed keywords first</option>
     </select>
   </div>
+  <button type="button" class="save-btn" id="compareFavorites" disabled
+          title="Compare tied highlights for each species in this view">Compare favorites</button>
   <button class="save-btn" id="saveBtn" data-highlights-on="click:showSaveModal">Save as Collection</button>
 </div>
 
@@ -228,6 +240,11 @@
   </div>
 </div>
 
+{% with favorite_comparison=true %}
+{% include "_photo_compare.html" %}
+{% endwith %}
+<link rel="stylesheet" href="/static/vireo-browse-compare.css">
+<script defer src="/static/vireo-browse-compare.js"></script>
 <script type="module" src="/static/highlights/boot.js"></script>
 </body>
 </html>
