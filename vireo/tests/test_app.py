@@ -10564,7 +10564,7 @@ def test_api_duplicates_delete_loser_files_invalidates_missing_cache(
         json={"photo_ids": [pid_loser]},
     )
     assert resp.status_code == 200, resp.get_json()
-    assert resp.get_json()["trashed"] == 1
+    assert resp.get_json()["trashed"] == 1, resp.get_json()
 
     payload = client.get("/api/photos/missing").get_json()
     assert payload["status"] == "not_ready", payload

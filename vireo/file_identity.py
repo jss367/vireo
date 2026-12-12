@@ -101,10 +101,16 @@ def catalog_file_paths(db, paths):
 
 
 def _same_file_snapshot(expected, actual):
+    # On Windows ``st_ctime`` is not an inode-change time: it is either the
+    # creation time (already implied by the file id ``samestat`` compares) or
+    # the NTFS metadata-change time, which antivirus and indexers bump when
+    # they restore a file's access time after reading it. Comparing it there
+    # rejects untouched duplicates; the file id, size, mtime and the byte
+    # comparison still catch a replacement.
     return (os.path.samestat(expected, actual)
             and expected.st_size == actual.st_size
             and expected.st_mtime_ns == actual.st_mtime_ns
-            and expected.st_ctime_ns == actual.st_ctime_ns)
+            and (os.name == "nt" or expected.st_ctime_ns == actual.st_ctime_ns))
 
 
 def _matching_contents(path, other, a, b):
