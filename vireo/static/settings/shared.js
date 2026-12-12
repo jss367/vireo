@@ -134,21 +134,6 @@ export function pickDirectory(title, options) {
   return window.pickDirectory(title, options);
 }
 
-/** Ask the desktop app's updater for a newer version (tauri-bridge.js). */
-export function checkForAppUpdate() {
-  return window.checkForAppUpdate();
-}
-
-/** Download and install the update the desktop app found (tauri-bridge.js). */
-export function downloadAndInstallUpdate() {
-  return window.downloadAndInstallUpdate();
-}
-
-/** Restart the desktop app (tauri-bridge.js). */
-export function relaunchApp() {
-  return window.relaunchApp();
-}
-
 /**
  * Hand the page hooks the shared navbar calls to the page-hook registry
  * (vireo-page-hooks.js). `test_module_pages.py` holds the names registered to

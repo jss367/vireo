@@ -184,29 +184,28 @@ def test_settings_cmd_f_opens_page_text_search(live_server, page):
     expect(page.locator("#cfgPhotosPerPage")).to_be_visible()
 
 
-def test_settings_text_search_ignores_hidden_update_section(live_server, page):
-    """Settings find should not count permanently hidden page text."""
+def test_settings_text_search_ignores_hidden_sections(live_server, page):
+    """Settings find lists a section only while the page shows it."""
     url = live_server["url"]
     page.goto(f"{url}/settings", timeout=5000)
+    page.evaluate("""() => {
+        const section = document.createElement('div');
+        section.className = 'section';
+        section.id = 'hiddenFindProbe';
+        section.style.display = 'none';
+        section.innerHTML = '<div class="section-title">Quetzal probe</div>';
+        document.querySelector('section[data-settings-category]').appendChild(section);
+    }""")
 
     page.keyboard.press("Control+F")
-    page.locator("#settingsFindInput").fill("Check for Updates")
-
+    find_input = page.locator("#settingsFindInput")
+    find_input.fill("Quetzal probe")
     expect(page.locator("#settingsResults")).to_contain_text("No matches")
 
-
-def test_desktop_update_banner_links_to_available_release(live_server, page):
-    page.goto(live_server["url"] + "/settings")
-    page.evaluate("""async () => {
-        window.__TAURI_INTERNALS__ = {invoke: async () => ({available: true, version: '1.2.3'})};
-        try {
-            await startupUpdateCheck();
-        } finally {
-            delete window.__TAURI_INTERNALS__;
-        }
-    }""")
-    link = page.locator("#updateBanner").get_by_role("link", name="View release")
-    expect(link).to_have_attribute("href", "https://github.com/jss367/vireo/releases/latest")
+    page.evaluate("document.getElementById('hiddenFindProbe').style.display = ''")
+    find_input.fill("")
+    find_input.fill("Quetzal probe")
+    expect(page.locator("#settingsResults button")).to_have_count(1)
 
 
 def _wait_for_settings_idle(page):
