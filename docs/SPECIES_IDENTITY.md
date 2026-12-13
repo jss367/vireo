@@ -38,6 +38,25 @@ read without rewriting confirmed keywords. Grouping fingerprints change when
 resolution rules change, so an old encounter arrangement is marked outdated;
 regrouping recomputes membership without rerunning image classification.
 
+## Maintaining species names and groups
+
+Use `vireo/data/common_name_corrections.json` for verified errors in a common
+name's assignment. Each record lists the affected spellings, the intended
+iNaturalist taxon ID, scientific name, preferred common name, rank, reason,
+and supporting links. Include the preferred spelling in `names` when it also
+needs correction. Check every spelling before adding it. Vireo applies each
+one to matching historical predictions as described below.
+
+Vireo normalizes each spelling like a keyword and rejects duplicate lookup
+keys. The normalized keys and identity fields determine when to rerun repairs
+and invalidate cached classifications. Editing the reason or source links
+alone leaves both unchanged. Scientific name changes between names for the
+same taxon belong in the separate scientific synonym map.
+
+The regional label picker uses `vireo/data/taxon_groups.json` for its
+iNaturalist groups. Taxonomy imports use `vireo/data/informal_groups.json`
+to link photographer-friendly groups such as Raptors to orders and families.
+
 ## Repair on upgrade
 
 The upgrade includes a narrowly scoped correction for the old taxonomy mapping

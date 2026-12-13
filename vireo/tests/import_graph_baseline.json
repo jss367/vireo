@@ -90,10 +90,6 @@
   [
    "services.same_shot_duplicates",
    "services.same_shot_reviews"
-  ],
-  [
-   "species_identity",
-   "taxonomy"
   ]
  ]
 }

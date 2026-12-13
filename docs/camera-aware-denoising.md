@@ -62,5 +62,7 @@ The algorithm and fallback are inspired by the distinction between sensor
 noise and processed-image noise described in darktable's
 [noise profiling documentation](https://www.darktable.org/2012/12/profiling-sensor-and-photon-noise/).
 The filter uses [OpenCV non-local means](https://docs.opencv.org/4.13.0/d5/d69/tutorial_py_non_local_means.html).
+The manufacturer aliases in `vireo/data/denoise/maker_aliases.json` map
+normalized camera makes from photo metadata to the names used in the profiles.
 Dataset provenance, contributor credits, and the dataset license are included
 in `vireo/data/denoise/` and summarized in `THIRD_PARTY_NOTICES.md`.

@@ -1,0 +1,37 @@
+{
+  "birds": {
+    "id": 3,
+    "name": "Birds",
+    "class": "Aves"
+  },
+  "mammals": {
+    "id": 40151,
+    "name": "Mammals",
+    "class": "Mammalia"
+  },
+  "reptiles": {
+    "id": 26036,
+    "name": "Reptiles",
+    "class": "Reptilia"
+  },
+  "amphibians": {
+    "id": 20978,
+    "name": "Amphibians",
+    "class": "Amphibia"
+  },
+  "insects": {
+    "id": 47158,
+    "name": "Insects",
+    "class": "Insecta"
+  },
+  "plants": {
+    "id": 47126,
+    "name": "Plants",
+    "kingdom": "Plantae"
+  },
+  "fungi": {
+    "id": 47170,
+    "name": "Fungi",
+    "kingdom": "Fungi"
+  }
+}

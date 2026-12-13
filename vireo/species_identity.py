@@ -10,21 +10,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from keyword_normalization import keyword_match_key
+from taxonomy import COMMON_NAME_CORRECTIONS, load_scientific_synonyms
 
 RESOLUTION_VERSION = "species-identity-v3"
-
-# Verified against iNaturalist taxon 18976 and Cornell's A. viridigenalis
-# account. Older DWCA snapshots assign this English name to A. rhodocorytha.
-# This is a common-name correction, NOT a synonym between those two species.
-COMMON_NAME_CORRECTIONS = {
-    "red-crowned amazon": {
-        "taxon_id": 18976,
-        "scientific_name": "Amazona viridigenalis",
-        "common_name": "Red-crowned Parrot",
-        "rank": "species",
-    },
-}
-COMMON_NAME_CORRECTIONS["red-crowned parrot"] = COMMON_NAME_CORRECTIONS["red-crowned amazon"]
 
 
 PREDICTION_TAXONOMY_COLUMNS = (
@@ -145,7 +133,6 @@ class SpeciesResolver:
         if scientific:
             rows = self.db.taxa.identities_by_scientific_name(name)
             if not rows:
-                from taxonomy import load_scientific_synonyms
                 current = load_scientific_synonyms().get(name.lower())
                 if current:
                     rows = self.db.taxa.identities_by_scientific_name(current)
@@ -322,14 +309,6 @@ class SpeciesResolver:
         if keyword_match_key(species) in {keyword_match_key(s) for s in spellings if s}:
             return own
         return self.display(species)
-
-
-def correct_common_name_index(by_common, by_scientific):
-    """Overlay verified corrections without mutating the on-disk taxonomy."""
-    for name, evidence in COMMON_NAME_CORRECTIONS.items():
-        entry = by_scientific.get(evidence["scientific_name"].lower())
-        if entry and entry.get("taxon_id") == evidence["taxon_id"]:
-            by_common[name] = entry
 
 
 def species_entry_key(entry):

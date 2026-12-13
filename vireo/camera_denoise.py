@@ -21,19 +21,15 @@ import numpy as np
 from PIL import Image
 
 try:
+    from .bundled_data import load_bundled_json
     from .float_image import FloatImage
 except ImportError:
+    from bundled_data import load_bundled_json
     from float_image import FloatImage
 
 _DATA = Path(__file__).parent / "data" / "denoise" / "noiseprofiles.json"
 _TILE_PIXELS = 1_000_000
-_MAKERS = {
-    "nikoncorporation": "nikon", "canoninc": "canon",
-    "sonycorporation": "sony", "olympusimagingcorp": "olympus",
-    "olympuscorporation": "olympus", "omsystem": "omdigitalsolutions",
-    "ricohimagingcompanyltd": "pentax",
-    "konicaminolta": "minolta", "konicaminoltacamerainc": "minolta",
-}
+_MAKERS = load_bundled_json("denoise/maker_aliases.json")
 
 
 def _key(value):
