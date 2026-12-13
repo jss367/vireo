@@ -1,0 +1,45 @@
+"""Quality measurements must compare real, distinct renditions of the same frame."""
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from scripts import benchmark_raw_development as bench
+
+
+def test_decline_fallbacks_and_out_of_bounds_patches():
+    image = Image.new("RGB", (420, 420))
+    with pytest.raises(ValueError, match="Sensor decode"):
+        bench._check_source(image, camera=False)
+    with pytest.raises(ValueError, match="near-full"):
+        bench._check_source(image, camera=True)
+    with pytest.raises(ValueError, match="exceeds"):
+        bench._patch(image, (.1, .1), 384)
+
+
+def test_benchmark_renders_all_three_variants_without_overwriting_recipe(tmp_path, monkeypatch):
+    from float_image import FloatImage
+
+    (tmp_path / "sample.nef").touch()
+    case = {"source": "sample.nef", "detail": [.5, .5], "smooth": [.25, .5],
+            "recipe": {"adjustments": {"noise_reduction": 10}}}
+    pixels = np.full((400, 400, 3), .12)
+    pixels[:, 200:] = .35
+    pixels += np.random.default_rng(1).normal(0, .009, pixels.shape)
+
+    def load(path, max_size, raw_decode):
+        if raw_decode == bench.RAW_DECODE_LINEAR:
+            return FloatImage(pixels)
+        jpeg = Image.new("RGB", (400, 400), "gray")
+        jpeg.info["vireo_aligned_rendition"] = "embedded-preview"
+        return jpeg
+
+    monkeypatch.setattr(bench, "load_image", load)
+    monkeypatch.setattr(bench.subprocess, "check_output", lambda _: b'[{"Make":"Nikon","Model":"Z 8","ISO":3200}]')
+    result = bench.benchmark(case, tmp_path, tmp_path, 1)
+    assert result["profile"] == "exact"
+    assert result["jpeg"]["chroma_rms"] == 0
+    assert result["camera"]["chroma_rms"] < result["off"]["chroma_rms"]
+    assert result["raw_edge_ratio"] > .9
+    assert case["recipe"]["adjustments"] == {"noise_reduction": 10}
+    assert len(list(tmp_path.glob("*.png"))) == 6

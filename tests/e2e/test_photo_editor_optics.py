@@ -148,6 +148,16 @@ def test_automatic_profile_raw_status_persistence_and_brush_geometry(page, live_
     page.locator('#opticsBand').scroll_into_view_if_needed()
 
 
+def test_editor_gets_raw_mask_frame_without_enabling_lens_profile(page, live_server, profiled_raw):
+    page.goto(f"{live_server['url']}/edit/{profiled_raw}")
+    page.wait_for_function('document.getElementById("editorImg").dataset.previewSourceKind === "linear"')
+    expect(page.locator('#lensProfileEnabled')).not_to_be_checked()
+    page.evaluate('editorState.maskOverlay = true')
+    assert page.evaluate('pageModules.optics.lensProfileSourcePending(editorState.recipe)') is False
+    page.evaluate('delete document.getElementById("editorImg").dataset.previewSourceKind')
+    assert page.evaluate('pageModules.optics.lensProfileSourcePending(editorState.recipe)') is True
+
+
 def test_matched_profile_is_skipped_on_jpeg_fallback(page, live_server, profiled_raw, monkeypatch):
     import image_loader
 
@@ -181,7 +191,11 @@ def test_reused_preview_resolves_source_status_after_delay(page, live_server, pr
     page.goto(f"{live_server['url']}/edit/{profiled_raw}")
     page.wait_for_function('!editorState.loading && document.getElementById("editorImg").naturalWidth > 0')
     page.locator('#lensProfileEnabled').check()
-    page.wait_for_function('document.getElementById("editorImg").dataset.previewSourceKind === "linear"')
+    # Both the initial and corrected previews now have source receipts.
+    page.wait_for_function('''() => {
+        const image = document.getElementById("editorImg");
+        return pageModules.zoom.editorImageMatchesZoomRecipe(image) && image.dataset.previewSourceKind === "linear";
+    }''')
     # Hold the next source-status response so a potential older seq is visible
     # before the receipt lands; the reuse branch runs while the fetch is paused.
     held = []

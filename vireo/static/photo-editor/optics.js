@@ -4,7 +4,7 @@
 
 import { markChanged } from './crop.js';
 import { refreshMaskOverlay } from './local-adjustments.js';
-import { updateMaskBrushCursor } from './mask-brush.js';
+import { maskBrush, updateMaskBrushCursor } from './mask-brush.js';
 import { editorPreviewSession } from './preview.js';
 import { safeFetch } from './shared.js';
 import { cloneRecipe, state } from './state.js';
@@ -71,18 +71,19 @@ export function syncLensProfileControls() {
   label.classList.toggle('degraded', entry[2]);
 }
 
-/** @param {EditorRecipe} recipe */ function lensProfileNeedsSource(recipe) {
-  return !!(recipe.adjustments || {}).lens_profile && !!(state.photo || {}).lens_profile?.matched;
+/** @param {EditorRecipe} recipe */ function geometryNeedsSource(recipe) {
+  var rawMask = state.photo?.original_is_raw && (state.maskOverlay || maskBrush.mode || recipe.local);
+  return !!(rawMask || ((recipe.adjustments || {}).lens_profile && state.photo?.lens_profile?.matched));
 }
 
 // Image elements cannot read response headers. Query the bounded per-render
 // source receipt after decoding; this does not load or render the RAW again.
-// Lens geometry needs the receipt for every render. The source line asks only
-// for refined renders, and keeps the last answer while quick renders pass.
+// Masks and lens geometry need the receipt even for interactive renders.
+// Keep every refined receipt for masks enabled after the image loads.
 /** @param {EditorPreviewRequest} request @param {HTMLImageElement} image */ export async function loadPreviewSource(request, image) {
-  var lens = lensProfileNeedsSource(state.showBefore ? state.savedRecipe : state.recipe);
-  if (!lens && request.interactive) return;
-  if (image.dataset.previewSourceOrigin && (!lens || image.dataset.previewSourceKind)) {
+  var needsSource = geometryNeedsSource(state.showBefore ? state.savedRecipe : state.recipe);
+  if (!needsSource && request.interactive) return;
+  if (image.dataset.previewSourceOrigin && image.dataset.previewSourceKind) {
     // A reused render already has its receipt; the line may have been cleared since.
     showPreviewSource(image.dataset.previewSourceOrigin, image.dataset.previewOriginalRaw === '1');
     syncLensProfileControls();
@@ -102,7 +103,6 @@ export function syncLensProfileControls() {
     image.dataset.previewSourceOrigin = result.origin;
     image.dataset.previewOriginalRaw = result.original_is_raw ? '1' : '';
     showPreviewSource(result.origin, result.original_is_raw);
-    if (!lens) return;
     image.dataset.previewSourceKind = result.source;
     syncLensProfileControls();
     refreshMaskOverlay();
@@ -110,7 +110,7 @@ export function syncLensProfileControls() {
   } catch (_) {
     if (!current()) return;
     showPreviewSource(null);
-    if (!lens) return;
+    if (!geometryNeedsSource(state.recipe)) return;
     /** @type {HTMLElement} */ (document.getElementById('lensProfileStatus')).textContent =
       'Could not verify the preview source. Retry the preview before painting masks.';
     /** @type {HTMLButtonElement} */ (document.getElementById('previewRetryBtn')).hidden = false;
@@ -119,7 +119,7 @@ export function syncLensProfileControls() {
 
 /** @param {EditorRecipe} recipe */ export function lensProfileSourcePending(recipe) {
   var image = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
-  return lensProfileNeedsSource(recipe) && !image.dataset.previewSourceKind;
+  return geometryNeedsSource(recipe) && !image.dataset.previewSourceKind;
 }
 
 /** @param {EditorRecipe} recipe @returns {number[]|null} */ export function lensProfileWarp(recipe) {

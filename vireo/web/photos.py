@@ -1092,6 +1092,8 @@ def create_photos_blueprint(
         # for a hand flag or a flag changed since without history.
         result["flag_note"] = flag_note(db, photo_id, result.get("flag"))
         from camera_denoise import resolve_profile
+        from image_loader import RAW_EXTENSIONS
+        result["original_is_raw"] = os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
         result["denoise_profile"] = resolve_profile(photo)
         from lens_profiles import resolve_profile as resolve_lens_profile
         result["lens_profile"] = resolve_lens_profile(photo)

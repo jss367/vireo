@@ -1422,7 +1422,9 @@ def _register_edit_tools(server, client):
         A recipe holds ``crop`` (``x``, ``y``, ``w``, ``h``) and
         ``adjustments`` such as exposure, highlights, shadows, whites, blacks,
         contrast, texture, clarity, sharpen, sharpen_radius and
-        noise_reduction."""
+        noise_reduction. For noisy RAWs, compare denoise_mode="camera"
+        with noise_reduction above zero against an untreated crop. Inspect
+        fine texture and the mask boundary at native resolution."""
         check_recipe(recipe)
         if alternate_recipe is not None:
             if compare_with is None:

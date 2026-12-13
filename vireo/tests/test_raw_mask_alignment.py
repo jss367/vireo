@@ -1,0 +1,146 @@
+"""RAW local adjustments must stay on the subject in both coordinate systems."""
+
+import cv2
+import local_masks
+import numpy as np
+import pytest
+import raw_mask_alignment as align
+from float_image import FloatImage
+from image_edits import apply_recipe_to_loaded_image
+from PIL import Image
+
+
+def _translation(dx):
+    model = np.zeros((5, 2))
+    model[0, 0] = dx
+    return align.Registration(-model, model)
+
+
+def _scene():
+    rng = np.random.default_rng(3)
+    gray = rng.integers(0, 256, (480, 720), dtype=np.uint8)
+    return cv2.GaussianBlur(gray, (3, 3), .8)
+
+
+@pytest.mark.parametrize("portrait", [False, True])
+def test_fit_recovers_border_crop_and_radial_correction(portrait):
+    reference = _scene()
+    if portrait:
+        reference = reference.T.copy()
+    h, w = reference.shape
+    y, x = np.indices((h, w), dtype=np.float32)
+    u, v = x - (w - 1) / 2, y - (h - 1) / 2
+    delta = .025 - .057 * (u * u + v * v) / max(w, h) ** 2
+    sensor = cv2.remap(reference, x + u * delta, y + v * delta, cv2.INTER_LINEAR)
+    fit = align.estimate_registration(reference, sensor)
+    assert fit is not None
+    mask = np.zeros_like(reference)
+    mask[40:h - 70, 65:w - 110] = 255
+    expected = cv2.remap(mask, x + u * delta, y + v * delta, cv2.INTER_LINEAR)
+    actual = np.asarray(align.remap_mask(Image.fromarray(mask), fit.to_camera))
+    assert np.abs(actual.astype(float) - expected).mean() < .4
+    assert np.abs(mask.astype(float) - expected).mean() > 2
+
+
+def test_reject_flat_identity_unrelated_and_excessive_displacement():
+    gray = _scene()
+    for target in (gray, np.full_like(gray, 20), np.flipud(gray), np.roll(gray, 36, axis=1)):
+        assert align.estimate_registration(gray, target) is None
+
+
+def test_embedded_reference_requires_near_full_upright_jpeg(monkeypatch):
+    import contextlib
+    import io
+    from types import SimpleNamespace
+
+    import rawpy
+    from image_loader import embedded_mask_reference
+
+    buf = io.BytesIO()
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (720, 480)).save(buf, format="JPEG", exif=exif)
+    thumb = SimpleNamespace(format=rawpy.ThumbFormat.JPEG, data=buf.getvalue())
+    raw = SimpleNamespace(sizes=SimpleNamespace(width=720, height=480), extract_thumb=lambda: thumb)
+    monkeypatch.setattr(rawpy, "imread", lambda _: contextlib.nullcontext(raw))
+    with embedded_mask_reference("bird.nef", 240) as guide:
+        assert guide.size == (160, 240) and guide.mode == "L"
+    raw.sizes.width = 1000
+    assert embedded_mask_reference("bird.nef", 240) is None
+
+
+def test_linear_source_and_reference_recover_known_displacement(tmp_path, monkeypatch):
+    import image_loader
+
+    reference = _scene()
+    sensor = np.roll(reference, 6, axis=1)
+    linear = FloatImage(np.repeat((sensor[..., None] / 255) ** 2, 3, axis=2))
+    monkeypatch.setattr(align, "_EDGE", reference.shape[1])
+    monkeypatch.setattr(align, "embedded_mask_reference", lambda *_: Image.fromarray(reference))
+    monkeypatch.setattr(image_loader, "_load_linear_cached", lambda *_: linear)
+    path = tmp_path / "source.nef"
+    path.touch()
+    mask = Image.new("L", linear.size)
+    mask.info["vireo_mask_frame"] = "camera_rendered"
+    mask.paste(255, (40, 0, 170, 480))
+    with image_loader.load_image(path, raw_decode=image_loader.RAW_DECODE_LINEAR) as loaded:
+        result = align.sensor_mask(mask, loaded.info["vireo_linear_source"], loaded)
+        assert result.getpixel((175, 200)) > 220
+        assert result.getpixel((176, 200)) < 35
+
+
+def test_only_tagged_masks_and_linear_raw_use_registration(tmp_path, monkeypatch):
+    source = tmp_path / "photo.nef"
+    source.write_bytes(b"one")
+    calls = []
+
+    def measure(path, linear):
+        calls.append(path)
+        return _translation(.02)
+
+    monkeypatch.setattr(align, "_measure", measure)
+    mask = Image.new("L", (200, 100))
+    mask.paste(255, (50, 10, 100, 90))
+    assert align.sensor_mask(mask, source) is mask
+    mask.info["vireo_mask_frame"] = "camera_rendered"
+    assert align.sensor_mask(mask, "other.jpg") is mask
+    assert align.sensor_mask(mask, source).getpixel((102, 50)) == 255
+    assert mask.getpixel((102, 50)) == 0
+    assert align.sensor_mask(mask, source).getpixel((51, 50)) == 0
+    assert calls == [source]
+    source.write_bytes(b"version two")
+    align.sensor_mask(mask, source)
+    assert calls == [source, source]
+
+
+def test_alignment_precedes_crop_and_applies_to_local_exposure(monkeypatch):
+    image = FloatImage(np.full((100, 200, 3), .15, np.float32))
+    image.info["vireo_linear_source"] = "bird.nef"
+    mask = Image.new("L", image.size)
+    mask.paste(255, (0, 0, 100, 100))
+    recipe = {"crop": {"x": .25, "y": 0, "w": .5, "h": 1}, "local": {
+        "mask": {"ref": "a1b2c3d4e5f6", "source_digest": "test"},
+        "regions": [{"region": "subject", "adjustments": {"exposure": 1}}]}}
+    monkeypatch.setattr(align, "registration_for", lambda *_: _translation(.02))
+    out = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+    assert out.pixels[50, 53, 0] > out.pixels[50, 54, 0]
+    assert mask.getpixel((100, 50)) == 0
+
+
+def test_brush_writes_camera_coordinates_and_keeps_frame_tags(tmp_path, monkeypatch):
+    from masking import write_mask_png
+
+    path = tmp_path / "mask.png"
+    write_mask_png(np.zeros((200, 300), dtype=bool), path, frame_id="frame")
+    snapshot = local_masks.create_snapshot(photo_id=1, mask_row={"path": str(path)}, vireo_dir=tmp_path)
+    monkeypatch.setattr(align, "registration_for", lambda *_: _translation(.03))
+    corrected = local_masks.correct_snapshot(
+        vireo_dir=tmp_path, photo_id=1, mask=snapshot, mode="add", radius=.015,
+        points=[[.5, .5]], linear_source="bird.nef",
+    )
+    painted = local_masks.load_snapshot(tmp_path, 1, {"local": {"mask": corrected}})
+    assert painted.info["vireo_mask_frame"] == "camera_rendered"
+    assert painted.info["vireo_subject_frame_id"] == "frame"
+    assert painted.getpixel((141, 100)) == 255 and painted.getpixel((150, 100)) == 0
+    assert align.sensor_mask(painted, "bird.nef").getpixel((150, 100)) == 255
+    assert local_masks.load_snapshot(tmp_path, 1, {"local": {"mask": snapshot}}).getbbox() is None

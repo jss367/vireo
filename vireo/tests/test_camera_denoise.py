@@ -102,6 +102,32 @@ def test_amount_is_monotone_and_zero_is_exact():
     assert np.mean((strong - clean) ** 2) < np.mean((mild - clean) ** 2)
 
 
+def test_demosaiced_color_noise_is_reduced_without_losing_fine_luminance():
+    import cv2
+
+    rng = np.random.default_rng(88)
+    ycc = np.full((192, 256, 3), 128, dtype=np.float32)
+    ycc[:, ::4, 0] += 32
+    ycc[:, 128:, 1] += 40
+    for channel in (1, 2):
+        noise = cv2.GaussianBlur(rng.normal(size=ycc.shape[:2]), (5, 5), .85)
+        ycc[..., channel] += noise * (9 / noise.std())
+    rgb = cv2.cvtColor(np.rint(ycc).astype(np.uint8), cv2.COLOR_YCrCb2RGB)
+    profile = denoise.resolve_profile(_photo(8000))
+    out = denoise.apply_camera_denoise(Image.fromarray(rgb), 100, profile=profile)
+    after = cv2.cvtColor(np.asarray(out), cv2.COLOR_RGB2YCrCb).astype(float)
+    assert after[:, :112, 1].std() < 3 and after[..., 2].std() < 3
+    assert after[:, 130:, 1].mean() - after[:, :126, 1].mean() > 36
+    assert after[:, ::4, 0].mean() - after[:, 1::4, 0].mean() > 30
+
+
+def test_wide_sampling_does_not_smear_clean_color_edges():
+    rgb = np.full((96, 128, 3), 128, dtype=np.uint8)
+    rgb[:, ::4] = [95, 139, 212]
+    image = Image.fromarray(rgb)
+    assert denoise.apply_camera_denoise(image, 100, profile=denoise.resolve_profile(_photo(8000))) is image
+
+
 def test_clean_flat_image_unchanged_even_with_high_iso_profile():
     img = Image.new('RGB', (80, 80), (88, 136, 182))
     out = denoise.apply_camera_denoise(img, 100, profile=denoise.resolve_profile(_photo(25600)))

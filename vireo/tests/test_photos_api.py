@@ -12396,6 +12396,48 @@ def test_edit_mask_preview_without_local_recipe_shows_active_mask(
         assert resp.status_code == 400, bad
 
 
+def test_mask_overlay_and_brush_share_linear_preview_source(client_with_photo, monkeypatch):
+    import io
+
+    import raw_mask_alignment as alignment
+    from PIL import Image
+
+    app, db, pid = client_with_photo
+    photo = db.photos.get(pid)
+    folder = db.folders.get(photo["folder_id"])["path"]
+    _register_active_mask(db, pid, folder)
+    client = app.test_client()
+    model = np.zeros((5, 2))
+    model[0, 0] = .025
+    seen = []
+
+    def registration(mask, path, linear=None):
+        if path:
+            seen.append(path)
+            return alignment.Registration(-model, model)
+        return None
+
+    monkeypatch.setattr(alignment, "registration_for", registration)
+
+    def alpha(source, recipe):
+        result = client.get(f"/photos/{pid}/edit-mask-preview", query_string={
+            "size": 800, "profile_source": source, "recipe": json.dumps(recipe),
+        })
+        with Image.open(io.BytesIO(result.data)) as image:
+            return np.asarray(image)[..., 3]
+
+    assert alpha("srgb", {})[300, 410] == 0
+    assert alpha("linear", {})[300, 410] > 0
+    snapshot = client.post(f"/api/photos/{pid}/local-mask/snapshot").json["mask"]
+    corrected = client.post(f"/api/photos/{pid}/local-mask/correct", json={
+        "mask": snapshot, "profile_source": "linear", "radius": .01, "mode": "add", "points": [[.75, .5]],
+    }).json["mask"]
+    recipe = _local_recipe_payload(corrected)["recipe"]
+    assert alpha("srgb", recipe)[300, 580] > 0
+    assert alpha("linear", recipe)[300, 600] > 0
+    assert seen == [os.path.join(folder, photo["filename"])] * 3
+
+
 def test_edit_mask_preview_serves_transformed_weight_map(client_with_photo):
     import io
     import json

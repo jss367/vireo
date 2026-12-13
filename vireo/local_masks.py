@@ -208,7 +208,8 @@ def _publish_snapshot(vireo_dir, photo_id, data):
     return ref
 
 
-def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softness=0, strength=1, optics=None):
+def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softness=0, strength=1,
+                     optics=None, linear_source=None):
     """Paint one bounded stroke in normalized, untransformed photo coordinates.
 
     With ``optics``, points/radius describe the lens-corrected frame before
@@ -257,14 +258,21 @@ def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softnes
     pixels = [(x * (width - 1), y * (height - 1)) for x, y in points]
     r = max(0.5, radius * min(width, height))
     value = 255 if mode == "add" else 0
-    if optics:
-        _draw_optical_brush(image, pixels, r, value, softness, strength, optics)
+    from raw_mask_alignment import registration_for
+    registration = registration_for(image, linear_source)
+    if optics or registration:
+        _draw_optical_brush(image, pixels, r, value, softness, strength, optics, registration)
     elif softness == 0 and strength == 1:
         _draw_brush_stroke(image, pixels, r, value)
     else:
         _blend_brush_stroke(image, pixels, r, value, softness, strength)
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
+    from PIL.PngImagePlugin import PngInfo
+    metadata = PngInfo()
+    for key in ("vireo_mask_frame", "vireo_prompt_frame", "vireo_subject_frame_id"):
+        if key in image.info:
+            metadata.add_text(key, image.info[key])
+    image.save(buffer, format="PNG", pnginfo=metadata)
     image.close()
     return {
         "ref": _publish_snapshot(vireo_dir, photo_id, buffer.getvalue()),
@@ -291,14 +299,17 @@ def _brush_optics(value):
     return {"distortion": amount, "warp": warp} if amount or warp else None
 
 
-def _draw_optical_brush(image, pixels, radius, value, softness, strength, optics):
+def _draw_optical_brush(image, pixels, radius, value, softness, strength, optics, registration):
     """Rasterize once in corrected space, preserving cursor shape and opacity."""
     import numpy as np
     from optics import corrected_mask_to_source
 
     with Image.new("L", image.size) as coverage:
         _blend_brush_stroke(coverage, pixels, radius, 255, softness, 1)
-        mapped = corrected_mask_to_source(coverage, optics["distortion"], optics["warp"])
+        mapped = corrected_mask_to_source(coverage, optics["distortion"], optics["warp"]) if optics else coverage.copy()
+    if registration:
+        from raw_mask_alignment import remap_mask
+        mapped = remap_mask(mapped, registration.to_sensor)
     before, weights = np.asarray(image), np.asarray(mapped)
     output = np.empty_like(before)
     rows = max(1, 1_000_000 // image.width)

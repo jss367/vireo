@@ -790,6 +790,11 @@ class EditingRoutes:
             if snapshot is None:
                 return "Photo has no active subject mask", 404
         native_dims = _recipe_source_dimensions(photo)
+        if request.args.get("profile_source") == "linear":
+            from raw_mask_alignment import sensor_mask
+            folder = db.folders.get(photo["folder_id"])
+            if folder:
+                snapshot = sensor_mask(snapshot, os.path.join(folder["path"], photo["filename"]))
         source_dims, preview_detail_scale = _edit_mask_preview_geometry(
             photo, normalized, native_dims, size, apply_crop, snapshot,
         )

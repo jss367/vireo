@@ -65,6 +65,25 @@ JPEG fallbacks are excluded. Cached buffers are copied for each reader. Large
 color operations and encoding use bounded row blocks. Browsing and scanning
 retain their existing fast JPEG paths and disk working copies.
 
+## Local adjustments on RAW files
+
+The camera can crop a sensor border and correct lens distortion in its
+embedded JPEG. Matching the mask and RAW by image dimensions alone can
+leave a bright or dark rim along the subject. Vireo matches features
+between the two upright renditions to estimate a small shift, scaling
+and radial distortion. It transforms the camera mask before applying the
+recipe's own geometry. The RAW pixels and stored snapshot stay unchanged.
+
+Auto Tone, the editor overlay, local adjustments and protected background
+smoothing use this mapping. Brush strokes on a RAW preview follow the
+inverse path back into the stored camera mask. Untagged older masks,
+missing or reduced camera JPEGs and uncertain matches retain the existing
+aspect and size checks. Inspect these edges at native size. A geometric
+correction cannot repair a mask drawn around the wrong animal.
+
+See [camera-aware denoising](camera-aware-denoising.md) for the procedure
+to compare sensor detail with the camera rendition at several ISO settings.
+
 ## Compatibility and limits
 
 - Originals and saved edit recipes are not rewritten. Existing RAW edits can

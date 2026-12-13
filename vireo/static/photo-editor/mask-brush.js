@@ -217,6 +217,7 @@ function syncMaskBrushButtons() {
     /** @type {{mask:EditorMask}} */ var data = await safeFetch('/api/photos/' + photoId + '/local-mask/correct', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({mask: mask, mode: stroke.mode,
+        profile_source: stroke.sourceKind,
         radius: stroke.radius, points: stroke.points,
         softness: stroke.softness, strength: stroke.strength, optics: stroke.optics}),
     }, {toast: false});
@@ -272,7 +273,8 @@ export function bindMaskBrush() {
     maskBrush.pointer = {x: event.clientX, y: event.clientY};
     maskBrush.stroke = {pointerId: event.pointerId, mode: event.altKey ? 'subtract' : maskBrush.mode,
       rect: rect, recipe: recipe, applyCrop: applyCrop, native: native,
-      radius: radius, screenSize: screenSize, points: [], softness: softness, strength: strength, optics: maskBrushOptics(recipe)};
+      radius: radius, screenSize: screenSize, points: [], softness: softness, strength: strength,
+      sourceKind: img.dataset.previewSourceKind, optics: maskBrushOptics(recipe)};
     wrap.setPointerCapture(event.pointerId);
     addMaskBrushPoint(event);
     syncMaskBrushButtons();

@@ -270,12 +270,14 @@ def create_photo_edit_recipes_blueprint(
     @blueprint.route("/api/photos/<int:photo_id>/local-mask/correct", methods=["POST"])
     def api_correct_local_mask(photo_id: int) -> ResponseReturnValue:
         db = get_db()
-        if not db.photos.get(photo_id, verify_workspace=True):
+        photo = db.photos.get(photo_id, verify_workspace=True)
+        if not photo:
             return photo_not_found_error(legacy_error="not found")
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return json_error("request body must be a JSON object")
         import local_masks
+        folder = db.folders.get(photo["folder_id"]) if body.get("profile_source") == "linear" else None
         try:
             mask = local_masks.correct_snapshot(
                 vireo_dir=media_root(config["THUMB_CACHE_DIR"]),
@@ -283,6 +285,7 @@ def create_photo_edit_recipes_blueprint(
                 radius=body.get("radius"), points=body.get("points"),
                 softness=body.get("softness", 0), strength=body.get("strength", 1),
                 optics=body.get("optics"),
+                linear_source=os.path.join(folder["path"], photo["filename"]) if folder else None,
             )
         except ValueError as exc:
             return json_error(str(exc))
