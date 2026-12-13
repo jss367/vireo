@@ -61,6 +61,22 @@ def test_crop_reports_lost_padding_and_a_cut_subject():
     assert cut["subject_cut"] is True and cut["output_pixels"] == [4000, 4000]
 
 
+def test_auto_shape_spares_a_wide_tail_and_keeps_more_of_the_requested_margin():
+    box = _box(.374, .096, .511, .791)
+    portrait = frame_subject(box, FRAME, .35, (4, 5))
+    auto = frame_subject(box, FRAME, .35)
+    assert portrait["crop"]["x"] > .35 and portrait["margin_reduced"]
+    assert auto["crop"]["x"] == 0 and auto["aspect"] == "3:2"
+    assert auto["margin_reduced"] and not auto["subject_cut"]
+
+
+def test_auto_keeps_the_upright_frame_when_neither_shape_fits():
+    box = _box(.01, .01, .98, .98)
+    auto = frame_subject(box, (4000, 6000), .35)
+    assert not auto["subject_cut"]
+    assert auto["crop"] == _box(0, 0, 1, 1)
+
+
 def test_every_crop_is_a_valid_recipe():
     from edit_recipe import normalize_recipe
 
@@ -69,8 +85,11 @@ def test_every_crop_is_a_valid_recipe():
         w, h = rng.uniform(.001, 1), rng.uniform(.001, 1)
         box = _box(rng.uniform(0, 1 - w), rng.uniform(0, 1 - h), w, h)
         frame = (rng.randint(200, 9000), rng.randint(200, 9000))
-        crop = frame_subject(box, frame, rng.choice([0, .35, 5]), rng.choice([None, (1.0, 1.0), (16.0, 9.0)]))["crop"]
-        normalize_recipe({"crop": crop})
+        aspect = rng.choice([None, (1.0, 1.0), (16.0, 9.0)])
+        out = frame_subject(box, frame, rng.choice([0, .35, 5]), aspect)
+        if aspect is None:
+            assert not out["subject_cut"]
+        normalize_recipe({"crop": out["crop"]})
 
 
 @pytest.mark.parametrize("box", [

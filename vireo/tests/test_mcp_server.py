@@ -1091,13 +1091,94 @@ def test_suggest_crop_frames_the_chosen_animal(mcp, tmp_path):
     assert "No animal was detected" in call_error(server, "suggest_crop", photo_id=pid)
     _save_boxes(db, pid, (.4, .4, .1, .1), (.1, .1, .1, .1))
     first = call(server, "suggest_crop", photo_id=pid, margin=0, aspect="1:1")
+    assert first["review_reasons"] == ["multiple_subjects"]
     assert first["output_pixels"] == [64, 64] and first["subject_pixels"] == [64, 48]
     assert first["crop"]["x"] == pytest.approx(.4) and first["subject_cut"] is False
     other = next(d["id"] for d in db.detections.get(pid, min_conf=0) if d["id"] != first["detection_id"])
     second = call(server, "suggest_crop", photo_id=pid, margin=0, aspect="1:1", detection_id=other)
     assert second["detection_id"] == other and second["crop"]["x"] == pytest.approx(.1)
+    assert second["review_reasons"] == []
     assert "No such animal" in call_error(server, "suggest_crop", photo_id=pid, detection_id=1)
     assert "aspect must be" in call_error(server, "suggest_crop", photo_id=pid, aspect="wide")
+
+
+def test_crop_surfaces_a_tighter_focus_box_without_promoting_it(mcp, tmp_path):
+    server, db, _ = mcp
+    pid, _ = _editable_photo(db, tmp_path, size=(1500, 1000))
+    tags = {"AFImageWidth": 1500, "AFImageHeight": 1000, "AFAreaXPosition": 750, "AFAreaYPosition": 380}
+    db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (json.dumps({"MakerNotes": tags}), pid))
+    tree = dict(x=.44, y=.13, w=.55, h=.865)
+    bird = dict(x=.456, y=.278, w=.132, h=.266)
+    db.detections.save(pid, [
+        {"box": tree, "confidence": .37, "category": "animal"},
+        {"box": bird, "confidence": .147, "category": "animal"},
+        {"box": dict(x=.75, y=.35, w=.1, h=.15), "confidence": .17, "category": "animal"},
+    ], detector_model="MDV6")
+    db.commit()
+    auto = call(server, "suggest_crop", photo_id=pid)
+    assert auto["subject_box"] == tree and not auto["subject_cut"]
+    assert auto["review_reasons"] == ["nested_focus_box", "margin_reduced"]
+    assert auto["focus_candidate"] == {"box": bird, "confidence": .147, "retained": False}
+    explicit = call(server, "suggest_crop", photo_id=pid, detection_id=auto["detection_id"])
+    assert "focus_candidate" not in explicit and explicit["review_reasons"] == ["margin_reduced"]
+    portrait = call(server, "suggest_crop", photo_id=pid, aspect="4:5")
+    assert "subject_cut" in portrait["review_reasons"]
+    assert portrait["subject_cut"] and portrait["aspect"] == "4:5"
+    db.conn.execute("UPDATE detections SET frame_id=? WHERE id=?", ("a" * 64, auto["detection_id"]))
+    db.commit()
+    assert "focus_candidate" not in call(server, "suggest_crop", photo_id=pid)
+    db.conn.execute("UPDATE detections SET frame_id=NULL WHERE id=?", (auto["detection_id"],))
+    db.conn.execute("UPDATE detections SET subject_verdict='not_animal' WHERE photo_id=? AND detector_confidence=.147",
+                    (pid,))
+    db.commit()
+    assert "focus_candidate" not in call(server, "suggest_crop", photo_id=pid)
+
+
+def test_crop_can_frame_a_reviewed_box_without_a_detection_or_catalog_writes(mcp, tmp_path):
+    server, db, _ = mcp
+    pid, _ = _editable_photo(db, tmp_path)
+    box = dict(x=.35, y=.25, w=.3, h=.4)
+    data = call(server, "suggest_crop", photo_id=pid, subject_box=box, margin=0, aspect="1:1")
+    assert data["subject_box"] == data["crop"] == box
+    assert data["detection_id"] is None and not data["review_reasons"]
+    assert db.detections.get(pid, min_conf=0) == [] and db.get_photo_edit_recipe(pid) is None
+    assert "not both" in call_error(server, "suggest_crop", photo_id=pid, subject_box=box, detection_id=22)
+    for bad in ({}, {**box, "x": .9}, {**box, "y": True}, {**box, "w": 0}):
+        assert call_error(server, "suggest_crop", photo_id=pid, subject_box=bad)
+
+
+def test_view_edit_compares_the_source_and_two_proposals_without_saving(mcp, tmp_path):
+    server, db, _ = mcp
+    first, _ = _editable_photo(db, tmp_path)
+    alternate = tmp_path / "alternate"
+    alternate.mkdir()
+    second, _ = _editable_photo(db, alternate, "bird2.jpg")
+    crop = {"crop": dict(x=0, y=0, w=.5, h=1)}
+    other = {"crop": dict(x=0, y=0, w=1, h=.5)}
+    blocks = call_blocks(server, "view_edit", photo_id=first, recipe=crop, compare_with=second, alternate_recipe=other)
+    facts = [json.loads(block.text) for block in blocks[::2]]
+    assert [(f["photo_id"], f["view"]) for f in facts] == [
+        (first, "original"), (first, "proposed"), (second, "alternative")]
+    sizes = []
+    for image in blocks[1::2]:
+        with PILImage.open(io.BytesIO(base64.b64decode(image.data))) as decoded:
+            sizes.append(decoded.size)
+    assert sizes == [(640, 480), (320, 480), (640, 240)]
+    assert all(db.get_photo_edit_recipe(pid) is None for pid in (first, second))
+    assert "requires" in call_error(server, "view_edit", photo_id=first, recipe=crop, alternate_recipe=other)
+    assert "different photo" in call_error(server, "view_edit", photo_id=first, recipe=crop, compare_with=first)
+    assert "without whole_frame" in call_error(server, "view_edit", photo_id=first, recipe=crop,
+                                              compare_with=second, whole_frame=True)
+    assert "no recipe setting" in call_error(server, "view_edit", photo_id=first, recipe=crop,
+                                            compare_with=second, alternate_recipe={"unknown": 1})
+
+
+def test_suggest_crop_refuses_a_server_that_ignores_the_reviewed_box(mcp, monkeypatch):
+    server, db, client = mcp
+    pid = db.photos.list_page()[0]["id"]
+    monkeypatch.setattr(client, "get_json", lambda *args: {"detection_id": 1, "crop": {}})
+    assert "did not apply" in call_error(server, "suggest_crop", photo_id=pid,
+                                         subject_box=dict(x=.35, y=.25, w=.3, h=.4))
 
 
 def test_view_edit_renders_without_saving(mcp, tmp_path):

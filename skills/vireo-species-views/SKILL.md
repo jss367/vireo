@@ -88,19 +88,22 @@ after the last. A dark or backlit frame can hide the view, so render
 80 before deciding it shows nothing. Include such a frame as a record shot when
 it shows a view the others lack.
 
-Within a view, pick the sharpest frame with `focus_crop(photo_id=...)` and read
+Within each view, compare the highlight, other picks and unflagged alternatives.
+Inspect the whole original for gesture, head angle, background, light and
+interactions. Check detail with `focus_crop(photo_id=...)` and read
 its `notes` first. When the crop misses the head, find the eye on
 `view_photo(photo_id=..., view="source")` and call
 `focus_crop(photo_id=..., center_x=..., center_y=...)`.
 
-There is no target count. A typical outing gives 6 to 12 photos. Add a second
+There is no target count. Add a second
 photo of a view only when it shows something the first does not. Skip photos the
 user rejected unless one holds a view nothing else covers, and say so.
 
 ## 3. Edit each chosen photo
 
-The animal should fill the frame, feather or fur detail should be easy to see,
-and colors should stay as shot. A misleading color or an invented edge can cause
+Choose what the photograph should show before cropping. Keep context that
+helps explain the behavior and leave room for the animal to look or move.
+Preserve feather or fur detail and the colors as shot. A misleading color or an invented edge can cause
 a wrong identification, so leave white balance, saturation and vibrance alone.
 
 Call `get_edit(photo_id=...)` first. If `recipe` is not null, the user edited the
@@ -109,46 +112,38 @@ or their crop hides the view, save yours with
 `save_edit_copy(photo_id=..., name="...", recipe={...})` and export that copy on
 its own.
 
-Otherwise build the recipe in this order.
+For an unedited photo, start with the original and make only changes that
+help the view. Recheck the subject if a previous reviewer had to center a
+focus crop by hand. A better focus crop leaves the detection unchanged.
 
-1. **Crop.** Call `suggest_crop(photo_id=...)`. Use `margin` 0.6 for flight or
-   the animal in its setting, and choose a tighter rectangle by eye for a head
-   study. When there is no box, or it is on the wrong animal, pass another
-   `detection_id` from `get_photo(photo_id=...)` or set the crop by eye: `x`,
-   `y`, `w` and `h` are fractions of the upright frame. When the output is under
-   about 1000 pixels on the long edge the animal was small. Keep the photo if
-   its view is needed and mention the size.
-2. **Tone.** Call `suggest_tone(photo_id=..., recipe={...})` with the crop. It
-   meters the animal rather than the whole frame. Copy its exposure, highlights,
-   shadows, whites, blacks and contrast. Then adjust by eye: raise shadows (20
-   to 40) when dark plumage hides its pattern, and lower highlights (-30 to -60)
-   when white plumage has lost its texture. For a backlit bird against open sky
-   the fitted exposure, often +2 EV, turns the sky white. Use about 1 EV less
-   with shadows 70, highlights -50, blacks -25 and contrast 12. Leave dehaze at
-   0, because it shifts plumage color.
-3. **Detail.** Start from texture 30, clarity 12, sharpen 45 and
-   noise_reduction 15. For a frame that is sharp but flat go up to about
-   texture 55, clarity 25, sharpen 70, sharpen_radius 1.2 and noise_reduction
-   25. Raise noise_reduction with ISO (around 30 to 45 above ISO 3200) and lower
-   sharpen on a soft frame, because sharpening blur makes halos, not feathers.
+1. **Framing.** Inspect `suggest_crop(photo_id=...)` against the upright
+   source. Resolve every `review_reasons` entry. Check `subject_cut` and
+   `margin_reduced` even on older versions. Make sure the bill, tail, wings
+   and feet have room unless the purpose is a detail view. Check every
+   animal in a group. A smaller `focus_candidate` can miss part of the body.
+   Use another retained `detection_id` or supply `subject_box` with the
+   verified bounds. On older versions set the recipe crop by eye. Coordinates
+   `x`, `y`, `w` and `h` are fractions of the unedited upright source.
+   Note any record shot under about 1000 pixels on the long edge.
+2. **Tone.** Compare the neutral render with `suggest_tone` for this crop.
+   Check what it metered. A corrected crop leaves the subject mask unchanged.
+   If the mask is wrong, avoid subject metering and masked adjustments.
+   Preserve highlights in the surroundings as well as the plumage.
+3. **Detail.** Inspect a native-size patch of the face for noise, halos and
+   lost texture. Adjust sharpening and noise reduction individually, leaving
+   them neutral when possible.
 
-A recipe looks like this:
+Before saving, compare the original, proposed edit and strongest available
+alternative together. Call `view_edit` with the proposed `recipe`, the other
+photo's ID as `compare_with` and its own `alternate_recipe`. On older versions
+render each separately at the same size, passing `{}` for the original.
+With a single candidate try two framings. Reconsider the winner if another
+frame communicates the view better. Inspect the final render at 1:1 for
+processing artifacts.
 
-```json
-{"crop": {"x": 0.106, "y": 0.230, "w": 0.613, "h": 0.612},
- "adjustments": {"exposure": 0.6, "blacks": -40, "texture": 30, "clarity": 12,
-                 "sharpen": 45, "noise_reduction": 15}}
-```
-
-Look at every edit with `view_edit(photo_id=..., recipe={...})` before saving. To
-check halos and noise at 1:1, render the same adjustments with a crop about 1000
-pixels wide on the head: `view_edit(photo_id=..., recipe={...}, size=1000)`.
-Change the recipe until the detail reads well and nothing looks processed.
-
-Save with
-`save_edit(photo_id=..., recipe={...}, reason="Species views: crop and detail", source="...")`,
-where the source is your model id. To revise an edit you saved, pass the recipe
-that save returned as `replaces`. Never pass the user's own recipe there.
+Save a useful edit with `save_edit`, your model ID as `source` and a specific
+photographic `reason`. To revise an edit you saved, pass the recipe that save
+returned as `replaces`. Never pass the user's own recipe there.
 
 ## 4. Export
 
@@ -172,6 +167,9 @@ that save returned as `replaces`. Never pass the user's own recipe there.
    have coordinates. Use `result.files` as the list of what was written. When
    you can run exiftool, confirm the GPS tags on the files. Never add
    coordinates yourself.
+6. Open every finished file. Check the framing, the intended subject,
+   exposure and fine detail against the approved version. Resolve any
+   discrepancy before delivery.
 
 ## 5. Show the set and report
 

@@ -34,6 +34,40 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 
+def _framing_subject(db: Database, photo_id: int, wanted: int | None, box: JsonDict | None) -> JsonDict | None:
+    """Describe a proposed frame, keeping weaker evidence separate from the selected animal."""
+    from subject_framing import nested_focus_candidate
+    from subjects import retained
+
+    if box is not None:
+        return {"subject_box": box, "detection_id": None, "review_reasons": []}
+    animals = retained(db, photo_id)
+    animal = next((d for d in animals if wanted is None or d["id"] == wanted), None)
+    if animal is None:
+        return None
+    reasons = []
+    result: JsonDict = {
+        "subject_box": {k: animal["box_" + k] for k in "xywh"},
+        "detection_id": animal["id"], "review_reasons": reasons,
+    }
+    choice = db.subjects.choice(photo_id)
+    if wanted is not None or (choice and choice["detection_id"] == animal["id"]):
+        return result
+    if len(animals) > 1:
+        reasons.append("multiple_subjects")
+    focus = db.subjects.focus_point(photo_id)
+    if focus is not None:
+        candidate = nested_focus_candidate(animal, retained(db, photo_id, min_conf=0), focus)
+        if candidate is not None:
+            reasons.append("nested_focus_box")
+            result["focus_candidate"] = {
+                "box": {k: candidate["box_" + k] for k in "xywh"},
+                "confidence": candidate["detector_confidence"],
+                "retained": any(d["id"] == candidate["id"] for d in animals),
+            }
+    return result
+
+
 def _described(text: str, source: str | None, reason: str | None) -> str:
     """The history line for an edit, with who made it and why when stated."""
     stated = ": ".join(part for part in (source, reason) if part)
@@ -261,11 +295,12 @@ def create_photo_edit_recipes_blueprint(
         ``margin`` pads the subject box by that fraction of its size on each
         side (default 0.35), ``aspect`` is ``auto`` or ``W:H``, and
         ``detection_id`` picks an animal other than the primary one. The crop
-        is in the unedited upright frame.
+        is in the unedited upright frame. An explicit JSON ``subject_box``
+        replaces the detector for this suggestion only.
         """
         from burst_evidence import numeric_query_arg
         from subject_framing import MAX_MARGIN, frame_subject, parse_aspect
-        from subjects import retained
+        from subjects import validate_reviewer_box
 
         db = get_db()
         photo = db.photos.get(photo_id, verify_workspace=True)
@@ -275,18 +310,23 @@ def create_photo_edit_recipes_blueprint(
             margin = numeric_query_arg(request.args, "margin", 0.35, float, 0, MAX_MARGIN)
             aspect = parse_aspect(request.args.get("aspect"))
             wanted = numeric_query_arg(request.args, "detection_id", None, int, 1, 2**63 - 1)
+            box = None
+            if "subject_box" in request.args:
+                if wanted is not None:
+                    return json_error("Give a subject_box or a detection_id, not both")
+                box = json.loads(request.args["subject_box"])
+                validate_reviewer_box(box)
         except ValueError as exc:
             return json_error(str(exc))
-        animals = retained(db, photo_id)
-        animal = next((d for d in animals if wanted is None or d["id"] == wanted), None)
-        if animal is None:
+        subject = _framing_subject(db, photo_id, wanted, box)
+        if subject is None:
             return json_error("No such animal in this photo" if wanted else "No animal was detected in this photo", 404)
         try:
-            framing = frame_subject({k: float(animal[f"box_{k}"]) for k in "xywh"},
-                                    _recipe_source_dimensions(photo), margin, aspect)
+            framing = frame_subject(subject["subject_box"], _recipe_source_dimensions(photo), margin, aspect)
         except ValueError as exc:
             return json_error(str(exc), 409)
-        return jsonify({"photo_id": photo_id, "detection_id": animal["id"], **framing})
+        subject["review_reasons"].extend(k for k in ("subject_cut", "margin_reduced") if framing[k])
+        return jsonify({"photo_id": photo_id, **subject, **framing})
 
     @blueprint.route("/api/photos/<int:photo_id>/edit-recipe", methods=["PUT", "POST"])
     def api_set_photo_edit_recipe(photo_id: int) -> ResponseReturnValue:
