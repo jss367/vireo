@@ -62,6 +62,11 @@ quality scores or move focus centers through percentage conversion. Tests
 exercise above-one persistence, production bird/mammal routing, and focus
 center selection, along with score boundaries and invalid outputs.
 
+On one reviewed folder, ranking bursts on the eye window agreed with the
+reviewer's picks far less often than ranking on subject detail (5 of 47 picks
+in the top 3 against 22). The measurements and their likely causes are in
+`docs/investigations/burst-ranking-against-reviewer-picks.md`.
+
 ## Investigation of issue #2254
 
 Read-only inspection of the original review snapshot found 163 of 3,159 photos
