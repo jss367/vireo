@@ -14,7 +14,7 @@ from threading import Lock
 
 import cv2
 import numpy as np
-from image_loader import RAW_DECODE_LINEAR, RAW_EXTENSIONS, aligned_source_state, embedded_mask_reference, load_image
+import raw_mask_source
 from PIL import Image
 
 _EDGE = 1280
@@ -111,6 +111,10 @@ def remap_mask(mask, model, *, extend=False):
     return Image.fromarray(out)
 
 
+def embedded_mask_reference(path, edge):
+    return raw_mask_source.installed().embedded_mask_reference(path, edge)
+
+
 def _measure(path, linear):
     camera = embedded_mask_reference(path, _EDGE)
     if camera is None:
@@ -119,7 +123,8 @@ def _measure(path, linear):
         size = camera.size
         reference = np.asarray(camera)
     if linear is None or max(linear.size) < _EDGE:
-        linear = load_image(path, max_size=_EDGE, raw_decode=RAW_DECODE_LINEAR)
+        source = raw_mask_source.installed()
+        linear = source.load_image(path, max_size=_EDGE, raw_decode=source.RAW_DECODE_LINEAR)
     if getattr(linear, "encoding", None) != "linear":
         return None
     if abs(linear.size[0] / linear.size[1] * size[1] / size[0] - 1) > .02:
@@ -134,16 +139,17 @@ def registration_for(mask, path, linear=None):
     """Cache only fitted coefficients, scoped to one generation of the original."""
     if not path or mask.info.get("vireo_mask_frame") != "camera_rendered":
         return None
-    if Path(path).suffix.lower() not in RAW_EXTENSIONS:
+    source = raw_mask_source.installed()
+    if Path(path).suffix.lower() not in source.RAW_EXTENSIONS:
         return None
     try:
-        state = aligned_source_state(path)
+        state = source.aligned_source_state(path)
         with _lock:
             if state in _cache:
                 _cache.move_to_end(state)
                 return _cache[state]
         result = _measure(path, linear)
-        if aligned_source_state(path) != state:
+        if source.aligned_source_state(path) != state:
             return None
     except (OSError, ValueError, cv2.error, np.linalg.LinAlgError):
         log.warning("Could not register the camera mask to the RAW frame", exc_info=True)
