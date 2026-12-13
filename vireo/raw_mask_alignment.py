@@ -14,10 +14,11 @@ from threading import Lock
 
 import cv2
 import numpy as np
-import raw_mask_source
+from image_loader import RAW_DECODE_LINEAR, RAW_EXTENSIONS, aligned_source_state, embedded_mask_reference, load_image
 from PIL import Image
 
 _EDGE = 1280
+_UNAVAILABLE = object()
 _cache = OrderedDict()
 _lock = Lock()
 log = logging.getLogger(__name__)
@@ -28,6 +29,18 @@ class Registration:
     # Displacements in units of the long edge, centered on the image.
     to_camera: np.ndarray
     to_sensor: np.ndarray
+
+    def may_reach_border(self, coverage):
+        """Skip the sensor pass for strokes safely inside the camera frame."""
+        box = coverage.getbbox()
+        if box is None:
+            return False
+        # Each normalized coordinate is at most .5 in magnitude, so the
+        # radial terms are at most .25. Bound each axis of the displacement.
+        w, h = coverage.size
+        dx, dy = np.ceil(max(w, h) * (np.array([1, .5, .5, .25, .25]) @ np.abs(self.to_camera)))
+        left, top, right, bottom = box
+        return min(left, w - right) < dx or min(top, h - bottom) < dy
 
 
 def _basis(xy):
@@ -91,14 +104,21 @@ def estimate_registration(camera, sensor):
     return Registration(reverse, forward)
 
 
-def remap_mask(mask, model, *, extend=False):
-    """Sample mask pixels in bounded strips before any recipe geometry."""
+def remap_mask(mask, model, *, extend=False, exposed=None):
+    """Sample mask pixels before recipe geometry, filling an optional exposure map.
+
+    A sensor pixel outside the camera canvas starts with the nearest camera
+    weight. A saved sensor border supplies its weight after a brush correction.
+    """
     w, h = mask.size
     edge = max(w, h)
     x = np.arange(w, dtype=np.float32)[None, :]
     u = (x - (w - 1) / 2) / edge
     pixels = np.asarray(mask)
     border = cv2.BORDER_REPLICATE if extend else cv2.BORDER_CONSTANT
+    strip = mask.info.get("sensor_border") if extend else None
+    if not isinstance(strip, np.ndarray) or strip.shape != pixels.shape:
+        strip = None
     out = np.empty_like(pixels)
     k = model.astype(np.float32) * edge
     rows = max(1, 512_000 // w)
@@ -107,26 +127,29 @@ def remap_mask(mask, model, *, extend=False):
         v = (y - (h - 1) / 2) / edge
         r2 = u * u + v * v
         dx, dy = (c[0] + u * c[1] + v * c[2] + r2 * (u * c[3] + v * c[4]) for c in k.T)
-        out[top:top + rows] = cv2.remap(pixels, x + dx, y + dy, cv2.INTER_LINEAR, borderMode=border)
+        sx, sy = x + dx, y + dy
+        tile = cv2.remap(pixels, sx, sy, cv2.INTER_LINEAR, borderMode=border)
+        if strip is not None or exposed is not None:
+            outside = (sx < 0) | (sy < 0) | (sx > w - 1) | (sy > h - 1)
+            if exposed is not None:
+                exposed[top:top + rows] = outside
+            if strip is not None:
+                np.copyto(tile, strip[top:top + rows], where=outside)
+        out[top:top + rows] = tile
     return Image.fromarray(out)
-
-
-def embedded_mask_reference(path, edge):
-    return raw_mask_source.installed().embedded_mask_reference(path, edge)
 
 
 def _measure(path, linear):
     camera = embedded_mask_reference(path, _EDGE)
     if camera is None:
-        return None
+        return _UNAVAILABLE
     with camera:
         size = camera.size
         reference = np.asarray(camera)
     if linear is None or max(linear.size) < _EDGE:
-        source = raw_mask_source.installed()
-        linear = source.load_image(path, max_size=_EDGE, raw_decode=source.RAW_DECODE_LINEAR)
+        linear = load_image(path, max_size=_EDGE, raw_decode=RAW_DECODE_LINEAR)
     if getattr(linear, "encoding", None) != "linear":
-        return None
+        return _UNAVAILABLE
     if abs(linear.size[0] / linear.size[1] * size[1] / size[0] - 1) > .02:
         return None
     reduced = cv2.resize(linear.pixels, size, interpolation=cv2.INTER_AREA)
@@ -136,20 +159,19 @@ def _measure(path, linear):
 
 
 def registration_for(mask, path, linear=None):
-    """Cache only fitted coefficients, scoped to one generation of the original."""
+    """Cache accepted and rejected fits per source generation. Retry failed reads."""
     if not path or mask.info.get("vireo_mask_frame") != "camera_rendered":
         return None
-    source = raw_mask_source.installed()
-    if Path(path).suffix.lower() not in source.RAW_EXTENSIONS:
+    if Path(path).suffix.lower() not in RAW_EXTENSIONS:
         return None
     try:
-        state = source.aligned_source_state(path)
+        state = aligned_source_state(path)
         with _lock:
             if state in _cache:
                 _cache.move_to_end(state)
                 return _cache[state]
         result = _measure(path, linear)
-        if source.aligned_source_state(path) != state:
+        if result is _UNAVAILABLE or aligned_source_state(path) != state:
             return None
     except (OSError, ValueError, cv2.error, np.linalg.LinAlgError):
         log.warning("Could not register the camera mask to the RAW frame", exc_info=True)

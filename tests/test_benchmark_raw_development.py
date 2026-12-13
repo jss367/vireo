@@ -43,3 +43,31 @@ def test_benchmark_renders_all_three_variants_without_overwriting_recipe(tmp_pat
     assert result["raw_edge_ratio"] > .9
     assert case["recipe"]["adjustments"] == {"noise_reduction": 10}
     assert len(list(tmp_path.glob("*.png"))) == 6
+
+
+def test_benchmark_rejects_reduced_preview_after_failed_demosaic(tmp_path, monkeypatch):
+    import contextlib
+    import io
+    from types import SimpleNamespace
+
+    import rawpy
+    from image_loader import RAW_DECODE_CAMERA_RENDERED
+
+    path = tmp_path / "sample.nef"
+    path.touch()
+    data = io.BytesIO()
+    Image.new("RGB", (480, 400)).save(data, "JPEG")
+    thumb = SimpleNamespace(format=rawpy.ThumbFormat.JPEG, data=data.getvalue())
+
+    def fail(**kwargs):
+        raise RuntimeError("demosaic unavailable")
+
+    raw = SimpleNamespace(sizes=SimpleNamespace(width=960, height=800), extract_thumb=lambda: thumb, postprocess=fail)
+    monkeypatch.setattr(rawpy, "imread", lambda _: contextlib.nullcontext(raw))
+    monkeypatch.setattr(bench.subprocess, "check_output", lambda _: b'[{"Make":"Nikon","Model":"Z 8","ISO":3200}]')
+    with bench.load_image(path, raw_decode=RAW_DECODE_CAMERA_RENDERED) as preview:
+        assert preview.info["vireo_aligned_rendition"] == "embedded-preview"
+        assert preview.size == (480, 400)
+    with pytest.raises(ValueError, match="near-full"):
+        bench.benchmark({"source": path.name, "detail": [.5, .5]}, tmp_path, tmp_path, 1)
+    assert not list(tmp_path.glob("*.png"))

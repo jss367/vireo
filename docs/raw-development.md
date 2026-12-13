@@ -76,7 +76,10 @@ recipe's own geometry. The RAW pixels and stored snapshot stay unchanged.
 
 Auto Tone, the editor overlay, local adjustments and protected background
 smoothing use this mapping. Brush strokes on a RAW preview follow the
-inverse path back into the stored camera mask. Untagged older masks,
+inverse path back into the stored camera mask. At a sensor border outside
+the camera JPEG, the mask initially repeats the nearest camera pixel.
+Painting that strip saves its coverage in a separate channel of the same
+snapshot so an edit there leaves the camera frame intact. Untagged older masks,
 missing or reduced camera JPEGs and uncertain matches retain the existing
 aspect and size checks. Inspect these edges at native size. A geometric
 correction cannot repair a mask drawn around the wrong animal.

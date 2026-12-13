@@ -253,3 +253,20 @@ def test_footer_names_the_file_the_preview_was_rendered_from(page, live_server, 
     page.locator("#exposureRange").dispatch_event("input")
     expect(source).to_have_text("Source: could not be verified")
     expect(source).not_to_have_class("degraded")
+
+
+def test_raw_receipt_can_be_retried_before_enabling_masks(page, live_server, profiled_raw):
+    pattern = f"**/photos/{profiled_raw}/edit-preview?*source_status=1*"
+    page.route(pattern, lambda route: route.fulfill(
+        json={"source": None, "origin": None, "original_is_raw": True},
+    ))
+    page.goto(f"{live_server['url']}/edit/{profiled_raw}")
+    retry = page.locator("#previewRetryBtn")
+    expect(retry).to_be_visible()
+    expect(page.locator("#lensProfileEnabled")).not_to_be_checked()
+    page.unroute(pattern)
+    retry.click()
+    page.wait_for_function('document.getElementById("editorImg").dataset.previewSourceKind === "linear"')
+    expect(retry).to_be_hidden()
+    page.evaluate('editorState.maskOverlay = true')
+    assert not page.evaluate('pageModules.optics.lensProfileSourcePending(editorState.recipe)')

@@ -45,7 +45,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal, overload
 
-import raw_mask_source
 from file_replace import replace_file
 from frame_identity import LegacyFrame, SourceState, frame_identity, source_generation
 from PIL import Image, ImageOps
@@ -1549,7 +1548,3 @@ def _postprocess_raw_linear(raw):
         xyz = rgb[top:top + rows].astype(np.float32) * scale
         pixels[top:top + rows] = xyz @ xyz_to_rgb.T
     return FloatImage(pixels)
-
-
-# Serve raw_mask_alignment's RAW reads (see raw_mask_source).
-raw_mask_source.install(sys.modules[__name__])

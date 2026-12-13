@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vireo"))
 
 from camera_denoise import resolve_profile  # noqa: E402
 from image_edits import EDIT_MATH_VERSION, apply_recipe_to_loaded_image  # noqa: E402
-from image_loader import RAW_DECODE_CAMERA_RENDERED, RAW_DECODE_LINEAR, load_image  # noqa: E402
+from image_loader import RAW_DECODE_ALIGNED, RAW_DECODE_LINEAR, load_image  # noqa: E402
+from local_masks import snapshot_pixels  # noqa: E402
 
 
 def _patch(image, point, size):
@@ -95,9 +96,9 @@ def benchmark(case, root, out, index):
         ):
             raise ValueError("Remove local noise reduction for an isolated comparison")
         with Image.open(root / case["mask"]) as saved:
-            mask = saved.convert("L")
+            mask = snapshot_pixels(saved)
     for camera in (True, False):
-        mode = RAW_DECODE_CAMERA_RENDERED if camera else RAW_DECODE_LINEAR
+        mode = RAW_DECODE_ALIGNED if camera else RAW_DECODE_LINEAR
         src = load_image(path, max_size=None, raw_decode=mode)
         _check_source(src, camera)
         with src:

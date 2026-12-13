@@ -139,8 +139,79 @@ def test_brush_writes_camera_coordinates_and_keeps_frame_tags(tmp_path, monkeypa
         points=[[.5, .5]], linear_source="bird.nef",
     )
     painted = local_masks.load_snapshot(tmp_path, 1, {"local": {"mask": corrected}})
+    assert "sensor_border" not in painted.info
     assert painted.info["vireo_mask_frame"] == "camera_rendered"
     assert painted.info["vireo_subject_frame_id"] == "frame"
     assert painted.getpixel((141, 100)) == 255 and painted.getpixel((150, 100)) == 0
     assert align.sensor_mask(painted, "bird.nef").getpixel((150, 100)) == 255
     assert local_masks.load_snapshot(tmp_path, 1, {"local": {"mask": snapshot}}).getbbox() is None
+
+
+@pytest.mark.parametrize("missing", ["camera", "sensor"])
+def test_registration_retries_unavailable_inputs_but_caches_rejected_fit(tmp_path, monkeypatch, missing):
+    path = tmp_path / "source.nef"
+    path.touch()
+    mask = Image.new("L", (100, 60))
+    mask.info["vireo_mask_frame"] = "camera_rendered"
+    linear = FloatImage(np.full((60, 100, 3), .12, np.float32))
+    monkeypatch.setattr(align, "_EDGE", 100)
+    monkeypatch.setattr(align, "load_image", lambda *a, **kw: None)
+    reads = []
+
+    def camera(*_):
+        reads.append(path)
+        if missing == "camera" and len(reads) == 1:
+            return None
+        return Image.new("L", mask.size)
+
+    monkeypatch.setattr(align, "embedded_mask_reference", camera)
+    assert align.registration_for(mask, path) is None
+    assert align.registration_for(mask, path, linear) is None
+    assert align.registration_for(mask, path, linear) is None
+    assert len(reads) == 2
+
+
+@pytest.mark.parametrize(("mode", "initial", "target"), [("subtract", 255, 0), ("add", 0, 255)])
+def test_brush_retains_unmapped_sensor_strip_across_snapshots(tmp_path, monkeypatch, mode, initial, target):
+    from masking import write_mask_png
+
+    path = tmp_path / "mask.png"
+    write_mask_png(np.full((600, 1000), bool(initial)), path, frame_id="frame")
+    original = local_masks.create_snapshot(photo_id=1, mask_row={"path": str(path)}, vireo_dir=tmp_path)
+    monkeypatch.setattr(align, "registration_for", lambda mask, path, *_: _translation(.01) if path else None)
+
+    def paint(mask, x, source):
+        return local_masks.correct_snapshot(
+            vireo_dir=tmp_path, photo_id=1, mask=mask, mode=mode, radius=.001,
+            points=[[x, .5]], linear_source=source,
+        )
+
+    def read(mask):
+        return local_masks.load_snapshot(tmp_path, 1, {"local": {"mask": mask}})
+
+    stroke = paint(original, .003, "bird.nef")
+    assert read(stroke).getpixel((3, 300)) == initial
+    assert stroke["source_digest"] == original["source_digest"]
+    for snapshot in [stroke, paint(stroke, .75, "bird.nef"), paint(stroke, .75, None)]:
+        camera = read(snapshot)
+        assert camera.info["vireo_subject_frame_id"] == "frame"
+        sensor = align.sensor_mask(camera, "bird.nef")
+        assert sensor.getpixel((3, 300)) == target
+        assert sensor.getpixel((7, 300)) == initial
+    assert align.sensor_mask(read(original), "bird.nef").getpixel((3, 300)) == initial
+
+
+@pytest.mark.parametrize(("axis", "shift"), [(0, .01), (0, -.01), (1, .01), (1, -.01)])
+def test_soft_stroke_crossing_camera_boundary_matches_direct_sensor_brush(axis, shift):
+    model = np.zeros((5, 2))
+    model[0, axis] = shift
+    registration = align.Registration(-model, model)
+    camera = Image.new("L", (1000, 600) if axis == 0 else (600, 1000), 255)
+    expected = camera.copy()
+    point = [300, 300]
+    point[axis] = 8 if shift > 0 else 991
+    local_masks._draw_optical_brush(camera, [point], 6, 0, .5, .65, None, registration)
+    local_masks._blend_brush_stroke(expected, [point], 6, 0, .5, .65)
+    sensor = align.remap_mask(camera, registration.to_camera, extend=True)
+    # The optical brush rounds coverage to 8 bits before applying strength.
+    np.testing.assert_allclose(np.asarray(sensor), np.asarray(expected), rtol=0, atol=1)

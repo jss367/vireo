@@ -208,6 +208,16 @@ def _publish_snapshot(vireo_dir, photo_id, data):
     return ref
 
 
+def snapshot_pixels(source):
+    """Read camera coverage and any separately painted sensor border."""
+    image = source.convert("L")
+    image.info.pop("sensor_border", None)
+    if source.mode == "LA" and source.info.get("vireo_sensor_border") == "alpha":
+        import numpy as np
+        image.info["sensor_border"] = np.asarray(source.getchannel("A"))
+    return image
+
+
 def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softness=0, strength=1,
                      optics=None, linear_source=None):
     """Paint one bounded stroke in normalized, untransformed photo coordinates.
@@ -251,7 +261,7 @@ def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softnes
         with Image.open(path) as source:
             if source.width * source.height > 16_777_216:
                 raise ValueError("edit mask is too large for brush correction")
-            image = source.convert("L")
+            image = snapshot_pixels(source)
     except (OSError, Image.DecompressionBombError) as exc:
         raise ValueError("edit-mask snapshot is missing or unreadable") from exc
     width, height = image.size
@@ -272,6 +282,12 @@ def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softnes
     for key in ("vireo_mask_frame", "vireo_prompt_frame", "vireo_subject_frame_id"):
         if key in image.info:
             metadata.add_text(key, image.info[key])
+    # A single content-addressed PNG keeps both frames together through undo
+    # and catalog transfers. Its luminance remains the ordinary camera mask.
+    strip = image.info.get("sensor_border")
+    if strip is not None:
+        metadata.add_text("vireo_sensor_border", "alpha")
+        image.putalpha(Image.fromarray(strip))
     image.save(buffer, format="PNG", pnginfo=metadata)
     image.close()
     return {
@@ -309,7 +325,24 @@ def _draw_optical_brush(image, pixels, radius, value, softness, strength, optics
         mapped = corrected_mask_to_source(coverage, optics["distortion"], optics["warp"]) if optics else coverage.copy()
     if registration:
         from raw_mask_alignment import remap_mask
-        mapped = remap_mask(mapped, registration.to_sensor)
+        # Inverse sampling cannot reach pixels outside the camera canvas.
+        # Paint those directly in sensor space before mapping the rest.
+        if registration.may_reach_border(mapped):
+            exposed = np.empty((image.height, image.width), dtype=bool)
+            with remap_mask(image, registration.to_camera, extend=True, exposed=exposed) as sensor:
+                if np.any(np.asarray(mapped), where=exposed):
+                    strip = _blend_coverage(sensor, mapped, value, strength)
+                    strip[~exposed] = 0
+                    image.info["sensor_border"] = strip
+        with mapped as sensor_coverage:
+            mapped = remap_mask(sensor_coverage, registration.to_sensor)
+    with mapped, Image.fromarray(_blend_coverage(image, mapped, value, strength)) as result:
+        image.paste(result)
+
+
+def _blend_coverage(image, mapped, value, strength):
+    import numpy as np
+
     before, weights = np.asarray(image), np.asarray(mapped)
     output = np.empty_like(before)
     rows = max(1, 1_000_000 // image.width)
@@ -318,9 +351,7 @@ def _draw_optical_brush(image, pixels, radius, value, softness, strength, optics
         tile = before[top:stop].astype(np.float32)
         weight = weights[top:stop].astype(np.float32) * (strength / 255)
         output[top:stop] = np.clip(np.rint(tile + (value - tile) * weight), 0, 255).astype(np.uint8)
-    with Image.fromarray(output) as result:
-        image.paste(result)
-    mapped.close()
+    return output
 
 
 def _draw_brush_stroke(image, pixels, radius, value):
@@ -404,7 +435,7 @@ def load_snapshot(vireo_dir, photo_id, recipe):
     path = ensure_snapshot_for_photo(vireo_dir, photo_id, ref)
     try:
         with Image.open(path) as img:
-            return img.convert("L").copy()
+            return snapshot_pixels(img)
     except (OSError, ValueError):
         log.warning(
             "Edit-mask snapshot missing/unreadable for photo %s ref %s; "

@@ -110,7 +110,7 @@ export function syncLensProfileControls() {
   } catch (_) {
     if (!current()) return;
     showPreviewSource(null);
-    if (!geometryNeedsSource(state.recipe)) return;
+    if (!state.photo?.original_is_raw && !geometryNeedsSource(state.recipe)) return;
     /** @type {HTMLElement} */ (document.getElementById('lensProfileStatus')).textContent =
       'Could not verify the preview source. Retry the preview before painting masks.';
     /** @type {HTMLButtonElement} */ (document.getElementById('previewRetryBtn')).hidden = false;
