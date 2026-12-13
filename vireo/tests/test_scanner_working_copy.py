@@ -1251,7 +1251,12 @@ def _prepare_backfill_app(tmp_path, monkeypatch, filenames):
 
     import config as cfg
     import models
+    import taxonomy
     monkeypatch.setenv("HOME", str(tmp_path))
+    # The module can resolve these paths before the test redirects HOME.
+    # Keep the developer's taxonomy out of the deferred startup jobs.
+    monkeypatch.setattr(taxonomy, "TAXONOMY_JSON_PATH", str(tmp_path / "taxonomy.json"))
+    monkeypatch.setattr(taxonomy, "LEGACY_TAXONOMY_JSON_PATH", str(tmp_path / "legacy-taxonomy.json"))
     monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
     monkeypatch.setattr(models, "DEFAULT_MODELS_DIR", str(tmp_path / "vireo-models"))
     monkeypatch.setattr(models, "CONFIG_PATH", str(tmp_path / "models.json"))

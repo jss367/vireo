@@ -946,10 +946,9 @@ def _record_working_copy_access(wc_path):
 
     Held under ``working_copy_publication_guard`` like every other access
     stamp, so it cannot land between the quota pass's directory scan and
-    its unlink. Imported lazily to keep ``image_loader`` free of a
-    module-level dependency on the cache layer.
+    its unlink.
     """
-    from working_copy_cache import (
+    from working_copy_access import (
         touch_working_copy_access,
         working_copy_publication_guard,
     )
