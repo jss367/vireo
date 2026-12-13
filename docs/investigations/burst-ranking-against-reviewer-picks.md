@@ -1,8 +1,10 @@
 # Burst ranking against a reviewer's picks
 
-Investigation of how well Vireo's burst ranking agrees with picks made by comparing frames at 1:1, and of four ideas for closing the gap. Measured December 9, 2026. None of the four ideas improved the ranking, so no code changed. The catalog and the original photos were read only; settings were tested on a scratch copy of the catalog.
+**Keep Vireo's subject-detail ranking and review the top six frames at 1:1.** On a second shoot, demoting frames with low BioCLIP face scores pushed one reviewer pick out of the top six and brought none in. A rear view with the face hidden still ranked first.
 
-## The test set
+The December 9, 2026 investigation tested four ways to improve agreement with a reviewer's picks from the December 6 shoot. Only the BioCLIP rule described below was tested again on the December 10 shoot. Both experiments used scratch copies of the catalog and left the original photos and settings unchanged.
+
+## December 6 test set
 
 One processed folder of 5,182 Nikon NEF files (5408 × 3608), reviewed burst by burst by comparing frames at 1:1 through the burst evidence API (`docs/headless-api.md`), as the `vireo-adjudicate-bursts` skill does. The review recorded 47 picks and 158 rejects in 31 bursts, each with a written reason.
 
@@ -10,7 +12,7 @@ The picks are one reviewer's decisions on one folder. They include second picks:
 
 Rankings came from `build_evidence_pack` with the workspace's settings (`detail` focus basis, eye detection off). Measures that need full resolution read the full-size JPEG embedded in each NEF (5392 × 3592).
 
-## How the current ranking does
+## How the current ranking did on December 6
 
 | Question | Result |
 | --- | ---: |
@@ -21,7 +23,7 @@ Rankings came from `build_evidence_pack` with the workspace's settings (`detail`
 | Bursts whose best-ranked pick is in the top 6 | 29 of 31 |
 | Picks ranked in the bottom half of their burst | 8 of 47 |
 
-Six of the eight picks in the bottom half are second picks chosen for a different pose. The ranking works as a shortlist: a reviewer who looks at the top 6 sees the best pick in all but two bursts.
+Six of the eight picks in the bottom half are second picks chosen for a different pose. A reviewer who checks the top six sees at least one pick in all but two bursts.
 
 Nine bursts have a pick ranked low (685 frames, 16 picks). The experiments below that need every frame of a burst use those nine. In them, 4 of the 16 picks are in Vireo's top 3 and 7 are in its top 6. Those bursts were chosen because the current ranking does badly on them, so a measure that merely matches it there is no worse, and one that beats it there has not been shown to beat it elsewhere.
 
@@ -79,7 +81,7 @@ Visible face: "a photo of a bird facing the camera", "a photo of a bird in profi
 
 Hidden face: "a photo of a bird seen from behind", "a photo of a bird facing away from the camera", "a photo of a bird with its head hidden", "a photo of the back of a bird", "a photo of a bird with its head down and tail up", "a photo of a bird preening with its head tucked into its feathers", "a rear view of a bird".
 
-Within a burst the score orders frames sensibly. In the burst below, the 12 lowest scores (top two rows) are all tail-up or rear views and the 12 highest are all profiles. The two faceless rank 1 frames score near the bottom of their bursts: photo 8048 is 131 of 134 and photo 8134 is 81 of 87.
+In the burst below, the 12 lowest scores (top two rows) are all tail-up or rear views and the 12 highest are all profiles. The two faceless rank 1 frames score near the bottom of their bursts: photo 8048 is 131 of 134 and photo 8134 is 81 of 87.
 
 ![The 12 lowest and 12 highest face scores in one burst](burst-ranking-face-prompt-scores.jpg)
 
@@ -90,10 +92,32 @@ It still could not be turned into a ranking rule:
 * A per-burst split into two clusters separates the hidden-head frames in the two bursts that have them (separation 5.9 and 3.1 pooled standard deviations). The other seven bursts split just as cleanly (2.9 to 4.2), including one where all 24 frames inspected show the face and the split sets aside 32 of 88, so the split cannot decide when to apply.
 * Picks rank at chance on this score (median rank fraction 0.58), which is expected: most frames of most bursts show the face.
 
-One variant is a lead and not a result. Moving the lowest 10% of each burst's face scores to the end of the ranking demoted none of the 16 picks, replaced both faceless rank 1 frames (one with a pick), and raised picks in the top 3 from 4 to 5. It rests on two bursts, the 10% was chosen after seeing them, and it does not hold when the score takes the maximum over prompts in place of the mean. It also demotes a tenth of every burst whether or not any frame hides the face.
+In the nine selected bursts, we moved the frames with the lowest 10% of face scores to the end of each ranking. Both frames with hidden faces lost first place. One replacement was a pick. None of the 16 picks moved down, and the number in the top three rose from four to five. We chose 10% after seeing those two failures. Using the maximum similarity across prompts instead of the mean did not reproduce the result.
 
-## What a fix would need
+## Testing the 10% rule on the December 10 shoot
 
-* A signal for "the face is visible" that is comparable across species, so one threshold works. The keypoint model does not provide it, and BioCLIP's text side, trained on species names, provides it only within a burst. A general-purpose image-text model or a bird head detector are the untested candidates; either adds a model to ship.
-* A second reviewed folder before any rule is adopted. Every number here comes from one folder, and the 10% variant above was tuned on two bursts of it.
-* Realistic expectations. Most low-ranked picks are second picks chosen for pose, and the top 6 already holds the best pick in 29 of 31 bursts.
+We kept the same 13 prompts, crop, mean similarity calculation and 10% cutoff. The test covered all 25 bursts in a second folder of 993 photos. The prior review of this folder recorded 32 picks across 18 bursts and 138 rejects. Vireo ranked 874 frames, including every pick, using subject detail with eye detection off. Hiding the review flags produced identical rankings.
+
+For each full burst, we moved the lowest-scoring tenth of its ranked frames to the end, rounding the count down and preserving Vireo's order within both groups. The rule selected 78 frames for demotion across 20 bursts. The other five had fewer than ten ranked frames. The 119 unranked photos stayed outside the calculation.
+
+| Measure | Vireo | With the 10% rule |
+| --- | ---: | ---: |
+| Picks ranked first | 13 of 32 | 12 of 32 |
+| Picks in the top three | 17 of 32 | 18 of 32 |
+| Picks in the top six | 20 of 32 | 19 of 32 |
+| Bursts with at least one pick in the top six | 17 of 18 | 17 of 18 |
+| Rejects in the top six | 15 | 12 |
+
+Two picks moved from fourth to third, so both were already on the shortlist. The top six lost one pick and gained none. We inspected all three changes in first place.
+
+* **Mockingbird.** A reviewer pick fell from first to 23rd of 24. The eye and bill were clearly visible in both the pick and its replacement.
+* **Raptor in flight.** The reviewer had rejected both frames.
+* **Finch.** The replacement showed the face more clearly, but motion blur still obscured detail.
+
+In a separate burst, a finch facing away from the camera stayed first. BioCLIP gave it the sixth-highest face score among 34 frames. The rule demotes frames even when every face is visible and can miss an obvious rear view.
+
+## When to revisit burst ranking
+
+Stop tuning the BioCLIP prompts and cutoff on these two shoots. The second test reduced the number of rejects in the top six, but it failed the goal of removing hidden faces from first place while preserving reviewer picks. The results measure agreement with one review workflow. A near-duplicate can be a good replacement even when the reviewer picked only one of the pair.
+
+Revisit the ranking if a different signal, such as a bird head detector, can distinguish visible and hidden faces across species. Choose the rule in advance, then test it on other reviewed shoots. Inspect every change in first place, count hidden faces that remain first, and check both individual picks retained in the top six and bursts with at least one pick there.
