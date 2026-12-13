@@ -863,7 +863,9 @@ def test_sync_hashes_only_at_risk_files(local_workspace_env, monkeypatch):
     monkeypatch.setattr(local_workspace, "_sha256", counting_sha256)
     sync_back(env["db"], env["workspace_id"], str(env["vireo_dir"]))
 
-    assert hashed == [str(env["child"] / "bird.xmp")]
+    # Only the edit, its staged copy and its source path are read.
+    assert set(hashed) >= {str(env["child"] / "bird.xmp"), str(local_child / "bird.xmp")}
+    assert all("bird.xmp" in Path(path).name for path in hashed)
 
 
 def test_sync_refuses_missing_managed_local_root(local_workspace_env):
@@ -933,10 +935,10 @@ def test_sync_recovery_persists_before_first_publish_and_resumes_cleanly(local_w
     real_publish = local_workspace._atomic_publish
     published = {"count": 0}
 
-    def crashing_publish(local_path, remote_path):
+    def crashing_publish(local_path, remote_path, expected):
         # Perform the real publish first so the source truly gets mutated,
         # then simulate a mid-sync process death after the first file.
-        real_publish(local_path, remote_path)
+        real_publish(local_path, remote_path, expected)
         published["count"] += 1
         if published["count"] == 1:
             raise RuntimeError("simulated crash after first source publish")
@@ -974,8 +976,8 @@ def test_sync_recovery_resumes_deletions_without_reconfirmation(local_workspace_
 
     real_publish = local_workspace._atomic_publish
 
-    def crashing_publish(local_path, remote_path):
-        real_publish(local_path, remote_path)
+    def crashing_publish(local_path, remote_path, expected):
+        real_publish(local_path, remote_path, expected)
         raise RuntimeError("simulated crash mid-sync")
 
     monkeypatch.setattr(local_workspace, "_atomic_publish", crashing_publish)
@@ -1073,8 +1075,8 @@ def test_discard_from_interrupted_sync_requires_acknowledgement(local_workspace_
     real_publish = local_workspace._atomic_publish
     published = {"count": 0}
 
-    def crashing_publish(local_path, remote_path):
-        real_publish(local_path, remote_path)
+    def crashing_publish(local_path, remote_path, expected):
+        real_publish(local_path, remote_path, expected)
         published["count"] += 1
         if published["count"] == 1:
             raise RuntimeError("simulated crash after first source publish")
@@ -1243,8 +1245,8 @@ def test_sync_recovery_refuses_new_deletions_that_were_not_confirmed(local_works
 
     real_publish = local_workspace._atomic_publish
 
-    def crashing_publish(local_path, remote_path):
-        real_publish(local_path, remote_path)
+    def crashing_publish(local_path, remote_path, expected):
+        real_publish(local_path, remote_path, expected)
         raise RuntimeError("simulated crash mid-sync")
 
     monkeypatch.setattr(local_workspace, "_atomic_publish", crashing_publish)
@@ -1285,8 +1287,8 @@ def test_sync_recovery_accepts_fresh_count_confirmation_for_new_deletions(local_
 
     real_publish = local_workspace._atomic_publish
 
-    def crashing_publish(local_path, remote_path):
-        real_publish(local_path, remote_path)
+    def crashing_publish(local_path, remote_path, expected):
+        real_publish(local_path, remote_path, expected)
         raise RuntimeError("simulated crash mid-sync")
 
     monkeypatch.setattr(local_workspace, "_atomic_publish", crashing_publish)
@@ -1328,8 +1330,8 @@ def test_sync_recovery_rejects_stale_count_confirmation_for_new_deletions(local_
 
     real_publish = local_workspace._atomic_publish
 
-    def crashing_publish(local_path, remote_path):
-        real_publish(local_path, remote_path)
+    def crashing_publish(local_path, remote_path, expected):
+        real_publish(local_path, remote_path, expected)
         raise RuntimeError("simulated crash mid-sync")
 
     monkeypatch.setattr(local_workspace, "_atomic_publish", crashing_publish)
@@ -2689,3 +2691,17 @@ def test_workspace_sync_proceeds_while_observational_job_runs(
         finally:
             release.set()
         wait_for_job_via_client(client, probe_id)
+
+
+def test_sync_back_keeps_late_files(local_workspace_env):
+    env = local_workspace_env
+    stage_workspace(env["db"], env["workspace_id"], str(env["vireo_dir"]))
+    local = Path(_folder_path(env["db"], env["child_id"]))
+    (local / "bird.xmp").write_bytes(b"edit")
+
+    def add_file(*args):
+        (local / "new.jpg").write_bytes(b"new")
+
+    with pytest.raises(LocalWorkspaceConflict):
+        sync_back(env["db"], env["workspace_id"], str(env["vireo_dir"]), progress=add_file)
+    assert (local / "new.jpg").read_bytes() == b"new"

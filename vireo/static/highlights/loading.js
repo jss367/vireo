@@ -101,7 +101,7 @@ export async function loadHighlights(refreshCollections = false) {
   var loadSeq = ++state.highlightsLoadSeq;
   loadingPhotos.clear();
   if (!state.currentData && params.get('scope') === 'workspace'
-      && !params.has('species') && !params.has('q') && params.get('highlight_selection') === 'all') {
+      && !params.has('year') && !params.has('species') && !params.has('q') && params.get('highlight_selection') === 'all') {
     void loadingPhotos.load('/api/highlights/preview?' + params, 'Recently added photos');
   }
   /** @type {HighlightsData} */
@@ -156,16 +156,23 @@ export async function loadHighlights(refreshCollections = false) {
     if ((state.rejectedAtLoadSeq[id] || 0) >= loadSeq) removeRejectedPhotoFromModel(id);
   });
 
+  if (data.years) {
+    var year = /** @type {HTMLSelectElement} */ (document.getElementById('yearSelect'));
+    var selected = year.value;
+    year.replaceChildren(new Option('All Time', ''), ...data.years.map(y => new Option(y, y)));
+    if (data.years.includes(selected)) year.value = selected;
+    else if (selected) VireoViewPreferences.write('vireo.highlights.year', '');
+  }
   if (data.collections) {
-    var firstLoad = !folderSelect.options.length;
     populateScopePicker(folderSelect, data.folders, data.collections);
-    if (firstLoad && highlightsScopeParams().toString() !== scope) return loadHighlights();
+    if (highlightsScopeParams().toString() !== scope) return loadHighlights();
   }
   var selectedOption = folderSelect.options[folderSelect.selectedIndex];
   state.currentScopeName = selectedOption
     ? (selectedOption.dataset?.name || selectedOption.textContent || '')
     : '';
 
+  if (params.has('year')) state.currentScopeName += ' · ' + params.get('year');
   highlightsLoadStatus().done();
   render();
 }

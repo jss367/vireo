@@ -18,7 +18,7 @@ general; this file covers what is specific to Settings.
 | File | Responsibility |
 | --- | --- |
 | `state.js` | The `state` object the modules share: the autosave status, the debounce timer and import suspension of the global form, the changed-field baselines and failed keys per scope, the workspace name, the external-editor and remote-target lists, and the schema-driven settings |
-| `shared.js` | The boundary with shared code: `safeFetch`, `safeEventSource`, `showToast`, the in-page dialogs, `escapeHtml`, `escapeAttr`, `formatBytes`, the theme, clock and navigation setters, the filter bar, the folder browser, the rsync install hints, the desktop file pickers and updater, and `registerPageHooks()` |
+| `shared.js` | The boundary with shared code: `safeFetch`, `safeEventSource`, `showToast`, the in-page dialogs, `escapeHtml`, `escapeAttr`, `formatBytes`, the theme, clock and navigation setters, the filter bar, the folder browser, the rsync install hints, the desktop file pickers, and `registerPageHooks()` |
 | `page.js` | Category routing, cross-category search, workspace override links, and theme selection |
 | `autosave.js` | Per-scope load state, changed-field baselines, serialized writes, failure links, and retries |
 | `workspace.js` | Workspace overrides and their debounced saves |
@@ -32,7 +32,7 @@ general; this file covers what is specific to Settings.
 | `labels.js` | Species lists, taxonomy, place search, and embedding precomputation |
 | `maintenance.js` | Cache management, scan roots, and keyword cleanup |
 | `catalog-backups.js` | Catalog backup list, Back up now, and preparing or cancelling a restore |
-| `desktop.js` | Version, native file pickers, and updater controls |
+| `desktop.js` | Native file pickers |
 | `all-settings.js` | Schema-driven settings, scope selection, resets, and settings import |
 | `events.js` | The delegated listeners for markup the page renders after load |
 | `boot.js` | The entry module: the page hook, the `data-settings-on` handler table, the initial requests, one-time setup, and the storage-wizard deep link |

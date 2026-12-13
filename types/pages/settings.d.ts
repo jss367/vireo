@@ -62,9 +62,6 @@ interface Window {
   isTauri?(): boolean;
   pickFile(options: {title: string}): Promise<string | null>;
   pickDirectory(title: string, options?: {defaultPath?: string}): Promise<string | null>;
-  checkForAppUpdate(): Promise<{available: boolean; version?: string; notes?: string} | null>;
-  downloadAndInstallUpdate(): Promise<boolean>;
-  relaunchApp(): void;
   Vireo: VireoPageHookRegistry & VireoInPageDialogs;
 }
 

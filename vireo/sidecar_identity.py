@@ -54,6 +54,13 @@ def _same_existing_file(path: str, other: str) -> bool:
         return False
 
 
+def sidecar_slot_taken(photo_path: str, exists: Callable[[str], bool] = os.path.lexists) -> bool:
+    """A free photo name must not inherit an existing sidecar, even a dangling link."""
+    return any(exists(base + suffix)
+               for base in (os.path.splitext(photo_path)[0], photo_path)
+               for suffix in _SIDECAR_SUFFIXES)
+
+
 def _probe_sidecars(base: str) -> list[str]:
     found: list[str] = []
     for suffix in _SIDECAR_SUFFIXES:

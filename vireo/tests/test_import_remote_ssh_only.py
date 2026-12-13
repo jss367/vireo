@@ -315,3 +315,16 @@ def test_retry_check_hashes_carried_photos_on_the_nas(tmp_path, target, monkeypa
         paths[1]: (0, ""),
         paths[2]: (None, ""),
     }
+
+
+def test_remote_import_preserves_card_metadata_without_a_mount(tmp_path, target, monkeypatch):
+    from xmp import write_sidecar
+
+    card = _make_card(tmp_path, [("bird.jpg", DAY)])
+    sidecar = card / "bird.xmp"
+    write_sidecar(str(sidecar), {"Card"}, set())
+    touched = _trap_mount(monkeypatch, target["mount_base"])
+    _, result = _import(tmp_path, target, card)
+    assert touched == []
+    assert result["safe_to_format"], result["unsafe_files"]
+    assert (Path(target["ssh_base"]) / "2026" / "2026-12-06" / "bird.xmp").read_bytes() == sidecar.read_bytes()

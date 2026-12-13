@@ -314,11 +314,12 @@ def test_ingest_verify_by_hash_matches_old_behavior(tmp_path):
     src.mkdir()
     dt = datetime(2026, 5, 1, 10, 15, 30)
     _save_jpeg(src / "renamed.jpg", exif_dt=dt)
-    _seed_photo(
+    folder = _seed_photo(
         db, tmp_path, "IMG_0001.jpg", src / "renamed.jpg",
         timestamp="2026-05-01T10:15:30",
         file_hash=compute_file_hash(str(src / "renamed.jpg")),
     )
+    (folder / "IMG_0001.jpg").write_bytes((src / "renamed.jpg").read_bytes())
 
     result = ingest(
         str(src), str(dst), db=db, skip_duplicates=True, verify_by_hash=True,

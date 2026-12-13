@@ -126,13 +126,12 @@ def test_import_names_the_photo_and_still_processes(
     if method == "import_in_place":
         xmp = _folder_with_corrupt_sidecar(source)
     else:
-        # A card carries no sidecars; the archive folder the photo lands in
-        # can (left by an earlier import of the same file name).
+        # The card's sidecar is copied beside the photo before the catalog
+        # scan reads it. (A photo never lands beside an archive sidecar it
+        # does not own; that name is skipped.)
         _folder_with_corrupt_sidecar(source)
-        os.remove(source / "heron.xmp")
         (archive / "trip").mkdir(parents=True)
         xmp = archive / "trip" / "heron.xmp"
-        xmp.write_text(CORRUPT_XMP)
     process_id = db.processes.create("After import")
     db.commit()
     service.enqueue_process_job.return_value = ("processing", None, None)

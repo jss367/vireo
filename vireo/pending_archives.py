@@ -203,6 +203,8 @@ def send_pending_archive(db, archive, *, vireo_dir, guard_folder, progress_cb, c
     with contextlib.suppress(OSError):
         os.rmdir(root)
     summary = "Remaining photos sent to NAS"
-    if result.get("cleanup_error"):
+    if result.get("destination_changed"):
+        summary = f"NAS copy could not be confirmed. Check the originals kept at {source}. {result['cleanup_error']}"
+    elif result.get("cleanup_error"):
         summary += f"; local cleanup needs attention at {source}: {result['cleanup_error']}"
     return {**result, "ok": True, "summary": summary}

@@ -15,7 +15,7 @@ export function formatPercent(v) {
   return v == null ? '' : Math.round(Number(v) * 100) + '%';
 }
 
-/** @returns {{folder_id?: number, collection_id?: number}} */
+/** @returns {{folder_id?: number, collection_id?: number, year?: string}} */
 export function selectedScope() {
   var picker = /** @type {HTMLSelectElement} */ (document.getElementById('folderSelect'));
   var value = picker.value;
@@ -23,24 +23,27 @@ export function selectedScope() {
     var saved = VireoViewPreferences.read('vireo.highlights.folder');
     if (typeof saved === 'string' && /^(?:collection:)?[1-9]\d*$/.test(saved)) value = saved;
   }
-  if (!value || value === WORKSPACE_SCOPE) return {};
-  if (value.startsWith('collection:')) return { collection_id: Number(value.slice('collection:'.length)) };
-  return { folder_id: Number(value) };
+  var year = /** @type {HTMLSelectElement} */ (document.getElementById('yearSelect')).value;
+  var dates = year ? {year} : {};
+  if (!value || value === WORKSPACE_SCOPE) return dates;
+  if (value.startsWith('collection:')) return { ...dates, collection_id: Number(value.slice('collection:'.length)) };
+  return { ...dates, folder_id: Number(value) };
 }
 
-// "folder" or "collection" when the page shows one, '' for the whole workspace.
-export function selectedScopeName() {
-  var scope = selectedScope();
-  return scope.collection_id ? 'collection' : scope.folder_id ? 'folder' : '';
+// Describe the set of photos the user just ordered.
+export function selectedScopeName(scope = selectedScope()) {
+  var name = scope.collection_id ? 'collection' : scope.folder_id ? 'folder' : '';
+  var place = name ? 'this ' + name : '';
+  return scope.year ? (place ? place + ' in ' : '') + scope.year : place;
 }
 
 // What a "make top highlight" click just claimed: how many other highlights
 // of the species the photo was placed ahead of, and within what.
 /** @param {number} overCount @param {string} scopeName */
 export function topHighlightToast(overCount, scopeName) {
-  if (!overCount) return 'Top highlight set' + (scopeName ? ' for this ' + scopeName : '');
+  if (!overCount) return 'Top highlight set' + (scopeName ? ' for ' + scopeName : '');
   return 'Top highlight set, ahead of ' + overCount + ' other highlight'
-    + (overCount === 1 ? '' : 's') + (scopeName ? ' in this ' + scopeName : '');
+    + (overCount === 1 ? '' : 's') + (scopeName ? ' in ' + scopeName : '');
 }
 
 // What adding a highlight just claimed: it goes after the highlights the
@@ -50,12 +53,13 @@ export function addedHighlightToast(result, scopeName) {
   if (result && result.added === false) return 'Already a highlight';
   var afterCount = result && result.after ? result.after.length : 0;
   if (!afterCount) return 'Added to Highlights';
-  return 'Added to Highlights, after the other highlights' + (scopeName ? ' in this ' + scopeName : '');
+  return 'Added to Highlights, after the other highlights' + (scopeName ? ' in ' + scopeName : '');
 }
 
 export function requestScopeParams() {
   var params = new URLSearchParams();
   var scope = selectedScope();
+  if (scope.year) params.set('year', scope.year);
   if (scope.collection_id != null) params.set('collection_id', String(scope.collection_id));
   else if (scope.folder_id != null) params.set('folder_id', String(scope.folder_id));
   else {

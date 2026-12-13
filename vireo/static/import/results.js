@@ -102,7 +102,7 @@ export function renderResult(res, status) {
       ? 'Photos kept locally for review — choose Send to NAS when you are ready'
       : res.local_processing
       ? 'Card files verified in local temporary storage — see the processing and NAS transfer jobs for archive completion'
-      : 'Safe to format the card — every file is verified in the archive';
+      : 'Supported photos and XMP sidecars verified — check for other files before formatting';
     unsafe.style.display = 'none';
   } else if (
     res.unverified_duplicates_only

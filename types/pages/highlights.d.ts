@@ -49,6 +49,7 @@ interface HighlightsBestDecision {
 /** A page of one bucket from /api/highlights/bucket. */
 interface HighlightsBucketPage extends HighlightsSection {loaded_count: number; has_more: boolean; best_decision?: HighlightsBestDecision | null}
 interface HighlightsData {
+  years?: string[];
   card_fields?: string[];
   buckets?: HighlightsBucket[]; unidentified?: HighlightsSection | null;
   collections?: {id: number; name: string; degraded: boolean}[];
@@ -80,4 +81,21 @@ interface Window {
   _lightboxPhotoList?: HighlightsLightboxPhoto[];
   isAdvancedMode?(): boolean;
   Vireo: VireoPageHookRegistry;
+}
+
+interface HighlightComparison {
+  open(ids: number[]): Promise<void> | undefined;
+  close(event?: Event): void;
+  isOpen(): boolean;
+  resetViews(): void;
+  step(delta: number): Promise<void> | undefined;
+}
+interface Window {
+  VireoBrowseCompare: {
+    create(options: {
+      findPhoto(id: number): HighlightsPhoto | undefined;
+      fetch: Window['safeFetch']; showToast(message: string, kind?: string): void; syncZoom: boolean;
+    }): HighlightComparison;
+    bindControls(document: Document, getCompare: () => HighlightComparison): void;
+  };
 }

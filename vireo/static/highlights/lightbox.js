@@ -3,6 +3,7 @@
 // ES module.
 
 import { closeLightbox, escapeAttr, lightboxPhotoList, lightboxRequestedPhotoId, openLightbox, safeFetch, showToast } from './shared.js';
+import { selectedScope, selectedScopeName } from './scope.js';
 import { loadHighlights } from './loading.js';
 import { findHighlightPhoto } from './ordering.js';
 import { addSpeciesHighlight, confirmPhotoIds, makeTopHighlight, moveSpeciesHighlight, photoCurrentLabel, photoSpeciesName, removeSpeciesHighlight, showSpeciesModal } from './species.js';
@@ -127,8 +128,11 @@ export function updateHighlightsLightboxControls(photoId) {
       // Leads this row already: the button still works, and settles a tie
       // with the row's other highlights in this photo's favor.
       var isTop = photo.is_highlighted && photo.highlight_rank === 1;
+      var scope = selectedScope();
+      var scopeName = scope.year ? selectedScopeName(scope) : '';
       html += '<button data-lb-action="make-top-highlight"' + (isTop ? ' class="primary"' : '') + '>'
-        + (isTop ? 'Top Highlight' : 'Make Top Highlight') + '</button>';
+        + (isTop ? 'Top Highlight' : 'Make Top Highlight')
+        + (scopeName ? ' for ' + escapeAttr(scopeName) : '') + '</button>';
     }
     if (photo.is_confirmable_prediction) {
       html += '<button class="primary" data-lb-action="confirm">Confirm</button>';

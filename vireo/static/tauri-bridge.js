@@ -1,6 +1,6 @@
 /* Tauri Bridge — provides native OS dialogs when running inside Tauri.
    In the browser, all functions are no-ops and isTauri() returns false. */
-/* exported pickDirectory, pickFile, downloadAndInstallUpdate, relaunchApp, startupUpdateCheck */
+/* exported pickDirectory, pickFile */
 
 function isTauri() {
   return !!(window.__TAURI_INTERNALS__);
@@ -275,86 +275,3 @@ document.addEventListener('click', function(event) {
   event.preventDefault();
   openExternalWithRecovery(anchor.href);
 });
-
-/**
- * Check for an available update via the Rust command.
- * @returns {Promise<{available: boolean, version: string|null, notes: string|null, date: string|null}|null>}
- *   Returns null if not running in Tauri or on error.
- */
-async function checkForAppUpdate() {
-  if (!isTauri()) return null;
-  try {
-    return await requireTauriBridge().invoke('check_for_update');
-  } catch (e) {
-    console.error('Update check failed:', e);
-    return null;
-  }
-}
-
-/**
- * Download and install an available update via the Rust command.
- * @returns {Promise<boolean>} true if install succeeded
- */
-async function downloadAndInstallUpdate() {
-  if (!isTauri()) return false;
-  try {
-    await requireTauriBridge().invoke('install_update');
-    return true;
-  } catch (e) {
-    console.error('Update install failed:', e);
-    return false;
-  }
-}
-
-/**
- * Relaunch the application after installing an update.
- * @returns {Promise<void>}
- */
-async function relaunchApp() {
-  if (!isTauri()) return;
-  try {
-    await requireTauriBridge().invoke('plugin:process|restart', {});
-  } catch (e) {
-    console.error('Relaunch failed:', e);
-  }
-}
-
-/**
- * Check for updates on startup, at most once per cooldown period.
- * Shows a notification bar at the top of the page if an update is available.
- * @param {number} [cooldownHours=24] - Minimum hours between checks
- */
-async function startupUpdateCheck(cooldownHours) {
-  if (!isTauri()) return;
-  cooldownHours = cooldownHours || 24;
-
-  var lastCheck = localStorage.getItem('vireo_last_update_check');
-  if (lastCheck) {
-    var elapsed = Date.now() - parseInt(lastCheck, 10);
-    if (elapsed < cooldownHours * 60 * 60 * 1000) return;
-  }
-
-  var result = await checkForAppUpdate();
-  // Save cooldown timestamp only after a successful check so that
-  // transient failures (offline, DNS error) don't block future retries.
-  if (result) {
-    localStorage.setItem('vireo_last_update_check', String(Date.now()));
-  }
-  if (!result || !result.available) return;
-
-  // Show a non-intrusive banner at the top of the page
-  var banner = document.createElement('div');
-  banner.id = 'updateBanner';
-  banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;'
-    + 'background:#1A4560;border-bottom:1px solid #24E5CA;padding:8px 16px;'
-    + 'display:flex;align-items:center;justify-content:space-between;font-size:13px;';
-  banner.innerHTML = '<span style="color:#E0F0F0;">'
-    + 'A new version of Vireo is available: <strong style="color:#24E5CA;">v'
-    + (result.version || '?') + '</strong></span>'
-    + '<span>'
-    + '<a href="https://github.com/jss367/vireo/releases/latest" style="color:#24E5CA;margin-right:12px;text-decoration:underline;">View release</a>'
-    + '<button onclick="this.parentElement.parentElement.remove()" '
-    + 'style="background:none;border:none;color:#888;cursor:pointer;font-size:16px;">&times;</button>'
-    + '</span>';
-  document.body.prepend(banner);
-}

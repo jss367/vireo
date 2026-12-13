@@ -14,6 +14,7 @@ from import_job.collision import Adoption, candidate_adoption, collision_candida
 from import_job.remote_view import DestinationUnavailable
 from import_job.siblings import _companion_key, _sibling_blocks_slot
 from import_job.state import _counts, _LandedFile, _record_checker
+from sidecar_identity import sidecar_slot_taken
 
 if TYPE_CHECKING:
     from import_dedup import DuplicateChecker
@@ -168,6 +169,8 @@ def _resolve_dest_collision(
                 anchor=anchor, candidate=candidate,
             ):
                 return _WALK_HANDLED, None
+            continue
+        if sidecar_slot_taken(cand_path, ctx.fs.lexists):
             continue
         if anchor is None and _sibling_blocks_slot(
             batch_st, source_file, stem, slot,

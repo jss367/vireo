@@ -543,8 +543,12 @@ through other highlights (A over B and B over C puts A over C).
 The Highlights page writes the same comparisons through the browser routes:
 adding a highlight records it behind the highlights the page showed, Up and
 Down swap it with its neighbor, "Make Top Highlight" puts it ahead of the
-others, and removing one keeps the rest in order. Each sends the folder the
-page showed, so it orders that folder's highlights only.
+others, and removing one takes it off the species list everywhere. The page
+can combine a folder or collection with a four-digit capture `year` for
+listing, paging, adding and ordering highlights. The year uses the camera
+date and excludes undated photos. With a year selected, `highlight_selection=yes`
+requires a chosen photo in that view. Compare favorites records a preference
+between the displayed pair only. Skipping a species makes no change.
 
 A reviewer working through a scope reads the list, takes the species whose
 `kind` is `tie`, `score` or `unanalyzed`, lists more of each

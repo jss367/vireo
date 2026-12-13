@@ -12,8 +12,10 @@ import stat
 from dataclasses import dataclass, field
 
 from services import workspace_folders
-from sidecar_identity import stem_sidecar
+from sidecar_identity import directory_folds_case, is_sidecar_name, photo_sidecars, sidecar_owner_key
 
+from .contents import files_match
+from .mounted_verify import _file_signature
 from .paths import (
     _is_case_insensitive_path,
     _samefile_or_false,
@@ -27,14 +29,16 @@ log = logging.getLogger("move")
 
 def _companion_files(photo, src_dir):
     """Return list of extra files to move alongside a photo (XMP + companion RAW/JPEG)."""
-    extras = []
-    xmp = stem_sidecar(os.path.join(src_dir, photo["filename"]))
-    if xmp:
-        extras.append(os.path.basename(xmp))
+    path = os.path.join(src_dir, photo["filename"])
+    sidecars = photo_sidecars(path)
+    extras = [os.path.basename(sidecar) for sidecar in sidecars]
     if photo["companion_path"]:
         comp = os.path.join(src_dir, photo["companion_path"])
         if os.path.isfile(comp):
             extras.append(photo["companion_path"])
+            for sidecar in photo_sidecars(comp):
+                if not any(_samefile_or_false(sidecar, seen) for seen in sidecars):
+                    extras.append(os.path.basename(sidecar))
     return extras
 
 
@@ -225,8 +229,9 @@ class _PhotoToMove:
     stem_key: str
     dst_file: str = ""
     companions: list = field(default_factory=list)
-    xmp_companion: str = ""
+    shared_sidecars: set[str] = field(default_factory=set)
     preserve_source_render: bool = False
+    verified: dict = field(default_factory=dict)
 
 
 class _PhotoMove:
@@ -358,6 +363,7 @@ class _StemLedger:
         self.destination_stem_origins = {}
         self.destination_stem_exact = {}
         self.source_stem_counts = {}
+        self.fold_source = set()
 
     def stem_key(self, raw_stem):
         return raw_stem.casefold() if self.render_case_insensitive else raw_stem
@@ -402,10 +408,16 @@ class _StemLedger:
         for source_folder_id in {
             photo["folder_id"] for photo in photos_map.values()
         }:
+            folder = db.moves_merge.folder_path_row(source_folder_id)
+            if folder and directory_folds_case(folder["path"]) is not False:
+                self.fold_source.add(source_folder_id)
             for row in db.moves_merge.filenames_in_folder(source_folder_id):
                 source_stem = os.path.splitext(row["filename"])[0]
-                key = (source_folder_id, source_stem)
+                key = self.source_key(source_folder_id, source_stem)
                 source_stem_counts[key] = source_stem_counts.get(key, 0) + 1
+
+    def source_key(self, folder_id, stem):
+        return folder_id, stem.casefold() if folder_id in self.fold_source else stem
 
     def pin_destination_stem(self, item):
         """Record that ``item``'s stem now sits at the destination."""
@@ -427,7 +439,7 @@ class _StemLedger:
         src_dir = item.src_dir
         stem = item.stem
         source_stem_counts = self.source_stem_counts
-        source_stem_key = (item.photo["folder_id"], stem)
+        source_stem_key = self.source_key(item.photo["folder_id"], stem)
         source_stem_counts[source_stem_key] = max(
             0, source_stem_counts.get(source_stem_key, 1) - 1,
         )
@@ -450,7 +462,7 @@ class _StemLedger:
             # collapsing under a naive ``LIKE 'foo.%'``.
             stale_ids = [
                 row["id"] for row in db.moves_merge.photos_moved_from(src_dir)
-                if os.path.splitext(row["filename"])[0] == stem
+                if self.source_key(item.photo["folder_id"], os.path.splitext(row["filename"])[0]) == source_stem_key
             ]
             if stale_ids:
                 db.moves_merge.clear_move_source(stale_ids)
@@ -659,11 +671,19 @@ class _PhotoPreflight:
 
         # Gather companion files
         item.companions = _companion_files(photo, src_dir)
-        _src_xmp = stem_sidecar(item.src_file)
-        item.xmp_companion = (
-            os.path.basename(_src_xmp) if _src_xmp
-            else os.path.splitext(photo["filename"])[0] + ".xmp"
-        )
+        item.shared_sidecars = {
+            name for name in item.companions
+            if is_sidecar_name(name) and sidecar_owner_key(name) == item.stem.lower()
+        }
+
+        # Even a photo without an XMP would inherit an orphan at the new path.
+        destinations = [item.dst_file]
+        if photo["companion_path"]:
+            destinations.append(os.path.join(self.destination, photo["companion_path"]))
+        if any(os.path.basename(xmp) not in item.companions
+               for path in destinations for xmp in photo_sidecars(path)):
+            self.errors.append(f"{photo['filename']}: unrelated sidecar already exists at destination")
+            return True
 
         # Check companion collisions
         for comp in item.companions:
@@ -673,7 +693,7 @@ class _PhotoPreflight:
                 # source sidecar into this destination, reuse the verified
                 # copy instead of treating the later sibling as a
                 # collision. A pre-existing untracked XMP still blocks.
-                if comp == item.xmp_companion and \
+                if comp in item.shared_sidecars and \
                         (src_dir, comp) in self.files.copied_xmp_companions:
                     continue
                 self.errors.append(f"{comp}: companion file already exists at destination")
@@ -695,6 +715,28 @@ class _PhotoFileTransfer:
         self.errors = errors
         self.copied_xmp_companions = set()
 
+    @staticmethod
+    def _copy_one(item, src, dst):
+        before = _file_signature(src)
+        if not _copy_and_verify(src, dst):
+            return False
+        item.verified[src] = (before, dst, _file_signature(dst))
+        return True
+
+    def _unchanged(self, item, src):
+        try:
+            if src in item.verified:
+                before, dst, copied = item.verified[src]
+                if before == _file_signature(src) and copied == _file_signature(dst):
+                    return True
+            elif files_match(src, os.path.join(self.destination, os.path.basename(src))):
+                # Shared XMP verified by an earlier sibling.
+                return True
+        except OSError:
+            pass
+        self.errors.append(f"{src}: source or destination changed after copying. Original kept.")
+        return False
+
     def copy_files(self, item):
         """Copy the photo and its companions, comparing each copy's bytes with
         its source; False skips the photo."""
@@ -705,7 +747,7 @@ class _PhotoFileTransfer:
         # Copy main file. A copy error (disk full, share dropped) fails
         # this photo only; the rest of the batch still moves.
         try:
-            copied_ok = _copy_and_verify(item.src_file, item.dst_file)
+            copied_ok = self._copy_one(item, item.src_file, item.dst_file)
         except CopyNotCompared as e:
             log.warning("Move skipped for %s: %s", photo["filename"], e)
             self.errors.append(f"{photo['filename']}: {e}")
@@ -727,12 +769,12 @@ class _PhotoFileTransfer:
         for comp in item.companions:
             comp_src = os.path.join(src_dir, comp)
             comp_dst = os.path.join(destination, comp)
-            if comp == item.xmp_companion and \
+            if comp in item.shared_sidecars and \
                     (src_dir, comp) in copied_xmp_companions:
                 continue
             not_compared = False
             try:
-                comp_copied = _copy_and_verify(comp_src, comp_dst)
+                comp_copied = self._copy_one(item, comp_src, comp_dst)
                 comp_error = ("the copy did not match the original byte for "
                               "byte, so it was removed")
             except CopyNotCompared as e:
@@ -753,7 +795,7 @@ class _PhotoFileTransfer:
                     self.discard_partial_copies(item, copied_companions)
                 return False
             copied_companions.append(comp)
-            if comp == item.xmp_companion:
+            if comp in item.shared_sidecars:
                 copied_xmp_companions.add((src_dir, comp))
         return True
 
@@ -770,6 +812,8 @@ class _PhotoFileTransfer:
         leftovers = []
         for name in [photo["filename"], *copied_companions]:
             path = os.path.join(self.destination, name)
+            if not self._unchanged(item, os.path.join(item.src_dir, name)):
+                continue
             try:
                 os.remove(path)
             except FileNotFoundError:
@@ -779,7 +823,7 @@ class _PhotoFileTransfer:
                 # The leftover sidecar is still a verified copy of this
                 # source XMP, so a same-stem sibling may keep sharing it.
                 continue
-            if name == item.xmp_companion:
+            if name in item.shared_sidecars:
                 self.copied_xmp_companions.discard((item.src_dir, name))
         if leftovers:
             log.warning("Could not remove partial copies of %s: %s",
@@ -814,8 +858,10 @@ class _PhotoFileTransfer:
         # removes it.
         companions = [
             comp for comp in item.companions
-            if not (comp == item.xmp_companion and item.preserve_source_render)
+            if not (item.preserve_source_render and comp in item.shared_sidecars)
         ]
+        if not self._unchanged(item, item.src_file):
+            return
         try:
             os.remove(item.src_file)
         except OSError as exc:
@@ -850,6 +896,8 @@ class _PhotoFileTransfer:
                 leftovers.append(f"{comp} (could not inspect; left untouched: {exc})")
                 continue
             if not stat.S_ISREG(mode):
+                continue
+            if not self._unchanged(item, comp_src):
                 continue
             try:
                 os.remove(comp_src)

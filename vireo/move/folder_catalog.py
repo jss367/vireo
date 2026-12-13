@@ -236,8 +236,6 @@ class _FolderCatalogRewrite:
         all_photos = db.moves_merge.photo_ids_under_path(src_path)
         self.total_photos = len(all_photos)
 
-        # One database transaction: no per-item count to show.
-        self.progress(0, 0, "", "Updating catalog")
         if self.pre_commit_check:
             self.pre_commit_check()
         if self.target.merge_into_tracked is not None:

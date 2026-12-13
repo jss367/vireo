@@ -51,7 +51,7 @@ def test_browse_menu_makes_top_highlight(live_server, page):
 
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    item = menu.locator(".vireo-ctx-item", has_text="Make Top Highlight — Red-tailed Hawk")
+    item = menu.locator(".vireo-ctx-item", has_text="Best of All Time — Red-tailed Hawk")
     expect(item).to_be_visible()
 
     # The menu handler is fire-and-forget (safeFetch(...).then(...)); wait for
@@ -79,8 +79,9 @@ def test_browse_menu_makes_top_highlight(live_server, page):
 
     expect(card.locator(".representative-badge")).to_have_text("Top highlight")
     card.click(button="right")
-    item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Make Top Highlight — Red-tailed Hawk")
-    expect(item).to_have_count(0)
+    item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Best of All Time — Red-tailed Hawk")
+    # The displayed leader can still be tied with another year.
+    expect(item).to_be_visible()
 
 
 def test_browse_menu_hidden_for_photo_without_species(live_server, page):
@@ -94,12 +95,12 @@ def test_browse_menu_hidden_for_photo_without_species(live_server, page):
 
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    expect(menu.locator(".vireo-ctx-item", has_text="Make Top Highlight")).to_have_count(0)
+    expect(menu.locator(".vireo-ctx-item", has_text="Best of")).to_have_count(0)
 
 
 def test_browse_menu_hidden_for_rejected_photo(live_server, page):
     """A species-tagged photo that has been rejected must not surface a
-    "Make Top Highlight" menu item — the server backstop
+    "Best of All Time" menu item — the server backstop
     (_photo_can_be_life_list_preference) rejects flag='rejected', so offering
     it in the menu would only ever produce an error toast."""
     url = live_server["url"]
@@ -126,7 +127,7 @@ def test_browse_menu_hidden_for_rejected_photo(live_server, page):
 
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    expect(menu.locator(".vireo-ctx-item", has_text="Make Top Highlight")).to_have_count(0)
+    expect(menu.locator(".vireo-ctx-item", has_text="Best of")).to_have_count(0)
 
 
 def test_browse_menu_hides_top_highlight_for_multi_select(live_server, page):
@@ -144,7 +145,7 @@ def test_browse_menu_hides_top_highlight_for_multi_select(live_server, page):
     hawk_card.click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    item = menu.locator(".vireo-ctx-item", has_text="Make Top Highlight")
+    item = menu.locator(".vireo-ctx-item", has_text="Best of")
     expect(item).to_have_count(0)
 
 

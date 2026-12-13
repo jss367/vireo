@@ -5,6 +5,7 @@
 // ES module.
 
 import { VireoTextSearch, VireoViewPreferences, registerPageHooks } from './shared.js';
+import { bindComparisons } from './comparisons.js';
 import { onHighlightFlagChanged } from './flag-changes.js';
 import { hideHighlightUndo, undoLastHighlightReject, updateHighlightsLightboxControls } from './lightbox.js';
 import { debounceLoad, highlightsAfterHistoryChange, loadHighlights, updateAdvancedHighlightsOptions } from './loading.js';
@@ -92,6 +93,15 @@ function bindHighlightsControls() {
   });
   highlightsEl('highlightSearch').addEventListener('input', function() { debounceLoad(); });
   highlightsEl('speciesSearch').addEventListener('input', function() { debounceLoad(); });
+  var year = /** @type {HTMLSelectElement} */ (highlightsEl('yearSelect'));
+  var saved = VireoViewPreferences.read('vireo.highlights.year');
+  if (typeof saved === 'string' && /^[1-9][0-9]{3}$/.test(saved)) {
+    year.add(new Option(saved, saved, true, true));
+  }
+  year.addEventListener('change', function() {
+    VireoViewPreferences.write('vireo.highlights.year', year.value);
+    resetExpansionAndReload();
+  });
   highlightsEl('confirmationFilter').addEventListener('change', resetExpansionAndReload);
   highlightsEl('highlightSelectionFilter').addEventListener('change', resetExpansionAndReload);
   highlightsEl('perRowSlider').addEventListener('input', function(event) {
@@ -111,6 +121,7 @@ function bindHighlightsControls() {
   });
 }
 
+bindComparisons();
 bindHighlightsMarkup();
 document.addEventListener('lightbox:photochanged', function(event) {
   var detail = /** @type {CustomEvent<{photoId?: number}>} */ (event).detail;

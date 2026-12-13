@@ -11,8 +11,8 @@ import {
   validateInatToken,
 } from './config.js';
 import {
-  browseForDarktable, browseForDngConverter, browseForOutputDir, browseForWeights, doCheckForUpdate,
-  doInstallUpdate, loadVersion, setupSettingsNativeFilePickers,
+  browseForDarktable, browseForDngConverter, browseForOutputDir, browseForWeights,
+  setupSettingsNativeFilePickers,
 } from './desktop.js';
 import { bindSettingsRenderedMarkup } from './events.js';
 import { addExternalEditor } from './external-editors.js';
@@ -124,8 +124,6 @@ var SETTINGS_HANDLERS = {
   cleanKeywords: function() { return cleanKeywords(); },
   // data-settings-arg is 'global' or 'workspace'.
   setSettingsScope: function(_event, el) { setSettingsScope(arg(el)); },
-  doCheckForUpdate: function() { return doCheckForUpdate(); },
-  doInstallUpdate: function() { return doInstallUpdate(); },
   closeNasWizard: function() { closeNasWizard(); },
   nwBack: function() { nwBack(); },
   nwNext: function() { nwNext(); },
@@ -166,7 +164,6 @@ loadMcpConnectInfo();
 loadConfig();
 loadWsOverrides();
 loadScanRoots();
-loadVersion();
 loadThemePicker();
 loadAllSettings();
 loadComputationCacheStatus();

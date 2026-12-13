@@ -7,6 +7,7 @@ import os
 from typing import TYPE_CHECKING, cast
 
 from import_job.copy_verify import DestReadCancelled
+from import_job.format_safety import remember_twin
 from import_job.remote_view import DestinationUnavailable
 from import_job.state import _counts, _fail
 from import_job.twins import _hash_twin_rows, _key_twin_rows, _likely_twin_rows
@@ -97,6 +98,8 @@ def _duplicate_gate(
         # the same (possibly dead) mount.
         return _GATE_CANCELLED
     if accept:
+        for twin in verified_twin_rows:
+            remember_twin(state, ctx.fs, str(source_file), os.path.join(twin["folder_path"], twin["filename"]), src_hash)
         if not _grant_twin_visibility(
             state, batch_st, db, rel, source_file, verified_twin_rows,
         ):

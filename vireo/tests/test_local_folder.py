@@ -3956,3 +3956,42 @@ def test_folder_sync_deletes_kept_files_permanently_only_when_confirmed(tmp_path
     assert job["steps"][1]["summary"] == "1 published, 1 deleted permanently"
     assert not (source / "culled.jpg").exists()
     assert (source / "bird.jpg").read_bytes() == b"edited"
+
+
+@pytest.mark.parametrize("event", ["new local file", "late edit", "remote edit", "corrupt copy"])
+def test_sync_preserves_unverified_changes(tmp_path, monkeypatch, event):
+    import shutil
+
+    db, media, source, _, _, fid = _shared_environment(tmp_path)
+    stage_folder(db, fid, str(media))
+    local = Path(db.folders.get(fid)["path"])
+    (local / "bird.jpg").write_bytes(b"local edit")
+    copy = shutil.copy2
+
+    def during_copy(src, dst, *args, **kwargs):
+        result = copy(src, dst, *args, **kwargs)
+        if event == "corrupt copy":
+            Path(dst).write_bytes(b"corruption")
+        if event == "remote edit":
+            (source / "bird.jpg").write_bytes(b"remote edit")
+        return result
+
+    def after_scan(current, total, name):
+        if event == "new local file" and current == total:
+            (local / "new.jpg").write_bytes(b"new")
+
+    def after_publish(current, total, name):
+        if event == "late edit":
+            (local / "bird.jpg").write_bytes(b"new edit")
+
+    monkeypatch.setattr(shutil, "copy2", during_copy)
+    with pytest.raises(LocalWorkspaceError):
+        sync_folder(db, fid, str(media), scan_progress=after_scan, progress=after_publish)
+    assert Path(db.folders.get(fid)["path"]) == local
+    assert (local / "bird.jpg").read_bytes() == (b"new edit" if event == "late edit" else b"local edit")
+    if event == "new local file":
+        assert (local / "new.jpg").read_bytes() == b"new"
+    if event == "remote edit":
+        assert (source / "bird.jpg").read_bytes() == b"remote edit"
+    if event == "corrupt copy":
+        assert (source / "bird.jpg").read_bytes() == b"original"

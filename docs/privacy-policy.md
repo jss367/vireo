@@ -1,19 +1,19 @@
 # Privacy Policy
 
-*Effective date: July 14, 2026*
+*Effective date: December 11, 2026*
 
-Vireo is a wildlife photo organizer that runs entirely on your device. This policy explains what data Vireo accesses, what stays on your device, and what leaves it.
+Vireo analyzes wildlife photos on your computer. This policy explains what the app stores there and when it contacts other services.
 
-## Data that stays on your device
+## What Vireo stores on your computer
 
-Vireo stores all data locally in `~/.vireo/` on your machine:
+Your photos stay in the folders you choose. Vireo keeps its catalog, settings, and cache separately. Their locations depend on your operating system. Older installations may use `~/.vireo/`.
 
-- Your photo library (Vireo never modifies your original photo files, but does create and update XMP sidecar files alongside them for keywords and ratings)
-- A SQLite database containing photo metadata, keywords, predictions, and workspace settings
-- Thumbnails, AI model weights, text embeddings, segmentation masks, and taxonomy data
-- Configuration and preferences
+- When you sync ratings and keywords, Vireo writes them to XMP files beside your photos. If you use Adjust Capture Time, Vireo updates metadata in the original files and keeps backups by default.
+- The catalog is a SQLite database that stores photo metadata, keywords, predictions, edits, collections, and workspace settings.
+- Vireo also stores thumbnails, downloaded models, text embeddings, segmentation masks, and taxonomy data.
+- Vireo saves your settings and preferences in its data folder.
 
-Photo metadata — including EXIF data such as GPS coordinates, timestamps, and camera information — is read from your photos and stored in the local database. This data never leaves your device unless you explicitly send it to a third party (see below).
+The catalog can include GPS coordinates, timestamps, and camera information from your photos. The next section explains when features like maps and iNaturalist use that information.
 
 All AI classification and detection runs locally on your device. No photos are sent to any server for analysis.
 
@@ -45,7 +45,7 @@ Installer files are hosted by GitHub. GitHub provides the Vireo project with an 
 
 ## Credentials
 
-API tokens and keys you provide (for iNaturalist, HuggingFace, and Google Maps) are stored in plaintext in `~/.vireo/config.json` on your device. Vireo does not transmit these credentials to anyone other than the respective service they belong to. Protect this file as you would any file containing credentials.
+API tokens and keys you provide (for iNaturalist, HuggingFace, and Google Maps) are stored in plaintext in `config.json` in Vireo’s data folder. Vireo does not transmit these credentials to anyone other than the respective service they belong to. Protect this file as you would any file containing credentials.
 
 ## Changes to this policy
 

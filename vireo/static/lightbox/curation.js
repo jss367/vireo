@@ -64,15 +64,22 @@ export function _lbRenderLifeListPanel(/** @type {number} */ photoId) {
   });
 }
 
-async function setLifeListPhoto(/** @type {string} */ species, /** @type {number} */ photoId, /** @type {HTMLButtonElement | undefined} */ button = undefined) {
+/**
+ * @param {string} species
+ * @param {number} photoId
+ * @param {HTMLButtonElement} [button]
+ * @param {string} [year]
+ */
+async function setLifeListPhoto(species, photoId, button, year) {
   if (_lbGuardReadOnly()) return false;
   if (!species || !photoId) return;
   if (button) button.disabled = true;
   try {
-    await safeFetch('/api/photo-preferences', {
+    /** @type {{workspace_leader?: number | null}} */
+    var saved = await safeFetch('/api/photo-preferences', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ purpose: 'species_representative', species: species, photo_id: photoId }),
+      body: JSON.stringify({ purpose: 'species_representative', species: species, photo_id: photoId, year }),
     });
     // Re-read this photo's block so the panel shows the honest new state, and
     // refresh the lightbox's cache so re-renders stay consistent.
@@ -83,10 +90,10 @@ async function setLifeListPhoto(/** @type {string} */ species, /** @type {number
     if (vireoLightboxSession.requestedPhotoId() === photoId) _lbRenderLifeListPanel(photoId);
     // Let the /life-list page (or any listener) refresh its grid + ribbons.
     document.dispatchEvent(new CustomEvent('lifelist:changed', {
-      detail: { species: species, photoId: photoId },
+      detail: { species, photoId: year ? saved.workspace_leader : photoId },
     }));
     if (typeof showToast === 'function') {
-      showToast('Top highlight set for ' + species, 'success');
+      showToast((year ? 'Best of ' + year + ' set for ' : 'Top highlight set for ') + species, 'success');
     }
   } finally {
     if (button) button.disabled = false;
@@ -112,7 +119,7 @@ function _lifeListEntriesFromPhotoLike(/** @type {LightboxPhoto | null | undefin
   return [];
 }
 
-function _lifeListMenuEntriesForPhotoId(/** @type {number} */ photoId, /** @type {LightboxCurationOptions | undefined} */ opts) {
+function menuPhoto(/** @type {number} */ photoId, /** @type {LightboxCurationOptions | undefined} */ opts) {
   opts = opts || {};
   var photo = null;
   if (typeof opts.getPhoto === 'function') {
@@ -121,7 +128,7 @@ function _lifeListMenuEntriesForPhotoId(/** @type {number} */ photoId, /** @type
   if (!photo && opts.photoById) {
     photo = opts.photoById[String(photoId)] || opts.photoById[photoId];
   }
-  return _lifeListEntriesFromPhotoLike(photo);
+  return photo;
 }
 
 async function chooseSpeciesRepresentativeForPhoto(/** @type {number} */ photoId) {
@@ -158,31 +165,38 @@ async function chooseSpeciesRepresentativeForPhoto(/** @type {number} */ photoId
   if (!photoIds.length) return [];
   if (photoIds.length !== 1) {
     var anyEligible = photoIds.some(function(id) {
-      return _lifeListMenuEntriesForPhotoId(id, opts).length > 0;
+      return _lifeListEntriesFromPhotoLike(menuPhoto(id, opts)).length > 0;
     });
     if (!anyEligible && !opts.showFetchFallback) return [];
     return [{
-      label: 'Make Top Highlight',
+      label: 'Best of All Time',
       disabled: true,
       disabledHint: 'Select a single photo',
     }];
   }
   const photoId = photoIds[0]; if (photoId == null) return [];
-  var entries = _lifeListMenuEntriesForPhotoId(photoId, opts);
+  var photo = menuPhoto(photoId, opts);
+  var entries = _lifeListEntriesFromPhotoLike(photo);
+  // Read the camera's calendar date directly. Converting to local time can change the year.
+  var year = photo?.timestamp?.match(/^([1-9][0-9]{3})-/)?.[1];
   if (entries.length) {
-    return entries.map(function(entry) {
-      var isCurrent = !!entry.is_current_photo;
-      return {
-        label: 'Make Top Highlight \u2014 ' + entry.species,
-        disabled: isCurrent,
-        disabledHint: isCurrent ? 'Already the top highlight' : null,
+    return entries.flatMap(function(entry) {
+      var items = [];
+      if (year) items.push({
+        label: 'Best of ' + year + ' — ' + entry.species,
+        onClick: function() { setLifeListPhoto(entry.species, photoId, undefined, year); },
+      });
+      // Even the provisional leader of a tie can be chosen over its peers.
+      items.push({
+        label: 'Best of All Time — ' + entry.species,
         onClick: function() { setLifeListPhoto(entry.species, photoId); },
-      };
+      });
+      return items;
     });
   }
   if (!opts.showFetchFallback) return [];
   return [{
-    label: 'Make Top Highlight\u2026',
+    label: 'Best of All Time\u2026',
     onClick: function() { chooseSpeciesRepresentativeForPhoto(photoId); },
   }];
 }
@@ -198,15 +212,7 @@ function _highlightEntriesFromPhotoLike(/** @type {LightboxPhoto | null | undefi
 }
 
 function _highlightMenuEntriesForPhotoId(/** @type {number} */ photoId, /** @type {LightboxCurationOptions | undefined} */ opts) {
-  opts = opts || {};
-  var photo = null;
-  if (typeof opts.getPhoto === 'function') {
-    photo = opts.getPhoto(photoId);
-  }
-  if (!photo && opts.photoById) {
-    photo = opts.photoById[String(photoId)] || opts.photoById[photoId];
-  }
-  return _highlightEntriesFromPhotoLike(photo);
+  return _highlightEntriesFromPhotoLike(menuPhoto(photoId, opts));
 }
 
 async function setSpeciesHighlightFromMenu(/** @type {string} */ species, /** @type {number} */ photoId) {

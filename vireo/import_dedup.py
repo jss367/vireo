@@ -457,6 +457,11 @@ class DuplicateChecker:
         # prove a miss, so every fallback candidate gets hashed.
         self._unsized_hashes = False
 
+    def recorded(self, token):
+        """Whether a match came from the caller or this run's successful copies."""
+        kind, identity = token
+        return identity in (self._seen_hashes if kind == "hash" else self._seen_keys)
+
     def add_known_hashes(self, hashes):
         self._seen_hashes.update(hashes)
         if hashes:

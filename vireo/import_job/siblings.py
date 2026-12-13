@@ -10,6 +10,7 @@ from import_dedup import compute_file_hash
 from import_job.copy_verify import DestReadCancelled, _hash_dest_file
 from import_job.destination import _is_source_backed_dest
 from import_job.remote_view import DestinationUnavailable
+from sidecar_identity import sidecar_slot_taken
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -96,7 +97,8 @@ def _sibling_blocks_slot(batch_st: _ImportBatchState, source_file: Path, stem: s
         try:
             dest_stat = fs.stat(path) if fs is not None else os.stat(path)
         except FileNotFoundError:
-            if fs.lexists(path) if fs is not None else os.path.lexists(path):
+            exists = fs.lexists if fs is not None else os.path.lexists
+            if exists(path) or sidecar_slot_taken(path, exists):
                 return True  # dangling symlink: the sibling must advance
             continue
         except DestinationUnavailable:

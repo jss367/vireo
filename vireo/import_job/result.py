@@ -87,7 +87,8 @@ def _finalize_import(job: JobDict, runner: JobRunner, db: Database, state: _Impo
     # what it says.
     partial_scope = _import_partial_scope(params)
     safe_to_format = (
-        not state.cancelled
+        not state.unsafe_files
+        and not state.cancelled
         and state.failed == 0
         and not state.discovery_errors
         and not state.dup_link_failed

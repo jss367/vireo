@@ -1,0 +1,102 @@
+name: Omni platform probe
+
+# Omni repairs failing tests on pull requests in a Linux sandbox. When a test
+# fails only on Windows or macOS, the sandbox cannot show the failure, so
+# Omni dispatches this workflow to run one command there: first on the
+# original code, to show the failure, then with the model's edits, to check
+# the fix. Omni reads the result from this job's log, between the
+# "omni-probe-begin" line and the "omni-probe-exit=<code>" line.
+#
+# The inputs are the pull request's head commit, the base commit merged
+# into it (the same tree the failed pull request run tested), the model's
+# edits as a base64-encoded `git diff --binary` against that merge (empty
+# for the original code), and the command. Omni's docs/services/github.md
+# describes the contract.
+#
+# Only workflow_dispatch starts it, so only accounts with write access can
+# run it. It gets no secrets and a read-only token: the command is the
+# repair model's to choose, so it runs the way pull request code runs in
+# test.yml. It never runs on push or on pull requests, so it costs nothing
+# until Omni needs it.
+
+run-name: Omni probe ${{ inputs.probe }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: Omni's identifier for this probe, used to find the run.
+        required: true
+      os:
+        description: The runner to use.
+        required: true
+        type: choice
+        options: [windows-latest, macos-latest]
+      head:
+        description: The pull request's head commit.
+        required: true
+      base:
+        description: The base commit to merge into the head.
+        required: true
+      patch:
+        description: Base64 of `git diff --binary` against head merged with base. Empty for the original code.
+        required: false
+        default: ""
+      command:
+        description: The bash command to run from the top of the checkout.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The edits are applied to the index and committed, and the working
+      # tree is then reset to that commit. Applying the patch to the working
+      # tree directly would fail on Windows, where core.autocrlf checks files
+      # out with CRLF line endings and the patch has LF.
+      - name: Merge the base and apply the edits
+        shell: bash
+        env:
+          BASE: ${{ inputs.base }}
+          PATCH: ${{ inputs.patch }}
+        run: |
+          git config user.name "Omni probe"
+          git config user.email "omni-probe@users.noreply.github.com"
+          git merge --quiet --no-ff --no-edit "$BASE"
+          if [ -n "$PATCH" ]; then
+            printf '%s' "$PATCH" | base64 -d > "$RUNNER_TEMP/edits.patch"
+            git apply --cached --binary "$RUNNER_TEMP/edits.patch"
+            git commit --quiet --no-verify -m "Omni probe edits"
+            git reset --quiet --hard HEAD
+            # reset --hard leaves the files the edits delete as untracked
+            # files. Nothing else in this fresh checkout is untracked yet.
+            git clean --quiet --force -d
+          fi
+          git log -3 --format='%h %s'
+
+      - uses: ./.github/actions/setup-python-tests
+
+      # The command's own exit code is printed and the step passes, so that
+      # Omni can tell a failing command apart from a probe that broke before
+      # it ran.
+      - name: Run the command
+        shell: bash
+        timeout-minutes: 30
+        env:
+          PROBE_COMMAND: ${{ inputs.command }}
+        run: |
+          echo "omni-probe-begin"
+          set +e
+          bash -c "$PROBE_COMMAND"
+          code=$?
+          echo "omni-probe-exit=$code"

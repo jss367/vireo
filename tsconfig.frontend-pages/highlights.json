@@ -6,6 +6,7 @@
     "../types/loading-status.d.ts",
     "../vireo/static/highlights/boot.js",
     "../vireo/static/highlights/cards.js",
+    "../vireo/static/highlights/comparisons.js",
     "../vireo/static/highlights/flag-changes.js",
     "../vireo/static/highlights/lightbox.js",
     "../vireo/static/highlights/loading.js",

@@ -192,6 +192,7 @@ class ImportRepository:
     def destination_identity_rows(
             self, folder_scope: str, folder_params: Sequence[Any],
             sql_functions: Iterable[tuple[str, int, Callable[..., Any]]] = (),
+            *, file_hash: str | None = None, file_size: int | None = None,
     ) -> list[sqlite3.Row]:
         """Identity rows (``file_hash``, ``filename``, ``file_size``,
         ``timestamp``, ``folder_path``) of photos, then of paired companions,
@@ -208,6 +209,14 @@ class ImportRepository:
             ("p", "photos p"),
             ("c", "companion_identities c JOIN photos p ON p.id=c.photo_id AND p.companion_path=c.filename"),
         ):
+            filters = ""
+            params = list(folder_params)
+            if file_hash is not None:
+                filters += f" AND {identity}.file_hash = ?"
+                params.append(file_hash)
+            if file_size is not None:
+                filters += f" AND {identity}.file_size = ?"
+                params.append(file_size)
             folder_rows.extend(self.conn.execute(
                 f"""SELECT {identity}.file_hash, {identity}.filename,
                        {identity}.file_size, {identity}.timestamp,
@@ -215,8 +224,8 @@ class ImportRepository:
                   FROM {source}
                   JOIN folders f ON p.folder_id = f.id
                  WHERE ({identity}.file_hash IS NOT NULL OR {identity}.timestamp IS NOT NULL)
-                   AND f.status IN ('ok', 'partial') {folder_scope}""",
-                folder_params,
+                   AND f.status IN ('ok', 'partial') {folder_scope} {filters}""",
+                params,
             ).fetchall())
         return folder_rows
 

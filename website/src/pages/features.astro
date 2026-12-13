@@ -11,9 +11,9 @@ const guides = 'https://github.com/jss367/vireo/blob/main/docs/';
   <header class="section section--dark">
     <div class="container">
       <p class="eyebrow">Vireo features</p>
-      <h1 class="display">A day in the field, <em>frame by frame.</em></h1>
-      <p class="lead">Bring in a full card or start with a folder. Follow one animal through a burst, check the identification, and finish your favorite shot.</p>
-      <a href={`${base}#demo`}>Try the interactive demo →</a>
+      <h1 class="display">Sorting through <em>a day’s photos</em></h1>
+      <p class="lead">Start with a folder you already have. Vireo can group photos from the same sighting, suggest species, and help you pick a frame to edit.</p>
+      <a href={`${base}#demo`}>Compare sample photos →</a>
     </div>
   </header>
 
@@ -21,12 +21,12 @@ const guides = 'https://github.com/jss367/vireo/blob/main/docs/';
     <div class="container">
       <FeatureSection
         label="Import and review"
-        title="See the whole encounter"
+        title="Compare shots from one sighting"
         image={`${base}images/vireo-cull.png`}
         imageAlt="Vireo’s culling suggestions for bald eagles, robins, and a heron"
       >
-        <p>Copy a memory card to the folder you choose or catalog photos in place. Vireo groups related frames into encounters and bursts, then suggests which to keep, review, or reject.</p>
-        <p>Compare sharpness, exposure, and composition on the animal. Use keyboard shortcuts to make your picks.</p>
+        <p>A bird lands, feeds, then flies off. You might shoot three bursts in that time. Vireo can group those bursts into one encounter so you can review them together.</p>
+        <p>Vireo suggests which frames to keep, review, or reject based on factors like sharpness and exposure. A “Reject” suggestion doesn’t delete the file.</p>
         <a href={`${base}docs/#first-import`}>Walk through your first import →</a>
       </FeatureSection>
     </div>
@@ -35,13 +35,13 @@ const guides = 'https://github.com/jss367/vireo/blob/main/docs/';
   <section class="container">
     <FeatureSection
       label="Species identification"
-      title="Put a name to the sighting"
+      title="Check a species suggestion"
       image={`${base}images/vireo-browse.png`}
       imageAlt="Browsing a wildlife library with species labels and photo details"
       reverse
     >
-      <p>Vireo detects animals on your computer. Its models can suggest identifications for more than 10,000 species. Inspect predictions for individual animals, compare confidence scores, and correct a suggestion.</p>
-      <p>Unsure about a juvenile’s plumage? Save possible identifications and the evidence you still need. Confirm the species when you’re ready.</p>
+      <p>If Vireo spots several animals in a photo, you can check the suggestions for each one. The species it can suggest depend on the model you use. For example, the iNat21 model covers 10,000 species.</p>
+      <p>Torn between two hawk species? Save both names and a note about what to check, like the bands on the tail. You can leave the identification open.</p>
     </FeatureSection>
   </section>
 
@@ -49,11 +49,11 @@ const guides = 'https://github.com/jss367/vireo/blob/main/docs/';
     <div class="container">
       <FeatureSection
         label="Editing and export"
-        title="Bring out the detail in your subject"
+        title="Lighten the bird without brightening the sky"
         image={`${base}images/vireo-hero.png`}
         imageAlt="A bald eagle in Vireo’s lightbox with mask, adjustment, and editing controls"
       >
-        <p>Develop RAW photos, refine a subject mask with a brush, and adjust the animal and background separately. Lift shadows in dark feathers or reduce noise in a high-ISO shot.</p>
+        <p>You can adjust the animal and the background separately in a RAW photo. If the subject mask includes a branch or misses a wingtip, use the brush to fix it.</p>
         <p>Try a tighter crop as a virtual copy. Export a JPEG to share or a 16-bit TIFF for further editing. Your original stays intact.</p>
         <a href={`${guides}photo-versions.md`}>Learn about versions and snapshots →</a>
       </FeatureSection>
@@ -63,13 +63,13 @@ const guides = 'https://github.com/jss367/vireo/blob/main/docs/';
   <section class="container">
     <FeatureSection
       label="Search and maps"
-      title="Return to a favorite spot"
+      title="Find that fox you saw last winter"
       image={`${base}images/vireo-map.png`}
       imageAlt="Clusters of geotagged photos on Vireo’s map"
       reverse
     >
-      <p>Find a photo by species, keyword, rating, or camera. Browse sightings on a map, add a missing place to a group of photos, or match capture times to a GPX track.</p>
-      <p>Use separate workspaces for different projects. Each has its own collections, predictions, and settings.</p>
+      <p>Search for foxes and filter by date, or look on the map if you remember the spot. If your camera didn’t record a location, add it to a group of photos or match the timestamps to a GPX track.</p>
+      <p>You can also filter by keyword, rating, or camera. If you keep separate workspaces for different projects, each has its own collections and predictions.</p>
       <a href={`${guides}searching-photos.md`}>See search examples →</a>
     </FeatureSection>
   </section>
@@ -77,11 +77,11 @@ const guides = 'https://github.com/jss367/vireo/blob/main/docs/';
   <section id="library" class="section section--navy">
     <div class="container">
       <p class="eyebrow">Files and integrations</p>
-      <h2 class="display">Keep your existing workflow.</h2>
+      <h2 class="display">Working with files outside Vireo</h2>
       <dl>
         <div>
           <dt>Lightroom and darktable</dt>
-          <dd>Import keyword hierarchies from Lightroom Classic. Sync ratings and keywords to XMP sidecars beside your photos so other editors can read them.</dd>
+          <dd>Import your keyword list from Lightroom Classic. When you sync, Vireo saves ratings and keywords in XMP files beside your photos. Lightroom and darktable can read them.</dd>
         </div>
         <div>
           <dt>iNaturalist</dt>
@@ -89,7 +89,7 @@ const guides = 'https://github.com/jss367/vireo/blob/main/docs/';
         </div>
         <div>
           <dt>Catalog and backups</dt>
-          <dd>Rescanning your photos and sidecars rebuilds the file index. Save your catalog separately to preserve collections, edits, and history. <a href={`${guides}backup-and-restore.md`}>Read the backup guide →</a></dd>
+          <dd>Vireo backs up its catalog automatically. Those backups don’t include the photos. Keep a separate copy of both your photo folders and Vireo’s data folder. <a href={`${guides}backup-and-restore.md`}>Read the backup guide →</a></dd>
         </div>
         <div>
           <dt>Automation</dt>
