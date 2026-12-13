@@ -9,7 +9,7 @@ axes would turn a portrait photo's shape on its side.
 
 import math
 
-#: Shapes ``auto`` chooses between: a wide subject gets the first.
+# Preferred shapes for automatic framing, before checking the available space.
 AUTO_WIDE = (3.0, 2.0)
 AUTO_TALL = (4.0, 5.0)
 MAX_MARGIN = 5.0
@@ -44,6 +44,15 @@ def _span(start, length, total):
     return begin, max(size, 1e-6)
 
 
+def _clearance(box, crop):
+    """Smallest gap from subject to crop, in the same units as margin."""
+    return min(
+        gap / box[size]
+        for start, size in (("x", "w"), ("y", "h"))
+        for gap in (box[start] - crop[start], crop[start] + crop[size] - box[start] - box[size])
+    )
+
+
 def frame_subject(box, frame, margin, aspect=None):
     """The crop around ``box`` padded by ``margin`` of its size on each side.
 
@@ -57,7 +66,25 @@ def frame_subject(box, frame, margin, aspect=None):
     box_w, box_h = box["w"] * width, box["h"] * height
     if not all(math.isfinite(v) and v > 0 for v in (width, height, box_w, box_h)):
         raise ValueError("The subject box or the photo's size is unusable")
-    ratio_w, ratio_h = aspect or (AUTO_WIDE if box_w >= box_h else AUTO_TALL)
+    if aspect is not None:
+        return _frame_at_aspect(box, frame, margin, aspect)
+    preferred, alternate = (AUTO_WIDE, AUTO_TALL) if box_w >= box_h else (AUTO_TALL, AUTO_WIDE)
+    result = _frame_at_aspect(box, frame, margin, preferred)
+    if not result["margin_reduced"] and not result["subject_cut"]:
+        return result
+    other = _frame_at_aspect(box, frame, margin, alternate)
+    if result["subject_cut"]:
+        # If neither print shape fits, keep the entire upright frame.
+        return _frame_at_aspect(box, frame, margin, frame) if other["subject_cut"] else other
+    if not other["subject_cut"] and _clearance(box, other["crop"]) > _clearance(box, result["crop"]) + 1e-5:
+        return other
+    return result
+
+
+def _frame_at_aspect(box, frame, margin, aspect):
+    width, height = frame
+    box_w, box_h = box["w"] * width, box["h"] * height
+    ratio_w, ratio_h = aspect
     ratio = ratio_w / ratio_h
     crop_w, crop_h = box_w * (1 + 2 * margin), box_h * (1 + 2 * margin)
     if crop_w / crop_h < ratio:
@@ -85,3 +112,36 @@ def frame_subject(box, frame, margin, aspect=None):
         "margin_reduced": lost > 1,
         "subject_cut": cut,
     }
+
+
+def nested_focus_candidate(primary, detections, focus):
+    """Find a second interpretation of a large box for visual review only.
+
+    A branch and a bird can both contain the camera focus point. A much
+    tighter box on that point is worth showing even below the workspace
+    floor. Never substitute it: it might cover just the head or a bystander.
+    """
+    from focus_point import FocusMatch
+
+    if focus is None or primary["detector_model"] == "reviewer-selected":
+        return None
+    outer = {k: primary["box_" + k] for k in "xywh"}
+    if focus.match(outer) != FocusMatch.CENTER:
+        return None
+    candidates = []
+    for row in detections:
+        if (row["detector_model"] != primary["detector_model"] or row["id"] == primary["id"]
+                or row["frame_id"] != primary["frame_id"]):
+            continue
+        box = {k: row["box_" + k] for k in "xywh"}
+        if focus.match(box) != FocusMatch.CENTER:
+            continue
+        if not all(outer[a] <= box[a] and box[a] + box[b] <= outer[a] + outer[b]
+                   for a, b in (("x", "w"), ("y", "h"))):
+            continue
+        # Exclude near-duplicates and faint detector noise. These ratios
+        # control a review hint only, never the detection or mask ranking.
+        if (box["w"] * box["h"] <= outer["w"] * outer["h"] / 4
+                and row["detector_confidence"] >= primary["detector_confidence"] / 4):
+            candidates.append(row)
+    return max(candidates, key=lambda d: d["detector_confidence"], default=None)

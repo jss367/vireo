@@ -333,10 +333,37 @@ Judge focus with `/api/v1/photos/<id>/focus-crop`.
 
 ### Edits and export previews for scripts
 
-`GET /api/photos/<id>/subject-crop` returns a recipe crop framing one animal
-without saving it: `margin` (0 to 5, default 0.35) pads its box on each side,
-`aspect` is `auto` (3:2 or 4:5) or `W:H`, and `detection_id` picks an animal
-other than the primary one. The crop is in the unedited upright frame.
+`GET /api/photos/<id>/subject-crop` suggests a crop in the unedited upright
+frame. `margin` (0 to 5, default 0.35) pads the subject on each side.
+`aspect=auto` tries 3:2 and 4:5, favoring a shape that preserves the subject
+and gives its tightest edge more room. If both cut the subject it keeps the
+whole frame. An explicit `W:H` always keeps the requested shape.
+
+Check the returned `subject_box` against the source before using `crop`.
+The response includes `review_reasons`. Inspect `subject_cut` and
+`margin_reduced` for lost detail or breathing room. With `multiple_subjects`,
+decide which animals belong in the photograph. With `nested_focus_box`,
+inspect `focus_candidate.box` too. Both boxes contain the camera focus
+point. The smaller region can be a partial animal or fall below the
+workspace threshold (`retained: false`). It is a hint for visual review.
+
+For one retained animal pass its `detection_id`. To try a corrected box,
+including several animals together, pass `subject_box` instead, a URL-encoded
+JSON object such as `{"x":0.3,"y":0.2,"w":0.4,"h":0.5}`. Use fractions of
+the upright source. This also works on a photo without detections. The
+response echoes the box with a null `detection_id`. This request changes
+no catalog data, including the mask and the animal used for tone metering.
+See [correcting the selected animal](#correcting-the-selected-animal) for a
+persistent correction.
+
+For a visual comparison, the assistant tool `view_edit` accepts
+`compare_with` (another photo ID) and an optional `alternate_recipe`. It
+returns the original, proposed edit and alternative in order, labeled with
+photo ID and pixel source. The tool ignores saved edits and shows the
+alternative unedited unless you supply a recipe for it. With HTTP,
+request `/photos/<id>/edit-preview` three times at the same `size` with
+`apply_crop=1` and explicit JSON recipes. Use `{}` for unedited frames.
+Inspect native focus crops separately.
 
 `PUT /api/photos/<id>/edit-recipe` accepts `expected_recipe`, the recipe the
 caller believes is stored (`null` for an unedited photo). When it differs the

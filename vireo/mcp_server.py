@@ -93,8 +93,10 @@ can take hours. preview_process says what a run would do and replace, and
 returns a token; tell the user, and call start_process only when they asked for
 the run. Its counts are estimates: report what get_job says happened.
 
-Edits: suggest_crop, suggest_tone and view_edit change nothing. Look at an edit
-with view_edit before save_edit, which is one Undo step and refuses to replace
+Edits: suggest_crop, suggest_tone and view_edit change nothing. Check crop
+review_reasons against the source. For curated exports compare the proposed
+edit with the original and a strong alternative using view_edit(compare_with=...).
+Highlights are candidates. save_edit is one Undo step and refuses to replace
 an edit the photo already has. That edit is the user's: export it as it is, or
 put another look in save_edit_copy, which leaves it alone.
 
@@ -1372,15 +1374,25 @@ def _register_edit_tools(server, client):
     @server.tool(annotations=read_only)
     def suggest_crop(
         photo_id: int, margin: float = 0.35, aspect: str = "auto", detection_id: int | None = None,
+        subject_box: dict | None = None,
     ) -> dict:
         """A crop around one animal, as a recipe ``crop`` (fractions of the
         unedited upright frame). ``margin`` is the padding on each side as a
-        fraction of the animal's box, ``aspect`` is ``auto`` (3:2 or 4:5) or
+        fraction of the animal's box, ``aspect`` is ``auto`` (prefers 3:2 or 4:5) or
         ``W:H``, and ``detection_id`` picks an animal other than the primary.
+        Check review_reasons against view_photo(view="source") before using
+        the crop. A nested_focus_box means a smaller box covers the camera
+        focus point too. Inspect focus_candidate for missing tails or wings.
+        Pass a corrected subject_box (x, y, w, h) instead of detection_id to
+        frame it without changing the detection, mask or tone metering.
         ``output_pixels`` is about the size an export would have."""
-        return client.get_json(f"/api/photos/{photo_id}/subject-crop", {
+        data = client.get_json(f"/api/photos/{photo_id}/subject-crop", {
             "margin": margin, "aspect": aspect, "detection_id": detection_id,
+            "subject_box": json.dumps(subject_box) if subject_box is not None else None,
         })
+        if subject_box is not None and data.get("subject_box") != subject_box:
+            raise VireoError("This Vireo version did not apply the supplied subject box")
+        return data
 
     @server.tool(annotations=read_only)
     def suggest_tone(photo_id: int, recipe: dict | None = None, style: str = "subject") -> dict:
@@ -1396,24 +1408,44 @@ def _register_edit_tools(server, client):
     @server.tool(annotations=read_only)
     def view_edit(
         photo_id: int, recipe: dict, size: int = DEFAULT_EDIT_SIZE, whole_frame: bool = False,
+        compare_with: int | None = None, alternate_recipe: dict | None = None,
     ) -> list:
         """Render a recipe without saving it. Returns where the pixels came
         from, then the image. ``size`` is the long edge (256 to 2048);
         ``whole_frame`` ignores the recipe's crop. To check sharpening halos
         and noise at 1:1, use a crop as many pixels wide as ``size``.
+        With compare_with, returns three labeled views at the same long edge:
+        the unedited original, the proposed edit and another photo rendered
+        with alternate_recipe (unedited by default). Use for composition and
+        tone. Compare focus separately with focus_crop.
 
         A recipe holds ``crop`` (``x``, ``y``, ``w``, ``h``) and
         ``adjustments`` such as exposure, highlights, shadows, whites, blacks,
         contrast, texture, clarity, sharpen, sharpen_radius and
         noise_reduction."""
         check_recipe(recipe)
-        headers, body = client.get_with_headers(f"/photos/{photo_id}/edit-preview", {
-            "recipe": json.dumps(recipe),
-            "size": max(MIN_EDIT_SIZE, min(size, MAX_EDIT_SIZE)),
-            "apply_crop": None if whole_frame else "1",
-        })
-        facts = {"photo_id": photo_id, "pixels_from": headers.get("X-Vireo-Preview-Origin")}
-        return [facts, Image(data=body, format="jpeg")]
+        if alternate_recipe is not None:
+            if compare_with is None:
+                raise VireoError("alternate_recipe requires compare_with")
+            check_recipe(alternate_recipe)
+
+        def render(pid, settings, role=None):
+            headers, body = client.get_with_headers(f"/photos/{pid}/edit-preview", {
+                "recipe": json.dumps(settings),
+                "size": max(MIN_EDIT_SIZE, min(size, MAX_EDIT_SIZE)),
+                "apply_crop": None if whole_frame else "1",
+            })
+            facts = {"photo_id": pid, "pixels_from": headers.get("X-Vireo-Preview-Origin")}
+            if role:
+                facts["view"] = role
+            return [facts, Image(data=body, format="jpeg")]
+
+        if compare_with is None:
+            return render(photo_id, recipe)
+        if whole_frame or compare_with == photo_id:
+            raise VireoError("Compare the cropped edit with a different photo, without whole_frame")
+        return (render(photo_id, {}, "original") + render(photo_id, recipe, "proposed")
+                + render(compare_with, alternate_recipe or {}, "alternative"))
 
 
 def _register_save_tools(server, client):
