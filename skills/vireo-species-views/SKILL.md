@@ -145,6 +145,12 @@ Save a useful edit with `save_edit`, your model ID as `source` and a specific
 photographic `reason`. To revise an edit you saved, pass the recipe that save
 returned as `replaces`. Never pass the user's own recipe there.
 
+For a noisy RAW, compare a native-size detail with and without
+`"denoise_mode": "camera"` and a positive `noise_reduction` amount.
+Check smooth colors, eye detail and feather edges together. Compare the
+camera JPEG when available. Inspect both sides of every mask edge on the
+rendered RAW, especially after lifting shadows.
+
 ## 4. Export
 
 1. Call `list_export_presets()`. Use the preset the user names, otherwise one

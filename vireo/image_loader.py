@@ -785,6 +785,9 @@ def load_image(file_path, max_size: int | None = 1024, raw_decode=RAW_DECODE_JPE
                 if raw_decode == RAW_DECODE_LINEAR
                 else _load_raw_with_retry(path, max_size, raw_decode=raw_decode)
             )
+            if getattr(img, "encoding", None) == "linear":
+                # Only local edits need to recover the embedded mask frame.
+                img.info["vireo_linear_source"] = str(path)
         else:
             with Image.open(str(path)) as opened:
                 img = ImageOps.exif_transpose(opened)
@@ -942,10 +945,9 @@ def _record_working_copy_access(wc_path):
 
     Held under ``working_copy_publication_guard`` like every other access
     stamp, so it cannot land between the quota pass's directory scan and
-    its unlink. Imported lazily to keep ``image_loader`` free of a
-    module-level dependency on the cache layer.
+    its unlink.
     """
-    from working_copy_cache import (
+    from working_copy_access import (
         touch_working_copy_access,
         working_copy_publication_guard,
     )
@@ -1261,6 +1263,30 @@ def _embedded_preview_suffices(raw, embedded, max_size, raw_decode):
             )
         )
     )
+
+
+def embedded_mask_reference(path, edge):
+    """Read only the reduced luminance of an eligible camera JPEG.
+
+    A camera-rendered mask on a RAW without a near-full JPEG is already
+    in the sensor frame. Avoid a second sensor decode in that case.
+    """
+    import rawpy
+
+    try:
+        with rawpy.imread(str(path)) as raw:
+            thumb = raw.extract_thumb()
+            if thumb.format != rawpy.ThumbFormat.JPEG:
+                return None
+            with Image.open(io.BytesIO(thumb.data)) as image:
+                if not _embedded_preview_suffices(raw, image, edge, RAW_DECODE_ALIGNED):
+                    return None
+                image.draft("L", (edge, edge))
+                image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+                return ImageOps.exif_transpose(image).convert("L")
+    except (OSError, ValueError, rawpy.LibRawError, rawpy.NotSupportedError):
+        log.debug("No camera JPEG available for mask alignment", exc_info=True)
+        return None
 
 
 def _full_camera_output_qualifier(raw, embedded):

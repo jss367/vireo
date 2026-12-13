@@ -175,13 +175,21 @@ def cache_matches(path, photo, recipe):
         return False
 
 
+def _diagonal_sigma(patch, gap):
+    """Robust standard deviation of a four-corner difference at one spacing."""
+    residual = (patch[:-gap, :-gap] - patch[gap:, :-gap]
+                - patch[:-gap, gap:] + patch[gap:, gap:]) / 2
+    centered = residual - np.median(residual, axis=(0, 1))
+    return np.median(np.abs(centered), axis=(0, 1)) / 0.67449
+
+
 def _estimate_noise(rgb):
     """Robust channel noise estimates from bounded, native-pixel patches.
 
-    A 2x2 diagonal Haar residual rejects constant regions and linear ramps.
-    MAD / 0.67449 estimates Gaussian sigma. Lower-quartile patch estimates
-    limit contamination from texture; clipped/flat patches are excluded.
-    Sampling patches (not resizing the image) preserves the noise amplitude.
+    Demosaicing correlates adjacent pixels, particularly in the color
+    channels. Sample beyond that correlation as well as at one pixel.
+    Limit the wider estimate with the fine one so strong scene structure
+    alone cannot drive smoothing. Both differences reject linear ramps.
     """
     import cv2
 
@@ -190,18 +198,14 @@ def _estimate_noise(rgb):
     for y in np.unique(np.linspace(0, max(0, height - 64), min(8, max(1, height // 32))).astype(int)):
         for x in np.unique(np.linspace(0, max(0, width - 64), min(8, max(1, width // 32))).astype(int)):
             patch = cv2.cvtColor(np.ascontiguousarray(rgb[y:y + 64, x:x + 64]), cv2.COLOR_RGB2YCrCb).astype(np.float32)
-            h, w = patch.shape[:2]
-            h, w = h // 2 * 2, w // 2 * 2
-            if min(h, w) < 4:
+            if min(patch.shape[:2]) < 10 or not 8 < np.median(patch[..., 0]) < 247:
                 continue
-            p = patch[:h, :w]
-            residual = (p[::2, ::2] - p[1::2, ::2] - p[::2, 1::2] + p[1::2, 1::2]) / 2
-            mad = np.median(np.abs(residual - np.median(residual, axis=(0, 1))), axis=(0, 1)) / 0.67449
-            if 8 < np.median(p[..., 0]) < 247:
-                estimates.append(mad)
+            fine = _diagonal_sigma(patch, 1)
+            wide = _diagonal_sigma(patch, 5)
+            estimates.append(np.minimum(wide, fine * [2.8, 5, 5]))
     if not estimates:
         return np.zeros(3, dtype=np.float32)
-    return np.percentile(estimates, 25, axis=0).astype(np.float32)
+    return np.median(estimates, axis=0).astype(np.float32)
 
 
 def _filter_strength(rgb, profile, scale):
@@ -215,7 +219,9 @@ def _filter_strength(rgb, profile, scale):
         prior = math.sqrt(variance) * slope * 255 * min(1.0, max(0.01, scale))
         ratio = prior / (prior + max(1.0, float(measured[0])))
         measured *= np.float32(0.8 + 0.4 * ratio)
-    return np.clip(measured, 0, 35)
+    # Preserve luminance texture. Chroma blotches span several pixels, so
+    # their patch matches need a wider tolerance than fine luminance grain.
+    return np.clip(measured * np.array([0.85, 1.6, 1.6], dtype=np.float32), 0, 35)
 
 
 def apply_camera_denoise(img, amount, *, profile=None, scale=1.0):
@@ -249,10 +255,12 @@ def apply_camera_denoise(img, amount, *, profile=None, scale=1.0):
         for channel in range(3):
             if strength[channel] >= 0.5:
                 filtered[..., channel] = cv2.fastNlMeansDenoising(
-                    ycc[..., channel], None, float(strength[channel] * 0.85), template, search,
+                    ycc[..., channel], None, float(strength[channel]), template, search,
                 )
         denoised = cv2.cvtColor(filtered, cv2.COLOR_YCrCb2RGB)
-        correction = (denoised.astype(np.float32) - rgb) * blend
+        # Subtract the same guide round trip so channels left alone by the
+        # filter do not pick up an RGB conversion error.
+        correction = (denoised.astype(np.float32) - cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)) * blend
         correction = correction[top - start:bottom - start]
         if floating:
             out[top:bottom] = np.clip(img.pixels[top:bottom] + correction / 255.0, 0, 1)

@@ -365,6 +365,14 @@ request `/photos/<id>/edit-preview` three times at the same `size` with
 `apply_crop=1` and explicit JSON recipes. Use `{}` for unedited frames.
 Inspect native focus crops separately.
 
+For noisy RAW files compare the same crop with `noise_reduction` at zero
+and with `denoise_mode` set to `camera` and a positive amount. Check fine
+edges at native size. When displaying a linear RAW preview, send
+`profile_source=linear` to `GET /photos/<id>/edit-mask-preview` and
+`"profile_source": "linear"` in the JSON body of
+`POST /api/photos/<id>/local-mask/correct`. Use the actual preview source
+even when lens profiles are off. Omit this field for a JPEG fallback.
+
 `PUT /api/photos/<id>/edit-recipe` accepts `expected_recipe`, the recipe the
 caller believes is stored (`null` for an unedited photo). When it differs the
 save answers 409 `edit_recipe_changed` and writes nothing; a recipe that holds

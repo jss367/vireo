@@ -2056,6 +2056,7 @@ def test_load_working_image_decode_is_not_serialized_by_the_eviction_guard(
     misattributed stamp on a file that is in active use either way.
     """
     import image_loader
+    import working_copy_access
     import working_copy_cache
     from PIL import Image
 
@@ -2086,7 +2087,7 @@ def test_load_working_image_decode_is_not_serialized_by_the_eviction_guard(
 
     monkeypatch.setattr(image_loader, "_load_standard", spy_load_standard)
     monkeypatch.setattr(
-        working_copy_cache, "touch_working_copy_access", spy_touch,
+        working_copy_access, "touch_working_copy_access", spy_touch,
     )
 
     photo = {"id": 7, "working_copy_path": "working/7.jpg", "folder_id": 1}

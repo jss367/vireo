@@ -786,6 +786,7 @@ def fit_loaded_image(
             _PRESENCE_KEYS,
             _apply_geometry,
             _lens_profile_for_image,
+            _mask_for_source,
             apply_optics,
             detail_render_scale,
             normalize_recipe,
@@ -793,13 +794,19 @@ def fit_loaded_image(
         from .tone import range_sigma
     except ImportError:
         from edit_recipe import _PRESENCE_KEYS, normalize_recipe
-        from image_edits import _apply_geometry, _lens_profile_for_image, apply_optics, detail_render_scale
+        from image_edits import (
+            _apply_geometry,
+            _lens_profile_for_image,
+            _mask_for_source,
+            apply_optics,
+            detail_render_scale,
+        )
         from tone import range_sigma
 
     normalized = normalize_recipe(recipe) or {}
     adjustments = normalized.get("adjustments") or {}
 
-    subject_img, subject_source = _subject_image(img.size, mask=mask, box=box)
+    subject_img, subject_source = _subject_image(img.size, mask=_mask_for_source(img, mask), box=box)
     floating = isinstance(img, FloatImage)
     profile = _lens_profile_for_image(img, normalized, camera_metadata)
     corrected = apply_optics(img if floating else img.convert("RGB"), adjustments, profile)

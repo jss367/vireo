@@ -46,7 +46,8 @@ except ImportError:
 #       amplified channel, not its most amplified one.
 #  14 — RAW renders through the look curve fitted to camera JPEGs, and
 #       Shadows/Highlights place their zones by displayed brightness.
-EDIT_MATH_VERSION = 14
+#  15 — account for correlated color noise and register camera masks to RAW.
+EDIT_MATH_VERSION = 15
 
 # Tile budget for the tone pass, in pixels. Bounds peak memory on
 # full-resolution originals/exports; overridable in tests to force many tiles.
@@ -345,6 +346,13 @@ def _range_sigma_for(source):
     return range_sigma(max(source.size))
 
 
+def _mask_for_source(img, mask):
+    if mask is None or not isinstance(img, FloatImage) or img.encoding != "linear":
+        return mask
+    from raw_mask_alignment import sensor_mask
+    return sensor_mask(mask, img.info.get("vireo_linear_source"), img)
+
+
 def apply_recipe(img, recipe, local_mask=None, native_size=None):
     """Apply a normalized edit recipe to a PIL image and return a new image.
 
@@ -356,7 +364,7 @@ def apply_recipe(img, recipe, local_mask=None, native_size=None):
     normalized = normalize_recipe(recipe)
     if normalized is None:
         return _apply_adjustments(img, {}) if isinstance(img, FloatImage) else img
-    result, _ = _apply_recipe_impl(img, normalized, local_mask, native_size)
+    result, _ = _apply_recipe_impl(img, normalized, _mask_for_source(img, local_mask), native_size)
     return result
 
 
@@ -503,6 +511,7 @@ def apply_recipe_to_loaded_image(
     """
     normalized = normalize_recipe(recipe)
     lens_profile = _lens_profile_for_image(img, normalized, camera_metadata)
+    local_mask = _mask_for_source(img, local_mask)
     if normalized is None:
         result = _apply_adjustments(img, {}) if isinstance(img, FloatImage) else img
         mask_geo = None
