@@ -731,6 +731,10 @@ the same transaction. Switching to another analysis context can require
 reanalysis. No flags, ratings, edit recipes, or primary-subject choices are
 written by comparison analysis.
 
+Single and batch flag edits remain available during a NAS transfer. They update
+the catalog immediately. When flag sync is enabled, edits made during the copy
+stay queued for a later XMP sync.
+
 During a NAS transfer, explicit-selection evidence reads remain available when
 `analyze` is omitted or `false`, as do per-photo GET evidence requests. Requests
 with `"analyze": true` still take a workspace reservation and return HTTP 409

@@ -140,7 +140,10 @@ SERVICE_REPLAYED_ACTIONS = frozenset({
 })
 
 
-def undo_last_edit(db: Database, *, cache_restore: CacheRestore | None = None) -> dict[str, Any] | None:
+def undo_last_edit(
+    db: Database, *, cache_restore: CacheRestore | None = None,
+    check_action: Callable[[str], None] | None = None,
+) -> dict[str, Any] | None:
     """Undo the most recent undoable edit. Returns the undone entry dict, or None.
 
     Non-undoable entries (prediction_reject, discard) are skipped.
@@ -154,25 +157,30 @@ def undo_last_edit(db: Database, *, cache_restore: CacheRestore | None = None) -
 
     ``cache_restore`` keeps the pipeline-cache restoration and regroup lock
     alive through the caller's outer unit-of-work commit; without one, they
-    last until this call's own commit.
+    last until this call's own commit. ``check_action`` may raise to refuse
+    the selected action before replay or retirement changes anything.
     """
-    return _replay_next(db, undo=True, cache_restore=cache_restore)
+    return _replay_next(db, undo=True, cache_restore=cache_restore, check_action=check_action)
 
 
-def redo_last_undo(db: Database, *, cache_restore: CacheRestore | None = None) -> dict[str, Any] | None:
+def redo_last_undo(
+    db: Database, *, cache_restore: CacheRestore | None = None,
+    check_action: Callable[[str], None] | None = None,
+) -> dict[str, Any] | None:
     """Redo the most recently undone edit. Returns the entry dict, or None.
 
     Replays in chronological order (ASC) so sequential undos are redone
     correctly. Stale cache-linked and identity actions are retired and
     reported without replaying another entry, just as in ``undo_last_edit``.
 
-    ``cache_restore``: see ``undo_last_edit``.
+    ``cache_restore`` and ``check_action``: see ``undo_last_edit``.
     """
-    return _replay_next(db, undo=False, cache_restore=cache_restore)
+    return _replay_next(db, undo=False, cache_restore=cache_restore, check_action=check_action)
 
 
 def _replay_next(
     db: Database, *, undo: bool, cache_restore: CacheRestore | None,
+    check_action: Callable[[str], None] | None,
 ) -> dict[str, Any] | None:
     from services.grouping_history import CacheRestore
 
@@ -189,6 +197,10 @@ def _replay_next(
             if not found:
                 return None
             entry, items = found
+            # Check the exact entry being replayed. A preflight read before
+            # taking the writer lock could authorize a different edit.
+            if check_action is not None:
+                check_action(entry["action_type"])
             stale = _replay_or_retire(db, entry, items, undo=undo, cache_restore=restore)
         if stale is not None:
             raise stale from None

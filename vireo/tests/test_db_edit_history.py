@@ -1517,13 +1517,13 @@ def test_edit_history_facade_signatures_are_unchanged():
     assert params("prune_edit_history") == [("self", empty)]
 
 
-def test_history_replay_services_accept_outer_cache_restoration():
+def test_history_replay_services_accept_outer_cache_restoration_and_action_check():
     for replay in (undo_last_edit, redo_last_undo):
         params = list(inspect.signature(replay).parameters.values())
         assert [(p.name, p.default) for p in params] == [
-            ("db", inspect.Parameter.empty), ("cache_restore", None),
+            ("db", inspect.Parameter.empty), ("cache_restore", None), ("check_action", None),
         ]
-        assert params[1].kind == inspect.Parameter.KEYWORD_ONLY
+        assert all(p.kind == inspect.Parameter.KEYWORD_ONLY for p in params[1:])
 
 
 def test_accessor_methods_keep_the_removed_wrappers_signatures():

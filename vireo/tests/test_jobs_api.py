@@ -6050,6 +6050,7 @@ def test_import_runs_while_another_import_is_sent_to_nas(app_and_db, tmp_path, m
     folder; an import that writes into that NAS folder still has to wait.
     """
     import move
+    from xmp import read_sync_preview_metadata
 
     app, db = app_and_db
     first = _import_for_review(app, db, tmp_path, monkeypatch)
@@ -6122,13 +6123,26 @@ def test_import_runs_while_another_import_is_sent_to_nas(app_and_db, tmp_path, m
             assert response.status_code == 409, response.get_json()
             assert "which this job also uses" in response.get_json()["error"]
             assert not (tmp_path / "NAS" / "trip" / "third.jpg").exists()
-        # Anything else in the workspace still waits for the send.
-        assert client.post("/api/batch/flag", json={"photo_ids": [], "flag": "flagged"}).status_code == 409
+        # A pick on the moving photo queues metadata. Writing it must wait.
+        pid = first["result"]["photo_ids"][0]
+        assert client.post("/api/batch/flag", json={"photo_ids": [pid], "flag": "flagged"}).status_code == 200
+        assert client.post(f"/api/photos/{pid}/rating", json={"rating": 5}).status_code == 200
+        assert client.post("/api/jobs/sync", json={}).status_code == 409
     finally:
         release.set()
     sent = wait_for_job_via_client(client, send_job)
     assert sent["status"] == "completed", sent
     assert (tmp_path / "NAS" / "trip" / "keep.jpg").exists()
+    assert db.photos.get(pid)["flag"] == "flagged"
+    assert db.photos.get(pid)["rating"] == 5
+    assert not list((tmp_path / "NAS" / "trip").rglob("*.xmp"))
+    assert {c["change_type"] for c in db.pending_changes.list_all() if c["photo_id"] == pid} == {"flag", "rating"}
+    synced = wait_for_job_via_client(client, client.post("/api/jobs/sync", json={}).get_json()["job_id"])
+    assert synced["status"] == "completed", synced
+    sidecar, = (tmp_path / "NAS" / "trip").rglob("*.xmp")
+    metadata = read_sync_preview_metadata(sidecar)
+    assert metadata["flag"] == "flagged" and metadata["rating"] == "5"
+    assert not any(c["photo_id"] == pid for c in db.pending_changes.list_all())
     staged = second["config"]["managed_staging"]["destination"]
     assert os.path.exists(os.path.join(staged, "second.jpg"))
     items = client.get("/api/import/pending-archives").get_json()["items"]

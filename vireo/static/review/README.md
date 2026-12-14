@@ -441,9 +441,12 @@ the existing writer lock; a stale change returns 409 and the user must refresh
 before choosing again. A `workspace_busy` conflict preserves the unsaved choice
 in this browser and scope, including across reloads; it never changes catalog
 flags, counts as inspection, or retries automatically. Refresh and a new explicit
-flag click are required to save after the transfer finishes. Both the transfer
-reservation and the flag/workspace comparison remain in force so metadata
-synchronization and file transfer stay consistent.
+flag click are required once the workspace is available.
+
+During a NAS transfer, flags and ratings save to the catalog immediately.
+Undo and redo work when the next history entry is a flag or rating. Sidecar
+changes follow the usual sync settings and stay queued during the copy.
+An exclusive operation such as source cleanup still blocks edits.
 Every filter/catalog reload invalidates in-flight
 inspection responses. Response epochs also prevent a late crop from replacing
 the current photo.

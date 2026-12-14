@@ -20,7 +20,8 @@ import logging
 import os
 from typing import TYPE_CHECKING
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
+from jobs import WorkspaceBusyError
 from services import prediction_decisions, subject_selections, subject_verdicts
 from services.edit_history import redo_last_undo, undo_last_edit
 from services.render_cache import queue_edit_recipe_sync
@@ -32,6 +33,14 @@ if TYPE_CHECKING:
     from web.web_types import GetDb, InvalidatePhotoRenderCache
 
 log = logging.getLogger(__name__)
+
+
+def _check_transfer_action(action: str) -> None:
+    if g.get("nas_transfer_active") and action not in {"flag", "rating"}:
+        raise WorkspaceBusyError(
+            "Only flags and ratings can be undone or redone during a NAS transfer. "
+            "Wait for the transfer to finish, then try again."
+        )
 
 
 def create_history_blueprint(
@@ -233,7 +242,7 @@ def create_history_blueprint(
                 if latest is None or latest["id"] != body["edit_id"]:
                     return json_error("This edit is no longer the latest undoable edit", 409)
             try:
-                entry = undo_last_edit(db, cache_restore=cache_restore)
+                entry = undo_last_edit(db, cache_restore=cache_restore, check_action=_check_transfer_action)
             except (GroupingHistoryStale, IdentityHistoryStale) as exc:
                 # The stale entry was retired: that retirement commits with
                 # the decision, and the caller reports the 409 afterwards.
@@ -304,7 +313,7 @@ def create_history_blueprint(
 
         def _apply() -> ErrorResponse | None:
             try:
-                entry = redo_last_undo(db, cache_restore=cache_restore)
+                entry = redo_last_undo(db, cache_restore=cache_restore, check_action=_check_transfer_action)
             except (GroupingHistoryStale, IdentityHistoryStale) as exc:
                 # Retired with the decision; reported after it, as in undo.
                 stale.append(exc)

@@ -1,11 +1,14 @@
 import json
 import re
+import threading
 
 import pytest
 from playwright.sync_api import expect
 from services import keyword_tagging
+from testing.waits import synchronization_timeout
 
 from e2e.stack_seed import seed_browse_stack
+from vireo.tests.wait import wait_for_job_via_runner
 
 
 def click_more_menu_item(page, label):
@@ -2019,6 +2022,36 @@ def test_resetAndLoad_clears_multiselect_set(live_server, page):
     assert page.evaluate("pageModules.selectionState.selection.batchIds.size") == 0
     assert page.evaluate("pageModules.selectionState.selection.focusedPhotoId") is None
     expect(bar).to_be_hidden()
+
+
+@pytest.mark.parametrize("batch", [True, False])
+def test_pick_shortcut_during_automatic_nas_move(live_server, page, batch):
+    page.goto(live_server["url"] + "/browse")
+    card = page.locator(".grid-card").first
+    card.click(modifiers=["Meta"] if batch else [])
+    pid = int(card.get_attribute("data-id"))
+    path = "/api/batch/flag" if batch else f"/api/photos/{pid}/flag"
+    db = live_server["db"]
+    runner = live_server["app"]._job_runner
+    moving, release = threading.Event(), threading.Event()
+
+    def move(job):
+        assert runner.wait_for_workspace_transfer(job["id"])
+        moving.set()
+        assert release.wait(synchronization_timeout(30))
+
+    job_id = runner.start("move-folder", move, workspace_id=db.active_workspace_id,
+                          workspace_transfer_batch="automatic")
+    try:
+        assert moving.wait(synchronization_timeout(30))
+        with page.expect_response("**" + path, timeout=5000) as response:
+            page.keyboard.press("p")
+        assert response.value.ok
+        assert db.photos.get(pid)["flag"] == "flagged"
+        page.wait_for_function("id => browseState.photos.find(p => p.id === id).flag === 'flagged'", arg=pid)
+    finally:
+        release.set()
+        assert wait_for_job_via_runner(runner, job_id)["status"] == "completed"
 
 
 def test_singleton_set_keyboard_shortcut_applies(live_server, page):

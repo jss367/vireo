@@ -560,6 +560,53 @@ class MovesMergeRepository:
             WHERE excluded.reviewed_at > location_gps_reviews.reviewed_at
         """, (surviving_id, losing_id))
 
+    def _carry_review_history(self, losing_id, surviving_id, action, workspace_id):
+        """Keep the winning edit undoable after the losing photo is deleted.
+
+        If a batch included both copies, keep the survivor's own before
+        value and snapshot. The losing item's foreign key will cascade.
+        Only the workspace that supplied the winning decision can replay it.
+        """
+        moved = self.conn.execute(
+            """UPDATE edit_history_items AS item SET photo_id = ?
+               WHERE photo_id = ? AND edit_id IN
+                     (SELECT id FROM edit_history WHERE action_type = ? AND workspace_id = ?)
+                 AND NOT EXISTS (SELECT 1 FROM edit_history_items other
+                                 WHERE other.edit_id = item.edit_id AND other.photo_id = ?)
+               RETURNING edit_id""",
+            (surviving_id, losing_id, action, workspace_id, surviving_id),
+        ).fetchall()
+        if action != "flag" or not moved:
+            return
+        # Replay validates the embedded photo id as well as the foreign key.
+        # A comparison against the surviving copy would become a self-reference.
+        for column in ("old_state", "new_state"):
+            self.conn.executemany(
+                f"""UPDATE flag_attribution_history SET {column} =
+                       CASE WHEN json_extract({column}, '$.keeper_photo_id') = ?
+                                 AND json_extract({column}, '$.keeper_deleted_at') IS NULL
+                            THEN json_set({column}, '$.photo_id', ?, '$.keeper_photo_id', NULL, '$.comparison', NULL)
+                            ELSE json_set({column}, '$.photo_id', ?) END
+                    WHERE edit_id = ? AND photo_id = ? AND {column} IS NOT NULL""",
+                [(surviving_id, surviving_id, surviving_id, row["edit_id"], losing_id) for row in moved],
+            )
+        self.conn.executemany(
+            "UPDATE flag_attribution_history SET photo_id = ? WHERE edit_id = ? AND photo_id = ?",
+            [(surviving_id, row["edit_id"], losing_id) for row in moved],
+        )
+
+    def _carry_unqueued_flag(self, losing_id, surviving_id):
+        """Preserve an explicit catalog-only decision on an unreviewed duplicate."""
+        review = PhotoReviewRepository(self.conn, None)
+        notes = review.flag_attributions([losing_id, surviving_id])
+        if losing_id not in notes or surviving_id in notes:
+            return
+        target = self.conn.execute("SELECT flag FROM photos WHERE id = ?", (surviving_id,)).fetchone()
+        if target["flag"] not in (None, "none"):
+            return
+        review.transfer_flag_for_merge(losing_id, surviving_id, notes[losing_id]["flag"])
+        self._carry_review_history(losing_id, surviving_id, "flag", notes[losing_id]["workspace_id"])
+
     def transfer_review_state(self, losing_id, surviving_id):
         """Carry queued rating / flag state onto the survivor by chronology.
 
@@ -576,10 +623,9 @@ class MovesMergeRepository:
         then takes that row's value, which is exactly what the sync will
         write.
 
-        Only queued state is compared. A rating set on the survivor and
-        already synced has no row left to date it, so it loses to a
-        still-queued older edit; the queue is the only evidence of intent
-        that survives a sync.
+        Queued edits take precedence. With no queued flag on either
+        copy, preserve an explicit flag on an unreviewed duplicate even
+        when flag sync is disabled.
 
         Returns the number of queue rows dropped.
 
@@ -596,8 +642,8 @@ class MovesMergeRepository:
                 (losing_id, surviving_id, change_type),
             ).fetchall()
             if not any(r["photo_id"] == losing_id for r in rows):
-                # Nothing queued on the row being deleted: the survivor's
-                # own column and queue already agree with each other.
+                if change_type == "flag" and not rows:
+                    self._carry_unqueued_flag(losing_id, surviving_id)
                 continue
 
             def key(r):
@@ -642,6 +688,8 @@ class MovesMergeRepository:
                 self.conn.execute(
                     f"UPDATE photos SET {column} = ? WHERE id = ?", (value, surviving_id),
                 )
+            if newest["photo_id"] == losing_id:
+                self._carry_review_history(losing_id, surviving_id, change_type, newest["workspace_id"])
         dropped += self.transfer_edit_recipe(
             losing_id, surviving_id)
         if dropped:

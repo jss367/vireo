@@ -3,7 +3,8 @@
 A NAS transfer moves the originals under two folder trees (where they are and
 where they land), so nothing that might touch those trees may run while it
 does: no job that carries photo/folder paths, no queued pipeline, and no
-synchronous request that writes the catalog. A job that declares the trees it
+synchronous request that writes files. Catalog-only review edits can run
+alongside a transfer. A job that declares the trees it
 reads and writes (``workspace_paths``: an import's sources and the folder it
 copies into, a chained Process run's photo folders) is admitted beside a
 transfer when none of them overlaps the transfer's trees; anything that does
@@ -132,9 +133,10 @@ class WorkspaceReservations:
         """Reserve synchronous mutations against transfers for their full duration.
 
         ``label`` names the holder in the message a blocked job gets back.
-        ``defer_transfer_check`` admits the request beside a running transfer
-        because the job it starts declares its folder trees and is checked
-        against the transfer's when it registers. The reservation still keeps
+        ``defer_transfer_check`` admits a request that only edits the catalog
+        or checks its paths later at job registration. Yield whether a
+        transfer already holds the workspace, so a history request can
+        restrict replay under its database lock. The reservation still keeps
         a new transfer and a workspace deletion out while the request runs.
         """
         holder = {
@@ -143,14 +145,15 @@ class WorkspaceReservations:
             "thread": threading.get_ident(),
         }
         with self._lock:
-            self.check_admission_locked(workspace_id, exclusive=exclusive,
-                                        defer_transfer_check=defer_transfer_check,
-                                        mutation_label=holder["label"])
+            transferring = self.check_admission_locked(
+                workspace_id, exclusive=exclusive, defer_transfer_check=defer_transfer_check,
+                mutation_label=holder["label"],
+            )
             self.mutations.setdefault(workspace_id, []).append(holder)
             if exclusive:
                 self.exclusive[workspace_id] = holder
         try:
-            yield
+            yield transferring
         finally:
             with self._lock:
                 holders = [h for h in self.mutations[workspace_id] if h is not holder]
@@ -252,9 +255,10 @@ class WorkspaceReservations:
         ``paths`` are the realpath'd folder trees a job declared; it runs
         beside a transfer only when none overlaps the transfer's trees.
         ``defer_transfer_check`` skips the transfer check for an admission
-        that cannot touch originals yet: an automatic transfer, which waits in
-        ``wait_for_workspace_transfer`` before moving anything, and a request
-        whose job is checked when it registers.
+        that cannot touch originals here: an automatic transfer that waits
+        before moving anything, a request whose job is checked when it
+        registers, or a catalog-only review edit. Return whether a transfer
+        holds the workspace at admission.
         ``mutation_label`` names a synchronous edit rather than a job launch;
         it changes only the rejection text, never admission.
 
@@ -263,7 +267,7 @@ class WorkspaceReservations:
         with no job running leaves them nothing to wait for.
         """
         if not blocking:
-            return
+            return False
         # Labels can include user paths containing braces; they are literal text.
         edit = mutation_label.replace("{", "{{").replace("}", "}}") if mutation_label else None
         exclusive_holder = self.exclusive.get(workspace_id)
@@ -297,7 +301,7 @@ class WorkspaceReservations:
                             f"{folder}, which this job also uses.")
             self._raise_workspace_busy_locked(workspace_id, template, [transfer], [])
         if not exclusive:
-            return
+            return bool(transfers)
         queued = sum(1 for c in self._queue.queued.values() if c.get("workspace_id") == workspace_id)
         admitting = self._queue.admissions.get(workspace_id, 0)
         holders = self.mutations.get(workspace_id, [])
@@ -312,6 +316,7 @@ class WorkspaceReservations:
                 "This workspace is busy with {blockers}. Wait for {it} to finish, then try again.",
                 active, holders, extra,
             )
+        return False
 
     def _raise_workspace_busy_locked(self, workspace_id, template, jobs, holders, extra=()):
         """Raise ``WorkspaceBusyError`` naming every blocker in ``template``.
