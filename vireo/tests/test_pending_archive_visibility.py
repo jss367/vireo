@@ -56,3 +56,63 @@ def test_catalog_totals_deduplicate_and_chunk_folder_ids(db, tmp_path):
     assert db.pending_archives.cataloged_photo_totals([]) == (0, 0)
     db.conn.execute("UPDATE photos SET file_size=NULL WHERE folder_id=?", (folder,))
     assert db.pending_archives.cataloged_photo_totals([folder]) == (1, None)
+
+
+def test_browse_observes_auto_move_without_pending_archive(app_and_db, tmp_path):
+    from move import move_folder
+
+    app, db = app_and_db
+    client = app.test_client()
+    stage = tmp_path / "staging" / "import-now" / "Brazil"
+    stage.mkdir(parents=True)
+    (stage / "day.jpg").write_bytes(b"bird")
+    folder = workspace_folders.add_folder(db, str(stage), name=stage.name)
+    photo_ingest.add_photo(db, folder, "day.jpg", ".jpg", 4, 1)
+    target = tmp_path / "NAS"
+    target.mkdir()
+    initial = client.get("/api/browse/init").get_json()
+    assert initial["archive_version"] == 0
+    assert next(row for row in initial["folders"] if row["id"] == folder)["is_staged"]
+
+    result = move_folder(db, folder, str(target), merge=True, allow_tracked_merge=True)
+    assert not result["errors"]
+    assert "merge" not in result
+    poll = client.get("/api/import/pending-archives").get_json()
+    assert poll == {"workspace_id": db.require_workspace_id(), "items": [], "archive_version": 1}
+
+    def snapshot(since):
+        return client.get(f"/api/folders?with_workspace=1&archive_since={since}").get_json()
+
+    refreshed = snapshot(0)
+    assert refreshed["archive_version"] == 1
+    row = next(row for row in refreshed["folders"] if row["id"] == folder)
+    assert not row.get("is_staged")
+    assert row["path"] == str(target / stage.name)
+    assert row["archived_from"] == [str(stage)]
+    assert all("archived_from" not in row for row in snapshot(1)["folders"])
+    assert client.get("/api/browse/init").get_json()["archive_version"] == 1
+
+    other = db.create_workspace("Unrelated")
+    db.commit()
+    workspace_folders.add_workspace_folder(db, other, folder)
+    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
+    assert client.get("/api/import/pending-archives").get_json()["archive_version"] == 0
+    assert all("archived_from" not in row for row in snapshot(0)["folders"])
+
+
+def test_archive_signal_rolls_back_and_catches_up_multiple_moves(db, tmp_path):
+    import pytest
+    from services import archive_changes
+
+    destination = tmp_path / "archive"
+    with pytest.raises(RuntimeError), db.transaction():
+        archive_changes.record(db, "aborted", str(destination))
+        raise RuntimeError("catalog commit failed")
+    assert archive_changes.version(db) == 0
+    for source in ("first", "second"):
+        with db.transaction():
+            archive_changes.record(db, str(tmp_path / source), str(destination))
+    rows = [{"path": str(destination / "day")}, {"path": str(tmp_path / "archive-copy")}]
+    archive_changes.annotate_destinations(db, rows, 0, archive_changes.version(db))
+    assert rows[0]["archived_from"] == [str(tmp_path / source / "day") for source in ("first", "second")]
+    assert "archived_from" not in rows[1]

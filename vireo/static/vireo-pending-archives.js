@@ -296,9 +296,16 @@
     try {
       const response = await fetch('/api/import/pending-archives');
       if (!response.ok) throw new Error('Could not check photos waiting for NAS transfer.');
-      /** @type {{items: PendingArchive[]}} */
+      /** @type {{items: PendingArchive[], workspace_id?: number, archive_version?: number}} */
       const data = await response.json();
       if (!Array.isArray(data.items)) throw new Error('Could not check photos waiting for NAS transfer.');
+      // Automatic moves never enter the pending list. Check every poll so
+      // a failed tree refresh can retry even when the banner is unchanged.
+      if (data.archive_version != null) {
+        window.dispatchEvent(new CustomEvent('vireo:archive-version', {
+          detail: {workspaceId: data.workspace_id, version: data.archive_version}
+        }));
+      }
       error.textContent = actionError;
       panel.hidden = !data.items.length;
       const attention = data.items.some(item => item.error || item.source_available === false);

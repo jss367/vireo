@@ -113,3 +113,96 @@ def test_browse_distinguishes_staging_during_processing(live_server, page, tmp_p
     archived.click()
     expect(archived).to_have_class(re.compile(r"\bactive\b"))
     expect(staged).not_to_have_class(re.compile(r"\bactive\b"))
+
+
+def test_automatic_archive_follows_selected_day_into_existing_folder(live_server, page, tmp_path):
+    """Exercise a real catalog merge without ever creating a pending transfer."""
+    from move import move_folder
+    from services import photo_ingest
+
+    db = live_server["db"]
+    stage = tmp_path / "staging" / "import-live" / "Brazil"
+    archive = tmp_path / "NAS" / "Brazil"
+    day = "2026-12-13"
+
+    def seed(root, filename):
+        folder = root / day
+        folder.mkdir(parents=True)
+        parent = workspace_folders.add_folder(db, str(root), name=root.name)
+        leaf = workspace_folders.add_folder(db, str(folder), name=day, parent_id=parent)
+        image = folder / filename
+        image.write_bytes(b"bird")
+        photo = photo_ingest.add_photo(db, leaf, filename, ".jpg", 4, image.stat().st_mtime)
+        return parent, leaf, photo
+
+    archive_id, existing, old_photo = seed(archive, "morning.jpg")
+    stage_id, staged, new_photo = seed(stage, "evening.jpg")
+    page.goto(f"{live_server['url']}/browse?folder_id={staged}&sort=date#grid")
+    card = page.locator("#grid .grid-card")
+    expect(card).to_have_count(1)
+    card.click()
+    expect(page.locator("#addKeywordInput")).to_be_visible()
+    expect(page.locator("#folderTree .staged").first).to_be_visible()
+
+    result = move_folder(db, stage_id, str(archive.parent), merge=True, allow_tracked_merge=True)
+    assert not result["errors"]
+    assert result["merge"]["merged_folders"] == 2
+    expect(page.locator("#folderTree .staged")).to_have_count(0, timeout=15000)
+    expect(page.locator(f'#folderTree [data-folder-id="{staged}"]')).to_have_count(0)
+    active = page.locator(f'#folderTree .tree-item.active[data-folder-id="{existing}"]')
+    expect(active).to_be_visible()
+    expect(active.locator(".count")).to_have_text("2")
+    expect(page.locator(f'#folderTree [data-folder-id="{archive_id}"] .count')).to_have_text("2")
+    expect(card).to_have_count(2)
+    page.wait_for_function(
+        "id => pageModules.selectionState.selection.focusedPhotoId === id", arg=new_photo)
+    assert set(page.evaluate("browseState.photos.map(p => p.id)")) == {old_photo, new_photo}
+    assert page.url.endswith(f"?folder_id={existing}&sort=date#grid")
+
+
+def test_archive_refresh_retries_and_respects_a_newer_folder_click(live_server, page, tmp_path):
+    from move import move_folder
+
+    db = live_server["db"]
+    source = tmp_path / "staging" / "import-plain" / "new-day"
+    source.mkdir(parents=True)
+    (source / "evening.jpg").write_bytes(b"bird")
+    staged = workspace_folders.add_folder(db, str(source), name=source.name)
+    destination = tmp_path / "NAS"
+    destination.mkdir()
+    park = live_server["data"]["folders"][0]
+    child = workspace_folders.add_folder(db, "/photos/park/north", name="north", parent_id=park)
+    page.goto(f"{live_server['url']}/browse?folder_id={staged}")
+    row = page.locator(f'#folderTree .tree-item[data-folder-id="{staged}"]')
+    expect(row.locator(".staged")).to_be_visible()
+    other = page.locator(f'#folderTree .tree-item[data-folder-id="{park}"]')
+    other.locator(".tree-toggle").click()
+    expanded = page.locator(f'#folderTree .tree-item[data-folder-id="{child}"]')
+    expect(expanded).to_be_visible()
+
+    attempts = []
+
+    def hold_retry(route):
+        attempts.append(route)
+        if len(attempts) == 1:
+            route.fulfill(status=503, json={"error": "Try again"})
+
+    page.route("**/api/folders?*", hold_retry)
+    result = move_folder(db, staged, str(destination), merge=True, allow_tracked_merge=True)
+    assert not result["errors"]
+    # An unchanged, empty pending list must still trigger another attempt.
+    with page.expect_request("**/api/folders?*", timeout=15000):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    with page.expect_request("**/api/folders?*", timeout=15000):
+        page.wait_for_function(
+            "() => Object.values(browseState.folderLoadStates).some(s => s.status === 'failure')"
+        )
+        expect(row.locator(".staged")).to_be_visible()
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    other.click()
+    expect(other).to_have_class(re.compile(r"\bactive\b"))
+    attempts[-1].continue_()
+    expect(row.locator(".folder-name")).to_have_attribute("title", str(destination / source.name))
+    expect(row.locator(".staged")).to_have_count(0)
+    expect(other).to_have_class(re.compile(r"\bactive\b"))
+    expect(expanded).to_be_visible()

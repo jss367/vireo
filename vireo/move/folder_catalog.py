@@ -252,6 +252,9 @@ class _FolderCatalogRewrite:
             with db.transaction():
                 db.moves_merge.move_folder_path(self.folder_id, self.target.catalog_path,
                                     new_name=self.landing_name)
+                if self.target.allow_tracked_merge:
+                    from services import archive_changes
+                    archive_changes.record(db, src_path, self.target.catalog_path)
         with db.transaction():
             db.folders.update_counts()
 

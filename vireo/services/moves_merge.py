@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 import config as cfg
 from config import config_value
 from db import KEYWORD_SOURCE_CONFLICT_SQL
-from services import workspace_folders
+from services import archive_changes, workspace_folders
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -205,6 +205,7 @@ def _fold_prepared_staged_tree(db: Database, prepared: Any) -> JsonDict:
     merge, staged_folders = prepared
     with db.transaction():
         counts = db.moves_merge.fold_staged_tree(merge, staged_folders)
+        archive_changes.record(db, merge.staged_root_path, merge.archive_path)
     db.invalidate_new_images_cache_for_workspaces([merge.ws])
     with db.transaction():
         db.folders.update_counts()

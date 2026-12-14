@@ -219,6 +219,7 @@ export const state = {
   // destructive call to the wrong workspace.
   /** @type {number | null} */
   browseWorkspaceId: null,
+  archiveVersion: 0,
   /** @type {Record<string, BrowseCollection>} */
   collectionsById: {},
   // Bumped by every folder-health refresh. Bootstrap snapshots it before its

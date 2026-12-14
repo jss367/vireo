@@ -24,7 +24,7 @@ from config import config_value
 from filter_fields import SUGGEST_FIELDS, fields_for_api
 from flask import Blueprint, current_app, jsonify, request
 from photo_payload import prepare_browse_photo_dicts
-from services import browse_queries, missing_originals, workspace_config
+from services import archive_changes, browse_queries, missing_originals, workspace_config
 from services.prediction_ambiguity import ambiguous_prediction_ids
 from services.visual_scope import collection_rules_state, inject_active_visual_model
 from web.app_hooks import claim_search_lane
@@ -502,6 +502,7 @@ def create_browse_blueprint(
             "page": page,
             "per_page": per_page,
             "folders": folders,
+            "archive_version": archive_changes.version(db),
             "keywords": [dict(k) for k in keywords],
             "collections": collection_dicts,
             "missing_folder_ids": missing_folder_ids,

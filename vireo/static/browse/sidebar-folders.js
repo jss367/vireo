@@ -5,6 +5,8 @@ import {
   VireoFilter, escapeAttr, escapeHtml, localFolderData, pendingArchives, safeFetch,
 } from './shared.js';
 import { loadCalendarData } from './calendar.js';
+import { loadSummary } from './detail.js';
+import { selection } from './selection-state.js';
 import { clearOfflineCollectionState, syncSidebarHighlights } from './sidebar-collections.js';
 import { reloadBrowseResults } from './view-controls.js';
 import { bindBrowseMarkup } from './markup.js';
@@ -24,11 +26,7 @@ function reconcileFolderLoadRenders() {
       var shouldRender = !loadState.shouldRender || loadState.shouldRender();
       state.folderRenderDecisionGen = gen;
       if (shouldRender) {
-        // Update browseWorkspaceId in lockstep with the rendered rows so
-        // the destructive Remove action always targets the workspace the
-        // user actually sees.
-        if (loadState.workspaceId != null) state.browseWorkspaceId = loadState.workspaceId;
-        loadState.data && renderFolderTree(loadState.data);
+        applyFolderSnapshot(loadState);
       }
       Object.keys(state.folderLoadStates).forEach(function(key) {
         if (Number(key) <= state.folderLoadGen) delete state.folderLoadStates[key];
@@ -39,7 +37,83 @@ function reconcileFolderLoadRenders() {
   }
 }
 
-export async function loadFolders(/** @type {{shouldRender?: () => boolean}} */ opts = {}) {
+// Resolve against the rows still on screen when the winning request lands.
+// A click made during the request takes precedence over the old selection.
+function applyFolderSnapshot(/** @type {BrowseLoadState<BrowseFolder[]>} */ snapshot) {
+  const rows = snapshot.data || [];
+  const sameWorkspace = snapshot.workspaceId === state.browseWorkspaceId;
+  const changed = sameWorkspace && (snapshot.archiveVersion || 0) > state.archiveVersion;
+  const moved = /** @type {Map<number, number>} */ (new Map());
+  const expanded = /** @type {Set<number>} */ (new Set());
+  let reload = false;
+  if (changed) {
+    const sources = new Map(state.browseFolderRows.map(row => [row.path, row.id]));
+    const previous = new Map(state.browseFolderRows.map(row => [row.id, row]));
+    const parents = new Map(rows.map(row => [row.id, row.parent_id]));
+    const affected = /** @type {Set<number>} */ (new Set());
+    for (const row of rows) {
+      if (!row.archived_from) continue;
+      let received = previous.get(row.id)?.photo_count !== row.photo_count;
+      for (const path of row.archived_from) {
+        const oldId = sources.get(path);
+        if (oldId != null) {
+          moved.set(oldId, row.id);
+          received = true;
+        }
+      }
+      // A root merge also covers old archive siblings with no staged counterpart.
+      if (!received) continue;
+      let id = /** @type {number | null | undefined} */ (row.id);
+      while (id && !affected.has(id)) {
+        affected.add(id);
+        id = parents.get(id);
+      }
+    }
+    followArchivedFolder(moved);
+    if (state.activeFolderId && affected.has(state.activeFolderId)) {
+      reload = true;
+      let parent = parents.get(state.activeFolderId);
+      while (parent) {
+        expanded.add(parent);
+        parent = parents.get(parent);
+      }
+    }
+  }
+
+  // Keep Remove pinned to the workspace that supplied the rendered rows.
+  if (snapshot.workspaceId != null) state.browseWorkspaceId = snapshot.workspaceId;
+  state.archiveVersion = snapshot.archiveVersion || 0;
+  if (sameWorkspace) {
+    document.querySelectorAll('#folderTree .tree-children.open').forEach(branch => {
+      const id = Number(branch.previousElementSibling?.getAttribute('data-folder-id'));
+      expanded.add(moved.get(id) || id);
+    });
+  }
+  renderFolderTree(rows, expanded);
+  if (reload) {
+    reloadBrowseResults({
+      preserveCollection: true, preserveAnchor: true, focusAnchor: true, preserveViewport: true,
+      preserveScroll: selection.batchIds.size > 0
+    });
+    loadSummary();
+    if (state.timelineMode) loadCalendarData();
+  }
+}
+
+function followArchivedFolder(/** @type {Map<number, number>} */ moved) {
+  if (state.activeFolderId) {
+    state.activeFolderId = moved.get(state.activeFolderId) || state.activeFolderId;
+  }
+  const url = new URL(window.location.href);
+  const original = Number(url.searchParams.get('folder_id'));
+  const destination = moved.get(original);
+  if (destination && destination !== original) {
+    url.searchParams.set('folder_id', String(destination));
+    window.history.replaceState(window.history.state, '', url);
+  }
+}
+
+export async function loadFolders(/** @type {{shouldRender?: () => boolean, workspaceId?: number}} */ opts = {}) {
   var myGen = ++state.folderLoadGen;
   state.folderLoadStates[myGen] = {
     status: 'pending',
@@ -54,11 +128,17 @@ export async function loadFolders(/** @type {{shouldRender?: () => boolean}} */ 
     // also drag the expensive per-root workspace_photo_count query into
     // every sidebar refresh.
     var payload = await safeFetch(
-      '/api/folders?with_workspace=1', {}, { toast: false }
+      '/api/folders?with_workspace=1&archive_since=' + state.archiveVersion, {}, { toast: false }
     );
     var data = (payload && payload.folders) || [];
     var loadState = state.folderLoadStates[myGen];
     if (!loadState) return data;
+    if (opts.workspaceId != null && Number(payload.active_workspace_id) !== opts.workspaceId) {
+      loadState.status = 'failure';
+      reconcileFolderLoadRenders();
+      return null;
+    }
+    loadState.archiveVersion = payload.archive_version;
     loadState.status = 'success';
     loadState.data = data;
     loadState.workspaceId = (payload && payload.active_workspace_id != null)
@@ -113,7 +193,10 @@ function folderParentLabels(/** @type {BrowseFolder[]} */ siblings) {
   return labels;
 }
 
-export function renderFolderTree(/** @type {BrowseFolder[]} */ folders) {
+export function renderFolderTree(
+  /** @type {BrowseFolder[]} */ folders,
+  /** @type {Set<number>} */ expanded = new Set()
+) {
   var rows = folders.slice();
   var byParent = /** @type {Record<string, BrowseFolder[]>} */ ({});
   rows.forEach(function(f) {
@@ -157,7 +240,9 @@ export function renderFolderTree(/** @type {BrowseFolder[]} */ folders) {
       var hasChildren = byParent[f.id] && (byParent[f.id]?.length || 0) > 0;
       var indent = '';
       for (var i = 0; i < depth; i++) indent += '<span class="tree-indent"></span>';
-      var toggle = hasChildren ? '<span class="tree-toggle" data-browse-on="click:toggleTree">&#9654;</span>' : '<span class="tree-indent"></span>';
+      const open = expanded.has(f.id);
+      var toggle = hasChildren ? '<span class="tree-toggle" data-browse-on="click:toggleTree">' +
+        (open ? '&#9660;' : '&#9654;') + '</span>' : '<span class="tree-indent"></span>';
       const parentLabel = parentLabels.get(f.id);
       var activeClass = state.activeFolderId === f.id ? ' active' : '';
       var partialBadge = f.status === 'partial'
@@ -177,7 +262,7 @@ export function renderFolderTree(/** @type {BrowseFolder[]} */ folders) {
         '<span class="count">' + rolledUp[f.id] + '</span>' +
       '</div>';
       if (hasChildren) {
-        html += '<div class="tree-children">' + buildTree(f.id, depth + 1) + '</div>';
+        html += '<div class="tree-children' + (open ? ' open' : '') + '">' + buildTree(f.id, depth + 1) + '</div>';
       }
     });
     return html;
@@ -444,8 +529,22 @@ function refreshPendingArchiveStatusIndicators() {
     }
   });
   // A completed transfer can move a staged row or merge it into an existing folder.
-  if (transferEnded) loadFolders();
+  if (transferEnded && !archiveRefreshPending && state.browseWorkspaceId != null) {
+    loadFolders({workspaceId: state.browseWorkspaceId});
+  }
 }
+
+let archiveRefreshPending = false;
+window.addEventListener('vireo:archive-version', async function(event) {
+  const {workspaceId, version} = /** @type {CustomEvent<{workspaceId: number, version: number}>} */ (event).detail;
+  if (archiveRefreshPending || workspaceId !== state.browseWorkspaceId || version <= state.archiveVersion) return;
+  archiveRefreshPending = true;
+  try {
+    await loadFolders({workspaceId});
+  } finally {
+    archiveRefreshPending = false;
+  }
+});
 
 window.addEventListener('vireo:pending-archives-changed', function() {
   refreshPendingArchiveStatusIndicators();

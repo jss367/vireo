@@ -463,6 +463,7 @@ function renderInitSidebars(/** @type {any} */ data) {
   if (data.active_workspace_id != null) {
     state.browseWorkspaceId = Number(data.active_workspace_id);
   }
+  state.archiveVersion = data.archive_version || 0;
   renderFolderTree(data.folders || []);
   renderKeywordTree(data.keywords || []);
   renderCollectionList(data.collections || []);

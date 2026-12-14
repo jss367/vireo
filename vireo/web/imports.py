@@ -33,7 +33,7 @@ from job_runner.work_control import SerializedWork, WorkControl
 from jobs import describe_jobs
 from metadata import scan_metadata_warning
 from new_images import exclude_snapshot_folders, invalidate_new_images_after_scan
-from services import workspace_folders
+from services import archive_changes, workspace_folders
 from services.import_locations import MAX_SUGGESTION_PATHS, stream_location_suggestions
 from services.imports import ImportFailure, ImportService
 from services.local_folder import (
@@ -1568,7 +1568,8 @@ def create_imports_blueprint(
                     "The previous transfer was interrupted. Local originals are retained; try sending again."
                     if row["state"] == "sending" and not sending else ""),
             })
-        return jsonify({"items": items})
+        return jsonify({"items": items, "workspace_id": db.require_workspace_id(),
+                        "archive_version": archive_changes.version(db)})
 
     @blueprint.get("/api/import/pending-archives/<archive_id>/verification")
     def api_pending_archive_verification(archive_id: str) -> ResponseReturnValue:
