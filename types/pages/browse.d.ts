@@ -207,7 +207,7 @@ declare function buildOpenInEditorMenuItems(ids: number[]): BrowseMenuItem[];
 declare function coerceSelectionOnContext(selected: Set<number>, id: number): number[];
 declare var VireoReleaseOriginals: {isRunning(): boolean; release(scope: {photo_ids?: number[]; folder_id?: number; collection_id?: number}, description: string): void};
 interface Window {buildSpeciesHighlightMenuItems(ids: number[], options: {showFetchFallback: boolean}): BrowseMenuItem[]; buildSpeciesRepresentativeMenuItems(ids: number[], options: {getPhoto(id: number): BrowsePhoto | null}): BrowseMenuItem[]}
-interface BrowseFolder {is_workspace_root?: boolean; __synthetic_missing_local?: boolean}
+interface BrowseFolder {is_workspace_root?: boolean; is_staged?: boolean; __synthetic_missing_local?: boolean}
 interface BrowsePhoto {path?: string}
 interface BrowseFolderStatus {kind: string; label: string; description: string; fallback?: boolean}
 interface BrowseLocalFolder {requested_folder_id?: number; root_folder_id: number; visible_ancestor_folder_id?: number; state: string; folder_name?: string; workspace_photo_count?: number; changes?: {created?: number; modified?: number; deleted?: number}; changes_error?: string; recovery_kind?: string}

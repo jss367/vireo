@@ -81,6 +81,38 @@ export async function loadFolders(/** @type {{shouldRender?: () => boolean}} */ 
   }
 }
 
+// A visible parent or a staging badge already distinguishes many names.
+// Only compare siblings that would still read alike, growing their parent
+// paths one segment at a time until each label is unique.
+function folderParentLabels(/** @type {BrowseFolder[]} */ siblings) {
+  const groups = /** @type {Map<string, BrowseFolder[]>} */ (new Map());
+  const labels = /** @type {Map<number, string>} */ (new Map());
+  for (const folder of siblings) {
+    const key = (folder.is_staged ? 'staged:' : 'folder:') + folder.name;
+    const group = groups.get(key);
+    if (group) group.push(folder);
+    else groups.set(key, [folder]);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    let remaining = group.map(folder => ({
+      id: folder.id,
+      parts: (folder.path || '').split(/[\\/]+/).filter(Boolean).slice(0, -1)
+    }));
+    for (let depth = 1; remaining.length; depth++) {
+      const counts = /** @type {Map<string, number>} */ (new Map());
+      for (const {id, parts} of remaining) {
+        const label = parts.slice(-depth).join('/') || '/';
+        labels.set(id, label);
+        counts.set(label, (counts.get(label) || 0) + 1);
+      }
+      remaining = remaining.filter(({id, parts}) =>
+        parts.length > depth && counts.get(labels.get(id) || '') !== 1);
+    }
+  }
+  return labels;
+}
+
 export function renderFolderTree(/** @type {BrowseFolder[]} */ folders) {
   var rows = folders.slice();
   var byParent = /** @type {Record<string, BrowseFolder[]>} */ ({});
@@ -119,25 +151,28 @@ export function renderFolderTree(/** @type {BrowseFolder[]} */ folders) {
 
   function buildTree(/** @type {number | string} */ parentId, /** @type {number} */ depth) {
     var children = byParent[parentId] || [];
+    const parentLabels = folderParentLabels(children);
     var html = '';
     children.forEach(function(f) {
       var hasChildren = byParent[f.id] && (byParent[f.id]?.length || 0) > 0;
       var indent = '';
       for (var i = 0; i < depth; i++) indent += '<span class="tree-indent"></span>';
       var toggle = hasChildren ? '<span class="tree-toggle" data-browse-on="click:toggleTree">&#9654;</span>' : '<span class="tree-indent"></span>';
+      const parentLabel = parentLabels.get(f.id);
       var activeClass = state.activeFolderId === f.id ? ' active' : '';
       var partialBadge = f.status === 'partial'
         ? '<span class="folder-status-partial" title="Scan did not complete — re-scan to finish">partial</span>'
         : '';
       html += '<div class="tree-item' + activeClass + '" data-browse-on="click:filterByFolder" data-folder-id="' + f.id + '" data-workspace-root="' + (f.is_workspace_root ? '1' : '0') + '">' +
         indent + toggle +
-        // A folder row shows only its leaf name, which can be as opaque as
-        // "12" for a date-templated import. The full path on hover is the
-        // cheapest way to say which directory the row actually is.
-        '<span class="folder-name"' + (f.path ? ' title="' + escapeAttr(f.path) + '"' : '') + '>' +
-          escapeHtml(f.name || '') + '</span>' +
+        '<span class="folder-label">' +
+          '<span class="folder-name"' + (f.path ? ' title="' + escapeAttr(f.path) + '"' : '') + '>' +
+            escapeHtml(f.name || '') + '</span>' +
+          (parentLabel ? '<span class="folder-parent" title="' + escapeAttr(f.path) + '">' +
+            escapeHtml(parentLabel) + '</span>' : '') +
+        '</span>' +
         '<span class="folder-local-status-slot">' + folderLocalStatusMarkup(localStatuses[f.id]) + '</span>' +
-        '<span class="folder-archive-status-slot">' + folderLocalStatusMarkup(archiveStatuses[f.id], f.id) + '</span>' +
+        '<span class="folder-archive-status-slot">' + folderArchiveStatusMarkup(archiveStatuses[f.id], f.id, f.is_staged) + '</span>' +
         partialBadge +
         '<span class="count">' + rolledUp[f.id] + '</span>' +
       '</div>';
@@ -385,15 +420,31 @@ function pendingArchiveFolderStatuses() {
   return statuses;
 }
 
+/** @param {BrowseFolderStatus | undefined} status @param {number} id @param {boolean} [staged] */
+function folderArchiveStatusMarkup(status, id, staged) {
+  if (status) return folderLocalStatusMarkup(status, id);
+  if (!staged) return '';
+  return folderLocalStatusMarkup({
+    kind: 'staged', label: 'STAGED',
+    description: 'Originals are in Vireo’s local staging folder.'
+  });
+}
+
 function refreshPendingArchiveStatusIndicators() {
   var statuses = pendingArchiveFolderStatuses();
+  const staged = new Set(state.browseFolderRows.filter(f => f.is_staged).map(f => f.id));
+  let transferEnded = false;
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#folderTree .tree-item[data-folder-id]')).forEach(function(row) {
     var slot = /** @type {HTMLElement | null} */ (row.querySelector('.folder-archive-status-slot'));
     if (slot) {
-      slot.innerHTML = folderLocalStatusMarkup(statuses[Number(row.dataset.folderId)], Number(row.dataset.folderId));
+      const id = Number(row.dataset.folderId);
+      if (!statuses[id] && slot.querySelector('.pending-archive-action')) transferEnded = true;
+      slot.innerHTML = folderArchiveStatusMarkup(statuses[id], id, staged.has(id));
       bindBrowseMarkup(slot);
     }
   });
+  // A completed transfer can move a staged row or merge it into an existing folder.
+  if (transferEnded) loadFolders();
 }
 
 window.addEventListener('vireo:pending-archives-changed', function() {

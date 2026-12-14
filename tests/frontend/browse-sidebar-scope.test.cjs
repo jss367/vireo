@@ -100,7 +100,7 @@ function page(){
   c.state=c;
   installBrowseOwners(c);
   functions(c,'sidebar-collections.js',['collectionCountMarkup','captureDateLabel','renderCollectionList','filterByCollection','refreshActiveCollectionAfterMembershipChange','highlightedCollectionId','syncSidebarHighlights']);
-  functions(c,'sidebar-folders.js',['filterByFolder','renderFolderTree']);
+  functions(c,'sidebar-folders.js',['filterByFolder','folderParentLabels','folderArchiveStatusMarkup','renderFolderTree']);
   functions(c,'sidebar-keywords.js',['filterByKeyword','renderKeywordTree']);
   functions(c,'loading.js',['buildBrowsePageRequest','browseFilterReloadOptions','onBrowseFilterChange','settleSidebarScopeForReload']);
   const boot=source('boot.js');
@@ -165,6 +165,21 @@ function page(){
     c,rows,get,requests,rules,render,folders,keywords,collections,active:()=>Object.entries(rows).flatMap(([tree,rs])=>rs.filter(r=>r.classList.contains('active')).map(r=>[tree,r.dataset]))
   };
 }
+test('same-name siblings show only the shortest unique parent paths',()=>{
+  const {c,get}=page();
+  c.renderFolderTree([
+    {id:1,name:'Day',path:'/photos/Brazil/2026/Day'},
+    {id:2,name:'Day',path:'/photos/Peru/2026/Day'},
+    {id:3,name:'Day',path:'D:\\photos\\Birds & wildlife\\Day'},
+    {id:4,name:'Day',path:'/staging/import-1/Brazil/2026/Day',is_staged:true},
+    {id:5,name:'Day',path:'/photos/Peru/2026/Day/Day',parent_id:2},
+    {id:6,name:'Other',path:'/photos/Other'}
+  ]);
+  const html=get('folderTree').html;
+  const labels=Array.from(html.matchAll(/class="folder-parent"[^>]*>([^<]*)</g), match=>match[1]);
+  assert.deepEqual(labels,['Brazil/2026','Peru/2026','Birds &amp; wildlife']);
+  assert.match(html,/class="folder-name" title="\/photos\/Brazil\/2026\/Day">Day</);
+});
 test('folder → collection → chip edit → keyword paints actual scope exclusively',async()=>{
   const p=page();
   p.c.filterByFolder(1);

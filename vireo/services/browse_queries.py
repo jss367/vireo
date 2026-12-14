@@ -10,11 +10,14 @@ binds by name, so a patch of it reaches this check too.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import config as cfg
+from app_paths import media_root
 from config import config_value
+from staging_recovery import staging_base
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -22,6 +25,22 @@ if TYPE_CHECKING:
     from db import Database
     from repositories.catalog_read_cache import CatalogReadCache
     from services.service_types import JsonDict
+
+
+def folder_tree(db: Database, thumb_dir: str) -> list[JsonDict]:
+    """Identify staged originals even before a transfer is registered.
+
+    Compare catalog paths lexically. Resolving every folder on disk would
+    block Browse on unavailable network volumes.
+    """
+    base = staging_base(media_root(thumb_dir))
+    prefix = os.path.normcase(os.path.abspath(base)) + os.sep
+    folders = [dict(row) for row in db.folders.tree()]
+    for folder in folders:
+        path = folder["path"]
+        if path and os.path.normcase(os.path.abspath(path)).startswith(prefix):
+            folder["is_staged"] = True
+    return folders
 
 
 def get_browse_summary(
