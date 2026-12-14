@@ -125,7 +125,7 @@ function rqShowPendingFlag() {
   var pending = id ? reviewQueue.session.items[String(id)]?.pendingFlag : null;
   var label = pending === 'flagged' ? 'Keep photo' : pending === 'rejected' ? 'Reject photo' : 'Clear photo flag';
   rqElement('rqPendingFlag').textContent = pending ? 'Unsaved review choice: ' + label +
-    '. Not saved to the catalog. After the transfer finishes, refresh catalog decisions and click a flag button to confirm. Nothing is retried automatically.' : '';
+    '. Not saved to the catalog. When the workspace is available, refresh catalog decisions and click a flag button to confirm. Nothing is retried automatically.' : '';
   rqElement('rqDiscardPendingFlag').hidden = !pending;
   /** @type {HTMLButtonElement} */ (rqElement('rqDiscardPendingFlag')).disabled = reviewQueue.busy;
 }

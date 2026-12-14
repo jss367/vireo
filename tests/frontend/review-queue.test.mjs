@@ -101,7 +101,7 @@ test('a failed flag compare disables changes and preserves the stored inspection
 });
 
 for (const flag of ['flagged', 'rejected', 'none']) {
-  test('transfer conflict retains unsaved ' + flag + ' across reload, with no catalog decision or automatic retry', async () => {
+  test('workspace conflict retains unsaved ' + flag + ' across reload, with no catalog decision or automatic retry', async () => {
     const {ctx, storage, element} = harness();
     ctx.reviewQueue.workspace = 1;
     ctx.reviewQueue.key = 'session';
@@ -110,7 +110,7 @@ for (const flag of ['flagged', 'rejected', 'none']) {
     ctx.reviewQueue.session.photoId = 1;
     ctx.state.allPredictions = [{photo_id:1,flag:'flagged'}];
     let calls = 0;
-    ctx.safeFetch = async () => {calls++;throw Object.assign(new Error('Cannot save flag edit during NAS transfer'), {code:'workspace_busy',status:409});};
+    ctx.safeFetch = async () => {calls++;throw Object.assign(new Error('Cannot save flag edit during source cleanup'), {code:'workspace_busy',status:409});};
     await ctx.rqSetFlag(flag);
     assert.equal(calls, 1);
     assert.equal(ctx.reviewQueue.current, null);
@@ -144,7 +144,7 @@ for (const flag of ['flagged', 'rejected', 'none']) {
   });
 }
 
-test('late transfer rejection keeps intent in the original scope without overwriting the new photo', async () => {
+test('late workspace conflict keeps intent in the original scope without overwriting the new photo', async () => {
   const {ctx, storage, element} = harness();
   ctx.reviewQueue.workspace = 1;
   ctx.reviewQueue.key = 'old';
@@ -158,7 +158,7 @@ test('late transfer rejection keeps intent in the original scope without overwri
   ctx.reviewQueue.session = ctx.rqSession({photoId:2});
   ctx.reviewQueue.current = {id:2,flag:'flagged'};
   element('rqFlag').textContent = 'Photo 2';
-  reject(Object.assign(new Error('NAS transfer'), {code:'workspace_busy'}));
+  reject(Object.assign(new Error('Source cleanup'), {code:'workspace_busy'}));
   await write;
   assert.equal(JSON.parse(storage.get('old')).items['1'].pendingFlag, 'rejected');
   assert.equal(storage.has('new'), false);

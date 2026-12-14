@@ -992,6 +992,41 @@ def _collision_tree(db, tmp_path, *, same_hash=True):
 
 
 
+@pytest.mark.parametrize("sync_flags", [True, False])
+@pytest.mark.parametrize("include_survivor", [True, False])
+def test_duplicate_archive_merge_keeps_review_undo(db, tmp_path, monkeypatch, sync_flags, include_survivor):
+    from services.photo_review import PhotoReviewService
+
+    tree = _collision_tree(db, tmp_path)
+    staged, survivor = tree["staged"], tree["survivor"]
+    db.photo_visibility.grant(db.require_workspace_id(), [staged])
+    db.commit()
+    monkeypatch.setattr(db, "effective_config", lambda: {"sync_flags_to_xmp": sync_flags})
+    ids = [survivor, staged] if include_survivor else [staged]
+    original_flag = db.photos.get(ids[0])["flag"]
+    review = PhotoReviewService(db)
+    review.set_flags(ids, "flagged", source="reviewer", reason="Sharp eye")
+    review.set_ratings(ids, 5)
+    moves_merge.merge_staged_tree_into_archive(db, tree["stage_root"], tree["arch"])
+
+    assert db.photos.get(survivor)["flag"] == "flagged"
+    assert db.photos.get(survivor)["rating"] == 5
+    assert db.photo_review.current_flag_note(survivor)["reason"] == "Sharp eye"
+    for field in ("rating", "flag"):
+        entry = undo_last_edit(db)
+        assert entry["action_type"] == field
+        assert db.edit_history.item_photo_ids(entry["id"]) == [survivor]
+    assert db.photos.get(survivor)["rating"] == 0
+    assert db.photos.get(survivor)["flag"] == original_flag
+    assert db.photo_review.current_flag_note(survivor) is None
+    redo_last_undo(db)
+    redo_last_undo(db)
+    assert db.photos.get(survivor)["rating"] == 5
+    assert db.photos.get(survivor)["flag"] == "flagged"
+    assert db.photo_review.current_flag_note(survivor)["reason"] == "Sharp eye"
+    assert any(c["change_type"] == "flag" for c in db.pending_changes.list_all()) == sync_flags
+
+
 def test_duplicate_archive_merge_preserves_representative_choice(db, tmp_path):
     from services.species_choices import choose_best
 

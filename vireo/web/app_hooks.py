@@ -84,15 +84,18 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "system.api_system_mcp_check",
 })
 
-# Import launches still reserve their workspace, so a new NAS transfer or a
-# workspace deletion waits for them, but a running transfer does not refuse
-# them: the job each one starts declares the folders it touches, and the
-# runner admits it only when they miss every folder the transfer is moving
-# (``job_runner.reservations``).
+# These requests still reserve their workspace against a new transfer or
+# deletion. A running transfer can admit them subject to the checks below.
 TRANSFER_SCOPED_ENDPOINTS = frozenset({
+    # The runner checks the import's folder trees at job registration.
     "imports.api_job_import_photos",
     "imports.api_job_import_in_place",
     "imports.api_job_import_in_place_restart",
+    # Review writes update the catalog and pending XMP queue atomically.
+    # History checks the actual action under its writer lock before replay.
+    "photo_review.set_flag", "photo_review.set_flags", "v1_set_flag", "v1_set_flags",
+    "photo_review.set_rating", "photo_review.set_ratings",
+    "history.api_undo", "history.api_redo",
 })
 
 
@@ -506,6 +509,7 @@ def register_app_hooks(
             return None
         if request.endpoint in reservation_exempt_endpoints or _read_only_burst_evidence_request():
             return None
+        g.nas_transfer_active = False
         target_ws = (request.view_args or {}).get("ws_id")
         # A request with no active workspace and no explicit target has no
         # workspace to reserve; endpoints that handle "no active workspace"
@@ -525,7 +529,7 @@ def register_app_hooks(
             return None
         with contextlib.ExitStack() as reservation:
             for workspace_id in sorted(workspaces):
-                reservation.enter_context(get_runner().workspace_mutation(
+                transferring = reservation.enter_context(get_runner().workspace_mutation(
                     workspace_id,
                     exclusive=(
                         request.endpoint == "workspaces.api_delete_workspace"
@@ -534,6 +538,8 @@ def register_app_hooks(
                     label=_mutation_label(),
                     defer_transfer_check=request.endpoint in TRANSFER_SCOPED_ENDPOINTS,
                 ))
+                if transferring:
+                    g.nas_transfer_active = True
             g.nas_workspace_mutation = reservation.pop_all()
         return None
 
