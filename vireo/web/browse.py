@@ -489,7 +489,7 @@ def create_browse_blueprint(
             except _BadFirstPaintScope as exc:
                 db.rollback()
                 return json_error(str(exc), 400)
-        folders = db.folders.tree()
+        folders = browse_queries.folder_tree(db, current_app.config["THUMB_CACHE_DIR"])
         keywords = db.keyword_tree.get_tree()
         collections = db.collections.list_all()
 
@@ -501,7 +501,7 @@ def create_browse_blueprint(
             "total": total,
             "page": page,
             "per_page": per_page,
-            "folders": [dict(f) for f in folders],
+            "folders": folders,
             "keywords": [dict(k) for k in keywords],
             "collections": collection_dicts,
             "missing_folder_ids": missing_folder_ids,

@@ -22,9 +22,9 @@ from burst_evidence import (
     numeric_query_arg,
 )
 from db import Database
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from proc import no_window_kwargs
-from services import catalog_deletion, missing_originals, workspace_folders
+from services import browse_queries, catalog_deletion, missing_originals, workspace_folders
 from services.folder_relocation import relocate_folder
 from services.local_folder import (
     local_copy_scan_conflict,
@@ -106,7 +106,7 @@ def create_folders_blueprint(
         if include_workspace:
             db.begin()
             try:
-                folders = [dict(f) for f in db.folders.tree()]
+                folders = browse_queries.folder_tree(db, current_app.config["THUMB_CACHE_DIR"])
                 active_workspace_id = db.require_workspace_id()
             finally:
                 db.rollback()

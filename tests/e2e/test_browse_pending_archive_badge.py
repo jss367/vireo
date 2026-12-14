@@ -71,6 +71,45 @@ def test_browse_badges_folders_waiting_for_transfer(live_server, page, tmp_path)
     # still reads KEPT LOCALLY after its photos reached the NAS is the same
     # lie in the other direction. The open page picks this up from its own
     # poll, with no reload.
+    transferred = elsewhere / day.name
+    day.rename(transferred)
+    db.folders.relocate_unclaimed(day_id, str(transferred))
     db.conn.execute("DELETE FROM pending_archives WHERE id = 'import-kept-locally'")
     db.conn.commit()
     expect(badge).to_have_count(0, timeout=15000)
+    expect(row.locator(".folder-name")).to_have_attribute("title", str(transferred))
+
+
+def test_browse_distinguishes_staging_during_processing(live_server, page, tmp_path):
+    db = live_server["db"]
+    staging = tmp_path / "staging" / "import-current" / "Brazil" / "2026"
+    archive = tmp_path / "staging-backup" / "Brazil" / "2026"
+
+    def add_day(parent, name):
+        day = parent / name
+        day.mkdir(parents=True)
+        folder_id = workspace_folders.add_folder(db, str(day), name=name)
+        return page.locator(f'#folderTree .tree-item[data-folder-id="{folder_id}"]')
+
+    staged = add_day(staging, "2026-12-13")
+    next_day = add_day(staging, "2026-12-14")
+    archived = add_day(archive, "2026-12-13")
+    page.goto(f"{live_server['url']}/browse")
+
+    for row in (staged, next_day):
+        expect(row.locator(".folder-local-status")).to_have_text("STAGED")
+        expect(row.locator("button")).to_have_count(0)
+    expect(archived.locator(".folder-name")).to_have_text("2026-12-13")
+    expect(archived.locator(".folder-local-status")).to_have_count(0)
+    expect(page.locator("#folderTree .folder-parent")).to_have_count(0)
+    expect(staged.locator(".folder-name")).to_have_attribute("title", str(staging / "2026-12-13"))
+
+    # A tree refresh and a pending transfer poll must preserve the staging badge.
+    page.evaluate("() => pageModules.sidebarFolders.loadFolders()")
+    page.evaluate("() => window.dispatchEvent(new CustomEvent('vireo:pending-archives-changed'))")
+    expect(staged.locator(".staged")).to_have_text("STAGED")
+    staged.locator(".staged").click()
+    expect(staged).to_have_class(re.compile(r"\bactive\b"))
+    archived.click()
+    expect(archived).to_have_class(re.compile(r"\bactive\b"))
+    expect(staged).not_to_have_class(re.compile(r"\bactive\b"))
