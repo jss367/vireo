@@ -24,7 +24,7 @@ from burst_evidence import (
 from db import Database
 from flask import Blueprint, current_app, jsonify, request
 from proc import no_window_kwargs
-from services import browse_queries, catalog_deletion, missing_originals, workspace_folders
+from services import archive_changes, browse_queries, catalog_deletion, missing_originals, workspace_folders
 from services.folder_relocation import relocate_folder
 from services.local_folder import (
     local_copy_scan_conflict,
@@ -108,10 +108,14 @@ def create_folders_blueprint(
             try:
                 folders = browse_queries.folder_tree(db, current_app.config["THUMB_CACHE_DIR"])
                 active_workspace_id = db.require_workspace_id()
+                version = archive_changes.version(db)
+                archive_changes.annotate_destinations(
+                    db, folders, request.args.get("archive_since", type=int), version)
             finally:
                 db.rollback()
             return jsonify(
-                {"folders": folders, "active_workspace_id": active_workspace_id}
+                {"folders": folders, "active_workspace_id": active_workspace_id,
+                 "archive_version": version}
             )
         folders = db.folders.tree()
         return jsonify([dict(f) for f in folders])
