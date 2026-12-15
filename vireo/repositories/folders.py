@@ -505,8 +505,11 @@ class FolderRepository:
             (self.workspace_id,),
         ).fetchall()
 
-    def photos_in_present_folders(self, subtree_clause, params):
-        """Return workspace photos outside 'missing' folders for the missing-originals scan.
+    def photos_in_present_folders(self, subtree_clause, params, *, include_missing=False):
+        """Return workspace photos for the missing-originals scan.
+
+        Include mount-offline folders and their status when the caller can
+        check them independently over SSH or report them as unchecked.
 
         ``params`` starts with the workspace id; ``subtree_clause`` is the
         façade's optional folder restriction (inline ids or a staged
@@ -517,14 +520,16 @@ class FolderRepository:
         folder that also holds another workspace's photos does not pull every
         sibling into this workspace's Missing Originals totals.
         """
+        status_field = ", f.status AS folder_status" if include_missing else ""
+        status_filter = "" if include_missing else " AND f.status != 'missing'"
         return self.conn.execute(
             f"""SELECT p.id, p.filename, p.extension, p.file_size,
                       p.timestamp, p.working_copy_path,
-                      f.id AS folder_id, f.path AS folder_path
+                      f.id AS folder_id, f.path AS folder_path{status_field}
                FROM photos p
                JOIN folders f ON p.folder_id = f.id
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-               WHERE wf.workspace_id = ? AND f.status != 'missing'{subtree_clause}
+               WHERE wf.workspace_id = ?{status_filter}{subtree_clause}
                ORDER BY f.path, p.filename""",
             params,
         ).fetchall()

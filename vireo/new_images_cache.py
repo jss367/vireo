@@ -77,7 +77,11 @@ class NewImagesCache:
                 return None
             result, set_at = entry
             ttl = self._ttl
-            if result.get("unreachable_roots"):
+            if result.get("ssh_unchecked"):
+                # Avoid starting a new job on every offline poll. A manual
+                # recheck invalidates this entry immediately.
+                ttl = min(ttl, 300)
+            elif result.get("unreachable_roots"):
                 # A walk that skipped an offline volume is a *partial* answer.
                 # Holding it for the full TTL would keep reporting the folder
                 # offline (and hide its new files) for minutes after the share

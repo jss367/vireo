@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import dir_listing_cache
+import nas_inventory
 import volume_reachability
 from image_loader import (
     SUPPORTED_EXTENSIONS,
@@ -127,11 +128,12 @@ def _staged_exclusions_for_root(root_path, staged_sources, source_resolutions=No
     return None, excluded
 
 
-def mapped_roots(db, workspace_id, *, include_missing=False):
+def mapped_roots(db, workspace_id, *, include_missing=False, inventory=None):
     """Return the workspace's user-facing roots — folders linked to the
     workspace with ``is_root = 1`` and no ``is_root = 1`` ancestor also linked
-    here. Skips folders marked 'missing' unless ``include_missing=True``;
-    folders flagged ``'partial'`` from an interrupted scan are kept so a
+    here. A missing mount can still have a saved SSH inventory route.
+    Otherwise, include missing folders only on request. Folders flagged
+    ``'partial'`` from an interrupted scan are kept so a
     rescan can pick up where it stopped. Snapshot consumers opt into missing
     roots so files that vanish after discovery retain their provenance.
 
@@ -152,8 +154,10 @@ def mapped_roots(db, workspace_id, *, include_missing=False):
     os.walk'ing both would count files under /A/B/C twice.
     """
     rows = db.workspace_folders.linked_folder_rows(
-        workspace_id, include_missing=include_missing,
+        workspace_id, include_missing=include_missing or inventory is not None,
     )
+    if inventory is not None and not include_missing:
+        rows = [r for r in rows if r["status"] in ("ok", "partial") or inventory.covers(r["path"])]
     root_ids = {r["id"] for r in rows if r["is_root"]}
     if not root_ids:
         return []
@@ -250,12 +254,18 @@ class _NewImagesTally:
         self.folders_read = 0
         self.folders_unchanged = 0
         self.local_copy_excluded = []
+        self.ssh_new_count = 0
+        self.ssh_folders = 0
+        self.ssh_unchecked = []
 
-    def unreachable(self, root, mount_root):
-        log.warning(
-            "new-images: skipping %s — volume %s is offline",
-            root["path"], mount_root or root["path"],
-        )
+    def unreachable(self, root, mount_root, *, ssh=False):
+        if ssh:
+            self.ssh_unchecked.append(root["path"])
+        else:
+            log.warning(
+                "new-images: skipping %s — volume %s is offline",
+                root["path"], mount_root or root["path"],
+            )
         self.unreachable_roots.append(root["path"])
         self.per_root.append({
             "folder_id": root["id"], "path": root["path"],
@@ -265,6 +275,9 @@ class _NewImagesTally:
     def result(self, sample_limit):
         return {
             "new_count": self.total,
+            "ssh_new_count": self.ssh_new_count,
+            "ssh_folders": self.ssh_folders,
+            "ssh_unchecked": self.ssh_unchecked,
             "per_root": self.per_root,
             "sample": self.sample,
             "sample_complete": sample_limit is None or len(self.sample) >= self.total,
@@ -431,13 +444,72 @@ def _count_root_new_images(tally, root, known, reachability, staged_sources,
     tally.per_root.append(entry)
 
 
+def _remote_roots(inventory, roots, staged_sources, resolutions, manual, checkpoint, tally):
+    """Apply the same Work Locally exclusions before requesting any NAS listings."""
+    paths = []
+    skipped = {}
+    exclusions = {}
+    for root in roots:
+        path = root["path"]
+        if not inventory.covers(path):
+            continue
+        checkpoint()
+        try:
+            covered, nested = _staged_exclusions_for_root(path, staged_sources, resolutions)
+        except _RootOffline:
+            skipped[path] = None
+            continue
+        if covered:
+            tally.local_copy_excluded.append(path)
+            exclusions[path] = [path]
+            skipped[path] = nas_inventory.Listing(0, [])
+            continue
+        paths.append(path)
+        if nested:
+            exclusions[path] = list(nested.values())
+            tally.local_copy_excluded.extend(nested.values())
+    listings = inventory.read(paths, recursive=True, manual=manual,
+                              checkpoint=checkpoint, exclusions=exclusions)
+    return {**skipped, **listings}, exclusions
+
+
+def _count_remote(tally, root, listing, known, progress, sample_limit, excluded):
+    path = root["path"]
+    entry = {"folder_id": root["id"], "path": path, "new_count": 0}
+    if listing is None:
+        tally.unreachable(root, path, ssh=True)
+        return
+    tally.per_root.append(entry)
+    if excluded:
+        entry["local_copy_excluded"] = excluded
+    tally.ssh_folders += listing.folders
+    tally.folders_read += listing.folders
+    for relative in listing.files:
+        if tally.files_checked % 250 == 0:
+            _root_checkpoint(progress)
+        tally.files_checked += 1
+        name = os.path.basename(relative)
+        if not name.startswith(".") and Path(name).suffix.lower() in SUPPORTED_EXTENSIONS:
+            full = os.path.join(path, relative)
+            if full not in known and full not in tally.seen_new_paths:
+                tally.seen_new_paths.add(full)
+                tally.total += 1
+                entry["new_count"] += 1
+                tally.ssh_new_count += 1
+                if sample_limit is None or len(tally.sample) < sample_limit:
+                    tally.sample.append(full)
+        if progress.callback and tally.files_checked - tally.last_emitted >= progress.every:
+            progress.callback(tally.files_checked, tally.total)
+            tally.last_emitted = tally.files_checked
+
+
 def count_new_images_for_workspace(db, workspace_id, sample_limit: int | None = 5,
                                    progress_callback=None,
                                    progress_every=250,
                                    reachability=None,
                                    stall_timeout=None,
                                    listing_cache=None,
-                                   checkpoint=None, should_yield=None):
+                                   checkpoint=None, should_yield=None, manual=False):
     """Return {'new_count': int, 'per_root': [...], 'sample': [abs_path, ...],
     'unreachable_roots': [abs_path, ...], 'folders_read': int,
     'folders_unchanged': int}.
@@ -455,7 +527,10 @@ def count_new_images_for_workspace(db, workspace_id, sample_limit: int | None = 
     the root offline in that gate for everyone else. ``new_count`` therefore
     covers reachable roots only, and callers must say so when they show it.
 
-    Each root is walked on its own worker thread with a stall watchdog
+    Saved SSH targets are listed in one batch per target, even if their
+    mount is unavailable. A manual check bypasses the connection backoff.
+
+    Each other root is walked on its own worker thread with a stall watchdog
     (``stall_timeout`` seconds without a single directory entry or file
     being processed; default :data:`WALK_STALL_TIMEOUT_SECONDS`). A share
     that *blocks* instead of raising — the SMB failure mode Python cannot
@@ -490,7 +565,8 @@ def count_new_images_for_workspace(db, workspace_id, sample_limit: int | None = 
     if stall_timeout is None:
         stall_timeout = WALK_STALL_TIMEOUT_SECONDS
     known = _known_paths_for_workspace(db, workspace_id)
-    roots = mapped_roots(db, workspace_id)
+    inventory = nas_inventory.Inventory()
+    roots = mapped_roots(db, workspace_id, inventory=inventory if inventory.targets else None)
     staged_sources, source_resolutions = _staged_source_resolutions(db)
     # Snapshot now, before any root is touched: an outage this walk observes
     # later belongs to the world as it is here. If a manual recheck clears
@@ -501,13 +577,22 @@ def count_new_images_for_workspace(db, workspace_id, sample_limit: int | None = 
     )
 
     tally = _NewImagesTally()
+
+    def progress():
+        return _WalkProgress(progress_callback, progress_every, tally.files_checked,
+                             tally.total, tally.last_emitted, checkpoint, should_yield)
+
+    remote, excluded = _remote_roots(inventory, roots, staged_sources, source_resolutions,
+                                     manual, lambda: _root_checkpoint(progress()), tally)
     for root in roots:
+        if root["path"] in remote:
+            _count_remote(tally, root, remote[root["path"]], known, progress(), sample_limit,
+                          excluded.get(root["path"]))
+            continue
         _count_root_new_images(
             tally, root, known, reachability, staged_sources,
             source_resolutions, reachability_generation, sample_limit,
-            _WalkProgress(progress_callback, progress_every, tally.files_checked,
-                          tally.total, tally.last_emitted, checkpoint, should_yield),
-            stall_timeout, listing_cache,
+            progress(), stall_timeout, listing_cache,
         )
 
     if progress_callback is not None:

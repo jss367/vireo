@@ -661,6 +661,14 @@ def _folder_reuse(result: dict) -> str:
         return ""
     read = _int(result, "folders_read")
     unchanged = _int(result, "folders_unchanged")
+    ssh = _int(result, "ssh_folders")
+    if ssh:
+        parts = [f"{_n(ssh, 'folder')} checked over SSH"]
+        if read > ssh:
+            parts.append(f"{read - ssh:,} read locally")
+        if unchanged:
+            parts.append(f"{unchanged:,} unchanged")
+        return " (" + ", ".join(parts) + ")"
     if not unchanged:
         return f" ({_n(read, 'folder')} read)"
     if not read:
@@ -675,6 +683,11 @@ def _new_images_walk(result: dict, config: dict) -> tuple[str, list[str]]:
     )
     summary += _folder_reuse(result)
     unreachable = result.get("unreachable_roots") or []
+    if result.get("ssh_unchecked"):
+        if not _int(result, "files_checked"):
+            summary = "New image check incomplete" + _folder_reuse(result)
+        summary += f". Could not check {_n(len(unreachable), 'folder')}"
+        return summary, _list_details(unreachable, "Unchecked folders")
     if unreachable:
         summary += f"; {_n(len(unreachable), 'folder')} offline, not checked"
     return summary, _list_details(unreachable, "Offline, not checked:")
@@ -690,13 +703,18 @@ def _missing_originals_scan(result: dict, config: dict) -> tuple[str, list[str]]
         f"{_n(missing, 'photo')} with a missing original" if missing
         else "No missing originals"
     )
+    unchecked = result.get("unchecked_folders") or []
+    if unchecked and not missing:
+        summary = "Missing originals check incomplete"
     scope = result.get("scope")
     if scope and scope != "workspace":
         summary += f" in {scope}"
     summary += _folder_reuse(result)
+    if unchecked:
+        summary += f". Could not check {_n(len(unchecked), 'folder')}"
     if result.get("stale"):
         summary += "; not kept, the library changed during the check"
-    return summary, []
+    return summary, _list_details(unchecked, "Unchecked folders")
 
 
 def _verify_hashes(result: dict, config: dict) -> tuple[str, list[str]]:

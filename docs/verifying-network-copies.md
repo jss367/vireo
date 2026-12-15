@@ -70,3 +70,22 @@ has no proven copy at the destination, so Vireo leaves it in place. The
 **Remove originals** step and the job summary name those files, which is why
 the source folder can still exist after a successful move. Finder's
 `.DS_Store` files are the one exception: they are discarded with the folder.
+
+## Checking the library while the NAS share is unmounted
+
+New Images and Missing Originals can list folders through a saved SSH target
+even when Finder or File Explorer has disconnected the share. The local
+mount path and the folder on the NAS must describe the same location under
+**Settings → Remote targets**. Vireo uses the saved account and key, requires
+a trusted host key and Python 3 on the NAS, and never prompts for a password
+during a check.
+
+Each check groups folders into one connection per target. If you're away
+from the network and the NAS is unreachable, Jobs lists the unchecked
+folders. Vireo waits at least five minutes before another automatic SSH
+attempt after a connection failure. Use **Check again** to retry sooner.
+A folder listed over SSH can still appear offline for local access.
+
+These checks compare names. They don't mount the share, copy photos, or
+verify file contents. Mount the share to import newly discovered files or
+review removals against the local filesystem.
