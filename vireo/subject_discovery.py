@@ -46,7 +46,11 @@ def _mask_box(mask):
 
 def _point_boxes(image, prompts, variant, checkpoint, report):
     from masking import (
-        SAM2_INPUT_SIZE, _get_sam2_sessions, _IMAGENET_MEAN, _IMAGENET_STD, _sam2_decoder_inputs,
+        _IMAGENET_MEAN,
+        _IMAGENET_STD,
+        SAM2_INPUT_SIZE,
+        _get_sam2_sessions,
+        _sam2_decoder_inputs,
     )
     from onnx_runtime import preprocess_image
     from pipeline_locks import acquire_inference_resources
