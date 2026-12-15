@@ -1640,6 +1640,33 @@ def create_photos_blueprint(
             return json_error("not found", 404)
         return jsonify(result)
 
+    @blueprint.post("/api/photos/<int:photo_id>/subjects/search")
+    @background_job
+    def api_subject_search(ctx: JobLaunch, photo_id: int) -> ResponseReturnValue:
+        from services.subject_search import search
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or body.get("mode") not in ("burst", "photo"):
+            return json_error("Choose a burst or photo search")
+        if type(body.get("workspace_id")) is not int or body["workspace_id"] != ctx.workspace_id:
+            return json_error("The workspace changed. Reload the photo.", 409)
+        if get_db().photos.get(photo_id, verify_workspace=True) is None:
+            return json_error("Photo not found", 404)
+        options = {"photo_id": photo_id, "mode": body["mode"]}
+        if body["mode"] == "burst":
+            if type(body.get("detection_id")) is not int or not 0 <= body["detection_id"] < 2**53:
+                return json_error("Choose a subject to find in the burst")
+            if body.get("revision") is not None and not isinstance(body["revision"], str):
+                return json_error("Invalid subject revision")
+            options.update(detection_id=body["detection_id"], revision=body.get("revision"))
+
+        def work(job: JobDict) -> JsonDict:
+            with contextlib.closing(ctx.thread_db()) as db:
+                return search(db, options, job, lambda: ctx.checkpoint(job),
+                              lambda: ctx.runner.is_cancelled(job["id"]))
+
+        return ctx.start("subject-search", work, config=options)
+
     @blueprint.route("/api/photos/<int:photo_id>/subjects/analyze", methods=["POST"])
     @background_job
     def api_analyze_photo_subjects(ctx: JobLaunch, photo_id: int) -> ResponseReturnValue:

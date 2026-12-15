@@ -179,6 +179,21 @@ interface NavSubject {
   predictions: {species: string; confidence: number}[];
   analysis?: {source_key?: string; crop: NavBox; quality_score: number; exposure_ev: number;} | null;
 }
+interface NavSubjectProposal {
+  photo_id: number;
+  filename: string;
+  frame_id: string;
+  subject_state: string;
+  box: NavBox;
+  method: 'burst' | 'discovery';
+}
+interface NavSubjectSearch {
+  warning?: string;
+  checked: number;
+  summary: string;
+  proposals: NavSubjectProposal[];
+  skipped: {photo_id: number; reason: string}[];
+}
 interface NavSubjectData {
   selection_explanation: string;
   workspace_id: number;

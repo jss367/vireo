@@ -268,6 +268,7 @@ class _PreviewServer:
             image.save(data, format="JPEG", quality=90)
             response = Response(data.getvalue(), mimetype="image/jpeg")
         response.cache_control.no_store = True
+        response.headers["X-Vireo-Subject-Frame-Id"] = identity
         response.headers["X-Vireo-Subject-Frame"] = issue_frame_token(db, photo_id, identity)
         return response
 

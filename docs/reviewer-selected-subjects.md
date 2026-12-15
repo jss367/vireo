@@ -3,7 +3,7 @@
 When a visible animal has no retained detector region, open the photo's
 **Subjects** panel and choose **Draw subject box**. Drag around the animal on
 the upright, unedited source image, save the box, then choose
-**Retry selected box analysis**. The retry measures only that region.
+**Retry subject mask and quality**. The retry measures only that region.
 
 The panel stays visible when no region exists. It explicitly distinguishes
 full-image classification from localized evidence; a missing region does not
@@ -37,6 +37,42 @@ species decisions are unchanged. Adding, editing, removing and choosing a primar
 A restored region may need reanalysis. Read-only views disable these controls.
 API routes verify workspace visibility, validate normalized
 coordinates, and reject a scoped retry if its region was replaced during work.
+
+## Find small or overlooked animals
+
+Open **Subjects** in the lightbox. Both searches run only when requested.
+They require access to the originals. Imports and idle time never trigger a search.
+Leaving the photo during a search requests cancellation at the next checkpoint.
+
+* **Find in burst** looks for the primary animal in up to 12 frames on
+  either side. It stops at workspace boundaries and gaps over half a second.
+  It matches each frame directly to the selected region, checks that the
+  reverse match leads back to it, and skips ambiguous matches. A change in
+  pose or a large camera movement can break the match.
+* **Find overlooked animals** searches the current photo even when it
+  already has a primary animal. It checks nearby frames for a matching
+  subject and uses the installed SAM 2 model to look around the center and
+  camera focus point. BioCLIP checks up to eight distinct crops against
+  background descriptions, using the selected species list when its text
+  embeddings are cached and broad animal categories otherwise. The app
+  reuses recent completed searches for the same frame, prompts, and models.
+  Animals away from both search areas can be missed.
+
+Check each suggested box on the named original. Drag to redraw it,
+choose **Skip** to move on, or **Cancel** to stop reviewing. **Save as
+primary** adds a reviewer box and makes that animal primary. Each save
+can be undone separately. To add another animal on the same frame, search
+again or draw its box. Saving leaves species decisions unchanged.
+Use **Retry subject mask and quality** to measure the saved subject.
+
+The search endpoint `POST /api/photos/<id>/subjects/search` takes
+`workspace_id` and a `mode` of `photo` or `burst`. Burst requests also
+identify the primary with `detection_id` and, for reviewer boxes, `revision`.
+Poll the returned job at `GET /api/jobs/<job_id>`. Before saving, compare
+the proposed `frame_id` with the subject preview's `X-Vireo-Subject-Frame-Id`.
+Send the preview's signed `frame_token` and the proposal's `subject_state`
+as `expected_subject_state` with the reviewer box. A changed original or
+subject choice requires a fresh review.
 
 ## Verification on the reported kinglet frames
 

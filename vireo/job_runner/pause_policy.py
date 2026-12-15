@@ -55,6 +55,7 @@ UNPAUSABLE_JOBS = {
     "catalog-backup": "Pause is unavailable while the catalog is copied; cancel it instead.",
     "catalog-restore-prepare": "Pause is unavailable while the backup is copied; cancel it instead.",
     "panorama": "Pause is unavailable while the panorama tool is running.",
+    "subject-search": "Cancel the search to stop looking for animal regions.",
     "analyze-subjects": "Pause is unavailable during this subject analysis request.",
     "analysis-retry": "Pause is unavailable during this analysis retry.",
 }

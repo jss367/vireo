@@ -412,6 +412,7 @@ POST         /api/photos/<int:photo_id>/rating
 POST         /api/photos/<int:photo_id>/species/<int:keyword_id>/provenance
 POST         /api/photos/<int:photo_id>/species/<int:keyword_id>/review
 POST         /api/photos/<int:photo_id>/subjects/analyze
+POST         /api/photos/<int:photo_id>/subjects/search
 POST         /api/photos/<int:photo_id>/wildlife_excluded
 POST         /api/photos/analysis-readiness
 POST         /api/photos/analysis-retry

@@ -177,6 +177,7 @@
       "POST /api/move-folder/preflight",
       "POST /api/move-rules/preview",
       "POST /api/photos/<int:photo_id>/edit-recipe/compose",
+      "POST /api/photos/<int:photo_id>/subjects/search",
       "POST /api/photos/analysis-readiness",
       "POST /api/photos/best-batch",
       "POST /api/photos/burst-evidence",

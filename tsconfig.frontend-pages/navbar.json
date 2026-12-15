@@ -31,6 +31,7 @@
     "../vireo/static/lightbox/source-loading.js",
     "../vireo/static/lightbox/state.js",
     "../vireo/static/lightbox/subject-box.js",
+    "../vireo/static/lightbox/subject-search.js",
     "../vireo/static/lightbox/viewport-geometry.js",
     "../vireo/static/lightbox/viewport-interaction.js",
     "../vireo/static/lightbox/viewport-views.js",
