@@ -505,6 +505,18 @@ class FolderRepository:
             (self.workspace_id,),
         ).fetchall()
 
+    def missing_photo_folder_paths(self, subtree_clause, params):
+        """Folders excluded from the originals check with photos visible in its scope."""
+        return [row[0] for row in self.conn.execute(
+            f"""SELECT f.path FROM folders f
+                WHERE f.status = 'missing' AND EXISTS (
+                    SELECT 1 FROM photos p
+                    JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
+                    WHERE wf.workspace_id = ? AND p.folder_id = f.id
+                ){subtree_clause}
+                ORDER BY f.path""", params,
+        )]
+
     def photos_in_present_folders(self, subtree_clause, params):
         """Return workspace photos outside 'missing' folders for the missing-originals scan.
 

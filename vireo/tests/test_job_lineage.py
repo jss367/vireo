@@ -499,3 +499,25 @@ def test_automatic_new_images_walk_that_skipped_local_copies_is_kept():
     assert _new_images_walk_job_payload(
         found_nothing, {"unreachable_roots": ["/Volumes/NAS"]},
     )["noop"] is False
+
+
+def test_completed_comparison_keeps_partial_coverage_and_photo_errors(runner_db):
+    runner, db, ws_id = runner_db
+    error = {"photo_id": 23, "error": "Frame changed"}
+    result = {"analyzed": 1, "cached": 1, "errors": [error],
+              "photos": [{"photo_id": 21, "status": "analyzed"},
+                         {"photo_id": 22, "status": "cached"},
+                         {**error, "status": "failed"},
+                         {"photo_id": 24, "status": "skipped", "reason": "subject_identity_uncertain"}]}
+    job = _run(runner, "analyze-subjects", result, ws_id=ws_id)
+    stored, = _rows(db, "analyze-subjects")
+    assert stored["error_count"] == 1
+    assert stored["summary"] == job["summary"]
+    history, = runner.get_history(db, job_id=job["id"])
+    for row in (job, history):
+        assert row["status"] == "completed"
+        assert row["coverage_incomplete"]
+        assert row["summary"] == "Subject analysis available for 2 of 4 photos · 1 cached · 1 failed · 1 skipped"
+        assert "Photo 24: subject identity uncertain" in row["result_details"]
+        assert "Frame changed" in row["errors"][0]
+        assert row["error_count"] == 1

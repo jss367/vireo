@@ -104,7 +104,7 @@ def _present_names_via_scandir(
 def _scan_missing_photos(
     rows: Sequence[Any], progress_callback: Callable[[JsonDict], object] | None,
     listing_pass: dir_listing_cache.ListingPass | None,
-    check_cancelled: Callable[[], None],
+    check_cancelled: Callable[[], None], unchecked_folders: list[str],
 ) -> list[Any]:
     """The rows of ``get_missing_photos`` whose file is gone from disk."""
     # One readdir per folder instead of one stat per photo. On a 50k-photo
@@ -150,6 +150,7 @@ def _scan_missing_photos(
         if not folder_online[fid]:
             # Whole folder is offline — surfaced by missing-folders flow.
             if fid not in reported_folders:
+                unchecked_folders.append(row["folder_path"])
                 reported_folders.add(fid)
                 folders_checked += 1
                 report_progress(row["folder_path"])
@@ -169,6 +170,7 @@ def _scan_missing_photos(
                 # treat the same as "folder offline" so we don't bulk-flag
                 # every photo as a ghost.
                 folder_names[fid] = None
+                unchecked_folders.append(row["folder_path"])
             if fid not in reported_folders:
                 reported_folders.add(fid)
                 folders_checked += 1
@@ -256,8 +258,12 @@ def get_missing_photos(
     progress_callback: Callable[[JsonDict], object] | None = None,
     cancel_callback: Callable[[], object] | None = None,
     listing_pass: dir_listing_cache.ListingPass | None = None,
+    unchecked_folders: list[str] | None = None,
 ) -> list[Any]:
     """Return photos whose source file is missing from disk.
+
+    When supplied, ``unchecked_folders`` collects unavailable folders with
+    photos in scope, including those already marked missing in the catalog.
 
     Scoped to the active workspace. Skips photos in folders flagged
     ``'missing'`` — those are surfaced by ``folders.missing`` and
@@ -308,12 +314,19 @@ def get_missing_photos(
     if subtree_clause is None:
         return []
     check_cancelled()
-    rows = db.folders.photos_in_present_folders(
-        subtree_clause, params,
-    )
+    if unchecked_folders is None:
+        unchecked_folders = []
+        rows = db.folders.photos_in_present_folders(subtree_clause, params)
+    else:
+        # A folder health update between these queries could otherwise
+        # leave a folder out of both lists. Release the snapshot before I/O.
+        with db.transaction(join=True):
+            db.hold_read_snapshot()
+            unchecked_folders.extend(db.folders.missing_photo_folder_paths(subtree_clause, params))
+            rows = db.folders.photos_in_present_folders(subtree_clause, params)
     check_cancelled()
     return _scan_missing_photos(
-        rows, progress_callback, listing_pass, check_cancelled,
+        rows, progress_callback, listing_pass, check_cancelled, unchecked_folders,
     )
 
 
@@ -444,7 +457,7 @@ def _scan_progress_callback(runner: JobRunner, job: JobDict) -> Callable[[JsonDi
         job["progress"]["total"] = total
         job["progress"]["current_file"] = current_folder
         phase = (
-            f"{folders_checked:,} folders checked, "
+            f"{folders_checked:,} {'folder' if folders_checked == 1 else 'folders'} visited, "
             f"{current:,} photos considered, "
             f"{missing_found:,} missing"
         )
@@ -562,6 +575,7 @@ class MissingOriginals:
         progress_callback: Callable[[JsonDict], None] | None = None,
         cancel_callback: Callable[[], bool] | None = None,
         listing_pass: dir_listing_cache.ListingPass | None = None,
+        unchecked_folders: list[str] | None = None,
     ) -> list[JsonDict]:
         thumb_dir = self._config["THUMB_CACHE_DIR"]
         vireo_dir = media_root(thumb_dir)
@@ -601,6 +615,7 @@ class MissingOriginals:
             progress_callback=progress_callback,
             cancel_callback=cancel_callback,
             listing_pass=listing_pass,
+            unchecked_folders=unchecked_folders,
         ):
             check_cancelled()
             pid = row["id"]
@@ -841,12 +856,14 @@ class MissingOriginals:
             listing_pass = dir_listing_cache.ListingPass(
                 dir_listing_cache.get_shared(), reuse=scan.automatic,
             )
+            unchecked_folders: list[str] = []
             photos = self.build_rows(
                 thread_db,
                 folder_id=scan.folder_id,
                 progress_callback=progress,
                 cancel_callback=cancel_check,
                 listing_pass=listing_pass,
+                unchecked_folders=unchecked_folders,
             )
             if cancel_check():
                 return {"cancelled": True, "scope": scan.scope_label}
@@ -874,8 +891,8 @@ class MissingOriginals:
                     self.errors.pop(key, None)
             return {
                 "missing_count": len(photos),
-                # Nothing missing and nothing stale: a routine all-clear.
-                "noop": not photos and not stale,
+                "unchecked_folders": unchecked_folders,
+                "noop": not photos and not stale and not unchecked_folders,
                 "checked_at": checked_at,
                 "scope": scan.scope_label,
                 "stale": stale,

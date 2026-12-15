@@ -1572,6 +1572,7 @@ def test_count_keeps_walking_past_permission_errors(db_with_workspace, monkeypat
 
     assert result["new_count"] == 2
     assert result["unreachable_roots"] == []
+    assert result["incomplete_roots"] == [str(root)]
     assert gate.marked_offline == []
 
 

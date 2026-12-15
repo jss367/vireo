@@ -103,3 +103,17 @@ test('the job card gives a Process run\'s overall progress as a percent', () => 
   assert.equal(context.progressCountsText(pipeline, {current: 74, total: 104, phase: false}), '71%');
   assert.equal(context.progressCountsText(pipeline, {current: 100, total: 1419, phase: true}), '100 / 1,419');
 });
+
+test('completed jobs with gaps keep a visible coverage summary above the steps', () => {
+  const {context} = harness();
+  const job = row({
+    type: 'pipeline', coverage_incomplete: true, summary: '1 of 5 <photos>',
+    tree: [{id: 'classify', status: 'completed'}],
+  });
+  assert.match(context.renderListItem(job, 'history'), /job-list-item-dot partial/);
+  const header = context.renderCardHeader(job, {}, false);
+  assert.match(header, /Completed with gaps/);
+  assert.match(header, /1 of 5 &lt;photos&gt;/);
+  assert.doesNotMatch(context.renderCardHeader({...job, tree: []}, {}, false), /job-result-summary/);
+  assert.doesNotMatch(context.renderCardHeader(row({}), {}, false), /partial|with gaps/);
+});
