@@ -1,5 +1,6 @@
 """Species intent must choose the pixels, not merely filter photo keywords."""
 import io
+import os
 
 import numpy as np
 import pytest
@@ -917,8 +918,10 @@ def test_verified_move_reuses_the_exact_selected_animal(comparison_library, tmp_
     effective = db.get_effective_config(cfg.load())
     first = analyze_selected_subject(db, photo, comparison, effective, lambda: None)
     assert first["status"] == "analyzed"
-    if network:
-        monkeypatch.setattr("move.analysis._local", lambda path, roots: path == str(source))
+    # Production only trusts a local root device, so pin which side is local.
+    local_source = os.path.normcase(os.path.realpath(source))
+    monkeypatch.setattr("move.analysis._local", lambda path, roots: not network or (
+        os.path.normcase(os.path.realpath(path)) == local_source))
     result = move.move_folder(db=db, folder_id=fid, destination=str(archive))
     assert result["analysis_moves"]["pending" if network else "bound"] == 1
     monkeypatch.setattr("masking.generate_mask", lambda *a, **k: pytest.fail("Repeated inference"))

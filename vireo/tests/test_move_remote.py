@@ -1297,6 +1297,8 @@ def test_remote_analysis_requires_verified_bytes_each_request(remote_env, monkey
     detection_store.write_detection_batch(db, pid, "megadetector-v6", [
         {"box": {"x": .1, "y": .2, "w": .3, "h": .4}, "confidence": .9, "category": "animal"},
     ])
+    # The source is a local disk; production only trusts a local root device.
+    monkeypatch.setattr("move.analysis._local", lambda path, roots: True)
     monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda *a: False)
     monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed", lambda *a, **k: (0, "", False))
     checks = iter([None, None if final_ok else ("a.nef", "mismatch")])

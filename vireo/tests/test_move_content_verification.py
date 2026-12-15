@@ -24,6 +24,15 @@ def _same_size_corruption(path):
         handle.write(bytes([last[0] ^ 0xFF]))
 
 
+def _local_disk(monkeypatch):
+    """Treat ``tmp_path`` as a local disk.
+
+    Production only trusts a local root device (never on Windows, nor a
+    tmpfs ``/tmp``), so analysis-move tests pin locality explicitly.
+    """
+    monkeypatch.setattr("move.analysis._local", lambda path, roots: True)
+
+
 def _folder(tmp_path, names=("a.jpg", "b.jpg"), extras=(), root_name="shoot"):
     """A cataloged source folder and an empty destination parent.
 
@@ -799,7 +808,7 @@ def test_a_changed_destination_ds_store_symlink_still_aborts_a_merge(tmp_path):
     assert db.folders.get(fid)["path"] == str(src)
 
 
-def test_only_verified_move_carries_frame_history(tmp_path):
+def test_only_verified_move_carries_frame_history(tmp_path, monkeypatch):
     import move
     from analysis_moves import estimate, reading
     from frame_identity import frame_matches
@@ -807,6 +816,7 @@ def test_only_verified_move_carries_frame_history(tmp_path):
     from PIL import Image
     from services import detection_store
 
+    _local_disk(monkeypatch)
     db, src, dst, fid, ids = _folder(tmp_path)
     path = src / "a.jpg"
     Image.new("RGB", (20, 12), "orange").save(path)
@@ -840,12 +850,13 @@ def test_only_verified_move_carries_frame_history(tmp_path):
     db.close()
 
 
-def test_rebuilding_detections_retires_only_a_stale_move_proof(tmp_path):
+def test_rebuilding_detections_retires_only_a_stale_move_proof(tmp_path, monkeypatch):
     import move
     from analysis_moves import reading
     from PIL import Image
     from services import detection_store
 
+    _local_disk(monkeypatch)
     db, src, dst, fid, ids = _folder(tmp_path)
     Image.new("RGB", (20, 12), "orange").save(src / "a.jpg")
     pid = ids["a.jpg"]
@@ -871,12 +882,13 @@ def test_rebuilding_detections_retires_only_a_stale_move_proof(tmp_path):
     db.close()
 
 
-def test_clearing_detections_retires_a_stale_move_proof(tmp_path):
+def test_clearing_detections_retires_a_stale_move_proof(tmp_path, monkeypatch):
     import move
     from analysis_moves import reading
     from PIL import Image
     from services import detection_store
 
+    _local_disk(monkeypatch)
     db, src, dst, fid, ids = _folder(tmp_path)
     Image.new("RGB", (20, 12), "orange").save(src / "a.jpg")
     pid = ids["a.jpg"]
