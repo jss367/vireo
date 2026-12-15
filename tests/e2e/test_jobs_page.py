@@ -33,6 +33,36 @@ def test_system_history_is_opt_in_but_direct_links_open_it(live_server, page):
     expect(row).to_have_class(re.compile(r"\bselected\b"))
 
 
+def test_jobs_exposes_retained_import_outside_recent_history(live_server, page):
+    db = live_server["db"]
+    ws = db.require_workspace_id()
+    db.conn.executemany(
+        "INSERT INTO job_history (id, type, workspace_id, status, started_at, result, config, tree) "
+        "VALUES (?, ?, ?, 'completed', ?, '{}', '{}', '[]')",
+        [("card-import", "import", ws, "2026-01-01T12:00:00")] + [
+            (f"retry-{i}", "analysis-retry", ws, f"2026-01-02T12:{i // 60:02d}:{i % 60:02d}")
+            for i in range(100)
+        ],
+    )
+    db.commit()
+    url = f"{live_server['url']}/jobs"
+    page.goto(url)
+    older = page.get_by_role("button", name="Load older jobs")
+    item = page.locator('.job-list-item[data-job-id="card-import"]')
+    expect(older).to_be_visible()
+    expect(item).to_have_count(0)
+    older.click()
+    expect(item).to_be_visible()
+    expect(older).to_have_count(0)
+    item.click()
+    expect(item).to_have_class(re.compile(r"\bselected\b"))
+
+    page.goto(url + "?job=card-import")
+    expect(item).to_have_class(re.compile(r"\bselected\b"))
+    page.evaluate("pageModules.polling.fetchHistory()")
+    expect(item).to_have_class(re.compile(r"\bselected\b"))
+
+
 def test_active_jobs_follow_origin_filter(live_server, page):
     root = dict(_move_folder_job(live_server, {}), id="manual", origin="user")
     child = dict(root, id="follow-up", parent_job_id=root["id"], status="queued")

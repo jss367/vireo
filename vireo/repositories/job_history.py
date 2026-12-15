@@ -104,7 +104,7 @@ class JobHistoryRepository:
             params.append(origin)
         return self.conn.execute(
             f"SELECT * FROM job_history WHERE {' AND '.join(clauses)} "
-            f"ORDER BY started_at DESC LIMIT ?",
+            f"ORDER BY started_at DESC, rowid DESC LIMIT ?",
             (*params, limit),
         ).fetchall()
 

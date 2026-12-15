@@ -7,6 +7,8 @@
  * @typedef {object} JobsState
  * @property {JobsRow[]} activeJobs
  * @property {JobsRow[]} historyJobs
+ * @property {number} historyLimit
+ * @property {boolean} hasOlderHistory
  * @property {string | null} selectedJobId
  * @property {string | null} selectedSource
  * @property {ReturnType<typeof setInterval> | null} pollTimer
@@ -46,6 +48,8 @@ function pollLane() {
 export const state = {
   activeJobs: [],
   historyJobs: [],
+  historyLimit: 100,
+  hasOlderHistory: false,
   selectedJobId: null,
   selectedSource: null,
   pollTimer: null,

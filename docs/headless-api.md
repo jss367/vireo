@@ -791,6 +791,19 @@ URL returns its retained terminal record with `historical: true`. Read
 reconcile the outcome. For a chained import, follow `result.process_job_id`
 to the processing job. Its `parent_job_id` identifies the import.
 
+Vireo keeps the last 100 finished operations in each of four groups per
+workspace. Imports and transfers, subject analysis and searches, other
+user jobs, and automatic maintenance each have their own allowance. The
+first job determines the group. An import, its processing job, and all
+linked transfers count as one operation. The whole chain stays available
+while any step is queued or running.
+
+`GET /api/jobs/history` lists recent finished jobs. The `limit` parameter
+counts individual rows, including follow-ups (default 10, maximum 1,000).
+`X-Vireo-History-Has-More: 1` indicates older matching rows. For a link or
+current selection, `include_job_id` appends that one job if it falls outside
+the requested window and matches the same workspace and filters.
+
 Historical jobs are read-only. Older records can have null progress and only
 the error messages retained in the result. A 404 means there is no live job
 or retained terminal record visible for that ID. A 503 with code

@@ -185,6 +185,65 @@ def test_status_recovers_chained_jobs(app_and_db, restart, monkeypatch):
         assert client.post(f"{url}/{action}").status_code == 404
 
 
+def test_import_chain_survives_a_long_review(app_and_db):
+    from job_runner.lineage import JobLineage
+    from jobs import JobRunner
+    from wait import wait_for_job_via_runner
+
+    app, db = app_and_db
+    runner = app._job_runner
+    ws = db.active_workspace_id
+    client = app.test_client()
+
+    def run(kind, result, parent=None):
+        def work(job):
+            job["steps"] = [{"id": "verify", "status": "completed"}]
+            return result
+
+        job_id = runner.start(kind, work, workspace_id=ws,
+                              lineage=JobLineage.following(parent) if parent else None)
+        wait_for_job_via_runner(runner, job_id, wait_for_history=True)
+        return job_id
+
+    imported = run("import", {"collection_id": 34, "verified": 2257})
+    processed = run("pipeline", {"ok": True}, imported)
+    moves = [run("move-folder", {"destination": name, "verified": count}, processed)
+             for name, count in (("first", 39), ("second", 2218))]
+    standalone = run("pipeline", {"ok": True})
+    db.conn.executemany(
+        "INSERT INTO job_history (id, type, status, workspace_id, started_at) "
+        "VALUES (?, ?, 'completed', ?, ?)",
+        [(f"review-{i}", ("analysis-retry", "analyze-subjects", "subject-search")[i % 3],
+          ws, f"2099-01-01T00:{i // 60:02d}:{i % 60:02d}") for i in range(220)],
+    )
+    db.commit()
+    run("scan", {"ok": True})  # Persisting a job prunes completed operations.
+    assert runner.shutdown(timeout=5)
+    app._job_runner = JobRunner(db=db)
+
+    url = "/api/jobs/history?limit=100&origin=user"
+    response = client.get(url)
+    assert response.headers["X-Vireo-History-Has-More"] == "1"
+    recent = response.get_json()
+    assert len(recent) == 100 and all(row["id"].startswith("review-") for row in recent)
+    assert client.get(url + "&include_job_id=review-219").get_json() == recent
+    linked = client.get(url + f"&include_job_id={imported}").get_json()
+    assert linked[:-1] == recent and linked[-1]["id"] == imported
+    assert client.get(f"/api/jobs/history?origin=system&include_job_id={imported}").get_json() == []
+    assert client.get("/api/jobs/review-0").status_code == 404
+    response = client.get("/api/jobs/history?limit=300&origin=user")
+    assert response.headers["X-Vireo-History-Has-More"] == "0"
+    history = response.get_json()
+    assert {imported, processed, *moves, standalone} <= {row["id"] for row in history}
+    assert client.get(f"/api/jobs/{imported}").get_json()["result"] == {"collection_id": 34, "verified": 2257}
+    assert client.get(f"/api/jobs/{processed}").get_json()["parent_job_id"] == imported
+    for move, name, count in zip(moves, ("first", "second"), (39, 2218), strict=True):
+        row = client.get(f"/api/jobs/{move}").get_json()
+        assert row["historical"] and row["parent_job_id"] == processed
+        assert row["result"] == {"destination": name, "verified": count}
+        assert row["steps"] == [{"id": "verify", "status": "completed"}]
+
+
 def test_historical_detail_limits_lookup_to_visible_terminal_rows(app_and_db):
     app, db = app_and_db
     client = app.test_client()
@@ -196,6 +255,7 @@ def test_historical_detail_limits_lookup_to_visible_terminal_rows(app_and_db):
     db.commit()
     for job_id in ("other-workspace", "unfinished", "unknown"):
         assert client.get(f"/api/jobs/{job_id}").status_code == 404
+        assert client.get(f"/api/jobs/history?include_job_id={job_id}").get_json() == []
 
 
 def test_historical_detail_recovers_legacy_error_details(app_and_db):
