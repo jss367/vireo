@@ -2199,7 +2199,7 @@ def test_facade_signatures_are_unchanged():
         assert str(inspect.signature(getattr(Database, name))) == sig, name
     service_expected = {
         "get_sync_only_photo_paths": ["db", "workspace_id"],
-        "merge_staged_tree_into_archive": ["db", "staged_root_id", "archive_path"],
+        "merge_staged_tree_into_archive": ["db", "staged_root_id", "archive_path", "stage_moves"],
         "query_move_rule_matches": ["db", "criteria"],
         "prune_ws_nonroot_links_outside_roots": ["db", "workspace_id", "path"],
     }
@@ -2207,6 +2207,8 @@ def test_facade_signatures_are_unchanged():
         assert list(inspect.signature(getattr(moves_merge, name)).parameters) == params, name
     assert inspect.signature(moves_merge.get_sync_only_photo_paths).parameters[
         "workspace_id"].default is None
+    stage_moves = inspect.signature(moves_merge.merge_staged_tree_into_archive).parameters["stage_moves"]
+    assert stage_moves.default is None and stage_moves.kind is inspect.Parameter.KEYWORD_ONLY
     repo_expected = {
         "create_rule": "(self, name, destination, criteria)",
         "get_rule": "(self, rule_id)",

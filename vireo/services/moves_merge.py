@@ -28,7 +28,7 @@ from db import KEYWORD_SOURCE_CONFLICT_SQL
 from services import archive_changes, workspace_folders
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from db import Database
     from services.service_types import JsonDict
@@ -71,9 +71,9 @@ def get_sync_only_photo_paths(db: Database, workspace_id: int | None = None) -> 
     return db.moves_merge.sync_only_photo_paths(workspace_id)
 
 
-def merge_staged_tree_into_archive(db: Database, staged_root_id: int, archive_path: str) -> JsonDict:
+def merge_staged_tree_into_archive(db: Database, staged_root_id: int, archive_path: str, *,
+                                   stage_moves: Callable[[], None] | None = None) -> JsonDict:
     """Fold a staged folder subtree into an existing tracked archive.
-
     The on-disk rsync merge has already happened: files that were under the
     staged root now also live under ``archive_path``. This reconciles the
     catalog so staged folder/photo rows become rows under the existing
@@ -187,10 +187,11 @@ def merge_staged_tree_into_archive(db: Database, staged_root_id: int, archive_pa
         move_location_state=db._move_location_state_for_merge,
         KEYWORD_SOURCE_CONFLICT_SQL=KEYWORD_SOURCE_CONFLICT_SQL,
     )
-    return _fold_prepared_staged_tree(db, prepared)
+    return _fold_prepared_staged_tree(db, prepared, stage_moves)
 
 
-def _fold_prepared_staged_tree(db: Database, prepared: Any) -> JsonDict:
+def _fold_prepared_staged_tree(db: Database, prepared: Any,
+                               stage_moves: Callable[[], None] | None = None) -> JsonDict:
     """Fold a prepared staged tree in one unit; refresh caches and counts.
 
     The preparation committed through its own units (a valid state a retry
@@ -205,6 +206,8 @@ def _fold_prepared_staged_tree(db: Database, prepared: Any) -> JsonDict:
     merge, staged_folders = prepared
     with db.transaction():
         counts = db.moves_merge.fold_staged_tree(merge, staged_folders)
+        if stage_moves:
+            stage_moves()
         archive_changes.record(db, merge.staged_root_path, merge.archive_path)
     db.invalidate_new_images_cache_for_workspaces([merge.ws])
     with db.transaction():

@@ -2149,3 +2149,19 @@ def test_report_and_resolve_assignment_conflict_from_photo_details(mcp):
     assert not call(server, "list_assignment_conflicts")['assignments']
     record, = call(server, "get_photo", photo_id=1)['assignment_reviews']
     assert record['resolution']['action'] == 'remove'
+
+
+def test_preview_frame_repair_runs_only_the_unreviewed_scope(mcp, process_model):
+    from vireo.tests.test_process_runs import _prediction
+    server, db, _ = mcp
+    first, second = sorted(db.photos.get_ids())[:2]
+    _prediction(db, first, "rejected")
+    preview = call(server, "preview_process", process_id=_process_id(server), photo_ids=[first, second],
+                   reclassify=True, repair_frames={str(pid): "a" * 64 for pid in (first, second)})
+    assert preview["repair_scope"]["excluded_photo_ids"] == [first]
+    assert preview["photo_count"] == 1
+    started = call(server, "start_process", token=preview["token"])
+    job = call(server, "get_job", job_id=started["job_id"], wait_seconds=int(synchronization_timeout(20)))
+    assert job["status"] == "completed", job
+    params, = process_model
+    assert params.skip_regroup and params.repair.frames == {str(second): "a" * 64}

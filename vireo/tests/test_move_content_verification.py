@@ -797,3 +797,44 @@ def test_a_changed_destination_ds_store_symlink_still_aborts_a_merge(tmp_path):
     assert (src / "a.jpg").exists()
     assert (src / "b.jpg").exists()
     assert db.folders.get(fid)["path"] == str(src)
+
+
+def test_only_verified_move_carries_frame_history(tmp_path):
+    import move
+    from analysis_moves import estimate, reading
+    from frame_identity import frame_matches
+    from image_loader import RAW_DECODE_ALIGNED, load_image
+    from PIL import Image
+    from services import detection_store
+
+    db, src, dst, fid, ids = _folder(tmp_path)
+    path = src / "a.jpg"
+    Image.new("RGB", (20, 12), "orange").save(path)
+    pid = ids["a.jpg"]
+    with load_image(path, raw_decode=RAW_DECODE_ALIGNED) as image:
+        first = image.info["vireo_subject_frame_id"]
+    detection_store.write_detection_batch(db, pid, "megadetector-v6", [
+        {"box": {"x": .1, "y": .2, "w": .3, "h": .4}, "confidence": .9, "category": "animal", "frame_id": first},
+    ])
+    destination = dst
+    previous = first
+    for index in range(2):
+        result = move.move_folder(db=db, folder_id=fid, destination=str(destination))
+        assert result["errors"] == []
+        assert result["analysis_moves"]["bound"] == 1
+        assert estimate(db, [pid])["photos"] == 0
+        path = destination / "shoot" / "a.jpg"
+        with reading(db, pid, str(path), verify=True), load_image(path, raw_decode=RAW_DECODE_ALIGNED) as image:
+            assert frame_matches(first, image.info)
+            assert frame_matches(previous, image.info)
+            previous = image.info["vireo_subject_frame_id"]
+            assert first != previous
+        with reading(db, ids["b.jpg"], str(path)), load_image(path, raw_decode=RAW_DECODE_ALIGNED) as image:
+            assert not frame_matches(first, image.info)
+        destination = tmp_path / f"again{index}"
+        destination.mkdir()
+
+    _same_size_corruption(path)
+    with pytest.raises(ValueError, match="changed since the move"), reading(db, pid, str(path), verify=True):
+        pytest.fail("Changed originals cannot inherit the prior frame")
+    db.close()

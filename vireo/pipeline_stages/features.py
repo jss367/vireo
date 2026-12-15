@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
+import analysis_moves
 import numpy as np
 from config import config_value
 from detection_id import UnverifiedReviewerBox, detection_prompt_runtime, require_original_box
@@ -134,7 +135,8 @@ def extract_masks_stage(
         masks.open_worklist()
         if masks.exit_without_mask_candidates():
             return
-        masks.extract_all()
+        with run.verification.stage(masks.verification):
+            masks.extract_all()
         if run.control.should_abort(run.abort):
             masks.finish_cancelled()
         else:
@@ -156,6 +158,14 @@ def extract_masks_stage(
         masks.close()
         result = run.result["stages"].setdefault("extract_masks", {})
         result["outcomes"] = masks.outcomes.as_dict()
+        result["verification"] = masks.verification
+        result["failures"] = masks.failures
+        result["repair_frames"] = {
+            str(item["photo_id"]): item["source_generation"] for item in masks.failures
+            if item["reason"] == "automatic_frame_failure"
+        }
+        result["reused"] = sum(masks.outcomes.counts.get(k, 0) for k in ("cached", "cached_offline"))
+        result["rebuilt"] = masks.outcomes.counts.get("completed", 0)
 
     run.update_stages(run.runner, run.job["id"], run.stages)
 
@@ -288,6 +298,8 @@ class _MaskPass:
     ) -> None:
         self.run = run
         self.outcomes = StageOutcomes()
+        self.verification = {"reads": 0, "bytes": 0}
+        self.failures: list[dict[str, Any]] = []
         self.staged_mask_file = staged_mask_file
         self.extract_masks_early_exit = extract_masks_early_exit
         self.filter_excluded = filter_excluded
@@ -495,6 +507,7 @@ class _MaskPass:
         )
         for photo_id in at_risk_dropped_ids:
             self.outcomes.record(photo_id, "source_offline")
+            self.failures.append({"photo_id": photo_id, "reason": "source_offline"})
         for photo_id in already_masked_ids:
             self.outcomes.record(photo_id, "cached_offline")
         self.em_preflight_unreadable = len(at_risk_dropped_ids)
@@ -968,7 +981,7 @@ class _MaskPass:
                 # photo would otherwise block for the entire pause.
                 with bind_resource_cancel_check(
                     run.control.pause_or_cancel_pending,
-                ), acquire_photo_mask(item.photo_id):
+                ), acquire_photo_mask(item.photo_id), self._verified_original(item):
                     outcome = self._extract_photo(i, item)
                 if outcome == _STOP:
                     break
@@ -990,6 +1003,7 @@ class _MaskPass:
                     raise
                 continue
             except Exception as error:  # broad: per-photo boundary; one photo's failure is counted and the batch continues
+                self.failures.append({"photo_id": item.photo_id, **analysis_moves.failure_details(error)})
                 if isinstance(error, UnverifiedReviewerBox):
                     self.outcomes.record(item.photo_id, "reviewer_box_needs_confirmation", error)
                 else:
@@ -1010,9 +1024,21 @@ class _MaskPass:
             self._report_photo_progress(i)
             i += 1
 
+    def _verified_original(self, item: _MaskPhoto) -> Any:
+        return analysis_moves.reading(
+            self.thread_db, item.photo_id, item.image_path, verify=True,
+            checkpoint=self._verification_checkpoint, stats=self.verification,
+        )
+
+    def _verification_checkpoint(self) -> None:
+        if self.run.control.pause_or_cancel_pending():
+            raise ResourceWaitCancelled("Verification interrupted")
+
     def _extract_photo(self, i: int, item: _MaskPhoto) -> str | None:
         """Mask one photo under its lock; say how the loop moves on."""
         run = self.run
+        if run.params.repair and str(item.photo_id) in run.params.repair.skipped:
+            return _NEXT_PHOTO
         current = self._sync_primary_subject(item.photo_id)
         if not current:
             # Candidate selection can include people/vehicles, or become stale
@@ -1074,6 +1100,7 @@ class _MaskPass:
             # will fail every remaining read the same way.
             self._count_unreadable_source(item)
             self.outcomes.record(item.photo_id, "unreadable")
+            self.failures.append({"photo_id": item.photo_id, "reason": "unreadable"})
             self.processed = i + 1
             return _NEXT_PHOTO
         if run.control.should_abort_without_pause(run.abort):
@@ -1435,6 +1462,7 @@ class _MaskPass:
             ),
         )
         mask_path = item.mask_file_stage.final_path
+        analysis_moves.validate(thread_db, photo_id)
         thread_db.masks_features.upsert_mask(
             photo_id=photo_id,
             variant=self.sam2_variant,
@@ -1490,6 +1518,7 @@ class _MaskPass:
         # predecessor remains readable until the commit;
         # finish removes it only after the database points
         # at the new path.
+        analysis_moves.validate(thread_db, photo_id, mapping_only=True)
         item.mask_file_stage.install()
         thread_db.commit_with_retry()
         item.mask_file_stage.finish()
@@ -1776,6 +1805,7 @@ def eye_keypoints_stage(
             return
         eyes.detect()
         eyes.finalize()
+        eyes.report_measurements()
     except ResourceWaitCancelled:
         # ``detect_eye_keypoints_stage`` catches ``ResourceWaitCancelled``
         # per-photo in ``pipeline.py``, so the per-photo inference path
@@ -1872,7 +1902,13 @@ class _EyeKeypointPass:
 
     def load_worklist(self) -> None:
         params = self.run.params
-        self.eye_exclude_ids = set(params.exclude_photo_ids or ())
+        self.eye_exclude_ids: set[int] = set(params.exclude_photo_ids or ())
+        self.eye_outcomes: dict[int, str] = {}
+        for failure in self.run.result["stages"].get("extract_masks", {}).get("failures", []):
+            self.eye_exclude_ids.add(failure["photo_id"])
+            self.eye_outcomes[failure["photo_id"]] = failure["reason"]
+        if params.repair:
+            self.eye_exclude_ids.update(map(int, params.repair.skipped))
         collection_photo_ids = (
             self.resolve_collection_photo_ids(self.thread_db, self.run.collection_id)
             if self.run.collection_id is not None else None
@@ -1881,23 +1917,26 @@ class _EyeKeypointPass:
         # photos extract/regroup will act on. Without this the stage
         # mutates eye_* for unchecked photos and those values are locked
         # in by the eye_tenengrad IS NULL idempotency guard on reruns.
-        if params.exclude_photo_ids and collection_photo_ids is not None:
+        if self.eye_exclude_ids and collection_photo_ids is not None:
             collection_photo_ids = {
                 pid for pid in collection_photo_ids
-                if pid not in params.exclude_photo_ids
+                if pid not in self.eye_exclude_ids
             }
+        from services.stage_counts import count_eye_keypoint_eligible
+        self.eligible = count_eye_keypoint_eligible(self.thread_db, collection_photo_ids)
         self.photos = subject_masks.list_photos_for_eye_keypoint_stage(
             self.thread_db, photo_ids=collection_photo_ids,
         )
+        self.pending = len(self.photos)
         # Defensive second filter: when collection_photo_ids is None
         # (whole-workspace path) the DB query above returned every
         # eligible row, so excluded IDs would otherwise still influence
         # the download planner below and trigger weights for variants no
         # included photo routes to.
-        if params.exclude_photo_ids:
+        if self.eye_exclude_ids:
             self.photos = [
                 p for p in self.photos
-                if p["id"] not in params.exclude_photo_ids
+                if p["id"] not in self.eye_exclude_ids
             ]
 
     def drop_offline_folders(self) -> None:
@@ -1937,6 +1976,7 @@ class _EyeKeypointPass:
         # exclusion set so the actual keypoint runners
         # don't reopen the dead source.
         self.eye_exclude_ids.update(dropped_ids)
+        self.eye_outcomes.update(dict.fromkeys(dropped_ids, "source_offline"))
         # Publish for anyone downstream that may probe
         # ``source_offline_state`` later.
         prior_skipped = (
@@ -2114,9 +2154,16 @@ class _EyeKeypointPass:
         self.failed = self.detect_eye_keypoints_stage(
             self.thread_db, config=self.pipeline_cfg, progress_callback=self._progress,
             collection_id=run.collection_id,
-            exclude_photo_ids=self.eye_exclude_ids,
+            exclude_photo_ids=self.eye_exclude_ids, outcomes=self.eye_outcomes,
             abort_check=lambda: run.control.should_abort(run.abort),
         ) or 0
+
+    def report_measurements(self) -> None:
+        result = self.run.result["stages"]["eye_keypoints"]
+        result["reused"] = max(0, self.eligible - self.pending)
+        result["rebuilt"] = sum(value in ("measured", "no_trusted_eye") for value in self.eye_outcomes.values())
+        result["outcomes"] = self.eye_outcomes
+        result.setdefault("failed", self.failed)
 
     def finalize(self) -> None:
         run = self.run

@@ -220,6 +220,22 @@ class ModelRunsRepository:
             ))
         return pinned
 
+    def repair_inputs(self, photo_ids: Iterable[int]) -> list[sqlite3.Row]:
+        rows = []
+        for chunk in chunked(sorted(set(photo_ids))):
+            rows.extend(self.conn.execute(
+                f"""SELECT p.id AS photo_id, f.path, p.filename, p.file_hash, p.wildlife_excluded,
+                           c.detection_id AS choice, d.id, d.frame_id, d.runtime_fingerprint,
+                           d.detector_model, d.box_x, d.box_y, d.box_w, d.box_h, d.subject_verdict,
+                           d.detector_confidence, a.attempt, a.confirmed
+                    FROM photos p JOIN folders f ON f.id=p.folder_id
+                    LEFT JOIN photo_subject_choices c ON c.photo_id=p.id
+                    LEFT JOIN detections d ON d.photo_id=p.id
+                    LEFT JOIN analysis_moves a ON a.photo_id=p.id
+                    WHERE p.id IN ({','.join('?' * len(chunk))}) ORDER BY p.id, d.id""", chunk,
+            ))
+        return rows
+
     def reviewed_predictions(self, photo_ids: Iterable[int]) -> list[sqlite3.Row]:
         """Accepted and rejected predictions on ``photo_ids``, in every workspace.
 

@@ -48,6 +48,14 @@ class PromptFrameError(ValueError):
     """The selected box has no proven mapping to the analysis frame."""
 
 
+class AutomaticFrameError(PromptFrameError):
+    """A decoded original disproved an automatic prompt frame."""
+
+    def __init__(self, message, image):
+        super().__init__(message)
+        self.generation = getattr(image, "info", {}).get("vireo_source_generation")
+
+
 class UnverifiedReviewerBox(PromptFrameError):
     """A saved reviewer box still needs confirmation on the original."""
 

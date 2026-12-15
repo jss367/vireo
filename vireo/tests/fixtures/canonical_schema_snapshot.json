@@ -1226,6 +1226,12 @@
   ],
   [
    "table",
+   "analysis_moves",
+   "analysis_moves",
+   "CREATE TABLE analysis_moves (\n        photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,\n        destination TEXT NOT NULL,\n        attempt TEXT NOT NULL,\n        confirmed INTEGER NOT NULL DEFAULT 0,\n        ancestors TEXT NOT NULL,\n        pin TEXT,\n        sha256 TEXT,\n        byte_count INTEGER NOT NULL,\n        CHECK ((pin IS NULL) != (sha256 IS NULL))\n    )"
+  ],
+  [
+   "table",
    "photo_exif_search_text",
    "photo_exif_search_text",
    "CREATE TABLE photo_exif_search_text (\n            photo_id   INTEGER PRIMARY KEY\n                REFERENCES photos(id) ON DELETE CASCADE ON UPDATE CASCADE,\n            value_text TEXT NOT NULL\n        )"

@@ -1283,3 +1283,48 @@ def test_remote_move_keeps_originals_if_nas_copy_disappears_before_cleanup(remot
     assert "b.nef" in result["cleanup_error"]
     assert (env["src"] / "a.nef").read_bytes() == bytes(50)
     assert (env["src"] / "b.nef").read_bytes() == bytes(60)
+
+
+@pytest.mark.parametrize("final_ok", [False, True])
+def test_remote_analysis_requires_verified_bytes_each_request(remote_env, monkeypatch, final_ok):
+    from analysis_moves import earlier, estimate, observe, reading
+    from services import detection_store
+
+    env = remote_env
+    db = env["db"]
+    pid = min(db.photos.get_ids())
+    old = observe(env["src"] / "a.nef")
+    detection_store.write_detection_batch(db, pid, "megadetector-v6", [
+        {"box": {"x": .1, "y": .2, "w": .3, "h": .4}, "confidence": .9, "category": "animal"},
+    ])
+    monkeypatch.setattr(move_mod.folder_target, "_remote_dir_exists", lambda *a: False)
+    monkeypatch.setattr(move_mod.folder_transfer, "_run_rsync_streamed", lambda *a, **k: (0, "", False))
+    checks = iter([None, None if final_ok else ("a.nef", "mismatch")])
+    monkeypatch.setattr(move_mod.folder_transfer, "_remote_verify_complete", lambda *a, **k: next(checks))
+    result = move_mod.move_folder(db=db, folder_id=env["fid"], destination="", remote=env["remote"])
+    path = env["tmp_path"] / "mount" / "trip" / "a.nef"
+    assert not path.exists()
+    if not final_ok:
+        assert result["analysis_moves"]["unassociated"] == 1
+        assert not db.moves_merge.analysis_moves([pid])[pid]["confirmed"]
+        assert (env["src"] / "a.nef").exists()
+        return
+    assert result["analysis_moves"]["pending"] == 1
+    assert estimate(db, [pid, pid])["bytes"] == 50
+    with pytest.raises(OSError), reading(db, pid, str(path), verify=True):
+        pytest.fail("Missing share was treated as a match")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(bytes(50))
+    stats = {}
+    with reading(db, pid, str(path)) as proof:
+        assert proof is None
+    with reading(db, pid, str(path), verify=True, stats=stats) as proof:
+        snapshot = proof.snapshot
+        assert snapshot.read_bytes() == bytes(50)
+        with reading(db, pid, str(path), verify=True, stats=stats):
+            assert earlier(observe(path)) == (old,)
+    assert stats == {"reads": 1, "bytes": 50}
+    assert not snapshot.exists()
+    path.write_bytes(b"!" * 50)
+    with pytest.raises(ValueError, match="differs"), reading(db, pid, str(path), verify=True):
+        pytest.fail("Size alone authorized reuse")

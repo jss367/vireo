@@ -15,7 +15,7 @@ import threading
 import numpy as np
 import onnx_runtime
 from app_paths import default_path
-from detection_id import PromptFrameError, UnverifiedReviewerBox, require_original_box
+from detection_id import AutomaticFrameError, PromptFrameError, UnverifiedReviewerBox, require_original_box
 from PIL import Image, ImageFilter
 from resource_ledger import ResourceWaitCancelled
 from services.hf_cache_lock import cache_access
@@ -480,20 +480,23 @@ def require_aligned_detector_prompt(image, detector_runtime, *, detector_model=N
     if frame_id is not None:
         if frame_matches(frame_id, getattr(image, "info", {})):
             return
-        raise PromptFrameError("Original reviewer/detector frame changed or is unavailable; re-detect or confirm the reviewer box on the original.")
+        message = "Original reviewer/detector frame changed or is unavailable; re-detect or confirm the reviewer box on the original."
+        if detector_model == "megadetector-v6" and getattr(image, "info", {}).get("vireo_subject_frame_id"):
+            raise AutomaticFrameError(message, image)
+        raise PromptFrameError(message)
     if detector_model == "full-image":
         return  # Whole-frame regions are invariant to the normalized coordinate frame.
     if detector_model == "megadetector-v6":
         if DecodedFrame.of(image).every_decode_agrees:
             return
-        raise PromptFrameError("Detector coordinates lack original-frame proof; enable Re-classify to rerun detection on the original")
+        raise AutomaticFrameError("Detector coordinates lack original-frame proof; enable Re-classify to rerun detection on the original", image)
     if detector_runtime in ("reviewer-v1", ALIGNED_REVIEWER_RUNTIME):
         raise UnverifiedReviewerBox("Open Subjects → Edit box to confirm or redraw the reviewer box on the original.")
     if not getattr(image, "info", {}).get("vireo_rejected_preview_edge"):
         return
     current = megadetector_runtime_fingerprint()
     if current is None or detector_runtime != current:
-        raise PromptFrameError("Detector coordinates use an unverified RAW frame; enable Re-classify to rerun detection before subject analysis")
+        raise AutomaticFrameError("Detector coordinates use an unverified RAW frame; enable Re-classify to rerun detection before subject analysis", image)
 
 
 def require_original_reviewer_frame(image_path, runtime, *, detector_model=None, verify_mask_frame=False):

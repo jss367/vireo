@@ -237,8 +237,10 @@ class _MaskExtractionRun:
                 break
             item = _MaskPhoto(i, photo, photo_id, image_path)
             try:
-                if not self._extract_locked_photo(item):
-                    continue
+                from analysis_moves import reading
+                with reading(self.thread_db, photo_id, item.image_path, verify=True):
+                    if not self._extract_locked_photo(item):
+                        continue
             except deps.ResourceWaitCancelled:
                 # Job cancelled while waiting for the CPU inference
                 # lease. Bail out of the loop immediately instead of
@@ -635,6 +637,8 @@ class _MaskExtractionRun:
         else:
             mask_subject_size = None
 
+        from analysis_moves import validate
+        validate(thread_db, photo_id)
         thread_db.masks_features.upsert_mask(
             photo_id=photo_id,
             variant=self.sam2_variant,
@@ -679,6 +683,7 @@ class _MaskExtractionRun:
             dino_global_embedding=global_emb_blob,
             variant=self.dinov2_variant,
         )
+        validate(thread_db, photo_id, mapping_only=True)
         stage.install()
         thread_db.commit_with_retry()
         stage.finish()

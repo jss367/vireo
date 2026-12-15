@@ -90,8 +90,13 @@ class LegacyFrame:
     rendition: str
     native_size: tuple[int, int]
 
+    ancestors: tuple[SourceState, ...] = ()
+
     def matches(self, stored: object) -> bool:
-        return isinstance(stored, str) and _legacy_frame_matches(self, stored)
+        return isinstance(stored, str) and (
+            any(frame_identity(old, self.raw_decode, self.rendition, self.native_size) == stored
+                for old in self.ancestors) or _legacy_frame_matches(self, stored)
+        )
 
 
 @lru_cache(maxsize=4096)
@@ -105,11 +110,12 @@ def _legacy_generation_matches(state: SourceState, stored: str) -> bool:
     return _legacy_matches(state.legacy(_DEVICE_SENTINEL), state.device, stored)
 
 
-def generation_matches(stored: object, state: SourceState) -> bool:
+def generation_matches(stored: object, state: SourceState, ancestors: tuple[SourceState, ...] = ()) -> bool:
     """Whether a recorded generation names this generation of the file."""
     if not isinstance(stored, str) or not stored:
         return False
-    return stored == source_generation(state) or _legacy_generation_matches(state, stored)
+    return (stored == source_generation(state) or any(stored == source_generation(s) for s in ancestors)
+            or _legacy_generation_matches(state, stored))
 
 
 # ``Any`` keys: Pillow types ``Image.info`` with str and tuple keys.

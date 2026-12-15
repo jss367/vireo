@@ -653,6 +653,38 @@ whole burst's live evidence. Apply performs species, flags, removals and optiona
 transition splitting in one transaction and one Undo action; `group_photos`
 reports the resulting flags. A failure saves neither half.
 
+### Reusing analysis after an archive move
+
+A verified folder move reports `analysis_moves` for analyzed photos. Local
+copies can be bound immediately. A direct SSH transfer leaves the mounted
+original pending. Vireo hashes the stable local source before committing the
+move. On demand it checks the mounted bytes against that digest and decodes
+from the verified temporary copy. An interrupted transfer cannot grant reuse.
+Existing archives get no inferred associations.
+
+Process plans and selected burst evidence include a `verification` estimate
+with unique photos, known bytes, and unknown sizes. It excludes ordinary
+decoding. Plans never read photo bytes to compute it. Job results count actual
+reads and bytes. Process keeps up to 128 MiB of verified originals temporarily
+to share across stages. Larger runs, later requests and reconnects can require
+additional reads. A selected job can return `verified_comparison` while its
+proof is valid. Opening a selected crop or mask and saving a mask verdict can
+each require another verification on a network share.
+
+Use ordinary Process for missing primary measurements. An automatic frame
+failure on an available original supplies a `repair_frames` map in the Extract
+or selected analysis result. To preview repairs, POST to `/api/v1/pipeline/plan`
+with that map, its exact `photo_ids`, `describe_run`, `reclassify` and
+`skip_regroup` set to true. Keep the requested dependent stages enabled.
+The response identifies excluded reviewed photos in `repair_scope`. To include
+them, explicitly choose `include_reviewed=true` and preview again. Check the
+mask and eye counts at risk and the reviewed predictions in `run.replaced_reviews`.
+After batch approval, start the pipeline with the returned `repair_scope.photo_ids`,
+`run.repair.frames` as `repair_frames`, unchanged options and `run` as
+`expected_run`. An empty scope has nothing to start. Review `repair_skipped`
+and refresh the subject choice before using results. Inspect offline sources,
+changed bytes and manual boxes separately.
+
 ### Comparing a requested species or chosen subjects
 
 Best Batch and burst-evidence GET/POST requests accept `requested_species` (a

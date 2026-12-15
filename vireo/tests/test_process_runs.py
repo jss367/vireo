@@ -448,3 +448,32 @@ def test_folder_plan_and_started_job_agree_after_exclusions(app_and_db, one_mode
     assert wait_for_job_via_client(client, response.get_json()["job_id"])["status"] == "completed"
     assert len(started) == 1
     assert sorted(p["id"] for p in db.collections.get_photos(started[0].collection_id)) == expected
+
+
+def test_frame_repair_partitions_decisions_and_rechecks_inside_write(app_and_db, one_model):
+    from frame_repair import Repair
+
+    app, db = app_and_db
+    client = app.test_client()
+    ids = _ids(db)
+    accepted, rejected, pending = ids
+    _prediction(db, accepted, "accepted")
+    _prediction(db, rejected, "rejected")
+    prediction = _prediction(db, pending, "pending")
+    frames = {str(pid): "a" * 64 for pid in ids}
+    body = dict(photo_ids=ids, reclassify=True, skip_regroup=True, repair_frames=frames)
+    response = _plan(client, **body)
+    assert response.status_code == 200, response.get_json()
+    preview = response.get_json()
+    assert preview["repair_scope"]["excluded_photo_ids"] == [accepted, rejected]
+    assert preview["run"]["photo_count"] == 1
+    assert preview["run"]["replaced_reviews"]["predictions"] == 0
+    assert _start(client, preview["run"], **body).status_code == 409
+    full = _run_of(client, **body, include_reviewed=True)
+    assert full["replaced_reviews"]["predictions"] == 2
+    guard = Repair(full["repair"]["revisions"], frames)
+    _review(db, prediction, "accepted")
+    with db.transaction(immediate=True):
+        assert guard.allowed(db, ids) == [accepted, rejected]
+    assert guard.skipped == {str(pending): "review_or_subject_changed"}
+    assert _start(client, full, **body, include_reviewed=True).status_code == 409

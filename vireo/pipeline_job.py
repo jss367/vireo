@@ -2411,6 +2411,9 @@ def _finish_pipeline_result(job, result, stages, errors, run, control):
     """Stamp the result's duration, errors and notes and decide its verdict."""
     elapsed = time.time() - job["_start_time"]
     result["duration"] = round(elapsed, 1)
+    result["verification"] = run.verification.stats
+    if run.params.repair:
+        result["repair_skipped"] = run.params.repair.skipped
     result["errors"] = list(errors)
     result["notes"] = list(run.notes)
 
@@ -2519,10 +2522,9 @@ def run_pipeline_job(job, runner, db_path, workspace_id, params,
             resolution_error=resolution_error,
         ))
 
-        # --- Launch threads ---
-        _run_phase_one(control, stage_fns)
-        _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage)
-
+        with contextlib.closing(run.verification):
+            _run_phase_one(control, stage_fns)
+            _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage)
         cancel_watcher_stop.set()
 
         return _finish_pipeline_result(job, result, stages, errors, run, control)

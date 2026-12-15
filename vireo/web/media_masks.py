@@ -178,8 +178,12 @@ class MaskRoutes:
             if photo is None:
                 return "", 404
             try:
-                _, analysis = _comparison_media_subject(db, photo, request.args, db.get_effective_config(cfg.load()))
-            except ValueError as exc:
+                from analysis_moves import reading
+                from subject_ranking import source_path
+
+                with reading(db, pid, source_path(db, photo), verify=bool(request.args.get("analysis_key"))):
+                    _, analysis = _comparison_media_subject(db, photo, request.args, db.get_effective_config(cfg.load()))
+            except (OSError, ValueError) as exc:
                 return self._json_error(str(exc), 404)
             response = Response(analysis["mask_png"], mimetype="image/png")
             response.cache_control.private = True

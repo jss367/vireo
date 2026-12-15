@@ -13,8 +13,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from analysis_moves import VerificationSession
+
 if TYPE_CHECKING:
     from db import Database
+    from frame_repair import Repair
     from jobs import JobRunner
 
 
@@ -58,6 +61,7 @@ class PipelineParams:
     model_id: str | None = None
     model_ids: list | None = None
     reclassify: bool = False
+    repair: Repair | None = None
     # Experimental, per-run opt-in. Normal browsing and editing stay unchanged.
     raw_subject_analysis: bool = False
     skip_extract_masks: bool = False
@@ -147,6 +151,7 @@ class PipelineRun:
     update_stages: Callable[..., None]
     control: PipelineControl
     notes: list[str] = field(default_factory=list)
+    verification: VerificationSession = field(default_factory=VerificationSession)
 
     effective_vireo_dir: str | None = None
 

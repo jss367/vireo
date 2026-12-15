@@ -778,7 +778,10 @@ def load_image(file_path, max_size: int | None = 1024, raw_decode=RAW_DECODE_JPE
         raise ValueError(f"raw_decode must be one of: {', '.join(sorted(_RAW_DECODE_MODES))}")
 
     try:
+        from analysis_moves import decode_path, earlier
         aligned_state = aligned_source_state(path) if track_frame or raw_decode == RAW_DECODE_ALIGNED else None
+        original = path
+        path = decode_path(path, aligned_state)
         if ext in RAW_EXTENSIONS:
             img = (
                 _load_linear_cached(path, max_size)
@@ -815,9 +818,10 @@ def load_image(file_path, max_size: int | None = 1024, raw_decode=RAW_DECODE_JPE
         if aligned_state is not None:
             img.info["vireo_source_generation"] = source_generation(aligned_state)
             img.info["vireo_native_size"] = img.size
-            img.info["vireo_subject_frame_id"] = aligned_frame_identity(path, img, aligned_state)
+            img.info["vireo_subject_frame_id"] = aligned_frame_identity(original, img, aligned_state)
             img.info["vireo_legacy_frame"] = LegacyFrame(
                 aligned_state, RAW_DECODE_ALIGNED, img.info.get("vireo_aligned_rendition", "image"), img.size,
+                earlier(aligned_state),
             )
         if max_size and max_size > 0 and max(img.size) > max_size:
             img.thumbnail((max_size, max_size), Image.LANCZOS)

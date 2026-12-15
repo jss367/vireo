@@ -127,7 +127,9 @@ class _DetectPass:
         self._apply_local_cache()
         self._seed_already_detected()
         self._ensure_detector_weights()
-        self._detect_batches()
+        self.verification = {"reads": 0, "bytes": 0}
+        with self.run.verification.stage(self.verification):
+            self._detect_batches()
 
         self.detect_state["total_detected"] = self.total_detected
         # The stale-detection purge is DEFERRED to classify_stage and
@@ -288,6 +290,8 @@ class _DetectPass:
         self.this_run_detections = this_run_detections
         self.processed_ids = processed_ids
         self.total_detected = 0
+        self.reused_ids: set[int] = set()
+        batch_options: dict[str, Any] = {"repair": run.params.repair} if run.params.repair else {}
         start_time = time.time()
 
         for batch_start in range(0, total, self.batch_size):
@@ -322,7 +326,13 @@ class _DetectPass:
                 already_detected_ids=already_detected,
                 cached_detections=None,
                 vireo_dir=self.effective_vireo_dir,
+                **batch_options,
             )
+            if run.params.repair:
+                for photo in batch:
+                    if photo["id"] not in run.params.repair.detected:
+                        run.params.repair.skipped.setdefault(str(photo["id"]), "detection_failed")
+            self.reused_ids.update(already_detected & det_processed)
             self.total_detected += det_count
             already_detected.update(det_processed)
             for pid, dets in det_map.items():
@@ -679,7 +689,11 @@ class _DetectPass:
         run.result["stages"]["detect"] = {
             "total": total,
             "detected": self.total_detected,
+            "verification": self.verification,
             "processed": len(self.processed_ids),
+            "reused": len(self.reused_ids),
+            "rebuilt": len(self.processed_ids - self.reused_ids),
+            "failed": unexamined,
         }
         if unexamined:
             run.result["stages"]["detect"]["unexamined"] = unexamined

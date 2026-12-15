@@ -226,7 +226,8 @@ def retry_features(db: Database, pid: int, effective: JsonDict, cache_dir: str,
 
     photo, path, identity = _source(db, pid)
     checkpoint()
-    with _photo_lock(pid, checkpoint):
+    from analysis_moves import reading
+    with reading(db, pid, path, verify=True, checkpoint=checkpoint), _photo_lock(pid, checkpoint):
         _unchanged(db, pid, path, identity)
         detection = _selected_detection(db, pid, effective)
         # Fail the retry if the primary changed between the click and lock

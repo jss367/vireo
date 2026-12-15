@@ -27,6 +27,7 @@ from canonical_schema import (
     JOB_HISTORY_WORKSPACE_OBJECTS,
     SET_ASIDE_MASK_COLUMNS,
     SET_ASIDE_TABLES,
+    create_analysis_moves,
     create_assignment_reviews,
     create_current_flag_attribution,
     create_detection_evidence_reviews,
@@ -996,6 +997,7 @@ MIGRATIONS = (
     Migration(56, "mask_review_revision", _add_mask_review_revision),
     Migration(57, "reconcile_mask_review_primary_schema", _reconcile_mask_review_primary_schema),
     Migration(58, "set_aside_analysis", _ensure_set_aside_schema, _validate_set_aside_schema),
+    Migration(59, "verified_analysis_moves", create_analysis_moves),
 )
 
 

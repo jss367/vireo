@@ -958,6 +958,59 @@ class MovesMergeRepository:
             (folder_id, *descendant_params),
         ).fetchall()
 
+    def measurements_at_risk(self, photo_ids):
+        ids = list(set(photo_ids))
+        masks = eyes = 0
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            for row in self.conn.execute(
+                f"""SELECT p.mask_path IS NOT NULL OR EXISTS (
+                           SELECT 1 FROM photo_masks m WHERE m.photo_id=p.id AND m.set_aside_by IS NULL),
+                           p.eye_kp_fingerprint IS NOT NULL OR p.eye_x IS NOT NULL OR p.eye_tenengrad IS NOT NULL
+                    FROM photos p WHERE p.id IN ({','.join('?' * len(chunk))})""", chunk,
+            ):
+                masks += row[0]
+                eyes += row[1]
+        return masks, eyes
+
+    def analysis_moves(self, photo_ids):
+        """Only return associations for the current mapping, including incomplete moves."""
+        rows = {}
+        ids = list(set(photo_ids))
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            for row in self.conn.execute(
+                f"""SELECT a.*, f.path, p.filename FROM analysis_moves a
+                    JOIN photos p ON p.id=a.photo_id JOIN folders f ON f.id=p.folder_id
+                    WHERE a.photo_id IN ({','.join('?' * len(chunk))})""", chunk,
+            ):
+                if os.path.join(row["path"], row["filename"]) == row["destination"]:
+                    rows[row["photo_id"]] = dict(row)
+        return rows
+
+    def analyzed_move_ids(self, photo_ids):
+        ids = list(photo_ids)
+        result = set()
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            result.update(row[0] for row in self.conn.execute(
+                f"SELECT DISTINCT photo_id FROM detections WHERE photo_id IN ({','.join('?' * len(chunk))})",
+                chunk,
+            ))
+        return result
+
+    def stage_analysis_moves(self, ids, records):
+        self.conn.executemany("DELETE FROM analysis_moves WHERE photo_id=?", ((pid,) for pid in ids))
+        self.conn.executemany(
+            """INSERT INTO analysis_moves
+               (photo_id, destination, attempt, ancestors, pin, sha256, byte_count)
+               SELECT p.id, ?, ?, ?, ?, ?, ? FROM photos p JOIN folders f ON f.id=p.folder_id
+               WHERE p.id=? AND f.path=? AND p.filename=?""", records,
+        )
+
+    def confirm_analysis_moves(self, attempt):
+        self.conn.execute("UPDATE analysis_moves SET confirmed=1 WHERE attempt=?", (attempt,))
+
     def subtree_photo_rows(self, src_path, prefix):
         """Photos stored at ``src_path`` or whose folder's separator-folded
         path starts with ``prefix``, with their folder path; a prefilter.

@@ -2618,10 +2618,10 @@ def _process_photo_for_eye(db, row, folders, *, C, T, k_window):
 
     # Gate 1: classifier confidence + species in scope.
     if (row.get("species_conf") or 0.0) < C:
-        return
+        return "below_confidence"
     model_name = _resolve_keypoint_model(db, row)
     if model_name is None:
-        return
+        return "no_applicable_model"
 
     # Gate 2: weights present on disk. The pipeline job auto-downloads both
     # SuperAnimal variants at stage start (mirroring SAM2/DINOv2), so this
@@ -2630,12 +2630,12 @@ def _process_photo_for_eye(db, row, folders, *, C, T, k_window):
     onnx_path = os.path.join(kp.MODELS_DIR, model_name, "model.onnx")
     config_path = os.path.join(kp.MODELS_DIR, model_name, "config.json")
     if not (os.path.isfile(onnx_path) and os.path.isfile(config_path)):
-        return
+        return "missing_weights"
 
     folder_path = folders.get(row["folder_id"], "")
     image_path = os.path.join(folder_path, row["filename"])
     if not os.path.isfile(image_path):
-        return
+        return "source_unavailable"
     # Use image_loader (same path as detector/masking/sharpness) so RAW
     # inputs decode and EXIF-rotated JPEGs are transposed to match the
     # frame bbox and mask were authored in. max_size=1024 matches the
@@ -2643,7 +2643,7 @@ def _process_photo_for_eye(db, row, folders, *, C, T, k_window):
     # pixel scale across the cohort.
     image = load_image(image_path, max_size=1024)
     if image is None:
-        return
+        return "unreadable"
     image = image.convert("RGB")
 
     # Normalized 0-1 box → pixel bbox in image coords.
@@ -2655,7 +2655,7 @@ def _process_photo_for_eye(db, row, folders, *, C, T, k_window):
         int(round((row["box_y"] + row["box_h"]) * ih)),
     )
     if bbox[2] <= bbox[0] or bbox[3] <= bbox[1]:
-        return
+        return "invalid_box"
 
     kps = kp.detect_keypoints(image, bbox, model_name)
 
@@ -2665,14 +2665,14 @@ def _process_photo_for_eye(db, row, folders, *, C, T, k_window):
     with acquire_photo_mask(row["id"]):
         mask = _current_primary_mask_for_eye(db, row, iw, ih)
         if mask is None:
-            return
+            return "subject_changed"
 
         # Gate 3 + 4: eye keypoint conf >= T AND inside the subject mask.
         eye_candidates = _eye_candidates_in_mask(kps, mask, T)
 
         if not eye_candidates:
             _mark_eye_attempted_without_eye(db, row["id"])
-            return
+            return "no_trusted_eye"
 
         # Pick the eye with the highest windowed tenengrad — "best" eye wins.
         best, best_score = _best_eye_by_tenengrad(
@@ -2697,6 +2697,7 @@ def _process_photo_for_eye(db, row, folders, *, C, T, k_window):
                     eye_kp_fingerprint=EYE_KP_FINGERPRINT_VERSION,
                 ),
             )
+    return "measured"
 
 
 def _eye_keypoint_stage_photos(db, collection_id, exclude_photo_ids):
@@ -2723,7 +2724,7 @@ def _eye_keypoint_stage_photos(db, collection_id, exclude_photo_ids):
 def detect_eye_keypoints_stage(
     db, config, progress_callback=None,
     collection_id=None, exclude_photo_ids=None,
-    abort_check=None,
+    abort_check=None, outcomes=None,
 ):
     """Pipeline stage: detect eye keypoints and persist raw tenengrad.
 
@@ -2781,9 +2782,11 @@ def detect_eye_keypoints_stage(
             aborted = True
             break
         try:
-            _process_photo_for_eye(
+            outcome = _process_photo_for_eye(
                 db, row, folders, C=C, T=T, k_window=k_window,
             )
+            if outcomes is not None:
+                outcomes[row["id"]] = outcome or "not_measured"
         except ResourceWaitCancelled:
             # The bound resource cancel probe fired while
             # ``_process_photo_for_eye`` was waiting for its CPU lease
@@ -2801,6 +2804,8 @@ def detect_eye_keypoints_stage(
             break
         except Exception:  # broad: per-photo boundary; keypoint inference raises undocumented errors
             failed += 1
+            if outcomes is not None:
+                outcomes[row["id"]] = "inference_failed"
             log.warning(
                 "Eye keypoint detection failed for photo %s", row["id"],
                 exc_info=True,

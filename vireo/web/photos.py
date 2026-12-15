@@ -1363,7 +1363,9 @@ def create_photos_blueprint(
             effective_cfg=db.get_effective_config(cfg.load()),
             margin=margin, focus_size=focus_size, comparison=comparison,
         )
+        from analysis_moves import estimate
         pack["scope_method"] = "selected_photos"
+        pack["verification"] = estimate(db, [row["id"] for row in rows])
         return jsonify(pack)
 
     def _map_request_scope(
@@ -1618,18 +1620,25 @@ def create_photos_blueprint(
             return json_error("Choose a detection from this photo")
         if type(body.get("expected_revision")) is not int or not 0 <= body["expected_revision"] < 2**63:
             return json_error("Send the displayed mask review revision")
+        from analysis_moves import reading, validate
+        from subject_ranking import source_path
+
         db = get_db()
-        with db.transaction(immediate=True):
-            photo = db.photos.get(photo_id, verify_workspace=True)
-            if photo is None:
-                return json_error("Photo not found", 404)
-            try:
+        photo = db.photos.get(photo_id, verify_workspace=True)
+        if photo is None:
+            return json_error("Photo not found", 404)
+        try:
+            with reading(db, photo_id, source_path(db, photo), verify=True), db.transaction(immediate=True):
+                validate(db, photo_id, mapping_only=True)
+                photo = db.photos.get(photo_id, verify_workspace=True)
+                if photo is None:
+                    return json_error("Photo not found", 404)
                 detection, analysis = _comparison_media_subject(db, photo, body, db.get_effective_config(cfg.load()))
                 revision = db.subjects.save_mask_review(photo_id, detection["id"], body["analysis_key"], body["mask_digest"], body["verdict"],
                     {k: detection["box_" + k] for k in "xywh"}, analysis["mask_png"],
                     expected_revision=body["expected_revision"])
-            except ValueError as exc:
-                return json_error(str(exc), 409)
+        except (OSError, ValueError) as exc:
+            return json_error(str(exc), 409)
         return jsonify({"verdict": body["verdict"], "revision": revision})
 
     @blueprint.route("/api/photos/<int:photo_id>/subjects")

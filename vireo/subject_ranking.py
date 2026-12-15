@@ -143,13 +143,14 @@ def _measurement_settings(pipeline):
         ("eye_classifier_conf_gate", .5), ("eye_detection_conf_gate", .5), ("eye_window_k", .08))}
 
 
-def analysis_key(path, detection, effective_cfg):
+def analysis_key(path, detection, effective_cfg, *, state=None):
     """Bind a generation to exact source, box, model settings, and pixel scale."""
     import keypoints as kp
     from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
     from masking import _sam2_model_dir
     pipeline = effective_cfg.get("pipeline", {})
-    stat = os.stat(path)
+    from image_loader import aligned_source_state
+    state = state or aligned_source_state(path)
     weights = []
     for model in ("superanimal-bird", "superanimal-quadruped"):
         for name in ("model.onnx", "config.json"):
@@ -167,7 +168,7 @@ def analysis_key(path, detection, effective_cfg):
             weights.append((weight, info.st_size, info.st_mtime_ns))
         except FileNotFoundError:
             weights.append((weight, None))
-    inputs = [ANALYSIS_RECIPE_VERSION, EYE_KP_FINGERPRINT_VERSION, detection.get("prediction_fingerprint"), os.path.realpath(path), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino, detection["id"],
+    inputs = [ANALYSIS_RECIPE_VERSION, EYE_KP_FINGERPRINT_VERSION, detection.get("prediction_fingerprint"), state.realpath, state.size, state.mtime_ns, state.ctime_ns, state.inode, detection["id"],
               detection["detector_model"], dict(detection).get("runtime_fingerprint"), dict(detection).get("frame_id"), [detection["box_" + k] for k in "xywh"], 1024,
               _measurement_settings(pipeline), weights]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
@@ -175,15 +176,33 @@ def analysis_key(path, detection, effective_cfg):
 
 def cached_analysis(db, photo, detection, effective_cfg):
     try:
-        key = analysis_key(source_path(db, photo), detection, effective_cfg)
+        from analysis_moves import earlier
+        from image_loader import aligned_source_state
+        path = source_path(db, photo)
+        state = aligned_source_state(path)
+        key = analysis_key(path, detection, effective_cfg, state=state)
     except OSError:
         return None, None
     from subject_readiness import usable_selected_analysis
-    analysis = db.subjects.ranking_analysis(detection["id"], key)
-    return key, analysis if usable_selected_analysis(analysis) else None
+    for generation in (state, *earlier(state)):
+        candidate = key if generation is state else analysis_key(path, detection, effective_cfg, state=generation)
+        analysis = db.subjects.ranking_analysis(detection["id"], candidate)
+        if usable_selected_analysis(analysis):
+            return candidate, analysis
+    return key, None
 
 
 def comparison_analysis(db, photo, detection, effective_cfg):
+    from analysis_moves import reading
+    try:
+        path = source_path(db, photo)
+    except OSError:
+        path = ""
+    with reading(db, photo["id"], path):
+        return _comparison_analysis(db, photo, detection, effective_cfg)
+
+
+def _comparison_analysis(db, photo, detection, effective_cfg):
     from detection_id import detection_prompt_runtime, prompt_frame_id
     from primary_comparison import compatible_primary, digest, primary_owner
 
@@ -330,9 +349,13 @@ def _mark_unavailable_comparison_cards(cards, photos):
 
 
 def build_subject_comparison(db, seed_photo_id, photos, comparison, effective_cfg):
+    cards, eligible = comparison_frames(db, photos, comparison, effective_cfg)
+    return score_subject_comparison(seed_photo_id, [p["id"] for p in photos], comparison, effective_cfg, cards, eligible)
+
+
+def score_subject_comparison(seed_photo_id, photo_ids, comparison, effective_cfg, cards, eligible):
     from best_batch import _best_batch_reasons
     from scoring import score_encounter, scored_focus_basis
-    cards, eligible = comparison_frames(db, photos, comparison, effective_cfg)
     by_id = {c["id"]: c for c in cards}
     encounter = {"photos": eligible}
     score_encounter(encounter, config=effective_cfg)
@@ -354,7 +377,7 @@ def build_subject_comparison(db, seed_photo_id, photos, comparison, effective_cf
                     reject_reasons=photo.get("reject_reasons", []),
                     reasons=_best_batch_reasons(photo, eligible, is_best=photo is best))
     cards.sort(key=lambda c: (c["rank"] is None, c["rank"] or 0))
-    return {"seed_photo_id": seed_photo_id, "photo_ids": [p["id"] for p in photos], "count": len(photos),
+    return {"seed_photo_id": seed_photo_id, "photo_ids": photo_ids, "count": len(photo_ids),
             "cards": cards, "sequence_range": None, "best_photo_id": best["id"] if best else None,
             "best_filename": best["filename"] if best else None, "best_reasons": by_id[best["id"]]["reasons"] if best else [],
             "alternate_ids": [c["id"] for c in cards if c["role"] == "alternate"],

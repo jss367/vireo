@@ -97,10 +97,33 @@ Run Process only when the user asks for it or accepts your offer.
    `unfinished_jobs`. Then call `start_process(token="...")`.
 4. Follow it with `get_job(job_id="...", wait_seconds=50)`. It can take hours, so
    report the start and let the user decide whether to wait.
-5. List the bursts again and look at which still have `unanalyzed_frames`. The
-   job's result says how many masks failed and why. When it says the boxes need
-   Re-classify, preview again with `reclassify=true` and tell the user what that
-   discards. A box the user drew may have to be drawn again in Vireo.
+5. Check the per-photo outcomes even if the job completed. List the bursts
+   again and check which still have `unanalyzed_frames`.
+
+## Repairing a frame after a move
+
+An archive move alone does not justify Re-classify. Use ordinary Process for
+missing primary measurements. For a different animal, use the selected-subject
+job in the headless API. Send the chosen detection in `subject_overrides` to
+`POST /api/v1/photos/burst-evidence`. Check the verification estimate first,
+then send the same request with `analyze=true`. A selected measurement can be
+complete while the primary remains unmeasured. Use the job's
+`verified_comparison` when a network share requires a fresh check on each read.
+
+Collect only `repair_frames` returned for automatic frame failures. Stop for
+inspection on a changed or unavailable original, an unfinished transfer, a
+checksum mismatch, a reviewer box, or missing job evidence. Never guess from
+error text. Apply these rules to direct HTTP requests too.
+
+Preview the batch with `preview_process`, the matching `photo_ids`, the
+returned `repair_frames` map and `reclassify=true`. Keep the requested mask
+and eye stages and skip grouping and misses. Report the scope, verification
+bytes, masks and eyes at risk, and accepted or rejected predictions that could
+be lost. Reviewed photos are excluded by default. Include them only by
+explicit choice using `include_reviewed=true` and preview that exact scope.
+Ask once for the batch. Start only the approved token. A changed preview or
+a photo in `repair_skipped` needs a fresh preview. Refresh subjects and check
+the chosen animal again before comparing. Stop on a repeated failure.
 
 ## Report
 
