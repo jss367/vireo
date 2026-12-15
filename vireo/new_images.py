@@ -94,6 +94,7 @@ def _staged_exclusions_for_root(root_path, staged_sources, source_resolutions=No
     if resolved_root is None:
         raise _RootOffline(OSError(errno.ETIMEDOUT, "root alias resolution timed out"))
     root_forms.add(_path_key(resolved_root))
+    root_spellings = {_path_key(resolved_root): resolved_root, _path_key(root_path): root_path}
     excluded = {}
     for source, source_forms in staged_sources:
         if source_resolutions is None:
@@ -117,12 +118,28 @@ def _staged_exclusions_for_root(root_path, staged_sources, source_resolutions=No
                 continue
             raise _RootOffline(OSError(errno.ETIMEDOUT, "staged alias resolution timed out"))
         source_forms = {*source_forms, _path_key(resolved_source)}
+        source_spellings = {
+            _path_key(resolved_source): resolved_source,
+            _path_key(source): source,
+        }
         for source_key in source_forms:
             for root_key in root_forms:
                 if _is_within_key(root_key, source_key):
                     return source, {}
                 if _is_within_key(source_key, root_key):
-                    rel = os.path.relpath(source_key, root_key)
+                    # Keys are case-folded where the platform folds case;
+                    # take the relative part from the real spelling so the
+                    # SSH exclusion matches the case-sensitive NAS path.
+                    spelled_source = source_spellings.get(source_key)
+                    spelled_root = root_spellings.get(root_key)
+                    rel = None
+                    if spelled_source is not None and spelled_root is not None:
+                        rel = os.path.relpath(os.path.normpath(spelled_source),
+                                              os.path.normpath(spelled_root))
+                        if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+                            rel = None
+                    if rel is None:
+                        rel = os.path.relpath(source_key, root_key)
                     walk_path = os.path.normpath(os.path.join(root_path, rel))
                     excluded[_path_key(walk_path)] = walk_path
     return None, excluded

@@ -230,6 +230,29 @@ def test_nested_work_local_source_excluded_from_remote_request(db, tmp_path, tar
     assert result["ssh_new_count"] == result["new_count"] == 1
 
 
+def test_nested_work_local_exclusion_keeps_remote_casing_when_keys_fold(db, tmp_path, target, monkeypatch):
+    # Windows folds path keys to lower case; the NAS compares exclusions
+    # case-sensitively, so the request must carry the real spelling.
+    ws = db.ensure_default_workspace()
+    db.set_active_workspace(ws)
+    root = target["mount_path"]
+    source = os.path.join(root, "Staged")
+    workspace_folders.add_folder(db, root)
+    monkeypatch.setattr(new_images, "staged_source_paths", lambda db: [source])
+    monkeypatch.setattr(new_images, "_path_key",
+                        lambda path: os.path.normpath(path).lower())
+    calls = []
+
+    def read(target, roots, recursive, exclude):
+        calls.append(exclude)
+        return {root: nas.Listing(1, ["other.jpg"])}
+
+    monkeypatch.setattr(nas, "_read", read)
+    result = new_images.count_new_images_for_workspace(db, ws)
+    assert calls == [["/volume/photo archive/Staged"]]
+    assert result["local_copy_excluded"] == [source]
+
+
 def test_unreadable_folder_does_not_block_other_folders_on_reachable_nas(target, monkeypatch):
     root = target["mount_path"]
     sibling = os.path.join(root, "sibling")
