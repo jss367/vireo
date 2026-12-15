@@ -342,13 +342,14 @@ def _new_images_walk_compute(db_path: str, ws_id: int, walk_result: JsonDict, wa
 def _new_images_walk_job_payload(progress_state: JsonDict, result: JsonDict) -> JsonDict:
     """The recorded new-images job's result: final totals and caveats."""
     unreachable = result.get("unreachable_roots") or []
+    incomplete = result.get("incomplete_roots") or []
     payload = {
         "files_checked": progress_state["checked"],
         "new_count": progress_state["found"],
         # Nothing new, every folder reachable and none left out as a staged
         # local copy: a routine all-clear. A skipped folder is a caveat.
         "noop": (
-            not progress_state["found"] and not unreachable
+            not progress_state["found"] and not unreachable and not incomplete
             and not result.get("local_copy_excluded")
         ),
         # Which folders this walk read from disk and which it
@@ -364,6 +365,8 @@ def _new_images_walk_job_payload(progress_state: JsonDict, result: JsonDict) -> 
         payload["phase"] = (
             f"{len(unreachable)} folder(s) offline, not checked"
         )
+    if incomplete:
+        payload["incomplete_roots"] = list(incomplete)
     # Staged local-copy sources were left out on purpose; the
     # banner names them, and so does the job.
     local_copies = result.get("local_copy_excluded") or []

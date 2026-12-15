@@ -105,7 +105,7 @@ export function updateList() {
 export function renderListItem(j, source, options) {
   options = options || {};
   var selected = j.id === state.selectedJobId ? ' selected' : '';
-  var dot = j.status || 'completed';
+  var dot = j.coverage_incomplete ? 'partial' : j.status || 'completed';
   var time = '';
   if (isLiveStatus(j.status) && j.started_at) {
     time = formatElapsed((Date.now() - new Date(j.started_at).getTime()) / 1000);

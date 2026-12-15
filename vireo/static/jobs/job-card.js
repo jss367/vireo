@@ -75,9 +75,16 @@ function renderCardHeader(job, options, isLive) {
   if (options.workspaceName) {
     html += '<span class="job-card-workspace">' + escapeHtml(options.workspaceName) + '</span>';
   }
-  html += '<span class="job-detail-status ' + job.status + '">' + job.status + '</span>';
+  if (job.coverage_incomplete) {
+    html += '<span class="job-detail-status partial">Completed with gaps</span>';
+  } else {
+    html += '<span class="job-detail-status ' + job.status + '">' + job.status + '</span>';
+  }
   if (isLive) html += renderJobControls(job);
   html += '</div>';
+  if (job.coverage_incomplete && job.summary && (job.steps?.length || job.tree?.length)) {
+    html += '<div class="job-result-summary">' + escapeHtml(job.summary) + '</div>';
+  }
 
   if (isLive && (job.control_unavailable_reason || (!job.pausable && job.pause_unavailable_reason))) {
     html += '<div class="job-pause-banner">' + escapeHtml(job.control_unavailable_reason || job.pause_unavailable_reason) + '</div>';

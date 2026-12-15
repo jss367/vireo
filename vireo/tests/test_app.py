@@ -10051,7 +10051,7 @@ def test_api_photos_missing_progress_phase_only_sent_via_runner(
     progress_events = [data for _jid, typ, data in pushed if typ == "progress"]
     assert progress_events
     assert progress_events[-1]["phase"] == (
-        "1 folders checked, 7 photos considered, 2 missing"
+        "1 folder visited, 7 photos considered, 2 missing"
     )
 
 
@@ -10089,6 +10089,7 @@ def test_api_photos_missing_cancel_does_not_write_ready_cache(
         progress_callback=None,
         cancel_callback=None,
         listing_pass=None,
+        unchecked_folders=None,
     ):
         scan_entered.set()
         deadline = time.time() + 3.0

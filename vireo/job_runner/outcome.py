@@ -51,6 +51,10 @@ def apply_result_verdict(job, result):
     # did; only a crash leads with the error.
     if job["status"] == "failed":
         job["_partial_failure"] = True
+    elif job.get("type") == "analyze-subjects" and isinstance(result, dict) and not has_verdict:
+        # Comparisons finish even when individual photos fail. Keep the
+        # per-photo errors on the completed job as well as in its result.
+        job["errors"].extend(error_text(err) for err in result.get("errors") or [])
 
 
 def error_total(job):
@@ -142,6 +146,10 @@ def build_summary(job, result=None):
     if result is None:
         result = job.get("result")
     steps = job.get("steps") or []
+    if job.get("type") == "pipeline" and job.get("status") == "completed":
+        described = describe_result("pipeline", result, job.get("config"))
+        if described.get("coverage_incomplete"):
+            return described["summary"]
     if summary := _pipeline_row_summary(job, result, steps):
         return summary
     if steps:
@@ -216,7 +224,16 @@ def attach_result_text(job):
     authored = isinstance(result, dict) and bool(
         result.get("summary") or result.get("interrupted")
     )
-    if summary := _pipeline_row_summary(job, result, steps):
+    if job.get("status") == "completed" and described.get("coverage_incomplete"):
+        job["coverage_incomplete"] = True
+        job["summary"] = described["summary"]
+        if job.get("type") == "analyze-subjects" and isinstance(result, dict):
+            # History can predate the runner copying comparison errors.
+            errors = result.get("errors") or []
+            job["error_count"] = max(job.get("error_count") or 0, len(errors))
+            if "errors" in job and not job["errors"]:
+                job["errors"] = [error_text(err) for err in errors]
+    elif summary := _pipeline_row_summary(job, result, steps):
         job["summary"] = summary
     elif described["summary"] and not (from_steps or authored) or not job.get("summary"):
         job["summary"] = described["summary"]

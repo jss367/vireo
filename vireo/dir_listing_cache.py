@@ -197,6 +197,7 @@ class ListingPass:
         self.cache = cache
         self.reuse = reuse and cache is not None
         self.read = 0
+        self.failed_reads = 0
         self.unchanged = 0
 
     def begin(self, path):
@@ -226,7 +227,7 @@ class ListingPass:
 
     def failed(self):
         """Count a fresh read that did not complete (nothing is stored)."""
-        self.read += 1
+        self.failed_reads += 1
 
 
 def read_directory(path, listing_pass, on_entry=None):

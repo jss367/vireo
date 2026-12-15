@@ -90,6 +90,7 @@
 }
 .job-list-item-dot.running { background: var(--accent); animation: pulse-dot 1.5s ease-in-out infinite; }
 .job-list-item-dot.pausing { background: var(--warning, #d99a24); animation: pulse-dot 1.5s ease-in-out infinite; }
+.job-list-item-dot.partial,
 .job-list-item-dot.paused { background: var(--warning, #d99a24); }
 .job-list-item-dot.queued { background: var(--text-muted, #888); border: 1px solid var(--accent); }
 .job-list-item-dot.completed { background: var(--success, #4caf50); }
@@ -136,6 +137,7 @@
   font-size: 12px; padding: 3px 10px; border-radius: 4px; font-weight: 500;
 }
 .job-detail-status.running { background: var(--accent); color: var(--accent-text); }
+.job-detail-status.partial,
 .job-detail-status.pausing,
 .job-detail-status.paused { background: color-mix(in srgb, var(--warning, #d99a24) 20%, transparent); color: var(--warning, #d99a24); }
 .job-detail-status.queued { background: var(--bg-tertiary); color: var(--text-muted, #888); border: 1px solid var(--border-secondary); }
