@@ -163,7 +163,8 @@ def test_offline_job_does_not_give_an_all_clear():
     result = describe_result("missing_originals_scan", dict(
         missing_count=0, unchecked_folders=["/offline"], folders_read=0,
     ))
-    assert "incomplete" in result["summary"]
+    assert result["summary"] == "No originals checked · 1 folder unavailable"
+    assert result["coverage_incomplete"]
     assert "/offline" in result["details"]
 
 

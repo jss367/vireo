@@ -268,3 +268,47 @@ def test_automatic_missing_scan_stops_between_live_symlink_target_probes(app_and
         assert service.cache and not service.errors
     finally:
         release.set()
+
+
+def test_missing_check_reports_unavailable_folders_without_marking_photos_missing(app_and_db, tmp_path, monkeypatch):
+    from services import missing_originals, photo_ingest, workspace_folders
+
+    app, db = app_and_db
+    runner = app._job_runner
+    root = tmp_path / "trip"
+    root.mkdir()
+    fid = workspace_folders.add_folder(db, str(root))
+    for name in ("offline", "denied", "missing"):
+        path = root / name
+        if name != "offline":
+            path.mkdir()
+        sub = workspace_folders.add_folder(db, str(path), parent_id=fid, workspace_root=False)
+        for filename in ("one.jpg", "two.jpg"):
+            photo_ingest.add_photo(db, folder_id=sub, filename=filename, extension=".jpg",
+                                   file_size=1, file_mtime=1.0)
+        if name == "missing":
+            db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (sub,))
+    db.commit()
+    real_scandir = missing_originals.os.scandir
+
+    def scandir(path):
+        if path == str(root / "denied"):
+            raise PermissionError(path)
+        return real_scandir(path)
+
+    monkeypatch.setattr(missing_originals.os, "scandir", scandir)
+    service = missing_originals.MissingOriginals(
+        db_path=db._db_path, config=app.config, get_runner=lambda: runner,
+    )
+    started = service.start_scan(db, folder_id=fid, automatic=True)
+    job_id = started["job_id"] or next(j["id"] for j in runner.list_jobs() if j["type"] == "missing_originals_scan")
+    job = wait_for_job_via_runner(runner, job_id, wait_for_history=True)
+    assert job["status"] == "completed"
+    assert job["summary"] == f"No originals checked in folder #{fid} · 3 folders unavailable"
+    assert job["coverage_incomplete"]
+    assert job["result"]["folders_read"] == 0
+    assert job["result"]["missing_count"] == 0
+    assert not job["result"]["noop"]
+    assert set(job["result"]["unchecked_folders"]) == {str(root / name) for name in ("offline", "denied", "missing")}
+    assert service.payload(db, fid)["photos"] == []
+    assert any(row["id"] == job["id"] for row in runner.get_history(db, hide_routine=True))

@@ -734,7 +734,7 @@ def test_new_images_walk_leads_with_the_count_and_says_which_folders_were_read()
     })
     assert out["summary"] == (
         "1 new file among 9 files checked (4 folders unchanged since the last "
-        "check, not re-read); 1 folder offline, not checked"
+        "check, not re-read) · 1 folder offline"
     )
     assert out["details"] == ["Offline, not checked:", "/Volumes/NAS/Raw"]
     # History rows written before the listing cache carry no folder counts.
@@ -759,8 +759,8 @@ def test_missing_originals_scan_leads_with_the_answer():
         "folders_unchanged": 0,
     })
     assert out["summary"] == (
-        "2 photos with a missing original in folder #4 (1 folder read); "
-        "not kept, the library changed during the check"
+        "2 photos with a missing original in folder #4 (1 folder read) · "
+        "Result discarded because the library changed"
     )
     out = describe_result("missing_originals_scan", {"cancelled": True, "scope": "workspace"})
     assert out["summary"] == "Check cancelled"
@@ -814,3 +814,76 @@ def test_classify_cached_detections_are_not_reported_as_photos():
         assert out["summary"] == (
             f"0 of 1 photo classified, {count} cached {noun} reused"
         )
+
+
+def test_zero_reads_never_certify_unchecked_originals():
+    from job_runner.outcome import attach_result_text
+
+    result = {"missing_count": 0, "folders_read": 0, "folders_unchanged": 0}
+    job = {"type": "missing_originals_scan", "status": "completed",
+           "result": result, "summary": "No missing originals (0 folders read)"}
+    assert attach_result_text(dict(job))["summary"] == "No originals checked"
+    assert attach_result_text(dict(job))["coverage_incomplete"]
+    result["unchecked_folders"] = []
+    assert attach_result_text(dict(job))["summary"] == "No originals to check"
+    assert not attach_result_text(dict(job)).get("coverage_incomplete")
+    result["unchecked_folders"] = ["/nas/A", "/nas/B"]
+    row = attach_result_text(dict(job))
+    assert row["coverage_incomplete"]
+    assert row["summary"] == "No originals checked · 2 folders unavailable"
+    assert row["result_details"][1:] == result["unchecked_folders"]
+    result["folders_unchanged"] = 1
+    assert "No missing originals in checked folders" in attach_result_text(dict(job))["summary"]
+    result["unchecked_folders"] = []
+    row = attach_result_text(dict(job))
+    assert not row.get("coverage_incomplete")
+    assert row["summary"] == "No missing originals (1 folder unchanged since the last check, not re-read)"
+
+
+def test_new_images_reports_skipped_and_incomplete_roots():
+    result = {"files_checked": 0, "folders_read": 0, "folders_unchanged": 0,
+              "unreachable_roots": ["/nas"], "local_copy_excluded": ["/local"]}
+    out = describe_result("new_images_walk", result)
+    assert out["coverage_incomplete"]
+    assert out["summary"] == "No folders checked · 1 folder offline · 1 folder skipped while working locally"
+    assert "/nas" in out["details"] and "/local" in out["details"]
+    out = describe_result("new_images_walk", {"files_checked": 0, "folders_read": 1})
+    assert not out["coverage_incomplete"]
+    assert "1 folder read" in out["summary"]
+
+
+def test_pipeline_mask_outcomes_take_priority_over_prediction_counts():
+    from job_runner.outcome import attach_result_text, build_summary
+
+    counts = {"completed": 1700, "cached": 40, "cached_offline": 7,
+              "detector_completed_zero_boxes": 32, "no_qualifying_detection": 471, "no_retained_animal": 7}
+    result = {"stages": {"extract_masks": {"total": 1754, "outcomes": {"counts": counts}}}}
+    steps = [{"id": "classify:model", "summary": "2707 predictions"}]
+    job = {"type": "pipeline", "status": "completed", "result": result}
+    expected = "Subject masks for 1,747 of 2,257 photos · 510 without a qualifying subject"
+    assert build_summary({**job, "steps": steps}) == expected
+    row = attach_result_text({**job, "summary": "Processing complete", "tree": json.dumps(steps)})
+    assert row["summary"] == expected
+    assert row["coverage_incomplete"]
+    counts["unreadable"] = 1
+    assert "1 with incomplete mask analysis" in build_summary(job)
+    failed = attach_result_text({**job, "status": "failed", "result": {**result, "error": "disk full"}})
+    assert failed["summary"] == "disk full"
+    assert not failed.get("coverage_incomplete")
+    counts.clear()
+    counts["cached"] = 7
+    assert build_summary({**job, "steps": steps}) == "Processing complete · 2707 predictions"
+
+
+def test_subject_retry_review_is_separate_from_failed_and_unattempted_photos():
+    out = describe_result("analysis-retry", {
+        "requested_photo_ids": [1, 2, 3, 4],
+        "photos": [{"photo_id": 1, "status": "complete"},
+                   {"photo_id": 2, "status": "review", "analysis": {"reasons": ["no_qualifying_subject"]}},
+                   {"photo_id": 3, "status": "failed", "error": "changed"}],
+        "errors": [{"photo_id": 3, "error": "changed"}],
+    })
+    assert out["summary"] == ("Subject analysis available for 1 of 4 photos · 1 failed · "
+                              "1 for manual review · 1 without results")
+    assert "Photo 2: no qualifying subject" in out["details"]
+    assert any("changed" in line for line in out["details"])

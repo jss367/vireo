@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -673,48 +674,127 @@ def _folder_reuse(result: dict) -> str:
         return f" ({_n(read, 'folder')} read)"
     if not read:
         return f" ({_n(unchanged, 'folder')} unchanged since the last check, not re-read)"
-    return f" ({read:,} folders re-read, {unchanged:,} unchanged since the last check)"
+    return f" ({_n(read, 'folder')} re-read, {unchanged:,} unchanged since the last check)"
 
 
-def _new_images_walk(result: dict, config: dict) -> tuple[str, list[str]]:
+def _nothing_checked(result: dict) -> bool:
+    return ("folders_read" in result and not _int(result, "folders_read")
+            and not _int(result, "folders_unchanged"))
+
+
+def _new_images_walk(result: dict, config: dict) -> tuple[str, list[str], bool]:
+    checked = _int(result, "files_checked")
     summary = (
         f"{_n(_int(result, 'new_count'), 'new file')} among "
-        f"{_n(_int(result, 'files_checked'), 'file')} checked"
+        f"{_n(checked, 'file')} checked"
     )
-    summary += _folder_reuse(result)
-    unreachable = result.get("unreachable_roots") or []
-    if result.get("ssh_unchecked"):
-        if not _int(result, "files_checked"):
-            summary = "New image check incomplete" + _folder_reuse(result)
-        summary += f". Could not check {_n(len(unreachable), 'folder')}"
-        return summary, _list_details(unreachable, "Unchecked folders")
-    if unreachable:
-        summary += f"; {_n(len(unreachable), 'folder')} offline, not checked"
-    return summary, _list_details(unreachable, "Offline, not checked:")
+    skipped = result.get("unreachable_roots") or []
+    partial = result.get("incomplete_roots") or []
+    staged = result.get("local_copy_excluded") or []
+    ssh_unchecked = bool(result.get("ssh_unchecked"))
+    if ssh_unchecked:
+        details = _list_details(skipped, "Unchecked folders:")
+    else:
+        details = _list_details(skipped, "Offline, not checked:")
+    details += _list_details(partial, "Could not read every entry in:")
+    details += _list_details(staged, "Skipped while working locally:")
+    if ssh_unchecked and not checked:
+        summary = "New image check incomplete" + _folder_reuse(result)
+    elif not checked and _nothing_checked(result):
+        summary = "No folders checked"
+    else:
+        summary += _folder_reuse(result)
+    if ssh_unchecked:
+        summary += f" · Could not check {_n(len(skipped), 'folder')}"
+    elif skipped:
+        summary += f" · {_n(len(skipped), 'folder')} offline"
+    if partial:
+        summary += f" · {_n(len(partial), 'folder')} with unreadable entries"
+    if staged:
+        summary += f" · {_n(len(staged), 'folder')} skipped while working locally"
+    return summary, details, bool(skipped or partial or staged or ssh_unchecked)
 
 
-def _missing_originals_scan(result: dict, config: dict) -> tuple[str, list[str]]:
+def _missing_originals_scan(result: dict, config: dict) -> tuple[str, list[str], bool]:
     if result.get("deferred"):
-        return "Check deferred until photo transfer finishes", []
+        return "Check deferred until photo transfer finishes", [], False
     if result.get("cancelled"):
-        return "Check cancelled", []
+        return "Check cancelled", [], False
     missing = _int(result, "missing_count")
-    summary = (
-        f"{_n(missing, 'photo')} with a missing original" if missing
-        else "No missing originals"
-    )
-    unchecked = result.get("unchecked_folders") or []
-    if unchecked and not missing:
-        summary = "Missing originals check incomplete"
+    skipped = result.get("unchecked_folders") or []
+    empty = _nothing_checked(result) and not missing
+    unknown = empty and "unchecked_folders" not in result
+    if empty:
+        summary = "No originals checked" if skipped or unknown else "No originals to check"
+    elif missing:
+        summary = f"{_n(missing, 'photo')} with a missing original"
+    else:
+        summary = "No missing originals in checked folders" if skipped else "No missing originals"
     scope = result.get("scope")
     if scope and scope != "workspace":
         summary += f" in {scope}"
-    summary += _folder_reuse(result)
-    if unchecked:
-        summary += f". Could not check {_n(len(unchecked), 'folder')}"
+    if not _nothing_checked(result):
+        summary += _folder_reuse(result)
+    if skipped:
+        summary += f" · {_n(len(skipped), 'folder')} unavailable"
     if result.get("stale"):
-        summary += "; not kept, the library changed during the check"
-    return summary, _list_details(unchecked, "Unchecked folders")
+        summary += " · Result discarded because the library changed"
+    incomplete = bool(skipped or unknown or result.get("stale"))
+    return summary, _list_details(skipped, "Unavailable folders:"), incomplete
+
+
+def _subject_analysis(result: dict, config: dict) -> tuple[str, list[str], bool]:
+    photos = result.get("photos")
+    requested = result.get("requested_photo_ids") or config.get("photo_ids") or []
+    if not isinstance(photos, list) or not (photos or requested):
+        summary, details = _generic(result, config)
+        return summary, details, False
+    counts = Counter(p["status"] for p in photos)
+    ready = counts["analyzed"] + counts["cached"] + counts["complete"]
+    total = max(len(photos), len(requested))
+    parts = [f"Subject analysis available for {ready:,} of {_n(total, 'photo')}"]
+    if counts["cached"]:
+        parts.append(f"{counts['cached']:,} cached")
+    if counts["failed"]:
+        parts.append(f"{counts['failed']:,} failed")
+    if counts["skipped"]:
+        parts.append(f"{counts['skipped']:,} skipped")
+    if counts["review"]:
+        parts.append(f"{counts['review']:,} for manual review")
+    if total > len(photos):
+        parts.append(f"{total - len(photos):,} without results")
+    details = _error_details(result)
+    for status, label in (("skipped", "Skipped"), ("review", "Manual review")):
+        rows = [p for p in photos if p["status"] == status]
+        details += _list_details(rows, label + ":", _analysis_reason)
+    return " · ".join(parts), details, ready < total
+
+
+def _analysis_reason(photo: dict) -> str:
+    reasons = (photo.get("analysis") or {}).get("reasons") or [photo.get("reason")]
+    text = ", ".join(_humanize_key(reason, sentence_case=False) for reason in reasons if reason)
+    return _item_text({"photo_id": photo.get("photo_id"), "reason": text})
+
+
+def _mask_coverage(result: dict) -> str:
+    """Count one outcome per photo. The worklist total omits ineligible photos."""
+    stage = (result.get("stages") or {}).get("extract_masks") or {}
+    counts = (stage.get("outcomes") or {}).get("counts") or {}
+    if not counts or not all(type(n) is int and n >= 0 for n in counts.values()):
+        return ""
+    total = sum(counts.values())
+    masked = sum(counts.get(k, 0) for k in ("completed", "cached", "cached_offline"))
+    if masked == total:
+        return ""
+    no_subject = sum(counts.get(k, 0) for k in (
+        "detector_completed_zero_boxes", "no_qualifying_detection", "no_retained_animal",
+    ))
+    parts = [f"Subject masks for {masked:,} of {_n(total, 'photo')}"]
+    if no_subject:
+        parts.append(f"{no_subject:,} without a qualifying subject")
+    if other := total - masked - no_subject:
+        parts.append(f"{other:,} with incomplete mask analysis")
+    return " · ".join(parts)
 
 
 def _verify_hashes(result: dict, config: dict) -> tuple[str, list[str]]:
@@ -979,7 +1059,7 @@ def _move(result: dict, config: dict) -> tuple[str, list[str]]:
     return summary, _error_details(result)
 
 
-def _pipeline(result: dict, config: dict) -> tuple[str, list[str]]:
+def _pipeline(result: dict, config: dict) -> tuple[str, list[str], bool]:
     # ``notes`` are the entries of ``errors`` that explain a benign skip
     # (no detections to mask, an optional download that failed). List them
     # as notes, not errors, so a green run's details don't claim it erred.
@@ -987,13 +1067,23 @@ def _pipeline(result: dict, config: dict) -> tuple[str, list[str]]:
     errors = result.get("errors")
     if isinstance(notes, list) and notes and isinstance(errors, list):
         result = {**result, "errors": [e for e in errors if e not in notes]}
-    return _generic(result, config)
+    summary, details = _generic(result, config)
+    masks = _mask_coverage(result)
+    return masks or summary, details, bool(masks)
+
+
+_COVERAGE_DESCRIBERS = {
+    "pipeline": _pipeline,
+    "new_images_walk": _new_images_walk,
+    "missing_originals_scan": _missing_originals_scan,
+    "analyze-subjects": _subject_analysis,
+    "analysis-retry": _subject_analysis,
+}
 
 
 _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "retained-cache-cleanup": _retained_cache,
     "retained-cache-maintenance": _retained_cache,
-    "pipeline": _pipeline,
     "batch-delete": _batch_delete,
     "thumbnails": _thumbnails,
     "previews": _previews,
@@ -1026,8 +1116,6 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "scan": _scan,
     "sync": _sync,
     "verify-hashes": _verify_hashes,
-    "new_images_walk": _new_images_walk,
-    "missing_originals_scan": _missing_originals_scan,
     "card-cleanup-scan": _card_cleanup_scan,
     "staging-verify": _staging_verify,
     "staging-delete": _staging_delete,
@@ -1103,12 +1191,14 @@ def describe_result(job_type: str, result: Any, config: dict | None = None) -> d
     extra lines for the detail panel (failed files, error messages, paths).
     ``error`` carries the job's fatal error text when the result has one.
     All three are empty/None when there is nothing to say.
+    ``coverage_incomplete`` flags gaps independently of the runner's verdict.
     """
     config = config or {}
     if not isinstance(result, dict):
         text = str(result).strip() if isinstance(result, str) else ""
         return {"summary": text, "details": [], "error": None}
 
+    incomplete = False
     error = result.get("error")
     error_text = str(error).strip() if error else None
 
@@ -1128,7 +1218,10 @@ def describe_result(job_type: str, result: Any, config: dict | None = None) -> d
         if describer is None:
             describer = _generic
         try:
-            summary, details = describer(payload, config)
+            if coverage := _COVERAGE_DESCRIBERS.get(job_type):
+                summary, details, incomplete = coverage(payload, config)
+            else:
+                summary, details = describer(payload, config)
         except Exception:  # broad: a describer bug must not hide the job's result; the generic summary is used
             log.warning("Job summary describer for %s failed; using the generic summary", job_type, exc_info=True)
             summary, details = _generic(payload, config)
@@ -1162,4 +1255,7 @@ def describe_result(job_type: str, result: Any, config: dict | None = None) -> d
         if summary and summary != error_text:
             details.insert(0, summary)
         summary = error_text
-    return {"summary": summary or "", "details": details, "error": error_text}
+    return {
+        "summary": summary or "", "details": details, "error": error_text,
+        "coverage_incomplete": incomplete,
+    }

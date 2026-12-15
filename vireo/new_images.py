@@ -263,6 +263,7 @@ class _NewImagesTally:
         self.per_root = []
         self.sample = []
         self.unreachable_roots = []
+        self.incomplete_roots = []
         self.total = 0
         self.files_checked = 0
         self.last_emitted = 0
@@ -299,6 +300,7 @@ class _NewImagesTally:
             "sample": self.sample,
             "sample_complete": sample_limit is None or len(self.sample) >= self.total,
             "unreachable_roots": self.unreachable_roots,
+            "incomplete_roots": self.incomplete_roots,
             # Folders left out because their originals are staged as a local
             # copy. ``new_count`` and ``sample`` exclude them, so an import of
             # this answer never names a path the import would refuse.
@@ -435,7 +437,7 @@ def _count_root_new_images(tally, root, known, reachability, staged_sources,
         stall_timeout,
         listing_pass=listing_pass,
         excluded_dirs=excluded_dirs,
-        excluded_hits=excluded_hits,
+        excluded_hits=excluded_hits, incomplete_roots=tally.incomplete_roots,
     )
     if outcome is None:
         # Offline (error or stall): nothing from this root is kept.
@@ -870,6 +872,8 @@ def _root_walk_worker(state, walk, known, local_seen, progress, listing_pass,
         if volume_reachability.is_offline_error(exc) or root_disappeared:
             walk.mark_offline()
             raise _RootOffline(exc)
+        if exc.errno != errno.ENOENT:
+            state["incomplete"] = True
         log.debug("new-images: skipping unreadable path: %s", exc)
 
     def _on_file(is_new):
@@ -913,7 +917,7 @@ def _root_walk_worker(state, walk, known, local_seen, progress, listing_pass,
 
 
 def _walk_root_bounded(walk, known, seen_new_paths, progress, stall_timeout, *,
-                       listing_pass=None, excluded_dirs=None, excluded_hits=None):
+                       listing_pass=None, excluded_dirs=None, excluded_hits=None, incomplete_roots=None):
     """Walk ``walk.root_path`` on a worker thread under a stall watchdog.
 
     Returns ``(root_new_paths, files_checked_in_root, last_emitted)`` on
@@ -940,7 +944,7 @@ def _walk_root_bounded(walk, known, seen_new_paths, progress, stall_timeout, *,
     state = {
         "checked": 0, "paths": [], "last": time.monotonic(),
         "emitted": progress.last_emitted, "abandoned": False, "offline": None,
-        "excluded": [],
+        "excluded": [], "incomplete": False,
     }
     local_seen = set(seen_new_paths)
     worker = _root_walk_worker(
@@ -982,6 +986,8 @@ def _walk_root_bounded(walk, known, seen_new_paths, progress, stall_timeout, *,
         if isinstance(failure, _RootOffline):
             return None
         raise failure
+    if incomplete_roots is not None and (state["incomplete"] or (listing_pass and listing_pass.failed_reads)):
+        incomplete_roots.append(root_path)
     if excluded_hits is not None:
         excluded_hits.extend(state["excluded"])
     return state["paths"], state["checked"], state["emitted"]
