@@ -233,3 +233,82 @@ test('an unreadable history says so in the server\'s words, not "no jobs"', asyn
   assert.equal(h.state.jobsPollState.history.errorDetail, '');
   assert.equal(h.elements.jobsPollWarning.hidden, true);
 });
+
+test('history hints coalesce changes during a fetch and ignore unreadable history', async () => {
+  const h = harness();
+  async function poll(extra) {
+    const request = h.context.fetchJobs();
+    h.respond(h.requests.length - 1, {...payload([]), ...extra});
+    await request;
+  }
+  const history = [row('scan', {repeat_count: 2})];
+  await poll({history});
+  await poll({history: [], history_error: 'locked'});
+  assert.equal(h.requests.length, 2);
+  assert.match(h.elements.jobsPollMessage.textContent, /locked/);
+  await poll({history});
+  assert.match(h.requests[3].url, /history/);
+  h.respond(3, []);
+  await new Promise(resolve => setImmediate(resolve));
+  await poll({history});
+  assert.equal(h.requests.length, 5);
+  await poll({history: [row('scan', {repeat_count: 3})]});
+  assert.match(h.requests[6].url, /history/);
+  await poll({history: [row('other')]});
+  assert.equal(h.requests.length, 8);
+  h.respond(6, []);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(h.requests[8].url, /history/);
+  h.respond(8, []);
+});
+
+test('workspace switch discards old history and ignores its late response', async () => {
+  const h = harness();
+  h.state.activeWsId = 1;
+  h.state.historyJobs = [row('old')];
+  const late = h.context.fetchHistory();
+  const active = h.context.fetchJobs();
+  h.respond(1, {...payload([]), active_workspace_id: 2});
+  await active;
+  h.respond(0, [row('obsolete')]);
+  await late;
+  assert.equal(h.state.historyJobs.length, 0);
+  assert.match(h.requests[2].url, /history/);
+  h.respond(2, []);
+});
+
+test('Jobs startup leaves hidden tabs idle and slows polling after live jobs finish', () => {
+  const polls = [];
+  const calls = [];
+  let now = 0;
+  let onVisibility;
+  const document = {hidden: true, addEventListener(name, fn) {
+    assert.equal(name, 'visibilitychange');
+    onVisibility = fn;
+  }};
+  const state = {activeJobs: []};
+  const window = {location: {search: ''}, Vireo: {pollWhileVisible(fn, interval) { polls.push({fn, interval}); }}};
+  const context = vm.createContext({
+    state, document, window, Date: {now: () => now}, URLSearchParams,
+    HTMLButtonElement: class {}, HTMLSelectElement: class {}, HTMLInputElement: class {},
+    jobsElement: () => ({addEventListener() {}}), bindJobListClicks() {}, bindSourceCleanupConfirm() {},
+    bindDetailPaneActions() {}, retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {},
+    fetchJobs: () => calls.push('active'), fetchHistory: () => calls.push('history'),
+    resolvePendingLinkedJob() {}, isLiveStatus: status => status === 'running',
+  });
+  vm.runInContext(moduleAsScript(readFileSync('vireo/static/jobs/boot.js', 'utf8')), context);
+  assert.deepEqual(calls, []);
+  document.hidden = false;
+  onVisibility();
+  assert.deepEqual(calls, ['active', 'history']);
+  assert.deepEqual(polls.map(p => p.interval), [2000, 120000]);
+  now = 2000;
+  polls[0].fn();
+  assert.equal(calls.length, 2);
+  now = 10000;
+  polls[0].fn();
+  state.activeJobs = [row('a')];
+  now += 2000;
+  polls[0].fn();
+  assert.deepEqual(calls, ['active', 'history', 'active', 'active']);
+});

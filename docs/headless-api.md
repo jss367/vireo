@@ -197,6 +197,8 @@ Current stable set:
 | POST | `/api/v1/shutdown` | Gracefully stop the sidecar. |
 | GET  | `/api/v1/photos` | List/search photos in the active workspace. |
 | GET  | `/api/v1/photos/<id>` | One photo's metadata. |
+| POST | `/api/v1/review/photos` | Read catalog fields and save conditions for up to 200 photos. See [Automated photo review](#automated-photo-review). |
+| GET  | `/api/v1/review/groups` | Read saved group membership and pending grouping jobs for one collection. |
 | GET  | `/api/v1/collections` | Collections in the active workspace. |
 | GET  | `/api/v1/collections/<id>/photos` | Photos in a collection. |
 | GET  | `/api/v1/workspaces` | All workspaces. |
@@ -212,6 +214,87 @@ Current stable set:
 | GET  | `/api/v1/species-best` | The best photos of each species within a scope, each with the decision behind its first photo. See [the best photo of each species](#the-best-photo-of-each-species). |
 | POST | `/api/v1/species-best/choose` | Record that one photo is the best of a species among others: `{"species": str, "photo_id": int, "over"?: [int], "folder_id"?, "collection_id"?, "rules"?, "source"?: str, "reason"?: str}`. |
 | GET  | `/api/v1/folders/<id>/bursts` | Every burst in one folder with coverage, the scorer's pick and ambiguity; folder-level coverage too. `margin` (relative sharpness gap for a close call, default 0.10). Folders over 5000 photos answer 400. |
+
+### Automated photo review
+
+Both reads require the active workspace and return `Cache-Control: no-store`.
+A different active workspace returns 409 `workspace_changed`. Neither read
+checks originals, opens sidecars, runs inference or recalculates scores.
+Treat separate pages as separate snapshots. Reconcile against the original IDs
+after saving. Keep original, analysis and archive verification separate.
+
+Send `POST /api/v1/review/photos` with a JSON object like this.
+
+```json
+{"expected_workspace_id": 2, "photo_ids": [41, 42], "include": ["subject", "quality"]}
+```
+
+Supply 1 to 200 distinct positive integers. The optional `include` list accepts
+only the two names above. The response contains `workspace_id`, `photos` in
+request order, `unavailable` IDs for missing or invisible photos and `guards`.
+Each row contains `id`, `filename`, `path`, `folder_id`, `file_size`, `file_mtime`,
+`timestamp`, `file_hash` (null when unknown), `working_copy_path`,
+`disk_status` ("unchecked"), `species_assignments` with provenance, `flag`,
+`flag_note`, `rating`, captured `latitude` and `longitude`, `reviewed_latitude`,
+`reviewed_longitude`, `location_status`, `location` with its parent chain and
+`location_state` with all links and GPS review. Quality adds `quality_score`,
+`sharpness`, `subject_sharpness` and `subject_size`. The optional `subject`
+contains `primary_detection_id`, `selection`, `choice_unavailable` and `revision`
+for a reviewer box. Defer a decision when the chosen subject is unavailable.
+
+Use `GET /api/v1/review/groups?expected_workspace_id=2&collection_id=7`.
+Only a single nonvisual collection is supported. The reply includes
+`workspace_id`, `collection_id`, collection `photo_ids`, `ungrouped` IDs,
+`encounters` and `jobs`. Every encounter has ordered `photo_ids`, a versioned
+`digest` and ordered `bursts` with their own `photo_ids` and `digest`. Neighbors
+outside the collection are context only. An encounter digest covers its
+visible members and burst boundaries. Missing, inconsistent or unrelated
+grouping returns 200 with `error` set to "Grouping unavailable" and a `reason`.
+While `jobs` lists any queued, running, pausing or paused job that may replace
+groups, defer dependent decisions and check again later. Never resume a
+paused job automatically. This planning snapshot cannot authorize a save.
+
+#### Conditional saves
+
+Check that `guards.version` is 1 and that the advertised fields match the
+decision. Older servers can ignore unknown request fields. A 404 or 405 on
+either review route indicates that read is unavailable. Other errors require
+resolution. Never silently drop conditions after a refused write.
+
+On either flag route send `observed_review` alongside the normal flag, source
+and reason. Build it from the reviewed rows. This Python example guards a decision about one encounter.
+
+```python
+fields = snapshot["guards"]["flag"]
+observed_review = {
+    "version": 1,
+    "workspace_id": snapshot["workspace_id"],
+    "collection_id": 7,
+    "photos": {str(p["id"]): {k: p[k] for k in fields} for p in reviewed_targets},
+    "groups": [reviewed_encounter["digest"]],
+}
+```
+
+Include only the groups relied on. Omit `groups` for independent decisions.
+A group check requires a collection and must cover every target. A collection
+by itself checks current membership. Flag guards compare the flag, attribution,
+rating and subject. A batch can also send `observed_flags` mapping every target
+ID to its flag and `observed_workspace_id`. Keep independent reasons separate.
+
+For the existing internal photo and batch location routes, including text,
+use `guards.location` instead of `guards.flag` and omit `groups`. These checks
+cover current place links, hierarchy, GPS values and review state. For an
+EXIF application supply exactly the IDs in the resolved groups. Keep using
+species preview tokens for species assignments.
+
+A stale guard returns 409 with the affected `photo_ids` and a code such as
+`review_changed`, `collection_changed` or `grouping_changed`. A busy group
+lock returns `grouping_busy` immediately. These refusals leave the atomic
+edit, Undo and pending sidecars untouched. Recheck evidence before retrying.
+Read back values and attribution after saving or losing an acknowledgment.
+Never assume separate requests committed together.
+
+### Selected analysis recovery
 
 Selected analysis recovery uses `POST /api/v1/photos/analysis-readiness` with
 `{"photo_ids": [1, 2]}` (1–200 positive integer IDs visible in the active

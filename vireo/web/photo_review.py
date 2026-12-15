@@ -19,6 +19,7 @@ from services.photo_review import (
     PhotoReviewService,
     WorkspaceConflict,
 )
+from web.review_guards import flag_guard
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -105,10 +106,11 @@ def create_photo_review_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
             return json_error("observed_workspace_id must be a positive integer")
         db = get_db()
         try:
-            PhotoReviewService(db).set_flag(
-                photo_id, flag, source=source, reason=reason, observed_flag=observed_flag,
-                observed_workspace_id=observed_workspace,
-            )
+            with flag_guard(db, body, [photo_id]):
+                PhotoReviewService(db).set_flag(
+                    photo_id, flag, source=source, reason=reason, observed_flag=observed_flag,
+                    observed_workspace_id=observed_workspace,
+                )
         except WorkspaceConflict as exc:
             return json_error(str(exc), 409, code="workspace_changed")
         except FlagConflict as exc:
@@ -161,10 +163,26 @@ def create_photo_review_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
         if provenance[0] is None:
             return json_error(provenance[1])
         (source, reason), _ = provenance
+        observed = body.get("observed_flags")
+        if "observed_flags" in body and (
+            not isinstance(observed, dict) or set(observed) != {str(pid) for pid in photo_ids}
+            or any(value not in VALID_FLAGS for value in observed.values())
+        ):
+            return json_error("observed_flags must map each target ID to its observed flag")
+        workspace = body.get("observed_workspace_id")
+        if "observed_workspace_id" in body and not _valid_photo_id(workspace):
+            return json_error("observed_workspace_id must be a positive integer")
+        db = get_db()
         try:
-            updated = PhotoReviewService(get_db()).set_flags(
-                photo_ids, flag, source=source, reason=reason,
-            )
+            with flag_guard(db, body, photo_ids):
+                updated = PhotoReviewService(db).set_flags(
+                    photo_ids, flag, source=source, reason=reason, observed_workspace_id=workspace,
+                    observed_flags={pid: observed[str(pid)] for pid in photo_ids} if observed else None,
+                )
+        except WorkspaceConflict as exc:
+            return json_error(str(exc), 409, code="workspace_changed")
+        except FlagConflict as exc:
+            return json_error(str(exc), 409, code="flag_conflict")
         except ValueError as exc:
             return json_error(str(exc), 403)
         return jsonify({"ok": True, "updated": updated})

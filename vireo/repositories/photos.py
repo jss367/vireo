@@ -295,6 +295,26 @@ class PhotoRepository:
                 result[row["id"]] = row
         return result
 
+    def review_rows(self, photo_ids: list[int]) -> dict[int, dict]:
+        """Visible catalog fields only. Never resolve paths or inspect originals."""
+        result = {}
+        for chunk in self._chunks(photo_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                f"""SELECT p.id, p.folder_id, f.path AS folder_path, p.filename,
+                           p.file_size, p.file_mtime, p.timestamp, p.file_hash,
+                           p.working_copy_path, p.flag, p.rating, p.latitude, p.longitude,
+                           g.latitude AS reviewed_latitude, g.longitude AS reviewed_longitude,
+                           p.sharpness, p.subject_sharpness, p.subject_size, p.quality_score
+                    FROM photos p JOIN folders f ON f.id=p.folder_id
+                    JOIN photo_workspace_visibility v ON v.photo_id=p.id
+                    LEFT JOIN reviewed_gps g ON g.photo_id=p.id
+                    WHERE v.workspace_id=? AND p.id IN ({placeholders})""",
+                [self.workspace_id, *chunk],
+            )
+            result.update({row["id"]: dict(row) for row in rows})
+        return result
+
     def get_folder_statuses(self, photo_ids):
         """Return ``{photo_id: folder_status}`` for the requested photos."""
         if not photo_ids:

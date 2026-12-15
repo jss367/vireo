@@ -9,7 +9,6 @@
  * @property {JobsRow[]} historyJobs
  * @property {string | null} selectedJobId
  * @property {string | null} selectedSource
- * @property {ReturnType<typeof setInterval> | null} pollTimer
  * @property {Record<'active'|'history', JobsPollLane>} jobsPollState
  *   Active jobs and history refresh independently. A new explicit refresh
  *   retires its lane's older request; scheduled polls wait for that lane to
@@ -48,7 +47,6 @@ export const state = {
   historyJobs: [],
   selectedJobId: null,
   selectedSource: null,
-  pollTimer: null,
   jobsPollState: {active: pollLane(), history: pollLane()},
   pendingLinkedJobId: null,
   historyRefreshSelectionId: null,

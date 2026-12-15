@@ -48,8 +48,9 @@ calls `bindJobListClicks()` (`list.js`), `bindSourceCleanupConfirm()`
 (`source-cleanup.js`) and
 `bindDetailPaneActions()` (`actions.js`), binds the polling Retry button and
 the type, status and origin filters (the first two used to carry `onchange="applyFilters()"`),
-then runs `fetchJobs()`, `fetchHistory()`, the 2 s `fetchJobs` poller (kept
-in `state.pollTimer`) and the 10 s `fetchHistory` poller.
+then loads both lists when visible. Active jobs refresh every two seconds
+while busy and every ten when idle. The ten recent history rows trigger a
+full refresh on change, with a two-minute fallback for older rows.
 
 A failed step shows its error. Only the job can offer recovery actions such
 as Retry import or Resume. The runner cannot retry an individual step.

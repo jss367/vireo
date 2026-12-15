@@ -137,9 +137,11 @@ class PhotoReviewService:
     def set_flags(
         self, photo_ids: Sequence[int], flag: str, *, source: str | None = None, reason: str | None = None,
         description: str | None = None,
+        observed_flags: dict[int, str] | None = None, observed_workspace_id: int | None = None,
     ) -> int:
         return self._write_flags(
             photo_ids, flag, source=source, reason=reason, is_batch=True, description=description,
+            observed_flags=observed_flags, observed_workspace_id=observed_workspace_id,
         )
 
     def apply_culling_flags(
@@ -251,6 +253,8 @@ class PhotoReviewService:
                 or self.db.workspaces.most_recently_opened_id() != observed_workspace_id
             ):
                 raise WorkspaceConflict("The active workspace changed. Reload Review before changing flags.")
+            if observed_flags is not None and set(self.db.photo_visibility.visible_photo_ids(photo_ids)) != set(photo_ids):
+                raise FlagConflict("A reviewed photo is no longer available in the active workspace")
             photos = self.db.photos.get_by_ids(photo_ids)
             old_values = {pid: photos[pid]["flag"] for pid in photo_ids if pid in photos}
             if not old_values:

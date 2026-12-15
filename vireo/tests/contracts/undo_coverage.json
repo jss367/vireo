@@ -197,6 +197,7 @@
       "POST /api/remote-setup/locate-share",
       "POST /api/remote-setup/ssh-check",
       "POST /api/remote-targets/test",
+      "POST /api/review/photos",
       "POST /api/selection/keyword-suggestions",
       "POST /api/selection/prediction-suggestions",
       "POST /api/selection/wildlife-state",
@@ -204,6 +205,7 @@
       "POST /api/v1/photos/analysis-readiness",
       "POST /api/v1/photos/burst-evidence",
       "POST /api/v1/photos/species-evidence",
+      "POST /api/v1/review/photos",
       "POST /api/workspaces/active/local-folders/preflight",
       "POST /api/workspaces/active/new-images/recheck"
     ]

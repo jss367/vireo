@@ -949,6 +949,7 @@ def create_pipeline_blueprint(
         results = load_results(directory, ws, db=db, prune_missing=True, persist_refresh=False, effective_config=effective,
                                mask_isfile=mask_isfile)
         if results:
+            log.info("Cull results rescored for workspace %s", ws)
             _overlay_live_photo_state(db, results, include_recipes=False)
             results = _cull_projection(results)
             attach_edit_recipes(db, results["photos"])
