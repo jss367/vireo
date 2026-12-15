@@ -76,13 +76,15 @@ def _quarantine_corrupt_cache(path, exc):
     return backup
 
 
-def _load_results_json(path):
+def _load_results_json(path, *, quarantine=True):
     if not os.path.exists(path):
         return None
     try:
         with open(path) as f:
             return json.load(f)
     except json.JSONDecodeError as exc:
+        if not quarantine:
+            raise
         _quarantine_corrupt_cache(path, exc)
         return None
 
@@ -1929,14 +1931,14 @@ def prune_results(cache_dir, workspace_id, deleted_ids):
     return True
 
 
-def load_results_raw(cache_dir, workspace_id):
+def load_results_raw(cache_dir, workspace_id, *, quarantine=True):
     """Load raw (already serialized) pipeline results JSON dict.
 
     Unlike load_results, this returns the dict exactly as stored on disk,
     for in-place mutation by structural edits (detach, species confirm).
     """
     path = _results_cache_path(cache_dir, workspace_id)
-    return _load_results_json(path)
+    return _load_results_json(path, quarantine=quarantine)
 
 
 def _refresh_encounter_confirmed_species(enc, enc_photos):

@@ -1,6 +1,7 @@
 // Page startup: the module the template loads. Binds the list, filter and
 // detail-pane listeners, then runs the first fetches and the pollers.
 
+import { isLiveStatus } from './format.js';
 import { jobsElement, state } from './state.js';
 import { bindDetailPaneActions } from './actions.js';
 import { applyFilters, applyOriginFilter, bindJobListClicks } from './list.js';
@@ -31,6 +32,19 @@ if (linkedJobId) {
   jobsElement('filterOrigin', HTMLSelectElement).value = '';
   state.pendingLinkedJobId = linkedJobId;
 }
-Promise.all([fetchJobs(), fetchHistory()]).then(resolvePendingLinkedJob);
-state.pollTimer = setInterval(function() { fetchJobs(true); }, 2000);
-setInterval(function() { fetchHistory(false, true); }, 10000);
+let lastPoll = 0;
+function refreshVisibleJobs() {
+  if (document.hidden) return;
+  lastPoll = Date.now();
+  Promise.all([fetchJobs(true), fetchHistory(false, true)]).then(resolvePendingLinkedJob);
+}
+refreshVisibleJobs();
+document.addEventListener('visibilitychange', refreshVisibleJobs);
+window.Vireo.pollWhileVisible(() => {
+  const busy = state.activeJobs.some(job => isLiveStatus(job.status));
+  if (Date.now() - lastPoll < (busy ? 2000 : 10000)) return;
+  lastPoll = Date.now();
+  return fetchJobs(true);
+}, 2000);
+// Edits to older history rows can fall outside the recent jobs hint.
+window.Vireo.pollWhileVisible(() => fetchHistory(false, true), 120000);

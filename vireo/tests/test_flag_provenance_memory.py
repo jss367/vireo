@@ -294,6 +294,7 @@ def test_v1_flag_routes_require_an_object_and_explicit_flag_before_any_write():
     conn, _, db, service, note = durable_fixture()
     service.set_flag(7, "flagged", source="invented-agent")
     ns = load("web/photo_review.py", {"flag_provenance", "create_photo_review_blueprint", "_valid_photo_id"})
+    ns.update(load("web/review_guards.py", {"flag_guard", "_guard"}))
     routes, accesses = {}, []
     class Blueprint:
         def __init__(self, *a):

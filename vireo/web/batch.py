@@ -36,6 +36,7 @@ from web.location_edits import (
     serialize_photo_location,
 )
 from web.request_args import parse_selection_photo_ids
+from web.review_guards import check_location
 
 if TYPE_CHECKING:
     from db import Database
@@ -153,6 +154,7 @@ def create_batch_blueprint(
             if edit_error is not None:
                 return edit_error
 
+        check_location(db, body, photo_ids)
         try:
             leaf_id = db.get_or_create_text_location(stripped)
         except ValueError:
@@ -191,6 +193,7 @@ def create_batch_blueprint(
                 return edit_error
 
         if keyword_id is not None:
+            check_location(db, body, photo_ids)
             keyword_error = location_errors.location_keyword_edit_error(db, keyword_id)
             if keyword_error is not None:
                 return keyword_error
@@ -223,6 +226,7 @@ def create_batch_blueprint(
             if details is None:
                 return location_errors.google_place_not_found_error()
 
+        check_location(db, body, photo_ids)
         try:
             leaf_id = db.upsert_place_chain(details)
         except RuntimeError as err:
@@ -266,6 +270,9 @@ def create_batch_blueprint(
             payload.pop("_details_by_place_id", None)
             return jsonify(payload)
 
+        if "observed_review" in body:
+            targets = [pid for group in payload["groups"] for pid in group["photo_ids"]]
+            check_location(db, body, targets)
         details_by_place_id = payload.pop("_details_by_place_id", {})
         keyword_id_by_place_id = {}
         items = []

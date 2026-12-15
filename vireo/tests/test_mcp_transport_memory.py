@@ -281,6 +281,13 @@ def flag_route_fixture():
           "FLAG_REASON_MAX_CHARS": 300, "get_db": lambda: object(),
           "PhotoReviewService": lambda db: types.SimpleNamespace(set_flags=write),
           "json_error": error, "jsonify": lambda value: value}
+    # The actual observed-review guard; MCP sends no observed_review, so it
+    # must pass straight through without touching the fake database.
+    guards = [n for n in ast.parse((ROOT / "web/review_guards.py").read_text(encoding="utf-8")).body
+              if isinstance(n, ast.FunctionDef) and n.name in {"flag_guard", "_guard"}]
+    ns["contextmanager"] = contextlib.contextmanager
+    exec(compile(ast.Module(body=guards, type_ignores=[]), "<inert review guard>", "exec",
+                 flags=__import__("__future__").annotations.compiler_flag), ns)
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "<inert flag route>", "exec"), ns)
     class Client:
         get_json = forbidden
@@ -299,12 +306,15 @@ def test_flag_provenance_reaches_the_validating_route_without_response_echoes():
         "updated": 1, "flag": "rejected"}
     assert body == {"photo_ids": [7], "flag": "rejected",
                     "source": " invented-model ", "reason": " blurred subject "}
-    assert persisted[-1] == ([7], "rejected", {"source": "invented-model", "reason": "blurred subject"})
+    # MCP sends no observed-state guards, so the route forwards none.
+    unguarded = {"observed_workspace_id": None, "observed_flags": None}
+    assert persisted[-1] == ([7], "rejected", {"source": "invented-model", "reason": "blurred subject",
+                                               **unguarded})
     flag([7], "none")
     assert body == {"photo_ids": [7], "flag": "none"}
-    assert persisted[-1] == ([7], "none", {"source": None, "reason": None})
+    assert persisted[-1] == ([7], "none", {"source": None, "reason": None, **unguarded})
     flag([7], "flagged", reason="   ")
-    assert persisted[-1][2] == {"source": None, "reason": None}
+    assert persisted[-1][2] == {"source": None, "reason": None, **unguarded}
     before = list(persisted)
     for kw in ({"source": "x" * 61}, {"reason": "x" * 301}, {"source": 7}, {"reason": []}):
         try:

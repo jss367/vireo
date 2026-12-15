@@ -45,7 +45,7 @@ export function renderJobsPollWarning() {
     var lane = state.jobsPollState[name];
     var label = name === 'active' ? 'Active jobs' : 'Job history';
     return label + (lane.loaded
-      ? ' could not be refreshed. Showing the last successful list.'
+      ? ' could not be refreshed. Showing the last successful list from ' + lane.updated + '.'
       : ' could not be loaded.') + (lane.errorDetail ? ' ' + lane.errorDetail : '');
   });
   var message = messages.length ? messages.join(' ') + ' Retrying automatically.' : '';
@@ -125,6 +125,7 @@ export async function jobsServerError(response) {
     if (controller.signal.aborted) throw new Error('Jobs request timed out');
     validate(data);
     lane.loaded = true;
+    lane.updated = new Date().toLocaleTimeString();
     lane.error = false;
     lane.errorDetail = '';
     if (name === 'history') {
@@ -202,10 +203,42 @@ export async function jobsServerError(response) {
   fetchImportRecoveryOptions(job.id).then(applyOptions);
 }
 
+let historyHint = '';
+let refreshQueued = false;
+
+/** @param {JobsSnapshot} data */
+function historyChanged(data) {
+  const workspace = data.active_workspace_id ?? null;
+  const changed = state.activeWsId !== null && workspace !== state.activeWsId;
+  if (changed) {
+    state.sseSource?.close();
+    state.sseSource = null;
+    state.historyJobs = [];
+    state.historyRefreshSelectionId = state.selectedJobId = state.selectedSource = null;
+    state.sourceCleanupReviews = {};
+    state.stepViews.clear();
+    state.pendingLinkedJobId = null;
+    if (state.currentView !== 'history') state.currentView = 'active';
+    const lane = state.jobsPollState.history;
+    lane.generation++;
+    lane.controller?.abort();
+    lane.loaded = lane.pending = lane.error = false;
+    historyHint = '';
+    refreshQueued = false;
+    if (state.currentView === 'history') renderHistoryOverview();
+  }
+  if (data.history_error != null || !Array.isArray(data.history)) return changed;
+  const hint = JSON.stringify(data.history.map(j => [j.id, j.status, j.repeat_count]));
+  const refresh = changed || (!!historyHint && hint !== historyHint);
+  historyHint = hint;
+  return refresh;
+}
+
 /** @param {boolean=} background */ export function fetchJobs(background) {
   return fetchJobsSnapshot('active', '/api/jobs', validateActiveJobs, function(data) {
     state.activeJobs = data.active || [];
     pruneStepViews();
+    let refresh = historyChanged(data);
     state.activeWsId = data.active_workspace_id ?? null;
     state.workspaceNames = data.workspace_names || {};
     var awakeNote = /** @type {HTMLElement} */ (document.getElementById('keepingAwakeNote'));
@@ -232,11 +265,21 @@ export async function jobsServerError(response) {
           state.selectedSource = 'history';
           renderHistoryDetail(historical);
         } else {
+          refresh = false;
           fetchHistory(true, true);
         }
       }
     } else if (state.currentView === 'active') {
       renderActiveOverview();
+    }
+    const history = state.jobsPollState.history;
+    if (data.history_error != null && !history.pending) {
+      history.error = true;
+      history.errorDetail = data.history_error;
+    }
+    if (!document.hidden && (refresh || (data.history_error == null && history.error))) {
+      if (state.jobsPollState.history.pending) refreshQueued ||= refresh;
+      else fetchHistory(false, true);
     }
     // A URL-linked job may be in this newly-loaded list, or the sibling
     // lane may have finished loading and let the "not in history" warning
@@ -258,6 +301,7 @@ export async function jobsServerError(response) {
   const include = state.pendingLinkedJobId || state.selectedJobId;
   if (include) url += '&include_job_id=' + encodeURIComponent(include);
   if (!includeRoutineHistory()) url += '&hide_routine=1';
+  if (!background || !state.jobsPollState.history.pending) refreshQueued = false;
   return fetchJobsSnapshot('history', url, validateJobRows, function(data) {
     state.historyJobs = data || [];
     pruneStepViews();
@@ -291,5 +335,7 @@ export async function jobsServerError(response) {
     }
     if (state.currentView === 'history') renderHistoryOverview();
     resolvePendingLinkedJob();
-  }, background);
+  }, background).finally(() => {
+    if (refreshQueued && !state.jobsPollState.history.pending && !document.hidden) fetchHistory(false, true);
+  });
 }

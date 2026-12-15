@@ -88,6 +88,7 @@ from web.pipeline import create_pipeline_blueprint
 from web.predictions import create_predictions_blueprint
 from web.remote_setup import create_remote_setup_blueprint
 from web.responses import json_error, photo_not_found_error
+from web.review_snapshots import create_review_snapshots_blueprint
 from web.settings import create_settings_blueprint
 from web.species import create_species_blueprint
 from web.species_best import create_species_best_blueprint
@@ -1118,6 +1119,7 @@ def _register_library_blueprints(app, w):
     photo_deletion = w.photo_deletion
     app.register_blueprint(create_photo_labels_blueprint(_get_db, json_error))
     app.register_blueprint(create_photo_review_blueprint(_get_db, json_error))
+    app.register_blueprint(create_review_snapshots_blueprint(_get_db, lambda: app._job_runner, json_error))
     app.register_blueprint(create_life_list_blueprint(_get_db, json_error))
     app.register_blueprint(
         create_audit_blueprint(
@@ -1412,6 +1414,8 @@ def _register_photo_blueprints(app, w, serve_original_photo, serve_photo_preview
 # Keep this list tight — expanding it locks the surface.
 _V1_ALIASES = [
     # (v1 path, existing endpoint name, methods)
+    ("/api/v1/review/photos", "review_snapshots.review_photos", ["POST"]),
+    ("/api/v1/review/groups", "review_snapshots.review_groups", ["GET"]),
     ("/api/v1/photos", "photos.api_photos", ["GET"]),
     ("/api/v1/photos/<int:photo_id>", "photos.api_photo_detail", ["GET"]),
     ("/api/v1/collections", "collections.api_collections", ["GET"]),

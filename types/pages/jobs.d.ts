@@ -1,3 +1,4 @@
+/// <reference path="../shared-controllers.d.ts" />
 /// <reference path="../time.d.ts" />
 // Jobs endpoint payloads and external helpers loaded by the shared navbar.
 interface JobsProgress {
@@ -57,13 +58,14 @@ interface JobsRow {
   origin?: 'user' | 'system'; parent_job_id?: string | null; reason?: string | null;
   repeat_count?: number; repeat_since?: string | null;
 }
-interface JobsSnapshot {active: JobsRow[];active_workspace_id?: number | null; workspace_names?: Record<number,string>;keeping_awake?:boolean}
-interface JobsPollLane {generation:number;pending:boolean;loaded:boolean;error:boolean;errorDetail:string;controller:AbortController|null}
+interface JobsSnapshot {history?: JobsRow[]; history_error?: string; active: JobsRow[];active_workspace_id?: number | null; workspace_names?: Record<number,string>;keeping_awake?:boolean}
+interface JobsPollLane {updated?:string;generation:number;pending:boolean;loaded:boolean;error:boolean;errorDetail:string;controller:AbortController|null}
 interface JobsImportEntry {id:string;status:string;startedAt:string;result:JobsResult;root?:string;config:JobsConfig;parent?:string;tagsApplied?:boolean;chainProcessJobIds?:string[];chained?:boolean;resumable?:boolean;hasFailedFiles?:boolean}
 interface JobsTakeover {tagsApplied:boolean;chained:boolean;by:string|null;byStartedAt:string|null;kind:string|null;parentInterrupted:boolean}
 interface JobsSourceCleanup {checking?:boolean;state?:string;file_count?:number;xmp_count?:number;message?:string;error?:string|null;files?:{name:string;size:number}[];review_token?:string;confirmed?:boolean;busy?:boolean;directories?:string[];trashed?:number;failures?:{path:string;error:string}[]}
 // The shared globals the page's shared.js reads.
 interface Window {
+  Vireo: {pollWhileVisible: VisiblePoll};
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;
   timeAgo(iso: string | null | undefined): string;

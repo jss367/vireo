@@ -31,6 +31,7 @@ from web.location_edits import (
     serialize_photo_location,
 )
 from web.responses import photo_not_found_error
+from web.review_guards import check_location
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -176,6 +177,7 @@ def create_photo_location_keywords_blueprint(
             return edit_error
 
         if keyword_id is not None:
+            check_location(db, body, [photo_id])
             keyword_error = location_errors.location_keyword_edit_error(db, keyword_id)
             if keyword_error is not None:
                 return keyword_error
@@ -205,6 +207,7 @@ def create_photo_location_keywords_blueprint(
             if details is None:
                 return location_errors.google_place_not_found_error()
 
+        check_location(db, body, [photo_id])
         try:
             leaf_id = db.upsert_place_chain(details)
         except RuntimeError as err:
@@ -266,6 +269,7 @@ def create_photo_location_keywords_blueprint(
         edit_error = location_errors.photo_location_edit_error(db, photo_id)
         if edit_error is not None:
             return edit_error
+        check_location(db, body, [photo_id])
         try:
             leaf_id = db.get_or_create_text_location(stripped)
         except ValueError:
@@ -292,6 +296,7 @@ def create_photo_location_keywords_blueprint(
         edit_error = location_errors.photo_location_edit_error(db, photo_id)
         if edit_error is not None:
             return edit_error
+        check_location(db, request.get_json(silent=True) or {}, [photo_id])
         item = change_photo_location(db, photo_id)
         if item is not None:
             db.record_edit(
