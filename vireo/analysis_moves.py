@@ -33,12 +33,24 @@ def observe(path):
     return _state(path, os.lstat(path))
 
 
+def _opened_as(path, opened, state):
+    # On Windows a by-name stat can be answered from the directory entry while
+    # a handle's stat reads the file record, so the two may disagree on times
+    # for the same untouched file. Recheck the name while the handle is open
+    # there instead of comparing the two kinds of observation.
+    if os.name == "nt":
+        return stat.S_ISREG(opened.st_mode) and observe(path) == state
+    return _state(path, opened) == state
+
+
 def digest_file(path, state, checkpoint=None, *, snapshot=None, stats=None):
     """Copy exactly the hashed bytes for decoding on mounts with unreliable stat caches."""
     digest = hashlib.sha256()
     with open(path, "rb") as source:
-        if _state(path, os.fstat(source.fileno())) != state:
+        opened = os.fstat(source.fileno())
+        if not _opened_as(path, opened, state):
             raise OSError("Original changed before verification")
+        opened = _state(path, opened)
         if stats is not None:
             stats["reads"] = stats.get("reads", 0) + 1
         total = 0
@@ -54,7 +66,7 @@ def digest_file(path, state, checkpoint=None, *, snapshot=None, stats=None):
             digest.update(block)
             if snapshot:
                 snapshot.write(block)
-        if (total != state.size or _state(path, os.fstat(source.fileno())) != state
+        if (total != state.size or _state(path, os.fstat(source.fileno())) != opened
                 or observe(path) != state):
             raise OSError("Original changed during verification")
     return digest.hexdigest()
