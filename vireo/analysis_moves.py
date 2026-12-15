@@ -61,8 +61,7 @@ def digest_file(path, state, checkpoint=None, *, snapshot=None, stats=None):
 
 
 def estimate(db, photo_ids):
-    rows = db.moves_merge.analysis_moves(photo_ids)
-    sizes = [r["byte_count"] for r in rows.values() if r["confirmed"] and r["sha256"]]
+    sizes = db.moves_merge.pending_analysis_sizes(photo_ids)
     return {"photos": len(sizes), "bytes": sum(n for n in sizes if n is not None),
             "unknown_sizes": sizes.count(None),
             "note": "Extra verification only. Excludes ordinary decoding and may change after reconnecting."}
@@ -115,6 +114,7 @@ class VerificationSession:
 
     def __init__(self):
         self.snapshots = {}
+        self.retained_bytes = 0
         self.stack = ExitStack()
         self.directory = None
         self.stats = {"reads": 0, "bytes": 0}
@@ -132,9 +132,10 @@ class VerificationSession:
     def close(self):
         self.stack.close()
         self.snapshots.clear()
+        self.retained_bytes = 0
 
     def target(self, key, size):
-        if sum(value[1] for value in self.snapshots.values()) + size > 128 * 1024 * 1024:
+        if self.retained_bytes + size > 128 * 1024 * 1024:
             return None
         if self.directory is None:
             self.directory = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
@@ -145,16 +146,19 @@ def _snapshot(pid, path, row, state, stack, checkpoint, stats):
     session, stage_stats = _session.get() or (None, None)
     key = (pid, row["attempt"], row["sha256"], state)
     if session and key in session.snapshots:
-        return session.snapshots[key][0]
+        return session.snapshots[key]
     retained = session.target(key, state.size) if session else None
     snapshot = retained or Path(stack.enter_context(tempfile.TemporaryDirectory())) / ("original" + Path(path).suffix)
-    with snapshot.open("xb") as out:
-        digest = digest_file(path, state, checkpoint, snapshot=out, stats=stats if stats is not None else stage_stats)
-    if digest != row["sha256"]:
-        snapshot.unlink()
-        raise VerificationError("digest_mismatch", "Mounted original differs from the verified copy")
+    with ExitStack() as incomplete:
+        incomplete.callback(snapshot.unlink, missing_ok=True)
+        with snapshot.open("xb") as out:
+            digest = digest_file(path, state, checkpoint, snapshot=out, stats=stats if stats is not None else stage_stats)
+        if digest != row["sha256"]:
+            raise VerificationError("digest_mismatch", "Mounted original differs from the verified copy")
+        incomplete.pop_all()
     if retained:
-        session.snapshots[key] = (snapshot, state.size)
+        session.snapshots[key] = snapshot
+        session.retained_bytes += state.size
     return snapshot
 
 

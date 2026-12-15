@@ -1784,7 +1784,7 @@ def _register_process_tools(server, client):
         body = _process_body(client, scope, process_id, skip, reclassify, model_ids)
         if repair_frames is not None:
             body.update(repair_frames=repair_frames, include_reviewed=include_reviewed,
-                        skip_regroup=True, miss_enabled=False)
+                        skip_regroup=True, review_mode=None, miss_enabled=False)
         plan = _plan_process(client, body)
         if repair_frames is not None:
             if "repair_scope" not in plan or "repair" not in plan["run"]:

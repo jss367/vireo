@@ -181,6 +181,24 @@ def analyze_selected_subject(db, photo, comparison, effective_cfg, checkpoint, *
         return result
 
 
+def _check_moved_rendition(db, photo, detection, analysis):
+    """A proven file move does not bridge different RAW renditions."""
+    from analysis_moves import earlier
+    from image_loader import aligned_source_state
+    from masking import require_original_reviewer_frame
+
+    path = source_path(db, photo)
+    if not earlier(aligned_source_state(path)):
+        return
+    frame = require_original_reviewer_frame(
+        path, detection_prompt_runtime(detection), detector_model=detection["detector_model"], verify_mask_frame=True,
+    )
+    raster = analysis["features"].get("analysis") or {}
+    size = (raster.get("width"), raster.get("height"))
+    if frame and (not raster.get("frame_id") or not frame.holds_mask(raster["frame_id"], size)):
+        raise ValueError("The selected measurement belongs to a different rendition")
+
+
 def _selected(db, photo, comparison, effective_cfg, detection, checkpoint):
     from analysis_moves import validate
     key = analysis_key(source_path(db, photo), detection, effective_cfg)
@@ -188,6 +206,7 @@ def _selected(db, photo, comparison, effective_cfg, detection, checkpoint):
         db.hold_read_snapshot()
         generation, analysis, _ = comparison_analysis(db, photo, detection, effective_cfg)
         if analysis and (analysis["owner"]["kind"] == "primary" or generation != key):
+            _check_moved_rendition(db, photo, detection, analysis)
             validate(db, photo["id"])
             # Revalidate against snapshot state: the detection id alone cannot
             # tell whether prediction state or inputs changed between the first

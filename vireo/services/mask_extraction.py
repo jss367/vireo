@@ -170,6 +170,7 @@ class _MaskExtractionRun:
         self.runner = runner
         self.thread_db = db
         self.job = job
+        self.verification = {"reads": 0, "bytes": 0}
         self.db_path = db_path
         self.collection_id = options.collection_id
         self.sam2_variant = options.sam2_variant
@@ -237,10 +238,8 @@ class _MaskExtractionRun:
                 break
             item = _MaskPhoto(i, photo, photo_id, image_path)
             try:
-                from analysis_moves import reading
-                with reading(self.thread_db, photo_id, item.image_path, verify=True):
-                    if not self._extract_locked_photo(item):
-                        continue
+                if not self._extract_verified_photo(item):
+                    continue
             except deps.ResourceWaitCancelled:
                 # Job cancelled while waiting for the CPU inference
                 # lease. Bail out of the loop immediately instead of
@@ -277,6 +276,16 @@ class _MaskExtractionRun:
             )
 
         return self._result()
+
+    def _extract_verified_photo(self, item: _MaskPhoto) -> bool:
+        from analysis_moves import reading
+        with reading(self.thread_db, item.photo_id, item.image_path, verify=True,
+                     checkpoint=self._verify_checkpoint, stats=self.verification):
+            return self._extract_locked_photo(item)
+
+    def _verify_checkpoint(self) -> None:
+        if self.runner.is_cancelled(self.job["id"]):
+            raise self.deps.ResourceWaitCancelled("Cancelled while checking the original")
 
     def _collection_candidates(self) -> list[JsonDict]:
         thread_db = self.thread_db
@@ -741,6 +750,7 @@ class _MaskExtractionRun:
                 f"unreadable or could not be aligned to the source and will be rebuilt on the next Extract run."
             )
         return {"masked": self.masked, "skipped": self.skipped,
+                **({"verification": self.verification} if self.verification["reads"] else {}),
                 "failed": failed, "unreadable": unreadable, "total": total,
                 "detail_measured": self.detail_measured,
                 "set_aside_reused": self.set_aside_reused,

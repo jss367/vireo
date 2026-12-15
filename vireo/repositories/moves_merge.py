@@ -973,6 +973,21 @@ class MovesMergeRepository:
                 eyes += row[1]
         return masks, eyes
 
+    def pending_analysis_sizes(self, photo_ids):
+        """Do not load the move history for a catalog-only preview."""
+        ids = sorted(set(photo_ids))
+        sizes = []
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            sizes.extend(row["byte_count"] for row in self.conn.execute(
+                f"""SELECT a.destination, a.byte_count, f.path, p.filename
+                    FROM analysis_moves a JOIN photos p ON p.id=a.photo_id
+                    JOIN folders f ON f.id=p.folder_id
+                    WHERE a.confirmed=1 AND a.sha256 IS NOT NULL
+                    AND a.photo_id IN ({','.join('?' * len(chunk))})""", chunk,
+            ) if os.path.join(row["path"], row["filename"]) == row["destination"])
+        return sizes
+
     def analysis_moves(self, photo_ids):
         """Only return associations for the current mapping, including incomplete moves."""
         rows = {}
