@@ -313,6 +313,9 @@ def focus(photo=None, args=None, size=(3000, 2000), enabled=True, mask_path=None
         "Response": response,
         "json_error": lambda msg, status=400: (msg, status),
         "_read_mask_bytes": lambda path: events.append(("mask-read", path)) or b"fake-mask",
+        # Only an analysis-bound request proves a moved original; none is made here.
+        "reading": lambda db, photo_id, path, verify=False: forbidden() if verify else contextlib.nullcontext(),
+        "source_path": lambda db, photo: posixpath.join(db.folders.get(photo["folder_id"])["path"], photo["filename"]),
     }
     db = types.SimpleNamespace(
         photos=types.SimpleNamespace(get=get_photo),
@@ -330,11 +333,12 @@ def focus(photo=None, args=None, size=(3000, 2000), enabled=True, mask_path=None
     )
     ns["get_db"] = lambda: db
     nested("web/media_common.py", ns, {"_focus_source_image"})
-    nested("web/media_crops.py", ns, {"serve_focus_crop", "_focus_mask_bytes", "_validated_focus_source", "_focus_geometry_error",
+    nested("web/media_crops.py", ns, {"serve_focus_crop", "_serve_focus_crop", "_focus_mask_bytes", "_validated_focus_source", "_focus_geometry_error",
                                           "_needs_primary_focus_subject", "_requested_focus_mask", "_focus_masked_crop",
                                           "_focus_response", "_head_response", "_head_selection", "_photo_eye_center"})
     route = types.SimpleNamespace(_get_db=ns["get_db"], _config=ns["config"], _db_path=ns["db_path"], _json_error=ns["json_error"],
                                   _stalled_response=lambda db, photo: None)
+    route._serve_focus_crop = lambda pid: ns["_serve_focus_crop"](route, pid)
     return ns["serve_focus_crop"](route, 1), events
 
 

@@ -649,6 +649,8 @@ class _ClassifyPlan:
         The photos reach Extract only when Classify will run on them.
         """
         result = self.name_redetection(result)
+        if self.params.reclassify and result["state"] == "will-run":
+            return result, frozenset(self.db.photos.filter_out_wildlife_excluded(self.scope_ids))
         return result, frozenset(self.redetect_ids if result["state"] == "will-run" else ())
 
     def name_redetection(self, result):
@@ -1902,6 +1904,37 @@ def _import_scope(db, params):
     )
 
 
+def _dependent_plans(db, params, photo_ids, effective_cfg, pipeline_cfg, new_count, redetect_ids):
+    extract = _extract_plan_around_redetection(
+        db, params, photo_ids, effective_cfg, new_count, redetect_ids,
+    )
+    if not redetect_ids:
+        eye = _eye_keypoints_plan(db, params, photo_ids, pipeline_cfg, new_count)
+        for stage in (extract, eye):
+            if stage["state"] == "done-prior":
+                stage["summary"] += ". Reuse assumes unchanged originals."
+        return extract, eye
+    scope = db.photos.get_ids() if photo_ids is None else photo_ids
+    kept = [pid for pid in scope if pid not in redetect_ids]
+    eye = _eye_keypoints_plan(db, params, kept, pipeline_cfg, new_count)
+    masks, eyes = db.moves_merge.measurements_at_risk(redetect_ids)
+    count = len(redetect_ids)
+    if eye["state"] in ("will-run", "done-prior") and not params.skip_extract_masks:
+        eye["state"] = "will-run"
+        detail = eye.setdefault("detail", {})
+        detail["pending"] = detail.get("pending", 0) + count
+        detail["eligible"] = detail.get("eligible", 0) + count
+        eye["summary"] = f"May measure eyes on up to {count} redetected photos" + (
+            f". Other photos: {eye['summary']}" if kept or new_count else "")
+    for stage, existing, label in ((extract, masks, "masks"), (eye, eyes, "eye measurements")):
+        stage.setdefault("detail", {}).update(redetect=count, at_risk=existing)
+        if existing and (params.reclassify or stage is eye or stage["state"] == "will-skip"):
+            disabled = stage["state"] == "will-skip" or (stage is eye and params.skip_extract_masks)
+            consequence = " without replacement" if disabled else ". Rebuilding depends on the new detections"
+            stage["summary"] += f". Redetection may clear {label} on {existing} photo{_plural(existing)}{consequence}."
+    return extract, eye
+
+
 def _stage_plans(db, params, db_path, ws_id, photo_ids, new_count,
                  effective_cfg, pipeline_cfg):
     """Per-photo stage plans (Previews through Group) for a resolved scope."""
@@ -1910,10 +1943,9 @@ def _stage_plans(db, params, db_path, ws_id, photo_ids, new_count,
         detector_confidence=config_value(effective_cfg, "detector_confidence"),
         pipeline_cfg=pipeline_cfg,
     )
-    extract = _extract_plan_around_redetection(
-        db, params, photo_ids, effective_cfg, new_count, redetect_ids,
+    extract, eye = _dependent_plans(
+        db, params, photo_ids, effective_cfg, pipeline_cfg, new_count, redetect_ids,
     )
-    eye = _eye_keypoints_plan(db, params, photo_ids, pipeline_cfg, new_count)
     previews = _previews_plan(db, params, photo_ids, new_count, effective_cfg)
     # An all-duplicates import leaves every upstream stage "will-run" over
     # an empty photo set — that is not new work, and letting it force the
@@ -2094,8 +2126,10 @@ def compute_plan(db, params, db_path):
             hash_dup_count,
         )
 
+    from analysis_moves import estimate
     return {
         "stages": stages,
+        "verification": estimate(db, photo_ids if photo_ids is not None else db.photos.get_ids()),
         "time_hint": _process_time_hint(stages, len(photo_ids), params, pipeline_cfg)
         if photo_ids is not None and params.source_paths is None else None,
         "scope": _plan_scope(params, photo_ids, new_count, known_count, missing_folders),

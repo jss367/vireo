@@ -1723,6 +1723,8 @@ def _process_preview(client, body, plan, token):
         )
     return {
         "token": token,
+        "verification": plan.get("verification"),
+        "repair_scope": plan.get("repair_scope"),
         "photo_count": run["photo_count"],
         "missing_folder_note": (plan.get("scope") or {}).get("missing_folder_note"),
         "stages": {name: _pick(stage, ("state", "summary")) for name, stage in plan["stages"].items()},
@@ -1755,6 +1757,7 @@ def _register_process_tools(server, client):
         process_id: int, photo_ids: list[int] | None = None, folder_id: int | None = None,
         collection_id: int | None = None, skip: list[str] | None = None, reclassify: bool = False,
         model_ids: list[str] | None = None,
+        repair_frames: dict[str, str] | None = None, include_reviewed: bool = False,
     ) -> dict:
         """What a Process run would do, and the ``token`` start_process needs.
         Nothing runs.
@@ -1771,10 +1774,25 @@ def _register_process_tools(server, client):
         detects and classifies again instead of reusing earlier results; use it
         when the user asks, or when a run reports boxes that need it.
         ``unfinished_jobs`` lists imports and runs already under way; do not
-        start a second run over the same photos."""
+        start a second run over the same photos.
+
+        For automatic_frame_failure only, pass repair_frames mapping each failed
+        photo ID to the reported source_generation. Use those photo_ids and
+        reclassify=true. This skips grouping and omits reviewed photos by default.
+        Only set include_reviewed after an explicit choice for this batch."""
         scope = {"photo_ids": photo_ids or None, "folder_id": folder_id, "collection_id": collection_id}
         body = _process_body(client, scope, process_id, skip, reclassify, model_ids)
+        if repair_frames is not None:
+            body.update(repair_frames=repair_frames, include_reviewed=include_reviewed,
+                        skip_regroup=True, review_mode=None, miss_enabled=False)
         plan = _plan_process(client, body)
+        if repair_frames is not None:
+            if "repair_scope" not in plan or "repair" not in plan["run"]:
+                raise VireoError("This Vireo version cannot guard a frame repair")
+            body["photo_ids"] = plan["repair_scope"]["photo_ids"]
+            body["repair_frames"] = plan["run"]["repair"]["frames"]
+            if not body["photo_ids"]:
+                return {"token": None, "photo_count": 0, "repair_scope": plan["repair_scope"]}
         if not plan["run"]["photo_count"]:
             raise VireoError("There are no photos in that scope.")
         # Pinned, so a model or species list chosen later cannot change the run.

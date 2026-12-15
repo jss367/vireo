@@ -64,6 +64,7 @@ _OPTIONS = {
 
 #: What each part of a description is called in a refusal.
 _PART_NAMES = {
+    "repair": "the frame repair scope, subjects or reviews",
     "workspace_id": "the active workspace",
     "photo_count": "the photos in scope",
     "photo_digest": "the photos in scope",
@@ -117,6 +118,8 @@ def expected_run_error(expected: object, actual: JsonDict) -> tuple[str, int] | 
     """Why the ``actual`` run is not the ``expected`` one: ``(message, status)``, or None."""
     if not isinstance(expected, dict) or not set(actual) <= set(expected):
         return "expected_run must be the run a plan described", 400
+    if ("repair" in expected) != ("repair" in actual):
+        return "The frame repair scope changed. Preview it again.", 409
     changed = list(dict.fromkeys(_PART_NAMES[key] for key in actual if expected[key] != actual[key]))
     if not changed:
         return None
@@ -244,7 +247,14 @@ def describe_run(
     misses = options["miss_enabled"]
     if misses is None:
         misses = effective.get("pipeline", {}).get("miss_enabled", True)
+    repair = {}
+    if "repair_frames" in body:
+        from frame_repair import revisions
+
+        repair = {"repair": {"frames": body["repair_frames"], "revisions": revisions(db, ids),
+                             "include_reviewed": body.get("include_reviewed", False)}}
     return {
+        **repair,
         "workspace_id": db.require_workspace_id(),
         "photo_count": len(ids),
         "photo_digest": photo_digest(ids),

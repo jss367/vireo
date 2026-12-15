@@ -3124,6 +3124,8 @@ def test_pipeline_classifies_full_image_when_detector_finds_nothing(
         "total": 1,
         "detected": 0,
         "processed": 1,
+        "reused": 0, "rebuilt": 1, "failed": 0,
+        "verification": {"reads": 0, "bytes": 0},
     }
     assert first["stages"]["classify"]["full_image_fallbacks"] == 1
     assert classify_calls == [1]
@@ -3150,6 +3152,8 @@ def test_pipeline_classifies_full_image_when_detector_finds_nothing(
     second = run_pipeline_job(
         _make_job(), FakeRunner(), db_path, ws_id, params,
     )
+    assert second["stages"]["detect"]["reused"] == 1
+    assert second["stages"]["detect"]["rebuilt"] == 0
     assert second["stages"]["classify"]["full_image_fallbacks"] == 1
     assert classify_calls == [1]
     full_after = detection_store.get_detections(
@@ -11402,7 +11406,7 @@ def test_pipeline_eye_keypoints_cancel_marks_stage_cancelled(
     def fake_detect_eye_keypoints_stage(
         db_, config, progress_callback=None,
         collection_id=None, exclude_photo_ids=None,
-        abort_check=None,
+        abort_check=None, outcomes=None,
     ):
         # Mid-stage: emit a progress event then trigger abort. The wrapping
         # stage must notice and finalize with a "Cancelled" summary.
@@ -11499,7 +11503,7 @@ def test_pipeline_eye_keypoints_reports_photos_whose_detection_raised(
     def fake_detect_eye_keypoints_stage(
         db_, config, progress_callback=None,
         collection_id=None, exclude_photo_ids=None,
-        abort_check=None,
+        abort_check=None, outcomes=None,
     ):
         if progress_callback:
             progress_callback("Eye keypoints", 3, 3)
@@ -11531,9 +11535,9 @@ def test_pipeline_eye_keypoints_reports_photos_whose_detection_raised(
     assert final["status"] == "failed"
     assert final["summary"] == "1 of 3 photos processed, 2 failed"
     assert final["error_count"] == 2
-    assert result["stages"]["eye_keypoints"] == {
-        "processed": 1, "total": 3, "failed": 2,
-    }
+    eye = result["stages"]["eye_keypoints"]
+    assert (eye["processed"], eye["total"], eye["failed"]) == (1, 3, 2)
+    assert eye["rebuilt"] == 0 and eye["outcomes"] == {}
     eye_errors = [e for e in result["errors"] if e.startswith("[eye_keypoints]")]
     assert len(eye_errors) == 1
     assert "2 of 3 photos failed eye detection" in eye_errors[0]
@@ -12577,7 +12581,7 @@ def test_pipeline_eye_keypoints_per_run_optin_overrides_config_disabled(
     def fake_detect_eye_keypoints_stage(
         db_, config, progress_callback=None,
         collection_id=None, exclude_photo_ids=None,
-        abort_check=None,
+        abort_check=None, outcomes=None,
     ):
         calls["count"] += 1
         calls["configs"].append(dict(config))
@@ -12653,7 +12657,7 @@ def test_pipeline_eye_keypoints_full_strategy_does_not_force_optin(
     def fake_detect_eye_keypoints_stage(
         db_, config, progress_callback=None,
         collection_id=None, exclude_photo_ids=None,
-        abort_check=None,
+        abort_check=None, outcomes=None,
     ):
         calls["count"] += 1
 

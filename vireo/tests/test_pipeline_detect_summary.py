@@ -70,7 +70,11 @@ def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_ear
 def test_every_photo_read_keeps_the_plain_summary():
     step, result, probes = _finished([1, 2, 3], [1, 2, 3], detected=2)
     assert step == {"status": "completed", "summary": "2 animals detected in 3 photos"}
-    assert result == {"total": 3, "detected": 2, "processed": 3}
+    assert result == {
+        "total": 3, "detected": 2, "processed": 3,
+        "reused": 0, "rebuilt": 3, "failed": 0,
+        "verification": {"reads": 0, "bytes": 0},
+    }
     assert probes == []
 
 
@@ -84,6 +88,8 @@ def test_offline_source_is_named_as_the_reason():
     )
     assert result == {
         "total": 3, "detected": 0, "processed": 0,
+        "reused": 0, "rebuilt": 0, "failed": 3,
+        "verification": {"reads": 0, "bytes": 0},
         "unexamined": 3, "unexamined_reason": "volume /Volumes/NAS is not mounted",
     }
     assert probes == [("/Volumes/NAS/Raw", os.path.join("/Volumes/NAS/Raw", "DSC_1.NEF"))]
@@ -159,5 +165,7 @@ def test_pipeline_run_reports_a_photo_whose_image_would_not_load(tmp_path, monke
     ]
     assert result["stages"]["detect"] == {
         "total": 1, "detected": 0, "processed": 0,
+        "reused": 0, "rebuilt": 0, "failed": 1,
+        "verification": {"reads": 0, "bytes": 0},
         "unexamined": 1, "unexamined_reason": None,
     }

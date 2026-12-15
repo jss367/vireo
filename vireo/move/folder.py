@@ -19,7 +19,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 
-from .folder_catalog import _FolderCatalogRewrite
+from .folder_catalog import _FolderCatalogRewrite, _moved_tree_photo_rows
 from .folder_target import _FolderMoveTarget
 from .folder_transfer import _FolderTransfer
 from .paths import normalize_destination_name
@@ -245,6 +245,10 @@ class _FolderMove:
             source_stat = os.stat(self.src_path)
             self.source_identity = (source_stat.st_dev, source_stat.st_ino)
 
+        from .analysis import AnalysisMoves
+        self.analysis = AnalysisMoves(
+            catalog.db, self.src_path, _moved_tree_photo_rows(catalog.db, self.src_path),
+        )
         transfer.report_verification_eligibility()
         for phase in (transfer.ensure_remote_parent, transfer.copy_tree):
             if self.control:
@@ -267,10 +271,11 @@ class _FolderMove:
                 return {"moved": 0, "errors": [
                     f"Destination changed after verification: {changed}. Originals preserved."
                 ]}
-            catalog.update_catalog()
+            catalog.update_catalog(self.analysis.stage)
             catalog.apply_mtime_corrections(transfer.mtime_updates)
             catalog.relocate_developed_dirs()
             self.remove_originals()
+            self.analysis_result = self.analysis.finish(self.cleanup_error is None)
             self.progress(transfer.total_files, transfer.total_files, folder_name,
                           "Done")
         return self.result()
@@ -297,6 +302,7 @@ class _FolderMove:
                 error = phase()
                 if error is not None:
                     return error
+            self.analysis.prepare(self.transfer, self.progress, self.control)
             if self.control is None:
                 return None
             if generation == self.control.generation and self.control.try_commit():
@@ -370,6 +376,8 @@ class _FolderMove:
         merge_counts = self.catalog.merge_counts
         result = {"moved": self.catalog.total_photos, "errors": [],
                   "mtimes_refreshed": self.catalog.mtimes_refreshed}
+        if self.analysis_result["photos"]:
+            result["analysis_moves"] = self.analysis_result
         if self.target.merge_into_tracked is not None:
             # ``dropped_photo_ids`` is a cleanup handle for the caller (thumbnails,
             # previews, offline copies of the deleted staged photos), not a

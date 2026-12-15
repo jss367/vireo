@@ -116,6 +116,8 @@ def analyze_detection(db, photo, detection, effective_cfg, checkpoint, *, force=
             analysis["comparison_inputs"] = inputs
             analysis["existing_mask_path"] = existing_mask_path
             return analysis
+        from analysis_moves import validate
+        validate(db, photo["id"])
         with db.transaction(immediate=True):
             publish_analysis(db, photo, detection, analysis, effective_cfg)
     finally:
@@ -136,7 +138,9 @@ def _measure_detail(path, mask, photo, frame_id=None):
 
 
 def publish_analysis(db, photo, detection, analysis, effective_cfg):
-    """Publish inside the caller's transaction; valid generations stay immutable."""
+    """Publish inside the caller's transaction. Valid generations stay immutable."""
+    from analysis_moves import validate
+    validate(db, photo["id"], mapping_only=True)
     from subject_ranking import SubjectComparison
     current_photo = db.photos.get(photo["id"], verify_workspace=True)
     if current_photo is None:
@@ -156,16 +160,54 @@ def publish_analysis(db, photo, detection, analysis, effective_cfg):
     db.subjects.save_ranking_analysis(detection["id"], key, analysis["features"], analysis["mask_png"])
 
 
-def analyze_selected_subject(db, photo, comparison, effective_cfg, checkpoint):
+def analyze_selected_subject(db, photo, comparison, effective_cfg, checkpoint, *, stats=None, evidence=None):
     """Measure one selection and read its current immutable generation back."""
     detection, selection = resolve_subject(db, photo["id"], comparison)
     if detection is None:
         return {"status": "skipped", "reason": selection["selection"]}
+    from analysis_moves import reading
+    with reading(db, photo["id"], source_path(db, photo), verify=True, checkpoint=checkpoint, stats=stats):
+        result = _selected(db, photo, comparison, effective_cfg, detection, checkpoint)
+        if evidence is not None:
+            from subject_ranking import SubjectComparison, comparison_frames
+            chosen = comparison.subject_overrides
+            pid = photo["id"]
+            one = SubjectComparison(comparison.requested_species, {pid: chosen[pid]} if pid in chosen else {})
+            cards, eligible = comparison_frames(db, [dict(photo)], one, effective_cfg)
+            if cards[0]["subject"]["analysis_key"] != result["analysis_key"]:
+                raise ValueError("Selected subject changed while collecting the comparison")
+            evidence[0].extend(cards)
+            evidence[1].extend(eligible)
+        return result
+
+
+def _check_moved_rendition(db, photo, detection, analysis):
+    """A proven file move does not bridge different RAW renditions."""
+    from analysis_moves import earlier
+    from image_loader import aligned_source_state
+    from masking import require_original_reviewer_frame
+
+    path = source_path(db, photo)
+    if not earlier(aligned_source_state(path)):
+        return
+    frame = require_original_reviewer_frame(
+        path, detection_prompt_runtime(detection), detector_model=detection["detector_model"], verify_mask_frame=True,
+    )
+    raster = analysis["features"].get("analysis") or {}
+    size = (raster.get("width"), raster.get("height"))
+    if frame and (not raster.get("frame_id") or not frame.holds_mask(raster["frame_id"], size)):
+        raise ValueError("The selected measurement belongs to a different rendition")
+
+
+def _selected(db, photo, comparison, effective_cfg, detection, checkpoint):
+    from analysis_moves import validate
     key = analysis_key(source_path(db, photo), detection, effective_cfg)
     with db.transaction():
         db.hold_read_snapshot()
         generation, analysis, _ = comparison_analysis(db, photo, detection, effective_cfg)
-        if analysis and analysis["owner"]["kind"] == "primary":
+        if analysis and (analysis["owner"]["kind"] == "primary" or generation != key):
+            _check_moved_rendition(db, photo, detection, analysis)
+            validate(db, photo["id"])
             # Revalidate against snapshot state: the detection id alone cannot
             # tell whether prediction state or inputs changed between the first
             # resolution and the snapshot open, which would leave ``generation``
@@ -197,14 +239,18 @@ def analyze_comparison(ctx, job, photo_ids, comparison, effective_cfg):
     import logging
     db = ctx.thread_db()
     result = {"analyzed": 0, "cached": 0, "unresolved": [], "errors": [], "photos": []}
+    result["verification"] = {"reads": 0, "bytes": 0}
+    from analysis_moves import estimate
     job["progress"]["total"] = len(photo_ids)
     try:
+        evidence = ([], []) if estimate(db, photo_ids)["photos"] else None
         for index, photo_id in enumerate(photo_ids):
             ctx.checkpoint(job)
             photo = db.photos.get(photo_id, verify_workspace=True)
             job["progress"]["current_file"] = photo["filename"] if photo else str(photo_id)
             try:
-                outcome = (analyze_selected_subject(db, photo, comparison, effective_cfg, lambda: ctx.checkpoint(job))
+                outcome = (analyze_selected_subject(db, photo, comparison, effective_cfg, lambda: ctx.checkpoint(job),
+                                                    stats=result["verification"], evidence=evidence)
                            if photo else {"status": "skipped", "reason": "photo_unavailable"})
                 if outcome["status"] == "skipped":
                     result["unresolved"].append({"photo_id": photo_id, "reason": outcome["reason"]})
@@ -213,9 +259,19 @@ def analyze_comparison(ctx, job, photo_ids, comparison, effective_cfg):
             except (OSError, ValueError, RuntimeError) as exc:
                 logging.getLogger(__name__).exception("Subject analysis failed for photo %s", photo_id)
                 result["errors"].append({"photo_id": photo_id, "error": str(exc)})
-                outcome = {"status": "failed", "error": str(exc)}
+                from analysis_moves import failure_details
+                outcome = {"status": "failed", "error": str(exc), **failure_details(exc)}
             result["photos"].append({"photo_id": photo_id, **outcome})
             job["progress"]["current"] = index + 1
+        if evidence and len(evidence[0]) == len(photo_ids):
+            from subject_ranking import score_subject_comparison
+            result["verified_comparison"] = score_subject_comparison(
+                photo_ids[0], photo_ids, comparison, effective_cfg, *evidence,
+            )
+        result["repair_frames"] = {
+            str(item["photo_id"]): item["source_generation"] for item in result["photos"]
+            if item.get("reason") == "automatic_frame_failure"
+        }
         return result
     finally:
         db.close()

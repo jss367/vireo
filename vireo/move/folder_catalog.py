@@ -216,7 +216,7 @@ class _FolderCatalogRewrite:
         self.merge_counts = None
         self.mtimes_refreshed = 0
 
-    def update_catalog(self):
+    def update_catalog(self, stage_moves=None):
         """Update DB first: cascade folder paths.
 
         Safer — if the source cleanup fails, the old folder becomes an orphan on disk
@@ -247,11 +247,13 @@ class _FolderCatalogRewrite:
             # rows) and ``catalog_path`` for the ancestor case; see where it is set.
             from services import moves_merge
             self.merge_counts = moves_merge.merge_staged_tree_into_archive(
-                db, self.folder_id, self.target.merge_reconcile_base)
+                db, self.folder_id, self.target.merge_reconcile_base, stage_moves=stage_moves)
         else:
             with db.transaction():
                 db.moves_merge.move_folder_path(self.folder_id, self.target.catalog_path,
                                     new_name=self.landing_name)
+                if stage_moves:
+                    stage_moves()
                 if self.target.allow_tracked_merge:
                     from services import archive_changes
                     archive_changes.record(db, src_path, self.target.catalog_path)

@@ -1,5 +1,6 @@
 """Species intent must choose the pixels, not merely filter photo keywords."""
 import io
+import os
 
 import numpy as np
 import pytest
@@ -886,3 +887,98 @@ def test_head_inspection_uses_only_current_selected_subject_and_rendition(compar
     monkeypatch.setattr(image_loader, 'load_image', lambda *args, **kw: Image.new('RGB', (320, 160)))
     mismatch = client.get(url)
     assert mismatch.status_code == 404 and 'rendition' in mismatch.get_json()['error']
+
+
+@pytest.mark.parametrize("network", [False, True])
+def test_verified_move_reuses_the_exact_selected_animal(comparison_library, tmp_path, monkeypatch, network):
+    import shutil
+
+    import move
+    from subject_analysis import analyze_selected_subject
+    from subject_ranking import source_path
+
+    app, db, ids, detections = comparison_library
+    pid = ids[0]
+    photo = db.photos.get(pid)
+    source = tmp_path / "before"
+    source.mkdir()
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    fid = workspace_folders.add_folder(db, str(source), name="before")
+    shutil.move(source_path(db, photo), source / photo["filename"])
+    with db.transaction():
+        db.moves_merge.batch_update_photo_folder([pid], fid)
+    photo = db.photos.get(pid)
+    path = source_path(db, photo)
+    from image_loader import RAW_DECODE_ALIGNED, load_image
+    with load_image(path, raw_decode=RAW_DECODE_ALIGNED) as image, db.transaction():
+        db.conn.execute("UPDATE detections SET frame_id=? WHERE photo_id=?", (image.info["vireo_subject_frame_id"], pid))
+    comparison = SubjectComparison(subject_overrides={pid: detections[pid][0]})
+    import config as cfg
+    effective = db.get_effective_config(cfg.load())
+    first = analyze_selected_subject(db, photo, comparison, effective, lambda: None)
+    assert first["status"] == "analyzed"
+    # Production only trusts a local root device, so pin which side is local.
+    local_source = os.path.normcase(os.path.realpath(source))
+    monkeypatch.setattr("move.analysis._local", lambda path, roots: not network or (
+        os.path.normcase(os.path.realpath(path)) == local_source))
+    result = move.move_folder(db=db, folder_id=fid, destination=str(archive))
+    assert result["analysis_moves"]["pending" if network else "bound"] == 1
+    monkeypatch.setattr("masking.generate_mask", lambda *a, **k: pytest.fail("Repeated inference"))
+    current = db.photos.get(pid)
+    second = analyze_selected_subject(db, current, comparison, effective, lambda: None)
+    assert second == {**first, "status": "cached"}
+    assert second["detection_id"] == detections[pid][0]
+    if network:
+        from vireo.tests.wait import wait_for_job_via_client
+        context = {"subject_overrides": {str(pid): detections[pid][0]}}
+        assert _pack(app, [pid], **context)["verification"]["photos"] == 1
+        started = _pack(app, [pid], analyze=True, **context)
+        client = app.test_client()
+        report = wait_for_job_via_client(client, started["job_id"])["result"]
+        assert report["verification"]["reads"] == 1 and report["cached"] == 1
+        card = report["verified_comparison"]["cards"][0]
+        assert card["subject"]["analysis_key"] == first["analysis_key"]
+        assert client.get(card["mask_url"]).status_code == 200
+        assert client.get(card["focus_crop_mask_url"]).status_code == 200
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_repair_rechecks_choice_after_inference(comparison_library, monkeypatch, changed):
+    import classify_job.detection as detector
+    from analysis_moves import failure_details
+    from detection_id import AutomaticFrameError
+    from frame_repair import Repair, revisions
+    from masking import require_original_reviewer_frame
+    from subject_ranking import source_path
+
+    _, db, ids, detections = comparison_library
+    pid = ids[0]
+    photo = db.photos.get(pid)
+    with db.transaction():
+        db.conn.execute("UPDATE detections SET frame_id=? WHERE photo_id=?", ("a" * 64, pid))
+    path = source_path(db, photo)
+    with pytest.raises(AutomaticFrameError) as error:
+        require_original_reviewer_frame(path, "detector-frame-v1:" + "a" * 64 + ":legacy",
+                                        detector_model="megadetector-v6")
+    details = failure_details(error.value)
+    assert details["reason"] == "automatic_frame_failure"
+    guard = Repair(revisions(db, [pid]), {str(pid): details["source_generation"]})
+    folders = {photo["folder_id"]: db.folders.get(photo["folder_id"])["path"]}
+    run = detector._DetectBatchRun([photo], folders, {}, True, db, .1, set(), {})
+    run.repair = guard
+
+    def infer(*args, **kwargs):
+        if changed:
+            db.subjects.set_choice(pid, detections[pid][0])
+            db.commit()
+        return []
+
+    monkeypatch.setattr(detector, "detect_animals", infer)
+    guard.detect(run, photo)
+    if changed:
+        assert guard.skipped == {str(pid): "review_or_subject_changed"}
+        assert len(db.model_runs.reviewed_predictions([pid])) == 2
+    else:
+        assert guard.detected == {pid}
+        assert not db.model_runs.reviewed_predictions([pid])

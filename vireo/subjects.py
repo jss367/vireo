@@ -89,9 +89,7 @@ def analyze_image(image, detections):
 def analyze_photo(db, photo_id, image_path, *, min_conf=None, force=False, checkpoint=None, detection_id=None,
                   validate_publication=None):
     """Backfill on cached detection runs too; failed/offline reads remain retryable."""
-    from detection_id import detection_prompt_runtime
-    from image_loader import RAW_DECODE_ALIGNED, aligned_source_state, load_image, subject_box_image_path
-    from masking import require_aligned_detector_prompt, require_original_reviewer_frame
+    from image_loader import subject_box_image_path
     from pipeline_locks import acquire_photo_mask
 
     detections = retained(db, photo_id, min_conf)
@@ -118,12 +116,28 @@ def analyze_photo(db, photo_id, image_path, *, min_conf=None, force=False, check
     if photo is None or folder is None:
         raise ValueError("Original subject frame unavailable; reconnect the original and retry")
     image_path = subject_box_image_path(photo, None, {photo["folder_id"]: folder["path"]})
+    from analysis_moves import reading
+    with reading(db, photo_id, image_path, verify=True, checkpoint=checkpoint):
+        return _analyze_original(db, photo_id, image_path, detections, force, checkpoint, detection_id,
+                                 min_conf, validate_publication)
+
+
+def _analyze_original(db, photo_id, image_path, detections, force, checkpoint, detection_id,
+                      min_conf, validate_publication):
+    from analysis_moves import earlier, validate
+    from detection_id import detection_prompt_runtime
+    from image_loader import RAW_DECODE_ALIGNED, aligned_source_state, load_image
+    from masking import require_aligned_detector_prompt, require_original_reviewer_frame
+    from pipeline_locks import acquire_photo_mask
     try:
         source_state = aligned_source_state(image_path)
     except OSError as error:
         raise ValueError("Original subject frame unavailable; reconnect the original and retry") from error
     source_key = hashlib.sha256(json.dumps([source_state.stable(), ANALYSIS_VERSION]).encode()).hexdigest()
     cached = db.subjects.cached_detection_ids(photo_id, source_key)
+    for old in earlier(source_state):
+        old_key = hashlib.sha256(json.dumps([old.stable(), ANALYSIS_VERSION]).encode()).hexdigest()
+        cached.update(db.subjects.cached_detection_ids(photo_id, old_key))
     pending = [d for d in detections if force or d["id"] not in cached]
     if not pending and detection_id is None:
         for detection in detections:
@@ -144,9 +158,11 @@ def analyze_photo(db, photo_id, image_path, *, min_conf=None, force=False, check
         with acquire_photo_mask(photo_id):
             if checkpoint:
                 checkpoint()
+            validate(db, photo_id)
             with db.transaction(immediate=True):
                 if db.photos.get(photo_id, verify_workspace=True) is None:
                     raise ValueError("Photo is no longer visible in this workspace")
+                validate(db, photo_id, mapping_only=True)
                 if validate_publication:
                     validate_publication()
                 results = _current_analysis_results(db, photo_id, pending or detections, results, detection_id, min_conf)

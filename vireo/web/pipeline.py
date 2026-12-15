@@ -257,8 +257,19 @@ def create_pipeline_blueprint(
             params.photo_ids = sorted(_resolve_collection_photo_ids(db, params.collection_id))
         excluded = set(params.exclude_photo_ids)
         params.photo_ids = [pid for pid in params.photo_ids if pid not in excluded]
+        extra: JsonDict = {}
+        if "repair_frames" in body:
+            from frame_repair import partition
+
+            try:
+                selection = partition(db, params.photo_ids, body)
+            except ValueError as exc:
+                return json_error(str(exc))
+            params.photo_ids = list(selection["photo_ids"])
+            body["repair_frames"] = {str(pid): body["repair_frames"][str(pid)] for pid in params.photo_ids}
+            extra["repair_scope"] = selection
         run = process_runs.describe_run(db, params, params.photo_ids, body)
-        return jsonify({**compute_plan(db, params, db_path), "run": run})
+        return jsonify({**compute_plan(db, params, db_path), "run": run, **extra})
 
     @blueprint.route("/api/pipeline/plan", methods=["POST"])
     def api_pipeline_plan() -> ResponseReturnValue:
@@ -516,6 +527,10 @@ def create_pipeline_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             launch.confirm_expected_run(db_path, params.collection_id)
+            if "repair_frames" in body:
+                from frame_repair import Repair
+                approved = body["expected_run"]["repair"]
+                params.repair = Repair(dict(approved["revisions"]), approved["frames"])
             return run_pipeline_job(
                 job, runner, db_path, active_ws, params,
                 thumb_cache_dir=config["THUMB_CACHE_DIR"],
@@ -2541,6 +2556,8 @@ class _PipelineLaunch:
         so a described collection becomes an ad-hoc collection of its photos.
         """
         if "expected_run" not in self.body:
+            if "repair_frames" in self.body:
+                return self.json_error("Preview the repair before starting it")
             return None
         problem = process_runs.undescribable(self.body)
         if problem is not None:
@@ -2548,6 +2565,15 @@ class _PipelineLaunch:
         pending, err = self._described_scope()
         if pending is None:
             return err
+        if "repair_frames" in self.body:
+            from frame_repair import partition
+
+            try:
+                selection = partition(self.db, pending["photo_ids"], self.body)
+            except ValueError as exc:
+                return self.json_error(str(exc))
+            if selection["excluded_count"]:
+                return self.json_error("Reviewed photos require a new preview", 409)
         described = plan_params(self.body, None, pending["photo_ids"], None, None)
         mismatch = process_runs.expected_run_error(
             self.body["expected_run"],

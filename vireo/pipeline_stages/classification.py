@@ -421,6 +421,9 @@ class _ClassifyPass:
         ]
 
         self.photos = self.detect_state["photos"]
+        repair = self.run.params.repair
+        if repair:
+            self.photos = [p for p in self.photos if p["id"] in repair.detected]
         self.folders = self.detect_state["folders"]
         self.cached_detections = self.detect_state["detections"]
         self.total = len(self.photos)
@@ -428,6 +431,8 @@ class _ClassifyPass:
 
         self.model_timings: dict[str, dict[str, float]] = {}
         self.total_predictions_stored = 0
+        self.reused: set[int] = set()
+        self.rebuilt: set[int] = set()
         self.total_full_image_fallbacks = 0
         self.total_candidates_kept = 0
         self.total_failed = 0
@@ -678,6 +683,8 @@ class _ClassifyPass:
     def _tally_stored_spec(self, spec: _SpecPass, preds: int) -> bool:
         """Add a finished spec to the stage totals; ``True`` if its row failed."""
         self.total_predictions_stored += preds
+        self.reused.update(spec.photos_cached)
+        self.rebuilt.update(spec.photos_inferred)
         self.total_full_image_fallbacks += spec.full_image_fallbacks
         self.total_failed += spec.failed
         self.total_skipped_existing += spec.skipped_existing
@@ -1069,7 +1076,15 @@ class _ClassifyPass:
             spec.photos_unclassifiable.add(photo_id)
             return None
 
-        full_det_id = self._full_image_detection_id(photo_id)
+        repair = self.run.params.repair
+        if repair:
+            with self.thread_db.transaction(immediate=True):
+                if not repair.allowed(self.thread_db, [photo_id]):
+                    return None
+                full_det_id = self._full_image_detection_id(photo_id)
+                repair.advance(self.thread_db, [photo_id])
+        else:
+            full_det_id = self._full_image_detection_id(photo_id)
         spec.full_image_fallbacks += 1
         self.fresh_full_image_ids_by_photo.setdefault(
             photo_id, set(),
@@ -1776,14 +1791,26 @@ class _ClassifyPass:
                 clear_ids = [p["id"] for p in self.photos]
             if clear_ids:
                 with thread_db.transaction():
-                    thread_db.predictions.clear(
-                        model=spec.model_name,
-                        collection_photo_ids=clear_ids,
-                        labels_fingerprint=spec.fp,
-                        clear_run_keys=False,
-                        exclude_detector_model="reviewer-selected",
-                    )
+                    repair = self.run.params.repair
+                    if repair:
+                        clear_ids = repair.allowed(thread_db, clear_ids)
+                        allowed = set(clear_ids)
+                        spec.raw_results[:] = [r for r in spec.raw_results if r["photo"]["id"] in allowed]
+                    if clear_ids:
+                        self._clear_predictions(spec, clear_ids)
+                    if repair:
+                        repair.advance(thread_db, clear_ids)
 
+        return self._publish_predictions(spec)
+
+    def _clear_predictions(self, spec: _SpecPass, clear_ids: list[int]) -> None:
+        self.thread_db.predictions.clear(
+            model=spec.model_name, collection_photo_ids=clear_ids, labels_fingerprint=spec.fp,
+            clear_run_keys=False, exclude_detector_model="reviewer-selected",
+        )
+
+    def _publish_predictions(self, spec: _SpecPass) -> int:
+        thread_db = self.thread_db
         group_result = self.classify_job._store_grouped_predictions(
             spec.raw_results, self.run.job["id"], spec.model_name,
             self.grouping_window, self.similarity_threshold, self.tax,
@@ -1882,7 +1909,15 @@ class _ClassifyPass:
             )
         ]
         if stale_ids:
-            detection_store.delete_detections_by_ids(self.thread_db, stale_ids)
+            repair = self.run.params.repair
+            if repair:
+                with self.thread_db.transaction(immediate=True):
+                    allowed = repair.allowed(self.thread_db, list(purge_ids))
+                    safe = {det_id for pid in allowed for det_id in pre_ids.get(pid, ())}
+                    detection_store.delete_detections_by_ids(self.thread_db, [d for d in stale_ids if d in safe])
+                    repair.advance(self.thread_db, allowed)
+            else:
+                detection_store.delete_detections_by_ids(self.thread_db, stale_ids)
             log.debug(
                 "reclassify: purged %d stale detection rows for "
                 "%d photos (%d not in purge scope, rows preserved)",
@@ -2008,6 +2043,10 @@ class _ClassifyPass:
         run.result["stages"]["classify"] = {
             "total": total,
             "predictions_stored": self.total_predictions_stored,
+            "reused": len(self.reused - self.rebuilt),
+            "rebuilt": len(self.rebuilt),
+            "failures": [{"photo_id": pid, "reason": "source_offline" if pid in self.source_skipped_photo_ids
+                          else "classification_failed"} for pid in sorted(self.failed_photo_ids | self.source_skipped_photo_ids)],
             "detected": self.detect_state["total_detected"],
             "failed": self.total_failed,
             "source_offline": self.offline_reason,

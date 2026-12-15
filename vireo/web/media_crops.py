@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, cast
 
 import volume_reachability
+from analysis_moves import reading
 from app_paths import media_root
 from config import config_value
 from flask import (
@@ -16,6 +17,7 @@ from flask import (
 )
 from frame_identity import frame_matches
 from services import detection_store
+from subject_ranking import source_path
 from web.media_common import _comparison_media_subject, _focus_source_image, stalled_volume_response
 from web.media_masks import _read_mask_bytes
 from working_copy_cache import (
@@ -311,7 +313,6 @@ def _head_response(config: AppConfig, db: Database, photo: JsonDict, effective: 
     from detection_id import detection_prompt_runtime, prompt_frame_id
     from focus_crop import focus_point, head_focus_point, validate_raster_geometry
     from image_loader import RAW_DECODE_ALIGNED, load_image
-    from subject_ranking import source_path
 
     detection, key, analysis = _head_selection(db, photo, effective)
     features = analysis["features"] if analysis else {}
@@ -456,7 +457,24 @@ class CropRoutes:
         return response
 
     def serve_focus_crop(self, photo_id: int) -> ResponseReturnValue:
-        """Native upright-source window; eyes require detection/generation binding."""
+        """Read a mounted original only for an explicitly selected evidence frame."""
+        db = self._get_db()
+        photo = db.photos.get(photo_id, verify_workspace=True)
+        if not photo:
+            return "Not found", 404
+        if request.args.get("source") == "working":
+            return self._serve_focus_crop(photo_id)
+        try:
+            verify = bool(request.args.get("analysis_key") and request.args.get("detection_id"))
+            if verify and (stalled := self._stalled_response(db, photo)) is not None:
+                return stalled
+            with reading(db, photo_id, source_path(db, photo), verify=verify):
+                return self._serve_focus_crop(photo_id)
+        except (ValueError, OSError) as exc:
+            return self._json_error(str(exc), 404)
+
+    def _serve_focus_crop(self, photo_id: int) -> ResponseReturnValue:
+        """Native upright-source window. Eyes require detection and generation binding."""
         import config as cfg
         from burst_evidence import (
             DEFAULT_FOCUS_CROP_SIZE,

@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     from classify_job.classify_types import DetectionDict, DetectionMap
     from db import Database
+    from frame_repair import Repair
     from jobs import JobRunner
     from services.service_types import JobDict
 
@@ -98,6 +99,7 @@ class _DetectBatchRun:
         reclassify: bool, db: Database, det_conf_threshold: float | None,
         already_detected_ids: set[int], cached_detections: DetectionMap,
     ) -> None:
+        self.repair: Repair | None = None
         self.photos = photos
         self.folders = folders
         self.job = job
@@ -119,6 +121,8 @@ class _DetectBatchRun:
         from pipeline_locks import acquire_photo_mask
         from subjects import sync_primary
         for photo in self.photos:
+            if self.repair and photo["id"] not in self.repair.detected:
+                continue
             with acquire_photo_mask(photo["id"]):
                 sync_primary(self.db, photo["id"], min_conf=self.det_conf_threshold)
                 self.db.commit_with_retry()
@@ -225,12 +229,26 @@ class _DetectBatchRun:
         portable_input, portable_photo_hash = self._portable_identity(
             photo, detector_runtime, focus,
         )
-        det_ids = detection_store.write_detection_batch(
-            self.db, photo["id"], "megadetector-v6", detections,
-            runtime_fingerprint=detector_runtime,
-            input_fingerprint=portable_input,
-            force_runtime_replace=self.reclassify,
-        )
+        def replace() -> list[int]:
+            return detection_store.write_detection_batch(
+                self.db, photo["id"], "megadetector-v6", detections,
+                runtime_fingerprint=detector_runtime,
+                input_fingerprint=portable_input,
+                force_runtime_replace=self.reclassify,
+            )
+
+        pid = photo["id"]
+        if self.repair:
+            if not self.repair.source_matches(pid, image_path):
+                return
+            with self.db.transaction(immediate=True):
+                if not self.repair.allowed(self.db, [pid]):
+                    return
+                det_ids = replace()
+                self.repair.advance(self.db, [pid])
+            self.repair.detected.add(pid)
+        else:
+            det_ids = replace()
 
         if portable_input is not None:
             self._publish_portable_result(
@@ -486,7 +504,7 @@ def _detect_batch(
     photos: Sequence[sqlite3.Row], folders: dict[int, str], runner: JobRunner | None, job: JobDict,
     reclassify: bool, db: Database, det_conf_threshold: float | None = None,
     already_detected_ids: set[int] | None = None, cached_detections: DetectionMap | None = None,
-    vireo_dir: str | None = None,
+    vireo_dir: str | None = None, repair: Repair | None = None,
 ) -> tuple[DetectionMap, int, set[int]]:
     """Run MegaDetector on a batch of photos.
 
@@ -525,6 +543,7 @@ def _detect_batch(
         already_detected_ids, cached_detections,
     )
 
+    run.repair = repair
     try:
         if detect_animals is None or get_primary_detection is None:
             run.mark_cached_photos_for_analysis()
@@ -533,7 +552,10 @@ def _detect_batch(
             detection_photos = photos
 
         for photo in detection_photos:
-            run.detect_photo(photo)
+            if repair:
+                repair.detect(run, photo)
+            else:
+                run.detect_photo(photo)
 
     except ResourceWaitCancelled as exc:
         # Cooperative cancellation during a MegaDetector inference-lease
@@ -560,6 +582,8 @@ def _detect_batch(
     except Exception:  # broad: detection is optional for classify; any failure degrades to full-image classification
         log.warning("Detection failed for batch (non-fatal)", exc_info=True)
 
+    if repair:
+        run.photos = [p for p in photos if p["id"] in repair.detected]
     run.sync_reclassified_subjects()
     run.analyze_subjects(runner, vireo_dir)
 

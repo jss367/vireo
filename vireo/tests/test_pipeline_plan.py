@@ -4898,3 +4898,22 @@ def test_group_only_run_shows_qualitative_time_hint(monkeypatch):
     stages["Previews"]["state"] = "done-prior"
     stages["Group"]["state"] = "done-prior"
     assert _process_time_hint(stages, 100, params, {}) is None
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_reclassification_warns_about_existing_masks_and_eyes(tmp_path, monkeypatch, disabled):
+    from pipeline_plan import compute_plan
+    db, folder_id = _make_db(tmp_path)
+    pid, _ = _classified_photo_detected_without_focus_area(db, folder_id, tmp_path, monkeypatch)
+    db.conn.execute("UPDATE photos SET eye_x=.2, eye_tenengrad=10 WHERE id=?", (pid,))
+    db.commit()
+    monkeypatch.setattr("pipeline.eye_keypoint_stage_preflight", lambda cfg: None)
+    params = _params(model_ids=["m1"], photo_ids=[pid], reclassify=True, skip_regroup=True,
+                     skip_extract_masks=disabled, skip_eye_keypoints=disabled)
+    plan = compute_plan(db, params, str(tmp_path / "test.db"))
+    for name in ("Extract", "EyeKeypoints"):
+        stage = plan["stages"][name]
+        assert stage["detail"]["at_risk"] == stage["detail"]["redetect"] == 1
+        assert stage["state"] == ("will-skip" if disabled else "will-run")
+        assert ("without replacement" in stage["summary"]) is disabled
+    db.close()
