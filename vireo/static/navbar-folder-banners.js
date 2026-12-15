@@ -549,6 +549,7 @@ function _renderNewImagesBanner(data) {
   // path, and an import of them is refused until the copy is synced or
   // discarded -- so the count does not cover them and the banner says so.
   /** @type {string[]} */ const localCopies = Array.isArray(data.local_copy_excluded) ? data.local_copy_excluded : [];
+  const sshUnchecked = data.ssh_unchecked && data.ssh_unchecked.length;
   const uncheckedRoots = [
     ...unreachable.map(path => 'offline:' + path),
     ...localCopies.map(path => 'local:' + path),
@@ -573,8 +574,10 @@ function _renderNewImagesBanner(data) {
     const s = data.new_count === 1 ? '' : 's';
     let text = `${data.new_count} new image${s} detected in your registered folders.`;
     if (unreachable.length) {
-      text += ` ${_offlineRootsPhrase(unreachable)} offline and not checked.`;
+      text += sshUnchecked ? ` ${_offlineRootsPhrase(unreachable)} unchecked.`
+        : ` ${_offlineRootsPhrase(unreachable)} offline and not checked.`;
     }
+    if (data.ssh_new_count) text += ' Importing the NAS photos requires a mounted share.';
     text += _localCopiesSentence(localCopies);
     msg.textContent = text;
     if (cta) cta.style.display = '';
@@ -588,8 +591,8 @@ function _renderNewImagesBanner(data) {
     // Say that instead of silently hiding, and offer nothing to import.
     // (Gated on a zero count: a dismissed *positive* banner with offline
     // roots must stay dismissed, not fall through to this notice.)
-    msg.textContent = (unreachable.length
-      ? `Couldn't check for new images: ${_offlineRootsPhrase(unreachable)} offline.`
+    msg.textContent = (sshUnchecked ? `${_offlineRootsPhrase(unreachable)} unchecked. Check the NAS connection.`
+      : unreachable.length ? `Couldn't check for new images: ${_offlineRootsPhrase(unreachable)} offline.`
       : 'No new images found in the checked folders.')
       + _localCopiesSentence(localCopies);
     if (cta) cta.style.display = 'none';
@@ -1585,7 +1588,7 @@ async function reviewDeletedAfterRescan(folderId, label, scanJobId) {
       modal: true,
     });
     const photos = _missingPhotosPayloadPhotos(payload);
-    if ((payload && !Array.isArray(payload) && payload.pending) || (photos && photos.length)) {
+    if (payload.pending || payload.unchecked_folders?.length || photos.length) {
       openMissingPhotosModal(folderId, label);
     } else {
       showToast('No deleted photos found' + (label ? ' in “' + label + '”' : '') + '.', 'info');
@@ -1653,14 +1656,19 @@ export async function loadMissingPhotos() {
     // A folder-scoped load is a subset — don't overwrite the workspace-wide
     // banner cache with it, or the banner's dismissed-count math goes stale.
     if (!scoped && cacheId === _missingPhotosCacheFetchId) _missingPhotosCache = photos;
+    const unchecked = Array.isArray(payload) ? [] : payload.unchecked_folders || [];
+    const notice = unchecked.length
+      ? '<details><summary>Could not check ' + unchecked.length + ' folder' + (unchecked.length === 1 ? '' : 's')
+        + ' for missing originals.</summary>' + unchecked.map(_escapeHtml).join('<br>') + '</details>'
+      : '';
     if (photos.length === 0) {
-      container.innerHTML = '<p style="color:var(--text-secondary);">No photos with missing originals.</p>';
+      container.innerHTML = notice || '<p style="color:var(--text-secondary);">No photos with missing originals.</p>';
       checkMissingPhotos();
       return 'ready';
     }
     toolbar.style.display = 'flex';
     /** @type {HTMLInputElement} */ (document.getElementById('missingPhotosSelectAll')).checked = false;
-    container.innerHTML = photos.map(p => {
+    container.innerHTML = notice + photos.map(p => {
       const ts = p.timestamp ? new Date(p.timestamp).toLocaleDateString() : '';
       const thumbUrl = vireoThumbnailUrl
         ? vireoThumbnailUrl(p)

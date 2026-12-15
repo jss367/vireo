@@ -32,13 +32,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
 import dir_listing_cache
+import nas_inventory
 from app_paths import media_root
 from db import _SQLITE_PARAM_CHUNK_SIZE as SQLITE_PARAM_CHUNK_SIZE
 from db import Database, MissingPhotosCancelled
 from job_runner.lineage import JobLineage
 from photo_payload import attach_nested_edit_recipes
 from services import workspace_folders
-from sidecar_identity import photo_sidecars
+from sidecar_identity import photo_sidecars, sidecar_slot_taken
 
 if TYPE_CHECKING:
     from jobs import JobRunner
@@ -101,6 +102,38 @@ def _present_names_via_scandir(
     return names_set
 
 
+def _inventory_folders(
+    rows: Sequence[Any], listing_pass: dir_listing_cache.ListingPass,
+    check_cancelled: Callable[[], None],
+) -> dict[int, bool]:
+    """Preload mapped folders, keeping offline mount status separate from SSH."""
+    paths = {row["folder_path"]: (row["folder_id"], row["folder_status"]) for row in rows}
+    remote = nas_inventory.Inventory().read(
+        paths, recursive=False, manual=not listing_pass.reuse, checkpoint=check_cancelled,
+    )
+    online = {}
+    for path, (fid, status) in paths.items():
+        if path in remote:
+            listing = remote[path]
+            online[fid] = listing is not None
+            if listing is not None:
+                listing_pass.read += 1
+                # SMB may be case-insensitive even on a case-sensitive NAS.
+                # An ambiguous spelling must never suggest a removal.
+                listing_pass.ssh_names[path] = {_nfc(name).casefold() for name in listing.files}
+        elif status == "missing":
+            online[fid] = False
+    return online
+
+
+def _has_sidecar(src: str, listing_pass: dir_listing_cache.ListingPass | None) -> bool:
+    folder = os.path.dirname(src)
+    if listing_pass is not None and folder in listing_pass.ssh_names:
+        names = listing_pass.ssh_names[folder]
+        return sidecar_slot_taken(os.path.basename(src), lambda name: _nfc(name).casefold() in names)
+    return bool(photo_sidecars(src))
+
+
 def _scan_missing_photos(
     rows: Sequence[Any], progress_callback: Callable[[JsonDict], object] | None,
     listing_pass: dir_listing_cache.ListingPass | None,
@@ -114,7 +147,8 @@ def _scan_missing_photos(
     # Misses fall back to a single os.path.exists to honor FS-specific
     # case rules without unconditionally case-folding (which would
     # silently collapse distinct files on case-sensitive volumes).
-    folder_online: dict[int, bool] = {}
+    folder_online = _inventory_folders(rows, listing_pass, check_cancelled) if listing_pass else {}
+    ssh_names = listing_pass.ssh_names if listing_pass else {}
     folder_names: dict[int, set[str] | None] = {}
     missing: list[Any] = []
     photos_considered = 0
@@ -145,40 +179,40 @@ def _scan_missing_photos(
     for row in rows:
         check_cancelled()
         fid = row["folder_id"]
+        path = row["folder_path"]
         if fid not in folder_online:
-            folder_online[fid] = os.path.isdir(row["folder_path"])
-        if not folder_online[fid]:
-            # Whole folder is offline — surfaced by missing-folders flow.
-            if fid not in reported_folders:
-                unchecked_folders.append(row["folder_path"])
-                reported_folders.add(fid)
-                folders_checked += 1
-                report_progress(row["folder_path"])
-            continue
-        if fid not in folder_names:
-            try:
+            folder_online[fid] = os.path.isdir(path)
+        if fid not in reported_folders:
+            if folder_online[fid]:
+                try:
+                    if path in ssh_names:
+                        folder_names[fid] = ssh_names[path]
+                    elif listing_pass is not None:
+                        folder_names[fid] = _present_names_via_listing(path, listing_pass, check_cancelled)
+                    else:
+                        folder_names[fid] = _present_names_via_scandir(path, check_cancelled)
+                except OSError:
+                    # An unreadable directory cannot prove any file absent.
+                    folder_names[fid] = None
+            if folder_names.get(fid) is None:
+                # Offline or unreadable: nothing here can be proven absent.
+                unchecked_folders.append(path)
                 if listing_pass is not None:
-                    folder_names[fid] = _present_names_via_listing(
-                        row["folder_path"], listing_pass, check_cancelled,
-                    )
-                else:
-                    folder_names[fid] = _present_names_via_scandir(
-                        row["folder_path"], check_cancelled,
-                    )
-            except OSError:
-                # Folder vanished between isdir and scandir, or unreadable;
-                # treat the same as "folder offline" so we don't bulk-flag
-                # every photo as a ghost.
-                folder_names[fid] = None
-                unchecked_folders.append(row["folder_path"])
-            if fid not in reported_folders:
-                reported_folders.add(fid)
-                folders_checked += 1
-                report_progress(row["folder_path"])
+                    listing_pass.unchecked.append(path)
+            reported_folders.add(fid)
+            folders_checked += 1
+            report_progress(path)
+        if not folder_online[fid]:
+            continue
         names = folder_names[fid]
         photos_considered += 1
         if names is None:
             report_photo_progress(row["folder_path"])
+            continue
+        if path in ssh_names:
+            if _nfc(row["filename"]).casefold() not in names:
+                missing.append(row)
+            report_photo_progress(path)
             continue
         if _nfc(row["filename"]) in names:
             report_photo_progress(row["folder_path"])
@@ -265,9 +299,9 @@ def get_missing_photos(
     When supplied, ``unchecked_folders`` collects unavailable folders with
     photos in scope, including those already marked missing in the catalog.
 
-    Scoped to the active workspace. Skips photos in folders flagged
-    ``'missing'`` — those are surfaced by ``folders.missing`` and
-    listing them per-photo would just duplicate that signal at high cost.
+    Scoped to the active workspace. Background inventory passes also
+    check mapped folders over SSH, independent of local mount status.
+    Other offline folders are skipped as a unit.
 
     When ``folder_id`` is given, the result is further restricted to
     that folder and every folder beneath it in the tree. This backs the
@@ -314,7 +348,15 @@ def get_missing_photos(
     if subtree_clause is None:
         return []
     check_cancelled()
-    if unchecked_folders is None:
+    if listing_pass is not None:
+        # Folders marked missing stay in the rows: mapped ones are read over
+        # SSH, and the scan reports the rest as unchecked folders.
+        if unchecked_folders is None:
+            unchecked_folders = []
+        rows = db.folders.photos_in_present_folders(
+            subtree_clause, params, include_missing=True,
+        )
+    elif unchecked_folders is None:
         unchecked_folders = []
         rows = db.folders.photos_in_present_folders(subtree_clause, params)
     else:
@@ -338,6 +380,8 @@ class CacheEntry(TypedDict):
     """A finished scan's photo list in ``MissingOriginals.cache``."""
 
     photos: list[JsonDict]
+    unchecked: NotRequired[list[str]]
+    ssh_folders: NotRequired[int]
     checked_at: str
     set_at: float
     # Entries written before scans recorded their start time lack it.
@@ -563,6 +607,8 @@ class MissingOriginals:
                 "error": error,
                 "job_id": inflight if isinstance(inflight, str) else None,
                 "photos": photos,
+                "unchecked_folders": entry.get("unchecked", []) if entry and status == "ready" else [],
+                "ssh_folders": entry.get("ssh_folders", 0) if entry and status == "ready" else 0,
                 "backoff_seconds": backoff_seconds,
                 "workspace_id": db.active_workspace_id,
                 "folder_id": folder_id,
@@ -643,7 +689,7 @@ class MissingOriginals:
                 "has_thumb": os.path.isfile(os.path.join(thumb_dir, f"{pid}.jpg")),
                 "has_preview": pid in preview_pids,
                 "has_working_copy": has_wc,
-                "has_xmp_sidecar": bool(photo_sidecars(src)),
+                "has_xmp_sidecar": _has_sidecar(src, listing_pass),
             })
         attach_nested_edit_recipes(db, out)
         return out
@@ -887,12 +933,16 @@ class MissingOriginals:
                         "checked_at": checked_at,
                         "set_at": time.monotonic(),
                         "started_at": scan.started_at,
+                        "unchecked": unchecked_folders,
+                        "ssh_folders": len(listing_pass.ssh_names),
                     }
                     self.errors.pop(key, None)
             return {
                 "missing_count": len(photos),
+                # Nothing missing, stale, or unchecked: a routine all-clear.
                 "unchecked_folders": unchecked_folders,
                 "noop": not photos and not stale and not unchecked_folders,
+                "ssh_folders": len(listing_pass.ssh_names),
                 "checked_at": checked_at,
                 "scope": scan.scope_label,
                 "stale": stale,

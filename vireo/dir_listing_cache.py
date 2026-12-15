@@ -199,6 +199,8 @@ class ListingPass:
         self.read = 0
         self.failed_reads = 0
         self.unchanged = 0
+        self.unchecked: list[str] = []
+        self.ssh_names: dict[str, set[str]] = {}
 
     def begin(self, path):
         """``stat`` ``path`` and return ``(token, listing)``: ``listing`` is

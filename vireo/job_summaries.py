@@ -662,6 +662,14 @@ def _folder_reuse(result: dict) -> str:
         return ""
     read = _int(result, "folders_read")
     unchanged = _int(result, "folders_unchanged")
+    ssh = _int(result, "ssh_folders")
+    if ssh:
+        parts = [f"{_n(ssh, 'folder')} checked over SSH"]
+        if read > ssh:
+            parts.append(f"{read - ssh:,} read locally")
+        if unchanged:
+            parts.append(f"{unchanged:,} unchanged")
+        return " (" + ", ".join(parts) + ")"
     if not unchanged:
         return f" ({_n(read, 'folder')} read)"
     if not read:
@@ -683,20 +691,28 @@ def _new_images_walk(result: dict, config: dict) -> tuple[str, list[str], bool]:
     skipped = result.get("unreachable_roots") or []
     partial = result.get("incomplete_roots") or []
     staged = result.get("local_copy_excluded") or []
-    details = _list_details(skipped, "Offline, not checked:")
+    ssh_unchecked = bool(result.get("ssh_unchecked"))
+    if ssh_unchecked:
+        details = _list_details(skipped, "Unchecked folders:")
+    else:
+        details = _list_details(skipped, "Offline, not checked:")
     details += _list_details(partial, "Could not read every entry in:")
     details += _list_details(staged, "Skipped while working locally:")
-    if not checked and _nothing_checked(result):
+    if ssh_unchecked and not checked:
+        summary = "New image check incomplete" + _folder_reuse(result)
+    elif not checked and _nothing_checked(result):
         summary = "No folders checked"
     else:
         summary += _folder_reuse(result)
-    if skipped:
+    if ssh_unchecked:
+        summary += f" · Could not check {_n(len(skipped), 'folder')}"
+    elif skipped:
         summary += f" · {_n(len(skipped), 'folder')} offline"
     if partial:
         summary += f" · {_n(len(partial), 'folder')} with unreadable entries"
     if staged:
         summary += f" · {_n(len(staged), 'folder')} skipped while working locally"
-    return summary, details, bool(skipped or partial or staged)
+    return summary, details, bool(skipped or partial or staged or ssh_unchecked)
 
 
 def _missing_originals_scan(result: dict, config: dict) -> tuple[str, list[str], bool]:

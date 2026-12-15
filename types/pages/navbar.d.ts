@@ -322,6 +322,7 @@ interface NavMissingPhoto extends NavPhoto {
   folder_id?: number;
 }
 interface NavMissingPhotosPayload {
+  unchecked_folders?: string[];
   status?: string;
   error?: string;
   photos?: NavMissingPhoto[];
@@ -437,6 +438,8 @@ interface NavShortcutDefaults extends Record<string,Record<string,string>> {
 }
 
 interface NavNewImagesPayload {
+  ssh_unchecked?: string[];
+  ssh_new_count?: number;
   pending?: boolean;
   deferred_reason?: string;
   error?: string;

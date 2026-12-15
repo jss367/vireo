@@ -303,7 +303,8 @@ def _inventory_stale(
 
 
 def _new_images_walk_compute(db_path: str, ws_id: int, walk_result: JsonDict, walk_error: JsonDict,
-                            checkpoint: Callable[[], None], should_yield: Callable[[], bool]) -> Callable[..., JsonDict]:
+                            checkpoint: Callable[[], None], should_yield: Callable[[], bool],
+                            requested: bool) -> Callable[..., JsonDict]:
     """The cache worker's compute: one full new-images walk of ``ws_id``.
 
     Records the result, or the exception, in the holders the recorded job
@@ -324,7 +325,7 @@ def _new_images_walk_compute(db_path: str, ws_id: int, walk_result: JsonDict, wa
                         wdb, ws_id, sample_limit=None,
                         progress_callback=progress_callback,
                         listing_cache=dir_listing_cache.get_shared(),
-                        checkpoint=checkpoint, should_yield=should_yield,
+                        checkpoint=checkpoint, should_yield=should_yield, manual=requested,
                     )
                     walk_result["result"] = result
                     return result
@@ -357,14 +358,17 @@ def _new_images_walk_job_payload(progress_state: JsonDict, result: JsonDict) -> 
         "folders_read": result.get("folders_read", 0),
         "folders_unchanged": result.get("folders_unchanged", 0),
     }
+    if result.get("ssh_folders"):
+        payload["ssh_folders"] = result["ssh_folders"]
+    if result.get("ssh_unchecked"):
+        payload["ssh_unchecked"] = result["ssh_unchecked"]
     # An offline volume is a completed walk with a caveat, not
     # a failure: name the roots that were skipped so the Jobs
     # panel tells the same story as the banner.
     if unreachable:
         payload["unreachable_roots"] = list(unreachable)
-        payload["phase"] = (
-            f"{len(unreachable)} folder(s) offline, not checked"
-        )
+        payload["phase"] = (f"{len(unreachable)} folder(s) unchecked" if result.get("ssh_unchecked")
+                            else f"{len(unreachable)} folder(s) offline, not checked")
     if incomplete:
         payload["incomplete_roots"] = list(incomplete)
     # Staged local-copy sources were left out on purpose; the
@@ -1282,7 +1286,7 @@ def create_workspace_blueprint(
             if runner.cancellation_requested(walk_job.get("id")):
                 raise RuntimeError("Background work cancelled")
             return runner.storage_transfer_active()
-        compute = _new_images_walk_compute(db_path, ws_id, walk_result, walk_error, checkpoint, should_yield)
+        compute = _new_images_walk_compute(db_path, ws_id, walk_result, walk_error, checkpoint, should_yield, requested)
 
         # Surface the walk as a recorded job so the user can see it in the
         # bottom panel rather than wondering why their workspace is silent.

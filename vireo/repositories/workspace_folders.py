@@ -460,14 +460,17 @@ class WorkspaceFolderRepository:
     def linked_folder_rows(
         self, workspace_id: int, *, include_missing: bool,
     ) -> list[sqlite3.Row]:
-        """``id``, ``path``, ``parent_id`` and ``is_root`` of every folder
-        linked to the workspace; ``'missing'`` folders only when
-        ``include_missing``."""
+        """ID, path, parent ID and root flag of each linked folder.
+
+        Include missing folders and the status column together so an
+        inventory can pick out offline mounts with a saved SSH target.
+        """
+        status_field = ", f.status" if include_missing else ""
         status_clause = "" if include_missing else (
             " AND f.status IN ('ok', 'partial')"
         )
         return self.conn.execute(
-            """SELECT f.id, f.path, f.parent_id, wf.is_root
+            f"""SELECT f.id, f.path, f.parent_id, wf.is_root{status_field}
            FROM folders f
            JOIN workspace_folders wf ON wf.folder_id = f.id
            WHERE wf.workspace_id = ?""" + status_clause,
