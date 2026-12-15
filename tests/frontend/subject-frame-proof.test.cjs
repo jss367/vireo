@@ -40,7 +40,7 @@ function harness(options = {}) {
     canvas.events.pointermove({clientX: 60, clientY: 70});
     canvas.events.pointerup();
   }
-  controller.openSubjectBox(7, data => saved.push(data), options.subject);
+  controller.openSubjectBox(7, data => saved.push(data), options.subject, options.review && {current: () => true, ...options.review});
   return {puts, created, revoked, saved, status, save, remove, dialog, draw, response,
     reset: () => documentEvents['lightbox:subjectreset']()};
 }
@@ -99,4 +99,76 @@ test('confirming the displayed box submits its unchanged coordinates and signed 
   await h.save.click();
   assert.deepEqual(h.puts, [{operation: 'edit', detection_id: 19, revision: 'legacy',
     box: {x: .1, y: .2, w: .3, h: .4}, frame_token: 'issued-frame-proof'}]);
+});
+
+const proposal = {photo_id: 7, filename: 'bird.jpg', frame_id: 'issued-frame-proof',
+  subject_state: 'original-choice', method: 'burst', box: {x: .1, y: .2, w: .3, h: .4}};
+
+test('a proposal needs an explicit save and carries the expected selection and current proof', async () => {
+  const h = harness({review: {proposal}});
+  await tick();
+  assert.equal(h.save.textContent, 'Save as primary');
+  assert.equal(h.puts.length, 0);
+  await h.save.click();
+  assert.deepEqual(h.puts, [{operation: 'add', box: proposal.box, frame_token: 'issued-frame-proof',
+    expected_subject_state: 'original-choice'}]);
+});
+
+test('a changed original cannot receive the old proposal, even with a fresh signed preview', async () => {
+  const h = harness({review: {proposal: {...proposal, frame_id: 'previous-frame'}}});
+  await tick();
+  h.draw();
+  assert.equal(h.save.disabled, true);
+  assert.equal(h.created.length, 0);
+  assert.match(h.status.textContent, /original changed/);
+});
+
+function searchController(globals) {
+  const searchSource = readFileSync('vireo/static/lightbox/subject-search.js', 'utf8')
+    .replace(/^import .*;$/gm, '').replace('export async function searchSubjects', 'async function searchSubjects');
+  return vm.runInNewContext(searchSource + '\nsearchSubjects', globals);
+}
+
+test('skip advances, save retires sibling proposals, and navigation stops review', async () => {
+  const opened = [], saved = [];
+  let current = true;
+  const proposals = [7, 8, 8, 9, 10].map(photo_id => ({...proposal, photo_id}));
+  const search = searchController({
+    safeFetch: async (url, init) => {
+      if (url === '/api/jobs/test') return {status: 'completed', result: {skipped: [], proposals}};
+      assert.equal(url, '/api/photos/1/subjects/search');
+      assert.deepEqual(JSON.parse(init.body), {mode: 'burst', workspace_id: 5, detection_id: 6, revision: 'v1'});
+      return {job_id: 'test'};
+    },
+    openSubjectBox(id, accept, subject, review) { opened.push({id, accept, review}); }
+  });
+  await search({photo_id: 1, workspace_id: 5, subjects: [{is_primary: true, id: 6, revision: 'v1'}]},
+    'burst', {}, () => current, data => saved.push(data.photo_id));
+  opened[0].review.skip();
+  opened[1].accept({photo_id: 8});
+  current = false;
+  opened[2].review.skip();
+  assert.deepEqual(opened.map(box => box.id), [7, 8, 9]);
+  assert.deepEqual(saved, [8]);
+});
+
+test('leaving a photo while its search runs requests cancellation of that job', async () => {
+  const calls = [];
+  let current = true;
+  const search = searchController({
+    safeFetch: async (url, init) => {
+      calls.push([url, init.method]);
+      if (url === '/api/jobs/test') { current = false; return {status: 'running'}; }
+      return {job_id: 'test'};
+    }
+  });
+  await search({photo_id: 1, workspace_id: 5, subjects: []}, 'photo', {}, () => current, assert.fail);
+  assert.deepEqual(calls.at(-1), ['/api/jobs/test/cancel', 'POST']);
+});
+
+test('a stale review cannot submit even if the drawing dialog is still open', async () => {
+  const h = harness({review: {proposal, current: () => false}});
+  await tick();
+  await h.save.click();
+  assert.equal(h.puts.length, 0);
 });

@@ -107,6 +107,10 @@ def set_selection(
     with db.transaction(immediate=True), _photo_free_of_analysis(photo_id):
         if db.photos.get(photo_id, verify_workspace=True) is None:
             raise SubjectVerdictError("Photo not found in the active workspace", 404)
+        if reviewer_box and "expected_subject_state" in body:
+            from subjects import search_state
+            if not body.get("frame_token") or body["expected_subject_state"] != search_state(db, photo_id):
+                raise SubjectVerdictError("The subjects changed. Search again before saving a region.", 409)
         before = _snapshot(db, photo_id)
         if reviewer_box and body.get("operation") == "remove":
             region_id = body.get("detection_id")

@@ -466,6 +466,15 @@ def _subject_payload(db, photo_id, inspection_photo):
             "rejected": rejected}
 
 
+def search_state(db, photo_id):
+    """Bind proposed additions to the displayed choice, regions and rejected boxes."""
+    choice = db.subjects.choice(photo_id)
+    rows = detection_store.get_detections(db, photo_id, 0, include_rejected=True)
+    state = [db.require_workspace_id(), photo_id, choice["detection_id"] if choice else None,
+             [d["id"] for d in retained(db, photo_id)], sorted(reviewer_revision(d) for d in rows)]
+    return hashlib.sha256(json.dumps(state).encode()).hexdigest()
+
+
 def reviewer_revision(row):
     """Input token for an optimistic edit to this reviewer region."""
     values = [row[key] for key in ("id", "runtime_fingerprint", "box_x", "box_y", "box_w", "box_h", "subject_verdict")]
