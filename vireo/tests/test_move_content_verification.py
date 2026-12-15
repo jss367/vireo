@@ -838,3 +838,57 @@ def test_only_verified_move_carries_frame_history(tmp_path):
     with pytest.raises(ValueError, match="changed since the move"), reading(db, pid, str(path), verify=True):
         pytest.fail("Changed originals cannot inherit the prior frame")
     db.close()
+
+
+def test_rebuilding_detections_retires_only_a_stale_move_proof(tmp_path):
+    import move
+    from analysis_moves import reading
+    from PIL import Image
+    from services import detection_store
+
+    db, src, dst, fid, ids = _folder(tmp_path)
+    Image.new("RGB", (20, 12), "orange").save(src / "a.jpg")
+    pid = ids["a.jpg"]
+    box = {"box": {"x": .1, "y": .2, "w": .3, "h": .4}, "confidence": .9, "category": "animal"}
+    detection_store.write_detection_batch(db, pid, "megadetector-v6", [box])
+    result = move.move_folder(db=db, folder_id=fid, destination=str(dst))
+    assert result["analysis_moves"]["bound"] == 1
+    path = dst / "shoot" / "a.jpg"
+
+    # A rebuild over unchanged bytes keeps the verified proof.
+    detection_store.write_detection_batch(db, pid, "megadetector-v6", [box], force_runtime_replace=True)
+    db.detections.clear(pid, "full-image")
+    assert pid in db.moves_merge.analysis_moves([pid])
+
+    _same_size_corruption(path)
+    with pytest.raises(ValueError, match="changed since the move"), reading(db, pid, str(path), verify=True):
+        pytest.fail("Changed originals cannot inherit earlier analysis")
+    # Re-classifying retires the stale proof, so fresh analysis can run.
+    detection_store.write_detection_batch(db, pid, "megadetector-v6", [box], force_runtime_replace=True)
+    assert db.moves_merge.analysis_moves([pid]) == {}
+    with reading(db, pid, str(path), verify=True) as proof:
+        assert proof is None
+    db.close()
+
+
+def test_clearing_detections_retires_a_stale_move_proof(tmp_path):
+    import move
+    from analysis_moves import reading
+    from PIL import Image
+    from services import detection_store
+
+    db, src, dst, fid, ids = _folder(tmp_path)
+    Image.new("RGB", (20, 12), "orange").save(src / "a.jpg")
+    pid = ids["a.jpg"]
+    detection_store.write_detection_batch(db, pid, "megadetector-v6", [
+        {"box": {"x": .1, "y": .2, "w": .3, "h": .4}, "confidence": .9, "category": "animal"},
+    ])
+    assert move.move_folder(db=db, folder_id=fid, destination=str(dst))["analysis_moves"]["bound"] == 1
+    path = dst / "shoot" / "a.jpg"
+    os.utime(path, ns=(1, 1))
+    with db.transaction():
+        db.detections.clear(pid)
+    assert db.moves_merge.analysis_moves([pid]) == {}
+    with reading(db, pid, str(path), verify=True) as proof:
+        assert proof is None
+    db.close()

@@ -284,6 +284,43 @@ class DetectionsRepository:
         )
         return verdicts, kept
 
+    def _retire_stale_analysis_move(self, photo_id: int) -> None:
+        """Drop a move proof whose destination no longer holds the verified bytes.
+
+        A changed original already blocks inheritance at read time
+        (``analysis_moves.reading``). Rebuilding the analysis retires that
+        proof so later passes analyze the new original afresh. A proof that
+        still matches is kept, and an unreachable original keeps its proof.
+        Mounted (digest-only) proofs are retired only when the size changed.
+        """
+        import json
+        import os
+
+        from analysis_moves import observe
+        from frame_identity import SourceState
+
+        row = self.conn.execute(
+            """SELECT a.destination, a.pin, a.byte_count, f.path, p.filename
+               FROM analysis_moves a JOIN photos p ON p.id = a.photo_id
+               JOIN folders f ON f.id = p.folder_id
+               WHERE a.photo_id = ?""",
+            (photo_id,),
+        ).fetchone()
+        if row is None or os.path.join(row["path"], row["filename"]) != row["destination"]:
+            return
+        try:
+            state = observe(row["destination"])
+        except OSError:
+            return
+        if row["pin"]:
+            stale = state != SourceState(**json.loads(row["pin"]))
+        else:
+            stale = state.size != row["byte_count"]
+        if stale:
+            self.conn.execute(
+                "DELETE FROM analysis_moves WHERE photo_id = ?", (photo_id,)
+            )
+
     def _restore_reviewed_state(
         self, reviewed: tuple[dict[int, str], list[sqlite3.Row]], ids: Sequence[int],
     ) -> None:
@@ -348,6 +385,7 @@ class DetectionsRepository:
             ).fetchall()
             return [row["id"] for row in rows]
 
+        self._retire_stale_analysis_move(photo_id)
         reviewed = (
             self._retire_for_replacement(photo_id, detector_model)
             if identity_changed or no_run_replace else None
@@ -385,7 +423,12 @@ class DetectionsRepository:
         Global: no workspace scoping. If ``detector_model`` is None, all
         detector models for this photo are cleared; otherwise only the
         rows for that model.
+
+        A move proof whose original changed since the move is retired too
+        (see ``_retire_stale_analysis_move``), so the rebuild can analyze the
+        new original.
         """
+        self._retire_stale_analysis_move(photo_id)
         if detector_model is None:
             self.conn.execute(
                 "DELETE FROM detections WHERE photo_id = ?", (photo_id,)
