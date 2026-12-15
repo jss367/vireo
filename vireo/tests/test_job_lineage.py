@@ -294,7 +294,7 @@ def test_pruning_keeps_an_operation_and_its_follow_ups_together(runner_db, monke
     from job_runner import history
 
     runner, db, ws_id = runner_db
-    monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_ORIGIN", 2)
+    monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_CATEGORY", 2)
     _insert(db, "old-import", ws_id=ws_id, started_at="2026-01-01T00:00:00")
     _insert(db, "old-process", ws_id=ws_id, started_at="2026-01-01T00:01:00",
             parent="old-import")
@@ -303,7 +303,7 @@ def test_pruning_keeps_an_operation_and_its_follow_ups_together(runner_db, monke
     _insert(db, "mid-move", ws_id=ws_id, started_at="2026-02-01T00:00:00",
             parent="mid-import")
     db.conn.commit()
-    _run(runner, "scan", {"ok": True}, ws_id=ws_id)
+    _run(runner, "import", {"ok": True}, ws_id=ws_id)
     ids = {r[0] for r in db.conn.execute("SELECT id FROM job_history")}
     assert "old-import" not in ids and "old-process" not in ids
     assert {"mid-import", "mid-move"} <= ids
@@ -313,21 +313,49 @@ def test_pruning_never_touches_an_operation_with_live_work(runner_db, monkeypatc
     from job_runner import history
 
     runner, db, ws_id = runner_db
-    monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_ORIGIN", 1)
+    monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_CATEGORY", 1)
     _insert(db, "old-import", ws_id=ws_id, started_at="2026-01-01T00:00:00")
     _insert(db, "queued-process", ws_id=ws_id, started_at="2026-01-01T00:01:00",
             parent="old-import", status="queued")
     db.conn.commit()
-    _run(runner, "scan", {"ok": True}, ws_id=ws_id)
+    _run(runner, "import", {"ok": True}, ws_id=ws_id)
     ids = {r[0] for r in db.conn.execute("SELECT id FROM job_history")}
     assert {"old-import", "queued-process"} <= ids
+
+
+def test_pruning_does_not_follow_parent_links_outside_the_workspace(runner_db, monkeypatch):
+    from job_runner import history
+
+    runner, db, ws_id = runner_db
+    monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_CATEGORY", 1)
+    _insert(db, "old-import", ws_id=ws_id, started_at="2026-01-01")
+    _insert(db, "other", ws_id=db.create_workspace("Other"), started_at="2026-01-02",
+            parent="old-import")
+    db.commit()
+    _run(runner, "import", {}, ws_id=ws_id)
+    assert db.job_history.get("old-import") is None
+    assert db.job_history.get("other") is not None
+
+
+def test_transfer_history_is_independent_of_standalone_process_runs(runner_db, monkeypatch):
+    from job_runner import history
+
+    runner, db, ws_id = runner_db
+    monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_CATEGORY", 1)
+    imported = _run(runner, "import", {"verified": 3}, ws_id=ws_id)
+    process = _run(runner, "pipeline", {}, ws_id=ws_id, lineage=JobLineage.following(imported["id"]))
+    _run(runner, "pipeline", {}, ws_id=ws_id)
+    latest = _run(runner, "pipeline", {}, ws_id=ws_id)
+    assert {r["id"] for r in runner.get_history(db)} == {imported["id"], process["id"], latest["id"]}
+    transfer = _run(runner, "send-to-nas", {}, ws_id=ws_id)
+    assert {r["id"] for r in runner.get_history(db)} == {transfer["id"], latest["id"]}
 
 
 def test_system_runs_have_their_own_quota(runner_db, monkeypatch):
     from job_runner import history
 
     runner, db, ws_id = runner_db
-    monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_ORIGIN", 1)
+    monkeypatch.setattr(history, "HISTORY_OPERATIONS_PER_CATEGORY", 1)
     _insert(db, "users-import", ws_id=ws_id, started_at="2026-01-01T00:00:00")
     db.conn.commit()
     _run(runner, "check", {"missing": 1}, ws_id=ws_id, lineage=SYSTEM)

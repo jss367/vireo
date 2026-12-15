@@ -94,7 +94,10 @@ Keep these request-ordering rules intact when changing this code:
 - Retry/Resume import is gated twice: at render (`hasActiveRetryFor`,
   `importResumeTakeover`) and again on click, because a poll can land between
   render and click. The server enforces the same takeover rule with a 409.
-- When inherited processing evidence is outside the 100-row history window,
+- History starts with 100 rows. Load older jobs expands that window in steps
+  of 100, up to 1,000. A linked or selected job can be returned separately
+  via `include_job_id` so a refresh preserves it outside the window.
+- When inherited processing evidence is outside the loaded history window,
   polling asks the recovery-options endpoint for authoritative Resume
   eligibility. It also checks when no processing receipt reached the import
   checkpoint, since the pipeline may already record the handoff. Responses

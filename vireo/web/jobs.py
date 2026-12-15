@@ -136,10 +136,22 @@ def create_jobs_blueprint(
         origin = request.args.get("origin") or None
         if origin not in (None, "user", "system"):
             return json_error("origin must be user or system")
+        runner = get_runner()
+        hide_routine = request.args.get("hide_routine") == "1"
+        include = request.args.get("include_job_id")
         try:
-            return jsonify(get_runner().get_history(
-                db, limit=limit, origin=origin, hide_routine=request.args.get("hide_routine") == "1",
-            ))
+            rows = runner.get_history(db, limit=limit + 1, origin=origin, hide_routine=hide_routine)
+            more = len(rows) > limit
+            rows = rows[:limit]
+            # A notification or the current selection can point outside the
+            # latest page. Keep the same workspace, visibility and origin rules.
+            if include and not any(row["id"] == include for row in rows):
+                rows.extend(runner.get_history(
+                    db, limit=1, origin=origin, job_id=include, hide_routine=hide_routine,
+                ))
+            response = jsonify(rows)
+            response.headers["X-Vireo-History-Has-More"] = "1" if more else "0"
+            return response
         except JobHistoryUnavailable as exc:
             # The Jobs page shows this text in its history error state.
             return json_error(str(exc), 503, code="job_history_unavailable")

@@ -22,17 +22,15 @@ INTERRUPTED_BY_RESTART = "Interrupted by Vireo restart"
 
 TERMINAL_STATUSES = ("completed", "failed", "cancelled")
 
-# Finished operations kept per workspace and origin. An operation is a root
-# job plus every follow-up it started (``parent_job_id``), pruned together so
-# a grouped Jobs page never shows a chained run whose import was dropped.
-# Vireo's own work keeps a separate quota, so recurring checks cannot evict
-# the user's history.
-HISTORY_OPERATIONS_PER_ORIGIN = 100
+# The root job determines the retention category for the entire operation.
+# A review can launch hundreds of subject jobs and Process runs while still
+# relying on the original import, processing and archive verification records.
+HISTORY_OPERATIONS_PER_CATEGORY = 100
 
 _PRUNE_OPERATIONS_SQL = """
 WITH RECURSIVE
 ws_rows AS (
-    SELECT id, parent_job_id, origin, started_at FROM job_history
+    SELECT id, parent_job_id, origin, type, started_at, rowid AS sequence FROM job_history
      WHERE workspace_id IS ?
 ),
 lineage(id, root) AS (
@@ -42,6 +40,7 @@ lineage(id, root) AS (
     UNION
     SELECT child.id, lineage.root FROM job_history child
       JOIN lineage ON child.parent_job_id = lineage.id
+     WHERE child.id IN (SELECT id FROM ws_rows)
 ),
 open_roots AS (
     SELECT DISTINCT lineage.root FROM lineage
@@ -51,7 +50,17 @@ open_roots AS (
 ),
 ranked AS (
     SELECT id, ROW_NUMBER() OVER (
-               PARTITION BY origin ORDER BY started_at DESC
+               PARTITION BY origin, CASE
+                   WHEN origin = 'user' AND type IN (
+                       'import', 'import-full', 'import-in-place', 'ingest',
+                       'move-folder', 'move-photos', 'send-to-nas'
+                   ) THEN 'transfer'
+                   WHEN origin = 'user' AND type IN (
+                       'analysis-retry', 'analyze-subjects', 'subject-search'
+                   ) THEN 'subject'
+                   ELSE 'other'
+               END
+               ORDER BY started_at DESC, sequence DESC
            ) AS rank
       FROM ws_rows
      WHERE id IN (SELECT root FROM lineage)
@@ -530,7 +539,7 @@ class JobHistory:
 
     @staticmethod
     def prune_operations(conn, workspace_id):
-        """Keep the newest finished operations of each origin in a workspace.
+        """Keep the newest finished operations of each category in a workspace.
 
         Operations with any row still queued or running are never pruned:
         a queued pipeline waiting behind a busy slot can sit in the table
@@ -541,7 +550,7 @@ class JobHistory:
         """
         conn.execute(
             _PRUNE_OPERATIONS_SQL,
-            (workspace_id, HISTORY_OPERATIONS_PER_ORIGIN),
+            (workspace_id, HISTORY_OPERATIONS_PER_CATEGORY),
         )
 
     def origin_of(self, job_id):

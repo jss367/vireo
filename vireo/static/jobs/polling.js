@@ -127,6 +127,9 @@ export async function jobsServerError(response) {
     lane.loaded = true;
     lane.error = false;
     lane.errorDetail = '';
+    if (name === 'history') {
+      state.hasOlderHistory = response.headers?.get('X-Vireo-History-Has-More') === '1';
+    }
     apply(data);
     return true;
   } catch (_) {
@@ -249,10 +252,11 @@ export async function jobsServerError(response) {
     if (state.historyRefreshSelectionId !== state.selectedJobId) background = false;
     state.historyRefreshSelectionId = state.selectedJobId;
   }
-  // "Started by" is applied on the server: a window of the newest 100 rows
-  // of every origin would let newer jobs of one origin hide the other's.
+  // Apply the origin before the window so busy system tasks cannot hide user jobs.
   var origin = selectedOriginFilter();
-  var url = '/api/jobs/history?limit=100' + (origin ? '&origin=' + encodeURIComponent(origin) : '');
+  var url = '/api/jobs/history?limit=' + state.historyLimit + (origin ? '&origin=' + encodeURIComponent(origin) : '');
+  const include = state.pendingLinkedJobId || state.selectedJobId;
+  if (include) url += '&include_job_id=' + encodeURIComponent(include);
   if (!includeRoutineHistory()) url += '&hide_routine=1';
   return fetchJobsSnapshot('history', url, validateJobRows, function(data) {
     state.historyJobs = data || [];

@@ -38,6 +38,7 @@ export function includeRoutineHistory() {
 
 // Active jobs are already loaded for every origin.
 export function applyOriginFilter() {
+  state.historyLimit = 100;
   state.pendingLinkedJobId = null;
   var selected = findJob(state.selectedJobId, [state.activeJobs, state.historyJobs]);
   if (selected && !matchesOriginFilter(selected, selectedOriginFilter())) {
@@ -98,6 +99,9 @@ export function updateList() {
     html += '<div style="padding:24px;text-align:center;color:var(--text-ghost);font-size:13px;">' + emptyMessage + '</div>';
   }
   html += renderOperations(filtered, 'history');
+  if (state.hasOlderHistory && state.historyLimit < 1000) {
+    html += '<button type="button" class="btn-retry" data-older-jobs>Load older jobs</button>';
+  }
   container.innerHTML = html;
 }
 
@@ -188,6 +192,11 @@ function showOverview(view) {
 export function bindJobListClicks() {
   jobsElement('jobListContent', HTMLElement).addEventListener('click', function(e) {
     if (!(e.target instanceof Element)) return;
+    if (e.target.closest('[data-older-jobs]')) {
+      state.historyLimit = Math.min(1000, state.historyLimit + 100);
+      fetchHistory();
+      return;
+    }
     var viewItem = e.target.closest('[data-view]');
     if (viewItem) {
       showOverview(viewItem.getAttribute('data-view') || 'active');
