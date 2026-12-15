@@ -19,7 +19,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 
-from .folder_catalog import _FolderCatalogRewrite
+from .folder_catalog import _FolderCatalogRewrite, _moved_tree_photo_rows
 from .folder_target import _FolderMoveTarget
 from .folder_transfer import _FolderTransfer
 from .paths import normalize_destination_name
@@ -246,7 +246,9 @@ class _FolderMove:
             self.source_identity = (source_stat.st_dev, source_stat.st_ino)
 
         from .analysis import AnalysisMoves
-        self.analysis = AnalysisMoves(catalog.db, self.src_path)
+        self.analysis = AnalysisMoves(
+            catalog.db, self.src_path, _moved_tree_photo_rows(catalog.db, self.src_path),
+        )
         transfer.report_verification_eligibility()
         for phase in (transfer.ensure_remote_parent, transfer.copy_tree):
             if self.control:

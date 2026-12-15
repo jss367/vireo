@@ -114,6 +114,8 @@ class _DetectPass:
         self.detect_state = detect_state
         self.effective_vireo_dir = effective_vireo_dir
         self.loaded_models = loaded_models
+        self.verification = {"reads": 0, "bytes": 0}
+        self.reused_ids: set[int] = set()
 
     # -- the run -----------------------------------------------------
 
@@ -127,7 +129,6 @@ class _DetectPass:
         self._apply_local_cache()
         self._seed_already_detected()
         self._ensure_detector_weights()
-        self.verification = {"reads": 0, "bytes": 0}
         with self.run.verification.stage(self.verification):
             self._detect_batches()
 
@@ -290,7 +291,7 @@ class _DetectPass:
         self.this_run_detections = this_run_detections
         self.processed_ids = processed_ids
         self.total_detected = 0
-        self.reused_ids: set[int] = set()
+        self.reused_ids = set()
         batch_options: dict[str, Any] = {"repair": run.params.repair} if run.params.repair else {}
         start_time = time.time()
 

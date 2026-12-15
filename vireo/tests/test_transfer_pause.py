@@ -320,10 +320,10 @@ def test_final_commit_exposes_and_enforces_unavailable_controls(transfer_env, mo
     entered, release = threading.Event(), threading.Event()
     original = _FolderCatalogRewrite.update_catalog
 
-    def commit(catalog):
+    def commit(catalog, *args, **kwargs):
         entered.set()
         assert release.wait(synchronization_timeout(5))
-        return original(catalog)
+        return original(catalog, *args, **kwargs)
 
     monkeypatch.setattr(_FolderCatalogRewrite, "update_catalog", commit)
     job_id = start_move(transfer_env)

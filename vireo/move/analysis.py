@@ -11,7 +11,6 @@ from dataclasses import asdict
 from analysis_moves import digest_file, observe
 from services.volumes import network_volume_roots, path_on_network_volume
 
-from .folder_catalog import _moved_tree_photo_rows
 from .mounted_verify import _file_signature
 
 
@@ -38,10 +37,11 @@ def _candidate(root, row):
 
 
 class AnalysisMoves:
-    def __init__(self, db, root):
+    def __init__(self, db, root, rows):
+        """``rows`` are the catalog photos under ``root`` the move carries."""
         self.db = db
         self.attempt = uuid.uuid4().hex
-        rows = _moved_tree_photo_rows(db, root)
+        rows = list(rows)
         ids = db.moves_merge.analyzed_move_ids(row["id"] for row in rows)
         self.paths = {row["id"]: name for row in rows
                       if row["id"] in ids and (name := _candidate(root, row))}

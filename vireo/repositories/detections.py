@@ -295,9 +295,18 @@ class DetectionsRepository:
         """
         import json
         import os
+        import stat
 
-        from analysis_moves import observe
         from frame_identity import SourceState
+
+        def observe(path: str) -> SourceState:
+            # The same observation as ``analysis_moves.observe``; the data
+            # layer cannot import that application module.
+            info = os.lstat(path)
+            if not stat.S_ISREG(info.st_mode):
+                raise OSError("Expected a regular original")
+            return SourceState(os.path.realpath(path), info.st_dev, info.st_ino, info.st_size,
+                               info.st_mtime_ns, info.st_ctime_ns)
 
         row = self.conn.execute(
             """SELECT a.destination, a.pin, a.byte_count, f.path, p.filename
