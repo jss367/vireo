@@ -1035,6 +1035,8 @@ def create_photos_blueprint(
 
         result = dict(photo)
         attach_location_statuses(db, [result])
+        if result["location_status"] == "reviewed_gps":
+            result["gpx_position"] = db.locations.gpx_position(photo_id)
 
         # Parse exif_data JSON into metadata field
         raw_exif = result.pop("exif_data", None)

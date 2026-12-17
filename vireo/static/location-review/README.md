@@ -28,6 +28,8 @@ imports what it uses from its siblings and exports what they use.
 | `discrepancies.js` | GPS discrepancy review: rendering a group's photos, the selection, and keeping or correcting GPS |
 | `initialize.js` | `initialize()`: applies the URL options, loads collections, config, and the map, then requests the preview; `refreshLocationReview()` |
 | `gpx.js` | `bindGpxDialog()`: the Geotag from GPX dialog, whose reviewed-preview state is private to it |
+| `gpx-matches.js` | Paged match thumbnails, selection across pages, and comparison with saved places |
+| `gpx-map.js` | The optional route map and focused comparison of a track position with a saved place |
 | `events.js` | `bindRenderedMarkup()`: the delegated listeners on the thumbnail strip and the candidate list |
 | `boot.js` | The entry module: binds the template's `data-location-on` controls, the rendered-markup listeners, the GPX dialog, every control bound by id and the `lightbox:photodeleted` listener, calls `initialize()`, and registers the page hooks |
 

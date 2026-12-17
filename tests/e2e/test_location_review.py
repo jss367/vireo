@@ -2282,6 +2282,9 @@ def test_time_review_does_not_expand_an_expired_selection(live_server, page):
     expect(page.locator("#locationReviewMode")).to_have_value("time")
     expect(page.locator("#locationReviewEmptyTitle")).to_have_text("Choose a collection")
     assert parse_qs(urlparse(page.url).query) == {"mode": ["time"], "source": ["selection"]}
+    page.locator("#gpxOpen").click()
+    expect(page.locator("#gpxDialog")).to_be_hidden()
+    expect(page.get_by_text("Choose a collection or All available photos to match a track.")).to_be_visible()
     page.locator("#locationReviewCollection").select_option("all")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("3 photos")
 
@@ -2316,3 +2319,81 @@ def test_gpx_track_preview_and_save(live_server, page):
     page.get_by_role('button', name='Save selected coordinates').click()
     expect(page.locator('#gpxStatus')).to_contain_text('Saved coordinates for 1')
     assert db.locations.get_effective([pid])[pid]['latitude'] == 12
+
+
+def test_gpx_place_comparison_requires_selection_and_keeps_place(live_server, page):
+    db = live_server["db"]
+    first, second = live_server["data"]["photos"][:2]
+    place = db.get_or_create_text_location("Canyon Reserve")
+    db.conn.execute("UPDATE keywords SET latitude=32.84, longitude=-117.03 WHERE id=?", (place,))
+    db.set_photo_location(first, place)
+    db.commit()
+    vendor = Path(__file__).parent / "vendor"
+    page.route("**/leaflet.js", lambda route: route.fulfill(path=vendor / "leaflet-1.9.4.js"))
+    page.route("**/leaflet.css", lambda route: route.fulfill(path=vendor / "leaflet-1.9.4.css"))
+    page.route("https://*.tile.openstreetmap.org/**", lambda route: route.abort())
+    page.goto(f"{live_server['url']}/locations/review")
+    page.locator("#gpxOpen").click()
+    track = b"""<gpx><trk><trkseg>
+        <trkpt lat="32.845" lon="-117.035"><time>2024-03-10T15:00:00Z</time></trkpt>
+        <trkpt lat="32.847" lon="-117.034"><time>2024-03-10T15:01:30Z</time></trkpt>
+    </trkseg></trk></gpx>"""
+    page.locator("#gpxFile").set_input_files(dict(name="hike.gpx", mimeType="application/gpx+xml", buffer=track))
+    page.locator("#gpxOffset").fill("-07:00")
+    page.locator("#gpxPreview").click()
+    expect(page.locator("#gpxSelection")).to_have_text("1 of 2 selected")
+    rows = page.locator("#gpxMatches .gpx-match")
+    expect(rows.first).to_contain_text("Canyon Reserve")
+    expect(rows.first.locator("input")).not_to_be_checked()
+    expect(rows.last).to_contain_text("interpolated")
+    expect(rows.last.locator("input")).to_be_checked()
+    rows.first.get_by_role("button").click()
+    expect(page.locator("#gpxMapInfo")).to_contain_text("Gold point at Canyon Reserve")
+    expect(page.locator("#gpxMap .leaflet-overlay-pane path")).to_have_count(5)
+    page.locator("#gpxFit").click()
+    expect(page.locator("#gpxMapInfo")).to_contain_text("Green dots show matches")
+    expect(rows.first.locator("input")).not_to_be_checked()
+    page.locator("#gpxSelectNone").click()
+    expect(page.locator("#gpxApply")).to_be_disabled()
+    rows.first.locator("input").check()
+    page.locator("#gpxApply").click()
+    expect(page.locator("#gpxStatus")).to_contain_text("Saved coordinates for 1 photo.")
+    assert second not in db.locations.get_effective([first, second])
+    page.goto(f"{live_server['url']}/browse")
+    page.locator(f'.grid-card[data-id="{first}"]').click()
+    expect(page.locator("#locationCoordinateStatus")).to_contain_text("GPX track — 32.84500, -117.03500")
+    expect(page.locator("#locationFilled")).to_contain_text("Canyon Reserve")
+
+
+def test_gpx_selection_spans_pages_and_survives_map_failure(live_server, page):
+    from services import photo_ingest
+
+    db = live_server["db"]
+    ids = [
+        photo_ingest.add_photo(db, folder_id=live_server["data"]["folders"][0], filename=f"walk-{i}.jpg",
+                               extension=".jpg", file_size=50, file_mtime=1.0, timestamp="2024-05-01T09:00:00Z")
+        for i in range(41)
+    ]
+    db.commit()
+    page.route("**/leaflet.js", lambda route: route.abort())
+    page.route("**/leaflet.css", lambda route: route.abort())
+    page.goto(f"{live_server['url']}/locations/review")
+    page.locator("#gpxOpen").click()
+    track = b'<gpx><trk><trkseg><trkpt lat="12" lon="34"><time>2024-05-01T09:00:00Z</time></trkpt></trkseg></trk></gpx>'
+    page.locator("#gpxFile").set_input_files(dict(name="walk.gpx", mimeType="application/gpx+xml", buffer=track))
+    page.locator("#gpxPreview").click()
+    expect(page.locator("#gpxSelection")).to_have_text("41 of 41 selected")
+    page.locator("#gpxSelectNone").click()
+    page.locator("#gpxMatches input").first.check()
+    page.locator("#gpxNext").click()
+    expect(page.locator("#gpxMatches input")).not_to_be_checked()
+    page.locator("#gpxMatches input").check()
+    page.locator("#gpxPrevious").click()
+    expect(page.locator("#gpxMatches input").first).to_be_checked()
+    page.locator("#gpxShowMap").click()
+    expect(page.locator("#gpxMapInfo")).to_contain_text("Map unavailable")
+    expect(page.locator("#gpxFit")).to_be_hidden()
+    expect(page.locator("#gpxSelection")).to_have_text("2 of 41 selected")
+    page.locator("#gpxApply").click()
+    expect(page.locator("#gpxStatus")).to_contain_text("Saved coordinates for 2 photos.")
+    assert set(db.locations.get_effective(ids)) == {ids[0], ids[-1]}

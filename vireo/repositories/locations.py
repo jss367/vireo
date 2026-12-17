@@ -76,6 +76,14 @@ class LocationRepository:
             result.update({row["id"]: row["location_status"] for row in rows})
         return result
 
+    def gpx_position(self, photo_id):
+        """Track position for an already workspace-checked photo detail."""
+        row = self.conn.execute(
+            "SELECT latitude, longitude FROM reviewed_gps WHERE photo_id = ? AND evidence GLOB 'gpx:*'",
+            (photo_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
     def get_geolocated_photos(self, folder_id=None, rules=None):
         """Return all geolocated photos, scoped to active workspace.
 
@@ -84,7 +92,8 @@ class LocationRepository:
         Returns photos that have reviewed GPS, complete EXIF GPS OR a
         ``type='location'`` keyword link whose keyword has non-null coords,
         unpaginated, each with its species keyword (or NULL), plus
-        ``coord_source`` (``reviewed_gps``, ``exif`` or ``keyword``) and
+        ``coord_source`` (``reviewed_gps``, ``exif`` or ``keyword``),
+        ``review_source`` (``gpx`` for track positions, NULL otherwise) and
         ``keyword_location_name`` (the location keyword's name when EXIF is
         absent, NULL otherwise) so the map can show provenance.
         """
@@ -162,6 +171,7 @@ class LocationRepository:
                    CASE WHEN g.photo_id IS NOT NULL THEN 'reviewed_gps'
                         WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL
                         THEN 'exif' ELSE 'keyword' END AS coord_source,
+                   CASE WHEN g.evidence GLOB 'gpx:*' THEN 'gpx' END AS review_source,
                    CASE WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL
                         THEN NULL ELSE kl.name END AS keyword_location_name,
                    p.thumb_path, p.filename,

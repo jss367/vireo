@@ -13,6 +13,7 @@ interface MapPhoto {
   timestamp?: string | null;
   rating?: number | null;
   coord_source?: string | null;
+  review_source?: string | null;
   keyword_location_name?: string | null;
 }
 interface MapUnplottableFocus {

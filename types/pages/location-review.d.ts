@@ -9,6 +9,21 @@ interface LocationChoice {kind:string;name:string;place_id?:string;keyword_id?:n
 interface LocationSaved extends Omit<LocationChoice,'kind'> {id:number;type?:string}
 interface LocationCollection {id:number;name:string;available_photo_count?:number;photo_count?:number;offline_photo_count?:number;count_error?:string;has_visual?:boolean}
 interface LocationSource {scope?:string;collection_id?:number;photo_ids?:number[]}
+interface GpxMatch {
+  id: number;
+  filename: string;
+  captured: string;
+  latitude: number;
+  longitude: number;
+  method: 'exact' | 'interpolated';
+  assigned_place?: {id: number; name: string; latitude: number; longitude: number};
+}
+interface GpxPreview {
+  matches: GpxMatch[];
+  paths: [number, number][][];
+  skipped: Record<string, number>;
+  token: string;
+}
 interface LocationAssignment {group:LocationGroup;choiceKey:string;completed:number;total:number;photoIds:number[];processedIds:Set<number>}
 interface LocationConfig {google_maps_api_key?:string;google_maps_prefer_english?:boolean;write_assigned_location_to_xmp?:boolean}
 interface LocationState {source:LocationSource|null;mode:string;minimumDistance:number;includeKept:boolean;selectedGpsPhotos:Set<number>;queuedCorrections:number;gapMinutes:number;inspectAll:boolean;photoPage:number;thumbnailGroup:LocationGroup|null;savedLocations:LocationSaved[];returnUrl:string;collections:LocationCollection[];groups:LocationGroup[];currentIndex:number;initialGroupCount:number;assignedGroups:number;skippedGroups:LocationGroup[];selectedChoice:LocationChoice|null;includeCoordinates:boolean;savedCandidates:LocationChoice[];googleCandidates:LocationChoice[];googleCandidatesLoaded:boolean;regionCandidates:LocationChoice[];searchedCandidate:LocationChoice|null;renderedCandidates:LocationChoice[];suggestionMode:string;config:LocationConfig|null;mapMode:string|null;map:google.maps.Map|L.Map|null;photoMarkers:(google.maps.Marker|L.Marker)[];candidateMarkers:(google.maps.Marker|L.Marker)[];placesService:google.maps.places.PlacesService|null;autocomplete:google.maps.places.Autocomplete|null;googleMapsUnavailableReason:string|null;renderToken:number;assignment:LocationAssignment|null;isAssigning:boolean}
@@ -47,7 +62,10 @@ declare namespace google.maps {
  }
 }
 declare namespace L {
- class Map {removeLayer(marker:Marker):void;fitBounds(points:[number,number][],options:{padding:[number,number];maxZoom:number}):void;setView(point:[number,number],zoom:number):this;invalidateSize():void}
+ class Map {removeLayer(marker:Marker):void;fitBounds(points:[number,number][],options:{padding:[number,number];maxZoom:number}):void;setView(point:[number,number],zoom:number):this;invalidateSize():this;remove():void}
+ interface Path {addTo(map:Map):this; remove():void; on(name:string,callback:()=>void):this}
+ function polyline(points:[number,number][][],options:{color:string;weight:number;interactive:boolean}):Path;
+ function circleMarker(point:[number,number],options:{color:string;weight:number;fillColor:string;fillOpacity:number;radius:number;interactive:boolean}):Path;
  class Marker {addTo(map:Map):this;bindTooltip(name:string):this;on(name:string,callback:()=>void):void}
  interface TileLayer {}
  function marker(point:[number,number],options:{icon?:unknown;title:string}):Marker;

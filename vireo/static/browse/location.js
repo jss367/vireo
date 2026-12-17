@@ -439,7 +439,11 @@ export function renderCoordinateStatus(/** @type {BrowsePhoto | null | undefined
   if (!el) return;
   var status = photo && photo.location_status ? photo.location_status : 'none';
   var text;
-  if (status === 'reviewed_gps') {
+  if (status === 'reviewed_gps' && photo?.gpx_position) {
+    const point = photo.gpx_position;
+    text = '📍 GPX track — ' + formatCoordinatePair(point.latitude, point.longitude) +
+      '. Used for the map and location-enabled exports.';
+  } else if (status === 'reviewed_gps') {
     text = '📍 Reviewed GPS correction — used for the map and exports. Original photo GPS is unchanged.';
   } else if (status === 'exif') {
     text = '📍 EXIF GPS — ' + formatCoordinatePair(photo?.latitude, photo?.longitude) +
