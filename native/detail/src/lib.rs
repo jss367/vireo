@@ -148,12 +148,48 @@ impl Filters {
         sigma_range: f64,
         radius: usize,
     ) -> PyResult<Bound<'py, PyArrayDyn<f32>>> {
-        if !(sigma_spatial.is_finite()
-            && sigma_spatial > 0.0
-            && sigma_range.is_finite()
-            && sigma_range > 0.0)
-            || radius > 8
-        {
+        self.filter_luma(
+            py,
+            input,
+            sigma_spatial,
+            RangeSigma::Uniform(sigma_range),
+            radius,
+        )
+    }
+
+    fn bilateral_map<'py>(
+        &self,
+        py: Python<'py>,
+        input: PyReadonlyArrayDyn<'py, f32>,
+        sigma_spatial: f64,
+        sigma_range: PyReadonlyArrayDyn<'py, f64>,
+        radius: usize,
+    ) -> PyResult<Bound<'py, PyArrayDyn<f32>>> {
+        self.filter_luma(
+            py,
+            input,
+            sigma_spatial,
+            RangeSigma::Map(sigma_range),
+            radius,
+        )
+    }
+}
+
+enum RangeSigma<'py> {
+    Uniform(f64),
+    Map(PyReadonlyArrayDyn<'py, f64>),
+}
+
+impl Filters {
+    fn filter_luma<'py>(
+        &self,
+        py: Python<'py>,
+        input: PyReadonlyArrayDyn<'py, f32>,
+        sigma_spatial: f64,
+        sigma_range: RangeSigma<'py>,
+        radius: usize,
+    ) -> PyResult<Bound<'py, PyArrayDyn<f32>>> {
+        if !(sigma_spatial.is_finite() && sigma_spatial > 0.0) || radius > 8 {
             return Err(bad(
                 "Expected finite positive sigmas and radius at most eight",
             ));
@@ -165,10 +201,31 @@ impl Filters {
             ));
         }
         let inv_spatial = (1.0 / (2.0 * sigma_spatial * sigma_spatial)) as f32;
-        let inv_range = (1.0 / (2.0 * sigma_range * sigma_range)) as f32;
-        if !inv_spatial.is_finite() || !inv_range.is_finite() {
+        if !inv_spatial.is_finite() {
             return Err(bad("Sigma is too small for float32 arithmetic"));
         }
+        // The threshold belongs to the center pixel. Read it once outside
+        // the neighbor loop, keeping the spatial weights shared.
+        let coefficient = |sigma: f64| {
+            let value = (1.0 / (2.0 * sigma * sigma)) as f32;
+            if !sigma.is_finite() || sigma <= 0.0 || !value.is_finite() {
+                return Err(bad("Expected a finite positive range sigma"));
+            }
+            Ok(value)
+        };
+        let inverse = match sigma_range {
+            RangeSigma::Uniform(sigma) => vec![coefficient(sigma)?],
+            RangeSigma::Map(input) => {
+                let view = input.as_array();
+                if view.shape() != shape {
+                    return Err(bad("Range sigma map must match the luma plane"));
+                }
+                view.iter()
+                    .copied()
+                    .map(coefficient)
+                    .collect::<PyResult<Vec<_>>>()?
+            }
+        };
         let height = shape[0];
         let width = shape[1];
         let radius = radius as isize;
@@ -186,7 +243,13 @@ impl Filters {
                     .enumerate()
                     .for_each(|(y, row)| {
                         for (x, out) in row.iter_mut().enumerate() {
-                            let center = data[y * width + x];
+                            let index = y * width + x;
+                            let center = data[index];
+                            let inv_range = if inverse.len() == 1 {
+                                inverse[0]
+                            } else {
+                                inverse[index]
+                            };
                             let mut sum = 0.0_f32;
                             let mut total = 0.0_f32;
                             for &(dy, dx, spatial) in &offsets {

@@ -491,6 +491,12 @@ def test_select_eye_preview_refine_save_and_reset(page, live_server, eye_photo):
     assert page.evaluate('editorState.recipe.local || null') is None
     assert page.evaluate('doRedo()') is True
     page.locator('#rangeExposure').fill('1')
+    page.locator('#rangeSharpen').fill('65')
+    page.locator('#rangeNoiseReduction').fill('-25')
+    assert page.evaluate('doUndo()') is True
+    expect(page.locator('#rangeNoiseReduction')).to_have_value('0')
+    expect(page.locator('#rangeSharpen')).to_have_value('65')
+    assert page.evaluate('doRedo()') is True
     refined = paint_range(page, 'Add', .4)
     assert original != refined
     page.locator('#rangeBrushDone').click()
@@ -501,7 +507,11 @@ def test_select_eye_preview_refine_save_and_reset(page, live_server, eye_photo):
     with page.expect_response(lambda r: 'range_index=' in r.url) as reset:
         page.locator('#rangeBrushReset').click()
     np.testing.assert_array_equal(np.asarray(Image.open(io.BytesIO(reset.value.body())))[..., 3], alpha)
-    assert page.evaluate('editorState.recipe.local.ranges[0].adjustments.exposure') == 1
+    expect(page.locator('#rangeSharpen')).to_have_value('65')
+    expect(page.locator('#rangeNoiseReduction')).to_have_value('-25')
+    assert page.evaluate('editorState.recipe.local.ranges[0].adjustments') == {
+        'exposure': 1, 'sharpen': 65, 'noise_reduction': -25,
+    }
     assert page.evaluate('editorState.recipe.local.ranges[0].brush.ref') == original
     assert page.evaluate('doUndo()') is True
     assert page.evaluate('editorState.recipe.local.ranges[0].brush.ref') == refined

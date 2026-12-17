@@ -463,6 +463,7 @@ def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, save
                 mode="add", new_range=True, points=[[.85, .25]], radius=.2,
             )
             recipe["local"]["ranges"][0]["brush"] = {"ref": painted["ref"]}
+            recipe["local"]["ranges"][0]["adjustments"].update(sharpen=70, noise_reduction=35)
     if saved_edit:
         db.set_photo_edit_recipe(photo['id'], recipe)
         db.commit()
@@ -509,6 +510,26 @@ def test_straighten_preserves_float_geometry_and_source():
     result = apply_recipe_to_loaded_image(source, {'straighten': 1.25})
     assert result.size == source.size
     assert len(np.unique(result.pixels[32, 10:-10, 0])) > 256
+    np.testing.assert_array_equal(source.pixels, pixels)
+
+
+@pytest.mark.parametrize("mode", ["standard", "camera"])
+@pytest.mark.parametrize("global_detail", [{"noise_reduction": 35}, {"sharpen": 65, "noise_reduction": 35}])
+def test_range_detail_leaves_unselected_float_pixels_exactly_unchanged(mode, global_detail):
+    pixels = np.random.default_rng(22).uniform(.2, .5, (64, 96, 3)).astype(np.float32)
+    source = FloatImage(pixels, encoding="srgb")
+    mask = Image.new("L", source.size)
+    mask.paste(255, (0, 0, 48, 64))
+    adjustments = {**global_detail, "denoise_mode": mode}
+    baseline = apply_recipe_to_loaded_image(source, {"adjustments": adjustments})
+    recipe = {"adjustments": adjustments, "local": {
+        "mask": {"ref": "a" * 12, "source_digest": "test"},
+        "ranges": [{"name": "Feathers", "region": "subject",
+                    "adjustments": {"noise_reduction": 55, "sharpen": 20}}],
+    }}
+    result = apply_recipe_to_loaded_image(source, recipe, local_mask=mask)
+    assert np.any(result.pixels[:, :48] != baseline.pixels[:, :48])
+    np.testing.assert_array_equal(result.pixels[:, 48:], baseline.pixels[:, 48:])
     np.testing.assert_array_equal(source.pixels, pixels)
 
 

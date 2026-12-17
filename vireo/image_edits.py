@@ -281,14 +281,33 @@ def _range_brushes(img, snapshot, normalized, profile, ranges):
     return planes
 
 
-def range_overlay_weight(img, normalized, snapshot, index, detail_scale, camera_metadata):
-    """Measure the selected range on the same source and geometry as the tone pass."""
+def _range_weight_tiles(pixels, weight, selections, brushes):
+    """Measure range coverage on the aligned, pre-tone source in bounded strips."""
     import numpy as np
-    from edit_recipe import RecipeError
     try:
         from .tone import range_weights
     except ImportError:
         from tone import range_weights
+
+    src = np.asarray(_promote_to_rgb(pixels))
+    floating = isinstance(pixels, FloatImage)
+    linear = floating and pixels.encoding == "linear"
+    rows = _adjust_rows_per_tile(src.shape[1], spatial=False, color_ops=True)
+    for top in range(0, src.shape[0], rows):
+        strip = slice(top, top + rows)
+        tile = src[strip, :, :3].astype(np.float32)
+        if not floating:
+            tile /= 255.0
+        weights = range_weights(
+            tile, weight[strip], selections, input_linear=linear, brushes=brushes, origin=(top, 0),
+        )
+        for selection, coverage in zip(selections, weights, strict=True):
+            yield strip, selection, coverage
+
+
+def range_overlay_weight(img, normalized, snapshot, index, detail_scale, camera_metadata):
+    """Measure the selected range on the same source and geometry as the tone pass."""
+    from edit_recipe import RecipeError
 
     mask = _mask_for_source(img, snapshot)
     fitted = _fit_mask_to_source(mask, img.size) if mask is not None else None
@@ -303,24 +322,32 @@ def range_overlay_weight(img, normalized, snapshot, index, detail_scale, camera_
         raise RecipeError("Missing or incompatible range brush")
     scale = detail_scale if detail_scale is not None else 1.0
     weight = _feathered_weight(mask_geo, local["mask"].get("feather", 0) * scale)
-    src = np.asarray(_promote_to_rgb(pixels))
-    floating = isinstance(pixels, FloatImage)
-    linear = floating and pixels.encoding == "linear"
-    rows = _adjust_rows_per_tile(src.shape[1], spatial=False, color_ops=True)
-    for top in range(0, src.shape[0], rows):
-        tile = src[top:top + rows, :, :3].astype(np.float32)
-        if not floating:
-            tile /= 255.0
-        weight[top:top + rows] = next(range_weights(
-            tile, weight[top:top + rows], [selection], input_linear=linear, brushes=brushes, origin=(top, 0),
-        ))
+    for strip, _, coverage in _range_weight_tiles(pixels, weight, [selection], brushes):
+        weight[strip] = coverage
     return weight
 
 
+def _range_detail_deltas(pixels, weight, selections, brushes):
+    """Keep at most two signed planes, independent of the number of ranges."""
+    import numpy as np
+
+    detail = [item for item in selections if _DETAIL_KEYS.intersection(item["adjustments"])]
+    if not detail:
+        return {}
+    deltas = {}
+    for strip, selection, coverage in _range_weight_tiles(pixels, weight, detail, brushes):
+        for key, value in selection["adjustments"].items():
+            if key in _DETAIL_KEYS:
+                if key not in deltas:
+                    deltas[key] = np.zeros_like(weight)
+                deltas[key][strip] += coverage * np.float32(value)
+    return deltas
+
+
 def _apply_recipe_impl(
-    img, normalized, local_mask, native_size, detail_scale=None, lens_profile=None,
+    img, normalized, local_mask, native_size, detail_scale=None, lens_profile=None, *, collect_detail=False,
 ):
-    """Geometry + weighted tone. Returns (image, geometry-transformed mask).
+    """Return the toned image, transformed mask and any pre-tone detail deltas.
 
     The returned mask is None whenever the local pass is disabled (no local
     section, no usable mask) — callers must then skip local detail too, so a
@@ -370,9 +397,18 @@ def _apply_recipe_impl(
     selections = tuple(item for item in (local or {}).get("ranges", ()) if item["adjustments"])
     brushes = _range_brushes(img, local_mask, normalized, lens_profile, selections) if mask_geo is not None else {}
     selections = tuple(item for item in selections if "brush" not in item or item["brush"]["ref"] in brushes)
+    deltas = {}
+    weight = None
     if mask_geo is not None and (subject_tone or background_tone or selections):
         feather = (local["mask"].get("feather") or 0.0) * scale
         weight = _feathered_weight(mask_geo, feather)
+        if collect_detail:
+            deltas = _range_detail_deltas(result, weight, selections, brushes)
+        selections = tuple(
+            {**item, "adjustments": {k: v for k, v in item["adjustments"].items() if k in _LOCAL_TONE_KEYS}}
+            for item in selections if _LOCAL_TONE_KEYS.intersection(item["adjustments"])
+        )
+    if weight is not None and (subject_tone or background_tone or selections):
         result = _apply_adjustments(
             result, tone_adjustments,
             local_weight=weight,
@@ -385,7 +421,7 @@ def _apply_recipe_impl(
     elif tone_adjustments or isinstance(result, FloatImage):
         result = _apply_adjustments(result, tone_adjustments, range_sigma=range_sigma)
 
-    return result, mask_geo
+    return result, mask_geo, deltas
 
 
 def _range_sigma_for(source):
@@ -419,7 +455,7 @@ def apply_recipe(img, recipe, local_mask=None, native_size=None):
     normalized = normalize_recipe(recipe)
     if normalized is None:
         return _apply_adjustments(img, {}) if isinstance(img, FloatImage) else img
-    result, _ = _apply_recipe_impl(img, normalized, _mask_for_source(img, local_mask), native_size)
+    result, _, _ = _apply_recipe_impl(img, normalized, _mask_for_source(img, local_mask), native_size)
     return result
 
 
@@ -455,26 +491,27 @@ def detail_render_scale(rendered_size, native_size, recipe):
     return max(rendered_size) / native_long
 
 
-def _combine_detail(adjustments, region):
-    """Effective detail params for one region: global + delta, clamped.
+def _combine_detail(adjustments, region, deltas):
+    """Add the global and region settings, deferring clamps for mapped controls.
 
     ``sharpen_radius`` is an absolute override (a kernel size, not a
     strength), falling back to the global radius.
     """
-    def clamped(name):
+    def strength(name):
         lo, hi = _ADJUSTMENT_RANGES[name]
         total = float(adjustments.get(name, 0.0)) + float(region.get(name, 0.0))
-        return min(hi, max(lo, total))
+        # Preserve any excess until all overlapping deltas have been added.
+        return total if name in deltas else min(hi, max(lo, total))
 
     return {
-        "sharpen": clamped("sharpen"),
+        "sharpen": strength("sharpen"),
         "sharpen_radius": float(
             region.get(
                 "sharpen_radius",
                 adjustments.get("sharpen_radius", SHARPEN_RADIUS_DEFAULT),
             )
         ),
-        "noise_reduction": clamped("noise_reduction"),
+        "noise_reduction": strength("noise_reduction"),
     }
 
 
@@ -489,11 +526,8 @@ def _camera_denoise_kwargs(adjustments, camera_metadata):
     return {}
 
 
-def _apply_local_detail(
-    result, adjustments, local, mask_geo, subject_detail, background_detail,
-    scale, denoise_kwargs,
-):
-    """Run the subject and background detail branches and blend them."""
+def _detail_branch(result, params, deltas, scale, denoise_kwargs):
+    """Run one subject/background branch with the shared range deltas."""
     import numpy as np
 
     try:
@@ -501,14 +535,49 @@ def _apply_local_detail(
     except ImportError:
         from detail import apply_detail
 
-    subject_params = _combine_detail(adjustments, subject_detail)
-    background_params = _combine_detail(adjustments, background_detail)
+    effective = params.copy()
+    for key, plane in deltas.items():
+        amount = plane + np.float32(params[key])
+        np.clip(amount, *_ADJUSTMENT_RANGES[key], out=amount)
+        low, high = amount.min(), amount.max()
+        effective[key] = float(low) if low == high else amount
+
+    rendered = apply_detail(result, scale=scale, **effective, **denoise_kwargs)
+    # Sharpening reads nearby denoised pixels. At the edge of a denoise
+    # selection those neighbors can otherwise change an unselected pixel.
+    noise = effective["noise_reduction"]
+    if not isinstance(noise, np.ndarray):
+        return rendered
+    base = float(np.clip(params["noise_reduction"], *_ADJUSTMENT_RANGES["noise_reduction"]))
+    protect = (noise == base) & (effective["sharpen"] > 0)
+    if not protect.any():
+        return rendered
+    effective["noise_reduction"] = base
+    reference = apply_detail(result, scale=scale, **effective, **denoise_kwargs)
+    if isinstance(rendered, FloatImage):
+        np.copyto(np.asarray(rendered), np.asarray(reference), where=protect[..., None])
+    else:
+        assert isinstance(reference, Image.Image)
+        rendered.paste(reference, mask=Image.fromarray(protect))
+    return rendered
+
+
+def _apply_local_detail(
+    result, adjustments, local, mask_geo, subject_detail, background_detail,
+    scale, denoise_kwargs, deltas,
+):
+    """Run the subject and background detail branches and blend them."""
+    import numpy as np
+
+    for key, plane in deltas.items():
+        if plane.shape != result.size[::-1]:
+            deltas[key] = np.asarray(Image.fromarray(plane).resize(result.size, Image.Resampling.BILINEAR))
+    subject_params = _combine_detail(adjustments, subject_detail, deltas)
+    background_params = _combine_detail(adjustments, background_detail, deltas)
+    subject_out = _detail_branch(result, subject_params, deltas, scale, denoise_kwargs)
     if subject_params == background_params:
-        if subject_params["sharpen"] or subject_params["noise_reduction"]:
-            result = apply_detail(result, scale=scale, **subject_params, **denoise_kwargs)
-        return result
-    subject_out = apply_detail(result, scale=scale, **subject_params, **denoise_kwargs)
-    background_out = apply_detail(result, scale=scale, **background_params, **denoise_kwargs)
+        return subject_out
+    background_out = _detail_branch(result, background_params, deltas, scale, denoise_kwargs)
     feather = (local["mask"].get("feather") or 0.0) * scale
     weight = _feathered_weight(
         mask_geo.resize(subject_out.size, Image.Resampling.BILINEAR),
@@ -570,11 +639,11 @@ def apply_recipe_to_loaded_image(
     if normalized is None:
         result = _apply_adjustments(img, {}) if isinstance(img, FloatImage) else img
         mask_geo = None
+        deltas = {}
     else:
-        result, mask_geo = _apply_recipe_impl(
+        result, mask_geo, deltas = _apply_recipe_impl(
             img, normalized, local_mask, native_size,
-            detail_scale=detail_scale,
-            lens_profile=lens_profile,
+            detail_scale=detail_scale, lens_profile=lens_profile, collect_detail=True,
         )
     if max_size and max_size > 0 and max(result.size) > max_size:
         result.thumbnail((max_size, max_size), resample=Image.Resampling.LANCZOS)
@@ -598,7 +667,7 @@ def apply_recipe_to_loaded_image(
             from presence import apply_presence
         result = apply_presence(result, scale=scale, **presence)
 
-    result = _apply_render_detail(result, adjustments, local, mask_geo, scale, denoise_kwargs)
+    result = _apply_render_detail(result, adjustments, local, mask_geo, scale, denoise_kwargs, deltas)
     if local and local.get("background_denoise") and mask_geo is not None:
         from background_denoise import apply_background_denoise
         weight = local_weight_map(
@@ -612,16 +681,16 @@ def apply_recipe_to_loaded_image(
     return record_render_source(result, img, normalized)
 
 
-def _apply_render_detail(result, adjustments, local, mask_geo, scale, denoise_kwargs):
+def _apply_render_detail(result, adjustments, local, mask_geo, scale, denoise_kwargs, deltas):
     """Apply existing global/local detail before optional background smoothing."""
     subject_detail, background_detail = (
         _local_region_deltas(local, _DETAIL_KEYS)
         if (local and mask_geo is not None) else ({}, {})
     )
-    if subject_detail or background_detail:
+    if subject_detail or background_detail or deltas:
         return _apply_local_detail(
             result, adjustments, local, mask_geo, subject_detail,
-            background_detail, scale, denoise_kwargs,
+            background_detail, scale, denoise_kwargs, deltas,
         )
 
     sharpen = adjustments.get("sharpen", 0.0)
@@ -677,7 +746,7 @@ def local_weight_map(
     the mask when the image itself skipped automatic lens correction.
     """
     normalized = normalize_recipe(recipe) or {}
-    local = normalized.get("local")
+    local = normalized.get("local") or {}
     if local_mask is None or (not local and feather is None):
         return None
     protected = bool(local and local.get("background_denoise"))

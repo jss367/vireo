@@ -386,3 +386,99 @@ def test_painted_range_tracks_tiled_geometry_and_brightness(monkeypatch):
     assert np.isclose(overlay[10, 35], 128 / 255) and _luma(rendered)[10, 35] > 38
     assert overlay[10, 55] == overlay[10, 15] == overlay[40, 35] == 0
     assert _luma(rendered)[40, 35] == 30
+
+
+def _grain(width=96, height=64):
+    noise = np.random.default_rng(4).normal(128, 12, (height, width, 3))
+    return Image.fromarray(noise.astype(np.uint8))
+
+
+def _range(region="subject", **adjustments):
+    return {"name": region, "region": region, "adjustments": adjustments}
+
+
+def test_range_detail_uses_separate_masks_and_preserves_unselected_pixels():
+    image = _grain()
+    mask = _left_half_mask(*image.size)
+    eye = _range(sharpen=85)
+    eye["brush"] = {"ref": "c" * 12}
+    brush = Image.new("L", image.size)
+    brush.paste(255, (10, 10, 30, 30))
+    mask.info["range_brushes"] = {eye["brush"]["ref"]: brush}
+    grass = _range("background", noise_reduction=90)
+    recipe = {"local": {**_local([]), "ranges": [eye, grass]}}
+    result = np.asarray(apply_recipe_to_loaded_image(image, recipe, local_mask=mask))
+    expected = np.array(image)
+    sharp = np.asarray(apply_recipe_to_loaded_image(image, {"adjustments": eye["adjustments"]}))
+    smooth = np.asarray(apply_recipe_to_loaded_image(image, {"adjustments": grass["adjustments"]}))
+    expected[10:30, 10:30] = sharp[10:30, 10:30]
+    expected[:, 48:] = smooth[:, 48:]
+    assert expected[10:30, 10:30].std() > 15 and expected[:, 48:].std() < 8
+    np.testing.assert_array_equal(result, expected)
+    np.testing.assert_array_equal(apply_recipe_to_loaded_image(image, recipe), image)
+    mask.info["range_brushes"] = {}
+    unpainted = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+    np.testing.assert_array_equal(np.asarray(unpainted)[:, :48], np.asarray(image)[:, :48])
+    np.testing.assert_array_equal(np.asarray(unpainted)[:, 48:], smooth[:, 48:])
+
+
+def test_overlapping_detail_combines_with_global_and_region_before_clamping():
+    image = _grain()
+    mask = _left_half_mask(*image.size)
+    regions = [{"region": "subject", "adjustments": {"sharpen": 80, "noise_reduction": -80}}]
+    adjustments = {"sharpen": 60, "noise_reduction": 50, "sharpen_radius": 2}
+    ranges = [_range(sharpen=-95, noise_reduction=95), _range(sharpen=15, noise_reduction=-15)]
+    for order in (ranges, ranges[::-1]):
+        recipe = {"adjustments": adjustments, "local": {**_local(regions), "ranges": order}}
+        result = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+        expected = apply_recipe_to_loaded_image(image, {"adjustments": adjustments})
+        # Denoising precedes sharpening. Compare well inside each region.
+        np.testing.assert_array_equal(np.asarray(result)[:, :40], np.asarray(expected)[:, :40])
+        np.testing.assert_array_equal(np.asarray(result)[:, 48:], np.asarray(expected)[:, 48:])
+
+
+def test_range_detail_weights_follow_overlay_before_tone_through_resize():
+    from detail import apply_detail
+
+    image = _grain().convert("RGBA")
+    image.putalpha(129)
+    mask = _left_half_mask(*image.size)
+    selection = {**_range(sharpen=100, exposure=2), "low": 50, "softness": 8}
+    recipe = image_edits.normalize_recipe({
+        "rotation": 90, "crop": {"x": .25, "y": .25, "w": .5, "h": .5},
+        "local": {**_local([], feather=3), "ranges": [selection]},
+    })
+    coverage = image_edits.range_overlay_weight(image, recipe, mask, 0, .5, None)
+    rendered = apply_recipe_to_loaded_image(
+        image, recipe, max_size=24, detail_scale=.5, local_mask=mask,
+    )
+    del recipe["local"]["ranges"][0]["adjustments"]["sharpen"]
+    toned = apply_recipe_to_loaded_image(image, recipe, max_size=24, detail_scale=.5, local_mask=mask)
+    assert toned.size == rendered.size == (16, 24)
+    # Compare the detail pass with the pre-tone overlay at output resolution.
+    strength = np.asarray(Image.fromarray(coverage * 100).resize(toned.size, Image.Resampling.BILINEAR))
+    assert np.any((strength > 0) & (strength < 100))
+    expected = apply_detail(toned, sharpen=strength, scale=.5)
+    np.testing.assert_array_equal(rendered, expected)
+    assert np.all(np.asarray(rendered)[..., 3] == 129)
+
+
+def test_range_denoise_cannot_change_globally_sharpened_neighbors(monkeypatch):
+    import camera_denoise
+    import detail
+
+    image = _grain()
+    mask = _left_half_mask(*image.size)
+    for mode in ("standard", "camera"):
+        settings = {"denoise_mode": mode, "sharpen": 90, "noise_reduction": 15}
+        recipe = {"adjustments": settings, "local": {**_local([]), "ranges": [_range(noise_reduction=80)]}}
+        baseline = np.asarray(apply_recipe_to_loaded_image(image, {"adjustments": settings}))
+        result = np.asarray(apply_recipe_to_loaded_image(image, recipe, local_mask=mask))
+        np.testing.assert_array_equal(result[:, 48:], baseline[:, 48:])
+        assert result[:, :40].std() < baseline[:, :40].std()
+        with monkeypatch.context() as patch:
+            patch.setattr(image_edits, "_ADJUST_TILE_PIXELS", 192)
+            patch.setattr(detail, "_DETAIL_TILE_PIXELS", 96)
+            patch.setattr(camera_denoise, "_TILE_PIXELS", 288)
+            tiled = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+            np.testing.assert_array_equal(tiled, result)

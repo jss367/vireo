@@ -139,7 +139,7 @@ def _detail_params(sharpen, sharpen_radius, noise_reduction, scale):
     if not math.isfinite(scale) or scale <= 0.0:
         scale = 1.0
 
-    params = {"nr": None, "sharpen": None}
+    params: dict = {"nr": None, "sharpen": None}
     nr_halo = 0
     sharpen_halo = 0
     if nr_k > 0.0:
@@ -170,13 +170,16 @@ def _run_detail(rgb, params, filters=None):
     gaussian = _gaussian_blur
     bilateral = _bilateral
     if filters is not None and rgb.shape[0] * rgb.shape[1] <= 8_000_000 and np.isfinite(rgb).all():
-        bilateral = filters.bilateral
+        if params["nr"] and isinstance(params["nr"]["sigma_range"], np.ndarray):
+            bilateral = getattr(filters, "bilateral_map", _bilateral)
+        else:
+            bilateral = filters.bilateral
 
-        def gaussian(array, sigma):
+        def gaussian(arr, sigma):
             kernel = _gaussian_kernel(sigma)
             if len(kernel) > 129:
-                return _gaussian_blur(array, sigma)
-            return filters.gaussian(array, kernel)
+                return _gaussian_blur(arr, sigma)
+            return filters.gaussian(arr, kernel)
 
     out = rgb
     nr = params["nr"]
@@ -186,10 +189,13 @@ def _run_detail(rgb, params, filters=None):
         y_filtered = bilateral(
             y, nr["sigma_spatial"], nr["sigma_range"], nr["radius"]
         )
-        y = y + (y_filtered - y) * np.float32(nr["blend"])
+        blend = np.asarray(nr["blend"], dtype=np.float32)
+        y = y + (y_filtered - y) * blend
         chroma_filtered = gaussian(chroma, nr["sigma_chroma"])
-        chroma = chroma + (chroma_filtered - chroma) * np.float32(nr["blend"])
+        chroma = chroma + (chroma_filtered - chroma) * blend[..., None]
         out = np.clip(y[..., None] + chroma, 0.0, 1.0)
+        if blend.ndim:
+            np.copyto(out, rgb, where=(blend == 0)[..., None])
     sharpen = params["sharpen"]
     if sharpen:
         y = _luma(out)
@@ -200,22 +206,41 @@ def _run_detail(rgb, params, filters=None):
     return out
 
 
+def _tile_params(params, sharpen, noise_reduction, rows):
+    """Vary strength across the tile, keeping spatial kernels and halos fixed."""
+    # Match the scalar path's double-precision slider math before rounding
+    # coefficients to float32, including where a range has zero coverage.
+    if isinstance(sharpen, np.ndarray):
+        gain = np.float32(sharpen[rows].astype(np.float64) / 100 * _SHARPEN_GAIN)
+        params = {**params, "sharpen": {**params["sharpen"], "gain": gain} if gain.any() else None}
+    if isinstance(noise_reduction, np.ndarray):
+        blend = noise_reduction[rows].astype(np.float64) / 100
+        if not blend.any():
+            return {**params, "nr": None}
+        sigma = _NR_SIGMA_RANGE_BASE + _NR_SIGMA_RANGE_SPAN * blend
+        params = {**params, "nr": {**params["nr"], "blend": blend.astype(np.float32), "sigma_range": sigma}}
+    return params
+
+
 def apply_detail(img, *, sharpen=0.0, sharpen_radius=1.0, noise_reduction=0.0,
                  scale=1.0, denoise_mode="standard", noise_profile=None):
     """Apply the detail pass to a PIL image and return a PIL image.
 
-    ``sharpen`` and ``noise_reduction`` are recipe amounts in [0, 100];
+    ``sharpen`` and ``noise_reduction`` are scalar amounts or matching per-pixel
+    strength maps in [0, 100].
     ``sharpen_radius`` is in native photo pixels and ``scale`` converts it to
     this render's pixels. A no-op returns the input image unchanged.
     """
-    if denoise_mode == "camera" and noise_reduction > 0:
+    peak_nr = np.max(noise_reduction) if isinstance(noise_reduction, np.ndarray) else noise_reduction
+    if denoise_mode == "camera" and peak_nr > 0:
         try:
             from .camera_denoise import apply_camera_denoise
         except ImportError:
             from camera_denoise import apply_camera_denoise
         img = apply_camera_denoise(img, noise_reduction, profile=noise_profile, scale=scale)
-        noise_reduction = 0.0
-    params = _detail_params(sharpen, sharpen_radius, noise_reduction, scale)
+        peak_nr = noise_reduction = 0.0
+    peak_sharpen = np.max(sharpen) if isinstance(sharpen, np.ndarray) else sharpen
+    params = _detail_params(peak_sharpen, sharpen_radius, peak_nr, scale)
     if params is None:
         return img
 
@@ -241,7 +266,8 @@ def apply_detail(img, *, sharpen=0.0, sharpen_radius=1.0, noise_reduction=0.0,
             tile = src[ext_top:ext_bottom, :, :3].astype(np.float32)
             if not floating:
                 tile /= 255.0
-            result = _run_detail(tile, params, filters)
+            tile_params = _tile_params(params, sharpen, noise_reduction, slice(ext_top, ext_bottom))
+            result = _run_detail(tile, tile_params, filters)
             result = result[top - ext_top : bottom - ext_top]
             output[top:bottom, :, :3] = (
                 result if floating else np.clip(result * 255.0 + 0.5, 0, 255).astype(np.uint8)

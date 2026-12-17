@@ -112,6 +112,20 @@ and pasted settings skip the entire painted range so an adjustment for
 one eye cannot spread across another bird. To reuse a range’s settings,
 save a preset before painting.
 
+### Sharpen or denoise a range
+
+Choose a range in **Photo Editor → Local**, hide the overlay, and zoom to
+100%. For example, use **Select Eye** and raise **Sharpen** a little. Then
+add a **Background** range and raise **Denoise** to smooth distracting
+grain. You can limit either adjustment with brightness, hue, or a brush.
+
+Each slider adds to the global and subject or background settings. Use a
+negative value to reduce an existing effect. Overlapping ranges add together
+before Vireo limits each strength to 0–100. For example, global sharpening
+of 30 and an eye adjustment of +25 produce 55 at the center of the eye.
+Soft edges receive a fraction of the adjustment. Vireo measures the selection
+before tone edits, then reduces noise before sharpening at the output size.
+
 ## Compatibility and limits
 
 - Originals and saved edit recipes are not rewritten. Existing RAW edits can
