@@ -1,6 +1,7 @@
 // The server rechecks the reviewed track, place assignments and scope on save.
 import { hasPartialAssignmentProgress } from './assignment.js';
 import { formatNumber } from './format.js';
+import { bindGpxClock, previewSummary } from './gpx-clock.js';
 import { bindGpxMatches } from './gpx-matches.js';
 import { refreshLocationReview } from './initialize.js';
 import { safeFetch, showToast } from './shared.js';
@@ -23,7 +24,8 @@ export function bindGpxDialog() {
   const apply = /** @type {HTMLButtonElement} */ (document.getElementById('gpxApply'));
   const status = /** @type {HTMLElement} */ (document.getElementById('gpxStatus'));
   const matches = bindGpxMatches(apply);
-  /** @type {{track:string, fallback_offset:string, max_gap_seconds:number, include_assigned:boolean, token:string} & LocationSource | null} */
+  const clock = bindGpxClock(reset);
+  /** @type {{track:string, fallback_offset:string, max_gap_seconds:number, include_assigned:boolean, clock_shift_seconds:number, token:string} & LocationSource | null} */
   let reviewed = null;
 
   function reset() {
@@ -53,7 +55,7 @@ export function bindGpxDialog() {
   });
   controls.addEventListener('input', reset);
   dialog.addEventListener('cancel', event => { if (controls.disabled) event.preventDefault(); });
-  dialog.addEventListener('close', reset);
+  dialog.addEventListener('close', () => { reset(); clock.close(); });
   document.getElementById('gpxClose')?.addEventListener('click', () => {
     if (!controls.disabled) dialog.close();
   });
@@ -67,6 +69,8 @@ export function bindGpxDialog() {
       return;
     }
     if (!gap.reportValidity()) return;
+    const shift = clock.correction();
+    if (shift === null) return;
     controls.disabled = review.disabled = apply.disabled = true;
     try {
       if (save && reviewed) {
@@ -79,12 +83,12 @@ export function bindGpxDialog() {
       } else {
         reset();
         status.textContent = 'Matching capture times…';
-        const body = {...(state.source || {scope:'all'}), track:await trackFile.text(),
+        const body = {...(state.source || {scope:'all'}), track:await trackFile.text(), clock_shift_seconds:shift,
           fallback_offset:offset.value.trim(), max_gap_seconds:gap.valueAsNumber, include_assigned:true};
         const result = /** @type {GpxPreview} */ (await post('preview', body));
-        status.textContent = [formatNumber(result.matches.length) + ' matched',
-          ...Object.entries(result.skipped).map(([why, count]) => why + ' (' + formatNumber(count) + ')')].join(' · ');
+        status.textContent = previewSummary(result);
         if (!result.matches.length) return;
+        clock.collapse();
         reviewed = {...body, token:result.token};
         review.hidden = false;
         matches.show(result);

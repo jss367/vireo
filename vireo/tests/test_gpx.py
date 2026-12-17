@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 import gpx
@@ -40,6 +41,9 @@ def test_preview_apply_and_restore(app_and_db):
     match, = result["matches"]
     pid = match["id"]
     assert match["filename"] == "bird1.jpg"
+    assert match["captured"] == match["matched_at"]
+    assert result["clock_shift_seconds"] == result["gained"] == result["lost"] == 0
+    assert "before_shift" not in match
     assert pid not in db.locations.get_effective([pid])
     body.update(token=result["token"], selected=[pid])
     # The matched point is the same, but the route shown to the user changed.
@@ -144,3 +148,83 @@ def test_track_candidates_respect_visibility_and_original_or_reviewed_gps(app_an
     db.commit()
     assert client.post(url + "apply", json={**body, "token": preview["token"], "selected": [third]}).status_code == 409
     assert not client.post(url + "preview", json=body).json["matches"]
+
+
+def test_adjusted_times_across_midnight_preserve_capture_and_camera_identity(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    url = "/api/location-review/gpx/"
+    ids = [r[0] for r in db.conn.execute("SELECT id FROM photos ORDER BY id LIMIT 3")]
+    for i, pid in enumerate(ids):
+        exif = {"EXIF": {"Model": "D850", "BodySerialNumber": str(i + 1), "OffsetTimeOriginal": "+06:00"}}
+        db.conn.execute("UPDATE photos SET timestamp=?, exif_data=? WHERE id=?",
+                        ("2024-01-15T23:59:18.500000", json.dumps(exif), pid))
+    db.commit()
+    before = db.photos.capture_time_states(ids)
+    body = dict(track=TRACK, photo_ids=ids, fallback_offset="-07:00", clock_shift_seconds=42)
+    result = client.post(url + "preview", json=body).json
+    assert result["track_range"] == ["2024-01-15T17:59:59+00:00", "2024-01-15T19:00:00+00:00"]
+    assert (result["gained"], result["lost"]) == (3, 0)
+    assert [r["camera"] for r in result["matches"]] == ["D850 #1", "D850 #2", "D850 #3"]
+    match = result["matches"][0]
+    assert match["captured"] == "2024-01-15T23:59:18.500000+06:00"
+    assert match["matched_at"] == "2024-01-16T00:00:00.500000+06:00"
+    assert match["before_shift"] is None
+    assert (match["latitude"], match["longitude"], match["method"]) == (2.5, -179.5, "interpolated")
+    body.update(selected=ids[:1], token=result["token"])
+    assert client.post(url + "apply", json={**body, "clock_shift_seconds": 41}).status_code == 409
+    assert not db.locations.get_effective(ids)
+    assert client.post(url + "apply", json=body).json == {"applied": 1}
+    positions = db.locations.get_effective(ids)
+    assert list(positions) == ids[:1]
+    assert positions[ids[0]]["latitude"] == 2.5
+    assert db.photos.capture_time_states(ids) == before
+
+
+def test_fast_clock_shows_previous_position_and_lost_matches(app_and_db):
+    app, db = app_and_db
+    ids = [row[0] for row in db.conn.execute("SELECT id FROM photos ORDER BY id LIMIT 3")]
+    for pid, time in zip(ids, ["18:00:01Z", "17:59:59Z", "18:00:02"], strict=True):
+        db.conn.execute("UPDATE photos SET timestamp=? WHERE id=?", ("2024-01-15T" + time, pid))
+    db.commit()
+    client = app.test_client()
+    url = "/api/location-review/gpx/"
+    body = dict(track=TRACK, scope="all", clock_shift_seconds=-1, fallback_offset="+00:00")
+    result = client.post(url + "preview", json=body).json
+    assert result["gained"] == result["lost"] == 1
+    assert result["skipped"] == {"Outside track": 1}
+    moved, gained = result["matches"]
+    assert moved["before_shift"] == dict(latitude=3, longitude=-179)
+    assert (moved["latitude"], moved["longitude"]) == (2, -180)
+    assert gained["before_shift"] is None and gained["method"] == "exact"
+    assert gained["matched_at"] == "2024-01-15T18:00:01+00:00"
+    assert client.post(url + "apply", json={**body, "token": result["token"], "selected": [ids[1]]}).status_code == 400
+    db.conn.execute("UPDATE photos SET camera_model='Other body' WHERE id=?", (ids[0],))
+    db.commit()
+    assert client.post(url + "apply", json={**body, "token": result["token"], "selected": [ids[0]]}).status_code == 409
+
+
+def test_shift_respects_gaps_offsets_and_segment_boundaries_even_with_no_match(app_and_db):
+    app, db = app_and_db
+    pid = db.conn.execute("SELECT id FROM photos ORDER BY id LIMIT 1").fetchone()[0]
+    client = app.test_client()
+    url = "/api/location-review/gpx/preview"
+    body = dict(track=TRACK, photo_ids=[pid], clock_shift_seconds=1)
+    missing = client.post(url, json=body).json
+    assert missing["skipped"] == {"Missing or invalid camera UTC offset": 1}
+    body["fallback_offset"] = "-08:00"
+    db.conn.execute("UPDATE photos SET timestamp='2024-01-15T09:59:59' WHERE id=?", (pid,))
+    db.commit()
+    gap = client.post(url, json={**body, "max_gap_seconds": 1}).json
+    assert not gap["matches"] and gap["lost"] == 1 and gap["skipped"] == {"Gap too long": 1}
+    between = client.post(url, json={**body, "clock_shift_seconds": 3}).json
+    assert between["lost"] == 1 and between["skipped"] == {"Between segments": 1}
+    assert between["track_range"][0] == "2024-01-15T17:59:59+00:00"
+
+
+@pytest.mark.parametrize("shift", [True, False, None, "-90", 1.5, 604801, -604801])
+def test_clock_shift_must_be_bounded_whole_seconds(app_and_db, shift):
+    app, _ = app_and_db
+    response = app.test_client().post("/api/location-review/gpx/preview",
+                                      json=dict(track=TRACK, scope="all", clock_shift_seconds=shift))
+    assert response.status_code == 400

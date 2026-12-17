@@ -356,6 +356,9 @@ def create_locations_blueprint(
         gap = body.get("max_gap_seconds", 300)
         if type(gap) is not int or not 1 <= gap <= 86400:
             return json_error("Maximum gap must be between 1 and 86400 seconds.", 400)
+        shift = body.get("clock_shift_seconds", 0)
+        if type(shift) is not int or abs(shift) > gpx.MAX_CLOCK_SHIFT_SECONDS:
+            return json_error("Use a whole-second clock correction of up to seven days.", 400)
         include_assigned = body.get("include_assigned", False)
         if not isinstance(include_assigned, bool):
             return json_error("include_assigned must be a boolean", 400)
@@ -380,10 +383,10 @@ def create_locations_blueprint(
                     return error
                 ids = ids or []
             rows = db.photos.gpx_capture_rows(ids, include_assigned=include_assigned)
-            result = gpx.preview(rows, track, gap, fallback, db.require_workspace_id(),
-                                 get_places=db.locations.get_photo_leaves)
+            result = gpx.preview(rows, track, gap, fallback, db.require_workspace_id(), shift=shift,
+                                 get_places=db.locations.get_photo_leaves, get_cameras=db.photos.gpx_camera_rows)
             if action == "preview":
-                return jsonify(**result, paths=track.paths(gap))
+                return jsonify(**result, paths=track.paths(gap), track_range=track.time_range)
             if result["token"] != body.get("token"):
                 return json_error("The matches changed. Preview the track again.", 409)
             selected, error = normalize_photo_id_list(body.get("selected"))

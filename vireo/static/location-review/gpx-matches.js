@@ -1,8 +1,30 @@
 // Keep selection across pages while only loading thumbnails for the current page.
 import { distanceBetween, formatDistance, formatNumber } from './format.js';
+import { displayTime } from './gpx-clock.js';
 import { createGpxMap } from './gpx-map.js';
 
 const PAGE_SIZE = 40;
+
+/** @param {HTMLElement} details @param {GpxMatch} match */
+function appendTimes(details, match) {
+  const captured = displayTime(match.captured);
+  const br = () => document.createElement('br');
+  if (match.camera) details.append(match.camera, br());
+  if (match.before_shift === undefined) {
+    details.append(captured, br());
+    return;
+  }
+  const result = document.createElement('span');
+  result.className = 'gpx-shift-result';
+  const before = match.before_shift;
+  if (before) {
+    const meters = distanceBetween(before.latitude, before.longitude, match.latitude, match.longitude);
+    result.textContent = meters < 0.3 ? 'Same position' : formatDistance(meters) + ' from uncorrected point';
+  } else {
+    result.textContent = 'New match after correction';
+  }
+  details.append('Camera · ' + captured, br(), 'Match · ' + displayTime(match.matched_at), br(), result, br());
+}
 
 /** @param {GpxMatch} match @param {boolean} selected @param {() => void} locate */
 function matchRow(match, selected, locate) {
@@ -22,9 +44,9 @@ function matchRow(match, selected, locate) {
   const details = document.createElement('span');
   const title = document.createElement('strong');
   title.textContent = match.filename;
-  const captured = match.captured.replace('T', ' ').replace(/([+-]\d\d:\d\d)$/, ' UTC$1');
-  details.append(title, captured, document.createElement('br'),
-    match.latitude.toFixed(6) + ', ' + match.longitude.toFixed(6) + ' (' + match.method + ')');
+  details.append(title);
+  appendTimes(details, match);
+  details.append(match.latitude.toFixed(6) + ', ' + match.longitude.toFixed(6) + ' (' + match.method + ')');
   const place = match.assigned_place;
   if (place) {
     const meters = distanceBetween(place.latitude, place.longitude, match.latitude, match.longitude);
@@ -42,6 +64,40 @@ function matchRow(match, selected, locate) {
   return row;
 }
 
+/**
+ * When a correction spans different cameras, start with nothing checked.
+ * The save request only includes checked IDs from the current camera view.
+ * @param {GpxPreview} preview
+ * @param {(scope:GpxMatch[],mixed:boolean) => void} show
+ */
+function cameraChoices(preview, show) {
+  const picker = /** @type {HTMLSelectElement} */ (document.getElementById('gpxCamera'));
+  const row = /** @type {HTMLElement} */ (document.getElementById('gpxCameraRow'));
+  const hint = /** @type {HTMLElement} */ (document.getElementById('gpxCameraHint'));
+  /** @type {Map<string|null,GpxMatch[]>} */
+  const groups = new Map();
+  for (const match of preview.matches) {
+    const group = groups.get(match.camera);
+    if (group) group.push(match);
+    else groups.set(match.camera, [match]);
+  }
+  const choices = [preview.matches, ...groups.values()];
+  row.hidden = groups.size < 2;
+  picker.replaceChildren(new Option('All cameras (' + formatNumber(preview.matches.length) + ')'));
+  for (const [name, photos] of groups) {
+    picker.add(new Option((name || 'Unknown camera') + ' (' + formatNumber(photos.length) + ')'));
+  }
+  function choose() {
+    const mixed = groups.size > 1 && picker.selectedIndex === 0 && !!preview.clock_shift_seconds;
+    hint.textContent = mixed ? 'Cameras may have different clock errors. Choose a camera or check the photos to save.'
+      : 'Changing cameras resets the selection. Photos without a serial number are grouped by model.';
+    show(choices[picker.selectedIndex] || [], mixed);
+  }
+  picker.addEventListener('change', choose);
+  choose();
+  return () => { picker.removeEventListener('change', choose); picker.replaceChildren(); };
+}
+
 /** @param {HTMLButtonElement} apply */
 export function bindGpxMatches(apply) {
   /** @param {string} id */
@@ -54,6 +110,7 @@ export function bindGpxMatches(apply) {
   /** @type {GpxMatch[]} */
   let matches = [];
   let start = 0;
+  /** @type {(() => void)|null} */ let clearCameras = null;
   const route = createGpxMap(id => {
     for (const row of list.querySelectorAll('.gpx-match')) {
       const active = row.getAttribute('data-id') === String(id);
@@ -102,6 +159,8 @@ export function bindGpxMatches(apply) {
   return {
     selected,
     clear() {
+      clearCameras?.();
+      clearCameras = null;
       selected.clear();
       matches = [];
       list.replaceChildren();
@@ -109,18 +168,23 @@ export function bindGpxMatches(apply) {
     },
     /** @param {GpxPreview} preview */
     show(preview) {
-      matches = preview.matches.sort((a, b) => Date.parse(a.captured) - Date.parse(b.captured) || a.id - b.id);
-      start = 0;
-      for (const match of matches) {
-        if (!match.assigned_place) selected.add(match.id);
-      }
-      const count = matches.length - selected.size;
-      const hint = element('gpxPlaceHint');
-      hint.hidden = !count;
-      hint.textContent = formatNumber(count) + (count === 1 ? ' photo uses' : ' photos use') +
-        ' a saved place. Check a photo to use its track position and keep the place name.';
+      preview.matches.sort((a, b) => Date.parse(a.matched_at) - Date.parse(b.matched_at) || a.id - b.id);
       route.setPaths(preview.paths);
-      renderPage();
+      clearCameras = cameraChoices(preview, (scope, mixed) => {
+        matches = scope;
+        selected.clear();
+        start = 0;
+        let count = 0;
+        for (const match of matches) {
+          if (match.assigned_place) count++;
+          else if (!mixed) selected.add(match.id);
+        }
+        const hint = element('gpxPlaceHint');
+        hint.hidden = !count;
+        hint.textContent = formatNumber(count) + (count === 1 ? ' photo uses' : ' photos use') +
+          ' a saved place. Check a photo to use its track position and keep the place name.';
+        renderPage();
+      });
     },
   };
 }

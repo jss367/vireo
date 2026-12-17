@@ -65,7 +65,8 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
-def _camera_name(row: sqlite3.Row) -> str | None:
+def camera_name(row: sqlite3.Row) -> str | None:
+    """Label a camera clock by model or make, plus the body serial when known."""
     model = str(row["model"]).strip() if row["model"] else ""
     make = str(row["make"]).strip() if row["make"] else ""
     name = model or make
@@ -86,7 +87,7 @@ def frame_from_row(row: sqlite3.Row) -> ClockFrame | None:
         filename=row["filename"],
         captured=_with_subseconds(captured, row["subsec"] or row["subsec_fallback"]),
         offset_minutes=camera_clock.parse_offset(row["offset_original"] or row["offset_time"] or row["offset_digitized"]),
-        camera=_camera_name(row),
+        camera=camera_name(row),
         shutter_count=int(shutter) if shutter is not None else None,
         gps_utc=_parse_exif_time(row["gps_date_time"]),
         latitude=latitude,

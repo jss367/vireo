@@ -2397,3 +2397,84 @@ def test_gpx_selection_spans_pages_and_survives_map_failure(live_server, page):
     page.locator("#gpxApply").click()
     expect(page.locator("#gpxStatus")).to_contain_text("Saved coordinates for 2 photos.")
     assert set(db.locations.get_effective(ids)) == {ids[0], ids[-1]}
+
+
+def _open_clock_review(page, live_server):
+    page.goto(f"{live_server['url']}/locations/review")
+    page.locator("#gpxOpen").click()
+    track = b"""<gpx><trk><trkseg>
+        <trkpt lat="32" lon="-117"><time>2024-03-10T15:00:42Z</time></trkpt>
+        <trkpt lat="33" lon="-118"><time>2024-03-10T15:01:42Z</time></trkpt>
+    </trkseg></trk></gpx>"""
+    page.locator("#gpxFile").set_input_files(dict(name="hike.gpx", mimeType="application/gpx+xml", buffer=track))
+    page.locator("#gpxOffset").fill("-07:00")
+    page.locator("#gpxClock summary").click()
+
+
+def test_gpx_clock_shift_scopes_save_to_one_camera_and_rechecks_controls(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"][:2]
+    for i, pid in enumerate(ids):
+        metadata = json.dumps({"EXIF": {"Model": "D850", "BodySerialNumber": f"100{i}"}})
+        db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (metadata, pid))
+    db.commit()
+    before = db.photos.capture_time_states(ids)
+    _open_clock_review(page, live_server)
+    duration = page.locator("#gpxDuration")
+    duration.fill("00:99:00")
+    page.locator("#gpxPreview").click()
+    expect(page.locator("#gpxClockValue")).to_have_text("Check times")
+    expect(page.locator("#gpxApply")).to_be_disabled()
+    duration.fill("42")
+    expect(page.locator("#gpxClockValue")).to_have_text("Add 00:00:42")
+    page.locator("#gpxPreview").click()
+    expect(page.locator("#gpxTrackInfo")).to_contain_text("Track in UTC · 2024-03-10 15:00:42")
+    expect(page.locator("#gpxStatus")).to_contain_text("2 matched · 1 newly matched · 0 no longer matched")
+    expect(page.locator("#gpxSelection")).to_have_text("0 of 2 selected")
+    expect(page.locator("#gpxMatches")).to_contain_text("New match after correction")
+    expect(page.locator("#gpxMatches")).to_contain_text("from uncorrected point")
+    page.locator("#gpxCamera").select_option(label="D850 #1001 (1)")
+    expect(page.locator("#gpxMatches")).to_contain_text("hawk2.jpg")
+    expect(page.locator("#gpxSelection")).to_have_text("1 of 1 selected")
+    page.locator("#gpxClock summary").click()
+    page.locator("#gpxClockMode").select_option("fast")
+    expect(page.locator("#gpxReview")).to_be_hidden()
+    expect(page.locator("#gpxApply")).to_be_disabled()
+    page.locator("#gpxClockMode").select_option("slow")
+    duration.fill("00:00:42")
+    page.locator("#gpxPreview").click()
+    page.locator("#gpxCamera").select_option(label="D850 #1000 (1)")
+    expect(page.locator("#gpxMatches")).to_contain_text("Camera · 2024-03-10 08:00:00 UTC-07:00")
+    expect(page.locator("#gpxMatches")).to_contain_text("Match · 2024-03-10 08:00:42 UTC-07:00")
+    page.locator("#gpxApply").click()
+    expect(page.locator("#gpxStatus")).to_contain_text("Saved coordinates for 1 photo.")
+    positions = db.locations.get_effective(ids)
+    assert list(positions) == ids[:1]
+    assert positions[ids[0]]["latitude"] == 32
+    assert db.photos.capture_time_states(ids) == before
+    page.locator("#gpxClose").click()
+    page.locator("#gpxOpen").click()
+    expect(page.locator("#gpxClockValue")).to_have_text("Off")
+
+
+def test_gpx_reference_clock_uses_signed_wall_time_and_resets(live_server, page):
+    _open_clock_review(page, live_server)
+    page.locator("#gpxClockMode").select_option("reference")
+    page.locator("#gpxCameraTime").fill("2024-03-11T00:00:12")
+    page.locator("#gpxActualTime").fill("2024-03-10T23:59:54")
+    expect(page.locator("#gpxClockValue")).to_have_text("Subtract 00:00:18")
+    page.locator("#gpxPreview").click()
+    expect(page.locator("#gpxMatches")).to_contain_text("Match · 2024-03-10 08:00:42 UTC-07:00")
+    expect(page.locator("#gpxMatches")).to_contain_text("Match · 2024-03-10 08:01:42 UTC-07:00")
+    page.locator("#gpxClock summary").click()
+    page.locator("#gpxResetClock").click()
+    expect(page.locator("#gpxClockValue")).to_have_text("Off")
+    expect(page.locator("#gpxApply")).to_be_disabled()
+    page.locator("#gpxClockMode").select_option("fast")
+    page.locator("#gpxDuration").fill("01:00:00")
+    page.locator("#gpxPreview").click()
+    expect(page.locator("#gpxStatus")).to_contain_text("0 matched · 0 newly matched · 1 no longer matched")
+    expect(page.locator("#gpxReview")).to_be_hidden()
+    page.locator("#gpxFile").set_input_files(dict(name="other.gpx", mimeType="application/gpx+xml", buffer=b"<gpx/>"))
+    expect(page.locator("#gpxClockValue")).to_have_text("Off")
+    expect(page.locator("#gpxTrackInfo")).to_be_empty()

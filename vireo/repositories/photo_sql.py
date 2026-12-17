@@ -11,6 +11,15 @@ here.
 
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 
+# Audit and track matching group camera clocks by the same body identifiers.
+CAMERA_SERIAL_SQL = """COALESCE(
+    json_extract(p.exif_data, '$.MakerNotes.SerialNumber'),
+    json_extract(p.exif_data, '$.EXIF.SerialNumber'),
+    json_extract(p.exif_data, '$.MakerNotes.BodySerialNumber'),
+    json_extract(p.exif_data, '$.EXIF.BodySerialNumber'),
+    json_extract(p.exif_data, '$.MakerNotes.CameraSerialNumber'),
+    json_extract(p.exif_data, '$.EXIF.CameraSerialNumber'))"""
+
 # Capture-time preview and the Audit must fingerprint the same source tags.
 CAPTURE_TIME_STATE_SQL = """json_extract(p.exif_data,
     '$.EXIF.DateTimeOriginal', '$.EXIF.CreateDate', '$.EXIF.SubSecTimeOriginal',
