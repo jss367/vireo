@@ -308,7 +308,7 @@ test('deep-link-installed callback drops opened collection after chip edits and 
     };
     let installed;
     Object.assign(c,{
-      folderHealthRefreshSeq:0,_cfgPromise:Promise.resolve({
+      videoSpecies:()=>({only:false,values:[]}),folderHealthRefreshSeq:0,_cfgPromise:Promise.resolve({
       }),applyBrowseConfig:no,claimBrowseWindow:()=>()=>true,updatePreviousPhotosButton:no,closeDetail:no,loadCollectionCounts:no,renderGrid:no,hydrateColorLabelsForRenderedPage:no,getGridCard:()=>({
         style:{
         },scrollIntoView:no
