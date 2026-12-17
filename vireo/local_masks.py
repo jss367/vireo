@@ -47,6 +47,10 @@ def edit_masks_dir(vireo_dir):
     return os.path.join(vireo_dir, EDIT_MASKS_SUBDIR)
 
 
+def valid_snapshot_ref(ref):
+    return isinstance(ref, str) and bool(_REF_RE.fullmatch(ref))
+
+
 def snapshot_path(vireo_dir, photo_id, ref):
     return os.path.join(edit_masks_dir(vireo_dir), f"{photo_id}.{ref}.png")
 
@@ -216,7 +220,7 @@ def snapshot_pixels(source):
     return image
 
 
-def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softness=0, strength=1,
+def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softness: float = 0, strength: float = 1,
                      optics=None, linear_source=None, new_range=False):
     """Paint one bounded stroke in normalized, untransformed photo coordinates.
 
@@ -225,11 +229,7 @@ def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softnes
     Preserve the AI source digest: a manual correction is not a new extraction.
     Existing snapshots remain untouched so recipe undo can restore them exactly.
     """
-    if (
-        not isinstance(mask, dict)
-        or not isinstance(mask.get("ref"), str)
-        or not _REF_RE.fullmatch(mask["ref"])
-    ):
+    if not isinstance(mask, dict) or not valid_snapshot_ref(mask.get("ref")):
         raise ValueError("invalid edit-mask reference")
     digest = mask.get("source_digest")
     if not isinstance(digest, str) or not digest.strip() or len(digest) > 128:
@@ -439,20 +439,26 @@ def load_snapshot(vireo_dir, photo_id, recipe):
         # Keep all render inputs on the returned snapshot, never in the
         # serializable recipe. Missing brush files disable just their range.
         mask.info["range_brushes"] = {
-            ref: _load_ref(vireo_dir, photo_id, ref) for ref in range_brush_refs(local)
+            ref: _load_ref(vireo_dir, photo_id, ref) for ref in range_brush_refs(local, include_original=False)
         }
     return mask
 
 
-def range_brush_refs(local):
-    return {
-        item["brush"]["ref"] for item in local.get("ranges", [])
-        if isinstance(item.get("brush"), dict) and isinstance(item["brush"].get("ref"), str)
-    }
+def range_brush_refs(local, *, include_original=True):
+    """Save both snapshots for reset, but render only the current brush."""
+    refs = set()
+    for item in local.get("ranges", []):
+        brush = item.get("brush")
+        if not isinstance(brush, dict):
+            continue
+        for snapshot in (brush, brush.get("eye") if include_original else None):
+            if isinstance(snapshot, dict) and isinstance(snapshot.get("ref"), str):
+                refs.add(snapshot["ref"])
+    return refs
 
 
 def _load_ref(vireo_dir, photo_id, ref):
-    if not isinstance(ref, str) or not _REF_RE.fullmatch(ref):
+    if not valid_snapshot_ref(ref):
         return None
     path = ensure_snapshot_for_photo(vireo_dir, photo_id, ref)
     try:

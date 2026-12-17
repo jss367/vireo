@@ -84,11 +84,18 @@ export function cancelMaskBrush() {
 export function syncRangeBrush() {
   const range = state.recipe.local?.ranges?.[state.rangeIndex];
   const reset = /** @type {HTMLButtonElement} */ (document.getElementById('rangeBrushReset'));
-  reset.hidden = !range?.brush;
+  const brush = range?.brush;
+  reset.hidden = !brush || brush.eye?.ref === brush.ref;
+  reset.textContent = brush?.eye ? 'Reset to Eye' : 'Reset Brush';
   reset.disabled = maskBrush.busy;
-  /** @type {HTMLElement} */ (document.getElementById('rangeBrushHelp')).textContent = range?.brush
-    ? 'Brush applied to this range only. Reset Brush restores the full selection.'
-    : 'Start with Paint In to keep only what you paint, or Erase to remove a spot from the selection.';
+  const help = /** @type {HTMLElement} */ (document.getElementById('rangeBrushHelp'));
+  if (brush?.eye) {
+    help.textContent = 'Soft selection around the detected eye. Refine it with Paint In or Erase.';
+  } else {
+    help.textContent = brush
+      ? 'Brush applied to this range only. Reset Brush restores the full selection.'
+      : 'Start with Paint In to keep only what you paint, or Erase to remove a spot from the selection.';
+  }
 }
 
 function syncMaskBrushButtons() {
@@ -262,7 +269,7 @@ export async function setMaskBrushMode(mode, range = false) {
     if (range) {
       const current = state.recipe.local?.ranges?.[state.rangeIndex];
       if (!current || state.rangeIndex !== maskBrush.rangeIndex) return;
-      current.brush = {ref: data.mask.ref};
+      current.brush = {...current.brush, ref: data.mask.ref};
     } else {
       state.localMask = data.mask;
       rebuildLocalSection();

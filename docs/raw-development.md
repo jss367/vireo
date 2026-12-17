@@ -89,18 +89,23 @@ to compare sensor detail with the camera rendition at several ISO settings.
 
 ### Refine a range with a brush
 
-On a photo with a subject mask, open **Photo Editor → Local → Add Range**.
-For example, to brighten a bird’s eye without lifting the dark feathers
-around it, keep **Subject** and **Intersect with range**. Zoom in, select
-**Paint In**, reduce **Brush size** to fit the eye, and paint over it.
-Click **Done**, then **Hide Range**, and raise **Shadows** a little.
+To brighten an eye, open **Photo Editor → Local → Select Eye** on a photo
+with a subject mask. Vireo creates an **Eye** range and shows the selected
+pixels. It places a soft circle around the stored eye point, so zoom in
+and check the edges. Use **Paint In** or **Erase** to refine the selection.
+**Reset to Eye** restores the original circle and keeps your tone settings.
+Hide the range overlay and raise **Shadows** a little to see the effect.
 
-The first stroke determines where the brush starts. **Paint In** keeps
-only the painted part of the selection. Starting with **Erase** keeps the
-selection except where you paint. Switch between the two tools to refine
-the edges. The brush stays inside the range as you change brightness and
-hue. **Undo** reverses one stroke. **Reset Brush** removes all strokes
-from that range and keeps its other settings.
+If Vireo can’t place the eye confidently on the current subject, your edits
+stay unchanged. Choose **Add Range**, keep **Subject** and **Intersect with
+range**, then use **Paint In** with a small brush to select the eye by hand.
+
+For a manual range, the first stroke determines where the brush starts.
+**Paint In** keeps only the painted part of the selection. Starting with
+**Erase** keeps the selection except where you paint. Switch between the
+two tools to refine the edges. The brush stays inside the range as you
+change brightness and hue. **Undo** reverses one stroke. **Reset Brush**
+removes all strokes from that range and keeps its other settings.
 
 **Save Changes** keeps the brush with this photo or virtual copy. Presets
 and pasted settings skip the entire painted range so an adjustment for

@@ -30,7 +30,7 @@ page rules.
 | `optics.js` | Per-photo automatic lens-profile status, the rendered-source receipt and the footer's source line, and calibrated inverse brush geometry |
 | `presets.js` | Edit presets: loading, applying, saving, and deleting |
 | `local-adjustments.js` | Subject/background adjustments, the mask snapshot, and the mask overlay |
-| `range-masks.js` | Named brightness and hue selections, mask combinations, and per-range tone controls |
+| `range-masks.js` | Named brightness, hue and eye selections, mask combinations, and per-range tone controls |
 | `mask-brush.js` | Add/subtract mask painting, inverse geometry, immutable correction requests, and the brush's listeners (`bindMaskBrush`) |
 | `auto-tone.js` | Auto Tone requests (Balanced, Subject and Gentle styles) and their result messages |
 | `color.js` | Point curves and sampled Point Color, and their listeners (`bindPointColorEditor`) |
@@ -205,6 +205,14 @@ coverage for Paint In or full coverage for Erase. Later strokes use that
 range's current brush. Switching ranges cancels pending strokes. The renderer
 multiplies the combined range selection by brush coverage, and skips the
 range if its brush is missing. Presets and paste omit painted ranges.
+
+Select Eye asks `POST /api/photos/<id>/local-mask/eye` for a brush centered
+on an existing eye point. The server checks the active animal, confidence,
+mask generation, and any subject corrections. The soft circle starts in
+the upright subject frame, so the renderer handles crop, rotation and lens
+corrections just as it does for a painted range. Refinements replace
+`brush.ref` and preserve `brush.eye.ref` for Reset to Eye. Both snapshots
+travel with the recipe. Only the current brush participates in rendering.
 
 The brush outline shows the current footprint, with an inner dashed ring for
 the solid core. Softness fades inward from the stroke edge. Strength blends

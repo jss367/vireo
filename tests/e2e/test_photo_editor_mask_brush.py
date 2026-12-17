@@ -463,3 +463,73 @@ def test_switching_range_discards_in_flight_paint(page, live_server, masked_phot
     page.wait_for_function('!pageModules.maskBrush.maskBrush.busy')
     assert page.evaluate('editorState.recipe.local') == before
     expect(page.locator('#rangeBrushReset')).to_be_hidden()
+
+
+@pytest.fixture
+def eye_photo(live_server, masked_photo):
+    db = live_server['db']
+    box = {"x": 0., "y": 0., "w": .5, "h": 1.}
+    db.detections.save(masked_photo, [{"box": box, "confidence": .85, "category": "animal"}],
+                       detector_model="megadetector-v6")
+    db.conn.execute("UPDATE photos SET eye_x=.2, eye_y=.5, eye_conf=.95 WHERE id=?", (masked_photo,))
+    db.commit()
+    return masked_photo
+
+
+def test_select_eye_preview_refine_save_and_reset(page, live_server, eye_photo):
+    open_mask(page, live_server, eye_photo)
+    with page.expect_response(lambda r: 'range_index=' in r.url, timeout=6000) as overlay:
+        page.locator('#selectEye').click()
+    alpha = np.asarray(Image.open(io.BytesIO(overlay.value.body())))[..., 3]
+    assert alpha[64, 51] > 140 and not alpha[:, 60:].any()
+    expect(page.locator('#rangeName')).to_have_value('Eye')
+    expect(page.locator('#rangeBrushReset')).to_be_hidden()
+    initial = page.evaluate('editorState.recipe.local.ranges[0]')
+    assert initial['adjustments'] == {}
+    original = initial['brush']['ref']
+    assert page.evaluate('doUndo()') is True
+    assert page.evaluate('editorState.recipe.local || null') is None
+    assert page.evaluate('doRedo()') is True
+    page.locator('#rangeExposure').fill('1')
+    refined = paint_range(page, 'Add', .4)
+    assert original != refined
+    page.locator('#rangeBrushDone').click()
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
+    page.reload()
+    page.wait_for_function('!editorState.loading && editorState.recipe.local')
+    expect(page.locator('#rangeBrushReset')).to_have_text('Reset to Eye')
+    with page.expect_response(lambda r: 'range_index=' in r.url) as reset:
+        page.locator('#rangeBrushReset').click()
+    np.testing.assert_array_equal(np.asarray(Image.open(io.BytesIO(reset.value.body())))[..., 3], alpha)
+    assert page.evaluate('editorState.recipe.local.ranges[0].adjustments.exposure') == 1
+    assert page.evaluate('editorState.recipe.local.ranges[0].brush.ref') == original
+    assert page.evaluate('doUndo()') is True
+    assert page.evaluate('editorState.recipe.local.ranges[0].brush.ref') == refined
+
+
+def test_unavailable_eye_leaves_edits_alone_and_manual_range_available(page, live_server, masked_photo):
+    open_mask(page, live_server, masked_photo)
+    with page.expect_response('**/local-mask/eye') as response:
+        page.locator('#selectEye').click()
+    assert response.value.status == 400
+    expect(page.get_by_text('No reliable eye', exact=False)).to_be_visible()
+    assert page.evaluate('editorState.recipe.local || editorState.localMask || null') is None
+    expect(page.locator('#saveBtn')).to_be_disabled()
+    page.locator('#addRange').click()
+    expect(page.locator('#rangeName')).to_have_value('Range 1')
+
+
+def test_reset_discards_a_late_eye_selection(page, live_server, eye_photo):
+    open_mask(page, live_server, eye_photo)
+    held = []
+    page.route('**/local-mask/eye', lambda route: held.append(route))
+    page.locator('#selectEye').click()
+    expect(page.locator('#selectEye')).to_be_disabled()
+    page.evaluate('pageModules.save.resetAllEdits()')
+    assert len(held) == 1
+    response = held[0].fetch()
+    assert response.ok
+    held[0].fulfill(response=response)
+    page.wait_for_timeout(100)
+    expect(page.locator('#selectEye')).to_be_enabled()
+    assert page.evaluate('editorState.recipe.local || editorState.localMask || null') is None
