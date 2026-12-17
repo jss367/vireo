@@ -1,13 +1,13 @@
 """Optional H.264 playback copies, kept outside the library."""
 
 import contextlib
-import os
 import re
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 
+from file_replace import replace_file
 from video_media import VideoError, _source, _tool
 
 _PROXY_LIMIT = 4 * 1024**3
@@ -61,4 +61,4 @@ def make_proxy(source, output, checkpoint):
             total -= size
         if total > _PROXY_LIMIT:
             raise VideoError("Playback copy exceeds the 4 GiB cache limit.")
-        os.replace(temp, output)
+        replace_file(temp, output)

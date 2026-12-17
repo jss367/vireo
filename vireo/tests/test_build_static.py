@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 import tempfile
 
 
@@ -7,7 +8,7 @@ def test_build_static_produces_files():
     """build_static.py produces HTML files with no Jinja2 syntax."""
     with tempfile.TemporaryDirectory() as outdir:
         result = subprocess.run(
-            ["python", "scripts/build_static.py", "--outdir", outdir],
+            [sys.executable, "scripts/build_static.py", "--outdir", outdir],
             capture_output=True, text=True,
         )
         assert result.returncode == 0, result.stderr
