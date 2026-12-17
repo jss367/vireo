@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import config
 from db import Database
 from flask import Blueprint, Response, jsonify, request
-from repositories.videos import get_clip, list_clips, update_review
+from repositories.videos import get_clip, list_clips, publish_analysis, update_review
 from services.local_folder import local_copy_scan_conflict, stage_pending_source_paths
 from services.local_workspace import has_local_workspace, stage_boundary_lock
 from video_frames import frame_time, save_frame
@@ -195,5 +197,38 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
                 return json_error(conflict, 409)
             return ctx.start("video-frame", work, pausable=False,
                              config={"source": str(path), "destination": folder})
+
+    @bp.get("/<int:clip_id>/analysis")
+    def evidence(clip_id: int) -> ResponseReturnValue:
+        row, _ = resolve(clip_id)
+        return jsonify(json.loads(row["analysis"]) if row["analysis"] else {})
+
+    @bp.post("/<int:clip_id>/analysis")
+    @background_job
+    def analyze(ctx: JobLaunch, clip_id: int) -> ResponseReturnValue:
+        from video_wildlife import analyze_clip
+
+        row, _ = resolve(clip_id)
+        settings = get_db().get_effective_config(config.load())
+        threshold = config.config_value(settings, "detector_confidence")
+
+        def work(job: JobDict) -> JsonDict:
+            def progress(i: int, total: int, seconds: float) -> None:
+                ctx.checkpoint(job)
+                job["progress"].update(current=i, total=total, phase="Looking for animals",
+                                       current_file=f"Sample {i + 1}/{total} at {seconds:.1f}s")
+
+            result = analyze_clip(row, threshold, progress)
+            ctx.checkpoint(job)
+            checked_path(row)
+            with ctx.thread_db() as db, db.transaction():
+                publish_analysis(db, row, result)
+            return {"samples": result["samples"], "moments": len(result["moments"])}
+
+        job_id, _, _ = ctx.runner.start_singleton(
+            "video-analysis", work, singleton_key=(ctx.workspace_id, clip_id, row["digest"]),
+            workspace_id=ctx.workspace_id, config={"clip_id": clip_id}, pausable=False,
+        )
+        return jsonify(job_id=job_id)
 
     return bp
