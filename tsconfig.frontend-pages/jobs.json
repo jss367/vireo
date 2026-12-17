@@ -5,6 +5,7 @@
     "../vireo/static/jobs/actions.js",
     "../vireo/static/jobs/boot.js",
     "../vireo/static/jobs/detail.js",
+    "../vireo/static/jobs/eta.js",
     "../vireo/static/jobs/format.js",
     "../vireo/static/jobs/import-retry.js",
     "../vireo/static/jobs/job-card.js",

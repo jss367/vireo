@@ -3,7 +3,7 @@
 import { state } from './state.js';
 import { storageFormatBytes } from './format.js';
 import { openStorageFolder, refreshStoragePage } from './panel.js';
-import { formatDateTime, safeFetch, storageVisitOptions, showToast } from './shared.js';
+import { estimateSuffix, formatDateTime, safeFetch, storageVisitOptions, showToast } from './shared.js';
 
 export async function loadRetainedStorage(allowRecent = false) {
   var panel = /** @type {HTMLElement} */ (document.getElementById('retainedStorageItems'));
@@ -159,11 +159,14 @@ export async function saveRetainedStoragePolicy(button) {
 /** @param {string} jobId */
 export function watchRetainedStorageJob(jobId) {
   var status = /** @type {HTMLElement} */ (document.getElementById('retainedStorageStatus'));
-  status.textContent = 'Storage cleanup is running. Follow progress or cancel in Jobs.';
+  var watching = 'Storage cleanup is running. Follow progress or cancel in Jobs.';
+  status.textContent = watching;
   async function poll() {
     try {
-      /** @type {{status:string;_persisted?:boolean}} */ var job = await safeFetch('/api/jobs/' + encodeURIComponent(jobId), {}, {toast: false});
+      /** @type {{status:string;_persisted?:boolean;progress?:{job_eta?:{seconds:number}|null}}} */ var job = await safeFetch('/api/jobs/' + encodeURIComponent(jobId), {}, {toast: false});
       if (['completed', 'failed', 'cancelled'].indexOf(job.status) < 0 || !job._persisted) {
+        status.textContent = job.status === 'running' && job.progress?.job_eta
+          ? 'Storage cleanup' + estimateSuffix(job.progress) : watching;
         setTimeout(poll, 1000);
         return;
       }

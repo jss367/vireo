@@ -20,6 +20,10 @@ function harness() {
     vm.runInContext(functionSource('vireo/static/vireo-utils.js', name), context);
   }
   context.bpEscape = context.escapeHtml;
+  // The estimate formatters jobs/eta.js re-exports from shared.js (vireo-eta.js).
+  context.window = context;
+  vm.runInContext(readFileSync('vireo/static/vireo-eta.js', 'utf8'), context);
+  Object.assign(context, context.VireoEta);
   for (const name of ['state', 'format', 'lineage', 'job-card', 'list']) {
     vm.runInContext(moduleAsScript(readFileSync(`vireo/static/jobs/${name}.js`, 'utf8')), context);
   }
@@ -140,4 +144,29 @@ test('scan estimates separate live phase time from rough and learned totals', ()
   assert.match(render(), /Generating thumbnails 50% · ~30s left overall/);
   progress.scan_eta = null;
   assert.doesNotMatch(render(), /ETA|left/);
+});
+
+test('job cards distinguish phase-only timing from a live overall Process estimate', () => {
+  const {context} = harness();
+  const progress = {current: 10, total: 100, job_eta: {seconds: 90}};
+  const render = (type, status = 'running') => context.renderProgressMeta(row({type, status, progress}));
+  assert.match(render('sync'), /~2m left in this phase/);
+  assert.doesNotMatch(render('sync'), /overall ETA/);
+  progress.phase = 'Detect <subjects>';
+  progress.job_eta = {seconds: 300, overall: [300, 3600], step: 'detect'};
+  assert.match(render('pipeline'), /Detect &lt;subjects&gt; · ~5m left in this phase.*Rough overall ETA 5m–1h/);
+  for (const status of ['queued', 'pausing', 'paused', 'failed', 'completed']) {
+    assert.doesNotMatch(render('pipeline', status), /ETA|left/);
+  }
+});
+
+test('import timing follows the active worker estimate and clears at phase completion', () => {
+  const {context} = harness();
+  const data = {eta_state: 'ready', eta_phase: 'copy', eta_seconds: 240};
+  assert.equal(context.phaseEstimate(data), 'Copy and index · ~4m left');
+  data.eta_phase = 'working_copies';
+  assert.equal(context.phaseEstimate(data), 'Working copies · ~4m left');
+  data.eta_state = 'estimating';
+  assert.equal(context.phaseEstimate(data), '');
+  assert.equal(context.phaseEstimate({eta_state: 'ready', eta_seconds: 0}), '');
 });

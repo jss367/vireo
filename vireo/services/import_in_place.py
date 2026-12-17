@@ -1031,6 +1031,7 @@ class _InPlaceImportRun:
             "total": cum_total,
             "current_file": job["progress"].get("current_file", ""),
             "phase": "Importing in place",
+            "source_current": current, "source_total": total,
             # Explicitly clear a completed discovery/metadata phase.
             # JobRunner mirrors progress by merging keys, so omitting
             # these would leave the old phase active for poll clients.

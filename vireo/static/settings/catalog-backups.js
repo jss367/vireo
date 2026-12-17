@@ -1,7 +1,7 @@
 // Catalog backup list, Back up now, and preparing or cancelling a restore.
 // ES module.
 
-import { escapeAttr, escapeHtml, formatBytes, safeEventSource, safeFetch } from './shared.js';
+import { escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, safeFetch } from './shared.js';
 
 /* ---------- Catalog backups ---------- */
 // The backup list, Back up now, and Restore. Restore runs a job that copies
@@ -188,7 +188,7 @@ function watchCatalogBackupJob(jobId, jobType) {
     onProgress: function(p) {
       var text = p.phase || label;
       if ((p.total || 0) > 0) text += ': ' + formatBytes(p.current || 0) + ' of ' + formatBytes(p.total || 0);
-      setCatalogBackupAction(text + '…');
+      setCatalogBackupAction(text + '…' + estimateSuffix(p));
     },
     onComplete: function(result) {
       catalogBackupWatchedJob = null;

@@ -5,7 +5,7 @@ import { selection } from './selection-state.js';
 import { _noteColorLabelEdits, state } from './state.js';
 import {
   VireoDialog, closeCommandPalette, closeHelpModal, closeLightbox, closeReportModal,
-  developPhotos, escapeAttr, escapeHtml, lightboxEscToken, safeEventSource, safeFetch,
+  developPhotos, escapeAttr, escapeHtml, estimateSuffix, lightboxEscToken, safeEventSource, safeFetch,
   setNativeMenuPhotoIdsOverride, showDeleteDialog, showToast, submitToInatBatch,
 } from './shared.js';
 import { updateBatchBar } from './batch-bar.js';
@@ -893,10 +893,10 @@ export async function startCaptureTimeJob() {
       'info'
     );
     safeEventSource('/api/jobs/' + data.job_id + '/stream', {
-      onProgress: function(/** @type {{current?: number, total?: number, current_file?: string}} */ prog) {
+      onProgress: function(/** @type {{current?: number, total?: number, current_file?: string, job_eta?: {seconds:number}}} */ prog) {
         showToast(
           'Adjusting capture time: ' + prog.current + '/' + prog.total +
-            ' — ' + (prog.current_file || ''),
+            ' — ' + (prog.current_file || '') + estimateSuffix(prog),
           'info'
         );
       },

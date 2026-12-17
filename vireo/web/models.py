@@ -755,18 +755,19 @@ def create_models_blueprint(
                 ctx.runner.push_event(job["id"], "progress", {
                     "phase": f"Downloading {fi + 1}/{total}: {filename}...",
                     "current": fi,
-                    "total": total,
+                    "total": total, "unit": "files",
                 })
 
                 MAX_RETRIES = 3
                 for attempt in range(1, MAX_RETRIES + 1):
                     try:
-                        fetch_hub_file(
-                            ONNX_REPO, filename,
-                            os.path.join(model_dir, filename),
-                            subfolder=subfolder,
-                            revision=batch.revision,
-                        )
+                        with ctx.download_progress(job):
+                            fetch_hub_file(
+                                ONNX_REPO, filename,
+                                os.path.join(model_dir, filename),
+                                subfolder=subfolder,
+                                revision=batch.revision,
+                            )
                         batch.record(filename)
                         break
                     except Exception as exc:  # broad: hf_hub_download raises many network types; the last retry re-raises
@@ -782,13 +783,13 @@ def create_models_blueprint(
                         ctx.runner.push_event(job["id"], "progress", {
                             "phase": f"Retrying {filename} in {wait}s "
                                      f"(attempt {attempt}/{MAX_RETRIES})...",
-                            "current": fi, "total": total,
+                            "current": fi, "total": total, "unit": "files",
                         })
                         time.sleep(wait)
 
             batch.finish()
             ctx.runner.push_event(job["id"], "progress", {
-                "phase": "Download complete", "current": total, "total": total,
+                "phase": "Download complete", "current": total, "total": total, "unit": "files",
             })
             return {"status": "downloaded", "model_id": model_id}
 
@@ -1186,10 +1187,11 @@ def create_models_blueprint(
                 "current": 0, "total": 1,
             })
 
-            dest = fetch_hub_file(
-                ONNX_REPO, "model.onnx", MEGADETECTOR_ONNX_PATH,
-                subfolder="megadetector-v6",
-            )
+            with ctx.download_progress(job):
+                dest = fetch_hub_file(
+                    ONNX_REPO, "model.onnx", MEGADETECTOR_ONNX_PATH,
+                    subfolder="megadetector-v6",
+                )
 
             if not os.path.isfile(dest):
                 raise RuntimeError("Download completed but ONNX file not found")

@@ -1,7 +1,7 @@
 // The Import page's boundary with the shared classic scripts: vireo-utils.js
 // (formatBytes, preferredScrollBehavior, Vireo.confirm), the shared folder
 // browser (vireo-folder-browser.js), tauri-bridge.js's native folder picker,
-// vireo-rsync-help.js and import-recovery.js. Page modules import these names
+// vireo-rsync-help.js, vireo-eta.js and import-recovery.js. Page modules import these names
 // from here instead of reaching for globals, so this file is the one list of
 // what the page uses from shared code. The page reads no navbar function: its
 // requests are plain fetch() and EventSource calls.
@@ -52,6 +52,11 @@ export function pickDirectory(title, options) {
 
 export function isTauri() {
   return typeof window.isTauri === 'function' && window.isTauri();
+}
+
+/** The time left in the running import phase, or '' (vireo-eta.js). @param {VireoEtaProgress} data */
+export function phaseEstimate(data) {
+  return window.VireoEta.phaseEstimate(data);
 }
 
 // import-recovery.js, shared with the Jobs page: recognizing an import that

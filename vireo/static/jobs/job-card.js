@@ -1,5 +1,6 @@
 // The job card: header controls, meta, retry/resume row, banners, and results.
 
+import { estimatedDuration, estimateRange, phaseEstimate } from './eta.js';
 import { state } from './state.js';
 import { activeProgress, formatElapsed, isLiveStatus, jobConfig, progressPct } from './format.js';
 import {
@@ -122,21 +123,13 @@ function renderProvenance(job) {
 /** @param {JobsRow} job */
 function overallText(job) {
   var overall = {current: (job.progress && job.progress.current) || 0, total: (job.progress && job.progress.total) || 0};
-  if (job.type === 'pipeline') return progressPct(overall) + '%';
+  if (job.type === 'pipeline' || job.progress?.unit === 'bytes') return progressPct(overall) + '%';
   return overall.current.toLocaleString() + ' / ' + overall.total.toLocaleString();
 }
 
 /** @param {JobsRow} job @param {{current:number,total:number,phase:boolean}} info */
 function progressCountsText(job, info) {
   return info.phase ? info.current.toLocaleString() + ' / ' + info.total.toLocaleString() : overallText(job);
-}
-
-/** @param {number} seconds */
-function estimatedDuration(seconds) {
-  if (seconds < 60) return Math.max(1, Math.round(seconds)) + 's';
-  var minutes = Math.round(seconds / 60);
-  if (minutes < 60) return minutes + 'm';
-  return Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + minutes % 60 + 'm' : '');
 }
 
 /** @param {JobsRow} job @param {{current:number,total:number,phase:boolean}} progress */
@@ -155,9 +148,7 @@ function scanEstimate(job, progress) {
   if (!eta.overall) {
     return html + (eta.more_roots ? '<span>Overall ETA pending remaining folders</span>' : '');
   }
-  var low = estimatedDuration(eta.overall[0]);
-  var high = estimatedDuration(eta.overall[1]);
-  var range = low === high ? '~' + low : low + '–' + high;
+  var range = estimateRange(eta.overall);
   var basis = eta.history ? 'based on ' + eta.history + (eta.history === 1 ? ' previous scan' : ' previous scans') : 'rough first estimate';
   return html + '<span>Overall ETA ' + range + ' (' + basis + ')</span>';
 }
@@ -173,6 +164,12 @@ function renderProgressMeta(job) {
     html += '<span>Overall: ' + overallText(job) + '</span>';
   }
   html += '<span>' + escapeHtml(visibleProgress.label) + ': ' + progressPct(visibleProgress) + '%</span>';
+  if (job.status === 'running' && job.progress?.job_eta) {
+    var eta = job.progress.job_eta;
+    var label = eta.step && job.progress.phase ? escapeHtml(job.progress.phase) + ' · ' : '';
+    html += '<span>' + label + phaseEstimate(job.progress) + '</span>';
+    if (eta.overall) html += '<span>Rough overall ETA ' + estimateRange(eta.overall) + '</span>';
+  }
   return html;
 }
 

@@ -2,7 +2,9 @@
 // ES module.
 
 import { revealSettingsTarget, settingsElement, settingsErrorMessage } from './page.js';
-import { confirmInPage, escapeAttr, escapeHtml, safeEventSource, safeFetch, showToast } from './shared.js';
+import {
+  confirmInPage, escapeAttr, escapeHtml, estimateSuffix, safeEventSource, safeFetch, showToast,
+} from './shared.js';
 
 // Use the management card’s existing action and progress display from the summary.
 /** @param {HTMLElement} summary @param {Element|null|undefined} card */
@@ -83,7 +85,7 @@ export async function loadPipelineModels() {
     if (data.job_id) {
       safeEventSource('/api/jobs/' + data.job_id + '/stream', {
         onProgress: function(p) {
-          if (btn) btn.textContent = String(p.phase || 'Downloading...');
+          if (btn) btn.textContent = String(p.phase || 'Downloading...') + estimateSuffix(p);
         },
         onComplete: function(result) {
           if (result.status === 'completed') {
@@ -265,12 +267,12 @@ export async function loadModels() {
 
     safeEventSource('/api/jobs/' + data.job_id + '/stream', {
       onProgress: function(p) {
-        if (progressFill && (p.total || 0) > 0 && (p.current || 0) > 0) {
+        if (progressFill && (p.total || 0) > 0) {
           var pct = Math.round(((p.current || 0) / (p.total || 1)) * 100);
           progressFill.style.width = pct + '%';
         }
         if (progressText && p.current_file) {
-          progressText.textContent = String(p.current_file);
+          progressText.textContent = String(p.current_file) + estimateSuffix(p);
         }
       },
       onComplete: function(result) {
@@ -309,7 +311,7 @@ export async function verifyAllModels() {
     }, { toast: false });
     safeEventSource('/api/jobs/' + data.job_id + '/stream', {
       onProgress: function(p) {
-        if (p.current_file) status.textContent = String(p.current_file);
+        if (p.current_file) status.textContent = String(p.current_file) + estimateSuffix(p);
       },
       onComplete: function(result) {
         btn.disabled = false;
@@ -390,12 +392,12 @@ function showModelCacheCleanupWarning(result) {
 
       safeEventSource('/api/jobs/' + data.job_id + '/stream', {
         onProgress: function(p) {
-          if (progressFill && (p.total || 0) > 0 && (p.current || 0) > 0) {
+          if (progressFill && (p.total || 0) > 0) {
             var pct = Math.round(((p.current || 0) / (p.total || 1)) * 100);
             progressFill.style.width = pct + '%';
           }
           if (progressText && p.current_file) {
-            progressText.textContent = String(p.current_file);
+            progressText.textContent = String(p.current_file) + estimateSuffix(p);
           }
         },
         onComplete: function(result) {
@@ -457,7 +459,7 @@ export async function addHfModel() {
 
     safeEventSource('/api/jobs/' + data.job_id + '/stream', {
       onProgress: function(p) {
-        if (p.current_file) status.textContent = String(p.current_file);
+        if (p.current_file) status.textContent = String(p.current_file) + estimateSuffix(p);
       },
       onComplete: function(result) {
         if (result.status === 'completed') {

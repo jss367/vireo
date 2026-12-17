@@ -16,7 +16,7 @@ interface DuplicateTrashProgress {phase:string;total:number;completed:number;bat
 interface DuplicateTrashState {owner?:object;pending:boolean;terminal:boolean;message:string}
 interface DuplicateTrashError extends Error {trashSummary?:DuplicateTrashSummary}
 interface DuplicateLastScan {found:boolean;result?:DuplicateScan;finished_at?:string}
-interface DuplicateScanProgress {phase?:string;current_file?:string;current?:number|null;total?:number}
+interface DuplicateScanProgress {job_eta?: {seconds: number; step?: string; overall?: [number, number]} | null; phase?:string;current_file?:string;current?:number|null;total?:number}
 interface DuplicateScanComplete {status:string;result?:DuplicateScan;errors?:string[]}
 // categories.js: the filename/folder pattern classifier.
 interface DuplicateMember {path?:string;filename?:string;file_size?:number}

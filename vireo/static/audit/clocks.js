@@ -6,7 +6,7 @@
 
 import { state } from './state.js';
 import { byId, errorMessage, paintFirst, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, safeFetch } from './shared.js';
+import { escapeHtml, estimateSuffix, safeFetch } from './shared.js';
 import { loadSummary } from './summary.js';
 
 export async function runClockCheck() {
@@ -184,7 +184,7 @@ async function waitForCaptureTimeJob(jobId, status) {
     var job = /** @type {AuditCaptureTimeJob} */ (await safeFetch('/api/jobs/' + jobId, {}, { toast: false }));
     if (['completed', 'failed', 'cancelled', 'expired'].includes(job.status)) return job;
     var p = job.progress || {};
-    if (p.total) status.textContent = 'Rewriting ' + p.current + ' / ' + p.total + '…';
+    if (p.total) status.textContent = 'Rewriting ' + p.current + ' / ' + p.total + '…' + (job.status === 'running' ? estimateSuffix(p) : '');
   }
 }
 

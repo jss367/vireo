@@ -5,7 +5,7 @@
 
 import { HASH_STATUS_LABELS, state } from './state.js';
 import { byId, errorMessage, postAuditAction } from './helpers.js';
-import { escapeAttr, escapeHtml, safeFetch, timeAgo } from './shared.js';
+import { escapeAttr, escapeHtml, estimateSuffix, safeFetch, timeAgo } from './shared.js';
 import { loadSummary } from './summary.js';
 
 export async function loadIntegrity() {
@@ -66,7 +66,7 @@ async function waitForVerifyJob(jobId, status) {
     var p = job.progress || {};
     if (p.total) {
       status.textContent = 'Hashing ' + p.current + ' / ' + p.total +
-        (p.current_file ? ' — ' + p.current_file : '');
+        (p.current_file ? ' — ' + p.current_file : '') + (job.status === 'running' ? estimateSuffix(p) : '');
     }
   }
 }

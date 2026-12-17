@@ -24,6 +24,7 @@ function stepRateLine(job, step) {
   if (job.status === 'paused' || job.status === 'pausing') return 'Paused';
   // The scan step spans metadata, indexing and working copies. Only
   // the worker knows which interval produced the current count.
+  if (job.type === 'import-in-place') return '';
   var scan = job.type === 'scan' || job.type === 'metadata-repair';
   var progress = step.progress || {};
   var current = progress.current || 0;
@@ -37,7 +38,7 @@ function stepRateLine(job, step) {
     ? '~' + Math.round(perMin) + '/min'
     : '~' + (1 / perSec).toFixed(1) + 's each';
   // The scan card already shows both estimates.
-  if (!scan && total > current) {
+  if (!scan && total > current && !(step.id && job.progress?.job_eta?.step === step.id)) {
     line += ' &middot; ETA ' + formatElapsed((total - current) / perSec);
   }
   return line;

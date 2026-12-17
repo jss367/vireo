@@ -146,6 +146,7 @@ def _attach_photo_context(db: Database, groups: list[JsonDict]) -> None:
 
 def scan_same_shot_candidates(
     db: Database, job: JobDict, cancel_check: Callable[[], bool] | None = None,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> JsonDict:
     """Tally identities first, then materialize only duplicate groups.
 
@@ -157,6 +158,10 @@ def scan_same_shot_candidates(
     duplicated_ids: dict[ShotIdentity, list[int]] = defaultdict(list)
     examined = eligible = 0
     job["progress"] = {"phase": "Checking camera identities for possible same-shot copies", "current": 0}
+    if progress:
+        # The streaming first pass has no cheap denominator. Counting
+        # eligible rows up front would read the entire catalog twice.
+        progress("Checking camera identities", 0, 0)
     for row in db.duplicates.same_shot_rows():
         if cancel_check and cancel_check():
             break
@@ -176,12 +181,18 @@ def scan_same_shot_candidates(
     by_identity: dict[ShotIdentity, list[JsonDict]] = defaultdict(list)
     if duplicated_ids and not (cancel_check and cancel_check()):
         wanted = sorted({i for ids in duplicated_ids.values() for i in ids})
-        for row in db.duplicates.same_shot_rows(wanted):
+        if progress:
+            progress("Checking possible copies", 0, len(wanted))
+        for index, row in enumerate(db.duplicates.same_shot_rows(wanted), 1):
             if cancel_check and cancel_check():
                 break
             identity = shot_identity(row)
             if identity in duplicated_ids:
                 by_identity[identity].append(_photo(row))
+            if progress:
+                progress("Checking possible copies", index, len(wanted))
+        if progress:
+            progress("Preparing duplicate review", 0, 0)
     groups = [group for identity, photos in by_identity.items() if (group := _group(identity, photos))]
     groups.sort(key=same_shot_sort_key)
     _attach_photo_context(db, groups)

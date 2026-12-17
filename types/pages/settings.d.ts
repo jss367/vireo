@@ -11,7 +11,7 @@ interface SettingsRemoteTarget {id:string;name:string;host:string;user:string;po
 interface SettingsModel {id:string;name:string;description?:string;role?:string;status?:string;state?:string;size?:string;size_estimate?:string;downloaded?:boolean;missing_optional_files?:string[];label_descriptions_error?:string;architecture?:string;model_str?:string;parameters?:string;size_mb?:number;verify_skipped_reason?:string;weights_path?:string;source?:string}
 interface SettingsMount {mount_point:string;host:string;user?:string;display_name?:string;remote_path?:string;fstype?:string;share?:string}
 interface SettingsNasWizard {step:string;mounts:SettingsMount[];mount:SettingsMount|null;host:string;user:string;port:number;keyAuthOk:boolean;pubKeyLine:string;remotePath:string;archiveRoot:string;browsePath:string;remoteBrowsePath:string;keyPath?:string;sshKey?:string;sshInfo?:unknown;name?:string}
-interface SettingsJobProgress {phase?:string;percent?:number;current?:number;total?:number;current_file?:string;message?:string}
+interface SettingsJobProgress {job_eta?: {seconds:number} | null;phase?:string;percent?:number;current?:number;total?:number;current_file?:string;message?:string}
 interface SettingsJobComplete {status:string;result?:SettingsJobResult;failure?:{message?:string};errors?:string[]}
 interface SettingsQuotaError {requested_working_copy_quota_mb?:number;current_working_copy_usage_bytes?:number}
 // A stored-value snapshot of one curated form, keyed by setting.

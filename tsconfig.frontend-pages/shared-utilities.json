@@ -15,6 +15,8 @@
     "../vireo/static/vireo-api.js",
     "../vireo/static/vireo-utils.js",
     "../vireo/static/vireo-time.js",
+    "../types/eta.d.ts",
+    "../vireo/static/vireo-eta.js",
     "../vireo/static/vireo-page-hooks.js",
     "../vireo/static/keymap.js",
     "../vireo/static/vireo-search.js",

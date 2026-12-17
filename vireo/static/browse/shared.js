@@ -45,7 +45,7 @@ function forwardIfPresent(name) {
   }));
 }
 
-// ---- vireo-utils.js, vireo-api.js, keymap.js, tauri-bridge.js ----
+// ---- vireo-utils.js, vireo-api.js, vireo-time.js, vireo-eta.js, keymap.js, tauri-bridge.js ----
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const exposureSummaryParts = window.exposureSummaryParts;
@@ -53,6 +53,11 @@ export const VireoViewPreferences = window.VireoViewPreferences;
 export const VireoTime = window.VireoTime;
 export const isTauri = forward('isTauri');
 export const pickDirectory = forward('pickDirectory');
+
+/** ' · ~4m left in this phase' for a running job, or '' (vireo-eta.js). @param {VireoEtaProgress} data */
+export function estimateSuffix(data) {
+  return window.VireoEta.estimateSuffix(data);
+}
 
 /** The `X-Vireo-Search-*` headers for a latest-wins read (services/search_lanes.py). @param {string} lane @param {number} sequence */
 export function searchLaneHeaders(lane, sequence) {

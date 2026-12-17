@@ -323,12 +323,12 @@ def cleanup(config: _Config, source_folders: Iterable[str], *, family: str | Non
     # the user lowers a limit below one very large render.
     for current, (access, path, expected, approved_root, key) in enumerate(sorted(candidates), 1):
         checkpoint()
+        progress(current - 1, len(candidates), path)
         expired = age_days > 0 and access < now - age_days * 86400
         eligible = clear or (max(expected.st_mtime, expected.st_ctime) < now - WRITE_GRACE_SECONDS and
                              (expired or total_bytes > max_bytes))
         if not eligible:
             continue
-        progress(current, len(candidates), path)
         if not clear and key != "computation" and (source_is_readable is None or not source_is_readable(path)):
             kept_unverified += 1
             continue
@@ -362,6 +362,8 @@ def cleanup(config: _Config, source_folders: Iterable[str], *, family: str | Non
             total_bytes -= expected.st_size
         except OSError as exc:
             add_error(f"Could not remove {path}: {exc}")
+    if candidates:
+        progress(len(candidates), len(candidates), "")
     return {"deleted": removed, "freed_bytes": freed, "remaining_bytes": total_bytes,
             "kept_unverified_sources": kept_unverified,
             "kept_changed_files": kept_changed, "kept_accessed_files": kept_accessed,

@@ -1697,13 +1697,6 @@ class _ClassifyPass:
         n_specs = len(self.specs)
         run.stages["classify"]["total"] = self.total * n_specs
         elapsed = max(time.time() - spec.start_time, 0.01)
-        run.emit_progress(
-            run.runner, run.job["id"], run.stages, "classify",
-            f"Classifying with {spec.spec['name']}"
-            + (f" ({spec.index + 1}/{n_specs})" if n_specs > 1 else ""),
-            step_id=spec.step_id,
-            rate=round(spec.processed / elapsed * 60, 1),
-        )
         run.runner.update_step(
             run.job["id"], spec.step_id,
             progress={
@@ -1729,6 +1722,13 @@ class _ClassifyPass:
                     unclassifiable_seen=len(spec.photos_unclassifiable),
                 ),
             },
+        )
+        run.emit_progress(
+            run.runner, run.job["id"], run.stages, "classify",
+            f"Classifying with {spec.spec['name']}"
+            + (f" ({spec.index + 1}/{n_specs})" if n_specs > 1 else ""),
+            step_id=spec.step_id,
+            rate=round(spec.processed / elapsed * 60, 1),
         )
 
     # -- finishing a spec --------------------------------------------

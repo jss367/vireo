@@ -5,7 +5,7 @@ import { state } from './state.js';
 import { clearDuplicateTrashProgress } from './cleanup.js';
 import { renderScanWhenFilterReady } from './filter.js';
 import { prepareDuplicateScan } from './restore.js';
-import { safeEventSource, safeFetch, showToast } from './shared.js';
+import { phaseEstimate, safeEventSource, safeFetch, showToast } from './shared.js';
 import { closeSameShotComparison } from './same-shot-review.js';
 
 /** @param {string=} msg */
@@ -70,6 +70,7 @@ export async function startScan() {
         if (p.total && p.current != null) {
           msg += ' (' + p.current + '/' + p.total + ')';
         }
+        if (p.job_eta) msg += ' · ' + phaseEstimate(p);
         showProgress(msg);
       },
       onComplete: function(evt) {

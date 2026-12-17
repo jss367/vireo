@@ -1,5 +1,5 @@
 // The Process page's boundary with the shared navbar, vireo-utils.js,
-// pipeline-messages.js and the page-hook registry. Page modules import these
+// vireo-eta.js, pipeline-messages.js and the page-hook registry. Page modules import these
 // names from here instead of reaching for globals, so this file is the one
 // list of what the page uses from shared code.
 //
@@ -35,6 +35,16 @@ export function showToast(message, kind) {
 /** 'smooth', or 'auto' when the user asked for reduced motion. */
 export function preferredScrollBehavior() {
   return window.preferredScrollBehavior();
+}
+
+/** A compact duration, e.g. "4m" (vireo-eta.js). @param {number} seconds */
+export function estimatedDuration(seconds) {
+  return window.VireoEta.estimatedDuration(seconds);
+}
+
+/** A compact duration range (vireo-eta.js). @param {[number, number]} bounds */
+export function estimateRange(bounds) {
+  return window.VireoEta.estimateRange(bounds);
 }
 
 /**

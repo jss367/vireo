@@ -23,6 +23,8 @@ import os
 import re
 import shutil
 import tempfile
+import time
+from contextvars import ContextVar
 
 from file_replace import replace_file
 from services.hf_cache_lock import DOWNLOAD_LOCK
@@ -143,6 +145,42 @@ class DownloadBatch:
             os.unlink(self.path)
 
 
+_transfer = ContextVar("hub_transfer", default=None)
+
+
+@contextlib.contextmanager
+def report_download_bytes(callback):
+    """Scope byte reporting to this job's downloads, including retries."""
+    token = _transfer.set(callback)
+    try:
+        yield
+    finally:
+        _transfer.reset(token)
+
+
+def _transfer_bar(filename, report):
+    from huggingface_hub.utils import tqdm
+
+    class TransferBar(tqdm):
+        def __init__(self, **kwargs):
+            super().__init__(**{**kwargs, "disable": True})
+            self.received = kwargs.get("initial", 0)
+            self.expected = kwargs.get("total")
+            self.last = time.monotonic()
+            if self.expected:
+                report(filename, self.received, self.expected)
+
+        def update(self, n=1):
+            # Disabled console bars don't advance their own counter.
+            self.received += n
+            now = time.monotonic()
+            if self.expected and (now - self.last >= 0.5 or self.received >= self.expected):
+                self.last = now
+                report(filename, min(int(self.received), self.expected), self.expected)
+
+    return TransferBar
+
+
 def fetch_hub_file(repo_id: str, filename: str, dest_path: str, *,
                    subfolder: str | None = None,
                    revision: str | None = None) -> str:
@@ -172,7 +210,11 @@ def fetch_hub_file(repo_id: str, filename: str, dest_path: str, *,
     with DOWNLOAD_LOCK:
         os.makedirs(staging, exist_ok=True)
         try:
-            downloaded = hf_hub_download(**kwargs)
+            report = _transfer.get()
+            if report is None:
+                downloaded = hf_hub_download(**kwargs)
+            else:
+                downloaded = hf_hub_download(**kwargs, tqdm_class=_transfer_bar(filename, report))
         except LocalEntryNotFoundError:
             # The local-dir client can fail its metadata request before it
             # checks the global cache. Preserve the old offline repair path.

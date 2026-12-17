@@ -2,7 +2,7 @@
 // ES module.
 
 import { _isUserDisabledStage, _setPill } from './plan.js';
-import { preferredScrollBehavior } from './shared.js';
+import { estimatedDuration, estimateRange, preferredScrollBehavior } from './shared.js';
 import { state } from './state.js';
 
 // Map pipeline stage names to UI card element suffixes. Stages with no
@@ -58,13 +58,12 @@ var _cardToStages = (function() {
   regroup: 'Group',
 };
 
-/** @param {number} seconds */
-function _formatETA(seconds) {
-  if (seconds < 60) return seconds + 's';
-  if (seconds < 3600) return Math.round(seconds / 60) + 'm';
-  var h = Math.floor(seconds / 3600);
-  var m = Math.round((seconds % 3600) / 60);
-  return h + 'h ' + m + 'm';
+/** @param {PipelineProgress} p */
+function showProcessEstimate(p) {
+  var hint = document.getElementById('pipelineTimeHint');
+  if (!hint) return;
+  var bounds = p.job_eta?.overall;
+  hint.textContent = bounds ? 'Rough overall ETA ' + estimateRange(bounds) + ' · later stages depend on cached results' : '';
 }
 
 // Ingest is the only stage that ever reads the source (SD card/etc.) — every
@@ -88,7 +87,7 @@ export function _showSourceEjectSafe(ingestInfo) {
 /** @param {PipelineProgress} p */
 export function _updatePipelineStageUI(p) {
   var stages = p.stages || {};
-
+  showProcessEstimate(p);
   // Aggregate backend substages per card. Multiple backend stages share a
   // card (Previews ← thumbnails + previews; Classify ← model_loader +
   // classify), so the card's outcome can only be decided once ALL of its
@@ -240,9 +239,9 @@ export function _updatePipelineStageUI(p) {
   }
 
   if (p.rate) parts.push(Math.round(p.rate) + ' files/min');
-  if (p.eta_seconds != null && p.eta_seconds > 0) {
-    parts.push('~' + _formatETA(p.eta_seconds) + ' remaining');
-  } else if (stageTotal > 0 && stageCurrent > 0 && stageCurrent < 10) {
+  var seconds = p.job_eta?.seconds;
+  if (seconds) parts.push('~' + estimatedDuration(seconds) + ' left in this phase');
+  else if (stageTotal > 0 && stageCurrent > 0 && stageCurrent < 10) {
     parts.push('Estimating...');
   }
   if (p.current_file) parts.push(p.current_file);

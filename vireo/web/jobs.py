@@ -369,10 +369,23 @@ def create_jobs_blueprint(
 
         def work(job: JobDict) -> JsonDict:
             from duplicate_scan import run_duplicate_scan
+
+            last = 0.0
+
+            def progress(phase: str, current: int, total: int) -> None:
+                nonlocal last
+                now = time.monotonic()
+                if 0 < current < total and now - last < 0.25:
+                    return
+                last = now
+                ctx.runner.push_event(job["id"], "progress", {
+                    "phase": phase, "current": current, "total": total, "current_file": "",
+                })
+
             thread_db = ctx.thread_db()
             try:
                 return run_duplicate_scan(
-                    job, thread_db, include_resolved=True,
+                    job, thread_db, include_resolved=True, progress=progress,
                     cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
                 )
             finally:
@@ -539,11 +552,12 @@ def create_jobs_blueprint(
                         "total": total,
                         "current_file": msg,
                         "rate": rate,
-                        "phase": "Downloading model",
+                        "phase": "Downloading model", "unit": "files",
                     },
                 )
 
-            path = download_model(model_id, progress_callback=progress_cb)
+            with ctx.download_progress(job):
+                path = download_model(model_id, progress_callback=progress_cb)
             return {"model_id": model_id, "weights_path": path}
 
         return ctx.start("download-model", work, config={"model_id": model_id})
@@ -611,11 +625,12 @@ def create_jobs_blueprint(
                         "current": 0,
                         "total": 0,
                         "current_file": msg,
-                        "rate": 0,
+                        "rate": 0, "phase": "Downloading model", "unit": "files",
                     },
                 )
 
-            result = download_hf_model(repo_id, progress_callback=progress_cb)
+            with ctx.download_progress(job):
+                result = download_hf_model(repo_id, progress_callback=progress_cb)
             return result
 
         return ctx.start("download-model", work, config={"repo_id": repo_id})

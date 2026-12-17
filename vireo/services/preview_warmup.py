@@ -100,11 +100,15 @@ class _PreviewWarmup:
         total = len(photos)
         job["_start_time"] = time.time()
 
+        last_report = time.monotonic()
         for i, photo in enumerate(photos):
             if runner.is_cancelled(job["id"]):
                 break
-            if not self._warm_photo(photo):
+            rendered = self._warm_photo(photo)
+            now = time.monotonic()
+            if not rendered and i + 1 != total and now - last_report < 0.5:
                 continue
+            last_report = now
 
             runner.push_event(
                 job["id"],
@@ -152,8 +156,7 @@ class _PreviewWarmup:
     def _warm_photo(self, photo: Row) -> bool:
         """Warm one photo's preview.
 
-        Returns False when the photo is finished without a progress event
-        (an existing preview that is kept).
+        Returns False for a kept preview so the caller can batch cache hits.
         """
         thread_db = self.thread_db
         detail_photo = thread_db.photos.get(photo["id"]) or photo
