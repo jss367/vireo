@@ -1538,6 +1538,7 @@ class _ImportPhotosJob:
     def _copy_videos(self, job: JobDict, result: JsonDict, import_destination: str) -> None:
         runner = self.runner
         from video_import import import_videos
+        from video_media import VideoError
 
         def video_progress(current: int, total: int, name: str) -> bool:
             # Stop between clips by returning True rather than raising, so
@@ -1557,10 +1558,16 @@ class _ImportPhotosJob:
         result["safe_to_format"] = False
         with Database(self.service.db_path) as video_db:
             video_db.set_active_workspace(self.active_ws)
-            result["videos"] = import_videos(
-                video_db, self.sources, import_destination,
-                recursive=self.recursive, progress=video_progress,
-            )
+            try:
+                result["videos"] = import_videos(
+                    video_db, self.sources, import_destination,
+                    recursive=self.recursive, progress=video_progress,
+                )
+            except (OSError, VideoError) as exc:
+                # Clip discovery fails before any clip is copied. Report it
+                # as a video error so the photos already imported keep
+                # their result instead of the whole job failing.
+                result["videos"] = {"indexed": 0, "errors": [str(exc)], "warnings": []}
         if result["videos"].pop("cancelled", False):
             result["cancelled"] = True
         if result["videos"]["errors"]:

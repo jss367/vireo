@@ -59,6 +59,41 @@ def test_mixed_import_job(app_and_db, tmp_path):
     assert db.photos.count() == 4
 
 
+def test_mixed_import_video_discovery_failure_keeps_photo_result(app_and_db, tmp_path, monkeypatch):
+    from PIL import Image
+    from wait import wait_for_job_via_client
+
+    import video_import
+    from video_media import VideoError
+
+    app, db = app_and_db
+    card = tmp_path / "card"
+    card.mkdir()
+    Image.new("RGB", (64, 64)).save(card / "bird.jpg")
+    (card / "bird.mov").write_bytes(b"clip")
+
+    def unreadable(root, recursive):
+        raise VideoError("Select an accessible source folder.")
+        yield  # pragma: no cover - makes this a generator like _clips
+
+    monkeypatch.setattr(video_import, "_clips", unreadable)
+    client = app.test_client()
+    response = client.post("/api/jobs/import-photos", json={
+        "sources": [str(card)], "destination": str(tmp_path / "archive"),
+        "include_videos": True, "after_import": None, "allow_missing_exiftool": True,
+    })
+    assert response.status_code == 200, response.json
+    job = wait_for_job_via_client(client, response.json["job_id"])
+    result = job["result"]
+    assert result, job.get("errors")
+    assert result["photo_ids"]
+    assert len(result["videos"]["errors"]) == 1
+    assert result["videos"]["indexed"] == 0
+    assert result["ok"] is False
+    assert "tags_applied" in result
+    assert not list_clips(db)
+
+
 def test_mixed_import_cancelled_between_clips_keeps_result(app_and_db, tmp_path, monkeypatch):
     from PIL import Image
     from wait import wait_for_job_via_client
