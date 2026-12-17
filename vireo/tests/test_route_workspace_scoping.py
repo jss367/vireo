@@ -54,6 +54,14 @@ def scoped(app_and_db, tmp_path):
 # -- /masks/<filename> -------------------------------------------------------
 
 
+def test_map_pins_refuse_photos_outside_active_workspace(scoped):
+    client = scoped["client"]
+    ids = [scoped["visible_pid"], scoped["foreign_pid"]]
+    body = dict(photo_ids=ids, selected=ids, latitude=0, longitude=0)
+    for action in ("preview", "save", "remove"):
+        assert client.post("/api/location-review/pins/" + action, json=body).status_code == 404
+
+
 def _write_mask(db, tmp_path, pid):
     masks_dir = tmp_path / "masks"
     masks_dir.mkdir(exist_ok=True)

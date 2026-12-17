@@ -38,6 +38,8 @@ is involved.
 | `histogram.js` | RGB histogram and near-clipping feedback sampled from the current detail preview, refreshed on image loads and source changes |
 | `edit-actions.js` | Detail-panel edits and the batch inspector |
 | `location.js` | Detail-panel location editing (Google Places, keywords, EXIF suggestion) |
+| `photo-pins.js` | Manual coordinate entry, selection across pages, and pin removal. Writes use the original preview and the server rechecks it before saving. |
+| `pin-map.js` | On-demand Leaflet street and satellite maps, click placement, and dragging. Closing the dialog discards pending map loads. |
 | `batch-bar.js` | The floating batch bar (`batchBarTiming`) |
 | `batch-actions.js` | Batch edits over the selection |
 | `best-batch.js` | Opening the selection in Best Batch or burst review |

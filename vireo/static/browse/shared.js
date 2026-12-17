@@ -179,6 +179,7 @@ export const checkPendingSync = forward('checkPendingSync');
 export const VireoFilter = window.VireoFilter;
 export const VireoColorLabels = window.VireoColorLabels;
 export const VireoDialog = window.VireoDialog;
+export function pinLeaflet() { return window.L; }
 export const VireoPanelLoader = window.VireoPanelLoader;
 export const VireoFolderBrowser = window.VireoFolderBrowser;
 export const VireoExportPresets = window.VireoExportPresets;

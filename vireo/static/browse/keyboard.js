@@ -16,6 +16,7 @@ import { _shortcuts } from './config.js';
 import { closeDetail, redoLast, undoLast } from './detail.js';
 import { setColorLabel, setFlag, setRating } from './edit-actions.js';
 import { closeExportModal } from './export.js';
+import { closePhotoPins } from './photo-pins.js';
 import {
   browseKeyMatchesConfiguredShortcut, browsePhotoIsAvailable, openBrowseShortcutPhoto,
 } from './lightbox.js';
@@ -80,7 +81,8 @@ function handleOverlayKey(/** @type {KeyboardEvent} */ e) {
   var openModal = /** @type {HTMLElement | null} */ (document.querySelector('.modal-overlay.open'));
   if (!openModal) return false;
   if (e.key === 'Escape') {
-    if (openModal.id === 'batchKeywordModal') hideBatchKeywordModal();
+    if (openModal.id === 'pinModal') closePhotoPins();
+    else if (openModal.id === 'batchKeywordModal') hideBatchKeywordModal();
     else if (openModal.id === 'batchCollectionModal') hideBatchCollectionModal();
     else if (openModal.id === 'collectionModal') hideCollectionModal();
     else if (openModal.id === 'exportOverlay') closeExportModal();

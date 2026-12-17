@@ -21,7 +21,7 @@ import gpx
 import location_review
 import places
 from flask import Blueprint, current_app, g, jsonify, request
-from services import gps_locations
+from services import gps_locations, photo_pins
 from services.edit_history import run_atomic_edit
 from services.gps_locations import (
     decode_cached_reverse_geocode,
@@ -304,6 +304,46 @@ def create_locations_blueprint(
     ``places.reverse_geocode_for_language``.
     """
     blueprint = Blueprint("locations", __name__)
+
+    @blueprint.post("/api/location-review/pins/<action>")
+    def review_pins(action: str) -> ResponseReturnValue:
+        """Preview a Browse selection, then set, move or remove its manual pins."""
+        if action not in {"preview", "save", "remove"}:
+            return json_error("Unknown map pin action.", 404)
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Choose photos for a map pin.", 400)
+        ids, error = normalize_photo_id_list(body.get("photo_ids"))
+        if error is not None:
+            return error
+        if not ids or any(not 0 < pid < 2**63 for pid in ids):
+            return json_error("Invalid photo selection.", 400)
+        point = None
+        if action == "save":
+            lat, lng = body.get("latitude"), body.get("longitude")
+            if (not isinstance(lat, (float, int)) or not isinstance(lng, (float, int))
+                    or isinstance(lat, bool) or isinstance(lng, bool)
+                    or not -90 <= lat <= 90 or not -180 <= lng <= 180):
+                return json_error("Enter a latitude from −90 to 90 and a longitude from −180 to 180.", 400)
+            point = (float(lat), float(lng))
+        db = get_db()
+
+        def review() -> ResponseReturnValue:
+            result = photo_pins.preview(db, ids)
+            if result is None:
+                return json_error("Some photos are no longer available in this workspace.", 404)
+            if action == "preview":
+                return jsonify(result)
+            if body.get("token") != result["token"]:
+                return json_error("These locations changed. Reopen the map pin editor to review them.", 409)
+            selected, error = normalize_photo_id_list(body.get("selected"))
+            if error is not None:
+                return error
+            if not selected or not photo_pins.apply(db, result, selected, point):
+                return json_error("Choose eligible photos from the preview.", 400)
+            return jsonify({"applied": len(selected)})
+
+        return run_atomic_edit(db, review, immediate=action != "preview")
 
     @blueprint.post("/api/location-review/gpx/<action>")
     def review_gpx(action: str) -> ResponseReturnValue:

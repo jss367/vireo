@@ -34,6 +34,11 @@ function findingRow(f) {
     preview.textContent = 'Saved catalog correction: ' + coordinates(f.suggested);
   }
   const fromTrack = f.key?.startsWith('gpx:');
+  const manual = f.key?.startsWith('pin:');
+  if (manual) {
+    evidence.textContent = 'Manual map pin at ' + coordinates(f.suggested);
+    preview.textContent = 'Remove this pin from the listed photos or edit individual pins in Browse.';
+  }
   if (fromTrack) {
     evidence.textContent = 'These photos were geotagged from a GPX track.';
     preview.textContent = 'Remove this import to restore their previous catalog locations.';
@@ -41,7 +46,8 @@ function findingRow(f) {
   const button = document.createElement('button');
   button.className = 'btn';
   button.disabled = f.conflict;
-  button.textContent = f.conflict ? 'Conflicting GPS review' : fromTrack ? 'Remove GPX coordinates' : f.reviewed ? 'Restore camera GPS' : 'Use suggested coordinates';
+  button.textContent = f.conflict ? 'Conflicting GPS review' : manual ? 'Remove manual pin'
+    : fromTrack ? 'Remove GPX coordinates' : f.reviewed ? 'Restore camera GPS' : 'Use suggested coordinates';
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {

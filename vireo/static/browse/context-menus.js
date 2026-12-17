@@ -28,6 +28,7 @@ import {
 import { makeAvailableOffline, openExportModal, prepareFullResolutionSelection } from './export.js';
 import { refreshGridCards } from './grid.js';
 import { resetAndLoad } from './loading.js';
+import { openPhotoPins } from './photo-pins.js';
 import { noteFocusedCardVisibility } from './scroll.js';
 import {
   _browseDevelopmentPasteInFlight, copyDevelopmentSettingsFromPhoto, findBrowsePhoto,
@@ -313,6 +314,7 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
     { label: 'View on Map', disabled: noMapLocation,
       disabledHint: 'No map coordinates: no EXIF GPS and no location linked to a place',
       onClick: function() { viewPhotosOnMap(photoIds); } },
+    { label: 'Set map pin…', onClick: function() { openPhotoPins(photoIds, opener); } },
     { label: 'Review on Map',
       onClick: function() { reviewLocationsForSelection(); } },
     { label: 'Add Locations by Capture Time',

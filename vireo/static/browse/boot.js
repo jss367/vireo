@@ -43,6 +43,7 @@ import {
   updatePreviousPhotosButton,
 } from './loading.js';
 import { afterHistoryChange } from './prediction-panels.js';
+import { bindPhotoPins } from './photo-pins.js';
 import { ensureViewportHydrated, observer, rearmInfiniteScrollObserver } from './scroll.js';
 import { bindBrowseMarkup } from './markup.js';
 import { bindSelectionPanelActions } from './selection-panel-events.js';
@@ -113,6 +114,7 @@ VireoBrowseCompare.bindControls(document, function() { return browseCompare; });
 
 /* ---------- Bootstrap ---------- */
 bindSelectionPanelActions();
+bindPhotoPins();
 bindBrowseHistogram();
 VireoViewPreferences.restoreAll(/** @type {HTMLElement | null} */ (document.querySelector('.browse-view-controls')));
 updateThumbSize(/** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value);
