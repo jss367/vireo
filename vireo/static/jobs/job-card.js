@@ -131,10 +131,43 @@ function progressCountsText(job, info) {
   return info.phase ? info.current.toLocaleString() + ' / ' + info.total.toLocaleString() : overallText(job);
 }
 
+/** @param {number} seconds */
+function estimatedDuration(seconds) {
+  if (seconds < 60) return Math.max(1, Math.round(seconds)) + 's';
+  var minutes = Math.round(seconds / 60);
+  if (minutes < 60) return minutes + 'm';
+  return Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + minutes % 60 + 'm' : '');
+}
+
+/** @param {JobsRow} job @param {{current:number,total:number,phase:boolean}} progress */
+function scanEstimate(job, progress) {
+  var eta = job.progress?.scan_eta;
+  if (job.status !== 'running' || !eta) return '';
+  var duration = estimatedDuration(eta.seconds);
+  var phase = escapeHtml(eta.phase);
+  var pct = progressPct(progress) + '%';
+  if (eta.final_phase) {
+    // Once thumbnail generation starts it is the only work left.
+    return '<span>' + phase + ' ' + pct + ' · ~' + duration + ' left overall</span>';
+  }
+  var html = '<span>Scan files ' + overallText(job) + '</span>';
+  html += '<span>' + phase + (progress.phase ? ' ' + pct : '') + ' · ~' + duration + ' left</span>';
+  if (!eta.overall) {
+    return html + (eta.more_roots ? '<span>Overall ETA pending remaining folders</span>' : '');
+  }
+  var low = estimatedDuration(eta.overall[0]);
+  var high = estimatedDuration(eta.overall[1]);
+  var range = low === high ? '~' + low : low + '–' + high;
+  var basis = eta.history ? 'based on ' + eta.history + (eta.history === 1 ? ' previous scan' : ' previous scans') : 'rough first estimate';
+  return html + '<span>Overall ETA ' + range + ' (' + basis + ')</span>';
+}
+
 /** @param {JobsRow} job */
 function renderProgressMeta(job) {
   var visibleProgress = activeProgress(job.progress);
   if (!visibleProgress) return '';
+  var estimate = scanEstimate(job, visibleProgress);
+  if (estimate) return estimate;
   var html = '';
   if (visibleProgress.phase && job.progress && (job.progress.total || 0) > 0) {
     html += '<span>Overall: ' + overallText(job) + '</span>';

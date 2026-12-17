@@ -22,18 +22,22 @@ function activeStepSeconds(job, step) {
 /** @param {JobsRow} job @param {JobsStep} step @returns {string} */
 function stepRateLine(job, step) {
   if (job.status === 'paused' || job.status === 'pausing') return 'Paused';
+  // The scan step spans metadata, indexing and working copies. Only
+  // the worker knows which interval produced the current count.
+  var scan = job.type === 'scan' || job.type === 'metadata-repair';
   var progress = step.progress || {};
   var current = progress.current || 0;
   var total = progress.total || 0;
   var stepSecs = activeStepSeconds(job, step);
-  if (!(stepSecs > 0)) return '';
-  var perSec = current / stepSecs;
+  if (!scan && !(stepSecs > 0)) return '';
+  var perSec = scan ? job.progress?.rate || 0 : current / stepSecs;
+  if (!perSec || (scan && job.status !== 'running')) return '';
   var perMin = perSec * 60;
   var line = perMin >= 1
     ? '~' + Math.round(perMin) + '/min'
     : '~' + (1 / perSec).toFixed(1) + 's each';
-  // ETA only when we know the total and have a non-zero rate
-  if (total > 0 && perSec > 0 && total - current > 0) {
+  // The scan card already shows both estimates.
+  if (!scan && total > current) {
     line += ' &middot; ETA ' + formatElapsed((total - current) / perSec);
   }
   return line;
@@ -167,7 +171,7 @@ function stepProgressHtml(step) {
       (job.progress.phase_total || 0) > 0;
 
     // 8: Throughput + ETA for running steps
-    if (isRunning && step.progress && (step.progress.current || 0) > 0 &&
+    if (isRunning && step.progress && (job.progress?.scan_eta || (step.progress.current || 0) > 0) &&
         step.started_at && !importInPlacePhaseActive && step.progress.unit !== 'labels') {
       if (job.type === 'import') {
         html += '<div class="tree-step-throughput">' +
