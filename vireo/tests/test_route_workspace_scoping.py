@@ -1041,6 +1041,41 @@ def test_stage_admission_refuses_when_pipeline_registered_first(
     assert "pipeline" in resp.get_json()["error"].lower()
 
 
+def test_stage_admission_refuses_when_video_frame_registered_first(
+    staged, tmp_path, monkeypatch,
+):
+    """A ``video-frame`` job in another workspace writing into this stage
+    source must block the stage: ``save_frame`` catalogs the original
+    folder, so a mapping published mid-extraction would re-register the
+    originals.
+    """
+    db = staged["db"]
+    pending_source = tmp_path / "to-stage-frame"
+    pending_source.mkdir()
+    (pending_source / "b.jpg").write_bytes(b"jpg")
+    stage_fid = workspace_folders.add_folder(db, str(pending_source), name="to-stage-frame")
+
+    real_runner = staged["app"]._job_runner
+    fake_frame_job = {
+        "id": "frame-1",
+        "type": "video-frame",
+        "status": "running",
+        "workspace_id": 99,
+        "config": {"source": str(tmp_path / "clip.mp4"), "destination": str(pending_source)},
+        "blocks_local_transitions": True,
+    }
+    monkeypatch.setattr(
+        real_runner, "list_jobs", lambda: [fake_frame_job],
+    )
+
+    resp = staged["client"].post(
+        "/api/workspaces/active/local-folders/stage",
+        json={"root_folder_ids": [stage_fid]},
+    )
+    assert resp.status_code == 409
+    assert "video-frame" in resp.get_json()["error"].lower()
+
+
 def test_stage_admission_refuses_when_scan_overlaps_destination(
     staged, tmp_path, monkeypatch,
 ):

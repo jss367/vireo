@@ -417,11 +417,13 @@ def create_local_folder_blueprint(
     # (``roots``/``root`` for scan and metadata-repair; ``source``/
     # ``destination`` for ``import-full`` and ``pipeline``; ``sources``/
     # ``destination`` for ``import-in-place``, the ``import`` job the
-    # ``/api/jobs/import-photos`` route registers, and ``pipeline``).
+    # ``/api/jobs/import-photos`` route registers, and ``pipeline``;
+    # ``source``/``destination`` for ``video-frame``, which writes a JPEG
+    # into ``destination`` and catalogs that folder).
     _PATH_CONFIG_JOB_TYPES = frozenset(
         {
             "scan", "import-full", "import-in-place",
-            "import", "metadata-repair", "pipeline",
+            "import", "metadata-repair", "pipeline", "video-frame",
         }
     )
 

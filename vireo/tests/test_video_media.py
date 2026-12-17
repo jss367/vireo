@@ -93,3 +93,64 @@ def test_scan_review_and_seek(app_and_db, clip):
         assert response.status_code == 206
     clip.write_bytes(b"replaced")
     assert client.get(base + "/stream" + version).status_code == 409
+
+
+def test_save_frame_and_recover(app_and_db, clip, tmp_path):
+    from video_import import import_videos
+    from wait import wait_for_job_via_client
+
+    app, db = app_and_db
+    import_videos(db, [clip.parent])
+    client = app.test_client()
+    item, = client.get("/api/videos").json["clips"]
+    url = f"/api/videos/{item['id']}/frame?v={item['version']}"
+    target = tmp_path / "frames"
+    target.mkdir()
+    assert client.get(url + "&seconds=1").status_code == 200
+    for _ in range(2):
+        response = client.post(url, json={"seconds": 1, "folder": str(target)})
+        assert response.status_code == 200, response.data
+        job = wait_for_job_via_client(client, response.json["job_id"])
+        assert job["status"] == "completed", job["errors"]
+        assert job["result"]["photo_id"]
+    frame, = list(target.glob("*.jpg"))
+    with Image.open(frame) as image:
+        assert image.size == (160, 90)
+        assert image.getexif().get_ifd(34665)[36867] == "2026:12:01 12:00:01"
+        assert item["version"] in image.getexif()[270]
+
+
+def test_save_frame_cancelled_before_publish(app_and_db, clip, tmp_path):
+    from job_runner.work_control import JobCancelled
+    from repositories.videos import get_clip
+    from video_frames import save_frame
+    from video_import import import_videos
+
+    app, db = app_and_db
+    import_videos(db, [clip.parent])
+    item, = app.test_client().get("/api/videos").json["clips"]
+    row = get_clip(db, item["id"])
+    target = tmp_path / "frames"
+    target.mkdir()
+    with pytest.raises(JobCancelled):
+        save_frame(db, row, clip, 1, str(target), begin_commit=lambda: False)
+    assert list(target.iterdir()) == []
+
+    commits = []
+    result = save_frame(db, row, clip, 1, str(target), begin_commit=lambda: commits.append(1) or True)
+    assert commits == [1]
+    assert result["photo_id"]
+
+
+def test_frame_coordinates():
+    import json
+
+    from video_frames import frame_exif
+
+    row = {"metadata": json.dumps({"location": "+37.5000-122.2500+012.0/"}), "digest": "abc"}
+    output = io.BytesIO()
+    Image.new("RGB", (10, 10)).save(output, "JPEG", exif=frame_exif(row, 2))
+    gps = Image.open(output).getexif().get_ifd(34853)
+    assert gps[1] == "N" and gps[3] == "W"
+    assert gps[2] == (37, 30, 0)
+    assert gps[4] == (122, 15, 0)

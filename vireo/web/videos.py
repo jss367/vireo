@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING
 from db import Database
 from flask import Blueprint, Response, jsonify, request
 from repositories.videos import get_clip, list_clips, update_review
+from services.local_folder import local_copy_scan_conflict, stage_pending_source_paths
+from services.local_workspace import has_local_workspace, stage_boundary_lock
+from video_frames import frame_time, save_frame
 from video_import import clip_sidecar, import_videos, read_review
 from video_media import VideoError, stream_video, video_frame
 from web.background_jobs import make_background_job
@@ -155,5 +158,42 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
             with db.transaction():
                 update_review(db, row, saved)
             return jsonify(saved)
+
+    @bp.get("/<int:clip_id>/frame")
+    def preview(clip_id: int) -> ResponseReturnValue:
+        row, path = resolve(clip_id)
+        seconds = frame_time({"seconds": request.args.get("seconds", type=float)}, row)
+        return Response(video_frame(path, seconds, size=960), mimetype="image/png")
+
+    @bp.post("/<int:clip_id>/frame")
+    @background_job
+    def extract(ctx: JobLaunch, clip_id: int) -> ResponseReturnValue:
+        row, path = resolve(clip_id)
+        data = request.get_json(silent=True) or {}
+        seconds = frame_time(data, row)
+        folder = data.get("folder")
+        if not isinstance(folder, str) or not Path(folder).is_absolute():
+            return json_error("Choose an absolute folder path.")
+
+        def work(job: JobDict) -> JsonDict:
+            with ctx.thread_db() as db:
+                ctx.checkpoint(job)
+                return save_frame(
+                    db, row, checked_path(row), seconds, folder,
+                    begin_commit=lambda: ctx.runner.begin_uncancellable(job["id"]),
+                )
+
+        with stage_boundary_lock():
+            db = get_db()
+            if ctx.workspace_id is None or has_local_workspace(db, ctx.workspace_id):
+                return json_error("Sync your local workspace before adding a frame.", 409)
+            conflict = local_copy_scan_conflict(
+                db, [folder], active_workspace_id=ctx.workspace_id,
+                pending_stage_sources=stage_pending_source_paths(ctx.runner.list_jobs, db),
+            )
+            if conflict:
+                return json_error(conflict, 409)
+            return ctx.start("video-frame", work, pausable=False,
+                             config={"source": str(path), "destination": folder})
 
     return bp
