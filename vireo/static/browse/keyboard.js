@@ -48,6 +48,8 @@ document.addEventListener('keydown', function(e) {
     return;
   }
 
+  if (document.getElementById('gridContainer')?.dataset.media === 'videos' ||
+      (e.target instanceof Element && e.target.closest('.browse-video-card'))) return;
   if (!_shortcuts) return;
   if (handleBrowseCommandKey(e, _shortcuts)) return;
   if (handleBrowseSelectionKey(e, _shortcuts)) return;
@@ -123,11 +125,11 @@ function handleBrowseCommandKey(/** @type {KeyboardEvent} */ e, /** @type {NonNu
     return true;
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
-    moveBrowseSelection(getBrowseGridColumnCount(), e);
+    moveBrowseSelection(photoRowDelta(1), e);
     return true;
   } else if (e.key === 'ArrowUp') {
     e.preventDefault();
-    moveBrowseSelection(-getBrowseGridColumnCount(), e);
+    moveBrowseSelection(photoRowDelta(-1), e);
     return true;
   }
   return false;
@@ -216,6 +218,30 @@ export function getBrowseGridColumnCount() {
     count++;
   }
   return Math.max(1, count);
+}
+
+// Videos occupy grid cells but have no photo index. Move vertically to the
+// nearest photo in the next row, skipping rows consisting entirely of clips.
+function photoRowDelta(/** @type {number} */ direction) {
+  const fallback = direction * getBrowseGridColumnCount();
+  const grid = document.getElementById('grid');
+  if (selection.anchorIndex < 0 || !grid?.querySelector('.browse-video-card')) return fallback;
+  const photos = /** @type {NodeListOf<HTMLElement>} */ (grid.querySelectorAll(':scope > .grid-card'));
+  const anchor = photos[selection.anchorIndex];
+  if (!anchor) return fallback;
+  let best = null;
+  let distance = Infinity;
+  for (let i = selection.anchorIndex + direction; photos[i]; i += direction) {
+    const candidate = /** @type {HTMLElement} */ (photos[i]);
+    if (candidate.offsetTop === anchor.offsetTop) continue;
+    if (best && best.offsetTop !== candidate.offsetTop) break;
+    const dx = Math.abs(candidate.offsetLeft - anchor.offsetLeft);
+    if (dx < distance) {
+      best = candidate;
+      distance = dx;
+    }
+  }
+  return best ? Number(best.dataset.idx) - selection.anchorIndex : fallback;
 }
 
 export async function moveBrowseSelection(/** @type {number} */ delta, /** @type {KeyboardEvent | undefined} */ e = undefined) {

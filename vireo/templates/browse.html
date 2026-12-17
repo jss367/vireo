@@ -1940,7 +1940,16 @@ body.sidebar-resizing {
   <!-- Sidebar -->
   <aside class="sidebar" id="browseSidebar">
     <div class="sidebar-section">
-      <button type="button" class="modal-btn" id="openVideos">Videos</button>
+      <label class="sidebar-title" for="browseMediaType">Media type</label>
+      <select id="browseMediaType">
+        <option value="all">All media</option>
+        <option value="photos">Photos</option>
+        <option value="videos">Videos</option>
+      </select>
+      <div class="video-library-actions">
+        <button type="button" id="openVideos">Manage videos</button>
+        <span id="browseVideoCount" aria-live="polite"></span>
+      </div>
     </div>
     <div class="sidebar-section">
       <div class="sidebar-title">Folders</div>
@@ -2185,6 +2194,7 @@ body.sidebar-resizing {
         <button data-browse-on="click:loadPreviousPhotos" id="loadPreviousPhotosButton" style="margin-left:10px;padding:5px 12px;border:1px solid var(--border-subtle);border-radius:3px;background:var(--bg-tertiary);color:var(--text-primary);font-size:12px;font-weight:600;cursor:pointer;">Browse from beginning</button>
       </div>
       <div class="grid" id="grid" tabindex="-1"></div>
+      <div class="empty-state" id="noVideos" hidden></div>
       <div class="scroll-sentinel" id="scrollSentinel"></div>
       <div class="empty-state" id="emptyState" style="display:none;">No photos match the current filters.</div>
       <div class="empty-state" id="welcomeState" style="display:none;">

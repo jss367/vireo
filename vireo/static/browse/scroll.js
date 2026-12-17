@@ -22,7 +22,7 @@ export const infiniteScroll = {
   ),
 };
 export var observer = new IntersectionObserver(function(entries) {
-  if (entries[0]?.isIntersecting) loadPhotos({ silent: state.photos.length > 0 });
+  if (gridContainer.dataset.media !== 'videos' && entries[0]?.isIntersecting) loadPhotos({ silent: state.photos.length > 0 });
 }, { root: gridContainer, rootMargin: '3200px 0px' });
 
 var _observerObserve = observer.observe.bind(observer);
@@ -53,6 +53,7 @@ export function rearmInfiniteScrollObserver() {
    boundary (the first skeleton cell). Fires on scroll and chains after each
    successful page load until the viewport is covered by real cards. */
 export function ensureViewportHydrated() {
+  if (gridContainer.dataset.media === 'videos') return;
   if (infiniteScroll.observerDisconnected || !infiniteScroll.observerIsNative) return;
   if (pagination.loading || pagination.allLoaded || state.anchorScanDepth > 0) return;
   if (state.photos.length === 0) return;
@@ -69,6 +70,7 @@ export function ensureViewportHydrated() {
    instead of the sticky explanation banner, whose sticky geometry remains in
    the viewport even when the actual loading boundary is far above it. */
 function ensurePreviousViewportHydrated() {
+  if (gridContainer.dataset.media === 'videos') return;
   if (pagination.loading || pagination.earliestPage <= 1 || state.anchorScanDepth > 0) return;
   if (state.photos.length === 0) return;
   var grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
