@@ -2,6 +2,7 @@
 /// <reference path="../time.d.ts" />
 // Jobs endpoint payloads and external helpers loaded by the shared navbar.
 interface JobsProgress {
+  job_eta?: {seconds: number; step?: string; overall?: [number, number]} | null;
   current?: number; total?: number; phase_current?: number; phase_total?: number;
   phase_label?: string; phase?: string; current_file?: string; pause_reason?: string;
   unit?: string; eta_phase?: string; eta_state?: string; eta_seconds?: number; eta_rate_per_min?: number;

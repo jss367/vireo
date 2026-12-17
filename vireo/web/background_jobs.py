@@ -23,7 +23,8 @@ request validation: returning any Flask response before calling
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Concatenate, Protocol
 
 from flask import Response, jsonify
@@ -66,6 +67,20 @@ class JobLaunch:
         if self.workspace_id is not None:
             db.set_active_workspace(self.workspace_id)
         return db
+
+    @contextmanager
+    def download_progress(self, job: JobDict) -> Iterator[None]:
+        """Report one file at a time, including its size when known."""
+        from hub_download import report_download_bytes
+
+        def progress(filename: str, current: int, total: int) -> None:
+            self.runner.push_event(job["id"], "progress", {
+                "current": current, "total": total, "unit": "bytes",
+                "current_file": filename, "phase": "Downloading " + filename, "rate": 0,
+            })
+
+        with report_download_bytes(progress):
+            yield
 
     def checkpoint(self, job: JobDict) -> None:
         """Pause or exit between completed units of work.

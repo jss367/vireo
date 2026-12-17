@@ -4,6 +4,7 @@
 // evidence for each, and fixes applied through the capture-time job.
 // ES module.
 
+import { estimateSuffix } from '../jobs/eta.js';
 import { state } from './state.js';
 import { byId, errorMessage, paintFirst, showCheckError, showCheckResult } from './helpers.js';
 import { escapeHtml, safeFetch } from './shared.js';
@@ -184,7 +185,7 @@ async function waitForCaptureTimeJob(jobId, status) {
     var job = /** @type {AuditCaptureTimeJob} */ (await safeFetch('/api/jobs/' + jobId, {}, { toast: false }));
     if (['completed', 'failed', 'cancelled', 'expired'].includes(job.status)) return job;
     var p = job.progress || {};
-    if (p.total) status.textContent = 'Rewriting ' + p.current + ' / ' + p.total + '…';
+    if (p.total) status.textContent = 'Rewriting ' + p.current + ' / ' + p.total + '…' + (job.status === 'running' ? estimateSuffix(p) : '');
   }
 }
 

@@ -302,20 +302,6 @@ class _DetectPass:
             batch = photos[batch_start:batch_start + self.batch_size]
             batch_idx = batch_start + len(batch)
 
-            run.stages["detect"]["count"] = batch_idx
-            run.stages["detect"]["total"] = total
-            run.emit_progress(
-                run.runner, run.job["id"], run.stages, "detect", "Detecting subjects",
-                rate=round(
-                    batch_idx / max(time.time() - start_time, 0.01) * 60,
-                    1,
-                ),
-            )
-            run.runner.update_step(
-                run.job["id"], "detect",
-                progress={"current": batch_idx, "total": total},
-            )
-
             # GPU serialisation lives inside detector.detect_animals()
             # — wrapping the whole batch here would hold the semaphore
             # across DB writes and CPU sharpness/quality work, blocking
@@ -341,6 +327,19 @@ class _DetectPass:
             for pid in det_processed:
                 this_run_detections.setdefault(pid, [])
             processed_ids.update(det_processed)
+            run.stages["detect"]["count"] = batch_idx
+            run.stages["detect"]["total"] = total
+            run.emit_progress(
+                run.runner, run.job["id"], run.stages, "detect", "Detecting subjects",
+                rate=round(
+                    batch_idx / max(time.time() - start_time, 0.01) * 60,
+                    1,
+                ),
+            )
+            run.runner.update_step(
+                run.job["id"], "detect",
+                progress={"current": batch_idx, "total": total},
+            )
 
     # -- post-detect cache reapply -----------------------------------
 

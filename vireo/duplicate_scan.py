@@ -562,7 +562,7 @@ def _build_resolved_proposal(db, group):
     }
 
 
-def run_duplicate_scan(job, db, include_resolved=True, cancel_check=None):
+def run_duplicate_scan(job, db, include_resolved=True, cancel_check=None, progress=None):
     """Work function for ``JobRunner.start('duplicate-scan', ...)``.
 
     Updates ``job['progress']`` as it walks groups. Returns a dict with a
@@ -580,6 +580,8 @@ def run_duplicate_scan(job, db, include_resolved=True, cancel_check=None):
     total = len(groups)
     job["progress"] = {"current": 0, "total": total, "current_file": ""}
 
+    if progress:
+        progress("Checking duplicate groups", 0, total)
     proposals = []
     for i, g in enumerate(groups):
         if cancel_check and cancel_check():
@@ -588,17 +590,19 @@ def run_duplicate_scan(job, db, include_resolved=True, cancel_check=None):
             proposal = _build_resolved_proposal(db, g)
         else:
             proposal = _build_unresolved_proposal(db, g)
+        job["progress"]["current"] = i + 1
+        if progress:
+            progress("Checking duplicate groups", i + 1, total)
         if proposal is None:
             continue
 
         proposals.append(proposal)
-        job["progress"]["current"] = i + 1
         # Show the winner's path (human-readable) rather than an opaque hash.
         job["progress"]["current_file"] = proposal["winner"]["path"]
 
     _attach_edit_recipes(db, proposals)
     attach_workspace_names(db, proposals)
-    same_shot = scan_same_shot_candidates(db, job, cancel_check)
+    same_shot = scan_same_shot_candidates(db, job, cancel_check, progress)
     return {
         **same_shot,
         "proposals": proposals,

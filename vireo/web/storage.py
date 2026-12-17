@@ -112,6 +112,21 @@ def create_storage_blueprint(get_db: GetDb, json_error: JsonError, db_path: str,
         return {**cfg.load(), "THUMB_CACHE_DIR": config["THUMB_CACHE_DIR"],
                 "COMPUTATION_CACHE_DIR": config["COMPUTATION_CACHE_DIR"]}
 
+    def retained_progress(ctx: JobLaunch, job: JobDict) -> Callable[[int, int, str], None]:
+        last = 0.0
+
+        def progress(current: int, total: int, path: str) -> None:
+            nonlocal last
+            now = time.monotonic()
+            if 0 < current < total and now - last < 0.25:
+                return
+            last = now
+            ctx.runner.push_event(job["id"], "progress", {
+                "current": current, "total": total,
+                "current_file": os.path.basename(path), "phase": "Checking retained generated files",
+            })
+        return progress
+
     @blueprint.route("/api/storage/retention", methods=["POST"])
     @background_job
     def api_storage_retention(ctx: JobLaunch) -> ResponseReturnValue:
@@ -137,12 +152,16 @@ def create_storage_blueprint(get_db: GetDb, json_error: JsonError, db_path: str,
             with ctx.thread_db() as db:
                 result = cleanup(settings, db.storage.source_folder_paths(),
                                  source_is_readable=source_verifier(db, settings, lambda: ctx.checkpoint(job)),
-                                 checkpoint=lambda: ctx.checkpoint(job))
-                for workspace in db.workspaces.list_all():
+                                 checkpoint=lambda: ctx.checkpoint(job), progress=retained_progress(ctx, job))
+                workspaces = db.workspaces.list_all()
+                for index, workspace in enumerate(workspaces, 1):
                     ctx.checkpoint(job)
                     db.set_active_workspace(workspace["id"])
                     with db.transaction(immediate=True):
                         retired = db.prune_edit_history()
+                    ctx.runner.push_event(job["id"], "progress", {
+                        "phase": "Pruning edit history", "current": index, "total": len(workspaces), "current_file": "",
+                    })
                     for key, count in retired.items():
                         result[key] = result.get(key, 0) + count
                 return result
@@ -190,13 +209,8 @@ def create_storage_blueprint(get_db: GetDb, json_error: JsonError, db_path: str,
                     return {"deleted": len(ids), "summary":
                             f"Removed {len(ids)} grouping undo and redo snapshots; photo edits were retained."}
 
-                def progress(current: int, total: int, path: str) -> None:
-                    ctx.runner.push_event(job["id"], "progress", {
-                        "current": current, "total": total,
-                        "current_file": os.path.basename(path), "phase": "Checking retained generated files",
-                    })
                 result = cleanup(settings, db.storage.source_folder_paths(), family=family,
-                                 clear=True, checkpoint=lambda: ctx.checkpoint(job), progress=progress)
+                                 clear=True, checkpoint=lambda: ctx.checkpoint(job), progress=retained_progress(ctx, job))
                 return result
 
         return ctx.start("retained-cache-cleanup", work, config={"cache_type": family})

@@ -43,7 +43,7 @@
     return {
       current: progress.current || 0,
       total: progress.total || 0,
-      label: 'Overall',
+      label: progress.unit === 'bytes' ? 'This file' : 'Overall',
       phase: false,
     };
   }

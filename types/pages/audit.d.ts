@@ -26,7 +26,7 @@ interface AuditCaptureTimePreview {
 }
 interface AuditCaptureTimeJob {
   status: string; error?: string | null;
-  progress?: {current?: number; total?: number} | null;
+  progress?: {job_eta?: {seconds:number} | null; current?: number; total?: number} | null;
   result?: {updated: number; skipped: number; failed: number} | null;
 }
 interface AuditCheckRun {problem_count: number; ran_at: string}
@@ -37,7 +37,7 @@ interface AuditSummary {
 }
 interface AuditVerifyJob {
   status: string;
-  progress?: {current?: number; total?: number; current_file?: string} | null;
+  progress?: {job_eta?: {seconds:number} | null; current?: number; total?: number; current_file?: string} | null;
   result?: {checked: number; baselined?: number; missing?: number; modified?: number; corrupt?: number; unreadable?: number} | null;
 }
 interface Window {

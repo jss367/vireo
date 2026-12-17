@@ -9,6 +9,10 @@ function _syncProgressText(p) {
   if (typeof p.synced === 'number' && typeof p.failed === 'number') {
     text += ' · ' + p.synced.toLocaleString() + ' synced · ' + p.failed.toLocaleString() + ' with errors';
   }
+  if (p.job_eta) {
+    var seconds = p.job_eta.seconds;
+    text += ' · ~' + (seconds < 60 ? seconds + 's' : Math.round(seconds / 60) + 'm') + ' left';
+  }
   return text;
 }
 

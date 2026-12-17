@@ -3046,6 +3046,7 @@ class _PipelineLaunch:
             "process_id": self.process_id,
             "skip_classify": params.skip_classify,
             "skip_extract_masks": params.skip_extract_masks,
+            "skip_eye_keypoints": params.skip_eye_keypoints,
             "skip_regroup": params.skip_regroup,
             "review_mode": params.review_mode,
             "miss_enabled": params.miss_enabled,

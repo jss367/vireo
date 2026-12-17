@@ -1,6 +1,7 @@
 // Catalog backup list, Back up now, and preparing or cancelling a restore.
 // ES module.
 
+import { estimateSuffix } from '../jobs/eta.js';
 import { escapeAttr, escapeHtml, formatBytes, safeEventSource, safeFetch } from './shared.js';
 
 /* ---------- Catalog backups ---------- */
@@ -188,7 +189,7 @@ function watchCatalogBackupJob(jobId, jobType) {
     onProgress: function(p) {
       var text = p.phase || label;
       if ((p.total || 0) > 0) text += ': ' + formatBytes(p.current || 0) + ' of ' + formatBytes(p.total || 0);
-      setCatalogBackupAction(text + '…');
+      setCatalogBackupAction(text + '…' + estimateSuffix(p));
     },
     onComplete: function(result) {
       catalogBackupWatchedJob = null;

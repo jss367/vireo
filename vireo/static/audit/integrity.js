@@ -3,6 +3,7 @@
 // content as its new baseline.
 // ES module.
 
+import { estimateSuffix } from '../jobs/eta.js';
 import { HASH_STATUS_LABELS, state } from './state.js';
 import { byId, errorMessage, postAuditAction } from './helpers.js';
 import { escapeAttr, escapeHtml, safeFetch, timeAgo } from './shared.js';
@@ -66,7 +67,7 @@ async function waitForVerifyJob(jobId, status) {
     var p = job.progress || {};
     if (p.total) {
       status.textContent = 'Hashing ' + p.current + ' / ' + p.total +
-        (p.current_file ? ' — ' + p.current_file : '');
+        (p.current_file ? ' — ' + p.current_file : '') + (job.status === 'running' ? estimateSuffix(p) : '');
     }
   }
 }

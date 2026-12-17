@@ -1,6 +1,7 @@
 // Species lists, taxonomy, place search, and embedding precomputation.
 // ES module.
 
+import { estimateSuffix } from '../jobs/eta.js';
 import { loadEmbeddingMatrix } from './maintenance.js';
 import { settingsErrorMessage } from './page.js';
 import {
@@ -214,7 +215,7 @@ export async function fetchLabels() {
 
     safeEventSource('/api/jobs/' + data.job_id + '/stream', {
       onProgress: function(p) {
-        if (p.current_file) status.textContent = String(p.current_file);
+        if (p.current_file) status.textContent = String(p.current_file) + estimateSuffix(p);
         if ((p.total || 0) > 0 && (p.current || 0) > 0) {
           progressFill.style.width = Math.round(((p.current || 0) / (p.total || 1)) * 100) + '%';
         }
@@ -281,7 +282,7 @@ export async function fetchLabels() {
     safeEventSource('/api/jobs/' + data.job_id + '/stream', {
       onProgress: function(p) {
         if (status && p.current_file) {
-          status.textContent = String(p.current_file.replace(/^Computing embeddings/, 'Pre-computing embeddings'));
+          status.textContent = String(p.current_file.replace(/^Computing embeddings/, 'Pre-computing embeddings')) + estimateSuffix(p);
         }
         if (progressFill && (p.total || 0) > 0) {
           progressFill.style.width = Math.round(((p.current || 0) / (p.total || 1)) * 100) + '%';

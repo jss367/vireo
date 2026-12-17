@@ -320,7 +320,10 @@ def test_automatic_retention_protects_recent_writes_and_important_files(tmp_path
 def test_automatic_retention_protects_new_renders_with_old_source_timestamps(tmp_path):
     config = _cache_config(tmp_path)
     path = _payload(Path(config["THUMB_CACHE_DIR"]).parent / "originals" / "1.jpg", when=1)
-    result = retained_cache.cleanup(config, [], now=time.time())
+    counts = []
+    result = retained_cache.cleanup(config, [], now=time.time(),
+                                    progress=lambda done, total, path: counts.append((done, total)))
+    assert counts == [(0, 1), (1, 1)]
     assert result["deleted"] == 0
     assert path.exists()
 

@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections import deque
 from typing import TYPE_CHECKING
+
+from job_runner.eta import RollingRate
 
 if TYPE_CHECKING:
     from db import Database
@@ -48,34 +49,6 @@ def _history(db: Database) -> list[tuple[float, float, float]]:
     return samples
 
 
-class _Pace:
-    """A rolling rate over recent batches, coalescing fast per-file callbacks."""
-
-    def __init__(self) -> None:
-        self.points: deque[tuple[float, int]] = deque(maxlen=12)
-        self.total = 0
-        self.last = -1
-        self.advances = 0
-
-    def rate(self, now: float, current: int, total: int) -> float:
-        if total != self.total or current < self.last:
-            self.points.clear()
-            self.advances = 0
-        if self.points and current == self.last:
-            # A repeated count can be an ExifTool timeout. Don't keep
-            # advertising the previous speed while a batch is being retried.
-            return 0
-        self.total, self.last = total, current
-        if self.points:
-            self.advances += 1
-        if not self.points or now - self.points[-1][0] >= 1:
-            self.points.append((now, current))
-        start, count = self.points[0]
-        if self.advances < 2 or now - start < 2 or current >= total:
-            return 0
-        return (current - count) / (now - start)
-
-
 class ScanEta:
     """Observe one job on a monotonic clock with pauses already subtracted."""
 
@@ -86,7 +59,7 @@ class ScanEta:
         self.files = 0
         self.previous_files = 0
         self.phase = ""
-        self.pace = _Pace()
+        self.pace = RollingRate()
         self.index_start: float | None = None
         self.index_end: float | None = None
         self.thumbnail_start: float | None = None
@@ -118,7 +91,7 @@ class ScanEta:
     def observe(self, phase: str, current: int, total: int, now: float) -> JsonDict:
         if phase != self.phase:
             self.phase = phase
-            self.pace = _Pace()
+            self.pace = RollingRate()
             if phase == METADATA:
                 self.files = total
             elif phase == THUMBS:

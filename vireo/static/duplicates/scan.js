@@ -1,6 +1,7 @@
 // Starting a duplicate scan and following its job: the progress line, the
 // empty state, and the restored-scan banners.
 
+import { phaseEstimate } from '../jobs/eta.js';
 import { state } from './state.js';
 import { clearDuplicateTrashProgress } from './cleanup.js';
 import { renderScanWhenFilterReady } from './filter.js';
@@ -70,6 +71,7 @@ export async function startScan() {
         if (p.total && p.current != null) {
           msg += ' (' + p.current + '/' + p.total + ')';
         }
+        if (p.job_eta) msg += ' · ' + phaseEstimate(p);
         showProgress(msg);
       },
       onComplete: function(evt) {

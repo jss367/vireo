@@ -839,6 +839,9 @@ class JobRunner:
                 power.wake_from_dark_wake()
         try:
             job_id = job["id"]
+            if job["type"] == "pipeline":
+                costs = self._history.pipeline_costs(job.get("workspace_id"))
+                self._streams.set_pipeline_costs(job_id, costs)
             # Bind the job's cancellation probe so resource-ledger waits
             # (including CPU inference acquisitions on the ``cpu_ml`` lane)
             # wake promptly when the job is cancelled instead of blocking

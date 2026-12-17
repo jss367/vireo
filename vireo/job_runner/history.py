@@ -6,11 +6,13 @@ them. ``JobHistory.db_path`` is None for a runner built without a database,
 and the runner checks it before each write, as it always has.
 """
 
+import contextlib
 import json
 import logging
 import sqlite3
 import time
 from datetime import datetime
+from statistics import median
 
 from job_runner.outcome import attach_result_text, build_summary, error_total
 
@@ -552,6 +554,41 @@ class JobHistory:
             _PRUNE_OPERATIONS_SQL,
             (workspace_id, HISTORY_OPERATIONS_PER_CATEGORY),
         )
+
+    def pipeline_costs(self, workspace_id):
+        """Typical seconds per item for each completed step, including model id.
+
+        Only the small step trees are read. Use a median so one slow run
+        (or a long pause in an older job) doesn't dominate later forecasts.
+        """
+        if not self.db_path:
+            return {}
+        try:
+            with contextlib.closing(sqlite3.connect(self.db_path, timeout=0.2)) as conn:
+                rows = conn.execute(
+                    "SELECT tree FROM job_history WHERE workspace_id IS ? AND type='pipeline' "
+                    "AND status='completed' AND tree IS NOT NULL ORDER BY started_at DESC LIMIT 12",
+                    (workspace_id,),
+                ).fetchall()
+        except sqlite3.Error:
+            log.warning("Process timing history is unavailable", exc_info=True)
+            return {}
+        samples = {}
+        for (tree,) in rows:
+            steps = _load_json(tree)
+            if not isinstance(steps, list):
+                continue
+            for step in steps:
+                if not isinstance(step, dict) or step.get("status") != "completed":
+                    continue
+                key, progress = step.get("id"), step.get("progress")
+                if not isinstance(key, str) or not isinstance(progress, dict) or progress.get("unit") == "labels":
+                    continue
+                total, seconds = progress.get("total"), step.get("duration")
+                if (isinstance(total, int) and total >= 20 and progress.get("current") == total
+                        and isinstance(seconds, (float, int)) and 0 < seconds < 365 * 86400):
+                    samples.setdefault(key, []).append(seconds / total)
+        return {key: median(values) for key, values in samples.items()}
 
     def origin_of(self, job_id):
         """The recorded origin of ``job_id``, or None when there is no row."""

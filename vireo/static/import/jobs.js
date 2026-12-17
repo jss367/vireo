@@ -15,6 +15,7 @@ import { newImagesImportBody } from './new-images.js';
 import { renderResult } from './results.js';
 import { importCheckedCount, importGridCards, importSelectableCardPaths } from './selection.js';
 import { canRetryImportDirectToNas, directNasImportRetryBody, preferredScrollBehavior } from './shared.js';
+import { phaseEstimate } from '../jobs/eta.js';
 import { state } from './state.js';
 
 /** @param {HTMLElement} el @param {Record<string,ImportFolderCounts>} folders */
@@ -209,7 +210,8 @@ function renderProgress(data) {
       (data.phase_current || 0) + ' / ' + data.phase_total;
     if ((data.total || 0) > 0) phaseText += ' · Overall: ' + (data.current || 0) + ' / ' + data.total;
   }
-  /** @type {HTMLElement} */ (document.getElementById('progressPhase')).textContent = phaseText;
+  const estimate = phaseEstimate(data);
+  /** @type {HTMLElement} */ (document.getElementById('progressPhase')).textContent = phaseText + (estimate ? ' · ' + estimate : '');
   // Once indexing finishes, working-copy generation becomes the active phase.
   // Drive the visible bar from that phase instead of leaving it pinned at the
   // indexing counter's 100% while thousands of files are still being rendered.

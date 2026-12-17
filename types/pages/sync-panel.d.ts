@@ -1,6 +1,7 @@
 // The sync panel (_sync_panel.html, vireo/static/sync-panel/): pending XMP
 // changes, the review dialog's progressive preview, and the sync job.
 interface SyncProgress {
+  job_eta?: {seconds: number} | null;
   current: number; total: number; current_file?: string; phase?: string;
   synced?: number; failed?: number; checkpoint?: number;
 }

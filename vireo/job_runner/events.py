@@ -5,6 +5,8 @@ import queue
 import time
 from collections import deque
 
+from job_runner.eta import JobEta
+
 # These lines were logged by ``jobs.JobRunner``; keep the logger name the log
 # and its readers know them by.
 log = logging.getLogger("jobs")
@@ -23,6 +25,11 @@ class EventStreams:
         self._jobs = jobs
         self.events = {}  # job_id -> deque of events
         self.subscribers = {}  # job_id -> list of queues
+        self._estimates = {}
+
+    def set_pipeline_costs(self, job_id, costs):
+        with self._lock:
+            self._estimates[job_id] = JobEta(costs)
 
     def open_locked(self, job_id):
         """Give a newly registered job a fresh buffer and subscriber list.
@@ -57,6 +64,7 @@ class EventStreams:
 
         Must be called with the runner lock held.
         """
+        self._estimates.pop(job_id, None)
         self.events.pop(job_id, None)
         self.subscribers.pop(job_id, None)
 
@@ -64,6 +72,8 @@ class EventStreams:
         """Push an event to the job's event stream."""
         is_critical = event_type in ("complete", "error")
         with self._lock:
+            if is_critical:
+                self._estimates.pop(job_id, None)
             if event_type == "progress":
                 job = self._jobs.get(job_id)
                 if job is not None:
@@ -74,6 +84,11 @@ class EventStreams:
                         "progress",
                         {"current": 0, "total": 0, "current_file": ""},
                     )
+                    if job_id not in self._estimates:
+                        self._estimates[job_id] = JobEta()
+                    eta = self._estimates[job_id].estimate(job, data, time.monotonic())
+                    if eta or prog.get("job_eta"):
+                        data = {**data, "job_eta": eta}
                     for key, value in data.items():
                         if key == "steps":
                             continue
