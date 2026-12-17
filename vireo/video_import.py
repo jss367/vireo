@@ -108,7 +108,13 @@ def _archive(root, source, archive, digest):
 def _snapshot_clips(files, sources, snapshots, previous):
     from import_job import _capture_source_snapshots
 
-    captured = _capture_source_snapshots(list(files), sources)
+    # Clips are discovered under resolved roots, so sign them against the
+    # resolved source too (a lexical ``relative_to`` would otherwise skip
+    # every clip under a symlinked source), keyed by the original source.
+    captured = {}
+    for src in sources:
+        resolved = str(Path(src).resolve())
+        captured[str(src)] = _capture_source_snapshots(list(files), [resolved])[resolved]
     changed = False
     for src, snap in captured.items():
         expected = (previous or {}).get(src, {}).get("video_signature")

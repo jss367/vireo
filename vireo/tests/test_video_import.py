@@ -196,3 +196,24 @@ def test_video_retry_rejects_new_clips(db, tmp_path):
     with pytest.raises(VideoError, match="source changed"):
         import_videos(db, [str(card)], tmp_path / "dest", snapshots={}, previous=snapshot)
     assert not (tmp_path / "dest/Videos/b.mov").exists()
+
+
+def test_video_retry_rejects_new_clips_through_symlinked_source(db, tmp_path):
+    import pytest
+    from import_job import _capture_source_snapshots
+    from video_media import VideoError
+
+    db.set_active_workspace(db.ensure_default_workspace())
+    card = tmp_path / "card"
+    card.mkdir()
+    (card / "a.mov").write_bytes(b"one")
+    link = tmp_path / "link"
+    link.symlink_to(card)
+    snapshot = {}
+    import_videos(db, [str(link)], tmp_path / "dest", snapshots=snapshot)
+    empty = _capture_source_snapshots([], [str(link)])[str(link)]["signature"]
+    assert snapshot[str(link)]["video_signature"] != empty
+    (card / "b.mov").write_bytes(b"two")
+    with pytest.raises(VideoError, match="source changed"):
+        import_videos(db, [str(link)], tmp_path / "dest", snapshots={}, previous=snapshot)
+    assert not (tmp_path / "dest/Videos/b.mov").exists()
