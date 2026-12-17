@@ -480,6 +480,24 @@ class PhotoSafetyMachine(RuleBasedStateMachine):
         # Replacing a file on the card is the user's action, not Vireo's.
         self.snapshot = self._disk_snapshot()
 
+    @rule(card=st.sampled_from(CARDS), content=st.binary(min_size=1, max_size=64))
+    def copy_video_alongside_photos(self, card, content):
+        """A same-name collision preserves both originals and all photo bytes."""
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from video_import import import_videos
+
+        source = Path(self.cards[card], "clip.MOV")
+        target = Path(self.library, "Videos", source.name)
+        before = target.read_bytes() if target.exists() else content
+        source.write_bytes(content)
+        with patch("video_import.probe_video", return_value={}):
+            result = import_videos(self.db, [self.cards[card]], self.library)
+        assert bool(result["errors"]) == (before != content)
+        assert target.read_bytes() == before
+        assert source.read_bytes() == content
+
     @rule(card=st.sampled_from(CARDS), data=st.data())
     def copy_existing_photo_onto_card(self, card, data):
         """A byte-identical duplicate of a photo already on disk."""

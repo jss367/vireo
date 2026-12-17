@@ -74,6 +74,9 @@ def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> d
         if failure is not None:
             return failure
 
+    if body.get("include_videos") and (request.local_processing or body.get("remote_target_id")
+                                       or request.move_target_snapshot):
+        return ImportFailure("Video copy requires a direct destination without a chained move.")
     failure = request.prepare_workspace()
     if failure is not None:
         return failure
@@ -1026,6 +1029,7 @@ class _ImportPhotosRequest:
         move_target_snapshot = self.move_target_snapshot
         job_config = {
             "sources": self.sources,
+            **({"include_videos": True} if self.body.get("include_videos") is True else {}),
             "destination": self.destination,
             "local_processing": self.local_processing,
             "managed_staging": self.managed_staging,
@@ -1403,6 +1407,7 @@ class _ImportPhotosJob:
         self.remote_target = remote_target
         self.thumb_cache_dir = thumb_cache_dir
         self.vireo_dir = vireo_dir
+        self.include_videos = request.body.get("include_videos") is True
         self.sources = request.sources
         self.destination = request.destination
         self.managed_staging = request.managed_staging
@@ -1474,9 +1479,9 @@ class _ImportPhotosJob:
             ),
         )
         try:
-            result = run_import_job(
-                job, runner, service.db_path, self.active_ws, params,
-            )
+            result = run_import_job(job, runner, service.db_path, self.active_ws, params)
+            if self.include_videos and not result.get("cancelled"):
+                self._copy_videos(job, result, import_destination)
             if self.managed_staging:
                 result["local_processing"] = True
                 result["final_destination"] = self.destination
@@ -1529,6 +1534,47 @@ class _ImportPhotosJob:
                     "Failed to invalidate missing-originals cache "
                     "after import-photos job",
                 )
+
+    def _copy_videos(self, job: JobDict, result: JsonDict, import_destination: str) -> None:
+        runner = self.runner
+        from video_import import import_videos
+        from video_media import VideoError
+
+        def video_progress(current: int, total: int, name: str) -> bool:
+            # Stop between clips by returning True rather than raising, so
+            # the photo counts and clip outcomes already gathered stay on
+            # the cancelled job's result.
+            runner.wait_if_paused(job["id"])
+            if runner.is_cancelled(job["id"]):
+                return True
+            runner.push_event(job["id"], "progress", {
+                "current": current, "total": total, "current_file": name,
+                "phase": "Verifying videos",
+            })
+            return False
+
+        # Video files have no card-cleanup manifest. Do not extend
+        # the photo verification verdict to the combined selection.
+        result["safe_to_format"] = False
+        with Database(self.service.db_path) as video_db:
+            video_db.set_active_workspace(self.active_ws)
+            try:
+                result["videos"] = import_videos(
+                    video_db, self.sources, import_destination,
+                    recursive=self.recursive, progress=video_progress,
+                )
+            except (OSError, VideoError) as exc:
+                # Clip discovery fails before any clip is copied. Report it
+                # as a video error so the photos already imported keep
+                # their result instead of the whole job failing.
+                result["videos"] = {"indexed": 0, "errors": [str(exc)], "warnings": []}
+        if result["videos"].pop("cancelled", False):
+            result["cancelled"] = True
+        if result["videos"]["errors"]:
+            result["ok"] = False
+            result.setdefault("unsafe_files", []).extend(
+                {"path": "Video", "reason": error} for error in result["videos"]["errors"]
+            )
 
     def _run_retry_checks(self, job: JobDict) -> JsonDict | None:
         """Run a retry's file checks; return the result of a cancelled run.

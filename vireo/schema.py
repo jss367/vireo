@@ -42,6 +42,7 @@ from canonical_schema import (
     create_subject_focus,
     create_subject_mask_reviews,
     create_subject_ranking_analysis,
+    create_videos,
     job_history_columns,
 )
 from db import Database, IncompatibleDatabaseError
@@ -998,6 +999,7 @@ MIGRATIONS = (
     Migration(57, "reconcile_mask_review_primary_schema", _reconcile_mask_review_primary_schema),
     Migration(58, "set_aside_analysis", _ensure_set_aside_schema, _validate_set_aside_schema),
     Migration(59, "verified_analysis_moves", create_analysis_moves),
+    Migration(60, "workspace_videos", create_videos),
 )
 
 
