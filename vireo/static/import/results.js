@@ -122,7 +122,7 @@ export function renderResult(res, status) {
   }
   renderFolderTable(/** @type {HTMLElement} */ (document.getElementById('resultFolders')), res.folders || {});
 
-  const failedCount = Number(res.failed || 0);
+  const failedCount = Number(res.failed || 0) + (res.videos?.errors?.length || 0);
   if ((failedCount > 0 || importNotStarted) && retryBodyFromFinishedJob(state.lastFinishedImportJob)) {
     retryRow.style.display = '';
     retryButton.textContent = importNotStarted

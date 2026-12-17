@@ -295,6 +295,8 @@ def _build_destination_context(db: Database, params: ImportParams) -> _DestConte
     # live mount and stays out of the known-set.
     known_mount_roots = _load_known_mount_roots(db)
     mount_baseline = _archive_mount_baseline(destination, known_mount_roots)
+    if params.on_destination_ready:
+        params.on_destination_ready(destination, mount_baseline)
     _record_known_mount_roots(db, mount_baseline)
 
     # Reject cataloged twins that live under the card being imported. The

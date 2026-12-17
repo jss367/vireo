@@ -1041,3 +1041,16 @@ def test_routine_maintenance_history_toggle(live_server, page):
     toggle.uncheck()
     expect(routine).to_have_count(0)
     expect(changed).to_be_visible()
+
+
+def test_jobs_retry_when_only_video_failed(live_server, page):
+    job = _move_folder_job(live_server, {})
+    job.update(type="import", status="failed", progress={},
+               config={"sources": ["/card"], "destination": "/archive", "include_videos": True},
+               result={"ok": False, "failed": 0, "videos": {"errors": ["Drive offline"]}})
+    page.route("**/api/import/*/recovery-options", lambda route: route.fulfill(json={"retryable": True}))
+    page.route("**/api/jobs/import-photos", lambda route: route.fulfill(status=400, json={"error": "Offline"}))
+    _serve_jobs_page(live_server, page, job, history=True)
+    with page.expect_request("**/api/jobs/import-photos") as request:
+        page.get_by_role("button", name="Retry 1 failed file", exact=True).click()
+    assert request.value.post_data_json["include_videos"] is True

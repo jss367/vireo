@@ -125,3 +125,74 @@ def test_mixed_import_cancelled_between_clips_keeps_result(app_and_db, tmp_path,
     assert result["videos"]["indexed"] == 1
     assert "cancelled" not in result["videos"]
     assert len(list_clips(db)) == 1
+
+
+def test_video_only_failure_retry_after_disconnect(app_and_db, tmp_path, monkeypatch):
+    import pipeline_job
+    from PIL import Image
+    from wait import wait_for_job_via_client
+
+    app, db = app_and_db
+    client = app.test_client()
+    card = tmp_path / "card"
+    card.mkdir()
+    Image.new("RGB", (64, 64)).save(card / "bird.jpg")
+    source = card / "bird.mov"
+    source.write_bytes(b"clip")
+    archive = tmp_path / "archive"
+    target = archive / "Videos" / source.name
+    body = {"sources": [str(card)], "destination": str(archive), "include_videos": True,
+            "after_import": None, "allow_missing_exiftool": True}
+
+    def run():
+        response = client.post("/api/jobs/import-photos", json=body)
+        assert response.status_code == 200, response.json
+        job_id = response.json["job_id"]
+        job = wait_for_job_via_client(client, job_id)
+        assert job["result"], job.get("errors")
+        return job_id, job["result"]
+
+    # Leave the mount directory visible after the photo phase, like a
+    # detached network filesystem on Linux.
+    mounted = True
+    push = app._job_runner.push_event
+
+    def disconnect(job_id, event_type, data):
+        nonlocal mounted
+        if event_type == "progress" and data.get("phase") == "Verifying videos":
+            mounted = False
+        push(job_id, event_type, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(app._job_runner, "push_event", disconnect)
+        patch.setattr(pipeline_job, "_archive_mount_baseline", lambda *args: {str(tmp_path): mounted})
+        patch.setattr(pipeline_job, "_unmounted_since_baseline",
+                      lambda baseline: str(tmp_path) if baseline.get(str(tmp_path)) and not mounted else None)
+        parent_id, failed = run()
+        assert failed["photo_ids"] and not failed["failed"]
+        assert "disconnected" in failed["videos"]["errors"][0]
+        assert not target.parent.exists() and not list_clips(db)
+        assert not failed["safe_to_format"]
+        body.update(parent_import_job_id=parent_id, carry_photo_ids=failed["photo_ids"])
+        mounted = True
+        patch.setattr(app._job_runner, "push_event", push)
+        _, result = run()
+    assert result["videos"]["indexed"] == 1, result
+    assert target.read_bytes() == source.read_bytes()
+    assert db.photos.count() == 4
+
+
+def test_video_retry_rejects_new_clips(db, tmp_path):
+    import pytest
+    from video_media import VideoError
+
+    db.set_active_workspace(db.ensure_default_workspace())
+    card = tmp_path / "card"
+    card.mkdir()
+    (card / "a.mov").write_bytes(b"one")
+    snapshot = {}
+    import_videos(db, [str(card)], tmp_path / "dest", snapshots=snapshot)
+    (card / "b.mov").write_bytes(b"two")
+    with pytest.raises(VideoError, match="source changed"):
+        import_videos(db, [str(card)], tmp_path / "dest", snapshots={}, previous=snapshot)
+    assert not (tmp_path / "dest/Videos/b.mov").exists()

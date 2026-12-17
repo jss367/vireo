@@ -217,10 +217,13 @@ def import_photos_ok(result: JsonDict) -> object:
     ok = result.get("ok")
     if ok is not False or result.get("photos_ok") is not True:
         return ok
-    return bool(result.get("sidecar_failures")) and not result.get("failed")
+    return bool(result.get("sidecar_failures")) and not _has_failed_files(result)
 
 
 def _has_failed_files(result: JsonDict) -> bool:
+    videos = result.get("videos")
+    if isinstance(videos, dict) and isinstance(videos.get("errors"), list) and videos["errors"]:
+        return True
     failed = result.get("failed")
     return (
         isinstance(failed, (int, float)) and not isinstance(failed, bool)

@@ -19,6 +19,7 @@ from services.imports import ImportFailure, import_photos_ok
 from services.local_folder import local_copy_scan_conflict, stage_pending_source_paths
 from services.local_workspace import stage_boundary_lock
 from services.pipeline_launch import resolve_remote_archive_target
+from video_import import VideoArchive
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -566,6 +567,10 @@ class _ImportPhotosRequest:
             )
             if parent_err is not None:
                 return parent_err
+            if (self.parent_config or {}).get("include_videos"):
+                self.body["include_videos"] = True
+            elif self.body.get("include_videos"):
+                return ImportFailure("Start a new import to add videos to the selection.")
         return None
 
     def recheck_parent_takeover(self) -> ImportFailure | None:
@@ -1407,6 +1412,7 @@ class _ImportPhotosJob:
         self.remote_target = remote_target
         self.thumb_cache_dir = thumb_cache_dir
         self.vireo_dir = vireo_dir
+        self.video_archive: VideoArchive | None = None
         self.include_videos = request.body.get("include_videos") is True
         self.sources = request.sources
         self.destination = request.destination
@@ -1460,6 +1466,7 @@ class _ImportPhotosJob:
         params = ImportParams(
             sources=self.sources,
             destination=import_destination,
+            on_destination_ready=self._capture_archive if self.include_videos else None,
             folder_template=self.folder_template,
             file_types=self.file_types,
             skip_duplicates=self.skip_duplicates,
@@ -1535,6 +1542,9 @@ class _ImportPhotosJob:
                     "after import-photos job",
                 )
 
+    def _capture_archive(self, destination: str, mounts: dict[str, bool]) -> None:
+        self.video_archive = VideoArchive(destination, mounts)
+
     def _copy_videos(self, job: JobDict, result: JsonDict, import_destination: str) -> None:
         runner = self.runner
         from video_import import import_videos
@@ -1559,9 +1569,12 @@ class _ImportPhotosJob:
         with Database(self.service.db_path) as video_db:
             video_db.set_active_workspace(self.active_ws)
             try:
+                if not self.video_archive or self.video_archive.path != os.path.realpath(import_destination):
+                    raise VideoError("The video destination changed. Reconnect the original drive and retry.")
                 result["videos"] = import_videos(
-                    video_db, self.sources, import_destination,
+                    video_db, self.sources, self.video_archive,
                     recursive=self.recursive, progress=video_progress,
+                    snapshots=result.setdefault("source_snapshots", {}), previous=self.source_snapshots,
                 )
             except (OSError, VideoError) as exc:
                 # Clip discovery fails before any clip is copied. Report it

@@ -6463,3 +6463,18 @@ def test_recovery_preview_sends_every_selected_source_root(live_server, page, sk
     _preview(page)
     assert page.evaluate("window.__dayCheckRequest.sources") == ['/tmp/card', '/tmp/other-card']
     assert page.evaluate("window.__dayCheckRequest.skip_duplicates") is skip_duplicates
+
+
+def test_import_retry_when_only_video_failed(live_server, page):
+    page.goto(f"{live_server['url']}/import")
+    page.route("**/api/jobs/import-photos", lambda route: route.fulfill(status=400, json={"error": "Offline"}))
+    page.evaluate("""() => {
+      const result = {failed:0, copied:1, videos:{indexed:0, errors:['Drive offline']},
+                      unsafe_files:[{path:'Video',reason:'Drive offline'}], folders:{}};
+      importState.lastFinishedImportJob = {id:'original', type:'import', status:'completed',
+        config:{sources:['/card'], destination:'/archive', include_videos:true}, result};
+      pageModules.results.renderResult(result, 'completed');
+    }""")
+    with page.expect_request("**/api/jobs/import-photos") as request:
+        page.locator("#btnRetryImport").click()
+    assert request.value.post_data_json["include_videos"] is True
