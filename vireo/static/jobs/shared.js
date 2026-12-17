@@ -1,5 +1,5 @@
 // The Jobs page's boundary with the shared navbar and the shared classic
-// scripts (vireo-utils.js, vireo-time.js, import-recovery.js). Page modules
+// scripts (vireo-utils.js, vireo-time.js, vireo-eta.js, import-recovery.js). Page modules
 // import these names from here instead of reaching for globals, so this file
 // is the one list of what the page uses from shared code.
 //
@@ -39,6 +39,21 @@ export function formatTime(date) {
 /** A date and time in the user's format (vireo-time.js). @param {Date} date */
 export function formatDateTime(date) {
   return window.VireoTime.dateTime(date);
+}
+
+/** A compact duration, e.g. "4m" (vireo-eta.js). @param {number} seconds */
+export function estimatedDuration(seconds) {
+  return window.VireoEta.estimatedDuration(seconds);
+}
+
+/** A compact duration range (vireo-eta.js). @param {[number, number]} bounds */
+export function estimateRange(bounds) {
+  return window.VireoEta.estimateRange(bounds);
+}
+
+/** The time left in the running phase, or '' (vireo-eta.js). @param {VireoEtaProgress} data */
+export function phaseEstimate(data) {
+  return window.VireoEta.phaseEstimate(data);
 }
 
 // import-recovery.js, shared with the Import page: recognizing an import

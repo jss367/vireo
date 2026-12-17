@@ -1,3 +1,4 @@
+/// <reference path="../eta.d.ts" />
 // Import endpoint payloads, the page's state object, and the shared globals
 // shared.js reads.
 interface ImportRemoteTarget { id: string; name: string; user: string; host: string; remote_path: string; mount_path?: string; local_archive_root?: string; local_archive_root_present?: boolean; local_archive_root_accessible?: boolean; local_archive_root_volume_offline?: boolean; }

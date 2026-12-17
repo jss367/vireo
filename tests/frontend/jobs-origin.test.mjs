@@ -20,7 +20,11 @@ function harness() {
     vm.runInContext(functionSource('vireo/static/vireo-utils.js', name), context);
   }
   context.bpEscape = context.escapeHtml;
-  for (const name of ['state', 'format', 'eta', 'lineage', 'job-card', 'list']) {
+  // The estimate formatters jobs/eta.js re-exports from shared.js (vireo-eta.js).
+  context.window = context;
+  vm.runInContext(readFileSync('vireo/static/vireo-eta.js', 'utf8'), context);
+  Object.assign(context, context.VireoEta);
+  for (const name of ['state', 'format', 'lineage', 'job-card', 'list']) {
     vm.runInContext(moduleAsScript(readFileSync(`vireo/static/jobs/${name}.js`, 'utf8')), context);
   }
   for (const name of ['bpActiveProgress', 'bpProgressPct', 'bpPhaseStep', 'bpPhaseCounts', 'bpCountText', 'bpIssueCounts', 'bpIssueText', 'bpIssueParts', 'isWaitingJob', 'renderJobList']) {

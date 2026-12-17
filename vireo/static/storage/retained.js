@@ -1,10 +1,9 @@
 /* Storage for retained generated payloads and grouping undo snapshots. */
 
-import { estimateSuffix } from '../jobs/eta.js';
 import { state } from './state.js';
 import { storageFormatBytes } from './format.js';
 import { openStorageFolder, refreshStoragePage } from './panel.js';
-import { formatDateTime, safeFetch, storageVisitOptions, showToast } from './shared.js';
+import { estimateSuffix, formatDateTime, safeFetch, storageVisitOptions, showToast } from './shared.js';
 
 export async function loadRetainedStorage(allowRecent = false) {
   var panel = /** @type {HTMLElement} */ (document.getElementById('retainedStorageItems'));

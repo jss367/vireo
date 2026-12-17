@@ -1,5 +1,5 @@
 // The Storage page's boundary with the shared navbar and the shared classic
-// scripts (vireo-release-originals.js, vireo-time.js). Page modules import
+// scripts (vireo-release-originals.js, vireo-time.js, vireo-eta.js). Page modules import
 // these names from here instead of reaching for globals, so this file is the
 // one list of what the page uses from shared code.
 //
@@ -44,6 +44,11 @@ export function formatDateTime(date) {
 /** The user's time format (vireo-time.js). @param {Date} date @param {Intl.DateTimeFormatOptions=} options */
 export function formatTime(date, options) {
   return window.VireoTime.time(date, options);
+}
+
+/** ' · ~4m left in this phase' for a running job, or '' (vireo-eta.js). @param {VireoEtaProgress} data */
+export function estimateSuffix(data) {
+  return window.VireoEta.estimateSuffix(data);
 }
 
 /**

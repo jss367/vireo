@@ -2,8 +2,7 @@
 // ES module.
 
 import { _isUserDisabledStage, _setPill } from './plan.js';
-import { preferredScrollBehavior } from './shared.js';
-import { estimatedDuration, estimateRange } from '../jobs/eta.js';
+import { estimatedDuration, estimateRange, preferredScrollBehavior } from './shared.js';
 import { state } from './state.js';
 
 // Map pipeline stage names to UI card element suffixes. Stages with no

@@ -4,10 +4,9 @@
 // evidence for each, and fixes applied through the capture-time job.
 // ES module.
 
-import { estimateSuffix } from '../jobs/eta.js';
 import { state } from './state.js';
 import { byId, errorMessage, paintFirst, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, safeFetch } from './shared.js';
+import { escapeHtml, estimateSuffix, safeFetch } from './shared.js';
 import { loadSummary } from './summary.js';
 
 export async function runClockCheck() {

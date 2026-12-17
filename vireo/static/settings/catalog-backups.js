@@ -1,8 +1,7 @@
 // Catalog backup list, Back up now, and preparing or cancelling a restore.
 // ES module.
 
-import { estimateSuffix } from '../jobs/eta.js';
-import { escapeAttr, escapeHtml, formatBytes, safeEventSource, safeFetch } from './shared.js';
+import { escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, safeFetch } from './shared.js';
 
 /* ---------- Catalog backups ---------- */
 // The backup list, Back up now, and Restore. Restore runs a job that copies

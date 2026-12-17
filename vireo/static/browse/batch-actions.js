@@ -1,12 +1,11 @@
 /* Browse: batch edits over the selection (rating, flag, keywords, delete, collections, capture time, iNaturalist). ES module (see
    browse/README.md). */
-import { estimateSuffix } from '../jobs/eta.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { _noteColorLabelEdits, state } from './state.js';
 import {
   VireoDialog, closeCommandPalette, closeHelpModal, closeLightbox, closeReportModal,
-  developPhotos, escapeAttr, escapeHtml, lightboxEscToken, safeEventSource, safeFetch,
+  developPhotos, escapeAttr, escapeHtml, estimateSuffix, lightboxEscToken, safeEventSource, safeFetch,
   setNativeMenuPhotoIdsOverride, showDeleteDialog, showToast, submitToInatBatch,
 } from './shared.js';
 import { updateBatchBar } from './batch-bar.js';

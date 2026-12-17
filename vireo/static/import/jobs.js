@@ -14,8 +14,7 @@ import { importLocationChoices } from './locations.js';
 import { newImagesImportBody } from './new-images.js';
 import { renderResult } from './results.js';
 import { importCheckedCount, importGridCards, importSelectableCardPaths } from './selection.js';
-import { canRetryImportDirectToNas, directNasImportRetryBody, preferredScrollBehavior } from './shared.js';
-import { phaseEstimate } from '../jobs/eta.js';
+import { canRetryImportDirectToNas, directNasImportRetryBody, phaseEstimate, preferredScrollBehavior } from './shared.js';
 import { state } from './state.js';
 
 /** @param {HTMLElement} el @param {Record<string,ImportFolderCounts>} folders */

@@ -1,9 +1,10 @@
 // Model downloads, verification, selection, and removal.
 // ES module.
 
-import { estimateSuffix } from '../jobs/eta.js';
 import { revealSettingsTarget, settingsElement, settingsErrorMessage } from './page.js';
-import { confirmInPage, escapeAttr, escapeHtml, safeEventSource, safeFetch, showToast } from './shared.js';
+import {
+  confirmInPage, escapeAttr, escapeHtml, estimateSuffix, safeEventSource, safeFetch, showToast,
+} from './shared.js';
 
 // Use the management card’s existing action and progress display from the summary.
 /** @param {HTMLElement} summary @param {Element|null|undefined} card */

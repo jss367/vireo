@@ -1,6 +1,6 @@
 // The Settings page's boundary with shared code: the navbar's bridge
 // (safeFetch, safeEventSource, showToast, the theme list, the editor cache,
-// numbered navigation), vireo-utils.js, tauri-bridge.js, vireo-time.js, the
+// numbered navigation), vireo-utils.js, tauri-bridge.js, vireo-time.js, vireo-eta.js, the
 // filter bar (vireo-filter.js), the folder browser (vireo-folder-browser.js),
 // vireo-rsync-help.js, the sync panel and the page-hook registry. Page modules
 // import these names from here instead of reaching for globals, so this file
@@ -89,6 +89,11 @@ export function formatTime(date, options) {
 /** Apply a saved time-format choice to every time the app shows (vireo-time.js). @param {string} format */
 export function setTimeFormat(format) {
   window.VireoTime.setFormat(format);
+}
+
+/** ' · ~4m left in this phase' for a running job, or '' (vireo-eta.js). @param {VireoEtaProgress} data */
+export function estimateSuffix(data) {
+  return window.VireoEta.estimateSuffix(data);
 }
 
 /** The placeholder for an editor's path, by platform (/config-defaults.js). */

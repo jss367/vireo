@@ -73,6 +73,11 @@ export function formatDateTime(date) {
   return window.VireoTime.dateTime(date);
 }
 
+/** The time left in the running phase, or '' (vireo-eta.js). @param {VireoEtaProgress} data */
+export function phaseEstimate(data) {
+  return window.VireoEta.phaseEstimate(data);
+}
+
 /**
  * Hand the page hooks the shared navbar calls to the page-hook registry
  * (vireo-page-hooks.js). The page writes no globals; `test_module_pages.py`

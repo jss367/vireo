@@ -1,4 +1,4 @@
-// The Audit page's boundary with the shared navbar and vireo-utils.js. Page
+// The Audit page's boundary with the shared navbar, vireo-utils.js and vireo-eta.js. Page
 // modules import these names from here instead of reaching for globals, so
 // this file is the one list of what the page uses from shared code.
 //
@@ -23,4 +23,9 @@ export function safeFetch(url, init, options) {
 /** @param {string} message @param {string=} kind */
 export function showToast(message, kind) {
   if (typeof window.showToast === 'function') window.showToast(message, kind);
+}
+
+/** ' · ~4m left in this phase' for a running job, or '' (vireo-eta.js). @param {VireoEtaProgress} data */
+export function estimateSuffix(data) {
+  return window.VireoEta.estimateSuffix(data);
 }

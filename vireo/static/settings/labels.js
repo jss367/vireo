@@ -1,11 +1,10 @@
 // Species lists, taxonomy, place search, and embedding precomputation.
 // ES module.
 
-import { estimateSuffix } from '../jobs/eta.js';
 import { loadEmbeddingMatrix } from './maintenance.js';
 import { settingsErrorMessage } from './page.js';
 import {
-  confirmInPage, escapeAttr, escapeHtml, formatBytes, safeEventSource, safeFetch, showToast,
+  confirmInPage, escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, safeFetch, showToast,
 } from './shared.js';
 
 /* ---------- Labels ---------- */

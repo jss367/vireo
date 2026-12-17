@@ -1,5 +1,6 @@
 /// <reference path="../shared-controllers.d.ts" />
 /// <reference path="../time.d.ts" />
+/// <reference path="../eta.d.ts" />
 // Jobs endpoint payloads and external helpers loaded by the shared navbar.
 interface JobsProgress {
   job_eta?: {seconds: number; step?: string; overall?: [number, number]} | null;
