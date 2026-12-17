@@ -26291,6 +26291,7 @@ def test_registry_declares_mutation_impact_for_every_field():
     import pytest as _pytest
     from filter_fields import (
         FILTER_FIELDS,
+        MUTATION_GPS,
         MUTATION_KEYWORD,
         MUTATION_PREDICTION,
         MUTATION_WILDLIFE,
@@ -26335,6 +26336,7 @@ def test_registry_declares_mutation_impact_for_every_field():
         "prediction_status", "prediction_confidence", "metadata", "top_predicted_species"
     }
     assert moved_by(MUTATION_WILDLIFE) == {"wildlife_excluded"}
+    assert moved_by(MUTATION_GPS) == {"has_reviewed_gps"}
 
     # A typo in a mutation name must not read as "nothing moves this".
     with _pytest.raises(ValueError):

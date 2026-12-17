@@ -76,24 +76,44 @@ class LocationRepository:
             result.update({row["id"]: row["location_status"] for row in rows})
         return result
 
-    def gpx_position(self, photo_id):
-        """Track position for an already workspace-checked photo detail."""
-        row = self.conn.execute(
-            "SELECT latitude, longitude FROM reviewed_gps WHERE photo_id = ? AND evidence GLOB 'gpx:*'",
-            (photo_id,),
+    def reviewed_position(self, photo_id):
+        """Position and origin for an already workspace-checked photo detail."""
+        return self.conn.execute(
+            "SELECT latitude, longitude, evidence FROM reviewed_gps WHERE photo_id = ?", (photo_id,),
         ).fetchone()
-        return dict(row) if row else None
+
+    def pin_review_rows(self, photo_ids):
+        """Read the camera and catalog coordinates of reachable workspace photos."""
+        result = {}
+        for chunk in self._chunks(photo_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                f"""SELECT p.id, p.filename, p.folder_id, p.latitude, p.longitude,
+                           g.latitude AS reviewed_latitude, g.longitude AS reviewed_longitude, g.evidence
+                    FROM photos p JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
+                    JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
+                    LEFT JOIN reviewed_gps g ON g.photo_id = p.id
+                    WHERE wf.workspace_id = ? AND p.id IN ({placeholders})""",
+                [self.workspace_id_fn(), *chunk],
+            )
+            result.update({row["id"]: row for row in rows})
+        return result
+
+    def remove_manual_pins(self, photo_ids):
+        self.conn.executemany(
+            "DELETE FROM reviewed_gps WHERE photo_id = ? AND evidence GLOB 'pin:*'",
+            ((pid,) for pid in photo_ids),
+        )
 
     def get_geolocated_photos(self, folder_id=None, rules=None):
         """Return all geolocated photos, scoped to active workspace.
 
         ``rules`` (a universal-filter rule tree) restricts the plottable set
         exactly like Browse's grid; it is the Map page's only metadata filter.
-        Returns photos that have reviewed GPS, complete EXIF GPS OR a
-        ``type='location'`` keyword link whose keyword has non-null coords,
-        unpaginated, each with its species keyword (or NULL), plus
+        Returns all photos with reviewed, camera, or saved place coordinates.
+        Each row includes its species keyword (or NULL), plus
         ``coord_source`` (``reviewed_gps``, ``exif`` or ``keyword``),
-        ``review_source`` (``gpx`` for track positions, NULL otherwise) and
+        ``review_source`` (``gpx`` for tracks, ``pin`` for manual pins, NULL otherwise) and
         ``keyword_location_name`` (the location keyword's name when EXIF is
         absent, NULL otherwise) so the map can show provenance.
         """
@@ -122,22 +142,20 @@ class LocationRepository:
             )
             params.extend(r_params)
 
-        # Pick one location keyword per photo. Ordering: prefer the deepest-
-        # in-chain row (parent_id NOT NULL ranks before parent_id IS NULL),
-        # tie-break by largest id (most recently inserted, typically the leaf).
+        # Match get_photo_leaves: prefer a complete point, then a child,
+        # then the most recent ID. A text-only name can accompany a pin.
         location_subquery = """
             LEFT JOIN (
                 SELECT pk_loc.photo_id, k_loc.id AS id, k_loc.name AS name,
                        k_loc.latitude AS latitude, k_loc.longitude AS longitude,
                        ROW_NUMBER() OVER (
                          PARTITION BY pk_loc.photo_id
-                         ORDER BY (k_loc.parent_id IS NULL) ASC, k_loc.id DESC
+                         ORDER BY (k_loc.latitude IS NULL OR k_loc.longitude IS NULL),
+                                  (k_loc.parent_id IS NULL), k_loc.id DESC
                        ) AS rn
                 FROM photo_keywords pk_loc
                 JOIN keywords k_loc ON k_loc.id = pk_loc.keyword_id
                 WHERE k_loc.type = 'location'
-                  AND k_loc.latitude IS NOT NULL
-                  AND k_loc.longitude IS NOT NULL
             ) kl ON kl.photo_id = p.id AND kl.rn = 1
         """
 
@@ -171,7 +189,8 @@ class LocationRepository:
                    CASE WHEN g.photo_id IS NOT NULL THEN 'reviewed_gps'
                         WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL
                         THEN 'exif' ELSE 'keyword' END AS coord_source,
-                   CASE WHEN g.evidence GLOB 'gpx:*' THEN 'gpx' END AS review_source,
+                   CASE WHEN g.evidence GLOB 'gpx:*' THEN 'gpx'
+                        WHEN g.evidence GLOB 'pin:*' THEN 'pin' END AS review_source,
                    CASE WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL
                         THEN NULL ELSE kl.name END AS keyword_location_name,
                    p.thumb_path, p.filename,

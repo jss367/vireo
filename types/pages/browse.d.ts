@@ -12,6 +12,7 @@ interface BrowsePhoto {
   wildlife_excluded?: boolean | number; xmp_exists?: boolean;
   latitude?: number | null; longitude?: number | null; location?: BrowseLocation | null;
   gpx_position?: {latitude: number; longitude: number} | null;
+  manual_position?: BrowsePinPoint;
   metadata?: BrowseMetadata; edit_recipe?: Record<string, unknown> | null;
   browse_stack?: BrowseStack | null; detections?: BrowseDetection[];
   _similarity?: number; similarity?: number;

@@ -308,6 +308,7 @@ export function toggleOfflineCollectionPhotos() {
 export var MUTATION_KEYWORD = 'keyword';
 export var MUTATION_PREDICTION = 'prediction';
 export var MUTATION_WILDLIFE = 'wildlife_excluded';
+export var MUTATION_GPS = 'reviewed_gps';
 
 /* Sorts whose key is the photo's top prediction confidence — mirrors
    _PREDICTION_CONFIDENCE_SORTS in vireo/db.py. */

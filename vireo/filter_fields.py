@@ -40,7 +40,8 @@ PREDICTION_STATUS_VALUES = ["pending", "accepted", "rejected", "reviewed"]
 MUTATION_KEYWORD = "keyword"          # tag/untag, species and location included
 MUTATION_PREDICTION = "prediction"    # accept / reject / mark reviewed
 MUTATION_WILDLIFE = "wildlife_excluded"
-MUTATIONS = (MUTATION_KEYWORD, MUTATION_PREDICTION, MUTATION_WILDLIFE)
+MUTATION_GPS = "reviewed_gps"
+MUTATIONS = (MUTATION_KEYWORD, MUTATION_PREDICTION, MUTATION_WILDLIFE, MUTATION_GPS)
 
 # Fields whose value only a keyword edit can move. Accepting a prediction
 # writes a species keyword too, but the accept path already fans out
@@ -128,7 +129,7 @@ FILTER_FIELDS = {
     "has_gps": _field("Has GPS", "Location", "boolean", BOOLEAN_OPS,
                       changed_by=[]),
     "has_reviewed_gps": _field("Has reviewed GPS", "Location", "boolean", BOOLEAN_OPS,
-                              changed_by=[]),
+                              changed_by=[MUTATION_GPS]),
     "has_location_keyword": _field("Has named location", "Location", "boolean",
                                    BOOLEAN_OPS, changed_by=[MUTATION_KEYWORD]),
     # Distinct from ``has_location_keyword``: a free-text location keyword

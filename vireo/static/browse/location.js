@@ -16,7 +16,7 @@ import { resetAndLoad } from './loading.js';
 import { findBrowsePhoto } from './selection-panel.js';
 import { getActiveSelection, selectionIdsKey } from './selection.js';
 import {
-  MUTATION_KEYWORD, filterByCollection, scheduleCollectionCountsRefresh,
+  MUTATION_GPS, MUTATION_KEYWORD, filterByCollection, scheduleCollectionCountsRefresh,
 } from './sidebar-collections.js';
 import { loadKeywords } from './sidebar-keywords.js';
 import { refreshExpandedBrowseStackMembers } from './stacks.js';
@@ -194,7 +194,12 @@ async function _postLocationBatched(/** @type {string} */ endpoint, /** @type {B
   return last;
 }
 
-async function _afterLocationMutation(/** @type {number[]} */ photoIds, /** @type {number | null} */ detailPhotoId) {
+/** @param {number[]} photoIds */
+export function refreshAfterPinChange(photoIds) {
+  return _afterLocationMutation(photoIds, selection.focusedPhotoId, MUTATION_GPS);
+}
+
+async function _afterLocationMutation(/** @type {number[]} */ photoIds, /** @type {number | null} */ detailPhotoId, mutation = MUTATION_KEYWORD) {
   // Bump the location-mutation epoch so any in-flight reverse-geocode from an
   // earlier maybeShowExifSuggestion(A) bails out of its post-await paint. Every
   // save/clear/accept path funnels through here, so this is the single choke
@@ -204,20 +209,21 @@ async function _afterLocationMutation(/** @type {number[]} */ photoIds, /** @typ
   // so the DOM-only guard in maybeShowExifSuggestion can't tell the batch was
   // just given a location and repaints A's stale Accept line.
   locationMutationEpoch++;
-  invalidateKeywordAutocompleteCache();
-  loadKeywords();
+  if (mutation === MUTATION_KEYWORD) {
+    invalidateKeywordAutocompleteCache();
+    loadKeywords();
+    refreshPendingSyncBanner();
+  }
   scheduleCollectionCountsRefresh();
-  refreshPendingSyncBanner();
   if (state.activeCollectionId) {
     await filterByCollection(state.activeCollectionId);
     return;
   }
-  // A saved location is a location keyword, so the same rule as the keyword
-  // paths applies: re-run the query when the active expression can notice,
-  // and keep the user where they were when it does.
+  // Only refresh filters affected by the edited field. A pin leaves all
+  // keywords untouched and a place assignment leaves reviewed GPS untouched.
   if (VireoFilter && VireoFilter.hasFilters() &&
       (!VireoFilter.dependsOnMutation ||
-       VireoFilter.dependsOnMutation([MUTATION_KEYWORD]))) {
+       VireoFilter.dependsOnMutation([mutation]))) {
     resetAndLoad({ preserveScroll: true });
     return;
   }
@@ -439,9 +445,10 @@ export function renderCoordinateStatus(/** @type {BrowsePhoto | null | undefined
   if (!el) return;
   var status = photo && photo.location_status ? photo.location_status : 'none';
   var text;
-  if (status === 'reviewed_gps' && photo?.gpx_position) {
-    const point = photo.gpx_position;
-    text = '📍 GPX track — ' + formatCoordinatePair(point.latitude, point.longitude) +
+  const point = photo?.manual_position || photo?.gpx_position;
+  if (status === 'reviewed_gps' && point) {
+    const label = photo?.manual_position ? 'Manual pin' : 'GPX track';
+    text = '📍 ' + label + ' — ' + formatCoordinatePair(point.latitude, point.longitude) +
       '. Used for the map and location-enabled exports.';
   } else if (status === 'reviewed_gps') {
     text = '📍 Reviewed GPS correction — used for the map and exports. Original photo GPS is unchanged.';

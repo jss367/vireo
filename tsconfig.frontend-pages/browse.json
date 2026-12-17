@@ -3,6 +3,7 @@
   "files": [
     "../types/in-page-dialogs.d.ts",
     "../types/pages/browse.d.ts",
+    "../types/pages/browse-pins.d.ts",
     "../types/frontend.d.ts",
     "../types/page-hooks.d.ts",
     "../types/panel-loaders.d.ts",
@@ -30,6 +31,8 @@
     "../vireo/static/browse/lightbox.js",
     "../vireo/static/browse/loading.js",
     "../vireo/static/browse/location.js",
+    "../vireo/static/browse/pin-map.js",
+    "../vireo/static/browse/photo-pins.js",
     "../vireo/static/browse/markup.js",
     "../vireo/static/browse/panel-loaders.js",
     "../vireo/static/browse/panel-requests.js",
