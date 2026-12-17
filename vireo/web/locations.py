@@ -316,6 +316,9 @@ def create_locations_blueprint(
         gap = body.get("max_gap_seconds", 300)
         if type(gap) is not int or not 1 <= gap <= 86400:
             return json_error("Maximum gap must be between 1 and 86400 seconds.", 400)
+        include_assigned = body.get("include_assigned", False)
+        if not isinstance(include_assigned, bool):
+            return json_error("include_assigned must be a boolean", 400)
         offset = body.get("fallback_offset")
         fallback = gpx.parse_offset_minutes(offset)
         if offset not in (None, "") and fallback is None:
@@ -327,7 +330,7 @@ def create_locations_blueprint(
         db = get_db()
 
         def review() -> ResponseReturnValue:
-            eligible = set(db.photos.get_ids(location_status="none"))
+            ids = None
             if body.get("scope") == "all":
                 if "photo_ids" in body or "collection_id" in body:
                     return json_error("Choose a single photo source.", 400)
@@ -335,11 +338,12 @@ def create_locations_blueprint(
                 ids, error = bulk_gps_location_source_ids(db, body)
                 if error is not None:
                     return error
-                eligible.intersection_update(ids or [])
-            result = gpx.preview(db.photos.gpx_capture_rows(sorted(eligible)), track, gap,
-                                 fallback, db.require_workspace_id())
+                ids = ids or []
+            rows = db.photos.gpx_capture_rows(ids, include_assigned=include_assigned)
+            result = gpx.preview(rows, track, gap, fallback, db.require_workspace_id(),
+                                 get_places=db.locations.get_photo_leaves)
             if action == "preview":
-                return jsonify(result)
+                return jsonify(**result, paths=track.paths(gap))
             if result["token"] != body.get("token"):
                 return json_error("The matches changed. Preview the track again.", 409)
             selected, error = normalize_photo_id_list(body.get("selected"))

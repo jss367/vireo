@@ -5,7 +5,7 @@ import json
 from bisect import bisect_left
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from xml.etree import ElementTree as ET
 
 from capture_time import parse_offset_minutes
@@ -15,8 +15,10 @@ MAX_TRACK_BYTES = 8 * 1024 * 1024
 
 class Track:
     def __init__(self, xml):
-        if not isinstance(xml, str) or not xml or len(xml.encode("utf-8")) > MAX_TRACK_BYTES:
+        data = xml.encode("utf-8") if isinstance(xml, str) else b""
+        if not data or len(data) > MAX_TRACK_BYTES:
             raise ValueError("Choose a GPX file up to 8 MiB.")
+        self.digest = hashlib.sha256(data).hexdigest()
         if "<!DOCTYPE" in xml or "\x00" in xml:
             raise ValueError("Use a GPX file without a document type declaration.")
         try:
@@ -73,6 +75,22 @@ class Track:
         longitude_delta = (lon1 - lon0 + 180) % 360 - 180
         return (lat0 + fraction * (lat1 - lat0), (lon0 + fraction * longitude_delta + 180) % 360 - 180), "interpolated"
 
+    def paths(self, max_gap):
+        """Draw only the stretches on which a match can be interpolated."""
+        paths = []
+        for index, (instant, latitude, longitude) in enumerate(self.points):
+            if index in self.starts or instant - self.times[index - 1] > max_gap:
+                paths.append([])
+            paths[-1].append((latitude, longitude))
+        return paths
+
+
+class AssignedPlace(TypedDict):
+    id: int
+    name: str
+    latitude: float
+    longitude: float
+
 
 class Match(TypedDict):
     id: int
@@ -81,6 +99,7 @@ class Match(TypedDict):
     latitude: float
     longitude: float
     method: str
+    assigned_place: NotRequired[AssignedPlace]
 
 
 class Preview(TypedDict):
@@ -89,7 +108,7 @@ class Preview(TypedDict):
     token: str
 
 
-def preview(rows, track, max_gap, fallback, workspace_id) -> Preview:
+def preview(rows, track, max_gap, fallback, workspace_id, *, get_places) -> Preview:
     matches = []
     skipped = Counter()
     for row in rows:
@@ -110,5 +129,14 @@ def preview(rows, track, max_gap, fallback, workspace_id) -> Preview:
             continue
         matches.append(Match(id=row["id"], filename=row["filename"], captured=capture.isoformat(),
                             latitude=coords[0], longitude=coords[1], method=method))
-    evidence = json.dumps([workspace_id, matches], separators=(",", ":")).encode()
+    # Look up only photos covered by the track. The name and fallback point
+    # are part of the decision, so changing either invalidates the preview.
+    places = get_places([match["id"] for match in matches])
+    for match in matches:
+        place = places.get(match["id"])
+        if place and place["latitude"] is not None and place["longitude"] is not None:
+            match["assigned_place"] = AssignedPlace(
+                id=place["id"], name=place["name"], latitude=place["latitude"], longitude=place["longitude"],
+            )
+    evidence = json.dumps([workspace_id, track.digest, max_gap, matches], separators=(",", ":")).encode()
     return Preview(matches=matches, skipped=dict(skipped), token=hashlib.sha256(evidence).hexdigest())

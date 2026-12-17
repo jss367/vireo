@@ -248,16 +248,31 @@ class PhotoRepository:
             )
         return found
 
-    def gpx_capture_rows(self, ids):
-        """Read only capture fields needed to match workspace-filtered missing-GPS photos."""
-        for chunk in self._chunks(ids):
-            placeholders = ",".join("?" for _ in chunk)
+    def gpx_capture_rows(self, ids, *, include_assigned=False):
+        """Stream candidates without scanning unrelated photos for a selection.
+
+        Only an explicit all-photos request passes None. An empty collection
+        must stay empty. A named place can supply a fallback point even when
+        the photo has neither a recorded fix nor a reviewed position.
+        """
+        conditions = ["wf.workspace_id = ?", "(p.latitude IS NULL OR p.longitude IS NULL)",
+                      f"NOT {REVIEWED_GPS_EXISTS}"]
+        if not include_assigned:
+            conditions.append(f"NOT {location_keyword_exists_sql(with_coordinates=True)}")
+        where = " AND ".join(conditions)
+        batches = [None] if ids is None else self._chunks(sorted(set(ids)))
+        for chunk in batches:
+            selection = ""
+            if chunk:
+                selection = " AND p.id IN (" + ",".join("?" for _ in chunk) + ")"
             yield from self.conn.execute(
-                f"""SELECT id, filename, timestamp, CASE WHEN json_valid(exif_data) THEN
-                    COALESCE(json_extract(exif_data, '$.EXIF.OffsetTimeOriginal'),
-                             json_extract(exif_data, '$.EXIF.OffsetTime'),
-                             json_extract(exif_data, '$.EXIF.OffsetTimeDigitized')) END AS offset
-                    FROM photos WHERE id IN ({placeholders}) ORDER BY id""", chunk,
+                f"""SELECT p.id, p.filename, p.timestamp, CASE WHEN json_valid(p.exif_data) THEN
+                    COALESCE(json_extract(p.exif_data, '$.EXIF.OffsetTimeOriginal'),
+                             json_extract(p.exif_data, '$.EXIF.OffsetTime'),
+                             json_extract(p.exif_data, '$.EXIF.OffsetTimeDigitized')) END AS offset
+                    FROM photos p JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
+                    JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
+                    WHERE {where}{selection} ORDER BY p.id""", [self.workspace_id, *(chunk or ())],
             )
 
     def capture_time_states(self, photo_ids):

@@ -168,7 +168,7 @@ def test_geolocated_photos_shape_fallback_and_order(db, fid):
     assert by_id[late]["coord_source"] == "exif"
     assert by_id[late]["keyword_location_name"] is None
     assert set(by_id[late]) == {
-        "id", "latitude", "longitude", "coord_source",
+        "id", "latitude", "longitude", "coord_source", "review_source",
         "keyword_location_name", "thumb_path", "filename", "timestamp",
         "rating", "folder_id", "species",
     }

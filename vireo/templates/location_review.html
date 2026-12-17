@@ -510,11 +510,90 @@ body {
 #locationReviewDistance { width: 95px; }
 #locationReviewDiscrepancySummary { line-height: 1.6; }
 .location-review-time-tools[hidden], .time-only[hidden], #locationReviewSuggestionMode[hidden] { display: none; }
-#gpxDialog { width: min(44rem, 90vw); max-height: 85vh; overflow: auto; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-primary); border-radius: 8px; }
+#gpxDialog {
+  margin: auto;
+  width: min(46rem, 92vw);
+  max-height: 90vh;
+  padding: 0;
+  overflow: auto;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  font-size: 13px;
+}
 #gpxDialog::backdrop { background: rgba(0, 0, 0, .55); }
-#gpxDialog fieldset { display: grid; gap: .8rem; border: 0; padding: 0; }
-#gpxMatches { max-height: 38vh; overflow-y: auto; }
-#gpxMatches label { display: block; padding: .3rem 0; }
+#gpxDialog:has(#gpxMapPane:not([hidden])) { width: min(73rem, 94vw); }
+#gpxDialog [hidden] { display: none; }
+#gpxDialog h2 { margin: 0; font-size: 18px; }
+#gpxDialog header, #gpxDialog footer { padding: 16px 20px; background: var(--bg-secondary); }
+#gpxDialog p { margin: 0; line-height: 1.5; }
+#gpxDialog #gpxSource { margin-top: 4px; color: var(--text-secondary); }
+#gpxDialog fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+#gpxDialog #gpxControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+  padding: 16px 20px;
+}
+#gpxControls label { display: grid; gap: 5px; flex: 1 1 110px; color: var(--text-secondary); font-size: 12px; }
+#gpxControls label:first-child { flex: 2 1 165px; }
+#gpxDialog .btn { min-height: 33px; }
+#gpxControls input {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  height: 33px;
+  padding: 6px 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-secondary);
+  border-radius: 5px;
+  color: var(--text-primary);
+}
+#gpxControls input[type=file] { padding: 4px; }
+#gpxControls input::file-selector-button { color: var(--text-primary); background: var(--bg-tertiary); border: 0; border-radius: 3px; padding: 4px 8px; }
+#gpxStatus:not(:empty) { margin: 0 20px 12px; }
+.gpx-toolbar, #gpxDialog footer, .gpx-paging { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.gpx-toolbar, .gpx-paging { padding: 9px 20px; border-top: 1px solid var(--border-primary); }
+#gpxSelection { margin-right: auto; font-weight: 600; }
+#gpxDialog #gpxPlaceHint { margin: 0 20px 10px; color: var(--text-secondary); }
+.gpx-results { display: flex; border-top: 1px solid var(--border-primary); }
+#gpxMapPane, #gpxMatches { flex: 1; min-width: 0; height: clamp(210px, 40vh, 530px); }
+#gpxMapPane { display: flex; flex-direction: column; }
+#gpxMap { flex: 1; min-height: 0; background: var(--bg-panel); }
+.gpx-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; font-size: 12px; }
+#gpxMapInfo { overflow-wrap: anywhere; }
+#gpxFit { flex-shrink: 0; }
+#gpxMatches { overflow: auto; }
+.gpx-match { display: flex; align-items: center; padding: 0 14px; gap: 12px; border-bottom: 1px solid var(--border-primary); }
+.gpx-match input { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--accent); }
+.gpx-match label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  padding: 10px 0;
+  gap: 12px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.gpx-match strong { display: block; font-size: 13px; color: var(--text-primary); }
+.gpx-match img { width: 65px; height: 54px; flex-shrink: 0; border-radius: 4px; object-fit: cover; }
+.gpx-match:hover { background: var(--bg-secondary); }
+.gpx-match.active { box-shadow: inset 3px 0 var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.gpx-paging { justify-content: center; }
+#gpxDialog footer { position: sticky; bottom: 0; z-index: 1001; border-top: 1px solid var(--border-primary); }
+#gpxDialog footer p { flex: 1 1 200px; font-size: 12px; color: var(--text-secondary); }
+#gpxDialog button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 810px) {
+  .gpx-results { flex-direction: column; }
+  #gpxMapPane, #gpxMatches { flex: none; height: 32vh; }
+}
 </style>
 </head>
 <body>
@@ -672,19 +751,46 @@ body {
     <button class="location-review-button" id="locationReviewEmptyBack" type="button">Return to Browse</button>
   </section>
   <dialog id="gpxDialog" aria-labelledby="gpxHeading">
-    <h2 id="gpxHeading">Geotag from a GPX track</h2>
-    <p id="gpxSource"></p>
+    <header>
+      <h2 id="gpxHeading">Geotag from a GPX track</h2>
+      <p id="gpxSource"></p>
+    </header>
     <fieldset id="gpxControls">
       <label>Track file <input id="gpxFile" type="file" accept=".gpx,application/gpx+xml"></label>
-      <label>Camera UTC offset for photos missing one <input id="gpxOffset" placeholder="e.g. -07:00" size="8"></label>
-      <label>Maximum time between track points (seconds) <input id="gpxGap" type="number" value="300" min="1" max="86400" required></label>
-      <button class="location-review-button" id="gpxPreview" type="button">Preview matches</button>
+      <label>Missing UTC offset <input id="gpxOffset" placeholder="e.g. -07:00" size="8"></label>
+      <label>Max gap (seconds) <input id="gpxGap" type="number" value="300" min="1" max="86400" required></label>
+      <button class="btn btn-primary" id="gpxPreview" type="button">Preview matches</button>
     </fieldset>
     <p id="gpxStatus" role="status"></p>
-    <div id="gpxMatches"></div>
-    <p>Approved coordinates are saved in the catalog and included in location-enabled exports. Original files and XMP sidecars stay unchanged.</p>
-    <button class="location-review-button" id="gpxApply" type="button" disabled>Save selected coordinates</button>
-    <button class="location-review-button" id="gpxClose" type="button">Close</button>
+    <fieldset id="gpxReview" hidden>
+      <div class="gpx-toolbar">
+        <span id="gpxSelection" aria-live="polite"></span>
+        <button class="location-review-button" id="gpxSelectAll" type="button">Select all matches</button>
+        <button class="location-review-button" id="gpxSelectNone" type="button">Clear selection</button>
+        <button class="location-review-button" id="gpxShowMap" type="button" aria-expanded="false" aria-controls="gpxMapPane">Show route</button>
+      </div>
+      <p id="gpxPlaceHint" hidden></p>
+      <div class="gpx-results">
+        <div id="gpxMapPane" hidden>
+          <div id="gpxMap" aria-label="GPX route"></div>
+          <div class="gpx-caption">
+            <p id="gpxMapInfo" role="status"></p>
+            <button class="location-review-button" id="gpxFit" type="button">Fit route</button>
+          </div>
+        </div>
+        <div id="gpxMatches"></div>
+      </div>
+      <div class="gpx-paging" id="gpxPaging" hidden>
+        <button class="location-review-button" id="gpxPrevious" type="button">Previous</button>
+        <span id="gpxRange"></span>
+        <button class="location-review-button" id="gpxNext" type="button">Next</button>
+      </div>
+    </fieldset>
+    <footer>
+      <p>Approved coordinates appear on the map and in location-enabled exports. Vireo keeps your place names and saves track positions in the catalog only.</p>
+      <button class="location-review-button" id="gpxClose" type="button">Close</button>
+      <button class="btn btn-primary" id="gpxApply" type="button" disabled>Save selected coordinates</button>
+    </footer>
   </dialog>
 </main>
 

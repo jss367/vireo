@@ -125,7 +125,7 @@ export function renderCandidateMarkers() {
 
 /** @type {Promise<typeof L | undefined> | null} */ let leafletPromise = null;
 
-function loadLeaflet() {
+export function loadLeaflet() {
   if (leafletPromise) return leafletPromise;
   leafletPromise = new Promise(function(resolve, reject) {
     if (leafletIfLoaded()) { resolve(leafletIfLoaded()); return; }
