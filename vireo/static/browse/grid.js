@@ -1,5 +1,6 @@
 /* Browse: grid DOM: rendering, appending/prepending pages, card refreshes. ES module (see
    browse/README.md). */
+import { renderVideoCards } from './media-grid.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
@@ -35,6 +36,7 @@ export function appendGridPhotos(/** @type {BrowsePhoto[]} */ newPhotos, /** @ty
   if (tail) tail.insertAdjacentHTML('beforebegin', html);
   else grid.insertAdjacentHTML('beforeend', html);
   bindBrowseMarkup(grid);
+  renderVideoCards();
   updateGridTail();
   refreshColorLabelControlsIn(grid);
 }
@@ -54,6 +56,7 @@ export function prependGridPhotos(/** @type {BrowsePhoto[]} */ newPhotos) {
     card.dataset.idx = String(parseInt(card.dataset.idx || '', 10) + newPhotos.length);
   });
   grid.insertAdjacentHTML('afterbegin', html);
+  renderVideoCards();
   bindBrowseMarkup(grid);
   if (selection.anchorIndex >= 0) selection.reanchor(selection.anchorIndex + newPhotos.length);
   updateGridTail();
@@ -254,6 +257,7 @@ export function renderGrid(/** @type {{preserveThumbnails?: boolean}} */ options
 
   if (state.photos.length === 0) {
     grid.innerHTML = '';
+    renderVideoCards();
     // Show welcome if DB is completely empty, otherwise show filter-empty message
     if (pagination.total === 0 && !hasActiveBrowseFilter()) {
       welcome.style.display = 'block';
@@ -272,6 +276,7 @@ export function renderGrid(/** @type {{preserveThumbnails?: boolean}} */ options
     html += renderPhotoCard(p, idx);
   });
   grid.innerHTML = html;
+  renderVideoCards();
   bindBrowseMarkup(grid);
   updateGridTail();
   refreshColorLabelControlsIn(grid);

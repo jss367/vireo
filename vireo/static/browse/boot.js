@@ -4,7 +4,8 @@
    the page (bootstrap, folder-health subscription, infinite scroll, photo deep
    link). Every module it imports has been evaluated by the time its body
    runs. ES module (see browse/README.md). */
-import './videos.js';
+import { loadBrowseVideos } from './videos.js';
+import { renderVideoCards } from './media-grid.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
@@ -49,7 +50,7 @@ import { ensureViewportHydrated, observer, rearmInfiniteScrollObserver } from '.
 import { bindBrowseMarkup } from './markup.js';
 import { bindSelectionPanelActions } from './selection-panel-events.js';
 import { browseCompare, openBrowseCompare } from './selection-panel.js';
-import { getActiveSelection } from './selection.js';
+import { clearSelection, getActiveSelection } from './selection.js';
 import {
   filterByCollection, loadCollectionCounts, loadCollections, renderCollectionList,
   syncSidebarHighlights,
@@ -120,6 +121,15 @@ bindBrowseHistogram();
 VireoViewPreferences.restoreAll(/** @type {HTMLElement | null} */ (document.querySelector('.browse-view-controls')));
 updateThumbSize(/** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value);
 bootstrapBrowse();
+loadBrowseVideos();
+document.getElementById('browseMediaType')?.addEventListener('change', () => {
+  closeDetail();
+  clearSelection();
+  renderVideoCards();
+  document.getElementById('gridContainer')?.scrollTo(0, 0);
+  rearmInfiniteScrollObserver();
+  requestAnimationFrame(ensureViewportHydrated);
+});
 
 // Subscribe to folder-health changes (dispatched from the navbar's polling)
 // here rather than beside refreshBrowseAfterFolderHealthChange in

@@ -1,0 +1,187 @@
+/* Merge clips into the loaded photo window without changing photo indices,
+   selection, stack membership, or the server's photo pagination. */
+import { pagination } from './pagination.js';
+import { state } from './state.js';
+import { VireoFilter } from './shared.js';
+
+/** @typedef {import('./videos.js').Clip} Clip */
+/** @type {Clip[]} */
+let library = [];
+/** @type {Clip[]} */
+let ordered = [];
+/** @type {WeakMap<Clip, HTMLButtonElement>} */
+let buttons = new WeakMap();
+/** @type {(clip: Clip, ordered: Clip[]) => void} */
+let play;
+const mode = /** @type {HTMLSelectElement} */ (document.getElementById('browseMediaType'));
+const container = /** @type {HTMLElement} */ (document.getElementById('gridContainer'));
+const grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
+
+/** @param {Clip[]} clips @param {typeof play} open */
+export function setGridVideos(clips, open) {
+  library = clips;
+  buttons = new WeakMap();
+  play = open;
+  renderVideoCards();
+}
+
+/** @param {number | undefined} seconds */
+export function clipDuration(seconds) {
+  if (!seconds) return '';
+  return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+}
+
+/** @param {Clip} clip @param {BrowseRule} rule */
+function matchesRule(clip, rule) {
+  const {field, op, value} = rule;
+  if (field === 'flag') {
+    const match = Array.isArray(value) ? value.includes(clip.flag) : value === clip.flag;
+    return op === 'not_in' || op === 'is not' ? !match : match;
+  }
+  const [low, high] = Array.isArray(value) ? value : [value];
+  if (field === 'timestamp') {
+    if (!clip.captured) return false;
+    const date = clip.captured.replace(' ', 'T');
+    const start = date.slice(0, String(low).length);
+    if (op === 'between') return start >= String(low) && date.slice(0, String(high).length) <= String(high);
+    return op === '>=' ? start >= String(low) : start <= String(low);
+  }
+  switch (op) {
+    case '>=': return clip.rating >= Number(low);
+    case '<=': return clip.rating <= Number(low);
+    case 'is': return clip.rating === Number(low);
+    case 'is not': return clip.rating !== Number(low);
+    case 'between': return clip.rating >= Number(low) && clip.rating <= Number(high);
+    default: return false;
+  }
+}
+
+/** @param {BrowseRule} rule */
+function supported(rule) {
+  const op = rule.op || '';
+  return (rule.field === 'flag' && ['is', 'is not', 'in', 'not_in'].includes(op)) ||
+    (rule.field === 'rating' && ['>=', '<=', 'is', 'is not', 'between'].includes(op)) ||
+    (rule.field === 'timestamp' && ['>=', '<=', 'between'].includes(op));
+}
+
+function filteredClips() {
+  // A photo-specific scope must never reveal unrelated workspace clips.
+  const group = VireoFilter?.getRules();
+  const rules = group?.rules || [];
+  if (state.activeCollectionId || state.openedCollectionId || state.activeKeyword ||
+      VireoFilter?.getVisual() || rules.some(rule => !supported(rule))) return null;
+  const folder = state.browseFolderRows.find(f => f.id === state.activeFolderId);
+  const prefix = (folder?.path || '').replaceAll('\\', '/').replace(/\/$/, '') + '/';
+  return library.filter(clip => {
+    if (state.activeFolderId && (!folder || !clip.path.replaceAll('\\', '/').startsWith(prefix))) return false;
+    if (!rules.length) return true;
+    const test = (/** @type {BrowseRule} */ rule) => matchesRule(clip, rule);
+    if (group?.mode === 'none') return !rules.some(test);
+    return group?.mode === 'any' ? rules.some(test) : rules.every(test);
+  });
+}
+
+/** @param {string} a @param {string} b */
+function compare(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+
+/** @param {Clip} clip @param {BrowsePhoto | Clip} item @param {string} sort */
+function order(clip, item, sort) {
+  const photo = 'filename' in item;
+  const byName = compare(clip.name, photo ? item.filename : item.name);
+  if (sort === 'name' || sort === 'name_desc') return sort === 'name' ? byName : -byName;
+  if (sort === 'rating') return (item.rating || 0) - clip.rating || byName;
+  const a = clip.captured;
+  const b = photo ? item.timestamp : item.captured;
+  if (!a || !b) return Number(!a) - Number(!b) || byName;
+  // Catalog timestamps represent local clock time. Keep the recorded wall
+  // time even if the browser runs in a different time zone.
+  const date = compare(a.slice(0, 19).replace(' ', 'T'), b.slice(0, 19).replace(' ', 'T'));
+  return (sort === 'date_desc' ? -date : date) || byName;
+}
+
+/** @param {string} className @param {string} text */
+function label(className, text) {
+  const span = document.createElement('span');
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
+
+/** @param {Clip} clip */
+function videoCard(clip) {
+  const cached = buttons.get(clip);
+  if (cached) return cached;
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'browse-video-card';
+  card.title = clip.path;
+  const thumb = label('grid-card-img-wrap', '');
+  if (!clip.warning) {
+    const poster = document.createElement('img');
+    poster.loading = 'lazy';
+    poster.alt = '';
+    poster.src = '/api/videos/' + clip.id + '/poster?v=' + clip.version;
+    thumb.append(poster);
+  }
+  thumb.append(label('video-duration', '▶ ' + (clipDuration(clip.duration) || 'Video')));
+  const info = label('grid-card-info', '');
+  info.append(label('grid-card-name', clip.name));
+  const meta = label('grid-card-meta', clip.warning ? 'Preview unavailable' : 'Video');
+  if (clip.rating) meta.append(label('grid-card-rating', '★'.repeat(clip.rating)));
+  if (clip.flag !== 'none') meta.append(label('video-flag', clip.flag === 'flagged' ? 'Pick' : 'Reject'));
+  info.append(meta);
+  card.append(thumb, info);
+  card.addEventListener('click', () => play(clip, ordered));
+  buttons.set(clip, card);
+  return card;
+}
+
+export function renderVideoCards() {
+  if (!mode) return;
+  const only = mode.value === 'videos';
+  const scoped = mode.value === 'photos' ? [] : filteredClips();
+  const clips = scoped || [];
+  const sort = /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect')).value;
+  clips.sort((a, b) => order(a, b, sort));
+  container.dataset.media = mode.value;
+  container.classList.toggle('has-videos', clips.length > 0);
+  const summary = /** @type {HTMLElement} */ (document.getElementById('browseVideoCount'));
+  summary.textContent = !scoped && library.length ? 'Photo-only filter' :
+    clips.length ? clips.length.toLocaleString() + (clips.length === 1 ? ' video' : ' videos') : '';
+  const empty = /** @type {HTMLElement} */ (document.getElementById('noVideos'));
+  empty.hidden = !only || !!clips.length;
+  empty.textContent = !scoped ? 'Clear photo-only filters or collections to see videos.' :
+    library.length ? 'No videos match this view.' : 'Use Manage videos to scan a folder of MP4 or MOV files.';
+  ordered = clips;
+  const unused = new Set(grid.querySelectorAll('.browse-video-card'));
+  placeCards(clips, sort, only, unused);
+  unused.forEach(el => el.remove());
+}
+
+/** @param {Clip[]} clips @param {string} sort @param {boolean} only @param {Set<Element>} unused */
+function placeCards(clips, sort, only, unused) {
+  if (!clips.length) return;
+  const photos = only ? [] : state.photos;
+  const cards = grid.querySelectorAll(':scope > .grid-card');
+  const mixedSort = ['date', 'date_desc', 'name', 'name_desc', 'rating'].includes(sort);
+  // For photo-only quality scores, put clips together after the last photo.
+  let index = mixedSort ? 0 : photos.length;
+  let lastIndex = -1;
+  let previous = null;
+  for (const clip of clips) {
+    while (index < photos.length && order(clip, /** @type {BrowsePhoto} */ (photos[index]), sort) >= 0) index++;
+    if (!only && index === 0 && pagination.offset > 0) continue;
+    if (!only && index === photos.length && !pagination.allLoaded) break;
+    const card = videoCard(clip);
+    unused.delete(card);
+    if (index !== lastIndex) {
+      previous = cards[index - 1] || null;
+      if (previous?.nextElementSibling?.classList.contains('browse-stack-tray')) previous = previous.nextElementSibling;
+    }
+    if (card.parentNode !== grid || card.previousElementSibling !== previous) {
+      grid.insertBefore(card, previous ? previous.nextElementSibling : grid.firstElementChild);
+    }
+    previous = card;
+    lastIndex = index;
+  }
+}
