@@ -187,3 +187,62 @@ def test_feather_drag_debounces_live_overlay_requests(live_server, page, masked_
     assert len(requests) == 1
     assert 'feather=80' in requests[0]
     assert page.evaluate('editorState.localMask') is None
+
+
+def test_named_ranges_preview_sample_persist_and_undo(live_server, page, masked_photo):
+    page.goto(f"{live_server['url']}/edit/{masked_photo}")
+    page.wait_for_function('!editorState.loading && document.querySelector("#editorImg").naturalWidth')
+    with page.expect_response(lambda r: 'range_index=' in r.url) as overlay:
+        page.locator('#addRange').click()
+    assert overlay.value.ok
+    assert overlay.value.headers['content-type'] == 'image/png'
+    alpha = np.asarray(Image.open(io.BytesIO(overlay.value.body())))[..., 3]
+    assert alpha[:, :110].min() > 140 and alpha[:, 140:].max() == 0
+    page.locator('#rangeName').fill('Blue feathers')
+    page.locator('#rangeName').blur()
+    page.locator('#rangeLow').fill('30')
+    page.locator('#rangeHigh').fill('80')
+    page.locator('#rangeSoftness').fill('5')
+    page.locator('#rangeExposure').fill('1')
+    page.locator('#rangePick').click()
+    page.wait_for_function('pageModules.zoom.editorImageMatchesZoomRecipe(document.querySelector("#editorImg"))')
+    page.locator('#editorImg').click(force=True)
+    expect(page.locator('#rangePickStatus')).to_contain_text('Hue sampled')
+    assert abs(float(page.locator('#rangeHue').input_value()) - 210) < 6
+    page.locator('#rangeWidth').fill('45')
+    page.locator('#rangeOverlayBtn').click()
+    expect(page.locator('#maskOverlayImg')).to_be_hidden()
+    page.locator('#addRange').click()
+    page.locator('#rangeRegion').select_option('background')
+    page.locator('#rangeMode').select_option('subtract')
+    page.locator('#rangeHigh').fill('25')
+    page.locator('#rangeSaturation').fill('-50')
+    page.locator('#local_subject_sharpenRange').fill('10')
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
+    recipe = live_server['db'].get_photo_edit_recipe(masked_photo)
+    first, second = recipe['local']['ranges']
+    assert first['name'] == 'Blue feathers'
+    assert first['adjustments'] == {'exposure': 1}
+    assert first['width'] == 45 and first['low'] == 30 and first['high'] == 80
+    assert second['region'] == 'background' and second['mode'] == 'subtract'
+    assert second['adjustments'] == {'saturation': -50}
+    assert recipe['local']['regions'][0]['adjustments'] == {'sharpen': 10}
+    page.reload()
+    page.wait_for_function('!editorState.loading')
+    expect(page.locator('#rangeSelect option')).to_have_count(2)
+    expect(page.locator('#rangeName')).to_have_value('Blue feathers')
+    expect(page.locator('#rangeExposure')).to_have_value('1')
+    expect(page.locator('#saveBtn')).to_be_disabled()
+    page.locator('#rangeSelect').select_option('1')
+    expect(page.locator('#rangeSaturation')).to_have_value('-50')
+    with page.expect_response(lambda r: 'range_index=' in r.url) as inverse:
+        page.locator('#rangeOverlayBtn').click()
+    alpha = np.asarray(Image.open(io.BytesIO(inverse.value.body())))[..., 3]
+    assert alpha[:, :110].max() == 0 and alpha[:, 140:].min() > 140
+    page.locator('#removeRange').click()
+    expect(page.locator('#rangeSelect option')).to_have_count(1)
+    assert page.evaluate("pageModules.history.changeLocalHistory('undo')") is True
+    expect(page.locator('#rangeSelect option')).to_have_count(2)
+    page.get_by_role('button', name='Reset Local', exact=True).click()
+    expect(page.locator('#rangeFields')).to_be_hidden()
+    assert page.evaluate('editorState.recipe.local') is None

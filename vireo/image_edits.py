@@ -5,6 +5,7 @@ from __future__ import annotations
 from edit_recipe import (
     _ADJUSTMENT_RANGES,
     _DETAIL_KEYS,
+    _LOCAL_TONE_KEYS,
     _OPTICS_KEYS,
     _PRESENCE_KEYS,
     SHARPEN_RADIUS_DEFAULT,
@@ -89,7 +90,7 @@ def _adjusted_image(output, img, floating):
 
 def _apply_adjustments(
     img, adjustments, local_weight=None, local_subject=None,
-    local_background=None, range_sigma=0.0,
+    local_background=None, range_sigma=0.0, local_ranges=(),
 ):
     """Apply tonal adjustments to a PIL image via the linear tone pipeline.
 
@@ -109,12 +110,8 @@ def _apply_adjustments(
 
     controls = ToneAdjustments.from_mapping(adjustments)
 
-    spatial = controls.highlights or controls.shadows or (
-        local_weight is not None and any(
-            region.get("shadows") or region.get("highlights")
-            for region in (local_subject or {}, local_background or {})
-        )
-    )
+    local = LocalAdjustments(local_weight, local_subject, local_background, local_ranges)
+    spatial = controls.highlights or controls.shadows or local.has_spatial_tone()
 
     floating = isinstance(img, FloatImage)
     src = np.asarray(img)  # view onto the source buffer
@@ -135,7 +132,7 @@ def _apply_adjustments(
         width, spatial=spatial,
         color_ops=(
             controls.tone_curve or controls.point_curves or controls.point_color
-            or controls.hsl or controls.color_grading
+            or controls.hsl or controls.color_grading or local_ranges
         ),
     )
     for top in range(0, height, rows_per_tile):
@@ -151,6 +148,7 @@ def _apply_adjustments(
                     weight=local_weight[top:bottom],
                     subject=local_subject,
                     background=local_background,
+                    ranges=local_ranges,
                 )
                 if local_weight is not None else None
             ),
@@ -211,11 +209,6 @@ def _apply_geometry(image, normalized, lens_profile=None):
     return result
 
 
-_LOCAL_TONE_KEYS = frozenset(
-    {"exposure", "highlights", "shadows", "contrast", "saturation"}
-)
-
-
 def _local_region_deltas(local, keys):
     """Split a normalized local section into (subject, background) dicts
     restricted to ``keys``."""
@@ -267,6 +260,48 @@ def _feathered_weight(mask_img, sigma):
     return np.clip(arr, 0.0, 1.0)
 
 
+def _prepare_geometry(img, normalized, fitted, lens_profile):
+    """Align the pixels and the snapshot before measuring any range."""
+    corrected = apply_optics(img, normalized.get("adjustments") or {}, lens_profile)
+    # Float geometry produces new buffers/views. PIL thumbnails mutate in place.
+    source = corrected if isinstance(corrected, FloatImage) else corrected.copy()
+    pixels = _apply_geometry(source, normalized, lens_profile)
+    mask = _apply_geometry(fitted, normalized, lens_profile) if fitted is not None else None
+    return pixels, mask
+
+
+def range_overlay_weight(img, normalized, snapshot, index, detail_scale, camera_metadata):
+    """Measure the selected range on the same source and geometry as the tone pass."""
+    import numpy as np
+    from edit_recipe import RecipeError
+    try:
+        from .tone import range_weights
+    except ImportError:
+        from tone import range_weights
+
+    mask = _mask_for_source(img, snapshot)
+    fitted = _fit_mask_to_source(mask, img.size) if mask is not None else None
+    if fitted is None:
+        raise RecipeError("No matching subject mask for this range")
+    profile = _lens_profile_for_image(img, normalized, camera_metadata)
+    pixels, mask_geo = _prepare_geometry(img, normalized, fitted, profile)
+    local = normalized["local"]
+    scale = detail_scale if detail_scale is not None else 1.0
+    weight = _feathered_weight(mask_geo, local["mask"].get("feather", 0) * scale)
+    src = np.asarray(_promote_to_rgb(pixels))
+    floating = isinstance(pixels, FloatImage)
+    linear = floating and pixels.encoding == "linear"
+    rows = _adjust_rows_per_tile(src.shape[1], spatial=False, color_ops=True)
+    for top in range(0, src.shape[0], rows):
+        tile = src[top:top + rows, :, :3].astype(np.float32)
+        if not floating:
+            tile /= 255.0
+        weight[top:top + rows] = next(range_weights(
+            tile, weight[top:top + rows], [local["ranges"][index]], input_linear=linear,
+        ))
+    return weight
+
+
 def _apply_recipe_impl(
     img, normalized, local_mask, native_size, detail_scale=None, lens_profile=None,
 ):
@@ -297,12 +332,8 @@ def _apply_recipe_impl(
                 img.size, local_mask.size,
             )
 
-    # Float geometry returns new buffers/views and the tone pass allocates its
-    # output; avoid copying a 500+ MB source only to immediately replace it.
     adjustments = normalized.get("adjustments") or {}
-    corrected = apply_optics(img, adjustments, lens_profile)
-    result = _apply_geometry(corrected if isinstance(corrected, FloatImage) else corrected.copy(), normalized, lens_profile)
-    mask_geo = _apply_geometry(fitted, normalized, lens_profile) if fitted is not None else None
+    result, mask_geo = _prepare_geometry(img, normalized, fitted, lens_profile)
 
     tone_adjustments = {
         k: v for k, v in adjustments.items()
@@ -321,7 +352,8 @@ def _apply_recipe_impl(
         if detail_scale is not None
         else detail_render_scale(result.size, native_size, normalized)
     )
-    if subject_tone or background_tone:
+    selections = tuple(item for item in (local or {}).get("ranges", ()) if item["adjustments"])
+    if mask_geo is not None and (subject_tone or background_tone or selections):
         feather = (local["mask"].get("feather") or 0.0) * scale
         weight = _feathered_weight(mask_geo, feather)
         result = _apply_adjustments(
@@ -329,6 +361,7 @@ def _apply_recipe_impl(
             local_weight=weight,
             local_subject=subject_tone,
             local_background=background_tone,
+            local_ranges=selections,
             range_sigma=range_sigma,
         )
     elif tone_adjustments or isinstance(result, FloatImage):

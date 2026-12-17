@@ -223,7 +223,21 @@ export function resetPointColor() {
   syncPointControls();
   markChanged(true);
 }
+/** @type {((hue:number) => void) | null} */
+let rangePicker = null;
+
+/** @param {EditorAdjustments} adjustments */
+export function opticsOnly(adjustments) {
+  const {lens_profile, distortion, vignetting, defringe_purple, defringe_green} = adjustments;
+  return {lens_profile, distortion, vignetting, defringe_purple, defringe_green};
+}
+
 export function cancelPointColorPicker() {
+  rangePicker = null;
+  const rangeButton = /** @type {HTMLButtonElement} */ (document.getElementById('rangePick'));
+  rangeButton.textContent = 'Pick Hue';
+  rangeButton.setAttribute('aria-pressed', 'false');
+  /** @type {HTMLElement} */ (document.getElementById('rangePickStatus')).textContent = '';
   colorEditor.pickSequence++;
   colorEditor.picking = false;
   /** @type {HTMLElement} */ (document.getElementById('editorCanvasWrap')).classList.remove('picking-color');
@@ -231,24 +245,31 @@ export function cancelPointColorPicker() {
   /** @type {HTMLButtonElement} */ (document.getElementById('pointColorPick')).setAttribute('aria-pressed', 'false');
   /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = '';
 }
-export function togglePointColorPicker() {
-  if (colorEditor.picking) { cancelPointColorPicker(); return; }
-  if (state.loading || pointColorSamples().length >= 8) return;
+/** @param {((hue:number) => void)=} onHue */
+export function togglePointColorPicker(onHue) {
+  const stop = colorEditor.picking && !!rangePicker === !!onHue;
+  cancelPointColorPicker();
+  if (stop || state.loading || (!onHue && pointColorSamples().length >= 8)) return;
+  rangePicker = onHue || null;
   // The image click belongs to one tool, including during mask preparation.
   cancelMaskBrush();
   // A new picking session supersedes any preview request still in flight.
   colorEditor.pickSequence++;
   colorEditor.picking = true;
   /** @type {HTMLElement} */ (document.getElementById('editorCanvasWrap')).classList.add('picking-color');
-  /** @type {HTMLButtonElement} */ (document.getElementById('pointColorPick')).textContent = 'Cancel Picking';
-  /** @type {HTMLButtonElement} */ (document.getElementById('pointColorPick')).setAttribute('aria-pressed', 'true');
-  /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Click a color in the photo. Escape cancels.';
+  const button = /** @type {HTMLButtonElement} */ (document.getElementById(onHue ? 'rangePick' : 'pointColorPick'));
+  button.textContent = 'Cancel Picking';
+  button.setAttribute('aria-pressed', 'true');
+  const status = /** @type {HTMLElement} */ (document.getElementById(onHue ? 'rangePickStatus' : 'pointColorStatus'));
+  status.textContent = 'Click a color in the photo. Escape cancels.';
   if (state.showBefore) toggleBeforePreview();
 }
 /** @param {PointerEvent} e */ async function samplePointColorAt(e) {
+  const onHue = rangePicker;
+  const status = /** @type {HTMLElement} */ (document.getElementById(onHue ? 'rangePickStatus' : 'pointColorStatus'));
   var displayed = /** @type {HTMLImageElement} */ (document.getElementById('editorImg'));
   if (!displayed.complete || !displayed.naturalWidth || state.loading || !editorImageMatchesZoomRecipe(displayed)) {
-    /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Wait for the preview to finish, then click the color.';
+    status.textContent = 'Wait for the preview to finish, then click the color.';
     return;
   }
   var rect = displayed.getBoundingClientRect();
@@ -263,7 +284,10 @@ export function togglePointColorPicker() {
   var recipe = previewRecipe();
   // Sample at the input of Point Color, so subsequent color changes cannot
   // move the selection away from its own original sample.
-  if (recipe.adjustments) {
+  if (onHue) {
+    delete recipe.local;
+    recipe.adjustments = opticsOnly(recipe.adjustments || {});
+  } else if (recipe.adjustments) {
     ['point_color', 'sharpen', 'sharpen_radius', 'noise_reduction', 'denoise_mode'].forEach(function(key) { if (recipe.adjustments) delete recipe.adjustments[/** @type {keyof EditorAdjustments} */ (key)]; });
   }
   if (recipe.local && recipe.local.regions) {
@@ -272,11 +296,11 @@ export function togglePointColorPicker() {
       ['point_color', 'sharpen', 'sharpen_radius', 'noise_reduction', 'denoise_mode'].forEach(function(key) { delete region.adjustments[key]; });
     });
     recipe.local.regions = recipe.local.regions.filter(function(region) { return Object.keys(region.adjustments).length; });
-    if (!recipe.local.regions.length) delete recipe.local;
+    if (!recipe.local.regions.length && !recipe.local.ranges?.length) delete recipe.local;
   }
   cancelPointColorPicker();
   var seq = colorEditor.pickSequence;
-  /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Sampling color…';
+  status.textContent = 'Sampling color…';
   try {
     // Preserve the displayed render size and geometry: downsampling here
     // would mix neighboring colors when the user is inspecting fine detail.
@@ -284,7 +308,7 @@ export function togglePointColorPicker() {
     var source = await _loadImage(sampleUrl.href);
     if (seq !== colorEditor.pickSequence || photoId !== state.photoId || state.loading) return;
     if (startKey !== recipeKey(state.recipe)) {
-      /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Edits changed while sampling. Pick the color again.';
+      status.textContent = 'Edits changed while sampling. Pick the color again.';
       return;
     }
     var canvas = document.createElement('canvas');
@@ -293,10 +317,19 @@ export function togglePointColorPicker() {
     ctx.drawImage(source, Math.min(source.naturalWidth - 1, Math.floor(x * source.naturalWidth)), Math.min(source.naturalHeight - 1, Math.floor(y * source.naturalHeight)), 1, 1, 0, 0, 1, 1);
     var pixel = ctx.getImageData(0, 0, 1, 1).data;
     var sample = rgbToPointSample(pixel[0] || 0, pixel[1] || 0, pixel[2] || 0);
+    if (onHue) {
+      if (sample[1] <= 1) {
+        status.textContent = 'Pick a more saturated color or use the brightness limits for neutral tones.';
+        return;
+      }
+      onHue(sample[0]);
+      status.textContent = 'Hue sampled. Adjust the hue range to refine the selection.';
+      return;
+    }
     if (!addPointColorSample(sample)) return;
-    /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Color sampled. Adjust the ranges and color sliders below.';
+    status.textContent = 'Color sampled. Adjust the ranges and color sliders below.';
   } catch (_) {
-    if (seq === colorEditor.pickSequence) /** @type {HTMLElement} */ (document.getElementById('pointColorStatus')).textContent = 'Could not sample this photo. Try again.';
+    if (seq === colorEditor.pickSequence) status.textContent = 'Could not sample this photo. Try again.';
   }
 }
 

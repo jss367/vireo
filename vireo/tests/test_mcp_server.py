@@ -1060,6 +1060,7 @@ def test_recipe_names_match_the_apps():
         "crop": set(re.findall(r'crop\["([a-z]+)"\]', inspect.getsource(edit_recipe._normalize_crop))),
         "flip": set(re.findall(r'\("(horizontal)", "(vertical)"\)', top)[0]),
         "adjustments.white_balance": set(edit_recipe._WHITE_BALANCE_RANGES),
+        "local.ranges": set(edit_recipe._RANGE_MASK_KEYS),
         "local": set(re.findall(r'local\.get\("([a-z_]+)"', local)),
         "local.mask": set(re.findall(r'mask_in\.get\("([a-z_]+)"', local)),
         "local.regions": set(re.findall(r'entry\.get\("([a-z_]+)"', local)),
@@ -1074,6 +1075,7 @@ def test_recipe_names_match_the_apps():
     {"crop": {"x": 0, "y": 0, "w": .5, "h": .5, "aspect": 1}}, {"flip": {"horizontl": True}},
     {"local": {"background_denose": 5}}, {"local": {"mask": {"feathr": 1}}},
     {"local": {"regions": [{"region": "subject", "adjustment": {}}]}},
+    {"local": {"ranges": [{"name": "Wings", "region": "subject", "sofness": 10}]}},
 ])
 def test_edit_tools_refuse_names_the_app_would_ignore(mcp, recipe):
     server, db, transport = mcp

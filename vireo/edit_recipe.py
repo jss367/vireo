@@ -54,10 +54,8 @@ _OPTICS_KEYS = frozenset({"distortion", "vignetting", "defringe_purple", "defrin
 # on top of the global adjustments and share the global ranges; the v1 set
 # deliberately excludes whites/blacks/vibrance/white-balance.
 _LOCAL_REGION_NAMES = ("subject", "background")
-_LOCAL_ADJUSTMENT_KEYS = frozenset({
-    "exposure", "highlights", "shadows", "contrast", "saturation",
-    "sharpen", "noise_reduction",
-})
+_LOCAL_TONE_KEYS = frozenset({"exposure", "highlights", "shadows", "contrast", "saturation"})
+_LOCAL_ADJUSTMENT_KEYS = _LOCAL_TONE_KEYS | {"sharpen", "noise_reduction"}
 # Region values are deltas layered on top of the global adjustments, so
 # sharpen and noise_reduction — whose globals are [0, 100] — need to accept
 # negative deltas here (e.g. background sharpen -70 against global sharpen 70
@@ -481,12 +479,57 @@ def normalize_recipe(recipe) -> dict[str, Any] | None:
     return out if len(out) > 1 else None
 
 
-def _normalize_local(local):
-    """Validate and canonicalize the local (mask-weighted) section.
+_RANGE_MASK_KEYS = frozenset({
+    "name", "region", "mode", "low", "high", "softness", "hue", "width", "adjustments",
+})
 
-    Retain masks for manual corrections or protected background smoothing,
-    even before a region is adjusted.
-    """
+
+def _normalize_ranges(ranges):
+    """Retain named selections even before a tone slider moves."""
+    if not isinstance(ranges, list) or len(ranges) > 8:
+        raise RecipeError("local.ranges must be a list of up to 8 selections")
+    result = []
+    for item in ranges:
+        if not isinstance(item, dict) or set(item) - _RANGE_MASK_KEYS:
+            raise RecipeError("Unsupported range mask settings")
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip() or len(name) > 48:
+            raise RecipeError("A range mask name must be 1 to 48 characters")
+        region = item.get("region")
+        if region not in _LOCAL_REGION_NAMES:
+            raise RecipeError("A range mask needs a subject or background")
+        mode = item.get("mode", "intersect")
+        if mode not in ("intersect", "subtract", "add"):
+            raise RecipeError("Invalid range mask combination")
+        low = _number(item.get("low", 0), "range minimum", 0, 100)
+        high = _number(item.get("high", 100), "range maximum", 0, 100)
+        if low > high:
+            raise RecipeError("Minimum brightness must not exceed maximum brightness")
+        selection = {
+            "name": name.strip(), "region": region, "mode": mode,
+            "low": low, "high": high,
+            "softness": _number(item.get("softness", 10), "range softness", 0, 50),
+        }
+        if "hue" in item:
+            selection["hue"] = _number(item["hue"], "range hue", 0, 360) % 360
+            selection["width"] = _number(item.get("width", 30), "hue width", 1, 180)
+        elif "width" in item:
+            raise RecipeError("Hue width requires a hue")
+        adjustments = item.get("adjustments", {})
+        if not isinstance(adjustments, dict) or set(adjustments) - _LOCAL_TONE_KEYS:
+            raise RecipeError("Unsupported range mask adjustment")
+        deltas = {}
+        for key, raw in adjustments.items():
+            value = _number(raw, key, *_LOCAL_ADJUSTMENT_RANGES[key])
+            if value:
+                deltas[key] = value
+        selection["adjustments"] = deltas
+        result.append(selection)
+    return result
+
+
+def _normalize_local(local):
+    """Validate and canonicalize the local (mask-weighted) section."""
     if not isinstance(local, dict):
         raise RecipeError("local must be an object")
 
@@ -545,7 +588,8 @@ def _normalize_local(local):
     background_denoise = _number(
         local.get("background_denoise", 0), "local.background_denoise", 0, 100,
     )
-    if not normalized_regions and not corrected and not background_denoise:
+    ranges = _normalize_ranges(local.get("ranges", []))
+    if not normalized_regions and not corrected and not background_denoise and not ranges:
         return None
 
     if not isinstance(mask_in, dict):
@@ -578,6 +622,8 @@ def _normalize_local(local):
 
     normalized_regions.sort(key=lambda entry: entry["region"])
     result = {"mask": normalized_mask, "regions": normalized_regions}
+    if ranges:
+        result["ranges"] = ranges
     if background_denoise:
         result["background_denoise"] = background_denoise
     return result

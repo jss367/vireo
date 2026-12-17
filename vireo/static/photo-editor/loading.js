@@ -136,6 +136,8 @@ export async function loadPhoto(photoId, opts) {
     state.savedLocalStale = false;
     resetEditorHistory();
     state.maskOverlay = false;
+    state.rangeOverlay = false;
+    state.rangeIndex = 0;
     setButtonActive('maskOverlayBtn', false);
     refreshMaskOverlay();
     safeFetch('/api/photos/' + photoId + '/masks', {}, {toast: false})

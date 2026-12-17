@@ -852,12 +852,47 @@ class LocalAdjustments:
     ``weight`` is the per-pixel subject weight shaped like the image's
     spatial dims; ``subject`` / ``background`` map control names (exposure,
     highlights, shadows, contrast, saturation) to deltas applied at weight
-    ``w`` and ``1 - w``. With neither delta set the global path runs.
+    ``w`` and ``1 - w``. Named ranges contribute independent deltas using
+    their own brightness, hue and region weights.
     """
 
     weight: Any
     subject: Mapping[str, Any] | None = None
     background: Mapping[str, Any] | None = None
+    ranges: tuple = ()
+
+    def has_spatial_tone(self):
+        regions = [self.subject or {}, self.background or {}]
+        regions.extend(item["adjustments"] for item in self.ranges)
+        return any(region.get("shadows") or region.get("highlights") for region in regions)
+
+
+def range_weights(rgb, subject, ranges, *, input_linear):
+    """Measure the unadjusted rendition once so edits never move their own masks."""
+    display = linear_to_srgb(_scene_to_display_linear(rgb)) if input_linear else rgb
+    brightness = _luma(display)[..., 0] * 100.0
+    if any("hue" in item for item in ranges):
+        hue, saturation, _ = _rgb_to_hsl(display)
+        degrees = hue * 360.0
+        chromatic = smoothstep(0.01, 0.08, saturation)
+    for item in ranges:
+        low, high, softness = item["low"], item["high"], item["softness"]
+        distance = np.maximum(low - brightness, brightness - high)
+        if softness:
+            match = 1.0 - smoothstep(0.0, softness, distance)
+        else:
+            match = (distance <= 0).astype(np.float32)
+        if "hue" in item:
+            offset = np.abs((degrees - item["hue"] + 180.0) % 360.0 - 180.0)
+            width = item["width"]
+            match *= chromatic * (1.0 - smoothstep(width / 2, width, offset))
+        base = subject if item["region"] == "subject" else 1.0 - subject
+        if item["mode"] == "add":
+            yield base + (1.0 - base) * match
+        elif item["mode"] == "subtract":
+            yield base * (1.0 - match)
+        else:
+            yield base * match
 
 
 def apply_adjustments(
@@ -894,10 +929,10 @@ def apply_adjustments(
     subject weight shaped ``(..., )`` matching the image's spatial dims;
     ``local.subject`` / ``local.background`` are dicts of *deltas* on top of
     the global values (keys: exposure, highlights, shadows, contrast,
-    saturation). Effective per-pixel amounts are
-    ``global + subject·w + background·(1−w)``, clamped to each control's
-    global range. The weight is an extra per-pixel *input*, not a
-    neighborhood op. The Shadows/Highlights base is built from the image
+    saturation). Each control sums the global amount, the subject and
+    background deltas weighted by ``w`` and ``1−w``, and the deltas from
+    each named range at its own weight, then clamps to the global limits.
+    The Shadows/Highlights base is built from the image
     under the global exposure and white balance, never the mask, while the
     adjustment amounts remain per-pixel. Without local inputs, execution uses
     the global-only path.
@@ -905,7 +940,7 @@ def apply_adjustments(
     rgb = np.asarray(rgb, dtype=np.float32)
     if adjustments is None:
         adjustments = ToneAdjustments()
-    if local is not None and (local.weight is None or not (local.subject or local.background)):
+    if local is not None and (local.weight is None or not (local.subject or local.background or local.ranges)):
         local = None
     if range_base is None and range_sigma:
         range_base = _build_range_base(
@@ -955,10 +990,7 @@ def apply_adjustments(
 
 def _build_range_base(rgb, adjustments, local, *, input_linear, sigma):
     """A base over ``rgb`` when its Shadows/Highlights need one, else None."""
-    regions = (local.subject or {}, local.background or {}) if local is not None else ()
-    active = adjustments.shadows or adjustments.highlights or any(
-        region.get("shadows") or region.get("highlights") for region in regions
-    )
+    active = adjustments.shadows or adjustments.highlights or (local and local.has_spatial_tone())
     if not active or rgb.ndim != 3:
         return None
     return RangeBase.build(
@@ -967,8 +999,7 @@ def _build_range_base(rgb, adjustments, local, *, input_linear, sigma):
     )
 
 
-# Global ranges the weighted amounts clamp to — the local composition
-# contract is `clamp(global + subject·w + background·(1−w))` per control.
+# Clamp each control once, after summing global, region and range values.
 _LOCAL_CLAMPS = {
     "exposure": (-5.0, 5.0),
     "highlights": (-100.0, 100.0),
@@ -993,17 +1024,25 @@ def _apply_adjustments_weighted(
     subject, background = local.subject or {}, local.background or {}
     w = np.asarray(local.weight, dtype=np.float32)[..., None]
 
+    # Sum independent selections before clamping. A pair of overlapping
+    # adjustments can cancel, regardless of their order in the editor.
+    extra = {}
+    if local.ranges:
+        weights = range_weights(rgb, w[..., 0], local.ranges, input_linear=input_linear)
+        for item, weight in zip(local.ranges, weights, strict=True):
+            for key, delta in item["adjustments"].items():
+                extra[key] = extra.get(key, 0) + weight[..., None] * np.float32(delta)
+
     def amount_map(name, global_value):
         """Per-pixel amount for a control, or None to use the scalar path."""
         s = float(subject.get(name) or 0.0)
         b = float(background.get(name) or 0.0)
-        if abs(s) < 1e-9 and abs(b) < 1e-9:
+        if abs(s) < 1e-9 and abs(b) < 1e-9 and name not in extra:
             return None
-        lo, hi = _LOCAL_CLAMPS[name]
-        return np.clip(
-            np.float32(global_value) + np.float32(s) * w + np.float32(b) * (1.0 - w),
-            lo, hi,
-        )
+        amount = np.float32(global_value) + np.float32(s) * w + np.float32(b) * (1.0 - w)
+        if name in extra:
+            amount += extra[name]
+        return np.clip(amount, *_LOCAL_CLAMPS[name])
 
     # --- scene-referred ops, in linear light ---
     ev_map = amount_map("exposure", a.exposure)

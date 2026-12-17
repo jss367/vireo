@@ -30,6 +30,7 @@ page rules.
 | `optics.js` | Per-photo automatic lens-profile status, the rendered-source receipt and the footer's source line, and calibrated inverse brush geometry |
 | `presets.js` | Edit presets: loading, applying, saving, and deleting |
 | `local-adjustments.js` | Subject/background adjustments, the mask snapshot, and the mask overlay |
+| `range-masks.js` | Named brightness and hue selections, mask combinations, and per-range tone controls |
 | `mask-brush.js` | Add/subtract mask painting, inverse geometry, immutable correction requests, and the brush's listeners (`bindMaskBrush`) |
 | `auto-tone.js` | Auto Tone requests (Balanced, Subject and Gentle styles) and their result messages |
 | `color.js` | Point curves and sampled Point Color, and their listeners (`bindPointColorEditor`) |

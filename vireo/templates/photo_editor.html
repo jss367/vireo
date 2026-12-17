@@ -420,6 +420,25 @@ body {
   font-size: 12px;
 }
 .control-row input[type="range"] { width: 100%; }
+.range-heading, .range-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0;
+}
+.range-heading .local-region-title { margin: 0; }
+.range-scope select { min-width: 0; }
+.range-scope select:first-child { flex: 0 0 42%; }
+#rangeHue {
+  appearance: none;
+  height: 6px;
+  border-radius: 4px;
+  background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+}
+#rangeFields .color-help { margin: 6px 0; }
+#rangeFields .button-row { margin: 8px 0; }
+#rangeFields [hidden] { display: none; }
 .preset-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1136,6 +1155,41 @@ body {
       <div id="subjectLocalControls"></div>
       <div class="local-region-title">Background</div>
       <div id="backgroundLocalControls"></div>
+      <div class="range-heading">
+        <div class="local-region-title">Range masks</div>
+        <button class="editor-btn" id="addRange" type="button">Add Range</button>
+      </div>
+      <div id="rangeFields" hidden>
+        <div class="preset-row">
+          <select id="rangeSelect" aria-label="Range mask"></select>
+          <input id="rangeName" type="text" maxlength="48" aria-label="Range name">
+        </div>
+        <div class="button-row">
+          <button class="editor-btn" id="rangeOverlayBtn" type="button" aria-pressed="false">Show Range</button>
+          <button class="editor-btn" id="removeRange" type="button">Remove Range</button>
+        </div>
+        <div class="range-scope">
+          <select class="advanced-select" id="rangeRegion" aria-label="Starting mask">
+            <option value="subject">Subject</option>
+            <option value="background">Background</option>
+          </select>
+          <select class="advanced-select" id="rangeMode" aria-label="Combine masks">
+            <option value="intersect">Intersect with range</option>
+            <option value="subtract">Subtract range</option>
+            <option value="add">Add range</option>
+          </select>
+        </div>
+        <p class="color-help">Brightness and hue use the photo before tone and color edits. Softness fades the selection beyond the brightness limits.</p>
+        <div id="rangeBrightnessControls"></div>
+        <div class="range-heading">
+          <label><input type="checkbox" id="rangeUseHue"> Limit by hue</label>
+          <button type="button" class="editor-btn" id="rangePick" aria-pressed="false">Pick Hue</button>
+        </div>
+        <p id="rangePickStatus" class="color-help" role="status"></p>
+        <div id="rangeHueControls" hidden></div>
+        <div class="local-region-title">Adjust selected pixels</div>
+        <div id="rangeToneControls"></div>
+      </div>
     </div>
 
     <div class="panel-band" id="localUnavailableBand" style="display:none">

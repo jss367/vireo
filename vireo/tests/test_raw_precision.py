@@ -426,8 +426,9 @@ def test_linear_decode_fallback_remains_a_display_image(tmp_path, monkeypatch):
     assert raw.postprocess_kwargs[0]['gamma'] == (1, 1)
 
 
-@pytest.mark.parametrize("saved_edit", [False, True])
+@pytest.mark.parametrize("saved_edit", [None, "global", "range"])
 def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, saved_edit):
+    import local_masks
     from export import export_photos, load_export_image
 
     app, db = app_and_db
@@ -443,6 +444,19 @@ def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, save
     )
     db.conn.commit()
     recipe = {'adjustments': {'exposure': -1, 'highlights': -20, 'sharpen': 10}}
+    if saved_edit == "range":
+        mask_path = tmp_path / "subject.png"
+        mask = Image.new("L", (512, 64), 255)
+        mask.paste(0, (0, 32, 512, 64))
+        mask.save(mask_path)
+        snapshot = local_masks.create_snapshot(
+            photo_id=photo["id"], mask_row={"path": str(mask_path)},
+            vireo_dir=os.path.dirname(app.config["THUMB_CACHE_DIR"]),
+        )
+        recipe = {"local": {"mask": snapshot, "ranges": [{
+            "name": "Bright feathers", "region": "subject", "low": 50, "softness": 0,
+            "adjustments": {"exposure": -2},
+        }]}}
     if saved_edit:
         db.set_photo_edit_recipe(photo['id'], recipe)
         db.commit()
@@ -463,7 +477,20 @@ def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, save
                            options={'format': 'tiff', 'metadata_fields': []})
     assert result['exported'] == 1, result
     with tifffile.TiffFile(tmp_path / 'out' / 'precision.tiff') as tiff:
-        assert tiff.asarray().dtype == np.uint16
+        pixels = tiff.asarray()
+        assert pixels.dtype == np.uint16
+    if saved_edit == "range":
+        url = f"/photos/{photo['id']}/edit-preview"
+        client = app.test_client()
+        assert client.get(url, query_string={"range_index": -1}).status_code == 400
+        overlay = client.get(url, query_string={"size": 512, "range_index": 0})
+        assert overlay.status_code == 200 and overlay.mimetype == "image/png"
+        alpha = np.asarray(Image.open(io.BytesIO(overlay.data)))[..., 3]
+        assert not alpha[48].any() and 0 < np.count_nonzero(alpha[16]) < 512
+        # Both rows have identical source pixels. Only selected highlights change.
+        changed = np.any(pixels[16] != pixels[48], axis=-1)
+        np.testing.assert_array_equal(changed, alpha[16] > 0)
+        np.testing.assert_allclose(pixels / 65535, export.pixels, atol=1 / 65535)
 
 
 def test_straighten_preserves_float_geometry_and_source():

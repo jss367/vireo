@@ -205,9 +205,10 @@ NESTED_RECIPE_KEYS = {
     "crop": ("x", "y", "w", "h"),
     "flip": ("horizontal", "vertical"),
     "adjustments.white_balance": ("temperature", "tint"),
-    "local": ("mask", "regions", "background_denoise"),
+    "local": ("mask", "regions", "background_denoise", "ranges"),
     "local.mask": ("ref", "source_digest", "corrected", "feather"),
     "local.regions": ("region", "adjustments"),
+    "local.ranges": ("name", "region", "mode", "low", "high", "softness", "hue", "width", "adjustments"),
 }
 DEFAULT_EDIT_SIZE = 1600
 MIN_EDIT_SIZE, MAX_EDIT_SIZE = 256, 2048

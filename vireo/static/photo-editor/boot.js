@@ -35,6 +35,7 @@ import { editorNav, goBackToBrowse } from './navigation.js';
 import { setLensProfile } from './optics.js';
 import { applySelectedPreset, deleteSelectedPreset, onPresetSelected, saveCurrentAsPreset } from './presets.js';
 import { bindPreviewPageHide, retryEditorPreview } from './preview.js';
+import { bindRangeMasks } from './range-masks.js';
 import { resetAllEdits, saveRecipe } from './save.js';
 import { runEditorSearch, scheduleEditorSearch } from './search.js';
 import { registerPageHooks } from './shared.js';
@@ -203,6 +204,7 @@ registerPageHooks({
 bindEditorMarkup();
 bindPreviewPageHide();
 bindMaskBrush();
+bindRangeMasks();
 bindEditHistoryBusyEvents();
 createExportFolderBrowser();
 bindExportControls();
