@@ -52,7 +52,33 @@ def _clips(root, recursive):
             break
 
 
-def _verified_copy(source, target, digest):
+class VideoArchive:
+    """Keep the destination resolved before photo discovery for the entire job."""
+
+    def __init__(self, destination, mounts):
+        from pipeline_job import _mount_identity_baseline
+
+        self.path = os.path.realpath(destination)
+        self.mounts = mounts
+        self.identities = _mount_identity_baseline(mounts)
+
+    def check(self):
+        from pipeline_job import (
+            _changed_mount_since_baseline,
+            _missing_archive_mount_root,
+            _unmounted_since_baseline,
+        )
+
+        unavailable = (_missing_archive_mount_root(self.path)
+                       or _unmounted_since_baseline(self.mounts)
+                       or _changed_mount_since_baseline(self.identities))
+        if unavailable or os.path.realpath(self.path) != self.path:
+            raise VideoError(f"Archive disconnected or changed at {unavailable or self.path}. "
+                             "Reconnect the original drive and retry.")
+
+
+def _verified_copy(source, target, digest, archive):
+    archive.check()
     if not os.path.lexists(target):
         # If another import won the slot, verify its bytes below.
         with contextlib.suppress(FileExistsError):
@@ -61,28 +87,60 @@ def _verified_copy(source, target, digest):
         raise VideoError(f"Conflicting or incomplete copy at {target}. Original retained.")
 
 
-def _archive(root, source, destination, digest):
+def _archive(root, source, archive, digest):
     # Keep the card's subfolders, separate from the photo folder template.
+    destination = Path(archive.path)
     target = destination / "Videos" / source.relative_to(root)
     if not target.resolve().is_relative_to(destination) or target.resolve() != target:
         raise VideoError("Video destination contains a symbolic link.")
+    archive.check()
     target.parent.mkdir(parents=True, exist_ok=True)
     sidecar = clip_sidecar(source)
     output = clip_sidecar(target)
     if not target.exists() and output.exists():
         raise VideoError(f"Existing sidecar without a matching clip: {output}")
-    _verified_copy(source, target, digest)
+    _verified_copy(source, target, digest, archive)
     if sidecar.exists():
-        _verified_copy(sidecar, output, compute_file_hash(sidecar))
+        _verified_copy(sidecar, output, compute_file_hash(sidecar), archive)
     return target
 
 
-def import_videos(db, sources, destination=None, *, recursive=True, progress=None):
+def _snapshot_clips(files, sources, snapshots, previous):
+    from import_job import _capture_source_snapshots
+
+    # Clips are discovered under resolved roots, so sign them against the
+    # resolved source too (a lexical ``relative_to`` would otherwise skip
+    # every clip under a symlinked source), keyed by the original source.
+    captured = {}
+    for src in sources:
+        resolved = str(Path(src).resolve())
+        captured[str(src)] = _capture_source_snapshots(list(files), [resolved])[resolved]
+    changed = False
+    for src, snap in captured.items():
+        expected = (previous or {}).get(src, {}).get("video_signature")
+        if src not in snapshots:
+            snapshots[src] = _capture_source_snapshots([], [src])[src]
+        snapshots[src]["video_signature"] = expected or snap["signature"]
+        if expected and expected != snap["signature"]:
+            changed = True
+    if changed:
+        raise VideoError("Videos on the source changed. Check the card and start a new import.")
+
+
+def import_videos(db, sources, destination=None, *, recursive=True, progress=None, snapshots=None, previous=None):
     roots = [Path(s).resolve() for s in sources]
-    archive = Path(destination).resolve() if destination else None
-    if archive and (is_excluded_scan_path(archive) or any(archive.is_relative_to(root) for root in roots)):
+    archive = destination
+    if destination and not isinstance(destination, VideoArchive):
+        from pipeline_job import _archive_mount_baseline
+
+        archive = VideoArchive(destination, _archive_mount_baseline(os.path.realpath(destination)))
+    if archive and (is_excluded_scan_path(archive.path) or any(Path(archive.path).is_relative_to(root) for root in roots)):
         raise VideoError("Choose a video destination outside the source folders.")
     files = {p: root for root in roots for p in _clips(root, recursive)}
+    if snapshots is not None:
+        _snapshot_clips(files, sources, snapshots, previous)
+    if archive and files:
+        archive.check()
     indexed = 0
     errors = []
     warnings = []
@@ -109,6 +167,8 @@ def import_videos(db, sources, destination=None, *, recursive=True, progress=Non
                     after.st_mtime_ns, after.st_size, after.st_ino):
                 raise VideoError("Source changed during video import")
             review = read_review(path)
+            if archive:
+                archive.check()
             with db.transaction():
                 index_clip(db, path, digest, stat, metadata, review)
             indexed += 1

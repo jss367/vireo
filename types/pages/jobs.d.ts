@@ -37,6 +37,7 @@ interface JobsConfig {
 }
 interface JobsDestination { path?: string; relative_path?: string; photo_count?: number; moved?: number; already_in_place?: number; planned?: number }
 interface JobsResult {
+  videos?: {errors: string[]};
   interrupted?: boolean; photo_ids?: number[]; carried_photo_ids?: number[]; recovered_photo_ids?: number[];
   photo_fingerprints?: Record<number,string>; carried_photo_fingerprints?: Record<number,string>;
   landed_files?: Record<string,unknown[]>; failed?: number; tags_applied?: boolean; chained?: boolean;

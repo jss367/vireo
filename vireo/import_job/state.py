@@ -98,6 +98,8 @@ class ImportParams:
     # not its checkpoint got to record the photo id. See
     # ``_recover_parent_landings``.
     recover_landed_files: dict[str, LandedIdentity] | None = None
+    # Let additional copy phases share the initial mount observation.
+    on_destination_ready: Callable[[str, dict[str, bool]], None] | None = None
 
 
 @dataclass(frozen=True)

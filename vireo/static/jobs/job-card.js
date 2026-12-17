@@ -227,7 +227,7 @@ function renderProgressMeta(job) {
     html += '</div>';
   }
 
-  var failedImportCount = Number(job.result?.failed || 0);
+  var failedImportCount = Number(job.result?.failed || 0) + (job.result?.videos?.errors?.length || 0);
   var importNotStarted = job.status === 'failed' && importFailedBeforeStart(job.result);
   // Once a later resume or retry took over, the server refuses both
   // Resume and Retry on this row (409), so neither is offered; say where

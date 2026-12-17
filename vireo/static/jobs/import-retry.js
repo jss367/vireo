@@ -12,7 +12,7 @@ import { formatDateTime, importFailedBeforeStart } from './shared.js';
  */
 function importPhotosOk(result) {
   if (result.ok !== false || result.photos_ok !== true) return result.ok;
-  return !!(result.sidecar_failures || []).length && !result.failed;
+  return !!(result.sidecar_failures || []).length && !hasFailedImportFiles(result);
 }
 
 /** @param {JobsRow} job */ export function canRestartInPlace(job) {
@@ -90,7 +90,7 @@ function importPhotosOk(result) {
 }
 
 /** @param {JobsResult | null | undefined} result */ export function hasFailedImportFiles(result) {
-  return !!result && typeof result.failed === 'number' && result.failed > 0;
+  return !!result && ((typeof result.failed === 'number' && result.failed > 0) || !!result.videos?.errors?.length);
 }
 
 /** @param {JobsConfig} config @param {JobsResult} result @param {JobsRow[]} rows @param {string} jobId @param {boolean=} inferLegacy */ export function importChainProcessJobIds(config, result, rows, jobId, inferLegacy) {
