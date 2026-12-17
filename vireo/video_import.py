@@ -108,7 +108,9 @@ def import_videos(db, sources, destination=None, *, recursive=True, progress=Non
             if (before.st_mtime_ns, before.st_size, before.st_ino) != (
                     after.st_mtime_ns, after.st_size, after.st_ino):
                 raise VideoError("Source changed during video import")
-            index_clip(db, path, digest, stat, metadata, read_review(path))
+            review = read_review(path)
+            with db.transaction():
+                index_clip(db, path, digest, stat, metadata, review)
             indexed += 1
         except (OSError, VideoError) as exc:
             errors.append(f"{source}: {exc}")

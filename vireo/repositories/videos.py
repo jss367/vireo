@@ -5,16 +5,15 @@ from pathlib import Path
 
 
 def index_clip(db, path, digest, stat, metadata, review):
-    with db.transaction():
-        db.conn.execute("""
-            INSERT INTO videos(workspace_id, path, digest, size, modified_ns, metadata, review)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(workspace_id, path) DO UPDATE SET
-                analysis = CASE WHEN digest = excluded.digest THEN analysis END,
-                digest = excluded.digest, size = excluded.size, modified_ns = excluded.modified_ns,
-                metadata = excluded.metadata, review = excluded.review
-        """, (db.require_workspace_id(), str(path), digest, stat.st_size, stat.st_mtime_ns,
-              json.dumps(metadata), json.dumps(review)))
+    db.conn.execute("""
+        INSERT INTO videos(workspace_id, path, digest, size, modified_ns, metadata, review)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(workspace_id, path) DO UPDATE SET
+            analysis = CASE WHEN digest = excluded.digest THEN analysis END,
+            digest = excluded.digest, size = excluded.size, modified_ns = excluded.modified_ns,
+            metadata = excluded.metadata, review = excluded.review
+    """, (db.require_workspace_id(), str(path), digest, stat.st_size, stat.st_mtime_ns,
+          json.dumps(metadata), json.dumps(review)))
 
 
 def get_clip(db, clip_id):
