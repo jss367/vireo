@@ -74,23 +74,20 @@ raster evidence cannot silently claim the corrected transforms. Raster dimension
 rounded pixel rectangle, detector provenance, exact decode recipe and asset
 hashes are frozen.
 
-The target is the **application's selected region**, not reconstruction of the
-original detector input. `subject_analysis.analyze_detection` applies the stored
-upright normalized box to `load_image(..., max_size=1024)` with its default
-JPEG-first recipe. When an upright embedded JPEG covers that request, this tool
-uses the same raster geometry at native resolution; its bounding box uses floor
-left/top and ceil right/bottom. These are not the app's resized measurement
-pixels or its SAM mask. A legacy detector may have inferred the box on a
-different demosaiced/tiled rendition. That original input is unknown: a wrong
-region resulting from the app's current mapping is a real selected-region
-failure to judge, not evidence that the detector saw those exact pixels.
+New bundles use `native-evidence-normalized-box-v2`. The tool applies the stored
+upright normalized box to the native raster, rounding left/top down and
+right/bottom up. Vireo now measures subjects on a 1024px aligned proxy.
+For RAW files, it can demosaic a frame even when the embedded JPEG covers
+1024px. The camera preview may differ in framing and pixels from that proxy.
+Judge what the evidence crop shows. It cannot establish which pixels the
+detector saw or reproduce the app's mask and measurements.
 
-A frozen profile binds this target contract and hashes of the relevant app
-source files. Fitting/freezing rejects embedded previews smaller than the app's
-1024px request and aspect mismatches rejected by the app's source geometry guard;
-it never invents a detector-to-preview transform. Requests to curate original
-unknown detector-input pixels are unsupported. Existing version-one RAW embedded-JPEG bundles retain their exact
-selected-region target, pixels, hashes and judgments; no migration relabels them.
+A new frozen profile also hashes the proxy implementation in `masking.py`.
+Fitting and freezing still reject embedded previews shorter than 1024px on
+the long edge and aspect mismatches beyond the geometry guard. The tool
+does not infer a detector-to-preview transform. Older bundles with a
+JPEG-first target or no explicit target retain the historical description,
+source file list, pixels, hashes and judgments.
 Legacy raster bundles lack proven color/depth parity and are refused for
 fitting/freezing until supported originals are curated again as new evidence. The first 18 native previews cover the app's request.
 Full-size source/region PNGs are not resampled; only the

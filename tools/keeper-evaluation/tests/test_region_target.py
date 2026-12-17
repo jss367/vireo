@@ -15,6 +15,8 @@ from keeper_eval.curate import curate, decode_source, save_assets
 from keeper_eval.region_target import (
     APP_RECIPE_FILES,
     LEGACY_PIXEL_RECIPE,
+    LEGACY_RECIPE_FILES,
+    LEGACY_TARGET,
     PIXEL_RECIPE,
     TARGET,
     freeze_region_target,
@@ -60,14 +62,28 @@ def test_raw_native_region_matches_app_upright_embedded_recipe(tmp_path, monkeyp
         assert region.tobytes() == app_image.crop((300, 450, 900, 1350)).tobytes()
 
 
-def test_app_subject_recipe_still_uses_jpeg_first_1024_normalized_boxes():
+def loader_constants():
+    tree = ast.parse((APP_CODE / 'image_loader.py').read_text())
+    return {n.target.id: ast.literal_eval(n.value) for n in tree.body
+            if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)
+            and n.target.id in {'NEAR_FULL_PREVIEW', 'RAW_DECODE_JPEG_FIRST', 'RAW_DECODE_CAMERA_RENDERED', 'RAW_DECODE_ALIGNED'}}
+
+
+def test_app_uses_aligned_proxy_for_normalized_subject_boxes(monkeypatch):
     source = (APP_CODE / 'subject_analysis.py').read_text()
-    tree = ast.parse(source)
-    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'analyze_detection')
-    calls = [n for n in ast.walk(function) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'load_image']
+    function = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'analyze_detection')
+    calls = [n for n in ast.walk(function) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'render_proxy']
     assert len(calls) == 1
-    assert {k.arg: ast.literal_eval(k.value) for k in calls[0].keywords} == {'max_size': 1024}
-    assert 'detection["box_" + k]' in source
+    assert ast.unparse(calls[0]) == 'render_proxy(path, longest_edge=1024)'
+    assert "detection['box_' + k]" in ast.unparse(function)
+
+    tree = ast.parse((APP_CODE / 'masking.py').read_text())
+    proxy = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'render_proxy')
+    loader = SimpleNamespace(**loader_constants(), load_image=lambda path, **kwargs: (path, kwargs))
+    monkeypatch.setitem(sys.modules, 'image_loader', loader)
+    namespace = {}
+    exec(compile(ast.Module(body=[proxy], type_ignores=[]), 'app-proxy', 'exec'), namespace)
+    assert namespace['render_proxy']('raw', longest_edge=1024) == ('raw', {'max_size': 1024, 'raw_decode': loader.RAW_DECODE_ALIGNED})
 
 
 def test_region_contract_binds_current_app_source_and_unknown_detector_rendition(evidence):
@@ -76,11 +92,20 @@ def test_region_contract_binds_current_app_source_and_unknown_detector_rendition
     assert all(len(h) == 64 for h in value['application_source_sha256'].values())
     assert value['contract']['name'] == TARGET
     assert 'unknown' in value['contract']['detector_input_rendition']
-    # Missing optional target prose does not alter a frozen recipe; do not
-    # rewrite frozen manifests, images or independent judgments to add prose.
+    assert 'masking.py' in value['application_source_sha256']
+    assert 'RAW_DECODE_ALIGNED' in value['contract']['application_input']
+    assert 'may differ' in value['contract']['measurement_limit']
+
+
+def test_historical_target_keeps_original_contract_and_hash_inputs(evidence):
     legacy = deepcopy(evidence['manifest'])
     legacy.pop('region_target')
-    assert region_contract(legacy) == value['contract']
+    old = freeze_region_target(legacy, APP_CODE)
+    assert old['contract']['name'] == LEGACY_TARGET
+    assert 'JPEG-first' in old['contract']['application_input']
+    assert set(old['application_source_sha256']) == set(LEGACY_RECIPE_FILES)
+    legacy['region_target'] = LEGACY_TARGET
+    assert freeze_region_target(legacy, APP_CODE) == old
 
 
 @pytest.mark.parametrize('defect', ['small_preview', 'different_aspect', 'detector_claim'])
@@ -107,12 +132,14 @@ def test_curator_refuses_unknown_detector_rendition_without_changing_pixels(evid
 def test_truncated_preview_is_not_substituted_for_app_demosaic(tmp_path):
     tree = ast.parse((APP_CODE / 'image_loader.py').read_text())
     function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == '_embedded_preview_suffices')
-    namespace = {'RAW_DECODE_JPEG_FIRST': 'jpeg-first', 'RAW_DECODE_CAMERA_RENDERED': 'camera-rendered'}
+    namespace = loader_constants()
     exec(compile(ast.Module(body=[function], type_ignores=[]), 'app-preview-choice', 'exec'), namespace)
     raw = SimpleNamespace(sizes=SimpleNamespace(width=6000, height=4000))
     choose = namespace['_embedded_preview_suffices']
-    assert choose(raw, Image.new('RGB', (1800, 1200)), 1024, 'jpeg-first')
-    assert not choose(raw, Image.new('RGB', (800, 600)), 1024, 'jpeg-first')
+    assert choose(raw, Image.new('RGB', (1800, 1200)), 1024, namespace['RAW_DECODE_JPEG_FIRST'])
+    assert not choose(raw, Image.new('RGB', (1800, 1200)), 1024, namespace['RAW_DECODE_ALIGNED'])
+    assert choose(raw, Image.new('RGB', (5950, 3970)), 1024, namespace['RAW_DECODE_ALIGNED'])
+    assert not choose(raw, Image.new('RGB', (800, 600)), 1024, namespace['RAW_DECODE_JPEG_FIRST'])
 
 
 @pytest.mark.parametrize('kind', ['lab_icc', 'rgb_icc', '16_bit_png'])
@@ -121,7 +148,9 @@ def test_raster_native_pixels_match_actual_app_color_and_depth_transforms(tmp_pa
     function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'load_image' and not n.decorator_list)
     namespace = {'Path': Path, 'Image': Image, 'ImageOps': ImageOps, 'io': io, 'log': logging.getLogger(__name__),
                  'SUPPORTED_EXTENSIONS': {'.png', '.tiff'}, 'RAW_EXTENSIONS': set(),
-                 'RAW_DECODE_JPEG_FIRST': 'jpeg-first', '_RAW_DECODE_MODES': {'jpeg-first'}}
+                 **loader_constants(), '_note_load_error': pytest.fail}
+    namespace['_RAW_DECODE_MODES'] = {namespace['RAW_DECODE_JPEG_FIRST']}
+    monkeypatch.setitem(sys.modules, 'analysis_moves', SimpleNamespace(decode_path=lambda path, state: path, earlier=None))
     exec(compile(ast.Module(body=[function], type_ignores=[]), 'app-native-raster', 'exec'), namespace)
     path = tmp_path / ('sample.tiff' if kind == 'lab_icc' else 'sample.png')
     if kind == 'lab_icc':

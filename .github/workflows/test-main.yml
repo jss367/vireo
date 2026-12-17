@@ -32,6 +32,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  keeper-evaluation:
+    uses: ./.github/workflows/keeper-evaluation.yml
+
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 5

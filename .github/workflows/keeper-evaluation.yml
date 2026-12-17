@@ -5,6 +5,11 @@ on:
     paths:
       - 'tools/keeper-evaluation/**'
       - '.github/workflows/keeper-evaluation.yml'
+      - 'vireo/subject_analysis.py'
+      - 'vireo/image_loader.py'
+      - 'vireo/masking.py'
+      - 'vireo/focus_crop.py'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
