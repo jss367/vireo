@@ -1537,17 +1537,20 @@ class _ImportPhotosJob:
 
     def _copy_videos(self, job: JobDict, result: JsonDict, import_destination: str) -> None:
         runner = self.runner
-        from job_runner.work_control import JobCancelled
         from video_import import import_videos
 
-        def video_progress(current: int, total: int, name: str) -> None:
+        def video_progress(current: int, total: int, name: str) -> bool:
+            # Stop between clips by returning True rather than raising, so
+            # the photo counts and clip outcomes already gathered stay on
+            # the cancelled job's result.
             runner.wait_if_paused(job["id"])
             if runner.is_cancelled(job["id"]):
-                raise JobCancelled("Video copy canceled")
+                return True
             runner.push_event(job["id"], "progress", {
                 "current": current, "total": total, "current_file": name,
                 "phase": "Verifying videos",
             })
+            return False
 
         # Video files have no card-cleanup manifest. Do not extend
         # the photo verification verdict to the combined selection.
@@ -1558,6 +1561,8 @@ class _ImportPhotosJob:
                 video_db, self.sources, import_destination,
                 recursive=self.recursive, progress=video_progress,
             )
+        if result["videos"].pop("cancelled", False):
+            result["cancelled"] = True
         if result["videos"]["errors"]:
             result["ok"] = False
             result.setdefault("unsafe_files", []).extend(

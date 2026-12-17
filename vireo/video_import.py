@@ -87,8 +87,11 @@ def import_videos(db, sources, destination=None, *, recursive=True, progress=Non
     errors = []
     warnings = []
     for i, (source, root) in enumerate(files.items()):
-        if progress:
-            progress(i, len(files), source.name)
+        # A truthy return from ``progress`` stops between clips; the clips
+        # already copied and indexed are still reported.
+        if progress and progress(i, len(files), source.name):
+            return {"indexed": indexed, "errors": errors, "warnings": warnings,
+                    "cancelled": True}
         try:
             before = source.stat()
             if not before.st_size:

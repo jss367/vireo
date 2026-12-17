@@ -441,6 +441,7 @@ function importPhotosOk(result) {
     tags: Array.isArray(cfg.tags) ? cfg.tags.slice() : [], location_from_gps: !!cfg.location_from_gps,
     location_choices: Array.isArray(cfg.location_choices) ? cfg.location_choices.slice() : [],
     allow_missing_exiftool: !!cfg.allow_missing_exiftool,
+    ...(cfg.include_videos ? {include_videos: true} : {}),
     parent_import_job_id: job.id,
   };
   // Recover the complete original scope. See import.html for the full

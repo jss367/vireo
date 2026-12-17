@@ -127,6 +127,21 @@ test('legacy GPS intent survives both copy retry builders without invented choic
   }
 });
 
+test('video selection survives both copy retry builders', () => {
+  for (const [file, name] of [['jobs/import-retry.js', 'importRetryBody'],
+    ['import/jobs.js', 'retryBodyFromFinishedJob']]) {
+    const ctx = vm.createContext({jobConfig: job => job.config});
+    vm.runInContext(moduleAsScript(readFileSync('vireo/static/' + file, 'utf8')), ctx);
+    for (const includeVideos of [true, false, undefined]) {
+      ctx.job = {id: 17, type: 'import', config: {sources: ['/invented'],
+        destination: '/invented-output', include_videos: includeVideos}};
+      const body = vm.runInContext(name + '(job)', ctx);
+      if (includeVideos) assert.equal(body.include_videos, true, file);
+      else assert.equal('include_videos' in body, false, file);
+    }
+  }
+});
+
 test('form admission blocks excessive location selections in both import modes', () => {
   const ctx = vm.createContext({
     state: {sources: ['/invented'], newImagesSnapshotId: null, importExiftoolRequired: false},
