@@ -1,4 +1,5 @@
 import { state } from './state.js';
+import { clipDuration, setGridVideos } from './media-grid.js';
 import { safeFetch } from './shared.js';
 
 /** @typedef {{id: number, name: string, path: string, version: string, duration?: number, captured?: string, location?: string, width?: number, height?: number, codec?: string, fps?: number, flag: string, rating: number, keywords: string[], warning?: string}} Clip */
@@ -28,12 +29,6 @@ function url(clip, action) {
   return '/api/videos/' + clip.id + '/' + action + '?v=' + clip.version;
 }
 
-/** @param {number | undefined} seconds */
-function duration(seconds) {
-  if (!seconds) return '';
-  return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
-}
-
 /** @param {Clip} clip */
 function matches(clip) {
   const query = field('videoSearch').value.toLowerCase();
@@ -58,7 +53,7 @@ function renderGrid() {
     poster.alt = '';
     if (!clip.warning) poster.src = url(clip, 'poster');
     card.title = clip.path;
-    card.append(poster, [clip.name, duration(clip.duration), '★'.repeat(clip.rating),
+    card.append(poster, [clip.name, clipDuration(clip.duration), '★'.repeat(clip.rating),
       clip.flag === 'none' ? '' : clip.flag, clip.warning].filter(Boolean).join(' · '));
     card.addEventListener('click', () => openClip(clip));
     grid.append(card);
@@ -111,7 +106,8 @@ async function refresh() {
   const result = await safeFetch('/api/videos');
   if (token !== session) return;
   clips = result.clips;
-  renderGrid();
+  setGridVideos(clips, playFromBrowse);
+  if (dialog.open) renderGrid();
 }
 
 /** @param {string} path @param {object} body */
@@ -177,6 +173,7 @@ async function saveReview() {
       keywords: field('videoKeywords').value.split(',').map(k => k.trim()).filter(Boolean),
     });
     Object.assign(clip, review);
+    setGridVideos(clips, playFromBrowse);
     if (token !== session) return;
     details(clip);
     status.textContent = 'Saved to ' + clip.name + '.xmp';
@@ -187,13 +184,27 @@ async function saveReview() {
   }
 }
 
-element('openVideos').addEventListener('click', () => {
+function showLibrary() {
   const folders = state.browseFolderRows;
   element('videoFolders').replaceChildren(...folders.map(f => new Option(f.path, f.path)));
   field('videoSource').value = folders.find(f => f.id === state.activeFolderId)?.path || '';
   dialog.showModal();
   grid.replaceChildren();
-  clips = [];
+}
+
+/** @param {Clip} clip @param {Clip[]} ordered */
+function playFromBrowse(clip, ordered) {
+  showLibrary();
+  visible = ordered;
+  openClip(clip);
+}
+
+export function loadBrowseVideos() {
+  refresh().catch(() => { element('browseVideoCount').textContent = 'Videos unavailable'; });
+}
+
+element('openVideos').addEventListener('click', () => {
+  showLibrary();
   refresh().catch(error => { status.textContent = String(error); });
 });
 dialog.addEventListener('keydown', event => event.stopPropagation());
