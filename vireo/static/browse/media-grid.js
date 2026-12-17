@@ -23,6 +23,9 @@ export function setGridVideos(clips, open) {
   buttons = new WeakMap();
   play = open;
   renderVideoCards();
+  // Species pickers list clip sightings, so recompute them whenever the
+  // library changes (first load, rescan, review or sighting edits).
+  VireoFilter?.refresh();
 }
 
 /** @param {number | undefined} seconds */
@@ -34,6 +37,17 @@ export function clipDuration(seconds) {
 /** @param {Clip} clip @param {BrowseRule} rule */
 function matchesRule(clip, rule) {
   const {field, op, value} = rule;
+  if (field === 'species' || field === 'has_species') {
+    if (!clip.sightings) return false;
+    if (field === 'has_species') return !!clip.sightings.length === Boolean(Number(value));
+    const names = (Array.isArray(value) ? value : [value]).map(v => String(v).toLowerCase());
+    const contains = op === 'contains' || op === 'not_contains';
+    const match = clip.sightings.some(({species}) => {
+      const name = species.toLowerCase();
+      return contains ? names.some(term => name.includes(term)) : names.includes(name);
+    });
+    return op === 'not_in' || op === 'is not' || op === 'not_contains' ? !match : match;
+  }
   if (field === 'flag') {
     const match = Array.isArray(value) ? value.includes(clip.flag) : value === clip.flag;
     return op === 'not_in' || op === 'is not' ? !match : match;
@@ -56,17 +70,30 @@ function matchesRule(clip, rule) {
   }
 }
 
-/** @param {BrowseRule} rule */
+/** @param {Clip} clip @param {BrowseRule} node @returns {boolean} */
+function matchesNode(clip, node) {
+  if (!Array.isArray(node.rules)) return matchesRule(clip, node);
+  const test = (/** @type {BrowseRule} */ rule) => matchesNode(clip, rule);
+  if (node.mode === 'none') return !node.rules.some(test);
+  return node.mode === 'any' ? node.rules.some(test) : node.rules.every(test);
+}
+
+// Filter pickers wrap an Any/None remainder in a nested group, so groups
+// are supported when every rule inside them is.
+/** @param {BrowseRule} rule @returns {boolean} */
 function supported(rule) {
+  if (Array.isArray(rule.rules)) return ['all', 'any', 'none'].includes(rule.mode || 'all') && rule.rules.every(supported);
   const op = rule.op || '';
-  return (rule.field === 'flag' && ['is', 'is not', 'in', 'not_in'].includes(op)) ||
+  return (rule.field === 'species' && ['is', 'is not', 'contains', 'not_contains', 'in', 'not_in'].includes(op)) ||
+    (rule.field === 'has_species' && op === 'is') ||
+    (rule.field === 'flag' && ['is', 'is not', 'in', 'not_in'].includes(op)) ||
     (rule.field === 'rating' && ['>=', '<=', 'is', 'is not', 'between'].includes(op)) ||
     (rule.field === 'timestamp' && ['>=', '<=', 'between'].includes(op));
 }
 
-function filteredClips() {
+/** @param {BrowseRuleGroup | null} [group] */
+function filteredClips(group = VireoFilter?.getRules()) {
   // A photo-specific scope must never reveal unrelated workspace clips.
-  const group = VireoFilter?.getRules();
   const rules = group?.rules || [];
   if (state.activeCollectionId || state.openedCollectionId || state.activeKeyword ||
       VireoFilter?.getVisual() || rules.some(rule => !supported(rule))) return null;
@@ -74,11 +101,35 @@ function filteredClips() {
   const prefix = (folder?.path || '').replaceAll('\\', '/').replace(/\/$/, '') + '/';
   return library.filter(clip => {
     if (state.activeFolderId && (!folder || !clip.path.replaceAll('\\', '/').startsWith(prefix))) return false;
-    if (!rules.length) return true;
-    const test = (/** @type {BrowseRule} */ rule) => matchesRule(clip, rule);
-    if (group?.mode === 'none') return !rules.some(test);
-    return group?.mode === 'any' ? rules.some(test) : rules.every(test);
+    return !group || !rules.length || matchesNode(clip, group);
   });
+}
+
+// The server's filter values describe photos. Use the same scope as the
+// grid for clip names, counting each species just once per matching clip.
+/** @param {BrowseRuleGroup} rules @param {string} query */
+export function videoSpecies(rules, query) {
+  const only = mode.value === 'videos';
+  const clips = mode.value === 'photos' ? [] : filteredClips(rules) || [];
+  const term = query.toLowerCase();
+  /** @type {Map<string, {value: string, count: number}>} */
+  const names = new Map();
+  for (const clip of clips) {
+    const seen = new Set();
+    for (const {species} of clip.sightings || []) {
+      const key = species.toLowerCase();
+      if (seen.has(key) || !key.includes(term)) continue;
+      seen.add(key);
+      const entry = names.get(key) || {value: species, count: 0};
+      entry.count++;
+      names.set(key, entry);
+    }
+  }
+  // Return every species: the filter bar merges these with photo counts and
+  // applies its own limit, so cutting here could drop a species whose photos
+  // would lift it into the combined ranking.
+  const values = [...names.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+  return {only, values};
 }
 
 /** @param {string} a @param {string} b */
@@ -130,6 +181,8 @@ function videoCard(clip) {
   if (clip.rating) meta.append(label('grid-card-rating', '★'.repeat(clip.rating)));
   if (clip.flag !== 'none') meta.append(label('video-flag', clip.flag === 'flagged' ? 'Pick' : 'Reject'));
   info.append(meta);
+  const names = new Set(clip.sightings?.map(s => s.species));
+  if (names.size) info.append(label('grid-card-name', [...names].join(' · ')));
   card.append(thumb, info);
   card.addEventListener('click', () => play(clip, ordered));
   buttons.set(clip, card);

@@ -5,7 +5,7 @@
    link). Every module it imports has been evaluated by the time its body
    runs. ES module (see browse/README.md). */
 import { loadBrowseVideos } from './videos.js';
-import { renderVideoCards } from './media-grid.js';
+import { renderVideoCards, videoSpecies } from './media-grid.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
@@ -126,6 +126,7 @@ document.getElementById('browseMediaType')?.addEventListener('change', () => {
   closeDetail();
   clearSelection();
   renderVideoCards();
+  VireoFilter?.refresh();
   document.getElementById('gridContainer')?.scrollTo(0, 0);
   rearmInfiniteScrollObserver();
   requestAnimationFrame(ensureViewportHydrated);
@@ -332,6 +333,7 @@ function startBrowseFilterBar() {
     scopeLabel: 'Workspace \u00b7 All available photos',
     onChange: onBrowseFilterChange,
     getScope: browseFilterScope,
+    videoSpecies,
     onCollectionSaved: function() { loadCollections(); },
   });
   // Snapshot the scope generation BEFORE we register the .then so we can
@@ -706,6 +708,7 @@ function startDeepLinkFilterBar() {
       scopeLabel: 'Workspace · All available photos',
       onChange: onBrowseFilterChange,
       getScope: browseFilterScope,
+      videoSpecies,
     }).then(function() {
       VireoFilter.setResultTotal(pagination.underlyingTotal);
       if (VireoFilter.hasFilters()) VireoFilter.clearAll(true);
