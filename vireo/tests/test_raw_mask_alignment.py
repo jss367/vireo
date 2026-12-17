@@ -127,6 +127,34 @@ def test_alignment_precedes_crop_and_applies_to_local_exposure(monkeypatch):
     assert mask.getpixel((100, 50)) == 0
 
 
+def test_range_brush_is_registered_once_before_crop_and_survives_a_transfer(tmp_path, monkeypatch):
+    from edit_recipe import normalize_recipe, recipe_to_json
+    from image_edits import range_overlay_weight
+    from masking import write_mask_png
+
+    path = tmp_path / "mask.png"
+    write_mask_png(np.ones((200, 300), dtype=bool), path, frame_id="frame")
+    mask = local_masks.create_snapshot(photo_id=1, mask_row={"path": str(path)}, vireo_dir=tmp_path)
+    monkeypatch.setattr(align, "registration_for", lambda *_: _translation(.03))
+    stroke = local_masks.correct_snapshot(
+        vireo_dir=tmp_path, photo_id=1, mask=mask, mode="add", radius=.015,
+        points=[[.5, .5]], linear_source="bird.nef", new_range=True,
+    )
+    recipe = normalize_recipe({"crop": {"x": .25, "y": 0, "w": .5, "h": 1}, "local": {
+        "mask": mask, "ranges": [{"name": "Eye", "region": "subject", "brush": {"ref": stroke["ref"]},
+                                  "adjustments": {"exposure": 1}}]}})
+    refs = local_masks.prepare_snapshot_transfer(tmp_path, 1, 2, [recipe_to_json(recipe)])
+    assert refs == {mask["ref"], stroke["ref"]}
+    local_masks.cleanup_snapshot_transfer(tmp_path, 1, 2, refs)
+    snapshot = local_masks.load_snapshot(tmp_path, 2, recipe)
+    image = FloatImage(np.full((200, 300, 3), .15, np.float32))
+    image.info["vireo_linear_source"] = "bird.nef"
+    overlay = range_overlay_weight(image, recipe, snapshot, 0, 1, None)
+    assert overlay[100, 75] == 1 and overlay[100, 66] == overlay[100, 84] == 0
+    rendered = apply_recipe_to_loaded_image(image, recipe, local_mask=snapshot)
+    assert rendered.pixels[100, 75, 0] > rendered.pixels[100, 66, 0]
+
+
 def test_brush_writes_camera_coordinates_and_keeps_frame_tags(tmp_path, monkeypatch):
     from masking import write_mask_png
 

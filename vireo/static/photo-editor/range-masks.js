@@ -2,7 +2,7 @@
 import { cancelPointColorPicker, togglePointColorPicker } from './color.js';
 import { markChanged } from './crop.js';
 import { ensureLocalMask, rebuildLocalSection, refreshMaskOverlay, showOverlay } from './local-adjustments.js';
-import { cancelMaskBrush, maskBrush } from './mask-brush.js';
+import { cancelMaskBrush, maskBrush, setMaskBrushMode, syncRangeBrush } from './mask-brush.js';
 import { state } from './state.js';
 import { toggleBeforePreview } from './zoom.js';
 
@@ -84,6 +84,7 @@ export function syncRangeControls() {
   button('addRange').disabled = ranges.length >= MAX_RANGES;
   /** @type {HTMLElement} */ (document.getElementById('rangeFields')).hidden = !current;
   if (!current && state.rangeOverlay) showOverlay(null);
+  syncRangeBrush();
   syncRangeOverlayButton();
   if (!current) return;
   input('rangeName').value = current.name;
@@ -123,6 +124,7 @@ async function addRange() {
 function removeRange() {
   if (state.loading || !selectedRange()) return;
   cancelPointColorPicker();
+  cancelMaskBrush();
   const ranges = state.recipe.local?.ranges?.slice() || [];
   ranges.splice(state.rangeIndex, 1);
   rebuildLocalSection(ranges);
@@ -177,8 +179,21 @@ export function bindRangeMasks() {
   }
   button('addRange').addEventListener('click', addRange);
   button('removeRange').addEventListener('click', removeRange);
+  button('rangeBrushAdd').addEventListener('click', () => setMaskBrushMode('add', true));
+  button('rangeBrushSubtract').addEventListener('click', () => setMaskBrushMode('subtract', true));
+  button('rangeBrushDone').addEventListener('click', cancelMaskBrush);
+  button('rangeBrushReset').addEventListener('click', () => {
+    const range = selectedRange();
+    if (!range?.brush || state.loading || maskBrush.busy) return;
+    cancelMaskBrush();
+    delete range.brush;
+    syncRangeBrush();
+    markChanged(true);
+    showOverlay('range');
+  });
   select('rangeSelect').addEventListener('change', () => {
     cancelPointColorPicker();
+    cancelMaskBrush();
     state.rangeIndex = Number(select('rangeSelect').value);
     syncRangeControls();
     refreshMaskOverlay();

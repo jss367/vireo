@@ -43,7 +43,7 @@ window.VireoBatchEdits = (function() {
     var defs = await fields();
     return new Promise(function(resolve) {
       var modal = dialog(options.title || 'Choose development settings');
-      element('p', options.hint || 'Only checked settings change. Unchecked settings keep each photo’s existing values. Checked settings that are neutral in the source reset that setting.', modal);
+      element('p', options.hint || 'Only checked settings change. Unchecked settings keep each photo’s existing values. Checked settings that are neutral in the source reset that setting. Painted ranges stay with their original photo.', modal);
       var chosen = new Set(options.fields || defs.filter(function(f) {
         return f.group !== 'Geometry' && f.path !== 'local';
       }).map(function(f) { return f.path; }));

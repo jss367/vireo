@@ -16,7 +16,7 @@ import {
 } from './zoom.js';
 
 // Brush strokes publish new immutable snapshots; recipes and history retain refs.
-/** @type {{mode:string|null;stroke:EditorMaskStroke|null;busy:boolean;sequence:number;pointer:EditorPoint|null;erase:boolean}} */ export var maskBrush = {mode: null, stroke: null, busy: false, sequence: 0, pointer: null, erase: false};
+/** @type {{mode:string|null;rangeIndex:number|null;stroke:EditorMaskStroke|null;busy:boolean;sequence:number;pointer:EditorPoint|null;erase:boolean}} */ export var maskBrush = {mode: null, rangeIndex: null, stroke: null, busy: false, sequence: 0, pointer: null, erase: false};
 
 /** @param {HTMLImageElement} img */ export function maskBrushFootprint(img) {
   var rect = img.getBoundingClientRect();
@@ -61,12 +61,15 @@ export function updateMaskBrushControls() {
 }
 
 /** @param {string} text */ export function maskBrushStatus(text) {
-  /** @type {HTMLElement} */ (document.getElementById('maskBrushStatus')).textContent = text;
+  const id = maskBrush.rangeIndex === null ? 'maskBrushStatus' : 'rangeBrushStatus';
+  /** @type {HTMLElement} */ (document.getElementById(id)).textContent = text;
 }
 
 export function cancelMaskBrush() {
   var stroke = maskBrush.stroke;
   maskBrush.sequence++;
+  if (maskBrush.rangeIndex !== null) maskBrushStatus('');
+  maskBrush.rangeIndex = null;
   maskBrush.mode = null;
   maskBrush.stroke = null;
   maskBrush.busy = false;
@@ -78,22 +81,49 @@ export function cancelMaskBrush() {
   syncMaskBrushButtons();
 }
 
+export function syncRangeBrush() {
+  const range = state.recipe.local?.ranges?.[state.rangeIndex];
+  const reset = /** @type {HTMLButtonElement} */ (document.getElementById('rangeBrushReset'));
+  reset.hidden = !range?.brush;
+  reset.disabled = maskBrush.busy;
+  /** @type {HTMLElement} */ (document.getElementById('rangeBrushHelp')).textContent = range?.brush
+    ? 'Brush applied to this range only. Reset Brush restores the full selection.'
+    : 'Start with Paint In to keep only what you paint, or Erase to remove a spot from the selection.';
+}
+
 function syncMaskBrushButtons() {
-  ['add', 'subtract'].forEach(function(mode) {
-    var button = /** @type {HTMLButtonElement} */ (document.getElementById(mode === 'add' ? 'maskBrushAdd' : 'maskBrushSubtract'));
-    button.classList.toggle('active', maskBrush.mode === mode);
-    button.setAttribute('aria-pressed', String(maskBrush.mode === mode));
-    button.disabled = maskBrush.busy;
-  });
+  const paintingRange = maskBrush.rangeIndex !== null;
+  for (const target of ['mask', 'range']) {
+    for (const mode of ['add', 'subtract']) {
+      const id = target + (mode === 'add' ? 'BrushAdd' : 'BrushSubtract');
+      const button = /** @type {HTMLButtonElement} */ (document.getElementById(id));
+      const active = paintingRange === (target === 'range') && maskBrush.mode === mode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+      button.disabled = maskBrush.busy;
+    }
+  }
+  const settings = /** @type {HTMLElement} */ (document.getElementById('brushSettings'));
+  const host = document.getElementById(paintingRange ? 'rangeBrushTools' : 'subjectBrushTools');
+  if (host && settings.parentElement !== host) host.appendChild(settings);
+  const done = /** @type {HTMLButtonElement} */ (document.getElementById('rangeBrushDone'));
+  done.hidden = !paintingRange;
+  done.disabled = maskBrush.busy;
+  syncRangeBrush();
   /** @type {HTMLElement} */ (document.getElementById('editorCanvasWrap')).classList.toggle('mask-brushing', !!maskBrush.mode);
   updateMaskBrushCursor();
   renderHistoryControls();
 }
 
-/** @param {string} mode */ export async function setMaskBrushMode(mode) {
+/** @param {string} mode @param {boolean=} range */
+export async function setMaskBrushMode(mode, range = false) {
   if (maskBrush.busy || state.loading) return;
   cancelMaskBrush();
   if (!mode) { maskBrushStatus('Mask corrections stay with your edits. Save Changes to keep them.'); return; }
+  if (range) {
+    if (!state.recipe.local?.ranges?.[state.rangeIndex]) return;
+    maskBrush.rangeIndex = state.rangeIndex;
+  }
   cancelPointColorPicker();
   if (state.showBefore) toggleBeforePreview();
   var sequence = maskBrush.sequence;
@@ -105,8 +135,9 @@ function syncMaskBrushButtons() {
     await ensureLocalMask();
     if (sequence !== maskBrush.sequence || loadSeq !== state.loadSeq) return;
     maskBrush.mode = mode;
-    showOverlay('mask');
-    maskBrushStatus('Drag to ' + (mode === 'add' ? 'add to' : 'subtract from') + ' the subject. Space pans. Escape finishes.');
+    showOverlay(range ? 'range' : 'mask');
+    const target = range ? 'this range' : 'the subject';
+    maskBrushStatus('Drag to ' + (mode === 'add' ? 'add to ' : 'subtract from ') + target + '. Space pans. Escape finishes.');
   } catch (_) {
     if (sequence === maskBrush.sequence) maskBrushStatus('Could not prepare the subject mask. Try again.');
   } finally {
@@ -212,9 +243,12 @@ function syncMaskBrushButtons() {
       maskBrushStatus('Edits changed while preparing the mask. Paint the stroke again.');
       return;
     }
+    const range = maskBrush.rangeIndex === null ? null : state.recipe.local?.ranges?.[maskBrush.rangeIndex];
+    if (maskBrush.rangeIndex !== null && !range) return;
+    const source = range?.brush ? {...mask, ref: range.brush.ref} : mask;
     /** @type {{mask:EditorMask}} */ var data = await safeFetch('/api/photos/' + photoId + '/local-mask/correct', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({mask: mask, mode: stroke.mode,
+      body: JSON.stringify({mask: source, mode: stroke.mode, new_range: !!range && !range.brush,
         profile_source: stroke.sourceKind,
         radius: stroke.radius, points: stroke.points,
         softness: stroke.softness, strength: stroke.strength, optics: stroke.optics}),
@@ -225,11 +259,18 @@ function syncMaskBrushButtons() {
       return;
     }
     finishEditorHistoryGesture();
-    state.localMask = data.mask;
-    rebuildLocalSection();
+    if (range) {
+      const current = state.recipe.local?.ranges?.[state.rangeIndex];
+      if (!current || state.rangeIndex !== maskBrush.rangeIndex) return;
+      current.brush = {ref: data.mask.ref};
+    } else {
+      state.localMask = data.mask;
+      rebuildLocalSection();
+    }
     markChanged(true);
     refreshMaskOverlay();
-    maskBrushStatus('Mask corrected. Undo restores the previous stroke. Save Changes to keep it.');
+    maskBrushStatus(range ? 'Range updated. Undo reverses the last stroke.' :
+      'Mask corrected. Undo restores the previous stroke. Save Changes to keep it.');
   } catch (error) {
     if (sequence === maskBrush.sequence) maskBrushStatus(editorErrorMessage(error) || 'Could not apply mask correction. Try again.');
   } finally {

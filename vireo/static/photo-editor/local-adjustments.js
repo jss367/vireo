@@ -3,7 +3,7 @@
 
 import { cancelPointColorPicker, opticsOnly } from './color.js';
 import { markChanged } from './crop.js';
-import { cancelMaskBrush } from './mask-brush.js';
+import { cancelMaskBrush, maskBrush } from './mask-brush.js';
 import { lensProfileSourcePending } from './optics.js';
 import { editorPreviewSession, previewRenderSize, scheduleMaskOverlayRefresh } from './preview.js';
 import { syncRangeControls, syncRangeOverlayButton } from './range-masks.js';
@@ -111,6 +111,7 @@ export function rebuildLocalSection(ranges = state.recipe.local?.ranges || []) {
 }
 
 export function syncLocalControls() {
+  if (maskBrush.rangeIndex !== null) cancelMaskBrush();
   var vals = localRegionValues(state.recipe);
   state.localDraft = {
     subject: vals.subject,
@@ -326,6 +327,7 @@ export function showOverlay(target) {
 }
 
 export function toggleMaskOverlay() {
+  if (maskBrush.rangeIndex !== null) cancelMaskBrush();
   showOverlay(state.maskOverlay && !state.rangeOverlay ? null : 'mask');
 }
 
@@ -401,7 +403,9 @@ export function refreshMaskOverlay() {
     overlay.style.display = 'none';
     if (range) {
       showOverlay(null);
-      showToast('Could not preview this range. Check that the photo and mask are available.', 'error');
+      const hint = range.brush ? 'Check the photo and mask, or reset the range brush.' :
+        'Check that the photo and mask are available.';
+      showToast('Could not preview this range. ' + hint, 'error');
     }
   }, {signal: listeners.signal});
   overlay.dataset.maskUrl = url;

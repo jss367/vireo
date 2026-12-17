@@ -6,11 +6,9 @@ added, so renders stay a deterministic function of (source pixels, recipe)
 — the live mask can regenerate without silently changing committed edits.
 Staleness against the live mask is detected from ``source_digest`` (a hash
 over the source mask file plus the prompt/detector metadata that produced
-it), never by comparing snapshot pixels. See
-docs/plans/2026-07-03-local-adjustments-design.md; this module implements
-the trimmed v1 scope: one snapshot per recipe (copied from the active
-photo_masks file for every photo type), aspect-checked at creation, with a
-simple grace-window GC instead of a publish/GC lock protocol.
+it), never by comparing snapshot pixels. Each painted range has a separate
+brush.ref, also immutable and retained by the same history and transfer rules.
+It limits only that range after the subject and color selections are combined.
 """
 
 from __future__ import annotations
@@ -219,7 +217,7 @@ def snapshot_pixels(source):
 
 
 def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softness=0, strength=1,
-                     optics=None, linear_source=None):
+                     optics=None, linear_source=None, new_range=False):
     """Paint one bounded stroke in normalized, untransformed photo coordinates.
 
     With ``optics``, points/radius describe the lens-corrected frame before
@@ -236,6 +234,8 @@ def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softnes
     digest = mask.get("source_digest")
     if not isinstance(digest, str) or not digest.strip() or len(digest) > 128:
         raise ValueError("invalid mask source digest")
+    if not isinstance(new_range, bool):
+        raise ValueError("new_range must be a boolean")
     if mode not in ("add", "subtract"):
         raise ValueError("brush mode must be add or subtract")
     for name, value, minimum in (("softness", softness, 0), ("strength", strength, 0.01)):
@@ -264,6 +264,11 @@ def correct_snapshot(*, vireo_dir, photo_id, mask, mode, radius, points, softnes
             image = snapshot_pixels(source)
     except (OSError, Image.DecompressionBombError) as exc:
         raise ValueError("edit-mask snapshot is missing or unreadable") from exc
+    if new_range:
+        # Borrow the coordinate frame only. Painting starts empty, erasing
+        # starts full, and both stay independent of any subject corrections.
+        image.paste(0 if mode == "add" else 255, (0, 0, *image.size))
+        image.info.pop("sensor_border", None)
     width, height = image.size
     pixels = [(x * (width - 1), y * (height - 1)) for x, y in points]
     r = max(0.5, radius * min(width, height))
@@ -429,8 +434,25 @@ def load_snapshot(vireo_dir, photo_id, recipe):
     local = (recipe or {}).get("local") if isinstance(recipe, dict) else None
     if not local:
         return None
-    ref = ((local.get("mask") or {}).get("ref")) or ""
-    if not _REF_RE.match(ref):
+    mask = _load_ref(vireo_dir, photo_id, (local.get("mask") or {}).get("ref"))
+    if mask is not None:
+        # Keep all render inputs on the returned snapshot, never in the
+        # serializable recipe. Missing brush files disable just their range.
+        mask.info["range_brushes"] = {
+            ref: _load_ref(vireo_dir, photo_id, ref) for ref in range_brush_refs(local)
+        }
+    return mask
+
+
+def range_brush_refs(local):
+    return {
+        item["brush"]["ref"] for item in local.get("ranges", [])
+        if isinstance(item.get("brush"), dict) and isinstance(item["brush"].get("ref"), str)
+    }
+
+
+def _load_ref(vireo_dir, photo_id, ref):
+    if not isinstance(ref, str) or not _REF_RE.fullmatch(ref):
         return None
     path = ensure_snapshot_for_photo(vireo_dir, photo_id, ref)
     try:
@@ -439,7 +461,7 @@ def load_snapshot(vireo_dir, photo_id, recipe):
     except (OSError, ValueError):
         log.warning(
             "Edit-mask snapshot missing/unreadable for photo %s ref %s; "
-            "local adjustments disabled for this render",
+            "adjustments using this mask disabled for this render",
             photo_id, ref,
         )
         return None
@@ -540,7 +562,7 @@ def cleanup_snapshot_transfer(vireo_dir, old_photo_id, new_photo_id, refs):
 
 
 def _referenced_refs(db):
-    """Every local.mask.ref reachable from current recipes or edit history."""
+    """Every subject or range brush ref in recipes, versions or edit history."""
     refs = set()
     pattern = re.compile(r'"ref":\s*"([0-9a-f]{12})"')
     values = [

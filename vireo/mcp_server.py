@@ -208,7 +208,7 @@ NESTED_RECIPE_KEYS = {
     "local": ("mask", "regions", "background_denoise", "ranges"),
     "local.mask": ("ref", "source_digest", "corrected", "feather"),
     "local.regions": ("region", "adjustments"),
-    "local.ranges": ("name", "region", "mode", "low", "high", "softness", "hue", "width", "adjustments"),
+    "local.ranges": ("name", "region", "mode", "low", "high", "softness", "hue", "width", "adjustments", "brush"),
 }
 DEFAULT_EDIT_SIZE = 1600
 MIN_EDIT_SIZE, MAX_EDIT_SIZE = 256, 2048

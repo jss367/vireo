@@ -147,14 +147,17 @@ def test_masks_referenced_only_by_versions_survive_cleanup(app_and_db, tmp_path)
     with open(path, "wb") as stream:
         stream.write(data)
     recipe = {"local": {"mask": {"ref": ref, "source_digest": "a" * 16}, "regions": [{"region": "subject", "adjustments": {"exposure": 1}}]}}
+    brush = local_masks._publish_snapshot(str(tmp_path), pid, b"separate brush")
+    brush_path = local_masks.snapshot_path(str(tmp_path), pid, brush)
+    recipe["local"]["ranges"] = [{"region": "subject", "name": "Eye", "brush": {"ref": brush}}]
     version = db.photo_versions.create(pid, recipe)
     db.commit()
     local_masks.gc_edit_masks(db, str(tmp_path), grace_seconds=0)
-    assert os.path.exists(path)
+    assert os.path.exists(path) and os.path.exists(brush_path)
     db.photo_versions.delete(pid, version["id"])
     db.commit()
     local_masks.gc_edit_masks(db, str(tmp_path), grace_seconds=0)
-    assert not os.path.exists(path)
+    assert not os.path.exists(path) and not os.path.exists(brush_path)
 
 
 def test_merge_keeps_versions_history_and_mask_pixels(app_and_db, tmp_path):

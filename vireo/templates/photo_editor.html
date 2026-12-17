@@ -1134,22 +1134,26 @@ body {
         <button class="editor-btn" id="maskBrushSubtract" type="button" aria-pressed="false" data-editor-on="click:setMaskBrushMode" data-editor-arg="subtract">Subtract from Subject</button>
         <button class="editor-btn" id="maskBrushDone" type="button" data-editor-on="click:setMaskBrushMode">Done</button>
       </div>
-      <div class="control-row">
-        <label for="maskBrushSize">Brush size</label>
-        <input id="maskBrushSize" type="range" min="8" max="120" value="40" data-editor-on="input:updateMaskBrushControls">
-        <span class="control-value" id="maskBrushSizeValue">40</span>
+      <div id="subjectBrushTools">
+        <div id="brushSettings">
+          <div class="control-row">
+            <label for="maskBrushSize">Brush size</label>
+            <input id="maskBrushSize" type="range" min="8" max="120" value="40" data-editor-on="input:updateMaskBrushControls">
+            <span class="control-value" id="maskBrushSizeValue">40</span>
+          </div>
+          <div class="control-row">
+            <label for="maskBrushSoftness">Softness</label>
+            <input id="maskBrushSoftness" type="range" min="0" max="100" value="0" data-editor-on="input:updateMaskBrushControls">
+            <span class="control-value" id="maskBrushSoftnessValue">0%</span>
+          </div>
+          <div class="control-row">
+            <label for="maskBrushStrength">Strength</label>
+            <input id="maskBrushStrength" type="range" min="1" max="100" value="100" data-editor-on="input:updateMaskBrushControls">
+            <span class="control-value" id="maskBrushStrengthValue">100%</span>
+          </div>
+          <p class="local-unavailable-note">Use [ and ] to resize. Hold Option or Alt to erase. Softness fades the edge and strength controls opacity. Release to see the updated mask.</p>
+        </div>
       </div>
-      <div class="control-row">
-        <label for="maskBrushSoftness">Softness</label>
-        <input id="maskBrushSoftness" type="range" min="0" max="100" value="0" data-editor-on="input:updateMaskBrushControls">
-        <span class="control-value" id="maskBrushSoftnessValue">0%</span>
-      </div>
-      <div class="control-row">
-        <label for="maskBrushStrength">Strength</label>
-        <input id="maskBrushStrength" type="range" min="1" max="100" value="100" data-editor-on="input:updateMaskBrushControls">
-        <span class="control-value" id="maskBrushStrengthValue">100%</span>
-      </div>
-      <p class="local-unavailable-note">[ / ] resize the brush. Hold Option/Alt before painting to subtract. Softness fades the stroke edge; strength limits each stroke. Colored strokes are guides; the mask updates on release.</p>
       <p id="maskBrushStatus" class="local-unavailable-note" aria-live="polite">Paint corrections to the subject mask. Undo restores each stroke.</p>
       <div class="local-region-title">Subject</div>
       <div id="subjectLocalControls"></div>
@@ -1187,6 +1191,18 @@ body {
         </div>
         <p id="rangePickStatus" class="color-help" role="status"></p>
         <div id="rangeHueControls" hidden></div>
+        <div class="range-heading">
+          <div class="local-region-title">Range brush</div>
+          <button class="editor-btn" id="rangeBrushReset" type="button" hidden>Reset Brush</button>
+        </div>
+        <div class="button-row" role="group" aria-label="Refine this range">
+          <button class="editor-btn" id="rangeBrushAdd" type="button" aria-pressed="false">Paint In</button>
+          <button class="editor-btn" id="rangeBrushSubtract" type="button" aria-pressed="false">Erase</button>
+          <button class="editor-btn" id="rangeBrushDone" type="button" hidden>Done</button>
+        </div>
+        <p class="color-help" id="rangeBrushHelp"></p>
+        <div id="rangeBrushTools"></div>
+        <p class="color-help" id="rangeBrushStatus" role="status"></p>
         <div class="local-region-title">Adjust selected pixels</div>
         <div id="rangeToneControls"></div>
       </div>

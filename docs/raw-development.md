@@ -87,6 +87,26 @@ correction cannot repair a mask drawn around the wrong animal.
 See [camera-aware denoising](camera-aware-denoising.md) for the procedure
 to compare sensor detail with the camera rendition at several ISO settings.
 
+### Refine a range with a brush
+
+On a photo with a subject mask, open **Photo Editor → Local → Add Range**.
+For example, to brighten a bird’s eye without lifting the dark feathers
+around it, keep **Subject** and **Intersect with range**. Zoom in, select
+**Paint In**, reduce **Brush size** to fit the eye, and paint over it.
+Click **Done**, then **Hide Range**, and raise **Shadows** a little.
+
+The first stroke determines where the brush starts. **Paint In** keeps
+only the painted part of the selection. Starting with **Erase** keeps the
+selection except where you paint. Switch between the two tools to refine
+the edges. The brush stays inside the range as you change brightness and
+hue. **Undo** reverses one stroke. **Reset Brush** removes all strokes
+from that range and keeps its other settings.
+
+**Save Changes** keeps the brush with this photo or virtual copy. Presets
+and pasted settings skip the entire painted range so an adjustment for
+one eye cannot spread across another bird. To reuse a range’s settings,
+save a preset before painting.
+
 ## Compatibility and limits
 
 - Originals and saved edit recipes are not rewritten. Existing RAW edits can

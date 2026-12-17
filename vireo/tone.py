@@ -860,6 +860,7 @@ class LocalAdjustments:
     subject: Mapping[str, Any] | None = None
     background: Mapping[str, Any] | None = None
     ranges: tuple = ()
+    brushes: Mapping[str, Any] | None = None
 
     def has_spatial_tone(self):
         regions = [self.subject or {}, self.background or {}]
@@ -867,7 +868,7 @@ class LocalAdjustments:
         return any(region.get("shadows") or region.get("highlights") for region in regions)
 
 
-def range_weights(rgb, subject, ranges, *, input_linear):
+def range_weights(rgb, subject, ranges, *, input_linear, brushes=None, origin=(0, 0)):
     """Measure the unadjusted rendition once so edits never move their own masks."""
     display = linear_to_srgb(_scene_to_display_linear(rgb)) if input_linear else rgb
     brightness = _luma(display)[..., 0] * 100.0
@@ -888,11 +889,21 @@ def range_weights(rgb, subject, ranges, *, input_linear):
             match *= chromatic * (1.0 - smoothstep(width / 2, width, offset))
         base = subject if item["region"] == "subject" else 1.0 - subject
         if item["mode"] == "add":
-            yield base + (1.0 - base) * match
+            weight = base + (1.0 - base) * match
         elif item["mode"] == "subtract":
-            yield base * (1.0 - match)
+            weight = base * (1.0 - match)
         else:
-            yield base * match
+            weight = base * match
+        if "brush" in item:
+            coverage = (brushes or {}).get(item["brush"]["ref"])
+            if coverage is None:
+                # Lost paint must never turn an eye edit into a whole-bird edit.
+                yield np.zeros_like(weight)
+                continue
+            y, x = origin
+            h, w = subject.shape
+            weight *= coverage[y:y + h, x:x + w] * np.float32(1 / 255)
+        yield weight
 
 
 def apply_adjustments(
@@ -1028,7 +1039,9 @@ def _apply_adjustments_weighted(
     # adjustments can cancel, regardless of their order in the editor.
     extra = {}
     if local.ranges:
-        weights = range_weights(rgb, w[..., 0], local.ranges, input_linear=input_linear)
+        weights = range_weights(
+            rgb, w[..., 0], local.ranges, input_linear=input_linear, brushes=local.brushes, origin=origin,
+        )
         for item, weight in zip(local.ranges, weights, strict=True):
             for key, delta in item["adjustments"].items():
                 extra[key] = extra.get(key, 0) + weight[..., None] * np.float32(delta)

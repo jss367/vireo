@@ -90,7 +90,7 @@ def _adjusted_image(output, img, floating):
 
 def _apply_adjustments(
     img, adjustments, local_weight=None, local_subject=None,
-    local_background=None, range_sigma=0.0, local_ranges=(),
+    local_background=None, range_sigma=0.0, local_ranges=(), local_brushes=None,
 ):
     """Apply tonal adjustments to a PIL image via the linear tone pipeline.
 
@@ -99,6 +99,8 @@ def _apply_adjustments(
     base blur in this image's pixels; the base is built once over the whole
     frame, so every strip samples what a whole-frame render would.
     """
+    from dataclasses import replace
+
     import numpy as np
 
     try:
@@ -110,7 +112,7 @@ def _apply_adjustments(
 
     controls = ToneAdjustments.from_mapping(adjustments)
 
-    local = LocalAdjustments(local_weight, local_subject, local_background, local_ranges)
+    local = LocalAdjustments(local_weight, local_subject, local_background, local_ranges, local_brushes)
     spatial = controls.highlights or controls.shadows or local.has_spatial_tone()
 
     floating = isinstance(img, FloatImage)
@@ -143,15 +145,7 @@ def _apply_adjustments(
         adj = apply_adjustments(
             tile[..., :3],
             controls,
-            local=(
-                LocalAdjustments(
-                    weight=local_weight[top:bottom],
-                    subject=local_subject,
-                    background=local_background,
-                    ranges=local_ranges,
-                )
-                if local_weight is not None else None
-            ),
+            local=replace(local, weight=local_weight[top:bottom]) if local_weight is not None else None,
             input_linear=input_linear,
             range_base=range_base,
             origin=(top, 0),
@@ -270,6 +264,23 @@ def _prepare_geometry(img, normalized, fitted, lens_profile):
     return pixels, mask
 
 
+def _range_brushes(img, snapshot, normalized, profile, ranges):
+    """Align each used brush once. Keep coverage at one byte per pixel until tiling."""
+    import numpy as np
+
+    saved = snapshot.info.get("range_brushes", {})
+    planes = {}
+    for item in ranges:
+        ref = item.get("brush", {}).get("ref")
+        if not ref or ref in planes or saved.get(ref) is None:
+            continue
+        mask = _mask_for_source(img, saved[ref])
+        fitted = _fit_mask_to_source(mask, img.size)
+        if fitted is not None:
+            planes[ref] = np.asarray(_apply_geometry(fitted, normalized, profile))
+    return planes
+
+
 def range_overlay_weight(img, normalized, snapshot, index, detail_scale, camera_metadata):
     """Measure the selected range on the same source and geometry as the tone pass."""
     import numpy as np
@@ -286,6 +297,10 @@ def range_overlay_weight(img, normalized, snapshot, index, detail_scale, camera_
     profile = _lens_profile_for_image(img, normalized, camera_metadata)
     pixels, mask_geo = _prepare_geometry(img, normalized, fitted, profile)
     local = normalized["local"]
+    selection = local["ranges"][index]
+    brushes = _range_brushes(img, mask, normalized, profile, [selection])
+    if "brush" in selection and not brushes:
+        raise RecipeError("Missing or incompatible range brush")
     scale = detail_scale if detail_scale is not None else 1.0
     weight = _feathered_weight(mask_geo, local["mask"].get("feather", 0) * scale)
     src = np.asarray(_promote_to_rgb(pixels))
@@ -297,7 +312,7 @@ def range_overlay_weight(img, normalized, snapshot, index, detail_scale, camera_
         if not floating:
             tile /= 255.0
         weight[top:top + rows] = next(range_weights(
-            tile, weight[top:top + rows], [local["ranges"][index]], input_linear=linear,
+            tile, weight[top:top + rows], [selection], input_linear=linear, brushes=brushes, origin=(top, 0),
         ))
     return weight
 
@@ -353,6 +368,8 @@ def _apply_recipe_impl(
         else detail_render_scale(result.size, native_size, normalized)
     )
     selections = tuple(item for item in (local or {}).get("ranges", ()) if item["adjustments"])
+    brushes = _range_brushes(img, local_mask, normalized, lens_profile, selections) if mask_geo is not None else {}
+    selections = tuple(item for item in selections if "brush" not in item or item["brush"]["ref"] in brushes)
     if mask_geo is not None and (subject_tone or background_tone or selections):
         feather = (local["mask"].get("feather") or 0.0) * scale
         weight = _feathered_weight(mask_geo, feather)
@@ -362,6 +379,7 @@ def _apply_recipe_impl(
             local_subject=subject_tone,
             local_background=background_tone,
             local_ranges=selections,
+            local_brushes=brushes,
             range_sigma=range_sigma,
         )
     elif tone_adjustments or isinstance(result, FloatImage):
@@ -383,7 +401,11 @@ def _mask_for_source(img, mask):
     if mask is None or not isinstance(img, FloatImage) or img.encoding != "linear":
         return mask
     from raw_mask_alignment import sensor_mask
-    return sensor_mask(mask, img.info.get("vireo_linear_source"), img)
+    aligned = sensor_mask(mask, img.info.get("vireo_linear_source"), img)
+    if aligned is not mask and "range_brushes" in mask.info:
+        # Brush snapshots carry their own camera-frame registration metadata.
+        aligned.info["range_brushes"] = mask.info["range_brushes"]
+    return aligned
 
 
 def apply_recipe(img, recipe, local_mask=None, native_size=None):
