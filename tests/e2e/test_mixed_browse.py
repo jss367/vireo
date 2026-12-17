@@ -99,6 +99,26 @@ def test_video_only_matches_and_multi_flag_filter(live_server, page):
     expect(page.locator("#emptyState")).to_be_visible()
 
 
+def test_native_review_navigation_skips_hidden_photos_in_videos_mode(live_server, page):
+    clips = [{"id": 1, "path": "/photos/park/1.mov", "name": "1.mov", "flag": "none",
+              "version": "abc", "rating": 0, "keywords": [], "warning": "No preview"}]
+    page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
+    page.add_init_script("localStorage.clear()")
+    page.goto(live_server["url"] + "/browse")
+    selected = page.locator("#grid > .grid-card.selected")
+    expect(page.locator("#grid > .browse-video-card")).to_have_count(1)
+    page.locator("#browseMediaType").select_option("videos")
+    expect(page.locator("#grid > .grid-card:visible")).to_have_count(0)
+    # Review > Next Photo in the desktop app calls the page hook directly.
+    page.evaluate("() => Vireo.pageHook('moveBrowseSelection')(1)")
+    expect(selected).to_have_count(0)
+    assert page.evaluate("() => pageModules.selectionState.selection.anchorIndex") < 0
+    page.locator("#browseMediaType").select_option("all")
+    page.evaluate("() => Vireo.pageHook('moveBrowseSelection')(1)")
+    expect(selected).to_have_count(1)
+    expect(selected).to_have_attribute("data-idx", "0")
+
+
 def test_paging_preserves_clip_order_without_duplicates(live_server, page):
     from services import photo_ingest
 

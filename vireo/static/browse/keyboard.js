@@ -247,6 +247,9 @@ function photoRowDelta(/** @type {number} */ direction) {
 }
 
 export async function moveBrowseSelection(/** @type {number} */ delta, /** @type {KeyboardEvent | undefined} */ e = undefined) {
+  // Photos stay loaded but hidden in videos-only mode; native Review commands
+  // reach here through the page hook, so guard here rather than in keydown only.
+  if (document.getElementById('gridContainer')?.dataset.media === 'videos') return;
   var nextIndex = selection.anchorIndex < 0 && delta > 0 ? 0 : selection.anchorIndex + delta;
   while (true) {
     while (nextIndex >= 0 && nextIndex < state.photos.length && state.photos[nextIndex] &&
