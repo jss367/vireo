@@ -60,11 +60,10 @@ def test_mixed_import_job(app_and_db, tmp_path):
 
 
 def test_mixed_import_video_discovery_failure_keeps_photo_result(app_and_db, tmp_path, monkeypatch):
-    from PIL import Image
-    from wait import wait_for_job_via_client
-
     import video_import
+    from PIL import Image
     from video_media import VideoError
+    from wait import wait_for_job_via_client
 
     app, db = app_and_db
     card = tmp_path / "card"
