@@ -1,6 +1,7 @@
 """Workspace-scoped clip index. Clips never enter the photo processing queue."""
 
 import json
+from collections import defaultdict
 from pathlib import Path
 
 
@@ -23,12 +24,14 @@ def get_clip(db, clip_id):
 
 
 def list_clips(db):
+    sightings = clip_sightings(db)
     rows = db.conn.execute(
         "SELECT id,path,metadata,review,digest FROM videos WHERE workspace_id=? ORDER BY id DESC",
         (db.require_workspace_id(),),
     )
     return [{"id": row["id"], "name": Path(row["path"]).name, "path": row["path"],
-             "version": row["digest"], **json.loads(row["metadata"]), **json.loads(row["review"])}
+             "sightings": sightings.get(row["id"], []), "version": row["digest"],
+             **json.loads(row["metadata"]), **json.loads(row["review"])}
             for row in rows]
 
 
@@ -44,3 +47,41 @@ def publish_analysis(db, row, evidence):
     )
     if cursor.rowcount != 1:
         raise ValueError("This clip changed during analysis. Scan again.")
+
+
+def sighting_rows(db, clip_id=None, *, accepted_only=False):
+    """Read confirmations only for the current bytes of each workspace clip."""
+    return db.conn.execute("""
+        SELECT s.id, s.video_id, s.digest, s.offset_us, s.species,
+               v.path, json_extract(v.metadata, '$.captured') AS captured
+        FROM videos v JOIN video_sightings s ON s.video_id=v.id AND s.digest=v.digest
+        WHERE v.workspace_id=? AND (? IS NULL OR v.id=?)
+          AND (?=0 OR COALESCE(json_extract(v.review, '$.flag'), 'none') != 'rejected')
+        ORDER BY v.id, s.offset_us, s.id
+    """, (db.require_workspace_id(), clip_id, clip_id, accepted_only)).fetchall()
+
+
+def confirm_sighting(db, row, species, offset_us):
+    cursor = db.conn.execute("""
+        INSERT INTO video_sightings(video_id, digest, offset_us, species, species_key)
+        SELECT id, digest, ?, ?, ? FROM videos WHERE workspace_id=? AND id=? AND digest=?
+        ON CONFLICT(video_id, digest, offset_us, species_key) DO NOTHING
+    """, (offset_us, species, species.casefold(), db.require_workspace_id(), row["id"], row["digest"]))
+    return cursor.rowcount
+
+
+def remove_sighting(db, row, sighting_id):
+    return db.conn.execute("""
+        DELETE FROM video_sightings WHERE id=? AND video_id=? AND digest=?
+        AND EXISTS (SELECT 1 FROM videos v WHERE v.id=video_sightings.video_id
+                    AND v.digest=video_sightings.digest AND v.workspace_id=?)
+    """, (sighting_id, row["id"], row["digest"], db.require_workspace_id())).rowcount
+
+
+def clip_sightings(db, clip_id=None):
+    grouped = defaultdict(list)
+    for row in sighting_rows(db, clip_id):
+        grouped[row["video_id"]].append({
+            "id": row["id"], "species": row["species"], "seconds": row["offset_us"] / 1_000_000,
+        })
+    return grouped

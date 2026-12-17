@@ -510,6 +510,7 @@ POST         /api/videos/<int:clip_id>/analysis
 POST         /api/videos/<int:clip_id>/frame
 POST         /api/videos/<int:clip_id>/proxy
 POST         /api/videos/<int:clip_id>/review
+POST         /api/videos/<int:clip_id>/sightings
 POST         /api/videos/scan
 POST         /api/workspace/tabs/pin
 POST         /api/workspace/tabs/reorder

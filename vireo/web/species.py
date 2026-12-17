@@ -169,6 +169,17 @@ def create_species_blueprint(get_db: GetDb, json_error: JsonError, db_path: str)
                 seen.add(name_key)
                 matches.append(kw_name)
 
+        if db.active_workspace_id:
+            from video_sightings import confirmed_rows
+
+            for row in confirmed_rows(db):
+                name = row["species"]
+                if name.casefold() not in seen and any(
+                    text_search_match(field, q, match_case, whole_word)
+                    for field in (name, row["scientific_name"], row["common_name"]) if field
+                ):
+                    seen.add(name.casefold())
+                    matches.append(name)
         return jsonify(matches[:20])
 
     return blueprint

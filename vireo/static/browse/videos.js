@@ -2,7 +2,7 @@ import { state } from './state.js';
 import { clipDuration, setGridVideos } from './media-grid.js';
 import { safeFetch } from './shared.js';
 
-/** @typedef {{id: number, name: string, path: string, version: string, duration?: number, captured?: string, location?: string, width?: number, height?: number, codec?: string, fps?: number, flag: string, rating: number, keywords: string[], warning?: string}} Clip */
+/** @typedef {{id: number, name: string, path: string, version: string, duration?: number, captured?: string, location?: string, width?: number, height?: number, codec?: string, fps?: number, flag: string, rating: number, keywords: string[], sightings?: Sighting[], warning?: string}} Clip */
 const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('videoLibrary'));
 /** @param {string} id */
 function element(id) {
@@ -23,6 +23,11 @@ let visible = [];
 /** @type {Clip | null} */
 let current = null;
 let session = 0;
+// Position to restore whenever the current clip's source (re)loads, e.g. after a proxy fallback.
+let startAt = 0;
+/** @typedef {{id: number, species: string, seconds: number}} Sighting */
+const speciesInput = field('sightingSpecies');
+const sightingPanel = element('videoSightings');
 
 /** @param {Clip} clip @param {string} action */
 function url(clip, action) {
@@ -34,7 +39,7 @@ function matches(clip) {
   const query = field('videoSearch').value.toLowerCase();
   const flag = field('videoFilter').value;
   if (flag === 'stars' ? clip.rating < 4 : flag && clip.flag !== flag) return false;
-  if (![clip.path, clip.captured, ...clip.keywords].join(' ').toLowerCase().includes(query)) return false;
+  if (![clip.path, clip.captured, ...clip.keywords, ...(clip.sightings || []).map(s => s.species)].join(' ').toLowerCase().includes(query)) return false;
   switch (field('videoFormat').value) {
     case '4k': return Math.max(clip.width || 0, clip.height || 0) >= 3840;
     case 'fast': return (clip.fps || 0) >= 50;
@@ -58,6 +63,7 @@ function renderGrid() {
     card.addEventListener('click', () => openClip(clip));
     grid.append(card);
   }
+  if (linkedVideo && dialog.open) openLinkedVideo();
   if (!visible.length) grid.textContent = clips.length ? 'No matching clips.' : 'Scan a folder of MP4 or MOV files, or copy videos from Import.';
 }
 
@@ -77,6 +83,7 @@ function openClip(clip) {
   session++;
   hideFrame();
   current = clip;
+  startAt = 0;
   element('videoList').hidden = true;
   element('videoDetail').hidden = element('videoBack').hidden = false;
   element('videoHeading').textContent = clip.name;
@@ -88,6 +95,10 @@ function openClip(clip) {
   player.src = url(clip, 'stream');
   element('videoDownload').setAttribute('href', player.src + '&download=1');
   details(clip);
+  speciesInput.value = '';
+  offerSpecies([]);
+  sightingPanel.inert = false;
+  renderSightings(clip);
   element('videoMoments').replaceChildren();
   field('videoAnalyze').disabled = false;
   loadMoments(clip, session);
@@ -142,6 +153,7 @@ element('videoProxy').addEventListener('click', async () => {
     const started = await post(url(clip, 'proxy'), {});
     await waitForJob(started.job_id, token);
     if (token !== session) return;
+    startAt = player.currentTime;
     player.src = url(clip, 'proxy');
     status.textContent = 'Playing a reduced-size copy. Saved frames use the original.';
   } catch (error) {
@@ -227,6 +239,9 @@ player.addEventListener('error', () => {
     status.textContent = 'Playback unavailable. Connect the original and prepare a playback copy, or download the original.';
   }
 });
+player.addEventListener('loadedmetadata', () => {
+  if (current && startAt > 0 && startAt < player.duration) player.currentTime = startAt;
+});
 element('videoScan').addEventListener('submit', e => { e.preventDefault(); scan(); });
 reviewForm.addEventListener('submit', e => { e.preventDefault(); saveReview(); });
 for (const id of ['videoSearch', 'videoFormat', 'videoFilter']) element(id).addEventListener('input', renderGrid);
@@ -301,6 +316,8 @@ async function loadMoments(clip, token) {
       jump.addEventListener('click', () => {
         player.pause();
         player.currentTime = moment.seconds;
+        speciesInput.value = names.length === 1 ? moment.subjects[0]?.species || '' : '';
+        offerSpecies(moment.subjects.flatMap(s => s.species ? [s.species] : []));
         field('videoCapture').click();
       });
       panel.append(jump);
@@ -320,7 +337,7 @@ element('videoAnalyze').addEventListener('click', async () => {
     const started = await post(url(clip, 'analysis'), {});
     await waitForJob(started.job_id, token);
     if (token !== session) return;
-    status.textContent = 'Select a time to preview a frame. Add confirmed names as keywords.';
+    status.textContent = 'Select a time, check the species, then confirm the sighting.';
     await loadMoments(clip, token);
   } catch (error) {
     if (token === session) status.textContent = String(error);
@@ -328,3 +345,93 @@ element('videoAnalyze').addEventListener('click', async () => {
     if (token === session) field('videoAnalyze').disabled = false;
   }
 });
+
+/** @param {string[]} names */
+function offerSpecies(names) {
+  element('sightingChoices').replaceChildren(...names.map(name => new Option(name, name)));
+}
+
+speciesInput.addEventListener('focus', () => player.pause());
+let lookupTimer = 0;
+speciesInput.addEventListener('input', () => {
+  window.clearTimeout(lookupTimer);
+  const query = speciesInput.value.trim();
+  const token = session;
+  offerSpecies([]);
+  if (query.length < 2) return;
+  lookupTimer = window.setTimeout(async () => {
+    try {
+      const names = await safeFetch('/api/species/search?q=' + encodeURIComponent(query), {}, {toast: false});
+      if (token === session && speciesInput.value.trim() === query) offerSpecies(names);
+    } catch {
+      // Manual confirmation is still available without autocomplete.
+    }
+  }, 200);
+});
+
+/** @param {Clip} clip */
+function renderSightings(clip) {
+  const list = element('sightingList');
+  list.replaceChildren();
+  for (const sighting of clip.sightings || []) {
+    const row = document.createElement('div');
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.textContent = '▶ ' + sighting.seconds.toFixed(2) + 's · ' + sighting.species;
+    jump.addEventListener('click', () => {
+      player.pause();
+      player.currentTime = sighting.seconds;
+    });
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Remove';
+    remove.addEventListener('click', () => saveSighting(clip, {remove_id: sighting.id}));
+    row.append(jump, remove);
+    list.append(row);
+  }
+}
+
+/** @param {Clip} clip @param {{remove_id: number} | {species: string, seconds: number}} data */
+async function saveSighting(clip, data) {
+  if (sightingPanel.inert || current !== clip) return;
+  const token = session;
+  sightingPanel.inert = true;
+  try {
+    const result = await post(url(clip, 'sightings'), data);
+    clip.sightings = result.sightings;
+    setGridVideos(clips, playFromBrowse);
+    document.dispatchEvent(new CustomEvent('vireo:video-sightings-changed', {detail: clip}));
+    if (token !== session) return;
+    renderSightings(clip);
+    if ('species' in data) speciesInput.value = '';
+    status.textContent = 'remove_id' in data ? 'Sighting removed.' : 'Sighting confirmed.';
+  } catch (error) {
+    if (token === session) status.textContent = String(error);
+  } finally {
+    if (token === session) sightingPanel.inert = false;
+  }
+}
+
+element('confirmSighting').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!current) return;
+  player.pause();
+  saveSighting(current, {species: speciesInput.value.trim(), seconds: player.currentTime});
+});
+
+const params = new URLSearchParams(location.search);
+let linkedVideo = Number(params.get('video_id'));
+if (linkedVideo) window.addEventListener('load', () => element('openVideos').click(), {once: true});
+
+function openLinkedVideo() {
+  const clip = clips.find(c => c.id === linkedVideo && c.version === params.get('version'));
+  linkedVideo = 0;
+  const seconds = Number(params.get('seconds'));
+  if (!clip || !Number.isFinite(seconds) || seconds < 0 || seconds >= (clip.duration || 0)) {
+    status.textContent = 'This moment is unavailable in the current workspace.';
+    return;
+  }
+  openClip(clip);
+  startAt = seconds;
+  player.currentTime = seconds;
+}

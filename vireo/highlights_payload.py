@@ -1350,6 +1350,9 @@ def _life_list_buckets(rows, identities, class_by_taxon):
             entry["taxon_id"] = r["taxon_id"]
             entry["taxon_rank"] = r.get("taxon_rank")
             entry["taxonomic_class"] = class_by_taxon.get(r["taxon_id"])
+        if "video_id" in r:
+            entry.setdefault("sightings", []).append(r)
+            continue
         # A photo tagged with two same-name species keywords would
         # otherwise be appended once per row, inflating photo_count
         # and duplicating cards in the lightbox.
@@ -1434,7 +1437,11 @@ def _life_list_species_entry(
     representatives per species used as the ranking's traversal set.
     """
     preferences, notes, globally_chosen = choices
+    from video_sightings import observed_at, video_encounters
+
+    sightings = entry.get("sightings", [])
     timestamps = [p["timestamp"] for p in photos if p.get("timestamp")]
+    timestamps.extend(ts for row in sightings if (ts := observed_at(row)))
     _highlight_score_bucket(photos)
     ranking, representative_ids = _rank_listed_representatives(
         preferences, representative_ids, photos,
@@ -1484,12 +1491,14 @@ def _life_list_species_entry(
         "inat_id": entry["inat_id"],
         "taxonomic_class": entry["taxonomic_class"],
         "photo_count": len(photos),
+        **({"video_count": len({row["video_id"] for row in sightings}),
+            "video_encounters": video_encounters(sightings)} if sightings else {}),
         "first_seen": min(timestamps) if timestamps else None,
         "last_seen": max(timestamps) if timestamps else None,
         "locations": locations,
         "preferred_photo_id": preferred_id,
         "has_preferred_photo": preferred_applied,
-        "best_source": best_source,
+        "best_source": best_source if photos else None,
         "best_decision": best_decision(
             best_photo, ranking, choice_note(notes, species, best_photo.get("id")),
             fallback_kind=_LIFE_LIST_DECISION_KINDS.get(best_source),
@@ -1509,8 +1518,20 @@ def build_life_list_payload(
     taxon_id=None,
     unlinked_only=False,
     trip=None,
+    *,
+    include_videos=False,
 ):
     rows = db.species_curation.get_life_list_candidates(species=species_filter, trip=trip)
+    if include_videos and trip is None:
+        from video_sightings import confirmed_rows
+
+        sightings = confirmed_rows(db)
+        if species_filter is not None:
+            linked = {r["taxon_id"] for r in rows if r["taxon_id"] is not None}
+            linked.update(s["taxon_id"] for s in sightings
+                          if s["taxon_id"] and species_filter in (s["species"], s["common_name"], s["scientific_name"]))
+            sightings = [s for s in sightings if s["species"] == species_filter or s["taxon_id"] in linked]
+        rows = [*rows, *sightings]
     if unlinked_only:
         rows = [row for row in rows if row["taxon_id"] is None]
     elif taxon_id is not None:
@@ -1546,15 +1567,17 @@ def build_life_list_payload(
 
     species_entries = []
     distinct_photo_ids = set()
+    distinct_video_ids = set()
     for identity, entry in buckets.items():
         photos = entry["photos"]
         distinct_photo_ids.update(p["id"] for p in photos)
+        distinct_video_ids.update(s["video_id"] for s in entry.get("sightings", []))
         species_entries.append(_life_list_species_entry(
             entry["species"], entry, photos, representatives.get(identity, []),
             locations.get(identity, []), photo_offset, photo_limit, choices,
         ))
 
-    # Life-list numbering: chronological by first photographed date,
+    # Life-list numbering: chronological by first confirmed sighting,
     # the way birders count lifers. Species with no capture time go
     # last, alphabetically, so they still get a stable number.
     species_entries.sort(key=lambda e: (
@@ -1582,6 +1605,8 @@ def build_life_list_payload(
         "meta": {
             "species_count": len(species_entries),
             "photo_count": len(distinct_photo_ids),
+            **({"video_count": len(distinct_video_ids)}
+               if include_videos and trip is None else {}),
             "photos_per_species": photo_limit,
         },
     }

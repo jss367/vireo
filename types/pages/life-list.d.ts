@@ -1,7 +1,8 @@
 // Life List API models and contracts of shared scripts loaded by this page.
 interface LifePhoto {id:number;filename:string;flag?:string;is_species_representative?:boolean}
-interface LifeSpecies {species:string;ebird_common_name?:string;taxon_id?:number|null;scientific_name?:string;common_name?:string;photo_count:number;number:number;first_seen?:string;last_seen?:string;locations?:string[];photos:LifePhoto[];best?:LifePhoto;has_more?:boolean;loading_more?:boolean;loaded_count?:number;taxonomic_class?:LifeTaxon;taxon_rank?:string}
-interface LifeData {species:LifeSpecies[];meta:{species_count:number;photo_count:number}}
+interface LifeEncounter {video_id:number;version:string;filename:string;seconds:number;end_seconds:number;timestamp?:string;sighting_count:number}
+interface LifeSpecies {video_count?:number;video_encounters?:LifeEncounter[];species:string;ebird_common_name?:string;taxon_id?:number|null;scientific_name?:string;common_name?:string;photo_count:number;number:number;first_seen?:string;last_seen?:string;locations?:string[];photos:LifePhoto[];best?:LifePhoto;has_more?:boolean;loading_more?:boolean;loaded_count?:number;taxonomic_class?:LifeTaxon;taxon_rank?:string}
+interface LifeData {species:LifeSpecies[];meta:{video_count?:number;species_count:number;photo_count:number}}
 interface LifeTaxon {id:number;name:string;common_name?:string}
 interface LifeNode extends LifeTaxon {rank:string;child_rank?:string;found_children?:number;total_children?:number;children?:LifeNode[];found_species:number;total_species:number;found?:boolean;order?:string;photo?:LifePhoto}
 interface LifeCrumb {id:number;name:string;rank:string}

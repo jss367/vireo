@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from ebird_names import add_ebird_names
 from flask import Blueprint, jsonify, make_response, request
 from highlights_payload import build_life_list_payload
+from video_sightings import confirmed_rows
 
 if TYPE_CHECKING:
     from db import Database
@@ -29,6 +30,12 @@ if TYPE_CHECKING:
 _EXPLORER_RANKS = ["order", "family", "genus", "species"]
 _EXPLORER_CHILD_RANK = {"class": "order", "order": "family",
                         "family": "genus", "genus": "species"}
+
+
+def _found_taxa(db: Database) -> set[int]:
+    found = db.species_curation.get_life_list_taxon_ids()
+    found.update(row["taxon_id"] for row in confirmed_rows(db) if row["taxon_rank"] == "species")
+    return found
 
 
 def _explorer_unavailable(taxonomy_ready: bool) -> JsonDict:
@@ -146,7 +153,7 @@ def _build_explorer_payload(db: Database, root_id: int | None = None) -> JsonDic
         return _explorer_unavailable(taxonomy_ready=True)
 
     rows = db.species_curation.get_taxon_subtree(root["id"])
-    found = db.species_curation.get_life_list_taxon_ids()
+    found = _found_taxa(db)
     summary, top = _explorer_tree(rows, root["id"], found)
 
     uncounted = db.species_curation.get_life_list_uncounted_identifications()
@@ -193,7 +200,7 @@ def _build_explorer_species(db: Database, genus_id: int) -> JsonDict:
     representative photo. Found sorted first, then missing; each alphabetical."""
     rows = [r for r in db.species_curation.get_taxon_subtree(genus_id, max_depth=1)
             if r["rank"] == "species"]
-    found = db.species_curation.get_life_list_taxon_ids()
+    found = _found_taxa(db)
     found_ids = [r["id"] for r in rows if r["id"] in found]
     photos = db.species_curation.get_life_list_best_photo_by_taxon(found_ids)
     species = []
@@ -225,7 +232,7 @@ def _build_explorer_rank(db: Database, rank: str, root_id: int | None = None) ->
         return empty
 
     rows = db.species_curation.get_taxon_subtree(root["id"])
-    found = db.species_curation.get_life_list_taxon_ids()
+    found = _found_taxa(db)
     nodes = {r["id"]: {**r, "children": [], "found_species": 0,
                        "total_species": 0}
              for r in rows}
@@ -308,7 +315,7 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
         db = get_db()
         payload = build_life_list_payload(
             db,
-            trip=trip_scope(db),
+            trip=trip_scope(db), include_videos=True,
             photos_per_species=request.args.get("photos_per_species", 100, type=int),
         )
         add_ebird_names(payload["species"])
@@ -338,7 +345,7 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
             species_filter=species,
             taxon_id=taxon_id,
             unlinked_only=taxon_arg == "none",
-            trip=trip_scope(db),
+            trip=trip_scope(db), include_videos=True,
         )
         if not payload["species"]:
             return json_error("species not found", 404)
@@ -346,6 +353,7 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
         return jsonify({
             "species": entry["species"],
             "photos": entry["photos"],
+            "video_encounters": entry.get("video_encounters", []),
             "photo_count": entry["photo_count"],
             "loaded_count": entry["loaded_count"],
             "has_more": entry["has_more"],
@@ -574,7 +582,7 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
         )
         payload = build_life_list_payload(
             db,
-            photos_per_species=payload_photos_per_species,
+            photos_per_species=payload_photos_per_species, include_videos=True,
         )
         if not _life_list_export_bool_arg("include_locations"):
             _strip_life_list_locations(payload)
