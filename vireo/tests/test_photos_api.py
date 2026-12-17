@@ -12170,6 +12170,42 @@ def test_local_recipe_rejects_unknown_snapshot_ref(client_with_photo):
     assert "snapshot" in resp.get_json()["error"].lower()
 
 
+def test_missing_range_brush_cannot_be_saved_or_broadened(client_with_photo, tmp_path):
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    _register_active_mask(db, pid, str(tmp_path))
+    mask = client.post(f"/api/photos/{pid}/local-mask/snapshot").json["mask"]
+    entry = {"region": "subject", "name": "Eye", "brush": {"ref": "a" * 12}, "adjustments": {"exposure": 2}}
+    recipe = {"local": {"mask": mask, "ranges": [entry]}}
+    assert client.put(f"/api/photos/{pid}/edit-recipe", json={"recipe": recipe}).status_code == 400
+    assert client.post(f"/api/photos/{pid}/versions", json={"recipe": recipe}).status_code == 400
+    assert client.post("/api/photos/edit-recipe/apply", json={
+        "photo_ids": [pid], "recipe": recipe, "fields": ["local"],
+    }).status_code == 400
+    assert db.get_photo_edit_recipe(pid) is None
+
+
+def test_selective_paste_skips_painted_only_local_edits_and_retains_the_destination(client_with_photo, tmp_path):
+    app, db, pid = client_with_photo
+    client = app.test_client()
+    _register_active_mask(db, pid, str(tmp_path))
+    base = f"/api/photos/{pid}"
+    mask = client.post(base + "/local-mask/snapshot").json["mask"]
+    saved = client.put(base + "/edit-recipe", json=_local_recipe_payload(mask)).json["recipe"]
+    source = {"adjustments": {"contrast": 10}, "local": {
+        "mask": {"ref": "a" * 12, "source_digest": "other"},
+        "ranges": [{"name": "Eye", "region": "subject", "brush": {"ref": "b" * 12},
+                    "adjustments": {"exposure": 1}}],
+    }}
+    patch = {"recipe": source, "fields": ["local", "adjustments.contrast"]}
+    expected = {**saved, "adjustments": {"contrast": 10}}
+    composed = client.post(base + "/edit-recipe/compose", json={**patch, "current": saved})
+    assert composed.json["recipe"] == expected
+    applied = client.post("/api/photos/edit-recipe/apply", json={**patch, "photo_ids": [pid]})
+    assert applied.json["applied"] == [pid]
+    assert db.get_photo_edit_recipe(pid) == expected
+
+
 def test_bulk_apply_local_skips_photos_without_masks(client_with_photo):
     """Bulk apply with a local section re-snapshots per target (PR 2);
     targets without a usable active mask are skipped and reported instead

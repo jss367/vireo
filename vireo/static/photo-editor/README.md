@@ -199,6 +199,13 @@ retains a corrected snapshot even with no active region adjustments. It is
 removed when rebinding masks for presets or other photos. The original
 `source_digest` continues to detect newer AI extractions.
 
+Each range can also have its own brush snapshot at `local.ranges[].brush.ref`.
+The first stroke borrows the subject snapshot's size and frame, with empty
+coverage for Paint In or full coverage for Erase. Later strokes use that
+range's current brush. Switching ranges cancels pending strokes. The renderer
+multiplies the combined range selection by brush coverage, and skips the
+range if its brush is missing. Presets and paste omit painted ranges.
+
 The brush outline shows the current footprint, with an inner dashed ring for
 the solid core. Softness fades inward from the stroke edge. Strength blends
 once over the whole stroke, so retracing within one drag does not build opacity;

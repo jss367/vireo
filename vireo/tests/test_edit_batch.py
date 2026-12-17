@@ -310,6 +310,25 @@ def test_batch_slider_uses_chunked_reads_and_constant_commits(app_and_db):
     assert db.get_photo_edit_recipe(ids[-1])['adjustments']['exposure'] == .3
 
 
+def test_painted_ranges_never_expand_into_unpainted_preset_or_paste_edits():
+    eye = {'name': 'Eye', 'region': 'subject', 'brush': {'ref': 'b' * 12}, 'adjustments': {'exposure': 2}}
+    wings = {'name': 'Wings', 'region': 'subject', 'low': 70, 'adjustments': {'highlights': -10}}
+    source = {'local': {'mask': {'ref': 'a' * 12, 'source_digest': 'test'}, 'ranges': [eye, wings]}}
+    for result in (compose_recipe({}, source), compose_recipe({}, source, ['local'], 'merge'),
+                   decode_preset(encode_preset(source, ['local']))[0]):
+        assert [item['name'] for item in result['local']['ranges']] == ['Wings']
+    assert len(source['local']['ranges']) == 2
+    source['local']['ranges'].pop()
+    with pytest.raises(RecipeError, match='painted ranges'):
+        encode_preset(source, ['local'])
+    source["adjustments"] = {"contrast": 5}
+    preset, fields = decode_preset(encode_preset(source, ["local", "adjustments.contrast"]))
+    assert fields == ["adjustments.contrast"] and "local" not in preset
+    # Global-only edits preserve the destination's existing painted range.
+    merged = compose_recipe(source, {'adjustments': {'contrast': 5}}, ['adjustments.contrast'], 'merge')
+    assert merged['local']['ranges'][0]['brush'] == eye['brush']
+
+
 def test_range_only_preset_keeps_selection_and_drops_source_mask():
     recipe = {'local': {
         'mask': {'ref': 'a' * 12, 'source_digest': 'test', 'corrected': True, 'feather': 5},

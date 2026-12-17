@@ -426,7 +426,7 @@ def test_linear_decode_fallback_remains_a_display_image(tmp_path, monkeypatch):
     assert raw.postprocess_kwargs[0]['gamma'] == (1, 1)
 
 
-@pytest.mark.parametrize("saved_edit", [None, "global", "range"])
+@pytest.mark.parametrize("saved_edit", [None, "global", "range", "painted"])
 def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, saved_edit):
     import local_masks
     from export import export_photos, load_export_image
@@ -444,7 +444,7 @@ def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, save
     )
     db.conn.commit()
     recipe = {'adjustments': {'exposure': -1, 'highlights': -20, 'sharpen': 10}}
-    if saved_edit == "range":
+    if saved_edit in ("range", "painted"):
         mask_path = tmp_path / "subject.png"
         mask = Image.new("L", (512, 64), 255)
         mask.paste(0, (0, 32, 512, 64))
@@ -457,6 +457,12 @@ def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, save
             "name": "Bright feathers", "region": "subject", "low": 50, "softness": 0,
             "adjustments": {"exposure": -2},
         }]}}
+        if saved_edit == "painted":
+            painted = local_masks.correct_snapshot(
+                photo_id=photo["id"], mask=snapshot, vireo_dir=os.path.dirname(app.config["THUMB_CACHE_DIR"]),
+                mode="add", new_range=True, points=[[.85, .25]], radius=.2,
+            )
+            recipe["local"]["ranges"][0]["brush"] = {"ref": painted["ref"]}
     if saved_edit:
         db.set_photo_edit_recipe(photo['id'], recipe)
         db.commit()
@@ -479,7 +485,7 @@ def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, save
     with tifffile.TiffFile(tmp_path / 'out' / 'precision.tiff') as tiff:
         pixels = tiff.asarray()
         assert pixels.dtype == np.uint16
-    if saved_edit == "range":
+    if saved_edit in ("range", "painted"):
         url = f"/photos/{photo['id']}/edit-preview"
         client = app.test_client()
         assert client.get(url, query_string={"range_index": -1}).status_code == 400
@@ -487,6 +493,9 @@ def test_edit_preview_and_export_render_same_real_raw(app_and_db, tmp_path, save
         assert overlay.status_code == 200 and overlay.mimetype == "image/png"
         alpha = np.asarray(Image.open(io.BytesIO(overlay.data)))[..., 3]
         assert not alpha[48].any() and 0 < np.count_nonzero(alpha[16]) < 512
+        if saved_edit == "painted":
+            assert 0 < np.count_nonzero(alpha[16]) < 32
+            assert alpha[16, 434] and not alpha[16, 510]
         # Both rows have identical source pixels. Only selected highlights change.
         changed = np.any(pixels[16] != pixels[48], axis=-1)
         np.testing.assert_array_equal(changed, alpha[16] > 0)

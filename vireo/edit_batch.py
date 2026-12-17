@@ -66,7 +66,35 @@ def put_value(recipe, path, value):
         node[parts[-1]] = copy.deepcopy(value)
 
 
+def _transferable_fields(normalized, fields):
+    """Drop painted ranges as a unit so a small painted edit cannot spread.
+
+    The recipe is already a fresh normalized copy. When every local adjustment
+    needs paint, also drop the field so a paste cannot reset the target's mask.
+    """
+    local = (normalized or {}).get("local")
+    if not local or (fields is not None and "local" not in fields):
+        return fields
+    ranges = local.get("ranges", [])
+    if not any("brush" in item for item in ranges):
+        return fields
+    remaining = [item for item in ranges if "brush" not in item]
+    if remaining:
+        local["ranges"] = remaining
+    else:
+        del local["ranges"]
+        if not (local["regions"] or local.get("background_denoise")):
+            if fields is None or fields == ["local"]:
+                raise RecipeError("Cannot copy only painted ranges. Select other settings to transfer.")
+            return [path for path in fields if path != "local"]
+    return fields
+
+
 def validate_operation(recipe, fields=None, mode="replace"):
+    return _prepare_operation(recipe, fields, mode)[0]
+
+
+def _prepare_operation(recipe, fields, mode):
     if not isinstance(recipe, dict):
         raise RecipeError("recipe must be a JSON object")
     if mode not in ("replace", "merge", "relative"):
@@ -75,6 +103,7 @@ def validate_operation(recipe, fields=None, mode="replace"):
         fields = validate_fields(fields)
     if mode != "replace" and fields is None:
         raise RecipeError("Selected settings are required")
+    normalized = recipe
     if mode == "relative":
         for path in fields:
             field = FIELD_MAP[path]
@@ -85,13 +114,14 @@ def validate_operation(recipe, fields=None, mode="replace"):
             span = field["max"] - field["min"]
             _number(get_value(recipe, path), path, -span, span)
     else:
-        normalize_recipe(recipe)
+        normalized = normalize_recipe(recipe)
+        fields = _transferable_fields(normalized, fields)
         for path in fields or []:
             field = FIELD_MAP[path]
             value = get_value(recipe, path)
             if "min" in field and value is not None:
                 _number(value, path, field["min"], field["max"])
-    return fields
+    return fields, normalized
 
 
 def _transform_retained_crop(current, result, native_size):
@@ -149,11 +179,10 @@ def _transform_retained_crop(current, result, native_size):
 
 def compose_recipe(current, source, fields=None, mode="replace", *, native_size=None) -> dict[str, Any] | None:
     """Compose without rebinding masks; the caller owns target mask access."""
-    fields = validate_operation(source, fields, mode)
+    fields, normalized = _prepare_operation(source, fields, mode)
     if fields is None:
-        return normalize_recipe(source)
+        return normalized
     result = copy.deepcopy(current or {})
-    normalized = source if mode == "relative" else (normalize_recipe(source) or {})
     for path in fields:
         value = get_value(normalized, path)
         if path == "adjustments.sharpen_radius" and mode != "relative":
@@ -187,7 +216,7 @@ def _restore_preset_radius(normalized, source, fields):
 
 
 def encode_preset(recipe, fields):
-    fields = validate_fields(fields)
+    fields = validate_operation(recipe, fields, "merge")
     selected = compose_recipe({}, recipe, fields, "merge") or {}
     if selected.get("local"):
         # Presets carry region values, never a reference to a source image's

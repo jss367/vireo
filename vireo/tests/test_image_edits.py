@@ -659,6 +659,8 @@ def test_named_ranges_validate_and_round_trip_without_region_sliders():
     {"low": 80, "high": 25}, {"high": True}, {"softness": -1}, {"hue": float("nan")},
     {"width": 20}, {"hue": 100, "width": 0}, {"adjustments": {"sharpen": 1}},
     {"adjustments": {"exposure": 6}}, {"saturaton": 2},
+    {"brush": {}}, {"brush": None}, {"brush": {"ref": "../wrong.png"}},
+    {"brush": {"ref": "a" * 12, "extra": True}}, {"brush": {"ref": 5}},
 ])
 def test_reject_malformed_range(invalid):
     selection = {"name": "Crown", "region": "subject", **invalid}

@@ -379,3 +379,87 @@ def test_escape_finishes_brush_from_text_field_but_leaves_dialogs_in_control(pag
     page.keyboard.press('Escape')
     expect(page.locator('#exportOverlay')).to_be_hidden()
     assert page.evaluate('pageModules.maskBrush.maskBrush.mode') == 'add'
+
+
+def paint_range(page, tool, x):
+    page.locator('#rangeBrush' + tool).click()
+    page.wait_for_function('''pageModules.maskBrush.maskBrush.mode && !pageModules.maskBrush.maskBrush.busy
+        && pageModules.zoom.editorImageMatchesZoomRecipe(document.querySelector("#editorImg"))''')
+    expect(page.locator('#rangeBrushTools #maskBrushSize')).to_be_visible()
+    box = page.locator('#editorImg').bounding_box()
+    with page.expect_response('**/local-mask/correct') as correction:
+        page.mouse.click(box['x'] + x * box['width'], box['y'] + .5 * box['height'])
+    assert correction.value.ok
+    page.wait_for_function('!pageModules.maskBrush.maskBrush.busy')
+    expect(page.locator('#rangeBrushReset')).to_be_visible()
+    return correction.value.json()['mask']['ref']
+
+
+def test_ranges_have_separate_undoable_brushes(page, live_server, masked_photo):
+    open_mask(page, live_server, masked_photo)
+    page.locator('#addRange').click()
+    page.locator('#rangeExposure').fill('1')
+    base = page.evaluate('editorState.recipe.local.mask')
+    first = paint_range(page, 'Add', .2)
+    assert page.evaluate('editorState.recipe.local.ranges[0].brush.ref') == first
+    expect(page.locator('#maskBrushAdd')).to_have_attribute('aria-pressed', 'false')
+    extra = paint_range(page, 'Add', .4)
+    assert extra != first
+    assert page.evaluate('doUndo()') is True
+    assert page.evaluate('editorState.recipe.local.ranges[0].brush.ref') == first
+    assert page.evaluate('doRedo()') is True
+    assert page.evaluate('editorState.recipe.local.ranges[0].brush.ref') == extra
+    page.locator('#addRange').click()
+    page.locator('#rangeExposure').fill('-1')
+    second = paint_range(page, 'Subtract', .2)
+    page.locator('#rangeBrushDone').click()
+    expect(page.locator('#subjectBrushTools #maskBrushSize')).to_be_visible()
+    page.locator('#rangeBrushReset').click()
+    assert page.evaluate('editorState.recipe.local.ranges[1].brush') is None
+    assert page.evaluate('doUndo()') is True
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
+    saved = live_server['db'].get_photo_edit_recipe(masked_photo)
+    assert saved['local']['mask'] == base
+    assert [r['brush']['ref'] for r in saved['local']['ranges']] == [extra, second]
+    page.reload()
+    page.wait_for_function('!editorState.loading && editorState.recipe.local')
+    expect(page.locator('#saveBtn')).to_be_disabled()
+    expect(page.locator('#rangeBrushReset')).to_be_visible()
+    with page.expect_response(lambda r: 'range_index=' in r.url) as overlay:
+        page.locator('#rangeOverlayBtn').click()
+    alpha = np.asarray(Image.open(io.BytesIO(overlay.value.body())))[..., 3]
+    assert alpha[64, 51] > 140 and alpha[64, 102] > 140
+    assert not alpha[64, 12] and not alpha[:, 130:].any()
+    with page.expect_response(lambda r: 'range_index=' in r.url) as inverse:
+        page.locator('#rangeSelect').select_option('1')
+    alpha = np.asarray(Image.open(io.BytesIO(inverse.value.body())))[..., 3]
+    assert not alpha[64, 51] and alpha[64, 12] > 140 and not alpha[:, 130:].any()
+    response = page.request.get(f"{live_server['url']}/photos/{masked_photo}/edit-preview?size=256")
+    pixels = np.asarray(Image.open(io.BytesIO(response.body())))
+    # First stroke alone brightens, second alone darkens, overlapping deltas cancel.
+    assert pixels[64, 51].mean() > pixels[64, 205].mean() + 20
+    assert pixels[64, 12].mean() < pixels[64, 205].mean() - 20
+    assert abs(pixels[64, 102].mean() - pixels[64, 205].mean()) < 3
+
+
+def test_switching_range_discards_in_flight_paint(page, live_server, masked_photo):
+    open_mask(page, live_server, masked_photo)
+    page.locator('#addRange').click()
+    expect(page.locator('#rangeFields')).to_be_visible()
+    page.locator('#addRange').click()
+    before = page.evaluate('editorState.recipe.local')
+    held = []
+    page.route('**/local-mask/correct', lambda route: held.append(route))
+    page.locator('#rangeBrushAdd').click()
+    page.wait_for_function('''pageModules.maskBrush.maskBrush.mode &&
+        pageModules.zoom.editorImageMatchesZoomRecipe(document.querySelector("#editorImg"))''')
+    box = page.locator('#editorImg').bounding_box()
+    with page.expect_request('**/local-mask/correct'):
+        page.mouse.click(box['x'] + .2 * box['width'], box['y'] + .5 * box['height'])
+    page.locator('#rangeSelect').select_option('0')
+    assert page.evaluate('pageModules.maskBrush.maskBrush.mode') is None
+    with page.expect_response('**/local-mask/correct'):
+        held[0].fulfill(response=held[0].fetch())
+    page.wait_for_function('!pageModules.maskBrush.maskBrush.busy')
+    assert page.evaluate('editorState.recipe.local') == before
+    expect(page.locator('#rangeBrushReset')).to_be_hidden()

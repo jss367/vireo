@@ -14,6 +14,7 @@ interface EditorRangeMask {
   softness: number;
   hue?: number;
   width?: number;
+  brush?: {ref: string};
   adjustments: Record<string, number>;
 }
 interface EditorLocalRegion {region:'subject'|'background';adjustments:Record<string,number>}

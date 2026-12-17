@@ -284,7 +284,7 @@ def create_photo_edit_recipes_blueprint(
                 photo_id=photo_id, mask=body.get("mask"), mode=body.get("mode"),
                 radius=body.get("radius"), points=body.get("points"),
                 softness=body.get("softness", 0), strength=body.get("strength", 1),
-                optics=body.get("optics"),
+                optics=body.get("optics"), new_range=body.get("new_range", False),
                 linear_source=os.path.join(folder["path"], photo["filename"]) if folder else None,
             )
         except ValueError as exc:
@@ -369,15 +369,16 @@ def create_photo_edit_recipes_blueprint(
         local: JsonDict | None = (normalized or {}).get("local")
         if local:
             import local_masks
-            snap = local_masks.snapshot_path(
-                media_root(config["THUMB_CACHE_DIR"]),
-                photo_id, local["mask"]["ref"],
-            )
+            root = media_root(config["THUMB_CACHE_DIR"])
+            snap = local_masks.snapshot_path(root, photo_id, local["mask"]["ref"])
             if not os.path.exists(snap):
                 return json_error(
                     "unknown edit-mask snapshot for this photo; create one "
                     "via POST /api/photos/<id>/local-mask/snapshot first"
                 )
+            if any(not os.path.isfile(local_masks.snapshot_path(root, photo_id, ref))
+                   for ref in local_masks.range_brush_refs(local)):
+                return json_error("Missing range brush for this photo. Reset the brush and paint again.")
         # The recipe, its sidecar work and its undo entry are one unit; the
         # render caches are dropped once it has committed. Immediate, so the
         # expected-recipe check and the write see the same stored recipe.
@@ -459,7 +460,7 @@ def create_photo_edit_recipes_blueprint(
 
     @blueprint.route("/api/photos/<int:photo_id>/edit-recipe/compose", methods=["POST"])
     def api_compose_photo_edit_recipe(photo_id: int) -> ResponseReturnValue:
-        from edit_batch import compose_recipe
+        from edit_batch import compose_recipe, validate_operation
         from edit_recipe import normalize_recipe
 
         db = get_db()
@@ -471,7 +472,7 @@ def create_photo_edit_recipes_blueprint(
             return json_error("request body must be a JSON object")
         try:
             current = normalize_recipe(body.get("current"))
-            fields = body.get("fields")
+            fields = validate_operation(body.get("recipe"), body.get("fields"), "merge")
             recipe = compose_recipe(
                 current, body.get("recipe"), fields, "merge", native_size=_recipe_source_dimensions(photo),
             ) or {}

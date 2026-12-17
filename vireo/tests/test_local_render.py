@@ -344,3 +344,45 @@ def test_range_tone_with_geometry_and_tiling_preserves_alpha(monkeypatch):
     assert result.size == (60, 40)
     assert np.all(np.asarray(result)[..., 3] == 130)
     assert _luma(result)[:10].mean() > _luma(result)[-10:].mean() + 2
+
+
+def test_missing_range_brush_skips_only_that_edit_and_refuses_overlay():
+    import pytest
+    from edit_recipe import RecipeError
+
+    image = _gray()
+    mask = _left_half_mask()
+    target = {"name": "Eye", "region": "subject", "brush": {"ref": "c" * 12},
+              "adjustments": {"exposure": 3}}
+    other = {"name": "Grass", "region": "background", "adjustments": {"exposure": -1}}
+    recipe = image_edits.normalize_recipe({"local": {**_local([]), "ranges": [target, other]}})
+    expected = apply_recipe_to_loaded_image(image, {"local": {**_local([]), "ranges": [other]}}, local_mask=mask)
+    for brush in (None, Image.new("L", (40, 20), 255)):
+        mask.info["range_brushes"] = {"c" * 12: brush}
+        np.testing.assert_array_equal(apply_recipe_to_loaded_image(image, recipe, local_mask=mask), expected)
+        with pytest.raises(RecipeError, match="brush"):
+            image_edits.range_overlay_weight(image, recipe, mask, 0, 1, None)
+        assert image_edits.range_overlay_weight(image, recipe, mask, 1, 1, None)[30, 70] == 1
+
+
+def test_painted_range_tracks_tiled_geometry_and_brightness(monkeypatch):
+    image = _gray(level=160)
+    image.paste((30, 30, 30), (0, 30, 80, 60))
+    mask = _left_half_mask()
+    brush = Image.new("L", (40, 30))
+    brush.paste(128, (5, 5, 35, 25))
+    mask.info["range_brushes"] = {"b" * 12: brush}
+    selection = {"name": "Eye", "region": "subject", "high": 20, "softness": 0,
+                 "brush": {"ref": "b" * 12}, "adjustments": {"exposure": 2}}
+    recipe = image_edits.normalize_recipe({
+        "rotation": 90, "flip": {"horizontal": True}, "crop": {"x": 0, "y": .1, "w": 1, "h": .8},
+        "local": {**_local([]), "ranges": [selection]},
+    })
+    expected = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+    monkeypatch.setattr(image_edits, "_ADJUST_TILE_PIXELS", 131)
+    overlay = image_edits.range_overlay_weight(image, recipe, mask, 0, 1, None)
+    rendered = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+    np.testing.assert_array_equal(rendered, expected)
+    assert np.isclose(overlay[10, 35], 128 / 255) and _luma(rendered)[10, 35] > 38
+    assert overlay[10, 55] == overlay[10, 15] == overlay[40, 35] == 0
+    assert _luma(rendered)[40, 35] == 30

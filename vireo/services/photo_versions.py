@@ -20,6 +20,9 @@ def validate_recipe(recipe: Any, photo_id: int, media_dir: str) -> dict[str, Any
     local = (result or {}).get("local")
     if local and not os.path.isfile(local_masks.ensure_snapshot_for_photo(media_dir, photo_id, local["mask"]["ref"])):
         raise ValueError("The saved subject mask is missing. Refresh the mask before saving this version.")
+    if local and any(not os.path.isfile(local_masks.ensure_snapshot_for_photo(media_dir, photo_id, ref))
+                     for ref in local_masks.range_brush_refs(local)):
+        raise ValueError("A range brush is missing. Reset the brush before saving this version.")
     return result
 
 

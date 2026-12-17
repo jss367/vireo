@@ -480,7 +480,7 @@ def normalize_recipe(recipe) -> dict[str, Any] | None:
 
 
 _RANGE_MASK_KEYS = frozenset({
-    "name", "region", "mode", "low", "high", "softness", "hue", "width", "adjustments",
+    "name", "region", "mode", "low", "high", "softness", "hue", "width", "adjustments", "brush",
 })
 
 
@@ -510,6 +510,14 @@ def _normalize_ranges(ranges):
             "low": low, "high": high,
             "softness": _number(item.get("softness", 10), "range softness", 0, 50),
         }
+        if "brush" in item:
+            brush = item["brush"]
+            if not isinstance(brush, dict) or set(brush) != {"ref"}:
+                raise RecipeError("A range brush needs a mask reference")
+            ref = brush["ref"]
+            if not isinstance(ref, str) or not _LOCAL_MASK_REF_RE.fullmatch(ref):
+                raise RecipeError("Invalid range brush reference")
+            selection["brush"] = {"ref": ref}
         if "hue" in item:
             selection["hue"] = _number(item["hue"], "range hue", 0, 360) % 360
             selection["width"] = _number(item.get("width", 30), "hue width", 1, 180)
