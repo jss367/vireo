@@ -14,6 +14,7 @@ function field(id) {
 const player = /** @type {HTMLVideoElement} */ (element('videoPlayer'));
 const status = element('videoStatus');
 const grid = element('videoGrid');
+const reviewForm = element('videoReview');
 /** @type {Clip[]} */
 let clips = [];
 /** @type {Clip[]} */
@@ -87,6 +88,7 @@ function openClip(clip) {
   field('videoNext').disabled = visible.indexOf(clip) === visible.length - 1;
   status.textContent = clip.warning || '';
   field('videoProxy').disabled = false;
+  reviewForm.inert = false;
   player.src = url(clip, 'stream');
   element('videoDownload').setAttribute('href', player.src + '&download=1');
   details(clip);
@@ -164,8 +166,10 @@ async function scan() {
 
 async function saveReview() {
   const clip = current;
-  if (!clip) return;
+  if (!clip || reviewForm.inert) return;
   const token = session;
+  // A successful save refreshes the fields, so do not accept edits it would erase.
+  reviewForm.inert = true;
   try {
     const review = await post(url(clip, 'review'), {
       previous: {flag: clip.flag, rating: clip.rating, keywords: clip.keywords},
@@ -178,6 +182,8 @@ async function saveReview() {
     status.textContent = 'Saved to ' + clip.name + '.xmp';
   } catch (error) {
     if (token === session) status.textContent = String(error);
+  } finally {
+    if (token === session) reviewForm.inert = false;
   }
 }
 
@@ -206,5 +212,5 @@ player.addEventListener('error', () => {
   }
 });
 element('videoScan').addEventListener('submit', e => { e.preventDefault(); scan(); });
-element('videoReview').addEventListener('submit', e => { e.preventDefault(); saveReview(); });
+reviewForm.addEventListener('submit', e => { e.preventDefault(); saveReview(); });
 for (const id of ['videoSearch', 'videoFormat', 'videoFilter']) element(id).addEventListener('input', renderGrid);
