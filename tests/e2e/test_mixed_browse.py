@@ -153,3 +153,112 @@ def test_paging_preserves_clip_order_without_duplicates(live_server, page):
     page.keyboard.press("ArrowDown")
     # Clip 0 takes the sixth cell, so the seventh cell holds photo index 5.
     expect(page.locator("#grid > .grid-card.selected")).to_have_attribute("data-idx", "5")
+
+
+def test_species_picker_and_missing_species_use_confirmed_sightings(live_server, page):
+    from e2e.test_browse_filterbar import _open_browse
+    from e2e.test_filter_value_pickers import _add_picker
+
+    clips = [{"id": i, "path": f"/{i}.mov", "name": f"{i}.mov", "flag": "none", "version": "abc",
+              "rating": 0, "keywords": ["Osprey"], "warning": "No preview", "sightings": []}
+             for i in (1, 2)]
+    clips[0]["sightings"] = [{"id": i, "species": "Osprey", "seconds": i} for i in (1, 2)]
+    page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
+    _open_browse(page, live_server)
+    videos = page.locator("#grid > .browse-video-card")
+    expect(videos).to_have_count(2)
+    picker = _add_picker(page, "species")
+    expect(picker.get_by_role("checkbox", name="Red-tailed Hawk", exact=True)).to_be_visible()
+    picker.get_by_role("searchbox").fill("ospr")
+    picker.get_by_role("checkbox", name="Osprey", exact=True).check()
+    expect(videos).to_have_count(1)
+    expect(videos).to_contain_text("1.mov")
+    expect(videos.locator(".grid-card-name", has_text="Osprey")).to_have_count(1)
+    expect(page.locator("#grid > .grid-card")).to_have_count(0)
+    page.locator('[data-action="op"]').select_option("not_in")
+    expect(videos).to_contain_text("2.mov")
+    page.locator('[data-action="op"]').select_option("contains")
+    page.locator('.vf-rule-tree [data-suggest="1"]').fill("SPR")
+    suggestion = page.locator('.vf-value-option[data-suggest-value="Osprey"]')
+    expect(suggestion.locator("em")).to_have_text("1")
+    suggestion.click()
+    expect(videos).to_contain_text("1.mov")
+    page.evaluate("VireoFilter.loadExpression([{field:'has_species', op:'is', value:0}])")
+    expect(videos).to_contain_text("2.mov")
+
+
+def test_species_suggestion_merges_photo_counts_beyond_limit(live_server, page):
+    from urllib.parse import parse_qs, urlparse
+
+    from e2e.test_browse_filterbar import _open_browse
+    from e2e.test_filter_value_pickers import _add_picker
+
+    clips = [{"id": i, "path": f"/{i}.mov", "name": f"{i}.mov", "flag": "none", "version": "abc",
+              "rating": 0, "keywords": [], "warning": "No preview",
+              "sightings": [{"id": i, "species": "Osprey", "seconds": 1}]} for i in (1, 2)]
+    photo_values = [{"value": f"Bird {i}", "count": 10} for i in range(8)]
+    photo_values.append({"value": "Osprey", "count": 9})
+    limits = []
+
+    def facets(route):
+        query = parse_qs(urlparse(route.request.url).query)
+        if query.get("field") != ["species"]:
+            route.continue_()
+            return
+        limit = int(query["limit"][0])
+        limits.append(limit)
+        route.fulfill(json={"values": photo_values[:limit]})
+
+    page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
+    page.route("**/api/filters/values*", facets)
+    _open_browse(page, live_server)
+    expect(page.locator("#grid > .browse-video-card")).to_have_count(2)
+    _add_picker(page, "species")
+    page.locator('[data-action="op"]').select_option("contains")
+    page.locator('.vf-rule-tree [data-suggest="1"]').fill("r")
+    options = page.locator(".vf-value-option")
+    expect(options).to_have_count(8)
+    # Osprey's 9 photos sit just outside the photo top eight; with its
+    # two clips it leads the combined list at 11.
+    expect(options.first).to_have_attribute("data-suggest-value", "Osprey")
+    expect(options.first.locator("em")).to_have_text("11")
+    assert 500 in limits
+
+
+def test_open_species_picker_updates_when_clips_load_late(live_server, page):
+    from e2e.test_browse_filterbar import _open_browse
+    from e2e.test_filter_value_pickers import _add_picker
+
+    clips = [{"id": 1, "path": "/1.mov", "name": "1.mov", "flag": "none", "version": "abc",
+              "rating": 0, "keywords": [], "warning": "No preview",
+              "sightings": [{"id": 1, "species": "Osprey", "seconds": 1}]}]
+    held = []
+    page.route("**/api/videos", held.append)
+    _open_browse(page, live_server)
+    picker = _add_picker(page, "species")
+    expect(picker.get_by_role("checkbox", name="Red-tailed Hawk", exact=True)).to_be_visible()
+    expect(picker.get_by_role("checkbox", name="Osprey", exact=True)).to_have_count(0)
+    assert held, "Browse should have requested /api/videos at startup"
+    held[0].fulfill(json={"clips": clips})
+    expect(page.locator("#grid > .browse-video-card")).to_have_count(1)
+    expect(picker.get_by_role("checkbox", name="Osprey", exact=True)).to_be_visible()
+
+
+def test_video_species_options_follow_media_mode_and_folder(live_server, page):
+    from e2e.test_filter_value_pickers import _add_picker
+
+    clips = [{"id": i, "path": f"/photos/{folder}/{i}.mov", "name": f"{i}.mov", "flag": "none",
+              "version": "abc", "rating": 0, "keywords": [], "warning": "No preview",
+              "sightings": [{"id": i, "species": name, "seconds": 1}]}
+             for i, folder, name in [(1, "park", "Osprey"), (2, "yard", "Barn Owl")]]
+    page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
+    page.goto(live_server["url"] + "/browse?folder_id=" + str(live_server["data"]["folders"][0]))
+    expect(page.locator("#grid > .browse-video-card")).to_have_count(1)
+    page.locator("#browseMediaType").select_option("videos")
+    picker = _add_picker(page, "species")
+    expect(picker.get_by_role("checkbox", name="Osprey", exact=True)).to_be_visible()
+    expect(picker.get_by_role("checkbox", name="Barn Owl", exact=True)).to_have_count(0)
+    expect(picker.get_by_role("checkbox", name="Red-tailed Hawk", exact=True)).to_have_count(0)
+    page.locator("#browseMediaType").select_option("photos")
+    expect(picker.get_by_role("checkbox", name="Red-tailed Hawk", exact=True)).to_be_visible()
+    expect(picker.get_by_role("checkbox", name="Osprey", exact=True)).to_have_count(0)

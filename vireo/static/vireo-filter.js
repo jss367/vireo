@@ -1528,7 +1528,8 @@
     const scopedRules = composeScopeRules(context, rulesWithout(node));
     const scope = state.getScope ? state.getScope() : null;
     const visual = (state.visual && !state.muted) ? state.visual : null;
-    const parts = { f: node.field, rules: scopedRules, scope, visual, q: /** @type {string | undefined} */ (undefined) };
+    const video = node.field === 'species' ? state.videoSpecies?.(scopedRules, picker.query.trim()) : undefined;
+    const parts = { f: node.field, rules: scopedRules, scope, visual, video, q: /** @type {string | undefined} */ (undefined) };
     if (node.field !== 'folder') parts.q = picker.query.trim();
     return JSON.stringify(parts);
   }
@@ -1657,6 +1658,35 @@
     });
   }
 
+  // Matches the server's non-folder clamp in ``/api/filters/values``. Past
+  // this many matching photo species, a species missing from the photo list
+  // is still merged as if it had no photos.
+  const MIXED_PHOTO_FACET_LIMIT = 500;
+
+  // Browse has the clip library in memory. Other pages use photo facets alone.
+  async function requestFacets(/** @type {URLSearchParams} */ params, /** @type {FilterGroup} */ rules) {
+    const video = params.get('field') === 'species' ? state.videoSpecies?.(rules, params.get('q') || '') : undefined;
+    const limit = Number(params.get('limit'));
+    if (video?.only) return {media: 'videos', values: video.values.slice(0, limit)};
+    // Merging needs each candidate's full photo count, not only the photo
+    // top ``limit``: a species just outside it can climb into the combined
+    // ranking on its clip count. Ask for the server's 500-value cap and
+    // apply the caller's limit after merging.
+    const photoParams = new URLSearchParams(params);
+    if (video?.values.length) photoParams.set('limit', String(Math.max(limit, MIXED_PHOTO_FACET_LIMIT)));
+    const {values} = /** @type {{values: FilterFacet[]}} */ (await fetchJson(`/api/filters/values?${photoParams}`));
+    if (!video?.values.length) return {media: 'photos', values};
+    const combined = new Map(values.map(entry => [entry.value.toLowerCase(), entry]));
+    for (const entry of video.values) {
+      const key = entry.value.toLowerCase();
+      const photo = combined.get(key);
+      if (photo) photo.count += entry.count;
+      else combined.set(key, entry);
+    }
+    const ranked = [...combined.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+    return {media: 'photos and videos', values: ranked.slice(0, limit)};
+  }
+
   function requestPickerValues(/** @type {FilterLeaf} */ node, /** @type {FilterPicker} */ picker) {
     const seq = ++picker.request;
     picker.pending = true;
@@ -1741,7 +1771,7 @@
     // folder- or collection-scoped Browse view lists values present in
     // the current grid. Without these the global 50-value cap can omit
     // values that are actually in scope.
-    /** @type {Promise<{values: FilterFacet[]}>} */ (fetchJson(`/api/filters/values?${scopeParams()}`)).then((data) => {
+    requestFacets(scopeParams(), scopedRules).then((data) => {
       finish(data.values, null);
     }).catch(fail);
   }
@@ -1856,10 +1886,10 @@
       if (scope.folder_id != null) params.set('folder_id', String(scope.folder_id));
       if (scope.collection_id != null) params.set('collection_id', String(scope.collection_id));
     }
-    /** @type {Promise<{values: FilterFacet[]}>} */ (fetchJson(`/api/filters/values?${params}`)).then((data) => {
+    requestFacets(params, rules).then((data) => {
       if (seq !== suggestSeq || !document.contains(input)) return;
       if (!data.values.length) { drop.hidden = true; return; }
-      drop.innerHTML = `<div class="vf-suggest-hint">In your photos · counts respect other filters</div>` +
+      drop.innerHTML = `<div class="vf-suggest-hint">In your ${data.media} · counts respect other filters</div>` +
         data.values.map((/** @type {FilterFacet} */ entry) =>
           `<button class="vf-value-option" data-suggest-value="${escapeHtml(entry.value)}" data-path="${input.dataset.path}" type="button"><span>${escapeHtml(entry.value)}</span><em>${entry.count}</em></button>`).join('');
       drop.hidden = false;
@@ -2551,17 +2581,22 @@
     toast(state.muted ? 'Filters paused — press \\ to resume' : 'Filters resumed');
   }
 
+  function configurePage(/** @type {FilterInitOptions} */ options) {
+    state.page = options.page || 'browse';
+    state.scopeLabel = options.scopeLabel || '';
+    state.onChange = options.onChange || null;
+    state.getContextRules = options.getContextRules || null;
+    state.getScope = options.getScope || null;
+    state.videoSpecies = options.videoSpecies;
+    state.onCollectionSaved = options.onCollectionSaved || null;
+    state.excludedValues = options.excludedValues || {};
+  }
+
   // ---- public API -------------------------------------------------------
 
   window.VireoFilter = {
     init(options) {
-      state.page = options.page || 'browse';
-      state.scopeLabel = options.scopeLabel || '';
-      state.onChange = options.onChange || null;
-      state.getContextRules = options.getContextRules || null;
-      state.getScope = options.getScope || null;
-      state.onCollectionSaved = options.onCollectionSaved || null;
-      state.excludedValues = options.excludedValues || {};
+      configurePage(options);
       rootEl = typeof options.root === 'string' ? /** @type {HTMLElement} */ (document.querySelector(options.root)) : options.root || null;
       if (!rootEl) return Promise.reject(new Error('VireoFilter: missing root element'));
       // The search box is already editable while its event handlers wait
