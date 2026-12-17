@@ -10,7 +10,7 @@ from scipy.stats import binomtest
 
 from .holdout import LOCK_NAME, require_committed_predictions
 from .manifest import consensus, digest, read_bundle, read_reviews, tree_fingerprint, write_json
-from .region_target import APP_RECIPE_FILES, freeze_region_target, region_contract
+from .region_target import freeze_region_target, recipe_files, region_contract
 
 
 def development_digest(manifest, reviews):
@@ -80,7 +80,7 @@ def read_profile(path, manifest):
     validate_evaluation_plan(profile.get('evaluation_plan'))
     target = profile.get('application_region_target')
     if (not isinstance(target, dict) or target.get('contract') != region_contract(manifest)
-            or set(target.get('application_source_sha256', {})) != set(APP_RECIPE_FILES)
+            or set(target.get('application_source_sha256', {})) != set(recipe_files(manifest))
             or any(not isinstance(v, str) or not re.fullmatch(r'[a-f0-9]{64}', v)
                    for v in target['application_source_sha256'].values())):
         raise ValueError('Profile does not bind the supported application selected-region target and app source hashes')
