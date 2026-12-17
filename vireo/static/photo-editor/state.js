@@ -23,6 +23,8 @@ import { updateEditorZoomControl } from './zoom.js';
   localStale: false,
   savedLocalStale: false,
   maskOverlay: false,
+  rangeOverlay: false,
+  rangeIndex: 0,
   maskOverlaySeq: 0,
   maskOverlayTimer: null,
   previewSeq: 0,

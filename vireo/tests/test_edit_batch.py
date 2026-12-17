@@ -310,6 +310,20 @@ def test_batch_slider_uses_chunked_reads_and_constant_commits(app_and_db):
     assert db.get_photo_edit_recipe(ids[-1])['adjustments']['exposure'] == .3
 
 
+def test_range_only_preset_keeps_selection_and_drops_source_mask():
+    recipe = {'local': {
+        'mask': {'ref': 'a' * 12, 'source_digest': 'test', 'corrected': True, 'feather': 5},
+        'ranges': [{'region': 'background', 'name': 'Sunlit grass', 'low': 65,
+                    'hue': 95, 'width': 20, 'adjustments': {'saturation': -35}}],
+    }}
+    result, fields = decode_preset(encode_preset(recipe, ['local']))
+    assert fields == ['local']
+    local = result['local']
+    assert local['mask'] == {'ref': '0' * 12, 'source_digest': 'preset', 'feather': 5}
+    assert local['regions'] == []
+    assert local['ranges'] == [dict(recipe['local']['ranges'][0], mode='intersect', high=100, softness=10)]
+
+
 def test_batch_write_failure_rolls_back_recipes_sync_and_history(app_and_db, monkeypatch):
     from db import Database
 

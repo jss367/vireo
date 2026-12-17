@@ -290,3 +290,57 @@ def test_weighted_tone_tiling_matches_single_pass(monkeypatch):
     ))
 
     assert np.array_equal(whole, tiled)
+
+
+def test_range_combinations_isolate_selected_colors_on_either_side():
+    # Reds straddle the hue boundary. Neutral feathers have no hue.
+    colors = [(160, 5, 10), (120, 120, 120), (160, 10, 5), (5, 160, 5)]
+    image = Image.fromarray(np.tile(np.array(colors, np.uint8), (4, 1, 1)))
+    mask = _left_half_mask(4, 4)
+    for mode, selected in [
+        ("intersect", [1, 0, 0, 0]), ("subtract", [0, 1, 0, 0]), ("add", [1, 1, 1, 0]),
+    ]:
+        for region in ("subject", "background"):
+            entry = {"name": "Red", "region": region, "hue": 0, "mode": mode,
+                     "adjustments": {"exposure": -1}}
+            recipe = image_edits.normalize_recipe({"local": {**_local([]), "ranges": [entry]}})
+            overlay = image_edits.range_overlay_weight(image, recipe, mask, 0, 1, None)
+            expected = selected if region == "subject" else selected[2:] + selected[:2]
+            np.testing.assert_array_equal(overlay[0], expected)
+            out = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+            np.testing.assert_array_equal((_luma(image) - _luma(out) > 5)[0], expected)
+            np.testing.assert_array_equal(apply_recipe_to_loaded_image(image, recipe), image)
+
+
+def test_range_softness_and_overlap_use_unedited_brightness_before_clamping():
+    image = Image.fromarray(np.tile(np.array([51, 102, 153, 204], np.uint8)[None, :, None], (4, 1, 3)))
+    mask = Image.new("L", image.size, 255)
+    item = {"name": "Lights", "region": "subject", "low": 50, "softness": 20,
+            "adjustments": {"exposure": -2}}
+    recipe = image_edits.normalize_recipe({"local": {**_local([]), "ranges": [item]}})
+    weight = image_edits.range_overlay_weight(image, recipe, mask, 0, 1, None)
+    np.testing.assert_allclose(weight[0], [0, 0.5, 1, 1], atol=1e-5)
+    ranges = recipe["local"]["ranges"]
+    ranges.extend([{**ranges[0], "adjustments": {"exposure": -3}},
+                   {**ranges[0], "adjustments": {"exposure": 5}}])
+    recipe["adjustments"] = {"exposure": -1}
+    expected = apply_recipe_to_loaded_image(image, {"adjustments": recipe["adjustments"]})
+    np.testing.assert_array_equal(apply_recipe_to_loaded_image(image, recipe, local_mask=mask), expected)
+
+
+def test_range_tone_with_geometry_and_tiling_preserves_alpha(monkeypatch):
+    image = _gray(level=40).convert("RGBA")
+    image.putalpha(130)
+    mask = _left_half_mask()
+    recipe = {"rotation": 90, "crop": {"x": 0, "y": 0.25, "w": 1, "h": 0.5},
+              "local": {**_local([], feather=2), "ranges": [
+                  {"name": "Dark", "region": "subject", "high": 45,
+                   "adjustments": {"shadows": 90, "contrast": 10}},
+              ]}}
+    result = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+    monkeypatch.setattr(image_edits, "_ADJUST_TILE_PIXELS", 101)
+    tiled = apply_recipe_to_loaded_image(image, recipe, local_mask=mask)
+    np.testing.assert_array_equal(result, tiled)
+    assert result.size == (60, 40)
+    assert np.all(np.asarray(result)[..., 3] == 130)
+    assert _luma(result)[:10].mean() > _luma(result)[-10:].mean() + 2

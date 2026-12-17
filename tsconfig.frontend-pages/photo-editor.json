@@ -24,6 +24,7 @@
     "../vireo/static/photo-editor/navigation.js",
     "../vireo/static/photo-editor/presets.js",
     "../vireo/static/photo-editor/preview.js",
+    "../vireo/static/photo-editor/range-masks.js",
     "../vireo/static/photo-editor/recipe.js",
     "../vireo/static/photo-editor/save.js",
     "../vireo/static/photo-editor/shared.js",

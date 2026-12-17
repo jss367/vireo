@@ -634,3 +634,35 @@ def test_local_recipe_json_is_canonical_and_stable():
         }
     }
     assert recipe_to_json(recipe) == recipe_to_json(normalize_recipe(recipe))
+
+
+def test_named_ranges_validate_and_round_trip_without_region_sliders():
+    mask = {"ref": "a" * 12, "source_digest": "test"}
+    selection = {"name": "  Crown  ", "region": "subject", "hue": 360,
+                 "adjustments": {"saturation": 0, "highlights": -30}}
+    recipe = {"local": {"mask": mask, "ranges": [selection]}}
+    normalized = normalize_recipe(recipe)
+    assert normalized["local"]["ranges"] == [{
+        "name": "Crown", "region": "subject", "mode": "intersect",
+        "low": 0, "high": 100, "softness": 10, "hue": 0, "width": 30,
+        "adjustments": {"highlights": -30},
+    }]
+    assert recipe_to_json(normalized) == recipe_to_json(recipe)
+    with pytest.raises(RecipeError):
+        normalize_recipe({"local": {"ranges": [selection]}})
+    with pytest.raises(RecipeError):
+        normalize_recipe({"local": {"mask": mask, "ranges": [selection] * 9}})
+
+
+@pytest.mark.parametrize("invalid", [
+    {"name": " "}, {"name": "a" * 49}, {"region": "sky"}, {"mode": "replace"},
+    {"low": 80, "high": 25}, {"high": True}, {"softness": -1}, {"hue": float("nan")},
+    {"width": 20}, {"hue": 100, "width": 0}, {"adjustments": {"sharpen": 1}},
+    {"adjustments": {"exposure": 6}}, {"saturaton": 2},
+])
+def test_reject_malformed_range(invalid):
+    selection = {"name": "Crown", "region": "subject", **invalid}
+    with pytest.raises(RecipeError):
+        normalize_recipe({"local": {
+            "mask": {"ref": "a" * 12, "source_digest": "test"}, "ranges": [selection],
+        }})

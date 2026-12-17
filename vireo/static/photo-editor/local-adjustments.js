@@ -1,10 +1,12 @@
 // Subject/background adjustments, the mask snapshot, and the mask overlay.
 // ES module.
 
+import { cancelPointColorPicker, opticsOnly } from './color.js';
 import { markChanged } from './crop.js';
 import { cancelMaskBrush } from './mask-brush.js';
 import { lensProfileSourcePending } from './optics.js';
-import { previewRenderSize, scheduleMaskOverlayRefresh } from './preview.js';
+import { editorPreviewSession, previewRenderSize, scheduleMaskOverlayRefresh } from './preview.js';
+import { syncRangeControls, syncRangeOverlayButton } from './range-masks.js';
 import { recipeForSave } from './recipe.js';
 import { renderHistoryControls, safeFetch, showToast } from './shared.js';
 import { editorErrorMessage, setButtonActive, state } from './state.js';
@@ -61,11 +63,17 @@ export function buildLocalControls() {
   return out;
 }
 
-export function rebuildLocalSection() {
+/** @param {EditorRangeMask[]=} ranges */
+export function rebuildLocalSection(ranges = state.recipe.local?.ranges || []) {
   var draft = state.localDraft;
   /** @type {EditorLocalRegion[]} */ var regions = [];
   LOCAL_REGIONS.forEach(function(region) {
     /** @type {Record<string,number>} */ var adj = {};
+    // Keep API-authored controls that have no base-region slider.
+    for (const key of ['contrast', 'sharpen_radius']) {
+      const value = draft[region][key];
+      if (value) adj[key] = value;
+    }
     LOCAL_CONTROL_DEFS.forEach(function(def) {
       var v = Number(draft[region][def[0]] || 0);
       if (Math.abs(v) > 0.000001) adj[def[0]] = v;
@@ -75,7 +83,7 @@ export function rebuildLocalSection() {
   // Mirror normalize_recipe's canonical region order so the dirty-state
   // comparison stays stable against the server's saved form.
   regions.sort(function(a, b) { return a.region < b.region ? -1 : 1; });
-  if (!regions.length && !draft.backgroundDenoise && !(state.localMask && state.localMask.corrected)) {
+  if (!ranges.length && !regions.length && !draft.backgroundDenoise && !(state.localMask && state.localMask.corrected)) {
     delete state.recipe.local;
     // No adjustment retains this snapshot. Preview and the next adjustment
     // must both use the current active generation, including after zeroing
@@ -98,6 +106,7 @@ export function rebuildLocalSection() {
     mask.feather = Number(draft.feather);
   }
   state.recipe.local = {mask: mask, regions: regions};
+  if (ranges.length) state.recipe.local.ranges = ranges;
   if (draft.backgroundDenoise) state.recipe.local.background_denoise = draft.backgroundDenoise;
 }
 
@@ -138,6 +147,7 @@ export function syncLocalControls() {
   var featherLabel = /** @type {HTMLElement} */ (document.getElementById('featherValue'));
   if (featherLabel) featherLabel.textContent = String(Math.round(vals.feather || 0));
   syncBackgroundDenoiseControl();
+  syncRangeControls();
   updateLocalBandVisibility();
 }
 
@@ -273,6 +283,7 @@ export function ensureLocalMask() {
 }
 
 export function resetLocal() {
+  cancelPointColorPicker();
   cancelMaskBrush();
   state.localMaskUpdateSeq++;
   state.localDraft = {subject: {}, background: {}, feather: 0, backgroundDenoise: 0};
@@ -305,10 +316,17 @@ export async function updateLocalMask() {
   }
 }
 
-export function toggleMaskOverlay() {
-  state.maskOverlay = !state.maskOverlay;
-  setButtonActive('maskOverlayBtn', state.maskOverlay);
+/** @param {'mask'|'range'|null} target */
+export function showOverlay(target) {
+  state.maskOverlay = !!target;
+  state.rangeOverlay = target === 'range';
+  setButtonActive('maskOverlayBtn', target === 'mask');
+  syncRangeOverlayButton();
   refreshMaskOverlay();
+}
+
+export function toggleMaskOverlay() {
+  showOverlay(state.maskOverlay && !state.rangeOverlay ? null : 'mask');
 }
 
 // The load and error listeners of the overlay request in flight; aborting detaches both.
@@ -331,7 +349,9 @@ export function refreshMaskOverlay() {
   // mask at the Feather slider's value — the mask the first local slider
   // would freeze — so the user can check it before adjusting anything.
   var previewActiveMask = !recipe.local && state.localAvailable;
-  if (!state.maskOverlay || !(recipe.local || previewActiveMask) || lensProfileSourcePending(recipe)) {
+  const range = state.rangeOverlay ? recipe.local?.ranges?.[state.rangeIndex] : null;
+  if (!state.maskOverlay || !(recipe.local || previewActiveMask) || lensProfileSourcePending(recipe) ||
+      (state.rangeOverlay && (!range || state.showBefore))) {
     // Bump the sequence and clear handlers so any in-flight preview load
     // can't win the race and re-show an overlay the user just hid (or one
     // from a previous photo during navigation).
@@ -339,6 +359,7 @@ export function refreshMaskOverlay() {
     maskOverlayListeners?.abort();
     maskOverlayListeners = null;
     overlay.style.display = 'none';
+    delete overlay.dataset.maskUrl;
     overlay.removeAttribute('src');
     return;
   }
@@ -346,14 +367,21 @@ export function refreshMaskOverlay() {
   // needs to exceed 3840 even when the preview is a native-resolution 1:1
   // render — a full-res RGBA weight map would just burn memory and encode time.
   var size = Math.min(previewRenderSize(), 3840);
-  var url = '/photos/' + state.photoId + '/edit-mask-preview?size=' +
+  const endpoint = range ? '/edit-preview?range_index=0&size=' : '/edit-mask-preview?size=';
+  if (range && recipe.local) {
+    // Only geometry, optics and the selected range can change this overlay.
+    recipe.local = {mask: recipe.local.mask, regions: [], ranges: [{...range, adjustments: {}}]};
+    recipe.adjustments = opticsOnly(recipe.adjustments || {});
+  }
+  var url = '/photos/' + state.photoId + endpoint +
     size + '&apply_crop=' + (editorPreviewAppliesCrop() ? '1' : '0') +
     '&recipe=' + encodeURIComponent(JSON.stringify(recipe)) +
     '&profile_source=' + (document.getElementById('editorImg')?.dataset.previewSourceKind || 'srgb');
   if (previewActiveMask) {
     url += '&feather=' + encodeURIComponent(Number(state.localDraft.feather) || 0);
   }
-  if (overlay.getAttribute('src') === url && overlay.complete && overlay.naturalWidth) {
+  if (overlay.dataset.maskUrl === url && !overlay.complete) return;
+  if (overlay.dataset.maskUrl === url && overlay.complete && overlay.naturalWidth) {
     // Identical overlay already loaded — just make sure it's placed and shown.
     state.maskOverlaySeq++;
     positionMaskOverlay();
@@ -371,7 +399,18 @@ export function refreshMaskOverlay() {
   overlay.addEventListener('error', function() {
     if (seq !== state.maskOverlaySeq) return;
     overlay.style.display = 'none';
+    if (range) {
+      showOverlay(null);
+      showToast('Could not preview this range. Check that the photo and mask are available.', 'error');
+    }
   }, {signal: listeners.signal});
+  overlay.dataset.maskUrl = url;
+  overlay.style.display = 'none';
+  if (range) {
+    // A separate session lets the worker cancel stale overlays independently.
+    const session = (editorPreviewSession.startsWith('0') ? '1' : '0') + editorPreviewSession.slice(1);
+    url += '&preview_session=' + session + '&preview_seq=' + seq;
+  }
   overlay.src = url;
 }
 

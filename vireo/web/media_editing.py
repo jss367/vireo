@@ -471,7 +471,7 @@ class _EditPreviewRequest:
                     self.canonical = companion_abs
         return img
 
-    def render(self, img: Image.Image | FloatImage) -> Image.Image | FloatImage:
+    def render(self, img: Image.Image | FloatImage, range_index: int | None = None) -> Image.Image | FloatImage:
         """Apply the display recipe to the decoded source."""
         from image_edits import apply_recipe_to_loaded_image, detail_render_scale
         from render_source import rendered_recipe_long_edge
@@ -495,14 +495,19 @@ class _EditPreviewRequest:
                     recipe,
                 )
         import local_masks
+        snapshot = local_masks.load_snapshot(self.vireo_dir, self.photo_id, self.display_recipe)
+        if range_index is not None:
+            from image_edits import range_overlay_weight
+            weight = range_overlay_weight(
+                img, self.display_recipe, snapshot, range_index, preview_detail_scale, self.photo,
+            )
+            return _tinted_mask(weight)
         return apply_recipe_to_loaded_image(
             img, self.display_recipe, max_size=self.size,
             camera_metadata=self.photo,
             native_size=native_dims,
             detail_scale=preview_detail_scale,
-            local_mask=local_masks.load_snapshot(
-                self.vireo_dir, self.photo_id, self.display_recipe,
-            ),
+            local_mask=snapshot,
         )
 
 
@@ -575,8 +580,9 @@ def render_edit_preview_job(payload: JsonDict, output_path: str) -> tuple[int, s
         rendered = None
         try:
             with detail_thread_budget(payload.get("threads", 2)):
-                rendered = edit.render(source)
-            rendered.save(output_path, format='JPEG', quality=payload['quality'])
+                rendered = edit.render(source, payload.get("range_index"))
+            fmt = "PNG" if payload.get("range_index") is not None else "JPEG"
+            rendered.save(output_path, format=fmt, quality=payload['quality'])
         except RecipeError as error:
             return 400, str(error), ''
         finally:
@@ -646,10 +652,8 @@ def _edit_mask_preview_geometry(
     return source_dims, preview_detail_scale
 
 
-def _tinted_mask_png(weight: np.ndarray) -> bytes:
-    """Encode a local weight map as the editor's tinted RGBA PNG overlay."""
-    import io
-
+def _tinted_mask(weight: np.ndarray) -> Image.Image:
+    """Tint the selected pixels for the editor overlay."""
     import numpy as np
     from PIL import Image
 
@@ -660,8 +664,14 @@ def _tinted_mask_png(weight: np.ndarray) -> bytes:
     rgba[..., 1] = 199
     rgba[..., 2] = 186
     rgba[..., 3] = np.clip(weight * 150.0 + 0.5, 0, 255).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA")
+
+
+def _tinted_mask_png(weight: np.ndarray) -> bytes:
+    import io
+
     buf = io.BytesIO()
-    Image.fromarray(rgba, "RGBA").save(buf, format="PNG")
+    _tinted_mask(weight).save(buf, format="PNG")
     return buf.getvalue()
 
 
@@ -679,7 +689,8 @@ class EditingRoutes:
         self._preview_sources_lock = threading.Lock()
 
     def _preview_response(self, photo_id: int, body: bytes | str, status: int, source_origin: str) -> Response:
-        response = Response(body, status=status, mimetype='image/jpeg' if status == 200 else 'text/plain')
+        mime = "image/png" if "range_index" in request.args else "image/jpeg"
+        response = Response(body, status=status, mimetype=mime if status == 200 else "text/plain")
         response.headers['Cache-Control'] = 'no-store'
         if status == 200 and source_origin:
             response.headers['X-Vireo-Preview-Source'] = _source_encoding(source_origin)
@@ -858,6 +869,13 @@ class EditingRoutes:
         try:
             from edit_recipe import RecipeError, normalize_recipe
             recipe = normalize_recipe(recipe) or {}
+            range_index = None
+            if "range_index" in request.args:
+                range_index = request.args.get("range_index", type=int)
+                ranges = recipe.get("local", {}).get("ranges", [])
+                if range_index is None or not 0 <= range_index < len(ranges):
+                    return "Invalid range mask index", 400
+                size = min(size, 3840)
             apply_crop = request.args.get("apply_crop") == "1"
             display_recipe = dict(recipe)
             if not apply_crop:
@@ -882,7 +900,7 @@ class EditingRoutes:
                     'db_path': self._db_path, 'config_path': str(cfg.CONFIG_PATH),
                     'photo_id': photo_id, 'photo': dict(photo), 'folder': dict(folder_row),
                     'vireo_dir': vireo_dir, 'recipe': recipe, 'display_recipe': display_recipe,
-                    'size': size, 'apply_crop': apply_crop,
+                    'size': size, 'apply_crop': apply_crop, 'range_index': range_index,
                     'quality': config_value(cfg.load(), "preview_quality"),
                     'clear_source_cache': self._config.get('EDIT_PREVIEW_CLEAR_SOURCE_CACHE', False),
                     'threads': self._config.get('EDIT_PREVIEW_THREADS', 2),
@@ -899,12 +917,13 @@ class EditingRoutes:
             if img is None:
                 return "Could not load image", 500
             source_origin = _edit_source_origin(edit, img)
-            img = edit.render(img)
+            img = edit.render(img, range_index)
         except RecipeError as e:
             return str(e), 400
 
         buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=config_value(cfg.load(), "preview_quality"))
+        fmt = "PNG" if range_index is not None else "JPEG"
+        img.save(buf, format=fmt, quality=config_value(cfg.load(), "preview_quality"))
         img.close()
         return self._preview_response(photo_id, buf.getvalue(), 200, source_origin)
 

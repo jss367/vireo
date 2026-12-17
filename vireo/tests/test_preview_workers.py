@@ -305,4 +305,10 @@ def test_real_worker_preserves_offline_working_copy_crop_and_local_mask(client_w
     response = client.get(url, query_string=params)
     assert inline.status_code == response.status_code == 200
     assert response.data == inline.data
+    recipe['local']['ranges'] = [{'region': 'subject', 'name': 'Feathers'}]
+    params.update(range_index=0, recipe=json.dumps(recipe))
+    overlay = client.get(url, query_string=params)
+    assert overlay.status_code == 200 and overlay.mimetype == 'image/png'
+    app.config['EDIT_PREVIEW_IN_PROCESS'] = True
+    assert overlay.data == client.get(url, query_string=params).data
     assert copy.exists()

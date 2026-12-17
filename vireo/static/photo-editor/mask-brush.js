@@ -4,13 +4,13 @@
 import { cancelPointColorPicker } from './color.js';
 import { markChanged } from './crop.js';
 import { editorHistoryOwnsEvent, finishEditorHistoryGesture } from './history.js';
-import { ensureLocalMask, rebuildLocalSection, refreshMaskOverlay } from './local-adjustments.js';
+import { ensureLocalMask, rebuildLocalSection, refreshMaskOverlay, showOverlay } from './local-adjustments.js';
 import {
   lensProfileInset, lensProfileSourcePending, lensProfileWarp, lensRadialFactor, maskBrushOptics,
 } from './optics.js';
 import { recipeKey } from './recipe.js';
 import { renderHistoryControls, safeFetch } from './shared.js';
-import { cloneRecipe, editorErrorMessage, setButtonActive, state } from './state.js';
+import { cloneRecipe, editorErrorMessage, state } from './state.js';
 import {
   editorImageMatchesZoomRecipe, editorNativeRecipeDimensions, editorPreviewAppliesCrop, toggleBeforePreview,
 } from './zoom.js';
@@ -105,9 +105,7 @@ function syncMaskBrushButtons() {
     await ensureLocalMask();
     if (sequence !== maskBrush.sequence || loadSeq !== state.loadSeq) return;
     maskBrush.mode = mode;
-    state.maskOverlay = true;
-    setButtonActive('maskOverlayBtn', true);
-    refreshMaskOverlay();
+    showOverlay('mask');
     maskBrushStatus('Drag to ' + (mode === 'add' ? 'add to' : 'subtract from') + ' the subject. Space pans. Escape finishes.');
   } catch (_) {
     if (sequence === maskBrush.sequence) maskBrushStatus('Could not prepare the subject mask. Try again.');
