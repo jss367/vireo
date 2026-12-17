@@ -30,3 +30,8 @@ def list_clips(db):
     return [{"id": row["id"], "name": Path(row["path"]).name, "path": row["path"],
              "version": row["digest"], **json.loads(row["metadata"]), **json.loads(row["review"])}
             for row in rows]
+
+
+def update_review(db, row, review):
+    db.conn.execute("UPDATE videos SET review=? WHERE workspace_id=? AND id=? AND digest=?",
+                    (json.dumps(review), db.require_workspace_id(), row["id"], row["digest"]))

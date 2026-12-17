@@ -1,0 +1,159 @@
+"""Video library and seekable playback inside Browse."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from db import Database
+from flask import Blueprint, Response, jsonify, request
+from repositories.videos import get_clip, list_clips, update_review
+from video_import import clip_sidecar, import_videos, read_review
+from video_media import VideoError, stream_video, video_frame
+from web.background_jobs import make_background_job
+from web.responses import json_error
+from xmp.editor import SidecarEditor
+
+if TYPE_CHECKING:
+    from sqlite3 import Row
+
+    from flask.typing import ResponseReturnValue
+    from services.service_types import ErrorResponse, JobDict, JsonDict
+    from web.background_jobs import JobLaunch
+    from web.web_types import GetDb, GetRunner
+
+_review_lock = threading.Lock()
+
+
+def checked_path(row: Row) -> Path:
+    path = Path(row["path"])
+    if path.resolve() != path or not path.is_file():
+        raise VideoError("Clip offline or moved. Reconnect the original or scan again.")
+    stat = path.stat()
+    if (stat.st_size, stat.st_mtime_ns) != (row["size"], row["modified_ns"]):
+        raise VideoError("Clip changed on disk. Scan the folder again.")
+    return path
+
+
+def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) -> Blueprint:
+    bp = Blueprint("videos", __name__, url_prefix="/api/videos")
+    background_job = make_background_job(get_runner, get_db, db_path, Database)
+
+    @bp.errorhandler(VideoError)
+    def video_problem(exc: VideoError) -> ErrorResponse:
+        return json_error(str(exc), 409)
+
+    @bp.errorhandler(OSError)
+    def unavailable(exc: OSError) -> ErrorResponse:
+        return json_error(f"Video file unavailable: {exc}", 409)
+
+    def lookup(clip_id: int) -> Row:
+        row = get_clip(get_db(), clip_id)
+        if row is None or request.args.get("v") != row["digest"]:
+            raise VideoError("Clip unavailable in this workspace. Refresh the video list.")
+        return row
+
+    def resolve(clip_id: int) -> tuple[Row, Path]:
+        row = lookup(clip_id)
+        return row, checked_path(row)
+
+    @bp.get("/<int:clip_id>/proxy")
+    def playback_copy(clip_id: int) -> ResponseReturnValue:
+        from flask import current_app
+        from video_proxy import proxy_path
+
+        row = lookup(clip_id)
+        cache = proxy_path(current_app.config["THUMB_CACHE_DIR"], row)
+        if cache.is_symlink() or not cache.is_file():
+            return json_error("Prepare a playback copy first.", 404)
+        return stream_video(cache)
+
+    @bp.post("/<int:clip_id>/proxy")
+    @background_job
+    def prepare_copy(ctx: JobLaunch, clip_id: int) -> ResponseReturnValue:
+        from flask import current_app
+        from video_proxy import make_proxy, proxy_path
+
+        row, path = resolve(clip_id)
+        cache = proxy_path(current_app.config["THUMB_CACHE_DIR"], row)
+
+        def work(job: JobDict) -> JsonDict:
+            def checkpoint() -> None:
+                ctx.checkpoint(job)
+                checked_path(row)
+
+            make_proxy(path, cache, checkpoint)
+            return {"ready": True}
+
+        job_id, _, _ = ctx.runner.start_singleton(
+            "video-proxy", work, singleton_key=(ctx.workspace_id, row["digest"]),
+            workspace_id=ctx.workspace_id, config={"clip_id": clip_id}, pausable=False,
+        )
+        return jsonify(job_id=job_id)
+
+    @bp.get("")
+    def library() -> ResponseReturnValue:
+        db = get_db()
+        return jsonify(clips=list_clips(db) if db.active_workspace_id else [])
+
+    @bp.post("/scan")
+    @background_job
+    def scan_clips(ctx: JobLaunch) -> ResponseReturnValue:
+        source = (request.get_json(silent=True) or {}).get("source")
+        if not ctx.workspace_id or not isinstance(source, str) or not Path(source).is_absolute():
+            return json_error("Choose a workspace and enter an absolute folder path.")
+
+        def work(job: JobDict) -> JsonDict:
+            def progress(current: int, total: int, name: str) -> None:
+                ctx.checkpoint(job)
+                job["progress"].update(current=current, total=total, current_file=name, phase="Indexing clips")
+
+            with ctx.thread_db() as db:
+                return import_videos(db, [source], progress=progress)
+
+        return ctx.start("video-scan", work, pausable=False, config={"source": source})
+
+    @bp.get("/<int:clip_id>/stream")
+    def playback(clip_id: int) -> ResponseReturnValue:
+        _, path = resolve(clip_id)
+        return stream_video(path)
+
+    @bp.get("/<int:clip_id>/poster")
+    def poster(clip_id: int) -> ResponseReturnValue:
+        _, path = resolve(clip_id)
+        response = Response(video_frame(path, 0, size=384), mimetype="image/png")
+        response.cache_control.private = True
+        response.cache_control.max_age = 86400
+        return response
+
+    @bp.post("/<int:clip_id>/review")
+    def review(clip_id: int) -> ResponseReturnValue:
+        data = request.get_json(silent=True) or {}
+        rating = data.get("rating")
+        flag = data.get("flag")
+        keywords = data.get("keywords", [])
+        if (type(rating) is not int or rating not in range(6) or flag not in ("flagged", "rejected", "none")
+                or not isinstance(keywords, list) or not all(isinstance(k, str) and k.strip() for k in keywords)):
+            return json_error("Invalid rating, flag, or keywords.")
+        db = get_db()
+        with _review_lock:
+            row, path = resolve(clip_id)
+            current = read_review(path)
+            if data.get("previous") != current:
+                # Cache the sidecar's current review so reopening Videos shows it
+                # and the next save submits a matching ``previous``.
+                with db.transaction():
+                    update_review(db, row, current)
+                return json_error("Review changed. Reopen Videos before saving.", 409)
+            editor = SidecarEditor(str(clip_sidecar(path)))
+            editor.set_pick_flag(flag)
+            editor.set_rating(rating, create=True)
+            editor.add_keywords(set(keywords))
+            editor.commit()
+            saved = read_review(path)
+            with db.transaction():
+                update_review(db, row, saved)
+            return jsonify(saved)
+
+    return bp

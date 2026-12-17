@@ -1993,6 +1993,7 @@ body.sidebar-resizing {
 }
 </style>
 <link rel="stylesheet" href="/static/vireo-export.css">
+<link rel="stylesheet" href="/static/vireo-videos.css">
 </head>
 <body>
 
@@ -2000,10 +2001,14 @@ body.sidebar-resizing {
 
 {% include '_sync_panel.html' %}
 
+{% include '_videos.html' %}
 <div class="main-layout">
 
   <!-- Sidebar -->
   <aside class="sidebar" id="browseSidebar">
+    <div class="sidebar-section">
+      <button type="button" class="modal-btn" id="openVideos">Videos</button>
+    </div>
     <div class="sidebar-section">
       <div class="sidebar-title">Folders</div>
       <div id="folderTree"></div>

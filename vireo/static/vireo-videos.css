@@ -1,0 +1,41 @@
+#videoLibrary {
+  width: min(1060px, 92vw);
+  max-height: 90vh;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: 12px;
+  margin: auto;
+  padding: 20px;
+}
+#videoLibrary::backdrop { background: #000a; }
+#videoLibrary :is(header, form, .clip-tools) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+#videoHeading { font-size: 18px; margin: 0 auto 0 0; overflow-wrap: anywhere; }
+#videoLibrary :is(input, button, select) {
+  padding: 8px 12px;
+  font: inherit;
+  background: var(--bg-tertiary);
+  color: inherit;
+  border: 1px solid var(--border-secondary);
+  border-radius: 6px;
+}
+#videoLibrary input { flex: 1; min-width: 180px; }
+#videoLibrary button { cursor: pointer; }
+#videoLibrary button:hover { border-color: var(--accent); }
+#videoLibrary button:disabled { opacity: 0.5; cursor: default; }
+#videoLibrary a { color: var(--accent); }
+#videoGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+#videoGrid button { text-align: left; overflow-wrap: anywhere; }
+#videoGrid img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: black; }
+#videoPlayer { width: 100%; height: 50vh; background: black; margin-bottom: 12px; }
+#videoLibrary p { overflow-wrap: anywhere; line-height: 1.5; margin: 10px 0; color: var(--text-secondary); }

@@ -29,6 +29,8 @@ SNAPSHOT_REASON = (
 )
 
 UNPAUSABLE_JOBS = {
+    "video-proxy": "Cancel the conversion to stop preparing the playback copy.",
+    "video-scan": "Video scan jobs support cancellation between steps.",
     "download-model": DOWNLOAD_REASON,
     "download-taxonomy": DOWNLOAD_REASON,
     "load-taxonomy": "Pause is unavailable while the taxonomy is loaded into the catalog.",
