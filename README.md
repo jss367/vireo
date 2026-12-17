@@ -63,6 +63,16 @@ AI models are downloaded automatically on first use.
 [the Windows support guide](docs/WINDOWS_SUPPORT.md) for optional integrations,
 storage coverage, and troubleshooting.
 
+## Working with videos
+
+Open **Browse → Videos** and scan a folder in place to index MP4 and MOV files in the active workspace. To copy clips alongside photos from a card, select **Also copy all MP4 and MOV clips to Videos** in Import. Choose a direct destination on a local or mounted drive. Vireo preserves the source folder structure under `Videos/`, verifies the copies by hash, and leaves the card alone. Check your backups before formatting a card. Video files are outside Vireo’s photo cleanup workflow.
+
+Install FFmpeg and FFprobe on your PATH for metadata, previews, frame extraction, and wildlife analysis. If your browser cannot play the original codec, use **Prepare playback copy** with an FFmpeg build that includes libx264 and AAC. Cached copies can be evicted when the 4 GiB cache fills. Keep the original for full-resolution frame extraction.
+
+- **Save to XMP sidecar** writes ratings, flags, and added keywords next to the clip, for example `bird.MOV.xmp`. Scanning in place means this writes to the source folder.
+- **Preview frame** lets you check the image before saving a full-size JPEG to an existing folder. Saved frames appear in the photo catalog.
+- **Find wildlife** uses the animal detector and an installed species model to check up to 120 frames. Brief sightings can be missed. Select a timestamp to review a suggestion and add confirmed names as keywords. Suggestions stay separate from your Life List.
+
 ## Backup and restore
 
 Vireo backs up the catalog daily. Keep a separate backup of your photos,

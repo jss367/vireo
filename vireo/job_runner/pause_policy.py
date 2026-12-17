@@ -29,6 +29,7 @@ SNAPSHOT_REASON = (
 )
 
 UNPAUSABLE_JOBS = {
+    "video-analysis": "Video analysis jobs support cancellation between steps.",
     "video-frame": "Video frame jobs support cancellation between steps.",
     "video-proxy": "Cancel the conversion to stop preparing the playback copy.",
     "video-scan": "Video scan jobs support cancellation between steps.",

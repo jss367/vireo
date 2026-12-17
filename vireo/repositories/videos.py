@@ -35,3 +35,12 @@ def list_clips(db):
 def update_review(db, row, review):
     db.conn.execute("UPDATE videos SET review=? WHERE workspace_id=? AND id=? AND digest=?",
                     (json.dumps(review), db.require_workspace_id(), row["id"], row["digest"]))
+
+
+def publish_analysis(db, row, evidence):
+    cursor = db.conn.execute(
+        "UPDATE videos SET analysis=? WHERE workspace_id=? AND id=? AND digest=?",
+        (json.dumps(evidence, allow_nan=False), db.require_workspace_id(), row["id"], row["digest"]),
+    )
+    if cursor.rowcount != 1:
+        raise ValueError("This clip changed during analysis. Scan again.")

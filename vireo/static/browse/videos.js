@@ -88,6 +88,9 @@ function openClip(clip) {
   player.src = url(clip, 'stream');
   element('videoDownload').setAttribute('href', player.src + '&download=1');
   details(clip);
+  element('videoMoments').replaceChildren();
+  field('videoAnalyze').disabled = false;
+  loadMoments(clip, session);
 }
 
 function stop() {
@@ -270,5 +273,58 @@ element('frameSave').addEventListener('submit', async event => {
     if (token === session) status.textContent = String(error);
   } finally {
     if (token === session) field('frameSubmit').disabled = false;
+  }
+});
+
+/** @typedef {{species?: string, scientific?: string, score?: number}} Suggestion */
+/** @typedef {{seconds: number, subjects: Suggestion[]}} Moment */
+
+/** @param {Clip} clip @param {number} token */
+async function loadMoments(clip, token) {
+  try {
+    const data = await safeFetch(url(clip, 'analysis'), {}, {toast: false});
+    if (token !== session || !data.moments) return;
+    const panel = element('videoMoments');
+    const title = document.createElement('p');
+    title.textContent = data.moments.length
+      ? data.samples + ' samples · ' + data.model + ' · ★ Recommended frames'
+      : 'No animals found in ' + data.samples + ' sampled frames.';
+    panel.replaceChildren(title);
+    /** @type {Moment[]} */
+    const moments = data.moments;
+    for (const moment of moments) {
+      const jump = document.createElement('button');
+      const names = moment.subjects.map(s => s.species || 'Animal');
+      const recommended = data.picks.includes(moment.seconds);
+      jump.textContent = (recommended ? '★ ' : '') + moment.seconds.toFixed(1) + 's · ' + names.join(', ');
+      jump.title = moment.subjects.map(s => [s.scientific, s.score && Math.round(100 * s.score) + '%'].filter(Boolean).join(' ')).join(', ');
+      jump.addEventListener('click', () => {
+        player.pause();
+        player.currentTime = moment.seconds;
+        field('videoCapture').click();
+      });
+      panel.append(jump);
+    }
+  } catch (error) {
+    if (token === session) status.textContent = String(error);
+  }
+}
+
+element('videoAnalyze').addEventListener('click', async () => {
+  const clip = current;
+  if (!clip) return;
+  const token = session;
+  field('videoAnalyze').disabled = true;
+  status.textContent = 'Loading wildlife models…';
+  try {
+    const started = await post(url(clip, 'analysis'), {});
+    await waitForJob(started.job_id, token);
+    if (token !== session) return;
+    status.textContent = 'Select a time to preview a frame. Add confirmed names as keywords.';
+    await loadMoments(clip, token);
+  } catch (error) {
+    if (token === session) status.textContent = String(error);
+  } finally {
+    if (token === session) field('videoAnalyze').disabled = false;
   }
 });
