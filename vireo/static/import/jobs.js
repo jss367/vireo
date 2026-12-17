@@ -40,6 +40,19 @@ export function renderFolderTable(el, folders) {
   });
 }
 
+/** @param {ImportRequest} body @param {string | string[]} fileTypes */
+function applyCopyOptions(body, fileTypes) {
+  body.folder_template = selectedFolderTemplate();
+  body.file_types = fileTypes;
+  if (/** @type {HTMLInputElement | null} */ (document.getElementById('includeVideos'))?.checked) {
+    body.include_videos = true;
+  }
+  body.skip_duplicates = /** @type {HTMLInputElement} */ (document.getElementById('chkSkipDuplicates')).checked;
+  body.verify_by_hash = /** @type {HTMLInputElement} */ (document.getElementById('chkVerifyByHash')).checked;
+  body.trust_likely_duplicates =
+    /** @type {HTMLInputElement} */ (document.getElementById('chkTrustLikelyDuplicates')).checked;
+}
+
 export async function startImport() {
   showError('');
   addImportTagFromInput();
@@ -84,12 +97,7 @@ export async function startImport() {
       if (!destination) { showError('Choose a destination folder.'); return; }
       body.destination = destination;
     }
-    body.folder_template = selectedFolderTemplate();
-    body.file_types = fileTypes;
-    body.skip_duplicates = /** @type {HTMLInputElement} */ (document.getElementById('chkSkipDuplicates')).checked;
-    body.verify_by_hash = /** @type {HTMLInputElement} */ (document.getElementById('chkVerifyByHash')).checked;
-    body.trust_likely_duplicates =
-      /** @type {HTMLInputElement} */ (document.getElementById('chkTrustLikelyDuplicates')).checked;
+    applyCopyOptions(body, fileTypes);
     // Only a COMPLETED preview describes a file list; with none the import
     // sends no selection at all and copies everything, which is what the
     // screen says. This branch is copy-mode only for a second reason:
@@ -315,14 +323,14 @@ export function retryBodyFromFinishedJob(job) {
   // byte-identical prior successes already sitting at the destination
   // path as adoptable skips regardless of this flag, so preserving the
   // parent value still avoids re-copying files that landed successfully.
-  const parentSkipDuplicates = cfg.skip_duplicates != null
-    ? !!cfg.skip_duplicates : true;
+  const parentSkipDuplicates = cfg.skip_duplicates ?? true;
   /** @type {ImportRequest} */ const body = {
     sources: cfg.sources.slice(),
     destination: cfg.destination,
     recursive: cfg.recursive !== false,
     folder_template: folderTemplate,
     file_types: cfg.file_types || 'both',
+    ...(cfg.include_videos ? {include_videos: true} : {}),
     skip_duplicates: parentSkipDuplicates,
     verify_by_hash: !!cfg.verify_by_hash,
     trust_likely_duplicates: !!cfg.trust_likely_duplicates,

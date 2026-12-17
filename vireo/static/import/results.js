@@ -96,56 +96,7 @@ export function renderResult(res, status) {
     renderResultNotes(res);
     return;
   }
-  if (res.safe_to_format) {
-    pill.className = 'pill pill-ok';
-    pill.textContent = res.nas_transfer_deferred
-      ? 'Photos kept locally for review — choose Send to NAS when you are ready'
-      : res.local_processing
-      ? 'Card files verified in local temporary storage — see the processing and NAS transfer jobs for archive completion'
-      : 'Supported photos and XMP sidecars verified — check for other files before formatting';
-    unsafe.style.display = 'none';
-  } else if (
-    res.unverified_duplicates_only
-    && (!status || status === 'completed')
-  ) {
-    pill.className = 'pill pill-warn';
-    pill.textContent = 'Import complete — keep the card until likely duplicates are verified';
-    const files = res.unsafe_files || [];
-    unsafe.style.display = '';
-    if (!files.length) {
-      const li = document.createElement('li');
-      li.textContent = res.unverified_duplicate +
-        ' likely duplicates matched by filename, byte size, and capture time, but were not compared byte-for-byte.';
-      unsafe.appendChild(li);
-    }
-    files.forEach((u) => {
-      const item = document.createElement('li');
-      item.textContent = u.path + ' — ' + u.reason;
-      unsafe.appendChild(item);
-    });
-  } else {
-    pill.className = 'pill pill-bad';
-    pill.textContent = 'Do NOT format the card yet';
-    const files = res.unsafe_files || [];
-    unsafe.style.display = files.length ? '' : 'none';
-    files.forEach((u) => {
-      const li = document.createElement('li');
-      li.textContent = u.path + ' — ' + u.reason;
-      unsafe.appendChild(li);
-    });
-    if (!files.length && res.cancelled) {
-      const li = document.createElement('li');
-      li.textContent = 'Import was cancelled before every file was verified.';
-      unsafe.style.display = '';
-      unsafe.appendChild(li);
-    }
-    if (res.error) {
-      const li = document.createElement('li');
-      li.textContent = res.error;
-      unsafe.style.display = '';
-      unsafe.appendChild(li);
-    }
-  }
+  showCopyStatus(res, status, pill, unsafe);
   // Copy imports leave a second copy on the card, so offer the cleanup
   // page here — including (especially) when the card is NOT safe to
   // format, where deleting only the verified subset is the point. The
@@ -159,9 +110,16 @@ export function renderResult(res, status) {
   const importNotStarted = status === 'failed' && importFailedBeforeStart(res);
   /** @type {HTMLElement} */ (document.getElementById('resultSummary')).textContent = importNotStarted
     ? 'Import stopped before copying began.'
-    : res.discovered + ' discovered · ' + res.copied + ' copied · ' +
+    : (res.videos ? res.videos.indexed + ' videos verified · ' + res.videos.errors.length + ' video errors · ' : '') +
+      res.discovered + ' discovered · ' + res.copied + ' copied · ' +
       res.skipped_duplicate + ' duplicates skipped · ' + res.failed + ' failed' +
       (status && status !== 'completed' ? ' · job ' + status : '');
+  for (const warning of res.videos?.warnings || []) {
+    const line = document.createElement('li');
+    line.textContent = warning;
+    unsafe.appendChild(line);
+    unsafe.style.display = '';
+  }
   renderFolderTable(/** @type {HTMLElement} */ (document.getElementById('resultFolders')), res.folders || {});
 
   const failedCount = Number(res.failed || 0);
@@ -374,4 +332,62 @@ export function openCardCleanupPage() {
   }
   const qs = params.toString();
   window.location.href = '/card-cleanup' + (qs ? '?' + qs : '');
+}
+
+/** @param {ImportResult} res @param {string} status @param {HTMLElement} pill @param {HTMLElement} unsafe */
+function showCopyStatus(res, status, pill, unsafe) {
+  if (res.videos && !res.videos.errors.length && !res.unsafe_files?.length && !res.cancelled && !res.failed && !res.unverified_duplicates_only) {
+    pill.className = 'pill pill-warn';
+    pill.textContent = 'Keep the card until you have checked the photo and video copies.';
+    unsafe.style.display = 'none';
+  } else if (res.safe_to_format) {
+    pill.className = 'pill pill-ok';
+    pill.textContent = res.nas_transfer_deferred
+      ? 'Photos kept locally for review — choose Send to NAS when you are ready'
+      : res.local_processing
+      ? 'Card files verified in local temporary storage — see the processing and NAS transfer jobs for archive completion'
+      : 'Supported photos and XMP sidecars verified — check for other files before formatting';
+    unsafe.style.display = 'none';
+  } else if (
+    res.unverified_duplicates_only
+    && (!status || status === 'completed')
+  ) {
+    pill.className = 'pill pill-warn';
+    pill.textContent = 'Import complete — keep the card until likely duplicates are verified';
+    const files = res.unsafe_files || [];
+    unsafe.style.display = '';
+    if (!files.length) {
+      const li = document.createElement('li');
+      li.textContent = res.unverified_duplicate +
+        ' likely duplicates matched by filename, byte size, and capture time, but were not compared byte-for-byte.';
+      unsafe.appendChild(li);
+    }
+    files.forEach((u) => {
+      const item = document.createElement('li');
+      item.textContent = u.path + ' — ' + u.reason;
+      unsafe.appendChild(item);
+    });
+  } else {
+    pill.className = 'pill pill-bad';
+    pill.textContent = 'Do NOT format the card yet';
+    const files = res.unsafe_files || [];
+    unsafe.style.display = files.length ? '' : 'none';
+    files.forEach((u) => {
+      const li = document.createElement('li');
+      li.textContent = u.path + ' — ' + u.reason;
+      unsafe.appendChild(li);
+    });
+    if (!files.length && res.cancelled) {
+      const li = document.createElement('li');
+      li.textContent = 'Import was cancelled before every file was verified.';
+      unsafe.style.display = '';
+      unsafe.appendChild(li);
+    }
+    if (res.error) {
+      const li = document.createElement('li');
+      li.textContent = res.error;
+      unsafe.style.display = '';
+      unsafe.appendChild(li);
+    }
+  }
 }

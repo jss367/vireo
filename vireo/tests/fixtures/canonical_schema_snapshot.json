@@ -1232,6 +1232,18 @@
   ],
   [
    "table",
+   "videos",
+   "videos",
+   "CREATE TABLE videos (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        path TEXT NOT NULL,\n        digest TEXT NOT NULL,\n        size INTEGER NOT NULL,\n        modified_ns INTEGER NOT NULL,\n        metadata TEXT NOT NULL,\n        review TEXT NOT NULL,\n        analysis TEXT,\n        UNIQUE(workspace_id, path)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_videos_1",
+   "videos",
+   null
+  ],
+  [
+   "table",
    "photo_exif_search_text",
    "photo_exif_search_text",
    "CREATE TABLE photo_exif_search_text (\n            photo_id   INTEGER PRIMARY KEY\n                REFERENCES photos(id) ON DELETE CASCADE ON UPDATE CASCADE,\n            value_text TEXT NOT NULL\n        )"

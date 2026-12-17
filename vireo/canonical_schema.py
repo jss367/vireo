@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 59
+SCHEMA_VERSION = 60
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -438,6 +438,21 @@ def create_analysis_moves(conn):
     )""")
 
 
+def create_videos(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS videos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        modified_ns INTEGER NOT NULL,
+        metadata TEXT NOT NULL,
+        review TEXT NOT NULL,
+        analysis TEXT,
+        UNIQUE(workspace_id, path)
+    )""")
+
+
 def create_auxiliary_schema_objects(conn):
     """Shared auxiliary objects for fresh catalogs; migrations use the same DDL."""
     create_formerly_lazy_objects(conn)
@@ -455,6 +470,7 @@ def create_auxiliary_schema_objects(conn):
     create_reviewed_gps(conn)
     create_set_aside_analysis(conn)
     create_analysis_moves(conn)
+    create_videos(conn)
 
 
 class CanonicalSchema:
