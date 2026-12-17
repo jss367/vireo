@@ -194,6 +194,10 @@ GET          /api/v1/update-readiness
 GET          /api/v1/version
 GET          /api/v1/workspaces
 GET          /api/version
+GET          /api/videos
+GET          /api/videos/<int:clip_id>/poster
+GET          /api/videos/<int:clip_id>/proxy
+GET          /api/videos/<int:clip_id>/stream
 GET          /api/volumes
 GET          /api/workspace/classification-inventory
 GET          /api/workspace/tabs
@@ -498,6 +502,9 @@ POST         /api/v1/review/photos
 POST         /api/v1/shutdown
 POST         /api/v1/species-best/choose
 POST         /api/v1/workspaces/<int:ws_id>/activate
+POST         /api/videos/<int:clip_id>/proxy
+POST         /api/videos/<int:clip_id>/review
+POST         /api/videos/scan
 POST         /api/workspace/tabs/pin
 POST         /api/workspace/tabs/reorder
 POST         /api/workspace/tabs/unpin

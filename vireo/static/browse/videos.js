@@ -1,0 +1,210 @@
+import { state } from './state.js';
+import { safeFetch } from './shared.js';
+
+/** @typedef {{id: number, name: string, path: string, version: string, duration?: number, captured?: string, location?: string, width?: number, height?: number, codec?: string, fps?: number, flag: string, rating: number, keywords: string[], warning?: string}} Clip */
+const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('videoLibrary'));
+/** @param {string} id */
+function element(id) {
+  return /** @type {HTMLElement} */ (document.getElementById(id));
+}
+/** @param {string} id */
+function field(id) {
+  return /** @type {HTMLInputElement} */ (element(id));
+}
+const player = /** @type {HTMLVideoElement} */ (element('videoPlayer'));
+const status = element('videoStatus');
+const grid = element('videoGrid');
+/** @type {Clip[]} */
+let clips = [];
+/** @type {Clip[]} */
+let visible = [];
+/** @type {Clip | null} */
+let current = null;
+let session = 0;
+
+/** @param {Clip} clip @param {string} action */
+function url(clip, action) {
+  return '/api/videos/' + clip.id + '/' + action + '?v=' + clip.version;
+}
+
+/** @param {number | undefined} seconds */
+function duration(seconds) {
+  if (!seconds) return '';
+  return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+}
+
+/** @param {Clip} clip */
+function matches(clip) {
+  const query = field('videoSearch').value.toLowerCase();
+  const flag = field('videoFilter').value;
+  if (flag === 'stars' ? clip.rating < 4 : flag && clip.flag !== flag) return false;
+  if (![clip.path, clip.captured, ...clip.keywords].join(' ').toLowerCase().includes(query)) return false;
+  switch (field('videoFormat').value) {
+    case '4k': return Math.max(clip.width || 0, clip.height || 0) >= 3840;
+    case 'fast': return (clip.fps || 0) >= 50;
+    case 'short': return !!clip.duration && clip.duration < 60;
+    default: return true;
+  }
+}
+
+function renderGrid() {
+  visible = clips.filter(matches);
+  grid.replaceChildren();
+  for (const clip of visible) {
+    const card = document.createElement('button');
+    const poster = document.createElement('img');
+    poster.loading = 'lazy';
+    poster.alt = '';
+    if (!clip.warning) poster.src = url(clip, 'poster');
+    card.title = clip.path;
+    card.append(poster, [clip.name, duration(clip.duration), '★'.repeat(clip.rating),
+      clip.flag === 'none' ? '' : clip.flag, clip.warning].filter(Boolean).join(' · '));
+    card.addEventListener('click', () => openClip(clip));
+    grid.append(card);
+  }
+  if (!visible.length) grid.textContent = clips.length ? 'No matching clips.' : 'Scan a folder of MP4 or MOV files, or copy videos from Import.';
+}
+
+/** @param {Clip} clip */
+function details(clip) {
+  element('videoInfo').textContent = [clip.path, clip.captured, clip.location, clip.codec,
+    clip.width && clip.width + ' × ' + clip.height, clip.fps && clip.fps.toFixed(2) + ' fps',
+    ...clip.keywords].filter(Boolean).join(' · ');
+  field('videoRating').value = String(clip.rating);
+  field('videoFlag').value = clip.flag;
+  field('videoKeywords').value = '';
+}
+
+/** @param {Clip | undefined} clip */
+function openClip(clip) {
+  if (!clip) return;
+  session++;
+  current = clip;
+  element('videoList').hidden = true;
+  element('videoDetail').hidden = element('videoBack').hidden = false;
+  element('videoHeading').textContent = clip.name;
+  field('videoPrev').disabled = visible.indexOf(clip) === 0;
+  field('videoNext').disabled = visible.indexOf(clip) === visible.length - 1;
+  status.textContent = clip.warning || '';
+  field('videoProxy').disabled = false;
+  player.src = url(clip, 'stream');
+  element('videoDownload').setAttribute('href', player.src + '&download=1');
+  details(clip);
+}
+
+function stop() {
+  session++;
+  current = null;
+  player.pause();
+  player.removeAttribute('src');
+  player.load();
+  element('videoHeading').textContent = 'Videos';
+  element('videoList').hidden = false;
+  element('videoDetail').hidden = element('videoBack').hidden = true;
+  status.textContent = '';
+}
+
+async function refresh() {
+  const token = ++session;
+  const result = await safeFetch('/api/videos');
+  if (token !== session) return;
+  clips = result.clips;
+  renderGrid();
+}
+
+/** @param {string} path @param {object} body */
+function post(path, body) {
+  return safeFetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) }, {toast: false});
+}
+
+/** @param {string} id @param {number} token */
+async function waitForJob(id, token) {
+  while (token === session) {
+    const job = await safeFetch('/api/jobs/' + id, {}, {toast: false});
+    if (token !== session) return;
+    if (job.status === 'completed') return job.result;
+    if (['failed', 'cancelled'].includes(job.status)) throw new Error(job.errors?.join(' ') || job.status);
+    status.textContent = [job.progress?.phase || 'Working', job.progress?.current_file].filter(Boolean).join(' · ');
+    await new Promise(resolve => setTimeout(resolve, 700));
+  }
+}
+
+element('videoProxy').addEventListener('click', async () => {
+  const clip = current;
+  if (!clip) return;
+  const token = session;
+  field('videoProxy').disabled = true;
+  status.textContent = 'Preparing playback copy…';
+  try {
+    const started = await post(url(clip, 'proxy'), {});
+    await waitForJob(started.job_id, token);
+    if (token !== session) return;
+    player.src = url(clip, 'proxy');
+    status.textContent = 'Playing a reduced-size copy. Saved frames use the original.';
+  } catch (error) {
+    if (token === session) status.textContent = String(error);
+  } finally {
+    if (token === session) field('videoProxy').disabled = false;
+  }
+});
+
+async function scan() {
+  const token = ++session;
+  status.textContent = 'Scanning…';
+  try {
+    const started = await post('/api/videos/scan', {source: field('videoSource').value.trim()});
+    const result = await waitForJob(started.job_id, token);
+    if (token !== session || !result) return;
+    status.textContent = [result.indexed + ' indexed', ...result.errors, ...result.warnings].join(' · ');
+    await refresh();
+  } catch (error) {
+    if (token === session) status.textContent = String(error);
+  }
+}
+
+async function saveReview() {
+  const clip = current;
+  if (!clip) return;
+  const token = session;
+  try {
+    const review = await post(url(clip, 'review'), {
+      previous: {flag: clip.flag, rating: clip.rating, keywords: clip.keywords},
+      rating: Number(field('videoRating').value), flag: field('videoFlag').value,
+      keywords: field('videoKeywords').value.split(',').map(k => k.trim()).filter(Boolean),
+    });
+    Object.assign(clip, review);
+    if (token !== session) return;
+    details(clip);
+    status.textContent = 'Saved to ' + clip.name + '.xmp';
+  } catch (error) {
+    if (token === session) status.textContent = String(error);
+  }
+}
+
+element('openVideos').addEventListener('click', () => {
+  const folders = state.browseFolderRows;
+  element('videoFolders').replaceChildren(...folders.map(f => new Option(f.path, f.path)));
+  field('videoSource').value = folders.find(f => f.id === state.activeFolderId)?.path || '';
+  dialog.showModal();
+  grid.replaceChildren();
+  clips = [];
+  refresh().catch(error => { status.textContent = String(error); });
+});
+dialog.addEventListener('keydown', event => event.stopPropagation());
+dialog.addEventListener('close', stop);
+element('videoClose').addEventListener('click', () => dialog.close());
+element('videoBack').addEventListener('click', () => { stop(); renderGrid(); });
+element('videoNext').addEventListener('click', () => { if (current) openClip(visible[visible.indexOf(current) + 1]); });
+element('videoPrev').addEventListener('click', () => { if (current) openClip(visible[visible.indexOf(current) - 1]); });
+player.addEventListener('error', () => {
+  if (!current) return;
+  if (player.src.includes('/stream?')) {
+    player.src = url(current, 'proxy');
+    status.textContent = 'Trying the cached playback copy…';
+  } else {
+    status.textContent = 'Playback unavailable. Connect the original and prepare a playback copy, or download the original.';
+  }
+});
+element('videoScan').addEventListener('submit', e => { e.preventDefault(); scan(); });
+element('videoReview').addEventListener('submit', e => { e.preventDefault(); saveReview(); });
+for (const id of ['videoSearch', 'videoFormat', 'videoFilter']) element(id).addEventListener('input', renderGrid);

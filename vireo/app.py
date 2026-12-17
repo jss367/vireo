@@ -95,6 +95,7 @@ from web.species_best import create_species_best_blueprint
 from web.storage import create_storage_blueprint
 from web.sync import create_sync_blueprint
 from web.system import _application_version, create_system_blueprint
+from web.videos import create_videos_blueprint
 from web.workspaces import create_workspace_blueprint
 from working_copy_cache import (
     evict_if_over_quota as evict_working_copy_cache_if_over_quota,
@@ -1317,6 +1318,7 @@ def _register_job_blueprints(app, w):
             sync_job_lock=app._sync_job_lock,
         )
     )
+    app.register_blueprint(create_videos_blueprint(_get_db, lambda: app._job_runner, db_path))
     app.register_blueprint(create_keywords_blueprint(_get_db, json_error))
     app.register_blueprint(
         create_locations_blueprint(

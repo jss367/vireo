@@ -12,6 +12,7 @@
     "../vireo/static/browse/batch-bar.js",
     "../vireo/static/browse/best-batch.js",
     "../vireo/static/browse/boot.js",
+    "../vireo/static/browse/videos.js",
     "../vireo/static/browse/calendar.js",
     "../vireo/static/browse/cards.js",
     "../vireo/static/browse/collection-editor.js",

@@ -4,6 +4,7 @@
    the page (bootstrap, folder-health subscription, infinite scroll, photo deep
    link). Every module it imports has been evaluated by the time its body
    runs. ES module (see browse/README.md). */
+import './videos.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';

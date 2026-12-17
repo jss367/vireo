@@ -45,3 +45,51 @@ def test_playback_ranges(tmp_path):
     with client.get("/", headers={"Range": "bytes=-2"}) as response:
         assert response.data == b"89"
     assert client.get("/", headers={"Range": "bytes=11-"}).status_code == 416
+
+
+def test_scan_review_and_seek(app_and_db, clip):
+    from wait import wait_for_job_via_client
+
+    app, db = app_and_db
+    client = app.test_client()
+    response = client.post("/api/videos/scan", json={"source": str(clip.parent)})
+    assert response.status_code == 200, response.data
+    job = wait_for_job_via_client(client, response.json["job_id"])
+    assert job["status"] == "completed", job.get("errors")
+    item, = client.get("/api/videos").json["clips"]
+    base = f"/api/videos/{item['id']}"
+    version = "?v=" + item["version"]
+    assert client.get(base + "/poster" + version).mimetype == "image/png"
+    with client.get(base + "/stream" + version, headers={"Range": "bytes=0-1"}) as response:
+        assert response.status_code == 206
+        assert response.data == clip.read_bytes()[:2]
+    data = {"rating": 5, "flag": "flagged", "keywords": ["Osprey"],
+            "previous": {"rating": 0, "flag": "none", "keywords": []}}
+    saved = client.post(base + "/review" + version, json=data)
+    assert saved.status_code == 200, saved.data
+    assert saved.json["keywords"] == ["Osprey"]
+    assert saved.json["rating"] == 5
+    assert saved.json["flag"] == "flagged"
+    assert client.post(base + "/review" + version, json=data).status_code == 409
+    # Another app edits the sidecar: the conflict refreshes the cached review
+    # so reopening Videos shows it and a save based on it succeeds.
+    from xmp.editor import SidecarEditor
+    editor = SidecarEditor(str(clip.with_name(clip.name + ".xmp")))
+    editor.set_rating(2)
+    editor.commit()
+    stale = dict(data, previous=saved.json)
+    assert client.post(base + "/review" + version, json=stale).status_code == 409
+    item, = client.get("/api/videos").json["clips"]
+    assert item["rating"] == 2
+    fresh = dict(data, previous={k: item[k] for k in ("rating", "flag", "keywords")})
+    assert client.post(base + "/review" + version, json=fresh).status_code == 200
+    assert clip.with_name(clip.name + ".xmp").exists()
+    assert not clip.with_suffix(".xmp").exists()
+    response = client.post(base + "/proxy" + version, json={})
+    job = wait_for_job_via_client(client, response.json["job_id"])
+    assert job["status"] == "completed", job.get("errors")
+    clip.unlink()
+    with client.get(base + "/proxy" + version, headers={"Range": "bytes=0-1"}) as response:
+        assert response.status_code == 206
+    clip.write_bytes(b"replaced")
+    assert client.get(base + "/stream" + version).status_code == 409
