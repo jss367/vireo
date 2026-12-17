@@ -1244,6 +1244,18 @@
   ],
   [
    "table",
+   "video_sightings",
+   "video_sightings",
+   "CREATE TABLE video_sightings (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,\n        digest TEXT NOT NULL,\n        offset_us INTEGER NOT NULL CHECK(offset_us >= 0),\n        species TEXT NOT NULL,\n        species_key TEXT NOT NULL,\n        UNIQUE(video_id, digest, offset_us, species_key)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_video_sightings_1",
+   "video_sightings",
+   null
+  ],
+  [
+   "table",
    "photo_exif_search_text",
    "photo_exif_search_text",
    "CREATE TABLE photo_exif_search_text (\n            photo_id   INTEGER PRIMARY KEY\n                REFERENCES photos(id) ON DELETE CASCADE ON UPDATE CASCADE,\n            value_text TEXT NOT NULL\n        )"

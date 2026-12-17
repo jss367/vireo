@@ -104,3 +104,13 @@
 #framePreview { display: block; max-width: 100%; max-height: 42vh; margin: 10px auto; }
 #videoMoments { max-height: 155px; overflow-y: auto; }
 #videoMoments button { margin: 0 6px 6px 0; font-size: 12px; }
+#videoSightings {
+  padding: 12px;
+  border: 1px solid var(--border-secondary);
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+#videoSightings small { color: var(--text-muted); }
+#sightingList { max-height: 160px; overflow: auto; }
+#sightingList > div { display: flex; gap: 8px; margin-bottom: 6px; }
+#sightingList button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; }

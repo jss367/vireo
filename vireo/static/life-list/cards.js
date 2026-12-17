@@ -14,6 +14,7 @@ export const LIFE_LIST_PAGE_SIZE = 100;
     ? '<div class="species-sci">' + escapeAttr(entry.scientific_name) + '</div>'
     : '';
   var metaParts = [entry.photo_count + ' photo' + (entry.photo_count === 1 ? '' : 's')];
+  if (entry.video_count) metaParts.push(entry.video_count + (entry.video_count === 1 ? ' video' : ' videos'));
   var first = formatDate(entry.first_seen);
   var last = formatDate(entry.last_seen);
   if (first) metaParts.push('first ' + first);
@@ -44,12 +45,13 @@ export const LIFE_LIST_PAGE_SIZE = 100;
     + escapeAttr((entry.locations || []).join(', ')) + '">'
     + '<div class="lifer-number">#' + displayNumber + '</div>'
     + badges
-    + (best ? '<img src="' + escapeAttr(thumb) + '" data-photo-id="' + escapeAttr(best.id) + '" alt="' + escapeAttr(best.filename) + '" loading="lazy">' : '')
+    + (best ? '<img src="' + escapeAttr(thumb) + '" data-photo-id="' + escapeAttr(best.id) + '" alt="' + escapeAttr(best.filename) + '" loading="lazy">' : videoCover(entry))
     + '<div class="species-info">'
     + '<div class="species-name">' + escapeAttr(displayName) + '</div>'
     + sci
     + '<div class="species-meta">' + metaParts.join(' &middot; ') + '</div>'
     + (locations ? '<div class="species-locations">' + locations + '</div>' : '')
+    + videoLinks(entry)
     + loadMore
     + '</div></div>';
 }
@@ -151,6 +153,8 @@ export function render() {
   var photoCount = state.currentData.meta.photo_count;
   meta.textContent = entryCount + ' distinct confirmed identification' + (entryCount === 1 ? '' : 's')
     + ' on your life list · ' + photoCount + ' tagged photo' + (photoCount === 1 ? '' : 's')
+    + (state.currentData.meta.video_count ? ' · ' + state.currentData.meta.video_count +
+        (state.currentData.meta.video_count === 1 ? ' video' : ' videos') : '')
     + (filtersActive ? ' · ' + list.length + ' shown' : '');
 
   var renumberView = /** @type {HTMLInputElement} */ (document.getElementById('renumberView')).checked;
@@ -168,7 +172,8 @@ export function render() {
   });
 
   content.querySelectorAll('.species-card').forEach(function(card) {
-    card.addEventListener('click', function() {
+    card.addEventListener('click', function(event) {
+      if (event.target instanceof Element && event.target.closest('.life-encounters')) return;
       var sp = card.getAttribute('data-species');
       var entry = lifeListEntry(sp, Number(card.getAttribute('data-taxon-id')) || null);
       if (entry && entry.best && hasLightbox()) {
@@ -180,4 +185,35 @@ export function render() {
       }
     });
   });
+}
+
+/** @param {LifeEncounter} encounter */
+function encounterUrl(encounter) {
+  return '/browse?' + new URLSearchParams({
+    video_id: String(encounter.video_id), version: encounter.version, seconds: String(encounter.seconds),
+  });
+}
+
+/** @param {LifeSpecies} entry */
+function videoCover(entry) {
+  const clip = entry.video_encounters?.[0];
+  if (!clip) return '';
+  const src = '/api/videos/' + clip.video_id + '/frame?' + new URLSearchParams({
+    v: clip.version, seconds: String(clip.seconds),
+  });
+  return '<a class="life-encounters" href="' + escapeAttr(encounterUrl(clip)) + '">' +
+    '<img loading="lazy" src="' + escapeAttr(src) + '" alt="Play ' + escapeAttr(clip.filename) + '"></a>';
+}
+
+/** @param {LifeSpecies} entry */
+function videoLinks(entry) {
+  const groups = entry.video_encounters;
+  if (!groups?.length) return '';
+  return '<details class="life-encounters"><summary>' + groups.length + ' video encounter' +
+    (groups.length === 1 ? '' : 's') + '</summary>' + groups.map(group => {
+      const end = group.end_seconds > group.seconds ? '–' + group.end_seconds.toFixed(2) : '';
+      const text = [formatDate(group.timestamp), group.filename, group.seconds.toFixed(2) + end + 's']
+        .filter(Boolean).join(' · ');
+      return '<a href="' + escapeAttr(encounterUrl(group)) + '">▶ ' + escapeAttr(text) + '</a>';
+    }).join('') + '</details>';
 }

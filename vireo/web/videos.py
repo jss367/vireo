@@ -161,6 +161,21 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
                 update_review(db, row, saved)
             return jsonify(saved)
 
+    @bp.post("/<int:clip_id>/sightings")
+    def sighting(clip_id: int) -> ResponseReturnValue:
+        from video_sightings import change_sighting
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return json_error("Provide a species and time or a sighting to remove.")
+        row = lookup(clip_id)
+        if "remove_id" not in data:
+            checked_path(row)
+        db = get_db()
+        with db.transaction():
+            sightings = change_sighting(db, row, data)
+        return jsonify(sightings=sightings)
+
     @bp.get("/<int:clip_id>/frame")
     def preview(clip_id: int) -> ResponseReturnValue:
         row, path = resolve(clip_id)

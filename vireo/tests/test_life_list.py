@@ -1898,3 +1898,28 @@ def test_life_list_species_page_rejects_invalid_taxon_discriminator(life_app, ta
         "species": "Northern Cardinal", "taxon_id": taxon_id,
     })
     assert response.status_code == 400
+
+
+def test_video_alias_joins_photo_taxon_without_replacing_best(life_app, tmp_path, monkeypatch):
+    from repositories.videos import list_clips
+    from video_import import import_videos
+
+    app, db, ids = life_app
+    folder = tmp_path / "videos"
+    folder.mkdir()
+    (folder / "sparrow.mov").write_bytes(b"clip")
+    monkeypatch.setattr("video_import.probe_video", lambda _: {
+        "duration": 10, "captured": "2019-03-10T01:02:03Z",
+    })
+    import_videos(db, [folder])
+    item, = list_clips(db)
+    client = app.test_client()
+    response = client.post(f"/api/videos/{item['id']}/sightings?v={item['version']}",
+                           json={"species": "Passer domesticus", "seconds": 5})
+    assert response.status_code == 200, response.data
+    payload = _get_life_list(app)
+    assert payload["meta"]["species_count"] == 2
+    entry = _entry(payload, "House Sparrow")
+    assert entry["photo_count"] == entry["video_count"] == 1
+    assert entry["best"]["id"] == ids["p3"]
+    assert entry["first_seen"] == "2019-03-10T01:02:08"

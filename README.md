@@ -71,7 +71,9 @@ Install FFmpeg and FFprobe on your PATH for metadata, previews, frame extraction
 
 - **Save to XMP sidecar** writes ratings, flags, and added keywords next to the clip, for example `bird.MOV.xmp`. Scanning in place means this writes to the source folder.
 - **Preview frame** lets you check the image before saving a full-size JPEG to an existing folder. Saved frames appear in the photo catalog.
-- **Find wildlife** uses the animal detector and an installed species model to check up to 120 frames. Brief sightings can be missed. Select a timestamp to review a suggestion and add confirmed names as keywords. Suggestions stay separate from your Life List.
+- **Find wildlife** uses the animal detector and an installed species model to check up to 120 frames. Brief sightings can be missed. Select a timestamp to review a suggestion, or pause anywhere in the clip and enter the species yourself.
+- **Confirm sighting** records a species at the current playback time in the active workspace. Only confirmed sightings count toward your Life List. Nearby sightings of the same species in one clip form a video encounter. Open an encounter from a species card to return to that moment. Use **Remove** beside a sighting to correct it. These records stay in the catalog and do not change XMP keywords.
+- Rejected clips stay out of the Life List. Photo trips, public website publishing, and photo exports remain photo-only.
 
 ## Backup and restore
 

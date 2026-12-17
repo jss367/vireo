@@ -299,6 +299,7 @@
       "POST /api/videos/<int:clip_id>/frame",
       "POST /api/videos/<int:clip_id>/proxy",
       "POST /api/videos/<int:clip_id>/review",
+      "POST /api/videos/<int:clip_id>/sightings",
       "POST /api/videos/scan",
       "POST /api/workspaces/active/local-folders/discard",
       "POST /api/workspaces/active/local-folders/stage",
