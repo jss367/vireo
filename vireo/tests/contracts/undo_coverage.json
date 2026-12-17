@@ -338,6 +338,7 @@
     "description": "Mask snapshots are artifacts for the unsaved editor recipe; the editor gesture and saved recipe have history.",
     "routes": [
       "POST /api/photos/<int:photo_id>/local-mask/correct",
+      "POST /api/photos/<int:photo_id>/local-mask/eye",
       "POST /api/photos/<int:photo_id>/local-mask/snapshot"
     ]
   }

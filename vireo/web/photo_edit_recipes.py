@@ -267,6 +267,28 @@ def create_photo_edit_recipes_blueprint(
             return json_error(str(e))
         return jsonify({"mask": mask, "stale": False})
 
+    @blueprint.route("/api/photos/<int:photo_id>/local-mask/eye", methods=["POST"])
+    def api_create_eye_selection(photo_id: int) -> ResponseReturnValue:
+        """Suggest an editable eye range without committing an edit."""
+        from eye_selection import create_eye_selection
+
+        db = get_db()
+        photo = db.photos.get(photo_id, verify_workspace=True)
+        if not photo:
+            return photo_not_found_error(legacy_error="not found")
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) - {"mask"}:
+            return json_error("Expected an object with an optional subject mask")
+        try:
+            selection = create_eye_selection(
+                db, dict(photo), media_root(config["THUMB_CACHE_DIR"]), body.get("mask"),
+            )
+        except ValueError as exc:
+            return json_error(str(exc))
+        except OSError:
+            return json_error("Could not read or save the selection. Check the subject mask and try again.")
+        return jsonify(selection)
+
     @blueprint.route("/api/photos/<int:photo_id>/local-mask/correct", methods=["POST"])
     def api_correct_local_mask(photo_id: int) -> ResponseReturnValue:
         db = get_db()

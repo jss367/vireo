@@ -306,7 +306,9 @@ class MasksFeaturesRepository:
         ).fetchone()
         return row["mask_path"] if row else None
 
-    def active_prompt_detection(self, photo_id: int, *, include_mask_path: bool = False) -> sqlite3.Row | None:
+    def active_prompt_detection(
+        self, photo_id: int, *, include_mask_path: bool = False, include_eye_source: bool = False,
+    ) -> sqlite3.Row | None:
         """The exact detection that authored the active, denormalized mask.
 
         A validated contextual rescue may activate a below-floor prompt. Do
@@ -316,6 +318,10 @@ class MasksFeaturesRepository:
         ``active_mask_path`` to capture the mask and its owner in one read.
         """
         mask_column = ", p.mask_path AS active_mask_path" if include_mask_path else ""
+        if include_eye_source:
+            # Freeze the exact prompt, photo keypoint and source together.
+            mask_column += (", pm.variant, pm.path, pm.prompt_x, pm.prompt_y, pm.prompt_w, pm.prompt_h,"
+                            " p.eye_x, p.eye_y, p.eye_conf, p.eye_kp_fingerprint")
         matches = self.conn.execute(
             f"""SELECT d.*{mask_column} FROM photos p
                JOIN photo_masks pm ON pm.photo_id = p.id

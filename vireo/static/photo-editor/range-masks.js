@@ -3,10 +3,14 @@ import { cancelPointColorPicker, togglePointColorPicker } from './color.js';
 import { markChanged } from './crop.js';
 import { ensureLocalMask, rebuildLocalSection, refreshMaskOverlay, showOverlay } from './local-adjustments.js';
 import { cancelMaskBrush, maskBrush, setMaskBrushMode, syncRangeBrush } from './mask-brush.js';
-import { state } from './state.js';
+import { recipeKey } from './recipe.js';
+import { safeFetch, showToast } from './shared.js';
+import { editorErrorMessage, state } from './state.js';
 import { toggleBeforePreview } from './zoom.js';
 
 const MAX_RANGES = 8;
+/** @type {{load: number, update: number}|null} */
+let pendingEye = null;
 
 /** @param {string} id */
 function button(id) {
@@ -81,7 +85,7 @@ export function syncRangeControls() {
   list.replaceChildren();
   ranges.forEach((item, i) => list.add(new Option(item.name, String(i))));
   list.value = String(state.rangeIndex);
-  button('addRange').disabled = ranges.length >= MAX_RANGES;
+  syncAddButtons();
   /** @type {HTMLElement} */ (document.getElementById('rangeFields')).hidden = !current;
   if (!current && state.rangeOverlay) showOverlay(null);
   syncRangeBrush();
@@ -93,12 +97,53 @@ export function syncRangeControls() {
   syncSliders(current);
 }
 
+function syncAddButtons() {
+  const busy = pendingEye?.load === state.loadSeq && pendingEye.update === state.localMaskUpdateSeq;
+  const full = (state.recipe.local?.ranges?.length || 0) >= MAX_RANGES;
+  button('addRange').disabled = full || busy;
+  button('selectEye').disabled = full || busy;
+  button('selectEye').textContent = busy ? 'Selecting…' : 'Select Eye';
+}
+
+async function selectEye() {
+  if (state.loading || maskBrush.busy || button('selectEye').disabled) return;
+  cancelMaskBrush();
+  cancelPointColorPicker();
+  const token = {load: state.loadSeq, update: state.localMaskUpdateSeq};
+  const sequence = maskBrush.sequence;
+  const saved = state.savedRecipeSeq;
+  const key = recipeKey(state.recipe);
+  const mask = state.localMask;
+  const current = () => pendingEye === token && token.load === state.loadSeq &&
+    token.update === state.localMaskUpdateSeq && sequence === maskBrush.sequence &&
+    !state.loading && saved === state.savedRecipeSeq && mask === state.localMask && key === recipeKey(state.recipe);
+  pendingEye = token;
+  syncAddButtons();
+  try {
+    /** @type {{mask: EditorMask, brush: NonNullable<EditorRangeMask['brush']>}} */
+    const data = await safeFetch('/api/photos/' + state.photoId + '/local-mask/eye', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({mask}),
+    }, {toast: false});
+    if (!current()) return;
+    state.localMask = data.mask;
+    appendRange(data.brush);
+  } catch (error) {
+    if (current()) showToast(editorErrorMessage(error) || 'Could not select an eye.', 'error');
+  } finally {
+    if (pendingEye === token) {
+      pendingEye = null;
+      syncAddButtons();
+    }
+  }
+}
+
 async function addRange() {
   if (state.loading || maskBrush.busy || (state.recipe.local?.ranges?.length || 0) >= MAX_RANGES) return;
   cancelMaskBrush();
   cancelPointColorPicker();
   const seq = state.localMaskUpdateSeq;
   button('addRange').disabled = true;
+  button('selectEye').disabled = true;
   // ensureLocalMask reports snapshot failures and updates availability.
   const snapshot = await ensureLocalMask().catch(() => null);
   if (seq !== state.localMaskUpdateSeq || state.loading) return;
@@ -106,17 +151,25 @@ async function addRange() {
     syncRangeControls();
     return;
   }
+  appendRange();
+}
+
+/** @param {EditorRangeMask['brush']} [brush] */
+function appendRange(brush) {
   const ranges = (state.recipe.local?.ranges || []).slice();
   state.rangeIndex = ranges.length;
-  let number = ranges.length + 1;
-  while (ranges.some(item => item.name === 'Range ' + number)) number++;
+  const label = brush ? 'Eye' : 'Range';
+  let number = brush ? 1 : ranges.length + 1;
+  let name = brush ? label : label + ' ' + number;
+  while (ranges.some(item => item.name === name)) name = label + ' ' + (++number);
   ranges.push({
-    name: 'Range ' + number, region: 'subject', mode: 'intersect',
+    name, ...(brush && {brush}), region: 'subject', mode: 'intersect',
     low: 0, high: 100, softness: 10, adjustments: {},
   });
   rebuildLocalSection(ranges);
   syncRangeControls();
   markChanged(true);
+  if (state.showBefore) toggleBeforePreview();
   showOverlay('range');
   document.getElementById('rangeFields')?.scrollIntoView({block: 'nearest'});
 }
@@ -178,6 +231,7 @@ export function bindRangeMasks() {
     input(id).addEventListener('input', () => moveSlider(key, Number(input(id).value)));
   }
   button('addRange').addEventListener('click', addRange);
+  button('selectEye').addEventListener('click', selectEye);
   button('removeRange').addEventListener('click', removeRange);
   button('rangeBrushAdd').addEventListener('click', () => setMaskBrushMode('add', true));
   button('rangeBrushSubtract').addEventListener('click', () => setMaskBrushMode('subtract', true));
@@ -186,7 +240,8 @@ export function bindRangeMasks() {
     const range = selectedRange();
     if (!range?.brush || state.loading || maskBrush.busy) return;
     cancelMaskBrush();
-    delete range.brush;
+    if (range.brush.eye) range.brush.ref = range.brush.eye.ref;
+    else delete range.brush;
     syncRangeBrush();
     markChanged(true);
     showOverlay('range');

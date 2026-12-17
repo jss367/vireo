@@ -173,7 +173,7 @@ def _normalize_point_color(value):
         sample = item.get("sample")
         if not isinstance(sample, list) or len(sample) != 3:
             raise RecipeError("point_color sample must be [hue, saturation, luminance]")
-        normalized = {"sample": [
+        normalized: dict[str, Any] = {"sample": [
             _number(sample[0], "sample hue", 0, 360) % 360,
             _number(sample[1], "sample saturation", 0, 100),
             _number(sample[2], "sample luminance", 0, 100),
@@ -453,7 +453,7 @@ def normalize_recipe(recipe) -> dict[str, Any] | None:
     if not isinstance(recipe, dict):
         raise RecipeError("recipe must be an object")
 
-    out = {"version": SCHEMA_VERSION}
+    out: dict[str, Any] = {"version": SCHEMA_VERSION}
 
     _normalize_geometry(recipe, out)
 
@@ -484,6 +484,12 @@ _RANGE_MASK_KEYS = frozenset({
 })
 
 
+def _range_brush_ref(value):
+    if not isinstance(value, str) or not _LOCAL_MASK_REF_RE.fullmatch(value):
+        raise RecipeError("Invalid range brush reference")
+    return value
+
+
 def _normalize_ranges(ranges):
     """Retain named selections even before a tone slider moves."""
     if not isinstance(ranges, list) or len(ranges) > 8:
@@ -512,12 +518,15 @@ def _normalize_ranges(ranges):
         }
         if "brush" in item:
             brush = item["brush"]
-            if not isinstance(brush, dict) or set(brush) != {"ref"}:
+            if not isinstance(brush, dict) or set(brush) not in ({"ref"}, {"ref", "eye"}):
                 raise RecipeError("A range brush needs a mask reference")
-            ref = brush["ref"]
-            if not isinstance(ref, str) or not _LOCAL_MASK_REF_RE.fullmatch(ref):
-                raise RecipeError("Invalid range brush reference")
-            selection["brush"] = {"ref": ref}
+            refs: dict[str, str | dict[str, str]] = {"ref": _range_brush_ref(brush["ref"])}
+            if "eye" in brush:
+                eye = brush["eye"]
+                if not isinstance(eye, dict) or set(eye) != {"ref"}:
+                    raise RecipeError("An eye selection needs its original mask reference")
+                refs["eye"] = {"ref": _range_brush_ref(eye["ref"])}
+            selection["brush"] = refs
         if "hue" in item:
             selection["hue"] = _number(item["hue"], "range hue", 0, 360) % 360
             selection["width"] = _number(item.get("width", 30), "hue width", 1, 180)
@@ -610,7 +619,7 @@ def _normalize_local(local):
     digest = mask_in.get("source_digest")
     if not isinstance(digest, str) or not digest.strip() or len(digest) > 128:
         raise RecipeError("local.mask.source_digest is required")
-    normalized_mask = {"ref": ref, "source_digest": digest}
+    normalized_mask: dict[str, str | bool | float] = {"ref": ref, "source_digest": digest}
     if corrected:
         normalized_mask["corrected"] = True
 
