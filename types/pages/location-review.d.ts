@@ -13,12 +13,19 @@ interface GpxMatch {
   id: number;
   filename: string;
   captured: string;
+  matched_at: string;
+  camera: string | null;
+  before_shift?: {latitude:number; longitude:number} | null;
   latitude: number;
   longitude: number;
   method: 'exact' | 'interpolated';
   assigned_place?: {id: number; name: string; latitude: number; longitude: number};
 }
 interface GpxPreview {
+  clock_shift_seconds: number;
+  gained: number;
+  lost: number;
+  track_range: [string, string];
   matches: GpxMatch[];
   paths: [number, number][][];
   skipped: Record<string, number>;

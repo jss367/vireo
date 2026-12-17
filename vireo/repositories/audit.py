@@ -25,7 +25,7 @@ from datetime import datetime
 from typing import Any
 
 from repositories.photo_row_deletion import photo_row_deletion
-from repositories.photo_sql import CAPTURE_TIME_STATE_SQL
+from repositories.photo_sql import CAMERA_SERIAL_SQL, CAPTURE_TIME_STATE_SQL
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.subject_order import primary_order_sql
 
@@ -282,12 +282,7 @@ class AuditRepository:
                       json_extract(p.exif_data, '$.EXIF.OffsetTimeDigitized') AS offset_digitized,
                       json_extract(p.exif_data, '$.EXIF.Make') AS make,
                       json_extract(p.exif_data, '$.EXIF.Model') AS model,
-                      COALESCE(json_extract(p.exif_data, '$.MakerNotes.SerialNumber'),
-                               json_extract(p.exif_data, '$.EXIF.SerialNumber'),
-                               json_extract(p.exif_data, '$.MakerNotes.BodySerialNumber'),
-                               json_extract(p.exif_data, '$.EXIF.BodySerialNumber'),
-                               json_extract(p.exif_data, '$.MakerNotes.CameraSerialNumber'),
-                               json_extract(p.exif_data, '$.EXIF.CameraSerialNumber')) AS serial,
+                      {CAMERA_SERIAL_SQL} AS serial,
                       json_extract(p.exif_data, '$.MakerNotes.ShutterCount') AS shutter_count,
                       json_extract(p.exif_data, '$.Composite.GPSDateTime') AS gps_date_time,
                       json_extract(p.exif_data, '$.Composite.GPSLatitude') AS gps_latitude,

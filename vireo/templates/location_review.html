@@ -538,9 +538,9 @@ body {
   padding: 16px 20px;
 }
 #gpxControls label { display: grid; gap: 5px; flex: 1 1 110px; color: var(--text-secondary); font-size: 12px; }
-#gpxControls label:first-child { flex: 2 1 165px; }
+#gpxControls > label:first-child { flex: 2 1 165px; }
 #gpxDialog .btn { min-height: 33px; }
-#gpxControls input {
+#gpxControls input, #gpxControls select, #gpxCamera {
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
@@ -553,6 +553,23 @@ body {
 }
 #gpxControls input[type=file] { padding: 4px; }
 #gpxControls input::file-selector-button { color: var(--text-primary); background: var(--bg-tertiary); border: 0; border-radius: 3px; padding: 4px 8px; }
+#gpxClock { flex-basis: 100%; min-width: 0; border-top: 1px solid var(--border-secondary); padding-top: 12px; }
+#gpxClock summary { cursor: pointer; font-weight: 600; }
+#gpxClockValue { margin-left: 6px; color: var(--text-secondary); font-weight: 400; font-variant-numeric: tabular-nums; }
+.gpx-clock-options, #gpxReference { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.gpx-clock-options { margin-top: 10px; }
+#gpxReference { order: 3; flex: 1 1 100%; }
+#gpxReference label { min-width: min(216px, 100%); }
+.gpx-clock-options > label:first-child { flex-basis: 190px; }
+#gpxDurationLabel { flex-basis: 215px; }
+#gpxDialog #gpxClockHint { margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
+#gpxDialog #gpxClockHint.invalid { color: var(--warning); }
+#gpxDialog #gpxTrackInfo:not(:empty) { margin: 0 20px 4px; color: var(--text-secondary); font-size: 12px; }
+#gpxCameraRow { padding: 10px 20px; border-top: 1px solid var(--border-primary); }
+#gpxCameraRow label { font-weight: 600; }
+#gpxCameraRow #gpxCamera { width: auto; max-width: 100%; margin-left: 5px; font-weight: 400; }
+#gpxDialog #gpxCameraHint { color: var(--text-secondary); font-size: 12px; margin-top: 5px; }
+.gpx-shift-result { color: var(--text-primary); font-weight: 500; }
 #gpxStatus:not(:empty) { margin: 0 20px 12px; }
 .gpx-toolbar, #gpxDialog footer, .gpx-paging { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .gpx-toolbar, .gpx-paging { padding: 9px 20px; border-top: 1px solid var(--border-primary); }
@@ -760,9 +777,35 @@ body {
       <label>Missing UTC offset <input id="gpxOffset" placeholder="e.g. -07:00" size="8"></label>
       <label>Max gap (seconds) <input id="gpxGap" type="number" value="300" min="1" max="86400" required></label>
       <button class="btn btn-primary" id="gpxPreview" type="button">Preview matches</button>
+      <details id="gpxClock">
+        <summary>Camera clock correction <span id="gpxClockValue">Off</span></summary>
+        <div class="gpx-clock-options">
+          <label>Camera clock
+            <select id="gpxClockMode">
+              <option value="slow">Slow · add time</option>
+              <option value="fast">Fast · subtract time</option>
+              <option value="reference">Compare two clocks</option>
+            </select>
+          </label>
+          <label id="gpxDurationLabel">Difference (HH:MM:SS or seconds)
+            <input id="gpxDuration" placeholder="00:00:00" autocomplete="off" aria-describedby="gpxClockHint">
+          </label>
+          <div id="gpxReference" hidden>
+            <label>Camera date and time <input id="gpxCameraTime" type="datetime-local" step="1"></label>
+            <label>Actual date and time <input id="gpxActualTime" type="datetime-local" step="1"></label>
+          </div>
+          <button class="location-review-button" id="gpxResetClock" type="button">Reset</button>
+        </div>
+        <p id="gpxClockHint" aria-live="polite"></p>
+      </details>
     </fieldset>
+    <p id="gpxTrackInfo"></p>
     <p id="gpxStatus" role="status"></p>
     <fieldset id="gpxReview" hidden>
+      <div id="gpxCameraRow" hidden>
+        <label>Review matches from <select id="gpxCamera"></select></label>
+        <p id="gpxCameraHint"></p>
+      </div>
       <div class="gpx-toolbar">
         <span id="gpxSelection" aria-live="polite"></span>
         <button class="location-review-button" id="gpxSelectAll" type="button">Select all matches</button>
@@ -787,7 +830,7 @@ body {
       </div>
     </fieldset>
     <footer>
-      <p>Approved coordinates appear on the map and in location-enabled exports. Vireo keeps your place names and saves track positions in the catalog only.</p>
+      <p>Track positions stay in the catalog and appear on the map and in location-enabled exports. Place names and capture times stay unchanged.</p>
       <button class="location-review-button" id="gpxClose" type="button">Close</button>
       <button class="btn btn-primary" id="gpxApply" type="button" disabled>Save selected coordinates</button>
     </footer>

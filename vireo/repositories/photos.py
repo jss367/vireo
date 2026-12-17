@@ -25,7 +25,12 @@ import os
 from repositories.collections import CollectionRepository
 from repositories.folder_subtrees import folder_subtree_ids
 from repositories.photo_row_deletion import photo_row_deletion
-from repositories.photo_sql import CAPTURE_TIME_STATE_SQL, REVIEWED_GPS_EXISTS, location_keyword_exists_sql
+from repositories.photo_sql import (
+    CAMERA_SERIAL_SQL,
+    CAPTURE_TIME_STATE_SQL,
+    REVIEWED_GPS_EXISTS,
+    location_keyword_exists_sql,
+)
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from sql_chunks import chunked
 
@@ -274,6 +279,23 @@ class PhotoRepository:
                     JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                     WHERE {where}{selection} ORDER BY p.id""", [self.workspace_id, *(chunk or ())],
             )
+
+    def gpx_camera_rows(self, photo_ids):
+        """Read body identity only for workspace photos matched to the track."""
+        result = {}
+        for chunk in self._chunks(photo_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self.conn.execute(
+                f"""SELECT p.id, COALESCE(p.camera_model, CASE WHEN json_valid(p.exif_data)
+                        THEN json_extract(p.exif_data, '$.EXIF.Model') END) AS model,
+                        COALESCE(p.camera_make, CASE WHEN json_valid(p.exif_data)
+                        THEN json_extract(p.exif_data, '$.EXIF.Make') END) AS make,
+                        CASE WHEN json_valid(p.exif_data) THEN {CAMERA_SERIAL_SQL} END AS serial
+                    FROM photos p JOIN photo_workspace_visibility wf ON wf.photo_id=p.id
+                    WHERE wf.workspace_id=? AND p.id IN ({placeholders})""", [self.workspace_id, *chunk],
+            )
+            result.update({r["id"]: r for r in rows})
+        return result
 
     def capture_time_states(self, photo_ids):
         states = []

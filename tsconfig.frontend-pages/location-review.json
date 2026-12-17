@@ -10,6 +10,7 @@
     "../vireo/static/location-review/events.js",
     "../vireo/static/location-review/format.js",
     "../vireo/static/location-review/gpx.js",
+    "../vireo/static/location-review/gpx-clock.js",
     "../vireo/static/location-review/gpx-map.js",
     "../vireo/static/location-review/gpx-matches.js",
     "../vireo/static/location-review/initialize.js",
