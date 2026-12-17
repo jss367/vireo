@@ -108,6 +108,16 @@ class JobHistoryRepository:
             (*params, limit),
         ).fetchall()
 
+    def scan_timings(self, workspace_id: int | None) -> list[sqlite3.Row]:
+        """Recent per-file timings for completed scans in this workspace."""
+        return self.conn.execute(
+            "SELECT json_extract(result, '$.scan_timing') FROM job_history "
+            "WHERE workspace_id IS ? AND type='scan' AND status='completed' "
+            "AND CASE WHEN json_valid(result) THEN json_type(result, '$.scan_timing') END = 'object' "
+            "ORDER BY started_at DESC LIMIT 8",
+            (workspace_id,),
+        ).fetchall()
+
     def pipeline_status(self, job_id: str, workspace_id: int | None) -> str | None:
         """Read the status for Process polling without loading the job result or tree."""
         row = self.conn.execute(

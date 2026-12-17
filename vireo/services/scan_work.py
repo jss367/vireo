@@ -21,6 +21,7 @@ from db import Database
 # module global so tests can swap it for the scan job alone.
 from new_images import invalidate_new_images_after_scan as _invalidate_new_images_after_scan
 from services import workspace_folders
+from services.scan_eta import COPIES, INDEX, METADATA, THUMBS, ScanEta
 
 if TYPE_CHECKING:
     from jobs import JobRunner
@@ -62,6 +63,10 @@ def _scan_metadata_warning() -> str | None:
     return scan_metadata_warning()
 
 
+def _active_time(job: JobDict) -> float:
+    return time.monotonic() - job.get("paused_seconds", 0.0)
+
+
 class _ScanJobRun:
     """One scan job's run-wide state: cumulative progress, per-root failures.
 
@@ -86,6 +91,7 @@ class _ScanJobRun:
         self.invalidate_missing_originals = invalidate_missing_originals
         self.do_scan = do_scan
         self.scan_cancelled = scan_cancelled
+        self.eta = ScanEta(thread_db, len(roots_list))
 
         # Accumulator so multi-root progress doesn't rewind at each
         # root boundary. scanner.scan() reports (current, total) local
@@ -135,6 +141,25 @@ class _ScanJobRun:
         if msg not in self.job["errors"]:
             self.job["errors"].append(msg)
 
+    def _publish(self, phase: str, current: int, total: int, message: str = "", *,
+                 phase_current: int | None = None, phase_total: int | None = None,
+                 phase_label: str | None = None) -> None:
+        # Progress events merge into a persistent snapshot. Explicitly drop
+        # secondary counters and estimates on every phase and root change.
+        timing: JsonDict = {"scan_eta": None, "rate": 0}
+        if phase_label in (METADATA, COPIES) and phase_current is not None and phase_total:
+            timing = self.eta.observe(phase_label, phase_current, phase_total, _active_time(self.job))
+        elif phase == INDEX:
+            prior = self.scan_acc["prior"]
+            timing = self.eta.observe(phase, current - prior, total - prior, _active_time(self.job))
+        elif phase == THUMBS:
+            timing = self.eta.observe(phase, current, total, _active_time(self.job))
+        self.runner.push_event(self.job["id"], "progress", {
+            "current": current, "total": total, "current_file": message, "phase": phase,
+            "phase_current": phase_current, "phase_total": phase_total, "phase_label": phase_label,
+            **timing,
+        })
+
     def progress_cb(self, current: int, total: int) -> None:
         job = self.job
         scan_acc = self.scan_acc
@@ -142,25 +167,14 @@ class _ScanJobRun:
         scan_acc["last_total"] = total
         cum_current = scan_acc["prior"] + current
         cum_total = scan_acc["prior"] + total
-        job["progress"]["current"] = cum_current
-        job["progress"]["total"] = cum_total
+        # The pre-pass also reports reused files. Their speed says
+        # nothing about hashing and indexing new files after extraction.
+        phase = INDEX if self.eta.files else "Scanning photos"
         self.runner.update_step(
-            job["id"], "scan",
+            job["id"], "scan", current_file="",
             progress={"current": cum_current, "total": cum_total},
         )
-        self.runner.push_event(
-            job["id"],
-            "progress",
-            {
-                "current": cum_current,
-                "total": cum_total,
-                "current_file": job["progress"].get("current_file", ""),
-                "rate": round(
-                    cum_current / max(time.time() - job["_start_time"], 0.01), 1
-                ),
-                "phase": "Scanning photos",
-            },
-        )
+        self._publish(phase, cum_current, cum_total)
 
     def advance_scan_acc(self) -> None:
         # Use processed count, not planned total — a root that
@@ -176,18 +190,11 @@ class _ScanJobRun:
         phase_label: str | None = None,
     ) -> None:
         job = self.job
-        progress_payload = {
-            "phase": phase_label or message,
-            "current": job["progress"].get("current", 0),
-            "total": job["progress"].get("total", 0),
-            "current_file": message,
-            "rate": 0,
-            "phase_current": phase_current,
-            "phase_total": phase_total,
-            "phase_label": phase_label,
-        }
         self.runner.update_step(job["id"], "scan", current_file=message)
-        self.runner.push_event(job["id"], "progress", progress_payload)
+        self._publish(
+            phase_label or message, job["progress"]["current"], job["progress"]["total"], message,
+            phase_current=phase_current, phase_total=phase_total, phase_label=phase_label,
+        )
 
     def cancel_check(self) -> bool:
         return self.runner.is_cancelled(self.job["id"])
@@ -218,13 +225,8 @@ class _ScanJobRun:
             if len(self.roots_list) > 1
             else "Scanning photos"
         )
-        self.runner.push_event(job["id"], "progress", {
-            "phase": phase,
-            "current": job["progress"].get("current", 0),
-            "total": job["progress"].get("total", 0),
-            "current_file": phase,
-            "rate": 0,
-        })
+        self.eta.begin_root(idx)
+        self._publish(phase, job["progress"]["current"], job["progress"]["total"], phase)
 
     def scan_root(self, root: str) -> bool:
         """Scan one root, recording any failure; return True when cancelled."""
@@ -409,7 +411,11 @@ class _ScanJobRun:
         # Sidecar failures are already in job["errors"]; returning normally
         # lets the runner's rollup mark the job failed while keeping the
         # counts as its result.
-        return {"photos_indexed": photo_count, "thumbnails": thumb_result}
+        result: JsonDict = {"photos_indexed": photo_count, "thumbnails": thumb_result}
+        timing = self.eta.timing(_active_time(self.job))
+        if timing is not None:
+            result["scan_timing"] = timing
+        return result
 
     def skip_thumbnails(self) -> None:
         log.info(
@@ -429,17 +435,7 @@ class _ScanJobRun:
         from thumbnails import generate_all
 
         log.info("Generating thumbnails...")
-        self.runner.push_event(
-            job["id"],
-            "progress",
-            {
-                "current": 0,
-                "total": 0,
-                "current_file": "Checking for new thumbnails...",
-                "rate": 0,
-                "phase": "Generating thumbnails",
-            },
-        )
+        self._publish(THUMBS, 0, 0, "Checking for new thumbnails...")
 
         thumb_result = generate_all(
             self.thread_db, self.config["THUMB_CACHE_DIR"],
@@ -451,22 +447,10 @@ class _ScanJobRun:
         return thumb_result
 
     def thumb_cb(self, current: int, total: int) -> None:
-        job = self.job
-        job["progress"]["current"] = current
-        job["progress"]["total"] = total
-        self.runner.push_event(
-            job["id"],
-            "progress",
-            {
-                "current": current,
-                "total": total,
-                "current_file": "",
-                "rate": round(
-                    current / max(time.time() - job["_start_time"], 0.01), 1
-                ),
-                "phase": "Generating thumbnails",
-            },
+        self.runner.update_step(
+            self.job["id"], "thumbnails", progress={"current": current, "total": total},
         )
+        self._publish(THUMBS, current, total)
 
 
 def build_scan_work(

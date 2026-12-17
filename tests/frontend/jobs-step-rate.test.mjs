@@ -43,3 +43,13 @@ test('a paused job shows Paused instead of a rate that keeps falling', () => {
       'Paused');
   }
 });
+
+test('a scan never divides indexed files by time spent extracting metadata', () => {
+  const job = {type: 'scan', status: 'running', progress: {rate: 0}};
+  const step = {started_at: secondsAgo(3600), progress: {current: 10, total: 200}};
+  assert.equal(stepRateLine(job, step), '');
+  job.progress.rate = 2.5;
+  assert.equal(stepRateLine(job, step), '~150/min');
+  job.status = 'paused';
+  assert.equal(stepRateLine(job, step), 'Paused');
+});

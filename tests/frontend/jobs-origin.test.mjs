@@ -117,3 +117,27 @@ test('completed jobs with gaps keep a visible coverage summary above the steps',
   assert.doesNotMatch(context.renderCardHeader({...job, tree: []}, {}, false), /job-result-summary/);
   assert.doesNotMatch(context.renderCardHeader(row({}), {}, false), /partial|with gaps/);
 });
+
+test('scan estimates separate live phase time from rough and learned totals', () => {
+  const {context} = harness();
+  const eta = {phase: 'Extracting metadata', seconds: 250, overall: [3600, 8430], history: 0};
+  const progress = {current: 0, total: 14057, phase_current: 12900, phase_total: 14057,
+    phase_label: eta.phase, scan_eta: eta};
+  const render = (status = 'running') => context.renderProgressMeta(row({type: 'scan', status, progress}));
+  assert.match(render(), /Scan files 0 \/ 14,057.*Extracting metadata 92% · ~4m left.*Overall ETA 1h–2h 21m \(rough first estimate\)/);
+  for (const status of ['pausing', 'paused', 'completed', 'failed', 'cancelled']) {
+    assert.doesNotMatch(render(status), /ETA|left/);
+  }
+  eta.history = 2;
+  eta.overall = [1200, 1200];
+  assert.match(render(), /Overall ETA ~20m \(based on 2 previous scans\)/);
+  delete eta.overall;
+  eta.more_roots = true;
+  assert.match(render(), /Overall ETA pending remaining folders/);
+  delete progress.phase_current;
+  Object.assign(progress, {current: 50, total: 100});
+  progress.scan_eta = {phase: 'Generating thumbnails', seconds: 30, overall: [30, 30], final_phase: true};
+  assert.match(render(), /Generating thumbnails 50% · ~30s left overall/);
+  progress.scan_eta = null;
+  assert.doesNotMatch(render(), /ETA|left/);
+});
