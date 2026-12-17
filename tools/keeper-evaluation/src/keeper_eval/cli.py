@@ -19,9 +19,13 @@ def main(argv=None):
     review = commands.add_parser('review', help='Serve independent blinded judgments at localhost only')
     review.add_argument('--bundle', type=Path, required=True)
     review.add_argument('--reviewer', required=True)
+    review.add_argument('--reviewer-kind', choices=['human', 'assistant'], default='human')
     review.add_argument('--partition', choices=['development', 'holdout', 'diagnostic'], default='development')
     review.add_argument('--profile', type=Path)
     review.add_argument('--port', type=int, default=8097)
+    experiment = commands.add_parser('model-experiment', help='Test a nearest-neighbor baseline against model reviews')
+    experiment.add_argument('--input', nargs=2, action='append', required=True, metavar=('BUNDLE', 'FEATURES'),
+                            help='Repeat for each frozen development bundle and its extracted features')
     status = commands.add_parser('status', help='Verify frozen pixels and report available independent judgments')
     status.add_argument('--bundle', type=Path, required=True)
     readiness = commands.add_parser('training-readiness', help='Report development class shortfalls without fitting or exposing holdout answers')
@@ -71,8 +75,12 @@ def main(argv=None):
     if args.command == 'curate':
         result = curate(args.db, json.loads(args.selection.read_text()), args.output)
         print(f'Curated {len(result["samples"])} unlabeled native-region samples; no runtime approval')
+    elif args.command == 'model-experiment':
+        from .model_experiment import run_experiment
+        print(json.dumps(run_experiment(args.input), indent=2))
     elif args.command == 'review':
-        app = create_review_app(args.bundle, args.reviewer, partition=args.partition, profile_path=args.profile)
+        app = create_review_app(args.bundle, args.reviewer, partition=args.partition, profile_path=args.profile,
+                                reviewer_kind=args.reviewer_kind)
         app.run(host='127.0.0.1', port=args.port, threaded=False, debug=False)
     elif args.command == 'status':
         manifest = read_bundle(args.bundle)

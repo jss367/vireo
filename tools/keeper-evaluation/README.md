@@ -277,3 +277,25 @@ Run its tests with `python -m pytest tools/keeper-evaluation/tests -q`.
 
 Public annotation candidates and a bounded follow-on plan are assessed in
 [Public labels for wildlife keeper evidence](public-evidence-options.md).
+
+## Run a development experiment with model reviews
+
+An assistant can record judgments with `review --reviewer-kind assistant --reviewer MODEL_NAME`.
+Run the offline baseline directly on those reviews, including a single model's reviews:
+
+```sh
+vireo-evaluate-keepers model-experiment \
+  --input /scratch/first-bundle /scratch/first-features.json \
+  --input /scratch/second-bundle /scratch/second-features.json > experiment.json
+```
+
+For each development crop the baseline predicts animal presence from the nearest normalized
+DINO embedding and detail from the nearest log-transformed native detail vector, using
+Euclidean distance. Training excludes the crop's encounter. Use consistent encounter IDs
+across bundles and audit related scenes before interpreting results. Predictions abstain
+when either training class is missing, measurements are unavailable, or nearest neighbors
+tie across classes. Each gate uses the available assistants' unanimous definite judgment
+as its reference. Detail also requires agreement on animal presence. The report lists the
+contributing reviewers, missing references, abstentions and per-crop predictions.
+Agreement measures how closely this baseline reproduces model judgments on development
+examples. The command writes its report to stdout and does not produce a runtime classifier.
