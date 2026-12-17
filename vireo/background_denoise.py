@@ -19,11 +19,11 @@ def protection_mask(mask, *, corrected=False):
     if corrected:
         return mask
     pixels = np.asarray(mask, dtype=np.uint8)
-    filled = binary_fill_holes(pixels >= 128)
-    return Image.fromarray(np.maximum(pixels, filled.astype(np.uint8) * 255))
+    filled = np.asarray(binary_fill_holes(pixels >= 128), dtype=np.uint8)
+    return Image.fromarray(np.maximum(pixels, filled * 255))
 
 
-def protection_weight(mask, scale, feather=0):
+def protection_weight(mask, scale, feather: float = 0):
     """Protect the core + 8 native pixels, then fade outward over 16 pixels.
 
     Feather extends only the outside transition; it never erodes the core.

@@ -1,4 +1,4 @@
-// Named tone adjustments sharing the photo's editable subject snapshot.
+// Named tone and detail adjustments sharing the photo's editable subject snapshot.
 import { cancelPointColorPicker, togglePointColorPicker } from './color.js';
 import { markChanged } from './crop.js';
 import { ensureLocalMask, rebuildLocalSection, refreshMaskOverlay, showOverlay } from './local-adjustments.js';
@@ -32,8 +32,8 @@ function selectedRange() {
 }
 
 /** @typedef {'low'|'high'|'softness'|'hue'|'width'} SelectionKey */
-/** @typedef {'exposure'|'shadows'|'highlights'|'contrast'|'saturation'} ToneKey */
-/** @type {[SelectionKey|ToneKey,string,number,number,number,string][]} */
+/** @typedef {'exposure'|'shadows'|'highlights'|'contrast'|'saturation'|'sharpen'|'noise_reduction'} AdjustmentKey */
+/** @type {[SelectionKey|AdjustmentKey,string,number,number,number,string][]} */
 const controls = [
   ['low', 'Minimum', 0, 100, 1, '%'],
   ['high', 'Maximum', 0, 100, 1, '%'],
@@ -45,14 +45,17 @@ const controls = [
   ['highlights', 'Highlights', -100, 100, 1, ''],
   ['contrast', 'Contrast', -100, 100, 1, ''],
   ['saturation', 'Saturation', -100, 100, 1, ''],
+  ['sharpen', 'Sharpen', -100, 100, 1, ''],
+  ['noise_reduction', 'Denoise', -100, 100, 1, ''],
 ];
 
 /** @param {string} key */
 function controlId(key) {
+  if (key === 'noise_reduction') return 'rangeNoiseReduction';
   return 'range' + key.charAt(0).toUpperCase() + key.slice(1);
 }
 
-/** @param {SelectionKey|ToneKey} key @returns {key is SelectionKey} */
+/** @param {SelectionKey|AdjustmentKey} key @returns {key is SelectionKey} */
 function isSelection(key) {
   return ['low', 'high', 'softness', 'hue', 'width'].includes(key);
 }
@@ -185,7 +188,7 @@ function removeRange() {
   markChanged(true);
 }
 
-/** @param {SelectionKey|ToneKey} key @param {number} value */
+/** @param {SelectionKey|AdjustmentKey} key @param {number} value */
 function moveSlider(key, value) {
   const range = selectedRange();
   if (!range || state.loading) return;

@@ -75,15 +75,35 @@ def test_native_rejects_invalid_bilateral_parameters(native, spatial, range_sigm
         native.Filters(1).bilateral(np.ones((2, 3), dtype=np.float32), spatial, range_sigma, radius)
 
 
+def test_range_thresholds_follow_each_center_and_reject_invalid_maps(native):
+    rng = np.random.default_rng(112)
+    plane = rng.random((32, 15), dtype=np.float32)
+    sigma = rng.uniform(.03, .12, plane.shape)[:, ::-1]
+    original = sigma.copy()
+    filters = native.Filters(2)
+    actual = filters.bilateral_map(plane, 1.6, sigma, 3)
+    np.testing.assert_allclose(actual, detail._bilateral(plane, 1.6, sigma, 3), rtol=0, atol=4e-7)
+    np.testing.assert_array_equal(sigma, original)
+    for invalid in (sigma.T, sigma[..., None], sigma * 0, -sigma, sigma * np.nan):
+        with pytest.raises(ValueError):
+            filters.bilateral_map(plane, 1.6, invalid, 3)
+
+
+@pytest.mark.parametrize("mapped", [False, True])
 @pytest.mark.parametrize("floating", [False, True])
 @pytest.mark.parametrize("scale", [.17, 1.0])
-def test_production_dispatch_preserves_alpha_and_tile_seams(native, monkeypatch, floating, scale):
+def test_production_dispatch_preserves_alpha_and_tile_seams(native, monkeypatch, floating, scale, mapped):
     monkeypatch.setattr(backend, "MIN_NATIVE_PIXELS", 0)
     monkeypatch.setattr(backend, "_load_native", lambda: native)
     data = np.random.default_rng(7).integers(0, 256, (90, 17, 4), dtype=np.uint8)
     image = FloatImage(data[..., :3].astype(np.float32) / 255, encoding="srgb") if floating else Image.fromarray(data)
     original = np.asarray(image).copy()
     options = dict(sharpen=55, sharpen_radius=1.8, noise_reduction=45, scale=scale)
+    if mapped:
+        amounts = data[..., :2].astype(np.float32) * (100 / 255)
+        amounts[0:25, :, :] = 0
+        amounts[50:80, :, :] = 55
+        options.update(sharpen=amounts[..., 0], noise_reduction=amounts[..., 1])
     with backend.detail_thread_budget(0):
         expected = np.asarray(detail.apply_detail(image, **options))
     with backend.detail_thread_budget(2):

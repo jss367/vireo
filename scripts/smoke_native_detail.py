@@ -20,6 +20,11 @@ def check_filters():
     expected = sum(padded[:, i:i + 7] * weight for i, weight in enumerate(kernel))
     np.testing.assert_array_equal(Filters(2).gaussian(image, kernel), expected)
     np.testing.assert_array_equal(Filters(1).bilateral(image, 1.6, .07, 0), image)
+    sigma = np.full(image.shape, .07, dtype=np.float64)
+    np.testing.assert_array_equal(
+        Filters(2).bilateral_map(image, 1.6, sigma, 2),
+        Filters(1).bilateral(image, 1.6, .07, 2),
+    )
     print("Frozen native detail filters loaded and matched the reference", flush=True)
 
 

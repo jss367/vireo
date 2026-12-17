@@ -217,6 +217,8 @@ def test_named_ranges_preview_sample_persist_and_undo(live_server, page, masked_
     page.locator('#rangeMode').select_option('subtract')
     page.locator('#rangeHigh').fill('25')
     page.locator('#rangeSaturation').fill('-50')
+    page.locator('#rangeNoiseReduction').fill('50')
+    page.locator('#rangeSharpen').fill('-10')
     page.locator('#local_subject_sharpenRange').fill('10')
     assert page.evaluate('pageModules.save.saveRecipe()') is True
     recipe = live_server['db'].get_photo_edit_recipe(masked_photo)
@@ -225,16 +227,20 @@ def test_named_ranges_preview_sample_persist_and_undo(live_server, page, masked_
     assert first['adjustments'] == {'exposure': 1}
     assert first['width'] == 45 and first['low'] == 30 and first['high'] == 80
     assert second['region'] == 'background' and second['mode'] == 'subtract'
-    assert second['adjustments'] == {'saturation': -50}
+    assert second['adjustments'] == {'saturation': -50, 'noise_reduction': 50, 'sharpen': -10}
     assert recipe['local']['regions'][0]['adjustments'] == {'sharpen': 10}
     page.reload()
     page.wait_for_function('!editorState.loading')
     expect(page.locator('#rangeSelect option')).to_have_count(2)
     expect(page.locator('#rangeName')).to_have_value('Blue feathers')
     expect(page.locator('#rangeExposure')).to_have_value('1')
+    expect(page.locator('#rangeSharpen')).to_have_value('0')
+    expect(page.locator('#rangeNoiseReduction')).to_have_value('0')
     expect(page.locator('#saveBtn')).to_be_disabled()
     page.locator('#rangeSelect').select_option('1')
     expect(page.locator('#rangeSaturation')).to_have_value('-50')
+    expect(page.locator('#rangeNoiseReduction')).to_have_value('50')
+    expect(page.locator('#rangeSharpen')).to_have_value('-10')
     with page.expect_response(lambda r: 'range_index=' in r.url) as inverse:
         page.locator('#rangeOverlayBtn').click()
     alpha = np.asarray(Image.open(io.BytesIO(inverse.value.body())))[..., 3]
@@ -246,3 +252,39 @@ def test_named_ranges_preview_sample_persist_and_undo(live_server, page, masked_
     page.get_by_role('button', name='Reset Local', exact=True).click()
     expect(page.locator('#rangeFields')).to_be_hidden()
     assert page.evaluate('editorState.recipe.local') is None
+
+
+def test_range_detail_is_visible_in_the_live_preview_and_after_reopening(live_server, page, masked_photo, tmp_path):
+    # Two identical patches of grain isolate the filter from the source.
+    grain = np.random.default_rng(3).integers(104, 152, size=(128, 128), dtype=np.uint8)
+    Image.fromarray(np.tile(grain, (1, 2))).convert('RGB').save(tmp_path / 'masked-photos' / 'heron.png')
+    page.goto(f"{live_server['url']}/edit/{masked_photo}")
+    page.wait_for_function('!editorState.loading && document.querySelector("#editorImg").naturalWidth')
+    page.locator('#addRange').click()
+    page.locator('#rangeSharpen').fill('85')
+    page.locator('#addRange').click()
+    page.locator('#rangeRegion').select_option('background')
+    page.locator('#rangeNoiseReduction').fill('90')
+    page.locator('#rangeOverlayBtn').click()
+
+    def displayed_pixels():
+        page.wait_for_function('''() => {
+            const img = document.querySelector("#editorImg");
+            return !editorState.loading && img.naturalWidth && pageModules.zoom.editorImageMatchesZoomRecipe(img);
+        }''')
+        pixels = page.locator('#editorImg').evaluate('''image => {
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const context = canvas.getContext('2d');
+            context.drawImage(image, 0, 0);
+            return Array.from(context.getImageData(0, 0, 256, 128).data.filter((_, i) => i % 4 === 0));
+        }''')
+        return np.array(pixels).reshape(128, 256)
+
+    preview = displayed_pixels()
+    assert preview[:, :120].std() > grain.std() * 1.3
+    assert preview[:, 136:].std() < grain.std() * .7
+    assert page.evaluate('pageModules.save.saveRecipe()') is True
+    page.reload()
+    np.testing.assert_array_equal(displayed_pixels(), preview)

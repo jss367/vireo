@@ -30,7 +30,7 @@ page rules.
 | `optics.js` | Per-photo automatic lens-profile status, the rendered-source receipt and the footer's source line, and calibrated inverse brush geometry |
 | `presets.js` | Edit presets: loading, applying, saving, and deleting |
 | `local-adjustments.js` | Subject/background adjustments, the mask snapshot, and the mask overlay |
-| `range-masks.js` | Named brightness, hue and eye selections, mask combinations, and per-range tone controls |
+| `range-masks.js` | Named brightness, hue and eye selections, mask combinations, and per-range tone and detail controls |
 | `mask-brush.js` | Add/subtract mask painting, inverse geometry, immutable correction requests, and the brush's listeners (`bindMaskBrush`) |
 | `auto-tone.js` | Auto Tone requests (Balanced, Subject and Gentle styles) and their result messages |
 | `color.js` | Point curves and sampled Point Color, and their listeners (`bindPointColorEditor`) |
@@ -213,6 +213,12 @@ the upright subject frame, so the renderer handles crop, rotation and lens
 corrections just as it does for a painted range. Refinements replace
 `brush.ref` and preserve `brush.eye.ref` for Reset to Eye. Both snapshots
 travel with the recipe. Only the current brush participates in rendering.
+
+Sharpen and Denoise are signed adjustments on each range. The server measures
+their weights on the same pre-tone pixels as the overlay and resizes the
+combined strength changes to the final output dimensions. They inherit the
+existing sharpening radius and denoise method. Overlapping ranges add before
+clamping, independently in the subject and background detail passes.
 
 The brush outline shows the current footprint, with an inner dashed ring for
 the solid core. Softness fades inward from the stroke edge. Strength blends

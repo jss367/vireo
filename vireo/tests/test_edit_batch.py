@@ -334,7 +334,7 @@ def test_range_only_preset_keeps_selection_and_drops_source_mask():
     recipe = {'local': {
         'mask': {'ref': 'a' * 12, 'source_digest': 'test', 'corrected': True, 'feather': 5},
         'ranges': [{'region': 'background', 'name': 'Sunlit grass', 'low': 65,
-                    'hue': 95, 'width': 20, 'adjustments': {'saturation': -35}}],
+                    'hue': 95, 'width': 20, 'adjustments': {'saturation': -35, 'sharpen': -15, 'noise_reduction': 45}}],
     }}
     result, fields = decode_preset(encode_preset(recipe, ['local']))
     assert fields == ['local']

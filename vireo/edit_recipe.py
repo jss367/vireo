@@ -533,7 +533,7 @@ def _normalize_ranges(ranges):
         elif "width" in item:
             raise RecipeError("Hue width requires a hue")
         adjustments = item.get("adjustments", {})
-        if not isinstance(adjustments, dict) or set(adjustments) - _LOCAL_TONE_KEYS:
+        if not isinstance(adjustments, dict) or set(adjustments) - _LOCAL_ADJUSTMENT_KEYS:
             raise RecipeError("Unsupported range mask adjustment")
         deltas = {}
         for key, raw in adjustments.items():

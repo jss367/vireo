@@ -71,7 +71,7 @@ def camera_metadata(photo=None, exif_data=None):
     model = _value(photo, "camera_model") or exif.get("Model") or ""
     raw_iso = _value(photo, "iso") or exif.get("ISO") or exif.get("PhotographicSensitivity")
     try:
-        iso = float(raw_iso) if not isinstance(raw_iso, bool) else 0.0
+        iso = float(raw_iso) if raw_iso is not None and not isinstance(raw_iso, bool) else 0.0
     except (ValueError, TypeError, OverflowError):
         iso = 0.0
     return {
@@ -225,8 +225,9 @@ def _filter_strength(rgb, profile, scale):
 
 
 def apply_camera_denoise(img, amount, *, profile=None, scale=1.0):
-    """Apply tiled non-local means, preserving alpha and a zero-amount no-op."""
-    if amount <= 0:
+    """Blend one non-local means correction at scalar or per-pixel strength."""
+    spatial = isinstance(amount, np.ndarray)
+    if (amount.max() if spatial else amount) <= 0:
         return img
     import cv2
 
@@ -239,13 +240,13 @@ def apply_camera_denoise(img, amount, *, profile=None, scale=1.0):
     strength = _filter_strength(src[..., :3], profile, scale)
     if float(np.max(strength)) < 0.5:
         return img
-    blend = min(1.0, amount / 100.0)
     # Both the search radius and patch radius contribute to the halo.
     template, search = 7, 21
     halo = template // 2 + search // 2
     height, width = src.shape[:2]
     rows = max(1, _TILE_PIXELS // max(1, width))
-    out = img.pixels.copy() if floating else src.copy()
+    original = np.asarray(img) if floating else src
+    out = original.copy()
     for top in range(0, height, rows):
         bottom = min(height, top + rows)
         start, end = max(0, top - halo), min(height, bottom + halo)
@@ -260,10 +261,11 @@ def apply_camera_denoise(img, amount, *, profile=None, scale=1.0):
         denoised = cv2.cvtColor(filtered, cv2.COLOR_YCrCb2RGB)
         # Subtract the same guide round trip so channels left alone by the
         # filter do not pick up an RGB conversion error.
-        correction = (denoised.astype(np.float32) - cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)) * blend
+        correction = denoised.astype(np.float32) - cv2.cvtColor(ycc, cv2.COLOR_YCrCb2RGB)
         correction = correction[top - start:bottom - start]
+        correction *= amount[top:bottom, :, None] / 100 if spatial else min(1.0, amount / 100.0)
         if floating:
-            out[top:bottom] = np.clip(img.pixels[top:bottom] + correction / 255.0, 0, 1)
+            out[top:bottom] = np.clip(original[top:bottom] + correction / 255.0, 0, 1)
         else:
             mixed = src[top:bottom, :, :3].astype(np.float32) + correction
             out[top:bottom, :, :3] = np.clip(mixed + 0.5, 0, 255).astype(np.uint8)

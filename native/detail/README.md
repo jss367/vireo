@@ -31,6 +31,10 @@ and wider Gaussian kernels use the Python implementation. Accumulation order and
 reflection match the reference; platform math libraries can introduce small
 float differences. Tests bound float and rounded 16-bit error and check tile seams.
 
+For range denoising, `bilateral_map` reads a separate intensity threshold
+for each center pixel while keeping the spatial kernel fixed. The map must
+match the luminance plane. Older extensions fall back to NumPy for this step.
+
 When changing Cargo.lock, refresh the corresponding notices in
 `vireo/data/native-detail/THIRD_PARTY_LICENSES.txt` from the pinned crate sources.
 See [performance measurements](../../docs/photo-editing-rust-experiment.md).
