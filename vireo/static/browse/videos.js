@@ -75,6 +75,7 @@ function details(clip) {
 function openClip(clip) {
   if (!clip) return;
   session++;
+  hideFrame();
   current = clip;
   element('videoList').hidden = true;
   element('videoDetail').hidden = element('videoBack').hidden = false;
@@ -92,6 +93,7 @@ function openClip(clip) {
 function stop() {
   session++;
   current = null;
+  hideFrame();
   player.pause();
   player.removeAttribute('src');
   player.load();
@@ -225,3 +227,48 @@ player.addEventListener('error', () => {
 element('videoScan').addEventListener('submit', e => { e.preventDefault(); scan(); });
 reviewForm.addEventListener('submit', e => { e.preventDefault(); saveReview(); });
 for (const id of ['videoSearch', 'videoFormat', 'videoFilter']) element(id).addEventListener('input', renderGrid);
+
+
+let frameTime = 0;
+
+function hideFrame() {
+  element('framePanel').hidden = true;
+  element('framePreview').removeAttribute('src');
+}
+
+element('videoCapture').addEventListener('click', () => {
+  if (!current) return;
+  player.pause();
+  frameTime = player.currentTime;
+  element('framePanel').hidden = false;
+  field('frameSubmit').disabled = true;
+  status.textContent = 'Decoding original…';
+  element('framePreview').setAttribute('src', url(current, 'frame') + '&seconds=' + frameTime);
+});
+element('framePreview').addEventListener('load', () => {
+  field('frameSubmit').disabled = false;
+  status.textContent = 'Selected frame at ' + frameTime.toFixed(3) + ' seconds';
+  element('frameSave').scrollIntoView({block: 'nearest'});
+});
+element('framePreview').addEventListener('error', () => {
+  status.textContent = 'Frame unavailable. Try an earlier position or check FFmpeg.';
+});
+element('frameSave').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!current) return;
+  const token = session;
+  field('frameSubmit').disabled = true;
+  try {
+    const started = await post(url(current, 'frame'), {seconds: frameTime, folder: field('frameFolder').value.trim()});
+    const result = await waitForJob(started.job_id, token);
+    if (token !== session || !result) return;
+    const link = document.createElement('a');
+    link.href = '/browse?photo_id=' + result.photo_id;
+    link.textContent = 'Open saved photo';
+    status.replaceChildren(result.path + ' · ', link);
+  } catch (error) {
+    if (token === session) status.textContent = String(error);
+  } finally {
+    if (token === session) field('frameSubmit').disabled = false;
+  }
+});

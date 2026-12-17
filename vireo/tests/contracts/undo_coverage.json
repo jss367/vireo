@@ -295,6 +295,7 @@
       "POST /api/system/install-exiftool",
       "POST /api/thumbnail-cache/recheck",
       "POST /api/v1/photos/analysis-retry",
+      "POST /api/videos/<int:clip_id>/frame",
       "POST /api/videos/<int:clip_id>/proxy",
       "POST /api/videos/<int:clip_id>/review",
       "POST /api/videos/scan",

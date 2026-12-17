@@ -29,8 +29,16 @@
       <button type="button" id="videoProxy">Prepare playback copy</button>
       <button type="button" id="videoPrev">Previous</button>
       <button type="button" id="videoNext">Next</button>
+      <button type="button" id="videoCapture">Preview frame</button>
       <a id="videoDownload" download>Download original</a>
     </div>
+    <section id="framePanel" hidden>
+      <img id="framePreview" alt="Selected frame">
+      <form id="frameSave">
+        <input id="frameFolder" list="videoFolders" placeholder="Existing output folder" aria-label="Save frame in folder" required>
+        <button id="frameSubmit" type="submit">Save full-size JPEG</button>
+      </form>
+    </section>
     <p id="videoInfo"></p>
     <form id="videoReview">
       <select id="videoFlag" aria-label="Flag">
