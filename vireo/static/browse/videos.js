@@ -354,12 +354,12 @@ function offerSpecies(names) {
 speciesInput.addEventListener('focus', () => player.pause());
 let lookupTimer = 0;
 speciesInput.addEventListener('input', () => {
-  window.clearTimeout(lookupTimer);
+  clearTimeout(lookupTimer);
   const query = speciesInput.value.trim();
   const token = session;
   offerSpecies([]);
   if (query.length < 2) return;
-  lookupTimer = window.setTimeout(async () => {
+  lookupTimer = setTimeout(async () => {
     try {
       const names = await safeFetch('/api/species/search?q=' + encodeURIComponent(query), {}, {toast: false});
       if (token === session && speciesInput.value.trim() === query) offerSpecies(names);
