@@ -223,6 +223,53 @@ checks originals, opens sidecars, runs inference or recalculates scores.
 Treat separate pages as separate snapshots. Reconcile against the original IDs
 after saving. Keep original, analysis and archive verification separate.
 
+#### Python review client
+
+Use [`vireo.review_client`](../vireo/review_client.py) from the root of a Vireo checkout
+or an environment where the Vireo package is installed. Keep Vireo running. The client
+reads the port and token from the local `runtime.json` and checks the active
+workspace. Use `--runtime PATH` to select an instance explicitly.
+
+Put the exact photo IDs returned by the import in a JSON array in
+`$run/ids.json`. Use an absolute path for the private run folder. The commands
+below read the catalog and write only local review files.
+
+```sh
+python -m vireo.review_client start --run "$run" --workspace "$ws" --collection "$collection" --import-id "$job" --ids "$run/ids.json"
+python -m vireo.review_client reconcile --run "$run" --workspace "$ws" --collection "$collection" --import-id "$job" --ids "$run/ids.json"
+```
+
+Run `start` once. To resume, use the same arguments with `reconcile`. It
+compares the catalog with the original baseline and verified decisions in
+`$run/catalog-review`. Keep one writer per folder. Use `groups` for a saved
+group snapshot or `job --job-id ID --wait 30` for a linked job receipt.
+
+For edits, reuse one Python session. After starting the review, load the
+same run and inspect the photos before deciding what to save.
+
+```python
+from vireo.review_client import Client, Deferred, Review
+
+api = Client(workspace_id)  # Pass runtime=path to select a specific runtime.json.
+run = Review(api, run_folder, import_job_id, collection_id, original_photo_ids)
+before, unavailable, guards = api.photos(target_ids, include=["subject"])
+```
+
+For a reviewed flag, call `run.save("flag", before, decision, evidence)` with
+a decision containing `flag` (`flagged` or `rejected`), `source` and `reason`.
+Pass `groups=[...]` with the groups from `api.groups(collection_id)` if the
+decision depends on them. For a named place, read the rows without `subject`
+and use `run.save("location", before, {"name": place_name}, evidence)`.
+Supply JSON-serializable evidence. Check unavailable IDs before saving.
+
+The client rechecks the observation, sends the conditions described below
+and verifies the result. On `Deferred`, keep the decision pending. Once the
+original workspace is active again, use `run.reconcile()` to check for
+conflicts. A lost reply can mean the edit committed. Never replay an
+uncertain write.
+
+#### Review snapshots
+
 Send `POST /api/v1/review/photos` with a JSON object like this.
 
 ```json
