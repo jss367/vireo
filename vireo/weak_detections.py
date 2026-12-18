@@ -290,6 +290,41 @@ def rescue_candidate_runs(
     return runs
 
 
+def partly_scoped_sequences(photos, scope_ids, *, max_gap=_BURST_TIME_GAP):
+    """The photos of every camera sequence ``scope_ids`` covers only in part.
+
+    A sequence is one folder's photos in capture order with no pause longer
+    than ``max_gap``; a rescue run and both of its anchors always lie inside
+    one. A scope that holds whole sequences reads the same rescue decisions as
+    the folder does, so only the sequences it cuts through are returned (in
+    capture order within each folder), and photos without a timestamp, which
+    no run can include, are left out.
+    """
+    scope = set(scope_ids)
+    by_folder = {}
+    for photo in photos or []:
+        timestamp = _parse_timestamp(_get(photo, "timestamp"))
+        folder_id = _get(photo, "folder_id")
+        if timestamp is None or folder_id is None:
+            continue
+        by_folder.setdefault(folder_id, []).append((timestamp, _get(photo, "id") or 0, photo))
+
+    selected = []
+    for ordered in by_folder.values():
+        ordered.sort(key=lambda item: item[:2])
+        sequence = []
+        for index, item in enumerate(ordered):
+            sequence.append(item)
+            following = ordered[index + 1] if index + 1 < len(ordered) else None
+            if following is not None and (following[0] - item[0]).total_seconds() <= max_gap:
+                continue
+            inside = sum(1 for _, photo_id, _ in sequence if photo_id in scope)
+            if 0 < inside < len(sequence):
+                selected.extend(photo for _, _, photo in sequence)
+            sequence = []
+    return selected
+
+
 def rescue_scope_photo_ids(runs):
     """Every photo a rescue decision over ``runs`` reads: middles and anchors."""
     return {

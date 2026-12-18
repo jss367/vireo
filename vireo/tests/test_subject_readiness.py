@@ -53,6 +53,20 @@ def test_partial_quality_cannot_trigger_any_quality_reject(field):
     assert hard_reject_reasons(photo, .01) == []
 
 
+def test_empty_mask_is_not_a_measured_subject():
+    """An all-zero mask reports a size of 0 and zero sharpness; those are
+    measurements of nothing, so the photo is not ready for ranking."""
+    from services.analysis_retry import required_stages
+
+    photo = complete_photo(subject_size=0., subject_tenengrad=0., quality_composite=.7, label="KEEP")
+    assert subject_analysis_readiness(photo) == {
+        "status": "incomplete", "reasons": ["empty_subject_mask"], "eligible": False}
+    assert required_stages(photo) == ["segmentation", "quality"]
+    _, photos = run_triage([{"photos": [photo]}])
+    assert photos[0]["label"] == "REVIEW" and photo["quality_composite"] is None
+    assert subject_analysis_readiness(complete_photo(subject_size=.0001))["eligible"]
+
+
 @pytest.mark.parametrize("stage", ["detection", "segmentation"])
 def test_stale_stage_is_incomplete(stage):
     photo = complete_photo()

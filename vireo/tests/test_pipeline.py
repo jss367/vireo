@@ -4248,6 +4248,94 @@ def test_yellowthroat_full_image_dropout_stays_in_one_encounter(tmp_path, monkey
         db.close()
 
 
+def _rescue_burst(db, tmp_path, confidences, *, extra_middle_box=None):
+    """Three frames a second apart, one animal box each, all the same species."""
+    fid = workspace_folders.add_folder(db, str(tmp_path / 'photos'))
+    ids, detection_ids = [], []
+    for i, confidence in enumerate(confidences):
+        pid = photo_ingest.add_photo(db, fid, f'{i}.jpg', '.jpg', 100, 1,
+                                     timestamp=f'2026-10-03T09:10:0{i}')
+        ids.append(pid)
+        boxes = [{'box': {'x': .4, 'y': .4, 'w': .2, 'h': .2}, 'confidence': confidence,
+                  'category': 'animal'}]
+        if i == 1 and extra_middle_box:
+            boxes.append(extra_middle_box)
+        written = detection_store.write_detection_batch(db, pid, 'megadetector-v6', boxes)
+        detection_ids.append(written)
+        db.predictions.add(written[0], 'Common Yellowthroat', .99, 'BioCLIP-2.5')
+        db.commit()
+    return ids, detection_ids
+
+
+def test_scoped_load_reads_the_rescue_anchors_outside_its_scope(tmp_path, monkeypatch):
+    """A weak frame is the same rescued subject whether or not the request
+    includes the strong frames on each side of it (a burst that starts or ends
+    on the weak frame leaves one of them out)."""
+    import config as cfg
+    from db import Database
+    from pipeline import edge_rescue_runs, find_mask_rescue_floors, load_photo_features
+
+    monkeypatch.setattr(cfg, 'CONFIG_PATH', str(tmp_path / 'config.json'))
+    db = Database(str(tmp_path / 'edge.db'))
+    try:
+        ids, _ = _rescue_burst(db, tmp_path, [.8, .15, .8])
+        whole = {p['id']: p for p in load_photo_features(db, effective_config=cfg.DEFAULTS)}
+        assert whole[ids[1]]['subject_uncertain']
+        for scope in ([ids[1]], [ids[0], ids[1]], [ids[1], ids[2]]):
+            loaded = load_photo_features(db, photo_ids=scope, effective_config=cfg.DEFAULTS)
+            assert [p['id'] for p in loaded] == scope
+            weak = loaded[scope.index(ids[1])]
+            assert weak['subject_uncertain'] and not weak['subject_absent']
+            assert weak['detection_conf'] == whole[ids[1]]['detection_conf']
+        # Mask extraction scoped to the weak frame rescues it too.
+        row = {'id': ids[1], 'folder_id': db.photos.get(ids[1])['folder_id'],
+               'timestamp': '2026-10-03T09:10:01'}
+        assert find_mask_rescue_floors(db, [row], cfg.DEFAULTS) == {ids[1]: .12}
+        # A scope holding whole sequences needs no neighbors.
+        assert edge_rescue_runs(db, ids, cfg.DEFAULTS) == []
+        off = {**cfg.DEFAULTS, 'pipeline': {**cfg.DEFAULTS['pipeline'], 'weak_detection_rescue_enabled': False}}
+        assert edge_rescue_runs(db, [ids[1]], off) == []
+        alone = load_photo_features(db, photo_ids=[ids[1]], effective_config=off)
+        assert [p['id'] for p in alone] == [ids[1]] and alone[0]['subject_absent']
+    finally:
+        db.close()
+
+
+def test_full_image_rescue_names_the_catalog_primary(tmp_path, monkeypatch):
+    """The rescued frame's subject is the box mask extraction prompts with.
+
+    The focus evidence prefers the weaker of the middle frame's two boxes, so
+    the catalog's primary is not the most confident one. Naming the other box
+    here makes the frame's own mask read as stale for good.
+    """
+    import config as cfg
+    from db import Database
+    from pipeline import load_photo_features
+
+    monkeypatch.setattr(cfg, 'CONFIG_PATH', str(tmp_path / 'config.json'))
+    db = Database(str(tmp_path / 'primary.db'))
+    try:
+        focused = {'x': .42, 'y': .42, 'w': .2, 'h': .2}
+        ids, detection_ids = _rescue_burst(
+            db, tmp_path, [.8, .11, .8],
+            extra_middle_box={'box': focused, 'confidence': .09, 'category': 'animal'})
+        full = detection_store.write_detection_batch(db, ids[1], 'full-image', [{
+            'box': {'x': 0, 'y': 0, 'w': 1, 'h': 1}, 'confidence': 0, 'category': 'animal'}])[0]
+        db.predictions.add(full, 'Common Yellowthroat', .99, 'BioCLIP-2.5')
+        db.conn.execute("INSERT INTO subject_focus(detection_id, af, sharp, continuity) VALUES (?, 0, 0, 1)",
+                        (detection_ids[1][1],))
+        db.commit()
+        catalog_primary = detection_store.get_detections_for_photos(
+            db, [ids[1]], min_conf=1e-6, detector_model='megadetector-v6')[ids[1]][0]
+        assert catalog_primary['id'] == detection_ids[1][1]
+        middle = load_photo_features(db, effective_config=cfg.DEFAULTS)[1]
+        assert middle['weak_detection_context']['evidence'] == 'full_image_sequence'
+        assert middle['detection_conf'] == .09
+        assert middle['detection_box'] == focused
+    finally:
+        db.close()
+
+
 @pytest.mark.parametrize("detector_confidence", [.20, .05])
 def test_full_image_rescue_respects_current_top_k(tmp_path, monkeypatch, detector_confidence):
     """Cached alternatives excluded by the workspace cannot defeat its margin gate."""
