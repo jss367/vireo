@@ -45,6 +45,7 @@ interface HighlightsBestDecision {
   kind: 'highlight' | 'tie' | 'in_frame' | 'outside_crop' | 'pick' | 'score' | 'unanalyzed';
   photo_id: number; contender_ids: number[]; tied_photo_ids: number[];
   source: string | null; reason: string | null; chosen_at: string | null;
+  reason_parts?: (string | {id: number; filename: string})[];
 }
 /** A page of one bucket from /api/highlights/bucket. */
 interface HighlightsBucketPage extends HighlightsSection {loaded_count: number; has_more: boolean; best_decision?: HighlightsBestDecision | null}

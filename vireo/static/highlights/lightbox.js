@@ -39,7 +39,7 @@ export function advanceHighlightLightboxAfterReject(photoId) {
   openLightbox(next.id, next.filename || '', nextList);
 }
 
-/** @param {HighlightsPhoto} photo @param {string | undefined} previousFlag */
+/** @param {HighlightsLightboxPhoto} photo @param {string | undefined} previousFlag */
 export function showHighlightUndo(photo, previousFlag) {
   var undo = state.lastHighlightReject = {
     photoId: photo.id,

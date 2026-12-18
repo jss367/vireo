@@ -8,6 +8,7 @@ import { loadHighlights } from './loading.js';
 import { findAllHighlightPhotoContainers, findHighlightPhoto, refetchBucketFromZero } from './ordering.js';
 import { curationFilterAffectedByReject, removeRejectedPhotoFromModel } from './rejects.js';
 import { render } from './render.js';
+import { lightboxPhotoList } from './shared.js';
 import { state } from './state.js';
 
 /** @param {Event} e */
@@ -16,7 +17,8 @@ export function onHighlightFlagChanged(e) {
   if (!detail || detail.photoId == null) return;
   if (detail.flag === 'rejected') {
     var photo = findHighlightPhoto(detail.photoId);
-    if (photo) showHighlightUndo(photo, detail.previousFlag || photo.flag || 'none');
+    var rejected = photo || lightboxPhotoList()?.find(function(p) { return p.id === detail.photoId; });
+    if (rejected) showHighlightUndo(rejected, detail.previousFlag || rejected.flag || 'none');
     advanceHighlightLightboxAfterReject(detail.photoId);
     // Track before mutating: during an in-flight restore reload the photo may
     // not be in state.currentData yet, so removeRejectedPhotoFromModel returns false
@@ -36,7 +38,9 @@ export function onHighlightFlagChanged(e) {
     // another bucket's state goes stale.
     var filterAffected = findAllHighlightPhotoContainers(detail.photoId)
       .some(function(h) { return curationFilterAffectedByReject(h.photo); });
-    if (filterAffected || state.currentData?.scope === 'collection') {
+    // A comparison opened from the explanation may be past the loaded
+    // page. Refresh its link and the full row count after rejecting it.
+    if (!photo || filterAffected || state.currentData?.scope === 'collection') {
       removeRejectedPhotoFromModel(detail.photoId);
       loadHighlights();
     } else if (removeRejectedPhotoFromModel(detail.photoId)) {

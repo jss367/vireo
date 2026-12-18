@@ -90,6 +90,11 @@ while `best_decision.photo_id` is still the row's first loaded photo, and a
 bucket refetch copies the page's `best_decision` with the new order
 (`applyBucketOrderingKeysFromPage`).
 
+When a reason names another photo, `reason_parts` provides the text and
+current filenames for that row before pagination. Each filename opens a
+two-photo lightbox with the winner first and the referenced photo selected.
+Arrow keys switch between them without expanding the row.
+
 ## What a highlight write claims
 
 A species has one list of highlights, numbered in the row from the server's

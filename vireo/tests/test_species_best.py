@@ -593,6 +593,49 @@ def test_set_representative_refuses_a_winner_outside_the_folder(trips):
     assert db.get_species_representatives(eligible_only=True)["Bald Eagle"] == photos["a1"]
 
 
+def test_reason_links_follow_renames_and_respect_the_filtered_row(trips):
+    app, db, folders, photos = trips
+    client = app.test_client()
+    other = photos["b2"]
+    reason = f"More detail than [photo:{other}] at 1/2000."
+    assert _choose(client, species="Bald Eagle", photo_id=photos["a1"],
+                   over=[], reason=reason).status_code == 200
+
+    def decision(**params):
+        page = client.get("/api/highlights/bucket", query_string={
+            "species": "Bald Eagle", "limit": 1, **params,
+        }).get_json()
+        assert [p["id"] for p in page["photos"]] == [photos["a1"]]
+        assert page["best_decision"]["reason"] == reason
+        return page["best_decision"]["reason_parts"]
+
+    assert decision(scope="workspace", view="cards") == [
+        "More detail than ", {"id": other, "filename": "b2.jpg"}, " at 1/2000.",
+    ]
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET filename='renamed.jpg' WHERE id=?", (other,))
+    assert decision(scope="workspace", view="cards")[1]["filename"] == "renamed.jpg"
+    assert "".join(decision(folder_id=folders["first"])) == "More detail than another photo at 1/2000."
+
+
+def test_existing_reason_resolves_only_standalone_photo_numbers_in_the_row(trips):
+    app, db, folders, photos = trips
+    with db.transaction():
+        db.conn.execute(
+            "INSERT INTO photos (id, folder_id, filename, quality_score) VALUES (?, ?, ?, ?)",
+            (123456, folders["first"], "DSC_8880.NEF", 0.5),
+        )
+        keyword_tagging.tag_photo(db, 123456, db.keywords.add("Bald Eagle", is_species=True))
+    client = app.test_client()
+    prefix = "ISO 123456, 1/123456, DSC_123456.NEF, 2025, 999999. Finer eye detail than "
+    assert _choose(client, species="Bald Eagle", photo_id=photos["a1"], over=[],
+                   reason=prefix + "123456.").status_code == 200
+    _, species = _best(client)
+    assert species["Bald Eagle"]["decision"]["reason_parts"] == [
+        prefix, {"id": 123456, "filename": "DSC_8880.NEF"}, ".",
+    ]
+
+
 def test_a_bucket_page_carries_the_decision_for_its_order(trips):
     app, _db, _folders, photos = trips
     client = app.test_client()
