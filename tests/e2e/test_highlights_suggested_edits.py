@@ -174,15 +174,17 @@ def test_an_undone_edit_makes_the_photo_eligible_again(live_server, page, tmp_pa
     page.on("request", lambda request: statuses.append(request.url)
             if request.url.endswith("/api/edit-suggestions/status") else None)
     _goto_highlights(page, live_server["url"])
-    missing = page.locator("#suggestionMissingText")
-    expect(missing).to_have_text("1 top photo here has no suggested edit yet.", timeout=5000)
+    expect(page.locator("#suggestionPrepareBtn")).to_be_visible(timeout=5000)
+    # The fixture's own photos count as missing too, so look for this one.
+    is_missing = "(id) => window.highlightsState.suggestionsMissing.includes(id)"
+    assert page.evaluate(is_missing, first) is False
     reads = len(statuses)
 
     # The edit goes away, as an undo of it would remove it.
     db.conn.execute("DELETE FROM photo_edit_recipes WHERE photo_id = ?", (first,))
     db.commit()
     page.evaluate("async () => { await window.pageModules.loading.highlightsAfterHistoryChange(); }")
-    expect(missing).to_have_text("2 top photos here have no suggested edit yet.", timeout=5000)
+    page.wait_for_function(is_missing, arg=first, timeout=5000)
     assert len(statuses) > reads
 
 
@@ -215,3 +217,64 @@ def test_a_reload_showing_the_same_photos_keeps_the_pending_status_answer(live_s
     expect(page.locator("#suggestionMissingText")).to_have_text(
         re.compile(r"top photos here have no suggested edit yet\."),
     )
+
+
+def test_the_review_follows_a_replaced_suggestion_and_keeps_a_failed_undo(live_server, page, tmp_path):
+    """The dialog decides only the suggestion it shows, keeps the keyboard
+    inside it, and keeps Undo when the request behind it fails."""
+    from app_paths import media_root
+    from services import edit_suggestions
+
+    db = live_server["db"]
+    first, second = _seed_owls(live_server, tmp_path)
+    _goto_highlights(page, live_server["url"])
+    page.locator("#suggestionPrepareBtn").click()
+    expect(_owl_card(page, first).locator(".suggestion-badge")).to_be_visible(timeout=JOB_TIMEOUT_MS)
+    expect(_owl_card(page, second).locator(".suggestion-badge")).to_be_visible(timeout=JOB_TIMEOUT_MS)
+    expect(page.locator("#suggestionJob")).to_be_hidden(timeout=JOB_TIMEOUT_MS)
+
+    _owl_card(page, first).locator(".suggestion-badge").click()
+    shown = db.edit_suggestions.get(first)["revision"]
+    image = page.locator("#suggestionImage")
+    expect(image).to_have_attribute("src", re.compile(shown))
+    # Tab never leaves the dialog for the page behind it.
+    for _ in range(14):
+        page.keyboard.press("Tab")
+        assert page.evaluate("() => document.getElementById('suggestionModal').contains(document.activeElement)")
+
+    # The photo is analyzed again and its suggestion prepared again.
+    db.detections.save(first, [
+        {"box": {"x": .4, "y": .4, "w": .2, "h": .2}, "confidence": .95, "category": "animal"},
+        {"box": {"x": .05, "y": .05, "w": .04, "h": .04}, "confidence": .6, "category": "animal"},
+    ], detector_model="test-detector")
+    db.commit()
+    media = media_root(live_server["app"].config["THUMB_CACHE_DIR"])
+    assert edit_suggestions.prepare_photo(db, first, media) in ("ready", "none")
+    replaced = db.edit_suggestions.get(first)
+    assert replaced["revision"] != shown
+    page.evaluate("async () => { await window.pageModules.suggestions.refreshSuggestions({force: true}); }")
+    if replaced["status"] == "open":
+        # The dialog draws the suggestion a decision would now be about.
+        expect(image).to_have_attribute("src", re.compile(replaced["revision"]))
+    else:
+        expect(page.locator("#suggestionTitle")).to_have_text("owl2.jpg")
+
+    # A failed Undo keeps its button; the second try restores the suggestion.
+    if page.locator("#suggestionTitle").inner_text() != "owl2.jpg":
+        page.locator("#suggestionNext").click()
+    expect(page.locator("#suggestionTitle")).to_have_text("owl2.jpg")
+    page.locator("#suggestionDiscard").click()
+    expect(page.locator("#suggestionPageUndo")).to_contain_text("owl2.jpg")
+    failed = []
+    page.route(
+        "**/api/edit-suggestions/*/restore",
+        lambda route: route.continue_() if failed else (failed.append(1), route.abort())[0],
+    )
+    undo = page.locator("#suggestionPageUndo").get_by_role("button", name="Undo")
+    undo.evaluate("button => button.click()")
+    page.wait_for_function("() => true")
+    expect(undo).to_be_enabled(timeout=5000)
+    assert db.edit_suggestions.get(second)["status"] == "dismissed"
+    undo.evaluate("button => button.click()")
+    expect(_owl_card(page, second).locator(".suggestion-badge")).to_be_visible(timeout=5000)
+    assert db.edit_suggestions.get(second)["status"] == "open"

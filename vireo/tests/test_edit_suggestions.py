@@ -136,6 +136,24 @@ def test_discard_and_its_undo(pick):
     assert _status(client, pid)["photos"][str(pid)]["revision"] == revision
 
 
+def test_undo_of_a_discard_is_refused_from_a_workspace_that_cannot_see_the_photo(pick):
+    app, db, pid = pick
+    directory = _media_dir(app)
+    edit_suggestions.prepare_photo(db, pid, directory)
+    revision = db.edit_suggestions.get(pid)["revision"]
+    discarded = edit_suggestions.discard(db, pid, revision)
+
+    home = db.active_workspace_id
+    elsewhere = db.create_workspace("Elsewhere")
+    db.commit()
+    db.set_active_workspace(elsewhere)
+    with pytest.raises(edit_suggestions.SuggestionConflict):
+        edit_suggestions.restore(db, pid, revision, discarded["decided_at"], directory)
+    db.set_active_workspace(home)
+    assert db.edit_suggestions.get(pid)["status"] == "dismissed"
+    assert edit_suggestions.restore(db, pid, revision, discarded["decided_at"], directory)["restored"]
+
+
 def test_a_photo_with_any_stored_edit_gets_no_suggestion(pick):
     app, db, pid = pick
     client = app.test_client()

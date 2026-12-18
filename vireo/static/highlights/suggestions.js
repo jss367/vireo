@@ -12,6 +12,10 @@ import { state } from './state.js';
 /** How many leading photos of a species row count as its top candidates. */
 var TOP_PER_SPECIES = 3;
 var JOB_POLL_MS = 2000;
+/** The wait before reading again after a status read failed while a job runs. */
+var FAILED_POLL_MS = 10000;
+/** The most photo ids one status or prepare request names; the server accepts 20,000. */
+var MAX_IDS_PER_REQUEST = 5000;
 
 /** Every loaded photo once, in the order the page shows them. */
 function loadedPhotos() {
@@ -144,6 +148,43 @@ async function reportFinishedJob(jobId) {
   }
 }
 
+/** Read the status again after `delay` ms, replacing any read already scheduled. @param {number} delay */
+function schedulePoll(delay) {
+  if (state.suggestionPollTimer) clearTimeout(state.suggestionPollTimer);
+  state.suggestionPollTimer = setTimeout(function() { refreshSuggestions({ force: true }); }, delay);
+}
+
+/**
+ * The status of `photoIds`, read in requests the server's id limit allows
+ * and joined into one answer.
+ *
+ * @param {number[]} photoIds @param {number[]} topIds
+ * @returns {Promise<HighlightSuggestionStatus>}
+ */
+async function fetchStatus(photoIds, topIds) {
+  /** @type {HighlightSuggestionStatus | null} */
+  var joined = null;
+  for (var start = 0; start < photoIds.length || !joined; start += MAX_IDS_PER_REQUEST) {
+    var ids = photoIds.slice(start, start + MAX_IDS_PER_REQUEST);
+    var wanted = new Set(ids);
+    /** @type {HighlightSuggestionStatus} */
+    var part = await safeFetch('/api/edit-suggestions/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        photo_ids: ids,
+        top_ids: topIds.filter(function(id) { return wanted.has(id); }),
+      }),
+    }, { toast: false });
+    joined = joined ? Object.assign({}, part, {
+      photos: Object.assign(joined.photos || {}, part.photos || {}),
+      missing: (joined.missing || []).concat(part.missing || []),
+      job: part.job || joined.job || null,
+    }) : part;
+  }
+  return /** @type {HighlightSuggestionStatus} */ (joined);
+}
+
 /**
  * Read the suggestions of the loaded photos. It starts no work: the server
  * reads the catalog only. A response older than a newer request is dropped,
@@ -161,17 +202,14 @@ export async function refreshSuggestions(options) {
   /** @type {HighlightSuggestionStatus} */
   var status;
   try {
-    status = await safeFetch('/api/edit-suggestions/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        photo_ids: loadedPhotos().map(function(photo) { return photo.id; }),
-        top_ids: topCandidateIds(),
-      }),
-    }, { toast: false });
+    status = await fetchStatus(loadedPhotos().map(function(photo) { return photo.id; }), topCandidateIds());
   } catch (error) {
+    if (seq !== state.suggestionStatusSeq) return;
     // Ask again at the next render instead of leaving the page without badges.
-    if (seq === state.suggestionStatusSeq) state.suggestionStatusKey = null;
+    state.suggestionStatusKey = null;
+    // While a job runs nothing else would read again, and its progress line
+    // would stay on screen with Prepare hidden after the job ended.
+    if (state.suggestionJob) schedulePoll(FAILED_POLL_MS);
     return;
   }
   if (seq !== state.suggestionStatusSeq) return;
@@ -193,9 +231,8 @@ export async function refreshSuggestions(options) {
   state.suggestionsMissing = status.missing || [];
   state.suggestionJob = status.job || null;
   if (state.suggestionPollTimer) clearTimeout(state.suggestionPollTimer);
-  state.suggestionPollTimer = status.job
-    ? setTimeout(function() { refreshSuggestions({ force: true }); }, JOB_POLL_MS)
-    : null;
+  state.suggestionPollTimer = null;
+  if (status.job) schedulePoll(JOB_POLL_MS);
   if (finishedJob) reportFinishedJob(finishedJob);
   if (before !== suggestionsSignature(photos, state.suggestionsMissing)) render();
   else renderSuggestionBar();
@@ -203,7 +240,8 @@ export async function refreshSuggestions(options) {
 
 /** Start the job that prepares the photos without a suggestion. Only a click calls it. */
 export async function prepareSuggestions() {
-  var ids = state.suggestionsMissing.slice();
+  // The rest stay counted as missing, and the button prepares them next.
+  var ids = state.suggestionsMissing.slice(0, MAX_IDS_PER_REQUEST);
   var button = /** @type {HTMLButtonElement} */ (el('suggestionPrepareBtn'));
   if (!ids.length || button.disabled) return;
   button.disabled = true;

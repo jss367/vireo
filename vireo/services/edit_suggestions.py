@@ -73,7 +73,7 @@ _MAX_ERROR_DETAILS = 50
 _FALLBACK_NOTES = {
     SOURCE_ORIGIN_EMBEDDED: "Fitted on the camera JPEG inside the RAW file; the RAW data could not be decoded.",
     SOURCE_ORIGIN_COMPANION: "Fitted on the camera JPEG; the original could not be used.",
-    SOURCE_ORIGIN_WORKING_COPY: "Fitted on Vireo's working copy; the original was unavailable.",
+    SOURCE_ORIGIN_WORKING_COPY: "Fitted on Vireo's working copy of the photo.",
 }
 
 
@@ -372,6 +372,30 @@ def _store(
                 os.remove(staged)
 
 
+def _read_inputs(db: Database, photo_id: int, media_dir: str) -> tuple[Row, str, _Gathered, Row] | None:
+    """``(photo, fingerprint, evidence, folder)`` read while the catalog held
+    still, or None when the photo needs no suggestion.
+
+    The fingerprint is taken before and after the other reads. A write that
+    commits between them (a metadata refresh changing the ISO) would
+    otherwise pair an old row with the new fingerprint, and the proposal
+    would be stored as current for values it never read.
+    """
+    for _attempt in range(3):
+        fingerprint = fingerprints(db, [photo_id]).get(photo_id)
+        photo = db.photos.get(photo_id, verify_workspace=True)
+        if photo is None or fingerprint is None or not _still_needed(db, photo_id, fingerprint, media_dir):
+            return None
+        gathered = _gather(db, photo_id)
+        folder = db.folders.get(photo["folder_id"])
+        if gathered is None or folder is None:
+            return None
+        if fingerprints(db, [photo_id]).get(photo_id) == fingerprint:
+            return photo, fingerprint, gathered, folder
+    # The catalog kept changing under the reads; a later run prepares it.
+    return None
+
+
 def prepare_photo(db: Database, photo_id: int, media_dir: str) -> str:
     """Compute and store one photo's suggestion.
 
@@ -379,15 +403,10 @@ def prepare_photo(db: Database, photo_id: int, media_dir: str) -> str:
     photo does not need one). Raises ``OSError`` when the photo cannot be
     read; any other failure of the decode, fit or render propagates.
     """
-    photo = db.photos.get(photo_id, verify_workspace=True)
-    fingerprint = fingerprints(db, [photo_id]).get(photo_id)
-    if photo is None or not _still_needed(db, photo_id, fingerprint, media_dir):
+    inputs = _read_inputs(db, photo_id, media_dir)
+    if inputs is None:
         return "skipped"
-    assert fingerprint is not None
-    gathered = _gather(db, photo_id)
-    folder = db.folders.get(photo["folder_id"])
-    if gathered is None or folder is None:
-        return "skipped"
+    photo, fingerprint, gathered, folder = inputs
     edit = EditSource(db, photo_id, photo, folder, media_dir, {}, {}, PREVIEW_LONG_EDGE, True, analysis=True)
     img = edit.load()
     if img is None:
@@ -544,6 +563,8 @@ def restore(db: Database, photo_id: int, revision: str, decided_at: str, media_d
     """Undo one dismissal. A proposal that went stale meanwhile is forgotten
     so it is prepared again; ``restored`` says which happened."""
     with db.transaction(immediate=True):
+        if db.edit_suggestions.photo_states([photo_id], db.require_workspace_id()).get(photo_id) is None:
+            raise SuggestionConflict("This photo is no longer in this workspace.")
         if not db.edit_suggestions.reopen(photo_id, revision, decided_at):
             raise SuggestionConflict("This suggestion was already changed.")
         row = db.edit_suggestions.get(photo_id) or {}
