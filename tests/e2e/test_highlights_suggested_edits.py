@@ -158,3 +158,34 @@ def test_a_late_decision_leaves_the_review_opened_meanwhile_alone(live_server, p
     assert db.edit_suggestions.get(first)["status"] == "dismissed"
     assert db.edit_suggestions.get(second)["status"] == "open"
     expect(_owl_card(page, first).locator(".suggestion-badge")).to_have_count(0)
+
+
+def test_a_reload_showing_the_same_photos_keeps_the_pending_status_answer(live_server, page, tmp_path):
+    """The status read is about the photos on the page. A reload that shows
+    the same ones while it is in flight must still end with the line drawn."""
+    _seed_owls(live_server, tmp_path)
+    held, later = [], []
+
+    def hold_first(route):
+        # Hold the first status read only; any later one goes straight through.
+        if held:
+            later.append(route.request.post_data)
+            route.continue_()
+        else:
+            held.append(route)
+
+    page.route("**/api/edit-suggestions/status", hold_first)
+    _goto_highlights(page, live_server["url"])
+    page.wait_for_function("() => window.highlightsState.suggestionStatusKey !== null")
+    first_data = page.evaluate_handle("() => window.highlightsState.currentData")
+    page.evaluate("async () => { await window.pageModules.loading.loadHighlights(); }")
+    assert page.evaluate("(first) => window.highlightsState.currentData !== first", first_data)
+    # The reload showed the same photos, so it asked nothing new.
+    assert len(held) == 1 and later == []
+
+    expect(page.locator("#suggestionPrepareBtn")).to_be_hidden()
+    held[0].continue_()
+    expect(page.locator("#suggestionPrepareBtn")).to_be_visible(timeout=5000)
+    expect(page.locator("#suggestionMissingText")).to_have_text(
+        re.compile(r"top photos here have no suggested edit yet\."),
+    )

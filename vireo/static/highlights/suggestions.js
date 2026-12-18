@@ -146,14 +146,14 @@ async function reportFinishedJob(jobId) {
 
 /**
  * Read the suggestions of the loaded photos. It starts no work: the server
- * reads the catalog only. A response for an older page, or older than a
- * newer request, is dropped.
+ * reads the catalog only. A response older than a newer request is dropped,
+ * and so is one about photos the page no longer shows. A reload that shows
+ * the same photos, top candidates, picks and highlights keeps the answer.
  *
  * @param {{force?: boolean}=} options
  */
 export async function refreshSuggestions(options) {
-  var data = state.currentData;
-  if (!data) return;
+  if (!state.currentData) return;
   var key = statusKey();
   if (!(options && options.force) && key === state.suggestionStatusKey) return;
   state.suggestionStatusKey = key;
@@ -174,7 +174,13 @@ export async function refreshSuggestions(options) {
     if (seq === state.suggestionStatusSeq) state.suggestionStatusKey = null;
     return;
   }
-  if (seq !== state.suggestionStatusSeq || state.currentData !== data) return;
+  if (seq !== state.suggestionStatusSeq) return;
+  if (!state.currentData || statusKey() !== key) {
+    // The page now shows other photos, so this answer is not about them.
+    // Forget the key: the render that follows the new data asks again.
+    state.suggestionStatusKey = null;
+    return;
+  }
   /** @type {Record<number, HighlightSuggestion>} */
   var photos = {};
   Object.keys(status.photos || {}).forEach(function(id) {

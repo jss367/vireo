@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import sqlite3
+import threading
 import time
 import uuid
 from collections.abc import Callable, Iterable, Sequence
@@ -58,6 +59,14 @@ PREVIEW_LONG_EDGE = 1280
 JOB_TYPE = "edit-suggestions"
 IMAGE_DIR = "edit-suggestions"
 _JPEG_QUALITY = 88
+# Held while a rendered image takes its served name and its row is stored,
+# and for the whole of a cleanup pass. Every workspace's job writes to the
+# one image folder, so without it a cleanup could list an image whose row is
+# not stored yet and delete it. Always taken before the catalog write lock.
+_IMAGES_LOCK = threading.Lock()
+# A staging file older than this belongs to a process that died: rendering
+# and storing one suggestion takes seconds.
+_STAGING_MAX_AGE_S = 3600
 # Keep a sample of failures in the job result; ``errors_total`` has the count.
 _MAX_ERROR_DETAILS = 50
 
@@ -300,15 +309,19 @@ def _still_needed(db: Database, photo_id: int, fingerprint: str | None, media_di
     return row["status"] == "open" and not os.path.isfile(image_path(media_dir, photo_id, row["revision"]))
 
 
-def _write_image(rendered: Image.Image | FloatImage, path: str) -> None:
+def _stage_image(rendered: Image.Image | FloatImage, path: str) -> str:
+    """Write the image beside ``path`` under a staging name and return it."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     staged = f"{path}.{uuid.uuid4().hex}.tmp"
+    saved = False
     try:
         rendered.save(staged, format="JPEG", quality=_JPEG_QUALITY)
-        replace_file(staged, path)
+        saved = True
     finally:
-        with suppress(OSError):
-            os.remove(staged)
+        if not saved:
+            with suppress(OSError):
+                os.remove(staged)
+    return staged
 
 
 def _publish(
@@ -333,6 +346,32 @@ def _publish(
         )
 
 
+def _store(
+    db: Database, photo_id: int, fingerprint: str, media_dir: str,
+    proposal: tuple[JsonDict | None, dict[str, Any] | None, list[str]], revision: str,
+    staged: str | None,
+) -> bool:
+    """Give the staged image its served name and store the row; True when stored.
+
+    Both happen under ``_IMAGES_LOCK``, so a cleanup never sees the image
+    without the row that keeps it.
+    """
+    path = image_path(media_dir, photo_id, revision)
+    try:
+        with _IMAGES_LOCK:
+            if staged:
+                replace_file(staged, path)
+            stored = _publish(db, photo_id, fingerprint, media_dir, proposal, revision)
+            if not stored:
+                with suppress(OSError):
+                    os.remove(path)
+            return stored
+    finally:
+        if staged:
+            with suppress(OSError):
+                os.remove(staged)
+
+
 def prepare_photo(db: Database, photo_id: int, media_dir: str) -> str:
     """Compute and store one photo's suggestion.
 
@@ -354,7 +393,7 @@ def prepare_photo(db: Database, photo_id: int, media_dir: str) -> str:
     if img is None:
         raise OSError("Could not read the photo")
     revision = uuid.uuid4().hex[:16]
-    path = image_path(media_dir, photo_id, revision)
+    staged = None
     try:
         proposal = _proposal(db, photo, gathered, edit, img)
         recipe, framing, _notes = proposal
@@ -362,16 +401,20 @@ def prepare_photo(db: Database, photo_id: int, media_dir: str) -> str:
             edit.recipe = edit.display_recipe = recipe or {}
             rendered = edit.render(img)
             try:
-                _write_image(rendered, path)
+                staged = _stage_image(rendered, image_path(media_dir, photo_id, revision))
             finally:
                 if rendered is not img:
                     rendered.close()
     finally:
         img.close()
-    previous = db.edit_suggestions.get(photo_id)
-    if not _publish(db, photo_id, fingerprint, media_dir, proposal, revision):
-        with suppress(OSError):
-            os.remove(path)
+    try:
+        previous = db.edit_suggestions.get(photo_id)
+    except sqlite3.Error:
+        if staged:
+            with suppress(OSError):
+                os.remove(staged)
+        raise
+    if not _store(db, photo_id, fingerprint, media_dir, proposal, revision, staged):
         return "skipped"
     if previous and previous["revision"] != revision:
         with suppress(OSError):
@@ -380,14 +423,21 @@ def prepare_photo(db: Database, photo_id: int, media_dir: str) -> str:
 
 
 def remove_unused_images(db: Database, media_dir: str) -> None:
-    """Delete the images of proposals that were replaced or accepted."""
+    """Delete the images of proposals that were replaced or accepted, and
+    the staging files a process that died left behind."""
     directory = os.path.join(media_dir, IMAGE_DIR)
-    keep = {os.path.basename(image_path(media_dir, *key)) for key in db.edit_suggestions.open_revisions()}
-    with suppress(OSError):
+    with _IMAGES_LOCK, suppress(OSError):
+        keep = {os.path.basename(image_path(media_dir, *key)) for key in db.edit_suggestions.open_revisions()}
+        oldest_staging = time.time() - _STAGING_MAX_AGE_S
         for name in os.listdir(directory):
-            if name.endswith(".jpg") and name not in keep:
-                with suppress(OSError):
-                    os.remove(os.path.join(directory, name))
+            path = os.path.join(directory, name)
+            with suppress(OSError):
+                if name.endswith(".jpg"):
+                    unused = name not in keep
+                else:
+                    unused = name.endswith(".tmp") and os.path.getmtime(path) < oldest_staging
+                if unused:
+                    os.remove(path)
 
 
 def prepare_suggestions(

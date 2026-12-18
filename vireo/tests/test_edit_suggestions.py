@@ -194,6 +194,64 @@ def test_a_classifier_score_updated_in_place_replaces_an_open_suggestion(pick):
     assert client.post(f"/api/edit-suggestions/{pid}/accept", json={"revision": first}).status_code == 409
 
 
+def test_cleanup_waits_for_an_image_whose_row_is_being_stored(pick, monkeypatch):
+    """Every workspace's job shares the image folder. A cleanup that ran
+    between an image taking its served name and its row being stored would
+    delete an image the suggestion then points at."""
+    import threading
+
+    from db import Database
+    from testing.waits import synchronization_timeout
+
+    app, db, pid = pick
+    directory = _media_dir(app)
+    real = edit_suggestions._publish
+    finished = threading.Event()
+
+    def cleanup():
+        other = Database(db._db_path)
+        try:
+            edit_suggestions.remove_unused_images(other, directory)
+        finally:
+            other.close()
+            finished.set()
+
+    thread = threading.Thread(target=cleanup)
+
+    def publish(*args):
+        # The image has its served name and no row names it yet.
+        assert [name for name in os.listdir(os.path.join(directory, edit_suggestions.IMAGE_DIR))
+                if name.endswith(".jpg")]
+        thread.start()
+        assert not finished.wait(0.3)
+        return real(*args)
+
+    monkeypatch.setattr(edit_suggestions, "_publish", publish)
+    assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
+    thread.join(synchronization_timeout(30))
+    assert finished.is_set()
+    revision = db.edit_suggestions.get(pid)["revision"]
+    assert os.listdir(os.path.join(directory, edit_suggestions.IMAGE_DIR)) == [
+        os.path.basename(edit_suggestions.image_path(directory, pid, revision)),
+    ]
+
+
+def test_cleanup_removes_only_staging_files_a_dead_process_left(pick):
+    app, db, pid = pick
+    directory = _media_dir(app)
+    folder = os.path.join(directory, edit_suggestions.IMAGE_DIR)
+    os.makedirs(folder, exist_ok=True)
+    fresh, old = os.path.join(folder, "1-a.jpg.x.tmp"), os.path.join(folder, "1-b.jpg.y.tmp")
+    for path in (fresh, old):
+        with open(path, "wb") as handle:
+            handle.write(b"x")
+    long_ago = os.path.getmtime(old) - 2 * 3600
+    os.utime(old, (long_ago, long_ago))
+
+    edit_suggestions.remove_unused_images(db, directory)
+    assert os.path.exists(fresh) and not os.path.exists(old)
+
+
 def test_an_unlocated_subject_keeps_the_frame_and_says_why(pick):
     app, db, pid = pick
     db.detections.save(pid, [], detector_model="MDV6")
