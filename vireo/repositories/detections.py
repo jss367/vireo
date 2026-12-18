@@ -15,6 +15,7 @@ Callers reach the pass-through operations as ``db.detections`` (a fresh
 repository per access, see ``Database.detections``): ``save``,
 ``upsert_rows``, ``clear``, ``get_ids_for_photos``,
 ``runtime_fingerprints_for_photos``, ``confidence_summary``,
+``subject_group_counts`` (the detect step's per-photo summary),
 ``subject_exposure_ev``, the subject-verdict read and write (``row``,
 ``set_subject_verdict``; the workflow around them is
 ``services/subject_verdicts.py``, and the subject panel lists rejected regions
@@ -598,6 +599,48 @@ class DetectionsRepository:
             )
             found.update(row["photo_id"] for row in rows)
         return found
+
+    def subject_group_counts(self, photo_ids: Collection[int], min_conf: float) -> dict[str, int]:
+        """Split ``photo_ids`` into three disjoint groups by the regions each photo retains.
+
+        A region is retained when its ``detector_confidence`` is at or above
+        ``min_conf`` and no reviewer rejected it (``subject_verdict``), the
+        rule every floor read applies. The whole-frame anchor
+        (``full-image``) stands in for a photo with no usable region, so it
+        is not one. A region with no category is an animal region, as the
+        classify paths read it.
+
+        ``with_animal``: photos with at least one retained animal region
+        (a person or vehicle region the classifier kept reads ``animal``).
+        ``person_or_vehicle_only``: photos whose retained regions are all
+        people or vehicles. ``nothing_detected``: photos with no retained
+        region, whether the detector found nothing or only regions below
+        ``min_conf``. The three add up to the number of distinct ids given.
+        """
+        ids = list(dict.fromkeys(photo_ids))
+        with_animal = with_region = 0
+        for chunk in self._chunks(ids):
+            row = self.conn.execute(
+                f"""SELECT COALESCE(SUM(has_animal), 0) AS with_animal,
+                           COUNT(*) AS with_region
+                    FROM (
+                        SELECT MAX(COALESCE(category, 'animal') = 'animal') AS has_animal
+                        FROM detections
+                        WHERE photo_id IN ({','.join('?' * len(chunk))})
+                          AND detector_confidence >= ?
+                          AND subject_verdict IS NULL
+                          AND (detector_model IS NULL OR detector_model != 'full-image')
+                        GROUP BY photo_id
+                    )""",
+                [*chunk, min_conf],
+            ).fetchone()
+            with_animal += row["with_animal"]
+            with_region += row["with_region"]
+        return {
+            "with_animal": with_animal,
+            "person_or_vehicle_only": with_region - with_animal,
+            "nothing_detected": len(ids) - with_region,
+        }
 
     def get_ids_for_photos(
         self, photo_ids: Collection[int], *, exclude_model: str | None = None,
