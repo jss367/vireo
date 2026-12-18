@@ -304,6 +304,14 @@ def _composite(result: dict, config: dict, name: str) -> tuple[str, list[str]]:
     )
 
 
+def _panorama(result: dict, config: dict) -> tuple[str, list[str]]:
+    summary, details = _composite(result, config, "Panorama")
+    names = {"spherical": "Spherical", "cylindrical": "Cylindrical", "plane": "Flat"}
+    if result.get("path") and result.get("projection") in names:
+        details.append(names[result["projection"]] + " projection")
+    return summary, details
+
+
 def _hdr(result: dict, config: dict) -> tuple[str, list[str]]:
     summary, details = _composite(result, config, "HDR merge")
     if result.get("path") and "aligned" in result:
@@ -1105,7 +1113,7 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "previews": _previews,
     "classify": _classify,
     "export": _export,
-    "panorama": lambda result, config: _composite(result, config, "Panorama"),
+    "panorama": _panorama,
     "hdr": _hdr,
     "focus-stack": _focus_stack,
     "cull": _cull,

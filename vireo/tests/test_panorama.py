@@ -101,8 +101,10 @@ def test_no_silent_omission_of_selected_frames(panorama_env, position):
     # The real stitcher can align the overlapping pair and report success
     # while discarding this frame. No partial-selection panorama may be saved.
     originals = {p.name: p.read_bytes() for p in folder.iterdir()}
-    with pytest.raises(ValueError, match="Could not stitch all selected photos"):
+    with pytest.raises(ValueError, match="Could not stitch all selected photos.*unrelated.png") as refused:
         run_panorama(panorama_env, photo_ids=selection)
+    # Only the photo that was left out is named.
+    assert "view0.png" not in str(refused.value)
     assert not list(folder.glob("*panorama*"))
     for name, data in originals.items():
         assert (folder / name).read_bytes() == data
@@ -181,6 +183,8 @@ def test_stitch_uses_edited_render_and_bounds_each_input(panorama_env, monkeypat
         {"photo_ids": [1, 2], "input_size": True},
         {"photo_ids": [1, 2], "input_size": 100000},
         {"photo_ids": [1, 2], "reveal": "false"},
+        {"photo_ids": [1, 2], "projection": "fisheye"},
+        {"photo_ids": [1, 2], "projection": None},
     ],
 )
 def test_invalid_options(body):
@@ -247,3 +251,182 @@ def test_panorama_summary_contains_output_path():
     )
     assert "3 photos" in str(result)
     assert "/pictures/result.png" in str(result)
+
+
+def test_options_carry_the_projection_only_for_a_panorama():
+    body = {"photo_ids": [1, 2], "input_size": 0}
+    assert panorama.validate_options(body)["projection"] == "spherical"
+    assert panorama.validate_options(body)["input_size"] == 0
+    assert panorama.validate_options({**body, "projection": "plane"})["projection"] == "plane"
+    for kind in ("hdr", "focus-stack"):
+        assert "projection" not in panorama.validate_options(body, kind=kind)
+
+
+@pytest.mark.parametrize("projection", panorama.PROJECTIONS)
+def test_each_projection_stitches_the_whole_selection(panorama_env, projection):
+    _, folder, _ = panorama_env
+    phases = []
+    result = run_panorama(panorama_env, projection=projection, progress=lambda *args: phases.append(args))
+    assert result["projection"] == projection
+    assert result["photo_count"] == 2
+    with Image.open(result["path"]) as img:
+        pixels = np.asarray(img.convert("RGB"))
+    # Two 600 px views of a 900 px scene, overlapping by 300.
+    assert 800 < pixels.shape[1] < 1000
+    # Both ends of the scene are in the picture: neither is left black.
+    assert pixels[:, :200].mean() > 60 and pixels[:, -200:].mean() > 60
+    assert (5, 7, "Blended 2 of 2 photos") in phases
+    assert phases[-1] == (7, 7, "Panorama saved")
+
+
+def test_full_size_asks_the_renderer_for_unreduced_photos(panorama_env, monkeypatch):
+    sizes = []
+    real_loader = panorama.load_export_image
+
+    def loader(*args, **kwargs):
+        sizes.append(kwargs["max_size"])
+        return real_loader(*args, **kwargs)
+
+    monkeypatch.setattr(panorama, "load_export_image", loader)
+    result = run_panorama(panorama_env, input_size=0)
+    assert sizes == [None, None]
+    assert result["width"] > 800
+
+
+def camera(focal, width, height, *, yaw=0.0, pitch=0.0):
+    params = cv2.detail.CameraParams()
+    params.focal, params.aspect = focal, 1.0
+    params.ppx, params.ppy = width / 2, height / 2
+    yaw_matrix, _ = cv2.Rodrigues(np.array([0.0, np.radians(yaw), 0.0]))
+    pitch_matrix, _ = cv2.Rodrigues(np.array([np.radians(pitch), 0.0, 0.0]))
+    params.R = (yaw_matrix @ pitch_matrix).astype(np.float32)
+    return params
+
+
+def test_view_angles_follow_the_cameras():
+    import panorama_compose
+
+    # A 90° wide, 53° tall view (focal = half the width).
+    size = (2000, 1000)
+    level = camera(1000, *size)
+    off_axis, elevation = panorama_compose.view_angles([size], [level], 1.0)
+    assert off_axis == pytest.approx(np.degrees(np.arctan(np.hypot(1000, 500) / 1000)), abs=0.1)
+    assert elevation == pytest.approx(np.degrees(np.arctan(500 / 1000)), abs=0.1)
+    # Turning a second camera 40° widens the view by 40°; tilting one 30° raises it by 30°.
+    off_axis, _ = panorama_compose.view_angles([size, size], [level, camera(1000, *size, yaw=40)], 1.0)
+    assert off_axis > 45 + 40
+    _, elevation = panorama_compose.view_angles([size, size], [level, camera(1000, *size, pitch=30)], 1.0)
+    assert elevation == pytest.approx(26.6 + 30, abs=0.2)
+    # Cameras registered on half-size copies describe the same view.
+    half = camera(500, 1000, 500)
+    assert panorama_compose.view_angles([size], [half], 0.5) == pytest.approx(
+        panorama_compose.view_angles([size], [level], 1.0), abs=0.1
+    )
+
+
+def test_a_projection_that_cannot_hold_the_view_is_refused():
+    import panorama_compose
+
+    size = (2000, 1000)
+    narrow = [camera(3000, *size), camera(3000, *size, yaw=20)]
+    wide = [camera(3000, *size), camera(3000, *size, yaw=70)]
+    tall = [camera(3000, *size), camera(3000, *size, pitch=70)]
+    for projection in panorama.PROJECTIONS:
+        panorama_compose.check_view(projection, [size, size], narrow, 1.0)
+    with pytest.raises(ValueError, match="flat projection holds up to 130°. Choose Cylindrical or Spherical"):
+        panorama_compose.check_view("plane", [size, size], wide, 1.0)
+    # A cylinder holds any width, and a sphere any view.
+    panorama_compose.check_view("cylindrical", [size, size], wide, 1.0)
+    with pytest.raises(ValueError, match="cylindrical projection holds up to 130°. Choose Spherical"):
+        panorama_compose.check_view("cylindrical", [size, size], tall, 1.0)
+    panorama_compose.check_view("spherical", [size, size], tall, 1.0)
+
+
+def test_too_wide_a_view_saves_nothing(panorama_env, monkeypatch):
+    import panorama_compose
+
+    monkeypatch.setattr(panorama_compose, "view_angles", lambda *args: (80.0, 10.0))
+    with pytest.raises(ValueError, match="cover about 160°"):
+        run_panorama(panorama_env, projection="plane")
+    assert not list(panorama_env[1].glob("*panorama*"))
+    # The same photos stitch on a surface that holds the view.
+    assert run_panorama(panorama_env, projection="cylindrical")["path"]
+
+
+def test_a_panorama_too_large_to_blend_or_save_is_refused_before_blending(panorama_env, monkeypatch):
+    import panorama_compose
+
+    find_seams = Mock(side_effect=panorama_compose._find_seams)
+    monkeypatch.setattr(panorama_compose, "_find_seams", find_seams)
+    with monkeypatch.context() as patch:
+        patch.setattr(panorama_compose, "MAX_OUTPUT_PIXELS", 100_000)
+        with pytest.raises(ValueError, match=r"megapixels\), and Vireo blends up to 0 megapixels. Choose a smaller input size\.$"):
+            run_panorama(panorama_env)
+        with pytest.raises(ValueError, match="Choose a smaller input size, or a spherical projection"):
+            run_panorama(panorama_env, projection="cylindrical")
+
+    monkeypatch.setattr(panorama_compose, "JPEG_MAX_EDGE", 500)
+    with pytest.raises(ValueError, match="a JPEG holds at most 500 on a side. Choose PNG"):
+        run_panorama(panorama_env, output_format="jpg")
+    find_seams.assert_not_called()
+    assert not list(panorama_env[1].glob("*panorama*"))
+    # PNG has no such limit.
+    assert run_panorama(panorama_env, output_format="png")["width"] > 800
+    find_seams.assert_called_once()
+
+
+def test_the_largest_panorama_is_one_vireo_can_open(panorama_env, monkeypatch):
+    import panorama_compose
+    from PIL import Image
+
+    # Pillow refuses to open images over twice MAX_IMAGE_PIXELS.
+    assert panorama_compose.MAX_OUTPUT_PIXELS <= 2 * Image.MAX_IMAGE_PIXELS
+    monkeypatch.setattr(panorama_compose, "_intrinsics", lambda *args: None)
+    monkeypatch.setattr(panorama_compose, "_rotation", lambda *args: None)
+    warper = Mock(warpRoi=lambda *args: (0, 0, 20_000, 9_000))
+    with pytest.raises(ValueError, match=r"\(180 megapixels\), and Vireo blends up to 178 megapixels\. "):
+        panorama_compose._output_box(warper, [(1, 1)], [object()], 1.0, "spherical", None)
+
+
+def test_cancel_between_photos_stops_blending(panorama_env):
+    blended = []
+
+    def progress(current, total, phase):
+        if phase.startswith("Blended"):
+            blended.append(phase)
+
+    def checkpoint():
+        if blended:
+            raise JobCancelled
+
+    with pytest.raises(JobCancelled):
+        run_panorama(panorama_env, checkpoint=checkpoint, progress=progress)
+    assert blended == ["Blended 1 of 2 photos"]
+    assert not list(panorama_env[1].glob("*panorama*"))
+
+
+def test_compose_releases_each_photo_as_it_is_blended(panorama_env):
+    import panorama_compose
+
+    _, folder, _ = panorama_env
+    images = [cv2.imread(str(path)) for path in sorted(folder.glob("view*.png"))]
+    stitcher = cv2.Stitcher_create(cv2.Stitcher_PANORAMA)
+    assert stitcher.estimateTransform(images) == 0
+    held = []
+    pixels = panorama_compose.compose(
+        images, stitcher.cameras(), stitcher.workScale(), projection="spherical", max_edge=None,
+        checkpoint=lambda: None, blended=lambda done: held.append(sum(image is not None for image in images)),
+    )
+    assert held == [1, 0]
+    assert pixels.dtype == np.uint8 and pixels.shape[1] > 800
+
+
+def test_panorama_summary_names_the_projection():
+    from job_summaries import describe_result
+
+    result = {"path": "/pictures/result.png", "photo_count": 3, "width": 8000, "height": 2000}
+    assert "Flat projection" in str(describe_result("panorama", {**result, "projection": "plane"}, {}))
+    assert "Cylindrical projection" in str(describe_result("panorama", {**result, "projection": "cylindrical"}, {}))
+    # A result from before projections were recorded says nothing about one.
+    assert "projection" not in str(describe_result("panorama", result, {}))
+    assert "projection" not in str(describe_result("panorama", {"projection": "plane"}, {}))

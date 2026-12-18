@@ -61,6 +61,8 @@ async function startPanorama() {
         // Only the HDR merge reads it: off for a tripod bracket that has too little detail to align.
         align: panoramaKind === 'hdr' ? /** @type {HTMLInputElement} */ (document.getElementById('hdrAlign')).checked : undefined,
         photo_ids: panoramaPhotoIds.slice(),
+        // Only the panorama reads it: the surface the photos are drawn on.
+        projection: panoramaKind === 'panorama' ? /** @type {HTMLSelectElement} */ (document.getElementById('panoramaProjection')).value : undefined,
         destination: /** @type {HTMLInputElement} */ (document.getElementById('panoramaDestination')).value.trim(),
         format: /** @type {HTMLSelectElement} */ (document.getElementById(composite.format)).value,
         input_size: Number(/** @type {HTMLSelectElement} */ (document.getElementById(composite.size)).value),
