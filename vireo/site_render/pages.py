@@ -87,7 +87,8 @@ class _SiteModel:
     """The species, galleries and counts every page reads."""
 
     def __init__(self, life_list: dict[str, Any], highlights: dict[str, Any]) -> None:
-        self.species: dict[str, _Species] = {}
+        self.species: dict[tuple[str, Any], _Species] = {}
+        self._by_name: dict[str, _Species] = {}
         self._slugs: set[str] = set()
         self.life_list = [self._add_life_list_entry(e) for e in life_list.get("species") or []]
         self.life_list.sort(key=lambda s: (s.number is None, s.number or 0, s.name.lower()))
@@ -98,8 +99,18 @@ class _SiteModel:
         self.has_life_list = bool(life_list.get("species"))
         self.has_highlights = bool(self.buckets or self.unidentified)
 
-    def _species_for(self, name: str) -> _Species:
-        existing = self.species.get(name)
+    def _species_for(self, name: str, taxon_id: Any = None) -> _Species:
+        # Two taxa can share a display name; each keeps its own page. A name
+        # without a taxon (a Highlights bucket) joins the first species of
+        # that name.
+        if taxon_id is not None:
+            key: tuple[str, Any] = ("taxon", taxon_id)
+        else:
+            key = ("name", name)
+            existing = self._by_name.get(name)
+            if existing is not None:
+                return existing
+        existing = self.species.get(key)
         if existing is not None:
             return existing
         base = _slugify(name, "species")
@@ -107,11 +118,12 @@ class _SiteModel:
         while slug in self._slugs:
             slug, n = f"{base}-{n}", n + 1
         self._slugs.add(slug)
-        entry = self.species[name] = _Species(name=name, slug=slug)
+        entry = self.species[key] = _Species(name=name, slug=slug)
+        self._by_name.setdefault(name, entry)
         return entry
 
     def _add_life_list_entry(self, entry: dict[str, Any]) -> _Species:
-        species = self._species_for(str(entry.get("species") or "Unknown"))
+        species = self._species_for(str(entry.get("species") or "Unknown"), entry.get("taxon_id"))
         species.in_life_list = True
         species.scientific_name = entry.get("scientific_name")
         species.taxonomic_class = entry.get("taxonomic_class")
@@ -125,7 +137,7 @@ class _SiteModel:
         return species
 
     def _add_bucket(self, bucket: dict[str, Any]) -> tuple[_Species, list[dict[str, Any]]]:
-        species = self._species_for(str(bucket.get("species") or "Unknown"))
+        species = self._species_for(str(bucket.get("species") or "Unknown"), bucket.get("taxon_id"))
         photos = [p for p in bucket.get("photos") or [] if p.get("image")]
         for photo in photos:
             species.include_photo(photo)
@@ -144,15 +156,15 @@ class _SiteModel:
     def featured(self) -> list[tuple[_Species | None, dict[str, Any]]]:
         """Highlight photos first (one per species), then Life List covers."""
         picks: list[tuple[_Species | None, dict[str, Any]]] = []
-        used: set[str] = set()
+        used: set[int] = set()
         for species, photos in self.buckets:
-            if photos and species.name not in used:
+            if photos and id(species) not in used:
                 picks.append((species, photos[0]))
-                used.add(species.name)
+                used.add(id(species))
         for species in self.life_list:
-            if species.cover and species.name not in used:
+            if species.cover and id(species) not in used:
                 picks.append((species, species.cover))
-                used.add(species.name)
+                used.add(id(species))
         return picks[:FEATURED_LIMIT]
 
     def life_list_groups(self) -> list[tuple[str | None, list[_Species]]]:

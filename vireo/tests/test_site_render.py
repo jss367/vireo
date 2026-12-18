@@ -68,6 +68,27 @@ def test_colliding_slugs_get_distinct_pages():
     assert "species/gray-jay-2.html" in pages
 
 
+def test_different_taxa_with_the_same_name_get_separate_pages():
+    life = _life_list(
+        _entry("Shared Bird", 1, [_photo(1, "Shared Bird")], taxon_id=1,
+               scientific_name="Avis prima", locations=["Marsh Pond"]),
+        _entry("Shared Bird", 2, [_photo(2, "Shared Bird")], taxon_id=2,
+               scientific_name="Avis secunda", locations=["Ridge Trail"]),
+    )
+    pages = _pages(life)
+    first, second = pages["species/shared-bird.html"], pages["species/shared-bird-2.html"]
+    assert "Avis prima" in first and "Avis secunda" not in first
+    assert "Marsh Pond" in first and "Ridge Trail" not in first
+    assert "p-1.jpg" in first and "p-2.jpg" not in first
+    assert "Avis secunda" in second and "Avis prima" not in second
+    assert "Ridge Trail" in second and "Marsh Pond" not in second
+    assert "p-2.jpg" in second and "p-1.jpg" not in second
+    assert 'href="species/shared-bird.html"' in pages["life-list.html"]
+    assert 'href="species/shared-bird-2.html"' in pages["life-list.html"]
+    built = [p.path for p in site_render.build_pages(life, {"buckets": []})]
+    assert site_render.plan_page_paths(life, {"buckets": []}) == built
+
+
 def test_plan_matches_the_pages_built():
     life = _life_list(
         _entry("Snowy Egret", 1, [_photo(1, "Snowy Egret")]),
