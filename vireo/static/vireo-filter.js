@@ -47,6 +47,8 @@
     has_species: 'Missing species',
     has_location_keyword: 'Missing location tag',
   });
+  // Shown on the row and the chip of a rule that has no value yet.
+  const UNSET_RULE_NOTE = 'Not applied until you choose a value.';
 
   const state = /** @type {FilterState} */ ({
     page: 'browse',
@@ -388,8 +390,34 @@
     const cleaned = walk(root); return isGroup(cleaned) ? cleaned : { mode: 'all', rules: [] };
   }
 
+  // A rule whose control is a list to pick from, with nothing picked, is a
+  // filter the user is still building. It stays in the bar, where its chip
+  // and its row say it is not applied, and is left out of every expression
+  // the bar hands to a page or the server, where an empty ``in`` list
+  // matches no photo and would blank the grid before a value is chosen.
+  // A field the registry does not describe (``photo_ids``) keeps its
+  // literal meaning: an empty hand-picked set matches nothing.
+  function isUnsetRule(/** @type {FilterRule | null | undefined} */ node) {
+    if (!node || isGroup(node) || !state.fields?.[node.field]) return false;
+    if (node.op === 'in' || node.op === 'not_in') return Array.isArray(node.value) && !node.value.length;
+    return Boolean(usesValuePicker(node) || node.field === 'extension') &&
+      (node.value == null || node.value === '');
+  }
+
+  /** @returns {boolean} */
+  function nodeApplied(/** @type {FilterRule} */ node) {
+    return isGroup(node) ? node.rules.some(nodeApplied) : !isUnsetRule(node);
+  }
+
+  // The expression in force: the user's tree without the rules that have no
+  // value yet and without the groups that leaves empty, so an ``any`` group
+  // holding only such a rule does not compile to false.
+  function appliedRoot() {
+    return prunedTree(state.root, isUnsetRule);
+  }
+
   function rulesWithout(/** @type {FilterRule} */ target) {
-    return prunedTree(state.root, (n) => n === target);
+    return prunedTree(state.root, (n) => n === target || isUnsetRule(n));
   }
 
   function rulesWithoutFields(/** @type {FilterGroup} */ root, /** @type {string[]} */ fields) {
@@ -442,6 +470,9 @@
   // ``literal`` describes the rule itself, ignoring any quick-filter label
   // configured for it — what the Settings list needs while naming a button.
   function ruleLabel(/** @type {FilterLeaf} */ rule, /** @type {boolean | undefined} */ literal = undefined) {
+    // A rule with no value names its field and says so, whatever button or
+    // operator made it: "is one of (none)" reads like a filter in force.
+    if (isUnsetRule(rule)) return `${state.fields?.[rule.field]?.label || rule.field}: nothing chosen`;
     // A clause set by a quick filter reads back with that button's words —
     // the chip must name the thing the user clicked, not a paraphrase.
     const fromShortcut = literal ? null : shortcutLabelFor(rule);
@@ -503,7 +534,7 @@
     return groupScope(group) === 'keyword' ? 'Keywords' : 'Search';
   }
 
-  function chipEntries() {
+  function chipEntries(/** @type {FilterGroup} */ root = state.root) {
     const entries = /** @type {FilterChip[]} */ ([]);
     if (state.visual) {
       const status = state.visualInfo && state.visualInfo.status;
@@ -513,11 +544,11 @@
         label: `✦ Visually similar · “${state.visual.prompt}”`,
       });
     }
-    if (state.root.mode && state.root.mode !== 'all' && state.root.rules.length) {
-      entries.push({ node: state.root, label: describeNode(state.root) });
+    if (root.mode && root.mode !== 'all' && root.rules.length) {
+      entries.push({ node: root, label: describeNode(root), unset: !nodeApplied(root) });
       return entries;
     }
-    state.root.rules.forEach((node) => {
+    root.rules.forEach((node) => {
       const fromShortcut = isGroup(node) && !node._qs ? shortcutLabelFor(node) : null;
       if (isGroup(node) && node._qs) {
         entries.push({ node, label: `${quickSearchLabel(node)}: “${node._qs_text}”`, qs: true });
@@ -527,7 +558,7 @@
       } else if (isMissingTagGroup(node) && isGroup(node)) {
         entries.push({ node, label: node.rules.map((rule) => describeNode(rule)).join(' OR ') });
       } else {
-        entries.push({ node, label: describeNode(node) });
+        entries.push({ node, label: describeNode(node), unset: !nodeApplied(node) });
       }
     });
     return entries;
@@ -536,7 +567,7 @@
   // ---- public expression ------------------------------------------------
 
   function userRules() {
-    return state.root.rules.length ? clone(state.root) : { mode: 'all', rules: [] };
+    return appliedRoot();
   }
 
   // AND the page-context rules with the user's root expression while
@@ -566,11 +597,18 @@
       if (!context.length) return [];
       return { mode: 'all', rules: clone(context) };
     }
-    return composeWithContext(context, state.root);
+    return composeWithContext(context, appliedRoot());
   }
 
+  // Anything in the bar, applied or not: what Clear removes.
   function hasUserFilters() {
     return state.root.rules.length > 0 || Boolean(state.visual);
+  }
+
+  // Whether the user's expression narrows the results. A rule with nothing
+  // chosen does not.
+  function hasAppliedFilters() {
+    return Boolean(state.visual) || state.root.rules.some(nodeApplied);
   }
 
   // ---- mutation + change plumbing --------------------------------------
@@ -641,7 +679,7 @@
     // Mirror effectiveRules' mode-preserving compose: a paused-view
     // "would match" counter must reflect what unpausing would apply, not
     // an AND-flattened version of an any/none root.
-    const rules = composeWithContext(context, state.root);
+    const rules = composeWithContext(context, appliedRoot());
     /** @type {Promise<{total: number}>} */ (fetchJson('/api/photos/query', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -976,14 +1014,17 @@
     renderChips();
     renderQuick();
     renderMuteState();
-    const count = chipEntries().length;
+    syncUnsetNotes();
+    // The badge counts the filters in force, so a rule with nothing chosen
+    // is not in it.
+    const count = chipEntries().filter((entry) => !entry.unset).length;
     const badge = /** @type {HTMLButtonElement} */ ($('.vf-filters-btn .vf-count'));
     badge.textContent = String(count);
     badge.hidden = count === 0;
     /** @type {HTMLButtonElement} */ ($('.vf-clear')).hidden = !hasUserFilters() && /** @type {HTMLInputElement} */ ($('.vf-search input')).getAttribute('aria-invalid') !== 'true';
-    /** @type {HTMLElement} */ ($('.vf-mute')).hidden = !hasUserFilters() && !state.muted;
+    /** @type {HTMLElement} */ ($('.vf-mute')).hidden = !hasAppliedFilters() && !state.muted;
     const saveBtn = /** @type {HTMLElement} */ ($('.vf-save-collection'));
-    if (saveBtn) saveBtn.hidden = !hasUserFilters();
+    if (saveBtn) saveBtn.hidden = !hasAppliedFilters();
     renderVisualNote();
     renderHandoff();
     requestAnimationFrame(updateChipOverflow);
@@ -1039,10 +1080,18 @@
     const list = /** @type {HTMLElement} */ ($('.vf-chips'));
     /** @type {HTMLElement} */ ($('.vf-scope-chip span')).textContent = state.scopeLabel;
     list.innerHTML = chipEntries().map((entry, idx) =>
-      `<button class="vf-chip${entry.visual ? ' visual' : ''}${entry.error ? ' error' : ''}" data-chip="${idx}" type="button" title="Edit filters">
+      `<button class="vf-chip${entry.visual ? ' visual' : ''}${entry.error ? ' error' : ''}${entry.unset ? ' unset' : ''}" data-chip="${idx}" type="button" title="${entry.unset ? UNSET_RULE_NOTE : 'Edit filters'}">
         <span>${escapeHtml(entry.label)}</span>
         <span class="vf-chip-x" data-chip-x="${idx}" role="button" aria-label="Remove ${escapeHtml(entry.label)}">×</span>
       </button>`).join('');
+  }
+
+  // Typing in a comma-separated value list re-renders only the light parts
+  // of the bar, so each row's note follows its rule from here.
+  function syncUnsetNotes() {
+    /** @type {HTMLElement[]} */ ($$('.vf-rule-note')).forEach((note) => {
+      note.hidden = !isUnsetRule(getNodeAtPath(note.dataset.path));
+    });
   }
 
   function updateChipOverflow() {
@@ -1430,6 +1479,7 @@
       ${renderValueInput(node, spec, path)}
       <button class="vf-remove" data-action="remove" data-path="${path}" type="button" aria-label="Remove rule">×</button>
       ${spec.case_toggle ? `<div class="vf-rule-opts"><label><input data-action="case" data-path="${path}" type="checkbox" ${node.case ? 'checked' : ''}> Match case</label></div>` : ''}
+      <div class="vf-rule-note" data-path="${path}" ${isUnsetRule(node) ? '' : 'hidden'}>${UNSET_RULE_NOTE}</div>
     </div>`;
   }
 
@@ -2079,7 +2129,7 @@
         // page scope. URL param wins over the destination's persisted
         // state on load.
         const payload = encodeURIComponent(
-          JSON.stringify({ root: state.root, visual: state.visual })
+          JSON.stringify({ root: appliedRoot(), visual: state.visual })
         );
         window.location.href = `${btn.dataset.handoffPath}?filters=${payload}`;
       });
@@ -2458,7 +2508,7 @@
   function expressionSummary() {
     const parts = [];
     if (state.visual) parts.push(`✦ Visually similar to “${state.visual.prompt}” (${state.visual.strength})`);
-    chipEntries().forEach((entry) => { if (!entry.visual) parts.push(entry.label); });
+    chipEntries(appliedRoot()).forEach((entry) => { if (!entry.visual) parts.push(entry.label); });
     return parts.join(' AND ') || 'No filters';
   }
 
@@ -2501,12 +2551,16 @@
   function confirmSaveCollection() {
     const name = /** @type {HTMLInputElement} */ ($('.vf-save-name')).value.trim();
     if (!name) { /** @type {HTMLInputElement} */ ($('.vf-save-name')).focus(); return; }
+    // The server reads an empty ``in`` list as "no photo", so a rule with
+    // nothing chosen is left out of what is saved, as it is left out of the
+    // count the modal shows.
+    const rules = userRules();
     /** @type {Promise<unknown>} */ (fetchJson('/api/collections', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name,
-        rules: state.root.rules.length ? state.root : [],
+        rules: rules.rules.length ? rules : [],
         visual: state.visual || null,
       }),
     })).then(() => {
@@ -2547,7 +2601,7 @@
     }
     const exclusions = HANDOFF_EXCLUDED_VALUES[page];
     if (!exclusions) return true;
-    return !allLeaves(state.root).some((rule) => {
+    return !allLeaves(appliedRoot()).some((rule) => {
       const excluded = exclusions[rule.field];
       if (!excluded) return false;
       if (rule.op === 'is') return excluded.includes(/** @type {FilterScalar} */ (rule.value));
@@ -2810,7 +2864,7 @@
       }, { reason: (opts && opts.reason) || 'filterRemoved' });
       return true;
     },
-    hasFilters() { return hasUserFilters(); },
+    hasFilters() { return hasAppliedFilters(); },
     // Can one of the named in-grid mutations ("keyword", "prediction",
     // "wildlife_excluded") change which photos this expression matches?
     // Pages ask before re-running a query behind the user's back: reloading
@@ -2832,7 +2886,7 @@
         const changedBy = spec.changed_by || [];
         return kinds.some((kind) => changedBy.indexOf(kind) !== -1);
       };
-      return affected(state.root);
+      return affected(appliedRoot());
     },
     // Wipe restored/current filters without firing onChange. Used when the
     // page detects a deep-link (e.g. plain collection view) that must

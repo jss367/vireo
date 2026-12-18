@@ -1,5 +1,6 @@
 """Pick library values without typing filter syntax or internal IDs."""
 import json
+import re
 
 import pytest
 from playwright.sync_api import expect
@@ -113,7 +114,93 @@ def test_picker_search_ignores_stale_results_and_does_not_edit_rule(live_server,
     expect(picker.get_by_role('checkbox', name='New', exact=True)).to_be_visible()
     held[0].fulfill(json={'values': [{'value': 'Old', 'count': 1}]})
     expect(picker.get_by_role('checkbox', name='Old', exact=True)).to_have_count(0)
-    assert page.evaluate('VireoFilter.getUserRules().rules[0].value') == []
+    # Searching picked nothing, so the rule still has no value and is not
+    # part of the expression in force.
+    assert page.evaluate('VireoFilter.getUserRules().rules') == []
+    expect(page.locator('.vf-chip.unset')).to_contain_text('Camera model: nothing chosen')
+
+
+def _query_total(page, act):
+    """Run ``act`` and return the total of the photo query it starts."""
+    with page.expect_response(
+            lambda r: '/api/photos/query' in r.url and r.request.method == 'POST') as info:
+        result = act()
+    return info.value.json()['total'], result
+
+
+def test_filter_with_nothing_chosen_is_not_applied(live_server, page):
+    _open_browse(page, live_server)
+    cards = page.locator('#grid > .grid-card')
+    badge = page.locator('.vf-filters-btn .vf-count')
+    note = page.locator('.vf-rule-note')
+    chip = page.locator('.vf-chip')
+
+    total, picker = _query_total(page, lambda: _add_picker(page, 'species'))
+    assert total == 5
+    expect(cards).to_have_count(5)
+    expect(chip).to_have_class(re.compile(r'\bunset\b'))
+    expect(chip).to_contain_text('Species: nothing chosen')
+    expect(note).to_have_text('Not applied until you choose a value.')
+    expect(badge).to_be_hidden()
+    expect(page.locator('.vf-save-collection')).to_be_hidden()
+    assert page.evaluate('[VireoFilter.getRules(), VireoFilter.hasFilters()]') == [[], False]
+
+    # One value picked from a radio list is the same control with the same
+    # empty state.
+    total, _ = _query_total(
+        page, lambda: page.locator('[data-action="op"]').select_option('is'))
+    assert total == 5
+    expect(note).to_be_visible()
+    _query_total(page, lambda: page.locator('[data-action="op"]').select_option('in'))
+
+    hawk = picker.get_by_role('checkbox', name='Red-tailed Hawk', exact=True)
+    total, _ = _query_total(page, hawk.check)
+    assert total == 1
+    expect(cards).to_have_count(1)
+    expect(chip).not_to_have_class(re.compile(r'\bunset\b'))
+    expect(note).to_be_hidden()
+    expect(badge).to_have_text('1')
+    assert page.evaluate('VireoFilter.hasFilters()') is True
+
+    total, _ = _query_total(page, hawk.uncheck)
+    assert total == 5
+    expect(cards).to_have_count(5)
+    expect(chip).to_contain_text('Species: nothing chosen')
+    # The unfinished rule is still in the bar for Clear to remove.
+    expect(page.locator('.vf-clear')).to_be_visible()
+
+
+def test_group_holding_only_an_unset_rule_is_not_applied(live_server, page):
+    _open_browse(page, live_server)
+    total, _ = _query_total(page, lambda: page.evaluate(
+        "VireoFilter.loadExpression({mode: 'any', rules: ["
+        "{mode: 'any', rules: [{field: 'species', op: 'in', value: []}]}]})"))
+    assert total == 5
+    expect(page.locator('#grid > .grid-card')).to_have_count(5)
+
+
+def test_empty_hand_picked_set_still_matches_nothing(live_server, page):
+    _open_browse(page, live_server)
+    total, _ = _query_total(page, lambda: page.evaluate(
+        "VireoFilter.loadExpression([{field: 'photo_ids', op: 'in', value: []}])"))
+    assert total == 0
+    expect(page.locator('.vf-chip')).not_to_have_class(re.compile(r'\bunset\b'))
+
+
+def test_saved_collection_leaves_out_a_rule_with_nothing_chosen(live_server, page):
+    _open_browse(page, live_server)
+    page.evaluate(
+        "VireoFilter.loadExpression([{field: 'flag', op: 'is', value: 'flagged'},"
+        " {field: 'species', op: 'in', value: []}])")
+    page.click('.vf-filters-btn')
+    page.locator('.vf-save-collection').click()
+    expect(page.locator('.vf-save-preview')).not_to_contain_text('nothing chosen')
+    page.locator('.vf-save-name').fill('Flagged')
+    with page.expect_request(
+            lambda r: r.url.endswith('/api/collections') and r.method == 'POST') as info:
+        page.locator('.vf-save-confirm').click()
+    assert info.value.post_data_json['rules'] == {
+        'mode': 'all', 'rules': [{'field': 'flag', 'op': 'is', 'value': 'flagged'}]}
 
 
 def test_picker_retry_and_empty_results(live_server, page):

@@ -188,6 +188,7 @@
 .vf-visual-note.error { background: color-mix(in srgb, var(--danger) 12%, var(--bg-tertiary)); color: var(--danger); }
 .vf-chip.visual { border-color: color-mix(in srgb, #a782ff 65%, var(--border-secondary)); background: color-mix(in srgb, #a782ff 10%, var(--bg-primary)); }
 .vf-chip.error { border-color: var(--danger); color: var(--danger); }
+.vf-chip.unset { border-style: dashed; border-color: var(--border-secondary); background: transparent; color: var(--text-dim); }
 .vf-search-suggest { position: absolute; top: 38px; left: 0; right: 0; z-index: 5010; overflow: hidden; padding: 4px; border: 1px solid var(--border-secondary); border-radius: 8px; background: var(--bg-panel); box-shadow: 0 12px 32px rgba(0,0,0,.3); }
 .vf-search-suggest button { width: 100%; display: flex; align-items: center; gap: 9px; padding: 7px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); text-align: left; cursor: pointer; font-size: 12px; }
 .vf-search-suggest button:hover { background: var(--bg-tertiary); color: var(--text-primary); }
@@ -267,6 +268,7 @@
 .vf-remove:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .vf-rule-opts { grid-column: 1 / -1; display: flex; justify-content: flex-end; margin-top: -4px; }
 .vf-rule-opts label { color: var(--text-dim); font-size: 10px; cursor: pointer; }
+.vf-rule-note { grid-column: 1 / -1; color: var(--text-dim); font-size: 11px; }
 .vf-value-pair { min-width: 0; display: flex; align-items: center; gap: 5px; }
 .vf-value-pair input, .vf-value-pair select { flex: 1; }
 .vf-value-pair > span { color: var(--text-dim); font-size: 11px; }
