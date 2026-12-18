@@ -46,6 +46,15 @@ All notable changes to Vireo are documented in this file.
   list instead of scrolling out of reach.
 
 ### Added
+- **Publish Website builds a finished website.** The Life List's Publish
+  button now writes a site you can open straight from the folder or upload to
+  any static host (GitHub Pages, Netlify Drop and the like): a home page, the
+  Life List, Highlights, a page per species, and a photo viewer, with small
+  thumbnails for the galleries. Give it a title in the dialog, then use
+  **Open website** or **Show folder** when it finishes. Vireo will not replace
+  a page it did not make, so publishing into a folder that holds your own site
+  stops with a message; turn off **Build website pages** to publish only the
+  photos and data files as before.
 - **Find folders with legacy detections on Process.** An upgrade card lists
   affected folders and explains why lowering detector confidence cannot reveal
   previously discarded boxes. **Reclassify all legacy folders** queues a run

@@ -207,7 +207,7 @@ h2 { font-size: 1.25rem; font-weight: 600; margin: 40px 0 12px; }
 
 .sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 32px; }
 .section-card {
-  position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden;
+  position: relative; display: block; aspect-ratio: 2 / 1; overflow: hidden;
   border-radius: 6px; background: var(--surface); color: var(--text);
 }
 .section-card img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .75; transition: opacity .2s; }

@@ -172,7 +172,7 @@ def test_publish_site_offers_folder_browser(live_server, page):
     """Publish destination remains browsable outside the native webview."""
     page.goto(f"{live_server['url']}/life-list")
 
-    page.get_by_role("button", name="Publish Site", exact=True).click()
+    page.get_by_role("button", name="Publish Website", exact=True).click()
     expect(page.locator("#publishModal")).to_have_class("modal-overlay open")
 
     page.get_by_role("button", name="Browse", exact=True).click()

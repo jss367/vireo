@@ -125,3 +125,16 @@ def test_foreign_files_finds_pages_without_the_marker(tmp_path):
     )
     found = site_render.foreign_files(tmp_path, ["index.html", "life-list.html", "highlights.html"])
     assert found == ["index.html"]
+
+
+def test_front_page_section_cards_use_different_photos():
+    egret = _photo(1, "Snowy Egret")
+    tern = _photo(2, "Least Tern")
+    index = _pages(
+        _life_list(_entry("Snowy Egret", 1, [egret])),
+        {"buckets": [{"species": "Snowy Egret", "photos": [egret]},
+                     {"species": "Least Tern", "photos": [tern]}]},
+    )["index.html"]
+    life_card, highlights_card = index.split('class="section-card"')[1:3]
+    assert "p-1.jpg" in life_card
+    assert "p-2.jpg" in highlights_card

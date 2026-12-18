@@ -220,8 +220,11 @@ class _Renderer:
         featured = [_gallery_item(p, s, "") for s, p in model.featured()]
         covered = next((s for s in model.life_list if s.cover), None)
         life_list_cover = _gallery_item(covered.cover, covered, "") if covered and covered.cover else None
-        first_bucket = next((photos[0] for _s, photos in model.buckets if photos), None)
-        highlights_photo = first_bucket or (model.unidentified[0] if model.unidentified else None)
+        # Give the Highlights card a different photo from the Life List card
+        # when there is one, so the two doors do not look the same.
+        candidates = [p for _s, photos in model.buckets for p in photos] + model.unidentified
+        distinct = [p for p in candidates if not covered or p is not covered.cover]
+        highlights_photo = (distinct or candidates or [None])[0]
         return self._page(
             "index.html", "index.html", None,
             featured=featured,
