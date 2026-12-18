@@ -37,7 +37,8 @@ from highlights_payload import (
 )
 from keyword_normalization import keyword_match_key, normalize_keyword_display
 from photo_payload import attach_edit_recipes
-from services import keyword_tagging, prediction_decisions, review_decisions, species_choices
+from repositories.highlight_rankings import UNIDENTIFIED
+from services import highlight_rankings, keyword_tagging, prediction_decisions, review_decisions, species_choices
 from services.pending_changes import queue_keyword_add, queue_keyword_remove
 from services.species_choices import PhotoScope
 from services.visual_scope import VisualScope, collection_rules_state
@@ -1010,9 +1011,41 @@ def create_highlights_blueprint(
             photos = [{"id": p["id"], "label": p["filename"]} for p in unidentified[:8]]
         return jsonify(photos=photos)
 
+    def workspace_ranking(db: Database, query: HighlightsQuery) -> JsonDict:
+        """The workspace ranking with at least each section's first page."""
+        if highlight_rankings.storable(db, query):
+            try:
+                return highlight_rankings.ranked_cards(
+                    db, query, max(1, min(query.limit_per_bucket, 100)),
+                )
+            except highlight_rankings.RankingUnavailable:
+                pass
+        return workspace_cards(db, query)
+
+    def workspace_section_page(
+        db: Database, query: HighlightsQuery, species: str, offset: int, limit: int,
+    ) -> JsonDict | None:
+        """One page of a section of the workspace ranking, None without one."""
+        unidentified = species == "__unidentified__"
+        if highlight_rankings.storable(db, query):
+            try:
+                section = highlight_rankings.ranked_section(
+                    db, query, UNIDENTIFIED if unidentified else species, offset, limit,
+                )
+            except highlight_rankings.RankingUnavailable:
+                pass
+            else:
+                return section and highlight_card_page(section, offset, limit, sliced=True)
+        ranked = workspace_cards(db, query)
+        section = ranked["unidentified"] if unidentified else next(
+            (b for b in ranked["buckets"] if b["species"] == species), None,
+        )
+        return section and highlight_card_page(section, offset, limit)
+
     def workspace_cards(db: Database, query: HighlightsQuery) -> JsonDict:
-        # Both endpoints address the same ranking. Page size, species search
-        # and the exact bucket requested are projections of that ranking.
+        # A view the stored ranking does not hold (a search), ranked on
+        # request. Both endpoints address the same ranking. Page size, species
+        # search and the exact bucket requested are projections of it.
         query = replace(query, limit_per_bucket=20, species=TextMatch())
 
         def compute() -> JsonDict:
@@ -1040,7 +1073,7 @@ def create_highlights_blueprint(
             return query
         try:
             if wants_workspace_cards(query):
-                payload = workspace_card_payload(db, query, workspace_cards(db, query))
+                payload = workspace_card_payload(db, query, workspace_ranking(db, query))
             else:
                 payload = build_highlights_payload(db, query)
         except ValueError as exc:
@@ -1197,17 +1230,12 @@ def create_highlights_blueprint(
             return json_error("species required")
 
         if wants_workspace_cards(query):
-            ranked = workspace_cards(db, query)
-            if species == "__unidentified__":
-                section = ranked["unidentified"]
-            else:
-                section = next((b for b in ranked["buckets"] if b["species"] == species), None)
-                if section is None:
-                    return json_error("species not found", 404)
-            page = highlight_card_page(section, offset, limit)
+            page = workspace_section_page(db, query, species, offset, limit)
+            if page is None:
+                return json_error("species not found", 404)
             attach_edit_recipes(db, page["photos"])
-            return jsonify({**page, "species": section.get("species", "Unidentified"),
-                            "best_decision": section.get("best_decision")})
+            return jsonify({**page, "species": page.get("species", "Unidentified"),
+                            "best_decision": page.get("best_decision")})
 
         folder_id = query.resolved_folder(db.folders.with_quality_data())
         try:

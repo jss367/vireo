@@ -587,7 +587,7 @@ def _link_reason_photos(decision, photos):
         decision["reason_parts"] = parts
 
 
-def apply_highlight_preferences(db, buckets):
+def apply_highlight_preferences(db, buckets, *, only_these=False):
     """Mark each bucket's highlights, number them and put them first.
 
     A species' highlights are ranked within the bucket's own photos, so a
@@ -596,15 +596,20 @@ def apply_highlight_preferences(db, buckets):
     species-level state (``preferred_photo_id``, ``has_highlight_selection``)
     covers every highlight the workspace can see, so it stays true when the
     highlight is outside the current folder or search result.
+
+    ``only_these`` reads the highlights of these buckets' species alone, for
+    a caller that ranks a few species of a large catalog. The result is the
+    same either way.
     """
-    highlights = db.species_curation.get_highlights(eligible_only=True)
+    names = [bucket["species"] for bucket in buckets] if only_these else None
+    highlights = db.species_curation.get_highlights(eligible_only=True, names=names)
     any_chosen = any(highlights.get(bucket["species"]) for bucket in buckets)
     choices = Preferences(db.species_choices.comparisons() if any_chosen else ())
     notes = db.species_choices.notes() if any_chosen else {}
     # A highlight visible only in another workspace is still chosen for the
     # species, so comparisons chained through it settle a pair shown here.
     globally_chosen = (
-        db.species_curation.get_globally_eligible_representatives()
+        db.species_curation.get_globally_eligible_representatives(names=names)
         if any_chosen else {}
     )
     for bucket in buckets:
@@ -742,7 +747,7 @@ def normalize_highlight_confirmation_filter(value):
     return value
 
 
-def _normalize_highlight_presence_filter(value):
+def normalize_highlight_presence_filter(value):
     value = (value or "all").strip().lower()
     if value not in {"all", "yes", "no"}:
         return "all"
@@ -849,8 +854,19 @@ def collect_highlight_buckets(
         buckets.append(_highlight_bucket_entry(species, entry, include_score_parts))
 
     _highlight_score_bucket(unidentified_photos, picked_first=True, include_score_parts=include_score_parts)
-    # Buckets made only of whole-frame guesses sort after every bucket with
-    # a detected animal behind it, whatever their scores.
+    sort_highlight_buckets(buckets)
+    return buckets, unidentified_photos
+
+
+def sort_highlight_buckets(buckets):
+    """Order species buckets for the page, in place.
+
+    Buckets made only of whole-frame guesses sort after every bucket with a
+    detected animal behind it, whatever their scores. Buckets level on every
+    key are in name order, so the order depends on the buckets alone and a
+    ranking stored section by section reads back in the order it was made.
+    """
+    buckets.sort(key=lambda b: b["species"])
     buckets.sort(
         key=lambda b: (
             b.get("certainty") != "whole_frame",
@@ -860,7 +876,6 @@ def collect_highlight_buckets(
         ),
         reverse=True,
     )
-    return buckets, unidentified_photos
 
 
 def _species_region_id(row, membership, presence_kind, canonicalize_species=None):
@@ -1104,7 +1119,7 @@ def filter_highlight_curation_state(
     highlight_filter="all", *, within_view=False,
 ):
     """Keep the species that do (``yes``) or do not (``no``) have a highlight."""
-    highlight_filter = _normalize_highlight_presence_filter(highlight_filter)
+    highlight_filter = normalize_highlight_presence_filter(highlight_filter)
     if highlight_filter == "all":
         return buckets, unidentified_photos
     wanted = highlight_filter == "yes"
@@ -1239,12 +1254,20 @@ class HighlightsQuery:
         return sum(folder["photo_count"] for folder in folders)
 
 
+def highlight_folders(folders):
+    """The folder picker's entries for ``db.folders.with_quality_data()``."""
+    return [
+        {"id": f["id"], "name": f["name"], "photo_count": f["photo_count"]}
+        for f in folders
+    ]
+
+
 def ranked_highlights(db, query, *, include_score_parts=True):
     """Full ranked sections. Pagination and card hydration run after ranking."""
     folders = db.folders.with_quality_data()
     folder_id = query.resolved_folder(folders)
     confirmation_filter = normalize_highlight_confirmation_filter(query.confirmation_filter)
-    highlight_filter = _normalize_highlight_presence_filter(query.highlight_filter)
+    highlight_filter = normalize_highlight_presence_filter(query.highlight_filter)
     scope_name = "workspace" if folder_id is None else "folder"
     if query.collection_id is not None:
         scope_name = "collection"
@@ -1285,15 +1308,8 @@ def ranked_highlights(db, query, *, include_score_parts=True):
 
     return {
         "buckets": buckets,
-        "unidentified": {
-            "photo_count": len(unidentified_photos),
-            "photos": unidentified_photos,
-            "unanalyzed_count": _bucket_unanalyzed_count(unidentified_photos),
-        },
-        "folders": [
-            {"id": f["id"], "name": f["name"], "photo_count": f["photo_count"]}
-            for f in folders
-        ],
+        "unidentified": unidentified_section(unidentified_photos),
+        "folders": highlight_folders(folders),
         "meta": {
             "total_in_scope": total_in_scope,
             "eligible": eligible_count,
@@ -1339,23 +1355,63 @@ _CURATION_FIELDS = ("is_highlighted", "highlight_rank", "is_species_representati
 _RANKED_FIELDS = _CARD_FIELDS + _CURATION_FIELDS
 
 
+def _compact_section(section):
+    """Replace a ranked section's photo dicts with card rows, in place."""
+    photos = section["photos"]
+    if "species" not in section:
+        section["best_score"] = bucket_best_score(photos)
+        section["best_timestamp"] = photos[0]["timestamp"] if photos else None
+    section["photos"] = [
+        (*_card_values(p), p.get("is_highlighted"), p.get("highlight_rank"),
+         p.get("is_species_representative")) for p in photos
+    ]
+    return section
+
+
+def unidentified_section(photos):
+    """The Unidentified section of ranked ``photos``, before compaction."""
+    return {
+        "photo_count": len(photos), "photos": photos,
+        "unanalyzed_count": _bucket_unanalyzed_count(photos),
+    }
+
+
 def ranked_highlight_cards(db, query):
     """Compact the derived ranking before retaining it across page requests."""
     ranked = ranked_highlights(db, query, include_score_parts=False)
     for section in [*ranked["buckets"], ranked["unidentified"]]:
-        photos = section["photos"]
-        if "species" not in section:
-            section["best_score"] = bucket_best_score(photos)
-            section["best_timestamp"] = photos[0]["timestamp"] if photos else None
-        section["photos"] = [
-            (*_card_values(p), p.get("is_highlighted"), p.get("highlight_rank"),
-             p.get("is_species_representative")) for p in photos
-        ]
+        _compact_section(section)
     return ranked
 
 
-def highlight_card_page(section, offset, limit):
-    rows = section["photos"][offset:offset + limit]
+def card_sections(db, query, candidates, *, only=None):
+    """Rank ``candidates`` into compact sections, ``{name: section}``.
+
+    A species' section is under its name and the unidentified photos' under
+    ``''``; a section with no photos is left out. Each is what
+    ``ranked_highlight_cards`` makes for an unfiltered view. ``only`` (a set
+    of names) keeps those sections alone: every candidate of a kept section
+    must be given, because a photo's score is its rank among the photos of
+    its section.
+    """
+    buckets, unidentified = collect_highlight_buckets(
+        candidates, query.confidence_threshold,
+        normalize_highlight_confirmation_filter(query.confirmation_filter),
+        canonicalize_species=species_canonicalizer(db), include_score_parts=False,
+    )
+    if only is not None:
+        buckets = [bucket for bucket in buckets if bucket["species"] in only]
+    apply_highlight_preferences(db, buckets, only_these=only is not None)
+    sections = {bucket["species"]: _compact_section(bucket) for bucket in buckets}
+    if unidentified and (only is None or "" in only):
+        sections[""] = _compact_section(unidentified_section(unidentified))
+    return sections
+
+
+def highlight_card_page(section, offset, limit, *, sliced=False):
+    """One page of a section's cards. With ``sliced`` the section's photos
+    are already the rows from ``offset`` on, at most ``limit`` of them."""
+    rows = section["photos"] if sliced else section["photos"][offset:offset + limit]
     loaded = min(section["photo_count"], offset + len(rows))
     return {
         **section, "photos": [dict(zip(_RANKED_FIELDS, row, strict=True)) for row in rows],
@@ -1370,9 +1426,11 @@ def workspace_card_payload(db, query, ranked):
         query.species.match_case, query.species.whole_word,
     )
     limit = max(1, min(query.limit_per_bucket, 100))
-    other = {**ranked["unidentified"], "photos": unidentified, "photo_count": len(unidentified)}
+    # A section's ``photo_count`` is its whole length; ``photos`` may hold
+    # only the first page of it.
+    other = {**ranked["unidentified"], "photos": unidentified}
     if not unidentified:
-        other["unanalyzed_count"] = 0
+        other["photo_count"] = other["unanalyzed_count"] = 0
         other["best_score"] = other["best_timestamp"] = None
     sections = []
     recipes = {}

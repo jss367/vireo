@@ -26,12 +26,13 @@ import sqlite3
 import threading
 import time
 from collections.abc import Mapping, Sequence
+from contextlib import closing
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from db import Database
 from job_runner.lineage import JobLineage
-from services import workspace_config
+from services import highlight_rankings, workspace_config
 
 if TYPE_CHECKING:
     from jobs import JobRunner, LogBroadcaster
@@ -583,6 +584,48 @@ class StartupTasks:
                 "At startup, the catalog had no taxa and a taxonomy file was on disk"
             ),
         )
+
+    def kickoff_highlight_ranking(self) -> None:
+        """Bring the last-used workspace's stored Highlights ranking up to date.
+
+        Highlights reads a stored ranking (``services.highlight_rankings``).
+        It is behind after an upgrade that changed the ranking rules, in a
+        workspace never ranked, and when the catalog changed after it was
+        last read. Ranking it here keeps that wait out of the first time the
+        page is opened. A system JobRunner job, skipped when the ranking is
+        current.
+        """
+        db_path = self._db_path
+        try:
+            with closing(Database(db_path)) as check_db:
+                workspace_id = check_db.active_workspace_id
+                behind = workspace_id is not None and highlight_rankings.pending(check_db)
+        except (sqlite3.Error, OSError, RuntimeError):
+            log.exception("Highlights ranking: startup check failed")
+            return
+        if not behind:
+            log.debug("Highlights ranking: current, skipping")
+            return
+
+        def work(job: JobDict) -> JsonDict:
+            with closing(Database(db_path)) as thread_db:
+                thread_db.set_active_workspace(workspace_id)
+                outcome = highlight_rankings.refresh(thread_db, retry_busy=True)
+            return {
+                "mode": outcome["mode"], "noop": outcome["mode"] == "current",
+                "summary": highlight_rankings.OUTCOME_SUMMARIES[outcome["mode"]],
+            }
+
+        try:
+            self._app._job_runner.start(
+                "highlight-ranking", work, workspace_id=workspace_id,
+                config={"trigger": "startup"},
+                lineage=JobLineage.system(
+                    "At startup, the stored Highlights ranking was behind the catalog"
+                ),
+            )
+        except RuntimeError:
+            log.exception("Failed to start the Highlights ranking job")
 
     def kickoff_exif_search_backfill(self) -> None:
         """Store searchable EXIF values for photos written before the triggers.

@@ -988,6 +988,16 @@ def _schedule_startup_backfills(app, startup):
         _exif_search_timer.daemon = True
         _exif_search_timer.start()
 
+    # The last-used workspace's stored Highlights ranking (see
+    # StartupTasks.kickoff_highlight_ranking). A system JobRunner job,
+    # skipped when the ranking already matches the catalog.
+    app._kickoff_highlight_ranking = startup.kickoff_highlight_ranking
+
+    if not os.environ.get("VIREO_DISABLE_STARTUP_BACKFILL_TIMERS"):
+        _highlight_ranking_timer = threading.Timer(2.0, startup.kickoff_highlight_ranking)
+        _highlight_ranking_timer.daemon = True
+        _highlight_ranking_timer.start()
+
 
 def _build_shared_services(
     app, *, db_path, get_db, init_db, location_errors, render_cache,

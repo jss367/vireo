@@ -53,6 +53,7 @@ UNPAUSABLE_JOBS = {
     "catalog-backups": "Pause is unavailable while a catalog backup is copied. Cancel it instead; it runs again at the next launch.",
     "label-list-species-ids": INTERNAL_REASON,
     "exif_search_backfill": INTERNAL_REASON,
+    "highlight-ranking": "Ranking highlights takes a few seconds and cannot be paused.",
     "working_copy_backfill": INTERNAL_REASON,
     "retained-cache-maintenance": "Pause is unavailable while cache files and their records are reconciled.",
     "retained-cache-cleanup": "Pause is unavailable while cache files and their records are reconciled.",
