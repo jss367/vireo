@@ -117,9 +117,12 @@
     if (wait <= 0) {
       show();
     } else if (heldUnreachableNotice === null) {
+      // A later navigation moves the end of the grace period, so the timer
+      // asks again when it fires and keeps holding until the current one
+      // is over.
       heldUnreachableNotice = setTimeout(function() {
         heldUnreachableNotice = null;
-        if (!leftPage) show();
+        raiseUnreachableNotice(message);
       }, wait);
     }
   }

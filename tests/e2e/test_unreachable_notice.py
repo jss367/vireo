@@ -80,3 +80,25 @@ def test_a_navigation_that_does_not_happen_delays_the_notice_without_losing_it(l
     page.clock.fast_forward(10000)
     assert [n["type"] for n in _stored_notices(page) if NOTICE in n["message"]] == ["error"]
     expect(page.locator("#notificationBadge")).to_be_visible()
+
+
+def test_a_held_notice_waits_for_a_later_navigation_too(live_server, page):
+    page.route("**/api/fails-for-test", lambda route: route.abort())
+    page.goto(live_server["url"] + "/browse")
+    page.wait_for_selector("#grid .grid-card")
+    page.clock.install()
+    page.evaluate(
+        """() => {
+            window.dispatchEvent(new Event('beforeunload'));
+            return Vireo.api.json('/api/fails-for-test').catch(() => {});
+        }"""
+    )
+    page.clock.fast_forward(9000)
+    page.evaluate("window.dispatchEvent(new Event('beforeunload'))")
+
+    # The first navigation's ten seconds are up, the second one's are not.
+    page.clock.fast_forward(2000)
+    assert [n for n in _stored_notices(page) if NOTICE in n["message"]] == []
+
+    page.clock.fast_forward(8000)
+    assert [n["type"] for n in _stored_notices(page) if NOTICE in n["message"]] == ["error"]
