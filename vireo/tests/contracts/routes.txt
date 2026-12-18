@@ -59,6 +59,7 @@ GET          /api/duplicates/disk-cleanup-summary
 GET          /api/duplicates/last-scan
 GET          /api/edit-fields
 GET          /api/edit-history
+GET          /api/edit-suggestions/<int:photo_id>/image
 GET          /api/embedding-cache
 GET          /api/embedding-matrix
 GET          /api/exiftool/status
@@ -310,6 +311,11 @@ POST         /api/duplicates/keep
 POST         /api/duplicates/same-shot/review
 POST         /api/duplicates/scan
 POST         /api/edit-preview/cancel
+POST         /api/edit-suggestions/<int:photo_id>/accept
+POST         /api/edit-suggestions/<int:photo_id>/discard
+POST         /api/edit-suggestions/<int:photo_id>/restore
+POST         /api/edit-suggestions/prepare
+POST         /api/edit-suggestions/status
 POST         /api/encounters/species
 POST         /api/encounters/species/bulk
 POST         /api/export/presets

@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import os
+import sqlite3
 import time
 import uuid
 from collections.abc import Callable, Iterable, Sequence
@@ -424,10 +425,10 @@ def prepare_suggestions(
 def _prepare_recorded(db: Database, photo_id: int, media_dir: str, errors: list[JsonDict]) -> str:
     try:
         return prepare_photo(db, photo_id, media_dir)
-    except Exception as error:
-        # broad: one photo's decode, fit or render can fail in ways only the
-        # imaging libraries define; the job records it and goes on to the
-        # next photo, and ends failed with the count.
+    except (OSError, ValueError, ArithmeticError, MemoryError, RuntimeError, sqlite3.Error) as error:
+        # One photo's file, fit, render or catalog write failed: the job
+        # records it and goes on to the next photo, and ends failed with the
+        # count. Anything else is a bug and fails the job itself.
         log.exception("Could not prepare a suggested edit for photo %s", photo_id)
         errors.append({"photo_id": photo_id, "error": str(error) or type(error).__name__})
         return "failed"
