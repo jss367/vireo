@@ -14,6 +14,7 @@ from canonical_schema import create_species_choices
 from highlights_payload import HighlightsQuery, build_highlights_payload
 from schema import _merge_species_highlights
 from services import keyword_tagging
+from wait import wait_for_job_via_runner
 
 
 def _folder(db, path):
@@ -67,6 +68,18 @@ def _move(client, photo_id, direction, **extra):
         "/api/species-highlights/order",
         json={"species": "Bald Eagle", "photo_id": photo_id, "direction": direction, **extra},
     )
+
+
+def _settle_jobs(app):
+    """Wait until background jobs started by earlier requests are persisted.
+
+    Adding a highlight starts a suggested-edits job that writes the catalog
+    (its ``job_history`` row) on its own thread. A catalog snapshot taken
+    while it runs would race those writes.
+    """
+    runner = app._job_runner
+    for job in runner.list_jobs():
+        wait_for_job_via_runner(runner, job["id"], wait_for_history=True)
 
 
 def _row(db, folder_id=None):
@@ -279,6 +292,7 @@ def test_neighbor_inside_requested_scope_can_change_order(scoped_highlights, dir
 def test_addition_outside_requested_scope_is_refused_without_changes(scoped_highlights, already_highlighted):
     client, db, _folders, photos, scope = scoped_highlights
     target = photos["b1"] if already_highlighted else photos["b2"]
+    _settle_jobs(client.application)
     before = list(db.conn.iterdump())
 
     response = _add(client, target, **scope)
@@ -362,6 +376,7 @@ def test_stale_removal_after_relabel_keeps_the_new_species_order(trips):
     db.species_curation.rename_representatives("Bald Eagle", "Golden Eagle")
     db.commit()
     assert ranked_in_scope(db, "Golden Eagle") == ids
+    _settle_jobs(app)
     before = list(db.conn.iterdump())
 
     response = client.delete("/api/species-highlights", json={
