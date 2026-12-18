@@ -20,6 +20,9 @@ from flask import (
 from image_loader import capture_load_errors
 from render_fingerprint import cache_matches as _camera_cache_matches
 from render_source import (
+    camera_rendering_source as _camera_rendering_source,
+)
+from render_source import (
     has_current_working_copy_failure as _has_current_working_copy_failure,
 )
 from render_source import (
@@ -139,6 +142,9 @@ class _ThumbnailRequest:
         self.thumb_size = cast(int, None)
         self.source = cast(str, None)
         self.using_working_copy = False
+        # The working copy of an unedited RAW, kept as the stand-in to render
+        # from when the original cannot be read.
+        self.stand_in_source: str | None = None
         # The lazily imported config module and thumbnail generators.
         self._cfg = cast("ConfigLoader", None)
         self._generate_thumbnail = cast("Callable[..., str | None]", None)
@@ -327,6 +333,17 @@ class _ThumbnailRequest:
                 self.photo, self.render_recipe, self.thumb_size,
                 self.vireo_dir, self.folders,
             )
+            # An unedited RAW is shown from its camera rendering, like its
+            # preview. Presence is left to the reachability gate and the
+            # decode: a stat here could hang on a stalled share.
+            camera_source = _camera_rendering_source(
+                self.photo, self.render_recipe, self.vireo_dir, self.folders,
+                is_present=lambda _path: True,
+            )
+            if camera_source and self.using_working_copy:
+                self.stand_in_source = self.source
+                self.source = camera_source
+                self.using_working_copy = False
 
     def would_retry_failed_raw_decode(self) -> bool:
         return (
@@ -340,6 +357,20 @@ class _ThumbnailRequest:
                 folder_path=self.folder_row["path"],
             )
         )
+
+    def _named_original(self) -> str | None:
+        """The primary path the main render names beside its source.
+
+        An unedited render from a file other than the named original is
+        stamped a stand-in, which holds only for the working copy of a RAW:
+        a selected pair source is that view's own file, and the working copy
+        of another format is its ordinary thumbnail source.
+        """
+        if self.render_recipe:
+            return self.live_source
+        from image_loader import RAW_EXTENSIONS
+        is_raw = os.path.splitext(self.photo["filename"])[1].lower() in RAW_EXTENSIONS
+        return self.live_source if is_raw and not self.pair_source_path else None
 
     def generate(self) -> str | None:
         """Generate the thumbnail, then walk the decode fallbacks."""
@@ -381,7 +412,8 @@ class _ThumbnailRequest:
             self.thumb_dir,
             size=self.thumb_size,
             recipe=render_recipe,
-            camera_metadata=photo, original_path=os.path.join(self.folder_row["path"], photo["filename"]),
+            camera_metadata=photo,
+            original_path=self._named_original(),
             raw_decode=raw_decode,
             min_source_size=min_source_size,
             native_size=(
@@ -426,6 +458,33 @@ class _ThumbnailRequest:
             )
             if result:
                 self.source = result
+        return result
+
+    def generate_stand_in(self) -> str | None:
+        """Render an unedited RAW from its working copy, stamped a stand-in.
+
+        Used when the original is offline, missing or undecodable. The
+        working copy is darker than the camera rendering, so the stamp lets
+        the next render that reaches the original replace this thumbnail.
+        """
+        if not self.stand_in_source:
+            return None
+        log.info(
+            "Original of photo %s could not be read for its thumbnail; "
+            "the working copy stands in",
+            self.photo_id,
+        )
+        result = self._generate_thumbnail(
+            self.photo_id,
+            self.stand_in_source,
+            self.thumb_dir,
+            size=self.thumb_size,
+            quality=config_value(self._cfg.load(), "thumbnail_quality"),
+            original_path=self.live_source,
+            cache_name=self.cache_filename,
+        )
+        if result:
+            self.source = self.stand_in_source
         return result
 
     def generate_from_local_working_copy(self) -> str | None:
@@ -499,7 +558,10 @@ class _ThumbnailRequest:
             self.thumb_dir,
             size=self.thumb_size,
             recipe=self.render_recipe,
-            camera_metadata=self.photo, original_path=os.path.join(self.folder_row["path"], self.photo["filename"]),
+            camera_metadata=self.photo,
+            # An unedited companion render is a camera rendering, not a
+            # stand-in, so only an edited render names the original.
+            original_path=self.live_source if self.render_recipe else None,
             native_size=(
                 _recipe_source_dimensions(self.photo)
                 if self.render_recipe else None
@@ -572,6 +634,15 @@ class _ThumbnailRequest:
             log.exception("Failed to persist thumb_path for photo %s", self.photo_id)
 
 
+def _generate_stand_in(thumb: _ThumbnailRequest, photo_id: int) -> str | None:
+    """The working-copy stand-in after the original failed; ``None`` if none."""
+    try:
+        return thumb.generate_stand_in()
+    except (OSError, ValueError):
+        log.exception("Stand-in thumbnail failed for photo %s", photo_id)
+        return None
+
+
 def _serve_photo_thumbnail(get_db: GetDb, config: AppConfig, db: Database, photo_id: int, photo: Row, filename: str) -> tuple[str, int] | Response:
     """Serve or self-heal the thumbnail of a photo the caller may show."""
     thumb_dir = config["THUMB_CACHE_DIR"]
@@ -612,7 +683,7 @@ def _serve_photo_thumbnail(get_db: GetDb, config: AppConfig, db: Database, photo
         thumb.resolve_render_source()
         mount_root, reachable = reachability.check(thumb.source)
         if not reachable:
-            result = thumb.generate_from_local_working_copy()
+            result = thumb.generate_from_local_working_copy() or thumb.generate_stand_in()
             if not result:
                 return _volume_offline_response(photo_id, mount_root)
             thumb.peg_mtime_to_source(result)
@@ -639,20 +710,23 @@ def _serve_photo_thumbnail(get_db: GetDb, config: AppConfig, db: Database, photo
         return "", 404
 
     if not result:
-        if (
+        stalled = bool(
             mount_root
             and elapsed >= STALLED_READ_SECONDS
             and any(_is_io_failure(exc) for exc in load_errors)
-        ):
+        )
+        if stalled:
             # The share stalled. Recording a RAW decode failure here would
             # keep this thumbnail from regenerating for a day after the
             # volume comes back.
             reachability.mark_offline(mount_root, generation)
-            return _volume_offline_response(photo_id, mount_root)
-        # generate_thumbnail logged the reason (unreadable source,
-        # unsupported format, etc.). Nothing else to do here.
-        _record_working_copy_failure(db, photo, thumb.source)
-        return "", 404
+        else:
+            # generate_thumbnail logged the reason (unreadable source,
+            # unsupported format, etc.).
+            _record_working_copy_failure(db, photo, thumb.source)
+        result = _generate_stand_in(thumb, photo_id)
+        if not result:
+            return _volume_offline_response(photo_id, mount_root) if stalled else ("", 404)
 
     thumb.peg_mtime_to_source(result)
     thumb.persist_thumb_path()
