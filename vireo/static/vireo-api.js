@@ -74,6 +74,15 @@
     return send();
   }
 
+  // Leaving a page cancels its requests in flight, and each one rejects the
+  // way an unreachable server does. A notice raised then is stored and shown
+  // on the next page, about a server that answered every request, so none
+  // is raised while the page is being left. ``pageshow`` clears the flag for
+  // a page restored from the back/forward cache.
+  var leavingPage = false;
+  global.addEventListener('pagehide', function() { leavingPage = true; });
+  global.addEventListener('pageshow', function() { leavingPage = false; });
+
   /** @template [T=unknown] @param {RequestInfo | URL} input @param {RequestInit} [init] @param {{toast?: boolean}} [options] @returns {Promise<T>} */
   async function json(input, init, options) {
     var response;
@@ -84,7 +93,7 @@
       var networkMessage = (
         'Couldn’t reach Vireo. Check that the app is still running, then try again.'
       );
-      if ((!options || options.toast !== false) && typeof global.showToast === 'function') {
+      if (!leavingPage && (!options || options.toast !== false) && typeof global.showToast === 'function') {
         global.showToast(networkMessage, 'error');
       }
       var networkError = Object.assign(new Error(networkMessage, {cause: cause}), {code: 'network_error'});
