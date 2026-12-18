@@ -505,6 +505,8 @@ class Review:
         """Moves are separately verified (photo ID, previous path, new path) triples."""
         check(self.baseline.exists(), "Missing baseline")
         include = ["subject"] if any("subject" in row for row in self.expected.values()) else []
+        # Clears a pause left by workspace_changed once the original workspace is active again.
+        self.api.active()
         rows, missing, _ = self.api.photos(self.ids, include)
         scope = set(self.api.scope(self.collection))
         moves = set(moves)
@@ -632,6 +634,10 @@ class Review:
             )
         else:
             check(set(decision) in ({"name"}, {"place_id"}, {"keyword_id"}), "Expected one reviewed place")
+            if "name" in decision:
+                # The location text routes save the stripped name, so submit and verify that value.
+                check(isinstance(decision["name"], str) and decision["name"].strip(), "Expected a place name")
+                decision = {"name": decision["name"].strip()}
         options = dict(before=before, decision=decision, groups=groups)
         attempts = 0
         for pid in targets:

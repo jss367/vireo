@@ -35,6 +35,8 @@ class Catalog(Client):
 
     def request(self, path, body=None):
         self.requests.append(path)
+        if self.paused and path != "/api/workspaces/active?include_folders=0":
+            raise Deferred(PAUSED)
         if path.startswith("/api/workspaces/active"):
             return {"id": self.active_id}
         if path.endswith("/photo-ids"):
@@ -145,6 +147,19 @@ class ReviewTests(unittest.TestCase):
         api.active()
         self.assertEqual(api.requests, ["/api/workspaces/active?include_folders=0"] * 2)
 
+    def test_reconcile_resumes_after_workspace_changed(self):
+        api = Catalog()
+        run = self.run_for(api)
+        run.start()
+        # State after a request received workspace_changed.
+        api.paused, api.active_id = True, 2
+        with self.assertRaisesRegex(Deferred, PAUSED):
+            run.reconcile()
+        self.assertTrue(api.paused)
+        api.active_id = 1
+        self.assertEqual(run.reconcile()["checked"], 1)
+        self.assertFalse(api.paused)
+
 
 def test_cli_and_python_share_one_review_against_running_app(app_and_db, tmp_path):
     """Exercise the public module entry point, actual guards and journal replay."""
@@ -206,7 +221,10 @@ def test_cli_and_python_share_one_review_against_running_app(app_and_db, tmp_pat
             api = Client(workspace, runtime)
             run = Review(api, tmp_path, "import", collection, selected)
             before, _, _ = api.photos(selected)
-            run.save("location", before, {"name": "Lac Été"}, "field notes")
+            # The location routes store the stripped name; verification must accept it.
+            after = run.save("location", before, {"name": " Lac Été \n"}, "field notes")
+            assert all(after[pid]["location"]["name"] == "Lac Été" for pid in selected)
+            assert run.pending == {}
             before, _, _ = api.photos(selected, include=["subject"])
             decision = {"flag": "flagged", "source": "reviewer", "reason": "sharp eye"}
             run.save("flag", before, decision, "focus crops")
