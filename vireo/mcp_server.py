@@ -984,7 +984,9 @@ def _register_burst_tools(server, client):
         review; ranking alone does not establish an automatic keeper. A frame
         ranks only when its subject analysis is complete: in a scored burst
         each frame carries selection_eligible, analysis_status and
-        analysis_reasons. An ineligible frame's quality fields are null.
+        analysis_reasons. An ineligible frame's quality fields are null. The
+        reason subject_mask_smaller_than_neighbors marks a frame whose mask
+        is a fragment next to the neighboring frames' masks; judge it by eye.
 
         ``review_reasons`` says why the ranking should not be taken at face
         value, ``coverage`` how many frames have each kind of analysis.
