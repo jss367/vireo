@@ -580,6 +580,9 @@ class SuggestionJobs:
                         "rate": round(done / max(time.time() - started, 0.01), 1),
                     })
                 if runner.is_cancelled(job["id"]):
+                    # Cancel covers what was queued behind this batch too, so
+                    # a later start does not resume photos the user stopped.
+                    self._take(workspace_id)
                     break
             remove_unused_images(db, media_dir)
         return {

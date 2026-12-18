@@ -438,6 +438,34 @@ def test_photos_queued_while_the_job_runs_are_prepared_by_it(owls, monkeypatch):
     assert db.edit_suggestions.get(ids[1])["status"] == "open"
 
 
+def test_cancel_drops_the_photos_queued_behind_the_running_batch(owls, monkeypatch):
+    import threading
+
+    app, db, ids = owls
+    client = app.test_client()
+    entered, release = threading.Event(), threading.Event()
+    real = edit_suggestions.prepare_photo
+
+    def held(*args, **kwargs):
+        entered.set()
+        assert release.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(edit_suggestions, "prepare_photo", held)
+    first = client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[0]]}).get_json()
+    assert entered.wait(30)
+    client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[1]]})
+    assert client.post(f"/api/jobs/{first['job_id']}/cancel").status_code == 200
+    release.set()
+    wait_for_job_via_client(client, first["job_id"])
+
+    # A later run prepares only what it was asked for, not the cancelled queue.
+    later = client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[4]]}).get_json()
+    job = wait_for_job_via_client(client, later["job_id"])
+    assert job["result"]["total"] == 1
+    assert db.edit_suggestions.get(ids[1]) is None
+
+
 # --- the Process stage and its plan entry ----------------------------------
 
 
