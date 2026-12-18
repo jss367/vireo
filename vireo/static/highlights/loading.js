@@ -243,6 +243,9 @@ export async function highlightsAfterHistoryChange() {
   state.rejectedFromGrid.clear();
   state.rejectedAtLoadSeq = {};
   hideHighlightUndo();
+  // An undone or redone edit changes which photos can take a suggestion
+  // without changing the photos or flags the status key covers.
+  state.suggestionStatusKey = null;
   await loadHighlights();
   updateHighlightsLightboxControls(state.activeLightboxPhotoId);
 }

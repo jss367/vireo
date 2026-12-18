@@ -4002,7 +4002,7 @@ def test_edit_preview_pins_working_copy_when_original_is_offline(
 ):
     """The only local edit source stays pinned through selection and decode."""
     import image_loader
-    import web.media_editing as media_module
+    import services.edit_source as media_module
     import working_copy_cache
     from PIL import Image
 
@@ -4371,7 +4371,7 @@ def test_edit_preview_crop_scales_from_selected_source_dimensions(
     """A differently shaped working source must retain the requested edge."""
     import io
 
-    import web.media_editing as media_module
+    import services.edit_source as media_module
     from PIL import Image
 
     app, db, photo_id = client_with_photo
@@ -4596,7 +4596,7 @@ def test_auto_tone_keeps_raw_on_recipe_render_path(
     normally short-circuit ``_recipe_render_source`` to the canonical
     working copy and hand the fit clipped pixels.
     """
-    import web.media_editing as media_module
+    import services.edit_source as media_module
 
     app, db, photo_id = client_with_photo
     db.conn.execute(
@@ -15149,7 +15149,7 @@ def test_edit_preview_touches_working_copy_under_guard(
     import os
     import time
 
-    import web.media_editing as media_module
+    import services.edit_source as media_module
     import working_copy_cache
     from PIL import Image
 
@@ -15491,7 +15491,7 @@ def test_partial_global_paste_does_not_require_or_rebind_local_mask(client_with_
 def test_active_mask_retries_replaced_generation(client_with_photo, monkeypatch, tmp_path):
     from PIL import Image
     from repositories.masks_features import MasksFeaturesRepository
-    from web.media_masks import _load_active_mask
+    from services.subject_masks import load_active_mask as _load_active_mask
 
     _, db, photo_id = client_with_photo
     _register_active_mask(db, photo_id, str(tmp_path))

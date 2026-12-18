@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 61
+SCHEMA_VERSION = 62
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -465,6 +465,26 @@ def create_video_sightings(conn):
     )""")
 
 
+def create_edit_suggestions(conn):
+    # One suggested edit per photo and what the user decided about it. An
+    # ``open`` or ``none`` row is recomputed when ``fingerprint`` no longer
+    # matches the catalog; an ``accepted`` or ``dismissed`` row is the user's
+    # decision and is never recomputed. ``adjustments`` is a normalized edit
+    # recipe without a crop; ``crop`` is the optional framing beside it.
+    conn.execute("""CREATE TABLE IF NOT EXISTS edit_suggestions (
+        photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK(status IN ('open', 'none', 'accepted', 'dismissed')),
+        revision TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        adjustments TEXT NOT NULL DEFAULT '{}',
+        crop TEXT,
+        crop_aspect TEXT,
+        notes TEXT NOT NULL DEFAULT '[]',
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        decided_at TEXT
+    )""")
+
+
 def create_auxiliary_schema_objects(conn):
     """Shared auxiliary objects for fresh catalogs; migrations use the same DDL."""
     create_formerly_lazy_objects(conn)
@@ -484,6 +504,7 @@ def create_auxiliary_schema_objects(conn):
     create_analysis_moves(conn)
     create_videos(conn)
     create_video_sightings(conn)
+    create_edit_suggestions(conn)
 
 
 class CanonicalSchema:

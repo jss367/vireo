@@ -81,6 +81,7 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "browse.api_selection_wildlife_state",
     "photo_edit_recipes.api_photo_edit_recipe_summary",
     "collections.api_collection_preview",
+    "edit_suggestions.api_edit_suggestions_status",
     # Explicit diagnostic action, but its MCP tool calls only read the catalog.
     "system.api_system_mcp_check",
 })

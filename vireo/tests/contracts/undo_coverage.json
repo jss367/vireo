@@ -18,6 +18,7 @@
       "POST /api/batch/wildlife-excluded",
       "POST /api/culling/apply",
       "POST /api/detections/<int:detection_id>/subject-verdict",
+      "POST /api/edit-suggestions/<int:photo_id>/accept",
       "POST /api/encounters/species",
       "POST /api/encounters/species/bulk",
       "POST /api/highlights/confirm",
@@ -158,6 +159,7 @@
       "POST /api/card-cleanup/scan",
       "POST /api/card-cleanup/verify",
       "POST /api/collections/preview",
+      "POST /api/edit-suggestions/status",
       "POST /api/folders/check-health",
       "POST /api/import/check-duplicates",
       "POST /api/import/collection-preview",
@@ -229,6 +231,7 @@
       "POST /api/computation-cache/import",
       "POST /api/duplicates/delete-loser-files",
       "POST /api/duplicates/scan",
+      "POST /api/edit-suggestions/prepare",
       "POST /api/folders/<int:folder_id>/rescan",
       "POST /api/import/pending-archives/<archive_id>/discard",
       "POST /api/import/pending-archives/<archive_id>/send",
@@ -333,10 +336,12 @@
     ]
   },
   "reversible_reviews": {
-    "description": "Same-shot reviews can be reopened. GPS jump corrections preserve camera coordinates and can be reversed with Restore camera GPS. Manual map pins preserve photo metadata and can be moved or removed in the same pin editor. Mask-review verdicts bind to the exact mask bytes and expose a revision so the reviewer can re-decide.",
+    "description": "Same-shot reviews can be reopened. GPS jump corrections preserve camera coordinates and can be reversed with Restore camera GPS. Manual map pins preserve photo metadata and can be moved or removed in the same pin editor. Mask-review verdicts bind to the exact mask bytes and expose a revision so the reviewer can re-decide. A discarded suggested edit is brought back by its restore route, which takes the time of the discard.",
     "routes": [
       "POST /api/audit/gps-jumps",
       "POST /api/duplicates/same-shot/review",
+      "POST /api/edit-suggestions/<int:photo_id>/discard",
+      "POST /api/edit-suggestions/<int:photo_id>/restore",
       "POST /api/location-review/gpx/<action>",
       "POST /api/location-review/pins/<action>",
       "PUT /api/photos/<int:photo_id>/mask-review",

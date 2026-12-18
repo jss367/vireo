@@ -17,6 +17,8 @@
     "../vireo/static/highlights/scope.js",
     "../vireo/static/highlights/shared.js",
     "../vireo/static/highlights/species.js",
-    "../vireo/static/highlights/state.js"
+    "../vireo/static/highlights/state.js",
+    "../vireo/static/highlights/suggestion-review.js",
+    "../vireo/static/highlights/suggestions.js"
   ]
 }

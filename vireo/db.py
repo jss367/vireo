@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from repositories.detections import DetectionsRepository
     from repositories.duplicates import DuplicatesRepository
     from repositories.edit_history import EditHistoryRepository
+    from repositories.edit_suggestions import EditSuggestionRepository
     from repositories.edits import EditsRepository
     from repositories.exif_search import ExifSearchRepository
     from repositories.folders import FolderRepository
@@ -1130,6 +1131,18 @@ class Database:
         from repositories.species_choices import SpeciesChoiceRepository
 
         return SpeciesChoiceRepository(self.conn)
+
+    @property
+    def edit_suggestions(self) -> EditSuggestionRepository:
+        """Suggested edits: ``db.edit_suggestions.get(photo_id)`` and friends.
+
+        One proposed edit per photo and what the user decided about it.
+        Catalog-wide, so it needs no active workspace; every access builds a
+        fresh repository on this connection.
+        """
+        from repositories.edit_suggestions import EditSuggestionRepository
+
+        return EditSuggestionRepository(self.conn)
 
     @property
     def candidate_subjects(self) -> CandidateSubjectRepository:

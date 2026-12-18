@@ -1,4 +1,5 @@
-// Photo cards: thumbnails, card markup, and their click and order buttons.
+// Photo cards: thumbnails (or the suggested edit Vireo prepared), card
+// markup, and their click and order buttons.
 // ES module.
 
 import { escapeAttr, hasLightbox, openLightbox, photoThumbnailUrl } from './shared.js';
@@ -6,6 +7,7 @@ import { isHighlightsAdvancedMode } from './loading.js';
 import { formatPercent, formatScore } from './scope.js';
 import { moveSpeciesHighlight, otherTaggedSpecies, photoSpeciesName, removeSpeciesHighlight } from './species.js';
 import { state } from './state.js';
+import { openSuggestion, suggestionBadge, suggestionCardImage } from './suggestions.js';
 
 // The card's identification chip. "ID 88%" is only shown for a prediction
 // from a detected region the classifier scored as a subject; a whole-frame
@@ -104,6 +106,14 @@ export function renderCard(p, idx) {
       + '<button type="button" data-highlight-remove="1" data-photo-id="' + p.id + '" data-species="' + escapeAttr(photoSpeciesName(p)) + '">Remove</button>'
       + '</div>'
     : '';
+  // A photo with a suggested edit shows the proposed frame, whole, with a
+  // badge saying it is not saved; the thumbnail stands in if it fails to load.
+  var suggestion = openSuggestion(p);
+  var image = suggestion
+    ? '<div class="card-image"><img class="suggested" src="' + escapeAttr(suggestionCardImage(suggestion))
+      + '" data-fallback-src="' + escapeAttr(thumbSrc) + '" alt="' + escapeAttr(p.filename) + '" loading="lazy">'
+      + suggestionBadge(p) + '</div>'
+    : '<img src="' + thumbSrc + '" alt="' + escapeAttr(p.filename) + '" loading="lazy">';
   return '<div class="highlights-card'
     + (p.is_highlighted ? ' highlight-card' : '')
     + (idx === 0 ? ' best-card' : '')
@@ -113,7 +123,7 @@ export function renderCard(p, idx) {
     + ribbon
     + flagBadge
     + order
-    + '<img src="' + thumbSrc + '" alt="' + escapeAttr(p.filename) + '" loading="lazy">'
+    + image
     + '<div class="card-filename" title="' + escapeAttr(p.filename) + '">' + escapeAttr(p.filename) + '</div>'
     + '<div class="card-info">' + scoreChip + conf + presence + alsoTagged + reasons + '</div>'
     + '</div>';

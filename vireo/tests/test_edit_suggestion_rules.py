@@ -1,0 +1,125 @@
+"""The subject-trust and crop rules behind suggested edits."""
+
+import edit_suggestion_rules as rules
+import pytest
+from edit_suggestion_rules import Evidence, decide_subject, propose_crop
+
+FRAME = (6000, 4000)
+
+
+def _region(region_id, x, y, w, h):
+    return {"id": region_id, "box_x": x, "box_y": y, "box_w": w, "box_h": h}
+
+
+BIRD = _region(1, .4, .4, .2, .2)
+
+
+def test_no_region_keeps_the_frame_and_says_so():
+    plan = decide_subject(Evidence())
+    assert plan.box is None and not plan.single and plan.note == rules.NOTE_NO_SUBJECT
+
+
+def test_a_trusted_single_region_is_framed_and_metered():
+    plan = decide_subject(Evidence(regions=(BIRD,)))
+    assert plan.single and plan.note is None
+    assert plan.box == pytest.approx({"x": .4, "y": .4, "w": .2, "h": .2})
+
+
+@pytest.mark.parametrize("evidence, note", [
+    (Evidence(regions=(BIRD,), background_like=frozenset({1})), rules.NOTE_UNCERTAIN),
+    (Evidence(regions=(BIRD,), nested_focus=True), rules.NOTE_UNCERTAIN),
+    # A leaf the classifier called a butterfly on a photo tagged as a bird.
+    (Evidence(regions=(BIRD,), species_count=1, confirmed_class="Aves", predicted_class="Insecta"),
+     rules.NOTE_WRONG_ANIMAL),
+    (Evidence(regions=(BIRD,), species_count=1, confirmed_class="Aves"), rules.NOTE_WRONG_ANIMAL),
+    (Evidence(regions=(BIRD,), species_count=2), rules.NOTE_SEVERAL_SPECIES),
+    (Evidence(regions=(_region(1, 0, 0, 1, .9),)), rules.NOTE_FILLS_FRAME),
+])
+def test_doubtful_subjects_keep_the_full_frame(evidence, note):
+    plan = decide_subject(evidence)
+    assert plan.box is None and not plan.single and plan.note == note
+
+
+def test_the_wrong_species_of_the_right_class_is_still_trusted():
+    plan = decide_subject(Evidence(
+        regions=(BIRD,), species_count=1, confirmed_class="Mammalia", predicted_class="mammalia",
+    ))
+    assert plan.single and plan.note is None
+
+
+def test_a_region_the_reviewer_chose_is_trusted_over_the_classifier():
+    plan = decide_subject(Evidence(
+        regions=(BIRD,), primary_chosen=True, background_like=frozenset({1}), nested_focus=True,
+        species_count=1, confirmed_class="Aves", predicted_class="Insecta",
+    ))
+    assert plan.single and plan.note is None
+
+
+def test_two_animals_of_similar_size_are_framed_together():
+    second = _region(2, .62, .42, .18, .18)
+    plan = decide_subject(Evidence(regions=(BIRD, second)))
+    assert not plan.single
+    assert plan.box == pytest.approx({"x": .4, "y": .4, "w": .4, "h": .2})
+
+
+@pytest.mark.parametrize("second, background", [
+    (_region(2, .7, .7, .05, .05), frozenset()),       # far smaller
+    (_region(2, .85, .4, .15, .3), frozenset()),       # cut off by the frame
+    (_region(2, .62, .42, .18, .18), frozenset({2})),  # scored as background
+])
+def test_other_regions_do_not_join_the_frame(second, background):
+    plan = decide_subject(Evidence(regions=(BIRD, second), background_like=background))
+    assert plan.single and plan.box == pytest.approx({"x": .4, "y": .4, "w": .2, "h": .2})
+
+
+def test_crop_pads_a_trusted_subject():
+    plan = decide_subject(Evidence(regions=(BIRD,)))
+    framing, note = propose_crop(plan, (BIRD,), FRAME)
+    assert note is None
+    crop = framing["crop"]
+    assert crop["x"] < .4 and crop["x"] + crop["w"] > .6 and max(framing["output_pixels"]) >= 2000
+
+
+def test_a_mask_reaching_past_the_box_widens_the_crop():
+    plan = decide_subject(Evidence(regions=(BIRD,)))
+    plain, _ = propose_crop(plan, (BIRD,), FRAME, (.4, .4, .6, .6))
+    wide, note = propose_crop(plan, (BIRD,), FRAME, (.3, .4, .6, .6))
+    assert note is None
+    assert wide["crop"]["x"] < plain["crop"]["x"]
+    # The tail the box missed, and half its length again, stays in the crop.
+    assert wide["crop"]["x"] <= .3 - .5 * .3 + 1e-6
+
+
+def test_no_crop_without_a_plan_box():
+    assert propose_crop(decide_subject(Evidence()), (), FRAME) == (None, None)
+
+
+def test_crop_is_dropped_when_it_cuts_another_animal():
+    bystander = _region(2, .66, .45, .04, .04)
+    plan = decide_subject(Evidence(regions=(BIRD, bystander)))
+    assert propose_crop(plan, (BIRD, bystander), FRAME) == (None, rules.NOTE_ROOM)
+
+
+def test_crop_is_dropped_when_too_small_or_too_large():
+    plan = decide_subject(Evidence(regions=(BIRD,)))
+    assert propose_crop(plan, (BIRD,), (1500, 1000)) == (None, rules.NOTE_SMALL)
+    big = _region(1, .05, .05, .8, .8)
+    assert propose_crop(decide_subject(Evidence(regions=(big,))), (big,), FRAME) == (None, rules.NOTE_BARELY)
+
+
+def test_crop_is_dropped_when_the_wide_margin_does_not_fit():
+    edge = _region(1, .02, .4, .2, .2)
+    plan = decide_subject(Evidence(regions=(edge,)))
+    assert propose_crop(plan, (edge,), FRAME, (.01, .4, .22, .6)) == (None, rules.NOTE_ROOM)
+
+
+@pytest.mark.parametrize("iso, amount", [(None, 0), (400, 0), (800, 0), (801, 30), (6400, 30), (6401, 40)])
+def test_noise_reduction_follows_iso(iso, amount):
+    assert rules.noise_reduction_for(iso) == amount
+
+
+def test_adjustments_read_as_one_line():
+    line = rules.describe_adjustments({"exposure": -0.7, "highlights": -70, "contrast": 8, "noise_reduction": 30})
+    assert line == "Exposure \u22120.7 EV, highlights \u221270, contrast +8, noise reduction 30"
+    assert rules.describe_adjustments({"blacks": -40}) == "Blacks \u221240"
+    assert rules.describe_adjustments({}) == ""

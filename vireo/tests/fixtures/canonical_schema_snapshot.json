@@ -1256,6 +1256,12 @@
   ],
   [
    "table",
+   "edit_suggestions",
+   "edit_suggestions",
+   "CREATE TABLE edit_suggestions (\n        photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,\n        status TEXT NOT NULL CHECK(status IN ('open', 'none', 'accepted', 'dismissed')),\n        revision TEXT NOT NULL,\n        fingerprint TEXT NOT NULL,\n        adjustments TEXT NOT NULL DEFAULT '{}',\n        crop TEXT,\n        crop_aspect TEXT,\n        notes TEXT NOT NULL DEFAULT '[]',\n        updated_at TEXT NOT NULL DEFAULT (datetime('now')),\n        decided_at TEXT\n    )"
+  ],
+  [
+   "table",
    "photo_exif_search_text",
    "photo_exif_search_text",
    "CREATE TABLE photo_exif_search_text (\n            photo_id   INTEGER PRIMARY KEY\n                REFERENCES photos(id) ON DELETE CASCADE ON UPDATE CASCADE,\n            value_text TEXT NOT NULL\n        )"

@@ -29,6 +29,8 @@ has no Jinja values to hand over, and its controls name their handlers in
 | `lightbox.js` | Advancing the lightbox after a reject, the reject undo bar, and the highlight controls beside the open photo |
 | `flag-changes.js` | `onHighlightFlagChanged`: what a lightbox reject, un-reject, pick or unpick does to the grid |
 | `save.js` | The Save as Collection modal |
+| `suggestions.js` | Suggested edits on the cards: `refreshSuggestions()` (one status read per set of loaded photos, with its sequence guard), the line that counts suggestions to review and photos without one, the Prepare and Cancel buttons, and polling while the job runs |
+| `suggestion-review.js` | The review dialog: the adjusted frame with its crop outlined, the cropped and before views, Accept, Discard with its Undo, and stepping through the page's suggestions |
 | `boot.js` | The entry module: registering the page hooks, the `data-highlights-on` handler table, the filter control listeners, the lightbox event listeners, restoring view preferences, and the first load |
 
 ## State
@@ -78,6 +80,37 @@ registers them, and `frontend-module-pages.json` lists the same names.
   disabled until a current-seq refetch rewrites the prefix or `loadHighlights`
   replaces `state.currentData`. An older request's failure cannot invalidate a
   newer successful replacement.
+
+## Suggested edits
+
+A suggested edit is a first-pass edit Vireo prepared for a photo (the
+Prepare button on this page starts that job for the top photos of each
+species, the picks and the highlights). It is not the photo's edit until the
+user accepts it.
+
+- Opening the page starts no work. `render()` ends with `refreshSuggestions()`,
+  which posts the loaded photo ids and the first three subject photos of each
+  species row to `/api/edit-suggestions/status`. That request reads the catalog
+  only. It runs once per set of loaded photos, picks and highlights
+  (`state.suggestionStatusKey`), and `state.suggestionStatusSeq` drops an
+  answer a newer request or a new `state.currentData` superseded.
+- A card with an open suggestion shows the proposed frame and a "Suggested
+  edit" badge, only in rows where the species is the photo's subject and in
+  Unidentified. The line above the rows counts those cards, so the review
+  walks exactly the number it names.
+- Photos the status lists as `missing` are counted, and only the Prepare
+  button starts the job. While a job runs the page reads the status every two
+  seconds and draws again only when a card changes. A job that ends failed is
+  reported in a toast and the button becomes "Try again".
+- A decision can answer after its review was closed and another opened.
+  `leaveReview(photoId)` in `suggestion-review.js` removes the decided photo
+  from the open review by id, so a late answer never drops the photo on
+  screen.
+- Accept and Discard send the suggestion's `revision`. A 409 means the
+  catalog no longer holds that suggestion: the photo leaves the review and the
+  status is read again. Accept is one Undo step; the page reloads when the
+  review closes after an accept, because the photo's thumbnail changed.
+  Discard is undone with the `decided_at` its answer returned.
 
 ## Why the first photo leads
 

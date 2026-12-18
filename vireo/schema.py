@@ -31,6 +31,7 @@ from canonical_schema import (
     create_assignment_reviews,
     create_current_flag_attribution,
     create_detection_evidence_reviews,
+    create_edit_suggestions,
     create_formerly_lazy_objects,
     create_identity_alternatives,
     create_photo_versions,
@@ -1002,6 +1003,7 @@ MIGRATIONS = (
     Migration(59, "verified_analysis_moves", create_analysis_moves),
     Migration(60, "workspace_videos", create_videos),
     Migration(61, "confirmed_video_sightings", create_video_sightings),
+    Migration(62, "edit_suggestions", create_edit_suggestions),
 )
 
 
