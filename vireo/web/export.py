@@ -141,14 +141,16 @@ def create_export_blueprint(
 
     @blueprint.route("/api/jobs/panorama", methods=["POST"], defaults={"kind": "panorama"})
     @blueprint.route("/api/jobs/hdr", methods=["POST"], defaults={"kind": "hdr"})
+    @blueprint.route("/api/jobs/focus-stack", methods=["POST"], defaults={"kind": "focus-stack"})
     @background_job
     def api_job_panorama(ctx: JobLaunch, kind: str) -> ResponseReturnValue:
         """Create a composite from the workspace selection."""
+        from focus_stack import create_focus_stack
         from hdr_merge import create_hdr
         from panorama import create_panorama, validate_options
 
         try:
-            options: JsonDict = validate_options(request.get_json(silent=True), hdr=kind == "hdr")
+            options: JsonDict = validate_options(request.get_json(silent=True), kind=kind)
         except ValueError as exc:
             return json_error(str(exc))
         db = get_db()
@@ -174,6 +176,8 @@ def create_export_blueprint(
                 kwargs = {**options, "checkpoint": lambda: ctx.checkpoint(job), "progress": progress}
                 if kind == "hdr":
                     result = create_hdr(thread_db, vireo_dir, **kwargs)
+                elif kind == "focus-stack":
+                    result = create_focus_stack(thread_db, vireo_dir, **kwargs, config=effective_cfg)
                 else:
                     result = create_panorama(thread_db, vireo_dir, **kwargs, config=effective_cfg)
                 result["revealed"] = bool(

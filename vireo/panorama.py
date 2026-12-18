@@ -10,16 +10,27 @@ from PIL import Image
 
 MAX_PHOTOS = 12
 INPUT_SIZES = (2048, 4096)
+# A camera's focus-shift mode takes up to 300 frames in one bracket.
+MAX_STACK_PHOTOS = 300
+# 0 asks for each photo at its full size.
+STACK_INPUT_SIZES = (2048, 4096, 0)
+
+# What each composite accepts: (word for the photos, most photos, formats, input sizes).
+_KINDS = {
+    "panorama": ("overlapping", MAX_PHOTOS, ("jpg", "png"), INPUT_SIZES),
+    "hdr": ("bracketed", MAX_PHOTOS, ("jpg", "hdr"), INPUT_SIZES),
+    "focus-stack": ("focus-bracketed", MAX_STACK_PHOTOS, ("jpg", "png"), STACK_INPUT_SIZES),
+}
 
 
-def validate_options(body, *, hdr=False):
+def validate_options(body, *, kind="panorama"):
     """Validate the entire selection: silently dropping a frame is unsafe."""
+    noun, max_photos, formats, sizes = _KINDS[kind]
     if not isinstance(body, dict):
         raise ValueError("Request body must be a JSON object")
     ids = body.get("photo_ids")
-    if not isinstance(ids, list) or not 2 <= len(ids) <= MAX_PHOTOS:
-        kind = "bracketed" if hdr else "overlapping"
-        raise ValueError(f"Select between 2 and {MAX_PHOTOS} {kind} photos")
+    if not isinstance(ids, list) or not 2 <= len(ids) <= max_photos:
+        raise ValueError(f"Select between 2 and {max_photos} {noun} photos")
     if any(type(pid) is not int or pid <= 0 for pid in ids):
         raise ValueError("photo_ids must contain positive integers")
     if len(set(ids)) != len(ids):
@@ -31,12 +42,13 @@ def validate_options(body, *, hdr=False):
     if destination and not os.path.isabs(destination):
         raise ValueError("Destination must be an absolute folder path")
     output_format = body.get("format", "jpg")
-    formats = ("jpg", "hdr") if hdr else ("jpg", "png")
     if output_format not in formats:
         raise ValueError("Format must be " + " or ".join(formats))
     size = body.get("input_size", 2048)
-    if type(size) is not int or size not in INPUT_SIZES:
-        raise ValueError("Input size must be 2048 or 4096")
+    if type(size) is not int or size not in sizes:
+        raise ValueError(
+            "Input size must be 2048, 4096 or 0 for full size" if 0 in sizes else "Input size must be 2048 or 4096"
+        )
     reveal = body.get("reveal", True)
     if not isinstance(reveal, bool):
         raise ValueError("reveal must be a boolean")

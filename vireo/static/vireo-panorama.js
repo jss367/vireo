@@ -4,16 +4,24 @@
 /** @type {number[]} */
 var panoramaPhotoIds = [];
 var panoramaBusy = false;
-var panoramaIsHdr = false;
+/** @typedef {'panorama' | 'hdr' | 'stack'} CompositeKind */
+/** One dialog serves the three composites; each element names the kinds it belongs to. */
+var COMPOSITES = {
+  panorama: {title: 'Create Panorama', name: 'Panorama', url: '/api/jobs/panorama', format: 'panoramaFormat', size: 'panoramaInputSize'},
+  hdr: {title: 'Merge to HDR', name: 'HDR merge', url: '/api/jobs/hdr', format: 'hdrFormat', size: 'panoramaInputSize'},
+  stack: {title: 'Stack Focus', name: 'Focus stack', url: '/api/jobs/focus-stack', format: 'panoramaFormat', size: 'stackInputSize'},
+};
+/** @type {CompositeKind} */
+var panoramaKind = 'panorama';
 
-/** @param {number[]} ids @param {boolean} [hdr] */
-function openPanoramaModal(ids, hdr = false) {
+/** @param {number[]} ids @param {CompositeKind} [kind] */
+function openPanoramaModal(ids, kind = 'panorama') {
   if (!panoramaBusy) {
-    panoramaIsHdr = hdr;
-    document.querySelectorAll('[data-hdr-only], [data-panorama-only]').forEach(function(el) {
-      if (el instanceof HTMLElement) el.hidden = hdr !== el.hasAttribute('data-hdr-only');
+    panoramaKind = kind;
+    document.querySelectorAll('[data-hdr-only], [data-panorama-only], [data-stack-only]').forEach(function(el) {
+      if (el instanceof HTMLElement) el.hidden = !el.hasAttribute('data-' + kind + '-only');
     });
-    var title = hdr ? 'Merge to HDR' : 'Create Panorama';
+    var title = COMPOSITES[kind].title;
     /** @type {HTMLElement} */ (document.getElementById('panoramaTitle')).textContent = title;
     /** @type {HTMLElement} */ (document.getElementById('panoramaSubmit')).textContent = title;
     panoramaPhotoIds = ids.slice();
@@ -41,18 +49,19 @@ async function startPanorama() {
   if (panoramaBusy) return;
   setPanoramaBusy(true);
   var status = /** @type {HTMLElement} */ (document.getElementById('panoramaStatus'));
-  var name = panoramaIsHdr ? 'HDR merge' : 'Panorama';
+  var composite = COMPOSITES[panoramaKind];
+  var name = composite.name;
   status.textContent = 'Starting ' + name + '…';
   try {
     /** @type {{job_id: string}} */
-    var data = await safeFetch(panoramaIsHdr ? '/api/jobs/hdr' : '/api/jobs/panorama', {
+    var data = await safeFetch(composite.url, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         photo_ids: panoramaPhotoIds.slice(),
         destination: /** @type {HTMLInputElement} */ (document.getElementById('panoramaDestination')).value.trim(),
-        format: /** @type {HTMLSelectElement} */ (document.getElementById(panoramaIsHdr ? 'hdrFormat' : 'panoramaFormat')).value,
-        input_size: Number(/** @type {HTMLSelectElement} */ (document.getElementById('panoramaInputSize')).value),
+        format: /** @type {HTMLSelectElement} */ (document.getElementById(composite.format)).value,
+        input_size: Number(/** @type {HTMLSelectElement} */ (document.getElementById(composite.size)).value),
         reveal: /** @type {HTMLInputElement} */ (document.getElementById('panoramaReveal')).checked,
       }),
     }, {toast: false});
