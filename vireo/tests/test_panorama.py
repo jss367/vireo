@@ -375,6 +375,19 @@ def test_a_panorama_too_large_to_blend_or_save_is_refused_before_blending(panora
     find_seams.assert_called_once()
 
 
+def test_the_largest_panorama_is_one_vireo_can_open(panorama_env, monkeypatch):
+    import panorama_compose
+    from PIL import Image
+
+    # Pillow refuses to open images over twice MAX_IMAGE_PIXELS.
+    assert panorama_compose.MAX_OUTPUT_PIXELS <= 2 * Image.MAX_IMAGE_PIXELS
+    monkeypatch.setattr(panorama_compose, "_intrinsics", lambda *args: None)
+    monkeypatch.setattr(panorama_compose, "_rotation", lambda *args: None)
+    warper = Mock(warpRoi=lambda *args: (0, 0, 20_000, 9_000))
+    with pytest.raises(ValueError, match=r"\(180 megapixels\), and Vireo blends up to 178 megapixels\. "):
+        panorama_compose._output_box(warper, [(1, 1)], [object()], 1.0, "spherical", None)
+
+
 def test_cancel_between_photos_stops_blending(panorama_env):
     blended = []
 

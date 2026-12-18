@@ -24,8 +24,11 @@ import numpy as np
 
 # Seams and exposure gains are found on copies this size, as cv2.Stitcher does.
 SEAM_PIXELS = 100_000
-# Blending holds about 25 bytes for each pixel of the panorama.
-MAX_OUTPUT_PIXELS = 400_000_000
+# Blending holds about 25 bytes for each pixel of the panorama. Vireo opens
+# images with Pillow, which refuses any over twice Image.MAX_IMAGE_PIXELS
+# (178,956,970 pixels) as a decompression bomb, so a larger panorama would
+# save but never show a preview or thumbnail.
+MAX_OUTPUT_PIXELS = 178_000_000
 JPEG_MAX_EDGE = 65_535
 # A flat picture stretches by 1/cos² of the angle from its center: 5.6 times
 # at 65 degrees, the reach of the widest rectilinear lenses. A cylinder
