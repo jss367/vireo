@@ -1202,10 +1202,13 @@
   // sit ahead of them, and a loaded collection can carry more than one — so
   // the button reconciles against all of them. Reading just the first would
   // report it off while one of the others still applies its value.
+  // The root clauses a quick enum button reads and edits. A clause with no
+  // value does not filter, so it is not one of them: counted, its empty
+  // list would report a value another clause applies as off.
   function enumClauseIndexes(/** @type {string} */ field) {
     const out = /** @type {number[]} */ ([]);
     state.root.rules.forEach((node, i) => {
-      if (isPlainLeaf(node) && node.field === field &&
+      if (isPlainLeaf(node) && !isUnsetRule(node) && node.field === field &&
           (node.op === 'is' || (node.op === 'in' && Array.isArray(node.value)))) out.push(i);
     });
     return out;
@@ -1261,7 +1264,15 @@
         state.root.rules = kept;
         return;
       }
-      if (!owned.length) { state.root.rules.unshift(makeRule(field, 'in', [value])); return; }
+      if (!owned.length) {
+        // An unfinished clause on this field takes the value, so the click
+        // does not leave it beside a second rule.
+        const unset = state.root.rules.findIndex((node) =>
+          isPlainLeaf(node) && node.field === field && node.op === 'in' && isUnsetRule(node));
+        if (unset >= 0) state.root.rules[unset] = makeRule(field, 'in', [value]);
+        else state.root.rules.unshift(makeRule(field, 'in', [value]));
+        return;
+      }
       // Into every owned clause, not just the first: with two clauses on one
       // field, adding to one leaves the other excluding the value while the
       // button reports it applied.
@@ -2615,7 +2626,7 @@
   function renderHandoff() {
     const btn = /** @type {HTMLElement} */ ($('.vf-handoff'));
     if (!btn) return;
-    btn.hidden = !hasUserFilters();
+    btn.hidden = !hasAppliedFilters();
   }
 
   function openHandoffMenu() {
@@ -2628,7 +2639,7 @@
   }
 
   function toggleMute() {
-    if (!hasUserFilters() && !state.muted) { toast('No filters to pause'); return; }
+    if (!hasAppliedFilters() && !state.muted) { toast('No filters to pause'); return; }
     mutate(() => { state.muted = !state.muted; }, {
       reason: !state.muted ? 'filtersPaused' : undefined,
     });

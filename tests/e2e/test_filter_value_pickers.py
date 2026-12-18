@@ -170,6 +170,37 @@ def test_filter_with_nothing_chosen_is_not_applied(live_server, page):
     expect(page.locator('.vf-clear')).to_be_visible()
 
 
+def test_quick_filter_reads_past_a_rule_with_nothing_chosen(live_server, page):
+    _open_browse(page, live_server)
+    picked = page.locator('.vf-shortcuts [data-value="flagged"]')
+    page.evaluate(
+        "VireoFilter.loadExpression([{field: 'flag', op: 'in', value: ['flagged']},"
+        " {field: 'flag', op: 'in', value: []}])")
+    # The first clause filters for Picked, so the button reads on, and the
+    # click turns that filter off instead of filling the unfinished rule.
+    expect(picked).to_have_attribute('aria-pressed', 'true')
+    picked.click()
+    expect(picked).to_have_attribute('aria-pressed', 'false')
+    assert page.evaluate('VireoFilter.getRules()') == []
+    # With no clause in force, the unfinished rule takes the next click.
+    picked.click()
+    expect(picked).to_have_attribute('aria-pressed', 'true')
+    assert page.evaluate('VireoFilter.getUserRules().rules') == [
+        {'field': 'flag', 'op': 'in', 'value': ['flagged']}]
+    expect(page.locator('.vf-chip')).to_have_count(1)
+
+
+def test_backslash_does_not_pause_a_rule_with_nothing_chosen(live_server, page):
+    _open_browse(page, live_server)
+    page.evaluate("VireoFilter.loadExpression([{field: 'species', op: 'in', value: []}])")
+    expect(page.locator('.vf-mute')).to_be_hidden()
+    expect(page.locator('.vf-handoff')).to_be_hidden()
+    page.locator('#grid').focus()
+    page.keyboard.press('\\')
+    expect(page.locator('.vf-toast')).to_contain_text('No filters to pause')
+    assert page.evaluate('VireoFilter.isMuted()') is False
+
+
 def test_group_holding_only_an_unset_rule_is_not_applied(live_server, page):
     _open_browse(page, live_server)
     total, _ = _query_total(page, lambda: page.evaluate(
