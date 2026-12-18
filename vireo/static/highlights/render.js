@@ -10,6 +10,8 @@ import { isHighlightsAdvancedMode, sortedBuckets } from './loading.js';
 import { formatPercent, formatScore, highlightsScopeParams } from './scope.js';
 import { bucketPhotoIds, confirmPhotoIds, showSpeciesModal, unidPhotoIds } from './species.js';
 import { state } from './state.js';
+import { attachSuggestionBadges } from './suggestion-review.js';
+import { refreshSuggestions, renderSuggestionBar } from './suggestions.js';
 
 // Render a strip's cards, inserting the "Not yet analyzed" divider before the
 // trailing contiguous run of unscored non-pick photos. Walking backward from
@@ -350,6 +352,7 @@ export function render() {
     empty.style.display = 'block';
     meta.textContent = '';
     controls.style.display = 'none';
+    renderSuggestionBar();
     return;
   }
   empty.style.display = 'none';
@@ -377,5 +380,10 @@ export function render() {
   attachHighlightOrderButtons(content);
   bindBucketExpandButtons(content);
   bindBucketActionButtons(content, buckets);
+  attachSuggestionBadges(content);
+  renderSuggestionBar();
   updateHighlightsLightboxControls(state.activeLightboxPhotoId);
+  // Reads which of these photos have a suggested edit; asks once per set of
+  // photos, and draws again only when the answer changes a card.
+  refreshSuggestions();
 }

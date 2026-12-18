@@ -9,11 +9,12 @@ workspace. ``image`` serves the rendered proposal, and ``accept``,
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 from app_paths import media_root
 from db import Database
-from flask import Blueprint, jsonify, request, send_file
+from flask import Blueprint, Response, jsonify, request, send_file
 from services import edit_suggestions
 from web.background_jobs import make_background_job
 from web.responses import photo_not_found_error
@@ -136,7 +137,8 @@ def create_edit_suggestions_blueprint(
 
     @blueprint.route("/api/edit-suggestions/<int:photo_id>/image")
     def api_edit_suggestion_image(photo_id: int) -> ResponseReturnValue:
-        """The rendered proposal ``revision``: the adjusted full frame."""
+        """The rendered proposal ``revision``: the adjusted full frame, or
+        the proposed crop of it with ``cropped=1``."""
         db = get_db()
         if not db.photos.get(photo_id, verify_workspace=True):
             return photo_not_found_error(legacy_error="not found")
@@ -144,11 +146,14 @@ def create_edit_suggestions_blueprint(
         revision = request.args.get("revision")
         if not row or row["revision"] != revision or row["status"] not in ("open", "dismissed"):
             return json_error("This suggestion was updated.", 404)
+        path = edit_suggestions.image_path(media_dir(), photo_id, row["revision"])
         try:
-            response = send_file(
-                edit_suggestions.image_path(media_dir(), photo_id, row["revision"]),
-                mimetype="image/jpeg", max_age=31536000,
-            )
+            if request.args.get("cropped") == "1" and row["crop"]:
+                response = Response(
+                    edit_suggestions.cropped_image(path, json.loads(row["crop"])), mimetype="image/jpeg",
+                )
+            else:
+                response = send_file(path, mimetype="image/jpeg", max_age=31536000)
         except OSError:
             return json_error("Suggestion preview unavailable", 404)
         response.headers["Cache-Control"] = "private, max-age=31536000, immutable"

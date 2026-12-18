@@ -84,6 +84,27 @@ def image_path(media_dir: str, photo_id: int, revision: str) -> str:
     return os.path.join(media_dir, IMAGE_DIR, f"{int(photo_id)}-{revision}.jpg")
 
 
+def cropped_image(path: str, crop: dict[str, float]) -> bytes:
+    """The stored proposal image at ``path`` cut to ``crop``, as JPEG bytes.
+
+    ``crop`` holds fractions of the frame, as an edit recipe stores them.
+    """
+    import io
+
+    from PIL import Image
+
+    with Image.open(path) as image:
+        width, height = image.size
+        left, top = round(crop["x"] * width), round(crop["y"] * height)
+        right = max(left + 1, round((crop["x"] + crop["w"]) * width))
+        bottom = max(top + 1, round((crop["y"] + crop["h"]) * height))
+        out = io.BytesIO()
+        image.crop((left, top, min(right, width), min(bottom, height))).save(
+            out, "JPEG", quality=_JPEG_QUALITY,
+        )
+    return out.getvalue()
+
+
 def fingerprints(db: Database, photo_ids: Iterable[int]) -> dict[int, str]:
     """``{photo_id: fingerprint}`` of the catalog values a suggestion reads."""
     floor = config_value(db.effective_config(), "detector_confidence")

@@ -1,7 +1,7 @@
 // Highlights page state: the last response, which rows are expanded, the
 // folder name, the debounce timer, the collections, the species modal,
-// the lightbox photo, and the reject and load sequences that keep reloads
-// from resurrecting a photo the user just rejected.
+// the lightbox photo, the reject and load sequences that keep reloads
+// from resurrecting a photo the user just rejected, and the suggested edits.
 // ES module.
 
 /** The folder dropdown's value for the whole workspace. */
@@ -54,6 +54,21 @@ export var WORKSPACE_SCOPE = '__workspace__';
  *   pre-pick order while the backend's tail is reordered. Pagination stays disabled for
  *   this bucket until a successful refetch rewrites target.photos or the next
  *   full reload replaces state.currentData.
+ * @property {Record<number, HighlightSuggestion>} suggestions Each loaded
+ *   photo's suggested edit, from the last /api/edit-suggestions/status answer
+ *   and the decisions made since.
+ * @property {number[]} suggestionsMissing The loaded top photos, picks and
+ *   highlights with no current suggestion; only "Prepare" starts work on them.
+ * @property {{id: string, current: number, total: number} | null} suggestionJob
+ *   The workspace's running edit-suggestions job.
+ * @property {boolean} suggestionJobFailed Whether the last job this page
+ *   watched ended failed, so its photos are still without a suggestion.
+ * @property {string | null} suggestionStatusKey The photos and flags the last
+ *   status request covered, so an unchanged page does not ask again.
+ * @property {number} suggestionStatusSeq Counter of status requests; an older
+ *   answer never replaces a newer one.
+ * @property {ReturnType<typeof setTimeout> | null} suggestionPollTimer The
+ *   next status read while a job runs.
  */
 
 /** @type {HighlightsState} */
@@ -77,4 +92,11 @@ export const state = {
   bucketRefetchSeq: {},
   bucketRefetchDone: {},
   bucketRefetchFailed: {},
+  suggestions: {},
+  suggestionsMissing: [],
+  suggestionJob: null,
+  suggestionJobFailed: false,
+  suggestionStatusKey: null,
+  suggestionStatusSeq: 0,
+  suggestionPollTimer: null,
 };

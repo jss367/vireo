@@ -13,6 +13,12 @@ import { render } from './render.js';
 import { closeSaveModal, doSave, showSaveModal } from './save.js';
 import { closeSpeciesModal, submitSpeciesModal } from './species.js';
 import { state } from './state.js';
+import {
+  acceptSuggestion, closeSuggestionReview, discardSuggestion, hideSuggestionUndo, onSuggestionReviewKey,
+  openSuggestionPhoto, openSuggestionReview, retrySuggestionImage, setSuggestionView, stepSuggestion,
+  suggestionCropChoiceChanged, suggestionImageFailed, toggleSuggestionBefore, undoSuggestionDiscard,
+} from './suggestion-review.js';
+import { bindSuggestionImageFallback, cancelSuggestionJob, prepareSuggestions } from './suggestions.js';
 
 // The navbar's undo/redo and the lightbox's curation actions call these.
 registerPageHooks({
@@ -42,6 +48,24 @@ var HIGHLIGHTS_HANDLERS = {
   speciesModalBackdrop: function(event, el) { if (event.target === el) closeSpeciesModal(); },
   closeSpeciesModal: function() { closeSpeciesModal(); },
   submitSpeciesModal: function() { return submitSpeciesModal(); },
+  reviewSuggestions: function() { openSuggestionReview(); },
+  prepareSuggestions: function() { return prepareSuggestions(); },
+  cancelSuggestionJob: function() { return cancelSuggestionJob(); },
+  suggestionBackdrop: function(event, el) { if (event.target === el) closeSuggestionReview(); },
+  closeSuggestionReview: function() { closeSuggestionReview(); },
+  suggestionViewFull: function() { setSuggestionView('full'); },
+  suggestionViewCropped: function() { setSuggestionView('cropped'); },
+  toggleSuggestionBefore: function() { toggleSuggestionBefore(); },
+  suggestionCropChoiceChanged: function() { suggestionCropChoiceChanged(); },
+  suggestionImageFailed: function() { suggestionImageFailed(); },
+  retrySuggestionImage: function() { return retrySuggestionImage(); },
+  previousSuggestion: function() { stepSuggestion(-1); },
+  nextSuggestion: function() { stepSuggestion(1); },
+  openSuggestionPhoto: function() { openSuggestionPhoto(); },
+  discardSuggestion: function() { return discardSuggestion(); },
+  acceptSuggestion: function() { return acceptSuggestion(); },
+  undoSuggestionDiscard: function() { return undoSuggestionDiscard(); },
+  hideSuggestionUndo: function() { hideSuggestionUndo(); },
 };
 
 function bindHighlightsMarkup() {
@@ -130,6 +154,10 @@ document.addEventListener('lightbox:photochanged', function(event) {
 });
 bindHighlightsControls();
 document.addEventListener('lightbox:flagchanged', onHighlightFlagChanged);
+bindSuggestionImageFallback(highlightsEl('content'));
+// Capture phase, so the review's Escape and arrow keys never reach the
+// page shortcuts behind it.
+document.addEventListener('keydown', onSuggestionReviewKey, true);
 
 VireoViewPreferences.restoreAll(highlightsEl('controlsBar'));
 highlightsEl('perRowValue').textContent =

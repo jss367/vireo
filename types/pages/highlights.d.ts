@@ -58,6 +58,25 @@ interface HighlightsData {
   meta: {eligible: number; total_in_scope: number; missing_folder_photos?: number; [key: string]: unknown};
   [key: string]: unknown;
 }
+/** One photo's suggested edit, as /api/edit-suggestions/status reports it. */
+interface HighlightSuggestion {
+  status: 'open' | 'none' | 'accepted' | 'dismissed';
+  /** The proposal's id; a decision names it so an updated proposal is never decided blind. */
+  revision?: string;
+  /** What the adjustments change, in words. */
+  summary?: string; has_adjustments?: boolean;
+  /** The proposed crop, in fractions of the frame. */
+  crop?: {x: number; y: number; w: number; h: number} | null; crop_aspect?: string | null;
+  notes?: string[];
+  /** The rendered full adjusted frame; `&cropped=1` cuts it to `crop`. */
+  image?: string;
+}
+interface HighlightSuggestionStatus {
+  photos: Record<string, HighlightSuggestion>;
+  /** Top photos, picks and highlights with no current suggestion. */
+  missing: number[];
+  job: {id: string; current: number; total: number} | null;
+}
 interface HighlightsFlagChange {photoId?: number | null; flag?: string; previousFlag?: string}
 interface HighlightsLightboxPhoto {id: number; filename?: string; flag?: string}
 interface Window {

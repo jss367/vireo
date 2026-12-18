@@ -83,6 +83,44 @@
   .highlight-undo button.primary { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
   .highlight-undo button:disabled { opacity:0.6; cursor:default; }
 
+  .card-image { position:relative; }
+  .highlights-card img.suggested { object-fit:contain; }
+  .suggestion-badge { position:absolute; left:6px; bottom:6px; padding:3px 8px; border-radius:999px; border:1px solid rgba(255,255,255,.55); background:rgba(0,0,0,.72); color:#fff; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; cursor:pointer; }
+  .suggestion-badge:hover, .suggestion-badge:focus-visible { border-color:#fff; background:var(--accent); color:var(--accent-text); }
+  .suggestion-bar { display:flex; align-items:center; gap:16px; flex-wrap:wrap; padding:0 24px 8px; font-size:13px; color:var(--text-secondary); }
+  .suggestion-bar[hidden], .suggestion-bar [hidden] { display:none; }
+  .suggestion-bar > span { display:inline-flex; align-items:center; gap:8px; }
+  .suggestion-bar button { padding:3px 10px; border-radius:4px; border:1px solid var(--border-secondary); background:var(--bg-secondary); color:var(--text-primary); cursor:pointer; font-size:12px; }
+  .suggestion-bar button:disabled { opacity:0.6; cursor:default; }
+  .suggestion-bar .suggestion-link { border:0; background:none; padding:0; color:var(--accent); font-size:13px; font-weight:600; text-decoration:underline; text-underline-offset:2px; }
+  .suggestion-modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:700; align-items:center; justify-content:center; }
+  .suggestion-modal-overlay.open { display:flex; }
+  .suggestion-modal { display:flex; flex-direction:column; gap:10px; width:min(1100px, calc(100vw - 32px)); max-height:calc(100vh - 32px); background:var(--bg-primary); border:1px solid var(--border-primary); border-radius:8px; padding:16px 20px; box-shadow:0 16px 48px rgba(0,0,0,0.35); }
+  .suggestion-modal [hidden] { display:none; }
+  .suggestion-head { display:flex; align-items:baseline; gap:12px; }
+  .suggestion-head h3 { margin:0; font-size:16px; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .suggestion-head span { font-size:13px; color:var(--text-secondary); white-space:nowrap; }
+  .suggestion-close { margin-left:auto; border:0; background:none; color:var(--text-secondary); font-size:22px; line-height:1; cursor:pointer; }
+  .suggestion-stage { position:relative; display:flex; align-items:center; justify-content:center; height:min(640px, calc(100vh - 300px)); min-height:200px; flex:0 0 auto; overflow:hidden; background:#111; border-radius:6px; }
+  .suggestion-frame { position:relative; display:inline-block; overflow:hidden; line-height:0; }
+  .suggestion-frame img { display:block; max-width:100%; max-height:min(640px, calc(100vh - 300px)); }
+  .suggestion-crop-outline { position:absolute; border:2px solid #fff; box-shadow:0 0 0 9999px rgba(0,0,0,0.55); pointer-events:none; }
+  .suggestion-stage-label { position:absolute; top:8px; left:8px; padding:2px 8px; border-radius:999px; background:rgba(0,0,0,.7); color:#fff; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; }
+  .suggestion-image-error { display:flex; flex-direction:column; align-items:center; gap:10px; padding:60px 24px; color:#ddd; font-size:14px; }
+  .suggestion-views { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; color:var(--text-primary); }
+  .suggestion-views label { display:inline-flex; align-items:center; gap:6px; margin-left:auto; }
+  .suggestion-modal button { padding:6px 14px; border-radius:4px; border:1px solid var(--border-secondary); background:var(--bg-secondary); color:var(--text-primary); cursor:pointer; font-size:13px; }
+  .suggestion-modal button.suggestion-close { padding:0 4px; border:0; background:none; font-size:22px; }
+  .suggestion-modal button:disabled { opacity:0.55; cursor:default; }
+  .suggestion-modal button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+  .suggestion-modal button.primary { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
+  .suggestion-summary { margin:0; font-size:13px; color:var(--text-primary); }
+  .suggestion-notes { margin:0; padding-left:18px; font-size:12px; color:var(--text-secondary); }
+  .suggestion-notes:empty { display:none; }
+  .suggestion-modal .highlight-undo { margin:0; }
+  .suggestion-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .suggestion-actions .spacer { flex:1; }
+
   /* Save modal (unchanged) */
   .save-modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:500; align-items:center; justify-content:center; }
   .save-modal-overlay.open { display:flex; }
@@ -204,6 +242,28 @@
   </div>
 </div>
 
+<div id="suggestionPageUndo" class="highlight-undo" role="status" aria-live="polite">
+  <span></span>
+  <div class="highlight-undo-actions">
+    <button class="primary" type="button" data-highlights-on="click:undoSuggestionDiscard">Undo</button>
+    <button type="button" data-highlights-on="click:hideSuggestionUndo">Dismiss</button>
+  </div>
+</div>
+<div id="suggestionBar" class="suggestion-bar" hidden>
+  <button type="button" id="suggestionReviewLink" class="suggestion-link" hidden
+          title="Edits Vireo prepared for photos loaded on this page. Nothing is saved until you accept one."
+          data-highlights-on="click:reviewSuggestions"></button>
+  <span id="suggestionMissing" hidden
+        title="Process prepares a suggested edit for the top photos of each species, your picks and your highlights. These were processed before that, or changed since.">
+    <span id="suggestionMissingText"></span>
+    <button type="button" id="suggestionPrepareBtn" data-highlights-on="click:prepareSuggestions">Prepare them</button>
+  </span>
+  <span id="suggestionJob" hidden role="status" aria-live="polite">
+    <span id="suggestionJobText"></span>
+    <button type="button" data-highlights-on="click:cancelSuggestionJob">Cancel</button>
+  </span>
+</div>
+
 <div id="highlightsStatus" class="vireo-loading-status" role="status" aria-live="polite">Loading highlights…</div>
 <section id="loadingPhotos" class="loading-photos" hidden></section>
 <div id="content"></div>
@@ -238,6 +298,50 @@
     <div class="species-modal-actions">
       <button data-highlights-on="click:closeSpeciesModal">Cancel</button>
       <button class="primary" id="speciesModalSubmit" data-highlights-on="click:submitSpeciesModal">Apply</button>
+    </div>
+  </div>
+</div>
+
+<!-- Suggested edit review -->
+<div class="suggestion-modal-overlay" id="suggestionModal" data-highlights-on="click:suggestionBackdrop">
+  <div class="suggestion-modal" role="dialog" aria-modal="true" aria-labelledby="suggestionTitle">
+    <div class="suggestion-head">
+      <h3 id="suggestionTitle"></h3>
+      <span id="suggestionPosition"></span>
+      <button type="button" class="suggestion-close" aria-label="Close" data-highlights-on="click:closeSuggestionReview">&times;</button>
+    </div>
+    <div class="suggestion-stage">
+      <div class="suggestion-frame">
+        <img id="suggestionImage" alt="" data-highlights-on="error:suggestionImageFailed">
+        <div id="suggestionCropOutline" class="suggestion-crop-outline" hidden></div>
+      </div>
+      <div id="suggestionStageLabel" class="suggestion-stage-label"></div>
+      <div id="suggestionImageError" class="suggestion-image-error" hidden>
+        <span>Suggestion preview unavailable</span>
+        <button type="button" data-highlights-on="click:retrySuggestionImage">Retry</button>
+      </div>
+    </div>
+    <div class="suggestion-views">
+      <button type="button" id="suggestionViewFull" aria-pressed="true" data-highlights-on="click:suggestionViewFull">Full frame</button>
+      <button type="button" id="suggestionViewCropped" aria-pressed="false" data-highlights-on="click:suggestionViewCropped">Cropped</button>
+      <button type="button" id="suggestionBefore" aria-pressed="false" data-highlights-on="click:toggleSuggestionBefore">Show before</button>
+      <label id="suggestionCropChoice"><input type="checkbox" id="suggestionIncludeCrop" checked data-highlights-on="change:suggestionCropChoiceChanged"> Include crop</label>
+    </div>
+    <p id="suggestionSummary" class="suggestion-summary"></p>
+    <ul id="suggestionNotes" class="suggestion-notes"></ul>
+    <div id="suggestionUndo" class="highlight-undo" role="status" aria-live="polite">
+      <span></span>
+      <div class="highlight-undo-actions">
+        <button class="primary" type="button" data-highlights-on="click:undoSuggestionDiscard">Undo</button>
+      </div>
+    </div>
+    <div class="suggestion-actions">
+      <button type="button" id="suggestionPrev" data-highlights-on="click:previousSuggestion">Previous</button>
+      <button type="button" id="suggestionNext" data-highlights-on="click:nextSuggestion">Next</button>
+      <button type="button" data-highlights-on="click:openSuggestionPhoto">Open photo</button>
+      <span class="spacer"></span>
+      <button type="button" id="suggestionDiscard" data-highlights-on="click:discardSuggestion">Discard</button>
+      <button type="button" id="suggestionAccept" class="primary" data-highlights-on="click:acceptSuggestion">Accept</button>
     </div>
   </div>
 </div>

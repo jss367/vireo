@@ -1,5 +1,6 @@
 """Suggested edits: preparing, reading, accepting and discarding them."""
 
+import io
 import json
 import os
 
@@ -73,6 +74,10 @@ def test_prepared_suggestion_is_shown_and_its_image_served(pick):
     # The stored image is the adjusted full frame; the crop is drawn on it.
     with Image.open(edit_suggestions.image_path(_media_dir(app), pid, entry["revision"])) as stored:
         assert stored.size == (800, 600)
+    # ``cropped=1`` serves the proposed frame cut out of that image.
+    cropped = client.get(entry["image"] + "&cropped=1")
+    with Image.open(io.BytesIO(cropped.data)) as cut:
+        assert cut.size == pytest.approx((entry["crop"]["w"] * 800, entry["crop"]["h"] * 600), abs=1)
     assert client.get(f"/api/edit-suggestions/{pid}/image?revision=other").status_code == 404
     # Nothing is the photo's edit yet, and a second pass has nothing to do.
     assert db.get_photo_edit_recipe(pid) is None
