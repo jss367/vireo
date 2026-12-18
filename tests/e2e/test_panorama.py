@@ -105,3 +105,64 @@ def test_hdr_selection_starts_hdr_job(live_server, page, tmp_path):
         page.locator("#panoramaSubmit").click()
     assert launched.value.post_data_json["format"] == "hdr"
     expect(page.locator("#panoramaStatus")).to_contain_text("shutter speed")
+
+
+def test_focus_stack_selection_and_real_merge(live_server, page, tmp_path):
+    db = live_server["db"]
+    folder = tmp_path / "Bracket"
+    folder.mkdir()
+    fid = workspace_folders.add_folder(db, str(folder))
+    rng = np.random.default_rng(5)
+    # Fine texture over broad shapes, as a real subject has: alignment
+    # compares the frames' shapes, which survive the out-of-focus blur.
+    noise = rng.integers(0, 256, (300, 480, 3)).astype(np.float32)
+    scene = sum(cv2.GaussianBlur(noise, (0, 0), sigma) * gain for sigma, gain in ((1.5, 0.4), (8, 2.0), (30, 6.0)))
+    scene = cv2.normalize(scene, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+    soft = cv2.GaussianBlur(scene, (0, 0), 4)
+    near, far = soft.copy(), soft.copy()
+    near[:, :240], far[:, 240:] = scene[:, :240], scene[:, 240:]
+    ids = []
+    for i, pixels in enumerate((near, far)):
+        path = folder / f"moth{i}.png"
+        Image.fromarray(pixels).save(path)
+        ids.append(
+            photo_ingest.add_photo(
+                db, folder_id=fid, filename=path.name, extension=".png",
+                file_size=path.stat().st_size, file_mtime=path.stat().st_mtime,
+                width=480, height=300, timestamp=f"2026-09-20T10:00:0{i}",
+            )
+        )
+
+    page.goto(f"{live_server['url']}/browse")
+    for pid in ids:
+        page.locator(f'.grid-card[data-id="{pid}"]').click(modifiers=["Meta"])
+    page.locator("#batchMoreBtn").click()
+    page.locator(".vireo-ctx-menu").get_by_text("Stack Focus…", exact=True).click()
+    expect(page.locator("#panoramaTitle")).to_have_text("Stack Focus")
+    expect(page.locator("#panoramaSelection")).to_have_text("2 photos selected")
+    expect(page.locator("#stackInputSize")).to_be_visible()
+    expect(page.locator("#panoramaInputSize")).to_be_hidden()
+    expect(page.locator("#hdrFormat")).to_be_hidden()
+    page.locator("#panoramaFormat").select_option("png")
+    page.locator("#stackInputSize").select_option("0")
+    page.locator("#panoramaReveal").uncheck()
+    with page.expect_request("**/api/jobs/focus-stack") as launched:
+        page.locator("#panoramaSubmit").click()
+    assert launched.value.post_data_json["photo_ids"] == ids
+    assert launched.value.post_data_json["input_size"] == 0
+    expect(page.locator("#panoramaStatus")).to_contain_text("Saved", timeout=30000)
+    output = folder / "moth0_stack.png"
+    expect(page.locator("#panoramaStatus")).to_contain_text(str(output))
+    with Image.open(output) as img:
+        merged = np.asarray(img).astype(np.float32)
+    # Both halves are sharp in the result; each source frame has one soft half.
+    for half in (merged[:, :200], merged[:, 280:]):
+        assert cv2.Laplacian(half.mean(axis=2), cv2.CV_32F).var() > 3 * cv2.Laplacian(
+            soft.astype(np.float32).mean(axis=2), cv2.CV_32F).var()
+
+    # Reopening for a panorama shows the panorama controls again.
+    page.locator("#panoramaOverlay").get_by_role("button", name="Close").click()
+    page.locator("#batchMoreBtn").click()
+    page.locator(".vireo-ctx-menu").get_by_text("Create Panorama…", exact=True).click()
+    expect(page.locator("#panoramaInputSize")).to_be_visible()
+    expect(page.locator("#stackInputSize")).to_be_hidden()

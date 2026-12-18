@@ -14,6 +14,7 @@ not a checkpoint that survives restarting the application.
 | Generate thumbnails, develop photos, extract subject masks | Between photos |
 | Export photos, export for iNaturalist, move selected photos | Between photos and after export metadata finishes; active subprocesses finish and moved-folder counts are reconciled before a pause is confirmed |
 | Send to NAS and move entire folders | Between preflight checks and local files; active rsync copies and remote verification processes are stopped and reaped before pausing. Resume retains completed files and restarts interrupted subprocess work. Transfer serialization locks are released while paused. |
+| Stack focus | Between frames, while aligning them and again while blending them |
 | Verify photo hashes | Between files, after committing the completed batch prefix |
 | Adjust capture time | Between photos, after the metadata write and catalog update |
 | Scan for duplicates | Between duplicate groups |

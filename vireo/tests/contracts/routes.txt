@@ -356,6 +356,7 @@ POST         /api/jobs/export-site
 POST         /api/jobs/export/preflight
 POST         /api/jobs/extract-masks
 POST         /api/jobs/fetch-labels
+POST         /api/jobs/focus-stack
 POST         /api/jobs/hdr
 POST         /api/jobs/import
 POST         /api/jobs/import-full

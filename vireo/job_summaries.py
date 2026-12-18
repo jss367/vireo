@@ -304,6 +304,13 @@ def _composite(result: dict, config: dict, name: str) -> tuple[str, list[str]]:
     )
 
 
+def _focus_stack(result: dict, config: dict) -> tuple[str, list[str]]:
+    summary, details = _composite(result, config, "Focus stack")
+    if result.get("path") and result.get("first_photo") and result.get("last_photo"):
+        details.append(f"Frames {result['first_photo']} to {result['last_photo']}, in the order they were shot")
+    return summary, details
+
+
 def _export(result: dict, config: dict) -> tuple[str, list[str]]:
     exported = _int(result, "exported")
     errors = result.get("errors") or []
@@ -1091,6 +1098,7 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "export": _export,
     "panorama": lambda result, config: _composite(result, config, "Panorama"),
     "hdr": lambda result, config: _composite(result, config, "HDR merge"),
+    "focus-stack": _focus_stack,
     "cull": _cull,
     "regroup": _regroup,
     "sharpness": _sharpness,
