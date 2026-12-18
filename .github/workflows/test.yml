@@ -459,6 +459,15 @@ jobs:
           tests/e2e/test_dialog_accessibility.py tests/e2e/test_browse_panel_retry.py tests/e2e/test_jobs_polling.py tests/e2e/test_review_photo_actions.py --browser webkit
           --reruns 2 --reruns-delay 1
 
+      # WebKit rejects a leaving page's requests earlier than Chromium does,
+      # so the notice for an unreachable server is checked in both engines.
+      - name: Verify the unreachable-server notice in WebKit
+        if: needs.changes.outputs.python == 'true' && matrix.browser == 'webkit'
+        run: >-
+          python -m pytest -o addopts='' -q
+          tests/e2e/test_unreachable_notice.py --browser webkit
+          --reruns 2 --reruns-delay 1
+
   rust:
     strategy:
       fail-fast: false

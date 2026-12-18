@@ -74,14 +74,55 @@
     return send();
   }
 
-  // Leaving a page cancels its requests in flight, and each one rejects the
-  // way an unreachable server does. A notice raised then is stored and shown
-  // on the next page, about a server that answered every request, so none
-  // is raised while the page is being left. ``pageshow`` clears the flag for
-  // a page restored from the back/forward cache.
-  var leavingPage = false;
-  global.addEventListener('pagehide', function() { leavingPage = true; });
-  global.addEventListener('pageshow', function() { leavingPage = false; });
+  // Leaving a page cancels its requests, and each one rejects the way an
+  // unreachable server does. A notice raised then is stored and shown on the
+  // next page, about a server that answered every request, so a page that is
+  // leaving raises none. Chromium rejects the requests after ``pagehide``.
+  // WebKit rejects them when the navigation starts, right after
+  // ``beforeunload``, and until the next page arrives it also rejects every
+  // request the page starts. ``beforeunload`` does not prove the page will
+  // go (a download or a failed navigation leaves it open), so a notice from
+  // the NAVIGATION_GRACE_MS after it is held: dropped at ``pagehide``, and
+  // raised when the time is up on a page that is still open. A navigation
+  // slower than that can still raise one. ``pageshow`` resets both for a
+  // page restored from the back/forward cache.
+  var NAVIGATION_GRACE_MS = 10000;
+  var leftPage = false;
+  var navigationGraceEnds = 0;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  var heldUnreachableNotice = null;
+  function dropHeldUnreachableNotice() {
+    if (heldUnreachableNotice !== null) clearTimeout(heldUnreachableNotice);
+    heldUnreachableNotice = null;
+  }
+  global.addEventListener('beforeunload', function() {
+    navigationGraceEnds = Date.now() + NAVIGATION_GRACE_MS;
+  });
+  global.addEventListener('pagehide', function() {
+    leftPage = true;
+    dropHeldUnreachableNotice();
+  });
+  global.addEventListener('pageshow', function() {
+    leftPage = false;
+    navigationGraceEnds = 0;
+  });
+
+  /** @param {string} message */
+  function raiseUnreachableNotice(message) {
+    if (leftPage) return;
+    var show = function() {
+      if (typeof global.showToast === 'function') global.showToast(message, 'error');
+    };
+    var wait = navigationGraceEnds - Date.now();
+    if (wait <= 0) {
+      show();
+    } else if (heldUnreachableNotice === null) {
+      heldUnreachableNotice = setTimeout(function() {
+        heldUnreachableNotice = null;
+        if (!leftPage) show();
+      }, wait);
+    }
+  }
 
   /** @template [T=unknown] @param {RequestInfo | URL} input @param {RequestInit} [init] @param {{toast?: boolean}} [options] @returns {Promise<T>} */
   async function json(input, init, options) {
@@ -93,9 +134,7 @@
       var networkMessage = (
         'Couldn’t reach Vireo. Check that the app is still running, then try again.'
       );
-      if (!leavingPage && (!options || options.toast !== false) && typeof global.showToast === 'function') {
-        global.showToast(networkMessage, 'error');
-      }
+      if (!options || options.toast !== false) raiseUnreachableNotice(networkMessage);
       var networkError = Object.assign(new Error(networkMessage, {cause: cause}), {code: 'network_error'});
       throw networkError;
     }
