@@ -13,13 +13,13 @@ INPUT_SIZES = (2048, 4096)
 # A camera's focus-shift mode takes up to 300 frames in one bracket.
 MAX_STACK_PHOTOS = 300
 # 0 asks for each photo at its full size.
-STACK_INPUT_SIZES = (2048, 4096, 0)
+FULL_INPUT_SIZES = (2048, 4096, 0)
 
 # What each composite accepts: (word for the photos, most photos, formats, input sizes).
 _KINDS = {
     "panorama": ("overlapping", MAX_PHOTOS, ("jpg", "png"), INPUT_SIZES),
-    "hdr": ("bracketed", MAX_PHOTOS, ("jpg", "hdr"), INPUT_SIZES),
-    "focus-stack": ("focus-bracketed", MAX_STACK_PHOTOS, ("jpg", "png"), STACK_INPUT_SIZES),
+    "hdr": ("bracketed", MAX_PHOTOS, ("jpg", "hdr"), FULL_INPUT_SIZES),
+    "focus-stack": ("focus-bracketed", MAX_STACK_PHOTOS, ("jpg", "png"), FULL_INPUT_SIZES),
 }
 
 
@@ -52,7 +52,13 @@ def validate_options(body, *, kind="panorama"):
     reveal = body.get("reveal", True)
     if not isinstance(reveal, bool):
         raise ValueError("reveal must be a boolean")
-    return dict(photo_ids=ids, destination=destination, output_format=output_format, input_size=size, reveal=reveal)
+    options = dict(photo_ids=ids, destination=destination, output_format=output_format, input_size=size, reveal=reveal)
+    if kind == "hdr":
+        # Off for a tripod bracket of a scene with too little detail to align on.
+        options["align"] = body.get("align", True)
+        if not isinstance(options["align"], bool):
+            raise ValueError("align must be a boolean")
+    return options
 
 
 def _check_status(status):

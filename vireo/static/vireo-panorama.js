@@ -8,8 +8,8 @@ var panoramaBusy = false;
 /** One dialog serves the three composites; each element names the kinds it belongs to. */
 var COMPOSITES = {
   panorama: {title: 'Create Panorama', name: 'Panorama', url: '/api/jobs/panorama', format: 'panoramaFormat', size: 'panoramaInputSize'},
-  hdr: {title: 'Merge to HDR', name: 'HDR merge', url: '/api/jobs/hdr', format: 'hdrFormat', size: 'panoramaInputSize'},
-  stack: {title: 'Stack Focus', name: 'Focus stack', url: '/api/jobs/focus-stack', format: 'panoramaFormat', size: 'stackInputSize'},
+  hdr: {title: 'Merge to HDR', name: 'HDR merge', url: '/api/jobs/hdr', format: 'hdrFormat', size: 'fullInputSize'},
+  stack: {title: 'Stack Focus', name: 'Focus stack', url: '/api/jobs/focus-stack', format: 'panoramaFormat', size: 'fullInputSize'},
 };
 /** @type {CompositeKind} */
 var panoramaKind = 'panorama';
@@ -58,6 +58,8 @@ async function startPanorama() {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
+        // Only the HDR merge reads it: off for a tripod bracket that has too little detail to align.
+        align: panoramaKind === 'hdr' ? /** @type {HTMLInputElement} */ (document.getElementById('hdrAlign')).checked : undefined,
         photo_ids: panoramaPhotoIds.slice(),
         destination: /** @type {HTMLInputElement} */ (document.getElementById('panoramaDestination')).value.trim(),
         format: /** @type {HTMLSelectElement} */ (document.getElementById(composite.format)).value,

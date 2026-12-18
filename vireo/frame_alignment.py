@@ -14,11 +14,15 @@ import numpy as np
 ALIGN_LONG_EDGE = 2048
 
 
-def alignment_view(rgb: np.ndarray) -> tuple[np.ndarray, float]:
-    """Luminance at alignment size, and that size as a fraction of the frame."""
+def alignment_view(image: np.ndarray) -> tuple[np.ndarray, float]:
+    """Luminance at alignment size, and that size as a fraction of the frame.
+
+    ``image`` is RGB, or a single plane the caller has already reduced to
+    what should be compared.
+    """
     import cv2
 
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY) if image.ndim == 3 else image
     scale = min(1.0, ALIGN_LONG_EDGE / max(gray.shape))
     if scale < 1.0:
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
