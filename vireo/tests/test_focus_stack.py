@@ -289,8 +289,8 @@ def test_options_accept_a_long_bracket_at_full_size():
     # The other composites keep their own limits.
     with pytest.raises(ValueError, match="between 2 and 12"):
         panorama.validate_options({"photo_ids": list(range(1, 14))})
-    with pytest.raises(ValueError, match="2048 or 4096"):
-        panorama.validate_options({"photo_ids": [1, 2], "input_size": 0})
+    with pytest.raises(ValueError, match="between 2 and 12"):
+        panorama.validate_options({"photo_ids": list(range(1, 14))}, kind="hdr")
 
 
 def test_api_validation_and_workspace_boundaries(app_and_db):

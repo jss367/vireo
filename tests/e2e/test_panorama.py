@@ -54,10 +54,17 @@ def test_panorama_selection_folder_picker_and_real_stitch(live_server, page, tmp
     expect(page.locator("#exportDest")).to_have_value("")
 
     page.locator("#panoramaFormat").select_option("png")
+    expect(page.locator("#panoramaInputSize option")).to_have_count(3)
+    page.locator("#panoramaInputSize").select_option("0")
+    expect(page.locator("#panoramaProjection")).to_have_value("spherical")
+    page.locator("#panoramaProjection").select_option("cylindrical")
     page.locator("#panoramaReveal").uncheck()
     with page.expect_request("**/api/jobs/panorama") as launched:
         page.locator("#panoramaSubmit").click()
     assert launched.value.post_data_json["photo_ids"] == ids
+    assert launched.value.post_data_json["projection"] == "cylindrical"
+    assert launched.value.post_data_json["input_size"] == 0
+    assert "align" not in launched.value.post_data_json
     expect(page.locator("#panoramaStatus")).to_contain_text("Saved", timeout=30000)
     output = next(folder.glob("*_panorama.png"))
     with Image.open(output) as img:
@@ -100,6 +107,7 @@ def test_hdr_selection_starts_hdr_job(live_server, page, tmp_path):
     expect(page.locator("#panoramaFormat")).to_be_hidden()
     expect(page.locator("#panoramaInputSize")).to_be_hidden()
     expect(page.locator("#fullInputSize")).to_be_visible()
+    expect(page.locator("#panoramaProjection")).to_be_hidden()
     expect(page.locator("#hdrAlign")).to_be_checked()
     page.locator("#hdrAlign").uncheck()
     # The seeded photos have catalog-only source folders.
@@ -109,6 +117,7 @@ def test_hdr_selection_starts_hdr_job(live_server, page, tmp_path):
         page.locator("#panoramaSubmit").click()
     assert launched.value.post_data_json["format"] == "hdr"
     assert launched.value.post_data_json["align"] is False
+    assert "projection" not in launched.value.post_data_json
     expect(page.locator("#panoramaStatus")).to_contain_text("shutter speed")
 
 
