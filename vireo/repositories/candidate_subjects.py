@@ -18,6 +18,12 @@ the crops (``classify_job.candidate_subjects``), and the detection writer's
 duty to keep a kept region's category across a re-detect
 (``DetectionsRepository.upsert_rows``).
 
+A reviewer can keep a region too ("This is an animal",
+``services.subject_verdicts``): that is one more promoted row, under
+``REVIEWER_CHECK`` in place of a classifier model and label set, so every
+reader of a kept region, the re-detect restore, pairing and the portable
+cache treat it like a classifier's keep.
+
 No method here commits: the caller owns the transaction.
 """
 
@@ -37,6 +43,36 @@ DETECTOR_CATEGORY_SQL = (
     "COALESCE((SELECT sc.detector_category FROM subject_candidates sc "
     "WHERE sc.detection_id = d.id AND sc.promoted = 1 LIMIT 1), d.category)"
 )
+
+# ``classifier_model`` and ``labels_fingerprint`` of the row that records a
+# reviewer's keep. No classifier or label set carries this name.
+REVIEWER_CHECK = "reviewer"
+
+# Photos left without a subject because every retained detector region is a
+# person or vehicle. ``{photo}`` is the photo id expression; the two ``?`` are
+# the workspace's detector-confidence floor. A photo with any retained animal
+# region (a reviewer's box included) has a subject and does not match.
+PERSON_VEHICLE_ONLY_SQL = """(
+    EXISTS (SELECT 1 FROM detections pv
+             WHERE pv.photo_id = {photo}
+               AND pv.detector_model = 'megadetector-v6'
+               AND pv.category != 'animal'
+               AND pv.detector_confidence >= ? AND pv.subject_verdict IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM detections an
+                     WHERE an.photo_id = {photo}
+                       AND an.detector_model != 'full-image'
+                       AND an.category = 'animal'
+                       AND an.detector_confidence >= ? AND an.subject_verdict IS NULL))"""
+
+# Whether a classifier examined one of such a photo's person/vehicle regions
+# (and kept none: a kept region reads ``animal``). The ``?`` is the floor.
+PERSON_VEHICLE_CHECKED_SQL = """EXISTS (
+    SELECT 1 FROM subject_candidates sc
+      JOIN detections cd ON cd.id = sc.detection_id
+     WHERE cd.photo_id = {photo}
+       AND cd.detector_model = 'megadetector-v6'
+       AND cd.category != 'animal'
+       AND cd.detector_confidence >= ? AND cd.subject_verdict IS NULL)"""
 
 _COLUMNS = (
     "detection_id", "classifier_model", "labels_fingerprint",
@@ -203,6 +239,102 @@ class CandidateSubjectRepository:
             ):
                 found[row["detection_id"]] = row
         return found
+
+    def person_vehicle_only(self, photo_ids: Iterable[int], min_conf: float) -> dict[int, bool]:
+        """Photos of ``photo_ids`` whose only retained regions are people or vehicles.
+
+        Maps each such photo to whether a classifier examined one of those
+        regions (``PERSON_VEHICLE_CHECKED_SQL``); it recognized no animal, or
+        the region would read ``animal`` and the photo would not be here.
+        """
+        found: dict[int, bool] = {}
+        only = PERSON_VEHICLE_ONLY_SQL.format(photo="p.id")
+        checked = PERSON_VEHICLE_CHECKED_SQL.format(photo="p.id")
+        for chunk in chunked(sorted({int(pid) for pid in photo_ids})):
+            placeholders = ",".join("?" * len(chunk))
+            for row in self.conn.execute(
+                f"""SELECT p.id, {checked} AS checked FROM photos p
+                     WHERE p.id IN ({placeholders}) AND {only}""",
+                [min_conf, *chunk, min_conf, min_conf],
+            ):
+                found[row["id"]] = bool(row["checked"])
+        return found
+
+    def unkept_regions(self, photo_id: int, min_conf: float) -> list[sqlite3.Row]:
+        """A photo's retained person/vehicle regions nothing kept, strongest first.
+
+        Each row is the detection plus the newest check of it
+        (``classifier_model`` is None when no classifier examined it).
+        """
+        return self.conn.execute(
+            """SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
+                      d.detector_confidence, d.category, d.detector_model,
+                      sc.classifier_model, sc.top_species
+                 FROM detections d
+                 LEFT JOIN subject_candidates sc ON sc.rowid = (
+                      SELECT newest.rowid FROM subject_candidates newest
+                       WHERE newest.detection_id = d.id
+                       ORDER BY newest.checked_at DESC, newest.rowid DESC LIMIT 1)
+                WHERE d.photo_id = ? AND d.detector_model = 'megadetector-v6'
+                  AND d.category != 'animal'
+                  AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                ORDER BY d.detector_confidence DESC, d.id""",
+            (photo_id, min_conf),
+        ).fetchall()
+
+    def reviewer_kept(self, detection_id: int) -> bool:
+        """Whether a reviewer keeps this region as an animal subject."""
+        return self.conn.execute(
+            """SELECT 1 FROM subject_candidates
+                WHERE detection_id = ? AND classifier_model = ?
+                  AND labels_fingerprint = ? AND promoted = 1""",
+            (detection_id, REVIEWER_CHECK, REVIEWER_CHECK),
+        ).fetchone() is not None
+
+    def keep_by_reviewer(self, detection_id: int) -> bool:
+        """Keep a person/vehicle region as an animal subject on a reviewer's word.
+
+        Records the detector's own label beside the keep, as a classifier's
+        keep does. False once the region is gone.
+        """
+        row = self.conn.execute(
+            f"SELECT {DETECTOR_CATEGORY_SQL} AS category FROM detections d WHERE d.id = ?",
+            (detection_id,),
+        ).fetchone()
+        if row is None:
+            return False
+        return self.record(
+            detection_id,
+            {"classifier_model": REVIEWER_CHECK, "labels_fingerprint": REVIEWER_CHECK,
+             "detector_category": row["category"]},
+            promoted=True,
+        )
+
+    def withdraw_reviewer(self, detection_id: int) -> None:
+        """Take back a reviewer's keep; a no-op when the region has none.
+
+        The region reads the detector's own label again unless a classifier's
+        check keeps it too.
+        """
+        row = self.conn.execute(
+            """SELECT detector_category FROM subject_candidates
+                WHERE detection_id = ? AND classifier_model = ? AND labels_fingerprint = ?""",
+            (detection_id, REVIEWER_CHECK, REVIEWER_CHECK),
+        ).fetchone()
+        if row is None:
+            return
+        self.conn.execute(
+            """DELETE FROM subject_candidates
+                WHERE detection_id = ? AND classifier_model = ? AND labels_fingerprint = ?""",
+            (detection_id, REVIEWER_CHECK, REVIEWER_CHECK),
+        )
+        self.conn.execute(
+            """UPDATE detections SET category = ?
+                WHERE id = ?
+                  AND NOT EXISTS (SELECT 1 FROM subject_candidates sc
+                                   WHERE sc.detection_id = ? AND sc.promoted = 1)""",
+            (row["detector_category"], detection_id, detection_id),
+        )
 
     def checks_for_photo(self, photo_id: int, detector_model: str) -> list[sqlite3.Row]:
         """Every check of one photo's detector regions, for a rewrite to restore."""

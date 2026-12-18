@@ -40,6 +40,10 @@ import sqlite3
 from typing import TypedDict
 
 from repositories import UNSET, chunks
+from repositories.candidate_subjects import (
+    PERSON_VEHICLE_CHECKED_SQL,
+    PERSON_VEHICLE_ONLY_SQL,
+)
 from repositories.effective_config import active_effective_config, subject_types
 from repositories.folder_subtrees import escape_like, folder_subtree_ids, path_for_subtree_match
 from repositories.keyword_identity_sql import identity_sql
@@ -3072,6 +3076,33 @@ class _RuleQueryBuilder:
         exists, params = _keyword_exists(type_clause, subject_types)
         return _boolean_predicate(exists, op, value, params)
 
+    def _person_vehicle_region_rule(self, field, op, value, rule):
+        """Photos with no subject because their retained regions are all people or vehicles.
+
+        The value says whether a classifier examined such a region
+        (``not_recognized``) or none did (``not_checked``); a photo with a
+        subject, or with no person/vehicle region, has neither value.
+        """
+        floor = self._min_detector_conf()
+        col = (
+            f"CASE WHEN NOT {PERSON_VEHICLE_ONLY_SQL.format(photo='p.id')} THEN 'none' "
+            f"WHEN {PERSON_VEHICLE_CHECKED_SQL.format(photo='p.id')} THEN 'not_recognized' "
+            "ELSE 'not_checked' END"
+        )
+        col_params = [floor, floor, floor]
+        if op in ("equals", "is"):
+            return f"{col} = ?", [*col_params, value]
+        if op == "is not":
+            return f"{col} != ?", [*col_params, value]
+        if op in ("in", "not_in"):
+            values = list(value or [])
+            if not values:
+                return ("0" if op == "in" else "1"), []
+            placeholders = ",".join("?" * len(values))
+            negate = "NOT " if op == "not_in" else ""
+            return f"{col} {negate}IN ({placeholders})", [*col_params, *values]
+        return None
+
     def _wildlife_excluded_rule(self, field, op, value, rule):
         excluded = "p.wildlife_excluded = 1"
         if op in ("equals", "is"):
@@ -3509,6 +3540,7 @@ _LEAF_RULE_BUILDERS = {
     "has_species": _RuleQueryBuilder._has_species_rule,
     "species_count": _RuleQueryBuilder._species_count_rule,
     "has_subject": _RuleQueryBuilder._has_subject_rule,
+    "person_vehicle_region": _RuleQueryBuilder._person_vehicle_region_rule,
     "wildlife_excluded": _RuleQueryBuilder._wildlife_excluded_rule,
     "keyword_count": _RuleQueryBuilder._keyword_count_rule,
     "timestamp": _RuleQueryBuilder._timestamp_rule,

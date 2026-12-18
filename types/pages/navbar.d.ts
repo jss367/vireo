@@ -171,6 +171,8 @@ interface NavSubject {
   evidence_basis?: string;
   /** The detector's own label ('person' or 'vehicle') for a region kept as an animal subject. */
   detector_category?: string | null;
+  /** Who keeps such a region: the reviewer ("This is an animal") or a classifier. */
+  kept_by?: 'reviewer' | 'classifier' | null;
   id: number;
   is_primary?: boolean;
   box_x: number;
@@ -178,6 +180,15 @@ interface NavSubject {
   subject_verdict?: 'not_animal' | null;
   predictions: {species: string; confidence: number}[];
   analysis?: {source_key?: string; crop: NavBox; quality_score: number; exposure_ev: number;} | null;
+}
+/** A retained region the detector labeled person or vehicle and nothing kept: not a subject. */
+interface NavUnkeptRegion {
+  id: number;
+  x: number; y: number; w: number; h: number;
+  category: string;
+  detector_confidence: number;
+  /** The classifier that examined the region and recognized no animal, else null. */
+  checked_by?: string | null;
 }
 interface NavSubjectProposal {
   photo_id: number;
@@ -204,6 +215,7 @@ interface NavSubjectData {
   subjects: NavSubject[];
   /** Regions the user rejected as background: not retained, restorable. */
   rejected: NavSubject[];
+  person_vehicle_regions?: NavUnkeptRegion[];
   selection: string;
   choice_unavailable?: boolean;
 }
@@ -395,6 +407,7 @@ interface NavInspectorRegion {
   detector_confidence: number;
   /** The detector's own label ('person' or 'vehicle') for a region kept as an animal subject. */
   detector_category?: string | null;
+  kept_by?: 'reviewer' | 'classifier' | null;
   is_subject: boolean;
   chosen: boolean;
   spans_frame: boolean;

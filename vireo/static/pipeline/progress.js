@@ -292,6 +292,16 @@ function _pipelineNotesTitle(notes) {
 // the run went without. Warning-styled, not the red failure banner: nothing
 // failed, but the user should know why a stage did nothing (e.g. every
 // detection below detector_confidence) or ran without the taxonomy.
+// Browse, filtered to the photos the classify stage reports as left without a
+// subject because the detector found only a person or vehicle. The filter is
+// the whole workspace's, which the link's text says.
+function personVehicleBrowseHref() {
+  var filters = {root: {mode: 'all', rules: [
+    {field: 'person_vehicle_region', op: 'in', value: ['not_checked', 'not_recognized']},
+  ]}};
+  return '/browse?filters=' + encodeURIComponent(JSON.stringify(filters));
+}
+
 /** @param {string[]} notes raw ``[stage] message`` notes @param {boolean} offerReview */
 export function _showPipelineNotes(notes, offerReview) {
   var banner = /** @type {HTMLElement} */ (document.getElementById('pipelineNoteBanner'));
@@ -302,6 +312,13 @@ export function _showPipelineNotes(notes, offerReview) {
   text.textContent = notes.map(_humanizePipelineError).join('\n');
   var link = /** @type {HTMLAnchorElement} */ (document.getElementById('pipelineNoteReviewLink'));
   if (link) link.style.display = offerReview ? 'inline-block' : 'none';
+  var browse = /** @type {HTMLAnchorElement} */ (document.getElementById('pipelineNotePersonVehicleLink'));
+  if (browse) {
+    browse.href = personVehicleBrowseHref();
+    // Offered when the run noted photos left without a subject for that reason.
+    var noted = notes.some(function(note) { return String(note).indexOf('[person_vehicle_only]') === 0; });
+    browse.style.display = noted ? 'inline-block' : 'none';
+  }
   banner.style.display = '';
 }
 

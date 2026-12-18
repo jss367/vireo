@@ -2122,6 +2122,7 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
     with it (``species_memberships.explain_subject_roles``)."""
     from highlights_payload import species_canonicalizer
     from species_memberships import explain_subject_roles, subject_from_row, subject_spans_frame
+    from subjects import kept_by
     rows = db.predictions.top_unrejected_by_detection([photo_id]).get(photo_id, [])
     names = db.photo_species.get_species_for_photos([photo_id]).get(photo_id, [])
     roles = explain_subject_roles(
@@ -2148,6 +2149,8 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
             # The detector's own label for a person/vehicle region kept as
             # an animal subject; None for a region it labeled animal.
             "detector_category": check["detector_category"] if check and check["promoted"] else None,
+            # Who keeps it: "reviewer" (This is an animal) or "classifier".
+            "kept_by": kept_by(check),
             "is_subject": number == 1 and det["category"] == "animal",
             "chosen": det["id"] == chosen_id,
             "spans_frame": subject_spans_frame({"box_w": det["box_w"], "box_h": det["box_h"]}),

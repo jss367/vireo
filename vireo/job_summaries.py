@@ -292,6 +292,11 @@ def _classify(result: dict, config: dict) -> tuple[str, list[str]]:
     # validly but not the way the user set it up; say so first.
     notice = result.get("taxonomy_notice")
     notice_lines = [str(notice)] if notice else []
+    # Photos left without a subject because the detector found only a person
+    # or vehicle, and whether a classifier checked them for an animal.
+    unsettled = result.get("person_vehicle_only_notice")
+    if unsettled:
+        notice_lines.append(str(unsettled))
     return summary, notice_lines + _error_details(result)
 
 
