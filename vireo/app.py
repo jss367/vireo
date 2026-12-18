@@ -55,6 +55,7 @@ from web.catalog_backups import create_catalog_backups_blueprint
 from web.collections import create_collections_blueprint
 from web.dashboard import create_dashboard_blueprint
 from web.duplicates import create_duplicates_blueprint
+from web.edit_suggestions import create_edit_suggestions_blueprint
 from web.editing import create_editing_blueprint
 from web.encounters import create_encounters_blueprint
 from web.export import create_export_blueprint
@@ -1367,6 +1368,16 @@ def _register_photo_blueprints(app, w, serve_original_photo, serve_photo_preview
             _get_db,
             json_error,
             app.config,
+            invalidate_photo_render_cache=render_cache.invalidate_photo_render_cache,
+        )
+    )
+    app.register_blueprint(
+        create_edit_suggestions_blueprint(
+            _get_db,
+            json_error,
+            app.config,
+            get_runner=lambda: app._job_runner,
+            db_path=db_path,
             invalidate_photo_render_cache=render_cache.invalidate_photo_render_cache,
         )
     )

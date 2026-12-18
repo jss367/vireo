@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
     from db import Database
+    from PIL import Image
     from services.service_types import JsonDict
 
 
@@ -185,3 +186,24 @@ def list_photos_for_eye_keypoint_stage(
         min_conf, extra_where, scope_params,
         eye_kp_fingerprint_version=EYE_KP_FINGERPRINT_VERSION,
     )
+
+
+def load_active_mask(db: Database, photo_id: int) -> Image.Image | None:
+    """The photo's active SAM mask as a PIL 'L' image, or None."""
+    import io
+
+    from PIL import Image
+
+    for _attempt in range(3):
+        variant = db.masks_features.active_variant(photo_id)
+        mask_row = db.masks_features.get_mask(photo_id, variant) if variant else None
+        if not mask_row or not mask_row.get("path"):
+            return None
+        try:
+            with open(mask_row["path"], "rb") as handle:
+                mask_bytes = handle.read()
+            with Image.open(io.BytesIO(mask_bytes)) as img:
+                return img.convert("L").copy()
+        except (OSError, ValueError):
+            continue
+    return None

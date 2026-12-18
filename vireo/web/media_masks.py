@@ -17,9 +17,7 @@ from web.responses import photo_not_found_error
 
 if TYPE_CHECKING:
 
-    from db import Database
     from flask.typing import ResponseReturnValue
-    from PIL import Image
     from services.service_types import JsonError
     from web.web_types import GetDb
 
@@ -28,27 +26,6 @@ log = logging.getLogger(__name__)
 
 
 _MASK_VARIANT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-
-
-def _load_active_mask(db: Database, photo_id: int) -> Image.Image | None:
-    """The photo's active SAM mask as a PIL 'L' image, or None."""
-    import io
-
-    from PIL import Image
-
-    for _attempt in range(3):
-        variant = db.masks_features.active_variant(photo_id)
-        mask_row = db.masks_features.get_mask(photo_id, variant) if variant else None
-        if not mask_row or not mask_row.get("path"):
-            return None
-        try:
-            with open(mask_row["path"], "rb") as handle:
-                mask_bytes = handle.read()
-            with Image.open(io.BytesIO(mask_bytes)) as img:
-                return img.convert("L").copy()
-        except (OSError, ValueError):
-            continue
-    return None
 
 
 def _mask_file_is_db_backed(get_db: GetDb, filename: str, mask_path: str) -> bool:
