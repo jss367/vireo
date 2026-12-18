@@ -11,7 +11,8 @@ page leads that species with over the same photos:
 2. flagged picks, by Vireo's score;
 3. everything else by Vireo's score, unanalyzed photos last. A photo
    whose score was measured on a background-like region (the detector
-   boxed a leaf and missed the animal) counts as unanalyzed.
+   boxed a leaf and missed the animal) counts as unanalyzed, and so does
+   one of two birds side by side when Process measured the other.
 4. photos where the species is only in frame or outside the crop
    (``species_presence``); another bird's pick or score does not promote them.
 
@@ -81,6 +82,7 @@ def _photo_entry(photo):
         "quality_score": photo.get("quality_score"),
         "is_analyzed": bool(photo.get("is_analyzed")),
         "scored_region_is_background": bool(photo.get("scored_region_is_background")),
+        "scored_on_other_subject": bool(photo.get("scored_on_other_subject")),
         "highlight_score": photo.get("highlight_score"),
         "reasons": photo.get("reasons") or [],
         "is_highlighted": bool(photo.get("is_highlighted")),
