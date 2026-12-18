@@ -17,13 +17,17 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "13.59"
-WINDOWS_SHA256 = "44b512b25af500724ba579d0a53c8fc5851628b692dd5e5d94ae4a15c2cba9ec"
+# Upstream removes older archives from SourceForge and exiftool.org, after
+# which these URLs answer 404 and the macOS and Windows builds fail. To move
+# the pin, set VERSION and copy both SHA-256 values from upstream's
+# checksums-<version>.txt. The release workflow reads VERSION from this file.
+VERSION = "13.69"
+WINDOWS_SHA256 = "76a88a7bc13b0235b2d01f633cfb7964536ea9fe0dbafc2382a382b7d52d1c04"
 WINDOWS_URL = (
     "https://sourceforge.net/projects/exiftool/files/"
     f"exiftool-{VERSION}_64.zip/download"
 )
-UNIX_SHA256 = "668ea3acececb7235fbd0f4900e72d5f12c9b07e5c778fd36cb1e9b5828fd65a"
+UNIX_SHA256 = "6426f72d4c1e4f5893f0d00da7b4131512c31722bed07fc15f189f50b2c9af36"
 UNIX_URL = (
     "https://sourceforge.net/projects/exiftool/files/"
     f"Image-ExifTool-{VERSION}.tar.gz/download"
