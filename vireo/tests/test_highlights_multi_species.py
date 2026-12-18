@@ -453,6 +453,90 @@ def test_a_species_cropped_out_sorts_last_and_leads_only_with_nothing_else(app_a
     assert buckets["Black-bellied Plover"]["best_decision"]["kind"] == "outside_crop"
 
 
+def _region_ids(buckets):
+    return {
+        (species, p["filename"]): p["species_region_id"]
+        for species, bucket in buckets.items() for p in bucket["photos"]
+    }
+
+
+def test_a_second_species_row_shows_its_own_region(app_and_db):
+    """Each row's card shows the bird the row names: the primary subject's
+    row keeps the whole photo, another species' row names its region."""
+    app, db = app_and_db
+    fid = _folder(db)
+    pair = _photo(db, fid, "pair.jpg")
+    drake_det, hen_det = _subjects(db, pair)
+    _pred(db, drake_det, "Mandarin Duck", 0.92)
+    _pred(db, hen_det, "Wood Duck", 0.8)
+    behind = _tagged_photo(db, fid, "behind.jpg", _BOTH, _DUNLIN_WITH_PLOVER_BEHIND)
+    plover_det = db.conn.execute(
+        "SELECT id FROM detections WHERE photo_id = ? AND box_w < 0.2", (behind,),
+    ).fetchone()["id"]
+
+    _data, buckets = _buckets(app.test_client(), fid)
+
+    assert _region_ids(buckets) == {
+        ("Mandarin Duck", "pair.jpg"): None,
+        ("Wood Duck", "pair.jpg"): hen_det,
+        ("Dunlin", "behind.jpg"): None,
+        # A small bird behind the subject is shown in its own row too.
+        ("Black-bellied Plover", "behind.jpg"): plover_det,
+    }
+
+
+def test_a_card_keeps_the_whole_photo_without_a_region_of_its_own(app_and_db):
+    """One species, a tag no region matches, and a cropped photo all keep
+    the photo: there is no other bird to show, or the crop is the picture."""
+    app, db = app_and_db
+    fid = _folder(db)
+    alone = _photo(db, fid, "alone.jpg")
+    (only_det,) = _subjects(db, alone, count=1)
+    _pred(db, only_det, "Mandarin Duck", 0.92)
+    # Tagged with two species; the detector found only the dunlin.
+    _tagged_photo(
+        db, fid, "unlocated.jpg", _BOTH, [("Dunlin", (0.3, 0.3, 0.4, 0.4), 0.9)],
+    )
+    cropped = _tagged_photo(
+        db, fid, "cropped.jpg", _BOTH, [
+            ("Dunlin", (0.1, 0.3, 0.3, 0.3), 0.9),
+            ("Black-bellied Plover", (0.55, 0.3, 0.3, 0.3), 0.8),
+        ],
+    )
+    db.set_photo_edit_recipe(
+        cropped, {"crop": {"x": 0.05, "y": 0.2, "w": 0.9, "h": 0.6}},
+    )
+    db.commit()
+
+    _data, buckets = _buckets(app.test_client(), fid)
+
+    assert set(_region_ids(buckets).values()) == {None}
+    assert set(_region_ids(buckets)) == {
+        ("Mandarin Duck", "alone.jpg"),
+        ("Dunlin", "unlocated.jpg"), ("Black-bellied Plover", "unlocated.jpg"),
+        ("Dunlin", "cropped.jpg"), ("Black-bellied Plover", "cropped.jpg"),
+    }
+
+
+def test_card_pages_carry_the_region_a_card_shows(app_and_db):
+    app, db = app_and_db
+    fid = _folder(db)
+    pair = _photo(db, fid, "pair.jpg")
+    drake_det, hen_det = _subjects(db, pair)
+    _pred(db, drake_det, "Mandarin Duck", 0.92)
+    _pred(db, hen_det, "Wood Duck", 0.8)
+
+    data = app.test_client().get(
+        "/api/highlights?scope=workspace&view=cards&confidence_threshold=0.5"
+    ).get_json()
+
+    region = data["card_fields"].index("species_region_id")
+    assert {
+        bucket["species"]: bucket["card_rows"][0][region]
+        for bucket in data["buckets"]
+    } == {"Mandarin Duck": None, "Wood Duck": hen_det}
+
+
 def test_a_chosen_highlight_leads_even_where_the_species_is_only_in_frame(app_and_db):
     """The rule orders what nobody chose; a highlight is the user's call."""
     app, db = app_and_db
