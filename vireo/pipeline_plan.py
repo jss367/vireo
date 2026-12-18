@@ -1969,6 +1969,57 @@ def _stage_plans(db, params, db_path, ws_id, photo_ids, new_count,
         "Extract": extract,
         "EyeKeypoints": eye,
         "Group": regroup,
+        "SuggestEdits": _suggest_edits_plan(
+            db, params, import_no_new,
+            ranking_will_change=upstream_will_run or regroup["state"] == "will-run" or bool(new_count),
+        ),
+    }
+
+
+def _suggest_edits_plan(db, params, import_no_new, *, ranking_will_change):
+    """What the run's last stage does: suggested edits for the top photos.
+
+    The photos are known only once the run has ranked them. So the count is
+    given only for a collection whose ranking this run leaves alone;
+    otherwise the plan says which photos will be considered, with no number.
+    """
+    from services import edit_suggestions
+
+    per_species = edit_suggestions.suggestions_per_species(db)
+    if per_species <= 0:
+        return {
+            "state": "will-skip",
+            "summary": "Off: Suggested edits per species is 0 in Settings",
+        }
+    if import_no_new:
+        return {"state": "will-skip", "summary": "No new photos to rank"}
+    top = "top photo" if per_species == 1 else f"top {per_species} photos"
+    if ranking_will_change or params.collection_id is None:
+        return {
+            "state": "will-run",
+            "summary": (
+                f"Will suggest edits for the {top} of each species, your picks and your "
+                "highlights, after this run ranks them. Photos that have a suggestion or "
+                "an edit are left alone."
+            ),
+            "detail": {"per_species": per_species},
+        }
+    pending = len(edit_suggestions.process_targets(
+        db, params.collection_id, None, params.exclude_photo_ids,
+    ))
+    if not pending:
+        return {
+            "state": "done-prior",
+            "summary": (
+                f"The {top} of each species, your picks and your highlights "
+                "each have a suggestion, an edit or your decision"
+            ),
+            "detail": {"per_species": per_species, "pending": 0},
+        }
+    return {
+        "state": "will-run",
+        "summary": f"Will suggest edits for {pending} photo{_plural(pending)}",
+        "detail": {"per_species": per_species, "pending": pending},
     }
 
 

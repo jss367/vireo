@@ -7,7 +7,8 @@ full frame, and it becomes the photo's edit only through ``accept``.
 
 ``states`` is the read the Highlights page makes: it reads the catalog only,
 never a photo file, so it is safe with the originals offline. Preparing a
-suggestion decodes the photo once (``prepare_suggestions``, a job). A stored
+suggestion decodes the photo once (``prepare_photo``; ``SuggestionJobs`` runs
+the job, and a Process run prepares its ``process_targets`` itself). A stored
 suggestion is current while ``fingerprints`` still matches; a photo that has
 any stored edit never gets one, and a decision is never recomputed.
 
@@ -24,14 +25,16 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import closing, suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import edit_suggestion_rules as rules
+from app_paths import media_root
 from config import config_value
 from file_replace import replace_file
+from job_runner.lineage import JobLineage
 from services.edit_source import (
     SOURCE_ORIGIN_COMPANION,
     SOURCE_ORIGIN_EMBEDDED,
@@ -159,14 +162,16 @@ def _entry(row: dict[str, Any]) -> JsonDict:
 
 
 def states(
-    db: Database, photo_ids: Sequence[int], media_dir: str, top_ids: Iterable[int] = (),
+    db: Database, photo_ids: Sequence[int], media_dir: str | None, top_ids: Iterable[int] = (),
 ) -> JsonDict:
     """What each photo's suggestion is now, and which photos still need one.
 
     ``photos`` maps a photo id to its ``open`` suggestion, to ``none`` (Vireo
     proposed nothing) or to the user's ``accepted`` / ``dismissed`` decision.
     ``missing`` lists, in the caller's order, the wanted photos that have no
-    current suggestion; ``top_ids`` are the caller's top candidates.
+    current suggestion; ``top_ids`` are the caller's top candidates. An open
+    suggestion whose image is gone counts as missing; ``media_dir=None``
+    skips that file check (the Process plan, which only counts).
     """
     photo_ids = list(dict.fromkeys(int(photo_id) for photo_id in photo_ids))
     rows = db.edit_suggestions.get_many(photo_ids)
@@ -189,10 +194,11 @@ def states(
         if row["status"] == "none":
             settled.add(photo_id)
             photos[str(photo_id)] = {"status": "none", "notes": json.loads(row["notes"])}
-        elif os.path.isfile(image_path(media_dir, photo_id, row["revision"])):
+        elif media_dir is None or os.path.isfile(image_path(media_dir, photo_id, row["revision"])):
             settled.add(photo_id)
             photos[str(photo_id)] = _entry(row)
-    wanted = _wanted_ids(db, photo_ids, top_ids)
+    # With suggested edits off, nothing is owed; suggestions already made stay.
+    wanted = _wanted_ids(db, photo_ids, top_ids) if suggestions_per_species(db) > 0 else set()
     return {
         "photos": photos,
         "missing": [photo_id for photo_id in photo_ids if photo_id in wanted and photo_id not in settled],
@@ -459,39 +465,181 @@ def remove_unused_images(db: Database, media_dir: str) -> None:
                     os.remove(path)
 
 
-def prepare_suggestions(
-    job: JobDict, media_dir: str, *, runner: JobRunner,
-    open_db: Callable[[], Database], photo_ids: Sequence[int],
-) -> JsonDict:
-    """The ``edit-suggestions`` job: prepare each photo, one at a time.
+def suggestions_per_species(db: Database) -> int:
+    """Top photos per species that get a suggestion; 0 means suggested edits are off."""
+    return int(config_value(db.effective_config(), "edit_suggestions_per_species"))
 
-    ``open_db`` opens a connection on the worker thread, bound to the
-    launching workspace. A photo that fails is recorded and the run goes on;
-    the result's ``ok`` is False when any photo failed.
+
+def top_candidates(db: Database, collection_id: int | None, per_species: int) -> tuple[list[int], list[int]]:
+    """``(top, shown)`` for a collection, or the workspace when it is None.
+
+    ``top`` are the first ``per_species`` photos of each species row of
+    Highlights whose subject is that species, in row order. ``shown`` is
+    every photo Highlights shows there, so picks and highlights among them
+    can be found.
     """
-    counts = {"ready": 0, "none": 0, "skipped": 0, "failed": 0}
-    errors: list[JsonDict] = []
-    total = len(photo_ids)
-    job["_start_time"] = time.time()
-    with closing(open_db()) as db:
-        for index, photo_id in enumerate(photo_ids):
-            if runner.is_cancelled(job["id"]):
-                break
-            outcome = _prepare_recorded(db, photo_id, media_dir, errors)
-            counts[outcome] += 1
-            runner.push_event(job["id"], "progress", {
-                "current": index + 1, "total": total, "phase": "Suggesting edits",
-                "photo_id": photo_id, "outcome": outcome,
-                "rate": round((index + 1) / max(time.time() - job["_start_time"], 0.01), 1),
-            })
-        remove_unused_images(db, media_dir)
-    return {
-        **counts, "total": total, "ok": counts["failed"] == 0,
-        "errors": errors[:_MAX_ERROR_DETAILS], "errors_total": counts["failed"],
-    }
+    from highlights_payload import HighlightsQuery, ranked_highlights
+
+    ranked = ranked_highlights(
+        db, HighlightsQuery(scope="workspace", collection_id=collection_id), include_score_parts=False,
+    )
+    top: list[int] = []
+    shown: list[int] = []
+    for bucket in ranked["buckets"]:
+        subjects = [
+            photo["id"] for photo in bucket["photos"]
+            if photo.get("species_presence", "subject") == "subject"
+        ]
+        top.extend(subjects[:per_species])
+        shown.extend(photo["id"] for photo in bucket["photos"])
+    shown.extend(photo["id"] for photo in ranked["unidentified"]["photos"])
+    return list(dict.fromkeys(top)), list(dict.fromkeys(shown))
 
 
-def _prepare_recorded(db: Database, photo_id: int, media_dir: str, errors: list[JsonDict]) -> str:
+def process_targets(
+    db: Database, collection_id: int | None, media_dir: str | None, exclude: Iterable[int] = (),
+) -> list[int]:
+    """The photos a Process run prepares a suggestion for, top photos first.
+
+    They are the top photos of each species (``edit_suggestions_per_species``
+    of them) and the picks and highlights of the collection that have no
+    current suggestion, no edit and no decision, leaving out ``exclude``
+    (the run's excluded photos). Empty when the setting is 0.
+    """
+    per_species = suggestions_per_species(db)
+    if per_species <= 0:
+        return []
+    excluded = set(exclude)
+    top, shown = top_candidates(db, collection_id, per_species)
+    missing = set(states(db, shown, media_dir, top)["missing"]) - excluded
+    leading = set(top)
+    return [photo_id for photo_id in top if photo_id in missing] + [
+        photo_id for photo_id in shown if photo_id in missing and photo_id not in leading
+    ]
+
+
+class SuggestionJobs:
+    """The workspace's one ``edit-suggestions`` job and the photos queued for it.
+
+    ``start`` queues photos and starts the job unless it is running, in
+    which case the running job takes them when it finishes its current
+    batch. A job that has taken its last batch is still active until it
+    returns; ``start`` waits for it to end and starts a fresh job rather
+    than join one that will never take the photos.
+    """
+
+    def __init__(self, get_runner: Callable[[], JobRunner], db_path: str, config: Mapping[str, Any]) -> None:
+        self._get_runner = get_runner
+        self._db_path = db_path
+        # ``app.config``: ``THUMB_CACHE_DIR`` is read when a job starts.
+        self._config = config
+        self._lock = threading.Lock()
+        # Insertion-ordered sets of photo ids, one per workspace.
+        self._queued: dict[int, dict[int, None]] = {}
+        # Per workspace, the job that took its last batch and takes no more.
+        self._closed: dict[int, str] = {}
+
+    def start(
+        self, workspace_id: int, photo_ids: Iterable[int], *, lineage: JobLineage | None = None,
+    ) -> tuple[str, bool]:
+        """Queue ``photo_ids`` and return ``(job_id, joined)``."""
+        photo_ids = list(photo_ids)
+        with self._lock:
+            self._queued.setdefault(workspace_id, {}).update(dict.fromkeys(photo_ids))
+        while True:
+            job_id, joined, _ = self._get_runner().start_singleton(
+                JOB_TYPE, lambda job: self._work(job, workspace_id), singleton_key=workspace_id,
+                workspace_id=workspace_id, config={"photo_count": len(photo_ids)},
+                pausable=False, lineage=lineage,
+            )
+            with self._lock:
+                if not joined or self._closed.get(workspace_id) != job_id:
+                    return job_id, joined
+            # The joined job is only returning; it ends in a moment.
+            time.sleep(0.01)
+
+    def start_for_new_choice(self, db: Database, photo_ids: Iterable[int], reason: str) -> None:
+        """Prepare suggestions for photos the user just picked or highlighted.
+
+        Call it after the write committed. It is a system job, so a run with
+        nothing to do leaves no history row. Does nothing when suggested
+        edits are off, and a job that cannot start is logged, never raised
+        into the request that made the choice.
+        """
+        photo_ids = list(photo_ids)
+        if not photo_ids or suggestions_per_species(db) <= 0:
+            return
+        try:
+            self.start(db.require_workspace_id(), photo_ids, lineage=JobLineage.system(reason))
+        except RuntimeError:
+            log.warning("Could not start suggested edits for %s", photo_ids, exc_info=True)
+
+    def _open_db(self, workspace_id: int) -> Database:
+        from db import Database
+
+        db = Database(self._db_path)
+        db.set_active_workspace(workspace_id)
+        return db
+
+    def _take(self, workspace_id: int) -> list[int]:
+        with self._lock:
+            return list(self._queued.pop(workspace_id, {}))
+
+    def _take_last(self, workspace_id: int, job_id: str, *, discard: bool = False) -> list[int]:
+        """The queued photos, or none with ``job_id`` marked as taking no
+        more, in one step so no ``start`` can join it in between. With
+        ``discard`` the queue is dropped and the job always closes."""
+        with self._lock:
+            batch = list(self._queued.pop(workspace_id, {}))
+            if discard or not batch:
+                self._closed[workspace_id] = job_id
+                return []
+            return batch
+
+    def _work(self, job: JobDict, workspace_id: int) -> JsonDict:
+        runner = self._get_runner()
+        media_dir = media_root(self._config["THUMB_CACHE_DIR"])
+        counts = {"ready": 0, "none": 0, "skipped": 0, "failed": 0}
+        errors: list[JsonDict] = []
+        done = total = 0
+        started = time.time()
+        with closing(self._open_db(workspace_id)) as db:
+            while True:
+                batch = self._take(workspace_id)
+                if not batch:
+                    # Clean up before the last look at the queue, so photos
+                    # queued meanwhile are still prepared by this job.
+                    remove_unused_images(db, media_dir)
+                    batch = self._take_last(workspace_id, job["id"])
+                    if not batch:
+                        break
+                total += len(batch)
+                for photo_id in batch:
+                    if runner.is_cancelled(job["id"]):
+                        break
+                    outcome = prepare_recorded(db, photo_id, media_dir, errors)
+                    counts[outcome] += 1
+                    done += 1
+                    runner.push_event(job["id"], "progress", {
+                        "current": done, "total": total, "phase": "Suggesting edits",
+                        "photo_id": photo_id, "outcome": outcome,
+                        "rate": round(done / max(time.time() - started, 0.01), 1),
+                    })
+                if runner.is_cancelled(job["id"]):
+                    # Cancel covers what was queued behind this batch too, so
+                    # a later start does not resume photos the user stopped.
+                    self._take_last(workspace_id, job["id"], discard=True)
+                    remove_unused_images(db, media_dir)
+                    break
+        return {
+            **counts, "total": total, "ok": counts["failed"] == 0,
+            "noop": not (counts["ready"] or counts["none"] or counts["failed"]),
+            "errors": errors[:_MAX_ERROR_DETAILS], "errors_total": counts["failed"],
+        }
+
+
+def prepare_recorded(db: Database, photo_id: int, media_dir: str, errors: list[JsonDict]) -> str:
+    """``prepare_photo``'s outcome, or ``failed`` with the error recorded."""
     try:
         return prepare_photo(db, photo_id, media_dir)
     except (OSError, ValueError, ArithmeticError, MemoryError, RuntimeError, sqlite3.Error) as error:

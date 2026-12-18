@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from db import Database
     from flask.typing import ResponseReturnValue
     from services.service_types import ErrorResponse, JsonDict, JsonError
-    from web.web_types import GetDb
+    from web.web_types import GetDb, SuggestEdits
 
 
 def _valid_photo_id(value: object) -> TypeGuard[int]:
@@ -125,7 +125,9 @@ def _photos_error(db: Database, photo_ids: list[int]) -> tuple[str, int] | None:
     return None
 
 
-def create_species_best_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
+def create_species_best_blueprint(
+    get_db: GetDb, json_error: JsonError, *, suggest_edits: SuggestEdits | None = None,
+) -> Blueprint:
     """Build the best-photo-of-each-species blueprint."""
     blueprint = Blueprint("species_best", __name__)
 
@@ -199,6 +201,8 @@ def create_species_best_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
                 )
         except ValueError as exc:
             return json_error(str(exc), 400)
+        if suggest_edits is not None:
+            suggest_edits(db, [photo_id], "Suggested edits for new highlights")
         return jsonify({"ok": True, **choice})
 
     return blueprint

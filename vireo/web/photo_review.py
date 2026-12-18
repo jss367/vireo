@@ -24,9 +24,10 @@ from web.review_guards import flag_guard
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from services.service_types import JsonDict, JsonError
-    from web.web_types import GetDb
+    from web.web_types import GetDb, SuggestEdits
 
 VALID_FLAGS = ("none", "flagged", "rejected")
+PICK_SUGGESTION_REASON = "Suggested edits for new picks"
 
 
 def flag_provenance(body: JsonDict) -> tuple[tuple[str | None, str | None], None] | tuple[None, str]:
@@ -57,7 +58,11 @@ def _valid_photo_id(photo_id: object) -> bool:
     return isinstance(photo_id, int) and not isinstance(photo_id, bool) and 0 < photo_id < 2**63
 
 
-def create_photo_review_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
+def create_photo_review_blueprint(
+    get_db: GetDb, json_error: JsonError, *, suggest_edits: SuggestEdits | None = None,
+) -> Blueprint:
+    # ``suggest_edits`` is the app's ``SuggestionJobs.start_for_new_choice``:
+    # a photo flagged as a pick gets a suggested edit prepared.
     blueprint = Blueprint("photo_review", __name__)
 
     @blueprint.post("/api/photos/<int:photo_id>/rating")
@@ -117,6 +122,8 @@ def create_photo_review_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
             return json_error(str(exc), 409, code="flag_conflict")
         except ValueError as exc:
             return json_error(str(exc), 403)
+        if flag == "flagged" and suggest_edits is not None:
+            suggest_edits(db, [photo_id], PICK_SUGGESTION_REASON)
         return jsonify({"ok": True})
 
     @blueprint.post("/api/batch/rating")
@@ -185,6 +192,8 @@ def create_photo_review_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
             return json_error(str(exc), 409, code="flag_conflict")
         except ValueError as exc:
             return json_error(str(exc), 403)
+        if flag == "flagged" and suggest_edits is not None:
+            suggest_edits(db, photo_ids, PICK_SUGGESTION_REASON)
         return jsonify({"ok": True, "updated": updated})
 
     return blueprint

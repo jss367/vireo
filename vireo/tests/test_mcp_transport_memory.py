@@ -280,7 +280,7 @@ def flag_route_fixture():
           "VALID_FLAGS": ("none", "flagged", "rejected"), "FLAG_SOURCE_MAX_CHARS": 60,
           "FLAG_REASON_MAX_CHARS": 300, "get_db": lambda: object(),
           "PhotoReviewService": lambda db: types.SimpleNamespace(set_flags=write),
-          "json_error": error, "jsonify": lambda value: value}
+          "json_error": error, "jsonify": lambda value: value, "suggest_edits": None}
     # The actual observed-review guard; MCP sends no observed_review, so it
     # must pass straight through without touching the fake database.
     guards = [n for n in ast.parse((ROOT / "web/review_guards.py").read_text(encoding="utf-8")).body

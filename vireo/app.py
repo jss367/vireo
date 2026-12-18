@@ -33,6 +33,7 @@ from jobs import JobRunner, LogBroadcaster
 from repositories.catalog_read_cache import CatalogReadCache
 from schema import ensure_schema
 from services import scan_work, startup_tasks
+from services.edit_suggestions import SuggestionJobs
 from services.folder_moves import FolderMoves
 from services.gps_locations import BulkGpsLocations
 from services.missing_originals import MissingOriginals
@@ -668,6 +669,7 @@ class _AppWiring:
     folder_moves: FolderMoves
     pipeline_chain: PipelineChain
     trash: TrashService
+    suggestion_jobs: SuggestionJobs
 
 
 def create_app(db_path, thumb_cache_dir=None, api_token=None, *, trash=None):
@@ -1048,6 +1050,8 @@ def _build_shared_services(
         folder_moves=folder_moves,
         pipeline_chain=pipeline_chain,
         trash=trash,
+        # The one edit-suggestions job per workspace and its queue.
+        suggestion_jobs=SuggestionJobs(lambda: app._job_runner, db_path, app.config),
     )
 
 
@@ -1059,8 +1063,13 @@ def _register_core_blueprints(app, w):
     """
     _get_db, db_path, missing_originals = w.get_db, w.db_path, w.missing_originals
     app.register_blueprint(create_pages_blueprint(_get_db))
-    app.register_blueprint(create_highlights_blueprint(_get_db, json_error, w.visual_scope, app._highlight_rankings))
-    app.register_blueprint(create_species_best_blueprint(_get_db, json_error))
+    app.register_blueprint(create_highlights_blueprint(
+        _get_db, json_error, w.visual_scope, app._highlight_rankings,
+        suggest_edits=w.suggestion_jobs.start_for_new_choice,
+    ))
+    app.register_blueprint(create_species_best_blueprint(
+        _get_db, json_error, suggest_edits=w.suggestion_jobs.start_for_new_choice,
+    ))
     app.register_blueprint(
         create_local_workspace_blueprint(
             _get_db,
@@ -1120,7 +1129,9 @@ def _register_library_blueprints(app, w):
     _get_db, db_path, missing_originals = w.get_db, w.db_path, w.missing_originals
     photo_deletion = w.photo_deletion
     app.register_blueprint(create_photo_labels_blueprint(_get_db, json_error))
-    app.register_blueprint(create_photo_review_blueprint(_get_db, json_error))
+    app.register_blueprint(create_photo_review_blueprint(
+        _get_db, json_error, suggest_edits=w.suggestion_jobs.start_for_new_choice,
+    ))
     app.register_blueprint(create_review_snapshots_blueprint(_get_db, lambda: app._job_runner, json_error))
     app.register_blueprint(create_life_list_blueprint(_get_db, json_error))
     app.register_blueprint(
@@ -1377,7 +1388,7 @@ def _register_photo_blueprints(app, w, serve_original_photo, serve_photo_preview
             json_error,
             app.config,
             get_runner=lambda: app._job_runner,
-            db_path=db_path,
+            suggestion_jobs=w.suggestion_jobs,
             invalidate_photo_render_cache=render_cache.invalidate_photo_render_cache,
         )
     )

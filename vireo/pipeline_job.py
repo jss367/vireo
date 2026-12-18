@@ -35,7 +35,16 @@ from pipeline_locks import (
     release_archive_destination,
     try_reserve_archive_destination,
 )
-from pipeline_stages import classification, detection, features, grouping, media, models, scanning
+from pipeline_stages import (
+    classification,
+    detection,
+    features,
+    grouping,
+    media,
+    models,
+    scanning,
+    suggest_edits,
+)
 from pipeline_stages.context import PipelineControl, PipelineRun
 from pipeline_stages.context import PipelineParams as PipelineParams
 from render_source import (
@@ -1135,6 +1144,7 @@ STAGE_WEIGHTS = {
     "eye_keypoints": 15,
     "regroup": 6,
     "misses": 4,
+    "suggest_edits": 4,
 }
 
 
@@ -1525,7 +1535,7 @@ def _update_stages(runner, job_id, stages):
 
 def _current_stage_id(stages):
     """The running stage whose label is the primary phase, or None."""
-    for name in ["misses", "regroup", "eye_keypoints", "extract_masks", "classify", "detect",
+    for name in ["suggest_edits", "misses", "regroup", "eye_keypoints", "extract_masks", "classify", "detect",
                  "model_loader", "previews", "thumbnails", "scan", "ingest"]:
         if stages.get(name, {}).get("status") == "running":
             return name
@@ -1813,6 +1823,7 @@ def _initial_stages():
         "eye_keypoints": {"status": "pending", "count": 0, "label": "Detecting eye keypoints"},
         "regroup": {"status": "pending", "label": "Grouping encounters"},
         "misses": {"status": "pending", "count": 0, "label": "Flagging missed shots"},
+        "suggest_edits": {"status": "pending", "count": 0, "label": "Suggesting edits for top photos"},
         "archive": {"status": "pending", "count": 0, "label": "Archiving photos"},
     }
 
@@ -1894,6 +1905,7 @@ def _pipeline_step_defs(params, effective_model_ids, resolved_specs,
         step_defs.append({"id": "misses", "label": "Flag missed shots"})
     elif not params.skip_classify:
         step_defs.append({"id": "regroup", "label": "Prepare review"})
+    step_defs.append({"id": "suggest_edits", "label": "Suggest edits for top photos"})
     if params.local_processing:
         step_defs.append({"id": "archive", "label": "Archive to destination"})
     return step_defs
@@ -2174,6 +2186,12 @@ def _wire_model_stages(run, control, shared, *, effective_vireo_dir,
     miss_stage = partial(
         grouping.miss_stage, run=run,
     )
+
+    suggest_edits_stage = partial(
+        suggest_edits.suggest_edits_stage, run=run,
+        media_dir=effective_vireo_dir,
+        source_offline_reason=_source_offline_reason,
+    )
     return {
         "model_loader": model_loader_stage,
         "detect": detect_stage,
@@ -2182,6 +2200,7 @@ def _wire_model_stages(run, control, shared, *, effective_vireo_dir,
         "eye_keypoints": eye_keypoints_stage,
         "regroup": regroup_stage,
         "misses": miss_stage,
+        "suggest_edits": suggest_edits_stage,
     }
 
 
@@ -2265,6 +2284,11 @@ def _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage):
             stage_fns["regroup"], stage_fns["misses"],
         ),
     )
+
+    # Phase 6: suggested edits for the top photos, picks and highlights.
+    # After grouping, which ranks the photos, and outside the regroup lock:
+    # it decodes photos and touches no grouping state.
+    control.run_pause_participant("suggest_edits", stage_fns["suggest_edits"])
 
     control.run_pause_participant("archive", archive_stage)
 
