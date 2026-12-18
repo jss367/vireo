@@ -16,9 +16,9 @@ def test_leaving_a_page_with_a_request_in_flight_raises_no_notice(live_server, p
     page.route("**/api/held-for-test", lambda route: held.append(route))
     page.goto(live_server["url"] + "/browse")
     page.wait_for_selector("#grid .grid-card")
-    page.evaluate("void Vireo.api.json('/api/held-for-test').catch(() => {})")
-    page.wait_for_timeout(100)
-    assert len(held) == 1
+    # The route never answers, so once the request is sent it stays in flight.
+    with page.expect_request("**/api/held-for-test"):
+        page.evaluate("void Vireo.api.json('/api/held-for-test').catch(() => {})")
 
     # The navigation cancels the held request, which rejects like a server
     # that cannot be reached.
