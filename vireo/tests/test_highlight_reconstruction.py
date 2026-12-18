@@ -215,3 +215,37 @@ def test_linear_decode_leaves_unclipped_pixels_unchanged(tmp_path, monkeypatch):
     plain = np.asarray(load_image(path, max_size=None, raw_decode=RAW_DECODE_LINEAR))
     np.testing.assert_array_equal(rebuilt[:, :48], plain[:, :48])
     assert not np.allclose(rebuilt[:, 80:], plain[:, 80:], rtol=0.05)
+
+
+def test_saturated_sensels_marks_what_the_rebuild_would_change_before_it_runs():
+    import rawpy
+
+    levels = [WHITE, 15000, 16000, 14500]
+    colors = colors_for((64, 64))
+    mosaic = np.full((64, 64), 4000, dtype=np.uint16)
+    # One blown patch, and one green sensel just inside the fade below its ceiling.
+    mosaic[8:24, 8:24] = np.asarray(levels, np.uint16)[colors[8:24, 8:24]]
+    row, col = np.argwhere(colors == 1)[-1]
+    mosaic[row, col] = 13600
+    raw = SimpleNamespace(
+        raw_type=rawpy.RawType.Flat, raw_pattern=PATTERN, raw_image_visible=mosaic,
+        color_desc=b"RGBG", camera_whitebalance=GAINS, raw_colors_visible=colors,
+        black_level_per_channel=BLACKS, white_level=WHITE,
+        camera_white_level_per_channel=levels,
+    )
+    before = mosaic.copy()
+    saturated = hr.saturated_sensels(raw)
+    np.testing.assert_array_equal(mosaic, before)
+    expected = np.zeros((64, 64), dtype=bool)
+    expected[8:24, 8:24] = True
+    expected[row, col] = True
+    np.testing.assert_array_equal(saturated, expected)
+    hr.reconstruct_highlights(raw)
+    assert not (mosaic != before)[~saturated].any()
+
+
+def test_saturated_sensels_is_none_for_a_mosaic_it_cannot_describe():
+    import rawpy
+
+    raw = SimpleNamespace(raw_type=rawpy.RawType.Stack, raw_pattern=None)
+    assert hr.saturated_sensels(raw) is None

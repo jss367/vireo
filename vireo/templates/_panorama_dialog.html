@@ -4,7 +4,7 @@
     <p id="panoramaSelection" style="color:var(--text-secondary);"></p>
     <p style="font-size:12px;color:var(--text-secondary);margin:8px 0 16px;line-height:1.4;" data-panorama-only>Choose 2–12 views taken from the same position with about 30–50% overlap. Current edits are included. Originals stay unchanged.</p>
     <p style="font-size:12px;color:var(--text-secondary);margin:8px 0 16px;line-height:1.4;" data-stack-only hidden>Choose 2–300 frames of one scene taken from the same position, each focused a little further away. Vireo puts them in the order they were shot, aligns them, and takes each part of the picture from the frame where it is sharpest. Current edits are included. Originals stay unchanged.</p>
-    <p data-hdr-only hidden>Choose 2–12 rendered exposures of a still scene with matching framing, fixed aperture and ISO, and different shutter speeds. RAW inputs are not supported yet. The merge uses the originals, including full-resolution copies prepared for offline use. Choose an output folder when the source folder is offline.</p>
+    <p style="font-size:12px;color:var(--text-secondary);margin:8px 0 16px;line-height:1.4;" data-hdr-only hidden>Choose 2–12 exposures of one scene, taken from the same position at one aperture and different shutter speeds: all RAW files, or all rendered files (JPEG, PNG). The merge uses the originals, without edits, including full-resolution copies prepared for offline use. Choose an output folder when the source folder is offline.</p>
     <label for="panoramaDestination" style="font-size:12px;">Save in folder</label>
     <div style="display:flex;gap:8px;margin:6px 0;">
       <input id="panoramaDestination" class="modal-input" type="text" placeholder="Beside the first selected photo" style="flex:1;min-width:0;margin:0;">
@@ -12,7 +12,7 @@
     </div>
     <p style="font-size:12px;color:var(--text-secondary);margin:8px 0 16px;line-height:1.4;" data-panorama-only>Saved as the first photo’s name plus “_panorama”. Existing files are preserved by adding a number. Rescan the output folder to add the result to Browse.</p>
     <p style="font-size:12px;color:var(--text-secondary);margin:8px 0 16px;line-height:1.4;" data-stack-only hidden>Saved as the first frame’s name plus “_stack”. Existing files are preserved by adding a number. Rescan the output folder to add the result to Browse.</p>
-    <p data-hdr-only hidden>The result uses the first photo’s name plus “_hdr”. Choose JPEG to rescan and view it in Browse, or Radiance HDR for further tone mapping.</p>
+    <p style="font-size:12px;color:var(--text-secondary);margin:8px 0 16px;line-height:1.4;" data-hdr-only hidden>Saved as the first photo’s name plus “_hdr”. Choose JPEG to rescan and view it in Browse, or Radiance HDR for further tone mapping. Something that moved between the frames shows as a ghost.</p>
     <div data-hdr-only hidden>
       <label for="hdrFormat">Format</label>
       <select id="hdrFormat" class="modal-input">
@@ -27,21 +27,24 @@
         <option value="png">PNG (lossless)</option>
       </select>
     </div>
-    <div data-panorama-only data-hdr-only>
+    <div data-panorama-only>
       <label for="panoramaInputSize" style="font-size:12px;display:block;margin-bottom:4px;">Maximum long edge per input photo</label>
       <select id="panoramaInputSize" class="modal-input">
         <option value="2048">2,048 pixels — faster</option>
         <option value="4096">4,096 pixels — more detail, more memory</option>
       </select>
     </div>
-    <div data-stack-only hidden>
-      <label for="stackInputSize" style="font-size:12px;display:block;margin-bottom:4px;">Size of the result</label>
-      <select id="stackInputSize" class="modal-input">
+    <div data-hdr-only data-stack-only hidden>
+      <label for="fullInputSize" style="font-size:12px;display:block;margin-bottom:4px;">Size of the result</label>
+      <select id="fullInputSize" class="modal-input">
         <option value="2048">2,048 pixels on the long edge — fastest</option>
         <option value="4096" selected>4,096 pixels on the long edge</option>
         <option value="0">Full size — slowest</option>
       </select>
-      <p style="font-size:12px;color:var(--text-secondary);line-height:1.4;">Output is 8-bit color, cropped to the area every frame covers. Changing focus changes the magnification slightly, so the result can be a little smaller than the frames. Full size keeps a temporary copy of every aligned frame while it works (about 135 MB per frame from a 45-megapixel camera) and needs about 4 GB of memory.</p>
+      <p style="font-size:12px;color:var(--text-secondary);line-height:1.4;" data-hdr-only hidden>Full size needs about 5 GB of memory for a 45-megapixel RAW bracket.</p>
+      <label style="font-size:12px;display:block;margin:12px 0 4px;" data-hdr-only hidden><input id="hdrAlign" type="checkbox" checked> Align hand-held frames</label>
+      <p style="font-size:12px;color:var(--text-secondary);line-height:1.4;" data-hdr-only hidden>Each frame is lined up with the first one. Turn this off for a tripod bracket of a scene with too little detail to line up, such as open sky.</p>
+      <p style="font-size:12px;color:var(--text-secondary);line-height:1.4;" data-stack-only hidden>Output is 8-bit color, cropped to the area every frame covers. Changing focus changes the magnification slightly, so the result can be a little smaller than the frames. Full size keeps a temporary copy of every aligned frame while it works (about 135 MB per frame from a 45-megapixel camera) and needs about 4 GB of memory.</p>
     </div>
     <p style="font-size:12px;color:var(--text-secondary);" data-panorama-only>The panorama can be wider than this limit. Output is 8-bit color; alignment can leave black borders that you can crop after importing.</p>
     <label style="font-size:12px;display:block;margin:12px 0;"><input id="panoramaReveal" type="checkbox" checked> Show the result in the file manager</label>

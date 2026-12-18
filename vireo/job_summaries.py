@@ -304,6 +304,15 @@ def _composite(result: dict, config: dict, name: str) -> tuple[str, list[str]]:
     )
 
 
+def _hdr(result: dict, config: dict) -> tuple[str, list[str]]:
+    summary, details = _composite(result, config, "HDR merge")
+    if result.get("path") and "aligned" in result:
+        details.append(
+            "Frames aligned to the first photo" if result["aligned"] else "Frames merged as shot, without alignment"
+        )
+    return summary, details
+
+
 def _focus_stack(result: dict, config: dict) -> tuple[str, list[str]]:
     summary, details = _composite(result, config, "Focus stack")
     if result.get("path") and result.get("first_photo") and result.get("last_photo"):
@@ -1097,7 +1106,7 @@ _DESCRIBERS: dict[str, Callable[[dict, dict], tuple[str, list[str]]]] = {
     "classify": _classify,
     "export": _export,
     "panorama": lambda result, config: _composite(result, config, "Panorama"),
-    "hdr": lambda result, config: _composite(result, config, "HDR merge"),
+    "hdr": _hdr,
     "focus-stack": _focus_stack,
     "cull": _cull,
     "regroup": _regroup,

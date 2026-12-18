@@ -98,12 +98,17 @@ def test_hdr_selection_starts_hdr_job(live_server, page, tmp_path):
     page.locator(".vireo-ctx-menu").get_by_text("Merge to HDR…", exact=True).click()
     expect(page.locator("#panoramaTitle")).to_have_text("Merge to HDR")
     expect(page.locator("#panoramaFormat")).to_be_hidden()
+    expect(page.locator("#panoramaInputSize")).to_be_hidden()
+    expect(page.locator("#fullInputSize")).to_be_visible()
+    expect(page.locator("#hdrAlign")).to_be_checked()
+    page.locator("#hdrAlign").uncheck()
     # The seeded photos have catalog-only source folders.
     page.locator("#panoramaDestination").fill(str(tmp_path))
     page.locator("#hdrFormat").select_option("hdr")
     with page.expect_request("**/api/jobs/hdr") as launched:
         page.locator("#panoramaSubmit").click()
     assert launched.value.post_data_json["format"] == "hdr"
+    assert launched.value.post_data_json["align"] is False
     expect(page.locator("#panoramaStatus")).to_contain_text("shutter speed")
 
 
@@ -140,16 +145,17 @@ def test_focus_stack_selection_and_real_merge(live_server, page, tmp_path):
     page.locator(".vireo-ctx-menu").get_by_text("Stack Focus…", exact=True).click()
     expect(page.locator("#panoramaTitle")).to_have_text("Stack Focus")
     expect(page.locator("#panoramaSelection")).to_have_text("2 photos selected")
-    expect(page.locator("#stackInputSize")).to_be_visible()
+    expect(page.locator("#fullInputSize")).to_be_visible()
     expect(page.locator("#panoramaInputSize")).to_be_hidden()
     expect(page.locator("#hdrFormat")).to_be_hidden()
     page.locator("#panoramaFormat").select_option("png")
-    page.locator("#stackInputSize").select_option("0")
+    page.locator("#fullInputSize").select_option("0")
     page.locator("#panoramaReveal").uncheck()
     with page.expect_request("**/api/jobs/focus-stack") as launched:
         page.locator("#panoramaSubmit").click()
     assert launched.value.post_data_json["photo_ids"] == ids
     assert launched.value.post_data_json["input_size"] == 0
+    assert "align" not in launched.value.post_data_json
     expect(page.locator("#panoramaStatus")).to_contain_text("Saved", timeout=30000)
     output = folder / "moth0_stack.png"
     expect(page.locator("#panoramaStatus")).to_contain_text(str(output))
@@ -165,4 +171,4 @@ def test_focus_stack_selection_and_real_merge(live_server, page, tmp_path):
     page.locator("#batchMoreBtn").click()
     page.locator(".vireo-ctx-menu").get_by_text("Create Panorama…", exact=True).click()
     expect(page.locator("#panoramaInputSize")).to_be_visible()
-    expect(page.locator("#stackInputSize")).to_be_hidden()
+    expect(page.locator("#fullInputSize")).to_be_hidden()

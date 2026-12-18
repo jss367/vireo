@@ -173,29 +173,27 @@ def rebuild_clipped(mosaic, colors, planes, gains, blacks, levels, *, bayer=True
     return changed
 
 
-def reconstruct_highlights(raw):
-    """Rebuild the clipped sensels of an open rawpy image before postprocess.
-
-    Returns the number of sensels raised. A mosaic this cannot describe (no
-    color filter pattern, a fourth color, missing white balance) is left
-    untouched, which keeps the decode's unclipped channels as they are.
-    """
+def _describe_mosaic(raw):
+    """What the two entry points below need from an open rawpy image:
+    ``(mosaic, colors, planes, gains, levels)``, or None for a mosaic this
+    module cannot describe (no color filter pattern, a fourth color, missing
+    white balance)."""
     import rawpy
 
     if raw.raw_type != rawpy.RawType.Flat or raw.raw_pattern is None:
-        return 0
+        return None
     mosaic = raw.raw_image_visible
     if mosaic.ndim != 2 or mosaic.dtype != np.uint16:
-        return 0
+        return None
     description = raw.color_desc.decode()
     planes = ["RGB".find(letter) for letter in description]
     if min(planes) < 0:
-        return 0
+        return None
     balance = list(raw.camera_whitebalance)
     if not all(value > 0 for value in balance[:3]):
         balance = list(raw.daylight_whitebalance)
         if not all(value > 0 for value in balance[:3]):
-            return 0
+            return None
     green = balance[1]
     gains = [
         (balance[index] if index < len(balance) and balance[index] > 0 else green) / green
@@ -207,6 +205,41 @@ def reconstruct_highlights(raw):
         mosaic, colors[:tile[0], :tile[1]], len(description), raw.white_level,
         camera_white_levels=getattr(raw, "camera_white_level_per_channel", None),
     )
+    return mosaic, colors, planes, gains, levels
+
+
+def saturated_sensels(raw):
+    """Boolean map of the sensels at or near their ceiling, or None when this
+    mosaic cannot be described.
+
+    A merge of several exposures uses it to leave out what a frame overexposed.
+    It marks from where the rebuild's fade begins, so every sensel
+    ``reconstruct_highlights`` would change is marked. Call it first: the
+    rebuild raises those sensels in place, after which they no longer sit at
+    the ceiling. The map is in sensor orientation, as ``raw_image_visible`` is.
+    """
+    described = _describe_mosaic(raw)
+    if described is None:
+        return None
+    mosaic, colors, _, _, levels = described
+    saturated = np.zeros(mosaic.shape, dtype=bool)
+    for color, level in enumerate(levels):
+        if level is not None:
+            saturated |= (colors == color) & (mosaic >= _FADE_START * level)
+    return saturated
+
+
+def reconstruct_highlights(raw):
+    """Rebuild the clipped sensels of an open rawpy image before postprocess.
+
+    Returns the number of sensels raised. A mosaic this cannot describe (no
+    color filter pattern, a fourth color, missing white balance) is left
+    untouched, which keeps the decode's unclipped channels as they are.
+    """
+    described = _describe_mosaic(raw)
+    if described is None:
+        return 0
+    mosaic, colors, planes, gains, levels = described
     return rebuild_clipped(
         mosaic, colors, planes, gains, list(raw.black_level_per_channel), levels,
         bayer=raw.raw_pattern.shape == (2, 2),
