@@ -203,6 +203,20 @@ def test_hand_held_frames_are_aligned_to_the_first(monkeypatch):
     assert aligned < 0.01
 
 
+def test_a_shifted_frame_has_no_say_outside_its_own_edge(monkeypatch):
+    scene = natural_scene()
+    # A bright band at the right edge: the first exposure clips it, the second records it.
+    scene[:, -30:] = np.linspace(1.5, 3.5, 30, dtype=np.float32)[None, :, None]
+    frames = raw_frames(monkeypatch, scene, [1.0, 0.25], shifts=[(0, 0), (9.0, 0.0)])
+    merged = merge(frames)
+    rows = slice(20, -20)
+    # Where the second frame covers the band, its measurement replaces the clipped one.
+    assert np.abs(merged[rows, -28:-12] - scene[rows, -28:-12]).mean() < 0.05
+    # Its last 9 columns lie outside the second frame, whose warp holds mirrored
+    # pixels there. The first frame's clipped measurement stands.
+    np.testing.assert_allclose(merged[rows, -7:], 1.0, atol=1e-3)
+
+
 def test_a_frame_that_cannot_be_aligned_stops_the_merge(monkeypatch):
     import hdr_merge
 

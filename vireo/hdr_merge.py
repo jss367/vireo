@@ -190,19 +190,27 @@ def _merge_frames(
         linear, trust = _load_raw(frame, input_size) if frame.is_raw else _load_rendered(frame, input_size)
         if radiance is not None and linear.shape != radiance.shape:
             raise ValueError("The bracketed images must have matching dimensions")
+        covered = None
         if align and reference is None:
             reference = _luminance_view(linear)[0]
         elif align:
             checkpoint()
             progress(index, len(frames) + 1, "Aligning " + frame.name)
             transform, scale = _align((reference, frames[0].exposure), frame, linear)
+            covered = warp_to_reference(
+                np.ones(linear.shape[:2], dtype=np.float32), transform, 1.0 / scale, mask=True,
+            )[:, :, None]
             linear = warp_to_reference(linear, transform, 1.0 / scale)
-            # Outside this frame's edge its weight is zero; the first frame covers it.
             trust = warp_to_reference(trust, transform, 1.0 / scale, mask=True).reshape(*linear.shape[:2], -1)
         # A RAW frame's trust is per pixel and scales with the light it collected.
         weight = trust * np.float32(frame.exposure / longest) if frame.is_raw else trust
         floor = min(_FLOOR_CAP, _FLOOR * (longest / frame.exposure) ** _FLOOR_POWER)
         weight = np.maximum(weight, np.float32(floor))
+        if covered is not None:
+            # Outside this frame's edge the warp holds mirrored pixels, not a
+            # measurement: no weight at all, not even the floor. The first
+            # frame is never warped, so every pixel keeps one measurement.
+            weight *= covered
         linear *= weight * np.float32(longest / frame.exposure)
         if radiance is None:
             radiance, weights = linear, np.array(weight)
