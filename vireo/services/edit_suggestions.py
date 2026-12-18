@@ -504,8 +504,9 @@ class SuggestionJobs:
 
     ``start`` queues photos and starts the job unless it is running, in
     which case the running job takes them when it finishes its current
-    batch. Photos queued in the moment a job ends wait for the next
-    ``start``; ``states`` keeps listing them as missing until then.
+    batch. A job that has taken its last batch is still active until it
+    returns; ``start`` waits for it to end and starts a fresh job rather
+    than join one that will never take the photos.
     """
 
     def __init__(self, get_runner: Callable[[], JobRunner], db_path: str, config: Mapping[str, Any]) -> None:
@@ -516,6 +517,8 @@ class SuggestionJobs:
         self._lock = threading.Lock()
         # Insertion-ordered sets of photo ids, one per workspace.
         self._queued: dict[int, dict[int, None]] = {}
+        # Per workspace, the job that took its last batch and takes no more.
+        self._closed: dict[int, str] = {}
 
     def start(
         self, workspace_id: int, photo_ids: Iterable[int], *, lineage: JobLineage | None = None,
@@ -524,12 +527,17 @@ class SuggestionJobs:
         photo_ids = list(photo_ids)
         with self._lock:
             self._queued.setdefault(workspace_id, {}).update(dict.fromkeys(photo_ids))
-        job_id, joined, _ = self._get_runner().start_singleton(
-            JOB_TYPE, lambda job: self._work(job, workspace_id), singleton_key=workspace_id,
-            workspace_id=workspace_id, config={"photo_count": len(photo_ids)},
-            pausable=False, lineage=lineage,
-        )
-        return job_id, joined
+        while True:
+            job_id, joined, _ = self._get_runner().start_singleton(
+                JOB_TYPE, lambda job: self._work(job, workspace_id), singleton_key=workspace_id,
+                workspace_id=workspace_id, config={"photo_count": len(photo_ids)},
+                pausable=False, lineage=lineage,
+            )
+            with self._lock:
+                if not joined or self._closed.get(workspace_id) != job_id:
+                    return job_id, joined
+            # The joined job is only returning; it ends in a moment.
+            time.sleep(0.01)
 
     def start_for_new_choice(self, db: Database, photo_ids: Iterable[int], reason: str) -> None:
         """Prepare suggestions for photos the user just picked or highlighted.
@@ -558,6 +566,17 @@ class SuggestionJobs:
         with self._lock:
             return list(self._queued.pop(workspace_id, {}))
 
+    def _take_last(self, workspace_id: int, job_id: str, *, discard: bool = False) -> list[int]:
+        """The queued photos, or none with ``job_id`` marked as taking no
+        more, in one step so no ``start`` can join it in between. With
+        ``discard`` the queue is dropped and the job always closes."""
+        with self._lock:
+            batch = list(self._queued.pop(workspace_id, {}))
+            if discard or not batch:
+                self._closed[workspace_id] = job_id
+                return []
+            return batch
+
     def _work(self, job: JobDict, workspace_id: int) -> JsonDict:
         runner = self._get_runner()
         media_dir = media_root(self._config["THUMB_CACHE_DIR"])
@@ -566,7 +585,15 @@ class SuggestionJobs:
         done = total = 0
         started = time.time()
         with closing(self._open_db(workspace_id)) as db:
-            while batch := self._take(workspace_id):
+            while True:
+                batch = self._take(workspace_id)
+                if not batch:
+                    # Clean up before the last look at the queue, so photos
+                    # queued meanwhile are still prepared by this job.
+                    remove_unused_images(db, media_dir)
+                    batch = self._take_last(workspace_id, job["id"])
+                    if not batch:
+                        break
                 total += len(batch)
                 for photo_id in batch:
                     if runner.is_cancelled(job["id"]):
@@ -582,9 +609,9 @@ class SuggestionJobs:
                 if runner.is_cancelled(job["id"]):
                     # Cancel covers what was queued behind this batch too, so
                     # a later start does not resume photos the user stopped.
-                    self._take(workspace_id)
+                    self._take_last(workspace_id, job["id"], discard=True)
+                    remove_unused_images(db, media_dir)
                     break
-            remove_unused_images(db, media_dir)
         return {
             **counts, "total": total, "ok": counts["failed"] == 0,
             "noop": not (counts["ready"] or counts["none"] or counts["failed"]),

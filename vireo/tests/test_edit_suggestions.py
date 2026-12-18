@@ -438,6 +438,66 @@ def test_photos_queued_while_the_job_runs_are_prepared_by_it(owls, monkeypatch):
     assert db.edit_suggestions.get(ids[1])["status"] == "open"
 
 
+def test_photos_queued_while_the_job_cleans_up_are_prepared_by_it(owls, monkeypatch):
+    import threading
+
+    app, db, ids = owls
+    client = app.test_client()
+    entered, release = threading.Event(), threading.Event()
+    real = edit_suggestions.remove_unused_images
+
+    def held(*args, **kwargs):
+        entered.set()
+        assert release.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(edit_suggestions, "remove_unused_images", held)
+    first = client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[0]]}).get_json()
+    assert entered.wait(30)
+    second = client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[1]]}).get_json()
+    assert second["job_id"] == first["job_id"] and second["joined"] is True
+    release.set()
+    job = wait_for_job_via_client(client, first["job_id"])
+    assert job["result"]["ready"] == 2 and job["result"]["total"] == 2
+    assert db.edit_suggestions.get(ids[1])["status"] == "open"
+
+
+def test_photos_queued_after_the_job_took_its_last_batch_get_a_new_job(owls, monkeypatch):
+    import threading
+
+    app, db, ids = owls
+    closed, release = threading.Event(), threading.Event()
+    real = edit_suggestions.SuggestionJobs._take_last
+
+    def held(self, *args, **kwargs):
+        batch = real(self, *args, **kwargs)
+        if not batch and not release.is_set():
+            closed.set()
+            assert release.wait(30)
+        return batch
+
+    monkeypatch.setattr(edit_suggestions.SuggestionJobs, "_take_last", held)
+    client = app.test_client()
+    first = client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[0]]}).get_json()
+    assert closed.wait(30)
+
+    started = {}
+
+    def enqueue():
+        started.update(app.test_client().post(
+            "/api/edit-suggestions/prepare", json={"photo_ids": [ids[1]]},
+        ).get_json())
+
+    late = threading.Thread(target=enqueue)
+    late.start()
+    release.set()
+    late.join(30)
+    assert started["job_id"] != first["job_id"] and started["joined"] is False
+    job = wait_for_job_via_client(client, started["job_id"])
+    assert job["result"]["ready"] == 1
+    assert db.edit_suggestions.get(ids[1])["status"] == "open"
+
+
 def test_cancel_drops_the_photos_queued_behind_the_running_batch(owls, monkeypatch):
     import threading
 
