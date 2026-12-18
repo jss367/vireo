@@ -94,6 +94,10 @@ def test_known_shapes_from_history():
             "No exact duplicates found; 1 possible same-shot group",
         ("publish-site", '{"destination": "/Volumes/Lexar/Pictures", "data_files": ["a"], "exported_images": 5656, "errors": ["x: missing"]}'):
             "5,656 images published to /Volumes/Lexar/Pictures, 1 error",
+        ("publish-site", '{"destination": "/sites/birds", "data_files": ["a"], "pages": ["index.html", "life-list.html", "assets/site.css"], "exported_images": 12, "errors": []}'):
+            "12 images and 2 pages published to /sites/birds",
+        ("publish-site", '{"destination": "/sites/birds", "data_files": [], "pages": [], "exported_images": 0, "errors": ["index.html was not made by Vireo"]}'):
+            "Nothing published, 1 error",
     }
     for (job_type, raw), expected in cases.items():
         out = describe_result(job_type, json.loads(raw))

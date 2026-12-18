@@ -119,6 +119,28 @@ def reveal_exported_files(paths):
     return all_revealed
 
 
+def open_with_default_app(path):
+    """Open an existing file in the platform's default app; true on success.
+
+    A published site's ``index.html`` opens in the default web browser.
+    """
+    target = os.path.abspath(path)
+    if not os.path.isfile(target):
+        return False
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(target)  # type: ignore[attr-defined]  # Windows only
+            return True
+        command = ["open", "--", target] if sys.platform == "darwin" else ["xdg-open", target]
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=5, check=False,
+            **no_window_kwargs(),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
 def sanitize_filename(name):
     """Replace filesystem-unsafe characters with underscores."""
     return _UNSAFE_RE.sub("_", name)

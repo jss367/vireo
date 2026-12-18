@@ -520,6 +520,15 @@ def create_export_blueprint(
             return {}, error
         if not include_life_list and not include_highlights:
             return {}, "select Life List, Highlights, or both"
+        include_pages, error = _publish_site_bool(body, "include_pages", True)
+        if error:
+            return {}, error
+        site_title = body.get("site_title", "")
+        if not isinstance(site_title, str):
+            return {}, "site_title must be a string"
+        site_title = " ".join(site_title.split())
+        if len(site_title) > 120:
+            return {}, "site_title must be at most 120 characters"
 
         max_size = body.get("max_size", 2400)
         if max_size in ("", None):
@@ -547,6 +556,8 @@ def create_export_blueprint(
             "include_highlights": include_highlights,
             "limit_per_bucket": limit_per_bucket,
             "include_locations": include_locations,
+            "include_pages": include_pages,
+            "site_title": site_title,
             "max_size": max_size,
             "quality": quality,
         }, None
@@ -615,6 +626,16 @@ def create_export_blueprint(
         )
         return photo_ids
 
+    def _publish_site_page_count(life_list: JsonDict, highlights: JsonDict, options: JsonDict) -> int:
+        """HTML pages the publish writes (the stylesheet is not a page)."""
+        if not options["include_pages"]:
+            return 0
+        from site_render import plan_page_paths
+
+        return sum(
+            1 for path in plan_page_paths(life_list, highlights) if path.endswith(".html")
+        )
+
     @blueprint.route("/api/jobs/publish-site/preflight", methods=["POST"])
     def api_job_publish_site_preflight() -> ResponseReturnValue:
         """Return exact content and unique-photo counts for a site publish."""
@@ -634,6 +655,7 @@ def create_export_blueprint(
             ),
             "image_count": len(_publish_site_photo_ids(life_list, highlights)),
             "data_file_count": 3,
+            "page_count": _publish_site_page_count(life_list, highlights, options),
         })
 
     @blueprint.route("/api/jobs/publish-site", methods=["POST"])
@@ -699,6 +721,8 @@ def create_export_blueprint(
                     "working_copy_max_size": wc_max_size,
                     "developed_dir": developed_dir,
                     "include_locations": include_locations,
+                    "include_pages": options["include_pages"],
+                    "site_title": options["site_title"],
                 },
                 progress_cb=progress_cb,
                 cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
@@ -721,8 +745,40 @@ def create_export_blueprint(
                 "max_size": max_size,
                 "quality": quality,
                 "include_locations": include_locations,
+                "include_pages": options["include_pages"],
+                "site_title": options["site_title"],
             },
         )
+
+    @blueprint.route("/api/jobs/<job_id>/published-site", methods=["POST"])
+    def api_published_site_action(job_id: str) -> ResponseReturnValue:
+        """Open a publish job's website in the browser, or show it in the file manager.
+
+        Body: ``{"action": "open" | "reveal"}``. The page comes from the job's
+        own result, never from the request, so this opens only a site Vireo
+        wrote. A publish that wrote no pages (or stopped before replacing the
+        site) answers 409.
+        """
+        body = request.get_json(silent=True)
+        action = body.get("action") if isinstance(body, dict) else None
+        if action not in ("open", "reveal"):
+            return json_error("action must be 'open' or 'reveal'")
+        job = get_runner().get(job_id)
+        if not job or job.get("type") != "publish-site":
+            return json_error("publish job not found", 404)
+        result = job.get("result")
+        index_file = result.get("index_file") if isinstance(result, dict) else None
+        if not isinstance(index_file, str) or not os.path.isfile(index_file):
+            return json_error("this publish did not write a website", 409)
+
+        from export import open_with_default_app, reveal_exported_files
+
+        if action == "open":
+            if not open_with_default_app(index_file):
+                return jsonify({"ok": False, "reason": "could not open the website", "path": index_file})
+        elif not reveal_exported_files([index_file]):
+            return jsonify({"ok": False, "reason": "could not show the folder", "path": index_file})
+        return jsonify({"ok": True, "path": index_file})
 
     @blueprint.route("/api/jobs/export-site", methods=["POST"])
     @background_job

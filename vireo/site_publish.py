@@ -21,6 +21,7 @@ from export import (
     _get_photo_exif_data,
     load_export_image,
 )
+from site_render import build_pages, foreign_files, plan_page_paths
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,10 @@ _SLUG_RE = re.compile(r"[^a-z0-9]+")
 # Local filesystem details: a published site must never reveal where the
 # originals live on the user's disk.
 _PRIVATE_PHOTO_FIELDS = {"mask_path", "folder_path", "folder_name"}
+# Galleries and cards load these instead of the full image, so a Life List of
+# a few hundred species stays quick to open.
+THUMB_LONG_EDGE = 640
+THUMB_QUALITY = 82
 _PUBLISH_LOCKS = WeakValueDictionary()
 _PUBLISH_LOCKS_GUARD = threading.Lock()
 
@@ -75,8 +80,17 @@ def _rel_image_path(photo, context):
     return f"images/photos/{prefix}-{photo['id']}-{name}.jpg"
 
 
+def _rel_thumb_path(rel_image_path):
+    return "images/thumbs/" + rel_image_path.rsplit("/", 1)[-1]
+
+
 def _export_image(vireo_dir, photo, rel_path, destination, options, folders, index,
                   recipe, exif_data):
+    """Write the photo and its thumbnail; ``(fields, None)`` or ``(None, error)``.
+
+    ``fields`` are the published image paths and pixel sizes, which the site's
+    pages read so a gallery can lay out before its images load.
+    """
     max_size = options.get("max_size")
     if max_size is not None:
         max_size = int(max_size)
@@ -88,14 +102,21 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders, ind
         )
     except Exception as exc:  # broad: decoders raise a wide set; the photo is reported as not published
         log.warning("Could not load photo %s for publishing", photo.get("id"), exc_info=True)
-        return False, f"{photo.get('filename') or photo.get('id')}: {exc}"
+        return None, f"{photo.get('filename') or photo.get('id')}: {exc}"
+    thumb_rel = _rel_thumb_path(rel_path)
     try:
         out_path = Path(destination) / rel_path
         out_path.parent.mkdir(parents=True, exist_ok=True)
         img.save(out_path, "JPEG", quality=int(options.get("quality", 88)))
+        fields = {"image": rel_path, "image_width": img.width, "image_height": img.height}
+        img.thumbnail((THUMB_LONG_EDGE, THUMB_LONG_EDGE))
+        thumb_path = Path(destination) / thumb_rel
+        thumb_path.parent.mkdir(parents=True, exist_ok=True)
+        img.save(thumb_path, "JPEG", quality=THUMB_QUALITY)
+        fields.update({"thumb": thumb_rel, "thumb_width": img.width, "thumb_height": img.height})
     finally:
         img.close()
-    return True, None
+    return fields, None
 
 
 def _write_json(path, payload):
@@ -138,7 +159,7 @@ def _strip_private_photo_fields(db, highlights, include_locations):
 
 def publish_site(db, vireo_dir, destination, life_list, highlights=None, options=None,
                  progress_cb=None, cancel_check=None, begin_commit=None):
-    """Write JSON manifests and optimized photos for a static website.
+    """Write a static website: its pages, JSON manifests and optimized photos.
 
     Args:
         db: active-workspace Database instance.
@@ -147,7 +168,8 @@ def publish_site(db, vireo_dir, destination, life_list, highlights=None, options
         life_list: payload matching ``/api/life-list``.
         highlights: payload matching ``/api/highlights``.
         options: max_size, quality, working_copy_max_size, developed_dir,
-            include_locations.
+            include_locations, include_pages (default true: write the HTML
+            pages and stylesheet as well as the data) and site_title.
         progress_cb: optional callback(current, total, current_file).
         cancel_check: optional callable; stop before the next photo when true.
         begin_commit: optional callable that honors a pending pause, rejects
@@ -171,16 +193,17 @@ def publish_site(db, vireo_dir, destination, life_list, highlights=None, options
 
 
 def _write_site_data(data_dir, published_life_list, published_highlights,
-                     exported):
+                     exported, generated_at, site_title, page_paths):
     """Write the site manifest and section JSON; the files' site paths."""
-    generated_at = datetime.now(UTC).isoformat()
     site_manifest = {
         "schema_version": 1,
         "generated_at": generated_at,
+        "title": site_title,
         "sections": {
             "life_list": "data/life-list.json",
             "highlights": "data/highlights.json",
         },
+        "pages": page_paths,
         "counts": {
             "life_list_species": published_life_list.get("meta", {}).get("species_count", 0),
             "life_list_photos": published_life_list.get("meta", {}).get("photo_count", 0),
@@ -199,31 +222,33 @@ def _write_site_data(data_dir, published_life_list, published_highlights,
     return data_files
 
 
-def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
-                  options, progress_cb, cancel_check, begin_commit):
-    options = options or {}
-    highlights = highlights or {"buckets": [], "meta": {}}
-    include_locations = bool(options.get("include_locations", False))
+def _foreign_pages_error(destination, paths):
+    """The refusal for pages Vireo would overwrite but did not write, or None."""
+    foreign = foreign_files(destination, paths)
+    if not foreign:
+        return None
+    shown = ", ".join(foreign[:3]) + (f" and {len(foreign) - 3} more" if len(foreign) > 3 else "")
+    return (
+        f"{shown} in {destination} {'was' if len(foreign) == 1 else 'were'} not made by "
+        "Vireo, so publishing stopped instead of replacing "
+        f"{'it' if len(foreign) == 1 else 'them'}. Choose an empty folder, or turn off "
+        "\"Build website pages\" to publish only the data and photos."
+    )
 
-    destination_path = Path(destination)
-    staging_path = Path(staging)
-    data_dir = staging_path / "data"
-    image_paths = []
 
-    published_life_list = copy.deepcopy(life_list)
-    published_highlights = copy.deepcopy(highlights)
-    _strip_private_photo_fields(db, published_highlights, include_locations)
-    if not include_locations:
-        for entry in published_life_list.get("species", []):
-            entry["locations"] = []
+def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_check):
+    """Export every referenced photo into staging; ``(image_paths, exported, errors)``.
 
-    refs = _photo_refs(published_life_list, published_highlights)
+    Each published reference gains the exported ``image`` and ``thumb`` paths
+    and their pixel sizes. Stops early when ``cancel_check`` turns true.
+    """
     photo_ids = sorted(refs)
     photos_map = db.photos.get_by_ids(photo_ids) if photo_ids else {}
     recipes = db.edits.get_photo_recipes(photo_ids)
     exif_data = _get_photo_exif_data(db, photo_ids)
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
     index = _DevelopedDirIndex()
+    image_paths = []
     exported = 0
     errors = []
 
@@ -241,45 +266,100 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
 
         context = refs[photo_id][0][1]
         rel_path = _rel_image_path(db_photo, context)
-        ok, err = _export_image(
-            vireo_dir,
-            db_photo,
-            rel_path,
-            staging,
-            options,
-            folders,
-            index,
-            recipes.get(photo_id),
-            exif_data.get(photo_id),
+        fields, err = _export_image(
+            vireo_dir, db_photo, rel_path, staging, options, folders, index,
+            recipes.get(photo_id), exif_data.get(photo_id),
         )
-        if ok:
+        if fields:
             exported += 1
-            image_paths.append(rel_path)
+            image_paths.extend([fields["image"], fields["thumb"]])
             for ref, _context in refs[photo_id]:
-                ref["image"] = rel_path
+                ref.update(fields)
         elif err:
             errors.append(err)
 
         if progress_cb:
             progress_cb(i, total, db_photo.get("filename") or "")
+    return image_paths, exported, errors
+
+
+def _write_pages(staging_path, published_life_list, published_highlights,
+                 site_title, generated_at):
+    """Render the HTML pages and stylesheet into staging; their site paths."""
+    pages = build_pages(
+        published_life_list, published_highlights,
+        title=site_title, generated_at=generated_at,
+    )
+    for page in pages:
+        out_path = staging_path / page.path
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(page.content, encoding="utf-8")
+    return [page.path for page in pages]
+
+
+def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
+                  options, progress_cb, cancel_check, begin_commit):
+    options = options or {}
+    highlights = highlights or {"buckets": [], "meta": {}}
+    include_locations = bool(options.get("include_locations", False))
+    include_pages = bool(options.get("include_pages", True))
+    site_title = str(options.get("site_title") or "").strip()
+
+    destination_path = Path(destination)
+    staging_path = Path(staging)
+    unpublished = {"destination": destination, "data_files": [], "pages": [],
+                   "index_file": None, "exported_images": 0, "errors": []}
+
+    published_life_list = copy.deepcopy(life_list)
+    published_highlights = copy.deepcopy(highlights)
+    _strip_private_photo_fields(db, published_highlights, include_locations)
+    if not include_locations:
+        for entry in published_life_list.get("species", []):
+            entry["locations"] = []
+
+    # Refuse before exporting anything, so a folder holding someone's own
+    # site costs no export time; the rendered paths are checked again below.
+    if include_pages:
+        planned = plan_page_paths(published_life_list, published_highlights)
+        refusal = _foreign_pages_error(destination, planned)
+        if refusal:
+            return {**unpublished, "errors": [refusal]}
+
+    refs = _photo_refs(published_life_list, published_highlights)
+    image_paths, exported, errors = _export_photos(
+        db, vireo_dir, staging, refs, options, progress_cb, cancel_check,
+    )
+    unpublished.update(exported_images=exported, errors=errors)
 
     # Keep the previous manifests when cancellation leaves this publish
     # incomplete; otherwise they would advertise photos we never exported.
     if cancel_check and cancel_check():
-        return {"destination": destination, "data_files": [],
-                "exported_images": exported, "errors": errors}
+        return unpublished
 
+    generated_at = datetime.now(UTC).isoformat()
+    page_paths = []
+    if include_pages:
+        page_paths = _write_pages(
+            staging_path, published_life_list, published_highlights,
+            site_title, generated_at,
+        )
+        refusal = _foreign_pages_error(destination, page_paths)
+        if refusal:
+            return {**unpublished, "errors": [*errors, refusal]}
     data_files = _write_site_data(
-        data_dir, published_life_list, published_highlights, exported,
+        staging_path / "data", published_life_list, published_highlights, exported,
+        generated_at, site_title, page_paths,
     )
-    if not _commit_site(destination_path, staging_path, image_paths + data_files,
+    if not _commit_site(destination_path, staging_path,
+                        image_paths + data_files + page_paths,
                         cancel_check, begin_commit):
-        return {"destination": destination, "data_files": [],
-                "exported_images": exported, "errors": errors}
+        return unpublished
 
     return {
         "destination": destination,
         "data_files": data_files,
+        "pages": page_paths,
+        "index_file": str(destination_path / "index.html") if page_paths else None,
         "exported_images": exported,
         "errors": errors,
     }

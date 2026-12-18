@@ -22,6 +22,10 @@
  * @property {ReturnType<typeof setTimeout>|null} publishPreflightTimer
  * @property {number} publishPreflightSequence
  * @property {boolean} publishPreflightReady
+ * @property {{id:string, done:boolean}|null} publishJob
+ *   The publish job this dialog started and follows to the end, so its
+ *   progress and the Open website / Show folder buttons survive closing and
+ *   reopening the dialog.
  * @property {boolean} siteExportStarting
  * @property {VireoFolderBrowser|null} publishFolderBrowser
  *   The shared folder browser the publish and site-export pickers use, made
@@ -58,6 +62,7 @@ export const state = {
   publishPreflightTimer: null,
   publishPreflightSequence: 0,
   publishPreflightReady: false,
+  publishJob: null,
   siteExportStarting: false,
   publishFolderBrowser: null,
   explorerData: null,

@@ -20,7 +20,7 @@ and the browser loads every other file through `boot.js`'s imports.
 | `cards.js` | Species cards, paging more photos per species, and `render()` |
 | `lightbox.js` | Shared-lightbox listeners: page prefetch, the navigation boundary, Pick changes, and close |
 | `export.js` | The Export Life List dialog: formats, CSV columns, and the download link |
-| `publish.js` | Website publishing: options, the preflight summary, the shared folder browser, and the publish job |
+| `publish.js` | Website publishing: options, the preflight summary, the shared folder browser, the publish job and its outcome (Open website / Show folder) |
 | `site-export.js` | The Export Entire Site dialog, its folder picker, the job, and its Escape key |
 | `explorer.js` | Loading a class, the taxonomy download, and the honesty states |
 | `explorer-cards.js` | Summary chips, the drill body, breadcrumbs, and taxon cards with progress rings |
@@ -71,6 +71,11 @@ Keep these request-ordering rules intact when changing this code:
   change or closing the dialog bumps it; a superseded response, or one that
   lands after the dialog closed, is dropped. `state.publishPreflightReady` keeps
   Publish disabled until the current preflight succeeds.
+- `state.publishJob` is the publish the dialog started and follows to the end.
+  Progress and completion callbacks ignore a stream whose job is no longer
+  `state.publishJob`, Publish refuses to start a second job while it is not
+  `done`, and Open website / Show folder act only on a finished one (the server
+  opens the job's own `index_file`, never a path from the page).
 - The native folder pickers compare `publishFolderBrowser().sequence` before and
   after `pickDirectory()`, and reopen the in-page browser without a fresh
   browse when it moved.
