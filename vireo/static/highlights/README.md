@@ -83,9 +83,10 @@ registers them, and `frontend-module-pages.json` lists the same names.
 
 ## Suggested edits
 
-A suggested edit is a first-pass edit Vireo prepared for a photo (Process
-does it for the top photos of each species, the picks and the highlights). It
-is not the photo's edit until the user accepts it.
+A suggested edit is a first-pass edit Vireo prepared for a photo (the
+Prepare button on this page starts that job for the top photos of each
+species, the picks and the highlights). It is not the photo's edit until the
+user accepts it.
 
 - Opening the page starts no work. `render()` ends with `refreshSuggestions()`,
   which posts the loaded photo ids and the first three subject photos of each
