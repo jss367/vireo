@@ -70,6 +70,35 @@ def test_row_says_vireo_ordered_it_until_someone_chooses(live_server, page):
     assert int(first.get_attribute("data-photo-id")) == hawks[2]
 
 
+def test_reason_opens_a_photo_beyond_the_loaded_page_and_the_winner(live_server, page):
+    db = live_server["db"]
+    first, _, other = _seed_hawks(db, live_server["data"])
+    with db.transaction():
+        choose_best(db, "Red-tailed Hawk", first, over=[], source="A & B",
+                    reason=f"Sharper <eye> than [photo:{other}].")
+    page.route("**/api/highlights?*", lambda route: route.continue_(
+        url=re.sub(r"limit_per_bucket=\d+", "limit_per_bucket=1", route.request.url),
+    ))
+    _goto_highlights(page, live_server["url"])
+    row = _hawk_row(page)
+    expect(row.locator(".highlights-card")).to_have_count(1)
+    line = row.locator(".bucket-decision")
+    expect(line).to_contain_text("chosen by A & B (Sharper <eye> than hawk3.jpg.)")
+    line.get_by_role("button", name="hawk3.jpg").click()
+    expect(page.locator("#lightboxFilename")).to_contain_text("hawk3.jpg")
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator("#lightboxFilename")).to_contain_text("hawk1.jpg")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#lightboxFilename")).to_contain_text("hawk3.jpg")
+    page.keyboard.press("x")
+    expect(line).to_contain_text("than another photo.")
+    expect(page.locator("#lightboxFilename")).to_contain_text("hawk1.jpg")
+    page.locator('[data-lb-action="undo-reject"]').click()
+    page.keyboard.press("Escape")
+    expect(line.get_by_role("button", name="hawk3.jpg")).to_be_visible()
+    expect(row.locator(".highlights-card")).to_have_count(1)
+
+
 def test_making_a_top_highlight_settles_a_tie_within_the_folder(live_server, page):
     db = live_server["db"]
     hawks = _seed_hawks(db, live_server["data"])

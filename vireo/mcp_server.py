@@ -1336,7 +1336,10 @@ def _register_best_tools(server, client):
         ``over`` or a scope, not both. The photo must already carry the
         species as a confirmed identification. ``reason`` (required, up to
         300 characters) says what made it the best and ``source`` (up to 60)
-        who decided; both are shown with the photo wherever it leads.
+        who decided. Both are shown with the photo wherever it leads.
+        When mentioning a photo in the reason, use its ID in a reference
+        like "Sharper eye than [photo:123]". Highlights shows its current
+        filename and opens the photo when clicked.
         ``superseded`` lists older comparisons this choice reversed.
         """
         if not isinstance(reason, str) or not reason.strip():

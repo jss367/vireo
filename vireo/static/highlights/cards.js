@@ -124,11 +124,20 @@ export function attachCardClicks(container, photoSet) {
   // photoSet is the full list of photos in this bucket — used as the
   // lightbox navigation set so users can flip through every photo of
   // the species, not just the visible ones.
-  container.querySelectorAll('.highlights-card').forEach(function(card) {
+  container.querySelectorAll('.highlights-card, .decision-photo').forEach(function(card) {
     card.addEventListener('click', function() {
       var pid = parseInt(card.getAttribute('data-photo-id') || '');
       var photo = photoSet.find(function(p) { return p.id === pid; });
-      if (hasLightbox() && photo) {
+      if (!hasLightbox()) return;
+      var first = photoSet[0];
+      if (card.classList.contains('decision-photo') && first) {
+        // Let the arrow keys switch between the two photos even when the
+        // comparison is beyond the loaded page. Keep the grid order intact.
+        var target = photo || { id: pid, filename: card.textContent || '' };
+        state.activeLightboxPhotoId = pid;
+        state.activeLightboxSpecies = first.bucket_species || null;
+        openLightbox(pid, target.filename, pid === first.id ? [first] : [first, target]);
+      } else if (photo) {
         state.activeLightboxPhotoId = pid;
         state.activeLightboxSpecies = photo.bucket_species || null;
         openLightbox(pid, photo.filename, photoSet);

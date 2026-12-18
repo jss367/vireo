@@ -70,6 +70,18 @@ export function bucketBadge(bucket) {
   return '<span class="bucket-badge candidate">Top candidates</span>';
 }
 
+/** @param {HighlightsBestDecision} decision */
+function highlightReason(decision) {
+  if (!decision.reason) return '';
+  var parts = decision.reason_parts || [decision.reason];
+  return ' (' + parts.map(function(part) {
+    if (typeof part === 'string') return escapeAttr(part);
+    if (state.rejectedFromGrid.has(part.id)) return escapeAttr(part.filename);
+    return '<button type="button" class="decision-photo" data-photo-id="' + escapeAttr(part.id)
+      + '">' + escapeAttr(part.filename) + '</button>';
+  }).join('') + ')';
+}
+
 // Why the row's first photo is first, in the server's own words
 // (`best_decision`). It is shown only while that photo still leads the loaded
 // row: a local change (a reject pruned before the reload) leaves the line out
@@ -83,8 +95,7 @@ export function bucketDecision(bucket) {
   var text = '';
   if (kind === 'highlight') {
     text = 'First photo: the top highlight here'
-      + (decision.source ? ', chosen by ' + decision.source : '')
-      + (decision.reason ? ' (' + decision.reason + ')' : '');
+      + (decision.source ? ', chosen by ' + decision.source : '');
   } else if (kind === 'tie') {
     text = 'First photo: the newest of ' + decision.tied_photo_ids.length
       + ' highlights here that were never compared. Use Compare favorites to choose between them.';
@@ -105,7 +116,8 @@ export function bucketDecision(bucket) {
     text = 'First photo: not analyzed yet, so in capture order';
   }
   if (!text) return '';
-  return '<div class="bucket-decision ' + escapeAttr(kind) + '">' + escapeAttr(text) + '</div>';
+  return '<div class="bucket-decision ' + escapeAttr(kind) + '">' + escapeAttr(text)
+    + (kind === 'highlight' ? highlightReason(decision) : '') + '</div>';
 }
 
 /** @param {HighlightsBucket} bucket */

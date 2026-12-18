@@ -705,6 +705,14 @@ confirmed, unrejected photo of the species. The response lists `over` and
 wins a contradiction and the older comparison is removed. A comparison counts
 through other highlights (A over B and B over C puts A over C).
 
+In a choice's `reason`, use a photo ID in brackets, as in
+`Sharper eye than [photo:123]`. Highlights shows the current filename as
+a button that opens the photo alongside the winner in lightbox navigation.
+A decision with references includes `reason_parts`, a list of text strings
+and `{id, filename}` objects. The original `reason` stays intact. Only
+photos in the filtered species row can be opened, including those on later
+pages. A reference outside that row reads “another photo.”
+
 The Highlights page writes the same comparisons through the browser routes:
 adding a highlight records it behind the highlights the page showed, Up and
 Down swap it with its neighbor, "Make Top Highlight" puts it ahead of the

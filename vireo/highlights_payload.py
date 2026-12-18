@@ -512,6 +512,44 @@ def best_decision(top, ranking, note, fallback_kind=None):
     return decision
 
 
+def _link_reason_photos(decision, photos):
+    """Resolve references against the full filtered row, before pagination.
+
+    Older notes used bare catalog numbers, sometimes without recording a
+    pairwise comparison. Only infer long, standalone IDs in this species,
+    leaving years, filenames, exposure settings and unknown numbers alone.
+    Explicit references can name even the first photo in a new catalog.
+    """
+    if not decision or decision["kind"] != "highlight" or not decision["reason"]:
+        return
+    reason = decision["reason"]
+    matches = list(re.finditer(
+        r"\[photo:([1-9][0-9]*)\]|(?<![\w./-])(?<!ISO )([1-9][0-9]{4,})(?!\w|\.\w|[/%-])",
+        reason, re.IGNORECASE,
+    ))
+    if not matches:
+        return
+    ids = {int(m[1] or m[2]) for m in matches}
+    references = {
+        p["id"]: {"id": p["id"], "filename": p["filename"]}
+        for p in photos if p["id"] in ids and p.get("filename")
+    }
+    parts = []
+    start = 0
+    for match in matches:
+        photo = references.get(int(match[1] or match[2]))
+        if photo is None and not match[1]:
+            continue
+        if match.start() > start:
+            parts.append(reason[start:match.start()])
+        parts.append(photo or "another photo")
+        start = match.end()
+    if parts:
+        if start < len(reason):
+            parts.append(reason[start:])
+        decision["reason_parts"] = parts
+
+
 def apply_highlight_preferences(db, buckets):
     """Mark each bucket's highlights, number them and put them first.
 
@@ -572,6 +610,7 @@ def apply_highlight_preferences(db, buckets):
         bucket["best_decision"] = best_decision(
             top, ranking, choice_note(notes, species, top.get("id")),
         )
+        _link_reason_photos(bucket["best_decision"], photos)
 
 
 def _workspace_highlight_rank(db, species, photo_id):
