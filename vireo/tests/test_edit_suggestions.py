@@ -194,6 +194,34 @@ def test_a_classifier_score_updated_in_place_replaces_an_open_suggestion(pick):
     assert client.post(f"/api/edit-suggestions/{pid}/accept", json={"revision": first}).status_code == 409
 
 
+def test_changed_focus_evidence_replaces_an_open_suggestion(pick):
+    """Focus evidence orders the regions and so picks the main subject; a
+    subject refresh rewrites it without changing any detection."""
+    app, db, pid = pick
+    client = app.test_client()
+    directory = _media_dir(app)
+    second_bird = {**BIRD, "box": {"x": .1, "y": .1, "w": .05, "h": .05}, "confidence": .8}
+    db.detections.save(pid, [BIRD, second_bird], detector_model="MDV6")
+    db.commit()
+    assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
+    first = db.edit_suggestions.get(pid)["revision"]
+    before = db.edit_suggestions.signatures([pid], db.require_workspace_id())[pid]
+
+    smaller = db.conn.execute(
+        "SELECT id FROM detections WHERE photo_id = ? ORDER BY box_w LIMIT 1", (pid,),
+    ).fetchone()[0]
+    db.conn.execute(
+        "INSERT INTO subject_focus (detection_id, af, sharp, continuity) VALUES (?, 1, 1, 1)",
+        (smaller,),
+    )
+    db.commit()
+    assert db.edit_suggestions.signatures([pid], db.require_workspace_id())[pid] != before
+    assert _status(client, pid) == {"photos": {}, "missing": [pid], "job": None}
+    assert client.post(f"/api/edit-suggestions/{pid}/accept", json={"revision": first}).status_code == 409
+    assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
+    assert db.edit_suggestions.get(pid)["revision"] != first
+
+
 def test_cleanup_waits_for_an_image_whose_row_is_being_stored(pick, monkeypatch):
     """Every workspace's job shares the image folder. A cleanup that ran
     between an image taking its served name and its row being stored would

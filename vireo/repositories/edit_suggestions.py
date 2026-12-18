@@ -179,7 +179,9 @@ class EditSuggestionRepository:
         with its verdict, the chosen subject, the species keywords, each
         region's predictions (species, confidence, class and review status in
         ``workspace_id``) and each classifier run's match and background
-        scores, which decide whether a region is trusted as the animal.
+        scores, which decide whether a region is trusted as the animal, and
+        each region's focus evidence (AF point, sharpness and burst
+        continuity), which orders the regions and so picks the main subject.
         It reads no file, so it is safe on a page load with the originals
         offline. A change it does not need (a new low-confidence region) also
         changes it; that costs one recompute and never keeps a stale proposal.
@@ -213,7 +215,12 @@ class EditSuggestionRepository:
                     FROM (SELECT m.* FROM detections d
                           JOIN classifier_match_scores m ON m.detection_id = d.id
                           WHERE d.photo_id = p.id
-                          ORDER BY m.detection_id, m.classifier_model, m.labels_fingerprint) m) AS matches
+                          ORDER BY m.detection_id, m.classifier_model, m.labels_fingerprint) m) AS matches,
+                   (SELECT json_group_array(json_array(f.detection_id, f.af, f.sharp, f.continuity))
+                    FROM (SELECT sf.* FROM detections d
+                          JOIN subject_focus sf ON sf.detection_id = d.id
+                          WHERE d.photo_id = p.id
+                          ORDER BY sf.detection_id) f) AS focus
                FROM photos p
                WHERE p.id IN (SELECT value FROM json_each(?))""",
             (workspace_id, _ids_json(photo_ids)),
@@ -221,7 +228,7 @@ class EditSuggestionRepository:
         return {
             row["id"]: json.dumps(
                 [row["photo"], row["choice"], row["regions"], row["species"], row["predictions"],
-                 row["matches"]],
+                 row["matches"], row["focus"]],
             )
             for row in rows
         }

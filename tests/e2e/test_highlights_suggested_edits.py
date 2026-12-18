@@ -160,6 +160,32 @@ def test_a_late_decision_leaves_the_review_opened_meanwhile_alone(live_server, p
     expect(_owl_card(page, first).locator(".suggestion-badge")).to_have_count(0)
 
 
+def test_an_undone_edit_makes_the_photo_eligible_again(live_server, page, tmp_path):
+    """Undo and redo change which photos can take a suggestion without
+    changing the photos or flags on the page, so the status is read again."""
+    db = live_server["db"]
+    first, _second = _seed_owls(live_server, tmp_path)
+    db.conn.execute(
+        "INSERT INTO photo_edit_recipes (photo_id, recipe_json) VALUES (?, ?)",
+        (first, '{"adjustments": {"exposure": 0.5}}'),
+    )
+    db.commit()
+    statuses = []
+    page.on("request", lambda request: statuses.append(request.url)
+            if request.url.endswith("/api/edit-suggestions/status") else None)
+    _goto_highlights(page, live_server["url"])
+    missing = page.locator("#suggestionMissingText")
+    expect(missing).to_have_text("1 top photo here has no suggested edit yet.", timeout=5000)
+    reads = len(statuses)
+
+    # The edit goes away, as an undo of it would remove it.
+    db.conn.execute("DELETE FROM photo_edit_recipes WHERE photo_id = ?", (first,))
+    db.commit()
+    page.evaluate("async () => { await window.pageModules.loading.highlightsAfterHistoryChange(); }")
+    expect(missing).to_have_text("2 top photos here have no suggested edit yet.", timeout=5000)
+    assert len(statuses) > reads
+
+
 def test_a_reload_showing_the_same_photos_keeps_the_pending_status_answer(live_server, page, tmp_path):
     """The status read is about the photos on the page. A reload that shows
     the same ones while it is in flight must still end with the line drawn."""
