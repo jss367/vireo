@@ -28,12 +28,11 @@ from typing import Any, BinaryIO
 import numpy as np
 from config import config_value
 from export import _claim_export_path, _get_photo_exif_data, load_export_image
+from frame_alignment import alignment_view, estimate_step, homogeneous, warp_to_reference
 from PIL import Image
 
 # A bracket whose aligned frames need more bytes than this keeps them in a temporary file.
 IN_MEMORY_BYTES = 512 << 20
-# Alignment runs on a copy no larger than this; the transform is scaled up.
-ALIGN_LONG_EDGE = 2048
 # A step whose aligned frames correlate less than this is not the same scene.
 MIN_CORRELATION = 0.5
 # Focus breathing changes magnification by a few percent across a bracket.
@@ -54,86 +53,6 @@ def capture_order(photos: list[Any]) -> list[Any]:
     carries the camera's own counter, breaks ties.
     """
     return sorted(photos, key=lambda p: (p["timestamp"] or "", p["filename"]))
-
-
-def _alignment_view(rgb: np.ndarray) -> tuple[np.ndarray, float]:
-    """Luminance at alignment size, and that size as a fraction of the frame."""
-    import cv2
-
-    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    scale = min(1.0, ALIGN_LONG_EDGE / max(gray.shape))
-    if scale < 1.0:
-        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    return gray.astype(np.float32), scale
-
-
-def _coarse_shift(previous: np.ndarray, current: np.ndarray) -> tuple[float, float]:
-    """Whole-frame translation from ``previous`` to ``current``, by phase
-    correlation on small copies. It finds a hand-held shift of any size,
-    which the iterative fit below cannot when it starts too far away."""
-    import cv2
-
-    factor = min(1.0, 256 / max(previous.shape))
-    small = [
-        cv2.resize(view, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA) if factor < 1.0 else view
-        for view in (previous, current)
-    ]
-    window = cv2.createHanningWindow(small[0].shape[::-1], cv2.CV_32F)
-    (dx, dy), response = cv2.phaseCorrelate(small[0], small[1], window)
-    # A weak peak is no evidence of a shift; start the fit from no shift.
-    if response < 0.05:
-        return 0.0, 0.0
-    return dx / factor, dy / factor
-
-
-def _estimate_step(previous: np.ndarray, current: np.ndarray) -> tuple[float, np.ndarray]:
-    """Affine map from ``previous``'s coordinates to ``current``'s.
-
-    Coarse to fine: each pass starts from the one before it, so the
-    full-size pass only refines.
-    """
-    import cv2
-
-    warp = np.eye(2, 3, dtype=np.float32)
-    warp[:, 2] = _coarse_shift(previous, current)
-    correlation = 0.0
-    levels = max(1, min(4, int(np.log2(min(previous.shape) / 96))))
-    for level in reversed(range(levels)):
-        factor = 1.0 / (1 << level)
-        if level:
-            template = cv2.resize(previous, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
-            image = cv2.resize(current, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
-        else:
-            template, image = previous, current
-        warp[:, 2] *= factor
-        criteria = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30 if level == 0 else 100, 1e-6)
-        correlation, warp = cv2.findTransformECC(template, image, warp, cv2.MOTION_AFFINE, criteria, None, 5)
-        warp[:, 2] /= factor
-    return float(correlation), warp
-
-
-def _homogeneous(affine: np.ndarray) -> np.ndarray:
-    return np.vstack([affine, [0.0, 0.0, 1.0]]).astype(np.float64)
-
-
-def _warp(image: np.ndarray, transform: np.ndarray, scale: float, *, mask: bool = False) -> np.ndarray:
-    """Resample ``image`` into the first frame's coordinates.
-
-    ``transform`` is in alignment-view coordinates; ``scale`` is the size of
-    ``image`` relative to that view. Pixels from outside the frame are
-    mirrored so the edge adds no false detail; the final crop removes them.
-    """
-    import cv2
-
-    matrix = transform[:2].astype(np.float32).copy()
-    matrix[:, 2] *= scale
-    height, width = image.shape[:2]
-    if mask:
-        return cv2.warpAffine(image, matrix, (width, height), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP)
-    return cv2.warpAffine(
-        image, matrix, (width, height),
-        flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REFLECT,
-    )
 
 
 def _focus_measure(rgb: np.ndarray) -> np.ndarray:
@@ -282,7 +201,7 @@ class _Stack:
     def _open(self, rgb: np.ndarray) -> None:
         self.shape = rgb.shape[:2]
         self.spool = _FrameSpool(self.count, self.shape)
-        self.previous_view, self.view_scale = _alignment_view(rgb)
+        self.previous_view, self.view_scale = alignment_view(rgb)
         self.valid = np.ones(self.previous_view.shape, dtype=np.uint8)
 
     def add(self, rgb: np.ndarray, name: str) -> None:
@@ -298,18 +217,18 @@ class _Stack:
                     f"{name} is {rgb.shape[1]} × {rgb.shape[0]} pixels and the first photo is "
                     f"{self.shape[1]} × {self.shape[0]}. Stack photos with matching dimensions and crops."
                 )
-            view, _ = _alignment_view(rgb)
+            view, _ = alignment_view(rgb)
             try:
-                correlation, step = _estimate_step(self.previous_view, view)
+                correlation, step = estimate_step(self.previous_view, view)
             except cv2.error as exc:
                 raise ValueError(_misfit(name)) from exc
             change = abs(float(np.sqrt(abs(np.linalg.det(step[:, :2])))) - 1.0)
             if correlation < MIN_CORRELATION or change > MAX_STEP_SCALE_CHANGE:
                 raise ValueError(_misfit(name))
-            self.transform = _homogeneous(step) @ self.transform
+            self.transform = homogeneous(step) @ self.transform
             self.previous_view = view
-            aligned = _warp(rgb, self.transform, 1.0 / self.view_scale)
-            self.valid &= _warp(np.ones(view.shape, dtype=np.uint8), self.transform, 1.0, mask=True)
+            aligned = warp_to_reference(rgb, self.transform, 1.0 / self.view_scale)
+            self.valid &= warp_to_reference(np.ones(view.shape, dtype=np.uint8), self.transform, 1.0, mask=True)
         self.spool.write(aligned)
         measure = _focus_measure(aligned)
         if self.best_measure is None:
