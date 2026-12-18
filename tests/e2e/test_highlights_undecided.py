@@ -57,7 +57,7 @@ def test_a_row_between_two_species_is_labeled_in_one_click(live_server, page):
     pair = _row(page, f"Can't decide: {RUSTY} or {SOCIAL}")
     expect(pair).to_have_count(1)
     expect(pair.locator(".bucket-meta")).to_contain_text("2 photos")
-    expect(pair.locator(".bucket-meta")).to_contain_text("80% sure on average")
+    expect(pair.locator(".bucket-meta")).to_contain_text("the two guesses add up to 80% confidence on average")
     # Each card's two confidences run in the title's species order.
     expect(pair.locator(".highlights-card .card-chip.conf")).to_have_text(["30% · 50%", "60% · 20%"])
 

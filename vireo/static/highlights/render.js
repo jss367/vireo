@@ -214,6 +214,7 @@ function singleGuessNote(section) {
  * @param {HighlightsUndecided} section
  */
 export function renderUndecided(section) {
+  if (!section.photo_count) return '';
   var key = escapeAttr(section.key);
   var title = 'Low-confidence guesses';
   var meta = photosText(section.photo_count) + ' · the best guess for each is under '
@@ -221,8 +222,10 @@ export function renderUndecided(section) {
   var actions = '';
   if (section.kind === 'pair') {
     title = 'Can\'t decide: ' + section.options.join(' or ');
-    meta = photosText(section.photo_count) + ' · Vireo is ' + formatPercent(section.avg_confidence)
-      + (section.photo_count === 1 ? ' sure it is one of the two' : ' sure on average that each is one of the two');
+    // A classifier's confidence is its own score, not the chance it is
+    // right, so the line reports the score and does not call it certainty.
+    meta = photosText(section.photo_count) + ' · the two guesses add up to '
+      + formatPercent(section.avg_confidence) + ' confidence' + (section.photo_count === 1 ? '' : ' on average');
     actions = section.options.map(function(species) {
       return '<button class="bucket-action primary" data-action="label-undecided" data-section-key="' + key
         + '" data-species="' + escapeAttr(species) + '">Label ' + (section.photo_count === 1 ? 'it' : 'all '
