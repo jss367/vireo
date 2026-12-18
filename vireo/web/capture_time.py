@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
+from web.request_args import too_many_photo_ids
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
@@ -41,7 +42,7 @@ def create_capture_time_blueprint(get_db: GetDb, json_error: JsonError) -> Bluep
         if not raw_ids:
             return json_error("photo_ids required", 400)
         if len(raw_ids) > 50000:
-            return json_error("too many photo_ids", 400)
+            return json_error(too_many_photo_ids(len(raw_ids), 50000), 400)
 
         photo_ids = []
         seen = set()
