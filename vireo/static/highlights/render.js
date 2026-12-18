@@ -1,14 +1,16 @@
-// Rendering: a bucket's strip of cards, each species row, the unidentified
-// row, loading more of a bucket, and the whole page.
+// Rendering: a bucket's strip of cards, each species row, the rows under
+// them for photos Vireo could not name, loading more of a row, and the
+// whole page.
 // ES module.
 
 import { updateComparisonCount } from './comparisons.js';
 import { escapeAttr, safeFetch } from './shared.js';
+import { otherSections, sectionKey } from './ordering.js';
 import { attachCardClicks, attachHighlightOrderButtons, renderCard, speciesIsSubject } from './cards.js';
 import { updateHighlightsLightboxControls } from './lightbox.js';
 import { isHighlightsAdvancedMode, sortedBuckets } from './loading.js';
 import { formatPercent, formatScore, highlightsScopeParams } from './scope.js';
-import { bucketPhotoIds, confirmPhotoIds, showSpeciesModal, unidPhotoIds } from './species.js';
+import { bucketPhotoIds, confirmPhotoIds, ensureFullBucketLoaded, labelPhotoIds, showSpeciesModal, unidPhotoIds } from './species.js';
 import { state } from './state.js';
 import { attachSuggestionBadges, syncSuggestionReview } from './suggestion-review.js';
 import { refreshSuggestions, renderSuggestionBar } from './suggestions.js';
@@ -167,43 +169,118 @@ export function renderBucket(bucket) {
     + '</section>';
 }
 
-export function renderUnidentified() {
-  var unid = /** @type {HighlightsData} */ (state.currentData).unidentified;
-  if (!unid || !unid.photo_count) return '';
+/** @param {number} count */
+function photosText(count) {
+  return count + ' photo' + (count === 1 ? '' : 's');
+}
+
+/**
+ * The cards and the expand button of a row under the species rows.
+ * `expandAttr` marks the button with the row it expands.
+ * @param {HighlightsSection} section @param {boolean} expanded @param {string} expandAttr
+ */
+function otherRowBody(section, expanded, expandAttr) {
   var perRow = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value);
-  var visible = state.unidentifiedExpanded ? unid.photos : unid.photos.slice(0, perRow);
-  var remaining = unid.photo_count - visible.length;
+  var visible = expanded ? section.photos : section.photos.slice(0, perRow);
+  var remaining = section.photo_count - visible.length;
   var expandBtn = '';
   // Same as renderBucket: keep the load/expand affordance while photos are
   // hidden or unloaded, so a rejection that drops photo_count to perRow with
   // has_more still true doesn't strand the remaining backend rows.
-  if (unid.photos.length > perRow || unid.has_more) {
-    expandBtn = '<button class="bucket-expand" data-unid="1">'
-      + (state.unidentifiedExpanded ? (unid.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining + ' more')
+  if (section.photos.length > perRow || section.has_more) {
+    expandBtn = '<button class="bucket-expand" ' + expandAttr + '>'
+      + (expanded ? (section.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining + ' more')
       + '</button>';
   }
-  return '<div class="unid-divider">Unidentified — Vireo couldn\'t ID these</div>'
-    + '<section class="bucket">'
+  return '<div class="bucket-strip">' + renderStripCards(visible) + '</div>' + expandBtn;
+}
+
+/**
+ * Why some low-confidence photos cannot be in a pair's row: their classifier
+ * run stored one guess. @param {HighlightsUndecided} section
+ */
+function singleGuessNote(section) {
+  var single = section.single_guess_count || 0;
+  if (!single) return '';
+  return '<div class="bucket-decision">' + escapeAttr(single + (single === 1 ? ' has' : ' have')
+    + ' only a top guess stored, so Vireo cannot say which two species '
+    + (single === 1 ? 'it is' : 'they are') + ' between. Process with Re-classify on keeps the second guess.')
+    + '</div>';
+}
+
+/**
+ * A row Vireo cannot name: the photos between two species, each with a
+ * button that labels the whole row, or the photos with a lone weak guess.
+ * @param {HighlightsUndecided} section
+ */
+export function renderUndecided(section) {
+  var key = escapeAttr(section.key);
+  var title = 'Low-confidence guesses';
+  var meta = photosText(section.photo_count) + ' · the best guess for each is under '
+    + formatPercent(/** @type {HighlightsData} */ (state.currentData).meta.confidence_threshold);
+  var actions = '';
+  if (section.kind === 'pair') {
+    title = 'Can\'t decide: ' + section.options.join(' or ');
+    meta = photosText(section.photo_count) + ' · Vireo is ' + formatPercent(section.avg_confidence)
+      + (section.photo_count === 1 ? ' sure it is one of the two' : ' sure on average that each is one of the two');
+    actions = section.options.map(function(species) {
+      return '<button class="bucket-action primary" data-action="label-undecided" data-section-key="' + key
+        + '" data-species="' + escapeAttr(species) + '">Label ' + (section.photo_count === 1 ? 'it' : 'all '
+        + section.photo_count) + ' ' + escapeAttr(species) + '</button>';
+    }).join('');
+  }
+  actions += '<button class="bucket-action" data-action="change-undecided" data-section-key="' + key + '">'
+    + (section.kind === 'pair' ? 'Another species' : 'Set species') + '</button>';
+  return '<section class="bucket undecided" data-section-key="' + key + '">'
     + '<div class="bucket-header">'
-    + '<div class="bucket-heading"><div class="bucket-title">Unidentified</div>'
-    + '<div class="bucket-meta">' + unid.photo_count + ' photos</div></div>'
+    + '<div class="bucket-heading"><div class="bucket-title">' + escapeAttr(title) + '</div>'
+    + '<div class="bucket-meta">' + escapeAttr(meta) + '</div>' + singleGuessNote(section) + '</div>'
+    + '<div class="bucket-actions">' + actions + '</div>'
+    + '</div>'
+    + otherRowBody(section, state.expandedBuckets.has(section.key), 'data-section-key="' + key + '"')
+    + '</section>';
+}
+
+/** Every row under the species rows, under one divider. */
+export function renderOtherSections() {
+  var data = /** @type {HighlightsData} */ (state.currentData);
+  var rows = (data.undecided || []).map(renderUndecided).join('') + renderUnidentified();
+  return rows ? '<div class="unid-divider">Not identified — Vireo could not name these</div>' + rows : '';
+}
+
+export function renderUnidentified() {
+  var unid = /** @type {HighlightsData} */ (state.currentData).unidentified;
+  if (!unid || !unid.photo_count) return '';
+  return '<section class="bucket">'
+    + '<div class="bucket-header">'
+    + '<div class="bucket-heading"><div class="bucket-title">No species guess</div>'
+    + '<div class="bucket-meta">' + photosText(unid.photo_count)
+    + ' · Vireo found no animal to name in these, or has not classified them yet</div></div>'
     + '<div class="bucket-actions"><button class="bucket-action" data-action="change-unidentified">Set species</button></div>'
     + '</div>'
-    + '<div class="bucket-strip">' + renderStripCards(visible) + '</div>'
-    + expandBtn
+    + otherRowBody(unid, state.unidentifiedExpanded, 'data-unid="1"')
     + '</section>';
 }
 
 /** @param {string | null} species @param {boolean} isUnidentified */
-export async function loadMoreBucket(species, isUnidentified) {
+export function loadMoreBucket(species, isUnidentified) {
   var data = state.currentData;
   var target = isUnidentified ? data?.unidentified : data?.buckets?.find(function(b) { return b.species === species; });
+  return loadMoreSection(target, isUnidentified);
+}
+
+/**
+ * Load the next page of one displayed row; `isOther` for a row under the
+ * species rows. @param {HighlightsSection | null | undefined} target @param {boolean} isOther
+ */
+export async function loadMoreSection(target, isOther) {
+  var data = state.currentData;
   var params = highlightsScopeParams();
   var scope = params.toString();
   if (!target?.has_more || scope !== state.loadedHighlightsScope) return false;
   var loadSeq = state.highlightsLoadSeq;
   var offset = target.photos.length;
-  var speciesKey = isUnidentified ? '__unidentified__' : String(species);
+  var speciesKey = sectionKey(target, isOther);
   // A current-seq refetch in flight will overwrite target.photos with a
   // reorder; starting pagination against the old prefix would combine it with
   // the new backend tail. Bail now rather than wait for the response: the seq
@@ -261,7 +338,16 @@ export function bindBucketExpandButtons(content) {
   content.querySelectorAll('.bucket-expand').forEach(function(btn) {
     btn.addEventListener('click', async function() {
       var data = /** @type {HighlightsData} */ (state.currentData);
-      if (btn.hasAttribute('data-unid')) {
+      var sectionKeyAttr = btn.getAttribute('data-section-key');
+      if (sectionKeyAttr) {
+        var undecided = (data.undecided || []).find(function(s) { return s.key === sectionKeyAttr; });
+        if (!state.expandedBuckets.has(sectionKeyAttr) || (undecided && undecided.has_more)) {
+          state.expandedBuckets.add(sectionKeyAttr);
+          await loadMoreSection(undecided, true);
+        } else {
+          state.expandedBuckets.delete(sectionKeyAttr);
+        }
+      } else if (btn.hasAttribute('data-unid')) {
         if (!state.unidentifiedExpanded || (data.unidentified && data.unidentified.has_more)) {
           state.unidentifiedExpanded = true;
           await loadMoreBucket(null, true);
@@ -320,12 +406,32 @@ export function bindBucketActionButtons(content, buckets) {
             '',
             null
           );
+        } else if (action === 'label-undecided' || action === 'change-undecided') {
+          await undecidedAction(action, btn);
         }
       } finally {
         btn.disabled = false;
       }
     });
   });
+}
+
+/**
+ * A button on a row Vireo cannot name: label all of its photos one of the
+ * row's two species, or open the species dialog for another.
+ * @param {string} action @param {HTMLButtonElement} btn
+ */
+async function undecidedAction(action, btn) {
+  var key = btn.getAttribute('data-section-key');
+  var section = (state.currentData?.undecided || []).find(function(s) { return s.key === key; });
+  if (!section) return;
+  var ids = await ensureFullBucketLoaded(section, null);
+  if (!ids) return;
+  if (action === 'label-undecided') {
+    await labelPhotoIds(ids, btn.getAttribute('data-species') || '');
+    return;
+  }
+  showSpeciesModal('Set species', ids.length + ' photo' + (ids.length === 1 ? '' : 's'), ids, '', null);
 }
 
 export function render() {
@@ -343,8 +449,7 @@ export function render() {
   // scope option is prepended unconditionally, so an empty folder list
   // remains navigable via that entry.
   var hasBuckets = (data.buckets || []).length > 0;
-  var hasUnidentified = !!(data.unidentified
-    && data.unidentified.photo_count);
+  var hasUnidentified = otherSections(data).some(function(section) { return !!section.photo_count; });
   var scopeSelect = /** @type {HTMLSelectElement} */ (document.getElementById('folderSelect'));
   if (scopeSelect.options.length <= 1 && !hasBuckets && !hasUnidentified && !data.meta.total_in_scope
       && !highlightsScopeParams().has('year')) {
@@ -362,20 +467,17 @@ export function render() {
   updateComparisonCount(buckets);
   meta.textContent = highlightsMetaText(buckets.length);
 
-  var html = buckets.map(renderBucket).join('') + renderUnidentified();
+  var html = buckets.map(renderBucket).join('') + renderOtherSections();
   content.innerHTML = html || '<div class="highlights-empty"><p>Nothing matches these filters.</p></div>';
 
   // Wire up clicks for cards and expand buttons.
   // Attach card clicks: pick the right photo set per section by walking sections in DOM order.
-  var sections = content.querySelectorAll('section.bucket');
-  sections.forEach(function(section, idx) {
-    var photoSet;
-    if (idx < buckets.length) {
-      photoSet = /** @type {HighlightsBucket} */ (buckets[idx]).photos;
-    } else {
-      photoSet = /** @type {HighlightsBucket} */ (data.unidentified).photos;
-    }
-    attachCardClicks(/** @type {HTMLElement} */ (section), photoSet);
+  // The rows under the species rows are drawn only while they hold photos.
+  var rowPhotos = buckets.map(function(bucket) { return bucket.photos; })
+    .concat(otherSections(data).filter(function(section) { return !!section.photo_count; })
+      .map(function(section) { return section.photos; }));
+  content.querySelectorAll('section.bucket').forEach(function(section, idx) {
+    attachCardClicks(/** @type {HTMLElement} */ (section), rowPhotos[idx] || []);
   });
   attachHighlightOrderButtons(content);
   bindBucketExpandButtons(content);

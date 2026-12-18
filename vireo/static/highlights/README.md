@@ -21,10 +21,10 @@ has no Jinja values to hand over, and its controls name their handlers in
 | `scope.js` | Score formatting, the scope and filter request parameters, the selected folder or collection, and what a highlight write claimed (`topHighlightToast`, `addedHighlightToast`) |
 | `comparisons.js` | Side-by-side choices between tied leaders in the filtered view, using the shared Browse comparison viewer |
 | `loading.js` | `loadHighlights()` with its reject-prune guard and the loading line (`#highlightsStatus`: the wait, its seconds, a failure with a retry), bucket sorting, the advanced-mode sort options, `debounceLoad`, and the undo/redo hook |
-| `render.js` | `render()`, each species row with the line saying why its first photo leads (`bucketDecision`), the unidentified row, the expand and row action buttons, and `loadMoreBucket` |
+| `render.js` | `render()`, each species row with the line saying why its first photo leads (`bucketDecision`), the rows under them for photos Vireo could not name (`renderOtherSections`), the expand and row action buttons, and `loadMoreSection` |
 | `cards.js` | Photo cards, their thumbnails (the row's own bird for a second species in a photo), and their click and highlight-order buttons |
-| `species.js` | Confirming a row, the species modal, and adding, removing, reordering and promoting highlights, each scoped to the selected folder or collection |
-| `ordering.js` | Finding a photo in the loaded rows, and `refetchBucketFromZero` with its per-bucket sequence guard |
+| `species.js` | Confirming a row, labeling a whole undecided row (`labelPhotoIds`), the species modal, and adding, removing, reordering and promoting highlights, each scoped to the selected folder or collection |
+| `ordering.js` | Finding a photo in the loaded rows, the rows under the species rows (`otherSections`) and the key the bucket endpoint knows each by (`sectionKey`), and `refetchBucketFromZero` with its per-bucket sequence guard |
 | `rejects.js` | Whether a reject needs a reload under a curation filter, and pruning a rejected photo from the loaded rows |
 | `lightbox.js` | Advancing the lightbox after a reject, the reject undo bar, and the highlight controls beside the open photo |
 | `flag-changes.js` | `onHighlightFlagChanged`: what a lightbox reject, un-reject, pick or unpick does to the grid |
@@ -80,6 +80,34 @@ registers them, and `frontend-module-pages.json` lists the same names.
   disabled until a current-seq refetch rewrites the prefix or `loadHighlights`
   replaces `state.currentData`. An older request's failure cannot invalidate a
   newer successful replacement.
+
+## The rows under the species rows
+
+A photo no species row takes is in one of three kinds of row, all under the
+"Not identified" divider:
+
+- `data.undecided` holds one `pair` row per two species a classifier is
+  between ("Can't decide: A or B") and one `low_confidence` row for the
+  photos with a lone weak guess. A photo is in a pair's row when its
+  classifier's top two guesses together reach the Auto-ID confidence the
+  payload was built with (`meta.confidence_threshold`).
+- `data.unidentified` holds the photos with no guess.
+
+Each pair row has one button per species. It loads every page of the row
+(`ensureFullBucketLoaded`), then posts the ids to `/api/highlights/relabel`,
+which is one Undo step. The server keeps a guess that names the chosen
+species and turns down the photo's top guess otherwise.
+
+Every row is paged and refetched through `/api/highlights/bucket` under its
+own key (`sectionKey`: the row's `key`, or `__unidentified__`), and the
+request-ordering state below is kept per key. Code that walks "every row"
+uses `otherSections(data)` beside `data.buckets`; a row missed there keeps a
+rejected photo on screen or leaves it out of Save as Collection. An undecided
+row's expansion is kept in `state.expandedBuckets` under its key.
+
+A low-confidence row says how many of its photos have only a top guess
+stored. Those come from a classifier run that kept one guess, so Vireo cannot
+tell whether they are between two species.
 
 ## Suggested edits
 

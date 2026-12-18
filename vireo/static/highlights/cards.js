@@ -20,6 +20,7 @@ export function predictionChip(p) {
   if (p.has_accepted_species) return '<span class="card-chip conf">Tagged</span>';
   if (p.predicted_confidence == null) return '';
   var pct = formatPercent(p.predicted_confidence);
+  if (!p.bucket_species && !p.whole_frame && !p.background_like) return guessChip(p, pct);
   if (p.whole_frame) {
     return '<span class="card-chip conf" title="' + escapeAttr('No animal detected; whole-frame guess at ' + pct) + '">Whole frame</span>';
   }
@@ -27,6 +28,22 @@ export function predictionChip(p) {
     return '<span class="card-chip conf" title="' + escapeAttr('This region matched background about as well as any species; top label at ' + pct) + '">Background-like region</span>';
   }
   return '<span class="card-chip conf">ID ' + pct + '</span>';
+}
+
+// The chip of a photo no species row takes. Its row's title cannot name the
+// guess, so the chip does: both confidences in the order of the row's two
+// species for a photo between two, else the guess and how sure Vireo is.
+/** @param {HighlightsPhoto} p @param {string} pct */
+function guessChip(p, pct) {
+  var second = p.runner_up_species
+    ? p.runner_up_species + ' ' + formatPercent(p.runner_up_confidence) : '';
+  var said = p.predicted_species + ' ' + pct + (second ? ', then ' + second : '');
+  if (p.pair_confidences) {
+    return '<span class="card-chip conf" title="' + escapeAttr(said) + '">'
+      + p.pair_confidences.map(formatPercent).join(' · ') + '</span>';
+  }
+  return '<span class="card-chip reason" title="' + escapeAttr(said) + '">'
+    + escapeAttr(p.predicted_species + ' ' + pct) + '</span>';
 }
 
 // A photo's pick flag is a pick of the bird it is a picture of. In the row

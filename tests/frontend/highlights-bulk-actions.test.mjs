@@ -442,3 +442,20 @@ for (const isUnidentified of [false, true]) {
     });
   }
 }
+
+// A row of photos between two species is not the unidentified section: its
+// pages are asked for under the row's own key, or a bulk label would load
+// another row's photos.
+test('a row of undecided photos loads its pages under its own key', async () => {
+  const requested = [];
+  const {state, toasts, getIdsFor} = harness(async url => {
+    requested.push(new URL(url, 'http://localhost').searchParams.get('species'));
+    return {photos: [{id: 2}], loaded_count: 2, has_more: false};
+  }, true);
+  const pair = {key: '__pair__:Hawk|Owl', kind: 'pair', options: ['Hawk', 'Owl'], photos: [{id: 1}], has_more: true};
+  state.currentData = {buckets: [], undecided: [pair], unidentified: null};
+
+  assert.deepEqual(Array.from(await getIdsFor(pair)), [1, 2]);
+  assert.deepEqual(requested, ['__pair__:Hawk|Owl']);
+  assert.deepEqual(toasts, []);
+});

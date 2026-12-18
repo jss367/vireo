@@ -163,7 +163,18 @@ def subject_from_row(row):
         "box_y": row["box_y"],
         "box_w": row["box_w"],
         "box_h": row["box_h"],
+        "runner_up_species": _optional(row, "runner_up_species"),
+        "runner_up_confidence": _optional(row, "runner_up_confidence"),
     }
+
+
+def _optional(row, key):
+    """``row[key]``, or None for a query that does not select it."""
+    try:
+        return row[key]
+    except (IndexError, KeyError):
+        # A ``sqlite3.Row`` raises IndexError for a missing column.
+        return None
 
 
 def candidate_subjects(row):
@@ -281,6 +292,45 @@ def photo_species_memberships(
             bucket, None, subject, whole_frame=subject_is_whole_frame(subject),
         ))
     return memberships
+
+
+def undecided_pair(subjects, canonicalize_species=None, confidence_threshold=0.0):
+    """The two species the leading subject of a photo is between, or None.
+
+    ``subjects`` is :func:`candidate_subjects` for a photo no species bucket
+    takes. The page shows the first subject's guess, so that subject decides:
+    it must be a region that may open a bucket (not a whole-frame guess or a
+    background-like region, whose percentages are not evidence of an
+    animal), the classifier that made its top guess must have stored a
+    second one, and the two together must reach ``confidence_threshold``.
+    The classifier is then as sure of "one of these two" as the page asks it
+    to be of a single species.
+
+    Returns ``((top, confidence), (second, confidence))`` under the species'
+    bucket names, top guess first.
+    """
+    def canonical(name):
+        if canonicalize_species is None:
+            return name
+        return canonicalize_species(name) or name
+
+    if not subjects:
+        return None
+    leading = subjects[0]
+    if subject_is_whole_frame(leading) or not any(
+        s is leading for s in bucket_opening_subjects(subjects)
+    ):
+        return None
+    second, confidence = leading.get("runner_up_species"), leading.get("confidence")
+    second_confidence = leading.get("runner_up_confidence")
+    if not second or confidence is None or second_confidence is None:
+        return None
+    top, second = canonical(leading["species"]), canonical(second)
+    if species_match_key(top) == species_match_key(second):
+        return None
+    if confidence + second_confidence < confidence_threshold:
+        return None
+    return (top, confidence), (second, second_confidence)
 
 
 def explain_subject_roles(row, canonicalize_species=None):

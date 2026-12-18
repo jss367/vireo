@@ -2,6 +2,7 @@
 // a rejected photo from the loaded buckets.
 // ES module.
 
+import { otherSections } from './ordering.js';
 import { state } from './state.js';
 
 // True when a rejection needs a reload rather than just a local prune: an
@@ -50,17 +51,20 @@ export function removeRejectedPhotoFromModel(photoId) {
   }
 
   (state.currentData.buckets || []).forEach(pruneSection);
-  pruneSection(state.currentData.unidentified);
+  otherSections(state.currentData).forEach(pruneSection);
 
   if (changed) {
     // Drop only buckets fully emptied by the rejection. A large bucket may
     // still have eligible photos behind `has_more` even after every loaded
     // card is rejected (photo_count stays positive), so keep it — its expand
     // button is the user's only way to load the rest without a refresh.
+    /** @param {HighlightsSection} b */
+    var hasPhotos = function(b) { return (b.photo_count || 0) > 0 || (b.photos || []).length > 0; };
     if (state.currentData.buckets) {
-      state.currentData.buckets = state.currentData.buckets.filter(function(b) {
-        return (b.photo_count || 0) > 0 || (b.photos || []).length > 0;
-      });
+      state.currentData.buckets = state.currentData.buckets.filter(hasPhotos);
+    }
+    if (state.currentData.undecided) {
+      state.currentData.undecided = state.currentData.undecided.filter(hasPhotos);
     }
     if (state.currentData.meta && typeof state.currentData.meta.eligible === 'number') {
       state.currentData.meta.eligible = Math.max(0, state.currentData.meta.eligible - 1);

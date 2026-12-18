@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import settings_source
 from flask import Blueprint, jsonify, request
 from highlights_payload import (
+    UNIDENTIFIED_KEY,
     HighlightsQuery,
     TextMatch,
     apply_highlight_preferences,
@@ -30,9 +31,11 @@ from highlights_payload import (
     filter_highlight_curation_state,
     filter_highlight_sections,
     highlight_card_page,
+    is_other_section_key,
     normalize_highlight_confirmation_filter,
     ranked_highlight_cards,
     species_canonicalizer,
+    split_undecided,
     workspace_card_payload,
 )
 from keyword_normalization import keyword_match_key, normalize_keyword_display
@@ -178,6 +181,12 @@ class _HighlightsRelabel:
             return True
         return _species_key(self._canonicalize, name) == self._from_key
 
+    def _names_target(self, name: str | None) -> bool:
+        """Whether ``name`` is the species the relabel sets."""
+        if not name:
+            return False
+        return _species_key(self._canonicalize, name) == _species_key(self._canonicalize, self.species)
+
     def _accept_curation_source(self, pid: int, old_species_name: str) -> bool:
         """Shared filter for the highlight, preference, and rep passes.
 
@@ -318,6 +327,10 @@ class _HighlightsRelabel:
     def _retag_photo(self, pid: int, kid: int) -> None:
         db = self.db
         pred = self.top_predictions.get(pid)
+        if pred is not None and self._names_target(pred["species"]):
+            # The guess is the species the user chose. Rejecting it would
+            # record a miss for a prediction that was right.
+            pred = None
         if pred is not None:
             review_decisions.update_prediction_status(db, pred["id"], "rejected")
             self.rejected_prediction_ids.append(pred["id"])
@@ -1042,7 +1055,7 @@ def create_highlights_blueprint(
             if wants_workspace_cards(query):
                 payload = workspace_card_payload(db, query, workspace_cards(db, query))
             else:
-                payload = build_highlights_payload(db, query)
+                payload = build_highlights_payload(db, query, split_unidentified=True)
         except ValueError as exc:
             return json_error(str(exc), 400)
         if request_bool_arg("include_collections"):
@@ -1198,12 +1211,14 @@ def create_highlights_blueprint(
 
         if wants_workspace_cards(query):
             ranked = workspace_cards(db, query)
-            if species == "__unidentified__":
+            if species == UNIDENTIFIED_KEY:
                 section = ranked["unidentified"]
+            elif is_other_section_key(species):
+                section = next((s for s in ranked["undecided"] if s["key"] == species), None)
             else:
                 section = next((b for b in ranked["buckets"] if b["species"] == species), None)
-                if section is None:
-                    return json_error("species not found", 404)
+            if section is None:
+                return json_error("species not found", 404)
             page = highlight_card_page(section, offset, limit)
             attach_edit_recipes(db, page["photos"])
             return jsonify({**page, "species": section.get("species", "Unidentified"),
@@ -1229,8 +1244,16 @@ def create_highlights_blueprint(
             unidentified_photos,
             query.highlight_filter, within_view=bool(query.year),
         )
-        if species == "__unidentified__":
-            photos = unidentified_photos
+        bucket = None
+        if is_other_section_key(species):
+            # The rows under the species rows, as the page's first load
+            # splits them.
+            undecided, rest = split_undecided(unidentified_photos)
+            photos = rest if species == UNIDENTIFIED_KEY else next(
+                (s["photos"] for s in undecided if s["key"] == species), None,
+            )
+            if photos is None:
+                return json_error("species not found", 404)
             label = "Unidentified"
         else:
             bucket = next((b for b in buckets if b["species"] == species), None)
@@ -1258,10 +1281,7 @@ def create_highlights_blueprint(
             "best_timestamp": top.get("timestamp") if top else None,
             # Why the first photo leads, recomputed with the order, so a
             # refetch after a pick or reject never shows a stale reason.
-            "best_decision": (
-                None if species == "__unidentified__"
-                else bucket.get("best_decision")
-            ),
+            "best_decision": bucket.get("best_decision") if bucket else None,
         })
 
     @blueprint.route("/api/highlights/save", methods=["POST"])

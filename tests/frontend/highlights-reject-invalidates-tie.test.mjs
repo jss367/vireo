@@ -4,9 +4,10 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 import {moduleAsScript} from './module-source.mjs';
 
-const source = moduleAsScript(
-  readFileSync(new URL('../../vireo/static/highlights/rejects.js', import.meta.url), 'utf8'),
-);
+// rejects.js walks the rows through ordering.js's otherSections.
+const source = ['ordering.js', 'rejects.js'].map(file => moduleAsScript(
+  readFileSync(new URL('../../vireo/static/highlights/' + file, import.meta.url), 'utf8'),
+)).join('\n');
 
 function run(state) {
   const context = vm.createContext({state, document: {getElementById: () => ({value: 'all'})}});

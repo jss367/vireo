@@ -698,7 +698,13 @@ class SpeciesCurationRepository:
         """``{photo_id: [subject, ...]}``: each scoped photo's detections'
         top non-rejected prediction with the region evidence
         ``species_memberships`` ranks by, in ``subject_evidence_order``
-        (the photo's primary subject first, whole-frame rows last)."""
+        (the photo's primary subject first, whole-frame rows last).
+
+        ``runner_up_species`` / ``runner_up_confidence`` are the second guess
+        of the classifier that made the top one (NULL when it stored only
+        one). A second model's guess is never the runner-up: two models
+        naming the same species would read as a choice between it and
+        itself."""
         # Rank retained regions before prediction filtering: an unclassified
         # or rejected primary must not promote a secondary into its place.
         subjects = {}
@@ -715,7 +721,8 @@ class SpeciesCurationRepository:
                       sub.max_match_score, sub.background_score, sub.score_kind,
                       sub.box_x, sub.box_y, sub.box_w, sub.box_h,
                       sub.subject_chosen,
-                      sub.subject_rank
+                      sub.subject_rank,
+                      sub.runner_up_species, sub.runner_up_confidence
                FROM (
                    SELECT d.photo_id, d.id AS detection_id, pr.id, pr.species,
                           pr.confidence, d.detector_confidence, d.detector_model,
@@ -725,7 +732,9 @@ class SpeciesCurationRepository:
                           ROW_NUMBER() OVER (
                               PARTITION BY d.id
                               ORDER BY pr.confidence DESC, pr.id DESC
-                          ) AS rn
+                          ) AS rn,
+                          LEAD(pr.species) OVER model_guesses AS runner_up_species,
+                          LEAD(pr.confidence) OVER model_guesses AS runner_up_confidence
                    FROM ranked_detections d
                    JOIN predictions pr ON pr.detection_id = d.id
                    {prediction_review_join('pr')}
@@ -739,6 +748,10 @@ class SpeciesCurationRepository:
                          ORDER BY pr2.created_at DESC, pr2.id DESC
                          LIMIT 1
                      )
+                   WINDOW model_guesses AS (
+                       PARTITION BY d.id, pr.classifier_model
+                       ORDER BY pr.confidence DESC, pr.id DESC
+                   )
                ) sub
                WHERE sub.rn = 1
                ORDER BY sub.photo_id, subject_rank""",

@@ -135,6 +135,84 @@ class _RobinClassifier(_ZeroEmbeddingClassifier):
         return [([{'species': 'Robin', 'score': 0.9}], zero) for _ in images]
 
 
+class _ThreeGuessClassifier(_ZeroEmbeddingClassifier):
+    """Returns three guesses for every image, best first."""
+
+    GUESSES = [("Social Flycatcher", 0.5), ("Rusty-margined Flycatcher", 0.3), ("Great Kiskadee", 0.1)]
+
+    def classify_batch_with_embedding(self, images, threshold=0):
+        import numpy as np
+        zero = np.zeros(512, dtype=np.float32)
+        preds = [{"species": species, "score": score} for species, score in self.GUESSES]
+        return [(list(preds), zero) for _ in images]
+
+
+@pytest.mark.parametrize("top_k, kept", [(None, 3), (2, 2)])
+def test_process_keeps_the_classifiers_runner_up_guesses(tmp_path, monkeypatch, top_k, kept):
+    """A Process run stores ``top_k_predictions`` guesses per region, not only
+    the first: Highlights needs the second to say which two species a
+    low-confidence photo is between."""
+    import json
+
+    import classifier as classifier_mod
+    import classify_job
+    from PIL import Image
+
+    db_path, db, ws_id = _open_db(tmp_path)
+    folder_path = str(tmp_path / "photos")
+    os.makedirs(folder_path, exist_ok=True)
+    folder_id = workspace_folders.add_folder(db, folder_path)
+    photo_id = photo_ingest.add_photo(db, folder_id, "bird.jpg", ".jpg", 12345, 1_000_000.0)
+    _drop_jpeg(folder_path, "bird.jpg")
+    det_id = db.detections.save(
+        photo_id,
+        [{"box": {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5}, "confidence": 0.9, "category": "animal"}],
+        detector_model="MegaDetector",
+    )[0]
+    if top_k is not None:
+        db.workspaces.update(ws_id, config_overrides={"top_k_predictions": top_k})
+    col_id = db.collections.add("Test", json.dumps([{"field": "photo_ids", "value": [photo_id]}]))
+    db.commit()
+    model_id = _setup_fake_downloaded_model(tmp_path, monkeypatch)
+
+    def fake_detect_batch(batch, folders, runner, job, reclassify, db_, **_kwargs):
+        det_map = {
+            p["id"]: [{
+                "id": d["id"], "box_x": d["box_x"], "box_y": d["box_y"],
+                "box_w": d["box_w"], "box_h": d["box_h"],
+                "confidence": d["detector_confidence"], "category": d["category"],
+            } for d in detection_store.get_detections(db_, p["id"])]
+            for p in batch
+        }
+        return det_map, len(batch), {p["id"] for p in batch}
+
+    monkeypatch.setattr(classify_job, "_detect_batch", fake_detect_batch)
+    monkeypatch.setattr(
+        classify_job, "_prepare_image",
+        lambda photo, folders, detection, vireo_dir=None, sources=None: (
+            Image.new("RGB", (16, 16), "black"), folder_path, os.path.join(folder_path, photo["filename"]),
+        ),
+    )
+    monkeypatch.setattr(classifier_mod, "Classifier", _ThreeGuessClassifier)
+
+    run_pipeline_job(
+        _make_job(), FakeRunner(), db_path, ws_id,
+        PipelineParams(
+            collection_id=col_id, model_ids=[model_id], reclassify=True,
+            skip_extract_masks=True, skip_regroup=True,
+        ),
+    )
+
+    stored = db.conn.execute(
+        """SELECT pr.species, pr.confidence, r.status FROM predictions pr
+           LEFT JOIN prediction_review r ON r.prediction_id = pr.id
+           WHERE pr.detection_id = ? ORDER BY pr.confidence DESC""",
+        (det_id,),
+    ).fetchall()
+    assert [(row["species"], row["confidence"]) for row in stored] == _ThreeGuessClassifier.GUESSES[:kept]
+    assert [row["status"] for row in stored[1:]] == ["alternative"] * (kept - 1)
+
+
 def test_contextual_weak_cached_candidates_ignore_foreign_detectors():
     detections = [
         {

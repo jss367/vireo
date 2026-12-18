@@ -26,6 +26,7 @@ from species_memberships import (
     subject_is_background_like,
     subject_is_chosen,
     subject_is_whole_frame,
+    undecided_pair,
 )
 from species_preference import Preferences, choice_note
 from species_presence import IN_FRAME, OUTSIDE_CROP, SUBJECT, Presence, species_presence
@@ -795,13 +796,17 @@ def collect_highlight_buckets(
                 # ``whole_frame`` distinguishes), so read it off the
                 # fallback subject here as well as on the bucket path.
                 fallback = subjects[0] if subjects else None
-                unidentified_photos.append(_highlight_candidate_photo(
+                photo = _highlight_candidate_photo(
                     r, HighlightMembership(
                         None, None, fallback,
                         whole_frame=bool(fallback) and subject_is_whole_frame(fallback),
                     ),
                     confirmed, all_buckets,
+                )
+                photo.update(_undecided_fields(
+                    fallback, undecided_pair(subjects, canonicalize_species, confidence_threshold),
                 ))
+                unidentified_photos.append(photo)
             continue
         for membership in memberships:
             is_accepted = membership.accepted_name is not None
@@ -880,6 +885,128 @@ def _species_region_id(row, membership, presence_kind, canonicalize_species=None
     return subject["detection_id"]
 
 
+#: The bucket endpoint's names for the rows under the species rows.
+UNIDENTIFIED_KEY = "__unidentified__"
+LOW_CONFIDENCE_KEY = "__low_confidence__"
+_PAIR_KEY_PREFIX = "__pair__:"
+
+
+def is_other_section_key(key):
+    """True for the bucket endpoint's name of a row under the species rows."""
+    return key in (UNIDENTIFIED_KEY, LOW_CONFIDENCE_KEY) or key.startswith(_PAIR_KEY_PREFIX)
+
+
+def _undecided_fields(guess, pair):
+    """Which row under the species rows an unidentified photo belongs to.
+
+    ``undecided_key`` names the row: one per pair of species the classifier
+    is between (``pair``, from ``undecided_pair``), one for every other
+    photo with a guess, and None for a photo with no guess at all.
+    ``undecided_options`` is the pair in name order, the row's two species,
+    and ``pair_confidences`` this photo's confidence in each, in that order.
+    """
+    if pair is None:
+        return {
+            "undecided_key": LOW_CONFIDENCE_KEY if guess else None,
+            "undecided_options": [],
+            "pair_confidences": None,
+        }
+    ordered = sorted(pair, key=lambda guess: (species_match_key(guess[0]), guess[0]))
+    options = [name for name, _confidence in ordered]
+    return {
+        "undecided_key": _PAIR_KEY_PREFIX + "|".join(options),
+        "undecided_options": options,
+        "pair_confidences": [confidence for _name, confidence in ordered],
+    }
+
+
+def split_undecided(unidentified_photos):
+    """``(sections, rest)``: the unidentified photos as the Highlights page
+    shows them.
+
+    ``sections`` has one entry per pair of species (``kind`` ``pair``, with
+    the two names in ``options``), largest first, then one for the photos
+    whose guess stands alone (``low_confidence``). ``rest`` is the photos
+    with no guess. Each keeps the order ``unidentified_photos`` is in.
+    """
+    grouped, rest = {}, []
+    for photo in unidentified_photos:
+        key = photo.get("undecided_key")
+        if key is None:
+            rest.append(photo)
+        else:
+            grouped.setdefault(key, []).append(photo)
+    low_confidence = grouped.pop(LOW_CONFIDENCE_KEY, None)
+    sections = [
+        _undecided_section(key, "pair", photos)
+        for key, photos in sorted(grouped.items(), key=lambda item: (-len(item[1]), item[0]))
+    ]
+    if low_confidence:
+        sections.append(_undecided_section(LOW_CONFIDENCE_KEY, "low_confidence", low_confidence))
+    return sections, rest
+
+
+def _undecided_section(key, kind, photos):
+    section = {
+        "key": key,
+        "kind": kind,
+        "options": list(photos[0]["undecided_options"]),
+        "photo_count": len(photos),
+        "photos": photos,
+        "unanalyzed_count": _bucket_unanalyzed_count(photos),
+    }
+    if kind == "pair":
+        # How sure the classifier is that each photo shows one of the two.
+        section["avg_confidence"] = sum(
+            sum(p["pair_confidences"]) for p in photos
+        ) / len(photos)
+    else:
+        # Photos whose classifier run kept only its top guess, so Vireo
+        # cannot say whether they are a choice between two species.
+        section["single_guess_count"] = sum(
+            1 for p in photos if not p.get("runner_up_species")
+        )
+    return section
+
+
+def _unidentified_section(photos):
+    return {
+        "photo_count": len(photos),
+        "photos": photos,
+        "unanalyzed_count": _bucket_unanalyzed_count(photos),
+    }
+
+
+def with_undecided_split(ranked):
+    """``ranked_highlights`` output with ``undecided`` (``split_undecided``'s
+    sections) taken out of ``unidentified``, which keeps the photos with no
+    guess. The Highlights page reads this shape; other readers of
+    ``unidentified`` get every unidentified photo."""
+    sections, rest = split_undecided(ranked["unidentified"]["photos"])
+    return {**ranked, "undecided": sections, "unidentified": _unidentified_section(rest)}
+
+
+def _species_filter_keeps_unidentified(species_filter, match_case, whole_word):
+    """True when the species filter is empty or matches "unidentified"."""
+    return not species_filter or text_search_match(
+        "unidentified", species_filter, match_case, whole_word,
+    )
+
+
+def undecided_species_filter(sections, species_filter, match_case, whole_word):
+    """The undecided rows the species filter keeps: every row when it matches
+    "unidentified", else the pairs naming a matching species."""
+    if _species_filter_keeps_unidentified(species_filter, match_case, whole_word):
+        return sections
+    return [
+        section for section in sections
+        if any(
+            text_search_match(name, species_filter, match_case, whole_word)
+            for name in section["options"]
+        )
+    ]
+
+
 def _highlight_candidate_photo(
     r, membership, confirmed_species, bucket_species, presence=None,
     *, background_scored=False,
@@ -948,6 +1075,10 @@ def _highlight_candidate_photo(
         "predicted_species": prediction.get("species"),
         "predicted_confidence": prediction.get("confidence"),
         "predicted_detector_confidence": prediction.get("detector_confidence"),
+        "runner_up_species": prediction.get("runner_up_species"),
+        "runner_up_confidence": prediction.get("runner_up_confidence"),
+        # Set by ``_undecided_fields`` for a photo between two species.
+        "pair_confidences": None,
         # The prediction came from the whole frame (the detector found no
         # animal) or from a region the classifier scored like background;
         # either way the page says so instead of showing a bare "ID 96%".
@@ -998,6 +1129,7 @@ def _highlight_search_fields(photo):
         photo.get("species") or "",
         photo.get("canonical_species") or "",
         predicted or "",
+        (photo.get("runner_up_species") or "") if photo.get("is_unidentified") else "",
         "unidentified" if photo.get("is_unidentified") else "",
     ]
 
@@ -1121,13 +1253,17 @@ def filter_highlights_by_species(
                 species_whole_word,
             )
         ]
-        if not text_search_match(
-            "unidentified",
-            species_filter,
-            species_match_case,
-            species_whole_word,
+        if not _species_filter_keeps_unidentified(
+            species_filter, species_match_case, species_whole_word,
         ):
-            unidentified_photos = []
+            # A photo between two species stays when the filter names one.
+            unidentified_photos = [
+                p for p in unidentified_photos
+                if any(
+                    text_search_match(name, species_filter, species_match_case, species_whole_word)
+                    for name in p.get("undecided_options") or ()
+                )
+            ]
     return buckets, unidentified_photos
 
 
@@ -1259,11 +1395,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
 
     return {
         "buckets": buckets,
-        "unidentified": {
-            "photo_count": len(unidentified_photos),
-            "photos": unidentified_photos,
-            "unanalyzed_count": _bucket_unanalyzed_count(unidentified_photos),
-        },
+        "unidentified": _unidentified_section(unidentified_photos),
         "folders": [
             {"id": f["id"], "name": f["name"], "photo_count": f["photo_count"]}
             for f in folders
@@ -1273,6 +1405,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
             "eligible": eligible_count,
             "missing_folder_photos": query.missing_folder_photos(db, folder_id),
             "confirmation": confirmation_filter,
+            "confidence_threshold": query.confidence_threshold,
             "highlight_selection": highlight_filter,
             "search": (query.search.text or "").strip(),
         },
@@ -1280,20 +1413,34 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     }
 
 
-def build_highlights_payload(db, query=None):
+def build_highlights_payload(db, query=None, *, split_unidentified=False):
+    """The first page of every section.
+
+    ``split_unidentified`` is the Highlights page's shape
+    (``with_undecided_split``): ``undecided`` rows beside an ``unidentified``
+    section holding only the photos with no guess.
+    """
     query = query or HighlightsQuery()
     ranked = ranked_highlights(db, query)
+    if split_unidentified:
+        ranked = with_undecided_split(ranked)
     limit = max(1, min(int(query.limit_per_bucket), 100))
     unidentified = ranked["unidentified"]
-    buckets, photos = _limit_highlight_buckets(db, ranked["buckets"], unidentified["photos"], limit)
-    return {
+    species_rows = len(ranked["buckets"])
+    sections, photos = _limit_highlight_buckets(
+        db, [*ranked["buckets"], *ranked.get("undecided", [])], unidentified["photos"], limit,
+    )
+    payload = {
         **ranked, "meta": {**ranked["meta"], "limit_per_bucket": limit},
-        "buckets": buckets,
+        "buckets": sections[:species_rows],
         "unidentified": {
             **unidentified, "photos": photos, "loaded_count": len(photos),
             "has_more": len(photos) < unidentified["photo_count"],
         },
     }
+    if split_unidentified:
+        payload["undecided"] = sections[species_rows:]
+    return payload
 
 
 # Cards and their lightbox navigation share these fields. The API's ordinary
@@ -1306,6 +1453,7 @@ _CARD_FIELDS = (
     "predicted_detector_confidence", "whole_frame", "background_like",
     "has_accepted_species", "is_confirmable_prediction", "is_analyzed",
     "highlight_score", "highlight_base_score", "reasons",
+    "runner_up_species", "runner_up_confidence", "pair_confidences",
 )
 _card_values = itemgetter(*_CARD_FIELDS)
 _CURATION_FIELDS = ("is_highlighted", "highlight_rank", "is_species_representative")
@@ -1314,8 +1462,8 @@ _RANKED_FIELDS = _CARD_FIELDS + _CURATION_FIELDS
 
 def ranked_highlight_cards(db, query):
     """Compact the derived ranking before retaining it across page requests."""
-    ranked = ranked_highlights(db, query, include_score_parts=False)
-    for section in [*ranked["buckets"], ranked["unidentified"]]:
+    ranked = with_undecided_split(ranked_highlights(db, query, include_score_parts=False))
+    for section in [*ranked["buckets"], *ranked["undecided"], ranked["unidentified"]]:
         photos = section["photos"]
         if "species" not in section:
             section["best_score"] = bucket_best_score(photos)
@@ -1338,9 +1486,21 @@ def highlight_card_page(section, offset, limit):
 
 def workspace_card_payload(db, query, ranked):
     """Share field names across the initial page and hydrate its edit recipes."""
-    buckets, unidentified = filter_highlights_by_species(
-        ranked["buckets"], ranked["unidentified"]["photos"], query.species.text.strip(),
+    species_filter = query.species.text.strip()
+    buckets, _ = filter_highlights_by_species(
+        ranked["buckets"], [], species_filter,
         query.species.match_case, query.species.whole_word,
+    )
+    undecided = undecided_species_filter(
+        ranked["undecided"], species_filter, query.species.match_case, query.species.whole_word,
+    )
+    # The photos with no guess name no species, so the filter keeps all of
+    # them or none.
+    unidentified = (
+        ranked["unidentified"]["photos"]
+        if _species_filter_keeps_unidentified(
+            species_filter, query.species.match_case, query.species.whole_word,
+        ) else []
     )
     limit = max(1, min(query.limit_per_bucket, 100))
     other = {**ranked["unidentified"], "photos": unidentified, "photo_count": len(unidentified)}
@@ -1349,7 +1509,7 @@ def workspace_card_payload(db, query, ranked):
         other["best_score"] = other["best_timestamp"] = None
     sections = []
     recipes = {}
-    for section in [*buckets, other]:
+    for section in [*buckets, *undecided, other]:
         rows = section["photos"][:limit]
         recipes.update((row[0], {"id": row[0]}) for row in rows)
         page = {**section, "card_rows": rows, "loaded_count": len(rows),
@@ -1364,7 +1524,8 @@ def workspace_card_payload(db, query, ranked):
         ]
     return {
         **ranked, "card_fields": (*_RANKED_FIELDS, "edit_recipe", "render_key"),
-        "buckets": sections[:-1], "unidentified": sections[-1],
+        "buckets": sections[:len(buckets)], "undecided": sections[len(buckets):-1],
+        "unidentified": sections[-1],
         "meta": {**ranked["meta"], "limit_per_bucket": limit},
     }
 
