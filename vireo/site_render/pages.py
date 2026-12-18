@@ -49,7 +49,7 @@ class _Species:
     photos: list[dict[str, Any]] = field(default_factory=list)
     photo_ids: set[Any] = field(default_factory=set)
 
-    def add_photo(self, photo: dict[str, Any] | None) -> None:
+    def include_photo(self, photo: dict[str, Any] | None) -> None:
         if not photo or not photo.get("image"):
             return
         key = photo.get("id") or photo["image"]
@@ -119,16 +119,16 @@ class _SiteModel:
         species.first_seen = entry.get("first_seen")
         species.last_seen = entry.get("last_seen")
         species.locations = [str(loc) for loc in entry.get("locations") or []]
-        species.add_photo(entry.get("best"))
+        species.include_photo(entry.get("best"))
         for photo in entry.get("photos") or []:
-            species.add_photo(photo)
+            species.include_photo(photo)
         return species
 
     def _add_bucket(self, bucket: dict[str, Any]) -> tuple[_Species, list[dict[str, Any]]]:
         species = self._species_for(str(bucket.get("species") or "Unknown"))
         photos = [p for p in bucket.get("photos") or [] if p.get("image")]
         for photo in photos:
-            species.add_photo(photo)
+            species.include_photo(photo)
         return species, photos
 
     @property
