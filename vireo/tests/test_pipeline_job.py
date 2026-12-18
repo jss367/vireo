@@ -8813,7 +8813,7 @@ def test_weighted_progress_monotonic_through_pipeline():
     stages = _empty_stages()
     order = ["ingest", "scan", "thumbnails", "previews", "model_loader",
              "detect", "classify", "extract_masks", "eye_keypoints", "regroup",
-             "misses"]
+             "misses", "suggest_edits"]
     last_pct = -1.0
     for name in order:
         stages[name]["status"] = "completed"

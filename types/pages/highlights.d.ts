@@ -76,6 +76,8 @@ interface HighlightSuggestionStatus {
   /** Top photos, picks and highlights with no current suggestion. */
   missing: number[];
   job: {id: string; current: number; total: number} | null;
+  /** Leading photos per species row that are top candidates; 0 when suggested edits are off. */
+  top_per_species?: number;
 }
 interface HighlightsFlagChange {photoId?: number | null; flag?: string; previousFlag?: string}
 interface HighlightsLightboxPhoto {id: number; filename?: string; flag?: string}

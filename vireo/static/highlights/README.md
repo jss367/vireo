@@ -83,14 +83,15 @@ registers them, and `frontend-module-pages.json` lists the same names.
 
 ## Suggested edits
 
-A suggested edit is a first-pass edit Vireo prepared for a photo (the
-Prepare button on this page starts that job for the top photos of each
-species, the picks and the highlights). It is not the photo's edit until the
-user accepts it.
+A suggested edit is a first-pass edit Vireo prepared for a photo. A Process
+run prepares them as its last stage for the top photos of each species, the
+picks and the highlights, and a photo picked or highlighted later gets one
+from a background job. It is not the photo's edit until the user accepts it.
 
 - Opening the page starts no work. `render()` ends with `refreshSuggestions()`,
-  which posts the loaded photo ids and the first three subject photos of each
-  species row to `/api/edit-suggestions/status`. That request reads the catalog
+  which posts the loaded photo ids and the first subject photos of each
+  species row (`state.suggestionTopPerSpecies`, the workspace's setting, which
+  the answer returns) to `/api/edit-suggestions/status`. That request reads the catalog
   only. It runs once per set of loaded photos, picks and highlights
   (`state.suggestionStatusKey`), and `state.suggestionStatusSeq` drops an
   answer a newer request or a new `state.currentData` superseded.

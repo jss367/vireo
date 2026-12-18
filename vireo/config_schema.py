@@ -82,6 +82,13 @@ SCHEMA = {
         "desc": "Vireo copies the catalog once a day into the backups folder beside it and keeps this many copies, deleting the oldest. "
                 "Each copy is about the size of the catalog. 0 turns off the daily backup; Back up now in Settings still keeps the newest copy.",
     },
+    "edit_suggestions_per_species": {
+        "type": "int", "min": 0, "max": 20, "category": "Behavior", "scope": "both",
+        "label": "Suggested edits per species",
+        "desc": "Process prepares a suggested edit (tone, noise reduction and a crop when the subject is clear) for this many top photos of each species, "
+                "and Vireo prepares one for each photo you pick or highlight. A suggestion changes nothing until you accept it on Highlights. "
+                "0 turns suggested edits off.",
+    },
     "grouping_history_max_mb": {
         "type": "int", "min": 0, "max": 1048576, "category": "Behavior", "scope": "global",
         "label": "Grouping undo snapshots per workspace (MB)",

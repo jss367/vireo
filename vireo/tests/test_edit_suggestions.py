@@ -37,7 +37,10 @@ def pick(client_with_photo):
 def _status(client, pid, **body):
     response = client.post("/api/edit-suggestions/status", json={"photo_ids": [pid], **body})
     assert response.status_code == 200
-    return response.get_json()
+    status = response.get_json()
+    # The workspace's "Suggested edits per species" setting, default 3.
+    assert status.pop("top_per_species") == 3
+    return status
 
 
 def test_status_reports_a_pick_without_a_suggestion_and_starts_nothing(pick):
@@ -317,3 +320,256 @@ def test_prepare_job_reports_each_outcome_and_fails_on_an_unreadable_photo(pick)
     assert job["status"] == "failed"
     assert job["result"]["failed"] == 1 and job["result"]["errors"][0]["photo_id"] == pid
     assert client.post("/api/edit-suggestions/prepare", json={"photo_ids": []}).status_code == 400
+
+
+# --- Process targets, the queued job and the pick hook ---------------------
+
+
+def _set_per_species(db, count):
+    import config as cfg
+
+    cfg.save({**cfg.load(), "edit_suggestions_per_species": count})
+
+
+@pytest.fixture
+def owls(pick):
+    """Five photos of one species, best score first; the last is the fixture's pick."""
+    from labels_fingerprint import TOL_SENTINEL
+    from services import photo_ingest
+
+    app, db, pid = pick
+    photo = db.photos.get(pid)
+    folder = db.folders.get(photo["folder_id"])
+    source = os.path.join(folder["path"], photo["filename"])
+    ids = []
+    for index in range(4):
+        name = f"owl{index}.jpg"
+        with open(source, "rb") as original, open(os.path.join(folder["path"], name), "wb") as copy:
+            copy.write(original.read())
+        ids.append(photo_ingest.add_photo(
+            db, folder_id=folder["id"], filename=name, extension=".jpg",
+            file_size=os.path.getsize(source), file_mtime=os.path.getmtime(source),
+            width=6000, height=4500, timestamp=f"2024-07-01T09:0{index}:00",
+        ))
+    ids.append(pid)
+    for index, photo_id in enumerate(ids):
+        db.conn.execute("UPDATE photos SET quality_score = ? WHERE id = ?", (0.9 - index * 0.1, photo_id))
+        detection = db.detections.save(photo_id, [BIRD], detector_model="MDV6")[0]
+        db.predictions.add(
+            detection_id=detection, species="Barred Owl", confidence=0.93,
+            model="BioCLIP-2", labels_fingerprint=TOL_SENTINEL,
+        )
+    db.commit()
+    return app, db, ids
+
+
+def test_process_targets_are_the_top_photos_of_each_species_and_the_picks(owls):
+    app, db, ids = owls
+    media = _media_dir(app)
+    targets = edit_suggestions.process_targets(db, None, media)
+    # The pick leads its row; two more photos fill the top three.
+    assert targets[0] == ids[4] and set(targets) == {ids[4], ids[0], ids[1]}
+
+    assert edit_suggestions.process_targets(db, None, media, exclude=[ids[0]]) == [ids[4], ids[1]]
+    edit_suggestions.prepare_photo(db, ids[1], media)
+    assert set(edit_suggestions.process_targets(db, None, media)) == {ids[4], ids[0]}
+    # The plan counts without the image files.
+    assert set(edit_suggestions.process_targets(db, None, None)) == {ids[4], ids[0]}
+
+    _set_per_species(db, 1)
+    assert edit_suggestions.process_targets(db, None, media) == [ids[4]]
+    _set_per_species(db, 0)
+    assert edit_suggestions.process_targets(db, None, media) == []
+    # With suggested edits off nothing is owed, and what exists stays.
+    client = app.test_client()
+    status = client.post(
+        "/api/edit-suggestions/status", json={"photo_ids": ids, "top_ids": ids},
+    ).get_json()
+    assert status["missing"] == [] and status["top_per_species"] == 0
+    assert status["photos"][str(ids[1])]["status"] == "open"
+
+
+def test_a_pick_starts_a_suggested_edit_and_a_job_with_nothing_to_do_is_a_noop(owls):
+    app, db, ids = owls
+    client = app.test_client()
+
+    assert client.post(f"/api/photos/{ids[0]}/flag", json={"flag": "flagged"}).status_code == 200
+    jobs = [job for job in app._job_runner.list_jobs() if job["type"] == edit_suggestions.JOB_TYPE]
+    assert len(jobs) == 1 and jobs[0]["origin"] == "system"
+    job = wait_for_job_via_client(client, jobs[0]["id"])
+    assert job["status"] == "completed" and job["result"]["ready"] == 1
+    assert db.edit_suggestions.get(ids[0])["status"] == "open"
+    assert db.get_photo_edit_recipe(ids[0]) is None
+
+    # The same photo again: nothing to prepare, so the run says it did nothing.
+    started = client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[0]]}).get_json()
+    job = wait_for_job_via_client(client, started["job_id"])
+    assert job["result"]["skipped"] == 1 and job["result"]["noop"] is True
+
+    # A reject starts nothing, and neither does a pick with the setting off.
+    before = len(app._job_runner.list_jobs())
+    client.post(f"/api/photos/{ids[1]}/flag", json={"flag": "rejected"})
+    _set_per_species(db, 0)
+    client.post(f"/api/photos/{ids[2]}/flag", json={"flag": "flagged"})
+    assert len(app._job_runner.list_jobs()) == before
+
+
+def test_photos_queued_while_the_job_runs_are_prepared_by_it(owls, monkeypatch):
+    import threading
+
+    app, db, ids = owls
+    client = app.test_client()
+    entered, release = threading.Event(), threading.Event()
+    real = edit_suggestions.prepare_photo
+
+    def held(*args, **kwargs):
+        entered.set()
+        assert release.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(edit_suggestions, "prepare_photo", held)
+    first = client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[0]]}).get_json()
+    assert entered.wait(30)
+    second = client.post("/api/edit-suggestions/prepare", json={"photo_ids": [ids[1]]}).get_json()
+    assert second == {"job_id": first["job_id"], "joined": True, "total": 1}
+    release.set()
+    job = wait_for_job_via_client(client, first["job_id"])
+    assert job["result"]["ready"] == 2 and job["result"]["total"] == 2
+    assert db.edit_suggestions.get(ids[1])["status"] == "open"
+
+
+# --- the Process stage and its plan entry ----------------------------------
+
+
+def _stage_run(app, db, *, abort=False, collection_id=1, exclude=None):
+    """A PipelineRun for the suggest-edits stage, with a recording runner."""
+    import threading
+    from unittest.mock import MagicMock
+
+    from db import Database
+    from pipeline_stages.context import PipelineControl, PipelineParams, PipelineRun
+
+    event = threading.Event()
+    if abort:
+        event.set()
+    control = PipelineControl(
+        should_abort=lambda flag: flag.is_set(), should_abort_without_pause=lambda flag: flag.is_set(),
+        pause_checkpoint=lambda: False, cancellation_requested=lambda: False,
+        pause_or_cancel_pending=lambda: False,
+    )
+    return PipelineRun(
+        job={"id": "job-1"}, runner=MagicMock(), db_path=db._db_path, workspace_id=db.active_workspace_id,
+        params=PipelineParams(exclude_photo_ids=exclude), abort=event,
+        stages={"suggest_edits": {"status": "pending", "count": 0}}, result={"stages": {}}, errors=[],
+        collection_id=collection_id, database_factory=Database,
+        emit_progress=MagicMock(), update_stages=MagicMock(), control=control,
+    )
+
+
+def _all_photos_collection(db):
+    return db.collections.add("Everything", "[]")
+
+
+def test_process_stage_prepares_the_targets_and_reports_them(owls):
+    from pipeline_stages.suggest_edits import suggest_edits_stage
+
+    app, db, ids = owls
+    media = _media_dir(app)
+    run = _stage_run(app, db, collection_id=_all_photos_collection(db))
+    db.commit()
+
+    suggest_edits_stage(run, media_dir=media, source_offline_reason=lambda *_: None)
+
+    assert run.stages["suggest_edits"]["status"] == "completed" and not run.errors
+    assert run.result["stages"]["suggest_edits"] == {
+        "ready": 3, "none": 0, "skipped": 0, "failed": 0, "total": 3, "not_reached": 0,
+    }
+    final = run.runner.update_step.call_args.kwargs
+    assert final["status"] == "completed" and final["summary"] == "3 suggested"
+    assert {pid for pid in ids if db.edit_suggestions.get(pid)} == {ids[4], ids[0], ids[1]}
+    # Nothing became a photo's edit.
+    assert all(db.get_photo_edit_recipe(pid) is None for pid in ids)
+
+    # A second run has nothing left to do and says so.
+    again = _stage_run(app, db, collection_id=run.collection_id)
+    suggest_edits_stage(again, media_dir=media, source_offline_reason=lambda *_: None)
+    assert again.runner.update_step.call_args.kwargs["summary"].startswith("Nothing to suggest")
+
+
+def test_process_stage_is_skipped_when_aborted_or_off_and_stops_when_the_volume_is_gone(owls):
+    from pipeline_stages.suggest_edits import suggest_edits_stage
+
+    app, db, ids = owls
+    media = _media_dir(app)
+    collection = _all_photos_collection(db)
+    db.commit()
+
+    aborted = _stage_run(app, db, abort=True, collection_id=collection)
+    suggest_edits_stage(aborted, media_dir=media, source_offline_reason=lambda *_: None)
+    assert aborted.stages["suggest_edits"]["status"] == "skipped"
+    assert db.edit_suggestions.get(ids[4]) is None
+
+    # One unreadable photo fails alone; the run goes on and reports it.
+    photo = db.photos.get(ids[0])
+    folder = db.folders.get(photo["folder_id"])["path"]
+    os.rename(os.path.join(folder, photo["filename"]), os.path.join(folder, "moved.jpg"))
+    failed = _stage_run(app, db, collection_id=collection)
+    suggest_edits_stage(failed, media_dir=media, source_offline_reason=lambda *_: None)
+    assert failed.result["stages"]["suggest_edits"]["failed"] == 1
+    assert failed.result["stages"]["suggest_edits"]["ready"] == 2
+    assert any(f"Photo {ids[0]}" in error for error in failed.errors) and not failed.notes
+
+    # The same failure with the volume gone stops the stage: a note, not an error.
+    for pid in ids:
+        db.edit_suggestions.remove_pending(pid)
+    db.commit()
+    offline = _stage_run(app, db, collection_id=collection)
+    suggest_edits_stage(
+        offline, media_dir=media, source_offline_reason=lambda *_: ("mount", "the share is not mounted"),
+    )
+    result = offline.result["stages"]["suggest_edits"]
+    assert result["failed"] == 0 and result["not_reached"] >= 1
+    assert len(offline.notes) == 1 and "the share is not mounted" in offline.notes[0]
+
+    # A run whose collection was deleted has nothing to rank; it does not fail.
+    gone = _stage_run(app, db, collection_id=collection + 999)
+    suggest_edits_stage(gone, media_dir=media, source_offline_reason=lambda *_: None)
+    assert gone.stages["suggest_edits"]["status"] == "skipped" and not gone.errors
+
+    _set_per_species(db, 0)
+    off = _stage_run(app, db, collection_id=collection)
+    suggest_edits_stage(off, media_dir=media, source_offline_reason=lambda *_: None)
+    assert off.stages["suggest_edits"]["status"] == "skipped"
+    assert "off in Settings" in off.runner.update_step.call_args.kwargs["summary"]
+
+
+def test_process_plan_counts_only_when_the_run_leaves_the_ranking_alone(owls):
+    from pipeline_plan import PipelinePlanParams, _suggest_edits_plan
+
+    app, db, ids = owls
+    collection = _all_photos_collection(db)
+    db.commit()
+    params = PipelinePlanParams(collection_id=collection)
+
+    changing = _suggest_edits_plan(db, params, False, ranking_will_change=True)
+    assert changing["state"] == "will-run" and "top 3 photos of each species" in changing["summary"]
+    assert "pending" not in changing["detail"]
+
+    counted = _suggest_edits_plan(db, params, False, ranking_will_change=False)
+    assert counted == {
+        "state": "will-run", "summary": "Will suggest edits for 3 photos",
+        "detail": {"per_species": 3, "pending": 3},
+    }
+    for pid in (ids[4], ids[0], ids[1]):
+        edit_suggestions.prepare_photo(db, pid, _media_dir(app))
+    assert _suggest_edits_plan(db, params, False, ranking_will_change=False)["state"] == "done-prior"
+
+    # A folder scope has no ranking to count before the run builds its collection.
+    assert "pending" not in _suggest_edits_plan(
+        db, PipelinePlanParams(photo_ids=ids), False, ranking_will_change=False,
+    )["detail"]
+    assert _suggest_edits_plan(db, params, True, ranking_will_change=False)["state"] == "will-skip"
+    _set_per_species(db, 0)
+    assert _suggest_edits_plan(db, params, False, ranking_will_change=True) == {
+        "state": "will-skip", "summary": "Off: Suggested edits per species is 0 in Settings",
+    }

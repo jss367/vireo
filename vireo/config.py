@@ -64,6 +64,9 @@ DEFAULTS = {
     # catalog_backups for why a missing folder is never created.
     "catalog_backup_dir": "",
     "catalog_backup_keep": 3,
+    # Top photos of each species a Process run prepares a suggested edit
+    # for; 0 turns suggested edits off (services.edit_suggestions).
+    "edit_suggestions_per_species": 3,
     "inat_token": "",
     "hf_token": "",
     "google_maps_api_key": "",

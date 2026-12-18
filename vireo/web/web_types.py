@@ -46,6 +46,10 @@ type GuardMoveFolder = Callable[[Database, int], str | None]
 # ``RenderCache.invalidate_photo_render_cache``.
 type InvalidatePhotoRenderCache = Callable[[Database, Iterable[int]], None]
 
+# ``SuggestionJobs.start_for_new_choice``: prepare suggested edits for the
+# photos a committed write just picked or highlighted, with the job's reason.
+type SuggestEdits = Callable[[Database, Iterable[int], str], None]
+
 # ``PipelineChain.chain_after_move``: enqueue the NAS moves a chained
 # process run asked for, once that run ends.
 type ChainAfterMove = Callable[[JobDict, JobResult, JsonDict, int], None]

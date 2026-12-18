@@ -63,6 +63,9 @@ export var WORKSPACE_SCOPE = '__workspace__';
  *   The workspace's running edit-suggestions job.
  * @property {boolean} suggestionJobFailed Whether the last job this page
  *   watched ended failed, so its photos are still without a suggestion.
+ * @property {number} suggestionTopPerSpecies How many leading photos of a
+ *   species row are its top candidates (the workspace's Suggested edits per
+ *   species setting, from the status answer).
  * @property {string | null} suggestionStatusKey The photos and flags the last
  *   status request covered, so an unchanged page does not ask again.
  * @property {number} suggestionStatusSeq Counter of status requests; an older
@@ -96,6 +99,7 @@ export const state = {
   suggestionsMissing: [],
   suggestionJob: null,
   suggestionJobFailed: false,
+  suggestionTopPerSpecies: 3,
   suggestionStatusKey: null,
   suggestionStatusSeq: 0,
   suggestionPollTimer: null,

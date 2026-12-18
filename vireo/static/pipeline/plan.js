@@ -224,6 +224,21 @@ function _stageSummaryFor(stage) {
   return (fromPlan && fromPlan.summary) || '';
 }
 
+// The run's last stage has no card: it prepares suggested edits for the top
+// photos, picks and highlights, which Highlights then shows. Its row comes
+// from the plan alone, so the user sees it before pressing Start.
+function _suggestEditsPlanRow() {
+  var entry = state.pipelinePlan && state.pipelinePlan.stages
+    ? state.pipelinePlan.stages.SuggestEdits : null;
+  if (!entry) return '';
+  var rowState = entry.state || 'will-run';
+  return '<div class="plan-stage-row ' + rowState + '" id="planSuggestEdits">' +
+    '<span class="plan-stage-name">Suggested edits</span>' +
+    '<span class="plan-stage-pill">' + _formatPillLabel(undefined, entry, rowState) + '</span>' +
+    '<span class="plan-stage-summary">' + escapeHtml(entry.summary || '') + '</span>' +
+  '</div>';
+}
+
 function _renderPlanSummary() {
   var box = /** @type {HTMLElement} */ (document.getElementById('pipelinePlanSummary'));
   if (!box) return;
@@ -257,6 +272,7 @@ function _renderPlanSummary() {
     box.innerHTML = '<div class="plan-loading">Loading plan…</div>';
     return;
   }
+  rows.push(_suggestEditsPlanRow());
   box.innerHTML = rows.join('');
 }
 

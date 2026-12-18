@@ -13,17 +13,15 @@ import json
 from typing import TYPE_CHECKING
 
 from app_paths import media_root
-from db import Database
 from flask import Blueprint, Response, jsonify, request, send_file
 from services import edit_suggestions
-from web.background_jobs import make_background_job
 from web.responses import photo_not_found_error
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from jobs import JobRunner
-    from services.service_types import ErrorResponse, JobDict, JsonDict, JsonError
-    from web.background_jobs import JobLaunch
+    from services.edit_suggestions import SuggestionJobs
+    from services.service_types import ErrorResponse, JsonDict, JsonError
     from web.web_types import AppConfig, GetDb, GetRunner, InvalidatePhotoRenderCache
 
 #: The most photo ids one status or prepare request may name. A Highlights
@@ -64,17 +62,17 @@ def create_edit_suggestions_blueprint(
     config: AppConfig,
     *,
     get_runner: GetRunner,
-    db_path: str,
+    suggestion_jobs: SuggestionJobs,
     invalidate_photo_render_cache: InvalidatePhotoRenderCache,
 ) -> Blueprint:
     """Build the suggested-edits blueprint.
 
     ``config`` is ``app.config`` (``THUMB_CACHE_DIR`` is read at request
-    time). ``invalidate_photo_render_cache`` is the app's ``RenderCache``
-    method, called after an accepted suggestion becomes the photo's edit.
+    time). ``suggestion_jobs`` is the app's one ``SuggestionJobs``.
+    ``invalidate_photo_render_cache`` is the app's ``RenderCache`` method,
+    called after an accepted suggestion becomes the photo's edit.
     """
     blueprint = Blueprint("edit_suggestions", __name__)
-    background_job = make_background_job(get_runner, get_db, db_path, Database)
 
     def media_dir() -> str:
         return media_root(config["THUMB_CACHE_DIR"])
@@ -107,32 +105,23 @@ def create_edit_suggestions_blueprint(
             if entry["status"] == "open":
                 entry["image"] = f"/api/edit-suggestions/{photo_id}/image?revision={entry['revision']}"
         result["job"] = _active_job(get_runner(), db.active_workspace_id)
+        # How many leading photos of a species row are top candidates; the
+        # page sends that many as ``top_ids``. 0: suggested edits are off.
+        result["top_per_species"] = edit_suggestions.suggestions_per_species(db)
         return jsonify(result)
 
     @blueprint.route("/api/edit-suggestions/prepare", methods=["POST"])
-    @background_job
-    def api_edit_suggestions_prepare(ctx: JobLaunch) -> ResponseReturnValue:
+    def api_edit_suggestions_prepare() -> ResponseReturnValue:
         """Prepare suggestions for ``photo_ids``, in that order.
 
         One job runs per workspace: a request made while it runs joins it
-        (``joined`` is true) and its own photos are not added, so the page
-        asks again for what is still missing when the job ends.
+        (``joined`` is true) and the running job takes these photos next.
         """
         body = request.get_json(silent=True) or {}
         photo_ids = _photo_ids(body, "photo_ids")
         if not photo_ids:
             return json_error("photo_ids required")
-        directory = media_dir()
-
-        def work(job: JobDict) -> JsonDict:
-            return edit_suggestions.prepare_suggestions(
-                job, directory, runner=ctx.runner, open_db=ctx.thread_db, photo_ids=photo_ids,
-            )
-
-        job_id, joined, _ = ctx.runner.start_singleton(
-            edit_suggestions.JOB_TYPE, work, singleton_key=ctx.workspace_id,
-            workspace_id=ctx.workspace_id, config={"photo_count": len(photo_ids)}, pausable=False,
-        )
+        job_id, joined = suggestion_jobs.start(get_db().require_workspace_id(), photo_ids)
         return jsonify({"job_id": job_id, "joined": joined, "total": len(photo_ids)})
 
     @blueprint.route("/api/edit-suggestions/<int:photo_id>/image")

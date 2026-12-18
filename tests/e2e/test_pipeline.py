@@ -500,6 +500,17 @@ def test_pipeline_plan_summary_lists_stages(live_server, page):
     ).to_be_visible()
 
 
+def test_pipeline_plan_summary_says_which_photos_get_suggested_edits(live_server, page):
+    """The run's last stage has no card, so its plan row is where the user
+    learns before pressing Start that the run prepares suggested edits."""
+    page.goto(f"{live_server['url']}/pipeline")
+    page.locator("#folderScopeList input[type=checkbox]").first.check()
+    row = page.locator("#pipelinePlanSummary #planSuggestEdits")
+    expect(row).to_be_visible()
+    expect(row).to_contain_text("Suggested edits")
+    expect(row).to_contain_text("top 3 photos of each species, your picks and your highlights")
+
+
 def test_pipeline_plan_summary_updates_on_toggle(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/pipeline")

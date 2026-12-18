@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
     from repositories.catalog_read_cache import CatalogReadCache
     from services.service_types import ErrorResponse, JsonDict, JsonError
-    from web.web_types import GetDb
+    from web.web_types import GetDb, SuggestEdits
 
 
 class _HighlightsRelabel:
@@ -615,6 +615,7 @@ class _HighlightWrite:
 
 def create_highlights_blueprint(
     get_db: GetDb, json_error: JsonError, visual_scope: VisualScope, rankings: CatalogReadCache | None = None,
+    *, suggest_edits: SuggestEdits | None = None,
 ) -> Blueprint:
     """Build the highlights / photo-preferences blueprint.
 
@@ -778,6 +779,11 @@ def create_highlights_blueprint(
             return scope
         return _HighlightWrite(scope, provenance[0], provenance[1])
 
+    def _suggest_edit(db: Database, photo_id: int) -> None:
+        """A photo that just became a highlight gets a suggested edit prepared."""
+        if suggest_edits is not None:
+            suggest_edits(db, [photo_id], "Suggested edits for new highlights")
+
     def _add_highlight(body: JsonDict, parsed: JsonDict) -> ResponseReturnValue:
         db = get_db()
         request_parts = _highlight_request(body, parsed)
@@ -796,6 +802,7 @@ def create_highlights_blueprint(
                 )
         except ValueError as exc:
             return json_error(str(exc), 400)
+        _suggest_edit(db, parsed["photo_id"])
         return jsonify({"ok": True, **parsed, **result})
 
     @blueprint.route("/api/photo-preferences", methods=["POST"])
@@ -828,6 +835,7 @@ def create_highlights_blueprint(
                 )
         except ValueError as exc:
             return json_error(str(exc), 400)
+        _suggest_edit(db, parsed["photo_id"])
         result = {"ok": True, **parsed, "over": choice["over"]}
         if body.get("year") is not None:
             # Browse badges show the workspace leader, which can be a different photo.

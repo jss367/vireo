@@ -9,8 +9,6 @@ import { render } from './render.js';
 import { escapeAttr, safeFetch, showToast } from './shared.js';
 import { state } from './state.js';
 
-/** How many leading photos of a species row count as its top candidates. */
-var TOP_PER_SPECIES = 3;
 var JOB_POLL_MS = 2000;
 
 /** Every loaded photo once, in the order the page shows them. */
@@ -38,7 +36,7 @@ function topCandidateIds() {
   /** @type {number[]} */
   var ids = [];
   ((state.currentData && state.currentData.buckets) || []).forEach(function(bucket) {
-    bucket.photos.filter(speciesIsSubject).slice(0, TOP_PER_SPECIES).forEach(function(photo) {
+    bucket.photos.filter(speciesIsSubject).slice(0, state.suggestionTopPerSpecies).forEach(function(photo) {
       ids.push(photo.id);
     });
   });
@@ -175,6 +173,12 @@ export async function refreshSuggestions(options) {
     return;
   }
   if (seq !== state.suggestionStatusSeq) return;
+  if (typeof status.top_per_species === 'number' && status.top_per_species !== state.suggestionTopPerSpecies) {
+    // The workspace's setting differs from what this request assumed: ask
+    // again with the right number of top photos per species.
+    state.suggestionTopPerSpecies = status.top_per_species;
+    return refreshSuggestions({ force: true });
+  }
   if (!state.currentData || statusKey() !== key) {
     // The page now shows other photos, so this answer is not about them.
     // Forget the key: the render that follows the new data asks again.
