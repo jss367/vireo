@@ -233,7 +233,7 @@ def test_open_species_picker_updates_when_clips_load_late(live_server, page):
               "rating": 0, "keywords": [], "warning": "No preview",
               "sightings": [{"id": 1, "species": "Osprey", "seconds": 1}]}]
     held = []
-    page.route("**/api/videos", held.append)
+    page.route("**/api/videos", lambda route: held.append(route))
     _open_browse(page, live_server)
     picker = _add_picker(page, "species")
     expect(picker.get_by_role("checkbox", name="Red-tailed Hawk", exact=True)).to_be_visible()
