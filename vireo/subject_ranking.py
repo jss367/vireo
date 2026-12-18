@@ -146,9 +146,10 @@ def _measurement_settings(pipeline):
 def analysis_key(path, detection, effective_cfg, *, state=None):
     """Bind a generation to exact source, box, model settings, and pixel scale."""
     import keypoints as kp
-    from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
+    from catalog_stamps import EYE_KP_FINGERPRINT_VERSION, EYE_KP_UNUSED_VERSION
     from masking import _sam2_model_dir
     pipeline = effective_cfg.get("pipeline", {})
+    eye_version = EYE_KP_FINGERPRINT_VERSION if pipeline.get("eye_detect_enabled", False) else EYE_KP_UNUSED_VERSION
     from image_loader import aligned_source_state
     state = state or aligned_source_state(path)
     weights = []
@@ -168,7 +169,7 @@ def analysis_key(path, detection, effective_cfg, *, state=None):
             weights.append((weight, info.st_size, info.st_mtime_ns))
         except FileNotFoundError:
             weights.append((weight, None))
-    inputs = [ANALYSIS_RECIPE_VERSION, EYE_KP_FINGERPRINT_VERSION, detection.get("prediction_fingerprint"), state.realpath, state.size, state.mtime_ns, state.ctime_ns, state.inode, detection["id"],
+    inputs = [ANALYSIS_RECIPE_VERSION, eye_version, detection.get("prediction_fingerprint"), state.realpath, state.size, state.mtime_ns, state.ctime_ns, state.inode, detection["id"],
               detection["detector_model"], dict(detection).get("runtime_fingerprint"), dict(detection).get("frame_id"), [detection["box_" + k] for k in "xywh"], 1024,
               _measurement_settings(pipeline), weights]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()

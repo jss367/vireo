@@ -24,7 +24,7 @@ def test_decoders_preserve_raw_scores(score):
 
     heatmaps = np.full((1, 1, 2, 2), score - 1, dtype=np.float32)
     heatmaps[0, 0, 1, 1] = score
-    assert decode_heatmaps(heatmaps, 256)[0, 2] == pytest.approx(score)
+    assert decode_heatmaps(heatmaps)[0, 2] == pytest.approx(score)
     sx = np.array([[[score - 1, score + 0.2]]], dtype=np.float32)
     sy = np.array([[[score - 1, score]]], dtype=np.float32)
     assert decode_simcc(sx, sy, 256)[0, 2] == pytest.approx(score)
@@ -38,12 +38,107 @@ def test_nonfinite_model_outputs_cannot_be_trusted(output_type, invalid):
 
     values = np.full((1, 1, 2), invalid, dtype=np.float32)
     decoded = (decode_simcc(values, values, 2) if output_type == "simcc"
-               else decode_heatmaps(values.reshape(1, 1, 1, 2), 2))
+               else decode_heatmaps(values.reshape(1, 1, 1, 2)))
     x, y, score = decoded[0]
     assert _eye_candidates_in_mask(
         [{"name": "left_eye", "x": x, "y": y, "conf": score}],
         np.ones((2, 2), dtype=bool), 0.5,
     ) == []
+
+
+def test_decode_heatmaps_maps_a_cell_to_its_center_at_the_model_stride():
+    """A 256 px input gives 33 cells of 8 px, not 33 cells of 256 / 33 px."""
+    from keypoints import decode_heatmaps
+
+    heatmaps = np.zeros((1, 3, 33, 33), dtype=np.float32)
+    heatmaps[0, 0, 0, 0] = 1.0
+    heatmaps[0, 1, 20, 10] = 1.0   # row 20, column 10
+    heatmaps[0, 2, 31, 31] = 1.0
+
+    kps = decode_heatmaps(heatmaps)
+
+    np.testing.assert_allclose(kps[0, :2], [4.0, 4.0])
+    np.testing.assert_allclose(kps[1, :2], [84.0, 164.0])
+    np.testing.assert_allclose(kps[2, :2], [252.0, 252.0])
+
+
+def test_decode_heatmaps_reads_the_stride_it_is_given():
+    from keypoints import decode_heatmaps
+
+    heatmaps = np.zeros((1, 1, 64, 64), dtype=np.float32)
+    heatmaps[0, 0, 5, 9] = 1.0
+
+    np.testing.assert_allclose(decode_heatmaps(heatmaps, stride=4)[0, :2], [38.0, 22.0])
+
+
+def test_decode_heatmaps_places_the_peak_within_its_cell_by_the_scores_around_it():
+    from keypoints import decode_heatmaps
+
+    heatmaps = np.zeros((1, 2, 33, 33), dtype=np.float32)
+    # Two equal cells side by side: the feature is on their shared edge.
+    heatmaps[0, 0, 12, 7] = heatmaps[0, 0, 12, 8] = 1.0
+    # A weaker cell below the peak pulls it down by a quarter of a cell.
+    heatmaps[0, 1, 12, 7] = 0.9
+    heatmaps[0, 1, 13, 7] = 0.3
+
+    kps = decode_heatmaps(heatmaps)
+
+    np.testing.assert_allclose(kps[0, :2], [64.0, 100.0])
+    np.testing.assert_allclose(kps[1, :2], [60.0, 102.0])
+    assert kps[1, 2] == pytest.approx(0.9)
+
+
+def test_decode_heatmaps_keeps_the_cell_center_when_no_score_is_positive():
+    """Negative scores carry no weight, so a peak at or below zero stays put."""
+    from keypoints import decode_heatmaps
+
+    heatmaps = np.full((1, 2, 33, 33), -2.0, dtype=np.float32)
+    heatmaps[0, 0, 4, 6] = -0.5
+    heatmaps[0, 1, 4, 6] = 0.8
+    heatmaps[0, 1, 4, 5] = -0.1
+
+    kps = decode_heatmaps(heatmaps)
+
+    np.testing.assert_allclose(kps[0, :2], [52.0, 36.0])
+    np.testing.assert_allclose(kps[1, :2], [52.0, 36.0])
+
+
+def test_decode_heatmaps_at_the_edge_uses_the_cells_that_exist():
+    from keypoints import decode_heatmaps
+
+    heatmaps = np.zeros((1, 1, 33, 33), dtype=np.float32)
+    heatmaps[0, 0, 0, 32] = 1.0
+    heatmaps[0, 0, 0, 31] = 1.0
+
+    np.testing.assert_allclose(decode_heatmaps(heatmaps)[0, :2], [256.0, 4.0])
+
+
+def test_detect_keypoints_decodes_a_superanimal_heatmap_at_its_stride(tmp_path, monkeypatch):
+    """The eye lands on the feature after the crop, resize and inverse transform."""
+    import keypoints as kp
+
+    monkeypatch.setattr(kp, "MODELS_DIR", str(tmp_path))
+    model_dir = tmp_path / "superanimal-bird"
+    model_dir.mkdir()
+    (model_dir / "model.onnx").write_bytes(b"fake")
+    (model_dir / "config.json").write_text(json.dumps({
+        "input_size": [1, 3, 256, 256], "mean": [0, 0, 0], "std": [1, 1, 1],
+        "keypoints": ["bill", "left_eye"], "output_type": "heatmap",
+    }))
+    # A 512x512 box at (100, 40) is halved to fill the 256 px input. The eye's
+    # cell (row 20, column 10) is centered on input pixel (84, 164), which is
+    # image pixel (100 + 168, 40 + 328).
+    heatmaps = np.zeros((1, 2, 33, 33), dtype=np.float32)
+    heatmaps[0, 1, 20, 10] = 0.9
+    mock_sess = MagicMock()
+    mock_sess.run.return_value = [heatmaps]
+    monkeypatch.setattr(kp, "_load_session", lambda name: mock_sess)
+
+    result = kp.detect_keypoints(Image.new("RGB", (800, 600)), (100, 40, 612, 552), "superanimal-bird")
+
+    eye = next(k for k in result if k["name"] == "left_eye")
+    assert (eye["x"], eye["y"]) == pytest.approx((268.0, 368.0))
+    assert eye["conf"] == pytest.approx(0.9)
 
 
 def test_decode_simcc_picks_argmax():

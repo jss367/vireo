@@ -189,12 +189,32 @@ def decode_simcc(simcc_x, simcc_y, input_size, simcc_split_ratio=2.0):
     return np.stack([x, y, conf], axis=1).astype(np.float32)
 
 
-def decode_heatmaps(heatmaps, input_size):
+# Input pixels per heatmap cell of the SuperAnimal ResNet-50 exports: the
+# backbone's 16, halved by the head's one transposed convolution. The head
+# emits one cell more than input / stride (33 for a 256 px input), so the
+# ratio of the two sizes is not the stride.
+SUPERANIMAL_HEATMAP_STRIDE = 8
+
+# Cells on each side of the peak that locate it within its cell.
+_PEAK_WINDOW_RADIUS = 2
+
+
+def decode_heatmaps(heatmaps, stride=SUPERANIMAL_HEATMAP_STRIDE):
     """Decode (1, K, H', W') heatmaps to (K, 3) keypoints in input-image pixels.
 
-    Simple argmax + rescale. SuperAnimal heatmap-head models use this path;
-    RTMPose goes through decode_simcc instead. Subpixel refinement (quadratic
-    fit around argmax) is deferred until real-image tests show the need.
+    SuperAnimal heatmap-head models use this path; RTMPose goes through
+    decode_simcc instead. DeepLabCut trains cell (row, col) on the input
+    pixel at ((col + 0.5) * stride, (row + 0.5) * stride), so a cell maps
+    to its center at the model's stride. Scaling a cell index by
+    input size / heatmap size instead puts every keypoint up and to the
+    left of the feature, by half a cell at the origin and more with
+    distance from it.
+
+    The exports carry no location-refinement head, so the position inside
+    the peak cell is the centroid of the positive scores in the 5x5 window
+    around it. A peak that is not positive, or a window holding a
+    non-finite score, keeps the cell center.
+
     The score is the raw heatmap maximum. The supported SuperAnimal ResNet-50
     exports end in a linear ConvTranspose, so it has no [0, 1] bound.
     """
@@ -202,12 +222,20 @@ def decode_heatmaps(heatmaps, input_size):
     K, H, W = hm.shape
     flat = hm.reshape(K, -1)
     idx = np.argmax(flat, axis=1)
-    ys = (idx // W).astype(np.float32)
-    xs = (idx % W).astype(np.float32)
     conf = flat[np.arange(K), idx]
-    xs *= input_size / W
-    ys *= input_size / H
-    return np.stack([xs, ys, conf], axis=1).astype(np.float32)
+    decoded = np.empty((K, 3), dtype=np.float32)
+    for k in range(K):
+        row, col = divmod(int(idx[k]), W)
+        top, bottom = max(0, row - _PEAK_WINDOW_RADIUS), min(H, row + _PEAK_WINDOW_RADIUS + 1)
+        left, right = max(0, col - _PEAK_WINDOW_RADIUS), min(W, col + _PEAK_WINDOW_RADIUS + 1)
+        weights = np.clip(hm[k, top:bottom, left:right].astype(np.float64), 0, None)
+        total = weights.sum()
+        x, y = float(col), float(row)
+        if np.isfinite(total) and total > 0:
+            x = float(weights.sum(axis=0) @ np.arange(left, right) / total)
+            y = float(weights.sum(axis=1) @ np.arange(top, bottom) / total)
+        decoded[k] = ((x + 0.5) * stride, (y + 0.5) * stride, conf[k])
+    return decoded
 
 
 def _load_config(model_name):
@@ -315,7 +343,9 @@ def detect_keypoints(image, bbox, model_name):
             simcc_split_ratio=cfg.get("simcc_split_ratio", 2.0),
         )
     else:
-        kps_input_space = decode_heatmaps(outputs[0], input_size=input_w)
+        kps_input_space = decode_heatmaps(
+            outputs[0], stride=cfg.get("heatmap_stride", SUPERANIMAL_HEATMAP_STRIDE),
+        )
 
     result = []
     for i, name in enumerate(keypoint_names):
