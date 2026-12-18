@@ -107,42 +107,6 @@ def test_two_species_photo_confirms_from_its_second_bucket(live_server, page):
     expect(panel).to_contain_text("Keyword confirmed: Cooper's Hawk", timeout=5000)
 
 
-def test_a_second_subject_says_the_photo_was_scored_on_the_other_bird(live_server, page):
-    """Two hawks of similar size are both subjects, and Process measured the
-    Red-tailed Hawk. The Cooper's Hawk row puts the photo under a divider
-    that says so, instead of ranking it by the other bird's score."""
-    db = live_server["db"]
-    pid = _seed_two_species_photo(db, live_server["data"])
-    # The Red-tailed Hawk's region is the primary subject, the one measured.
-    db.conn.execute(
-        "UPDATE detections SET detector_confidence = 0.8 "
-        "WHERE photo_id = ? AND box_x > 0.5", (pid,),
-    )
-    db.conn.commit()
-
-    _goto_highlights(page, live_server["url"])
-    coopers = page.locator("section.bucket").filter(has_text="Cooper's Hawk")
-    divider = coopers.locator(".scored-elsewhere-divider")
-    expect(divider).to_have_text(
-        "Scored on another bird in the photo — 1 photo", timeout=5000,
-    )
-    expect(divider).to_have_attribute(
-        "title", re.compile(r"measures focus and exposure on one bird in each photo"),
-    )
-    strip = coopers.locator(".bucket-strip > *")
-    expect(strip.nth(0)).to_have_class(re.compile(r"\bscored-elsewhere-divider\b"))
-    expect(strip.nth(1)).to_have_attribute("data-photo-id", str(pid))
-    expect(coopers.locator(".bucket-decision")).to_contain_text(
-        "Vireo scored another bird in each photo here",
-    )
-
-    hawk = page.locator("section.bucket").filter(
-        has=page.locator(".bucket-title", has_text="Red-tailed Hawk"),
-    )
-    expect(hawk.locator(f'.highlights-card[data-photo-id="{pid}"]')).to_be_visible()
-    expect(hawk.locator(".scored-elsewhere-divider")).to_have_count(0)
-
-
 def test_picking_a_two_species_photo_updates_both_cards(live_server, page):
     db = live_server["db"]
     pid = _seed_two_species_photo(db, live_server["data"])
@@ -370,3 +334,39 @@ def test_a_pick_is_labeled_for_the_species_the_photo_is_of(live_server, page):
     )
     expect(behind.locator(".card-chip.presence")).to_have_text("Not the subject")
     expect(robin.locator(".bucket-decision")).to_contain_text("ranked by Vireo's score")
+
+
+def test_a_second_subject_says_the_photo_was_scored_on_the_other_bird(live_server, page):
+    """Two hawks of similar size are both subjects, and Process measured the
+    Red-tailed Hawk. The Cooper's Hawk row puts the photo under a divider
+    that says so, instead of ranking it by the other bird's score."""
+    db = live_server["db"]
+    pid = _seed_two_species_photo(db, live_server["data"])
+    # The Red-tailed Hawk's region is the primary subject, the one measured.
+    db.conn.execute(
+        "UPDATE detections SET detector_confidence = 0.8 "
+        "WHERE photo_id = ? AND box_x > 0.5", (pid,),
+    )
+    db.conn.commit()
+
+    _goto_highlights(page, live_server["url"])
+    coopers = page.locator("section.bucket").filter(has_text="Cooper's Hawk")
+    divider = coopers.locator(".scored-elsewhere-divider")
+    expect(divider).to_have_text(
+        "Scored on another bird in the photo — 1 photo", timeout=5000,
+    )
+    expect(divider).to_have_attribute(
+        "title", re.compile(r"measures focus and exposure on one bird in each photo"),
+    )
+    strip = coopers.locator(".bucket-strip > *")
+    expect(strip.nth(0)).to_have_class(re.compile(r"\bscored-elsewhere-divider\b"))
+    expect(strip.nth(1)).to_have_attribute("data-photo-id", str(pid))
+    expect(coopers.locator(".bucket-decision")).to_contain_text(
+        "Vireo scored another bird in each photo here",
+    )
+
+    hawk = page.locator("section.bucket").filter(
+        has=page.locator(".bucket-title", has_text="Red-tailed Hawk"),
+    )
+    expect(hawk.locator(f'.highlights-card[data-photo-id="{pid}"]')).to_be_visible()
+    expect(hawk.locator(".scored-elsewhere-divider")).to_have_count(0)

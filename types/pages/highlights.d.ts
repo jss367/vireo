@@ -23,13 +23,13 @@ interface HighlightsPhoto {
    * subject, or outside the photo's crop. A pick counts only for `subject`.
    */
   species_presence?: 'subject' | 'in_frame' | 'outside_crop';
-  /** The species the photo is a picture of, by bucket name. */
-  subject_species_list?: string[];
   /**
    * This species is one of the photo's subjects, and the photo's quality
    * measurements were taken on another one: no score ranks it here.
    */
   scored_on_other_subject?: boolean;
+  /** The species the photo is a picture of, by bucket name. */
+  subject_species_list?: string[];
   [key: string]: unknown;
 }
 /** A species bucket or the unidentified section: the photos loaded so far. */
