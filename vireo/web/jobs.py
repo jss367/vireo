@@ -24,7 +24,7 @@ from db import Database
 from flask import Blueprint, Response, jsonify, request
 from job_runner.history import JobHistoryUnavailable
 from web.background_jobs import make_background_job
-from web.request_args import reject_visual_collection
+from web.request_args import reject_visual_collection, too_many_photo_ids
 from werkzeug.exceptions import BadRequest
 
 if TYPE_CHECKING:
@@ -451,7 +451,7 @@ def create_jobs_blueprint(
         if not raw_ids:
             return json_error("photo_ids required", 400)
         if len(raw_ids) > 50000:
-            return json_error("too many photo_ids", 400)
+            return json_error(too_many_photo_ids(len(raw_ids), 50000), 400)
 
         photo_ids = []
         seen = set()
