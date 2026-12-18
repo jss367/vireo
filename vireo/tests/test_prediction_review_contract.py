@@ -61,6 +61,9 @@ RAW_READS = {
     # subquery), the same spirit as CROSS_WORKSPACE_REVIEWS.
     'repositories/detections.py:DetectionsRepository.update_reviewer_region': 1,
     'repositories/detections.py:DetectionsRepository.workspace_miss_rows': 1,
+    # The classifier's own class for one prediction id the caller already chose.
+    # A workspace's accept or reject does not change which class the model named.
+    'repositories/edit_suggestions.py:EditSuggestionRepository.class_evidence': 1,
     'repositories/edit_history.py:EditHistoryRepository.ensure_prediction_instances': 1,
     'repositories/edit_history.py:EditHistoryRepository.prediction_scope': 1,
     'repositories/edit_history.py:EditHistoryRepository.undo_prediction_accept_statuses': 2,
