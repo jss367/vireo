@@ -46,10 +46,31 @@ def _download(url: str, archive: Path, expected_sha256: str) -> None:
         )
 
 
+def _marker(url: str, sha256: str) -> str:
+    return f"ExifTool {VERSION}\nSource: {url}\nSHA-256: {sha256}\n"
+
+
+def _holds_pinned_copy(destination: Path, url: str, sha256: str) -> bool:
+    """Whether ``destination`` was unpacked from the archive pinned today.
+
+    A copy left by an earlier build is reused only when its VERSION.txt
+    names the same version, source and checksum, so moving the pin replaces
+    it instead of bundling the old ExifTool.
+    """
+    try:
+        recorded = (destination / "VERSION.txt").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return recorded == _marker(url, sha256)
+
+
 def _fetch_windows(destination: Path) -> Path:
     executable = destination / "exiftool.exe"
     support_dir = destination / "exiftool_files"
-    if executable.is_file() and support_dir.is_dir():
+    if (
+        executable.is_file() and support_dir.is_dir()
+        and _holds_pinned_copy(destination, WINDOWS_URL, WINDOWS_SHA256)
+    ):
         return destination
 
     with tempfile.TemporaryDirectory(prefix="vireo-exiftool-") as tmp:
@@ -75,8 +96,7 @@ def _fetch_windows(destination: Path) -> Path:
         shutil.copy2(source_exe, executable)
         shutil.copytree(source_support, support_dir)
         (destination / "VERSION.txt").write_text(
-            f"ExifTool {VERSION}\nSource: {WINDOWS_URL}\nSHA-256: {WINDOWS_SHA256}\n",
-            encoding="utf-8",
+            _marker(WINDOWS_URL, WINDOWS_SHA256), encoding="utf-8",
         )
 
     return destination
@@ -92,7 +112,10 @@ def _fetch_unix(destination: Path) -> Path:
     """
     executable = destination / "exiftool"
     support_dir = destination / "lib"
-    if executable.is_file() and support_dir.is_dir():
+    if (
+        executable.is_file() and support_dir.is_dir()
+        and _holds_pinned_copy(destination, UNIX_URL, UNIX_SHA256)
+    ):
         return destination
 
     with tempfile.TemporaryDirectory(prefix="vireo-exiftool-") as tmp:
@@ -133,8 +156,7 @@ def _fetch_unix(destination: Path) -> Path:
             raise RuntimeError("ExifTool archive is missing its script, libraries, or README")
         executable.chmod(0o755)
         (destination / "VERSION.txt").write_text(
-            f"ExifTool {VERSION}\nSource: {UNIX_URL}\nSHA-256: {UNIX_SHA256}\n",
-            encoding="utf-8",
+            _marker(UNIX_URL, UNIX_SHA256), encoding="utf-8",
         )
 
     return destination
