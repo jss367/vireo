@@ -70,6 +70,15 @@ def test_one_neighbor_cannot_say_which_mask_is_wrong():
     assert flagged_ids(burst((.04, .5))) == []
 
 
+def test_one_oversized_mask_does_not_unrank_the_frames_around_it():
+    # Only one neighbor of each small mask is larger; it may be the wrong one.
+    assert flagged_ids(burst((.04, .04, .8))) == []
+    assert flagged_ids(burst((.04, .04, .04, .8, .8))) == []
+    # More than half of the small mask's neighbors are over four times its size.
+    assert flagged_ids(burst((.04, .8, .8))) == [1]
+    assert flagged_ids(burst((.04, .04, .8, .8, .8))) == [1, 2]
+
+
 def test_frames_seconds_apart_or_with_another_region_are_not_compared():
     late = [frame(1, .0005), frame(2, .01, seconds=4), frame(3, .01, seconds=4.1)]
     assert flagged_ids(late) == []

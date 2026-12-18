@@ -21,9 +21,10 @@ NEIGHBOR_SECONDS = 3.0
 MIN_BOX_IOU = 0.5
 # One neighbor cannot say which of two masks is the wrong one.
 MIN_NEIGHBORS = 2
-# A mask under a quarter of the neighbors' median size is a fragment. Between
-# a quarter and a half the smaller mask is often the correct one (the
-# neighbors took in a perch or the background), so those stay ranked.
+# A mask is a fragment when more than half of its neighbors have a mask over
+# four times its size. Between a quarter and a half the smaller mask is often
+# the correct one (the neighbors took in a perch or the background), so those
+# stay ranked.
 OUTLIER_SIZE_RATIO = 0.25
 
 
@@ -58,7 +59,10 @@ def flag_small_masks(photos: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 sizes.append(neighbor["size"])
         if len(sizes) < MIN_NEIGHBORS:
             continue
-        median = statistics.median(sizes)
+        # The lower median exceeds a size exactly when more than half of the
+        # neighbors do, so with two neighbors both must be larger: one mask
+        # that spilled into the background cannot unrank the frames around it.
+        median = statistics.median_low(sizes)
         if median > 0 and frame["size"] < OUTLIER_SIZE_RATIO * median:
             flagged.append((frame, median, len(sizes)))
     # Marks are set only after every frame was compared: a marked photo stops

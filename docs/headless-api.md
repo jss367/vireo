@@ -99,9 +99,10 @@ are not comparison evidence. `get_photo` adds the readiness `explanation` as
 `analysis_explanation`; `burst` frames carry `selection_eligible`,
 `analysis_status` and `analysis_reasons` from the ranking itself. A frame
 whose reason is `subject_mask_smaller_than_neighbors` has complete analysis
-but is not ranked: its mask is under a quarter the size of the masks in at
-least two frames shot within three seconds with an overlapping subject box,
-so its measurements describe a fragment of the animal. Its `reasons` give
+but is not ranked: among the frames shot within three seconds with an
+overlapping subject box, more than half (and at least two) have a mask over
+four times the size of its own, so its measurements describe a fragment of
+the animal. Its `reasons` give
 the sizes compared.
 `set_flag` accepts optional
 `source` (who decided, up to 60 characters) and `reason` (why, up to 300);
