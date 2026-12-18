@@ -5,10 +5,12 @@ Cooper's Hawk. It shows in both buckets; confirming it from the Cooper's Hawk
 bucket adds that species and keeps the Red-tailed Hawk tag; picking it
 updates both cards.
 """
+import io
 import re
 import time
 
 import pytest
+from PIL import Image
 from playwright.sync_api import expect
 from services import photo_ingest
 
@@ -105,6 +107,70 @@ def test_two_species_photo_confirms_from_its_second_bucket(live_server, page):
     assert "Red-tailed Hawk" in _species_on(db, pid)
     # After the reload the entry the lightbox shows is the confirmed one.
     expect(panel).to_contain_text("Keyword confirmed: Cooper's Hawk", timeout=5000)
+
+
+_REGION_CROP = re.compile(r"/photos/\d+/crop\?")
+
+
+def _second_region(db, pid):
+    return db.conn.execute(
+        "SELECT id FROM detections WHERE photo_id = ? AND box_x > 0.5", (pid,),
+    ).fetchone()["id"]
+
+
+def test_a_second_species_row_shows_its_own_bird(live_server, page):
+    """The Cooper's Hawk row's card shows the Cooper's Hawk region and says
+    it is part of the photo; the row of the photo's primary subject keeps
+    the whole photo."""
+    db = live_server["db"]
+    pid = _seed_two_species_photo(db, live_server["data"])
+    coopers_det = _second_region(db, pid)
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), "gray").save(buf, "JPEG")
+    page.route(_REGION_CROP, lambda route: route.fulfill(
+        status=200, content_type="image/jpeg", body=buf.getvalue(),
+    ))
+
+    _goto_highlights(page, live_server["url"])
+    card_selector = f'.highlights-card[data-photo-id="{pid}"]'
+    coopers_card = page.locator("section.bucket").filter(
+        has_text="Cooper's Hawk",
+    ).locator(card_selector)
+    expect(coopers_card.locator("img.region")).to_have_attribute(
+        "src", f"/photos/{pid}/crop?detection_id={coopers_det}", timeout=5000,
+    )
+    expect(coopers_card.locator(".region-badge")).to_have_text(
+        "Part of photo", ignore_case=True,
+    )
+    expect(coopers_card.locator(".region-badge")).to_have_attribute(
+        "title", re.compile(r"shows the Cooper's Hawk Vireo found in it"),
+    )
+
+    hawk_card = page.locator("section.bucket").filter(
+        has_text="Red-tailed Hawk",
+    ).locator(card_selector)
+    expect(hawk_card.locator("img")).to_have_attribute(
+        "src", re.compile(r"/thumbnails/"),
+    )
+    expect(hawk_card.locator(".region-badge")).to_have_count(0)
+
+
+def test_a_region_that_fails_to_load_falls_back_to_the_whole_photo(live_server, page):
+    """With no region image the card shows the photo's thumbnail, so the
+    badge that says the card is part of the photo goes too."""
+    db = live_server["db"]
+    pid = _seed_two_species_photo(db, live_server["data"])
+    page.route(_REGION_CROP, lambda route: route.fulfill(status=404, body=""))
+
+    _goto_highlights(page, live_server["url"])
+    coopers_card = page.locator("section.bucket").filter(
+        has_text="Cooper's Hawk",
+    ).locator(f'.highlights-card[data-photo-id="{pid}"]')
+    expect(coopers_card.locator("img")).to_have_attribute(
+        "src", re.compile(r"/thumbnails/"), timeout=5000,
+    )
+    expect(coopers_card.locator("img.region")).to_have_count(0)
+    expect(coopers_card.locator(".region-badge")).to_have_count(0)
 
 
 def test_picking_a_two_species_photo_updates_both_cards(live_server, page):

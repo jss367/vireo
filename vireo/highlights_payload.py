@@ -28,7 +28,7 @@ from species_memberships import (
     subject_is_whole_frame,
 )
 from species_preference import Preferences, choice_note
-from species_presence import IN_FRAME, SUBJECT, Presence, species_presence
+from species_presence import IN_FRAME, OUTSIDE_CROP, SUBJECT, Presence, species_presence
 
 
 class _Ranks:
@@ -813,12 +813,17 @@ def collect_highlight_buckets(
                 membership.species, {"is_accepted": True, "photos": []}
             )
             entry["is_accepted"] = entry["is_accepted"] and is_accepted
-            entry["photos"].append(_highlight_candidate_photo(
+            photo = _highlight_candidate_photo(
                 r, membership, confirmed, all_buckets, presence,
                 background_scored=is_accepted and _scored_region_is_background(
                     r, membership.species, canonicalize_species,
                 ),
-            ))
+            )
+            if len(memberships) > 1:
+                photo["species_region_id"] = _species_region_id(
+                    r, membership, photo["species_presence"], canonicalize_species,
+                )
+            entry["photos"].append(photo)
 
     buckets = []
     for species, entry in bucket_map.items():
@@ -837,6 +842,42 @@ def collect_highlight_buckets(
         reverse=True,
     )
     return buckets, unidentified_photos
+
+
+def _species_region_id(row, membership, presence_kind, canonicalize_species=None):
+    """The detection a card in this species' row shows in place of the whole
+    photo, None when the card shows the photo.
+
+    A photo in two or more species rows is one picture, so its thumbnail in
+    a second species' row shows the bird of the first: a frame with a drake
+    in front and a duck behind reads as the drake under either name. The row
+    of a species whose region is not the photo's primary subject shows that
+    region instead, so the bird on the card is the one the row names.
+
+    The photo's primary subject keeps the whole photo, which is a picture of
+    it. So does a species with no localized region of its own (a tag no
+    region matches borrows another region's prediction), a cropped photo
+    (the crop is the picture the user made, and the card shows it) and a
+    species outside that crop.
+    """
+    subject = membership.prediction
+    if (not subject or subject.get("detection_id") is None
+            or subject_is_whole_frame(subject)
+            or row.get("crop_geometry") or presence_kind == OUTSIDE_CROP):
+        return None
+    if not all((subject.get(key) or 0.0) > 0.0 for key in ("box_w", "box_h")):
+        return None
+    name = subject.get("species")
+    if canonicalize_species is not None:
+        name = canonicalize_species(name) or name
+    if species_match_key(name) != species_match_key(membership.species):
+        return None
+    localized = [
+        s for s in candidate_subjects(row) if not subject_is_whole_frame(s)
+    ]
+    if subject is primary_subject(localized):
+        return None
+    return subject["detection_id"]
 
 
 def _highlight_candidate_photo(
@@ -902,6 +943,7 @@ def _highlight_candidate_photo(
         "subject_species_list": [
             name for name, value in presence.items() if value.kind == SUBJECT
         ],
+        "species_region_id": None,
         "prediction_id": prediction.get("prediction_id"),
         "predicted_species": prediction.get("species"),
         "predicted_confidence": prediction.get("confidence"),
@@ -1259,7 +1301,8 @@ def build_highlights_payload(db, query=None):
 _CARD_FIELDS = (
     "id", "filename", "timestamp", "flag", "species", "bucket_species",
     "confirmed_species_list", "bucket_species_list", "species_presence",
-    "subject_species_list", "predicted_species", "predicted_confidence",
+    "subject_species_list", "species_region_id", "predicted_species",
+    "predicted_confidence",
     "predicted_detector_confidence", "whole_frame", "background_like",
     "has_accepted_species", "is_confirmable_prediction", "is_analyzed",
     "highlight_score", "highlight_base_score", "reasons",

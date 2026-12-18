@@ -25,6 +25,11 @@ interface HighlightsPhoto {
   species_presence?: 'subject' | 'in_frame' | 'outside_crop';
   /** The species the photo is a picture of, by bucket name. */
   subject_species_list?: string[];
+  /**
+   * The detection whose crop the card shows in place of the whole photo:
+   * this entry's species is a region other than the photo's primary subject.
+   */
+  species_region_id?: number | null;
   [key: string]: unknown;
 }
 /** A species bucket or the unidentified section: the photos loaded so far. */
