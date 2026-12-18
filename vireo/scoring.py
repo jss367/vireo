@@ -446,7 +446,7 @@ def focus_basis(photo, eye_enabled):
     """Which of FOCUS_BASES the scorer ranks ``photo`` on."""
     if eye_enabled and _eye_measurement(photo) is not None:
         return "eye"
-    if _detail_measurement(photo) is not None:
+    if detail_measurement(photo) is not None:
         return "detail"
     return "subject"
 
@@ -468,7 +468,7 @@ def _focus_measurement(photo, basis):
     if basis == "eye":
         return _eye_measurement(photo)
     if basis == "detail":
-        return _detail_measurement(photo)
+        return detail_measurement(photo)
     return photo["subject_tenengrad"]
 
 
@@ -609,7 +609,7 @@ def subject_focus_claimable(photo: Mapping[str, Any]) -> bool:
     return not _measured(size) or size >= DETAIL_SCALE_PX
 
 
-def _detail_measurement(photo):
+def detail_measurement(photo):
     """The subject detail when measured; an unmeasured or invalid value falls back to subject scoring."""
     return _nonnegative_measurement(photo.get("subject_detail"))
 

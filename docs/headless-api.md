@@ -677,19 +677,25 @@ A second bird is a subject too when its region is at least half the area of
 the main bird's. A bird the frame's border cuts off is `in_frame` whatever its
 size while the main bird is whole in the frame.
 
-Each photo's `reasons` are short labels for what its score rests on. "strong
-eye focus" means the photo's eye sharpness ranks above 72% of the species'
-photos in the scope that have one, and that the eye was measured: an eye keypoint was
-located, on a subject whose box is at least 100 pixels on its shorter side in
-the 1024-pixel frame the eye is measured on. Below that size the 8-pixel eye
-window is wider than the head and reads the animal's outline against its
-background, so the photo is ranked on its whole subject instead and can carry
-"strong focus" at most. "strong focus" is the same threshold on subject
-sharpness (its rank, blended with how much sharper the subject is than its
-background), and is left out when the subject is under 512 pixels on its longer side in
-the source, where the frame holds too little of the animal to call it sharp.
-Both are ranks among the species' photos in the scope, not absolute
-sharpness: check the 1:1 focus crop before trusting either.
+Each photo's `reasons` explain the score within the current scope. A focus
+score of at least 0.72 can earn one of three labels.
+
+* "strong eye focus" uses the rank among reliably measured eyes. An eye
+  keypoint must be located on a subject at least 100 pixels on its shorter
+  side in the 1024-pixel frame. Below that size the eye window can read the
+  outline of the head against the background.
+* "strong subject detail" uses the rank of the subject's detail at a common
+  512-pixel size when there is no reliable eye and at least two subjects have
+  valid detail measurements. Below 0.35 this method reports "low subject
+  detail" because small size alone can limit visible detail.
+* "strong focus" uses the frame-scale subject gradient when the subject
+  lacks usable detail or a peer for comparison.
+
+Both subject methods blend 70% rank with 30% subject-to-background contrast
+when available. A subject known to measure under 512 pixels on its longer
+side in the source gets no strong focus claim. The [low-detail limit](comparable-quality.md)
+can replace any focus label with "low subject detail". Check the 1:1 crop
+to judge absolute sharpness.
 
 Highlights are ordered by comparisons, not by stored numbers or by when they
 were added. A choice made for a trip says that photo beats the other

@@ -16,7 +16,7 @@ from operator import itemgetter
 
 from db import text_search_match
 from photo_payload import attach_edit_recipes
-from scoring import eye_measurement_reliable, subject_focus_claimable
+from scoring import detail_measurement, eye_measurement_reliable, subject_focus_claimable
 from species_memberships import (
     HighlightMembership,
     candidate_subjects,
@@ -41,8 +41,8 @@ class _Ranks:
     def __init__(self, values):
         self._sorted = sorted(v for v in values if v is not None)
 
-    def __bool__(self):
-        return bool(self._sorted)
+    def __len__(self):
+        return len(self._sorted)
 
     def rank01(self, value):
         """The share of the bucket's values below ``value`` (ties count
@@ -145,6 +145,11 @@ def _measures_subject(photo):
     )
 
 
+def _ranked_subject(photo):
+    """Only compare measurements of this entry's species on a real subject."""
+    return _species_is_subject(photo) and not photo.get("scored_region_is_background")
+
+
 def _pick_counts(photo):
     """Whether the photo's pick flag is a pick of this entry's species. The
     flag belongs to the photo, so it speaks for the bird the photo is of and
@@ -160,12 +165,7 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
     such as Life List can calculate the ranked baseline before applying their
     own Representative / Pick curation tiers.
     """
-    # Ranked against the photos this species is the subject of: the others'
-    # measurements describe a different bird, or scenery.
-    ranked = [
-        p for p in photos
-        if _species_is_subject(p) and not p.get("scored_region_is_background")
-    ]
+    ranked = [p for p in photos if _ranked_subject(p)]
     subject_values = _Ranks(p.get("subject_tenengrad") for p in ranked)
     # Only eyes measured on a subject large enough for the eye window
     # (``focus_evidence``) are ranked as eyes; the others rank on the subject.
@@ -174,13 +174,13 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
     bg_sep_values = [p.get("bg_separation") for p in ranked if p.get("bg_separation") is not None]
     noise_values = _Ranks(p.get("noise_estimate") for p in ranked)
     max_bg_sep = max(bg_sep_values) if bg_sep_values else None
-    detail_reference = _Ranks(
-        p.get("subject_detail") for p in ranked
-    ).quantile(DETAIL_REFERENCE_QUANTILE)
+    detail_values = _Ranks(detail_measurement(p) for p in ranked)
+    detail_reference = detail_values.quantile(DETAIL_REFERENCE_QUANTILE)
 
     for p in photos:
+        detail_rank = _detail_rank(p, detail_values)
         focus, focus_label = _highlight_focus(
-            p, eye_values, subject_values, detail_reference,
+            p, eye_values, subject_values, detail_rank, detail_reference,
         )
 
         exposure = _highlight_exposure_score(p)
@@ -199,12 +199,12 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
         else:
             noise = 0.5
 
-        rich_available = not p.get("scored_region_is_background") and any(
-            p.get(k) is not None
-            for k in (
+        rich_available = not p.get("scored_region_is_background") and (
+            detail_rank is not None
+            or any(p.get(k) is not None for k in (
                 "subject_tenengrad", "eye_tenengrad", "crop_complete",
                 "subject_clip_high", "subject_y_median", "noise_estimate",
-            )
+            ))
         )
         if rich_available:
             score = (
@@ -258,37 +258,55 @@ def _detail_share(p, detail_reference):
     """The photo's subject detail as a share of ``detail_reference`` when
     that is under ``LOW_DETAIL_SHARE``, else None. None too when either was
     never measured: an unmeasured photo is not called low on detail."""
-    detail = p.get("subject_detail")
+    detail = detail_measurement(p)
     if detail is None or not detail_reference:
         return None
-    share = max(0.0, detail) / detail_reference
+    share = detail / detail_reference
     return share if share < LOW_DETAIL_SHARE else None
 
 
-def _highlight_focus(p, eye_values, subject_values, detail_reference=None):
-    """``(focus score, reason label)`` for one photo in a bucket.
+def _detail_rank(p, detail_values):
+    """A subject needs a peer for a rank. A measured zero earns no focus,
+    even if all peers also measured zero."""
+    if len(detail_values) < 2 or not _ranked_subject(p):
+        return None
+    detail = detail_measurement(p)
+    if detail is None or detail == 0:
+        return detail
+    return detail_values.rank01(detail)
 
-    The score is the photo's rank among the bucket's reliable eye windows
-    (``focus_evidence``), or its subject gradients where no eye was reliably
-    measured. A photo low on subject detail (``_detail_share``) scores no
-    higher than its share of the reference, under the ``LOW_DETAIL_REASON``
-    label.
-    """
+
+def _subject_focus(p, subject_values, detail_rank):
+    """Frame-scale gradients favor small subjects, but still compare a
+    subject with its own background at the same scale."""
+    subject_t = p.get("subject_tenengrad")
+    if detail_rank is not None:
+        if detail_rank == 0:
+            return 0.0, "subject detail"
+        rank = detail_rank
+        label = "subject detail"
+    elif subject_t is not None:
+        rank = subject_values.rank01(subject_t)
+        label = "focus"
+    else:
+        return p.get("quality_score") or 0.0, "focus"
+
+    bg_t = p.get("bg_tenengrad")
+    if subject_t is None or bg_t is None:
+        return rank, label
+    ratio = math.log((subject_t + 1e-8) / (bg_t + 1e-8))
+    bg_term = 1.0 / (1.0 + math.exp(-ratio))
+    return 0.70 * rank + 0.30 * bg_term, label
+
+
+def _highlight_focus(p, eye_values, subject_values, detail_rank, detail_reference):
+    """Rank a reliable eye or fall back to the subject, then apply the
+    low-detail limit to either score."""
     if p.get("eye_reliable") and p.get("eye_tenengrad") is not None and eye_values:
         focus = eye_values.rank01(p.get("eye_tenengrad"))
         focus_label = "eye focus"
     else:
-        subject_t = p.get("subject_tenengrad")
-        rank = subject_values.rank01(subject_t)
-        if subject_t is not None and p.get("bg_tenengrad") is not None:
-            ratio = math.log((subject_t + 1e-8) / (p.get("bg_tenengrad") + 1e-8))
-            bg_term = 1.0 / (1.0 + math.exp(-ratio))
-            focus = 0.70 * rank + 0.30 * bg_term
-        elif subject_t is not None:
-            focus = rank
-        else:
-            focus = p.get("quality_score") if p.get("quality_score") is not None else 0.0
-        focus_label = "focus"
+        focus, focus_label = _subject_focus(p, subject_values, detail_rank)
 
     share = _detail_share(p, detail_reference)
     if share is not None:
@@ -333,7 +351,7 @@ def _highlight_reasons(p, rating, focus, focus_label, rich_available,
         if p.get("focus_claimable", True):
             reasons.append(f"strong {focus_label}")
     elif focus < 0.35 and rich_available:
-        reasons.append("soft subject")
+        reasons.append(LOW_DETAIL_REASON if focus_label == "subject detail" else "soft subject")
     if exposure >= 0.70:
         reasons.append("good exposure")
     elif p.get("subject_clip_high") is not None and p.get("subject_clip_high") > 0.30:
