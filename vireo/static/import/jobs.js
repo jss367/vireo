@@ -207,11 +207,10 @@ function renderProgress(data) {
   if (typeof data.copy_mib_per_second === 'number') {
     phaseText += ' · Copy rate: ' + data.copy_mib_per_second.toFixed(1) + ' MiB/s';
   }
-  // Remote imports report the current batch's actual network transfer as
-  // sub-phase progress. Show it next to the prepared-files counter — the
-  // main bar advances while files are merely inspected and queued, so
-  // without this line "200 / 5,523" reads as 200 files safely copied
-  // while the batch is still crossing the network.
+  // Remote imports report the current batch's network transfer as sub-phase
+  // progress. The overall counter beside it counts files that are done
+  // (copied, already in the archive, or failed) plus the files of this batch
+  // that have crossed the network, so it never runs ahead of the copy.
   if (data.phase_total > 0 && data.phase_label) {
     phaseText += ' · This phase (' + data.phase_label + '): ' +
       (data.phase_current || 0) + ' / ' + data.phase_total;
