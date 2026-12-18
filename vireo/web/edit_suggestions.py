@@ -10,6 +10,7 @@ workspace. ``image`` serves the rendered proposal, and ``accept``,
 from __future__ import annotations
 
 import json
+import os
 from typing import TYPE_CHECKING
 
 from app_paths import media_root
@@ -153,7 +154,10 @@ def create_edit_suggestions_blueprint(
                     edit_suggestions.cropped_image(path, json.loads(row["crop"])), mimetype="image/jpeg",
                 )
             else:
-                response = send_file(path, mimetype="image/jpeg", max_age=31536000)
+                # Flask resolves a relative path against the application
+                # root, not the working directory a relative --thumb-dir is
+                # relative to.
+                response = send_file(os.path.abspath(path), mimetype="image/jpeg", max_age=31536000)
         except OSError:
             return json_error("Suggestion preview unavailable", 404)
         response.headers["Cache-Control"] = "private, max-age=31536000, immutable"

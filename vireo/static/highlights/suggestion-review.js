@@ -14,10 +14,13 @@ var PREVIEW_SIZE = 1280;
 
 /**
  * The open review. `ids` are the photos still to decide, in page order.
+ * `shownRevision` is the suggestion the dialog last drew, which is the only
+ * one a decision may be about. `opener` gets the focus back on close.
  *
  * @type {{
  *   ids: number[], index: number, view: 'full' | 'cropped', before: boolean,
  *   busy: boolean, accepted: boolean, imageAttempt: number,
+ *   shownRevision: string | null, opener: Element | null,
  * } | null}
  */
 var review = null;
@@ -26,7 +29,7 @@ var review = null;
  * The last discard, which Undo restores.
  *
  * @type {{photoId: number, filename: string, revision: string, decidedAt: string,
- *   entry: HighlightSuggestion, index: number} | null}
+ *   entry: HighlightSuggestion, index: number, busy: boolean} | null}
  */
 var lastDiscard = null;
 
@@ -95,6 +98,7 @@ function showCurrent() {
     closeSuggestionReview();
     return;
   }
+  current.shownRevision = entry.revision || null;
   var hasCrop = !!entry.crop;
   if (!hasCrop || !includeCropBox().checked) current.view = 'full';
   el('suggestionTitle').textContent = filenameOf(photoId);
@@ -138,6 +142,9 @@ function showDiscardUndo() {
     bar.classList.toggle('open', !!lastDiscard);
     var label = bar.querySelector('span');
     if (label) label.textContent = text;
+    bar.querySelectorAll('button').forEach(function(control) {
+      control.disabled = !!(lastDiscard && lastDiscard.busy);
+    });
   });
 }
 
@@ -151,7 +158,10 @@ export function openSuggestionReview(photoId) {
   var ids = photosWithSuggestions().map(function(photo) { return photo.id; });
   if (!ids.length) return;
   var index = photoId == null ? -1 : ids.indexOf(photoId);
-  review = { ids: ids, index: Math.max(index, 0), view: 'full', before: false, busy: false, accepted: false, imageAttempt: 0 };
+  review = {
+    ids: ids, index: Math.max(index, 0), view: 'full', before: false, busy: false, accepted: false,
+    imageAttempt: 0, shownRevision: null, opener: review ? review.opener : document.activeElement,
+  };
   includeCropBox().checked = true;
   // A decision still in flight from a review that was closed left them disabled.
   button('suggestionAccept').disabled = button('suggestionDiscard').disabled = false;
@@ -165,8 +175,31 @@ export function closeSuggestionReview() {
   review = null;
   el('suggestionModal').classList.remove('open');
   /** @type {HTMLImageElement} */ (document.getElementById('suggestionImage')).removeAttribute('src');
+  var opener = closing && closing.opener;
+  if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
   // An accepted edit changes the photo's thumbnail and what the rows say.
   if (closing && closing.accepted) loadHighlights();
+}
+
+/**
+ * Bring the open review in line with suggestions a status read replaced.
+ * A photo whose suggestion is gone leaves the review, and one whose
+ * suggestion was prepared again is drawn again, so the dialog never shows
+ * one suggestion while a decision would be about another.
+ */
+export function syncSuggestionReview() {
+  var current = review;
+  var photoId = currentPhotoId();
+  if (!current || current.busy || photoId == null) return;
+  var entry = state.suggestions[photoId];
+  if (!entry || entry.status !== 'open') {
+    leaveReview(photoId);
+  } else if ((entry.revision || null) !== current.shownRevision) {
+    current.before = false;
+    current.imageAttempt = 0;
+    includeCropBox().checked = true;
+    showCurrent();
+  }
 }
 
 export function suggestionReviewIsOpen() {
@@ -256,6 +289,12 @@ async function decide(action, body) {
   var photoId = currentPhotoId();
   var entry = photoId == null ? null : state.suggestions[photoId];
   if (!current || current.busy || photoId == null || !entry || entry.status !== 'open') return null;
+  if ((entry.revision || null) !== current.shownRevision) {
+    // The suggestion was prepared again since the dialog drew it.
+    syncSuggestionReview();
+    showToast('This suggested edit was updated. Check it before deciding.', 'info');
+    return null;
+  }
   current.busy = true;
   button('suggestionAccept').disabled = button('suggestionDiscard').disabled = true;
   try {
@@ -298,6 +337,8 @@ export async function acceptSuggestion() {
   } else {
     loadHighlights();
   }
+  // Supersede any status read still in flight: it holds the photo's old state.
+  refreshSuggestions({ force: true });
   showToast('Saved the suggested edit for ' + filenameOf(decided.photoId) + '. Undo reverts it.', 'success');
 }
 
@@ -309,35 +350,55 @@ export async function discardSuggestion() {
   state.suggestions[decided.photoId] = { status: 'dismissed' };
   lastDiscard = {
     photoId: decided.photoId, filename: filenameOf(decided.photoId), revision: decided.answer.revision,
-    decidedAt: decided.answer.decided_at, entry: decided.entry, index: index,
+    decidedAt: decided.answer.decided_at, entry: decided.entry, index: index, busy: false,
   };
   showDiscardUndo();
   render();
   leaveReview(decided.photoId);
+  // Supersede any status read still in flight: it holds the photo's old state.
+  refreshSuggestions({ force: true });
 }
 
 export async function undoSuggestionDiscard() {
   var undo = lastDiscard;
-  if (!undo) return;
-  hideSuggestionUndo();
+  if (!undo || undo.busy) return;
+  undo.busy = true;
+  showDiscardUndo();
   /** @type {{restored: boolean}} */
-  var answer = await safeFetch('/api/edit-suggestions/' + undo.photoId + '/restore', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ revision: undo.revision, decided_at: undo.decidedAt }),
-  });
+  var answer;
+  try {
+    answer = await safeFetch('/api/edit-suggestions/' + undo.photoId + '/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: undo.revision, decided_at: undo.decidedAt }),
+    });
+  } catch (error) {
+    // The suggestion is still discarded, so Undo stays to be tried again.
+    undo.busy = false;
+    if (lastDiscard === undo) showDiscardUndo();
+    throw error;
+  }
+  // A newer discard has its own Undo, which this answer must not take away.
+  if (lastDiscard === undo) hideSuggestionUndo();
   if (!answer.restored) {
     showToast('That suggested edit is out of date, so it was not brought back.', 'info');
     await refreshSuggestions({ force: true });
     return;
   }
   state.suggestions[undo.photoId] = undo.entry;
-  render();
-  if (review) {
+  if (review && review.ids.indexOf(undo.photoId) < 0) {
     review.index = Math.min(undo.index, review.ids.length);
     review.ids.splice(review.index, 0, undo.photoId);
-    showCurrent();
+    // The restored photo is the one shown now, with its crop included as
+    // every newly shown photo starts.
+    review.before = false;
+    review.imageAttempt = 0;
+    includeCropBox().checked = true;
   }
+  render();
+  if (review) showCurrent();
+  // Supersede any status read still in flight: it holds the photo's old state.
+  refreshSuggestions({ force: true });
 }
 
 /** Leave the review for the photo itself, in the lightbox. */
@@ -351,9 +412,37 @@ export function openSuggestionPhoto() {
   openLightbox(photo.id, photo.filename, [photo]);
 }
 
-/** Escape closes the review and the arrow keys step through it. @param {KeyboardEvent} event */
+/**
+ * Tab moves among the review's own controls and wraps at either end, so the
+ * keyboard cannot reach the page behind the dialog.
+ *
+ * @param {KeyboardEvent} event
+ */
+function keepFocusInReview(event) {
+  var dialog = el('suggestionModal');
+  var controls = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
+    dialog.querySelectorAll('button, input, a[href], [tabindex]:not([tabindex="-1"])')
+  )).filter(function(control) {
+    return !/** @type {HTMLButtonElement} */ (control).disabled && control.getClientRects().length > 0;
+  });
+  var first = controls[0];
+  var last = controls[controls.length - 1];
+  if (!first || !last) return;
+  var active = document.activeElement;
+  var inside = active instanceof Node && dialog.contains(active);
+  if (!inside || (event.shiftKey && active === first) || (!event.shiftKey && active === last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
+/** Escape closes the review, the arrow keys step through it and Tab stays inside it. @param {KeyboardEvent} event */
 export function onSuggestionReviewKey(event) {
   if (!review) return;
+  if (event.key === 'Tab') {
+    keepFocusInReview(event);
+    return;
+  }
   var target = /** @type {HTMLElement | null} */ (event.target);
   if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && event.key !== 'Escape') return;
   if (event.key === 'Escape') closeSuggestionReview();

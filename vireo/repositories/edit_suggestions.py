@@ -176,7 +176,8 @@ class EditSuggestionRepository:
 
         The source file's recorded size and time, the files a decode can fall
         back to, the frame and camera, the active mask, every detector region
-        with its verdict, the chosen subject, the species keywords, each
+        with its verdict, the chosen subject, the species keywords and the
+        taxon each is linked to, each
         region's predictions (species, confidence, class and review status in
         ``workspace_id``) and each classifier run's match and background
         scores, which decide whether a region is trusted as the animal, and
@@ -196,8 +197,8 @@ class EditSuggestionRepository:
                                d.id, d.category, d.detector_model, d.detector_confidence,
                                d.subject_verdict, d.box_x, d.box_y, d.box_w, d.box_h))
                     FROM (SELECT * FROM detections WHERE photo_id = p.id ORDER BY id) d) AS regions,
-                   (SELECT json_group_array(pk.keyword_id)
-                    FROM (SELECT pk.keyword_id FROM photo_keywords pk
+                   (SELECT json_group_array(json_array(pk.keyword_id, pk.taxon_id))
+                    FROM (SELECT pk.keyword_id, k.taxon_id FROM photo_keywords pk
                           JOIN keywords k ON k.id = pk.keyword_id
                           WHERE pk.photo_id = p.id AND (k.is_species = 1 OR k.type = 'taxonomy')
                           ORDER BY pk.keyword_id) pk) AS species,
