@@ -18,6 +18,7 @@ from highlights_payload import (
     LOW_DETAIL_SHARE,
     _detail_share,
     _highlight_score_bucket,
+    _sort_highlights_first,
 )
 
 FIXTURE = os.path.join(
@@ -80,13 +81,14 @@ def test_without_the_detail_measurement_the_bucket_keeps_its_order():
     assert all(LOW_DETAIL_REASON not in p["reasons"] for p in photos)
 
 
-def test_clear_frames_keep_their_scores():
-    """The limit moves only the photos it names."""
+def test_reliable_eye_scores_change_only_when_capped():
     limited, plain = _bucket(), _bucket(with_detail=False)
     _highlight_score_bucket(limited, picked_first=True)
     _highlight_score_bucket(plain, picked_first=True)
     plain_scores = {p["id"]: p["highlight_score"] for p in plain}
     for photo in limited:
+        if not photo["eye_reliable"]:
+            continue
         if LOW_DETAIL_REASON in photo["reasons"]:
             assert photo["highlight_score"] <= plain_scores[photo["id"]]
         else:
@@ -117,7 +119,86 @@ def test_a_bucket_of_similar_detail_limits_nothing():
         for i, detail in enumerate((6000.0, 9000.0, 12000.0, 20000.0), start=1)
     ]
     _highlight_score_bucket(photos, picked_first=True)
-    assert all(LOW_DETAIL_REASON not in p["reasons"] for p in photos)
+    # A low relative rank can still earn the label. Check the uncapped blend.
+    for i, photo in enumerate(reversed(photos)):
+        gradient = photo["subject_tenengrad"]
+        expected = 0.70 * (i + 0.5) / 4 + 0.30 * gradient / (gradient + 5000)
+        assert photo["score_parts"]["focus"] == round(expected, 3)
+
+
+def _photo(photo_id, detail, **measurements):
+    return {"id": photo_id, "subject_detail": detail, "quality_score": 0.6,
+            "flag": "none", **measurements}
+
+
+def test_detail_reverses_the_proxy_lead_and_keeps_eye_and_curated_order():
+    small = _photo(1, 40, subject_tenengrad=100, bg_tenengrad=10,
+                   eye_tenengrad=200, eye_reliable=False)
+    clear = _photo(2, 80, subject_tenengrad=50, eye_tenengrad=90, eye_reliable=True)
+    picked = _photo(3, 70, subject_tenengrad=45, eye_tenengrad=60,
+                    eye_reliable=True, flag="flagged")
+    saved = _photo(4, 50, subject_tenengrad=25, flag="flagged")
+    photos = [small, clear, picked, saved]
+    legacy = [dict(p, subject_detail=None) for p in photos]
+    compact = [p.copy() for p in photos]
+    _highlight_score_bucket(legacy, picked_first=True)
+    assert legacy[2]["id"] == small["id"]
+    _highlight_score_bucket(photos, picked_first=True)
+    _highlight_score_bucket(compact, picked_first=True, include_score_parts=False)
+    for rows in (photos, compact):
+        _sort_highlights_first(rows, {saved["id"]: 1})
+        assert [p["id"] for p in rows] == [4, 3, 2, 1]
+    assert compact == [{k: v for k, v in p.items() if k != "score_parts"} for p in photos]
+    assert clear["highlight_score"] == legacy[3]["highlight_score"]
+    assert "strong eye focus" in clear["reasons"]
+    assert small["score_parts"]["focus"] == round(0.70 * 0.125 + 0.30 * 100 / 110, 3)
+
+
+def test_without_eyes_higher_detail_beats_stronger_frame_gradients():
+    small = _photo(1, 40, subject_tenengrad=100, bg_tenengrad=20)
+    clear = _photo(2, 80, subject_tenengrad=60, bg_tenengrad=20)
+    photos = [small, clear]
+    _highlight_score_bucket(photos, picked_first=True)
+    assert photos[0] is clear
+    assert clear["score_parts"]["focus"] == 0.75
+    assert "strong subject detail" in clear["reasons"]
+
+
+def test_detail_without_contrast_counts_ties_and_respects_size_and_unscored_tiers():
+    low = _photo(1, 40)
+    high = _photo(2, 80, subject_tenengrad=1)
+    tiny = _photo(3, 80, focus_claimable=False)
+    unscored = _photo(4, 60, quality_score=None)
+    photos = [low, high, tiny, unscored]
+    _highlight_score_bucket(photos, picked_first=True)
+    assert photos[-1] is unscored
+    assert high["score_parts"]["focus"] == tiny["score_parts"]["focus"] == 0.75
+    assert "strong subject detail" in high["reasons"]
+    assert "strong subject detail" not in tiny["reasons"]
+    assert low["score_parts"]["focus"] == 0.125
+    assert LOW_DETAIL_REASON in low["reasons"]
+    assert "soft subject" not in low["reasons"]
+
+
+@pytest.mark.parametrize("invalid", [None, -1, float("nan"), float("inf")])
+def test_invalid_or_unrelated_detail_does_not_supply_a_peer_or_cap(invalid):
+    valid = _photo(1, 50, subject_tenengrad=30)
+    other = _photo(2, invalid, subject_tenengrad=60)
+    photos = [valid, other, _photo(3, 900, scored_region_is_background=True),
+              _photo(4, 900, species_presence="in_frame")]
+    _highlight_score_bucket(photos, picked_first=True)
+    assert valid["score_parts"]["focus"] == 0.25
+    assert "soft subject" in valid["reasons"]
+    assert other["score_parts"]["focus"] == 0.75
+    assert "strong focus" in other["reasons"]
+
+
+def test_zero_detail_gets_no_contrast_credit_even_with_zero_reference():
+    photos = [_photo(i, 0, subject_tenengrad=100, bg_tenengrad=1) for i in (1, 2)]
+    _highlight_score_bucket(photos)
+    for photo in photos:
+        assert photo["score_parts"]["focus"] == 0
+        assert LOW_DETAIL_REASON in photo["reasons"]
 
 
 def test_species_best_reads_the_stored_detail(app_and_db):

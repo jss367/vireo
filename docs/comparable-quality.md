@@ -225,19 +225,27 @@ stored.
   another encounter.
 * Best Batch and Compare cards carry it as `comparable_quality` and show
   "Subject detail N at 512 px, quality P/100 across encounters".
-* Highlights, the Life List and `/api/species-best` rank a species' photos
-  across encounters, mostly on ranks within the species: the eye window (or
-  the proxy-scale subject gradient), noise and background variance. Those do
-  not compare across encounters. A frame shot through fog can hold the
-  sharpest eye window of the species, and haze lowers its noise and
-  background variance, which the score reads as cleaner. The detail is the
-  check on that: the species' reference is the detail at the 90th percentile
-  of its photos in the set shown, and a photo holding under a quarter of it
-  has its focus term limited to that share and carries the reason "low
-  subject detail" in place of "strong eye focus" or "soft subject"
-  (`highlights_payload.LOW_DETAIL_SHARE`). A photo whose detail was never
-  measured is not limited. The reason names the measurement, not its cause:
-  haze, defocus, motion blur and a subject too small to resolve all read low.
+* Highlights, the Life List and `/api/species-best` compare photos of a
+  species across encounters. Focus uses the rank of a reliable eye measurement
+  when available. Otherwise, frame-scale gradients can give a small bird an
+  advantage over a close view. With at least two finite, nonnegative
+  `subject_detail` measurements, Vireo ranks each measured subject at the
+  common 512-pixel scale. The group includes picks, highlights, photos with
+  measured eyes and photos still missing an overall quality score. It excludes
+  measurements of scenery and other birds. Unidentified photos share one group.
+  A photo without usable detail or a peer keeps the frame-scale fallback.
+
+  Subject focus combines 70% rank (half credit for ties) with 30% gradient
+  contrast against the subject's own background. With either gradient missing,
+  only the rank counts. A measured zero on the detail branch earns zero focus.
+  A detail-based focus score below 0.35 carries the reason "low subject detail".
+  Small size, haze, motion blur and defocus can all produce low readings.
+
+  Even a reliable eye window can rank high in a hazy frame. Across all focus
+  methods, a photo with less than a quarter of the group's 90th-percentile
+  detail has its focus score limited to that fraction of the reference
+  (`highlights_payload.LOW_DETAIL_SHARE`). It also carries "low subject detail".
+  Missing or invalid readings do not affect the limit.
 
 Reviewer confirmation uses a server-issued token for the original frame actually
 shown by the subject editor. Its persisted identity includes source file identity,
