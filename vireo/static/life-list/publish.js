@@ -2,7 +2,8 @@
 
 import { publishFolderBrowser, state } from './state.js';
 import {
-  createFolderBrowser, hasPickDirectory, isTauriApp, pickDirectory, safeFetch, showToast,
+  createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, pickDirectory, safeEventSource,
+  safeFetch, showToast,
 } from './shared.js';
 
 /** @returns {LifePublishOptions} */ export function publishRequestOptions() {
@@ -12,6 +13,8 @@ import {
     include_highlights: /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked,
     limit_per_bucket: parseInt(/** @type {HTMLSelectElement} */ (document.getElementById('publishHighlightPhotos')).value, 10),
     include_locations: /** @type {HTMLInputElement} */ (document.getElementById('publishLocations')).checked,
+    include_pages: /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked,
+    site_title: /** @type {HTMLInputElement} */ (document.getElementById('publishTitle')).value.trim(),
     max_size: /** @type {HTMLSelectElement} */ (document.getElementById('publishMaxSize')).value,
   };
 }
@@ -39,6 +42,7 @@ import {
     }
   }
   parts.push(pluralizePublishCount(data.image_count, 'unique photo', 'unique photos'));
+  if (options.include_pages) parts.push(pluralizePublishCount(data.page_count || 0, 'page', 'pages'));
   parts.push(pluralizePublishCount(data.data_file_count, 'data file', 'data files'));
   /** @type {HTMLElement} */ (document.getElementById('publishPreflight')).textContent = 'Will publish ' + parts.join(' · ') + '.';
 }
@@ -87,8 +91,9 @@ export function publishSettingsChanged() {
 
 export function openPublishModal() {
   var modal = /** @type {HTMLElement} */ (document.getElementById('publishModal'));
-  var status = /** @type {HTMLElement} */ (document.getElementById('publishStatus'));
-  if (status) status.textContent = '';
+  // A publish still running keeps its progress line; a finished one keeps its
+  // summary and buttons until the next Publish starts.
+  if (!state.publishJob) setPublishStatus('');
   modal.classList.add('open');
   publishSettingsChanged();
   setTimeout(function() {
@@ -166,8 +171,13 @@ export async function startPublishSite() {
     status.textContent = 'Wait for the publish summary to finish.';
     return;
   }
+  if (state.publishJob && !state.publishJob.done) {
+    status.textContent = 'A publish is still running. Wait for it to finish.';
+    return;
+  }
   btn.disabled = true;
-  status.textContent = 'Starting publish job...';
+  state.publishJob = null;
+  setPublishStatus('Starting publish…');
   try {
     var publishOptions = publishRequestOptions();
     publishOptions.destination = dest;
@@ -176,10 +186,98 @@ export async function startPublishSite() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(publishOptions),
     });
-    status.textContent = 'Publish job started: ' + data.job_id;
-    if (typeof showToast === 'function') showToast('Publishing website data...', 'info');
-    setTimeout(closePublishModal, 700);
+    var job = {id: data.job_id, done: false};
+    state.publishJob = job;
+    /** @type {HTMLElement} */ (document.getElementById('publishCloseBtn')).textContent = 'Close';
+    setPublishStatus('Publishing… Closing this dialog does not stop it.');
+    followPublishJob(job);
+  } catch (error) {
+    setPublishStatus('Could not start publishing: ' + (error instanceof Error ? error.message : String(error)));
   } finally {
     btn.disabled = !state.publishPreflightReady;
   }
 }
+
+/** @param {string} message @param {boolean} [showActions] */
+function setPublishStatus(message, showActions) {
+  /** @type {HTMLElement} */ (document.getElementById('publishStatus')).textContent = message;
+  /** @type {HTMLElement} */ (document.getElementById('publishDone')).hidden = !showActions;
+}
+
+/** @param {{id:string, done:boolean}} job */
+function followPublishJob(job) {
+  if (!hasEventSource()) {
+    setPublishStatus('Publishing. Follow progress in the Jobs panel.');
+    return;
+  }
+  safeEventSource('/api/jobs/' + encodeURIComponent(job.id) + '/stream', {
+    onProgress: function(raw) {
+      var progress = /** @type {LifePublishProgress} */ (raw);
+      if (state.publishJob !== job || !progress.total) return;
+      setPublishStatus('Publishing photo ' + (progress.current || 0).toLocaleString() + ' of '
+        + progress.total.toLocaleString() + '… Closing this dialog does not stop it.');
+    },
+    onComplete: function(raw) {
+      if (state.publishJob !== job) return;
+      job.done = true;
+      var outcome = publishOutcome(/** @type {LifePublishDone} */ (raw));
+      setPublishStatus(outcome.message, outcome.hasSite);
+      showToast(outcome.message, outcome.kind);
+    },
+    quietError: true,
+    onError: function() {
+      if (state.publishJob !== job) return;
+      job.done = true;
+      setPublishStatus('Lost track of the publish before it finished. Check the Jobs panel for the result.');
+    },
+  });
+}
+
+/**
+ * What a finished publish did, in the words the dialog and the toast show.
+ * Counts come from the job's result, not from what was asked for.
+ *
+ * @param {LifePublishDone} done
+ * @returns {{message:string, kind:string, hasSite:boolean}}
+ */
+export function publishOutcome(done) {
+  var result = done.result || {};
+  var errors = result.errors || [];
+  var photos = pluralizePublishCount(result.exported_images || 0, 'photo', 'photos');
+  var pageCount = (result.pages || []).filter(function(path) { return path.endsWith('.html'); }).length;
+  var hasSite = !!result.index_file;
+  if (done.status === 'cancelled') {
+    return {message: 'Publishing stopped. The folder was left as it was.', kind: 'info', hasSite: false};
+  }
+  // A publish replaces the folder's files only at the very end, so a result
+  // without data files means nothing in the folder changed.
+  if (!(result.data_files || []).length) {
+    var reason = errors[0] || done.error || 'nothing was written';
+    return {message: 'Publishing failed: ' + reason, kind: 'error', hasSite: false};
+  }
+  var message = 'Published ' + photos
+    + (pageCount ? ' and ' + pluralizePublishCount(pageCount, 'page', 'pages') : '')
+    + (result.destination ? ' to ' + result.destination : '') + '.';
+  if (errors.length) {
+    message += ' ' + pluralizePublishCount(errors.length, 'photo', 'photos') + ' could not be published: ' + errors[0];
+  }
+  return {message: message, kind: errors.length ? 'warning' : 'success', hasSite: hasSite};
+}
+
+/** @param {'open'|'reveal'} action */
+async function publishedSiteAction(action) {
+  var job = state.publishJob;
+  if (!job || !job.done) return;
+  try {
+    /** @type {{ok:boolean, reason?:string, path?:string}} */ var data = await safeFetch(
+      '/api/jobs/' + encodeURIComponent(job.id) + '/published-site',
+      {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: action})},
+    );
+    if (!data.ok) showToast((data.reason || 'Could not open the website') + (data.path ? ': ' + data.path : ''), 'error');
+  } catch (error) {
+    // safeFetch has already shown the server's message.
+  }
+}
+
+export function openPublishedSite() { return publishedSiteAction('open'); }
+export function revealPublishedSite() { return publishedSiteAction('reveal'); }

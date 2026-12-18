@@ -31,6 +31,8 @@
   .publish-content-row .modal-input:disabled { opacity:.55; }
   .publish-preflight { margin-top:14px; padding:10px 12px; border:1px solid var(--border-primary); border-radius:6px; background:var(--bg-tertiary); color:var(--text-secondary); font-size:12px; line-height:1.4; }
   .publish-status { min-height:16px; margin-top:10px; font-size:12px; color:var(--text-secondary); }
+  .publish-done { display:flex; gap:8px; margin-top:10px; }
+  .publish-done[hidden] { display:none; }
   .export-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
   .export-columns-wrap { grid-column:1 / -1; }
   .export-columns { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:7px 16px; padding:10px; border:1px solid var(--border-primary); border-radius:6px; background:var(--bg-tertiary); }
@@ -214,7 +216,7 @@
   <div class="lifelist-actions">
     <a class="publish-btn" href="/inaturalist">Missing from iNaturalist</a>
     <button class="publish-btn" data-life-on="click:openExportModal">Export...</button>
-    <button class="publish-btn" data-life-on="click:openPublishModal">Publish Site</button>
+    <button class="publish-btn" data-life-on="click:openPublishModal">Publish Website</button>
     <button class="publish-btn" data-life-on="click:openSiteExportModal">Export Entire Site</button>
   </div>
 </div>
@@ -267,15 +269,23 @@
 
 <div class="modal-overlay" id="publishModal">
   <div class="modal">
-    <h3>Publish Website Data</h3>
-    <label class="modal-label" for="publishDest">Destination folder</label>
+    <h3>Publish Website</h3>
+    <label class="modal-label" for="publishTitle">Site title</label>
+    <input id="publishTitle" class="modal-input" type="text" maxlength="120" placeholder="Wildlife Photos">
+    <label class="modal-label" for="publishDest" style="margin-top:12px;">Destination folder</label>
     <div class="publish-path-row">
-      <input id="publishDest" class="modal-input" type="text" placeholder="/path/to/site/public">
+      <input id="publishDest" class="modal-input" type="text" placeholder="/path/to/my-website">
       <button class="modal-btn modal-btn-cancel" data-life-on="click:browsePublishDest">Browse</button>
     </div>
-    <div class="modal-hint">
-      Writes data/site.json, data/life-list.json, data/highlights.json, and optimized images.
+    <div class="modal-hint" id="publishHint">
+      Builds a website in this folder: a home page, Life List, Highlights and a page per species,
+      with optimized photos. Open index.html to view it, or upload the folder to any static web host
+      (for example GitHub Pages or Netlify Drop). Pick an empty folder: Vireo will not replace pages it did not make.
     </div>
+    <label class="publish-option">
+      <input id="publishPages" type="checkbox" checked data-life-on="change:publishSettingsChanged">
+      <span>Build website pages. Turn off to write only the photos and data files (data/*.json) for a site you build yourself.</span>
+    </label>
 
     <fieldset class="publish-content">
       <legend class="modal-label">Content</legend>
@@ -319,10 +329,14 @@
     <div class="publish-preflight" id="publishPreflight" aria-live="polite">
       Calculating what will be published…
     </div>
-    <div class="publish-status" id="publishStatus"></div>
+    <div class="publish-status" id="publishStatus" role="status"></div>
+    <div class="publish-done" id="publishDone" hidden>
+      <button class="modal-btn modal-btn-primary" id="publishOpenSiteBtn" data-life-on="click:openPublishedSite">Open website</button>
+      <button class="modal-btn modal-btn-cancel" data-life-on="click:revealPublishedSite">Show folder</button>
+    </div>
     <div class="modal-actions">
       <button id="publishSubmitBtn" class="modal-btn modal-btn-primary" data-life-on="click:startPublishSite" disabled>Publish</button>
-      <button class="modal-btn modal-btn-cancel" data-life-on="click:closePublishModal">Cancel</button>
+      <button class="modal-btn modal-btn-cancel" id="publishCloseBtn" data-life-on="click:closePublishModal">Cancel</button>
     </div>
   </div>
 </div>

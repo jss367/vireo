@@ -182,6 +182,8 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
         "unidentified_photos": 0,
         "image_count": 2,
         "data_file_count": 3,
+        # Home, Life List and one page per species.
+        "page_count": 4,
     }
 
     with_highlights = client.post("/api/jobs/publish-site/preflight", json={
@@ -195,6 +197,9 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
         "unidentified_photos": 1,
         "image_count": 3,
         "data_file_count": 3,
+        # Home, Life List, Highlights and one page per species; the
+        # unidentified photo has no species page.
+        "page_count": 5,
     }
 
     db.close()
@@ -584,7 +589,10 @@ def test_republish_stages_files_until_commit(tmp_path, monkeypatch, phase, outco
     assert current.keys() == previous.keys()
     if outcome == "complete":
         for path, contents in previous.items():
-            assert current[path] != contents
+            # Pages and the stylesheet name the same files and species, so
+            # only the photos and manifests change.
+            if path.suffix not in {".html", ".css"}:
+                assert current[path] != contents
         for path in destination.rglob("*.jpg"):
             with Image.open(path) as image:
                 red, _, blue = image.getpixel((0, 0))
@@ -625,7 +633,8 @@ def test_republish_checks_access_before_commit(tmp_path, monkeypatch, protection
         if protection == "directories":
             assert job["status"] == "completed"
             for path, contents in previous.items():
-                assert (destination / path).read_bytes() != contents
+                if path.suffix not in {".html", ".css"}:
+                    assert (destination / path).read_bytes() != contents
         else:
             assert job["status"] == "failed"
             for path, contents in previous.items():
@@ -779,3 +788,171 @@ def test_publish_waiting_for_same_destination_can_be_cancelled(tmp_path, monkeyp
         first.join(synchronization_timeout(5))
     assert not first.is_alive()
     assert results == [True]
+
+
+def _site_links(page_path, destination):
+    """Every local href/src on a published page, resolved against the site."""
+    import re
+
+    html = page_path.read_text(encoding="utf-8")
+    links = re.findall(r'(?:href|src)="([^"#]+)', html)
+    return [(page_path.parent / link).resolve() for link in links
+            if not link.startswith(("http:", "https:"))]
+
+
+def test_publish_site_writes_a_browsable_website(tmp_path, monkeypatch):
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    dest = tmp_path / "published"
+
+    resp = client.post("/api/jobs/publish-site", json={
+        "destination": str(dest),
+        "include_highlights": True,
+        "photos_per_species": 2,
+        "site_title": "  Backyard   Birds ",
+        "max_size": 512,
+    })
+    job = wait_for_job_via_client(client, resp.get_json()["job_id"])
+    assert job["status"] == "completed"
+    result = job["result"]
+    assert result["index_file"] == str(dest / "index.html")
+    assert set(result["pages"]) == {
+        "index.html", "life-list.html", "highlights.html",
+        "species/northern-cardinal.html", "species/house-sparrow.html",
+        "assets/site.css",
+    }
+
+    index = (dest / "index.html").read_text(encoding="utf-8")
+    assert "<title>Backyard Birds</title>" in index
+    assert "2 species · 3 photos" in index
+    life = (dest / "life-list.html").read_text(encoding="utf-8")
+    assert 'href="species/northern-cardinal.html"' in life
+    cardinal = (dest / "species/northern-cardinal.html").read_text(encoding="utf-8")
+    assert 'href="../assets/site.css"' in cardinal
+    assert "Jan 15, 2024" in cardinal
+
+    # Every page's links and images resolve inside the published folder, so
+    # the site works opened from disk and uploaded anywhere.
+    for rel_path in result["pages"]:
+        if not rel_path.endswith(".html"):
+            continue
+        for target in _site_links(dest / rel_path, dest):
+            assert target.is_file(), f"{rel_path} links to missing {target}"
+            assert target.is_relative_to(dest.resolve())
+
+    # Galleries load thumbnails; the manifests record both sizes.
+    life_json = json.loads((dest / "data" / "life-list.json").read_text())
+    best = next(e for e in life_json["species"] if e["species"] == "Northern Cardinal")["best"]
+    assert best["thumb"].startswith("images/thumbs/")
+    assert (best["image_width"], best["image_height"]) == (512, 341)
+    with Image.open(dest / best["thumb"]) as thumb:
+        assert max(thumb.size) <= 640
+        assert thumb.size == (best["thumb_width"], best["thumb_height"])
+    site = json.loads((dest / "data" / "site.json").read_text())
+    assert site["title"] == "Backyard Birds"
+    assert "index.html" in site["pages"]
+
+    # Pages never reveal where the originals live, nor private locations.
+    for page in dest.rglob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        assert str(meta["photos_dir"]) not in text
+        assert "Backyard<" not in text and "Backyard," not in text
+    db.close()
+
+
+def test_publish_site_refuses_to_replace_pages_it_did_not_write(tmp_path, monkeypatch):
+    app, db, _meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    dest = tmp_path / "my-site"
+    dest.mkdir()
+    own_page = "<!DOCTYPE html><title>My own site</title>"
+    (dest / "index.html").write_text(own_page)
+
+    resp = client.post("/api/jobs/publish-site", json={"destination": str(dest)})
+    job = wait_for_job_via_client(client, resp.get_json()["job_id"])
+
+    assert job["status"] == "failed"
+    assert "index.html" in job["result"]["errors"][0]
+    assert "not made by Vireo" in job["result"]["errors"][0]
+    assert (dest / "index.html").read_text() == own_page
+    # It stopped before exporting anything.
+    assert sorted(p.name for p in dest.iterdir()) == ["index.html"]
+
+    # With pages off, the same folder takes the data and photos as before.
+    resp = client.post("/api/jobs/publish-site", json={
+        "destination": str(dest), "include_pages": False,
+    })
+    job = wait_for_job_via_client(client, resp.get_json()["job_id"])
+    assert job["status"] == "completed"
+    assert job["result"]["pages"] == []
+    assert job["result"]["index_file"] is None
+    assert (dest / "index.html").read_text() == own_page
+    assert (dest / "data" / "life-list.json").exists()
+    assert not (dest / "life-list.html").exists()
+    db.close()
+
+
+def test_republishing_replaces_vireo_pages(tmp_path, monkeypatch):
+    app, db, _meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    dest = tmp_path / "published"
+    for title in ("First", "Second"):
+        resp = client.post("/api/jobs/publish-site", json={
+            "destination": str(dest), "site_title": title,
+        })
+        job = wait_for_job_via_client(client, resp.get_json()["job_id"])
+        assert job["status"] == "completed"
+    assert "<title>Second</title>" in (dest / "index.html").read_text(encoding="utf-8")
+    db.close()
+
+
+def test_publish_site_rejects_bad_page_options(tmp_path, monkeypatch):
+    app, db, _meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    for body, message in (
+        ({"site_title": 5}, "site_title must be a string"),
+        ({"site_title": "x" * 121}, "at most 120"),
+        ({"include_pages": "maybe"}, "include_pages must be a boolean"),
+    ):
+        resp = client.post("/api/jobs/publish-site/preflight", json=body)
+        assert resp.status_code == 400
+        assert message in resp.get_json()["error"]
+    resp = client.post("/api/jobs/publish-site/preflight", json={"include_pages": False})
+    assert resp.get_json()["page_count"] == 0
+    db.close()
+
+
+def test_published_site_action_opens_only_the_jobs_own_site(tmp_path, monkeypatch):
+    import export
+
+    app, db, _meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    opened, revealed = [], []
+    monkeypatch.setattr(export, "open_with_default_app", lambda path: opened.append(path) or True)
+    monkeypatch.setattr(export, "reveal_exported_files", lambda paths: revealed.extend(paths) or True)
+
+    dest = tmp_path / "published"
+    resp = client.post("/api/jobs/publish-site", json={"destination": str(dest)})
+    job_id = resp.get_json()["job_id"]
+    wait_for_job_via_client(client, job_id)
+
+    assert client.post(f"/api/jobs/{job_id}/published-site", json={"action": "open"}).get_json() == {
+        "ok": True, "path": str(dest / "index.html"),
+    }
+    assert client.post(f"/api/jobs/{job_id}/published-site", json={"action": "reveal"}).status_code == 200
+    assert opened == [str(dest / "index.html")]
+    assert revealed == [str(dest / "index.html")]
+
+    bad = client.post(f"/api/jobs/{job_id}/published-site", json={"action": "delete"})
+    assert bad.status_code == 400
+    missing = client.post("/api/jobs/nope/published-site", json={"action": "open"})
+    assert missing.status_code == 404
+
+    data_only = client.post("/api/jobs/publish-site", json={
+        "destination": str(tmp_path / "data-only"), "include_pages": False,
+    }).get_json()["job_id"]
+    wait_for_job_via_client(client, data_only)
+    no_site = client.post(f"/api/jobs/{data_only}/published-site", json={"action": "open"})
+    assert no_site.status_code == 409
+    assert opened == [str(dest / "index.html")]
+    db.close()

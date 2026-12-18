@@ -1,0 +1,127 @@
+"""The published site's pages, built from Life List and Highlights payloads."""
+
+import site_render
+from site_render.pages import FEATURED_LIMIT
+
+
+def _photo(photo_id, species, **extra):
+    return {
+        "id": photo_id,
+        "species": species,
+        "timestamp": "2024-05-02T08:30:00",
+        "image": f"images/photos/p-{photo_id}.jpg",
+        "thumb": f"images/thumbs/p-{photo_id}.jpg",
+        "image_width": 1600, "image_height": 1067,
+        "thumb_width": 640, "thumb_height": 427,
+        **extra,
+    }
+
+
+def _life_list(*entries):
+    return {"species": list(entries), "meta": {}}
+
+
+def _entry(name, number, photos, **extra):
+    return {
+        "species": name, "number": number, "first_seen": "2024-05-02T08:30:00",
+        "last_seen": "2024-06-10T09:00:00", "locations": [],
+        "best": photos[0] if photos else None, "photos": photos, **extra,
+    }
+
+
+def _pages(life_list, highlights=None, **kwargs):
+    pages = site_render.build_pages(life_list, highlights or {"buckets": []}, **kwargs)
+    return {page.path: page.content for page in pages}
+
+
+def test_names_are_escaped_everywhere():
+    hostile = '<script>alert("x")</script>'
+    pages = _pages(
+        _life_list(_entry(hostile, 1, [_photo(1, hostile)])),
+        title='"><img src=x onerror=alert(1)>',
+    )
+    for path, html in pages.items():
+        if path.endswith(".html"):
+            assert "<script>" not in html
+            assert "<img src=x" not in html
+    assert "&lt;script&gt;" in pages["life-list.html"]
+
+
+def test_every_page_carries_the_marker_and_links_relatively():
+    pages = _pages(_life_list(_entry("Snowy Egret", 1, [_photo(1, "Snowy Egret")])))
+    for html in pages.values():
+        assert site_render.GENERATOR_MARKER in html[:4096]
+    species = pages["species/snowy-egret.html"]
+    assert 'href="../index.html"' in species
+    assert 'src="../images/thumbs/p-1.jpg"' in species
+    assert 'src="../images/photos/p-1.jpg"' in species
+    assert 'width="640" height="427"' in species
+    assert "May 2, 2024" in species and "Jun 10, 2024" in species
+
+
+def test_colliding_slugs_get_distinct_pages():
+    pages = _pages(_life_list(
+        _entry("Gray Jay", 1, [_photo(1, "Gray Jay")]),
+        _entry("Gray-Jay", 2, [_photo(2, "Gray-Jay")]),
+    ))
+    assert "species/gray-jay.html" in pages
+    assert "species/gray-jay-2.html" in pages
+
+
+def test_plan_matches_the_pages_built():
+    life = _life_list(
+        _entry("Snowy Egret", 1, [_photo(1, "Snowy Egret")]),
+        _entry("Least Tern", 2, [_photo(2, "Least Tern")]),
+    )
+    highlights = {
+        "buckets": [{"species": "Osprey", "photos": [_photo(3, "Osprey")]}],
+        "unidentified": {"photos": [_photo(4, None)]},
+    }
+    built = [p.path for p in site_render.build_pages(life, highlights)]
+    assert site_render.plan_page_paths(life, highlights) == built
+    assert "species/osprey.html" in built
+
+
+def test_a_species_without_an_exported_photo_stays_on_the_life_list():
+    failed = {"id": 9, "species": "Least Tern"}  # export failed: no image
+    pages = _pages(_life_list(_entry("Least Tern", 1, [failed])))
+    assert "Least Tern" in pages["life-list.html"]
+    assert "No photo published" in pages["life-list.html"]
+    assert "No photo of this species was published." in pages["species/least-tern.html"]
+
+
+def test_life_list_groups_by_class_only_when_there_are_several():
+    one_class = _pages(_life_list(
+        _entry("Snowy Egret", 1, [_photo(1, "Snowy Egret")], taxonomic_class="Aves"),
+    ))
+    assert "<h2>" not in one_class["life-list.html"]
+    two_classes = _pages(_life_list(
+        _entry("Snowy Egret", 1, [_photo(1, "Snowy Egret")], taxonomic_class="Aves"),
+        _entry("Coyote", 2, [_photo(2, "Coyote")], taxonomic_class="Mammalia"),
+    ))
+    assert "Aves" in two_classes["life-list.html"]
+    assert "Mammalia" in two_classes["life-list.html"]
+
+
+def test_without_highlights_there_is_no_highlights_page_or_link():
+    pages = _pages(_life_list(_entry("Snowy Egret", 1, [_photo(1, "Snowy Egret")])))
+    assert "highlights.html" not in pages
+    assert "highlights.html" not in pages["index.html"]
+
+
+def test_front_page_features_at_most_one_photo_per_species():
+    entries = [
+        _entry(f"Species {n}", n, [_photo(n * 10, f"Species {n}"), _photo(n * 10 + 1, f"Species {n}")])
+        for n in range(1, FEATURED_LIMIT + 5)
+    ]
+    index = _pages(_life_list(*entries))["index.html"]
+    assert index.count('class="tile"') == FEATURED_LIMIT
+
+
+def test_foreign_files_finds_pages_without_the_marker(tmp_path):
+    (tmp_path / "index.html").write_text("<html>mine</html>")
+    (tmp_path / "life-list.html").write_text(
+        f"<!-- {site_render.GENERATOR_MARKER} --><html></html>"
+    )
+    found = site_render.foreign_files(tmp_path, ["index.html", "life-list.html", "highlights.html"])
+    assert found == ["index.html"]

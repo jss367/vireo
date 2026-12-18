@@ -8,7 +8,8 @@ import { explorerDownloadTaxonomy, loadExplorer } from './explorer.js';
 import { closeExportModal, downloadLifeListExport, openExportModal, updateExportControls } from './export.js';
 import { debounceRender } from './filters.js';
 import {
-  browsePublishDest, closePublishModal, openPublishModal, publishSettingsChanged, startPublishSite,
+  browsePublishDest, closePublishModal, openPublishModal, openPublishedSite, publishSettingsChanged,
+  revealPublishedSite, startPublishSite,
 } from './publish.js';
 import {
   browseSiteExportDest, closeSiteExportModal, openSiteExportModal, startSiteExport,
@@ -39,6 +40,8 @@ var LIFE_HANDLERS = {
   publishSettingsChanged: function() { publishSettingsChanged(); },
   startPublishSite: function() { return startPublishSite(); },
   closePublishModal: function() { closePublishModal(); },
+  openPublishedSite: function() { return openPublishedSite(); },
+  revealPublishedSite: function() { return revealPublishedSite(); },
   browseSiteExportDest: function() { return browseSiteExportDest(); },
   startSiteExport: function() { return startSiteExport(); },
   closeSiteExportModal: function() { closeSiteExportModal(); },

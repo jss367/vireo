@@ -34,7 +34,7 @@ export function hasEventSource() {
   return typeof window.safeEventSource === 'function';
 }
 
-/** @param {string} url @param {{onComplete: () => void}} callbacks */
+/** @param {string} url @param {LifeJobStreamCallbacks} callbacks */
 export function safeEventSource(url, callbacks) {
   return /** @type {NonNullable<Window['safeEventSource']>} */ (window.safeEventSource)(url, callbacks);
 }
