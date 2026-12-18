@@ -172,6 +172,28 @@ def test_changed_analysis_replaces_an_open_suggestion(pick):
     assert not os.path.exists(edit_suggestions.image_path(directory, pid, first))
 
 
+def test_a_classifier_score_updated_in_place_replaces_an_open_suggestion(pick):
+    """The background score decides whether a region is trusted as the animal,
+    and a classifier run rewrites it without changing any prediction id."""
+    app, db, pid = pick
+    client = app.test_client()
+    edit_suggestions.prepare_photo(db, pid, _media_dir(app))
+    first = db.edit_suggestions.get(pid)["revision"]
+    assert str(pid) in _status(client, pid)["photos"]
+    detection = db.conn.execute("SELECT id FROM detections WHERE photo_id = ?", (pid,)).fetchone()[0]
+
+    db.model_runs.record_classifier_match_score(
+        detection, "bioclip-2", "fp", 0.21, score_kind="cosine", background_score=0.2,
+    )
+    db.commit()
+    assert _status(client, pid) == {"photos": {}, "missing": [pid], "job": None}
+    db.model_runs.record_classifier_match_score(
+        detection, "bioclip-2", "fp", 0.21, score_kind="cosine", background_score=0.05,
+    )
+    db.commit()
+    assert client.post(f"/api/edit-suggestions/{pid}/accept", json={"revision": first}).status_code == 409
+
+
 def test_an_unlocated_subject_keeps_the_frame_and_says_why(pick):
     app, db, pid = pick
     db.detections.save(pid, [], detector_model="MDV6")

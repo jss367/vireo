@@ -123,3 +123,38 @@ def test_suggested_edits_are_prepared_on_request_then_accepted_or_discarded(
     assert db.edit_suggestions.get(second)["status"] == "open"
     assert db.get_photo_edit_recipe(second) is None
     expect(_owl_card(page, first).locator(".suggestion-badge")).to_have_count(0)
+
+
+def test_a_late_decision_leaves_the_review_opened_meanwhile_alone(live_server, page, tmp_path):
+    """A Discard that answers after its review was closed removes only the
+    photo it decided, not whichever photo a newer review is showing."""
+    db = live_server["db"]
+    first, second = _seed_owls(live_server, tmp_path)
+    _goto_highlights(page, live_server["url"])
+    page.locator("#suggestionPrepareBtn").click()
+    expect(_owl_card(page, first).locator(".suggestion-badge")).to_be_visible(timeout=JOB_TIMEOUT_MS)
+    expect(_owl_card(page, second).locator(".suggestion-badge")).to_be_visible(timeout=JOB_TIMEOUT_MS)
+
+    held = []
+    page.route("**/api/edit-suggestions/*/discard", lambda route: held.append(route))
+    _owl_card(page, first).locator(".suggestion-badge").click()
+    expect(page.locator("#suggestionTitle")).to_have_text("owl1.jpg")
+    page.locator("#suggestionDiscard").click()
+    expect(page.locator("#suggestionDiscard")).to_be_disabled()
+    page.wait_for_function("() => true")  # let the route handler record the request
+    page.keyboard.press("Escape")
+    expect(page.locator("#suggestionModal")).to_be_hidden()
+
+    _owl_card(page, second).locator(".suggestion-badge").click()
+    expect(page.locator("#suggestionTitle")).to_have_text("owl2.jpg")
+    expect(page.locator("#suggestionPosition")).to_have_text("2 of 2")
+    expect(page.locator("#suggestionDiscard")).to_be_enabled()
+
+    assert len(held) == 1
+    held[0].continue_()
+    expect(page.locator("#suggestionPosition")).to_have_text("1 of 1", timeout=5000)
+    expect(page.locator("#suggestionTitle")).to_have_text("owl2.jpg")
+    expect(page.locator("#suggestionModal")).to_be_visible()
+    assert db.edit_suggestions.get(first)["status"] == "dismissed"
+    assert db.edit_suggestions.get(second)["status"] == "open"
+    expect(_owl_card(page, first).locator(".suggestion-badge")).to_have_count(0)

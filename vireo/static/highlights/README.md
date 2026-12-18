@@ -102,6 +102,10 @@ user accepts it.
   button starts the job. While a job runs the page reads the status every two
   seconds and draws again only when a card changes. A job that ends failed is
   reported in a toast and the button becomes "Try again".
+- A decision can answer after its review was closed and another opened.
+  `leaveReview(photoId)` in `suggestion-review.js` removes the decided photo
+  from the open review by id, so a late answer never drops the photo on
+  screen.
 - Accept and Discard send the suggestion's `revision`. A 409 means the
   catalog no longer holds that suggestion: the photo leaves the review and the
   status is read again. Accept is one Undo step; the page reloads when the

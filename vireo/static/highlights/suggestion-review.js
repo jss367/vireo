@@ -153,6 +153,8 @@ export function openSuggestionReview(photoId) {
   var index = photoId == null ? -1 : ids.indexOf(photoId);
   review = { ids: ids, index: Math.max(index, 0), view: 'full', before: false, busy: false, accepted: false, imageAttempt: 0 };
   includeCropBox().checked = true;
+  // A decision still in flight from a review that was closed left them disabled.
+  button('suggestionAccept').disabled = button('suggestionDiscard').disabled = false;
   el('suggestionModal').classList.add('open');
   showCurrent();
   button('suggestionAccept').focus();
@@ -215,15 +217,28 @@ export async function retrySuggestionImage() {
   showCurrent();
 }
 
-/** Drop the current photo from the review and show what follows it. */
-function advanceAfterDecision() {
-  var current = /** @type {NonNullable<typeof review>} */ (review);
-  current.ids.splice(current.index, 1);
+/**
+ * Take a decided photo out of the open review, wherever it sits in it.
+ *
+ * A decision can answer after its review was closed and another opened, so
+ * the photo is found by id: the review on screen never loses a photo nobody
+ * decided, and it does lose the decided one if it lists it.
+ *
+ * @param {number} photoId
+ */
+function leaveReview(photoId) {
+  var current = review;
+  var at = current ? current.ids.indexOf(photoId) : -1;
+  if (!current || at < 0) return;
+  var shown = at === current.index;
+  current.ids.splice(at, 1);
+  if (at < current.index) current.index -= 1;
   current.index = Math.min(current.index, current.ids.length - 1);
-  current.before = false;
-  current.imageAttempt = 0;
-  includeCropBox().checked = true;
-  render();
+  if (shown) {
+    current.before = false;
+    current.imageAttempt = 0;
+    includeCropBox().checked = true;
+  }
   if (current.ids.length) showCurrent();
   else closeSuggestionReview();
 }
@@ -254,14 +269,19 @@ async function decide(action, body) {
   } catch (error) {
     if (/** @type {{status?: number}} */ (error).status === 409) {
       delete state.suggestions[photoId];
-      if (review === current) advanceAfterDecision();
+      render();
+      leaveReview(photoId);
       refreshSuggestions({ force: true });
       return null;
     }
     throw error;
   } finally {
     current.busy = false;
-    button('suggestionAccept').disabled = button('suggestionDiscard').disabled = false;
+    // The buttons belong to the review on screen, which may be a newer one
+    // with its own request in flight.
+    if (!review || !review.busy) {
+      button('suggestionAccept').disabled = button('suggestionDiscard').disabled = false;
+    }
   }
 }
 
@@ -271,8 +291,10 @@ export async function acceptSuggestion() {
   if (!decided) return;
   state.suggestions[decided.photoId] = { status: 'accepted' };
   if (review) {
+    // Whichever review is open reloads the page when it closes.
     review.accepted = true;
-    advanceAfterDecision();
+    render();
+    leaveReview(decided.photoId);
   } else {
     loadHighlights();
   }
@@ -290,8 +312,8 @@ export async function discardSuggestion() {
     decidedAt: decided.answer.decided_at, entry: decided.entry, index: index,
   };
   showDiscardUndo();
-  if (review) advanceAfterDecision();
-  else render();
+  render();
+  leaveReview(decided.photoId);
 }
 
 export async function undoSuggestionDiscard() {

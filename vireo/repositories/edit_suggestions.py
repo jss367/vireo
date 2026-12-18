@@ -176,8 +176,10 @@ class EditSuggestionRepository:
 
         The source file's recorded size and time, the files a decode can fall
         back to, the frame and camera, the active mask, every detector region
-        with its verdict, the chosen subject, the species keywords and each
-        region's predictions with their review status in ``workspace_id``.
+        with its verdict, the chosen subject, the species keywords, each
+        region's predictions (species, confidence, class and review status in
+        ``workspace_id``) and each classifier run's match and background
+        scores, which decide whether a region is trusted as the animal.
         It reads no file, so it is safe on a page load with the originals
         offline. A change it does not need (a new low-confidence region) also
         changes it; that costs one recompute and never keeps a stale proposal.
@@ -197,19 +199,29 @@ class EditSuggestionRepository:
                           JOIN keywords k ON k.id = pk.keyword_id
                           WHERE pk.photo_id = p.id AND (k.is_species = 1 OR k.type = 'taxonomy')
                           ORDER BY pk.keyword_id) pk) AS species,
-                   (SELECT json_group_array(json_array(pr.id, pr.status))
-                    FROM (SELECT pr.id, {prediction_review_status()} AS status
+                   (SELECT json_group_array(json_array(
+                               pr.id, pr.status, pr.species, pr.confidence, pr.taxonomy_class))
+                    FROM (SELECT pr.id, {prediction_review_status()} AS status,
+                                 pr.species, pr.confidence, pr.taxonomy_class
                           FROM detections d
                           JOIN predictions pr ON pr.detection_id = d.id
                           {prediction_review_join('pr')}
-                          WHERE d.photo_id = p.id ORDER BY pr.id) pr) AS predictions
+                          WHERE d.photo_id = p.id ORDER BY pr.id) pr) AS predictions,
+                   (SELECT json_group_array(json_array(
+                               m.detection_id, m.classifier_model, m.labels_fingerprint,
+                               m.max_match_score, m.background_score, m.score_kind))
+                    FROM (SELECT m.* FROM detections d
+                          JOIN classifier_match_scores m ON m.detection_id = d.id
+                          WHERE d.photo_id = p.id
+                          ORDER BY m.detection_id, m.classifier_model, m.labels_fingerprint) m) AS matches
                FROM photos p
                WHERE p.id IN (SELECT value FROM json_each(?))""",
             (workspace_id, _ids_json(photo_ids)),
         ).fetchall()
         return {
             row["id"]: json.dumps(
-                [row["photo"], row["choice"], row["regions"], row["species"], row["predictions"]],
+                [row["photo"], row["choice"], row["regions"], row["species"], row["predictions"],
+                 row["matches"]],
             )
             for row in rows
         }
