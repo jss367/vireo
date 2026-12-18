@@ -4,6 +4,11 @@ A completed empty detector run is evidence, not a failed photograph. Missing
 measurements never stand in for measured zeroes. Catalog loaders supply stage
 provenance against the selected primary and current mask settings. Legacy
 callers also need affirmative detector evidence, not just a cached mask.
+
+A subject mask with no pixels is the one measured zero that is not a
+measurement: segmentation found no subject, so every value read through that
+mask describes nothing. ``empty_subject_mask`` says when a photo is in that
+state, and such a photo is never eligible.
 """
 
 import math
@@ -19,6 +24,8 @@ SCORE_FIELDS = (
     "focus_score", "eye_focus_score", "exposure_score", "composition_score",
     "area_score", "noise_score", "quality_composite", "comparable_quality",
 )
+#: The readiness reason for a photo whose subject mask covers no pixels.
+EMPTY_SUBJECT_MASK = "empty_subject_mask"
 
 
 def explicit_decision(photo: Mapping[str, Any]) -> str | None:
@@ -67,6 +74,8 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     Stage failures must be supplied as provenance, never guessed from NULLs.
     Noise estimates and eye measurements are optional (their existing body/
     background fallbacks remain valid); all basic quality inputs are required.
+    A current mask with no pixels is ``failed`` with ``empty_subject_mask``:
+    segmentation ran and found no subject, so its zeroes are not measurements.
     """
     provenance = photo.get("analysis_provenance") or {}
     detection = provenance.get("detection", {})
@@ -86,10 +95,27 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     if not (photo.get("mask_path") or photo.get("subject_mask_available")):
         status = "incomplete" if detection or photo.get("detection_box") else "not_run"
         return {"status": status, "reasons": ["missing_subject_mask"], "eligible": False}
+    if empty_subject_mask(photo):
+        return {"status": "failed", "reasons": [EMPTY_SUBJECT_MASK], "eligible": False}
     missing = [field for field in REQUIRED_QUALITY_FIELDS if not _measured(photo.get(field))]
     if missing:
         return {"status": "incomplete", "reasons": [f"missing_{field}" for field in missing], "eligible": False}
     return {"status": "complete", "reasons": [], "eligible": True}
+
+
+def empty_subject_mask(photo: Mapping[str, Any]) -> bool:
+    """Whether the photo's subject mask covers no pixels.
+
+    True when the loader read that off the active mask row (segmentation
+    provenance ``empty_mask``) or the photo's ``subject_size`` is a measured
+    zero. A box always has area, so only a mask without pixels measures zero;
+    an unmeasured size is a missing measurement, reported as such.
+    """
+    segmentation = (photo.get("analysis_provenance") or {}).get("segmentation") or {}
+    if segmentation.get("empty_mask"):
+        return True
+    size = photo.get("subject_size")
+    return _measured(size) and size == 0
 
 
 def _measured(value: Any) -> bool:

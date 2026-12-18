@@ -28,10 +28,12 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from repositories.photo_sql import EMPTY_ACTIVE_MASK_SQL
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 
 # Photo columns the pipeline stages read for each workspace photo.
-PIPELINE_PHOTO_COLS = """
+# ``empty_subject_mask`` is 1 when the active mask covers no pixels.
+PIPELINE_PHOTO_COLS = f"""
     p.id, p.folder_id, p.filename, p.timestamp,
     p.width, p.height, p.latitude, p.longitude,
     p.subject_size,
@@ -44,7 +46,8 @@ PIPELINE_PHOTO_COLS = """
     p.focal_length, p.burst_id, p.noise_estimate,
     p.subject_detail, p.subject_detail_px,
     p.flag, p.rating,
-    p.eye_x, p.eye_y, p.eye_conf, p.eye_tenengrad
+    p.eye_x, p.eye_y, p.eye_conf, p.eye_tenengrad,
+    {EMPTY_ACTIVE_MASK_SQL} AS empty_subject_mask
 """
 
 _SCOPE_SQL = " AND p.id IN (SELECT id FROM pipeline_scope_ids)"

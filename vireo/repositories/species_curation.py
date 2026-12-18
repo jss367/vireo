@@ -79,6 +79,10 @@ from species_presence import crop_geometry
 # the eye window could resolve an eye (``scoring.eye_measurement_reliable``).
 ACTIVE_MASK_JOIN = """LEFT JOIN photo_masks pm ON pm.photo_id = p.id
                 AND pm.variant = p.active_mask_variant AND pm.path = p.mask_path"""
+# 1 when that mask covers no pixels: segmentation found no subject, so the
+# row's quality measurements describe nothing and the ranking reads the photo
+# as not analyzed (``highlights_payload``).
+EMPTY_MASK_COLUMN = "COALESCE(pm.subject_size = 0, 0) AS empty_subject_mask"
 
 _HIGHLIGHT_ELIGIBILITY_JOINS = """
                    JOIN photos p ON p.id = sh.photo_id
@@ -636,6 +640,7 @@ class SpeciesCurationRepository:
                       p.subject_detail, p.subject_detail_px,
                       pm.prompt_w AS subject_box_w,
                       pm.prompt_h AS subject_box_h,
+                      {EMPTY_MASK_COLUMN},
                       kw.keyword_names
                FROM scope
                JOIN photos p ON p.id = scope.id
@@ -828,6 +833,7 @@ class SpeciesCurationRepository:
                       p.subject_detail, p.subject_detail_px,
                       p.width, p.height, p.exif_data,
                       pm.prompt_w AS subject_box_w, pm.prompt_h AS subject_box_h,
+                      {EMPTY_MASK_COLUMN},
                       k.name AS species, t.id AS taxon_id, t.inat_id,
                       t.rank AS taxon_rank, t.name AS scientific_name,
                       t.common_name

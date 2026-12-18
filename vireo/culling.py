@@ -225,7 +225,10 @@ def _load_photo_signals(db, photo_ids, predictions, pause_callback):
             emb_blob = db.masks_features.get_embedding(pid, cm)
             if emb_blob:
                 embeddings[pid] = np.frombuffer(emb_blob, dtype=np.float32)
-        q = row["quality_score"] or 0 if row else 0
+        # A photo whose subject mask is empty has no subject score: it is
+        # ranked like an unscored photo, on whole-frame sharpness.
+        scored = row and not row["empty_subject_mask"]
+        q = row["quality_score"] or 0 if scored else 0
         if q == 0 and row and row["sharpness"]:
             q = row["sharpness"] / 1000.0
         quality[pid] = q
