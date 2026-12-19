@@ -776,6 +776,9 @@ def test_readiness_provenance_overlays_preserve_current_evidence_and_read_only_s
                 ALTER TABLE photos ADD COLUMN companion_path;
                 ALTER TABLE photos ADD COLUMN active_mask_variant;
                 ALTER TABLE photos ADD COLUMN quality_input_recipe;
+                ALTER TABLE photos ADD COLUMN file_size;
+                ALTER TABLE photos ADD COLUMN file_mtime;
+                ALTER TABLE photos ADD COLUMN segmentation_miss;
                 ALTER TABLE detector_runs ADD COLUMN input_fingerprint;
                 ALTER TABLE detector_runs ADD COLUMN blank_frame;
                 CREATE TABLE subject_focus(detection_id, af, sharp, continuity);
