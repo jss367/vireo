@@ -507,6 +507,63 @@ def test_get_detections_filters_at_read_time_and_orders_primary_first(db):
         db, pid, min_conf=0, detector_model="full-image")] == [full]
 
 
+def test_subject_group_counts_puts_every_photo_in_exactly_one_group(db):
+    fid = _folder(db)
+    one_animal, two_animals, person_only, vehicle_only, below_floor, rejected, empty, mixed, kept, anchor = (
+        _photo(db, f"{i}.jpg", fid) for i in range(10)
+    )
+    _raw_det(db, one_animal, conf=0.9)
+    _raw_det(db, two_animals, conf=0.9)
+    _raw_det(db, two_animals, conf=0.4, x=0.5)
+    _raw_det(db, person_only, conf=0.8, category="person")
+    _raw_det(db, vehicle_only, conf=0.8, category="vehicle")
+    _raw_det(db, below_floor, conf=0.19)
+    _raw_det(db, below_floor, conf=0.1, category="person", x=0.5)
+    # A region the reviewer rejected is not retained, whatever its confidence.
+    not_animal = _raw_det(db, rejected, conf=0.95)
+    db.detections.set_subject_verdict(not_animal, "not_animal")
+    # An animal beside a person is a photo with an animal.
+    _raw_det(db, mixed, conf=0.9, category="person")
+    _raw_det(db, mixed, conf=0.2, x=0.5)
+    # A person region the classifier kept reads ``animal``.
+    _raw_det(db, kept, conf=0.7, category="animal")
+    # The whole-frame anchor is not a region the detector found.
+    _raw_det(db, anchor, conf=0.99, model="full-image")
+    db.commit()
+
+    every = [one_animal, two_animals, person_only, vehicle_only, below_floor, rejected, empty, mixed, kept, anchor]
+    counts = db.detections.subject_group_counts(every, 0.2)
+    assert counts == {"with_animal": 4, "person_or_vehicle_only": 2, "nothing_detected": 4}
+    assert sum(counts.values()) == len(every)
+
+    # Only the photos asked about are counted, each once.
+    assert db.detections.subject_group_counts([person_only, person_only, empty], 0.2) == {
+        "with_animal": 0, "person_or_vehicle_only": 1, "nothing_detected": 1,
+    }
+    assert db.detections.subject_group_counts([], 0.2) == {
+        "with_animal": 0, "person_or_vehicle_only": 0, "nothing_detected": 0,
+    }
+    # The floor is applied at read time: a lower one retains the faint regions.
+    assert db.detections.subject_group_counts([below_floor], 0.15) == {
+        "with_animal": 1, "person_or_vehicle_only": 0, "nothing_detected": 0,
+    }
+    assert db.detections.subject_group_counts([below_floor], 0.05)["with_animal"] == 1
+    assert db.detections.subject_group_counts([mixed], 0.5) == {
+        "with_animal": 0, "person_or_vehicle_only": 1, "nothing_detected": 0,
+    }
+
+
+def test_subject_group_counts_spans_chunks(db):
+    ids = _bulk_photos(db, _folder(db), 7)
+    for pid in ids[:3]:
+        _raw_det(db, pid, conf=0.9)
+    _raw_det(db, ids[3], conf=0.9, category="person")
+    repo = DetectionsRepository(db.conn, chunk_size=2)
+    assert repo.subject_group_counts(ids, 0.2) == {
+        "with_animal": 3, "person_or_vehicle_only": 1, "nothing_detected": 3,
+    }
+
+
 def _region_box(db, photo_id, conf, w=0.2, h=0.2, match=None, background=None, quality=None):
     """A detection with an explicit box, optionally with a newest classifier
     run (cosine ``match`` against its best label, ``background`` against the
