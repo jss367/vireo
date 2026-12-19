@@ -81,6 +81,16 @@ registers them, and `frontend-module-pages.json` lists the same names.
   replaces `state.currentData`. An older request's failure cannot invalidate a
   newer successful replacement.
 
+## Where the workspace ranking comes from
+
+The whole-workspace view (`scope=workspace&view=cards` with no search) reads a
+ranking stored in the catalog (`services/highlight_rankings.py`). The server
+brings it up to date before answering: after a pick, a reject or a highlight
+write it ranks only the species that write touched, so the bucket refetch that
+follows a write is quick. A search, a folder, a collection or a capture year is
+ranked when it is requested. Both paths return the same payload, so nothing on
+the page depends on which one answered.
+
 ## Suggested edits
 
 A suggested edit is a first-pass edit Vireo prepared for a photo. A Process
