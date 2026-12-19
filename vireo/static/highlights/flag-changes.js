@@ -40,10 +40,13 @@ export function onHighlightFlagChanged(e) {
       .some(function(h) { return curationFilterAffectedByReject(h.photo); });
     // A comparison opened from the explanation may be past the loaded
     // page. Refresh its link and the full row count after rejecting it.
-    // Rejecting a photo that stands for a burst, or one of the photos under
-    // it, changes which photo the server shows for that burst and its count.
+    // In a row that shows some burst by one photo, any photo may be what
+    // holds a burst together: rejecting the one that stands for it, one under
+    // it, or a pick or highlight between two others changes which photos the
+    // server shows first and their counts. A row with no photo moved down
+    // cannot gain one by losing a photo.
     var burstRows = findAllHighlightPhotoContainers(detail.photoId)
-      .filter(function(h) { return h.bucket && (h.photo.burst_more || h.photo.burst_mate); })
+      .filter(function(h) { return h.bucket && h.bucket.burst_mate_count; })
       .map(function(h) { return h.section; });
     if (!photo || filterAffected || state.currentData?.scope === 'collection') {
       removeRejectedPhotoFromModel(detail.photoId);
