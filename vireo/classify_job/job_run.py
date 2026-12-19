@@ -34,6 +34,7 @@ from classify_job.label_source import _sources_from_metas, describe_label_source
 from classify_job.run_helpers import _CachePeek, _empty_classify_result, _rearm_label_desc_heal
 from classify_job.store_predictions import _store_grouped_predictions
 from config import config_value
+from faint_regions import INAT21_ID
 from models import get_active_model, get_models
 from retained_regions import clears_floor
 from services import detection_store
@@ -86,6 +87,7 @@ class _ClassifyJobRun:
         # Person/vehicle regions ``keep_recognized_candidates`` could not
         # read or score; reported with the classify pass's failures.
         self.unread_candidates = 0
+        self.faint_notice: str | None = None
         # What the run did about the person/vehicle check when its own
         # classifier cannot run it (``_check_with_stand_in``); else None.
         self.stand_in_report: StandInReport | None = None
@@ -430,6 +432,18 @@ class _ClassifyJobRun:
     def cache_satisfied(self, peek: _CachePeek) -> bool:
         # ``peek_cache_constraints`` fills ``detector_confidence`` and
         # ``taxonomy_identity`` on every peek it returns.
+        if (peek.peek_model and peek.peek_model.get("id") == INAT21_ID
+                and peek.peek_model.get("downloaded") and peek.desired_classifier_model):
+            import config as cfg
+            from labels_fingerprint import TOL_SENTINEL
+
+            pipeline = self.db.get_effective_config(cfg.load()).get("pipeline", {})
+            if pipeline.get("check_faint_regions", True) and self.db.candidate_subjects.faint_regions(
+                (p["id"] for p in self.photos), cast("float", peek.detector_confidence),
+                examiner=(peek.desired_classifier_model, TOL_SENTINEL),
+            ):
+                # An existing whole-frame prediction does not answer a crop check.
+                return False
         return _all_photos_cache_satisfied(
             self.db, [p["id"] for p in self.photos],
             classifier_model=peek.desired_classifier_model,
@@ -1105,6 +1119,37 @@ class _ClassifyJobRun:
         return known_classifier_runtimes
 
     def keep_recognized_candidates(self) -> dict[str, int] | None:
+        """Check person/vehicle candidates first, then any remaining faint animal boxes."""
+        result = self._check_person_vehicle()
+        if result is not None or self.runner.is_cancelled(self.job["id"]):
+            return result
+        if self.model_type == "timm" and self.active_model.get("id") == INAT21_ID:
+            self._check_faint_regions()
+        return None
+
+    def _check_faint_regions(self) -> None:
+        import config as cfg
+        from classify_job.candidate_subjects import examine_candidates, kept_regions
+        from classify_job.classify_pass import _prepare_image
+
+        effective = self.db.get_effective_config(cfg.load())
+        if not effective.get("pipeline", {}).get("check_faint_regions", True):
+            return
+        photos = [p for p in self.photos if not self.detection_map.get(p["id"])]
+        outcome = examine_candidates(
+            self.db, photos, ClassifierModel(self.clf, self.model_type, self.model_name, self.fp),
+            min_conf=config_value(effective, "detector_confidence"),
+            prepare_crop=lambda photo, region: _prepare_image(photo, self.folders, region, self.vireo_dir)[0],
+            should_stop=lambda: self.runner.is_cancelled(self.job["id"]),
+            recheck=bool(self.params.reclassify), faint=True,
+        )
+        if outcome.examined or outcome.unread:
+            self.faint_notice = outcome.faint_summary()
+        for pid, regions in kept_regions(self.db, outcome.kept_photo_ids).items():
+            self.detection_map[pid] = regions
+            self.detect_handoff.non_animal_ids.discard(pid)
+
+    def _check_person_vehicle(self) -> dict[str, int] | None:
         """Ask a classifier about person/vehicle regions the detect phase set aside.
 
         ``detect_handoff.non_animal_ids`` holds the photos whose only
@@ -1491,6 +1536,7 @@ class _ClassifyJobRun:
         )
 
         return self._with_person_vehicle_only(with_taxonomy_notice(self.job, {
+            **({"faint_notice": self.faint_notice} if self.faint_notice else {}),
             "total": total,
             # Photos this run classified afresh; cached ones are
             # ``already_classified``. One photo can carry several results.

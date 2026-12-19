@@ -275,6 +275,7 @@ class _SpecPass:
     # Photos whose person/vehicle region this spec's classifier recognized
     # as an animal and kept as a subject (``_keep_recognized_candidates``).
     candidates_kept: int = 0
+    faint: CandidateOutcome | None = None
     # Photo-scoped bookkeeping for ``count`` (inferred) and ``cached``.
     # ``total`` and ``cached_estimate`` count PHOTOS (× specs), so
     # multi-subject photos with several qualifying detections must not
@@ -448,6 +449,7 @@ class _ClassifyPass:
         self.rebuilt: set[int] = set()
         self.total_full_image_fallbacks = 0
         self.total_candidates_kept = 0
+        self.faint: CandidateOutcome | None = None
         # Each classifier that reached its candidate check, by name: whether
         # it can examine a person/vehicle region (a timm model cannot).
         self.candidate_check_models: dict[str, bool] = {}
@@ -935,9 +937,10 @@ class _ClassifyPass:
     # -- person/vehicle regions that hold an animal -------------------
 
     def _keep_recognized_candidates(self, spec: _SpecPass) -> CandidateOutcome:
-        """Ask this model about person/vehicle regions on photos with no animal region.
+        """Check candidate regions on photos with no retained animal region.
 
-        MegaDetector labels some animals "person" or "vehicle"; such a photo
+        iNat21 checks the strongest faint animal region. Embedding models
+        check when MegaDetector labels an animal "person" or "vehicle". A photo
         would otherwise take the confident-non-animal skip in
         ``_detections_to_classify`` and never reach masks or quality
         analysis. A region the classifier recognizes becomes an ``animal``
@@ -955,7 +958,9 @@ class _ClassifyPass:
             mark_kept_regions,
         )
         from classify_job.classify_pass import ClassifierModel
+        from faint_regions import INAT21_ID
 
+        faint = spec.spec["id"] == INAT21_ID and self.pipeline_cfg.get("check_faint_regions", True)
         outcome = examine_candidates(
             self.thread_db,
             [p for p in self.photos if p["id"] not in self.contextual_weak_ids],
@@ -971,27 +976,29 @@ class _ClassifyPass:
             should_stop=self._should_stop,
             recheck=not self._uses_cache(),
             timings=spec.timings,
+            faint=faint,
         )
-        spec.candidates_kept = len(outcome.kept_photo_ids)
+        if faint:
+            self.faint = spec.faint = outcome
+        else:
+            spec.candidates_kept = len(outcome.kept_photo_ids)
         self.total_candidates_kept += spec.candidates_kept
         self.candidate_check_models[spec.spec["name"]] = spec.model_type != "timm"
         mark_kept_regions(self.thread_db, self.cached_detections)
-        if spec.candidates_kept and spec.index:
+        if outcome.kept_photo_ids and spec.index:
             # The models before this one picked their targets while these
             # regions still read person/vehicle, so they did not classify
             # them. Their passes are not reopened; the plan lists the
             # regions as pending for those models, and this note says so on
             # the run. Tagged with no stage's name: nothing was skipped.
             earlier = ", ".join(s["name"] for s in self.specs[:spec.index])
-            regions = (
-                "1 person/vehicle region"
-                if spec.candidates_kept == 1
-                else f"{spec.candidates_kept} person/vehicle regions"
-            )
+            count = len(outcome.kept_photo_ids)
+            kind = "faint" if faint else "person/vehicle"
+            regions = f"{count} {kind} region{'s' if count != 1 else ''}"
             self.run.note(
                 f"[kept_regions] {spec.spec['name']} kept {regions} as "
                 f"subjects after {earlier} had run. Run Process again to "
-                f"classify {'it' if spec.candidates_kept == 1 else 'them'} "
+                f"classify {'it' if count == 1 else 'them'} "
                 f"with {earlier}."
             )
         return outcome
@@ -2092,6 +2099,8 @@ class _ClassifyPass:
             parts.append(
                 f"{len(self.contextual_weak_ids)} weak detections rescued"
             )
+        if spec.faint and spec.faint.examined:
+            parts.append(spec.faint.faint_summary())
         if spec.candidates_kept:
             parts.append(
                 f"{spec.candidates_kept} person/vehicle "
@@ -2212,7 +2221,25 @@ class _ClassifyPass:
             "models_skipped": len(self.skipped_model_names),
             "skipped_model_names": self.skipped_model_names,
         }
+        self._report_faint_regions()
         self._report_person_vehicle_only()
+
+    def _report_faint_regions(self) -> None:
+        if not self.pipeline_cfg.get("check_faint_regions", True):
+            return
+        result = self.run.result["stages"]["classify"]
+        if self.faint is not None:
+            result["faint_regions"] = {
+                "examined": self.faint.examined, "kept": len(self.faint.kept_photo_ids),
+                "unread": self.faint.unread,
+            }
+            if self.faint.examined or self.faint.unread:
+                result["faint_notice"] = self.faint.faint_summary()
+        elif self.thread_db.candidate_subjects.faint_regions(
+            (p["id"] for p in self.photos if p["id"] not in self.contextual_weak_ids),
+            self.detector_confidence,
+        ):
+            result["faint_notice"] = "Faint regions were not checked because iNat21 did not run."
 
     def _report_person_vehicle_only(self) -> None:
         """Say how many photos have no subject because only people or vehicles were found.

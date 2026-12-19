@@ -1,10 +1,12 @@
-"""Persistence for candidate subjects: person/vehicle regions the classifier examined.
+"""Persistence for candidate subjects, including faint animal regions.
 
 Owns ``subject_candidates``. MegaDetector labels some animals "person" or
 "vehicle" (a Wood Duck drake, a Mandarin Duck, a resting goose). On a photo
 with no retained animal region, the strongest retained person/vehicle region
 is a candidate: the classify stage asks the classifier about it once per
 (classifier model, label set) and records each answer as its own row here.
+For faint animal regions a check also records the top taxonomic class and
+probability separately from the raw classifier score.
 A region is kept as a subject when any check recognized an animal in it: its
 ``detections.category`` is set to ``animal`` and its ``kept_subject`` to 1,
 which every reader of retained regions accepts in place of the confidence
@@ -96,7 +98,7 @@ PERSON_VEHICLE_CHECKED_SQL = f"""EXISTS (
 _COLUMNS = (
     "detection_id", "classifier_model", "labels_fingerprint",
     "detector_category", "top_species", "max_match_score",
-    "background_score", "background_prompt", "promoted", "checked_at",
+    "background_score", "background_prompt", "faint_score", "faint_class", "promoted", "checked_at",
 )
 
 # Shared by ``pending`` and ``count``: the strongest retained non-animal
@@ -124,6 +126,24 @@ _TOP_CANDIDATE_SQL = f"""
                     >= COALESCE(f.af, 0)
                 AND {retained_region_sql('a')}
            )
+"""
+
+
+# Only the strongest animal in the measured band is eligible. Rank before
+# looking for prior checks so a refusal never exposes the runner-up next run.
+_FAINT_SQL = f"""
+    SELECT d.*, ROW_NUMBER() OVER (
+        PARTITION BY d.photo_id ORDER BY d.detector_confidence DESC, d.id
+    ) AS rn
+    FROM detections d
+    WHERE d.photo_id IN ({{placeholders}})
+      AND d.detector_model = 'megadetector-v6' AND d.category = 'animal'
+      AND d.subject_verdict IS NULL AND d.detector_confidence BETWEEN 0.10 AND 1
+      AND NOT EXISTS (
+          SELECT 1 FROM detections a WHERE a.photo_id = d.photo_id
+          AND a.detector_model != 'full-image' AND a.category = 'animal'
+          AND {retained_region_sql('a')}
+      )
 """
 
 
@@ -163,6 +183,29 @@ class CandidateSubjectRepository:
             ).fetchall())
         return rows
 
+    def faint_regions(
+        self, photo_ids: Iterable[int], min_conf: float,
+        *, examiner: tuple[str, str] | None = None,
+    ) -> list[sqlite3.Row]:
+        """Strongest faint animal per subjectless photo, optionally only unchecked ones."""
+        if min_conf <= 0.10:
+            return []
+        rows: list[sqlite3.Row] = []
+        for chunk in chunked(sorted(set(photo_ids))):
+            query = _FAINT_SQL.format(placeholders=",".join("?" * len(chunk)))
+            pending = "" if examiner is None else (
+                "AND NOT EXISTS (SELECT 1 FROM subject_candidates sc "
+                "WHERE sc.detection_id = c.id AND sc.classifier_model = ? "
+                "AND sc.labels_fingerprint = ?)"
+            )
+            rows.extend(self.conn.execute(
+                f"""WITH c AS ({query})
+                    SELECT c.* FROM c WHERE c.rn = 1 AND c.detector_confidence < 0.20
+                    {pending} ORDER BY c.photo_id""",
+                [*chunk, min_conf, *(examiner or ())],
+            ))
+        return rows
+
     def record(self, detection_id: int, evidence: Mapping[str, Any], *, promoted: bool) -> bool:
         """Record one check of a candidate region; False once the region is gone.
 
@@ -190,8 +233,8 @@ class CandidateSubjectRepository:
             """INSERT INTO subject_candidates
                  (detection_id, classifier_model, labels_fingerprint,
                   detector_category, top_species, max_match_score,
-                  background_score, background_prompt, promoted)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  background_score, background_prompt, faint_score, faint_class, promoted)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(detection_id, classifier_model, labels_fingerprint)
                DO UPDATE SET
                  detector_category = excluded.detector_category,
@@ -199,6 +242,8 @@ class CandidateSubjectRepository:
                  max_match_score = excluded.max_match_score,
                  background_score = excluded.background_score,
                  background_prompt = excluded.background_prompt,
+                 faint_score = excluded.faint_score,
+                 faint_class = excluded.faint_class,
                  promoted = MAX(subject_candidates.promoted, excluded.promoted),
                  checked_at = datetime('now')""",
             (
@@ -206,6 +251,7 @@ class CandidateSubjectRepository:
                 evidence["labels_fingerprint"], evidence["detector_category"],
                 evidence.get("top_species"), evidence.get("max_match_score"),
                 evidence.get("background_score"), evidence.get("background_prompt"),
+                evidence.get("faint_score"), evidence.get("faint_class"),
                 1 if promoted else 0,
             ),
         )
