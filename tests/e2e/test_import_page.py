@@ -14,6 +14,24 @@ def _import_modules(page):
     ``pageModules.<file>`` and its shared state as ``importState`` (see
     tests/e2e/module_pages.py)."""
     install_page_module_exposure(page, "import", "importState")
+    page.after_navigation.append(_wait_for_page_init)
+
+
+def _wait_for_page_init(page):
+    """Return from ``goto`` only once initImportPage() has finished.
+
+    While it runs it applies the saved folder template and destination, and
+    its last steps start the orphaned-staging request and call
+    updateImportMode(), which discards the preview on screen and schedules
+    another. A test that fills the form or previews a source before that has
+    its input overwritten or its grid rebuilt some 350ms later.
+    """
+    if "/import" not in page.url:
+        return
+    page.wait_for_function(
+        "performance.getEntriesByType('resource')"
+        ".some(entry => entry.name.includes('/api/import/orphaned-staging'))"
+    )
 
 
 # The preview endpoint streams SSE frames and ends with a `done` frame that
@@ -1883,6 +1901,8 @@ def test_import_dest_structure_invalidation_survives_slow_startup(live_server, p
         pass
 
     page.route("**/api/volumes", volumes)
+    # Startup never finishes here, so goto must not wait for it.
+    page.after_navigation.remove(_wait_for_page_init)
     page.goto(f"{url}/import", wait_until="domcontentloaded")
     # Wait until initImportPage() has at least started so its synchronous
     # prefix (including wireDestStructureInvalidation) has run.
