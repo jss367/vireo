@@ -1,4 +1,4 @@
-# Person and vehicle regions that hold an animal
+# How Vireo checks candidate animal regions
 
 MegaDetector sorts every region into animal, person or vehicle. It gets some
 animals wrong with high confidence: a Wood Duck drake, a Mandarin Duck, a
@@ -40,6 +40,34 @@ The check needs cosine scores and background prompts, which BioCLIP models
 produce and a timm classifier such as iNat21 (EVA-02 Large) does not. A run
 whose selected classifiers are all timm models borrows a BioCLIP model for the
 check (next section).
+
+## Faint animal regions
+
+A photo can have a detector box around an animal and still have no subject.
+When the strongest unrejected animal box scores at least 0.10 and under
+0.20, and no animal clears the workspace threshold, iNat21 checks that box.
+It keeps the box if the top prediction is a bird, mammal, reptile or
+amphibian with probability at least 0.50. The probability is computed over
+all model labels. A strong raw score alone cannot qualify a box.
+
+**Check faint animal regions with iNat21** is on by default in Pipeline
+settings and can be changed for a single workspace. Turning it off stops
+new checks. It leaves earlier decisions and the separate burst rescue
+setting alone. Process leaves photos already rescued by their burst to
+that path. BioCLIP can still check person and vehicle boxes. A BioCLIP-only
+Process run reports when it skips the faint animal check.
+
+Process previews how many photos have a box to check and reports how
+many it kept. The Subjects panel and Inspect Pipeline show the original
+detector confidence, the classifier's identification and its probability.
+**Not an animal** rejects the region. Undo restores it.
+
+The catalog records each decision in `subject_candidates` with the model,
+label set, top name, probability (`faint_score`) and class (`faint_class`).
+An ordinary rerun skips checks that already have an answer, including
+refusals. A failed read can be retried. A kept box uses the same
+`detections.kept_subject` flag as other candidate subjects, so mask,
+quality and Highlights readers can use it at its original confidence.
 
 ## A run with only timm classifiers
 

@@ -144,6 +144,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
   /** @param {NavSubject} subject */
   function regionOrigin(subject) {
     if (subject.evidence_basis === 'reviewer_box') return 'Reviewer-selected region · ';
+    if (subject.faint_reason) return subject.faint_reason + ' · ';
     if (subject.detector_category) {
       return 'Detector region labeled ' + subject.detector_category
         + (subject.kept_by === 'reviewer' ? ', kept because you marked it as an animal · '

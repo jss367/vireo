@@ -664,6 +664,17 @@ SCHEMA = {
             "no_subject. Set to 1.01 to disable."
         ),
     },
+    "pipeline.check_faint_regions": {
+        "type": "bool",
+        "category": "Pipeline", "scope": "both",
+        "label": "Check faint animal regions with iNat21",
+        "desc": (
+            "When a photo has no subject, check the strongest animal box below the "
+            "detector threshold if its confidence is at least 10% and under 20%. Keep it when "
+            "iNat21 identifies a bird, mammal, reptile or amphibian at 50% or higher. "
+            "Turning this off stops new checks. Previously kept regions remain in the catalog."
+        ),
+    },
     "pipeline.weak_detection_rescue_enabled": {
         "type": "bool",
         "category": "Pipeline", "scope": "both",

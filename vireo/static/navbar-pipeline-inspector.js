@@ -260,6 +260,7 @@ function regionDetectorText(r) {
   // The detector's score is for its own label. A person or vehicle region
   // is listed here only because the classifier recognized an animal in it,
   // or because the reviewer said it holds one.
+  if (r.faint_reason) return escapeHtml(r.faint_reason);
   if (r.detector_category) {
     text += ' as ' + escapeHtml(r.detector_category)
       + (r.kept_by === 'reviewer' ? ', kept: you marked it as an animal' : ', kept: the classifier recognized an animal');

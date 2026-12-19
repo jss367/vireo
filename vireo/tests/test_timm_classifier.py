@@ -1694,3 +1694,15 @@ def test_acquire_cache_hit_actually_rearms_the_bounded_heal(tmp_path):
             first.release()
 
     reset_default_cache_for_tests()
+
+
+def test_top_only_preserves_full_softmax_and_raw_score(tmp_path):
+    clf = _make_fake_classifier(tmp_path)
+    image = Image.new("RGB", (336, 336))
+    all_predictions = clf.classify(image, threshold=0)
+    assert len(all_predictions) == 3
+    top, = clf.classify(image, threshold=0, top_only=True)
+    assert top["taxonomy"]["class"] == "Aves"
+    assert top["species"] == all_predictions[0]["species"]
+    assert top["score"] == all_predictions[0]["score"]
+    assert top["raw_score"] == all_predictions[0]["raw_score"]

@@ -210,6 +210,7 @@ DEFAULTS = {
         # remains authoritative everywhere else; boxes in this lower band are
         # considered only when a short run is bracketed by strong detections.
         "weak_detection_rescue_enabled": True,
+        "check_faint_regions": True,
         "weak_detection_confidence": 0.12,
         # Eye-focus detection
         "eye_detect_enabled": False,

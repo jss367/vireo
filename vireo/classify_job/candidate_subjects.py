@@ -1,4 +1,4 @@
-"""Ask the classifier about person/vehicle regions on photos with no animal region.
+"""Check person, vehicle and faint animal regions on photos without a subject.
 
 MegaDetector calls some animals "person" or "vehicle", and a photo whose
 only confident region carries one of those labels is otherwise skipped by
@@ -12,7 +12,8 @@ it like any other. A region it rejects is recorded, so the next run does not
 read the photo again; a person or a car stays out of species classification.
 
 The check runs once per (region, classifier model, label set). It needs
-cosine scores and background prompts, so a timm classifier examines nothing.
+cosine scores and background prompts for person/vehicle regions. For a faint
+animal box, Process instead checks the top iNat21 probability and class.
 
 The detect phase hands classify an in-memory copy of its boxes that still
 carries the detector's category; ``mark_kept_regions`` and ``kept_regions``
@@ -38,11 +39,12 @@ from classify_job.classify_pass import (
     measure_seconds,
 )
 from classify_job.common import log
+from faint_regions import recognizes_faint_animal
 from resource_ledger import ResourceWaitCancelled
 
 if TYPE_CHECKING:
     from classify_job.candidate_checker import StandInReport
-    from classify_job.classify_types import DetectionDict, DetectionMap, PhotoRecord
+    from classify_job.classify_types import DetectionDict, DetectionMap, PhotoRecord, Prediction
     from db import Database
     from PIL import Image
     from services.service_types import JsonDict
@@ -62,6 +64,11 @@ class CandidateOutcome:
     unread: int = 0
     """Regions whose crop could not be loaded or scored; they are asked
     about again on the next run."""
+
+    def faint_summary(self) -> str:
+        kept = len(self.kept_photo_ids)
+        summary = f"{kept:,} faint region{'s' if kept != 1 else ''} kept as subjects, {self.examined - kept:,} not recognized"
+        return summary + (f", {self.unread:,} unread" if self.unread else "")
 
 
 @dataclass(frozen=True)
@@ -185,10 +192,26 @@ def _region(row: PhotoRecord) -> DetectionDict:
         "box_w": row["box_w"],
         "box_h": row["box_h"],
         "confidence": row["detector_confidence"],
+        "kept_subject": row["kept_subject"],
         "category": row["category"],
         "detector_model": row["detector_model"],
         "kept_subject": row["kept_subject"],
     }
+
+
+def _candidate_evidence(predictions: list[Prediction], model_type: str, faint: bool) -> tuple[JsonDict, bool] | None:
+    stats = _match_stats(predictions, model_type)
+    if stats is None:
+        return None
+    if faint:
+        top = predictions[0]
+        score = float(top["score"])
+        animal_class = (top.get("taxonomy") or {}).get("class")
+        stats.update(faint_score=score, faint_class=animal_class)
+        return stats, recognizes_faint_animal(animal_class, score)
+    return stats, background_match.is_recognized_animal(
+        stats["max_match_score"], stats["background_score"], stats["score_kind"],
+    )
 
 
 def examine_candidates(
@@ -201,6 +224,7 @@ def examine_candidates(
     should_stop: Callable[[], object] | None = None,
     recheck: bool = False,
     timings: dict[str, float] | None = None,
+    faint: bool = False,
 ) -> CandidateOutcome:
     """Classify each photo's pending candidate region and keep the recognized ones.
 
@@ -210,13 +234,16 @@ def examine_candidates(
     regions already examined, for a run that re-infers on purpose.
     """
     outcome = CandidateOutcome()
-    if model.model_type == "timm" or not photos:
+    if (model.model_type == "timm") != faint or not photos:
         return outcome
     by_id = {photo["id"]: photo for photo in photos}
-    pending = db.candidate_subjects.pending(
-        by_id, min_conf, model.model_name, model.labels_fingerprint or "legacy",
-        recheck=recheck,
-    )
+    examiner = (model.model_name, model.labels_fingerprint or "legacy")
+    if faint:
+        pending = db.candidate_subjects.faint_regions(
+            by_id, min_conf, examiner=None if recheck else examiner,
+        )
+    else:
+        pending = db.candidate_subjects.pending(by_id, min_conf, *examiner, recheck=recheck)
     for row in pending:
         if should_stop is not None and should_stop():
             break
@@ -228,24 +255,35 @@ def examine_candidates(
         photo = by_id[row["photo_id"]]
         try:
             with measure_seconds(timings, "inference"):
-                results, _failed = _classify_batch_images(
-                    [{"photo": photo, "img": img}], [img], model.clf, model.model_type,
-                    propagate_cancel=True,
-                )
+                if faint:
+                    predictions = model.clf.classify(img, threshold=0, top_only=True)
+                else:
+                    results, _failed = _classify_batch_images(
+                        [{"photo": photo, "img": img}], [img], model.clf, model.model_type,
+                        propagate_cancel=True,
+                    )
+                    predictions = results[0][0] if results[0] else []
         except ResourceWaitCancelled:
             break
-        finally:
-            img.close()
-        stats = _match_stats(results[0][0], model.model_type) if results[0] else None
-        if stats is None:
-            # Inference failed or reported no raw scores to judge by; the
-            # region is asked about again on the next run.
+        except (OSError, RuntimeError, ValueError):
+            log.warning("Could not check region %s", row["id"], exc_info=True)
             outcome.unread += 1
             continue
-        kept = background_match.is_recognized_animal(
-            stats["max_match_score"], stats["background_score"], stats["score_kind"],
-        )
+        finally:
+            img.close()
+        evidence = _candidate_evidence(predictions, model.model_type, faint)
+        if evidence is None:
+            # A failed inference stays pending for the next run.
+            outcome.unread += 1
+            continue
+        stats, kept = evidence
         with measure_seconds(timings, "storage"), db.transaction():
+            if faint:
+                # A reviewer can reject this box or add a subject while the
+                # crop is being scored. Recheck eligibility under the lock.
+                current = db.candidate_subjects.faint_regions([row["photo_id"]], min_conf)
+                if not current or current[0]["id"] != row["id"]:
+                    continue
             recorded = db.candidate_subjects.record(
                 row["id"],
                 {
@@ -264,7 +302,8 @@ def examine_candidates(
             outcome.kept_photo_ids.add(row["photo_id"])
     if outcome.examined or outcome.unread:
         log.info(
-            "Person/vehicle regions examined: %d, kept as subjects: %d, unreadable: %d",
+            "%s regions examined: %d, kept as subjects: %d, unreadable: %d",
+            "Faint" if faint else "Person/vehicle",
             outcome.examined, len(outcome.kept_photo_ids), outcome.unread,
         )
     return outcome
@@ -287,8 +326,13 @@ def mark_kept_regions(db: Database, detections_by_photo: DetectionMap) -> None:
     """
     kept = db.candidate_subjects.kept_regions(detections_by_photo)
     for photo_id, rows in kept.items():
-        kept_ids = {row["id"] for row in rows}
-        for detection in detections_by_photo.get(photo_id) or ():
-            if detection.get("id") in kept_ids:
+        detections = detections_by_photo[photo_id]
+        by_id = {d.get("id"): d for d in detections}
+        for row in rows:
+            detection = by_id.get(row["id"])
+            if detection is None:
+                # A cached detector run may already have filtered out this box.
+                detections.append(_region(row))
+            else:
                 detection["category"] = "animal"
                 detection["kept_subject"] = 1
