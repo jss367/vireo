@@ -116,11 +116,14 @@ def auxiliary_paths(db_path: str, thumb_dir: str, config: Mapping[str, Any], db:
 
 
 def tree_fingerprint(path: str, depth: int = 2) -> tuple[tuple[str, int], ...]:
-    """Modification times of ``path`` and its directories up to ``depth`` levels down.
+    """Modification times of ``path``, its directories up to ``depth`` levels
+    down, and the entries those directories directly contain.
 
-    Adding or removing a file changes its parent directory's mtime, so two
-    equal fingerprints mean no file appeared or vanished in a directory this
-    many levels deep. It costs one ``stat`` per directory, not a walk of every
+    Each listed entry is part of the result, so two equal fingerprints mean no
+    file appeared or vanished in a directory this many levels deep, even when
+    the change landed within the same timestamp tick as the previous
+    fingerprint and left the directory's own mtime unchanged (coarse clocks
+    such as Windows'). It lists only these directories, not a walk of every
     file, which lets a cached size measurement be reused only while the
     folders it covers are unchanged. A missing path is part of the result.
     """
@@ -134,12 +137,18 @@ def tree_fingerprint(path: str, depth: int = 2) -> tuple[tuple[str, int], ...]:
             except OSError:
                 found.append((directory, -1))
                 continue
-            if not remaining:
-                continue
             try:
                 with os.scandir(directory) as entries:
-                    below.extend(entry.path for entry in entries
-                                 if entry.is_dir(follow_symlinks=False))
+                    for entry in entries:
+                        if entry.is_dir(follow_symlinks=False):
+                            if remaining:
+                                below.append(entry.path)
+                                continue
+                        try:
+                            mtime = entry.stat(follow_symlinks=False).st_mtime_ns
+                        except OSError:
+                            mtime = -1
+                        found.append((entry.path, mtime))
             except OSError:
                 continue
         level = below
