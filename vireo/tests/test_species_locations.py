@@ -1177,7 +1177,8 @@ def test_reviews_note_on_what_nearby_means_names_the_radius_a_request_uses():
 
     from location_cells import RADIUS_KM
 
-    script = (Path(species_locations.__file__).resolve().parents[1] / "static/review/evidence.js").read_text()
+    script_path = Path(species_locations.__file__).resolve().parents[1] / "static/review/evidence.js"
+    script = script_path.read_text(encoding="utf-8")
     assert f"research-grade iNaturalist observations within {RADIUS_KM} km of this photo’s" in script
 
 
