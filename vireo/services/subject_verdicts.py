@@ -193,8 +193,8 @@ def _require_keepable(db: Database, row: sqlite3.Row) -> None:
     floor = float(config_value(db.get_effective_config(cfg.load()), "detector_confidence"))
     if (row["detector_confidence"] or 0) < floor:
         raise SubjectVerdictError(
-            "This region is below the detector confidence threshold, so keeping it would "
-            "not make it a subject. Draw a subject box around the animal instead."
+            "Only a region at or above the detector confidence threshold can be kept "
+            "this way. Draw a subject box around the animal instead."
         )
 
 

@@ -34,6 +34,7 @@ import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
+from retained_regions import clears_floor
 from sql_chunks import chunked
 
 # Chunk to stay under SQLITE_MAX_VARIABLE_NUMBER (default 999).
@@ -82,7 +83,7 @@ CACHE_CLASSIFIABLE_DETECTION_SQL = (
     "(d.detector_model = 'full-image' OR "
     "(d.detector_model != 'full-image' "
     "AND COALESCE(d.category, 'animal') = 'animal' "
-    "AND d.detector_confidence >= ? AND d.subject_verdict IS NULL))"
+    "AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL))"
 )
 
 # The classifier_runs filter ``classifier_cache_run_filter`` builds:
@@ -104,12 +105,8 @@ def _fresh_has_animal_above(
             and d.get("detector_model") != "megadetector-v6"
         ):
             continue
-        conf = d.get("confidence", d.get("detector_confidence", 0))
-        try:
-            if float(conf or 0) >= floor:
-                return True
-        except (TypeError, ValueError):
-            continue
+        if clears_floor(d, floor):
+            return True
     return False
 
 
@@ -632,7 +629,7 @@ class ModelRunsRepository:
         return [dict(r) for r in rows]
 
     def current_prediction_detector_confidences(self, photo_id: int, *, full_image: bool) -> list[sqlite3.Row]:
-        """Rows (``id``, ``detector_confidence``) of a photo's current-label-set predictions.
+        """Rows (``id``, ``detector_confidence``, ``kept_subject``) of a photo's current-label-set predictions.
 
         Current means the latest ``labels_fingerprint`` per (detection,
         classifier model). ``full_image`` picks the full-image
@@ -641,7 +638,7 @@ class ModelRunsRepository:
         """
         detector_test = "=" if full_image else "!="
         return self.conn.execute(
-            f"""SELECT pr.id, d.detector_confidence
+            f"""SELECT pr.id, d.detector_confidence, d.kept_subject
                FROM predictions pr
                JOIN detections d ON d.id = pr.detection_id
                WHERE d.photo_id = ?
@@ -657,14 +654,14 @@ class ModelRunsRepository:
         ).fetchall()
 
     def classifier_runs_for_photo(self, photo_id: int, *, full_image: bool) -> list[sqlite3.Row]:
-        """Rows (``prediction_count``, ``detector_confidence``) of a photo's classifier runs.
+        """Rows (``prediction_count``, ``detector_confidence``, ``kept_subject``) of a photo's classifier runs.
 
         ``full_image`` picks the runs on the full-image pseudo-detection;
         otherwise the runs on every real detection, whatever its confidence.
         """
         detector_test = "=" if full_image else "!="
         return self.conn.execute(
-            f"""SELECT cr.prediction_count, d.detector_confidence
+            f"""SELECT cr.prediction_count, d.detector_confidence, d.kept_subject
                FROM classifier_runs cr
                JOIN detections d ON d.id = cr.detection_id
                WHERE d.photo_id = ?
@@ -910,14 +907,14 @@ class ModelRunsRepository:
                           FROM detections d
                          WHERE d.detector_model != 'full-image'
                            AND d.category != 'animal'
-                           AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                           AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
                            AND d.photo_id IN ({placeholders})
                            AND NOT EXISTS (
                                  SELECT 1 FROM detections d2
                                   WHERE d2.photo_id = d.photo_id
                                     AND {animal_model_predicate}
                                     AND d2.category = 'animal'
-                                    AND d2.detector_confidence >= ? AND d2.subject_verdict IS NULL
+                                    AND (d2.detector_confidence >= ? OR d2.kept_subject = 1) AND d2.subject_verdict IS NULL
                                )""",
                 [min_conf, *chunk, floor],
             ).fetchall()
@@ -1139,7 +1136,7 @@ class ModelRunsRepository:
                 WHERE (detector_model = 'full-image' OR
                        (detector_model != 'full-image'
                         AND COALESCE(category, 'animal') = 'animal'
-                        AND detector_confidence >= ? AND subject_verdict IS NULL))
+                        AND (detector_confidence >= ? OR kept_subject = 1) AND subject_verdict IS NULL))
                   AND photo_id IN ({placeholders})""",
             [detector_confidence] + list(photo_ids),
         ).fetchone()
@@ -1299,13 +1296,7 @@ def _fresh_candidate_detections(detections, is_weak, floor):
             and detection.get("detector_model") != "megadetector-v6"
         ):
             continue
-        confidence = detection.get(
-            "confidence", detection.get("detector_confidence", 0),
-        )
-        try:
-            if float(confidence or 0) < floor:
-                continue
-        except (TypeError, ValueError):
+        if not clears_floor(detection, floor):
             continue
         if detection.get("id") is not None:
             candidates.append(detection)
@@ -1521,14 +1512,14 @@ class _CacheHitQuery:
                 f"FROM detections d "
                 f"WHERE d.detector_model != 'full-image' "
                 f"  AND d.category = 'animal' "
-                f"  AND d.detector_confidence >= ? AND d.subject_verdict IS NULL "
+                f"  AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL "
                 f"  AND d.photo_id IN ({placeholders}) "
                 f"  AND NOT EXISTS ( "
                 f"    SELECT 1 FROM detections d2 "
                 f"    WHERE d2.photo_id = d.photo_id "
                 f"      AND d2.detector_model != 'full-image' "
                 f"      AND d2.category = 'animal' "
-                f"      AND d2.detector_confidence >= ? AND d2.subject_verdict IS NULL "
+                f"      AND (d2.detector_confidence >= ? OR d2.kept_subject = 1) AND d2.subject_verdict IS NULL "
                 f"      AND NOT EXISTS ( "
                 f"        SELECT 1 FROM classifier_runs cr "
                 f"        WHERE cr.detection_id = d2.id "
@@ -1583,7 +1574,7 @@ class _CacheHitQuery:
                           FROM detections
                          WHERE detector_model = 'megadetector-v6'
                            AND category = 'animal'
-                           AND detector_confidence >= ? AND subject_verdict IS NULL
+                           AND (detector_confidence >= ? OR kept_subject = 1) AND subject_verdict IS NULL
                            AND photo_id IN ({placeholders})
                       )
                     SELECT DISTINCT td.photo_id
@@ -1635,7 +1626,7 @@ class _CacheHitQuery:
                              SELECT 1 FROM detections d
                               WHERE d.photo_id = fa.photo_id
                                 AND d.detector_model != 'full-image'
-                                AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                                AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
                            )
                        AND {_CACHE_HIT_OUTPUT_SQL}""" + self.rt_predicate_sql,
                 [*chunk, self.classifier_model, self.labels_fingerprint,

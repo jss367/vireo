@@ -19,6 +19,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 
 import config as _cfg
+from retained_regions import clears_floor
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ def classify_miss(row, siblings, config):
     """Return {'no_subject': bool, 'clipped': bool, 'oof': bool}.
 
     Args:
-        row: dict with detection_conf, subject_size, crop_complete,
+        row: dict with detection_conf, kept_subject, subject_size, crop_complete,
             subject_tenengrad, bg_tenengrad, burst_id.
         siblings: list of sibling rows in the same burst (excluding `row`).
         config: dict with miss_* thresholds. Missing keys fall back to
@@ -63,8 +64,9 @@ def classify_miss(row, siblings, config):
         config,
         "miss_det_confidence_burst" if in_burst else "miss_det_confidence",
     )
-    detection_conf = row.get("detection_conf") or 0.0
-    if detection_conf < conf_threshold:
+    # A kept region holds an animal on a classifier's or reviewer's word,
+    # whatever the detector scored it.
+    if not clears_floor(row, conf_threshold):
         return {"no_subject": True, "clipped": False, "oof": False}
     bbox_area_min = _miss_threshold(
         config,
@@ -269,7 +271,7 @@ def _attach_primary_detections(db, photos, detector_confidence):
             raw_primary[d["photo_id"]] = max(
                 raw_primary.get(d["photo_id"], 0), d["detector_confidence"],
             )
-            if d["detector_confidence"] >= detector_confidence:
+            if clears_floor(d, detector_confidence):
                 primary.setdefault(d["photo_id"], d)
     for p in photos:
         d = primary.get(p["id"])

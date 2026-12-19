@@ -33,6 +33,7 @@ from pipeline_results import (
     compute_time_range,
     rebuild_encounter_species_label,
 )
+from retained_regions import clears_floor
 from runtime_warnings import build_cpu_runtime_warning, runtime_warning_work_units
 from services import detection_store, process_runs, saved_processes, subject_masks
 from services.local_folder import (
@@ -1839,7 +1840,7 @@ def create_pipeline_blueprint(
             d for d in detection_store.get_detections(db, photo_id, min_conf=0)
             if d["detector_model"] != "full-image"
         ]
-        dets = [d for d in raw_dets if d["detector_confidence"] >= min_conf]
+        dets = [d for d in raw_dets if clears_floor(d, min_conf)]
         result["detections"] = [dict(d) for d in dets]
         _attach_inspector_primary(db, photo_id, dets, result)
 
@@ -2237,7 +2238,7 @@ def _inspector_classification_diagnostics(
         "hidden_prediction_count": sum(
             1
             for p in current_pred_rows
-            if p["detector_confidence"] < min_conf
+            if not clears_floor(p, min_conf)
         ),
         "classifier_run_count": len(classifier_runs),
         "full_image_prediction_count": len(full_image_pred_rows),
@@ -2250,7 +2251,7 @@ def _inspector_classification_diagnostics(
         "hidden_classifier_run_count": sum(
             1
             for r in classifier_runs
-            if r["detector_confidence"] < min_conf
+            if not clears_floor(r, min_conf)
         ),
         "zero_prediction_classifier_run_count": sum(
             1

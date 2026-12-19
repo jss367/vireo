@@ -50,9 +50,9 @@ PIPELINE_PHOTO_COLS = """
 _SCOPE_SQL = " AND p.id IN (SELECT id FROM pipeline_scope_ids)"
 
 _WEAK_DETECTION_FLOOR_SQL = """AND (
-              d.detector_confidence >= ? AND d.subject_verdict IS NULL
+              (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
               OR (
-                  d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                  (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
                   AND d.detector_model = 'megadetector-v6'
                   AND d.category = 'animal'
                   AND d.photo_id IN (
@@ -155,7 +155,7 @@ class PipelineFeaturesRepository:
         ``min_conf``, which stays index-friendly for the rest of the workspace.
         """
         if weak_confidence is None:
-            return "AND d.detector_confidence >= ? AND d.subject_verdict IS NULL", (min_conf,)
+            return "AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL", (min_conf,)
         return _WEAK_DETECTION_FLOOR_SQL, (min_conf, weak_confidence)
 
     def subject_detection_rows(
@@ -172,7 +172,7 @@ class PipelineFeaturesRepository:
         return self.conn.execute(
             f"""SELECT d.id AS detection_id, d.photo_id,
                        d.box_x, d.box_y, d.box_w, d.box_h,
-                       d.detector_confidence, d.category, d.detector_model,
+                       d.detector_confidence, d.category, d.detector_model, d.kept_subject,
                        ds.crop AS suggested_crop, ds.quality_score AS subject_quality_score,
                        ds.exposure_ev
                 FROM detections d
@@ -233,7 +233,7 @@ class PipelineFeaturesRepository:
                 f"""SELECT d.photo_id, d.id AS detection_id,
                           pr.species, pr.confidence, pr.scientific_name, pr.labels_fingerprint, pr.source_taxon_id,
                           pr.classifier_model AS model,
-                          d.detector_confidence, d.detector_model
+                          d.detector_confidence, d.detector_model, d.kept_subject
                    FROM predictions pr
                    JOIN detections d ON d.id = pr.detection_id
                    JOIN photos p ON p.id = d.photo_id
@@ -249,7 +249,7 @@ class PipelineFeaturesRepository:
             f"""SELECT d.photo_id, d.id AS detection_id,
                       pr.species, pr.confidence, pr.scientific_name, pr.labels_fingerprint, pr.source_taxon_id,
                       pr.classifier_model AS model,
-                      d.detector_confidence, d.detector_model
+                      d.detector_confidence, d.detector_model, d.kept_subject
                FROM predictions pr
                JOIN detections d ON d.id = pr.detection_id
                JOIN photos p ON p.id = d.photo_id
@@ -344,7 +344,7 @@ class PipelineFeaturesRepository:
                              AND f.status IN ('ok', 'partial')
                JOIN detections d ON d.photo_id = p.id
                                 AND d.detector_model != 'full-image'
-                                AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                                AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
                WHERE wf.workspace_id = ?""",
             (min_conf, workspace_id),
         ).fetchone()
@@ -366,7 +366,7 @@ class PipelineFeaturesRepository:
             join_detection = (
                 "JOIN detections d ON d.photo_id = p.id "
                 "AND d.detector_model != 'full-image' "
-                "AND d.detector_confidence >= ? AND d.subject_verdict IS NULL"
+                "AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL"
             )
             params_prefix.append(detection_min_conf)
 

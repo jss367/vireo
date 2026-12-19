@@ -148,6 +148,19 @@ def test_legacy_catalog_without_subject_verdicts_still_loads(library, tmp_path):
     assert library.read_bytes() == before
 
 
+def test_kept_region_below_floor_reaches_evaluation(library):
+    with sqlite3.connect(library) as writer:
+        writer.execute("ALTER TABLE detections ADD COLUMN kept_subject INTEGER DEFAULT 0")
+        writer.execute("UPDATE detections SET detector_confidence = .12, kept_subject = 1 WHERE id = 1")
+    conn = open_library(library)
+    try:
+        box = FeatureReader(conn, 1).get_for_photos([1], .2)[1][0]
+        assert box["confidence"] == .12
+        assert box["kept_subject"] == 1
+    finally:
+        conn.close()
+
+
 def test_rejected_region_is_excluded_from_features_and_evidence(library, tmp_path):
     """A region the reviewer rejected as background is not evidence, as in production.
 

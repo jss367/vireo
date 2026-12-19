@@ -37,6 +37,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from repositories.candidate_subjects import CandidateSubjectRepository
+from retained_regions import clears_floor
 
 
 class DetectionsRepository:
@@ -517,7 +518,7 @@ class DetectionsRepository:
         which only the readers that show the user what they rejected use.
         """
         q = ("SELECT * FROM detections WHERE photo_id = ? "
-             "AND detector_confidence >= ?")
+             "AND (detector_confidence >= ? OR kept_subject = 1)")
         if not include_rejected:
             q += " AND subject_verdict IS NULL"
         params = [photo_id, min_conf]
@@ -547,10 +548,10 @@ class DetectionsRepository:
             placeholders = ",".join("?" for _ in chunk)
             q = (
                 f"SELECT id, photo_id, box_x, box_y, box_w, box_h, "
-                f"       detector_confidence, category, detector_model "
+                f"       detector_confidence, category, detector_model, kept_subject "
                 f"FROM detections "
                 f"WHERE photo_id IN ({placeholders}) "
-                f"  AND detector_confidence >= ?"
+                f"  AND (detector_confidence >= ? OR kept_subject = 1)"
             )
             if not include_rejected:
                 q += " AND subject_verdict IS NULL"
@@ -571,6 +572,7 @@ class DetectionsRepository:
                     "confidence": r["detector_confidence"],
                     "category": r["category"],
                     "detector_model": r["detector_model"],
+                    "kept_subject": r["kept_subject"],
                 })
         return result
 
@@ -633,7 +635,7 @@ class DetectionsRepository:
                         SELECT MAX(COALESCE(category, 'animal') = 'animal') AS has_animal
                         FROM detections
                         WHERE photo_id IN ({','.join('?' * len(chunk))})
-                          AND detector_confidence >= ?
+                          AND (detector_confidence >= ? OR kept_subject = 1)
                           AND subject_verdict IS NULL
                           AND (detector_model IS NULL OR detector_model != 'full-image')
                         GROUP BY photo_id
@@ -696,12 +698,22 @@ class DetectionsRepository:
         ).fetchall()
         return {row["runtime_fingerprint"] for row in rows}
 
-    def confidence_summary(self, photo_ids: Iterable[int]) -> list[sqlite3.Row]:
-        """Rows (``photo_id``, ``max_conf``, ``n``) for the photos with detections.
+    def kept_ids(self, photo_id: int) -> set[int]:
+        """The ids of a photo's regions kept as subjects (``kept_subject``)."""
+        return {
+            row["id"] for row in self.conn.execute(
+                "SELECT id FROM detections WHERE photo_id = ? AND kept_subject = 1",
+                (photo_id,),
+            )
+        }
 
-        ``max_conf`` is the highest ``detector_confidence`` and ``n`` the
-        number of detection rows, over every model; photos without a
-        detection have no row. One statement per chunk.
+    def confidence_summary(self, photo_ids: Iterable[int]) -> list[sqlite3.Row]:
+        """Rows (``photo_id``, ``max_conf``, ``n``, ``kept``) for the photos with detections.
+
+        ``max_conf`` is the highest ``detector_confidence``, ``n`` the
+        number of detection rows and ``kept`` whether one of them is kept
+        as a subject, over every model; photos without a detection have no
+        row. One statement per chunk.
         """
         rows = []
         for chunk in self._chunks(photo_ids):
@@ -709,7 +721,8 @@ class DetectionsRepository:
             rows.extend(self.conn.execute(
                 f"""SELECT photo_id,
                            MAX(detector_confidence) AS max_conf,
-                           COUNT(*) AS n
+                           COUNT(*) AS n,
+                           MAX(kept_subject) AS kept
                     FROM detections WHERE photo_id IN ({placeholders})
                     GROUP BY photo_id""",
                 chunk,
@@ -800,7 +813,8 @@ class DetectionsRepository:
         """Every photo ``workspace_id`` can see, with the inputs a miss
         derivation reads: the stored miss flags and quality signals, the best
         animal detection at or above ``detector_confidence``
-        (``detection_conf``) and the best current-label-set prediction (``max_prediction_conf``).
+        (``detection_conf``), whether a retained animal region is kept
+        (``kept_subject``) and the best current-label-set prediction (``max_prediction_conf``).
         The classifier override deliberately includes below-floor boxes and
         full-image predictions so strong species evidence can rescue a miss.
         """
@@ -816,8 +830,13 @@ class DetectionsRepository:
             "          AND (d.detector_model IS NULL "
             "               OR d.detector_model != 'full-image') "
             "          AND COALESCE(d.category, 'animal') = 'animal' "
-            "          AND d.detector_confidence >= ? AND d.subject_verdict IS NULL) "
+            "          AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL) "
             "         AS detection_conf, "
+            "       EXISTS (SELECT 1 FROM detections k "
+            "                WHERE k.photo_id = p.id AND k.kept_subject = 1 "
+            "                  AND k.detector_model != 'full-image' "
+            "                  AND COALESCE(k.category, 'animal') = 'animal' "
+            "                  AND k.subject_verdict IS NULL) AS kept_subject, "
             "       (SELECT MAX(pr.confidence) FROM predictions pr "
             "        JOIN detections d2 ON d2.id = pr.detection_id "
             "        WHERE d2.photo_id = p.id "
@@ -834,19 +853,23 @@ class DetectionsRepository:
         ).fetchall()
 
     def miss_detection_rows(self, photo_ids: Sequence[int]) -> list[sqlite3.Row]:
-        """The animal, non-full-image detections of ``photo_ids`` (one chunk),
-        each photo's rows primary first: ``photo_id``, the box and
-        ``detector_confidence``. No confidence floor; callers apply one."""
+        """The animal, non-full-image detections of ``photo_ids`` (one chunk)
+        the reviewer has not rejected, each photo's rows primary first:
+        ``photo_id``, the box, ``detector_confidence`` and ``kept_subject``.
+        No confidence floor; callers apply one with
+        ``retained_regions.clears_floor``. A rejected region is neither a
+        photo's subject box nor its best below-floor candidate."""
         from repositories.subject_order import primary_order_sql
 
         placeholders = ",".join("?" * len(photo_ids))
         return self.conn.execute(
             f"SELECT photo_id, box_x, box_y, box_w, box_h, "
-            f"       detector_confidence "
+            f"       detector_confidence, kept_subject "
             f"FROM detections "
             f"WHERE photo_id IN ({placeholders}) "
             f"  AND (detector_model IS NULL OR detector_model != 'full-image') "
             f"  AND COALESCE(category, 'animal') = 'animal' "
+            f"  AND subject_verdict IS NULL "
             f"ORDER BY photo_id, {primary_order_sql()}",
             photo_ids,
         ).fetchall()
@@ -882,7 +905,7 @@ class DetectionsRepository:
                 previous = raw_primary.get(d["photo_id"])
                 if previous is None or d["detector_confidence"] > previous["detector_confidence"]:
                     raw_primary[d["photo_id"]] = d
-                if d["detector_confidence"] >= min_conf:
+                if clears_floor(d, min_conf):
                     primary.setdefault(d["photo_id"], d)
         for p in photos:
             d = primary.get(p["id"])

@@ -93,7 +93,7 @@ class AuditRepository:
                        (SELECT d.id FROM detections d WHERE d.photo_id=p.id
                         AND d.category='animal' AND d.detector_model!='full-image'
                         AND d.subject_verdict IS NULL
-                        AND d.detector_confidence >= COALESCE(policy.min_conf, ?)
+                        AND (d.detector_confidence >= COALESCE(policy.min_conf, ?) OR d.kept_subject = 1)
                         AND (policy.detector_model IS NULL OR d.detector_model IN (policy.detector_model, 'reviewer-selected'))
                         ORDER BY {primary_order_sql("d")} LIMIT 1) AS detection_id
                 FROM photo_workspace_visibility v JOIN photos p ON p.id=v.photo_id

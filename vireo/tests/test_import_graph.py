@@ -88,6 +88,7 @@ FOUNDATION = frozenset({
     "frame_identity",
     "keyword_normalization",
     "process_strategies",
+    "retained_regions",
     "settings_source",
     "species_identity",
     "species_memberships",
