@@ -13,6 +13,8 @@ interface HighlightsPhoto {
   background_like?: boolean; predicted_detector_confidence?: number | null;
   /** The second guess of the classifier that made `predicted_species`, when it stored one. */
   runner_up_species?: string | null; runner_up_confidence?: number | null;
+  /** The sentence for a species a nearby-species list chose over a higher-scored guess, else null. */
+  location_pick?: string | null;
   /** For a photo between two species: its confidence in each, in the order of its row's `options`. */
   pair_confidences?: number[] | null;
   /**
