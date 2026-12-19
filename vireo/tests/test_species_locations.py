@@ -475,6 +475,104 @@ def test_stage_runs_in_a_pipeline_job_after_classification():
     assert "location_checks" in pipeline_job.STAGE_WEIGHTS
 
 
+@pytest.fixture
+def outing(tmp_path, monkeypatch):
+    """A catalog whose photos exist on disk, laid out like ``trip``, for whole Process runs."""
+    import config as cfg
+    from PIL import Image
+    from services import photo_ingest, workspace_folders
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(cfg, "CONFIG_PATH", str(tmp_path / "config.json"))
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    with Database(str(tmp_path / "outing.db")) as db:
+        folder_id = workspace_folders.add_folder(db, str(folder))
+        ids = []
+        for name in ("a.jpg", "b.jpg", "c.jpg"):
+            Image.new("RGB", (16, 16), "black").save(folder / name)
+            ids.append(photo_ingest.add_photo(db, folder_id, name, ".jpg", 100, 1_000_000.0))
+        first, second, third = ids
+        _locate(db, first)
+        _locate(db, second, (40.7, -74.1))
+        _predict(db, first, "Brandt's Cormorant", "Phalacrocorax penicillatus")
+        _predict(db, second, "Western Gull", "Larus occidentalis")
+        _predict(db, second, "Coyote", "Canis latrans", MAMMAL, model="iNat21")
+        _predict(db, third, "Western Gull", "Larus occidentalis")
+        collection = db.collections.add("Outing", json.dumps([{"field": "photo_ids", "value": ids}]))
+        db.commit()
+        yield db, collection
+
+
+def _process(db, collection):
+    """Run Process on the collection through a real JobRunner; return the finished job."""
+    from jobs import JobRunner
+    from pipeline_job import PipelineParams, run_pipeline_job
+    from wait import wait_for_job_via_runner
+
+    params = PipelineParams(
+        collection_id=collection, skip_classify=True, skip_extract_masks=True, skip_regroup=True,
+    )
+    runner = JobRunner()
+    workspace = db.require_workspace_id()
+    job_id = runner.start(
+        "pipeline", lambda job: run_pipeline_job(job, runner, db._db_path, workspace, params),
+    )
+    return wait_for_job_via_runner(runner, job_id)
+
+
+def test_a_process_run_with_an_unreachable_inaturalist_fails_and_keeps_its_counts(outing, answers):
+    """The rollup rule: the run ends failed naming the unchecked locations, its
+    counts stay in the result, and the stages after the check still finish."""
+    db, collection = outing
+    calls, lists = answers
+    lists["mammals"] = labels.SpeciesCountsUnavailable("Could not fetch page 1 of Mammals species from iNaturalist")
+
+    job = _process(db, collection)
+    assert job["status"] == "failed"
+    (error,) = [e for e in job["errors"] if e.startswith("[location_checks]")]
+    assert error.startswith("[location_checks] 1 of 2 locations were not checked with iNaturalist.")
+    result = job["result"]
+    assert result["ok"] is False and error not in result["notes"]
+    assert result["stages"]["location_checks"] == {
+        "photos": 3, "no_location": 1, "locations": 2, "requests": 3, "checked": 1, "not_checked": 1,
+        "species": 4, "requests_failed": 1, "requests_not_made": 0,
+    }
+    steps = {step["id"]: step for step in job["steps"]}
+    assert steps["location_checks"]["status"] == "completed"
+    assert steps["location_checks"]["summary"].startswith(
+        "1 of 2 locations checked with iNaturalist; 1 not checked because a request failed"
+    )
+    # The stages after it reached their own end; none was left pending by the failure.
+    later = list(steps)[list(steps).index("location_checks") + 1:]
+    assert later and all(steps[name]["status"] in ("completed", "skipped") for name in later), steps
+    from job_runner.outcome import build_summary
+
+    assert build_summary(job).startswith("1 of 2 locations were not checked with iNaturalist.")
+
+    # The next run asks only for the list that failed, and ends completed.
+    calls.clear()
+    lists["mammals"] = [COYOTE]
+    again = _process(db, collection)
+    assert again["status"] == "completed", again["errors"]
+    assert calls == [(40.75, -74.25, 50, "mammals")]
+    assert again["result"]["stages"]["location_checks"]["checked"] == 1
+
+
+def test_a_process_run_with_the_checks_off_asks_nothing(outing, answers):
+    db, collection = outing
+    calls, _lists = answers
+    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.commit()
+    job = _process(db, collection)
+    assert job["status"] == "completed", job["errors"]
+    assert calls == [] and "location_checks" not in job["result"]["stages"]
+    step = next(step for step in job["steps"] if step["id"] == "location_checks")
+    assert step["summary"] == (
+        "Skipped: species location checks are off in Settings; nothing was sent to iNaturalist"
+    )
+
+
 # --- the Process plan ------------------------------------------------------
 
 
@@ -676,6 +774,12 @@ def test_the_setting_turns_the_statement_off_per_workspace(cormorant):
     assert off["explanation"].startswith("Species location checks are off in Settings")
     assert "observation_count" not in off and "checked_url" not in off
     assert cfg.load()["species_location_checks"] is True
+    # A photo with no position says the same thing, not that a location is missing.
+    unlocated = db.photos.list_page()[1]["id"]
+    _predict(db, unlocated, "Unlocated Gull", "Larus occidentalis")
+    assert _geography(app)["Unlocated Gull"] == {
+        "state": "unknown", "reason": "checks_off", "explanation": off["explanation"],
+    }
 
     # Off globally, on for this workspace.
     cfg.save({**cfg.load(), "species_location_checks": False})

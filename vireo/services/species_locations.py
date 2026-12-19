@@ -330,12 +330,16 @@ class NearbySpecies:
         return self._positions.get(photo_id)
 
     def result(self, photo_id: int, prediction: Mapping[str, Any], resolver: SpeciesResolver) -> JsonDict | None:
-        """The nearby-species result for one prediction row, or None when the photo has no position."""
+        """The nearby-species result for one prediction row.
+
+        With the checks off the answer is ``checks_off`` for every photo,
+        located or not. Otherwise None means the photo has no position.
+        """
+        if not self.enabled:
+            return _unknown("checks_off")
         cell = self._cells.get(photo_id)
         if cell is None:
             return None
-        if not self.enabled:
-            return _unknown("checks_off")
         taxonomy = resolved_prediction_taxonomy(prediction, resolver)
         identity = resolver.prediction(prediction)
         key = (cell, identity, taxonomy.get("taxonomy_class"), taxonomy.get("taxonomy_kingdom"))

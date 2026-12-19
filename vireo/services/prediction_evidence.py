@@ -34,12 +34,15 @@ def geographic_context(
 
     ``position`` is the photo's effective position and ``nearby`` the stored
     answer for this prediction (``services.species_locations.NearbySpecies``);
-    without one the state is ``unknown`` because nothing was looked up. The
+    without one the state is ``unknown`` because nothing was looked up. With
+    the checks off the answer says so, whether or not the photo has a position. The
     result is context: ``not_recorded_nearby`` never excludes a species, and
     no caller may order, hide or accept a prediction by it.
     """
     lat, lon = (position or {}).get('latitude'), (position or {}).get('longitude')
     if position is None or not is_coordinate_pair(lat, lon):
+        if nearby is not None and nearby.get('reason') == 'checks_off':
+            return dict(nearby)
         return {
             'state': nearby_species.UNKNOWN, 'reason': 'no_location',
             'explanation': nearby_species.explain_unknown('no_location'),
