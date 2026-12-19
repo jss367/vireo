@@ -77,7 +77,6 @@ GET          /api/folders/missing
 GET          /api/health
 GET          /api/highlights
 GET          /api/highlights/bucket
-GET          /api/highlights/preview
 GET          /api/identity-alternatives
 GET          /api/import/<job_id>/recovery-options
 GET          /api/import/folder-preview/thumbnail

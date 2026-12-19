@@ -78,7 +78,6 @@ def test_highlights_says_it_is_loading_and_counts_a_long_wait(live_server, page)
     status = page.locator("#highlightsStatus")
     expect(status).to_be_visible()
     expect(status.locator(".vireo-loading-status-message")).to_have_text("Loading highlights…")
-    expect(page.locator("#loadingPhotos a").first).to_be_visible()
     # A short wait shows neither the seconds nor the hint.
     expect(status.locator(".vireo-loading-status-elapsed")).to_have_text("")
     expect(status.locator(".vireo-loading-status-hint")).to_be_hidden()
@@ -88,13 +87,13 @@ def test_highlights_says_it_is_loading_and_counts_a_long_wait(live_server, page)
     expect(status.locator(".vireo-loading-status-hint")).to_contain_text(
         "every species in this workspace"
     )
+    expect(page.locator("#loadingPhotos")).to_have_count(0)
     # The seconds are not read out one by one.
     expect(status.locator(".vireo-loading-status-elapsed")).to_have_attribute("aria-hidden", "true")
 
     release()
     expect(page.locator(".highlights-card").first).to_be_visible()
     expect(status).to_be_hidden()
-    expect(page.locator("#loadingPhotos")).to_be_hidden()
 
 
 def test_highlights_reload_dims_the_old_rows_until_the_new_ones_arrive(live_server, page):
