@@ -447,6 +447,25 @@ def test_a_guess_the_user_reviewed_stays_on_a_blank_frame(catalog, monkeypatch):
     assert "_blank_frames_retired" not in job
 
 
+def test_an_unchecked_empty_run_keeps_the_classify_job_off_its_cached_only_path(catalog):
+    """A cached whole-frame guess must not let the classify job skip the pending check."""
+    from classify_job.cache_coverage import _all_photos_cache_satisfied
+
+    db, folder_id, folder_path = catalog
+    photo_id = _add_photo(db, folder_id, folder_path, "blank.jpg", _constant(221))
+    detection_store.write_detection_batch(db, photo_id, "megadetector-v6", [])
+    detection_id, _prediction_id = _whole_frame_guess(db, photo_id)
+    db.model_runs.record_classifier_run(detection_id, "BioCLIP", "fp", prediction_count=1)
+    db.commit()
+
+    assert db.model_runs.unchecked_empty_frame_ids([photo_id]) == {photo_id}
+    assert _all_photos_cache_satisfied(db, [photo_id]) is False
+
+    with db.transaction():
+        db.model_runs.record_frame_check(photo_id, False)
+    assert _all_photos_cache_satisfied(db, [photo_id]) is True
+
+
 def test_an_unreadable_photo_stays_unchecked(catalog, monkeypatch):
     db, folder_id, folder_path = catalog
     photo_id = _add_photo(db, folder_id, folder_path, "gone.jpg", _constant(221))
