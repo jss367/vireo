@@ -365,8 +365,11 @@ def test_rejecting_a_kept_region_withdraws_the_keep_and_undo_restores_it(db, sce
 
 def _classify(db, region):
     """What a Process run stores for a kept region: a run, its match summary and two guesses."""
-    for species, confidence in (("Wood Duck", 0.8), ("Mandarin Duck", 0.1)):
-        db.predictions.add(region, species, confidence, "BioCLIP", labels_fingerprint="fp1")
+    db.predictions.add(region, "Wood Duck", 0.8, "BioCLIP", labels_fingerprint="fp1")
+    # A runner-up is stored as an alternative, which is not a review decision.
+    db.predictions.add(
+        region, "Mandarin Duck", 0.1, "BioCLIP", labels_fingerprint="fp1", status="alternative",
+    )
     db.model_runs.record_classifier_run(region, "BioCLIP", "fp1", 2)
     db.model_runs.record_classifier_match_score(region, "BioCLIP", "fp1", 0.3)
     db.commit()

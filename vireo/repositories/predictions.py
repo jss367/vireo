@@ -1047,7 +1047,9 @@ class PredictionRepository:
         by detector confidence and verdict, not by category, so a prediction
         left on such a region would still be shown as species evidence. A
         prediction with a review decision in any workspace is the user's and
-        stays. The region's classifier runs and match summaries go with the
+        stays; ``alternative`` is the status the classify job gives a
+        runner-up, not a decision, so those go with the pending ones. The
+        region's classifier runs and match summaries go with the
         rest, so a classify pass reads the region again if it becomes a
         subject once more instead of taking it as already done.
         """
@@ -1056,7 +1058,8 @@ class PredictionRepository:
         return self.conn.execute(
             """DELETE FROM predictions WHERE detection_id = ? AND NOT EXISTS
                  (SELECT 1 FROM prediction_review r
-                   WHERE r.prediction_id = predictions.id AND r.status != 'pending')""",
+                   WHERE r.prediction_id = predictions.id
+                     AND r.status NOT IN ('pending', 'alternative'))""",
             (detection_id,),
         ).rowcount
 

@@ -1223,7 +1223,9 @@ def _register_species_tools(server, client):
 def _register_region_tools(server, client):
     """Subject verdicts: reject a detector box as background, or retain it again."""
 
-    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    # Destructive: either tool can withdraw a reviewer's keep, which deletes
+    # the region's unreviewed predictions.
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=True))
     def reject_region(detection_id: int, reason: str, source: str | None = None) -> dict:
         """Reject one detected region as not an animal, after viewing it.
 
@@ -1248,7 +1250,7 @@ def _register_region_tools(server, client):
             body["source"] = source
         return _verdict_result(client.post_json(f"/api/detections/{detection_id}/subject-verdict", body))
 
-    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=True))
     def restore_region(detection_id: int, reason: str | None = None, source: str | None = None) -> dict:
         """Retain a previously rejected region as a subject again (one Undo step).
 
