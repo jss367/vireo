@@ -140,6 +140,20 @@ if $PUBLISH; then
     fi
 fi
 
+# --- Verify the pinned ExifTool can still be fetched (publish path only) ---
+# The macOS and Windows builds download the ExifTool pinned in
+# scripts/fetch_exiftool.py, but only in CI, after the tag is public. Upstream
+# removes older archives, so a pin that worked for the last release can answer
+# 404 for this one. Download, checksum and unpack both archives now, before any
+# manifest changes and before the long E2E suite, so a dead pin stops the
+# release with nothing to roll back. The non-publish path fetches its own copy
+# in build_sidecar.py and can build offline from a copy it already holds.
+if $PUBLISH; then
+    echo "==> Checking the pinned ExifTool downloads..."
+    python scripts/fetch_exiftool.py --check
+    echo ""
+fi
+
 # Save the release inputs, including any local edits in a non-publish build.
 # sync_version.py validates semver, but paths used for rollback must already
 # be confined to the fixture directory before that script runs.
