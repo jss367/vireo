@@ -38,21 +38,47 @@ log = logging.getLogger(__name__)
 
 
 class _RecentMeasurement[T]:
-    """Share a completed filesystem scan across page visits to this app."""
+    """Share a completed filesystem scan across page visits to this app.
 
-    def __init__(self) -> None:
+    A measurement is reused for five minutes, and only while ``fingerprint``
+    (when given) returns what it returned when the measurement was taken. A
+    change made outside the Storage page, such as removing a model in
+    Settings, therefore shows on the next visit instead of five minutes later.
+    """
+
+    def __init__(self, fingerprint: Callable[[], object] | None = None) -> None:
         self._lock = threading.Lock()
         self._result: tuple[T, float] | None = None
         self._expires = 0.0
+        self._fingerprint = fingerprint
+        self._measured_state: object = None
+
+    def _state(self) -> object:
+        return self._fingerprint() if self._fingerprint is not None else None
 
     def read(self, measure: Callable[[], T], *, allow_recent: bool) -> tuple[T, float]:
         with self._lock:
-            if allow_recent and self._result is not None and time.monotonic() < self._expires:
+            state = self._state()
+            if (allow_recent and self._result is not None and time.monotonic() < self._expires
+                    and state == self._measured_state):
                 return self._result
             self._result = None
+            self._measured_state = state
             self._result = measure(), time.time()
             self._expires = time.monotonic() + 300
             return self._result
+
+
+def _model_storage_fingerprint() -> object:
+    """Folder state of the downloaded models and the Hugging Face cache.
+
+    The Storage overview reports both, and Settings installs and removes
+    models without visiting Storage.
+    """
+    from models import DEFAULT_MODELS_DIR
+    from services.storage_paths import huggingface_cache_dir, tree_fingerprint
+
+    return (tree_fingerprint(DEFAULT_MODELS_DIR), tree_fingerprint(huggingface_cache_dir()))
 
 
 def _assemble_storage_locations(
@@ -104,7 +130,7 @@ def create_storage_blueprint(get_db: GetDb, json_error: JsonError, db_path: str,
     blueprint = Blueprint("storage", __name__)
     background_job = make_background_job(get_runner, get_db, db_path, Database)
 
-    overview: _RecentMeasurement[JsonDict] = _RecentMeasurement()
+    overview: _RecentMeasurement[JsonDict] = _RecentMeasurement(_model_storage_fingerprint)
     retained_files: _RecentMeasurement[list[JsonDict]] = _RecentMeasurement()
 
     def _retained_config() -> JsonDict:

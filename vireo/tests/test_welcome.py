@@ -365,7 +365,7 @@ def test_welcome_page_contains_download_button(app_and_db, monkeypatch):
     assert "window.VIREO_WELCOME_STARTER" in defaults
     assert '"id":"timm-inat21-eva02-l"' in defaults
     assert '"name":"iNat21' in defaults
-    assert '"size_mb":1200' in defaults
+    assert '"size_mb":1260' in defaults
 
 
 def test_welcome_page_contains_skip_link(app_and_db, monkeypatch):

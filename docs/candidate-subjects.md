@@ -1,4 +1,4 @@
-# Person and vehicle regions that hold an animal
+# How Vireo checks candidate animal regions
 
 MegaDetector sorts every region into animal, person or vehicle. It gets some
 animals wrong with high confidence: a Wood Duck drake, a Mandarin Duck, a
@@ -36,10 +36,71 @@ records the numbers. In those samples every person and car scored 0.33 to
 rule is a measurement, not a guarantee: a region it keeps by mistake can be
 rejected with **Not an animal**.
 
-The check needs cosine scores and background prompts, which BioCLIP models
-produce and a timm classifier such as iNat21 (EVA-02 Large) does not. A run
-whose selected classifiers are all timm models borrows a BioCLIP model for the
-check (next section).
+The check needs cosine scores and something to compare the best species with,
+which BioCLIP models produce and a timm classifier such as iNat21 (EVA-02
+Large) does not. A run whose selected classifiers are all timm models borrows
+a BioCLIP model for the check (below).
+
+## With no species list (Tree of Life)
+
+When no species list is active, BioCLIP compares a region with every label of
+the Tree of Life, about 870,000 of them. There are no background prompts in
+that mode, because plants and fungi are labels in their own right, and every
+label counts as a "listed species". The check therefore asks a different
+question there. A region is kept when all of these hold:
+
+- its best label is a land vertebrate: a bird, mammal, amphibian or reptile,
+- that label is not a human,
+- it scores at least 0.58, and
+- it beats the best label of any other kind (a plant, a fungus, an insect, a
+  fish, a human) by at least 0.13.
+
+The numbers are higher than under a species list because the best of 870,000
+labels scores higher on the same crop than the best of a regional list, and a
+flower or a tree trunk has labels of its own to match. They were set on 387
+person and vehicle regions from 29 folders, classified with BioCLIP-2.5
+(`background_match.is_recognized_in_tree_of_life` records the numbers). The
+rule keeps 169 of them, and every one of those that the species-list rule
+would not also keep was viewed and holds an animal. None of the floodlights,
+cars, roofs, people or the nest platform in the sample passes. It keeps fewer
+animals than the species-list rule does when the animal is on the list (75 of
+100), and it keeps animals no regional list names. Frames of a person holding
+a cat are refused: "Cat" scores below 0.58 on them.
+
+Insects, fish and other animals that are not land vertebrates are not kept by
+this check in either mode. The detector is trained on land vertebrates, and
+the rule was measured for them only.
+
+A region examined in Tree of Life mode by an older version of Vireo, which
+could keep nothing there, counts as not checked, and the next run examines it.
+
+## Faint animal regions
+
+A photo can have a detector box around an animal and still have no subject.
+When the strongest unrejected animal box scores at least 0.10 and under
+0.20, and no animal clears the workspace threshold, iNat21 checks that box.
+It keeps the box if the top prediction is a bird, mammal, reptile or
+amphibian with probability at least 0.50. The probability is computed over
+all model labels. A strong raw score alone cannot qualify a box.
+
+**Check faint animal regions with iNat21** is on by default in Pipeline
+settings and can be changed for a single workspace. Turning it off stops
+new checks. It leaves earlier decisions and the separate burst rescue
+setting alone. Process leaves photos already rescued by their burst to
+that path. BioCLIP can still check person and vehicle boxes. A BioCLIP-only
+Process run reports when it skips the faint animal check.
+
+Process previews how many photos have a box to check and reports how
+many it kept. The Subjects panel and Inspect Pipeline show the original
+detector confidence, the classifier's identification and its probability.
+**Not an animal** rejects the region. Undo restores it.
+
+The catalog records each decision in `subject_candidates` with the model,
+label set, top name, probability (`faint_score`) and class (`faint_class`).
+An ordinary rerun skips checks that already have an answer, including
+refusals. A failed read can be retried. A kept box uses the same
+`detections.kept_subject` flag as other candidate subjects, so mask,
+quality and Highlights readers can use it at its original confidence.
 
 ## A run with only timm classifiers
 
@@ -57,7 +118,8 @@ Vireo chooses the model this way (`classify_job/candidate_checker.py`):
    scores. Nothing is downloaded.
 3. The first candidate that can use the run's species list is borrowed: the
    lists you chose, or Tree of Life when no list is chosen and the model has
-   its Tree of Life files.
+   its Tree of Life files. In Tree of Life mode it applies the rule of the
+   section above.
 
 The borrowed model is loaded only when a region is waiting for its answer.
 Each answer is stored under that model and species list, so a later run with
@@ -66,9 +128,9 @@ loads no model at all. The run gives the selected classifier back to the
 shared model cache before it loads the borrowed one, and takes it again
 afterwards.
 
-The limits of the check are the same as with a selected BioCLIP model: only a
-species on the active list is recognized, and only the strongest person or
-vehicle region of each photo is examined.
+The limits of the check are the same as with a selected BioCLIP model: under
+a species list only a species on the list is recognized, and only the
+strongest person or vehicle region of each photo is examined.
 
 When no BioCLIP model is installed, or none can use the chosen species list,
 the regions are not checked and the finished run says so, with where to
@@ -87,6 +149,8 @@ verification does, and then offers Repair.
   and small birds on a flowering branch.
 - Animals not on the active species list. A frog is not kept under a list of
   birds, mammals and reptiles.
+- With no species list, animals whose best label scores below 0.58 or has a
+  plant label close behind it: small or blurred birds, and birds in foliage.
 - A photo where a second, weaker person or vehicle region holds the animal.
   Only the strongest is examined.
 
@@ -205,8 +269,9 @@ not settled counts as pending for each selected classifier.
 
 `subject_candidates` holds one row per check, keyed by region, classifier
 model and label set: the detector's own category, the best species and its
-score, the best background prompt and its score, and whether that check kept
-the region. A reviewer's **This is an animal** is one more row, under the
+score, what it was compared with and that score (the best background prompt,
+or with no species list the best label that is not a land vertebrate), and
+whether that check kept the region. A reviewer's **This is an animal** is one more row, under the
 name `reviewer` in place of a classifier model and label set, with no scores.
 A region is kept when any of its checks kept it. Its
 `detections.category` is then `animal` and its `detections.kept_subject` is 1

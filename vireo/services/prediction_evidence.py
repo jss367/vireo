@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import functools
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import partial
 from typing import TYPE_CHECKING
 from urllib.parse import quote_plus
 
 import match_confidence
 import nearby_species
 from location_cells import is_coordinate_pair
+from repositories.location_picks import picks_in_force
+from services import location_picks
 from services.service_types import JsonDict
 from services.species_locations import NearbySpecies
 from species_identity import SpeciesResolver
@@ -39,8 +42,10 @@ def geographic_context(
     the checks off the answer says so, whether or not the photo has a position. The
     result is context: ``not_recorded_nearby`` never excludes a species, and
     no caller may order, hide, relabel or accept a prediction by it. It has
-    one effect: ``_review_reasons`` gives a pending prediction in that state
-    a review reason.
+    two effects, both elsewhere: ``_review_reasons`` gives a pending
+    prediction in that state a review reason, and a location pick
+    (``services.location_picks``) may show another model's listed guess for
+    the region on Highlights, which ``_LocationPicks`` reports here.
     """
     lat, lon = (position or {}).get('latitude'), (position or {}).get('longitude')
     if position is None or not is_coordinate_pair(lat, lon):
@@ -149,14 +154,17 @@ def _candidate_geography(nearby: NearbySpecies, candidate: JsonDict) -> JsonDict
     return brief
 
 
-def _location_comparison(candidates: list[JsonDict], keys: list[str]) -> JsonDict | None:
+def _location_comparison(
+    candidates: list[JsonDict], keys: list[str], ending: Callable[[], str] = lambda: nearby_species.NOT_A_VERDICT,
+) -> JsonDict | None:
     """What the stored lists say when the models of a region name different species.
 
     ``candidates`` are the region's ``model_candidates`` and ``keys`` their
     species identities. There is a comparison only when one species is
-    recorded nearby and a different one is not; it says so and decides
-    nothing. Models that name one species share an entry, in the order the
-    candidates are listed.
+    recorded nearby and a different one is not. Models that name one species
+    share an entry, in the order the candidates are listed. ``ending`` gives
+    the last sentence, read only when there is a comparison: that it is
+    context, or what a location pick did with it (``_LocationPicks.ending``).
     """
     grouped: dict[tuple[str, str], JsonDict] = {}
     for candidate, key in zip(candidates, keys, strict=True):
@@ -174,7 +182,7 @@ def _location_comparison(candidates: list[JsonDict], keys: list[str]) -> JsonDic
     sentence = nearby_species.explain_comparison([nearby_species.Candidate(
         f"{entry['species']} ({', '.join(entry['models'])})", entry['state'],
         entry['observation_count'], entry['for_species'],
-    ) for entry in grouped.values()])
+    ) for entry in grouped.values()], ending())
 
     def named(state: str) -> list[JsonDict]:
         return [
@@ -191,6 +199,7 @@ def _location_comparison(candidates: list[JsonDict], keys: list[str]) -> JsonDic
 
 def _region_candidates(
     candidates: Iterable[JsonDict], nearby: NearbySpecies, resolver: SpeciesResolver,
+    ending: Callable[[], str] = lambda: nearby_species.NOT_A_VERDICT,
 ) -> tuple[list[JsonDict], bool, JsonDict | None]:
     """A region's ``model_candidates``, whether they disagree, and their location comparison."""
     rows = list(candidates)
@@ -199,7 +208,73 @@ def _region_candidates(
         'model': row['model'], 'species': row['species'], 'relative_score': row['confidence'],
         'geography': _candidate_geography(nearby, row),
     } for row in rows]
-    return model_candidates, len(set(keys)) > 1, _location_comparison(model_candidates, keys)
+    return model_candidates, len(set(keys)) > 1, _location_comparison(model_candidates, keys, ending)
+
+
+class _LocationPicks:
+    """What location picks did with a page's regions (``services.location_picks``).
+
+    ``stored`` holds the picks in force for the regions shown; it is empty
+    with either setting off. Nothing is decided here: a pick is stored by a
+    Process run or a classify job. Whether the score floor withholds a pick
+    is read only when a region with a comparison has no stored pick, once for
+    the page, from the page's own positions and lists.
+    """
+
+    def __init__(
+        self, db: Database, predictions: list[JsonDict], config: JsonDict,
+        nearby: NearbySpecies, resolver: SpeciesResolver,
+    ) -> None:
+        self._db, self._config, self._nearby, self._resolver = db, config, nearby, resolver
+        self.stored: dict[int, JsonDict] = {}
+        self._withheld: dict[int, JsonDict] | None = None
+        self._undecided: set[int] = set()
+        if not picks_in_force(config):
+            self._withheld = {}
+            return
+        shown = {prediction['detection_id'] for prediction in predictions}
+        self.stored = db.location_picks.for_detections(db.require_workspace_id(), shown)
+        self._undecided = {p['photo_id'] for p in predictions if p['detection_id'] not in self.stored}
+
+    def ending(self, detection_id: int) -> str:
+        """The last sentence of the region's comparison."""
+        pick = self.stored.get(detection_id)
+        if pick is not None:
+            return nearby_species.comparison_pick_sentence(pick['species'], pick['displaced_species'])
+        if self._withheld is None:
+            self._withheld = location_picks.assess(
+                self._db, self._undecided, self._config, self._nearby, self._resolver,
+            )
+        held = self._withheld.get(detection_id)
+        if held is not None:
+            return nearby_species.comparison_withheld_sentence(
+                held['chosen'], held['displaced'].species, held['min_score'],
+            )
+        return nearby_species.NOT_A_VERDICT
+
+    def evidence(self, prediction: JsonDict) -> JsonDict | None:
+        """``evidence['location_pick']`` for the two predictions of a pick in force, else None.
+
+        ``role`` is ``chosen`` for the guess Highlights shows and
+        ``displaced`` for the higher-scored one it replaced; both carry the
+        same sentence and the two guesses.
+        """
+        pick = self.stored.get(prediction['detection_id'])
+        if pick is None or prediction['id'] not in (pick['prediction_id'], pick['displaced_prediction_id']):
+            return None
+        chosen = nearby_species.PickGuess(pick['species'], pick['model'], pick['confidence'] or 0.0)
+        displaced = nearby_species.PickGuess(
+            pick['displaced_species'], pick['displaced_model'], pick['displaced_confidence'] or 0.0,
+        )
+        return {
+            'role': 'chosen' if prediction['id'] == pick['prediction_id'] else 'displaced',
+            'label': nearby_species.PICK_LABEL,
+            'explanation': nearby_species.explain_pick(chosen, displaced),
+            'chosen': {'species': chosen.species, 'model': chosen.model, 'relative_score': chosen.score},
+            'displaced': {
+                'species': displaced.species, 'model': displaced.model, 'relative_score': displaced.score,
+            },
+        }
 
 
 def _top_candidates(siblings: list[JsonDict]) -> dict[int, dict[str, JsonDict]]:
@@ -234,13 +309,16 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
     nearby = NearbySpecies(db, [
         *predictions, *(row for detection in shown for row in tops.get(detection, {}).values()),
     ], config, resolver)
+    picks = _LocationPicks(db, predictions, config, nearby, resolver)
     # A region's candidates are the same for every row of it, so they are read once.
     regions: dict[int, tuple[list[JsonDict], bool, JsonDict | None]] = {}
     for prediction in predictions:
         context = contexts.get(prediction['id'], {})
         detection = prediction['detection_id']
         if detection not in regions:
-            regions[detection] = _region_candidates(tops.get(detection, {}).values(), nearby, resolver)
+            regions[detection] = _region_candidates(
+                tops.get(detection, {}).values(), nearby, resolver, partial(picks.ending, detection),
+            )
         model_candidates, disagreement, comparison = regions[detection]
         evidence = {
             'score': {
@@ -270,5 +348,7 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
         }
         if comparison is not None:
             evidence['location_comparison'] = comparison
+        if (pick := picks.evidence(prediction)) is not None:
+            evidence['location_pick'] = pick
         evidence['reasons'] = _review_reasons(prediction, evidence)
         prediction['evidence'] = evidence

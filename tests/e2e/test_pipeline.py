@@ -1319,6 +1319,26 @@ def test_pipeline_controls_are_bound_without_inline_handlers(live_server, page):
     expect(modal).not_to_have_class(opened)
 
 
+def test_readiness_shows_the_server_exiftool_hint_without_homebrew(live_server, page):
+    """With no Homebrew to run, the readiness panel shows the server's own
+    fix (a desktop build says to reinstall Vireo) instead of Homebrew steps."""
+    page.route("**/api/classify/readiness*", lambda route: route.fulfill(json={
+        "model_ready": True, "model_name": "Test model", "model_size_mb": 0,
+        "use_tol": True, "labels_name": "", "labels_count": 0,
+        "exiftool": {
+            "installed": False, "brew_available": False,
+            "hint": "reinstall Vireo, which includes ExifTool",
+        },
+    }))
+    page.goto(f'{live_server["url"]}/pipeline')
+    page.wait_for_function("!processState.pageInitPending")
+
+    panel = page.locator("#readinessPanel")
+    expect(panel).to_contain_text("To fix, reinstall Vireo, which includes ExifTool, then restart Vireo.")
+    expect(panel).not_to_contain_text("brew")
+    expect(panel.locator("button[data-process-install-exiftool]")).to_have_count(0)
+
+
 def test_pipeline_start_button_stops_the_run_it_started(live_server, page):
     """One button starts a run and, while that run is live in this tab, stops
     it: the second click must cancel the job, not post another run."""

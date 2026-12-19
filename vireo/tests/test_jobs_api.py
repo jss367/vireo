@@ -978,6 +978,7 @@ def test_readiness_includes_exiftool_status(app_and_db):
         assert "brew_available" in data["exiftool"]
         assert isinstance(data["exiftool"]["installed"], bool)
         assert isinstance(data["exiftool"]["brew_available"], bool)
+        assert isinstance(data["exiftool"]["hint"], str)
 
 
 def test_readiness_reports_an_all_dropped_label_set_as_blocked(
@@ -1144,6 +1145,28 @@ def test_install_exiftool_fails_without_brew(app_and_db, monkeypatch):
         data = resp.get_json()
         assert data.get("success") is False
         assert "brew" in data.get("error", "").lower()
+
+
+def test_install_exiftool_without_brew_in_desktop_build_says_reinstall(app_and_db, monkeypatch, tmp_path):
+    """The macOS desktop build ships ExifTool: when its copy will not run and
+    Homebrew is absent, the user is told to reinstall Vireo, not to install
+    Homebrew."""
+    import sys
+
+    import metadata
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.setattr(metadata, "exiftool_status", lambda: {
+        "available": False, "path": "", "version": None,
+        "error": None, "hint": "",
+    })
+    monkeypatch.setattr(metadata, "find_homebrew", lambda: None)
+    app, _ = app_and_db
+    with app.test_client() as client:
+        data = client.post("/api/system/install-exiftool").get_json()
+    assert data["success"] is False
+    assert "Reinstall Vireo" in data["error"]
+    assert "brew" not in data["error"].lower()
 
 
 def test_pipeline_job_with_collection_returns_job_id(app_and_db):

@@ -61,15 +61,7 @@ class TestReportIssue:
         resp = client.post("/api/report-issue", json={"description": "  "})
         assert resp.status_code == 400
 
-    def test_report_without_url_returns_download(self, client):
-        """With report_url explicitly cleared, the endpoint returns the
-        download bundle directly."""
-        import config as cfg
-
-        current = cfg.load()
-        current["report_url"] = ""
-        cfg.save(current)
-
+    def test_report_returns_local_download(self, client):
         resp = client.post("/api/report-issue", json={"description": "Something broke"})
         data = resp.get_json()
         assert data["status"] == "download"
@@ -85,10 +77,8 @@ class TestReportIssue:
 
     @pytest.mark.parametrize("available", [True, False])
     def test_desktop_log_in_download(self, client, monkeypatch, tmp_path, available):
-        import config as cfg
         from web import system
 
-        cfg.save({**cfg.load(), "report_url": ""})
         path = tmp_path / "Vireo.log"
         monkeypatch.setattr(system, "_desktop_log_path", lambda: path)
         if available:
@@ -104,24 +94,7 @@ class TestReportIssue:
         else:
             assert lines == []
 
-    def test_default_config_ships_report_url(self):
-        """The shipped default includes a working report URL so issue
-        reporting works out of the box without user configuration."""
-        import config as cfg
-
-        assert cfg.DEFAULTS["report_url"].startswith("https://script.google.com/")
-
     def test_diagnostics_system_fields(self, client):
-        """System info should include platform, python, architecture.
-
-        Uses an unreachable URL to force the download fallback so we get
-        diagnostics back regardless of network conditions in the test env."""
-        import config as cfg
-
-        current = cfg.load()
-        current["report_url"] = "http://localhost:1/nonexistent"
-        cfg.save(current)
-
         resp = client.post("/api/report-issue", json={"description": "check system"})
         system = resp.get_json()["diagnostics"]["system"]
         assert "platform" in system
@@ -135,9 +108,6 @@ class TestReportIssue:
         current = cfg.load()
         current["hf_token"] = "hf_abc123secret"
         current["inat_token"] = "my-inat-token"
-        # Force download path so we can inspect the diagnostics payload
-        # without depending on network reachability.
-        current["report_url"] = "http://localhost:1/nonexistent"
         cfg.save(current)
 
         resp = client.post("/api/report-issue", json={"description": "test redaction"})
@@ -156,7 +126,6 @@ class TestReportIssue:
         current = cfg.load()
         current["scan_roots"] = ["/photos/2024"]
         current["darktable_bin"] = "/Applications/darktable-cli"
-        current["report_url"] = ""
         cfg.save(current)
         app._log_broadcaster.emit(logging.LogRecord(
             "vireo.test", logging.INFO, __file__, 1,
@@ -175,68 +144,46 @@ class TestReportIssue:
         assert isinstance(diagnostics["logs"][-1], dict)
         assert diagnostics["config"]["scan_roots"] == "[REDACTED_PATH]"
 
-    def test_report_with_bad_url_returns_download_fallback(self, client):
-        """If the report URL is unreachable, fall back to download."""
-        import config as cfg
+    @pytest.mark.parametrize("include_system", [False, True])
+    def test_public_draft_never_collects_private_diagnostics(self, client, monkeypatch, include_system):
+        import platform
 
-        current = cfg.load()
-        current["report_url"] = "http://localhost:1/nonexistent"
-        cfg.save(current)
+        from web import system
 
-        resp = client.post("/api/report-issue", json={"description": "test fallback"})
-        data = resp.get_json()
-        assert data["status"] == "download"
-        assert "diagnostics" in data
+        monkeypatch.setattr(system, "_issue_report_app_state",
+                            lambda *_: pytest.fail("unexpected diagnostics collection"))
+        monkeypatch.setattr(system, "_application_version", lambda: "0.1.2")
+        monkeypatch.setattr(platform, "system", lambda: "Darwin")
+        monkeypatch.setattr(platform, "mac_ver", lambda: ("15.1", (), ""))
+        monkeypatch.setattr(platform, "machine", lambda: "arm64")
+        response = client.post("/api/report-issue", json={
+            "action": "draft", "description": "Problem", "include_system": include_system,
+        })
+        suffix = "\n\nVireo 0.1.2 on macOS 15.1 (arm64)" if include_system else ""
+        assert response.get_json() == {"body": "Problem" + suffix}
 
-    def test_report_when_effective_config_raises(self, app_and_db, monkeypatch):
-        """If the DB is degraded and get_effective_config raises, still return
-        a download bundle (don't 500) — this is the path users need when they
-        are reporting DB problems."""
-        app, _ = app_and_db
-
-        import config as cfg
-        from db import Database
-
-        # Force an unreachable URL so this test doesn't depend on the
-        # network reachability of the default Apps Script endpoint.
-        current = cfg.load()
-        current["report_url"] = "http://localhost:1/nonexistent"
-        cfg.save(current)
-
-        def boom(self, *a, **kw):
-            raise RuntimeError("schema broken")
-
-        monkeypatch.setattr(Database, "get_effective_config", boom)
-
-        with app.test_client() as c:
-            resp = c.post("/api/report-issue", json={"description": "db broken"})
-        assert resp.status_code == 200
-        data = resp.get_json()
-        assert data["status"] == "download"
-        assert data["diagnostics"]["description"] == "db broken"
-
-    @pytest.mark.parametrize("include_diagnostics", [False, True])
-    def test_send_uses_reviewed_snapshot(self, client, monkeypatch, include_diagnostics):
+    def test_legacy_endpoint_is_ignored(self, client):
         from unittest.mock import patch
 
+        import config as cfg
+
+        cfg.save({**cfg.load(), "report_url": "https://example.org/old-receiver"})
+        assert "report_url" not in cfg.load()
+        assert "report_url" not in cfg.load_strict()
         with patch("urllib.request.urlopen") as post:
-            post.return_value.status = 200
-            if not include_diagnostics:
-                import web.system as system
-                monkeypatch.setattr(system, "_issue_report_app_state",
-                                    lambda *_: pytest.fail("unexpected diagnostics collection"))
-            preview = client.post("/api/report-issue", json={
-                "action": "preview", "description": "Reviewed", "include_diagnostics": include_diagnostics,
-            }).get_json()
+            data = {"description": "Local only"}
+            report = client.post("/api/report-issue", json=data).get_json()
+            assert report["status"] == "download"
+            assert "report_url" not in report["diagnostics"]["config"]
+            for action in ("send", "submit", "preview"):
+                response = client.post("/api/report-issue", json={**data, "action": action})
+                assert response.status_code == 400
             post.assert_not_called()
-            if include_diagnostics:
-                assert "timestamp" in preview["diagnostics"]
-            else:
-                assert preview["diagnostics"] == {"description": "Reviewed"}
-            send = {"action": "send", "preview_id": preview["preview_id"]}
-            assert client.post("/api/report-issue", json=send).get_json()["status"] == "sent"
-            req = post.call_args.args[0]
-            assert req.full_url == preview["destination"]
-            assert json.loads(req.data) == preview["diagnostics"]
-            assert client.post("/api/report-issue", json=send).status_code == 400
-            post.assert_called_once()
+
+    @pytest.mark.parametrize("options", [
+        {"action": "draft", "include_system": "false"},
+        {"action": "download", "include_diagnostics": "false"},
+    ])
+    def test_invalid_options(self, client, options):
+        response = client.post("/api/report-issue", json={"description": "test", **options})
+        assert response.status_code == 400

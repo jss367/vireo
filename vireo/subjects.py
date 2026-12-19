@@ -12,8 +12,10 @@ from contextlib import closing
 from functools import partial
 from typing import NamedTuple
 
+import nearby_species
 import numpy as np
 from focus_point import FocusMatch
+from repositories.location_picks import picks_in_force
 from services import detection_store
 
 ANALYSIS_VERSION = 4
@@ -466,6 +468,7 @@ def _subject_payload(db, photo_id, inspection_photo):
     grouped = {}
     for prediction in predictions:
         grouped.setdefault(prediction["detection_id"], []).append(dict(prediction))
+    _lead_with_location_picks(db, photo_id, effective, grouped)
     kept = db.candidate_subjects.evidence(d["id"] for d in detections)
     for detection in detections:
         analysis = analyses.get(detection["id"])
@@ -474,6 +477,9 @@ def _subject_payload(db, photo_id, inspection_photo):
         check = kept.get(detection["id"])
         detection["detector_category"] = check["detector_category"] if check and check["promoted"] else None
         detection["kept_by"] = kept_by(check)
+        if check and check["promoted"] and check["faint_score"] is not None:
+            detection["detector_category"] = None
+            detection["faint_reason"] = faint_reason(detection, check, cfg.config_value(effective, "detector_confidence"))
         detection["analysis"] = ({"crop": json.loads(analysis["crop"]),
             "quality_score": analysis["quality_score"], "exposure_ev": analysis["exposure_ev"],
             "basis": "detection_box", "source_key": analysis["source_key"]} if analysis else None)
@@ -506,6 +512,42 @@ def _subject_payload(db, photo_id, inspection_photo):
             "rejected": rejected,
             "person_vehicle_regions": _person_vehicle_regions(
                 db, photo_id, cfg.config_value(effective, "detector_confidence"))}
+
+
+def faint_reason(region, check, floor):
+    """Explain a classifier keep without implying the detector score changed."""
+    if not check or not check["promoted"] or check["faint_score"] is None:
+        return None
+    confidence = region["detector_confidence"]
+    below = f", below the {floor:.2f} threshold" if confidence < floor else ""
+    return (f"Detector confidence {confidence:.2f}{below}. Kept because "
+            f"{check['classifier_model']} identified {check['top_species']} ({check['faint_score']:.2f}).")
+
+
+def _lead_with_location_picks(db, photo_id, effective, grouped):
+    """Put the guess a location pick chose first in its region's list, and say so.
+
+    The caption shows a region's first prediction, so with a pick in force
+    (``repositories.location_picks``) it names the species Highlights does.
+    The chosen prediction carries ``location_pick``, the sentence naming the
+    higher-scored guess it is shown in place of. A pick whose guess the
+    panel's score floor hides changes nothing here.
+    """
+    if not picks_in_force(effective):
+        return
+    for pick in db.location_picks.for_photo(db.require_workspace_id(), photo_id):
+        predictions = grouped.get(pick["detection_id"], [])
+        chosen = next((p for p in predictions if p["id"] == pick["prediction_id"]), None)
+        if chosen is None:
+            continue
+        predictions.remove(chosen)
+        predictions.insert(0, chosen)
+        chosen["location_pick"] = nearby_species.explain_pick(
+            nearby_species.PickGuess(pick["species"], pick["model"], pick["confidence"] or 0.0),
+            nearby_species.PickGuess(
+                pick["displaced_species"], pick["displaced_model"], pick["displaced_confidence"] or 0.0,
+            ),
+        )
 
 
 def kept_by(check):

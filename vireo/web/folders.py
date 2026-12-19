@@ -33,6 +33,7 @@ from services.local_folder import (
     stage_pending_source_paths,
 )
 from services.local_workspace import folder_has_local_workspace, stage_boundary_lock
+from services.offline_removal import OfflineRemoval
 from web.background_jobs import make_background_job
 
 if TYPE_CHECKING:
@@ -422,7 +423,9 @@ def create_folders_blueprint(
                     "Switch to that workspace and sync or discard the local copy first.",
                     409,
                 )
-            result = catalog_deletion.delete_folder(db, folder_id)
+            body = request.get_json(silent=True) or {}
+            guard = OfflineRemoval(current_app.config["THUMB_CACHE_DIR"], body.get("offline_confirmation"))
+            result = catalog_deletion.delete_folder(db, folder_id, offline=guard)
         # Clean up cached files alongside the cascaded photo rows so preview
         # files don't get orphaned on disk (untracked by preview_cache).
         cleanup_cached_files_for_deleted_photos(result.get("files", []))

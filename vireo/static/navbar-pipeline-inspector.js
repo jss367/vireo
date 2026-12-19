@@ -260,6 +260,7 @@ function regionDetectorText(r) {
   // The detector's score is for its own label. A person or vehicle region
   // is listed here only because the classifier recognized an animal in it,
   // or because the reviewer said it holds one.
+  if (r.faint_reason) return escapeHtml(r.faint_reason);
   if (r.detector_category) {
     text += ' as ' + escapeHtml(r.detector_category)
       + (r.kept_by === 'reviewer' ? ', kept: you marked it as an animal' : ', kept: the classifier recognized an animal');
@@ -283,7 +284,11 @@ function renderRegionTable(regions, floorPct) {
     if (r.spans_frame) subject += ' <span style="color:var(--text-dim);">· spans frame</span>';
     html += '<tr><td>' + r.number + '</td><td style="color:var(--text-dim);">' + regionDetectorText(r) + '</td>' +
       '<td>' + label + '</td><td>' + subject + '</td>' +
-      '<td style="color:var(--text-dim);">' + escapeHtml(highlightsRoleText(r, floorPct)) + '</td></tr>';
+      '<td style="color:var(--text-dim);">' + escapeHtml(highlightsRoleText(r, floorPct)) +
+      // The server's sentence when a nearby-species list chose the species
+      // Highlights names over the best label (nearby_species.explain_pick).
+      (r.location_pick ? '<div class="pipeline-location-pick">By location: ' + escapeHtml(r.location_pick) + '</div>' : '') +
+      '</td></tr>';
   });
   html += '</table>';
   return html;

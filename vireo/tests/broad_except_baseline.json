@@ -135,7 +135,7 @@
   "web/pipeline.py": 2,
   "web/settings.py": 1,
   "web/species.py": 1,
-  "web/system.py": 10,
+  "web/system.py": 8,
   "web/workspaces.py": 3,
   "working_copy_cache.py": 2
 }

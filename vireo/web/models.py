@@ -85,6 +85,7 @@ def create_models_blueprint(
                     "name": m["name"],
                     "description": m.get("description", ""),
                     "size_mb": m.get("size_mb", 0),
+                    "state": m.get("state"),
                     "downloaded": m.get("downloaded", False),
                     "model_type": m.get("model_type", "bioclip"),
                 }
@@ -642,88 +643,36 @@ def create_models_blueprint(
 
     @blueprint.route("/api/models/pipeline")
     def api_models_pipeline() -> ResponseReturnValue:
-        """Return download status of all pipeline models (MegaDetector, SAM2, DINOv2)."""
+        """Download status of every pipeline model in :data:`PIPELINE_MODELS`.
+
+        A model is "downloaded" when all its files are present, "incomplete"
+        when only some are (DINOv2's ~1 MB ``model.onnx`` graph cannot run
+        without its ``model.onnx.data`` weights), and "not downloaded" when
+        none are. ``disk_bytes`` is everything in the model's folder, which is
+        what Delete frees.
+        """
+        from services.storage_paths import directory_bytes
+
         models_dir = pipeline_models_dir()
         models = []
-
-        # MegaDetector — check for ONNX model in ~/.vireo/models/megadetector-v6/
-        md_dir = os.path.join(models_dir, "megadetector-v6")
-        md_onnx = os.path.join(md_dir, "model.onnx")
-        md_status = "not downloaded"
-        md_size = None
-        if os.path.isfile(md_onnx):
-            md_size = round(os.path.getsize(md_onnx) / 1024 / 1024, 1)
-            md_status = "downloaded"
-        models.append({
-            "id": "megadetector-v6",
-            "name": "MegaDetector V6",
-            "role": "Detection",
-            "description": "YOLOv9-c animal detector (ONNX)",
-            "size_estimate": "~50 MB",
-            "status": md_status,
-            "size": f"{md_size} MB" if md_size else None,
-        })
-
-        # SAM2 variants — check for ONNX models in ~/.vireo/models/sam2-{variant}/
-        sam2_variants = [
-            ("sam2-tiny", "SAM2 Tiny", "~40 MB"),
-            ("sam2-small", "SAM2 Small", "~150 MB"),
-            ("sam2-base-plus", "SAM2 Base+", "~320 MB"),
-            ("sam2-large", "SAM2 Large", "~900 MB"),
-        ]
-        for variant_id, name, size_est in sam2_variants:
-            variant_dir = os.path.join(models_dir, variant_id)
-            encoder_path = os.path.join(variant_dir, "image_encoder.onnx")
-            decoder_path = os.path.join(variant_dir, "mask_decoder.onnx")
-            status = "not downloaded"
-            size = None
-            if os.path.isfile(encoder_path) and os.path.isfile(decoder_path):
-                total_size = os.path.getsize(encoder_path) + os.path.getsize(decoder_path)
-                size = round(total_size / 1024 / 1024, 1)
+        for model_id, spec in PIPELINE_MODELS.items():
+            model_dir = os.path.join(models_dir, spec["subfolder"])
+            present = [f for f in spec["files"] if os.path.isfile(os.path.join(model_dir, f))]
+            if len(present) == len(spec["files"]):
                 status = "downloaded"
-            elif os.path.isfile(encoder_path) or os.path.isfile(decoder_path):
+            elif present:
                 status = "incomplete"
+            else:
+                status = "not downloaded"
             models.append({
-                "id": variant_id,
-                "name": name,
-                "role": "Segmentation",
-                "description": f"SAM2 mask generation ({variant_id}, ONNX)",
-                "size_estimate": size_est,
+                "id": model_id,
+                "name": spec["name"],
+                "role": spec["role"],
+                "description": spec["description"],
+                "size_estimate": spec["size_estimate"],
                 "status": status,
-                "size": f"{size} MB" if size else None,
+                "disk_bytes": directory_bytes(model_dir) if status == "downloaded" else None,
             })
-
-        # DINOv2 variants — check for ONNX models in ~/.vireo/models/dinov2-{variant}/
-        dinov2_variants = [
-            ("vit-s14", "DINOv2 ViT-S/14", "384-dim", "~85 MB"),
-            ("vit-b14", "DINOv2 ViT-B/14", "768-dim", "~350 MB"),
-            ("vit-l14", "DINOv2 ViT-L/14", "1024-dim", "~1.2 GB"),
-        ]
-        for variant_id, name, dims, size_est in dinov2_variants:
-            variant_dir = os.path.join(models_dir, f"dinov2-{variant_id}")
-            model_path = os.path.join(variant_dir, "model.onnx")
-            data_path = model_path + ".data"
-            status = "not downloaded"
-            size = None
-            # DINOv2 uses external-data ONNX: model.onnx is just the ~1 MB graph;
-            # the real weights live in a model.onnx.data sidecar. Both must be
-            # present for the model to load.
-            if os.path.isfile(model_path) and os.path.isfile(data_path):
-                total_bytes = os.path.getsize(model_path) + os.path.getsize(data_path)
-                size = round(total_bytes / 1024 / 1024, 1)
-                status = "downloaded"
-            elif os.path.isfile(model_path) or os.path.isfile(data_path):
-                status = "incomplete"
-            models.append({
-                "id": variant_id,
-                "name": name,
-                "role": "Embeddings",
-                "description": f"{dims} embeddings for grouping (ONNX)",
-                "size_estimate": size_est,
-                "status": status,
-                "size": f"{size} MB" if size else None,
-            })
-
         return jsonify({"models": models})
 
     @blueprint.route("/api/models/pipeline/download", methods=["POST"])
@@ -804,7 +753,7 @@ def create_models_blueprint(
 
     @blueprint.route("/api/models/pipeline/delete", methods=["POST"])
     def api_models_pipeline_delete() -> ResponseReturnValue:
-        """Delete a pipeline model's ONNX files from ~/.vireo/models/.
+        """Delete a pipeline model's folder from ~/.vireo/models/.
 
         ``model_id`` must be a key of :data:`PIPELINE_MODELS`; the directory
         removed is that entry's ``subfolder``, never a path built from the
@@ -874,6 +823,9 @@ def create_models_blueprint(
                 import dino_embed as dinov2_mod
                 dinov2_mod._session = None
                 dinov2_mod._variant_loaded = None
+            elif model_id.startswith("superanimal-"):
+                import keypoints
+                keypoints._sessions.pop(model_id, None)
 
             return jsonify({"deleted": removed, "count": len(removed), "model_id": model_id, **cache})
         finally:
@@ -914,10 +866,9 @@ def create_models_blueprint(
         exiftool_status = {
             "installed": exiftool_probe["available"],
             "version": exiftool_probe["version"],
-            "bundled": bool(
-                getattr(sys, "_MEIPASS", None) and exiftool_probe["available"]
-            ),
+            "bundled": bool(getattr(sys, "_MEIPASS", None) and exiftool_probe["available"]),
             "brew_available": find_homebrew() is not None,
+            "hint": exiftool_probe["hint"],
         }
 
         # timm models have a fixed class set — no labels needed

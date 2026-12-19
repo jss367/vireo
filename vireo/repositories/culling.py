@@ -27,6 +27,7 @@ from typing import Any
 
 from repositories.effective_config import active_effective_config
 from repositories.photo_sql import EMPTY_ACTIVE_MASK_SQL
+from repositories.retained_regions import retained_region_sql
 from settings_source import config_value
 
 
@@ -56,12 +57,12 @@ class CullingRepository:
         if min_detector_confidence is None:
             min_detector_confidence = config_value(self.effective_config(), "detector_confidence")
         return self.conn.execute(
-            """SELECT pr.species, pr.confidence, pr.classifier_model,
+            f"""SELECT pr.species, pr.confidence, pr.classifier_model,
                       pr.scientific_name, pr.labels_fingerprint, pr.source_taxon_id
                FROM predictions pr
                JOIN detections d ON d.id = pr.detection_id
                WHERE d.photo_id = ?
-                 AND (d.detector_model = 'full-image' OR (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL)
+                 AND (d.detector_model = 'full-image' OR {retained_region_sql('d')})
                  AND pr.labels_fingerprint = (
                      SELECT pr2.labels_fingerprint FROM predictions pr2
                      WHERE pr2.detection_id = pr.detection_id

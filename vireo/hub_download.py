@@ -27,6 +27,7 @@ import time
 from contextvars import ContextVar
 
 from file_replace import replace_file
+from model_manifest import require_listed_download
 from services.hf_cache_lock import DOWNLOAD_LOCK
 
 STAGING_DIRNAME = ".hf-download"
@@ -191,10 +192,14 @@ def fetch_hub_file(repo_id: str, filename: str, dest_path: str, *,
     the hub cache from an older Vireo is copied out of it by the hub client, so
     no payload transfer happens then either. If remote metadata is unavailable,
     explicitly reuse a matching legacy cache entry without filling the cache.
+
+    Raises ``UnlistedModelError`` before any transfer when ``repo_id`` is
+    Vireo's ONNX repository and ``subfolder`` is not in ``model_manifest.json``.
     """
     from huggingface_hub import hf_hub_download
     from huggingface_hub.errors import LocalEntryNotFoundError
 
+    require_listed_download(repo_id, subfolder)
     staging_root = os.path.join(os.path.dirname(dest_path) or ".", STAGING_DIRNAME)
     # Isolate resume data by source and destination. Finishing a different
     # file must not erase an interrupted transfer in the same model folder.

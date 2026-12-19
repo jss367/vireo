@@ -37,13 +37,13 @@ from runtime import read_runtime_json
 SERVER_NAME = "vireo"
 
 NOT_RUNNING_MESSAGE = (
-    "Vireo is not running. Open the Vireo app (or start the sidecar with "
-    "--headless) and try again."
+    "Vireo is not running. Open Vireo and try again. On a computer without a "
+    "screen, start it with --headless."
 )
 BAD_TOKEN_MESSAGE = (
-    "Vireo rejected the API token. If VIREO_TOKEN is set, make sure it matches "
-    "the token in runtime.json in Vireo's data folder; otherwise restart Vireo so a fresh "
-    "runtime.json is written."
+    "Vireo refused the connection's credentials. Restart Vireo and try again. "
+    "If you set VIREO_TOKEN yourself, make sure it matches the token in "
+    "runtime.json in Vireo's data folder."
 )
 TIMEOUT_MESSAGE = (
     "Vireo is running but did not answer in {seconds:g} seconds. It may still be "
@@ -125,8 +125,15 @@ so, which is a prompt to look and not a rejection. Its geography.nearby_relative
 lists the species of the same genus that are on the list: a fact about the list,
 never an identification to assign without looking. evidence.model_candidates
 gives each model's species its own geography, and evidence.location_comparison
-has a sentence when the list holds one model's species and not another's; that
-picks no candidate.
+has a sentence when the list holds one model's species and not another's. That
+sentence alone picks no candidate. evidence.location_pick is present on the two
+predictions of a region where the user's settings let the list decide which
+model's species Highlights shows: role says whether this prediction is the one
+shown (chosen) or the higher-scored one it replaced (displaced). It is a choice
+between two models' guesses, not an identification, and it accepts nothing;
+quote its explanation whenever you name that species. A decision of
+best_of_each_species carries location_pick when its photo is under the species
+for that reason.
 It does not verify same-animal continuity or approve label propagation. Inspect
 the frame and the specified detection using view_photo(view="subject",
 detection_id=...). Use preview_species_assignment, then apply_species_assignment
@@ -192,7 +199,7 @@ BURST_REASONS = (
     "positive_keep_not_validated", "unanalyzed_frames", "close_call", "no_eye_located",
     "subject_touches_edge", "multiple_subjects", "all_rejected", "subject_identity_uncertain",
     "subject_identity_conflict", "multiple_matching_subjects", "subject_analysis_missing",
-    "invalid_subject_mask",
+    "invalid_subject_mask", "subject_region_differs_from_neighbors",
 )
 DEFAULT_BURST_PAGE = 50
 MAX_BURST_PAGE = 200
@@ -952,17 +959,18 @@ def _register_burst_tools(server, client):
         unanalyzed_frames (some frames have no current quality analysis),
         close_call (the top two are nearly as sharp), no_eye_located,
         subject_touches_edge, multiple_subjects (the wrong animal may have
-        been scored), all_rejected, invalid_subject_mask.
+        been scored), all_rejected, invalid_subject_mask,
+        subject_region_differs_from_neighbors (a frame was measured on another
+        region than the frames around it and is not ranked).
         positive_keep_not_validated is on every ranked burst, because Vireo
         names no keeper itself. A burst's reasons and flags describe the
-        ``ranked_frames`` (at most 120) of its ``frames``. ``unflagged_only`` keeps bursts whose ranked
-        frames have no pick or reject yet; list every page before flagging,
-        since a burst that gains a flag drops out and moves the offsets.
+        ``ranked_frames`` (at most 120) of its ``frames``. ``unflagged_only``
+        keeps bursts whose ranked frames have no pick or reject yet; list every
+        page first, since a burst that gains a flag moves the offsets.
 
         ``limit`` is at most 200; ``next_offset`` continues the list. Every
-        call ranks the whole folder again, which takes several seconds for
-        thousands of photos, so prefer one long page to many short ones.
-        Folders over 5000 photos are refused.
+        call ranks the whole folder again, which takes seconds for thousands
+        of photos, so prefer one long page. Folders over 5000 are refused.
         """
         unknown = sorted(set(reasons or ()) - set(BURST_REASONS))
         if unknown:
@@ -998,9 +1006,9 @@ def _register_burst_tools(server, client):
         """The burst of frames shot around a photo, ranked by Vireo's
         quality analysis. A provisional ranked candidate still needs manual
         review; ranking alone does not establish an automatic keeper. A frame
-        ranks only when its analysis is complete and its mask is no fragment
-        next to its neighbors': each frame of a scored burst has selection_eligible,
-        analysis_status and analysis_reasons; ineligible ones have null quality.
+        ranks only when its analysis is complete, its subject is where its
+        neighbors have theirs and its mask is no fragment next to theirs: each
+        frame has selection_eligible, analysis_status and analysis_reasons.
 
         ``review_reasons`` says why the ranking should not be taken at face
         value, ``coverage`` how many frames have each kind of analysis.
@@ -1013,8 +1021,7 @@ def _register_burst_tools(server, client):
         list_bursts reports with more ``frames``, pass that number.
         Set order="sequence" to inspect adjacent full frames for changes in
         pose, prey or interaction. Identify the two frames showing the change.
-        The default order is rank, unranked last. Each page holds up to limit;
-        ``next_offset`` continues."""
+        The default order is rank, unranked last; ``next_offset`` continues."""
         if order not in {"rank", "sequence"}:
             raise VireoError("order must be rank or sequence")
         data = client.get_json(

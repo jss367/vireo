@@ -60,7 +60,9 @@ var REVIEW_NEARBY_NOTE = 'Nearby means research-grade iNaturalist observations w
  * The models' species for one region, in the server's order. Each carries
  * what the stored iNaturalist list says of it (nothing when there is no
  * result), and the server's sentence follows when the lists hold one species
- * and not another. It is context: no row is moved, hidden or preselected.
+ * and not another. No row is moved, hidden or preselected here. The sentence
+ * ends by saying what a location pick did with the comparison: nothing, that
+ * Highlights names the listed species, or that the score floor withheld it.
  * @param {ReviewPrediction} pred
  */
 export function reviewModelEvidenceHtml(pred) {
@@ -78,7 +80,11 @@ export function reviewModelEvidenceHtml(pred) {
     (evidence.disagreement ? 'Models disagree on this region' : 'Models propose the same species on this region') +
     '</strong><ul>' + rows + '</ul>' +
     (evidence.location_comparison ? '<p class="location-comparison">' +
-      escapeHtml(evidence.location_comparison.sentence) + '</p>' : '') +
+      escapeHtml(evidence.location_comparison.sentence) + '</p>'
+      // A pick with no comparison to end (the candidates listed above differ
+      // from the ones it was decided on) still says what Highlights shows.
+      : evidence.location_pick ? '<p class="location-comparison">' +
+        escapeHtml(evidence.location_pick.explanation) + '</p>' : '') +
     '<small>Each score uses its own model and candidate list; compare the names, not the numbers.' +
     (listed ? ' ' + REVIEW_NEARBY_NOTE : '') + '</small></div>';
 }

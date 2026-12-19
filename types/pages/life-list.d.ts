@@ -11,8 +11,8 @@ interface LifeUncounted {name:string;reason?:string;taxon_rank?:string;photo_cou
 interface LifeExplorer {taxonomy_ready?:boolean;classes?:LifeTaxon[];root?:LifeTaxon;nodes?:LifeNode[];summary?:Record<string,LifeCount>;uncounted_identifications?:{scoped_count?:number;workspace_count?:number;scoped?:LifeUncounted[];workspace?:LifeUncounted[]}}
 interface LifeRankData {found?:number;total?:number;items?:LifeNode[]}
 interface LifeRankView {rank:string;data:LifeRankData;search:string;missingOnly:boolean;showAll:boolean}
-interface LifePublishOptions {include_life_list:boolean;photos_per_species:number;include_highlights:boolean;limit_per_bucket:number;include_locations:boolean;include_pages:boolean;site_title:string;max_size:string;destination?:string}
-interface LifePublishPreflight {life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
+interface LifePublishOptions {include_map:boolean;cover_id:number|null;cover_choices?:boolean;include_life_list:boolean;photos_per_species:number;include_highlights:boolean;limit_per_bucket:number;include_locations:boolean;include_pages:boolean;site_title:string;max_size:string;destination?:string}
+interface LifePublishPreflight {mapped_photos?:number;covers?:(LifePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
 interface LifePublishResult {destination?:string;data_files?:string[];exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
 interface LifePublishDone {status:string;error?:string|null;result?:LifePublishResult|null}
 interface LifePublishProgress {current?:number;total?:number}

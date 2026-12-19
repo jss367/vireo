@@ -28,6 +28,13 @@ CONFIG_PATH = default_path("model_config")
 # Filenames that make up a Tree of Life install for a supporting model.
 TOL_ARTIFACT_FILES = ("tol_embeddings.npy", "tol_classes.json")
 
+# A desktop build always includes huggingface_hub, so its absence means a
+# damaged installation; only a source checkout installs it with pip.
+HUB_DOWNLOADER_MISSING = (
+    "Vireo's model downloader (huggingface_hub) is missing. Reinstall "
+    "Vireo; from a source checkout, run pip install huggingface_hub"
+)
+
 
 def supports_tree_of_life(model_str):
     """True if the given model_str's TYPE ships Tree of Life text embeddings.
@@ -395,8 +402,24 @@ def _add_missing_optional_files(entry, km, model_dir):
             entry["label_descriptions_error"] = failure
 
 
+def _install_bytes(path):
+    """Bytes a model install occupies on disk: every file in its folder, or the one file."""
+    from services.storage_paths import directory_bytes
+
+    if os.path.isdir(path):
+        return directory_bytes(path)
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
 def get_models():
     """Return list of all models (known + custom) with download status.
+
+    A downloaded entry carries ``disk_bytes``, the size of everything in its
+    install folder (the Tree of Life files included), which is what removing
+    it frees. ``size_mb`` is the catalog's download size.
 
     Each entry includes a `state` field with one of:
       - "ok":         model files are all present and pass validation
@@ -453,6 +476,7 @@ def get_models():
         # too so the same repair pass fetches optionals when it repairs.
         if downloaded:
             _add_missing_optional_files(entry, km, model_dir)
+            entry["disk_bytes"] = _install_bytes(model_dir)
         result.append(entry)
 
     # Add custom models
@@ -483,6 +507,7 @@ def get_models():
                     "state": "ok" if downloaded else "missing",
                     "supports_label_lists": True,
                     "label_list_tag": "uses label list",
+                    "disk_bytes": _install_bytes(path) if downloaded else None,
                 }
             )
 
@@ -895,9 +920,7 @@ def download_model(model_id, progress_callback=None):
     try:
         from huggingface_hub import hf_hub_download  # noqa: F401
     except ImportError:
-        raise RuntimeError(
-            "huggingface_hub not installed. Run: pip install huggingface_hub"
-        )
+        raise RuntimeError(HUB_DOWNLOADER_MISSING)
 
     files = km.get("files", [])
     hf_subdir = km.get("hf_subdir", model_id)
@@ -1726,9 +1749,7 @@ def download_hf_model(repo_id, progress_callback=None):
     try:
         from huggingface_hub import list_repo_files
     except ImportError:
-        raise RuntimeError(
-            "huggingface_hub not installed. Run: pip install huggingface_hub"
-        )
+        raise RuntimeError(HUB_DOWNLOADER_MISSING)
 
     os.makedirs(DEFAULT_MODELS_DIR, exist_ok=True)
 

@@ -580,9 +580,10 @@ def test_top_prediction_for_photo(db, cat):
     db.commit()
     top = db.predictions.get_top_for_photo(p0)
     # Provenance rides along so readers can tell a guessed binomial from evidence.
-    assert tuple(top) == ("Hawk", None, 0.95, low, "m1", "legacy", None)
+    # The last three say which higher-scored guess a location pick displaced: none here.
+    assert tuple(top) == ("Hawk", None, 0.95, low, "m1", "legacy", None, None, None, None)
     top = db.predictions.get_top_for_photo(p0, min_detector_confidence=0.5)
-    assert tuple(top) == ("Robin", "T. m.", 0.6, high, "m1", "legacy", None)
+    assert tuple(top) == ("Robin", "T. m.", 0.6, high, "m1", "legacy", None, None, None, None)
     assert db.predictions.get_top_for_photo(cat["p"][1]) is None
 
 
@@ -651,6 +652,8 @@ def test_top_unrejected_predictions_by_photo(db, cat):
         # ``species_presence`` to test against the photo's crop.
         "subject_rank": 1, "subject_chosen": 0,
         "box_x": 0.1, "box_y": 0.1, "box_w": 0.5, "box_h": 0.5,
+        # The higher-scored guess a location pick put this one ahead of: none.
+        "displaced_species": None, "displaced_confidence": None, "displaced_model": None,
     }
     # Equal confidence: the higher id wins.
     assert got[p1]["id"] == kite

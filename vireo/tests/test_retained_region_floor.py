@@ -2,8 +2,8 @@
 
 ``detections.kept_subject`` marks a region a classifier or the reviewer keeps
 as an animal subject. Every reader that applies the confidence floor accepts
-it in place of the comparison: SQL as ``(detector_confidence >= ? OR
-kept_subject = 1)``, Python through ``retained_regions.clears_floor``.
+it in place of the comparison via ``retained_region_sql`` in SQL or
+``retained_regions.clears_floor`` in Python.
 """
 import re
 import sqlite3
@@ -31,11 +31,13 @@ NOT_A_FLOOR = {
         "detector_confidence) >= CONFIDENT_DETECTION":
             "asks whether the detector alone is sure enough to relax the background gate",
     },
+    "repositories/candidate_subjects.py": {
+        "detector_confidence < 0.20":
+            "limits the strongest unretained candidate to the measured iNat21 band",
+    },
     "repositories/subject_order.py": {
         "detector_confidence < {CONFIDENT_DETECTION}":
             "orders a photo's regions by the detector's own evidence",
-        "detector_confidence >= rescued.min_conf":
-            "the weak-rescue floor, one alternative of an expression that also accepts a kept region",
     },
     "repositories/detections.py": {
         'detector_confidence"] > previous["detector_confidence"]':
@@ -110,7 +112,7 @@ def test_every_detector_confidence_floor_accepts_a_kept_region():
         allowed = NOT_A_FLOOR.get(relative, {})
         for match in _COMPARISON.finditer(source):
             following = source[match.start():match.end() + 120]
-            if "kept_subject = 1" in following:
+            if relative == "repositories/retained_regions.py" and "kept_subject = 1" in following:
                 continue
             if any(text in match.group(0) for text in allowed):
                 continue
@@ -118,7 +120,7 @@ def test_every_detector_confidence_floor_accepts_a_kept_region():
             unexplained.append(f"{relative}:{line}: {match.group(0).strip()}")
     assert not unexplained, (
         "These compare detector_confidence without accepting a kept region. Write the "
-        "SQL as (detector_confidence >= ? OR kept_subject = 1), call "
+        "SQL with repositories.retained_regions.retained_region_sql, call "
         "retained_regions.clears_floor in Python, or list the comparison in NOT_A_FLOOR "
         "with the reason it is not a retention floor:\n" + "\n".join(unexplained)
     )

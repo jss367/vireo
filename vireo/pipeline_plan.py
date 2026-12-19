@@ -366,7 +366,7 @@ def _classify_plan(
             missing.difference_update(plan.current_detector_photo_ids)
         result["detail"]["detector_pending"] = len(db.photos.filter_out_wildlife_excluded(missing))
     result, redetected = plan.with_redetection(result)
-    return plan.with_candidate_check(result), redetected
+    return plan.with_faint_check(plan.with_candidate_check(result)), redetected
 
 
 def _stand_in_checker(models, labels_files, db):
@@ -771,6 +771,43 @@ class _ClassifyPlan:
             result["summary"] += f" + {photos} to detect again, because {reason}"
         detail["pending"] = detail.get("pending", 0) + most
         detail["eligible"] = detail.get("eligible", 0) + most
+        return result
+
+    def with_faint_check(self, result):
+        """Count the extra iNat21 checks even when whole-frame results are cached."""
+        from faint_regions import INAT21_ID
+
+        if not self.pipeline_cfg.get("check_faint_regions", True):
+            return result
+        model = next((m for m in self.models if m["id"] == INAT21_ID), None)
+        examiner = None
+        if model and not (self.params.reclassify or self.params.raw_subject_analysis):
+            examiner = (model["name"], self.label_resolution[model["id"]]["fingerprint"])
+        scope = self.db.photos.filter_out_wildlife_excluded(sorted(self.fallback_photo_ids))
+        count = len(self.db.candidate_subjects.faint_regions(
+            scope, self.detector_confidence, examiner=examiner,
+        ))
+        if not count:
+            return result
+        detail = result["detail"]
+        if model is None:
+            result["summary"] += ". Faint regions will not be checked without iNat21."
+            return result
+        counts = self.db.detections.subject_group_counts(scope, self.detector_confidence)
+        no_subject = counts["nothing_detected"] + counts["person_or_vehicle_only"]
+        detail["faint_regions"] = count
+        detail["without_subject"] = no_subject
+        detail["pending"] = detail.get("pending", 0) + count
+        detail["eligible"] = detail.get("eligible", 0) + count
+        per_model = detail.setdefault("per_model", {})
+        per_model[model["name"]] = per_model.get(model["name"], 0) + count
+        message = (f"{no_subject:,} photo{_plural(no_subject)} without a subject. "
+                   f"iNat21 will check the strongest faint region on {count:,} of them.")
+        if result["state"] == "done-prior":
+            result["state"] = "will-run"
+            result["summary"] = message
+        else:
+            result["summary"] += ". " + message
         return result
 
     def with_candidate_check(self, result):
@@ -2109,6 +2146,7 @@ def _location_checks_plan(db, photo_ids, effective_cfg, import_no_new, *, classi
     runs, so a run that classifies first gets the count for the predictions
     stored now, worded as such.
     """
+    from repositories.location_picks import PICKS_SETTING
     from services import species_locations
 
     if not species_locations.checks_enabled(effective_cfg):
@@ -2118,6 +2156,7 @@ def _location_checks_plan(db, photo_ids, effective_cfg, import_no_new, *, classi
     scope = db.photos.get_ids() if photo_ids is None else photo_ids
     return species_locations.plan_entry(
         species_locations.survey(db, scope), classify_will_run=classify_will_run,
+        picks=bool(config_value(effective_cfg, PICKS_SETTING)),
     )
 
 

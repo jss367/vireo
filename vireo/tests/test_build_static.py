@@ -13,12 +13,15 @@ def test_build_static_produces_files():
         )
         assert result.returncode == 0, result.stderr
 
+        for asset in ("index.html", "recovery.js", "recovery.css", "vireo.png"):
+            assert os.path.isfile(os.path.join(outdir, "recovery", asset))
+
         # Check that output files exist
         expected_pages = [
             "browse.html", "review.html", "lightroom.html", "audit.html",
             "cull.html", "pipeline.html", "pipeline_review.html",
             "workspace.html", "id_conflicts.html",
-            "settings.html", "stats.html", "logs.html",
+            "settings.html", "stats.html", "logs.html", "system_health.html",
         ]
         for page in expected_pages:
             path = os.path.join(outdir, page)

@@ -21,7 +21,16 @@ from filter_shortcuts import DEFAULT_SHORTCUTS
 
 log = logging.getLogger(__name__)
 
-CONFIG_PATH = default_path("config")
+# A recovery launch isolates both reads and writes for the entire server
+# lifetime, including imports that read settings before app.main runs.
+_temporary_settings = (
+    tempfile.TemporaryDirectory(prefix="vireo-settings-")
+    if os.environ.get("VIREO_TEMPORARY_SETTINGS") == "1" else None
+)
+CONFIG_PATH = (
+    os.path.join(_temporary_settings.name, "config.json")
+    if _temporary_settings else default_path("config")
+)
 
 _lock = threading.Lock()
 
@@ -71,6 +80,13 @@ DEFAULTS = {
     # each photo's grid cell, and whether pages show the stored answer
     # (services.species_locations). Off makes no request.
     "species_location_checks": True,
+    # Whether the stored lists may choose which of a region's model guesses
+    # Highlights, the lightbox caption and the iNaturalist prefill show, and
+    # the lowest score a guess on the list needs to replace a higher-scored
+    # one that is not (nearby_species.decide_pick). In force only while the
+    # checks above are on too.
+    "species_location_picks": True,
+    "species_location_pick_min_score": 0.3,
     "inat_token": "",
     "hf_token": "",
     "google_maps_api_key": "",
@@ -114,7 +130,6 @@ DEFAULTS = {
     # export.normalize_export_preset_settings. Custom UI (the export modal),
     # so excluded from SCHEMA like remote_targets.
     "export_presets": [],
-    "report_url": "https://script.google.com/macros/s/AKfycbwqjy8KaB0X04b9R614PWkikRmEsbarXXdarl0S0QC6thT9Uoyn8F74Gku-5z9h-TTf/exec",
     "darktable_style": "",
     "darktable_output_format": "jpg",
     "darktable_output_dir": "",
@@ -210,6 +225,7 @@ DEFAULTS = {
         # remains authoritative everywhere else; boxes in this lower band are
         # considered only when a short run is bracketed by strong detections.
         "weak_detection_rescue_enabled": True,
+        "check_faint_regions": True,
         "weak_detection_confidence": 0.12,
         # Eye-focus detection
         "eye_detect_enabled": False,
@@ -373,6 +389,11 @@ def _record_config_fallback() -> None:
 
 
 def config_recovery_notice() -> dict[str, str] | None:
+    if _temporary_settings:
+        return {
+            "id": os.path.basename(_temporary_settings.name),
+            "message": "Vireo is using temporary app settings. Quit and reopen to use your saved settings. Catalog edits still persist.",
+        }
     notice = _recovery_notice
     if notice and notice[0] == CONFIG_PATH:
         return {
@@ -434,6 +455,7 @@ def migrate_keyboard_shortcuts(shortcuts):
 
 def _merge_saved_config(defaults, data):
     if isinstance(data, dict):
+        data.pop("report_url", None)
         migrate_keyboard_shortcuts(data.get("keyboard_shortcuts"))
     return _deep_merge(defaults, data)
 

@@ -635,8 +635,8 @@ def test_offline_cache_rejects_non_integer_photo_ids(client_with_photo):
     assert resp.get_json()["error"] == "photo_ids must be integers"
 
 
-def test_offline_cache_files_removed_when_photo_deleted(client_with_photo):
-    """Deleting a photo removes its offline cache files from disk."""
+def test_orphan_cleanup_requires_consent_to_remove_offline_files(client_with_photo):
+    """An offline original may be the only surviving copy."""
     app, db, pid = client_with_photo
     client = app.test_client()
 
@@ -663,6 +663,14 @@ def test_offline_cache_files_removed_when_photo_deleted(client_with_photo):
 
     os.remove(os.path.join(folder["path"], photo["filename"]))
     resp = client.post("/api/audit/remove-orphans", json={"photo_ids": [pid]})
+    assert resp.status_code == 409
+    assert resp.json["photo_ids"] == [pid]
+    assert db.photos.get(pid) is not None
+    assert os.path.isfile(cached_original) and os.path.isfile(cached_xmp)
+
+    resp = client.post("/api/audit/remove-orphans", json={
+        "photo_ids": [pid], "offline_confirmation": resp.json["version"],
+    })
     assert resp.status_code == 200
 
     assert db.caches.offline_original_get(pid) is None
@@ -14601,13 +14609,13 @@ def test_pipeline_models_dinov2_incomplete_without_data_sidecar(
     assert resp.status_code == 200
     entry = next(m for m in resp.get_json()["models"] if m["id"] == "vit-b14")
     assert entry["status"] == "incomplete"
-    assert entry["size"] is None
+    assert entry["disk_bytes"] is None
 
 
 def test_pipeline_models_dinov2_downloaded_sums_graph_and_data(
     app_and_db, monkeypatch, tmp_path,
 ):
-    """DINOv2 reports 'downloaded' with total size once both files exist."""
+    """DINOv2 reports 'downloaded' with its folder's size once both files exist."""
     monkeypatch.setenv("HOME", str(tmp_path))
     variant_dir = tmp_path / ".vireo" / "models" / "dinov2-vit-b14"
     variant_dir.mkdir(parents=True)
@@ -14620,7 +14628,7 @@ def test_pipeline_models_dinov2_downloaded_sums_graph_and_data(
     assert resp.status_code == 200
     entry = next(m for m in resp.get_json()["models"] if m["id"] == "vit-b14")
     assert entry["status"] == "downloaded"
-    assert entry["size"] == "11.0 MB"
+    assert entry["disk_bytes"] == 11 * 1024 * 1024
 
 
 def test_embedding_matrix_excludes_timm_models(app_and_db, monkeypatch, tmp_path):

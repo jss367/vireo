@@ -5131,6 +5131,8 @@ def test_run_classify_job_full_pipeline(tmp_path, monkeypatch, taxonomy_file):
     mock_db_instance.model_runs.cache_coverage_counts.return_value = (0, 0, 0)
     # Subject-skip gate: with no subject types configured the gate is a no-op.
     mock_db_instance.get_subject_types.return_value = set()
+    # Location picks read a real catalog; this job's database is a mock.
+    mock_db_instance.effective_config.return_value = {"species_location_picks": False}
     mock_db_instance.photo_keywords.filter_out_subject_tagged.side_effect = (
         lambda pids, _types: list(pids)
     )
@@ -9918,6 +9920,8 @@ def test_classify_job_names_a_timm_model_without_common_names(tmp_path, monkeypa
     img_path = tmp_path / "bird.jpg"
     Image.new("RGB", (200, 200), color="blue").save(str(img_path))
     db = MagicMock()
+    # Location picks read a real catalog; this job's database is a mock.
+    db.effective_config.return_value = {"species_location_picks": False}
     db.collections.get_photos.return_value = [
         {"id": 1, "filename": "bird.jpg", "folder_id": 10, "timestamp": "2024-01-15T10:00:00"},
     ]

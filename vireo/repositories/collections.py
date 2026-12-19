@@ -59,6 +59,7 @@ from repositories.photo_sql import (
 )
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+from repositories.retained_regions import retained_region_sql
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
 from sql_chunks import chunked
@@ -2766,7 +2767,7 @@ class _RuleQueryBuilder:
         # prediction_confidence, classifier_model, and taxonomy_* rules,
         # so the universal filter would include a photo the Browse view
         # shows with no visible detection context.
-        conf_filter = " AND (det.detector_confidence >= ? OR det.kept_subject = 1) AND det.subject_verdict IS NULL"
+        conf_filter = f" AND {retained_region_sql('det')}"
         params = (
             [self._repo.workspace_id]
             + [self._min_detector_conf()]

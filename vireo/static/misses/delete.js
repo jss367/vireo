@@ -2,7 +2,7 @@
 // ES module.
 
 import { state, CATEGORY_ORDER } from './state.js';
-import { confirmInPage, hasDeleteDialog, showDeleteDialog, showToast } from './shared.js';
+import { confirmInPage, hasDeleteDialog, requestRemoval, showDeleteDialog } from './shared.js';
 import { loadMisses } from './loading.js';
 import { render } from './render.js';
 import { pruneSelectionToVisible } from './photo-open.js';
@@ -62,15 +62,11 @@ export async function deleteSelectedMisses() {
     danger: true,
   }))) return;
   try {
-    var r = await fetch('/api/batch/delete', {
+    const data = await requestRemoval('/api/batch/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ photo_ids: ids, mode: 'vireo' }),
     });
-    if (!r.ok) throw new Error('http ' + r.status);
-    var data = await r.json();
-    afterDelete(data);
-  } catch (err) {
-    showToast('Delete failed', 'error');
-  }
+    if (data) afterDelete(data);
+  } catch { /* requestRemoval shows the error. */ }
 }

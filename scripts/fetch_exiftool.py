@@ -32,6 +32,8 @@ UNIX_URL = (
     "https://sourceforge.net/projects/exiftool/files/"
     f"Image-ExifTool-{VERSION}.tar.gz/download"
 )
+# The platforms whose installers bundle ExifTool, by name and archive URL.
+PACKAGED_PLATFORMS = {"macOS": ("darwin", UNIX_URL), "Windows": ("win32", WINDOWS_URL)}
 
 
 def _download(url: str, archive: Path, expected_sha256: str) -> None:
@@ -171,7 +173,45 @@ def fetch(destination: Path, platform_name: str | None = None) -> Path:
     raise RuntimeError(f"Bundled ExifTool is not configured for {platform_name}")
 
 
+def check() -> list[str]:
+    """Fetch every packaged platform's pinned archive and keep nothing.
+
+    Each archive is downloaded, matched against its checksum and unpacked
+    into a scratch directory, the same steps a release build runs. Returns
+    one sentence per platform whose archive cannot be used; an empty list
+    means every release build can fetch its ExifTool.
+    """
+    problems = []
+    for label, (platform_name, url) in PACKAGED_PLATFORMS.items():
+        with tempfile.TemporaryDirectory(prefix="vireo-exiftool-check-") as tmp:
+            try:
+                fetch(Path(tmp) / "exiftool", platform_name)
+            except (OSError, RuntimeError, tarfile.TarError, zipfile.BadZipFile) as error:
+                problems.append(f"{label}: {url} failed: {error}")
+    return problems
+
+
+def _run_check() -> int:
+    problems = check()
+    if not problems:
+        print(f"ExifTool {VERSION} downloads and unpacks for {' and '.join(PACKAGED_PLATFORMS)}.")
+        return 0
+    print(f"ERROR: The pinned ExifTool {VERSION} cannot be fetched.", file=sys.stderr)
+    for problem in problems:
+        print(f"  {problem}", file=sys.stderr)
+    print(
+        "A 404 means upstream removed this version: set VERSION and both "
+        "SHA-256 values in scripts/fetch_exiftool.py to the current release "
+        "through a PR, then release again. Any other error can be a network "
+        "failure; run `python scripts/fetch_exiftool.py --check` again.",
+        file=sys.stderr,
+    )
+    return 1
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check"]:
+        sys.exit(_run_check())
     root = Path(__file__).resolve().parents[1]
     result = fetch(root / "build" / "vendor" / "exiftool")
     print(result)

@@ -173,6 +173,7 @@ interface NavSubject {
   evidence_basis?: string;
   /** The detector's own label ('person' or 'vehicle') for a region kept as an animal subject. */
   detector_category?: string | null;
+  faint_reason?: string | null;
   /** Who keeps such a region: the reviewer ("This is an animal") or a classifier. */
   kept_by?: 'reviewer' | 'classifier' | null;
   id: number;
@@ -180,7 +181,8 @@ interface NavSubject {
   box_x: number;
   box_y: number;
   subject_verdict?: 'not_animal' | null;
-  predictions: {species: string; confidence: number}[];
+  /** Highest score first, unless a location pick leads: its entry carries the server's sentence. */
+  predictions: {species: string; confidence: number; location_pick?: string}[];
   analysis?: {source_key?: string; crop: NavBox; quality_score: number; exposure_ev: number;} | null;
 }
 /** A retained region the detector labeled person or vehicle and nothing kept: not a subject. */
@@ -409,6 +411,7 @@ interface NavInspectorRegion {
   detector_confidence: number;
   /** The detector's own label ('person' or 'vehicle') for a region kept as an animal subject. */
   detector_category?: string | null;
+  faint_reason?: string | null;
   kept_by?: 'reviewer' | 'classifier' | null;
   is_subject: boolean;
   chosen: boolean;
@@ -417,6 +420,8 @@ interface NavInspectorRegion {
   top_confidence?: number | null;
   highlights_role: string;
   highlights_species?: string | null;
+  /** The sentence for a species a nearby-species list chose over the best label, else null. */
+  location_pick?: string | null;
 }
 interface NavPipelinePrediction {
   detection_id?: number;

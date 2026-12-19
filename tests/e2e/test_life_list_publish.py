@@ -1,5 +1,6 @@
 import json
 
+from PIL import Image
 from playwright.sync_api import expect
 
 
@@ -108,3 +109,61 @@ def test_publish_website_end_to_end(live_server, page, tmp_path):
     card.click()
     expect(page.locator("h1")).to_be_visible()
     assert page.url.startswith((destination / "species").as_uri())
+
+
+def test_published_field_guide_from_disk(live_server, page, tmp_path):
+    db = live_server["db"]
+    for folder_id in live_server["data"]["folders"]:
+        source = tmp_path / str(folder_id)
+        source.mkdir()
+        db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(source), folder_id))
+        for row in db.conn.execute("SELECT filename FROM photos WHERE folder_id=?", (folder_id,)):
+            Image.new("RGB", (300, 200), "green").save(source / row["filename"])
+    parent = None
+    for rank, name, common in [
+        ("class", "Aves", "Birds"), ("order", "Accipitriformes", "Hawks and Allies"),
+        ("family", "Accipitridae", "Hawks"), ("genus", "Buteo", None),
+        ("species", "Buteo jamaicensis", "Red-tailed Hawk"),
+    ]:
+        parent = db.conn.execute(
+            "INSERT INTO taxa (rank, name, common_name, parent_id) VALUES (?, ?, ?, ?)",
+            (rank, name, common, parent),
+        ).lastrowid
+    db.conn.execute("UPDATE keywords SET taxon_id=? WHERE name='Red-tailed Hawk'", (parent,))
+    db.conn.execute("UPDATE photos SET latitude=10, longitude=20")
+    db.conn.commit()
+    destination = tmp_path / "guide"
+    page.goto(f"{live_server['url']}/life-list")
+    page.get_by_role("button", name="Publish Website").click()
+    page.locator("#publishDest").fill(str(destination))
+    expect(page.locator("#publishMap")).not_to_be_checked()
+    page.locator("#publishMap").check()
+    expect(page.locator("#publishPreflight")).to_contain_text("mapped photo")
+    cover = page.locator("#publishCover")
+    choice = cover.locator("option").filter(has_text="Red-tailed Hawk").first.get_attribute("value")
+    cover.select_option(choice)
+    expect(page.locator("#publishCoverPreview")).to_be_visible()
+    page.locator("#publishSubmitBtn").click()
+    expect(page.locator("#publishStatus")).to_contain_text("Published", timeout=60_000)
+    page.goto((destination / "index.html").as_uri())
+    expect(page.locator(".hero img")).to_have_attribute("alt", "Red-tailed Hawk")
+    page.locator(".site-nav").get_by_text("Families").click()
+    page.locator("#find").fill("Accipitridae")
+    page.locator(".card").filter(has_text="Hawks").click()
+    page.locator(".card").filter(has_text="Red-tailed Hawk").click()
+    expect(page.locator(".portfolio img").first).to_be_visible()
+    page.locator(".crumbs").get_by_text("Birds").click()
+    expect(page.locator("#group option:checked")).to_have_text("Birds")
+    page.locator(".site-nav").get_by_text("Life List").click()
+    page.locator("#find").fill("Buteo")
+    expect(page.locator(".card:visible")).to_have_count(1)
+    page.locator("#find").fill("")
+    for key in ("name", "number", "taxonomy"):
+        page.locator("#sort").select_option(key)
+        expect(page.locator(".card").first).to_be_visible()
+    page.locator(".site-nav").get_by_text("Map").click()
+    page.get_by_role("button", name="Zoom in").click()
+    assert page.locator(".viewport").evaluate("el => el.scrollWidth > el.clientWidth")
+    page.get_by_role("button", name="Zoom out").click()
+    page.locator(".pin").first.click()
+    expect(page.locator(".place:visible")).to_have_count(1)

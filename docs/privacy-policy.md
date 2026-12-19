@@ -1,6 +1,6 @@
 # Privacy Policy
 
-*Effective date: December 11, 2026*
+*Effective date: December 19, 2026*
 
 Vireo analyzes wildlife photos on your computer. This policy explains what the app stores there and when it contacts other services.
 
@@ -31,9 +31,9 @@ Vireo contacts external services in the following ways:
 
 - **Map tile providers** — When you open the Map page, or review photo locations without a Google Maps key, Vireo loads the Leaflet library from `unpkg.com` and downloads map tiles from third-party providers (OpenStreetMap, Esri/ArcGIS World Imagery, OpenTopoMap). The map auto-fits to your photos' coordinate markers, so the resulting tile requests can reveal the regions of the world where your geotagged photos are located. The marker positions themselves are computed and rendered locally; only the tile-coordinate requests reach those providers.
 
-- **Bug reports** — You can send a description alone or include diagnostics with an in-app issue report. Diagnostics include up to 200 recent log entries, 10 recent jobs, the active workspace name, photo/folder/prediction counts, system information, and sanitized configuration. You can inspect the exact report and its destination before sending. By default this is a Google Apps Script endpoint operated by the Vireo project, so the bundle is received and processed on Google's infrastructure. Credentials (tokens, keys, secrets, and passwords) are redacted, but the bundle can still include local file paths, such as the photo folders you have added and the source paths of recent scans or imports. Nothing is sent unless you submit a report.
+- **Bug reports** — Vireo lets you review an issue before opening GitHub. Opening a prefilled issue sends your description and, if selected, your Vireo version, operating system and architecture to GitHub in the URL. Your browser may save the URL in its history. You can edit the draft on GitHub before posting it publicly. You can also download a separate diagnostics file with recent logs, job history, workspace details, system information and redacted settings. Vireo keeps this file on your device. Check it for private information such as file paths before sharing it.
 
-Beyond the bug reports you choose to submit, the Vireo application has no analytics, usage telemetry, advertising trackers, persistent installation identifiers, or automated crash reporting.
+Vireo has no analytics, usage telemetry, advertising trackers, persistent installation identifiers, or automated crash reporting.
 
 ## Website measurement
 

@@ -484,22 +484,22 @@ export async function checkMcpConnection() {
   var result = document.getElementById('mcpCheckResult');
   if (!button || !result || button.disabled) return;
   button.disabled = true;
-  result.textContent = 'Starting the MCP server and reading catalog status…';
+  result.textContent = 'Starting Vireo’s assistant connection and reading this catalog…';
   try {
     var data = await safeFetch('/api/system/mcp-check', { method: 'POST' }, { toast: false });
     if (!data.ok) {
-      result.textContent = 'Server check failed: ' + data.message;
+      result.textContent = 'Test failed: ' + data.message;
       return;
     }
     var workspace = data.status.active_workspace || {};
     var folders = (data.folders || []).map(/** @param {{path: string}} folder */ function (folder) { return folder.path; });
-    result.textContent = 'MCP server started and answered read-only tools.\n' +
+    result.textContent = 'Vireo’s side works: the assistant connection started and read this catalog.\n' +
       'Workspace: ' + workspace.name + ' (id ' + workspace.id + ')\n' +
       'Photos: ' + data.status.photo_count + '\n' +
       'Folders: ' + (folders.join('\n') || 'None') + '\n' +
-      'Confirm this is your intended catalog. Check your assistant’s own MCP status to verify its connection.';
+      'Check that this is the catalog you expect. To check the assistant’s side, ask it to call Vireo’s vireo_status tool.';
   } catch (err) {
-    result.textContent = 'Could not complete the server check. Check Vireo’s log panel, reload Settings and retry.';
+    result.textContent = 'Could not complete the test. Check Vireo’s log panel, reload Settings and retry.';
   } finally {
     button.disabled = false;
   }

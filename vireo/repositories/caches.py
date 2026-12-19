@@ -222,6 +222,23 @@ class CachesRepository:
             ),
         )
 
+    def offline_for_removal(self, ids: Sequence[int]) -> list[sqlite3.Row]:
+        """Look up only rows with offline files, including companion snapshots."""
+        from sql_chunks import chunked
+
+        rows = []
+        for chunk in chunked(ids):
+            placeholders = ",".join("?" for _ in chunk)
+            rows.extend(self.conn.execute(
+                f"""SELECT o.*, p.filename, p.companion_path AS companion_name, f.path
+                    FROM offline_originals o JOIN photos p ON p.id=o.photo_id
+                    JOIN folders f ON f.id=p.folder_id
+                    WHERE o.photo_id IN ({placeholders})
+                    AND (o.original_path IS NOT NULL OR o.xmp_path IS NOT NULL
+                         OR o.companion_path IS NOT NULL)""", chunk,
+            ))
+        return rows
+
     def offline_original_get(self, photo_id: int) -> sqlite3.Row | None:
         return self.conn.execute(
             """SELECT photo_id, original_path, xmp_path, companion_path, bytes,

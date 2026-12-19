@@ -33,9 +33,11 @@ from canonical_schema import (
     create_detection_evidence_reviews,
     create_edit_suggestions,
     create_formerly_lazy_objects,
+    create_highlight_ranking_triggers,
     create_highlight_rankings,
     create_identity_alternatives,
     create_location_checklists,
+    create_location_picks,
     create_photo_versions,
     create_reviewed_gps,
     create_same_shot_reviews,
@@ -881,12 +883,28 @@ def _add_primary_comparison_inputs(conn):
         conn.execute("ALTER TABLE photo_masks ADD COLUMN comparison_inputs TEXT")
 
 
+def _add_location_picks(conn):
+    create_location_picks(conn)
+    # The stored Highlights ranking reads the picks, so its triggers are
+    # written again with the ones that watch them.
+    create_highlight_ranking_triggers(conn, replace=True)
+
+
 def _add_detector_run_blank_frame(conn):
     # A catalog with no detector_runs table gets the column when
     # create_tables builds the table.
     columns = {row[1] for row in conn.execute("PRAGMA table_info(detector_runs)")}
     if columns and "blank_frame" not in columns:
         conn.execute("ALTER TABLE detector_runs ADD COLUMN blank_frame INTEGER")
+
+
+def _add_faint_region_evidence(conn):
+    """Retain the top probability and taxonomic class separately from raw logits."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(subject_candidates)")}
+    if columns and "faint_score" not in columns:
+        conn.execute("ALTER TABLE subject_candidates ADD COLUMN faint_score REAL")
+    if columns and "faint_class" not in columns:
+        conn.execute("ALTER TABLE subject_candidates ADD COLUMN faint_class TEXT")
 
 
 def _add_detection_kept_subject(conn):
@@ -1047,6 +1065,8 @@ MIGRATIONS = (
         66, "detection_kept_subject",
         _add_detection_kept_subject, _validate_detection_kept_subject,
     ),
+    Migration(67, "location_picks", _add_location_picks),
+    Migration(68, "faint_region_evidence", _add_faint_region_evidence),
 )
 
 

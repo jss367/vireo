@@ -1,3 +1,4 @@
+import { requestRemoval } from '../navbar-offline-removal.js';
 import { lbState } from './shared-state.js';
 import { _lbGuardReadOnly, vireoLightboxSession } from './state.js';
 import { openLightbox } from './navigation.js';
@@ -374,7 +375,7 @@ export async function confirmDelete() {
     total: savedIds.length,
   });
   try {
-    var start = await /** @type {Promise<{job_id: number}>} */ (safeFetch('/api/jobs/batch-delete', {
+    var start = await /** @type {Promise<{job_id: number} | null>} */ (requestRemoval('/api/jobs/batch-delete', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -384,6 +385,7 @@ export async function confirmDelete() {
       }),
     }));
   } catch(e) { hideDeleteModal(); return; }
+  if (!start) { hideDeleteModal(); return; }
   _deleteJobSource = safeEventSource('/api/jobs/' + start.job_id + '/stream', {
     onProgress: updateDeleteProgress,
     onComplete: function(/** @type {LightboxDeleteCompletion} */ evt) {

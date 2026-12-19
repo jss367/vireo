@@ -307,7 +307,7 @@ def load_photo_features(db, collection_id=None, config=None,
     load.rescue_weak_runs()
     load.load_analysis_provenance()
     photos = load.build_photos()
-    photos = load.requested(load.apply_encounter_continuity(photos))
+    photos = load.requested(load.attach_non_subject_regions(load.apply_encounter_continuity(photos)))
     attach_flag_confirmations(photos, db.photo_review.culling_flag_states([p["id"] for p in photos]))
 
     log.info("Loaded %d photos with pipeline features", len(photos))
@@ -606,6 +606,35 @@ class _FeatureLoad:
                 (identity.display_name, pr["confidence"], pr["model"], identity.key)
             )
         return apply_encounter_continuity(photos, evidence, config)
+
+    def attach_non_subject_regions(self, photos):
+        """Give the displaced-subject check the regions it compares.
+
+        A frame whose subject is in another place than in the frames around
+        it is marked only when its own detector run stored a region where
+        they have theirs that is not an animal subject: the detector often
+        has the animal there as a "person" or below the confidence floor.
+        Read for the few candidate frames only, so the other photos carry no
+        region list.
+        """
+        from mask_consistency import NON_SUBJECT_REGIONS_FIELD, displaced_subject_candidates
+
+        candidates = displaced_subject_candidates(photos)
+        if not candidates:
+            return photos
+        ids = [photo["id"] for photo in candidates]
+        stored = detection_store.get_detections_for_photos(
+            self.db, ids, min_conf=0., detector_model="megadetector-v6",
+        )
+        retained = detection_store.get_detections_for_photos(self.db, ids, min_conf=self.min_conf)
+        for photo in candidates:
+            subjects = {region["id"] for region in retained.get(photo["id"], [])
+                        if region["category"] == "animal"}
+            photo[NON_SUBJECT_REGIONS_FIELD] = [
+                {key: region[key] for key in ("x", "y", "w", "h", "category", "confidence")}
+                for region in stored.get(photo["id"], []) if region["id"] not in subjects
+            ]
+        return photos
 
     def load_primary_detections(self):
         """Load the selected primary detection per photo via the global
@@ -1183,7 +1212,7 @@ def _clear_derived_scores(photos):
         "area_score", "noise_score", "quality_composite", "comparable_quality",
         "reject_reasons", "label", "rarity_protected",
         "analysis_status", "analysis_reasons", "selection_eligible", "eye_focus_score", "focus_evidence",
-        "subject_mask_outlier",
+        "subject_mask_outlier", "subject_displaced",
     ]
     for p in photos:
         for k in derived_keys:
@@ -2149,7 +2178,7 @@ def refresh_cache_species_for_photos(
 _PHOTO_EVIDENCE_FIELDS = (
     "species_top5", "top_species_by_model", "subjects", "detection_box", "detection_conf",
     "subject_absent", "subject_present", "subject_uncertain",
-    "weak_detection_context", "analysis_provenance",
+    "weak_detection_context", "analysis_provenance", "non_subject_regions",
 )
 _PHOTO_CONTINUITY_FIELDS = ("grouping_species_top5", "isolated_species_context")
 

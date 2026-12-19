@@ -99,7 +99,7 @@
       "trash",
       "discard"
     ],
-    "answer": "Reject marks a photo and leaves the file in place. To remove it, open the photo in the lightbox and choose Delete. Choose Remove from Vireo to keep the file on disk. Delete from disk moves it to the Trash. If the Trash is unavailable, Vireo asks before deleting the file permanently."
+    "answer": "Reject marks a photo and leaves the file in place. To remove it, open the photo in the lightbox and choose Delete. Choose Remove from Vireo to keep the source file on disk. If Vireo cannot verify the source of an offline copy, choose Save a Copy to keep the offline files and leave the photo in your catalog. Delete from disk moves it to the Trash. If the Trash is unavailable, Vireo asks before deleting the file permanently."
   },
   {
     "question": "How do I move photos to a different folder?",

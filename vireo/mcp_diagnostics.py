@@ -20,19 +20,19 @@ from mcp_server import (
 )
 
 STARTUP_MESSAGE = (
-    "Could not start or initialize the Vireo MCP server. Check the generated "
-    "command's executable exists; for a source install, install the project "
-    "dependencies in that Python environment. Reload Settings after moving or "
-    "updating Vireo and register the new command."
+    "Vireo's assistant connection could not start. If you moved or updated "
+    "Vireo, reload Settings and set up each assistant again with the new lines. "
+    "When running Vireo from source, install the project's dependencies in the "
+    "Python environment the command names."
 )
 RESPONSE_MESSAGE = (
-    "The MCP server started but its read-only catalog check failed. Open Vireo, "
-    "check its log panel, and retry. If VIREO_URL or VIREO_TOKEN overrides are "
-    "set, check that they target the intended running instance."
+    "The assistant connection started but could not read this catalog. Make "
+    "sure Vireo is open, check its log panel, and retry. If you set VIREO_URL "
+    "or VIREO_TOKEN yourself, check that they point at the running Vireo."
 )
 TIMEOUT_MESSAGE = (
-    "The Vireo MCP check timed out. Make sure Vireo is responsive, try the "
-    "generated command in a terminal, and retry."
+    "The test timed out. Make sure Vireo is responding, then retry. If it "
+    "keeps timing out, check Vireo's log panel."
 )
 
 

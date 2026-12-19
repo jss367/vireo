@@ -111,25 +111,30 @@
         <button id="helpSearchWholeWordBtn" class="search-option-btn" type="button" aria-pressed="false" title="Match whole word" data-navbar-on="click:toggleHelpWholeWord">ab</button>
       </div>
     </div>
+    <a class="help-health" href="/system-health">Check System Health</a>
     <div class="help-results" id="helpResults"></div>
   </div>
 </div>
 
 <!-- Report Issue Modal -->
 <div class="report-overlay" id="reportModal" data-navbar-on="click:closeReportModalOnBackdrop">
-  <div class="report-modal">
-    <h3>Report Issue</h3>
+  <div class="report-modal" role="dialog" aria-labelledby="reportTitle">
+    <h3 id="reportTitle">Report an issue on GitHub</h3>
+    <p class="report-hint">Issues are public. Leave out personal details and file paths. You’ll need a GitHub account to post.</p>
     <textarea aria-label="Issue description" data-navbar-on="input:resetReportPreview" id="reportDescription" placeholder="What happened? What did you expect?"></textarea>
-    <label class="report-hint"><input type="checkbox" id="reportDiagnostics" data-navbar-on="change:resetReportPreview"> Include diagnostics</label>
-    <div class="report-hint">Diagnostics include up to 200 log entries, 10 recent jobs, workspace name and counts, system details, and redacted settings.</div>
+    <label class="report-hint"><input type="checkbox" id="reportSystem" data-navbar-on="change:resetReportPreview"> Include Vireo version, operating system and architecture</label>
     <section id="reportPreview" hidden>
-      <strong>Report preview</strong>
-      <div id="reportDestination"></div>
-      <pre tabindex="0" aria-label="Report JSON" id="reportJson"></pre>
+      <strong>Issue preview</strong>
+      <textarea readonly aria-label="Issue preview" id="reportBody"></textarea>
+      <p class="report-hint" id="reportDestination"></p>
     </section>
     <div class="report-actions">
-      <button class="modal-btn modal-btn-cancel" data-navbar-on="click:closeReportModal">Cancel</button>
-      <button class="modal-btn modal-btn-primary" id="reportSendBtn" data-navbar-on="click:sendReport">Review report</button>
+      <button class="modal-btn modal-btn-cancel" data-navbar-on="click:closeReportModal">Close</button>
+      <button class="modal-btn modal-btn-primary" id="reportReviewBtn" data-navbar-on="click:reviewReport">Review issue</button>
+    </div>
+    <div class="report-local">
+      <button class="modal-btn modal-btn-cancel" id="reportDownloadBtn" data-navbar-on="click:downloadDiagnostics">Download diagnostics</button>
+      <p class="report-hint">This file stays on your device. Logs, job history and settings may contain private details. Review it before sharing.</p>
     </div>
     <div class="report-status" id="reportStatus" role="status"></div>
   </div>
@@ -496,7 +501,7 @@
     <div style="margin:12px 0 16px;">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px 0;">
         <input type="radio" name="deleteMode" value="vireo" checked>
-        <span>Remove from Vireo<br><small style="color:var(--text-secondary);">Removes from the database. Files on disk are untouched.</small></span>
+        <span>Remove from Vireo<br><small style="color:var(--text-secondary);">Keeps your source files. Vireo checks offline copies before removing them.</small></span>
       </label>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:6px 0;">
         <input type="radio" name="deleteMode" value="disk">

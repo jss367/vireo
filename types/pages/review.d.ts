@@ -64,6 +64,7 @@ interface ReviewPredictionEvidence {
   subject:{decision:string;revision:number;detector_model:string;detector_score:number|null;category:string|null;explanation:string};
   disagreement:boolean;model_candidates:{model:string;species:string;relative_score:number;geography?:{state:string;reason?:string|null;observation_count?:number;matched_by?:string;summary?:string}}[];
   location_comparison?:{sentence:string;recorded:{species:string;models:string[];observation_count:number}[];not_recorded:{species:string;models:string[]}[];unknown:{species:string;models:string[]}[]};
+  location_pick?:{role:'chosen'|'displaced';label:string;explanation:string;chosen:{species:string;model:string;relative_score:number};displaced:{species:string;model:string;relative_score:number}};
   match:{state:string;explanation:string};
   background?:{state:string;background_score?:number|null;background_prompt?:string|null;detector_confidence?:number|null;explanation:string};
   geography:{state:string;reason?:string|null;latitude?:number;longitude?:number;source?:string;observations_url?:string;checked_url?:string;checked_at?:string;observation_count?:number;species_listed?:number;taxon_group?:string;nearby_relatives?:{taxon_id:number|null;scientific_name:string;common_name:string|null;observation_count:number}[];nearby_relatives_total?:number;explanation:string};reasons:string[];

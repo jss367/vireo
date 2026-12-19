@@ -956,3 +956,53 @@ def test_published_site_action_opens_only_the_jobs_own_site(tmp_path, monkeypatc
     assert no_site.status_code == 409
     assert opened == [str(dest / "index.html")]
     db.close()
+
+
+def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    parent = None
+    for rank, name, common in [
+        ("class", "Aves", "Birds"), ("order", "Passeriformes", "Passerines"),
+        ("family", "Cardinalidae", "Cardinals"), ("genus", "Cardinalis", None),
+        ("species", "Cardinalis cardinalis", "Northern Cardinal"),
+    ]:
+        parent = db.conn.execute(
+            "INSERT INTO taxa (rank, name, common_name, parent_id) VALUES (?, ?, ?, ?)",
+            (rank, name, common, parent),
+        ).lastrowid
+    db.conn.execute("UPDATE keywords SET taxon_id=? WHERE name='Northern Cardinal'", (parent,))
+    db.conn.execute("UPDATE photos SET latitude=32.123456, longitude=-117.283456 WHERE id=?", (meta["p1"],))
+    db.conn.commit()
+    client = app.test_client()
+    dest = tmp_path / "site"
+    options = {"destination": str(dest), "include_map": True, "include_highlights": True}
+    preview = client.post("/api/jobs/publish-site/preflight", json={**options, "cover_choices": True}).get_json()
+    assert preview["mapped_photos"] == 1
+    assert len(preview["covers"]) == 3
+    assert preview["page_count"] == 8
+
+    def publish(**overrides):
+        response = client.post("/api/jobs/publish-site", json={**options, **overrides})
+        job = wait_for_job_via_client(client, response.get_json()["job_id"])
+        assert job["status"] == "completed", job
+        assert not job["result"]["errors"]
+        return job["result"]["pages"]
+
+    pages = publish(cover_id=meta["p1"])
+    assert "families.html" in pages and "map.html" in pages
+    assert len([p for p in pages if p.endswith(".html")]) == preview["page_count"]
+    assert "Cardinalidae" in (dest / "families.html").read_text()
+    assert "32.1°N" in (dest / "map.html").read_text()
+    for path in [*dest.rglob("*.html"), *dest.rglob("*.json")]:
+        content = path.read_text()
+        assert "32.123456" not in content and "117.283456" not in content
+        assert "Backyard" not in content
+        if path.suffix == ".html":
+            assert all(target.is_file() for target in _site_links(path, dest))
+    publish(include_map=False, include_locations=True)
+    assert not (dest / "map.html").exists()
+    assert "map.html" not in (dest / "index.html").read_text()
+    (dest / "map.html").write_text("my custom map")
+    publish(include_map=False)
+    assert (dest / "map.html").read_text() == "my custom map"
+    db.close()

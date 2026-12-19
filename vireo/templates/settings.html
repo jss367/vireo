@@ -895,12 +895,12 @@
   <div class="section" id="google-maps">
     <div class="section-title">Google Maps</div>
     <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
-      Used for location autocomplete and for map-based photo location review, including nearby park and landmark suggestions. Get a key from the Google Cloud console (Maps JavaScript API + Places API + Geocoding API enabled). Add an HTTP referrer restriction in the console (e.g. <code>localhost:8080/*</code>) so the key can only be used from your machine.
+      Used for location autocomplete and for map-based photo location review, including nearby park and landmark suggestions. To get a key, create one in the <a href="https://console.cloud.google.com/google/maps-apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud console</a> and turn on three APIs for it there: Maps JavaScript API, Places API, and Geocoding API. To keep the key from being used for anything else, set its API restrictions in the console to those three APIs. Do not add a website restriction: Vireo looks up place names from its own server, and Google refuses those lookups for a key restricted to websites.
     </p>
     <div class="setting-row">
       <div class="setting-label">
         API Key
-        <small>Stored in <code>~/.vireo/config.json</code>. The key is sent to the browser when needed so Google Maps can provide maps, autocomplete, and nearby-place suggestions.</small>
+        <small>Saved in Vireo's settings on this computer. The key is sent to the browser when needed so Google Maps can provide maps, autocomplete, and nearby-place suggestions.</small>
       </div>
       <div style="display:flex;align-items:center;gap:8px;">
         <input type="password" id="cfgGoogleMapsApiKey" data-setting-keys="google_maps_api_key" placeholder="AIza..."
@@ -940,37 +940,37 @@
   </div>
 
   <div class="section" id="mcpConnectSection">
-    <div class="section-title">Codex, Claude and AI assistants</div>
+    <div class="section-title">AI assistants (Claude and Codex)</div>
     <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
-      Vireo is a Model Context Protocol (MCP) server. Codex, Claude Code, Claude Desktop and other MCP clients can search this catalog, look at photos, read burst rankings, and set flags, ratings and keywords through the same routes the app uses, on the subscription you already have. Each change they make is one Undo step here. Vireo must be running while the assistant works, and nothing leaves this computer unless the assistant you are talking to sends it.
+      Let Claude or Codex work with your catalog. An assistant can search your photos, look at them, compare the frames of a burst, and set flags, ratings and keywords. Each change it makes is one Undo step here. Vireo must be open while the assistant works.
+      Vireo sends nothing on its own. Whatever the assistant reads, including the photos it looks at, goes to that assistant's service, like anything else you share in a chat with it.
     </p>
     <p style="font-size:12px;color:var(--text-dim);">
-      Claude and Codex keep separate registrations. Configure each assistant you use. Commands below are generated for this installation; run them in <span id="mcpCommandShell">a terminal</span> on this computer. After moving Vireo or its source environment, reload this page and update the registration.
+      Set up each assistant you use. The Claude Code and Codex lines are commands to run in <span id="mcpCommandShell">a terminal</span> on this computer.
     </p>
-    <div class="setting-row" style="align-items:flex-start;">
+    <div class="setting-row" style="align-items:flex-start;" id="claudeDesktopRow">
       <div class="setting-label">
-        Codex
-        <small>Run once, then start a new Codex session. Restart the app or extension if it still shows the old tools.</small>
+        Claude Desktop
+        <small id="claudeDesktopStatus" role="status" aria-live="polite">Checking Claude Desktop&hellip;</small>
       </div>
-      <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
-        <code id="mcpCodexCommand" style="flex:1;min-width:0;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg-input);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 8px;user-select:all;">Loading&hellip;</code>
-        <button type="button" class="btn-sm" data-settings-on="click:copyMcpSnippet" data-settings-arg="mcpCodexCommand">Copy</button>
+      <div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-sm" id="claudeDesktopAddButton" hidden data-settings-on="click:addToClaudeDesktop">Add to Claude Desktop</button>
+        <button type="button" class="btn-sm" id="claudeDesktopRemoveButton" hidden data-settings-on="click:removeFromClaudeDesktop">Remove from Claude Desktop</button>
+        <a id="claudeDesktopDownload" href="https://claude.ai/download" hidden target="_blank" rel="noopener noreferrer" data-settings-on="click:openExternalLink" style="font-size:12px;">Download Claude Desktop</a>
       </div>
     </div>
-    <div class="setting-row" style="align-items:flex-start;">
-      <div class="setting-label">
-        Codex configuration file
-        <small>Alternative to the command: add or replace the Vireo table in <code>~/.codex/config.toml</code> (or <code>$CODEX_HOME/config.toml</code> if set). Do not add a second Vireo table. A trusted project's <code>.codex/config.toml</code> may override it.</small>
+    <details id="claudeDesktopManual" style="margin:-4px 0 8px;">
+      <summary style="font-size:12px;color:var(--text-dim);cursor:pointer;">Add it to Claude Desktop by hand instead</summary>
+      <p style="font-size:12px;color:var(--text-dim);">In Claude Desktop, open Settings &rarr; Developer &rarr; Edit Config. Paste this into the file that opens and save it, then quit and reopen Claude Desktop. If the file already lists other servers under <code>mcpServers</code>, add the <code>vireo</code> entry next to them.</p>
+      <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;">
+        <pre id="mcpClaudeDesktopJson" style="flex:1;min-width:0;margin:0;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg-input);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 8px;user-select:all;">Loading&hellip;</pre>
+        <button type="button" class="btn-sm" data-settings-on="click:copyMcpSnippet" data-settings-arg="mcpClaudeDesktopJson">Copy</button>
       </div>
-      <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
-        <pre id="mcpCodexToml" style="flex:1;min-width:0;margin:0;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg-input);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 8px;user-select:all;">Loading&hellip;</pre>
-        <button type="button" class="btn-sm" data-settings-on="click:copyMcpSnippet" data-settings-arg="mcpCodexToml">Copy</button>
-      </div>
-    </div>
+    </details>
     <div class="setting-row" style="align-items:flex-start;">
       <div class="setting-label">
         Claude Code
-        <small>Run once in your project, then restart the Claude Code session. Claude Code starts the server when it needs Vireo.</small>
+        <small>Run this once in the folder where you use Claude Code, then start a new Claude Code session.</small>
       </div>
       <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
         <code id="mcpClaudeCodeCommand" style="flex:1;min-width:0;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg-input);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 8px;user-select:all;">Loading&hellip;</code>
@@ -979,33 +979,48 @@
     </div>
     <div class="setting-row" style="align-items:flex-start;">
       <div class="setting-label">
-        Claude Desktop
-        <small>Add to <code>claude_desktop_config.json</code> (Settings &rarr; Developer &rarr; Edit Config), then restart Claude Desktop.</small>
+        Codex
+        <small>Run this once, then start a new Codex session. If Codex still doesn't list Vireo's tools, restart the Codex app or extension.</small>
       </div>
       <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
-        <pre id="mcpClaudeDesktopJson" style="flex:1;min-width:0;margin:0;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg-input);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 8px;user-select:all;">Loading&hellip;</pre>
-        <button type="button" class="btn-sm" data-settings-on="click:copyMcpSnippet" data-settings-arg="mcpClaudeDesktopJson">Copy</button>
+        <code id="mcpCodexCommand" style="flex:1;min-width:0;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg-input);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 8px;user-select:all;">Loading&hellip;</code>
+        <button type="button" class="btn-sm" data-settings-on="click:copyMcpSnippet" data-settings-arg="mcpCodexCommand">Copy</button>
       </div>
     </div>
     <div class="setting-row" style="align-items:flex-start;">
       <div class="setting-label">
-        Verify the server
-        <small>Starts the generated command, initializes MCP and reads status and folders. Does not change photos or assistant registrations. Discovery may target a different running Vireo instance; confirm the workspace and folder paths.</small>
+        Test Vireo's side
+        <small>Starts Vireo's assistant connection the way an assistant would and reads this catalog. It changes nothing. It can't see your assistant, so a passing test doesn't mean the assistant is set up. To check that, ask the assistant: <q>Call Vireo's vireo_status tool and tell me the workspace it reports.</q></small>
       </div>
       <div style="flex:1;min-width:0;">
-        <button type="button" class="btn-sm" id="mcpCheckButton" data-settings-on="click:checkMcpConnection">Run read-only check</button>
-        <pre id="mcpCheckResult" role="status" aria-live="polite" style="font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;">Server check has not run. Assistant connection status must be checked in the assistant.</pre>
+        <button type="button" class="btn-sm" id="mcpCheckButton" data-settings-on="click:checkMcpConnection">Run test</button>
+        <pre id="mcpCheckResult" role="status" aria-live="polite" style="font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;">Not tested yet.</pre>
       </div>
     </div>
-    <p style="font-size:12px;color:var(--text-dim);">
-      <code>codex mcp list</code> shows registrations; in a running Codex CLI session, <code>/mcp</code> shows active servers and tools. In Claude Code use <code>/mcp</code>; in Claude Desktop check its developer/server and tool status after restarting. In Conductor, open <strong>MCP status</strong>, choose <strong>Refresh status</strong>, then start a new agent session to load configuration changes. Check status again after the session starts.
-      A running Vireo HTTP server, a saved registration, or a successful check here does not establish that your assistant is connected.
-      See <a href="https://developers.openai.com/codex/mcp" target="_blank" rel="noopener noreferrer">Codex MCP setup</a> and <a href="https://conductor.build/docs/reference/mcp" target="_blank" rel="noopener noreferrer">Conductor MCP status</a>.
-    </p>
-    <p style="font-size:12px;color:var(--text-dim);">
-      For a read-only smoke check in the assistant, ask: <q>Call Vireo's vireo_status, list_workspaces and list_folders tools. Report the active workspace and folder paths so I can confirm the intended catalog. Do not switch workspaces or change photos.</q>
-      If tools are missing, check the selected client's registration and start a new session. If the server will not start, check the executable path and source dependencies. If Vireo rejects credentials, restart Vireo and check any VIREO_URL/VIREO_TOKEN overrides; never paste runtime tokens into chat.
-    </p>
+    <details style="margin-top:8px;">
+      <summary style="font-size:12px;color:var(--text-dim);cursor:pointer;">Troubleshooting and other setups</summary>
+      <p style="font-size:12px;color:var(--text-dim);">
+        If you move or reinstall Vireo, reload this page and set up each assistant again: the setup lines name where Vireo is installed.
+      </p>
+      <p style="font-size:12px;color:var(--text-dim);">
+        To see whether an assistant has Vireo's tools: in Claude Desktop, open Settings &rarr; Developer after reopening it. In Claude Code or a Codex session, type <code>/mcp</code>. In a terminal, <code>codex mcp list</code> shows what Codex has registered. In Conductor, open <strong>MCP status</strong>, choose <strong>Refresh status</strong>, then start a new agent session.
+        See <a href="https://developers.openai.com/codex/mcp" target="_blank" rel="noopener noreferrer">Codex MCP setup</a> and <a href="https://conductor.build/docs/reference/mcp" target="_blank" rel="noopener noreferrer">Conductor MCP status</a>.
+      </p>
+      <p style="font-size:12px;color:var(--text-dim);">
+        If the assistant doesn't list Vireo's tools, check its setup and start a new session. If you run more than one copy of Vireo, check that the workspace and folders the test reports are the ones you expect.
+        If Vireo refuses the connection, restart Vireo. If you set <code>VIREO_URL</code> or <code>VIREO_TOKEN</code> yourself, check that they point at the running Vireo. Never paste a Vireo token into a chat.
+      </p>
+      <div class="setting-row" style="align-items:flex-start;">
+        <div class="setting-label">
+          Codex configuration file
+          <small>Instead of running the Codex command, you can add this table to <code>~/.codex/config.toml</code> (or <code>$CODEX_HOME/config.toml</code> if you set it). Replace any Vireo table already there rather than adding a second one. A trusted project's <code>.codex/config.toml</code> can override it.</small>
+        </div>
+        <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
+          <pre id="mcpCodexToml" style="flex:1;min-width:0;margin:0;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg-input);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 8px;user-select:all;">Loading&hellip;</pre>
+          <button type="button" class="btn-sm" data-settings-on="click:copyMcpSnippet" data-settings-arg="mcpCodexToml">Copy</button>
+        </div>
+      </div>
+    </details>
   </div>
 
   <div class="section">

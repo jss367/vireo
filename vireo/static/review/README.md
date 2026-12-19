@@ -374,6 +374,17 @@ candidates name different species and the lists hold one and not another,
 the server adds `evidence.location_comparison` and the box shows its
 `sentence` as written. The box preselects and reorders nothing.
 
+The server ends that sentence by saying what the comparison led to: nothing,
+a stored location pick ("Because of that, Highlights, the lightbox caption
+and the iNaturalist prefill name this subject X instead of Y"), or a pick the
+user's score floor withheld. A stored pick also puts `evidence.location_pick`
+on the chosen and the displaced prediction (`role`, `explanation`, both
+guesses); the model comparison box shows its `explanation` when the card has
+no comparison sentence to carry it. The pick changes which species other
+pages name for the region, never this page: no card's order, status or
+Accept target follows it. See "Nearby observations deciding between models"
+in `docs/species-review-evidence.md`.
+
 `POST /api/detections/<id>/evidence-review` accepts `decision`,
 `observed_revision` and `observed_workspace_id`. Decisions are `unreviewed`,
 `subject_valid`, `invalid_subject` and `not_enough_evidence`. The serialized
