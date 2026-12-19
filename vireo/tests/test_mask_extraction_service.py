@@ -162,6 +162,61 @@ def test_set_aside_mask_whose_file_is_gone_is_made_again(db, tmp_path, extractio
     assert mask["set_aside_by"] is None and Path(mask["path"]).is_file()
 
 
+def test_empty_sam_mask_stores_nothing_and_is_counted(db, tmp_path, extraction):
+    """A mask without pixels is "no subject found": nothing is measured,
+    embedded or stored, and the job names the photo without failing."""
+    pid = seed_photo(db, tmp_path, "empty-mask")
+    derived = []
+    extraction.deps.generate_mask = lambda proxy, box, variant: np.zeros((4, 4), dtype=bool)
+    extraction.deps.crop_completeness = lambda mask: derived.append("completeness")
+    extraction.deps.compute_all_quality_features = lambda proxy, mask: derived.append("quality")
+    extraction.deps.measure_subject_detail = lambda mask, **kwargs: derived.append("detail")
+    extraction.deps.embed = lambda proxy, variant: derived.append("embed")
+
+    result = run(extraction)
+
+    assert derived == []
+    assert (result["masked"], result["skipped"], result["failed"]) == (0, 0, 0)
+    assert (result["empty_masks"], result["empty_mask_photo_ids"]) == (1, [pid])
+    assert (result["ok"], result["errors"], extraction.job["errors"]) == (True, [], [])
+    assert db.masks_features.get_mask(pid, "sam2-base") is None
+    photo = db.conn.execute(
+        "SELECT mask_path, active_mask_variant, subject_tenengrad, dino_subject_embedding, "
+        "dino_global_embedding FROM photos WHERE id=?", (pid,)).fetchone()
+    assert tuple(photo) == (None, None, None, None, None)
+
+
+def test_small_nonzero_sam_mask_is_stored(db, tmp_path, extraction):
+    """Only a mask with no pixels at all is refused: one pixel is a subject."""
+    pid = seed_photo(db, tmp_path, "one-pixel")
+    mask = np.zeros((4, 4), dtype=bool)
+    mask[0, 0] = True
+    extraction.deps.generate_mask = lambda proxy, box, variant: mask
+
+    result = run(extraction)
+
+    assert (result["masked"], result["empty_masks"]) == (1, 0)
+    row = db.masks_features.get_mask(pid, "sam2-base")
+    assert row["subject_size"] == pytest.approx(1 / 16)
+    assert (row["subject_tenengrad"], row["crop_complete"]) == (1.5, 0.9)
+
+
+def test_stored_empty_mask_is_not_reused(db, tmp_path, extraction):
+    """A stored mask whose ``subject_size`` is 0 is not a cache hit."""
+    pid = seed_photo(db, tmp_path, "stored-empty")
+    assert run(extraction)["masked"] == 1
+    assert run(extraction)["masked"] == 1
+    assert len(extraction.generated) == 1, "a mask with pixels must stay a cache hit"
+    db.conn.execute("UPDATE photo_masks SET subject_size=0 WHERE photo_id=?", (pid,))
+    db.commit()
+
+    result = run(extraction)
+
+    assert len(extraction.generated) == 2
+    assert (result["masked"], result["empty_masks"]) == (1, 0)
+    assert db.masks_features.get_mask(pid, "sam2-base")["subject_size"] == 1.0
+
+
 def assert_released(extraction, *photo_ids):
     assert extraction.opened and all(db.closed for db in extraction.opened)
     for pid in photo_ids:
@@ -180,7 +235,8 @@ def test_service_uses_captured_workspace_and_reports_progress(db, tmp_path, extr
     result = run(extraction)
 
     assert result == {
-        "masked": 1, "skipped": 0, "failed": 0, "unreadable": 0,
+        "masked": 1, "skipped": 0, "empty_masks": 0, "empty_mask_photo_ids": [],
+        "failed": 0, "unreadable": 0,
         "total": 1, "detail_measured": 0, "set_aside_reused": 0, "detail_unreadable": 0,
         "mask_cache_invalidated": 0, "ok": True, "errors": [],
     }

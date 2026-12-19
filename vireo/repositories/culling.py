@@ -26,6 +26,7 @@ from collections.abc import Callable
 from typing import Any
 
 from repositories.effective_config import active_effective_config
+from repositories.photo_sql import EMPTY_ACTIVE_MASK_SQL
 from settings_source import config_value
 
 
@@ -74,9 +75,12 @@ class CullingRepository:
     def photo_signals(self, photo_id: int) -> sqlite3.Row | None:
         """``quality_score``, ``sharpness``, ``subject_sharpness``,
         ``extension``, ``timestamp``, ``phash`` and ``filename`` of the photo,
-        or None without a row."""
+        or None without a row. ``empty_subject_mask`` is 1 when segmentation
+        found no subject, so the quality score describes none."""
         return self.conn.execute(
-            "SELECT quality_score, sharpness, subject_sharpness, extension, timestamp, phash, filename FROM photos WHERE id = ?",
+            "SELECT p.quality_score, p.sharpness, p.subject_sharpness, p.extension, p.timestamp, "
+            f"p.phash, p.filename, {EMPTY_ACTIVE_MASK_SQL} AS empty_subject_mask "
+            "FROM photos p WHERE p.id = ?",
             (photo_id,),
         ).fetchone()
 

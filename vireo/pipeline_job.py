@@ -549,7 +549,9 @@ def _preflight_mask_outcomes(
       A stale prompt means the mask must be regenerated, which an offline
       source makes impossible — so it is at risk, not a cache hit. Treating
       it as a hit would suppress the outage and leave scoring using a mask
-      and embedding derived from a detection that no longer applies.
+      and embedding derived from a detection that no longer applies. A
+      stored mask with no pixels (``subject_size == 0``) is likewise never
+      reused — the loop re-runs SAM for it — so it is at risk too.
 
     Only the at-risk set is unmasked-and-unreachable, so only it should
     drive the unreadable count, the reconnect message, and the failure latch.
@@ -567,6 +569,11 @@ def _preflight_mask_outcomes(
         primary = dets[0]
         existing = thread_db.masks_features.get_mask(photo_id, sam2_variant)
         if existing is None or not existing["path"]:
+            at_risk.add(photo_id)
+            continue
+        # A stored mask without pixels is not reused by the loop either: SAM
+        # has to run again, which the offline source makes impossible.
+        if existing.get("subject_size") == 0:
             at_risk.add(photo_id)
             continue
         cached_prompt = (

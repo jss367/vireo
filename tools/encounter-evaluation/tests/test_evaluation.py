@@ -767,12 +767,12 @@ def test_readiness_provenance_overlays_preserve_current_evidence_and_read_only_s
                 CREATE TABLE subject_focus(detection_id, af, sharp, continuity);
                 INSERT INTO subject_focus VALUES(1, 4, 0, 0);
                 CREATE TABLE photo_masks(photo_id, variant, path, detector_model,
-                    prompt_x, prompt_y, prompt_w, prompt_h);
+                    prompt_x, prompt_y, prompt_w, prompt_h, subject_size);
             """)
             writer.execute("UPDATE photos SET exif_data=?, file_hash=?, mask_path=?, active_mask_variant='sam2-small' "
                            "WHERE id=1", (json.dumps(exif), "a" * 64, str(mask)))
             writer.execute("UPDATE detector_runs SET input_fingerprint=? WHERE photo_id=1", (input_fingerprint,))
-            writer.execute("INSERT INTO photo_masks VALUES(1,'sam2-small',?,'megadetector-v6',.1,.1,.4,.4)",
+            writer.execute("INSERT INTO photo_masks VALUES(1,'sam2-small',?,'megadetector-v6',.1,.1,.4,.4,.2)",
                            (str(mask),))
     before = library.read_bytes()
     conn = open_library(library)

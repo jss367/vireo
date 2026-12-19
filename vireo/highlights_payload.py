@@ -141,16 +141,29 @@ def _scored_region_is_background(row, species, canonicalize_species=None):
 #: another bird: the species is not the photo's subject, or it is one of two
 #: subjects and Process measured the other (``Presence.measured``).
 OTHER_BIRD_REASON = "scored on another bird"
+#: The reason an entry carries when its subject mask covers no pixels
+#: (``empty_subject_mask`` on the candidate row).
+EMPTY_MASK_REASON = "no subject found by segmentation"
+
+
+def _no_subject_measured(photo):
+    """True when the photo's stored measurements describe no subject of this
+    entry: the scored region looks like scenery, or segmentation found no
+    subject and the mask they were read through has no pixels."""
+    return bool(
+        photo.get("scored_region_is_background") or photo.get("empty_subject_mask")
+    )
 
 
 def _measures_subject(photo):
     """Whether the photo has a quality score measured on this entry's
     species. False for a photo with no score, for one scored on a
-    background-like region and for one scored on another of its subjects;
-    all three are ordered by capture time, after the scored photos."""
+    background-like region, for one whose subject mask is empty and for one
+    scored on another of its subjects; all are ordered by capture time,
+    after the scored photos."""
     return (
         photo.get("quality_score") is not None
-        and not photo.get("scored_region_is_background")
+        and not _no_subject_measured(photo)
         and not photo.get("scored_on_other_subject")
     )
 
@@ -159,7 +172,7 @@ def _ranked_subject(photo):
     """Only compare measurements of this entry's species on a real subject."""
     return (
         _species_is_subject(photo)
-        and not photo.get("scored_region_is_background")
+        and not _no_subject_measured(photo)
         and not photo.get("scored_on_other_subject")
     )
 
@@ -352,6 +365,8 @@ def _highlight_reasons(p, rating, focus, focus_label, rich_available,
         return [OTHER_BIRD_REASON]
     if p.get("scored_region_is_background"):
         return [BACKGROUND_REGION_REASON]
+    if p.get("empty_subject_mask"):
+        return [EMPTY_MASK_REASON]
     reasons = []
     if p.get("flag") == "flagged":
         reasons.append("picked")
@@ -391,8 +406,9 @@ def _sort_highlight_bucket(photos, picked_first):
         #      unanalyzed picks in capture order;
         #   2. analyzed non-picks: by highlight_score desc;
         #   3. unanalyzed non-picks: capture order (earliest first). A
-        #      photo scored on a background-like region is unanalyzed here
-        #      (``_measures_subject``): its score describes scenery. The
+        #      photo scored on a background-like region, or one whose
+        #      subject mask is empty, is unanalyzed here
+        #      (``_measures_subject``): its score describes no subject. The
         #      photos scored on another of their subjects follow as their
         #      own run, so the page can say why they have no score;
         #   4. photos this species is not the subject of
@@ -514,8 +530,8 @@ def best_decision(top, ranking, note, fallback_kind=None):
     Highlights page's own order) names what put it first: ``pick`` (a flagged
     pick, by Vireo's score among picks), ``score`` (Vireo's score) or
     ``unanalyzed`` (no score of its subject, so nothing but capture order:
-    not analyzed yet, scored on a background-like region, or scored on
-    another of the photo's subjects). When no
+    not analyzed yet, scored on a background-like region, segmentation
+    found no subject, or scored on another of the photo's subjects). When no
     photo has the species as its subject, ``in_frame`` or ``outside_crop``
     names its presence instead of borrowing another species' pick or score.
 
@@ -1071,7 +1087,8 @@ def _highlight_candidate_photo(
     background-like region (``_scored_region_is_background``); the entry
     then counts as not analyzed for this species. So does an entry whose
     species is a subject while Process measured another one
-    (``Presence.measured``), which carries ``scored_on_other_subject``.
+    (``Presence.measured``), which carries ``scored_on_other_subject``, and
+    an entry whose subject mask is empty (the row's ``empty_subject_mask``).
     """
     accepted = membership.accepted_name
     species = membership.species
@@ -1092,9 +1109,11 @@ def _highlight_candidate_photo(
         "is_analyzed": (
             r.get("quality_score") is not None
             and not background_scored and not other_scored
+            and not r.get("empty_subject_mask")
         ),
         "scored_region_is_background": background_scored,
         "scored_on_other_subject": other_scored,
+        "empty_subject_mask": bool(r.get("empty_subject_mask")),
         "subject_sharpness": r.get("subject_sharpness"),
         "subject_size": r.get("subject_size"),
         "sharpness": r.get("sharpness"),
@@ -1693,6 +1712,7 @@ def _life_list_buckets(rows, identities, class_by_taxon):
             "eye_tenengrad": r.get("eye_tenengrad"),
             **focus_evidence(r),
             "subject_detail": r.get("subject_detail"),
+            "empty_subject_mask": bool(r.get("empty_subject_mask")),
         })
     return buckets
 

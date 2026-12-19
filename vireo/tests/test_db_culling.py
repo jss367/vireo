@@ -74,7 +74,7 @@ def test_photo_signals_and_phash_source_read_one_photo(db, tmp_path):
     assert dict(signals) == {
         "quality_score": 0.5, "sharpness": 120.0, "subject_sharpness": None,
         "extension": ".nef", "timestamp": "2024-01-01T00:00:00",
-        "phash": "ff00", "filename": "a.NEF",
+        "phash": "ff00", "filename": "a.NEF", "empty_subject_mask": 0,
     }
     assert tuple(db.culling.phash_source(pid)) == (fid, "a.NEF", "working/1.jpg")
     assert db.culling.photo_signals(9999) is None
