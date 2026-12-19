@@ -94,9 +94,29 @@ SCHEMA = {
         "label": "Check species against nearby observations",
         "desc": "Vireo asks iNaturalist which species have research-grade observations within 50 km of each photo's location, rounded to a half-degree grid. "
                 "A Process run does this for photos that have a location and a prediction of a bird, mammal, reptile, amphibian, insect, plant or fungus, and keeps each answer for 90 days; the request carries the rounded position and that group, never the photo or its exact coordinates. "
-                "Review then says whether a predicted species is on the list for the photo's location. That is context only: it never hides, reorders or accepts a prediction, and a species missing from the list is not ruled out. "
+                "Review then says whether a predicted species is on the list for the photo's location. It never hides, rejects or accepts a prediction, and a species missing from the list is not ruled out. "
                 "Review lists a pending prediction of a species missing from the list under Questionable detections, names the species of the same genus that are on the list, and says when the list has one model's species and not another's. "
-                "Off: no request is made to iNaturalist and no nearby-species result is shown.",
+                "The list changes which species Vireo shows only through the next setting, \u201cLet nearby observations decide between models\u201d. "
+                "Off: no request is made to iNaturalist, no nearby-species result is shown, and no list decides between models.",
+    },
+    "species_location_picks": {
+        "type": "bool", "category": "Behavior", "scope": "both",
+        "label": "Let nearby observations decide between models",
+        "desc": "When two classifier models name different species for the same subject, the higher-scored one is not on iNaturalist's list for the photo's location and the other one is, "
+                "Vireo shows the species on the list: on Highlights and what follows its choice (the best photo of each species, Confirm, the Process inspector, suggested edits), in the lightbox caption and in the iNaturalist prefill. "
+                "It applies only when exactly one of the species the models name is on the list, every model's species could be checked, both species are the same kind of animal or plant, "
+                "and the species on the list has at least the score set below. Each place that shows the species says it was chosen by location and names the species it replaced with both scores. "
+                "The photo is then treated as a guess with the chosen species' own score: under the confidence the Highlights page asks for (70% unless you change it there), it is listed in \u201cLow-confidence guesses\u201d and no longer in the other species' row. "
+                "It never changes a photo you have tagged with a species, a prediction you accepted or rejected, Review's order, Cull's groups or an encounter's label, and it accepts nothing. "
+                "A Process run or a classify job makes these choices from the lists already stored; no extra request is sent. Needs \u201cCheck species against nearby observations\u201d on. "
+                "Off: Vireo shows the highest-scored species everywhere, at once.",
+    },
+    "species_location_pick_min_score": {
+        "type": "float", "min": 0.0, "max": 1.0, "step": 0.05, "category": "Behavior", "scope": "both",
+        "label": "Lowest score nearby observations can promote",
+        "desc": "A species on the nearby list replaces a higher-scored one only when its own model gave it at least this score (0.3 is 30%). "
+                "It keeps a near-certain guess from losing to one a model barely considered: with 0.3, a 99% species never gives way to a 1% one. "
+                "A change applies at the next Process run or classify job that covers the photo; Review says when this floor kept a species from being shown.",
     },
     "grouping_history_max_mb": {
         "type": "int", "min": 0, "max": 1048576, "category": "Behavior", "scope": "global",
@@ -470,12 +490,6 @@ SCHEMA = {
         "category": "Integrations", "scope": "global",
         "label": "Prefer English place names",
         "desc": "Ask Google Maps for English names and addresses when available.",
-    },
-    "report_url": {
-        "type": "string",
-        "category": "Integrations", "scope": "global",
-        "label": "Report URL",
-        "desc": "Endpoint for anonymous bug/feedback reports.",
     },
 
     # --- Ingest -----------------------------------------------------------

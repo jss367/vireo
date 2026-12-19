@@ -29,3 +29,8 @@ export function showToast(message, kind) {
 export function estimateSuffix(data) {
   return window.VireoEta.estimateSuffix(data);
 }
+
+/** @param {string} url @param {RequestInit} init */
+export function requestRemoval(url, init) {
+  return window.requestRemoval(url, init);
+}

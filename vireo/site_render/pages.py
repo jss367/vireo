@@ -35,12 +35,28 @@ class SitePage:
     content: str
 
 
+@dataclass(frozen=True)
+class _Taxon:
+    id: int
+    name: str
+    common_name: str | None
+
+    @property
+    def label(self) -> str:
+        return self.common_name or self.name
+
+    @property
+    def path(self) -> str:
+        return f"families/{_slugify(self.name, 'family')}-{self.id}.html"
+
+
 @dataclass
 class _Species:
     name: str
     slug: str
     scientific_name: str | None = None
     taxonomic_class: str | None = None
+    lineage: dict[str, _Taxon] = field(default_factory=dict)
     number: int | None = None
     first_seen: str | None = None
     last_seen: str | None = None
@@ -48,6 +64,11 @@ class _Species:
     in_life_list: bool = False
     photos: list[dict[str, Any]] = field(default_factory=list)
     photo_ids: set[Any] = field(default_factory=set)
+
+    @property
+    def taxonomy(self) -> tuple[str, ...]:
+        return tuple(self.lineage[r].name if r in self.lineage else "\uffff"
+                     for r in ("class", "order", "family", "genus")) + (self.scientific_name or self.name,)
 
     def include_photo(self, photo: dict[str, Any] | None) -> None:
         if not photo or not photo.get("image"):
@@ -86,7 +107,8 @@ def _format_date(value: object) -> str:
 class _SiteModel:
     """The species, galleries and counts every page reads."""
 
-    def __init__(self, life_list: dict[str, Any], highlights: dict[str, Any]) -> None:
+    def __init__(self, life_list: dict[str, Any], highlights: dict[str, Any],
+                 points: dict[int, tuple[float, float]] | None) -> None:
         self.species: dict[tuple[str, Any], _Species] = {}
         self._by_name: dict[str, _Species] = {}
         self._slugs: set[str] = set()
@@ -98,6 +120,23 @@ class _SiteModel:
         self.unidentified = [p for p in unidentified if p.get("image")]
         self.has_life_list = bool(life_list.get("species"))
         self.has_highlights = bool(self.buckets or self.unidentified)
+
+        self.families: dict[_Taxon, list[_Species]] = {}
+        for member in sorted(self.life_list, key=lambda s: s.taxonomy):
+            family = member.lineage.get("family")
+            if family:
+                self.families.setdefault(family, []).append(member)
+
+        self.photos: dict[int | str, tuple[_Species | None, dict[str, Any]]] = {}
+        for species in self.species_pages:
+            for photo in species.photos:
+                self.photos.setdefault(photo.get("id") or photo["image"], (species, photo))
+        for photo in self.unidentified:
+            self.photos.setdefault(photo.get("id") or photo["image"], (None, photo))
+        self.places: dict[tuple[float, float], list[int]] = {}
+        for pid, point in (points or {}).items():
+            if pid in self.photos:
+                self.places.setdefault(point, []).append(pid)
 
     def _species_for(self, name: str, taxon_id: Any = None) -> _Species:
         # Two taxa can share a display name; each keeps its own page. A name
@@ -126,7 +165,17 @@ class _SiteModel:
         species = self._species_for(str(entry.get("species") or "Unknown"), entry.get("taxon_id"))
         species.in_life_list = True
         species.scientific_name = entry.get("scientific_name")
-        species.taxonomic_class = entry.get("taxonomic_class")
+        raw_class = entry.get("taxonomic_class")
+        lineage = dict(entry.get("lineage") or {})
+        if isinstance(raw_class, dict):
+            lineage.setdefault("class", raw_class)
+        for rank, node in lineage.items():
+            if isinstance(node.get("id"), int) and node.get("name"):
+                species.lineage[rank] = _Taxon(node["id"], node["name"], node.get("common_name"))
+        if "class" in species.lineage:
+            species.taxonomic_class = species.lineage["class"].label
+        elif isinstance(raw_class, str):
+            species.taxonomic_class = raw_class
         species.number = entry.get("number")
         species.first_seen = entry.get("first_seen")
         species.last_seen = entry.get("last_seen")
@@ -147,12 +196,6 @@ class _SiteModel:
     def species_pages(self) -> list[_Species]:
         return [s for s in self.species.values() if s.photos or s.in_life_list]
 
-    @property
-    def photo_count(self) -> int:
-        seen = {p.get("id") or p["image"] for s in self.species.values() for p in s.photos}
-        seen.update(p.get("id") or p["image"] for p in self.unidentified)
-        return len(seen)
-
     def featured(self) -> list[tuple[_Species | None, dict[str, Any]]]:
         """Highlight photos first (one per species), then Life List covers."""
         picks: list[tuple[_Species | None, dict[str, Any]]] = []
@@ -165,7 +208,7 @@ class _SiteModel:
             if species.cover and id(species) not in used:
                 picks.append((species, species.cover))
                 used.add(id(species))
-        return picks[:FEATURED_LIMIT]
+        return picks[:FEATURED_LIMIT + 1]
 
     def life_list_groups(self) -> list[tuple[str | None, list[_Species]]]:
         """One group per taxonomic class, or a single untitled group."""
@@ -201,6 +244,11 @@ def _species_card(species: _Species, root: str) -> dict[str, Any]:
         "scientific_name": species.scientific_name,
         "href": f"{root}species/{species.slug}.html",
         "number": species.number,
+        "taxonomy": " / ".join(species.taxonomy),
+        "search": " ".join([species.name, species.scientific_name or "",
+                            *(f"{node.name} {node.label}" for node in species.lineage.values())]),
+        "genus": species.lineage.get("genus"),
+        "family": species.lineage.get("family") if not root else None,
         "first_seen": _format_date(species.first_seen),
         "photo_count": len(species.photos),
         "cover": _gallery_item(cover, species, root) if cover else None,
@@ -208,7 +256,8 @@ def _species_card(species: _Species, root: str) -> dict[str, Any]:
 
 
 class _Renderer:
-    def __init__(self, model: _SiteModel, title: str, generated_at: str) -> None:
+    def __init__(self, model: _SiteModel, title: str, generated_at: str, cover_id: int | None) -> None:
+        self.cover_id = cover_id
         self.model = model
         self.title = title.strip() or DEFAULT_TITLE
         self.updated = _format_date(generated_at)
@@ -220,6 +269,8 @@ class _Renderer:
             site_title=self.title,
             page_title=page_title,
             updated=self.updated,
+            has_families=bool(self.model.families),
+            has_map=bool(self.model.places),
             has_life_list=self.model.has_life_list,
             has_highlights=self.model.has_highlights,
             marker=GENERATOR_MARKER,
@@ -229,21 +280,34 @@ class _Renderer:
 
     def index(self) -> SitePage:
         model = self.model
-        featured = [_gallery_item(p, s, "") for s, p in model.featured()]
-        covered = next((s for s in model.life_list if s.cover), None)
-        life_list_cover = _gallery_item(covered.cover, covered, "") if covered and covered.cover else None
-        # Give the Highlights card a different photo from the Life List card
-        # when there is one, so the two doors do not look the same.
-        candidates = [p for _s, photos in model.buckets for p in photos] + model.unidentified
-        distinct = [p for p in candidates if not covered or p is not covered.cover]
-        highlights_photo = (distinct or candidates or [None])[0]
+        picks = model.featured()
+        cover = model.photos.get(self.cover_id) if self.cover_id else None
+        if not cover:
+            cover = picks[0] if picks else next(iter(model.photos.values()), None)
+        hero = _gallery_item(cover[1], cover[0], "") if cover else None
+        featured = [_gallery_item(p, s, "") for s, p in picks if not cover or p["image"] != cover[1]["image"]]
+        # Prefer a different image for each section, even with Highlights off.
+        used = {hero["image"]} if hero else set()
+
+        def choose(candidates):
+            photo = next((p for p in candidates if p["image"] not in used), None)
+            if not photo and candidates:
+                photo = candidates[0]
+            if photo:
+                used.add(photo["image"])
+                return _gallery_item(photo, None, "")
+            return None
+
+        life_cover = choose([s.cover for s in model.life_list if s.cover])
+        highlights_cover = choose([p for _, photos in model.buckets for p in photos] + model.unidentified)
+        family_cover = choose([s.cover for group in model.families.values() for s in group if s.cover])
         return self._page(
             "index.html", "index.html", None,
-            featured=featured,
+            featured=featured[:FEATURED_LIMIT],
             species_count=len(model.species_pages),
-            photo_count=model.photo_count,
-            life_list_cover=life_list_cover,
-            highlights_cover=_gallery_item(highlights_photo, None, "") if highlights_photo else None,
+            photo_count=len(model.photos), hero=hero,
+            family_count=len(model.families),
+            family_cover=family_cover, life_list_cover=life_cover, highlights_cover=highlights_cover,
         )
 
     def life_list(self) -> SitePage:
@@ -257,6 +321,41 @@ class _Renderer:
             "life-list.html", "life_list.html", "Life List",
             groups=groups, species_count=len(self.model.life_list),
         )
+
+    def families(self) -> SitePage:
+        groups = []
+        for family, members in self.model.families.items():
+            lineage = members[0].lineage
+            key = (lineage.get("class"), lineage.get("order"))
+            if not groups or groups[-1][0] != key:
+                groups.append((key, []))
+            groups[-1][1].append({
+                "family": family, "count": len(members),
+                "cover": next((s.cover for s in members if s.cover), None),
+            })
+        return self._page("families.html", "families.html", "Families",
+                          groups=groups, count=len(self.model.families))
+
+    def family(self, family: _Taxon, members: list[_Species]) -> SitePage:
+        return self._page(family.path, "family.html", family.label, family=family,
+                          lineage=members[0].lineage,
+                          cards=[_species_card(s, "../") for s in members])
+
+    def map_page(self) -> SitePage:
+        from .land import LAND
+
+        places = []
+        for (lat, lon), ids in sorted(self.model.places.items(), reverse=True):
+            photos = []
+            for pid in ids:
+                species, photo = self.model.photos[pid]
+                photos.append(_gallery_item(photo, species, ""))
+            places.append({
+                "x": (lon + 180) / 3.6, "y": (90 - lat) / 1.8,
+                "label": f"{abs(lat):.1f}°{'N' if lat >= 0 else 'S'}  {abs(lon):.1f}°{'E' if lon >= 0 else 'W'}",
+                "photos": photos,
+            })
+        return self._page("map.html", "map.html", "Map", land=LAND, places=places)
 
     def highlights(self) -> SitePage:
         sections = [
@@ -292,33 +391,46 @@ def build_pages(
     *,
     title: str = "",
     generated_at: str = "",
+    points: dict[int, tuple[float, float]] | None = None,
+    cover_id: int | None = None,
 ) -> list[SitePage]:
     """Every page and the stylesheet, in a stable order."""
-    model = _SiteModel(life_list, highlights)
-    renderer = _Renderer(model, title, generated_at)
+    model = _SiteModel(life_list, highlights, points)
+    renderer = _Renderer(model, title, generated_at, cover_id)
     pages = [renderer.index()]
     if model.has_life_list:
         pages.append(renderer.life_list())
     if model.has_highlights:
         pages.append(renderer.highlights())
+    if model.families:
+        pages.append(renderer.families())
+        pages.extend(renderer.family(f, members) for f, members in model.families.items())
+    if model.places:
+        pages.append(renderer.map_page())
     pages.extend(renderer.species(s) for s in model.species_pages)
     pages.append(SitePage(STYLESHEET_PATH, STYLESHEET))
     return pages
 
 
-def plan_page_paths(life_list: dict[str, Any], highlights: dict[str, Any]) -> list[str]:
+def plan_page_paths(life_list: dict[str, Any], highlights: dict[str, Any], *,
+                    points: dict[int, tuple[float, float]] | None = None) -> list[str]:
     """The paths ``build_pages`` writes, without rendering them.
 
     The preflight calls this before any photo is exported, so a species whose
     photos would all fail to export is still counted; the real publish then
     writes its page only if it is on the Life List.
     """
-    model = _SiteModel(_with_images(life_list), _with_images(highlights))
+    model = _SiteModel(_with_images(life_list), _with_images(highlights), points)
     paths = ["index.html"]
     if model.has_life_list:
         paths.append("life-list.html")
     if model.has_highlights:
         paths.append("highlights.html")
+    if model.families:
+        paths.append("families.html")
+        paths.extend(f.path for f in model.families)
+    if model.places:
+        paths.append("map.html")
     paths.extend(f"species/{s.slug}.html" for s in model.species_pages)
     paths.append(STYLESHEET_PATH)
     return paths

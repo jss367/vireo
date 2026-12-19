@@ -225,6 +225,7 @@
       "POST /api/audit/import-untracked",
       "POST /api/audit/remove-orphans",
       "POST /api/batch/delete",
+      "POST /api/batch/save-offline",
       "POST /api/browse/mkdir",
       "POST /api/card-cleanup/delete",
       "POST /api/catalog-backups",

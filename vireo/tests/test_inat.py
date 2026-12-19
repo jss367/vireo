@@ -1371,6 +1371,8 @@ def test_api_inat_prepare_single_species_keeps_primary_and_one_option(app_and_db
     assert data["species_options"] == [{
         "species": "Northern Cardinal", "scientific_name": "Cardinalis cardinalis",
         "source": "prediction", "confidence": pytest.approx(0.95), "primary": True,
+        # No location pick chose this species over a higher-scored one.
+        "location_pick": None,
     }]
 
 

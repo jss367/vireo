@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from operator import itemgetter
 
+import nearby_species
 from db import text_search_match
 from photo_payload import attach_edit_recipes
 from scoring import detail_measurement, eye_measurement_reliable, subject_focus_claimable
@@ -625,6 +626,9 @@ def best_decision(top, ranking, note, fallback_kind=None):
     found no subject, or scored on another of the photo's subjects). When no
     photo has the species as its subject, ``in_frame`` or ``outside_crop``
     names its presence instead of borrowing another species' pick or score.
+    ``location_pick`` is present when the photo is under this species because
+    a nearby-species list chose it over a higher-scored guess; it is the
+    sentence the card shows.
 
     ``note`` is the choice that explains the photo's place
     (``species_preference.choice_note``), None when none was recorded.
@@ -655,6 +659,9 @@ def best_decision(top, ranking, note, fallback_kind=None):
         decision["kind"] = "unanalyzed"
     else:
         decision["kind"] = "score"
+    if top.get("location_pick"):
+        # The species this photo is shown under was chosen by location.
+        decision["location_pick"] = top["location_pick"]
     return decision
 
 
@@ -1195,6 +1202,29 @@ def undecided_species_filter(sections, species_filter, match_case, whole_word):
     ]
 
 
+def _location_pick_sentence(prediction):
+    """The sentence for a guess a location pick chose, or None.
+
+    ``prediction`` is a subject row (``species_memberships.subject_from_row``);
+    its ``location_pick`` names the higher-scored guess the workspace's
+    nearby-species list replaced (``repositories.location_picks``). The card
+    shows the sentence, so a species chosen by location never reads as the
+    classifier's own first choice.
+    """
+    pick = prediction.get("location_pick")
+    if not pick or not prediction.get("species"):
+        return None
+    return nearby_species.explain_pick(
+        nearby_species.PickGuess(
+            prediction["species"], pick.get("model") or "a second model", prediction.get("confidence") or 0.0,
+        ),
+        nearby_species.PickGuess(
+            pick["displaced_species"], pick.get("displaced_model") or "another model",
+            pick.get("displaced_confidence") or 0.0,
+        ),
+    )
+
+
 def _highlight_candidate_photo(
     r, membership, confirmed_species, bucket_species, presence=None,
     *, background_scored=False,
@@ -1277,6 +1307,7 @@ def _highlight_candidate_photo(
         "predicted_detector_confidence": prediction.get("detector_confidence"),
         "runner_up_species": prediction.get("runner_up_species"),
         "runner_up_confidence": prediction.get("runner_up_confidence"),
+        "location_pick": None if accepted is not None else _location_pick_sentence(prediction),
         # Set by ``_undecided_fields`` for a photo no species row takes.
         "pair_confidences": None,
         "guess_set_aside": None,
@@ -1661,6 +1692,7 @@ _CARD_FIELDS = (
     "scored_on_other_subject", "burst_mate", "burst_more",
     "highlight_score", "highlight_base_score", "reasons",
     "runner_up_species", "runner_up_confidence", "pair_confidences", "guess_set_aside",
+    "location_pick",
 )
 _card_values = itemgetter(*_CARD_FIELDS)
 _CURATION_FIELDS = ("is_highlighted", "highlight_rank", "is_species_representative")
@@ -2021,6 +2053,22 @@ def _life_list_species_entry(
     }
 
 
+def _number_life_list(species_entries, lineages):
+    # Life-list numbering: chronological by first confirmed sighting,
+    # the way birders count lifers. Species with no capture time go
+    # last, alphabetically, so they still get a stable number.
+    species_entries.sort(key=lambda e: (
+        e["first_seen"] is None,
+        e["first_seen"] or "",
+        _life_list_alphabetical_key(e["species"]),
+        e["species"].lower(),
+    ))
+    for i, e in enumerate(species_entries, start=1):
+        e["number"] = i
+        if lineages is not None:
+            e["lineage"] = lineages.get(e["taxon_id"], {})
+
+
 def build_life_list_payload(
     db,
     photos_per_species: int | None = 12,
@@ -2031,6 +2079,7 @@ def build_life_list_payload(
     trip=None,
     *,
     include_videos=False,
+    include_lineage=False,
 ):
     rows = db.species_curation.get_life_list_candidates(species=species_filter, trip=trip)
     if include_videos and trip is None:
@@ -2048,9 +2097,12 @@ def build_life_list_payload(
     elif taxon_id is not None:
         rows = [row for row in rows if row["taxon_id"] == taxon_id]
     location_rows = [] if trip is not None else db.species_curation.get_life_list_location_rows(species=species_filter)
-    class_by_taxon = db.species_curation.get_class_ancestors({
-        row["taxon_id"] for row in rows if row["taxon_id"] is not None
-    })
+    taxon_ids = {row["taxon_id"] for row in rows if row["taxon_id"] is not None}
+    lineages = db.species_curation.get_taxon_lineages(taxon_ids) if include_lineage else None
+    if lineages is not None:
+        class_by_taxon = {tid: lineage.get("class") for tid, lineage in lineages.items()}
+    else:
+        class_by_taxon = db.species_curation.get_class_ancestors(taxon_ids)
     photo_offset = max(0, int(photo_offset))
     if photos_per_species is None:
         photo_limit = None
@@ -2088,17 +2140,7 @@ def build_life_list_payload(
             locations.get(identity, []), photo_offset, photo_limit, choices,
         ))
 
-    # Life-list numbering: chronological by first confirmed sighting,
-    # the way birders count lifers. Species with no capture time go
-    # last, alphabetically, so they still get a stable number.
-    species_entries.sort(key=lambda e: (
-        e["first_seen"] is None,
-        e["first_seen"] or "",
-        _life_list_alphabetical_key(e["species"]),
-        e["species"].lower(),
-    ))
-    for i, e in enumerate(species_entries, start=1):
-        e["number"] = i
+    _number_life_list(species_entries, lineages)
     life_list_photos = []
     for entry in species_entries:
         if entry.get("best"):

@@ -43,8 +43,15 @@ The response contains:
   the candidates name different species and the stored lists hold at least
   one and not at least one other, `evidence.location_comparison` gives a
   `sentence` saying so, with `recorded`, `not_recorded` and `unknown` listing
-  the species and the models naming each. The comparison is context: it
-  picks no candidate, and its sentence ends by saying so.
+  the species and the models naming each. The comparison reorders no
+  candidate and changes no status. Its sentence ends by saying what it led
+  to: nothing ("That is context, not a verdict"), a stored location pick, or
+  a pick the score floor withheld.
+- `evidence.location_pick`: present on the two predictions of a region
+  where nearby observations decided between models (below). `role` is
+  `chosen` or `displaced`, `explanation` is the sentence Vireo shows, and
+  `chosen` / `displaced` give each guess's `species`, `model` and
+  `relative_score`. It is absent when no pick is stored or the settings are off.
 - `evidence.background`: how the region scored against the classifier's
   background prompts (bark, twigs, water, sky, ...) beside its best species
   label. `state` is `background` when the best prompt came within
@@ -69,9 +76,11 @@ The response contains:
   prediction was read against). The photo's own coordinates are never sent.
   `not_recorded_nearby` is context, never an exclusion: nearby observations
   are not a complete range, vagrants occur, and iNaturalist may list the
-  species under another name. Nothing in Vireo orders, hides, relabels or
+  species under another name. Nothing in Vireo hides, relabels or
   accepts a prediction by this state, and an agent must not treat it as a
-  reason to reject one without looking. It has one effect: a pending
+  reason to reject one without looking. It can decide which of two models'
+  guesses some pages show ("Nearby observations deciding between models",
+  below). It has one effect on Review: a pending
   prediction that is `not_recorded_nearby` gets the review reason "Not on
   iNaturalist's list of species recorded near this photo's location" (in
   `evidence.reasons` and the subject's `review_reasons`), so Review lists its
@@ -114,6 +123,53 @@ The response contains:
   `checked_at` for its age. `latitude`, `longitude` and `source` are the
   photo's own position in the catalog, and `observations_url` is a link built
   from them that Vireo itself never requests.
+
+### Nearby observations deciding between models
+
+A region's classifier models can name different species. Vireo shows one
+species for the region in Highlights, the lightbox caption, the Process
+inspector and the iNaturalist prefill: the highest-scored one, unless a
+location pick is stored for the region. A pick names a lower-scored model's
+species instead. It is decided by `nearby_species.decide_pick` only when all
+of these hold:
+
+- at least two models' top guesses for the region name at least two species
+  (each model's highest-scored guess the workspace has not rejected, from
+  its newest label set);
+- the highest-scored guess is `not_recorded_nearby`;
+- exactly one species among the guesses is `recorded_nearby` and every other
+  guess is `not_recorded_nearby` (one `unknown` guess decides nothing);
+- the recorded guess is the same kind of animal (taxon group) as the
+  highest-scored one, so both were read against the same list;
+- the recorded guess's own score is at least "Lowest score nearby
+  observations can promote" (`species_location_pick_min_score`, default
+  0.3). A 99% guess is never replaced by a 1% one at that default;
+- the workspace has accepted no prediction of the region and the photo
+  carries no species keyword. The user's identification is never changed.
+
+Picks are stored per workspace in `location_picks`, decided by the Process
+stage "Check species near photo locations" and by a standalone classify job,
+from stored lists only. A pick is deleted by catalog triggers the moment a
+prediction of its region, a review of one, the photo's position or its
+species keywords change, and a run that refreshes a list removes the picks it
+no longer supports. A pick is in force only while "Check species against
+nearby observations" and "Let nearby observations decide between models" are
+both on; with either off every reader is back to score order at once, and
+the stored picks are kept for when the setting returns. A changed score
+floor applies at the next run.
+
+Every place that names the chosen species says so with the same sentence,
+which names both guesses, their models and scores, and the setting that
+turns it off: the "By location" chip on a Highlights card, the lightbox
+Subjects panel, the Process inspector's Highlights cell, the iNaturalist
+dialog (for the species its picker has chosen, so a second subject's pick
+is shown when that species is selected) and `evidence.location_pick` here. A pick
+is a choice between two models' guesses, not an identification: it changes
+no prediction's status, score or order in `model_candidates`, accepts
+nothing, and Review's queue, Cull grouping, triage, encounter labels and ID
+Conflicts keep reading the highest-scored guess. So does an iNaturalist
+submission that names no species: a pick's species is sent only when the
+request names it, which the dialog does after showing the sentence.
 - `current_label_selection`: the workspace or global default lists, source,
   availability, usable count and content fingerprint. These describe current
   defaults, not an individual job's possibly different request settings.

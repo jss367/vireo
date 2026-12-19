@@ -48,6 +48,7 @@ _TEMPLATES = {
     "/workspace": "workspace.html",
     "/id-conflicts": "id_conflicts.html",
     "/settings": "settings.html",
+    "/system-health": "system_health.html",
     "/storage": "storage.html",
     "/shortcuts": "shortcuts.html",
     "/keywords": "keywords.html",

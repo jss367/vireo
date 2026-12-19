@@ -22050,7 +22050,7 @@ def test_all_nav_ids_covers_every_page():
         "misses", "highlights", "life_list", "inaturalist", "browse", "edit", "map", "location_review",
         "dashboard", "storage", "audit", "move", "id_conflicts",
         "settings", "workspace", "lightroom", "shortcuts",
-        "keywords", "duplicates", "logs",
+        "keywords", "duplicates", "system_health", "logs",
     }
     assert expected == ALL_NAV_IDS
 

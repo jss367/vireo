@@ -61,8 +61,14 @@ function heldRecipeKey(/** @type {number} */ photoId) {
   return _vireoEditRecipeCacheKey(recipeBefore);
 }
 
-function rememberDetailRecipe(/** @type {number} */ photoId, /** @type {LightboxPhoto} */ data, /** @type {string} */ recipeKeyBefore) {
-  _lbRememberEditRecipe(photoId, data.edit_recipe);
+// ``keepSliderInput`` leaves the adjustment controls and the recipe their next
+// save starts from alone. The sliders are enabled by whichever source supplies
+// the recipe first (the photo list, or the page's own request for the photo),
+// which can be before this response arrives, and a slider moved since then is
+// newer than the response. Replacing it would snap the slider back and save
+// the old value.
+function rememberDetailRecipe(/** @type {number} */ photoId, /** @type {LightboxPhoto} */ data, /** @type {string} */ recipeKeyBefore, /** @type {boolean} */ keepSliderInput) {
+  _lbRememberEditRecipe(photoId, data.edit_recipe, keepSliderInput);
   if (typeof vireoRememberPhotoRenderKey === 'function') {
     vireoRememberPhotoRenderKey(photoId, data.render_key);
   }
@@ -153,7 +159,8 @@ function applyPhotoDetail(/** @type {LightboxOpenContext} */ open, /** @type {Li
     _lbRenderExposure(data);
   }
   _lbRenderLifeListPanel(photoId);
-  if (editRecipeFresh) rememberDetailRecipe(photoId, data, recipeKeyBefore);
+  var slidersMoved = seqs.adjust !== lbState.adjustSeq;
+  if (editRecipeFresh) rememberDetailRecipe(photoId, data, recipeKeyBefore, slidersMoved);
   _lbApplyMaskVisibility();
   applyDetailGeometry(photoId, data);
   lbState.currentWildlifeExcluded = !!data.wildlife_excluded;

@@ -10,6 +10,7 @@ import json
 from typing import TYPE_CHECKING
 
 from services import catalog_deletion, keyword_duplicates
+from services.offline_removal import OfflineRemoval
 
 if TYPE_CHECKING:
     from db import Database
@@ -38,12 +39,15 @@ def resolve_drift_with_history(db: Database, photo_id: int, direction: str) -> b
         return applied
 
 
-def remove_orphans_with_history(db: Database, photo_ids: list[int]) -> JsonDict:
+def remove_orphans_with_history(
+    db: Database, photo_ids: list[int], *, offline: OfflineRemoval,
+) -> JsonDict:
     """Keep deletion and its durable audit together; defer cache work until commit."""
     from audit import confirmed_orphan_ids
 
     with db.transaction(immediate=True):
         confirmed = confirmed_orphan_ids(db, photo_ids)
+        offline.check(db, confirmed)
         result = catalog_deletion.delete_photos(db, confirmed)
         if result['deleted']:
             # Photo-linked items cascade away on deletion. Keep the removed

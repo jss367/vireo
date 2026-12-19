@@ -3,8 +3,8 @@
 // ES module.
 
 import { state } from './state.js';
-import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, safeFetch } from './shared.js';
+import { byId, paintFirst, showCheckError, showCheckResult } from './helpers.js';
+import { escapeHtml, requestRemoval, safeFetch } from './shared.js';
 import { loadSummary } from './summary.js';
 
 export async function runOrphanCheck() {
@@ -42,8 +42,13 @@ function renderOrphans() {
 
 /** @param {number[]} photoIds */
 async function removeOrphans(photoIds) {
-  await postAuditAction('/api/audit/remove-orphans', {photo_ids: photoIds});
-  runOrphanCheck();
+  try {
+    const removed = await requestRemoval('/api/audit/remove-orphans', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({photo_ids: photoIds}),
+    });
+    if (removed) runOrphanCheck();
+  } catch { /* requestRemoval shows the error. */ }
 }
 
 export async function removeAllOrphans() {

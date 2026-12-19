@@ -5,6 +5,12 @@ not replace or override the licenses of third-party code, data, or model
 weights used by Vireo. Those components retain their respective licenses and
 notices, including the components documented below.
 
+## Published website map
+
+The offline map uses simplified [Natural Earth land outlines](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/)
+at 1:110 million scale. Natural Earth makes these data available in the
+[public domain](https://www.naturalearthdata.com/about/terms-of-use/).
+
 ## RAW decoding (rawpy and LibRaw)
 
 Desktop builds temporarily bundle rawpy 0.28.0 with LibRaw snapshot 202611

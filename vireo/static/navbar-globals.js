@@ -16,6 +16,7 @@
 // (vireo-page-hooks.js) is a separate classic script because pages register
 // with it while they parse.
 
+import { requestRemoval } from './navbar-offline-removal.js';
 import { navbarState } from './navbar-state.js';
 import { closeCommandPalette, vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
 import { vireoEditNav } from './navbar-edit-nav.js';
@@ -59,6 +60,7 @@ import {
 /* ---------- Helpers every page uses ---------- */
 Object.assign(window, {
   safeFetch: safeFetch,
+  requestRemoval: requestRemoval,
   safeEventSource: safeEventSource,
   showToast: showToast,
   preferredScrollBehavior: preferredScrollBehavior,

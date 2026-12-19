@@ -677,11 +677,8 @@ def test_add_to_collection_dismisses_report_opened_during_pending_fetch(live_ser
     opener = page.locator("#batchBar").get_by_role("button", name="+ Collection", exact=True)
     opener.click()
     page.wait_for_function("window._collectionsFetchSignalled === true")
-    # The dialog has not opened yet, so hasActive() is false and the
-    # navbar's Report Issue click reveals the report overlay. The icon's
-    # focus handoff doesn't matter here, so trigger openReportModal
-    # directly to keep the assertion independent of pointer timing.
-    page.evaluate("openReportModal()")
+    # Use the same navbar action as the native Help menu while the fetch is pending.
+    page.locator("#reportToggle").dispatch_event("click")
     expect(page.locator("#reportModal")).to_have_class("report-overlay active")
     # Release the stalled fetch. addToCollection must close the report
     # overlay before opening the dialog so no opener-guarded sibling is
