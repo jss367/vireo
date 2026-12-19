@@ -83,6 +83,9 @@ sidecars, and Vireo data folder in case the drive fails. The
 [backup and restore guide](docs/backup-and-restore.md) covers restoring a
 catalog backup or upgrade snapshot and moving Vireo to a new Mac or Windows PC.
 
+If Vireo cannot open, use [Startup Recovery](docs/backup-and-restore.md#if-the-desktop-app-cannot-start)
+to retry, try temporary app settings, or review catalog backups.
+
 ## Catalog compatibility
 
 Catalog schema version **11** is the oldest this release can upgrade directly.

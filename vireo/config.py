@@ -21,7 +21,16 @@ from filter_shortcuts import DEFAULT_SHORTCUTS
 
 log = logging.getLogger(__name__)
 
-CONFIG_PATH = default_path("config")
+# A recovery launch isolates both reads and writes for the entire server
+# lifetime, including imports that read settings before app.main runs.
+_temporary_settings = (
+    tempfile.TemporaryDirectory(prefix="vireo-settings-")
+    if os.environ.get("VIREO_TEMPORARY_SETTINGS") == "1" else None
+)
+CONFIG_PATH = (
+    os.path.join(_temporary_settings.name, "config.json")
+    if _temporary_settings else default_path("config")
+)
 
 _lock = threading.Lock()
 
@@ -373,6 +382,11 @@ def _record_config_fallback() -> None:
 
 
 def config_recovery_notice() -> dict[str, str] | None:
+    if _temporary_settings:
+        return {
+            "id": os.path.basename(_temporary_settings.name),
+            "message": "Vireo is using temporary app settings. Quit and reopen to use your saved settings. Catalog edits still persist.",
+        }
     notice = _recovery_notice
     if notice and notice[0] == CONFIG_PATH:
         return {

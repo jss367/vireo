@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vireo — Startup Recovery</title>
+  <link rel="stylesheet" href="recovery.css">
+  <script defer src="recovery.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><img src="vireo.png" width="26" height="26" alt="">Vireo<span>Startup Recovery</span></div>
+    <button data-action="quit">Quit Vireo</button>
+  </header>
+  <h1>Vireo couldn’t start</h1>
+  <p id="guidance">Getting startup details…</p>
+  <details>
+    <summary>Technical details</summary>
+    <p class="hint">May include private file paths. Excluded from the copied summary.</p>
+    <pre id="detail"></pre>
+  </details>
+  <div class="controls">
+    <button data-action="retry" class="primary">Retry startup</button>
+    <button data-action="download" hidden>Download latest Vireo</button>
+    <button data-action="defaults">Start with temporary settings</button>
+  </div>
+  <p id="settingsNote" class="hint">Temporary settings leave saved app settings intact and pause scheduled backups until you quit. Workspace settings and catalog edits still apply.</p>
+  <div id="status" role="status" aria-live="polite"></div>
+  <section>
+    <h2>Catalog backups</h2>
+    <p>Inspect saved catalogs before choosing a restore. Original photos stay in place.</p>
+    <div class="controls">
+      <button data-action="backups">Review backups</button>
+      <button data-action="folder">Open backup folder</button>
+    </div>
+    <div id="inventory" hidden>
+      <p id="blocked"></p>
+      <ul id="backups"></ul>
+    </div>
+  </section>
+  <section>
+    <h2>Get help</h2>
+    <p>Copy this summary to share with support. Reporting opens GitHub in your browser. Nothing is submitted automatically.</p>
+    <pre id="summary"></pre>
+    <div class="controls">
+      <button data-action="copy">Copy summary</button>
+      <button data-action="logs">Open logs</button>
+      <button data-action="report">Report issue</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>

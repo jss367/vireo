@@ -4,6 +4,7 @@
   "version": "0.82.1",
   "identifier": "com.vireo.app",
   "build": {
+    "beforeBuildCommand": "python scripts/build_static.py",
     "frontendDist": "../build",
     "devUrl": "http://localhost:8080"
   },
