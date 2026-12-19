@@ -4,8 +4,9 @@ Owns the SQL behind the iNaturalist taxonomy loaders: upserting ``taxa`` rows
 (from the iNat ``taxa.csv.gz`` export and from a DWCA ``taxonomy.json``),
 linking each row to its parent, pruning taxa that left the payload, the
 ``taxa_common_names`` index, the default ``informal_groups`` seed, and the
-parent-chain walk that routes a taxon to its keypoint model, and the
-identity lookups ``species_identity.SpeciesResolver`` makes. Parsing the
+parent-chain walk that routes a taxon to its keypoint model, the identity
+lookups ``species_identity.SpeciesResolver`` makes, and the batched class and
+kingdom read (``lineages``) that places predictions in a taxon group. Parsing the
 payloads, deciding what to keep, progress reporting and every commit stay in
 ``taxonomy.py``: nothing here commits, so each loader's transaction ends where
 it always did.
@@ -18,6 +19,7 @@ Callers reach it as ``db.taxa`` (a fresh repository per access, see
 ``Database.taxa``); there are no forwarding wrappers on ``Database``.
 """
 
+import json
 import sqlite3
 from collections.abc import Iterable
 
@@ -197,6 +199,45 @@ class TaxaRepository:
         return self.conn.execute(
             "SELECT DISTINCT inat_id AS taxon_id, name AS scientific_name, common_name, rank "
             "FROM taxa WHERE lower(common_name) = lower(?) LIMIT 2", (name,),
+        ).fetchall()
+
+    # -- lineages ----------------------------------------------------------
+
+    def lineages(self, inat_ids: Iterable[int], names: Iterable[str]) -> list[sqlite3.Row]:
+        """The class and kingdom of every taxon with one of these iNat ids or scientific names.
+
+        One row per matching taxon: ``taxon_id`` (its iNat id),
+        ``scientific_name``, ``rank``, ``class_name`` (the taxon itself or its
+        ancestor of rank ``class``; None when the chain has none) and
+        ``kingdom_name`` (the ancestor of rank ``kingdom``, else the row's own
+        ``kingdom`` column). A scientific name matches exactly, and two taxa
+        can share one, so a name can give several rows. One statement walks
+        every parent chain, however many taxa are asked for; the depth bound
+        stops a chain that loops.
+        """
+        return self.conn.execute(
+            """WITH RECURSIVE
+               seed(id) AS (
+                   SELECT id FROM taxa WHERE inat_id IN (SELECT value FROM json_each(?))
+                   UNION
+                   SELECT id FROM taxa WHERE name IN (SELECT value FROM json_each(?))
+               ),
+               chain(seed_id, id, depth) AS (
+                   SELECT id, id, 0 FROM seed
+                   UNION ALL
+                   SELECT chain.seed_id, t.parent_id, chain.depth + 1
+                   FROM chain JOIN taxa t ON t.id = chain.id
+                   WHERE t.parent_id IS NOT NULL AND chain.depth < 64
+               )
+               SELECT s.inat_id AS taxon_id, s.name AS scientific_name, s.rank,
+                      MAX(CASE WHEN a.rank = 'class' THEN a.name END) AS class_name,
+                      COALESCE(MAX(CASE WHEN a.rank = 'kingdom' THEN a.name END), s.kingdom)
+                          AS kingdom_name
+               FROM chain
+               JOIN taxa s ON s.id = chain.seed_id
+               JOIN taxa a ON a.id = chain.id
+               GROUP BY chain.seed_id""",
+            (json.dumps(list(dict.fromkeys(inat_ids))), json.dumps(list(dict.fromkeys(names)))),
         ).fetchall()
 
     # -- taxa_common_names ------------------------------------------------

@@ -35,6 +35,16 @@ export function showToast(message, kind) {
   if (typeof window.showToast === 'function') window.showToast(message, kind);
 }
 
+/**
+ * Open a link in the system browser (the navbar's bridge). The desktop webview
+ * ignores a plain `target="_blank"` anchor; without the bridge the anchor's
+ * own navigation is left to the browser.
+ * @param {Event} event @param {string} url
+ */
+export function openExternalLink(event, url) {
+  if (typeof window.openExternalLink === 'function') window.openExternalLink(event, url);
+}
+
 /** Say what a reveal-in-file-manager request did. @param {unknown} response */
 export function showRevealFeedback(response) {
   if (typeof window.showRevealFeedback === 'function') window.showRevealFeedback(response);

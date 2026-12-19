@@ -113,6 +113,10 @@ in Vireo. Do not flag photos the user already flagged unless asked.
 
 Species: get_species_evidence returns per-subject predictions, score meanings,
 uncertainty, species-list provenance and inspection candidates for exact IDs.
+Each prediction's evidence.geography says whether iNaturalist has research-grade
+observations of that species within 50 km of the photo's location (rounded to a
+half-degree grid), from lists a Process run stored. not_recorded_nearby is
+context, never an exclusion, and unknown gives its reason; quote the explanation.
 It does not verify same-animal continuity or approve label propagation. Inspect
 the frame and the specified detection using view_photo(view="subject",
 detection_id=...). Use preview_species_assignment, then apply_species_assignment
