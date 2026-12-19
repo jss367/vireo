@@ -543,6 +543,26 @@ def test_a_damaged_raw_on_a_connected_drive_does_not_stop_the_others(
     assert library.pass_state() == "done"
 
 
+def test_a_pass_started_while_another_runs_does_nothing_and_says_so(library):
+    """The startup job and an explicit recheck share scratch files and the record."""
+    import thumbnail_repair
+    from thumbnails import STAND_IN_STAMP, is_stand_in_thumbnail
+
+    photo_id = library.add_raw()
+    library.write_thumbnail(photo_id, WORKING, comment=STAND_IN_STAMP)
+
+    with thumbnail_repair._PASS_LOCK:
+        result = library.run_pass()
+
+    assert (result["busy"], result["replaced"], result["noop"]) == (True, 0, True)
+    assert "Another job is already checking RAW thumbnails" in result["summary"]
+    assert is_stand_in_thumbnail(library.thumb(photo_id))
+    assert library.pass_state() is None
+
+    result = library.run_pass()
+    assert (result["busy"], result["replaced"]) == (False, 1)
+
+
 def test_pass_skips_edited_and_non_raw_photos(library):
     from thumbnails import STAND_IN_STAMP, is_stand_in_thumbnail
 

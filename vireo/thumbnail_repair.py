@@ -28,6 +28,7 @@ import json
 import logging
 import math
 import os
+import threading
 import time
 from collections import Counter, defaultdict
 
@@ -71,6 +72,12 @@ SAMPLE_EVERY = 100
 PASS_KEY = "thumbnail_stand_in_pass"
 _PASS_DONE = "done"
 STARTUP_PASS_LIMIT = 3
+
+# Held for a whole pass. The startup job and an explicit recheck are separate
+# jobs that can overlap; two passes would publish and delete each other's
+# scratch renders and overwrite each other's record, and the second would
+# only repeat the first's reads.
+_PASS_LOCK = threading.Lock()
 
 # Why a render from the original left the thumbnail in place.
 _RENDERED = "rendered"
@@ -453,6 +460,7 @@ class _StandInPass:
             "undecodable": self.left[_UNDECODABLE],
             "unverified": self.unverified,
             "cancelled": cancelled,
+            "busy": False,
             "noop": not (self.replaced or cancelled),
             "summary": "; ".join(parts),
         }
@@ -492,10 +500,30 @@ def replace_stand_in_thumbnails(
     receives ``(settled, checked, replaced)`` thumbnail counts. A finished
     pass records in ``db_meta`` the folders it could not compare and whether
     anything waits for a disconnected drive; a cancelled pass records
-    nothing, so the next one starts over.
+    nothing, so the next one starts over. One pass runs at a time: a call
+    made while another job's pass is running does nothing and says so
+    (``busy``).
     """
+    if not _PASS_LOCK.acquire(blocking=False):
+        result = _StandInPass(db, cache_dir, vireo_dir, size, quality).result(False)
+        result.update(
+            busy=True,
+            summary="Another job is already checking RAW thumbnails against "
+                    "the camera image; its result covers them",
+        )
+        return result
+    try:
+        return _run_pass(
+            _StandInPass(db, cache_dir, vireo_dir, size, quality),
+            progress_callback, cancel_check,
+        )
+    finally:
+        _PASS_LOCK.release()
+
+
+def _run_pass(run, progress_callback, cancel_check):
+    db = run.db
     passes, compare_folders, _waiting = _pass_record(db)
-    run = _StandInPass(db, cache_dir, vireo_dir, size, quality)
     finished = _run(
         run, db.caches.unedited_thumbnail_rows(), compare_folders,
         progress_callback, cancel_check,

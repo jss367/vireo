@@ -510,7 +510,7 @@ class StartupTasks:
             key: stand_ins[key]
             for key in (
                 "checked", "replaced", "waiting", "missing", "undecodable",
-                "unverified", "cancelled",
+                "unverified", "cancelled", "busy",
             )
         }
         result["summary"] = ". ".join(
