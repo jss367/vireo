@@ -31,11 +31,14 @@ The ``species_location_checks`` setting (global, with a workspace override)
 turns all of it off: no request, and no nearby-species result on a page.
 
 A result is context. Nothing here orders, hides, relabels or accepts a
-prediction, and "not recorded" never excludes a species. Its one effect
-outside the evidence it is shown in is a review reason:
+prediction, and "not recorded" never excludes a species. It has two effects
+outside the evidence it is shown in. One is a review reason:
 ``services.prediction_evidence`` gives a pending prediction that is
 ``not_recorded_nearby`` the reason ``nearby_species.NOT_RECORDED_REASON``,
-which lists its card under Review's Questionable detections.
+which lists its card under Review's Questionable detections. The other is a
+location pick (``services.location_picks``): where two models disagree on a
+region, the stored results can decide which model's species Highlights and
+the pages sharing its pick show, under a setting of its own.
 """
 
 from __future__ import annotations
@@ -256,18 +259,40 @@ def no_location_note(count: int) -> str:
     return f"{_plural(count, 'photo')} with predictions {verb} no location and cannot be checked."
 
 
-def plan_entry(found: Survey | None, *, classify_will_run: bool) -> JsonDict:
+#: What the stage does with the stored lists once it has them, by whether
+#: location picks are on. No count: the lists the run fetches decide it.
+PICKS_PLAN_NOTES = {
+    True: (
+        "The stored lists then decide which species Highlights shows for a subject whose models "
+        "disagree, where the higher-scored species is not on the list and the other one is; "
+        "that step sends nothing."
+    ),
+    False: "The lists will not decide between models: that setting is off.",
+}
+
+
+def plan_entry(found: Survey | None, *, classify_will_run: bool, picks: bool | None = None) -> JsonDict:
     """The Process plan's entry: what the run's location-check stage will do.
 
     ``found`` is ``survey`` of the run's photos, or None when the checks are
     off. A run that classifies first changes which lists are needed, so its
     entry gives the count for the predictions stored so far and says so.
+    ``picks`` says whether location picks are on, which adds one sentence
+    about what the stage does with the lists (``PICKS_PLAN_NOTES``).
     """
     if found is None:
         return {
             "state": "will-skip",
             "summary": "Off: Species location checks are off in Settings. Nothing is sent to iNaturalist.",
         }
+    entry = _checks_plan_entry(found, classify_will_run=classify_will_run)
+    if picks is not None:
+        entry["summary"] = f"{entry['summary']} {PICKS_PLAN_NOTES[picks]}"
+    return entry
+
+
+def _checks_plan_entry(found: Survey, *, classify_will_run: bool) -> JsonDict:
+    """The entry for the requests alone: which lists the run will ask for."""
     detail = {
         "locations": found.owed_locations, "requests": len(found.owed),
         "no_location": found.no_location,
@@ -339,8 +364,15 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _fetch_and_store(db: Database, check: Check, outcome: Outcome) -> bool:
-    """Fetch one list and store it, or store why it could not be fetched."""
+def _fetch_and_store(
+    db: Database, check: Check, outcome: Outcome, on_stored: Callable[[Check], None] | None,
+) -> bool:
+    """Fetch one list and store it, or store why it could not be fetched.
+
+    ``on_stored(check)`` runs in the transaction that stores a complete
+    answer, so what a caller derives from the list changes with it or not at
+    all.
+    """
     cell = check.cell
     asked = {"latitude": cell.latitude, "longitude": cell.longitude, "radius_km": RADIUS_KM}
     try:
@@ -359,6 +391,8 @@ def _fetch_and_store(db: Database, check: Check, outcome: Outcome) -> bool:
         return False
     with db.transaction():
         db.location_checklists.store(cell.key, check.group, species=species, fetched_at=_now(), **asked)
+        if on_stored is not None:
+            on_stored(check)
     outcome.checked.append(check)
     outcome.species += len(species)
     return True
@@ -366,7 +400,7 @@ def _fetch_and_store(db: Database, check: Check, outcome: Outcome) -> bool:
 
 def run_checks(
     db: Database, owed: Iterable[Check], *, should_stop: Callable[[], bool],
-    on_progress: Callable[[int, int], None],
+    on_progress: Callable[[int, int], None], on_stored: Callable[[Check], None] | None = None,
 ) -> Outcome:
     """Fetch the owed lists from iNaturalist, one request sequence per list.
 
@@ -374,6 +408,9 @@ def run_checks(
     goes on; after ``STOP_AFTER_FAILURES`` failures in a row it stops asking
     and the rest are ``not_tried``. ``should_stop`` is read before each list
     (a cancelled run); ``on_progress(done, total)`` after each.
+    ``on_stored(check)`` runs inside the transaction that stores each
+    complete answer: a list read again and the stored location picks it no
+    longer supports change together, whether or not the run reaches its end.
     """
     outcome = Outcome(owed=tuple(owed))
     failures_in_a_row = 0
@@ -385,7 +422,7 @@ def run_checks(
             break
         if index and REQUEST_PAUSE_SECONDS:
             time.sleep(REQUEST_PAUSE_SECONDS)
-        failures_in_a_row = 0 if _fetch_and_store(db, check, outcome) else failures_in_a_row + 1
+        failures_in_a_row = 0 if _fetch_and_store(db, check, outcome, on_stored) else failures_in_a_row + 1
         on_progress(index + 1, len(outcome.owed))
     return outcome
 
@@ -463,6 +500,10 @@ class NearbySpecies:
     def position(self, photo_id: int) -> JsonDict | None:
         """The photo's effective position (``db.locations.get_effective``), or None."""
         return self._positions.get(photo_id)
+
+    def cell(self, photo_id: int) -> Cell | None:
+        """The grid cell the photo's lists are stored under, or None without a position."""
+        return self._cells.get(photo_id)
 
     def result(self, prediction: Mapping[str, Any]) -> JsonDict | None:
         """The nearby-species result for one prediction row of the page.

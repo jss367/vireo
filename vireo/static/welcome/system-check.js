@@ -25,12 +25,9 @@ function exiftoolWarning(data) {
   box.appendChild(document.createTextNode(
     ' Vireo uses it to read capture dates, GPS, and camera info from your ' +
     'photos. Without it, scans still run but those details will be missing. ' +
-    'To fix, '));
-  var code = document.createElement('code');
-  code.textContent = (data && data.hint) ||
-    (broken ? 'reinstall ExifTool' : 'install ExifTool');
-  box.appendChild(code);
-  box.appendChild(document.createTextNode(', then restart Vireo.'));
+    'To fix, ' + ((data && data.hint) ||
+      (broken ? 'reinstall ExifTool' : 'install ExifTool')) +
+    ', then restart Vireo.'));
   return box;
 }
 

@@ -165,6 +165,26 @@ def subject_from_row(row):
         "box_h": row["box_h"],
         "runner_up_species": _optional(row, "runner_up_species"),
         "runner_up_confidence": _optional(row, "runner_up_confidence"),
+        "location_pick": location_pick_from_row(row),
+    }
+
+
+def location_pick_from_row(row):
+    """What a location pick replaced, for a row a pick chose, or None.
+
+    ``model`` is the classifier that named the species shown;
+    ``displaced_species``, ``displaced_confidence`` and ``displaced_model``
+    are the higher-scored guess it was shown in place of
+    (``repositories.location_picks.displaced_columns``).
+    """
+    displaced = _optional(row, "displaced_species")
+    if displaced is None:
+        return None
+    return {
+        "model": _optional(row, "classifier_model"),
+        "displaced_species": displaced,
+        "displaced_confidence": _optional(row, "displaced_confidence"),
+        "displaced_model": _optional(row, "displaced_model"),
     }
 
 
