@@ -252,7 +252,7 @@ def _verdict(preds: Sequence[Prediction], model_type: str) -> tuple[dict[str, An
     return stats, kept
 
 
-def _candidate_evidence(predictions: list[Prediction], model_type: str, faint: bool) -> tuple[JsonDict, bool] | None:
+def _candidate_evidence(predictions: Sequence[Prediction], model_type: str, faint: bool) -> tuple[JsonDict, bool] | None:
     """``(evidence, kept)`` for one region, or None when there is nothing to judge by."""
     if faint:
         stats = _match_stats(predictions, model_type) if predictions else None
