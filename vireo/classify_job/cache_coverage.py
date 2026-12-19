@@ -102,6 +102,12 @@ def _all_photos_cache_satisfied(
         )
         if chunk_covered and db.model_runs.stale_detector_input_ids(chunk):
             return False
+        # An empty detector run without a blank-frame check (made before the
+        # check existed, or imported) is measured during detection; the
+        # cached-only finalize would skip that and keep a blank frame's
+        # whole-frame species guess indefinitely.
+        if db.model_runs.unchecked_empty_frame_ids(chunk):
+            return False
         total += chunk_total
         covered += chunk_covered
         covered_photos += chunk_photos
