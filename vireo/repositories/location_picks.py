@@ -162,7 +162,8 @@ class LocationPickRepository:
                    {prediction_review_join('pr')}
                    WHERE d.photo_id IN (SELECT value FROM json_each(?))
                      AND (d.detector_model = 'full-image'
-                          OR d.detector_confidence >= ? AND d.subject_verdict IS NULL)
+                          OR (d.detector_confidence >= ? OR d.kept_subject = 1)
+                             AND d.subject_verdict IS NULL)
                ), current AS (
                    SELECT region.*,
                           ROW_NUMBER() OVER (
