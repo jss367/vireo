@@ -117,7 +117,7 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
             with ctx.thread_db() as db:
                 return import_videos(db, [source], progress=progress)
 
-        return ctx.start("video-scan", work, pausable=False, config={"source": source})
+        return ctx.start("video-scan", work, config={"source": source})
 
     @bp.get("/<int:clip_id>/stream")
     def playback(clip_id: int) -> ResponseReturnValue:
@@ -210,7 +210,7 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
             )
             if conflict:
                 return json_error(conflict, 409)
-            return ctx.start("video-frame", work, pausable=False,
+            return ctx.start("video-frame", work,
                              config={"source": str(path), "destination": folder})
 
     @bp.get("/<int:clip_id>/analysis")
@@ -242,7 +242,7 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
 
         job_id, _, _ = ctx.runner.start_singleton(
             "video-analysis", work, singleton_key=(ctx.workspace_id, clip_id, row["digest"]),
-            workspace_id=ctx.workspace_id, config={"clip_id": clip_id}, pausable=False,
+            workspace_id=ctx.workspace_id, config={"clip_id": clip_id},
         )
         return jsonify(job_id=job_id)
 

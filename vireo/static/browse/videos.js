@@ -138,7 +138,9 @@ async function waitForJob(id, token) {
     if (token !== session) return;
     if (job.status === 'completed') return job.result;
     if (['failed', 'cancelled'].includes(job.status)) throw new Error(job.errors?.join(' ') || job.status);
-    status.textContent = [job.progress?.phase || 'Working', job.progress?.current_file].filter(Boolean).join(' · ');
+    status.textContent = ['paused', 'pausing'].includes(job.status)
+      ? 'Job is ' + job.status + '. Resume in Jobs.'
+      : [job.progress?.phase || 'Working', job.progress?.current_file].filter(Boolean).join(' · ');
     await new Promise(resolve => setTimeout(resolve, 700));
   }
 }

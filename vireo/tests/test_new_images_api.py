@@ -229,11 +229,13 @@ def test_api_new_images_defers_walk_during_folder_move(app_and_db, query, job_ty
 
 @pytest.mark.parametrize("action", ["resume", "cancel"])
 @pytest.mark.parametrize("pause_at", ["root", "entry", "publish"])
-def test_inflight_discovery_yields_to_a_new_nas_transfer(app_and_db, monkeypatch, action, pause_at):
+@pytest.mark.parametrize("manual_pause", [False, True])
+def test_inflight_discovery_yields_to_a_new_nas_transfer(app_and_db, monkeypatch, action, pause_at, manual_pause):
     import os
     import threading
 
     import new_images as module
+    from wait import wait_for_job_via_client
 
     app, db, ws_id, tmp_path = app_and_db
     root = tmp_path / "photos"
@@ -295,11 +297,18 @@ def test_inflight_discovery_yields_to_a_new_nas_transfer(app_and_db, monkeypatch
         assert client.get("/api/workspaces/active/new-images").get_json()["pending"]
         assert entered.wait(synchronization_timeout(5))
         discovery = next(job for job in runner.list_jobs() if job["type"] == "new_images_walk")
+        if manual_pause:
+            assert runner.pause_job(discovery["id"])
+            next_entry.set()
+            wait_for_job_via_client(client, discovery["id"], terminal=("paused",), timeout=5)
+            assert closed.is_set()
         transfer, _, _ = runner.start_singleton(
             "send-to-nas", transfer_work,
             singleton_key="transfer", workspace_id=ws_id, exclusive_workspace=True,
         )
         reading.clear()
+        if manual_pause:
+            assert runner.resume_job(discovery["id"])
         next_entry.set()
         assert waiting.wait(synchronization_timeout(5))
         assert not reading.is_set()
@@ -308,7 +317,6 @@ def test_inflight_discovery_yields_to_a_new_nas_transfer(app_and_db, monkeypatch
             release.set()
         else:
             runner.cancel_job(discovery["id"])
-        from wait import wait_for_job_via_client
         result = wait_for_job_via_client(client, discovery["id"])
         assert result["status"] == ("completed" if action == "resume" else "cancelled"), result
         if action == "resume":

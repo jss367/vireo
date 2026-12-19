@@ -857,6 +857,7 @@ def test_storage_clear_runs_in_job_and_preserves_computation_trust(app_and_db, t
     assert response.status_code == 200
     job = wait_for_job_via_client(client, response.get_json()["job_id"], wait_for_history=True)
     assert job["status"] == "completed"
+    assert job["pausable"]
     assert not payload.exists() and trust.exists()
     assert client.post('/api/storage/retained/clear', json={"type": "../staging"}).status_code == 400
     assert client.post('/api/storage/retained/clear', json={"type": "grouping-history"}).status_code == 400
@@ -870,6 +871,7 @@ def test_clear_grouping_history_is_explicit_and_keeps_photo_edits(app_and_db):
     response = client.post('/api/storage/retained/clear', json={"type": "grouping-history", "confirm_history_loss": True})
     job = wait_for_job_via_client(client, response.get_json()["job_id"])
     assert job["status"] == "completed"
+    assert not job["pausable"] and "transaction" in job["pause_unavailable_reason"]
     assert db.storage.grouping_history()["bytes"] == 0
     assert db.conn.execute("SELECT 1 FROM edit_history WHERE id=?", (edit,)).fetchone()
 

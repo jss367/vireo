@@ -59,7 +59,7 @@ export var WORKSPACE_SCOPE = '__workspace__';
  *   and the decisions made since.
  * @property {number[]} suggestionsMissing The loaded top photos, picks and
  *   highlights with no current suggestion; only "Prepare" starts work on them.
- * @property {{id: string, current: number, total: number} | null} suggestionJob
+ * @property {{id: string, status?: string, current: number, total: number} | null} suggestionJob
  *   The workspace's running edit-suggestions job.
  * @property {boolean} suggestionJobFailed Whether the last job this page
  *   watched ended failed, so its photos are still without a suggestion.

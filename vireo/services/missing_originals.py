@@ -887,8 +887,9 @@ class MissingOriginals:
 
             progress = _scan_progress_callback(runner, job)
 
-            def cancel_check() -> bool:
-                if runner.is_cancelled(job["id"]):
+            def cancel_check(*, allow_pause: bool = True) -> bool:
+                probe = runner.is_cancelled if allow_pause else runner.cancellation_requested
+                if probe(job["id"]):
                     return True
                 # Do not wait: a same-workspace transfer may itself be waiting
                 # for this scan to release its workspace reservation.
@@ -917,7 +918,8 @@ class MissingOriginals:
             stale = False
             with self.lock:
                 current_gen = self.generation.get(key, 0)
-                if cancel_check():
+                # Never park under the lock shared with navbar requests.
+                if cancel_check(allow_pause=False):
                     return {"cancelled": True, "scope": scan.scope_label}
                 if current_gen != scan.generation:
                     # A batch delete (or other invalidation) fired

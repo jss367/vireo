@@ -82,6 +82,11 @@ class JobLaunch:
         with report_download_bytes(progress):
             yield
 
+    def check_cancelled(self, job: JobDict) -> None:
+        """Exit on cancellation without parking while holding a shared resource."""
+        if self.runner.cancellation_requested(job["id"]):
+            raise JobCancelled("Job cancelled")
+
     def checkpoint(self, job: JobDict) -> None:
         """Pause or exit between completed units of work.
 

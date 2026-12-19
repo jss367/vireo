@@ -47,6 +47,7 @@ def test_wildlife_suggestions(app_and_db, tmp_path, monkeypatch):
     response = client.post(url, json={})
     assert response.status_code == 200, response.data
     job = wait_for_job_via_client(client, response.json["job_id"])
+    assert job["pausable"]
     assert job["status"] == "completed", job.get("errors")
     result = client.get(url).json
     assert len(result["moments"]) == 3

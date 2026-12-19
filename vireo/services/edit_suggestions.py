@@ -550,7 +550,7 @@ class SuggestionJobs:
             job_id, joined, _ = self._get_runner().start_singleton(
                 JOB_TYPE, lambda job: self._work(job, workspace_id), singleton_key=workspace_id,
                 workspace_id=workspace_id, config={"photo_count": len(photo_ids)},
-                pausable=False, lineage=lineage,
+                lineage=lineage,
             )
             with self._lock:
                 if not joined or self._closed.get(workspace_id) != job_id:
@@ -589,12 +589,18 @@ class SuggestionJobs:
         """The queued photos, or none with ``job_id`` marked as taking no
         more, in one step so no ``start`` can join it in between. With
         ``discard`` the queue is dropped and the job always closes."""
-        with self._lock:
-            batch = list(self._queued.pop(workspace_id, {}))
-            if discard or not batch:
-                self._closed[workspace_id] = job_id
-                return []
-            return batch
+        runner = self._get_runner()
+        while True:
+            with self._lock:
+                batch = list(self._queued.pop(workspace_id, {}))
+                if batch and not discard:
+                    return batch
+                # Once closed, requests wait for this job to finish. Never
+                # close a paused queue or park while holding its lock.
+                if discard or runner.begin_uncancellable(job_id, wait_for_pause=False):
+                    self._closed[workspace_id] = job_id
+                    return []
+            discard = runner.is_cancelled(job_id)
 
     def _work(self, job: JobDict, workspace_id: int) -> JsonDict:
         runner = self._get_runner()

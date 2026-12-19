@@ -185,7 +185,9 @@ def create_storage_blueprint(
         def work(job: JobDict) -> JsonDict:
             with ctx.thread_db() as db:
                 result = cleanup(settings, db.storage.source_folder_paths(),
-                                 source_is_readable=source_verifier(db, settings, lambda: ctx.checkpoint(job)),
+                                 source_is_readable=source_verifier(
+                                     db, settings, lambda: ctx.check_cancelled(job),
+                                     read_checkpoint=lambda: ctx.checkpoint(job)),
                                  checkpoint=lambda: ctx.checkpoint(job), progress=retained_progress(ctx, job))
                 workspaces = db.workspaces.list_all()
                 for index, workspace in enumerate(workspaces, 1):
@@ -247,7 +249,8 @@ def create_storage_blueprint(
                                  clear=True, checkpoint=lambda: ctx.checkpoint(job), progress=retained_progress(ctx, job))
                 return result
 
-        return ctx.start("retained-cache-cleanup", work, config={"cache_type": family})
+        return ctx.start("retained-cache-cleanup", work, config={"cache_type": family},
+                         pausable=False if family == "grouping-history" else None)
 
     def _storage_masks_data(db: Database) -> JsonDict:
         """Build the shared mask-storage payload once per storage refresh."""

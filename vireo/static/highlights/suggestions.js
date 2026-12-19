@@ -101,7 +101,9 @@ export function renderSuggestionBar() {
   // without a suggestion; the button says the next click is another attempt.
   el('suggestionPrepareBtn').textContent = state.suggestionJobFailed ? 'Try again' : 'Prepare them';
   el('suggestionJob').hidden = !job;
-  if (job) {
+  if (job && (job.status === 'paused' || job.status === 'pausing')) {
+    el('suggestionJobText').textContent = 'Suggested edits ' + job.status + '. Resume in Jobs.';
+  } else if (job) {
     el('suggestionJobText').textContent = job.total
       ? 'Suggesting edits, ' + job.current + ' of ' + job.total
       : 'Suggesting edits…';

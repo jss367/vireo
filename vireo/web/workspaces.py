@@ -1285,7 +1285,9 @@ def create_workspace_blueprint(
             runner = get_runner()
             if runner.cancellation_requested(walk_job.get("id")):
                 raise RuntimeError("Background work cancelled")
-            return runner.storage_transfer_active()
+            # Unwind the root walk before waiting. Parking its heartbeat
+            # would make the stall watchdog mark a healthy drive offline.
+            return runner.storage_transfer_active() or runner.pause_requested(walk_job.get("id"))
         compute = _new_images_walk_compute(db_path, ws_id, walk_result, walk_error, checkpoint, should_yield, requested)
 
         # Surface the walk as a recorded job so the user can see it in the

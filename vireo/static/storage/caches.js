@@ -173,7 +173,7 @@ export async function recheckThumbnails() {
     var result = /** @type {{job_id: string, joined: boolean, cancelling?: boolean}} */ (
       await safeFetch('/api/thumbnail-cache/recheck', {method: 'POST'}));
     showToast(result.cancelling ? 'Thumbnail recheck is stopping. Start another check after it finishes.' :
-      result.joined ? 'Thumbnail recheck is already running. See Jobs for progress.' :
+      result.joined ? 'Thumbnail recheck already started. See Jobs for progress.' :
       'Thumbnail recheck started. See Jobs for progress.', 'info');
   } catch (_) { /* safeFetch reports the request error. */ }
   finally { button.disabled = false; }

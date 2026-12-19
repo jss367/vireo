@@ -126,7 +126,9 @@ async function pollAnalysisRetry(jobId) {
     var progress = job.progress || {};
     var message = (reviewAnalysisRetry.cancelRequested ? 'Cancellation requested. ' : '') +
       (progress.current || 0) + ' of ' + reviewAnalysisRetry.ids.length + ' selected photos processed';
-    if (progress.phase) message += ' · ' + progress.phase;
+    if (job.status === 'paused' || job.status === 'pausing') {
+      message += ' · Analysis ' + job.status + '. Resume in Jobs.';
+    } else if (progress.phase) message += ' · ' + progress.phase;
     if (progress.current_file) message += ' · ' + progress.current_file;
     setAnalysisRetryStatus(message);
   } catch (error) {
