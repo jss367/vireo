@@ -1322,6 +1322,126 @@
   ],
   [
    "table",
+   "location_picks",
+   "location_picks",
+   "CREATE TABLE location_picks (\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        displaced_prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        cell TEXT NOT NULL,\n        taxon_group TEXT NOT NULL,\n        min_score REAL NOT NULL,\n        decided_at TEXT NOT NULL,\n        PRIMARY KEY (workspace_id, detection_id)\n    ) WITHOUT ROWID"
+  ],
+  [
+   "index",
+   "idx_location_picks_detection",
+   "location_picks",
+   "CREATE INDEX idx_location_picks_detection ON location_picks(detection_id)"
+  ],
+  [
+   "index",
+   "idx_location_picks_photo",
+   "location_picks",
+   "CREATE INDEX idx_location_picks_photo ON location_picks(photo_id)"
+  ],
+  [
+   "index",
+   "idx_location_picks_prediction",
+   "location_picks",
+   "CREATE INDEX idx_location_picks_prediction ON location_picks(prediction_id)"
+  ],
+  [
+   "index",
+   "idx_location_picks_displaced",
+   "location_picks",
+   "CREATE INDEX idx_location_picks_displaced ON location_picks(displaced_prediction_id)"
+  ],
+  [
+   "index",
+   "idx_location_picks_cell",
+   "location_picks",
+   "CREATE INDEX idx_location_picks_cell ON location_picks(cell, taxon_group)"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_predictions_insert",
+   "predictions",
+   "CREATE TRIGGER trg_location_picks_predictions_insert\n            AFTER INSERT ON predictions\n            BEGIN\n                DELETE FROM location_picks WHERE detection_id = NEW.detection_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_predictions_delete",
+   "predictions",
+   "CREATE TRIGGER trg_location_picks_predictions_delete\n            AFTER DELETE ON predictions\n            BEGIN\n                DELETE FROM location_picks WHERE detection_id = OLD.detection_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_predictions_update",
+   "predictions",
+   "CREATE TRIGGER trg_location_picks_predictions_update\n            AFTER UPDATE OF detection_id, classifier_model, labels_fingerprint, species, confidence, scientific_name, taxonomy_kingdom, taxonomy_class, created_at, source_taxon_id ON predictions\n            WHEN OLD.detection_id IS NOT NEW.detection_id OR OLD.classifier_model IS NOT NEW.classifier_model OR OLD.labels_fingerprint IS NOT NEW.labels_fingerprint OR OLD.species IS NOT NEW.species OR OLD.confidence IS NOT NEW.confidence OR OLD.scientific_name IS NOT NEW.scientific_name OR OLD.taxonomy_kingdom IS NOT NEW.taxonomy_kingdom OR OLD.taxonomy_class IS NOT NEW.taxonomy_class OR OLD.created_at IS NOT NEW.created_at OR OLD.source_taxon_id IS NOT NEW.source_taxon_id\n            BEGIN\n                DELETE FROM location_picks WHERE detection_id = OLD.detection_id;\n                DELETE FROM location_picks WHERE detection_id = NEW.detection_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_prediction_review_insert",
+   "prediction_review",
+   "CREATE TRIGGER trg_location_picks_prediction_review_insert\n            AFTER INSERT ON prediction_review\n            WHEN NEW.status IN ('accepted', 'rejected')\n            BEGIN\n                DELETE FROM location_picks WHERE workspace_id = NEW.workspace_id AND detection_id = (SELECT pr.detection_id FROM predictions pr WHERE pr.id = NEW.prediction_id);\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_prediction_review_delete",
+   "prediction_review",
+   "CREATE TRIGGER trg_location_picks_prediction_review_delete\n            AFTER DELETE ON prediction_review\n            WHEN OLD.status IN ('accepted', 'rejected')\n            BEGIN\n                DELETE FROM location_picks WHERE workspace_id = OLD.workspace_id AND detection_id = (SELECT pr.detection_id FROM predictions pr WHERE pr.id = OLD.prediction_id);\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_prediction_review_update",
+   "prediction_review",
+   "CREATE TRIGGER trg_location_picks_prediction_review_update\n            AFTER UPDATE OF status ON prediction_review\n            WHEN OLD.status IS NOT NEW.status AND (OLD.status IN ('accepted', 'rejected') OR NEW.status IN ('accepted', 'rejected'))\n            BEGIN\n                DELETE FROM location_picks WHERE workspace_id = NEW.workspace_id AND detection_id = (SELECT pr.detection_id FROM predictions pr WHERE pr.id = NEW.prediction_id);\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_photos_update",
+   "photos",
+   "CREATE TRIGGER trg_location_picks_photos_update\n            AFTER UPDATE OF latitude, longitude ON photos\n            WHEN OLD.latitude IS NOT NEW.latitude OR OLD.longitude IS NOT NEW.longitude\n            BEGIN\n                DELETE FROM location_picks WHERE photo_id = NEW.id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_reviewed_gps_insert",
+   "reviewed_gps",
+   "CREATE TRIGGER trg_location_picks_reviewed_gps_insert\n            AFTER INSERT ON reviewed_gps\n            BEGIN\n                DELETE FROM location_picks WHERE photo_id = NEW.photo_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_reviewed_gps_delete",
+   "reviewed_gps",
+   "CREATE TRIGGER trg_location_picks_reviewed_gps_delete\n            AFTER DELETE ON reviewed_gps\n            BEGIN\n                DELETE FROM location_picks WHERE photo_id = OLD.photo_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_reviewed_gps_update",
+   "reviewed_gps",
+   "CREATE TRIGGER trg_location_picks_reviewed_gps_update\n            AFTER UPDATE ON reviewed_gps\n            BEGIN\n                DELETE FROM location_picks WHERE photo_id = OLD.photo_id;\n                DELETE FROM location_picks WHERE photo_id = NEW.photo_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_photo_keywords_insert",
+   "photo_keywords",
+   "CREATE TRIGGER trg_location_picks_photo_keywords_insert\n            AFTER INSERT ON photo_keywords\n            WHEN EXISTS (SELECT 1 FROM keywords k WHERE k.id = NEW.keyword_id AND (k.type = 'location' AND k.latitude IS NOT NULL AND k.longitude IS NOT NULL OR k.is_species = 1 OR k.type = 'taxonomy'))\n            BEGIN\n                DELETE FROM location_picks WHERE photo_id = NEW.photo_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_photo_keywords_delete",
+   "photo_keywords",
+   "CREATE TRIGGER trg_location_picks_photo_keywords_delete\n            AFTER DELETE ON photo_keywords\n            WHEN EXISTS (SELECT 1 FROM keywords k WHERE k.id = OLD.keyword_id AND (k.type = 'location' AND k.latitude IS NOT NULL AND k.longitude IS NOT NULL OR k.is_species = 1 OR k.type = 'taxonomy'))\n            BEGIN\n                DELETE FROM location_picks WHERE photo_id = OLD.photo_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_photo_keywords_update",
+   "photo_keywords",
+   "CREATE TRIGGER trg_location_picks_photo_keywords_update\n            AFTER UPDATE ON photo_keywords\n            WHEN EXISTS (SELECT 1 FROM keywords k WHERE k.id = OLD.keyword_id AND (k.type = 'location' AND k.latitude IS NOT NULL AND k.longitude IS NOT NULL OR k.is_species = 1 OR k.type = 'taxonomy')) OR EXISTS (SELECT 1 FROM keywords k WHERE k.id = NEW.keyword_id AND (k.type = 'location' AND k.latitude IS NOT NULL AND k.longitude IS NOT NULL OR k.is_species = 1 OR k.type = 'taxonomy'))\n            BEGIN\n                DELETE FROM location_picks WHERE photo_id = OLD.photo_id;\n                DELETE FROM location_picks WHERE photo_id = NEW.photo_id;\n            END"
+  ],
+  [
+   "trigger",
+   "trg_location_picks_keywords_update",
+   "keywords",
+   "CREATE TRIGGER trg_location_picks_keywords_update\n            AFTER UPDATE OF latitude, longitude, type, parent_id, is_species ON keywords\n            WHEN OLD.latitude IS NOT NEW.latitude OR OLD.longitude IS NOT NEW.longitude OR OLD.type IS NOT NEW.type OR OLD.parent_id IS NOT NEW.parent_id OR OLD.is_species IS NOT NEW.is_species\n            BEGIN\n                DELETE FROM location_picks WHERE photo_id IN (SELECT pk.photo_id FROM photo_keywords pk WHERE pk.keyword_id = OLD.id);\n            END"
+  ],
+  [
+   "table",
    "highlight_rankings",
    "highlight_rankings",
    "CREATE TABLE highlight_rankings (\n        workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,\n        params TEXT NOT NULL,\n        fingerprint TEXT NOT NULL,\n        stale INTEGER NOT NULL DEFAULT 0,\n        rebuild_token TEXT,\n        summary TEXT NOT NULL DEFAULT '{}',\n        ranked_at TEXT\n    )"
@@ -1559,6 +1679,24 @@
    "trg_highlight_ranking_workspace_photos_delete",
    "workspace_photos",
    "CREATE TRIGGER trg_highlight_ranking_workspace_photos_delete\n                AFTER DELETE ON workspace_photos\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, OLD.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND OLD.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = OLD.photo_id);\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_location_picks_insert",
+   "location_picks",
+   "CREATE TRIGGER trg_highlight_ranking_location_picks_insert\n                AFTER INSERT ON location_picks\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, NEW.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND NEW.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = NEW.photo_id);\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_location_picks_update",
+   "location_picks",
+   "CREATE TRIGGER trg_highlight_ranking_location_picks_update\n                AFTER UPDATE ON location_picks\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, OLD.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND OLD.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = OLD.photo_id);\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, NEW.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND NEW.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = NEW.photo_id);\n                END"
+  ],
+  [
+   "trigger",
+   "trg_highlight_ranking_location_picks_delete",
+   "location_picks",
+   "CREATE TRIGGER trg_highlight_ranking_location_picks_delete\n                AFTER DELETE ON location_picks\n                BEGIN\n                    INSERT INTO highlight_ranking_dirty_photos (workspace_id, photo_id) SELECT r.workspace_id, OLD.photo_id FROM highlight_rankings r WHERE r.stale = 0 AND OLD.photo_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM highlight_ranking_dirty_photos listed WHERE listed.workspace_id = r.workspace_id AND listed.photo_id = OLD.photo_id);\n                END"
   ],
   [
    "trigger",

@@ -86,6 +86,7 @@ if TYPE_CHECKING:
     from repositories.local_folders import LocalFolderRepository
     from repositories.local_workspaces import LocalWorkspaceRepository
     from repositories.location_checklists import LocationChecklistRepository
+    from repositories.location_picks import LocationPickRepository
     from repositories.locations import LocationRepository
     from repositories.masks_features import MasksFeaturesRepository
     from repositories.meta import MetaRepository
@@ -1157,6 +1158,19 @@ class Database:
         from repositories.location_checklists import LocationChecklistRepository
 
         return LocationChecklistRepository(self.conn)
+
+    @property
+    def location_picks(self) -> LocationPickRepository:
+        """Location picks: ``db.location_picks.candidates(ws, photo_ids)`` and friends.
+
+        Where a nearby-species list decided between the classifier models of
+        a region. Every method takes the workspace id it reads or writes, so
+        the accessor needs no active workspace; every access builds a fresh
+        repository on this connection.
+        """
+        from repositories.location_picks import LocationPickRepository
+
+        return LocationPickRepository(self.conn)
 
     @property
     def highlight_rankings(self) -> HighlightRankingRepository:

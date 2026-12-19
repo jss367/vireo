@@ -36,6 +36,7 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
     photo_id: photoId,
     taxon_name: taxon,
     species_options: options,
+    location_pick: data.location_pick || null,
     observed_on: data.timestamp ? data.timestamp.substring(0, 10) : '',
     latitude: data.latitude != null ? data.latitude : '',
     longitude: data.longitude != null ? data.longitude : '',
@@ -47,6 +48,20 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
     existing_url: data.existing_observation_url,
     upload_url: data.upload_url,
   };
+}
+
+/**
+ * Why the prefilled taxon is not the classifier's highest-scored guess: a
+ * nearby-species list chose it. The server writes the sentence
+ * (nearby_species.explain_pick). Shown whatever the user then picks, so it
+ * is worded as a statement about the prefill.
+ *
+ * @param {InatQueueItem} item
+ */
+function _inatLocationPickHtml(item) {
+  if (!item.location_pick) return '';
+  return '<p class="inat-location-pick" style="font-size:12px;color:var(--text-secondary);margin:6px 0 0;">' +
+    'Prefilled by location. ' + escapeHtml(item.location_pick) + '</p>';
 }
 
 /** @param {InatSpeciesOption} option */
@@ -126,6 +141,7 @@ function _inatQuickOptions(item, idx) {
   return '<fieldset style="border:0;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:8px;">' +
     '<legend style="font-size:13px;color:var(--text-primary);margin-bottom:7px;">Include with this photo</legend>' +
     _inatSpeciesChoiceHtml(item, idx) +
+    _inatLocationPickHtml(item) +
     '<label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:8px;">' +
       '<input id="inatIncludeTaxon' + idx + '" type="checkbox"' + (hasTaxon ? ' checked' : ' disabled') + '> Taxon: <span id="inatTaxonText' + idx + '">' + escapeHtml(taxonText) + '</span>' +
     '</label>' +
@@ -628,6 +644,7 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
         '</div>' +
       '</div>' +
       _inatSpeciesChoiceHtml(item, idx) +
+      _inatLocationPickHtml(item) +
       '<div class="inat-card-fields">' +
         '<div><label>Species / Taxon</label><input id="inatTaxon' + idx + '" value="' + escapeAttr(item.taxon_name) + '"></div>' +
         '<div><label>Date observed</label><input id="inatDate' + idx + '" type="date" value="' + escapeAttr(item.observed_on) + '"></div>' +

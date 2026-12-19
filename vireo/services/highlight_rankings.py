@@ -58,6 +58,7 @@ from highlights_payload import (
     species_canonicalizer,
 )
 from keyword_normalization import keyword_match_key
+from repositories.location_picks import CHECKS_SETTING, PICKS_SETTING
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -71,7 +72,7 @@ log = logging.getLogger(__name__)
 #: Bump when the ranking of the same catalog values changes: how a photo is
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
-RANKING_VERSION = 3
+RANKING_VERSION = 4
 #: More marked photos than this are ranked as a whole workspace.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
@@ -148,6 +149,10 @@ def fingerprint() -> str:
         "version": RANKING_VERSION,
         "keyword_case": settings_source.get("keyword_case"),
         "detector_confidence": settings_source.get("detector_confidence"),
+        # Whether a stored location pick decides which species a subject is
+        # under (``repositories.location_picks.picks_in_force``).
+        "location_checks": settings_source.get(CHECKS_SETTING),
+        "location_picks": settings_source.get(PICKS_SETTING),
     }, sort_keys=True)
 
 

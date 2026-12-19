@@ -6,6 +6,11 @@ older than 90 days (``services.species_locations``), so Review can say whether
 a predicted species has been recorded near the photo. It is the only place
 those requests are made. It changes no prediction, flag or keyword.
 
+With the lists stored it then decides the workspace's location picks for the
+run's photos (``services.location_picks``): the regions whose models name
+different species, where the list holds one and not the higher-scored other.
+That step sends nothing, and the summary says how many subjects it decided.
+
 A request that fails is an error of the run, named with how many locations
 were not checked; the stage still ends and the later stages run. Photos with
 no location are counted in the summary and are not failures.
@@ -18,12 +23,15 @@ import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING
 
-from services import species_locations
+import nearby_species
+from services import location_picks, species_locations
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from db import Database
     from pipeline_stages.context import PipelineRun
-    from services.species_locations import Outcome, Survey
+    from services.species_locations import Check, Outcome, Survey
 
 log = logging.getLogger(__name__)
 
@@ -121,6 +129,19 @@ def location_checks_stage(run: PipelineRun) -> None:
             _finish(run, "failed", "Failed", error=str(error))
 
 
+def _decide_picks(db: Database, photo_ids: list[int], refreshed: Iterable[Check]) -> dict[str, int]:
+    """Decide the run's location picks from the stored lists; no request is made.
+
+    Picks of any workspace decided from a list this run fetched again are
+    read against it first, and the ones it no longer supports removed.
+    ``location_picks`` counts the subjects of the run's photos the lists
+    decide in this workspace (0 with the setting off, which leaves the stored
+    picks alone).
+    """
+    withdrawn = location_picks.revalidate(db, refreshed)
+    return {"location_picks": location_picks.decide(db, photo_ids), "location_picks_withdrawn": withdrawn}
+
+
 def _check_locations(run: PipelineRun, db: Database) -> None:
     excluded = set(run.params.exclude_photo_ids or ())
     photo_ids = [pid for pid in db.collections.photo_ids(run.collection_id) if pid not in excluded]
@@ -132,8 +153,11 @@ def _check_locations(run: PipelineRun, db: Database) -> None:
         "locations": found.owed_locations, "requests": total,
     }
     if not total:
-        run.result["stages"][STAGE] = {**counts, "checked": 0, "not_checked": 0, "species": 0}
-        _finish(run, "completed", "; ".join(filter(None, [_nothing_owed_summary(found), no_location])))
+        picks = _decide_picks(db, photo_ids, ())
+        run.result["stages"][STAGE] = {**counts, "checked": 0, "not_checked": 0, "species": 0, **picks}
+        _finish(run, "completed", "; ".join(filter(None, [
+            _nothing_owed_summary(found), no_location, nearby_species.picks_summary(picks["location_picks"]),
+        ])))
         return
 
     def on_progress(done: int, of: int) -> None:
@@ -145,15 +169,22 @@ def _check_locations(run: PipelineRun, db: Database) -> None:
     outcome = species_locations.run_checks(
         db, found.owed, should_stop=lambda: run.control.should_abort(run.abort), on_progress=on_progress,
     )
+    # A cancelled run decides nothing more; the picks it had stay as they were.
+    picks = (
+        {"location_picks": 0, "location_picks_withdrawn": 0} if outcome.cancelled
+        else _decide_picks(db, photo_ids, outcome.checked)
+    )
     run.result["stages"][STAGE] = {
         **counts, "checked": outcome.locations_checked, "not_checked": outcome.locations_not_checked,
         "species": outcome.species, "requests_failed": len(outcome.failed),
-        "requests_not_made": len(outcome.not_tried),
+        "requests_not_made": len(outcome.not_tried), **picks,
     }
     if outcome.failed:
         run.errors.append(_failure_message(outcome))
     _finish(
-        run, "completed", "; ".join(filter(None, [_outcome_summary(outcome), no_location])),
+        run, "completed", "; ".join(filter(None, [
+            _outcome_summary(outcome), no_location, nearby_species.picks_summary(picks["location_picks"]),
+        ])),
         progress={"current": len(outcome.checked) + len(outcome.failed), "total": total},
         error_count=len(outcome.failed),
     )

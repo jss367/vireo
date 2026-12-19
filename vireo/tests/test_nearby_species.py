@@ -384,3 +384,146 @@ def test_the_review_reason_names_the_list_and_claims_no_more():
     assert nearby_species.NOT_RECORDED_REASON == (
         "Not on iNaturalist's list of species recorded near this photo's location"
     )
+
+
+# --- the rule that lets a list decide between models --------------------------
+
+
+def _candidate(prediction_id, species, score, state, group="birds"):
+    return nearby_species.PickCandidate(prediction_id, species, score, state, group)
+
+
+def _decide(*candidates, min_score=0.3, **how):
+    return nearby_species.decide_pick(list(candidates), min_score, **how)
+
+
+def test_a_listed_guess_replaces_a_higher_scored_one_that_is_not_listed():
+    swift = _candidate(1, "chimney swift", 0.97, NOT_RECORDED)
+    sicks = _candidate(2, "sick's swift", 0.45, RECORDED)
+    decision = _decide(swift, sicks)
+    assert (decision.chosen, decision.displaced, decision.withheld) == (sicks, swift, False)
+    # The order the candidates arrive in decides nothing.
+    assert _decide(sicks, swift) == decision
+
+
+def test_a_near_certain_guess_never_falls_to_one_a_model_barely_considered():
+    """A 99% Red Junglefowl stays, however absent from the list, against a 1% Virginia Rail."""
+    junglefowl = _candidate(1, "red junglefowl", 0.99, NOT_RECORDED)
+    rail = _candidate(2, "virginia rail", 0.01, RECORDED)
+    decision = _decide(junglefowl, rail)
+    assert decision.withheld and (decision.chosen, decision.displaced) == (rail, junglefowl)
+    # The floor is what holds it: with none, the rule would choose the rail.
+    assert not _decide(junglefowl, rail, min_score=0.0).withheld
+    # A guess exactly at the floor is enough; one just under is not.
+    assert not _decide(junglefowl, _candidate(2, "virginia rail", 0.3, RECORDED)).withheld
+    assert _decide(junglefowl, _candidate(2, "virginia rail", 0.299, RECORDED)).withheld
+
+
+@pytest.mark.parametrize("candidates, why", [
+    ([(1, "cave swallow", 0.99, NOT_RECORDED, "birds"), (2, "velvety tree ant", 0.5, RECORDED, "insects")],
+     "the listed guess is another kind of animal"),
+    ([(1, "cave swallow", 0.99, NOT_RECORDED, None), (2, "barn swallow", 0.5, RECORDED, None)],
+     "neither guess is in a taxon group"),
+    ([(1, "chimney swift", 0.97, NOT_RECORDED, "birds"), (2, "sick's swift", 0.45, RECORDED, "birds"),
+      (3, "swift sp.", 0.2, UNKNOWN, "birds")],
+     "one model's guess has no result"),
+    ([(1, "chimney swift", 0.97, UNKNOWN, "birds"), (2, "sick's swift", 0.45, RECORDED, "birds")],
+     "the leader has no result"),
+    ([(1, "chimney swift", 0.97, RECORDED, "birds"), (2, "sick's swift", 0.45, NOT_RECORDED, "birds")],
+     "the leader is on the list"),
+    ([(1, "chimney swift", 0.97, NOT_RECORDED, "birds"), (2, "sick's swift", 0.45, NOT_RECORDED, "birds")],
+     "nothing the models name is on the list"),
+    ([(1, "chimney swift", 0.97, NOT_RECORDED, "birds"), (2, "sick's swift", 0.45, RECORDED, "birds"),
+      (3, "vaux's swift", 0.40, RECORDED, "birds")],
+     "two listed species: the list cannot choose between them"),
+    ([(1, "sick's swift", 0.97, RECORDED, "birds"), (2, "sick's swift", 0.45, RECORDED, "birds")],
+     "the models agree"),
+    ([(1, "chimney swift", 0.97, NOT_RECORDED, "birds")], "one model"),
+    ([], "no guess"),
+])
+def test_the_list_decides_nothing_when(candidates, why):
+    assert _decide(*(_candidate(*candidate) for candidate in candidates)) is None, why
+
+
+def test_three_models_two_of_them_naming_the_listed_species():
+    leader = _candidate(1, "chimney swift", 0.97, NOT_RECORDED)
+    low = _candidate(2, "sick's swift", 0.35, RECORDED)
+    high = _candidate(3, "sick's swift", 0.60, RECORDED)
+    decision = _decide(leader, low, high)
+    # The higher-scored of the two models naming it is the one shown.
+    assert (decision.chosen, decision.displaced, decision.withheld) == (high, leader, False)
+    # A third model naming another unlisted species changes nothing.
+    other = _candidate(4, "vaux's swift", 0.5, NOT_RECORDED)
+    assert _decide(leader, high, other).chosen == high
+    # Only the shown guess's own score is held to the floor.
+    assert _decide(leader, low, _candidate(3, "sick's swift", 0.2, RECORDED)).chosen == low
+
+
+def test_a_tie_on_score_goes_to_the_newer_prediction_as_every_reader_breaks_it():
+    older = _candidate(1, "chimney swift", 0.5, RECORDED)
+    newer = _candidate(2, "sick's swift", 0.5, NOT_RECORDED)
+    # The newer row leads, as in the readers' ``confidence DESC, id DESC``.
+    assert _decide(older, newer).displaced == newer
+    assert _decide(_candidate(3, "chimney swift", 0.5, RECORDED), newer) is None
+
+
+def test_a_region_the_user_identified_is_never_decided():
+    swift = _candidate(1, "chimney swift", 0.97, NOT_RECORDED)
+    sicks = _candidate(2, "sick's swift", 0.45, RECORDED)
+    assert _decide(swift, sicks, settled=True) is None
+
+
+def test_the_pick_sentence_names_both_guesses_the_fact_and_the_way_out():
+    sentence = nearby_species.explain_pick(
+        nearby_species.PickGuess("Sick's Swift", "iNat21", 0.45),
+        nearby_species.PickGuess("Chimney Swift", "BioCLIP-2.5", 0.97),
+    )
+    assert sentence == (
+        "Shown as Sick's Swift (iNat21, 45%) instead of Chimney Swift (BioCLIP-2.5, 97%), which "
+        "scored higher: iNaturalist's list of species recorded near this photo's location has "
+        "Sick's Swift and not Chimney Swift. That is a choice between two models' guesses, not an "
+        "identification: check the photo. \u201cLet nearby observations decide between models\u201d "
+        "in Settings turns this off."
+    )
+    # The setting is named as the settings page labels it.
+    from config_schema import SCHEMA
+
+    assert SCHEMA["species_location_picks"]["label"] == nearby_species.PICK_SETTING_NAME
+
+
+@pytest.mark.parametrize("score, shown", [
+    (0.999, "99%"), (0.456, "45%"), (0.3, "30%"), (0.29, "29%"), (0.58, "58%"),
+    (0.004, "under 1%"), (0.0, "0%"), (1.0, "100%"),
+])
+def test_a_score_is_never_rounded_up(score, shown):
+    """99.9% is not shown as 100%: the sentence compares two scores."""
+    assert nearby_species._percent(score) == shown
+
+
+def test_a_comparison_ends_with_what_a_pick_did():
+    candidates = [
+        nearby_species.Candidate("Chimney Swift (BioCLIP-2.5)", NOT_RECORDED),
+        nearby_species.Candidate("Sick's Swift (iNat21)", RECORDED, 412),
+    ]
+    plain = nearby_species.explain_comparison(candidates)
+    assert plain.endswith(nearby_species.NOT_A_VERDICT)
+    in_force = nearby_species.comparison_pick_sentence("Sick's Swift", "Chimney Swift")
+    assert in_force == (
+        "Because of that, Highlights, the lightbox caption and the iNaturalist prefill name this "
+        "subject Sick's Swift instead of Chimney Swift. Check the photo."
+    )
+    decided = nearby_species.explain_comparison(candidates, in_force)
+    assert decided.endswith(in_force) and nearby_species.NOT_A_VERDICT not in decided
+    withheld = nearby_species.comparison_withheld_sentence(
+        nearby_species.PickGuess("Sick's Swift", "iNat21", 0.12), "Chimney Swift", 0.3,
+    )
+    assert withheld == (
+        "Sick's Swift's score from iNat21 (12%) is below the 30% that Settings requires before "
+        "nearby observations decide between models, so Vireo still shows Chimney Swift. Check the photo."
+    )
+
+
+def test_the_run_summary_counts_subjects_and_says_nothing_for_none():
+    assert nearby_species.picks_summary(0) == ""
+    assert nearby_species.picks_summary(1) == "nearby observations decided between models for 1 subject"
+    assert nearby_species.picks_summary(1204).endswith("for 1,204 subjects")

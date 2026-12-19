@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from typing import TYPE_CHECKING
 
@@ -9,6 +10,7 @@ from classify_job.common import log
 from classify_job.job_run import _ClassifyJobRun
 from classify_job.run_helpers import _with_common_names_notice
 from db import Database
+from services import location_picks
 
 if TYPE_CHECKING:
     from classify_job.common import ClassifyParams
@@ -67,7 +69,8 @@ def run_classify_job(
             {"id": "finalize", "label": "Finalize results"},
         ])
 
-        return _run_classify_phases(classify, job, runner, params)
+        result = _run_classify_phases(classify, job, runner, params)
+        return _with_location_picks(classify, job, runner, result)
     finally:
         try:
             classify.close_unreached_check_step()
@@ -75,6 +78,31 @@ def run_classify_job(
             if classify.classifier_cache_handle is not None:
                 classify.classifier_cache_handle.release()
             thread_db.close()
+
+
+def _with_location_picks(
+    classify: _ClassifyJobRun, job: JobDict, runner: JobRunner, result: JsonDict,
+) -> JsonDict:
+    """Decide the job's photos' location picks again, from the lists already stored.
+
+    Storing a prediction removes its region's pick (a catalog trigger), so the
+    job that changed the guesses is the one that decides between them again.
+    No request is made: a list this job's photos lack is fetched by a Process
+    run. ``location_picks`` on the result counts the subjects decided; a
+    cancelled job decides nothing.
+    """
+    if not classify.total or runner.is_cancelled(job["id"]):
+        return result
+    photo_ids = [photo["id"] for photo in classify.photos]
+    try:
+        result["location_picks"] = location_picks.decide(classify.db, photo_ids)
+    except sqlite3.Error as error:
+        log.exception("Classify job could not decide location picks")
+        job["errors"].append(
+            f"Location picks were not decided ({str(error)[:200]}); Highlights shows each "
+            "subject's highest-scored species until a Process run decides them."
+        )
+    return result
 
 
 def _run_classify_phases(

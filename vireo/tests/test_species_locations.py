@@ -555,6 +555,7 @@ def test_stage_checks_the_owed_locations_and_reports_them(trip, answers):
     assert run.result["stages"]["location_checks"] == {
         "photos": 3, "no_location": 1, "locations": 2, "requests": 3, "checked": 2, "not_checked": 0,
         "species": 5, "requests_failed": 0, "requests_not_made": 0,
+        "location_picks": 0, "location_picks_withdrawn": 0,
     }
     assert final["status"] == "completed" and final["error_count"] == 0
     assert final["summary"] == (
@@ -735,6 +736,7 @@ def test_a_process_run_with_an_unreachable_inaturalist_fails_and_keeps_its_count
     assert result["stages"]["location_checks"] == {
         "photos": 3, "no_location": 1, "locations": 2, "requests": 3, "checked": 1, "not_checked": 1,
         "species": 4, "requests_failed": 1, "requests_not_made": 0,
+        "location_picks": 0, "location_picks_withdrawn": 0,
     }
     steps = {step["id"]: step for step in job["steps"]}
     assert steps["location_checks"]["status"] == "completed"
@@ -786,7 +788,8 @@ def test_plan_says_what_the_run_will_ask(trip, answers):
     assert owed["summary"] == (
         "Will ask iNaturalist which species have research-grade observations near the photos' "
         "locations, each rounded to a half-degree grid: 2 locations to check (birds, mammals). "
-        "1 photo with predictions has no location and cannot be checked."
+        "1 photo with predictions has no location and cannot be checked. "
+        + species_locations.PICKS_PLAN_NOTES[True]
     )
     assert owed["detail"] == {"locations": 2, "requests": 3, "no_location": 1}
 
@@ -796,8 +799,13 @@ def test_plan_says_what_the_run_will_ask(trip, answers):
         "After classification, will ask iNaturalist which species have research-grade observations "
         "near each photo location not checked in the last 90 days, rounded to a half-degree grid. "
         "The predictions stored so far need 2 locations checked; this run's classification can change that. "
-        "1 photo with predictions has no location and cannot be checked."
+        "1 photo with predictions has no location and cannot be checked. "
+        + species_locations.PICKS_PLAN_NOTES[True]
     )
+    # With the picks off the entry says the lists will decide nothing.
+    assert _location_checks_plan(
+        db, ids, {**config, "species_location_picks": False}, False, classify_will_run=False,
+    )["summary"].endswith("The lists will not decide between models: that setting is off.")
 
     _run_stage(db, collection_id=_collection)
     done = _location_checks_plan(db, None, config, False, classify_will_run=False)
@@ -1353,9 +1361,11 @@ def test_candidates_and_relatives_add_no_read_per_row(app_and_db):
     for statements in (one_model, one_photo, two_models):
         assert len([s for s in statements if "FROM location_checklists" in s]) == 2
     # Six rows on three photos cost what two rows on one photo cost. The second
-    # model adds one statement to a page: the resolver's lookup of its species'
-    # name, which the cross-model comparison makes with or without the lists.
-    assert len(two_models) == len(one_photo) == len(one_model) + 1
+    # model adds two statements to a page: the resolver's lookup of its species'
+    # name, which the cross-model comparison makes with or without the lists,
+    # and one read of the page's model candidates, which says whether the
+    # score floor is what keeps a location pick from applying.
+    assert len(two_models) == len(one_photo) == len(one_model) + 2
 
     # A candidate of another kind is read against its own list, once for the page.
     for photo_id in photos:

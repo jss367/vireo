@@ -57,8 +57,11 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     const caption = document.createElement('span');
     caption.textContent = subject.predictions[0]?.species || 'Subject ' + (index + 1);
     button.append(img, caption);
+    // A caption naming a species a nearby-species list chose says so.
+    const pick = subject.predictions[0]?.location_pick;
     button.title = readOnlyTitle
-      || (subject.is_primary ? 'Primary: ' : 'Make primary: ') + caption.textContent;
+      || (subject.is_primary ? 'Primary: ' : 'Make primary: ') + caption.textContent
+        + (pick ? '. By location: ' + pick : '');
     button.onclick = () => choose(subject.id);
     // Rejecting says the box holds no animal: it leaves review, species
     // evidence and grouping everywhere, and the next box becomes primary.
@@ -237,6 +240,14 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     const scope = document.createElement('p');
     scope.textContent = 'Box measurements only. Mask and eye analysis readiness is separate.';
     description.append(species, quality, scope);
+    if (prediction?.location_pick) {
+      // The server's sentence (nearby_species.explain_pick): this species
+      // was chosen by location over another model's higher-scored guess.
+      const byLocation = document.createElement('p');
+      byLocation.className = 'lb-subject-location-pick';
+      byLocation.textContent = 'By location: ' + prediction.location_pick;
+      description.append(byLocation);
+    }
     if (subject.kept_by === 'reviewer' && !prediction) description.append(processPendingNote());
     details.append(img, description);
     if (data.full_image_predictions?.length) {

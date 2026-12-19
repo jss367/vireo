@@ -125,8 +125,15 @@ so, which is a prompt to look and not a rejection. Its geography.nearby_relative
 lists the species of the same genus that are on the list: a fact about the list,
 never an identification to assign without looking. evidence.model_candidates
 gives each model's species its own geography, and evidence.location_comparison
-has a sentence when the list holds one model's species and not another's; that
-picks no candidate.
+has a sentence when the list holds one model's species and not another's. That
+sentence alone picks no candidate. evidence.location_pick is present on the two
+predictions of a region where the user's settings let the list decide which
+model's species Highlights shows: role says whether this prediction is the one
+shown (chosen) or the higher-scored one it replaced (displaced). It is a choice
+between two models' guesses, not an identification, and it accepts nothing;
+quote its explanation whenever you name that species. A decision of
+best_of_each_species carries location_pick when its photo is under the species
+for that reason.
 It does not verify same-animal continuity or approve label propagation. Inspect
 the frame and the specified detection using view_photo(view="subject",
 detection_id=...). Use preview_species_assignment, then apply_species_assignment

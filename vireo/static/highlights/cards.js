@@ -122,6 +122,17 @@ export function presenceChip(p) {
     + '">Not the subject</span>';
 }
 
+// A card whose species a nearby-species list chose over another model's
+// higher-scored guess. The server writes the sentence
+// (nearby_species.explain_pick): what is shown in place of what, both scores,
+// and where to turn it off. The same sentence is in the lightbox's Subjects
+// panel, where it is text.
+/** @param {HighlightsPhoto} p */
+export function locationPickChip(p) {
+  if (!p.location_pick) return '';
+  return '<span class="card-chip location-pick" title="' + escapeAttr(p.location_pick) + '">By location</span>';
+}
+
 // A row shows each burst once before any burst's other photos. The card that
 // stands for a burst says how many more of it the row holds.
 /** @param {HighlightsPhoto} p */
@@ -212,7 +223,7 @@ export function renderCard(p, idx) {
     + order
     + image
     + '<div class="card-filename" title="' + escapeAttr(p.filename) + '">' + escapeAttr(p.filename) + '</div>'
-    + '<div class="card-info">' + scoreChip + conf + burstChip(p) + presence + alsoTagged + reasons + '</div>'
+    + '<div class="card-info">' + scoreChip + conf + locationPickChip(p) + burstChip(p) + presence + alsoTagged + reasons + '</div>'
     + '</div>';
 }
 
