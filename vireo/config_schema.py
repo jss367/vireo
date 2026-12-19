@@ -491,12 +491,6 @@ SCHEMA = {
         "label": "Prefer English place names",
         "desc": "Ask Google Maps for English names and addresses when available.",
     },
-    "report_url": {
-        "type": "string",
-        "category": "Integrations", "scope": "global",
-        "label": "Report URL",
-        "desc": "Endpoint for anonymous bug/feedback reports.",
-    },
 
     # --- Ingest -----------------------------------------------------------
     # NOTE: scope=global for all three. Ingest endpoints currently read

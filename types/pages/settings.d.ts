@@ -96,7 +96,6 @@ interface SettingsConfig {
   external_editor?: string;
   external_editors?: SettingsEditor[];
   export_presets?: SettingsValue[];
-  report_url?: string;
   darktable_style?: string;
   darktable_output_format?: string;
   darktable_output_dir?: string;

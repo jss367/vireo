@@ -130,7 +130,6 @@ DEFAULTS = {
     # export.normalize_export_preset_settings. Custom UI (the export modal),
     # so excluded from SCHEMA like remote_targets.
     "export_presets": [],
-    "report_url": "https://script.google.com/macros/s/AKfycbwqjy8KaB0X04b9R614PWkikRmEsbarXXdarl0S0QC6thT9Uoyn8F74Gku-5z9h-TTf/exec",
     "darktable_style": "",
     "darktable_output_format": "jpg",
     "darktable_output_dir": "",
@@ -455,6 +454,7 @@ def migrate_keyboard_shortcuts(shortcuts):
 
 def _merge_saved_config(defaults, data):
     if isinstance(data, dict):
+        data.pop("report_url", None)
         migrate_keyboard_shortcuts(data.get("keyboard_shortcuts"))
     return _deep_merge(defaults, data)
 

@@ -16,6 +16,7 @@ use tauri::{Manager, RunEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
+const NEW_ISSUE: &str = "https://github.com/jss367/vireo/issues/new";
 const INDETERMINATE_PROGRESS_FALLBACK: u64 = 10;
 
 /// Open the given URL in the user's default web browser.
@@ -200,7 +201,7 @@ fn show_backend_error(window: &tauri::WebviewWindow, title: &str, message: Strin
         ))
         .show(move |report| {
             if report {
-                open_in_browser(&app, "https://github.com/jss367/vireo/issues/new");
+                open_in_browser(&app, NEW_ISSUE);
             }
             app.exit(exit_code);
         });
@@ -363,16 +364,28 @@ pub fn run() {
                 return;
             }
 
-            let support_url = match id {
-                menu::ids::ASK_QUESTION => {
-                    Some("https://github.com/jss367/vireo/discussions/categories/q-a")
+            if id == menu::ids::ASK_QUESTION {
+                open_in_browser(app, "https://github.com/jss367/vireo/discussions/categories/q-a");
+                return;
+            }
+            if id == menu::ids::REPORT_ISSUE {
+                // The navbar owns the review dialog. Startup and setup pages may
+                // have no navbar, and a browser-mode window cannot receive eval.
+                if !tray::is_browser_mode(app) {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let script = format!(
+                            "if (document.getElementById('reportToggle')) {{
+                                document.getElementById('reportToggle').click();
+                            }} else {{
+                                window.open('{NEW_ISSUE}');
+                            }}"
+                        );
+                        if window.eval(&script).is_ok() {
+                            return;
+                        }
+                    }
                 }
-                menu::ids::REPORT_ISSUE => Some("https://github.com/jss367/vireo/issues"),
-                _ => None,
-            };
-            if let Some(url) = support_url {
-                use tauri_plugin_opener::OpenerExt;
-                let _ = app.opener().open_url(url, None::<&str>);
+                open_in_browser(app, NEW_ISSUE);
                 return;
             }
 

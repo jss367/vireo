@@ -50,6 +50,8 @@ fn open_external<R: Runtime>(
     url: &Url,
     source: &str,
 ) -> Result<(), String> {
+    // Query strings can contain the complete text of a GitHub issue draft.
+    let destination = url.as_str().split(['?', '#']).next().unwrap_or_default();
     app.opener()
         .open_url(url.as_str(), None::<&str>)
         .map_err(|error| {
@@ -57,7 +59,7 @@ fn open_external<R: Runtime>(
             log::error!(
                 "External navigation from {} failed for {}: {}",
                 source,
-                url,
+                destination,
                 message
             );
             message
@@ -65,7 +67,7 @@ fn open_external<R: Runtime>(
     log::info!(
         "External navigation from {} opened in browser: {}",
         source,
-        url
+        destination
     );
     Ok(())
 }
@@ -111,10 +113,8 @@ pub fn handle_navigation<R: Runtime>(app: &tauri::AppHandle<R>, url: &Url) -> bo
 /// backend. Download navigations can bypass the ordinary navigation callback
 /// on some webview engines, so they need the same origin check here.
 ///
-/// Same-origin `blob:` URLs are also allowed so the frontend's internal
-/// fallbacks (e.g. the issue-report modal saves diagnostics via
-/// `URL.createObjectURL` when the API can't email them) still work in the
-/// desktop shell. Blob URLs can only be created by a same-origin page, so
+/// Same-origin `blob:` URLs allow local downloads such as issue diagnostics
+/// in the desktop shell. Blob URLs can only be created by a same-origin page, so
 /// gating on the inner origin keeps the trust boundary intact.
 pub fn allow_download<R: Runtime>(app: &tauri::AppHandle<R>, url: &Url) -> bool {
     let port = backend_port(app);
