@@ -6,6 +6,53 @@ import { safeFetch } from './shared.js';
 import { appendHighlightFilterParams, requestScopeParams } from './scope.js';
 import { state } from './state.js';
 
+/**
+ * The rows under the species rows: each group Vireo cannot name (a pair of
+ * species, the low-confidence guesses), then the photos with no guess.
+ * @param {HighlightsData | null | undefined} data
+ * @returns {HighlightsSection[]}
+ */
+export function otherSections(data) {
+  if (!data) return [];
+  /** @type {HighlightsSection[]} */
+  var sections = (data.undecided || []).slice();
+  if (data.unidentified) sections.push(data.unidentified);
+  return sections;
+}
+
+/**
+ * The name the bucket endpoint knows a row by: its species, or for a row
+ * under the species rows its key.
+ * @param {HighlightsSection} section @param {boolean} isOther
+ */
+export function sectionKey(section, isOther) {
+  if (!isOther) return /** @type {string} */ (section.species);
+  return typeof section.key === 'string' ? section.key : '__unidentified__';
+}
+
+/**
+ * Name one row in a bucket request: a species row by `species`, a row under
+ * the species rows by `section`, so its key is never read as a species name.
+ * The filter params may carry the species search box's text as `species`;
+ * the bucket endpoint reads that parameter as the row, so it is replaced.
+ * @param {URLSearchParams} params @param {string} key @param {boolean} isOther
+ */
+export function setBucketRowParam(params, key, isOther) {
+  params.delete('species');
+  params.set(isOther ? 'section' : 'species', key);
+}
+
+/**
+ * Copy the numbers an undecided row's header reports from a page of it, so
+ * they follow the server's row and not the loaded cards.
+ * @param {HighlightsSection} target @param {HighlightsBucketPage} page
+ */
+export function applyUndecidedStatsFromPage(target, page) {
+  var row = /** @type {HighlightsUndecided} */ (target);
+  if (typeof page.avg_confidence === 'number') row.avg_confidence = page.avg_confidence;
+  if (typeof page.single_guess_count === 'number') row.single_guess_count = page.single_guess_count;
+}
+
 /** @param {number | null | undefined} photoId */
 export function findHighlightPhoto(photoId) {
   var hit = findHighlightPhotoWithContainer(photoId);
@@ -16,7 +63,7 @@ export function findHighlightPhoto(photoId) {
  * The entry for a photo, preferring the bucket the lightbox was opened from:
  * a photo with two species has an entry in each species' bucket.
  * @param {number | null | undefined} photoId
- * @returns {{photo: HighlightsPhoto, photos: HighlightsPhoto[], bucket: HighlightsBucket | null} | null}
+ * @returns {HighlightsPhotoHit | null}
  */
 export function findHighlightPhotoWithContainer(photoId) {
   var hits = findAllHighlightPhotoContainers(photoId);
@@ -27,22 +74,25 @@ export function findHighlightPhotoWithContainer(photoId) {
 }
 
 /**
- * Every loaded entry for a photo, one per bucket it is in.
+ * Every loaded entry for a photo, one per row it is in. `bucket` is null for
+ * a row under the species rows; `section` is the row either way.
  * @param {number | null | undefined} photoId
- * @returns {{photo: HighlightsPhoto, photos: HighlightsPhoto[], bucket: HighlightsBucket | null}[]}
+ * @returns {HighlightsPhotoHit[]}
  */
 export function findAllHighlightPhotoContainers(photoId) {
   if (!state.currentData || photoId == null) return [];
-  /** @type {{photo: HighlightsPhoto, photos: HighlightsPhoto[], bucket: HighlightsBucket | null}[]} */
+  /** @type {HighlightsPhotoHit[]} */
   var hits = [];
   (state.currentData.buckets || []).forEach(function(bucket) {
     var photos = bucket.photos || [];
     var match = photos.find(function(p) { return p.id === photoId; });
-    if (match) hits.push({ photo: match, photos: photos, bucket: bucket });
+    if (match) hits.push({ photo: match, photos: photos, bucket: bucket, section: bucket });
   });
-  var unid = state.currentData.unidentified && state.currentData.unidentified.photos || [];
-  var unidMatch = unid.find(function(p) { return p.id === photoId; });
-  if (unidMatch) hits.push({ photo: unidMatch, photos: unid, bucket: null });
+  otherSections(state.currentData).forEach(function(section) {
+    var photos = section.photos || [];
+    var match = photos.find(function(p) { return p.id === photoId; });
+    if (match) hits.push({ photo: match, photos: photos, bucket: null, section: section });
+  });
   return hits;
 }
 
@@ -81,7 +131,7 @@ export function applyBucketOrderingKeysFromPage(bucket, page) {
   }
 }
 
-// Refetch a bucket (or the unidentified section) from offset 0 so the loaded
+// Refetch a bucket (or a row under the species rows) from offset 0 so the loaded
 // window matches the backend's post-pick ordering. A pick mutates
 // highlight_score (the +0.08 bonus, clamped to [0, 1]) and can flip ordering
 // against the species' highlights or the has_more tail; rather than mirror
@@ -106,7 +156,7 @@ export function applyBucketOrderingKeysFromPage(bucket, page) {
 export async function refetchBucketFromZero(target, isUnidentified) {
   if (!target) return true;
   var currentLen = Array.isArray(target.photos) ? target.photos.length : 0;
-  var speciesKey = isUnidentified ? '__unidentified__' : /** @type {string} */ (target.species);
+  var speciesKey = sectionKey(target, isUnidentified);
   var targetLen = currentLen;
   if (targetLen <= 0) return true;
   // Stamp this refetch so a slower earlier one for the same bucket can't
@@ -127,10 +177,7 @@ export async function refetchBucketFromZero(target, isUnidentified) {
     for (var offset = 0; offset < targetLen; offset += 500) {
       var params = requestScopeParams();
       appendHighlightFilterParams(params);
-      // appendHighlightFilterParams may set 'species' for the species-search
-      // filter; force it back to the target species/unidentified sentinel so
-      // the endpoint returns the right bucket, not whatever the search box holds.
-      params.set('species', speciesKey);
+      setBucketRowParam(params, speciesKey, isUnidentified);
       params.set('offset', String(offset));
       params.set('limit', String(Math.min(500, targetLen - offset)));
       /** @type {HighlightsBucketPage | null} */
@@ -149,6 +196,7 @@ export async function refetchBucketFromZero(target, isUnidentified) {
     target.has_more = !!lastPage.has_more;
     if (typeof lastPage.photo_count === 'number') target.photo_count = lastPage.photo_count;
     applyBucketOrderingKeysFromPage(target, lastPage);
+    applyUndecidedStatsFromPage(target, lastPage);
     // A successful write replaces the stale prefix, so pagination may run
     // against the fresh server order again.
     delete state.bucketRefetchFailed[speciesKey];

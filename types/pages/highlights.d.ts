@@ -11,6 +11,15 @@ interface HighlightsPhoto {
   whole_frame?: boolean;
   /** The prediction's region matched background about as well as any listed species. */
   background_like?: boolean; predicted_detector_confidence?: number | null;
+  /** The second guess of the classifier that made `predicted_species`, when it stored one. */
+  runner_up_species?: string | null; runner_up_confidence?: number | null;
+  /** For a photo between two species: its confidence in each, in the order of its row's `options`. */
+  pair_confidences?: number[] | null;
+  /**
+   * Why the photo's guess names no species row at any confidence
+   * (`species_memberships.set_aside_reason`); null when only its confidence keeps it out.
+   */
+  guess_set_aside?: 'whole_frame_unused' | 'background' | 'below_floor' | 'spans_frame' | 'no_confidence' | null;
   /** The bucket this entry belongs to; a two-species photo has one entry per bucket. */
   bucket_species?: string | null;
   /** Every species the photo carries as a keyword, whichever bucket this entry is in. */
@@ -37,9 +46,11 @@ interface HighlightsPhoto {
   species_region_id?: number | null;
   [key: string]: unknown;
 }
-/** A species bucket or the unidentified section: the photos loaded so far. */
+/** A species bucket or a row under the species rows: the photos loaded so far. */
 interface HighlightsSection {
   card_rows?: unknown[][];
+  /** The bucket endpoint's name for a row under the species rows. */
+  key?: string;
   species?: string; photos: HighlightsPhoto[]; photo_count: number; has_more?: boolean; loaded_count?: number;
   best_score?: number | null; best_timestamp?: string | null;
   [key: string]: unknown;
@@ -57,15 +68,43 @@ interface HighlightsBestDecision {
   source: string | null; reason: string | null; chosen_at: string | null;
   reason_parts?: (string | {id: number; filename: string})[];
 }
+/**
+ * A row of photos Vireo could not name: `pair` holds the photos between the
+ * two species in `options`, `low_confidence` the photos whose guess is under
+ * the Auto-ID confidence, `set_aside` the photos whose guess comes from a
+ * region that opens no species row at any confidence.
+ */
+interface HighlightsUndecided extends HighlightsSection {
+  key: string; kind: 'pair' | 'low_confidence' | 'set_aside'; options: string[];
+  /** `pair`: how sure the classifier is, on average, that a photo is one of the two. */
+  avg_confidence?: number | null;
+  /** `low_confidence`: photos whose classifier run stored only its top guess. */
+  single_guess_count?: number;
+}
+/** One loaded entry of a photo: the row it is in, and that row when it is a species bucket. */
+interface HighlightsPhotoHit {
+  photo: HighlightsPhoto; photos: HighlightsPhoto[]; bucket: HighlightsBucket | null; section: HighlightsSection;
+}
 /** A page of one bucket from /api/highlights/bucket. */
-interface HighlightsBucketPage extends HighlightsSection {loaded_count: number; has_more: boolean; best_decision?: HighlightsBestDecision | null}
+interface HighlightsBucketPage extends HighlightsSection {
+  loaded_count: number; has_more: boolean; best_decision?: HighlightsBestDecision | null;
+  /** An undecided row's numbers, sent with every page of it. */
+  avg_confidence?: number | null; single_guess_count?: number;
+}
 interface HighlightsData {
   years?: string[];
   card_fields?: string[];
-  buckets?: HighlightsBucket[]; unidentified?: HighlightsSection | null;
+  buckets?: HighlightsBucket[];
+  /** The rows of photos Vireo has a guess for but could not name; `unidentified` holds the photos with no guess. */
+  undecided?: HighlightsUndecided[];
+  unidentified?: HighlightsSection | null;
   collections?: {id: number; name: string; degraded: boolean}[];
   folders: {id: number; name: string; path?: string; photo_count?: number}[];
-  meta: {eligible: number; total_in_scope: number; missing_folder_photos?: number; [key: string]: unknown};
+  meta: {
+    eligible: number; total_in_scope: number; missing_folder_photos?: number;
+    /** The confidence a guess needed to open a species row. */
+    confidence_threshold?: number; [key: string]: unknown;
+  };
   [key: string]: unknown;
 }
 /** One photo's suggested edit, as /api/edit-suggestions/status reports it. */

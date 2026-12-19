@@ -28,7 +28,7 @@ export function closeSaveModal() {
 
 export function collectVisiblePhotoIds() {
   // "What's currently visible on the page" = the photos rendered in
-  // each bucket (respecting expand state) plus unidentified if shown.
+  // each bucket (respecting expand state) plus the rows under them.
   /** @type {number[]} */
   var ids = [];
   var perRow = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value);
@@ -36,7 +36,12 @@ export function collectVisiblePhotoIds() {
     var visible = state.expandedBuckets.has(b.species) ? b.photos : b.photos.slice(0, perRow);
     visible.forEach(function(p) { ids.push(p.id); });
   });
-  var unid = /** @type {HighlightsData} */ (state.currentData).unidentified;
+  var data = /** @type {HighlightsData} */ (state.currentData);
+  (data.undecided || []).forEach(function(section) {
+    var shown = state.expandedBuckets.has(String(section.key)) ? section.photos : section.photos.slice(0, perRow);
+    shown.forEach(function(p) { ids.push(p.id); });
+  });
+  var unid = data.unidentified;
   if (unid && unid.photo_count) {
     var u = unid.photos;
     var v = state.unidentifiedExpanded ? u : u.slice(0, perRow);

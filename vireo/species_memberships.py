@@ -163,7 +163,18 @@ def subject_from_row(row):
         "box_y": row["box_y"],
         "box_w": row["box_w"],
         "box_h": row["box_h"],
+        "runner_up_species": _optional(row, "runner_up_species"),
+        "runner_up_confidence": _optional(row, "runner_up_confidence"),
     }
+
+
+def _optional(row, key):
+    """``row[key]``, or None for a query that does not select it."""
+    try:
+        return row[key]
+    except (IndexError, KeyError):
+        # A ``sqlite3.Row`` raises IndexError for a missing column.
+        return None
 
 
 def candidate_subjects(row):
@@ -283,6 +294,87 @@ def photo_species_memberships(
     return memberships
 
 
+#: Slack for comparing a sum of two confidences with a threshold. Far below
+#: the 0.05 steps the confidence slider moves in.
+_CONFIDENCE_SUM_TOLERANCE = 1e-9
+
+
+def undecided_pair(subjects, canonicalize_species=None, confidence_threshold=0.0):
+    """The two species the leading subject of a photo is between, or None.
+
+    ``subjects`` is :func:`candidate_subjects` for a photo no species bucket
+    takes. The page shows the first subject's guess, so that subject decides:
+    it must be a region that may open a bucket (not a whole-frame guess or a
+    background-like region, whose percentages are not evidence of an
+    animal), the classifier that made its top guess must have stored a
+    second one, and the two together must reach ``confidence_threshold``.
+    The classifier is then as sure of "one of these two" as the page asks it
+    to be of a single species.
+
+    Returns ``((top, confidence), (second, confidence))`` under the species'
+    bucket names, top guess first.
+    """
+    def canonical(name):
+        if canonicalize_species is None:
+            return name
+        return canonicalize_species(name) or name
+
+    if not subjects:
+        return None
+    leading = subjects[0]
+    if subject_is_whole_frame(leading) or not any(
+        s is leading for s in bucket_opening_subjects(subjects)
+    ):
+        return None
+    second, confidence = leading.get("runner_up_species"), leading.get("confidence")
+    second_confidence = leading.get("runner_up_confidence")
+    if not second or confidence is None or second_confidence is None:
+        return None
+    top, second = canonical(leading["species"]), canonical(second)
+    if species_match_key(top) == species_match_key(second):
+        return None
+    # Two stored confidences that add up to the threshold on paper can fall
+    # a rounding error short of it (0.6 + 0.3 against 0.9).
+    if confidence + second_confidence < confidence_threshold - _CONFIDENCE_SUM_TOLERANCE:
+        return None
+    return (top, confidence), (second, second_confidence)
+
+
+def unopened_reason(subject):
+    """Why a subject outside :func:`bucket_opening_subjects` opens no bucket:
+    ``whole_frame_unused``, ``background``, ``below_floor`` or
+    ``spans_frame`` (see :func:`explain_subject_roles`)."""
+    if subject_is_whole_frame(subject):
+        return "whole_frame_unused"
+    if subject_is_background_like(subject) and not subject_is_chosen(subject):
+        return "background"
+    if (subject.get("detector_confidence") or 0.0) < SECONDARY_SUBJECT_FLOOR:
+        return "below_floor"
+    return "spans_frame"
+
+
+def set_aside_reason(subjects):
+    """Why the guess a photo shows names no species row at any confidence,
+    or None when only its confidence keeps it out.
+
+    ``subjects`` is :func:`candidate_subjects` for a photo no species bucket
+    takes; the photo shows the first one's guess. That guess is set aside
+    when its region may not open a bucket (:func:`unopened_reason`) or when
+    it carries no confidence to compare.
+    """
+    if not subjects:
+        return None
+    leading = subjects[0]
+    if not any(s is leading for s in bucket_opening_subjects(subjects)):
+        # A whole-frame guess is turned down for the region the detector
+        # found beside it; alone in the photo, only scoring like background
+        # keeps it from opening a bucket.
+        if subject_is_whole_frame(leading) and primary_subject([leading]) is leading:
+            return "background"
+        return unopened_reason(leading)
+    return "no_confidence" if leading.get("confidence") is None else None
+
+
 def explain_subject_roles(row, canonicalize_species=None):
     """``{detection_id: (role, species)}``: what Highlights does with each
     subject of one ``get_highlights_candidates``-shaped row, for the Pipeline
@@ -329,13 +421,7 @@ def explain_subject_roles(row, canonicalize_species=None):
             role = ("tags_disagree", None)
         elif id(subject) in opening:
             role = ("same_species", species)
-        elif subject_is_whole_frame(subject):
-            role = ("whole_frame_unused", None)
-        elif subject_is_background_like(subject) and not subject_is_chosen(subject):
-            role = ("background", None)
-        elif (subject.get("detector_confidence") or 0.0) < SECONDARY_SUBJECT_FLOOR:
-            role = ("below_floor", None)
         else:
-            role = ("spans_frame", None)
+            role = (unopened_reason(subject), None)
         roles[subject["detection_id"]] = role
     return roles
