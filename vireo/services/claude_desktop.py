@@ -214,15 +214,19 @@ class ClaudeDesktopConfig:
                 tmp.write(payload)
             if snapshot.raw is not None:
                 shutil.copymode(self.path, tmp_name)
-            if self._current_bytes() != snapshot.raw:
-                raise ClaudeDesktopConfigError(
-                    "Claude Desktop's settings file changed while Vireo was editing it, "
-                    "so Vireo left it unchanged. Try again.",
-                    state=UNREADABLE,
-                )
+            self._check_unchanged(snapshot)
             if snapshot.raw is not None:
-                shutil.copy2(self.path, self.backup_path)
-            replace_file(tmp_name, self.path)
+                # The backup holds exactly the bytes Vireo read and edited, so
+                # an edit saved while it is written is not half-captured in it.
+                self.backup_path.write_bytes(snapshot.raw)
+                shutil.copymode(tmp_name, self.backup_path)
+            # Check again after the backup and before every replace attempt
+            # (Windows retries a locked file), so a save made in the meantime
+            # is refused rather than overwritten. A save landing between the
+            # last check and the rename itself cannot be detected without a
+            # lock Claude Desktop does not take.
+            replace_file(
+                tmp_name, self.path, before_attempt=lambda: self._check_unchanged(snapshot))
             return snapshot.raw is not None
         except OSError as exc:
             raise ClaudeDesktopConfigError(
@@ -233,6 +237,14 @@ class ClaudeDesktopConfig:
         finally:
             if os.path.exists(tmp_name):
                 os.unlink(tmp_name)
+
+    def _check_unchanged(self, snapshot: _Snapshot) -> None:
+        if self._current_bytes() != snapshot.raw:
+            raise ClaudeDesktopConfigError(
+                "Claude Desktop's settings file changed while Vireo was editing it, "
+                "so Vireo left it unchanged. Try again.",
+                state=UNREADABLE,
+            )
 
     def _current_bytes(self) -> bytes | None:
         assert self.path is not None

@@ -195,11 +195,33 @@ def test_a_file_changed_during_the_edit_is_left_alone(tmp_path, monkeypatch):
     assert sorted(p.name for p in desktop.path.parent.iterdir()) == ["claude_desktop_config.json"]
 
 
+def test_a_file_changed_after_the_backup_is_left_alone(tmp_path, monkeypatch):
+    desktop = _config(tmp_path)
+    original = _write(desktop, {"mcpServers": {"filesystem": OTHER}})
+    saved_meanwhile = json.dumps({"mcpServers": {"filesystem": OTHER, "added": OTHER}})
+    real_replace = claude_desktop.replace_file
+
+    def save_after_backup(src, dst, **kwargs):
+        assert desktop.backup_path.read_text(encoding="utf-8") == original
+        desktop.path.write_text(saved_meanwhile, encoding="utf-8")
+        return real_replace(src, dst, **kwargs)
+
+    monkeypatch.setattr(claude_desktop, "replace_file", save_after_backup)
+
+    with pytest.raises(ClaudeDesktopConfigError) as refused:
+        desktop.add(ENTRY)
+
+    assert "changed while Vireo was editing it" in refused.value.message
+    assert desktop.path.read_text(encoding="utf-8") == saved_meanwhile
+    assert desktop.backup_path.read_text(encoding="utf-8") == original
+    assert not any(p.name.startswith(".vireo-") for p in desktop.path.parent.iterdir())
+
+
 def test_a_failed_save_reports_it_and_keeps_the_file(tmp_path, monkeypatch):
     desktop = _config(tmp_path)
     original = _write(desktop, {"mcpServers": {}})
 
-    def refuse(src, dst):
+    def refuse(src, dst, **_kwargs):
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(claude_desktop, "replace_file", refuse)
