@@ -147,15 +147,23 @@ def _animal_detections(evidence):
     }
 
 
-def _subject_box(evidence, animals, pid):
-    """The rescued frame's subject: the first animal box as ``evidence`` lists it.
+#: The retained three-frame rescue accepts any merely positive box.
+_WEAK_BOX_FLOOR = 1e-6
+
+
+def _subject_box(evidence, animals, pid, floor):
+    """The rescued frame's subject: its first animal box at or above ``floor``,
+    as ``evidence`` lists it.
 
     The loader lists a photo's boxes in the catalog's primary order, the order
-    mask extraction and mask activation choose the subject by. Naming the
-    most confident box instead gives the frame a subject its own mask was not
-    made for whenever the focus point or the burst prefers a weaker box.
+    mask extraction and mask activation choose the subject by among the boxes
+    their floor keeps. Naming the most confident box instead gives the frame a
+    subject its own mask was not made for whenever the focus point or the
+    burst prefers a weaker box. ``floor`` is the rescue's own box floor: a box
+    under it is no candidate, however the catalog ranks it, so a stronger box
+    elsewhere in the frame cannot qualify it.
     """
-    ids = {id(d) for d in animals[pid]}
+    ids = {id(d) for d in animals[pid] if d["confidence"] >= floor}
     return next(d for d in evidence[pid] if id(d) in ids)
 
 
@@ -173,7 +181,7 @@ def _recover_weak(photos, evidence, animals, config):
     by_id = {p["id"]: p for p in photos}
     changed = {}
     timed = [{"id": p["id"], "folder_id": p.get("folder_id"), "timestamp": _time(p)} for p in photos]
-    for run in contextual_weak_runs(timed, animals, detector_confidence=floor, weak_confidence=1e-6, max_gap=max_gap):
+    for run in contextual_weak_runs(timed, animals, detector_confidence=floor, weak_confidence=_WEAK_BOX_FLOOR, max_gap=max_gap):
         ids, left, right = run["photo_ids"], run["left_photo_id"], run["right_photo_id"]
         if len(ids) > 3 or not any(by_id[pid].get("subject_absent") for pid in ids):
             continue
@@ -187,7 +195,7 @@ def _recover_weak(photos, evidence, animals, config):
         target = winners[0]["key"]
         selected = {}
         for pid in ids:
-            subject = _subject_box(evidence, animals, pid)
+            subject = _subject_box(evidence, animals, pid, _WEAK_BOX_FLOOR)
             if any(_overlap(subject, animals[a][0]) < 0.02 for a in (left, right)):
                 break
             if any(_conflicting_model(d.get("predictions", []), target) for d in animals[pid] if d is not subject):
@@ -209,7 +217,7 @@ def _recover_weak(photos, evidence, animals, config):
                 if not by_id[pid].get("subject_absent"):
                     continue
                 source, entries = selected[pid]
-                d = _subject_box(evidence, animals, pid)
+                d = _subject_box(evidence, animals, pid, _WEAK_BOX_FLOOR)
                 changed[pid] = {
                     **by_id[pid],
                     "species_top5": entries,
@@ -361,7 +369,7 @@ def _recover_extended(photos, evidence, animals, config, *, anchor_context=False
             continue
         selected = {}
         for pid in ids:
-            primary = _subject_box(evidence, animals, pid)
+            primary = _subject_box(evidence, animals, pid, box_floor)
             if any(_overlap(primary, animals[a["id"]][0]) < overlap for a in anchors):
                 break
             if _visual_conflict(by_id[pid], anchors):
@@ -386,7 +394,7 @@ def _recover_extended(photos, evidence, animals, config, *, anchor_context=False
             for pid in ids:
                 if not by_id[pid].get("subject_absent"):
                     continue
-                d = _subject_box(evidence, animals, pid)
+                d = _subject_box(evidence, animals, pid, box_floor)
                 changes[pid] = {
                     **by_id[pid],
                     "subject_absent": False,

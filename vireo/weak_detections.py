@@ -375,9 +375,11 @@ def matching_full_image_runs(
         return max(animal_boxes(pid), key=_confidence, default=None)
 
     def subject_box(pid):
-        # The first listed box is the one the rescue hands on as the frame's
-        # subject, so it is the one that has to continue the anchors' animal.
-        return next(iter(animal_boxes(pid)), None)
+        # The first listed box that clears the candidate floor is the one the
+        # rescue hands on as the frame's subject, so it is the one that has to
+        # continue the anchors' animal.
+        return next((d for d in animal_boxes(pid)
+                     if _confidence(d) >= FULL_IMAGE_RESCUE_WEAK_FLOOR), None)
 
     def overlap(a, b):
         if a is None or b is None:
