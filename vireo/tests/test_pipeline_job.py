@@ -9578,6 +9578,86 @@ def test_extract_masks_stage_reports_a_rescued_box_it_could_not_score(tmp_path, 
     assert any("1 rescued weak detection still lacks a quality score" in e for e in result["errors"])
 
 
+def test_extract_masks_stage_reports_an_unscored_rescue_on_an_offline_folder(tmp_path, monkeypatch):
+    """A rescued box left unscored is still owed when its folder goes offline.
+
+    The offline pre-flight drops the photo before the loop, and its mask is
+    still usable, so only the missing score says the run did not finish.
+    """
+    import shutil
+
+    import config as cfg
+    import subjects
+
+    db_path, db, ws_id, photo_ids, detection_ids, params = _rescued_dropout_collection(tmp_path)
+    _stub_extract_masks_heavy_ops(monkeypatch, original_proxy=True)
+
+    def unreadable(*args, **kwargs):
+        raise ValueError("Could not load photo for subject analysis")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(subjects, "analyze_photo", unreadable)
+        with pytest.raises(RuntimeError, match="still lacks a quality score"):
+            run_pipeline_job(_make_job(), FakeRunner(), db_path, ws_id, params)
+    assert db.masks_features.photo_mask_path(photo_ids[1])
+    # The stub writes no embeddings; a cached mask is current only with one.
+    dinov2_variant = db.get_effective_config(cfg.load()).get("pipeline", {}).get("dinov2_variant")
+    db.conn.execute("UPDATE photos SET dino_embedding_variant=?", (dinov2_variant,))
+    db.conn.commit()
+
+    shutil.rmtree(str(tmp_path / "photos"))
+    job = _make_job()
+    with pytest.raises(RuntimeError, match="still lacks a quality score"):
+        run_pipeline_job(job, FakeRunner(), db_path, ws_id, params)
+
+    extract = job["result"]["stages"]["extract_masks"]
+    assert (extract["rescue_scored"], extract["rescue_unscored"]) == (0, 1)
+    assert (extract["masked"], extract["unreadable"], extract["total"]) == (3, 0, 3)
+    assert db.subjects.analysis(detection_ids[1]) is None
+    assert db.masks_features.photo_mask_path(photo_ids[1])
+
+
+def test_extract_masks_early_exit_fails_for_an_unscored_offline_rescue():
+    """An exit over the reachable photos does not hide a dropped rescue's owed score."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from pipeline_job import _extract_masks_early_exit
+    from pipeline_stages.features import _MaskPass
+
+    run = SimpleNamespace(
+        stages={"extract_masks": {"status": "running"}}, errors=[], result={"stages": {}},
+        note=MagicMock(), runner=MagicMock(), job={"id": "job"}, update_stages=MagicMock(),
+    )
+    stage = object.__new__(_MaskPass)
+    stage.run = run
+    stage.extract_masks_early_exit = _extract_masks_early_exit
+    stage.photos_subthreshold_only = 2
+    stage.em_preflight_unreadable = 0
+    stage.em_preflight_masked = 1
+    stage.em_preflight_unscored = 1
+    stage.em_offline_latched = False
+    stage.em_offline_preflight_error = None
+
+    stage._exit_early("all_subthreshold", "2 photo(s) have detections below the threshold.", "Skipped")
+
+    owed = "[extract_masks] 1 rescued weak detection still lacks a quality score"
+    assert run.stages["extract_masks"]["status"] == "failed"
+    assert [e for e in run.errors if e.startswith(owed)]
+    run.note.assert_called_once()
+    step = run.runner.update_step.call_args.kwargs
+    assert (step["status"], step["error_count"]) == ("failed", 1)
+    assert step["error"].startswith(owed)
+    payload = run.result["stages"]["extract_masks"]
+    assert (payload["masked"], payload["rescue_unscored"]) == (1, 1)
+
+    stage.em_preflight_unscored = 0
+    run.stages["extract_masks"]["status"] = "running"
+    stage._exit_early("all_subthreshold", "2 photo(s) have detections below the threshold.", "Skipped")
+    assert run.stages["extract_masks"]["status"] == "skipped"
+    assert "rescue_unscored" not in run.result["stages"]["extract_masks"]
+
+
 def _mask_stage_photos(tmp_path, count):
     db_path, db, ws_id = _open_db(tmp_path)
     folder_path = str(tmp_path / "photos")
