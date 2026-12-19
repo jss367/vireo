@@ -14,15 +14,18 @@ from file_replace import replace_file
 from image_loader import (
     RAW_DECODE_LINEAR,
     RAW_EXTENSIONS,
+    get_canonical_image_path,
     load_image,
 )
+from PIL import Image
 from render_fingerprint import cache_matches, cache_save_options
 from render_source import (
-    photo_value as _photo_value,
-)
-from render_source import (
+    camera_rendering_source,
     recipe_render_source,
     thumbnail_source_dimensions_are_acceptable,
+)
+from render_source import (
+    photo_value as _photo_value,
 )
 from render_source import (
     recipe_source_dimensions as _recipe_source_dimensions,
@@ -38,6 +41,61 @@ log = logging.getLogger(__name__)
 
 DEFAULT_CACHE_DIR = default_path("thumbnails")
 THUMB_SIZE = 400
+
+# JPEG comments naming what an unedited thumbnail was rendered from. A
+# stand-in is another file shown in place of the photo's own rendering (the
+# working copy of a RAW whose original could not be read); it is replaced by
+# the next render that reaches the original. Thumbnails written before these
+# stamps inherited ``vireo-frame:`` from a working copy that carried it.
+STAND_IN_STAMP = b"vireo-thumb-source:stand-in"
+CAMERA_STAMP = b"vireo-thumb-source:camera"
+_INHERITED_WORKING_COPY_STAMP = b"vireo-frame:"
+
+
+def thumbnail_stamp(thumb_path):
+    """The source stamp of a thumbnail file: its JPEG comment, or ``None``.
+
+    ``None`` covers an unstamped, unreadable or missing file alike; callers
+    that must tell those apart check the file first.
+    """
+    try:
+        with Image.open(thumb_path) as image:
+            comment = image.info.get("comment")
+    except (OSError, ValueError):
+        return None
+    return comment if isinstance(comment, bytes) else None
+
+
+def is_stand_in_stamp(stamp):
+    """Whether a thumbnail stamp names a working copy standing in."""
+    return bool(stamp) and (
+        stamp == STAND_IN_STAMP or stamp.startswith(_INHERITED_WORKING_COPY_STAMP)
+    )
+
+
+def is_stand_in_thumbnail(thumb_path):
+    """Whether the thumbnail was rendered from a working copy standing in."""
+    return is_stand_in_stamp(thumbnail_stamp(thumb_path))
+
+
+def _is_stand_in_render(recipe, source_path, original_path):
+    """Whether an unedited render reads another file than the photo's own."""
+    return bool(
+        not recipe
+        and original_path
+        and os.path.abspath(original_path) != os.path.abspath(source_path)
+    )
+
+
+def _cached_thumbnail_serves(thumb_path, stand_in, recipe):
+    """Whether an existing unedited thumbnail answers this render request.
+
+    A stand-in thumbnail answers only another stand-in request: a request
+    that reads the photo's own file replaces it.
+    """
+    return bool(recipe) or stand_in or not is_stand_in_thumbnail(thumb_path)
+
+
 def _recipe_source_path(photo, recipe, max_size, vireo_dir, folders):
     """Thin wrapper around the shared resolver, returning just the path.
 
@@ -266,14 +324,20 @@ def generate_thumbnail(
             so switching between RAW and JPEG can never return pixels cached
             for the other source.
         original_path: primary photo path when ``source_path`` is a fallback;
-            its file identity controls fallback reuse and RAW recovery.
+            its file identity controls fallback reuse and RAW recovery. An
+            unedited render from such a fallback is stamped a stand-in.
 
     Returns:
         path to the thumbnail file, or None on failure
     """
     thumb_path = os.path.join(cache_dir, cache_name or f"{photo_id}.jpg")
+    stand_in = _is_stand_in_render(recipe, source_path, original_path)
 
-    if os.path.exists(thumb_path) and cache_matches(thumb_path, camera_metadata, recipe, original_path or source_path):
+    if (
+        os.path.exists(thumb_path)
+        and cache_matches(thumb_path, camera_metadata, recipe, original_path or source_path)
+        and _cached_thumbnail_serves(thumb_path, stand_in, recipe)
+    ):
         return thumb_path
 
     load_max_size = None if recipe and recipe.get("crop") else size
@@ -318,7 +382,10 @@ def generate_thumbnail(
     )
     os.close(fd)
     try:
-        img.save(tmp_path, "JPEG", quality=quality, **cache_save_options(camera_metadata, recipe, original_path or source_path, image=img))
+        save_options = cache_save_options(camera_metadata, recipe, original_path or source_path, image=img)
+        if not recipe:
+            save_options = {"comment": STAND_IN_STAMP if stand_in else CAMERA_STAMP}
+        img.save(tmp_path, "JPEG", quality=quality, **save_options)
         replace_file(tmp_path, thumb_path)
     except Exception:  # broad: remove the temp file on any failure, then re-raise
         with contextlib.suppress(OSError):
@@ -454,6 +521,54 @@ def _render_thumbnail_with_fallbacks(
     return result_path
 
 
+def _is_raw_photo(photo):
+    filename = _photo_value(photo, "filename") or ""
+    return os.path.splitext(filename)[1].lower() in RAW_EXTENSIONS
+
+
+def render_unedited_raw_thumbnail(photo, cache_dir, size, quality, vireo_dir, folders):
+    """Thumbnail an unedited RAW from its camera rendering.
+
+    The original is read first: its default decode is the embedded camera
+    JPEG, the rendering previews and the full-size view show. When it cannot
+    be read or decoded, the working copy stands in; that thumbnail is darker
+    than the camera rendering, so it is stamped and replaced by the next
+    render that reaches the original. Returns the thumbnail path, or ``None``
+    when neither source rendered.
+    """
+    photo_id = _photo_value(photo, "id")
+    folder_path = folders.get(_photo_value(photo, "folder_id"))
+    original = (
+        os.path.join(folder_path, _photo_value(photo, "filename"))
+        if folder_path else None
+    )
+    camera_source = camera_rendering_source(
+        photo, None, vireo_dir, folders, is_present=os.path.isfile,
+    )
+    if camera_source:
+        result = generate_thumbnail(
+            photo_id, camera_source, cache_dir, size=size, quality=quality,
+        )
+        if result:
+            return result
+    stand_in = get_canonical_image_path(photo, vireo_dir, folders)
+    if (
+        not original
+        or os.path.abspath(stand_in) == os.path.abspath(original)
+        or not os.path.isfile(stand_in)
+    ):
+        return None
+    log.info(
+        "Original of photo %s could not be read for its thumbnail; "
+        "the working copy stands in",
+        photo_id,
+    )
+    return generate_thumbnail(
+        photo_id, stand_in, cache_dir, size=size, quality=quality,
+        original_path=original,
+    )
+
+
 def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=None,
                  cancel_check=None):
     """Generate thumbnails for photos that don't have one yet.
@@ -512,10 +627,15 @@ def generate_all(db, cache_dir, progress_callback=None, config=None, vireo_dir=N
         if recipe and _has_current_raw_failure(source_photo, source_path):
             failed += 1
             continue
-        result_path = _render_thumbnail_with_fallbacks(
-            db, photo, source_photo, source_path, recipe, cache_dir,
-            thumb_size, thumb_quality, vireo_dir, folders,
-        )
+        if vireo_dir and not recipe and _is_raw_photo(photo):
+            result_path = render_unedited_raw_thumbnail(
+                photo, cache_dir, thumb_size, thumb_quality, vireo_dir, folders,
+            )
+        else:
+            result_path = _render_thumbnail_with_fallbacks(
+                db, photo, source_photo, source_path, recipe, cache_dir,
+                thumb_size, thumb_quality, vireo_dir, folders,
+            )
         if result_path is not None:
             generated += 1
             # Record on-disk presence in the photos table so the dashboard's

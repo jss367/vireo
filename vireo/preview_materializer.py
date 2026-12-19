@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from artifact_flight import atomic_write_bytes, preview_artifact_flights
 from render_fingerprint import cache_matches, cache_save_options
 from render_source import (
+    camera_rendering_source,
     companion_image_can_replace_raw_result,
     has_current_working_copy_failure,
     image_is_smaller_than_expected,
@@ -64,28 +65,11 @@ def _select_and_load_preview_source(
     if pair_source_path:
         canonical = pair_source_path
         using_working_copy = False
-    elif (
-        not recipe
-        and os.path.splitext(photo["filename"])[1].lower()
-        in RAW_EXTENSIONS
+    elif camera_source := camera_rendering_source(
+        photo, recipe, vireo_dir, folders,
     ):
-        source_path = original_abs
-        if (
-            os.path.exists(source_path)
-            and not has_current_working_copy_failure(
-                photo,
-                vireo_dir,
-                trust_existing_working_copy=False,
-                live_source_path=source_path,
-                folder_path=folder_path,
-            )
-        ):
-            canonical = source_path
-            using_working_copy = False
-        else:
-            canonical, using_working_copy = recipe_render_source(
-                photo, recipe, size, vireo_dir, folders,
-            )
+        canonical = camera_source
+        using_working_copy = False
     else:
         canonical, using_working_copy = recipe_render_source(
             photo, recipe, size, vireo_dir, folders,

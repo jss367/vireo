@@ -49,6 +49,7 @@ UNPAUSABLE_JOBS = {
     "new_images_walk": INTERNAL_REASON,
     "missing_originals_scan": INTERNAL_REASON,
     "thumb_path_backfill": "Thumbnail rechecks support cancellation, but not pausing.",
+    "thumbnail-camera-rendering": "Thumbnail re-rendering supports cancellation, but not pausing. A cancelled run continues at the next launch.",
     "preview-cache-maintenance": INTERNAL_REASON,
     "catalog-backups": "Pause is unavailable while a catalog backup is copied. Cancel it instead; it runs again at the next launch.",
     "label-list-species-ids": INTERNAL_REASON,
