@@ -381,7 +381,7 @@ def _low_confidence_photo_ids(db: Database, photo_ids: list[int]) -> list[int]:
     det_rows = db.detections.confidence_summary(photo_ids)
     return [
         r["photo_id"] for r in det_rows
-        if r["n"] > 0 and (r["max_conf"] or 0) < det_conf_threshold
+        if r["n"] > 0 and not r["kept"] and (r["max_conf"] or 0) < det_conf_threshold
     ]
 
 

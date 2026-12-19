@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from config import DEFAULTS
+from retained_regions import clears_floor
 
 # The settings' own defaults, for callers that do not pass the workspace's.
 _DETECTOR_CONFIDENCE = DEFAULTS["detector_confidence"]
@@ -61,14 +62,25 @@ def _confidence(detection):
         return 0.0
 
 
-def _max_animal_confidence(detections):
-    values = [
-        _confidence(det)
-        for det in (detections or [])
+def _animal_boxes(detections):
+    return [
+        det for det in (detections or [])
         if _get(det, "category", "animal") == "animal"
         and _get(det, "detector_model") != "full-image"
     ]
-    return max(values, default=0.0)
+
+
+def _max_animal_confidence(detections):
+    return max((_confidence(det) for det in _animal_boxes(detections)), default=0.0)
+
+
+def _has_retained_animal(detections, floor):
+    """Whether a photo has an animal box retained at ``floor``.
+
+    A kept box (``retained_regions``) counts whatever the detector scored
+    it, so its photo is an anchor and never a weak frame to bridge.
+    """
+    return any(clears_floor(det, floor) for det in _animal_boxes(detections))
 
 
 def contextual_weak_runs(
@@ -97,10 +109,9 @@ def contextual_weak_runs(
         if timestamp is None or folder_id is None:
             continue
         photo_id = _get(photo, "id")
-        confidence = _max_animal_confidence(
-            detections_by_photo.get(photo_id, [])
-        )
-        if confidence >= detector_confidence:
+        detections = detections_by_photo.get(photo_id, [])
+        confidence = _max_animal_confidence(detections)
+        if _has_retained_animal(detections, detector_confidence):
             state = "strong"
         elif confidence >= weak_confidence:
             state = "weak"
@@ -416,7 +427,7 @@ def matching_full_image_runs(
             continue
         # Multiple qualifying subjects on an anchor make a whole-image label
         # insufficient to identify which subject continued through the gap.
-        if any(sum(_confidence(d) >= detector_confidence and _get(d, 'category', 'animal') == 'animal'
+        if any(sum(clears_floor(d, detector_confidence) and _get(d, 'category', 'animal') == 'animal'
                    for d in detections_by_photo.get(pid, [])) != 1 for pid in (left, right)):
             continue
         if any(overlap(subject_box(pid), anchor_box(anchor)) < 0.10 for pid in ids for anchor in (left, right)):

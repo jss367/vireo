@@ -23,6 +23,7 @@ from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
 from config import config_value
 from file_replace import replace_file
 from repositories.masks_features import PipelineFeatures
+from retained_regions import clears_floor
 from services import dashboard_stats, detection_store, stage_counts, subject_masks
 
 log = logging.getLogger(__name__)
@@ -480,12 +481,12 @@ class _FeatureLoad:
     def _below_floor(self, photo_id, det):
         """True when a detection-backed row misses the workspace threshold
         and is not a contextual weak candidate."""
-        is_contextual_weak = (
+        if clears_floor(det, self.min_conf):
+            return False
+        return not (
             photo_id in self.weak_candidate_ids
             and det["detector_model"] == "megadetector-v6"
-            and det["detector_confidence"] < self.min_conf
         )
-        return det["detector_confidence"] < self.min_conf and not is_contextual_weak
 
     def load_subjects(self):
         """Preserve every qualifying animal detection as a first-class subject,
@@ -513,6 +514,7 @@ class _FeatureLoad:
                     "h": det["box_h"],
                 },
                 "detection_confidence": det["detector_confidence"],
+                "kept_subject": bool(det["kept_subject"]),
                 "category": det["category"],
                 "detector_model": det["detector_model"],
                 "is_primary": not subjects_by_photo[det["photo_id"]],
@@ -864,7 +866,7 @@ class _FeatureLoad:
             self.species_by_photo.pop(photo_id, None)
             kept_subjects = [
                 subject for subject in subjects_by_photo.get(photo_id, [])
-                if subject["detection_confidence"] >= self.min_conf
+                if clears_floor(subject, self.min_conf)
             ]
             if kept_subjects:
                 subjects_by_photo[photo_id] = kept_subjects

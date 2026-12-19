@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from blank_frame import BLANK_FRAME_EXPLANATION, BLANK_FRAME_REASON, BlankFrameDetections
 from config import config_value
+from retained_regions import clears_floor
 from services.service_types import JobDict, JsonDict
 from subject_readiness import (
     EMPTY_SUBJECT_MASK,
@@ -354,7 +355,7 @@ def _publish_features(db: Database, pid: int, detection: JsonDict, analysis: Jso
             current = _current_photo(db, pid, effective)
             min_conf = config_value(effective, "detector_confidence")
             weak_floor = (rescue_floor(current, config_value(effective.get("pipeline", {}), "weak_detection_confidence", section="pipeline"))
-                          if current.get("subject_uncertain") and detection["detector_confidence"] < min_conf else None)
+                          if current.get("subject_uncertain") and not clears_floor(detection, min_conf) else None)
             db.masks_features.set_active_variant(pid, variant, min_conf, weak_rescue_min_conf=weak_floor)
             db.masks_features.update_pipeline_features(pid, PipelineFeatures(
                 **{field: features.get(field) for field in ("eye_x", "eye_y", "eye_conf", "eye_tenengrad")},

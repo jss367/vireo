@@ -79,12 +79,14 @@ def measured_subject_sql(alias="detections", *, rescue=True):
     frame it validated as a weak-detection rescue, and every other sync of
     the photo's subject writes the policy without a detector. A floor the
     workspace later raised is therefore not a rescue, and a subject that no
-    longer reaches it does not qualify.
+    longer reaches it does not qualify. A region kept as a subject
+    (``kept_subject``) qualifies below the floor either way.
     """
     retained = f"{alias}.detector_model != 'full-image' AND {alias}.subject_verdict IS NULL"
     if not rescue:
-        return f"{retained} AND {alias}.detector_confidence >= ?"
+        return f"{retained} AND ({alias}.detector_confidence >= ? OR {alias}.kept_subject = 1)"
     return f"""{retained} AND ({alias}.detector_confidence >= ?
+        OR {alias}.kept_subject = 1
         OR ({alias}.category = 'animal'
             AND {alias}.detector_model IN ('megadetector-v6', 'reviewer-selected')
             AND EXISTS (SELECT 1 FROM photo_subject_state rescued

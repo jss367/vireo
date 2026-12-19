@@ -671,9 +671,9 @@ def test_get_detections_for_photos_shape_and_omissions(db):
     result = detection_store.get_detections_for_photos(db, [p1, p2, p3], min_conf=0.5)
     assert result == {p1: [
         {"id": b, "x": 0.5, "y": 0.0, "w": 1.0, "h": 1.0, "confidence": 0.9,
-         "category": "animal", "detector_model": "other-det"},
+         "category": "animal", "detector_model": "other-det", "kept_subject": 0},
         {"id": a, "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "confidence": 0.6,
-         "category": "animal", "detector_model": MODEL},
+         "category": "animal", "detector_model": MODEL, "kept_subject": 0},
     ]}
     assert [d["id"] for d in detection_store.get_detections_for_photos(
         db, [p1], min_conf=0, detector_model=MODEL)[p1]] == [a]
@@ -1114,7 +1114,7 @@ def test_get_detection_confidence_summary_covers_every_model_and_chunks(
     db.conn.set_trace_callback(None)
     # No confidence floor and no model filter; a photo without detections
     # has no row.
-    assert sorted(tuple(r) for r in rows) == [(a, 0.3, 2), (b, None, 1)]
+    assert sorted(tuple(r) for r in rows) == [(a, 0.3, 2, 0), (b, None, 1, 0)]
     assert len([s for s in statements if "MAX(detector_confidence)" in s]) == 2
 
 

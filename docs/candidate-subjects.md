@@ -112,8 +112,8 @@ animal subject:
   restoring that returns the region to the detector's label.
 - A re-detect that finds the same region does not undo it.
 
-Only a region at or above the workspace's detector confidence can be kept,
-because a weaker one would not be retained as a subject; draw a box for those.
+Only a region at or above the workspace's detector confidence is listed
+there. Draw a box around an animal the detector scored lower.
 
 Over HTTP this is the subject verdict route with `"verdict": "animal"`
 (`docs/species-review-evidence.md`).
@@ -174,6 +174,12 @@ rejecting a region takes its photo out of the filter.
 
 A kept region can be rejected like any other with **Not an animal**.
 
+A kept region stays a subject when the workspace's detector confidence is
+raised above the detector's score for it, and in another workspace with a
+higher setting. The classifier or you said it holds an animal, and that does
+not depend on how sure the detector was. Its detector percentage is still
+shown as the detector reported it.
+
 ## More than one model
 
 Each embedding model examines a region itself, once per species list, and a
@@ -194,8 +200,10 @@ model and label set: the detector's own category, the best species and its
 score, the best background prompt and its score, and whether that check kept
 the region. A reviewer's **This is an animal** is one more row, under the
 name `reviewer` in place of a classifier model and label set, with no scores.
-A region is kept when any of its checks kept it, and its
-`detections.category` is then `animal`. Changing the species list or the model
+A region is kept when any of its checks kept it. Its
+`detections.category` is then `animal` and its `detections.kept_subject` is 1,
+which every read of retained regions accepts in place of the confidence
+floor (`vireo/retained_regions.py`). Changing the species list or the model
 examines the remaining regions again without discarding earlier answers; a
 region already kept stays kept.
 

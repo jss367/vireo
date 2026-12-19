@@ -6,8 +6,10 @@ with no retained animal region, the strongest retained person/vehicle region
 is a candidate: the classify stage asks the classifier about it once per
 (classifier model, label set) and records each answer as its own row here.
 A region is kept as a subject when any check recognized an animal in it: its
-``detections.category`` is set to ``animal``, and the rows are the record
-that the detector said otherwise (``detector_category``) and of the evidence.
+``detections.category`` is set to ``animal`` and its ``kept_subject`` to 1,
+which every reader of retained regions accepts in place of the confidence
+floor (``retained_regions``). The rows are the record that the detector said
+otherwise (``detector_category``) and of the evidence.
 
 Catalog-wide, like ``detections``: the answer is about the photo's pixels,
 not the workspace that asked. Deleting the detection cascades.
@@ -57,12 +59,12 @@ PERSON_VEHICLE_ONLY_SQL = """(
              WHERE pv.photo_id = {photo}
                AND pv.detector_model = 'megadetector-v6'
                AND pv.category != 'animal'
-               AND pv.detector_confidence >= ? AND pv.subject_verdict IS NULL)
+               AND (pv.detector_confidence >= ? OR pv.kept_subject = 1) AND pv.subject_verdict IS NULL)
     AND NOT EXISTS (SELECT 1 FROM detections an
                      WHERE an.photo_id = {photo}
                        AND an.detector_model != 'full-image'
                        AND an.category = 'animal'
-                       AND an.detector_confidence >= ? AND an.subject_verdict IS NULL))"""
+                       AND (an.detector_confidence >= ? OR an.kept_subject = 1) AND an.subject_verdict IS NULL))"""
 
 # Whether a classifier examined one of such a photo's person/vehicle regions
 # (and kept none: a kept region reads ``animal``). The ``?`` is the floor.
@@ -72,7 +74,7 @@ PERSON_VEHICLE_CHECKED_SQL = """EXISTS (
      WHERE cd.photo_id = {photo}
        AND cd.detector_model = 'megadetector-v6'
        AND cd.category != 'animal'
-       AND cd.detector_confidence >= ? AND cd.subject_verdict IS NULL)"""
+       AND (cd.detector_confidence >= ? OR cd.kept_subject = 1) AND cd.subject_verdict IS NULL)"""
 
 _COLUMNS = (
     "detection_id", "classifier_model", "labels_fingerprint",
@@ -86,7 +88,7 @@ _COLUMNS = (
 # retained animal. An off-center bystander must not hide that candidate.
 _TOP_CANDIDATE_SQL = """
     SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
-           d.detector_confidence, d.category, d.detector_model,
+           d.detector_confidence, d.category, d.detector_model, d.kept_subject,
            ROW_NUMBER() OVER (
                PARTITION BY d.photo_id
                ORDER BY COALESCE(f.af, 0) DESC, d.detector_confidence DESC, d.id ASC
@@ -94,7 +96,7 @@ _TOP_CANDIDATE_SQL = """
       FROM detections d LEFT JOIN subject_focus f ON f.detection_id=d.id
      WHERE d.detector_model = 'megadetector-v6'
        AND d.category != 'animal'
-       AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+       AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
        AND d.photo_id IN ({placeholders})
        AND NOT EXISTS (
              SELECT 1 FROM detections a
@@ -103,7 +105,7 @@ _TOP_CANDIDATE_SQL = """
                 AND a.category = 'animal'
                 AND COALESCE((SELECT af FROM subject_focus WHERE detection_id=a.id), 0)
                     >= COALESCE(f.af, 0)
-                AND a.detector_confidence >= ? AND a.subject_verdict IS NULL
+                AND (a.detector_confidence >= ? OR a.kept_subject = 1) AND a.subject_verdict IS NULL
            )
 """
 
@@ -185,12 +187,13 @@ class CandidateSubjectRepository:
             ),
         )
         if promoted:
-            self._mark_animal(detection_id)
+            self._mark_kept(detection_id)
         return True
 
-    def _mark_animal(self, detection_id: int) -> None:
+    def _mark_kept(self, detection_id: int) -> None:
+        """Make a region an animal subject that every confidence floor retains."""
         self.conn.execute(
-            "UPDATE detections SET category = 'animal' WHERE id = ?",
+            "UPDATE detections SET category = 'animal', kept_subject = 1 WHERE id = ?",
             (detection_id,),
         )
 
@@ -198,7 +201,8 @@ class CandidateSubjectRepository:
         """Kept candidate regions of ``photo_ids``, by photo.
 
         Each row is the detection (``id``, box, ``detector_confidence``,
-        ``category``, ``detector_model``) plus ``detector_category``. A
+        ``category``, ``detector_model``, ``kept_subject``) plus
+        ``detector_category``. A
         region the reviewer rejected as not an animal is left out, like every
         other reader of retained regions.
         """
@@ -207,7 +211,7 @@ class CandidateSubjectRepository:
             placeholders = ",".join("?" * len(chunk))
             for row in self.conn.execute(
                 f"""SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
-                           d.detector_confidence, d.category, d.detector_model,
+                           d.detector_confidence, d.category, d.detector_model, d.kept_subject,
                            {DETECTOR_CATEGORY_SQL} AS detector_category
                       FROM detections d
                      WHERE d.photo_id IN ({placeholders})
@@ -277,7 +281,7 @@ class CandidateSubjectRepository:
                        ORDER BY newest.checked_at DESC, newest.rowid DESC LIMIT 1)
                 WHERE d.photo_id = ? AND d.detector_model = 'megadetector-v6'
                   AND d.category != 'animal'
-                  AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                  AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
                 ORDER BY d.detector_confidence DESC, d.id""",
             (photo_id, min_conf),
         ).fetchall()
@@ -329,7 +333,7 @@ class CandidateSubjectRepository:
             (detection_id, REVIEWER_CHECK, REVIEWER_CHECK),
         )
         self.conn.execute(
-            """UPDATE detections SET category = ?
+            """UPDATE detections SET category = ?, kept_subject = 0
                 WHERE id = ?
                   AND NOT EXISTS (SELECT 1 FROM subject_candidates sc
                                    WHERE sc.detection_id = ? AND sc.promoted = 1)""",
@@ -364,7 +368,7 @@ class CandidateSubjectRepository:
                 tuple(row[column] for column in _COLUMNS),
             )
             if row["promoted"]:
-                self._mark_animal(row["detection_id"])
+                self._mark_kept(row["detection_id"])
 
     def move(self, old_id: int, new_id: int) -> None:
         """Carry the checks of ``old_id`` onto ``new_id``, the same region re-keyed.
@@ -392,7 +396,7 @@ class CandidateSubjectRepository:
             "DELETE FROM subject_candidates WHERE detection_id = ?", (old_id,),
         )
         self.conn.execute(
-            """UPDATE detections SET category = 'animal'
+            """UPDATE detections SET category = 'animal', kept_subject = 1
                 WHERE id = ?
                   AND EXISTS (SELECT 1 FROM subject_candidates sc
                                WHERE sc.detection_id = ? AND sc.promoted = 1)""",
