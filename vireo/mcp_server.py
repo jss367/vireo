@@ -37,13 +37,13 @@ from runtime import read_runtime_json
 SERVER_NAME = "vireo"
 
 NOT_RUNNING_MESSAGE = (
-    "Vireo is not running. Open the Vireo app (or start the sidecar with "
-    "--headless) and try again."
+    "Vireo is not running. Open Vireo and try again. On a computer without a "
+    "screen, start it with --headless."
 )
 BAD_TOKEN_MESSAGE = (
-    "Vireo rejected the API token. If VIREO_TOKEN is set, make sure it matches "
-    "the token in runtime.json in Vireo's data folder; otherwise restart Vireo so a fresh "
-    "runtime.json is written."
+    "Vireo refused the connection's credentials. Restart Vireo and try again. "
+    "If you set VIREO_TOKEN yourself, make sure it matches the token in "
+    "runtime.json in Vireo's data folder."
 )
 TIMEOUT_MESSAGE = (
     "Vireo is running but did not answer in {seconds:g} seconds. It may still be "

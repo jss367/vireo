@@ -159,5 +159,5 @@ def test_malformed_tool_response_has_safe_diagnostic(monkeypatch):
         async def call_tool(self, name, arguments):
             return SimpleNamespace(is_error=True, content=[SimpleNamespace(type="text", text="runtime-token-secret")])
 
-    with pytest.raises(ValueError, match="read-only catalog check failed"):
+    with pytest.raises(ValueError, match="could not read this catalog"):
         anyio.run(diagnostics._read_tool, Session(), "vireo_status")
