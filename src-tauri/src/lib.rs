@@ -4,6 +4,7 @@ mod build_commit;
 mod config;
 mod menu;
 mod navigation;
+mod recovery;
 mod sidecar;
 mod tray;
 mod uninstall;
@@ -205,6 +206,79 @@ fn show_backend_error(window: &tauri::WebviewWindow, title: &str, message: Strin
         });
 }
 
+fn launch_backend(
+    app: &tauri::AppHandle,
+    defaults: bool,
+) -> Result<SidecarState, SidecarStartError> {
+    app_paths::initialize_layout().map_err(|error| {
+        SidecarStartError::Generic(format!("Could not initialize Vireo storage: {error}"))
+    })?;
+    if cfg!(debug_assertions) {
+        // The developer runs Flask separately.
+        Ok(SidecarState::unmanaged(8080))
+    } else {
+        sidecar::start_sidecar(app, defaults)
+    }
+}
+
+/// Shared by regular launches and successful recovery attempts. No menu,
+/// updater or tray can issue server commands until the backend is healthy.
+fn finish_startup(
+    app: &tauri::AppHandle,
+    state: SidecarState,
+    defaults: bool,
+) -> tauri::Result<()> {
+    let browser_mode = !defaults && config::load_launch_config().open_in_browser();
+    let port = state.port;
+    app.manage(state);
+    if !browser_mode && !cfg!(debug_assertions) {
+        if let Some(window) = app.get_webview_window("main") {
+            window.navigate(format!("http://127.0.0.1:{port}/").parse().unwrap())?;
+        }
+    }
+    // Build and attach the native menu bar
+    let menu = menu::build_menu(app)?;
+    app.set_menu(menu)?;
+
+    let sidecar = app.state::<SidecarState>();
+    let port = sidecar.port;
+    let token = sidecar.token.clone();
+    tray::create_tray(app, port, token, browser_mode)?;
+
+    // The main window is created with `visible: false` (see
+    // tauri.conf.json) so we can decide here whether to show it
+    // (classic mode) or leave it hidden (browser mode) — avoids a
+    // visible flash before we'd otherwise hide it.
+    if browser_mode {
+        // Sidecar is healthy by this point — start_sidecar blocks
+        // on /api/health in production, and in dev the developer's
+        // Flask is presumed already running.
+        let url = format!("http://127.0.0.1:{}", port);
+        open_in_browser(app, &url);
+    } else if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+
+    // Background update checks (production only)
+    if !cfg!(debug_assertions) {
+        let update_handle = app.clone();
+        std::thread::spawn(move || {
+            // Let the app finish loading before first check
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            updater::spawn_update_check(&update_handle, false);
+
+            // Check every 24 hours
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(24 * 60 * 60));
+                updater::spawn_update_check(&update_handle, false);
+            }
+        });
+    }
+
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -216,7 +290,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            app_paths::initialize_layout()?;
             // Build the main window ourselves so the native shell, rather than
             // scattered page JavaScript, owns the external-navigation policy.
             // `create: false` in tauri.conf.json prevents Tauri from building
@@ -243,144 +316,25 @@ pub fn run() {
                 .on_download(move |_webview, event| handle_download(&download_app, event))
                 .build()?;
 
-            // Read the user's launch-time config (~/.vireo/config.json).
-            // Failures fall back to defaults — see config::load_launch_config.
-            let launch_cfg = config::load_launch_config();
-            let browser_mode = launch_cfg.open_in_browser();
-
-            if cfg!(debug_assertions) {
-                // In dev mode, don't spawn sidecar — developer runs Flask
-                // manually. Logging is initialized unconditionally in the
-                // builder chain (see build_log_plugin), so it's already active.
-                // Use a placeholder state pointing to the dev server
-                app.manage(SidecarState::unmanaged(8080));
-            } else {
-                // Production: spawn the sidecar
-                match sidecar::start_sidecar(app.handle()) {
-                    Ok(state) => {
-                        let port = state.port;
-                        app.manage(state);
-                        // Only navigate the WKWebView when we're actually
-                        // going to show it. In browser mode the window is
-                        // about to be hidden/closed anyway.
-                        if !browser_mode {
-                            if let Some(window) = app.get_webview_window("main") {
-                                let url = format!("http://127.0.0.1:{}", port);
-                                let _ = window.navigate(url.parse().unwrap());
-                            }
-                        }
-                    }
-                    Err(SidecarStartError::IncompatibleDatabase { db_path, reason, newer }) => {
-                        // The Python sidecar refused to open the DB because
-                        // its schema version doesn't match this build. Surface
-                        // an actionable dialog before exiting — without this
-                        // the user just sees the WKWebView fail to load and
-                        // has no way to tell whether to delete the DB, file a
-                        // bug, or reinstall. The remediation depends on the
-                        // direction of the mismatch: an older DB can be moved
-                        // aside to start fresh, but a NEWER DB (downgraded
-                        // install) must not be discarded — updating Vireo
-                        // opens it intact.
-                        log::error!(
-                            "Incompatible database at {}: {}",
-                            db_path, reason
-                        );
-                        eprintln!(
-                            "Vireo: Incompatible database at {}: {}",
-                            db_path, reason
-                        );
-                        let log_dir = app
-                            .path()
-                            .app_log_dir()
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_else(|_| "the Vireo application log directory".into());
-                        let message = if newer {
-                            format!(
-                                "Vireo can't open the database at:\n\n{}\n\nIt was created by a newer version of Vireo than the one you're running. Update Vireo to its latest version to open this catalog — don't delete or move the file; your photos and edits are intact.\n\nDetails: {}\n\nLogs: {}",
-                                db_path, reason, log_dir
-                            )
-                        } else {
-                            format!(
-                                "Vireo can't upgrade the catalog at:\n\n{}\n\nKeep the original catalog if you need its edits or organization. To start fresh instead, back up the catalog and move it aside before relaunching Vireo.\n\nDetails: {}\n\nLogs: {}",
-                                db_path, reason, log_dir
-                            )
-                        };
-                        show_backend_error(&main_window, "Incompatible Vireo Database", message, 3);
-                        return Ok(());
-                    }
-                    Err(e) => {
-                        // Any other startup failure (corrupt DB, locked file,
-                        // port conflict, health timeout, unexpected crash).
-                        // Always surface a dialog rather than exiting silently
-                        // into a blank window — the user otherwise has no idea
-                        // why Vireo didn't open.
-                        let reason = e.to_string();
-                        let log_dir = app
-                            .path()
-                            .app_log_dir()
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_else(|_| "the Vireo application log directory".into());
-                        log::error!("Failed to start sidecar: {}", reason);
-                        eprintln!("Vireo: Failed to start Python backend: {}", reason);
-                        show_backend_error(
-                            &main_window,
-                            "Vireo Couldn't Start",
-                            format!(
-                                "Vireo couldn't start its backend.\n\nDetails: {}\n\nTry relaunching. If the problem persists, check the logs at:\n{}",
-                                reason, log_dir
-                            ),
-                            1,
-                        );
-                        return Ok(());
+            match launch_backend(app.handle(), false) {
+                Ok(state) => finish_startup(app.handle(), state, false)?,
+                Err(error) => {
+                    log::error!("Vireo startup failed: {error}");
+                    let fallback = error.to_string();
+                    if let Err(e) = recovery::show(app.handle(), error) {
+                        log::error!("Could not open startup recovery: {e}");
+                        show_backend_error(&main_window, "Vireo Couldn't Start", fallback, 1);
                     }
                 }
             }
-
-            // Build and attach the native menu bar
-            let menu = menu::build_menu(app.handle())?;
-            app.set_menu(menu)?;
-
-            let sidecar = app.state::<SidecarState>();
-            let port = sidecar.port;
-            let token = sidecar.token.clone();
-            tray::create_tray(app.handle(), port, token, browser_mode)?;
-
-            // The main window is created with `visible: false` (see
-            // tauri.conf.json) so we can decide here whether to show it
-            // (classic mode) or leave it hidden (browser mode) — avoids a
-            // visible flash before we'd otherwise hide it.
-            if browser_mode {
-                // Sidecar is healthy by this point — start_sidecar blocks
-                // on /api/health in production, and in dev the developer's
-                // Flask is presumed already running.
-                let url = format!("http://127.0.0.1:{}", port);
-                open_in_browser(app.handle(), &url);
-            } else if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-
-            // Background update checks (production only)
-            if !cfg!(debug_assertions) {
-                let update_handle = app.handle().clone();
-                std::thread::spawn(move || {
-                    // Let the app finish loading before first check
-                    std::thread::sleep(std::time::Duration::from_secs(5));
-                    updater::spawn_update_check(&update_handle, false);
-
-                    // Check every 24 hours
-                    loop {
-                        std::thread::sleep(std::time::Duration::from_secs(24 * 60 * 60));
-                        updater::spawn_update_check(&update_handle, false);
-                    }
-                });
-            }
-
             Ok(())
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
+                if window.label() == "recovery" {
+                    api.prevent_close();
+                    recovery::close(window.app_handle());
+                } else if window.label() == "main" {
                     // Don't close — just hide the window (minimize to tray)
                     api.prevent_close();
                     let _ = window.hide();
@@ -464,6 +418,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            recovery::startup_recovery,
             uninstall::preview_uninstall,
             uninstall::apply_uninstall,
             get_server_port,
@@ -489,7 +444,7 @@ pub fn run() {
                 }
                 // Cleanup already stopped this backend. Do not send another
                 // shutdown to a reused port or install a pending update.
-                if uninstall::stopping() {
+                if uninstall::stopping() || app_handle.try_state::<SidecarState>().is_none() {
                     return;
                 }
                 // Only install the pending update once this process is the

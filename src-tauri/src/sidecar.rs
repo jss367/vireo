@@ -456,10 +456,15 @@ fn process_is_alive(_pid: u32) -> bool {
 }
 
 /// Spawn the Python sidecar and wait for it to be ready.
-pub fn start_sidecar(app: &AppHandle) -> Result<SidecarState, SidecarStartError> {
+pub fn start_sidecar(app: &AppHandle, defaults: bool) -> Result<SidecarState, SidecarStartError> {
     log::info!("Startup: checking for an existing backend");
     let attach_start = std::time::Instant::now();
     while let Some(runtime) = existing_runtime() {
+        if defaults {
+            return Err(SidecarStartError::Generic(
+                "Quit the other Vireo server before starting with temporary settings.".into(),
+            ));
+        }
         log::info!(
             "Using existing Vireo backend from runtime.json on port {}",
             runtime.port
@@ -487,7 +492,6 @@ pub fn start_sidecar(app: &AppHandle) -> Result<SidecarState, SidecarStartError>
         format!("/opt/homebrew/bin:/usr/local/bin:{}", path)
     };
 
-    #[allow(unused_mut)]
     let mut cmd = app.shell().sidecar("vireo-server").map_err(|e| {
         SidecarStartError::Generic(format!("Failed to create sidecar command: {}", e))
     })?;
@@ -497,10 +501,16 @@ pub fn start_sidecar(app: &AppHandle) -> Result<SidecarState, SidecarStartError>
         cmd = cmd.env("PATH", &extended_path);
     }
 
+    if defaults {
+        // Never rotate backups or run background maintenance using temporary
+        // preferences in place of the user's configured retention policy.
+        cmd = cmd.env("VIREO_DISABLE_STARTUP_BACKFILL_TIMERS", "1");
+    }
     log::info!("Startup: launching bundled server on port {port}");
     let spawn_start = std::time::Instant::now();
     let (mut rx, child) = cmd
         .env("VIREO_LOG_BUNDLE_STARTUP", "1")
+        .env("VIREO_TEMPORARY_SETTINGS", if defaults { "1" } else { "0" })
         .args([
             "--port",
             &port.to_string(),
