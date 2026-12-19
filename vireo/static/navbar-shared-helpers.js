@@ -1292,6 +1292,8 @@ async function changeHistory(operation, btn) {
     // The change stands, but something that follows it did not (Process
     // Review's saved results); say so instead of leaving it to the log.
     if (data.warning) showToast(data.warning, 'warning');
+    // Something the replay did that its description does not say.
+    if (data.notice) showToast(data.notice, 'info');
     _historySessionCount = Math.max(0, _historySessionCount + (operation === 'undo' ? -1 : 1));
     /** @type {HTMLElement} */ (document.getElementById('historyBadge')).textContent = String(_historySessionCount || '');
     loadEditHistory();

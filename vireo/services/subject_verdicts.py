@@ -32,6 +32,16 @@ reaches the photo. ``verdict=None`` takes either verdict back.
 
 A region has one verdict at a time. ``not_animal`` on a region the reviewer
 kept withdraws the keep, so Undo and Redo replay a single value.
+
+Withdrawing a keep is the one verdict change that deletes. A kept region a
+Process run has classified carries species predictions; once nothing keeps
+it, it is a person or vehicle region again, and prediction readers do not
+select by category, so those predictions would still be shown as evidence.
+The ones nobody reviewed are deleted with the region's classifier runs
+(``db.predictions.discard_unreviewed``); a prediction with a review decision
+stays. Keeping the region again, by hand or through Undo or Redo, does not
+bring them back: a Process run identifies it again. The response, and the
+Undo or Redo that withdrew the keep, say so (``removed_predictions_notice``).
 """
 
 from __future__ import annotations
@@ -114,6 +124,17 @@ def _description(
     return text
 
 
+def removed_predictions_notice(count: int) -> str | None:
+    """What the user is told when withdrawing a keep deleted predictions."""
+    if count <= 0:
+        return None
+    return (
+        f"Removed {count:,} unreviewed species prediction{'' if count == 1 else 's'} from "
+        "this region, which is no longer an animal subject. Keeping it as an animal again "
+        "does not bring them back: run Process to identify it."
+    )
+
+
 def _state(detection_id: int, verdict: str | None) -> str:
     return json.dumps({"detection_id": detection_id, "verdict": verdict}, sort_keys=True)
 
@@ -144,20 +165,23 @@ def _photo_free_of_analysis(photo_id: int) -> Iterator[None]:
         lock.release()
 
 
-def _apply(db: Database, photo_id: int, detection_id: int, verdict: str | None) -> None:
+def _apply(db: Database, photo_id: int, detection_id: int, verdict: str | None) -> int:
     """Write the verdict and re-project the photo's primary subject (no commit).
 
     ``animal`` is the reviewer's keep in ``subject_candidates``; every other
     verdict withdraws that keep, and only ``not_animal`` is stored on the
-    detection row.
+    detection row. Returns how many unreviewed predictions were deleted
+    because the withdrawal left the region a person or vehicle region.
     """
+    removed = 0
     with _photo_free_of_analysis(photo_id):
         db.detections.set_subject_verdict(detection_id, NOT_ANIMAL if verdict == NOT_ANIMAL else None)
         if verdict == ANIMAL:
             db.candidate_subjects.keep_by_reviewer(detection_id)
-        else:
-            db.candidate_subjects.withdraw_reviewer(detection_id)
+        elif db.candidate_subjects.withdraw_reviewer(detection_id):
+            removed = db.predictions.discard_unreviewed(detection_id)
         sync_primary(db, photo_id)
+    return removed
 
 
 def _require_keepable(db: Database, row: sqlite3.Row) -> None:
@@ -207,6 +231,8 @@ def set_subject_verdict(
     animal, is not the detector's, or sits below the detector confidence
     floor, and (409) while subject analysis holds the photo.
     An unchanged verdict writes nothing and reports ``changed: False``.
+    ``predictions_removed`` counts the unreviewed predictions a withdrawn
+    keep took with it, and ``notice`` is the sentence that says so.
     """
     # One unit of work, taken before anything is read: the detection row,
     # its workspace visibility and the prior verdict are read under the
@@ -226,7 +252,11 @@ def set_subject_verdict(
             return result
         if verdict == ANIMAL:
             _require_keepable(db, row)
-        _apply(db, photo_id, detection_id, verdict)
+        removed = _apply(db, photo_id, detection_id, verdict)
+        result["predictions_removed"] = removed
+        notice = removed_predictions_notice(removed)
+        if notice:
+            result["notice"] = notice
         result["edit_id"] = db.record_edit(
             ACTION_TYPE, _description(verdict, previous, source, reason), _state(detection_id, verdict),
             [{"photo_id": photo_id, "old_value": _state(detection_id, previous),
@@ -238,25 +268,28 @@ def set_subject_verdict(
 
 def replay_history(
     db: Database, items: Sequence[sqlite3.Row | Mapping[str, object]], *, undo: bool,
-) -> None:
+) -> int:
     """Put every item's region back to its recorded verdict (undo) or forward (redo).
 
     Runs inside the caller's transaction. A region the detector has since
     retired is skipped: there is nothing to restore and the photo's primary
-    was already re-projected when the row went.
+    was already re-projected when the row went. Returns how many unreviewed
+    predictions the replay deleted by withdrawing a keep.
 
     Raises ``SubjectVerdictError`` (409) when subject analysis holds one of
     the photos, so the caller's transaction rolls back and nothing is
     replayed; it never waits for that lock (``_photo_free_of_analysis``).
     """
     key = "old_value" if undo else "new_value"
+    removed = 0
     for item in items:
         state = json.loads(str(item[key]))
         detection_id = int(state["detection_id"])
         if db.detections.row(detection_id) is None:
             continue
         photo_id = int(str(item["photo_id"]))
-        _apply(db, photo_id, detection_id, state["verdict"])
+        removed += _apply(db, photo_id, detection_id, state["verdict"])
+    return removed
 
 
 def refresh_pipeline_cache(db: Database, db_path: str, photo_ids: Sequence[int]) -> bool:

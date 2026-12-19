@@ -166,7 +166,9 @@ def create_history_blueprint(
 
         A pipeline cache that could not be refreshed adds
         ``pipeline_cache_stale`` and a ``warning`` saying what it means;
-        the history change itself stands. ``entry_id`` carries the
+        the history change itself stands. ``notice`` is something the replay
+        did that the description does not say (a withdrawn keep deleting the
+        region's unreviewed predictions). ``entry_id`` carries the
         ``edit_history`` row id so the client can tell when a later
         undo/redo is this entry's own inverse (its successful cache
         refresh then resyncs the same photos a failed one left stale).
@@ -181,6 +183,8 @@ def create_history_blueprint(
         if edit_recipe_updates is not None:
             response["action_type"] = "edit_recipe"
             response["edit_recipes"] = edit_recipe_updates
+        if result.get("notice"):
+            response["notice"] = result["notice"]
         if not cache_refreshed:
             response["pipeline_cache_stale"] = True
             response["warning"] = (

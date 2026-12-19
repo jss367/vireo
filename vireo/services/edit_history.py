@@ -268,7 +268,12 @@ def _replay_entry(
             _apply_identity_items(db, items, undo=undo)
             _flip_cursor(history, entry, undo=undo)
         elif action == subject_verdicts.ACTION_TYPE:
-            subject_verdicts.replay_history(db, items, undo=undo)
+            removed = subject_verdicts.replay_history(db, items, undo=undo)
+            notice = subject_verdicts.removed_predictions_notice(removed)
+            if notice:
+                # The route's response carries it: the replay deleted
+                # predictions that replaying the other way will not restore.
+                entry['notice'] = notice
             _flip_cursor(history, entry, undo=undo)
         elif action == subject_selections.ACTION_TYPE:
             subject_selections.replay_history(db, items, undo=undo)

@@ -1235,6 +1235,11 @@ def _register_region_tools(server, client):
         deleted, the photo's next box becomes primary, and Vireo records
         one Undo step with your ``reason`` (required) and ``source``.
         This neither tags a species nor touches any other photo.
+
+        One case deletes: a person or vehicle region a reviewer had kept
+        as an animal goes back to the detector's label, and its
+        unreviewed species predictions are removed. The result then
+        carries ``predictions_removed`` and a ``notice`` to pass on.
         """
         if not isinstance(reason, str) or not reason.strip():
             raise VireoError("reason must say what the region actually shows")
@@ -1245,7 +1250,13 @@ def _register_region_tools(server, client):
 
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
     def restore_region(detection_id: int, reason: str | None = None, source: str | None = None) -> dict:
-        """Retain a previously rejected region as a subject again (one Undo step)."""
+        """Retain a previously rejected region as a subject again (one Undo step).
+
+        On a person or vehicle region a reviewer had kept as an animal this
+        takes the keep back instead: the region returns to the detector's
+        label and its unreviewed species predictions are removed
+        (``predictions_removed`` and ``notice`` in the result).
+        """
         body = {"verdict": None}
         if reason:
             body["reason"] = reason
@@ -1258,7 +1269,8 @@ def _verdict_result(data):
     """Say what changed, with the photo's remaining and rejected regions."""
     subjects = data.get("subjects") or {}
     return {
-        **_pick(data, ("photo_id", "detection_id", "verdict", "previous_verdict", "changed", "warning")),
+        **_pick(data, ("photo_id", "detection_id", "verdict", "previous_verdict", "changed",
+                       "predictions_removed", "notice", "warning")),
         "primary_detection_id": subjects.get("primary_detection_id"),
         "retained_detection_ids": [s["id"] for s in subjects.get("subjects", [])],
         "rejected_detection_ids": [s["id"] for s in subjects.get("rejected", [])],
