@@ -199,7 +199,7 @@ BURST_REASONS = (
     "positive_keep_not_validated", "unanalyzed_frames", "close_call", "no_eye_located",
     "subject_touches_edge", "multiple_subjects", "all_rejected", "subject_identity_uncertain",
     "subject_identity_conflict", "multiple_matching_subjects", "subject_analysis_missing",
-    "invalid_subject_mask",
+    "invalid_subject_mask", "subject_region_differs_from_neighbors",
 )
 DEFAULT_BURST_PAGE = 50
 MAX_BURST_PAGE = 200
@@ -959,17 +959,18 @@ def _register_burst_tools(server, client):
         unanalyzed_frames (some frames have no current quality analysis),
         close_call (the top two are nearly as sharp), no_eye_located,
         subject_touches_edge, multiple_subjects (the wrong animal may have
-        been scored), all_rejected, invalid_subject_mask.
+        been scored), all_rejected, invalid_subject_mask,
+        subject_region_differs_from_neighbors (a frame was measured on another
+        region than the frames around it and is not ranked).
         positive_keep_not_validated is on every ranked burst, because Vireo
         names no keeper itself. A burst's reasons and flags describe the
-        ``ranked_frames`` (at most 120) of its ``frames``. ``unflagged_only`` keeps bursts whose ranked
-        frames have no pick or reject yet; list every page before flagging,
-        since a burst that gains a flag drops out and moves the offsets.
+        ``ranked_frames`` (at most 120) of its ``frames``. ``unflagged_only``
+        keeps bursts whose ranked frames have no pick or reject yet; list every
+        page first, since a burst that gains a flag moves the offsets.
 
         ``limit`` is at most 200; ``next_offset`` continues the list. Every
-        call ranks the whole folder again, which takes several seconds for
-        thousands of photos, so prefer one long page to many short ones.
-        Folders over 5000 photos are refused.
+        call ranks the whole folder again, which takes seconds for thousands
+        of photos, so prefer one long page. Folders over 5000 are refused.
         """
         unknown = sorted(set(reasons or ()) - set(BURST_REASONS))
         if unknown:
@@ -1005,9 +1006,9 @@ def _register_burst_tools(server, client):
         """The burst of frames shot around a photo, ranked by Vireo's
         quality analysis. A provisional ranked candidate still needs manual
         review; ranking alone does not establish an automatic keeper. A frame
-        ranks only when its analysis is complete and its mask is no fragment
-        next to its neighbors': each frame of a scored burst has selection_eligible,
-        analysis_status and analysis_reasons; ineligible ones have null quality.
+        ranks only when its analysis is complete, its subject is where its
+        neighbors have theirs and its mask is no fragment next to theirs: each
+        frame has selection_eligible, analysis_status and analysis_reasons.
 
         ``review_reasons`` says why the ranking should not be taken at face
         value, ``coverage`` how many frames have each kind of analysis.
@@ -1020,8 +1021,7 @@ def _register_burst_tools(server, client):
         list_bursts reports with more ``frames``, pass that number.
         Set order="sequence" to inspect adjacent full frames for changes in
         pose, prey or interaction. Identify the two frames showing the change.
-        The default order is rank, unranked last. Each page holds up to limit;
-        ``next_offset`` continues."""
+        The default order is rank, unranked last; ``next_offset`` continues."""
         if order not in {"rank", "sequence"}:
             raise VireoError("order must be rank or sequence")
         data = client.get_json(

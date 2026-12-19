@@ -39,6 +39,18 @@ EMPTY_SUBJECT_MASK_TEXT = (
 # so the photo is not ranked against whole-subject measurements.
 MASK_OUTLIER_FIELD = "subject_mask_outlier"
 MASK_OUTLIER_REASON = "subject_mask_smaller_than_neighbors"
+# ``mask_consistency.flag_displaced_subjects`` records under this key that the
+# frames around a photo have the subject in another part of the picture, where
+# this photo's detector found a region too. The measurements are complete, but
+# they probably describe something other than the animal its neighbors show.
+SUBJECT_DISPLACED_FIELD = "subject_displaced"
+SUBJECT_DISPLACED_REASON = "subject_region_differs_from_neighbors"
+# Each mark with its readiness reason; the mark's ``message`` is the sentence
+# a ranking card shows for that reason.
+_NEIGHBOR_MARKS = (
+    (SUBJECT_DISPLACED_FIELD, SUBJECT_DISPLACED_REASON),
+    (MASK_OUTLIER_FIELD, MASK_OUTLIER_REASON),
+)
 
 
 def explicit_decision(photo: Mapping[str, Any]) -> str | None:
@@ -84,7 +96,8 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
 
     Status is not_run, failed, incomplete or complete. ``complete`` can still
     be ineligible: the explicit no-qualifying-subject policy is manual review,
-    and so is a mask far smaller than the neighboring frames' masks.
+    and so are a subject in another place than in the neighboring frames and
+    a mask far smaller than their masks.
     A blank frame (``blank_frame.py``) is complete and ineligible too, and
     leads its reasons with ``blank_frame``; it keeps ``no_qualifying_subject``,
     which is also true of it, so readers of that reason treat it the same.
@@ -124,8 +137,9 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     missing = [field for field in REQUIRED_QUALITY_FIELDS if not _measured(photo.get(field))]
     if missing:
         return {"status": "incomplete", "reasons": [f"missing_{field}" for field in missing], "eligible": False}
-    if photo.get(MASK_OUTLIER_FIELD):
-        return {"status": "complete", "reasons": [MASK_OUTLIER_REASON], "eligible": False}
+    for field, reason in _NEIGHBOR_MARKS:
+        if photo.get(field):
+            return {"status": "complete", "reasons": [reason], "eligible": False}
     return {"status": "complete", "reasons": [], "eligible": True}
 
 
@@ -146,9 +160,10 @@ def empty_subject_mask(photo: Mapping[str, Any]) -> bool:
 
 def analysis_reason_text(reason: str, photo: Mapping[str, Any]) -> str:
     """The sentence a ranking card shows for one readiness reason."""
-    outlier = photo.get(MASK_OUTLIER_FIELD)
-    if reason == MASK_OUTLIER_REASON and isinstance(outlier, Mapping) and outlier.get("message"):
-        return str(outlier["message"])
+    for field, own_reason in _NEIGHBOR_MARKS:
+        mark = photo.get(field)
+        if reason == own_reason and isinstance(mark, Mapping) and mark.get("message"):
+            return str(mark["message"])
     if reason == EMPTY_SUBJECT_MASK:
         return EMPTY_SUBJECT_MASK_TEXT
     return "Subject analysis needs review: " + reason.replace("_", " ")
