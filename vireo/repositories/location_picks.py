@@ -214,12 +214,12 @@ class LocationPickRepository:
                WHERE workspace_id = ? AND photo_id IN (SELECT value FROM json_each(?))
                  AND NOT EXISTS (
                      SELECT 1 FROM json_each(?) AS new
-                     WHERE new.value ->> 0 = location_picks.detection_id
-                       AND new.value ->> 2 = location_picks.prediction_id
-                       AND new.value ->> 3 = location_picks.displaced_prediction_id
-                       AND new.value ->> 4 = location_picks.cell
-                       AND new.value ->> 5 = location_picks.taxon_group
-                       AND new.value ->> 6 = location_picks.min_score
+                     WHERE json_extract(new.value, '$[0]') = location_picks.detection_id
+                       AND json_extract(new.value, '$[2]') = location_picks.prediction_id
+                       AND json_extract(new.value, '$[3]') = location_picks.displaced_prediction_id
+                       AND json_extract(new.value, '$[4]') = location_picks.cell
+                       AND json_extract(new.value, '$[5]') = location_picks.taxon_group
+                       AND json_extract(new.value, '$[6]') = location_picks.min_score
                  )""",
             (workspace_id, _json_list(int(photo_id) for photo_id in photo_ids), json.dumps(wanted)),
         )
