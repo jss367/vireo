@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from services import catalog_deletion
+from services.offline_removal import OfflineRemoval
 from sql_chunks import chunked
 
 if TYPE_CHECKING:
@@ -99,6 +100,7 @@ class PhotoDeletion:
     def run_batch_delete(
         self, db: Database, photo_ids: object, mode: str = "vireo", include_companions: bool = False,
         progress_callback: DeleteProgress | None = None, *, confirm_permanent: bool = False,
+        offline_confirmation: object = None,
     ) -> BatchDeleteResult:
         """Delete photos using the same phases for sync and job endpoints.
 
@@ -143,11 +145,12 @@ class PhotoDeletion:
             run.emit("Finishing", 1, 1)
             return _catalog_only_result(0)
 
-        # Database-only mode has no filesystem prerequisite and retains the
-        # original all-or-nothing catalog transaction.
+        # Catalog removal sweeps offline originals too. Explicit disk deletion
+        # keeps its existing Trash and permanent-delete confirmation flow.
         if mode == "vireo":
             result = run.remove_catalog_rows(
                 photo_ids, expand_companions=include_companions,
+                offline=OfflineRemoval(self._config["THUMB_CACHE_DIR"], offline_confirmation),
             )
             run.emit("Finishing", 1, 1)
             return _catalog_only_result(result["deleted"])
@@ -247,6 +250,7 @@ class _BatchDeleteRun:
     def remove_catalog_rows(
         self, ids: Sequence[int], *, expand_companions: bool,
         revalidate_identity: Mapping[int, PhotoIdentity] | None = None,
+        offline: OfflineRemoval | None = None,
     ) -> CatalogRemoval:
         """Atomically remove resolved catalog rows, then clean caches.
 
@@ -290,6 +294,8 @@ class _BatchDeleteRun:
             else:
                 ids_to_delete = list(ids)
 
+            if offline is not None:
+                offline.check(db, ids_to_delete, companions=expand_companions)
             for chunk in chunked(ids_to_delete):
                 chunk_result = catalog_deletion.delete_photos(
                     db, chunk,

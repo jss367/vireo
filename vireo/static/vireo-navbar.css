@@ -1576,6 +1576,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 /* margin:auto centers the dialog; the pages' `* { margin: 0 }` reset removes
    the browser's own. */
 .vireo-confirm { color: var(--text-primary); margin: auto; max-width: calc(100vw - 32px); }
+.vireo-confirm .modal-actions { flex-wrap: wrap; }
 .vireo-confirm::backdrop { background: rgba(0,0,0,0.6); }
 /* Titles carry file names and paths, which have no spaces to wrap at. */
 .vireo-confirm h3 { overflow-wrap: anywhere; }

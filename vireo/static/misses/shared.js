@@ -97,3 +97,8 @@ export function showDeleteDialog(ids, companions, callback) {
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
 }
+
+/** @param {string} url @param {RequestInit} init */
+export function requestRemoval(url, init) {
+  return window.requestRemoval(url, init);
+}

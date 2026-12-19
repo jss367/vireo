@@ -23,3 +23,6 @@ declare function openLightbox(id:number,filename:string,photos:{id:number;filena
 declare function showDeleteDialog(ids:number[],companions:number,callback:(data:{failed_photo_ids?:number[]})=>void):void;
 interface Window {VireoFilter?:MissFilterController;_vireoShortcuts?:{browse?:{flag?:string;reject?:string;unflag?:string}};Vireo:VireoPageHookRegistry&VireoInPageDialogs;buildSpeciesHighlightMenuItems?(ids:number[],options:{showFetchFallback:boolean}):MissMenuItem[];buildSpeciesRepresentativeMenuItems?(ids:number[],options:{showFetchFallback:boolean}):MissMenuItem[]}
 interface DocumentEventMap {'lifelist:changed':CustomEvent<{species?:string;photoId?:number}>;'lightbox:flagchanged':CustomEvent<{photoId?:number;flag?:string}>;'lightbox:photochanged':CustomEvent<{photoId?:number}>;'lightbox:closed':CustomEvent<void>}
+interface Window {
+  requestRemoval(url: string, init: RequestInit): Promise<{failed_photo_ids?: number[]} | null>;
+}

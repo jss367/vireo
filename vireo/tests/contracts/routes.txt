@@ -286,6 +286,7 @@ POST         /api/batch/location
 POST         /api/batch/location/from-exif
 POST         /api/batch/location/text
 POST         /api/batch/rating
+POST         /api/batch/save-offline
 POST         /api/batch/wildlife-excluded
 POST         /api/browse/mkdir
 POST         /api/browse/photo-counts

@@ -1,3 +1,4 @@
+import { requestRemoval } from './navbar-offline-removal.js';
 import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
 import { vireoThumbnailUrl } from './lightbox/edits.js';
 import { safeFetch, showToast } from './navbar-shared-helpers.js';
@@ -1330,14 +1331,13 @@ async function startRemoveFolder(folderId, path, photoCount) {
   if (_missingFoldersRemoving) return;
   if (!(await Vireo.confirm({
     title: 'Remove this folder from Vireo?',
-    message: `This will remove ${photoCount} photo${photoCount !== 1 ? 's' : ''} from Vireo.\n\nThe files on disk (if they still exist) won't be touched.`,
+    message: `This will remove ${photoCount} photo${photoCount !== 1 ? 's' : ''} from Vireo.\n\nSource files won't be touched. Vireo checks offline copies before removing them.`,
     details: [path],
     confirmLabel: 'Remove folder',
     danger: true,
   }))) return;
   if (_missingFoldersRemoving) return;
-  await safeFetch(`/api/folders/${folderId}`, {method: 'DELETE'});
-  loadMissingFolders();
+  if (await requestRemoval(`/api/folders/${folderId}`, {method: 'DELETE'})) loadMissingFolders();
 }
 
 export async function removeAllMissingFolders() {
@@ -1347,7 +1347,7 @@ export async function removeAllMissingFolders() {
   const photoCount = folders.reduce((total, folder) => total + (folder.photo_count || 0), 0);
   if (!(await Vireo.confirm({
     title: `Remove all ${folders.length} missing folder${folders.length !== 1 ? 's' : ''} from Vireo?`,
-    message: `These folders contain ${photoCount} photo${photoCount !== 1 ? 's' : ''}. Their subfolders will also be removed from Vireo.\n\nThe files on disk (if they still exist) won't be touched.`,
+    message: `These folders contain ${photoCount} photo${photoCount !== 1 ? 's' : ''}. Their subfolders will also be removed from Vireo.\n\nSource files won't be touched. Vireo checks offline copies before removing them.`,
     confirmLabel: folders.length === 1 ? 'Remove folder' : 'Remove folders',
     danger: true,
   }))) return;
@@ -1361,7 +1361,7 @@ export async function removeAllMissingFolders() {
   try {
     for (const folder of folders) {
       button.textContent = `Removing ${removed + 1} of ${folders.length}…`;
-      await safeFetch(`/api/folders/${folder.id}`, {method: 'DELETE'});
+      if (!await requestRemoval(`/api/folders/${folder.id}`, {method: 'DELETE'})) return;
       removed++;
     }
     showToast(`Removed ${removed} missing folder${removed !== 1 ? 's' : ''} from Vireo.`, 'success');
@@ -1874,7 +1874,11 @@ async function _runMissingPhotosRemoval(ids, deleteSidecars) {
       );
       return;
     }
-    const deleted = Number(payload && payload.deleted) || 0;
+    if (!payload) {
+      _setMissingPhotosActionStatus('No photos were removed.');
+      return;
+    }
+    const deleted = Number(payload.deleted) || 0;
     const noun = deleted === 1 ? 'photo' : 'photos';
     _missingPhotosRemovalRefreshResult = {deleted: deleted, noun: noun};
     if (deleted > 0) {
@@ -1931,7 +1935,7 @@ async function _deleteMissingPhotoIds(ids, deleteSidecars) {
   // missing/remove endpoint re-checks each source on disk in the active
   // workspace, skips any whose original is back, and only deletes the
   // still-missing rows. Their leftover sidecars go to the Trash.
-  /** @type {{deleted: number; restored?: number[]; folder_offline?: number[]; skipped?: number; sidecars_failed?: {path: string; error: string}[]; sidecars_failed_total?: number}} */ const payload = await safeFetch('/api/photos/missing/remove', {
+  /** @type {{deleted: number; restored?: number[]; folder_offline?: number[]; skipped?: number; sidecars_failed?: {path: string; error: string}[]; sidecars_failed_total?: number} | null} */ const payload = await requestRemoval('/api/photos/missing/remove', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
@@ -1940,6 +1944,7 @@ async function _deleteMissingPhotoIds(ids, deleteSidecars) {
       delete_sidecars: !!deleteSidecars,
     }),
   });
+  if (!payload) return null;
   const restored = (payload && Array.isArray(payload.restored))
     ? payload.restored : [];
   if (restored.length > 0) {

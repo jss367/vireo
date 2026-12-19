@@ -635,8 +635,8 @@ def test_offline_cache_rejects_non_integer_photo_ids(client_with_photo):
     assert resp.get_json()["error"] == "photo_ids must be integers"
 
 
-def test_offline_cache_files_removed_when_photo_deleted(client_with_photo):
-    """Deleting a photo removes its offline cache files from disk."""
+def test_orphan_cleanup_requires_consent_to_remove_offline_files(client_with_photo):
+    """An offline original may be the only surviving copy."""
     app, db, pid = client_with_photo
     client = app.test_client()
 
@@ -663,6 +663,14 @@ def test_offline_cache_files_removed_when_photo_deleted(client_with_photo):
 
     os.remove(os.path.join(folder["path"], photo["filename"]))
     resp = client.post("/api/audit/remove-orphans", json={"photo_ids": [pid]})
+    assert resp.status_code == 409
+    assert resp.json["photo_ids"] == [pid]
+    assert db.photos.get(pid) is not None
+    assert os.path.isfile(cached_original) and os.path.isfile(cached_xmp)
+
+    resp = client.post("/api/audit/remove-orphans", json={
+        "photo_ids": [pid], "offline_confirmation": resp.json["version"],
+    })
     assert resp.status_code == 200
 
     assert db.caches.offline_original_get(pid) is None
