@@ -906,6 +906,15 @@ def _add_segmentation_miss(conn: sqlite3.Connection) -> None:
     create_highlight_ranking_triggers(conn, replace=True)
 
 
+def _add_faint_region_evidence(conn):
+    """Retain the top probability and taxonomic class separately from raw logits."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(subject_candidates)")}
+    if columns and "faint_score" not in columns:
+        conn.execute("ALTER TABLE subject_candidates ADD COLUMN faint_score REAL")
+    if columns and "faint_class" not in columns:
+        conn.execute("ALTER TABLE subject_candidates ADD COLUMN faint_class TEXT")
+
+
 def _add_detection_kept_subject(conn):
     """Mark the regions a classifier or the reviewer keeps as animal subjects."""
     # A catalog with no detections table gets the column when create_tables
@@ -1065,7 +1074,8 @@ MIGRATIONS = (
         _add_detection_kept_subject, _validate_detection_kept_subject,
     ),
     Migration(67, "location_picks", _add_location_picks),
-    Migration(68, "segmentation_miss", _add_segmentation_miss),
+    Migration(68, "faint_region_evidence", _add_faint_region_evidence),
+    Migration(69, "segmentation_miss", _add_segmentation_miss),
 )
 
 

@@ -186,7 +186,7 @@ export function _onPipelineComplete(result) {
     var statusCls = /** @type {HTMLElement} */ (document.getElementById('statusClassify'));
     var fillCls = /** @type {HTMLElement} */ (document.getElementById('fillClassify'));
     if (fillCls) fillCls.style.width = '100%';
-    if (statusCls) { statusCls.textContent = 'Done!'; statusCls.className = 'status-msg ok'; }
+    if (statusCls) { statusCls.textContent = cls.faint_notice || 'Done!'; statusCls.className = 'status-msg ok'; }
   }
 
   // Extract card

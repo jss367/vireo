@@ -1165,7 +1165,7 @@ def test_branch_catalog_at_51_gains_reviewed_gps(tmp_path):
         assert conn.execute("SELECT name FROM sqlite_master WHERE name='reviewed_gps'").fetchone()
 
 
-def test_version_67_adds_segmentation_outcome_and_preserves_measurements(tmp_path):
+def test_version_68_adds_segmentation_outcome_and_preserves_measurements(tmp_path):
     path = str(tmp_path / "vireo.db")
     schema.ensure_schema(path)
     with sqlite3.connect(path) as conn:
@@ -1178,7 +1178,7 @@ def test_version_67_adds_segmentation_outcome_and_preserves_measurements(tmp_pat
                    prompt_x, prompt_y, prompt_w, prompt_h, subject_size)
                VALUES (1, 'sam2-small', 'bird.png', 100, 'megadetector-v6', .1, .1, .2, .2, .25)"""
         )
-        conn.execute("PRAGMA user_version = 67")
+        conn.execute("PRAGMA user_version = 68")
 
     schema.ensure_schema(path)
     with sqlite3.connect(path) as conn:

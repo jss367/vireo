@@ -294,6 +294,8 @@ def _classify(result: dict, config: dict) -> tuple[str, list[str]]:
     notice_lines = [str(notice)] if notice else []
     # Photos left without a subject because the detector found only a person
     # or vehicle, and whether a classifier checked them for an animal.
+    if result.get("faint_notice"):
+        notice_lines.append(str(result["faint_notice"]))
     unsettled = result.get("person_vehicle_only_notice")
     if unsettled:
         notice_lines.append(str(unsettled))
@@ -1136,6 +1138,9 @@ def _pipeline(result: dict, config: dict) -> tuple[str, list[str], bool]:
         result = {**result, "errors": [e for e in errors if e not in notes]}
     summary, details = _generic(result, config)
     masks = _mask_coverage(result)
+    faint = ((result.get("stages") or {}).get("classify") or {}).get("faint_notice")
+    if faint:
+        details = [str(faint), *details]
     outcomes = ((result.get("stages") or {}).get("extract_masks") or {}).get("outcomes") or {}
     samples = outcomes.get("samples") or {}
     counts = outcomes.get("counts") or {}

@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+from collections.abc import Sequence
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -415,7 +416,7 @@ class TestCustomLabelsMode:
             # everything out when the mocked ONNX sessions return random embeddings
             # whose 3-way softmax happens to land near uniform (~1/3 each).
             results = clf.classify(path, threshold=0.0)
-            assert isinstance(results, list)
+            assert isinstance(results, Sequence)
             assert len(results) > 0
             top = results[0]
             assert "species" in top
@@ -464,7 +465,7 @@ class TestCustomLabelsMode:
         img = Image.new("RGB", (224, 224), color="blue")
         preds, embedding = clf.classify_with_embedding(img, threshold=0.0)
 
-        assert isinstance(preds, list)
+        assert isinstance(preds, Sequence)
         assert len(preds) == 3  # bird, cat, dog
         assert isinstance(embedding, np.ndarray)
         assert embedding.dtype == np.float32
@@ -484,7 +485,7 @@ class TestCustomLabelsMode:
 
         assert len(results) == 2
         for preds, emb in results:
-            assert isinstance(preds, list)
+            assert isinstance(preds, Sequence)
             assert len(preds) == 3
             assert isinstance(emb, np.ndarray)
             assert emb.dtype == np.float32
@@ -737,7 +738,7 @@ class TestTreeOfLifeMode:
         path = _make_test_image()
         try:
             results = clf.classify(path, threshold=0.0)
-            assert isinstance(results, list)
+            assert isinstance(results, Sequence)
             assert len(results) > 0
             top = results[0]
             assert "species" in top
@@ -787,6 +788,69 @@ class TestTreeOfLifeMode:
         clf._mode = "custom"
         assert not clf.in_tree_of_life_mode
 
+    def test_tol_results_are_built_only_when_read(self, tmp_path):
+        """A Tree of Life answer ranks every label and builds only what is read."""
+        clf = _make_tol_classifier(tmp_path)
+        built = []
+        build_one = clf._tol_result
+        clf._tol_result = lambda idx, score, raw: built.append(idx) or build_one(idx, score, raw)
+        probs = np.array([0.2, 0.5, 0.3], dtype=np.float32)
+        raw_scores = np.array([0.31, 0.62, 0.44], dtype=np.float32)
+
+        preds = clf._build_tol_results(probs, 0, raw_scores)
+
+        assert built == []
+        assert len(preds) == 3 and preds
+        assert preds[0]["species"] == "American Crow"
+        assert preds[0]["raw_score"] == pytest.approx(0.62)
+        assert preds[0] is preds[0]
+        assert built == [1]
+        assert [p["species"] for p in preds[1:3]] == ["European Starling", "American Robin"]
+        assert preds[-1]["species"] == "American Robin"
+        assert [p["species"] for p in preds] == [
+            "American Crow", "European Starling", "American Robin",
+        ]
+        assert built == [1, 2, 0]
+        with pytest.raises(IndexError):
+            preds[3]
+
+    def test_tol_results_match_a_ranked_list(self, tmp_path):
+        """Same predictions, order and cutoff as ranking every label in Python."""
+        clf = _make_tol_classifier(tmp_path)
+        clf._tol_classes = [
+            {"species": f"species {i}", "class": "Aves", "genus": "Genus"} for i in range(40)
+        ]
+        rng = np.random.default_rng(7)
+        probs = rng.random(40).astype(np.float32)
+        probs[[3, 17, 29]] = probs[5]  # ties keep label order
+        raw_scores = rng.random(40).astype(np.float32)
+
+        for threshold in (0, 0.4, float(probs[5]), 2):
+            ranked = sorted(enumerate(probs), key=lambda pair: pair[1], reverse=True)
+            expected = [
+                clf._tol_result(idx, float(score), float(raw_scores[idx]))
+                for idx, score in ranked if float(score) >= threshold
+            ]
+            preds = clf._build_tol_results(probs, threshold, raw_scores)
+            assert list(preds) == expected
+            assert preds == expected
+            assert bool(preds) is bool(expected)
+
+    def test_tol_threshold_is_not_rounded_to_float32(self, tmp_path):
+        """A score just below the threshold stays out, as a Python comparison has it."""
+        clf = _make_tol_classifier(tmp_path)
+        below = np.nextafter(np.float32(0.3), np.float32(0))
+        threshold = (float(below) + float(np.float32(0.3))) / 2 + 1e-12
+        assert float(below) < threshold and np.float32(threshold) <= np.float32(0.3)
+
+        preds = clf._build_tol_results(
+            np.array([below, np.nextafter(np.float32(0.3), np.float32(1)), 0.1], dtype=np.float32),
+            threshold,
+        )
+
+        assert [p["species"] for p in preds] == ["American Crow"]
+        assert preds[0]["raw_score"] is None
+
     def test_tol_label_space_size_counts_all_species(self, tmp_path):
         """ToL mode reports its full species count for the Jobs page row."""
         clf = _make_tol_classifier(tmp_path)
@@ -811,7 +875,7 @@ class TestTreeOfLifeMode:
         img = Image.new("RGB", (224, 224), color="red")
         preds, embedding = clf.classify_with_embedding(img, threshold=0.0)
 
-        assert isinstance(preds, list)
+        assert isinstance(preds, Sequence)
         assert isinstance(embedding, np.ndarray)
         assert embedding.dtype == np.float32
         assert abs(np.linalg.norm(embedding) - 1.0) < 0.01
@@ -846,7 +910,7 @@ class TestTreeOfLifeMode:
 
         assert len(results) == 2
         for preds, emb in results:
-            assert isinstance(preds, list)
+            assert isinstance(preds, Sequence)
             assert isinstance(emb, np.ndarray)
 
 
