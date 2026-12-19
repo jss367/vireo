@@ -4,7 +4,10 @@ Two of the three park hawks are a second apart, so they are one burst. The
 row shows the better of them with a count, then the third hawk; expanding it
 shows the other frame under its own divider.
 """
+import re
+
 from playwright.sync_api import expect
+from services import keyword_tagging, photo_ingest
 from services.species_choices import add_highlight
 
 from e2e.module_pages import expose_page_modules
@@ -140,3 +143,53 @@ def test_saving_the_page_takes_the_cards_it_shows(live_server, page):
     )
     assert best in shown and later in shown
     assert same_burst not in shown
+
+
+def test_rejecting_a_photo_refetches_a_burst_row_it_is_not_loaded_in(live_server, page):
+    """hawk1 is the first Red-tailed Hawk and, by its second subject, the
+    middle of a Cooper's Hawk burst at 0, 8 and 16 seconds. With one photo
+    loaded per row it is on the Red-tailed Hawk row's page only. Rejecting it
+    there leaves the two other Cooper's Hawk frames 16 seconds apart, so the
+    card that stood for the three says so no longer."""
+    db = live_server["db"]
+    hawk, _second, _third = _seed_hawk_burst(db, live_server["data"])
+    park = db.conn.execute("SELECT folder_id FROM photos WHERE id = ?", (hawk,)).fetchone()["folder_id"]
+    db.conn.execute("UPDATE photos SET timestamp = '2024-03-10T09:00:08' WHERE id = ?", (hawk,))
+    coopers_kid = db.keywords.add("Cooper's Hawk", is_species=True)
+    coopers = []
+    for name, taken, quality in (("coopers1.jpg", "09:00:00", 0.9), ("coopers2.jpg", "09:00:16", 0.5)):
+        pid = photo_ingest.add_photo(
+            db, folder_id=park, filename=name, extension=".jpg", file_size=1000,
+            file_mtime=1.0, timestamp=f"2024-03-10T{taken}",
+        )
+        db.conn.execute("UPDATE photos SET quality_score = ? WHERE id = ?", (quality, pid))
+        keyword_tagging.tag_photo(db, pid, coopers_kid)
+        coopers.append(pid)
+    db.conn.commit()
+    hawk_det, coopers_det = db.detections.save(
+        hawk,
+        [{"box": {"x": x, "y": 0.1, "w": 0.4, "h": 0.4}, "confidence": 0.9,
+          "category": "animal"} for x in (0.1, 0.55)],
+        detector_model="MDV6",
+    )
+    db.predictions.add(hawk_det, "Red-tailed Hawk", 0.92, "m")
+    db.predictions.add(coopers_det, "Cooper's Hawk", 0.86, "m")
+    db.commit()
+    for pattern in ("**/api/highlights?*", "**/api/highlights/bucket?*"):
+        page.route(pattern, lambda route: route.continue_(
+            url=re.sub(r"limit_per_bucket=\d+", "limit_per_bucket=1", route.request.url),
+        ))
+
+    _goto_highlights(page, live_server["url"])
+    coopers_row = page.locator("section.bucket").filter(has_text="Cooper's Hawk")
+    lead = coopers_row.locator(f'.highlights-card[data-photo-id="{coopers[0]}"]')
+    expect(lead.locator(".card-chip.burst")).to_have_text("+2 in burst", timeout=5000)
+    expect(coopers_row.locator(".highlights-card")).to_have_count(1)
+
+    _hawk_row(page).locator(f'.highlights-card[data-photo-id="{hawk}"]').click()
+    expect(page.locator("#lightboxFilename")).to_contain_text("hawk1.jpg")
+    page.keyboard.press("x")
+    page.keyboard.press("Escape")
+
+    expect(lead.locator(".card-chip.burst")).to_have_count(0, timeout=5000)
+    expect(coopers_row.locator(".bucket-meta")).to_contain_text("2 photos")

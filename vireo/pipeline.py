@@ -2293,7 +2293,7 @@ def _count_eye_keypoint_attempts(db):
     ws = db.require_workspace_id()
     min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
     return db.pipeline_features.count_eye_keypoint_attempts(
-        ws, min_conf, EYE_KP_FINGERPRINT_VERSION,
+        ws, min_conf, EYE_KP_FINGERPRINT_VERSION, rescue=stage_counts.weak_rescue_enabled(db),
     )
 
 
@@ -2630,7 +2630,9 @@ def _current_primary_mask_for_eye(db, row, iw, ih):
     # operation refreshed the state.
     import config as cfg
     min_conf = config_value(db.get_effective_config(cfg.load()), "detector_confidence")
-    selected = db.pipeline_features.effective_primary_box(row["id"], min_conf)
+    selected = db.pipeline_features.effective_primary_box(
+        row["id"], min_conf, rescue=stage_counts.weak_rescue_enabled(db),
+    )
     # ``selected is None`` when a concurrent reclassify removed every
     # detection, or a workspace raised its confidence floor above all of
     # them, between the worklist build and this lock. Persisting an

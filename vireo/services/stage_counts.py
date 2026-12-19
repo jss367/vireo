@@ -43,6 +43,12 @@ def _detector_confidence(db: Database, min_conf: float | None) -> float:
         return min_conf
     return config_value(db.get_effective_config(cfg.load()), "detector_confidence")
 
+def weak_rescue_enabled(db: Database) -> bool:
+    """Whether the workspace rescues weak detections (``weak_detection_rescue_enabled``)."""
+    pipeline_cfg = db.get_effective_config(cfg.load()).get("pipeline", {})
+    return bool(pipeline_cfg.get("weak_detection_rescue_enabled", True))
+
+
 def staged_scope_clause(db: Database, photo_ids: Iterable[int] | None) -> tuple[str, list[int]]:
     """``db.stats.scope_clause`` with its TEMP-table staging in a joined unit.
 
@@ -392,6 +398,26 @@ def count_mask_detail_pending(
     )
 
 
+def count_rescue_unscored(
+    db: Database, sam2_variant: str | None, photo_ids: Iterable[int] | None = None,
+    *, rescue_floors: dict[int, float] | None = None,
+) -> int:
+    """Count weak-rescued photos in scope whose kept mask's subject box the stage will score.
+
+    Detection measures boxes at the detector floor, before a frame is
+    rescued, so a rescued frame's box has no quality score until the mask
+    stage measures it. Disjoint from the other Extract counts (see
+    ``StatsRepository.count_rescue_unscored``).
+    """
+    if not sam2_variant or not rescue_floors:
+        return 0
+    repo = _scoped_stats(db)
+    scope_sql, scope_params = staged_scope_clause(db, photo_ids)
+    return repo.count_rescue_unscored(
+        sam2_variant, scope_sql, scope_params, rescue_floors=rescue_floors,
+    )
+
+
 def count_set_aside_masks(
     db: Database, sam2_variant: str | None, photo_ids: Iterable[int] | None = None,
     detector_confidence: float | None = None, *, rescue_floors: dict[int, float] | None = None,
@@ -435,7 +461,9 @@ def count_eye_keypoint_eligible(
     repo = _scoped_stats(db)
     min_conf = _detector_confidence(db, None)
     scope_sql, scope_params = staged_scope_clause(db, photo_ids)
-    return repo.count_eye_keypoint_eligible(min_conf, scope_sql, scope_params)
+    return repo.count_eye_keypoint_eligible(
+        min_conf, scope_sql, scope_params, rescue=weak_rescue_enabled(db),
+    )
 
 
 def count_eye_keypoint_stale(
@@ -454,7 +482,9 @@ def count_eye_keypoint_stale(
     repo = _scoped_stats(db)
     min_conf = _detector_confidence(db, None)
     scope_sql, scope_params = staged_scope_clause(db, photo_ids)
-    return repo.count_eye_keypoint_stale(min_conf, scope_sql, scope_params)
+    return repo.count_eye_keypoint_stale(
+        min_conf, scope_sql, scope_params, rescue=weak_rescue_enabled(db),
+    )
 
 
 def count_eye_keypoint_attemptable(
@@ -488,7 +518,7 @@ def count_eye_keypoint_attemptable(
     min_conf = _detector_confidence(db, None)
     scope_sql, scope_params = staged_scope_clause(db, photo_ids)
     return repo.count_eye_keypoint_attemptable(
-        min_species_conf, min_conf, scope_sql, scope_params,
+        min_species_conf, min_conf, scope_sql, scope_params, rescue=weak_rescue_enabled(db),
     )
 
 

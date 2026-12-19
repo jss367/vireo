@@ -208,6 +208,20 @@ def _unmeasured_detail(count: int) -> str:
     return f"{count} cached {noun} still {verb} a subject detail measurement"
 
 
+def _unscored_rescues(count: int) -> str:
+    """'N rescued weak detections still lack a quality score', singular aware."""
+    noun, verb = ("detection", "lacks") if count == 1 else ("detections", "lack")
+    return f"{count} rescued weak {noun} still {verb} a quality score"
+
+
+def _unscored_rescue_error(count: int) -> str:
+    """The run error for rescued boxes whose source could not be read for a score."""
+    return (
+        f"[extract_masks] {_unscored_rescues(count)} because the source could not be read; "
+        "run Process again when it is reachable."
+    )
+
+
 def _invalidated_cache(count: int) -> str:
     """Describe masks that cannot be reused for source detail."""
     noun, verb = ("mask PNG", "was") if count == 1 else ("mask PNGs", "were")
@@ -340,6 +354,11 @@ class _MaskPass:
         # this state as ``masked`` — so they belong in the counters
         # instead of vanishing from the stage's coverage entirely.
         self.em_preflight_masked = 0
+        # Dropped weak-rescued photos that keep a usable mask but whose
+        # subject box has no quality score. The loop scores such a box from
+        # the source, so these stay pending and fail the stage like the
+        # ones the loop could not read.
+        self.em_preflight_unscored = 0
         # The pre-flight outage message, kept so an early exit can put it
         # on the failed step instead of a benign "no detections" summary.
         self.em_offline_preflight_error = None
@@ -521,6 +540,7 @@ class _MaskPass:
             self.outcomes.record(photo_id, "cached_offline")
         self.em_preflight_unreadable = len(at_risk_dropped_ids)
         self.em_preflight_masked = len(already_masked_ids)
+        self.em_preflight_unscored = self._dropped_unscored_rescues(dropped, already_masked_ids)
         # Publish so eye_keypoints (later downstream) sees
         # the same offline set without having to re-probe
         # every folder from scratch.
@@ -552,6 +572,25 @@ class _MaskPass:
             "offline folder(s); source not reachable.",
             len(dropped_ids), len(still_offline_folder_ids),
         )
+
+    def _dropped_unscored_rescues(self, dropped: list[sqlite3.Row], already_masked_ids: set[int]) -> int:
+        """Count offline-dropped rescued photos whose kept mask's subject box has no quality score.
+
+        ``_score_rescued_box`` would measure that box from the source. The
+        source is unreachable, so the photo keeps its mask and the score
+        stays pending for the next run.
+        """
+        repair = self.run.params.repair
+        count = 0
+        for p in dropped:
+            if p["id"] not in already_masked_ids or p["id"] not in self.rescue_floor_by_photo:
+                continue
+            if repair and str(p["id"]) in repair.skipped:
+                continue
+            dets = self._qualifying_detections(p)
+            if dets and self.thread_db.subjects.analysis(dets[0]["id"]) is None:
+                count += 1
+        return count
 
     def _dropped_mask_outcomes(self, dropped: list[sqlite3.Row]) -> tuple[set[int], set[int]]:
         """Split offline-dropped photos into already-masked and at-risk ids."""
@@ -719,6 +758,12 @@ class _MaskPass:
         # not quietly complete the stage with planned work pending.
         self.detail_measured = 0
         self.detail_unreadable = 0
+        # Weak-rescued subject boxes that had no quality score and got one
+        # this run, and those whose source could not be read for it. The
+        # latter keep their mask work and stay pending for the next run;
+        # they start with the ones the offline pre-flight dropped.
+        self.rescue_scored = 0
+        self.rescue_unscored = self.em_preflight_unscored
         # Masks a schema migration set aside that this run proved against
         # the original and put back in use without SAM. They count as
         # masked; the tally says how many came back this way.
@@ -862,6 +907,17 @@ class _MaskPass:
             run.note(f"[extract_masks] {reason}")
         else:
             run.errors.append(f"[extract_masks] {reason}")
+        if self.em_preflight_unscored:
+            # The exit reason describes the reachable photos. The dropped
+            # rescued photos still owe a score, so the stage does not end
+            # as a benign skip.
+            unscored = _unscored_rescue_error(self.em_preflight_unscored)
+            run.errors.append(unscored)
+            exit_status = exit_step_status = "failed"
+            exit_step_extra = exit_step_extra or {
+                "error": unscored, "error_count": self.em_preflight_unscored,
+            }
+            exit_payload["rescue_unscored"] = self.em_preflight_unscored
         run.stages["extract_masks"]["status"] = exit_status
         run.runner.update_step(
             run.job["id"], "extract_masks", status=exit_step_status,
@@ -959,6 +1015,7 @@ class _MaskPass:
             item = self._mask_photo(entry)
 
             try:
+                self._score_rescued_box(item)
                 # Per-photo serialisation. Two pipelines whose
                 # collections overlap can both reach this photo.
                 # Without this lock:
@@ -1037,6 +1094,47 @@ class _MaskPass:
 
             self._report_photo_progress(i)
             i += 1
+
+    def _score_rescued_box(self, item: _MaskPhoto) -> None:
+        """Measure a weak-rescued frame's subject box, which detection left unmeasured.
+
+        Detection measures the boxes at the detector floor before any frame
+        is rescued, so a rescued frame's box has no quality score for
+        ``sync_primary`` to put on the photo. Only that box is measured: a
+        measurement of the frame's other weak boxes would let the "clearly
+        sharper region" rule move the subject off the box the rescue
+        validated. Runs before the photo's mask lock, which ``analyze_photo``
+        takes itself. A source that cannot be read leaves the box unmeasured
+        and pending for the next run, and the photo's mask work goes on.
+        """
+        floor = self.rescue_floor_by_photo.get(item.photo_id)
+        repair = self.run.params.repair
+        if floor is None or (repair and str(item.photo_id) in repair.skipped):
+            return
+        detection_id = item.entry["detection_id"]
+        if self.thread_db.subjects.analysis(detection_id) is not None:
+            return
+        if item.photo["folder_id"] in self.em_offline_folder_ids:
+            self.rescue_unscored += 1
+            return
+        from subjects import analyze_photo
+
+        try:
+            measured = analyze_photo(
+                self.thread_db, item.photo_id, item.image_path, min_conf=floor,
+                detector_model="megadetector-v6", detection_id=detection_id,
+                checkpoint=self._verification_checkpoint,
+            )
+        except (ValueError, OSError):
+            self.thread_db.rollback()
+            log.warning(
+                "Rescued subject box of photo %s could not be measured", item.photo_id, exc_info=True,
+            )
+            measured = 0
+        if measured:
+            self.rescue_scored += 1
+        else:
+            self.rescue_unscored += 1
 
     def _verified_original(self, item: _MaskPhoto) -> Any:
         return analysis_moves.reading(
@@ -1616,6 +1714,7 @@ class _MaskPass:
                 self.em_failed + self.em_unreadable
                 + self.em_preflight_unreadable
                 + self.detail_unreadable
+                + self.rescue_unscored
                 + self.mask_cache_invalidated
             ),
         )
@@ -1643,6 +1742,8 @@ class _MaskPass:
             ),
             "detail_measured": self.detail_measured,
             "detail_unreadable": self.detail_unreadable,
+            "rescue_scored": self.rescue_scored,
+            "rescue_unscored": self.rescue_unscored,
             "set_aside_reused": self.set_aside_reused,
             "mask_cache_invalidated": self.mask_cache_invalidated,
             "cancelled": True,
@@ -1662,6 +1763,10 @@ class _MaskPass:
             parts.append(f"{self.detail_measured} detail measured")
         if self.detail_unreadable:
             parts.append(f"{self.detail_unreadable} detail unmeasured")
+        if self.rescue_scored:
+            parts.append(f"{self.rescue_scored} rescued weak detections scored")
+        if self.rescue_unscored:
+            parts.append(f"{self.rescue_unscored} rescued weak detections unscored")
         if self.set_aside_reused:
             parts.append(f"{self.set_aside_reused} reused after an upgrade set them aside")
         if self.mask_cache_invalidated:
@@ -1716,6 +1821,8 @@ class _MaskPass:
                 f"because the source could not be read; run Process again "
                 f"when it is reachable."
             )
+        if self.rescue_unscored > 0:
+            secondary.append(_unscored_rescue_error(self.rescue_unscored))
         if self.mask_cache_invalidated > 0:
             secondary.append(
                 f"[extract_masks] "
@@ -1749,6 +1856,7 @@ class _MaskPass:
             "failed"
             if em_failed > 0 or em_unreadable_all > 0
             or self.detail_unreadable > 0
+            or self.rescue_unscored > 0
             or self.mask_cache_invalidated > 0
             or self.em_offline_latched
             else "completed"
@@ -1779,6 +1887,7 @@ class _MaskPass:
                            summary=self._summary(em_masked_all, em_unreadable_all, em_failed),
                            error_count=(em_failed + em_unreadable_all
                                         + self.detail_unreadable
+                                        + self.rescue_unscored
                                         + self.mask_cache_invalidated),
                            error=em_rollup)
         run.result["stages"]["extract_masks"] = {
@@ -1790,6 +1899,8 @@ class _MaskPass:
             "subthreshold": photos_subthreshold_only,
             "detail_measured": self.detail_measured,
             "detail_unreadable": self.detail_unreadable,
+            "rescue_scored": self.rescue_scored,
+            "rescue_unscored": self.rescue_unscored,
             "set_aside_reused": self.set_aside_reused,
             "mask_cache_invalidated": self.mask_cache_invalidated,
             "phase_seconds": self._phase_seconds_result(),

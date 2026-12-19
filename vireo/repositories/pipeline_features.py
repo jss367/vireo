@@ -416,11 +416,15 @@ class PipelineFeaturesRepository:
         ).fetchone()
         return row["n"] or 0
 
-    def count_eye_keypoint_attempts(self, workspace_id: int, min_conf: float, fingerprint: str) -> int:
+    def count_eye_keypoint_attempts(
+        self, workspace_id: int, min_conf: float, fingerprint: str, *, rescue: bool = True,
+    ) -> int:
         """Masked, detected, classified workspace photos already evaluated by eye keypoints.
 
         A photo counts when it carries ``fingerprint`` or a legacy ``eye_x``.
+        ``rescue`` is ``measured_subject_sql``'s.
         """
+        from repositories.subject_order import measured_subject_sql
         row = self.conn.execute(
             f"""SELECT COUNT(DISTINCT p.id) AS n
                FROM photos p
@@ -430,8 +434,7 @@ class PipelineFeaturesRepository:
                              AND f.status IN ('ok', 'partial')
                JOIN detections d
                  ON d.photo_id = p.id
-                AND d.detector_model != 'full-image'
-                AND {retained_region_sql('d')}
+                AND {measured_subject_sql("d", rescue=rescue)}
                JOIN predictions pr ON pr.detection_id = d.id
                WHERE p.mask_path IS NOT NULL
                  AND (p.eye_kp_fingerprint = ? OR p.eye_x IS NOT NULL)""",
@@ -447,19 +450,22 @@ class PipelineFeaturesRepository:
             "SELECT inat_id FROM taxa WHERE name = ? LIMIT 1", (name,)
         ).fetchone()
 
-    def effective_primary_box(self, photo_id: int, min_conf: float) -> sqlite3.Row | None:
+    def effective_primary_box(
+        self, photo_id: int, min_conf: float, *, rescue: bool = True,
+    ) -> sqlite3.Row | None:
         """The top-ordered non-full-image detection at ``min_conf``, or None.
 
         Carries ``id`` and ``box_x/y/w/h``; ordered by
         ``repositories.subject_order.primary_order_sql``, as the mask and eye stages choose.
+        ``rescue`` is ``measured_subject_sql``'s: with it, a weak-rescued
+        frame's subject is found at the floor its rescue recorded.
         """
-        from repositories.subject_order import primary_order_sql
+        from repositories.subject_order import measured_subject_sql, primary_order_sql
         return self.conn.execute(
             f"""SELECT d.id, d.box_x, d.box_y, d.box_w, d.box_h
                   FROM detections d
                  WHERE d.photo_id = ?
-                   AND {retained_region_sql('d')}
-                   AND d.detector_model != 'full-image'
+                   AND {measured_subject_sql("d", rescue=rescue)}
                  ORDER BY {primary_order_sql("d")}
                  LIMIT 1""",
             (photo_id, min_conf),

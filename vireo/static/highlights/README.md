@@ -193,7 +193,8 @@ highlight or a pick is never moved.
 A row that is not expanded shows `collapsedRowPhotos`: one row's worth of
 cards with no `burst_mate` among them, which is also what Save as Collection
 takes from it. Rejecting a photo of a row that has a `burst_mate_count`
-refetches the row (`refetchBurstRows`): the photo may stand for a burst, be
+refetches the row (`refetchBurstRows`), whether or not the photo is on the
+row's loaded page (`burstRowsHolding`): the photo may stand for a burst, be
 under one, or be a pick or highlight whose capture time joins two others, so
 the server's order after the reject is the only one pagination can continue
 from.

@@ -98,7 +98,9 @@ mask has no pixels, so the photo has no subject measurements, is not ranked,
 and a later Process run segments it again. Quality fields such as `quality_score` can be
 present before analysis is complete (a Process run writes them before
 segmentation finishes); `quality_preliminary` is then true and the numbers
-are not comparison evidence. `get_photo` adds the readiness `explanation` as
+are not comparison evidence. A photo's `quality_score` measures its own subject
+region, and a burst frame's `quality` is a composite ranked within that burst;
+they are different measures and are not compared with each other. `get_photo` adds the readiness `explanation` as
 `analysis_explanation`; `burst` frames carry `selection_eligible`,
 `analysis_status` and `analysis_reasons` from the ranking itself. A frame
 whose reason is `subject_mask_smaller_than_neighbors` has complete analysis

@@ -299,7 +299,7 @@ def _classify(result: dict, config: dict) -> tuple[str, list[str]]:
         notice_lines.append(str(unsettled))
     # The model a timm run borrowed to check those regions, and what it found.
     check = result.get("candidate_check") or {}
-    if check.get("examined") and check.get("summary"):
+    if (check.get("examined") or check.get("unread")) and check.get("summary"):
         notice_lines.append(str(check["summary"]))
     return summary, notice_lines + _error_details(result)
 
