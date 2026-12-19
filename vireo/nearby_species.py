@@ -9,10 +9,18 @@ shown to the user. It reads no catalog and makes no request;
 
 A result is context, never a verdict. ``not_recorded_nearby`` says the
 species is absent from one list fetched on one date, and its sentence says
-that this does not rule the species out. Nothing here orders, hides or
-accepts a prediction. Review gives a pending prediction in that state one
-review reason (``NOT_RECORDED_REASON``), which lists its card under
-Questionable detections and changes nothing else.
+that this does not rule the species out. A result hides, rejects or accepts
+no prediction. Review gives a pending prediction in that state one review
+reason (``NOT_RECORDED_REASON``), which lists its card under Questionable
+detections.
+
+One rule lets the lists choose which of a region's guesses is shown:
+``decide_pick``. It applies only where the classifier models of one region
+name different species of one taxon group, the highest-scored guess is not on
+the list, exactly one species they name is, none has no result, and the listed
+guess has at least the score the user set. It reorders nothing else, and it
+never applies to a region the user has identified. ``explain_pick`` is the
+sentence every surface that shows the chosen species carries.
 
 A ``not_recorded_nearby`` result also names the species of the same genus
 that are on the list (``Checklist.relatives``). That is a statement about the
@@ -471,12 +479,14 @@ def _and(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def explain_comparison(candidates: Sequence[Candidate]) -> str:
+def explain_comparison(candidates: Sequence[Candidate], ending: str = NOT_A_VERDICT) -> str:
     """The sentences for a region whose models name species the lists tell apart.
 
     The caller passes candidates of which at least one is recorded and
     another, a different species, is not. A candidate with no result is
-    named as having none.
+    named as having none. ``ending`` is the last sentence: that this is
+    context, or what a pick did with it (``comparison_pick_sentence``,
+    ``comparison_withheld_sentence``).
     """
     sentences = ["Nearby observations tell these candidates apart."]
     for candidate in candidates:
@@ -494,7 +504,145 @@ def explain_comparison(candidates: Sequence[Candidate]) -> str:
     unknown = [candidate.label for candidate in candidates if candidate.state == UNKNOWN]
     if unknown:
         sentences.append(f"Vireo has no nearby-species result for {_and(unknown)}.")
-    return " ".join([*sentences, NOT_A_VERDICT])
+    return " ".join([*sentences, ending])
+
+
+@dataclass(frozen=True)
+class PickCandidate:
+    """One classifier model's top guess for a region, as ``decide_pick`` reads it.
+
+    ``species`` is the guess's species identity key, so two models that name
+    one species under different spellings count as one. ``state`` is its
+    nearby-species result and ``group`` its taxon group (None when it is in
+    none).
+    """
+
+    prediction_id: int
+    species: str
+    score: float
+    state: str
+    group: str | None = None
+
+
+@dataclass(frozen=True)
+class PickDecision:
+    """What the lists say about a region whose models disagree.
+
+    ``chosen`` is the guess on the list and ``displaced`` the higher-scored
+    one that is not. ``withheld`` is True when the chosen guess scores below
+    the floor: nothing changes, and the comparison says why.
+    """
+
+    chosen: PickCandidate
+    displaced: PickCandidate
+    withheld: bool = False
+
+
+def decide_pick(
+    candidates: Sequence[PickCandidate], min_score: float, *, settled: bool = False,
+) -> PickDecision | None:
+    """Whether the nearby-species lists choose between a region's model guesses.
+
+    ``candidates`` are each classifier model's highest-scored guess the
+    workspace has not rejected. ``settled`` says the user has identified the
+    region (an accepted prediction, or a species keyword on the photo), which
+    leaves nothing to decide. There is a decision only when all of these hold:
+
+    - the models name at least two species;
+    - the highest-scored guess is ``not_recorded_nearby``;
+    - exactly one species among the guesses is ``recorded_nearby`` and every
+      other guess is ``not_recorded_nearby`` (one ``unknown`` guess means the
+      lists cannot tell the candidates apart);
+    - the recorded guess is in the leader's taxon group, so a plant on the
+      list never replaces a bird that is not.
+
+    The decision is ``withheld`` when the recorded guess scores below
+    ``min_score``: a model that barely considered a species does not
+    overrule one that is nearly sure.
+    """
+    if settled or len({candidate.species for candidate in candidates}) < 2:
+        return None
+    leader = max(candidates, key=lambda candidate: (candidate.score, candidate.prediction_id))
+    if leader.state != NOT_RECORDED:
+        return None
+    if any(candidate.state not in (RECORDED, NOT_RECORDED) for candidate in candidates):
+        return None
+    recorded = [candidate for candidate in candidates if candidate.state == RECORDED]
+    if len({candidate.species for candidate in recorded}) != 1:
+        return None
+    chosen = max(recorded, key=lambda candidate: (candidate.score, candidate.prediction_id))
+    if leader.group is None or chosen.group != leader.group:
+        return None
+    return PickDecision(chosen, leader, withheld=chosen.score < min_score)
+
+
+def _percent(score: float) -> str:
+    """A score as a whole percent, never rounding a lower score up to 100%."""
+    # The small addend keeps 0.29 (28.999... in binary) from reading as 28%.
+    percent = int(score * 100 + 1e-9)
+    return f"{percent}%" if percent or not score else "under 1%"
+
+
+def _guess(species: str, model: str, score: float) -> str:
+    return f"{species} ({model}, {_percent(score)})"
+
+
+#: The words on the chip of a card whose species a pick chose.
+PICK_LABEL = "By location"
+
+#: Where the user turns picks off, as the sentences name it.
+PICK_SETTING_NAME = "Let nearby observations decide between models"
+
+
+@dataclass(frozen=True)
+class PickGuess:
+    """One side of a pick as its sentence names it: species, model and score."""
+
+    species: str
+    model: str
+    score: float
+
+
+def explain_pick(chosen: PickGuess, displaced: PickGuess) -> str:
+    """The sentence shown wherever a pick's species is shown.
+
+    It says what was shown in place of what, that the other guess scored
+    higher, the one fact that decided it, and where to turn it off.
+    """
+    return (
+        f"Shown as {_guess(chosen.species, chosen.model, chosen.score)} instead of "
+        f"{_guess(displaced.species, displaced.model, displaced.score)}, which scored higher, because "
+        f"iNaturalist's list of species recorded near this photo's location has {chosen.species} "
+        f"and not {displaced.species}. Vireo chose between two models' guesses and identified "
+        f"nothing, so check the photo. "
+        f"\u201c{PICK_SETTING_NAME}\u201d in Settings turns this off."
+    )
+
+
+def comparison_pick_sentence(chosen: str, displaced: str) -> str:
+    """The last sentence of a comparison whose region has a pick in force."""
+    return (
+        f"Because of that, Highlights, the lightbox caption and the iNaturalist prefill name this "
+        f"subject {chosen} instead of {displaced}. Check the photo."
+    )
+
+
+def comparison_withheld_sentence(chosen: PickGuess, displaced: str, min_score: float) -> str:
+    """The last sentence of a comparison whose pick the score floor withheld."""
+    return (
+        f"{chosen.species}'s score from {chosen.model} ({_percent(chosen.score)}) is below the "
+        f"{_percent(min_score)} that Settings requires before nearby observations decide between "
+        f"models, so Vireo still shows {displaced}. Check the photo."
+    )
+
+
+def picks_summary(count: int) -> str:
+    """How many subjects a run's nearby-species lists decided, as a clause, or ''."""
+    if not count:
+        return ""
+    return (
+        f"nearby observations decided between models for {count:,} subject{'' if count == 1 else 's'}"
+    )
 
 
 def explain_unknown(reason: str, *, group: str | None = None, date: str = "", named: str = "",

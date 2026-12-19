@@ -40,7 +40,7 @@ from render_source import (
 from render_source import (
     recipe_source_dimensions as _recipe_source_dimensions,
 )
-from services import photo_locations
+from services import location_picks, photo_locations
 from services.retained_cache import guarded_reader
 from species_identity import SpeciesResolver, resolved_prediction_taxonomy
 from web.background_jobs import make_background_job
@@ -107,7 +107,10 @@ def _species_options(db: Database, photo_id: int, primary: Row | None, min_conf:
     options: list[JsonDict] = []
     seen: list[set[str]] = []
 
-    def add(name: str, scientific: str | None, source: str, confidence: float | None, identity: SpeciesIdentity) -> None:
+    def add(
+        name: str, scientific: str | None, source: str, confidence: float | None, identity: SpeciesIdentity,
+        location_pick: str | None = None,
+    ) -> None:
         if not name:
             return
         keys = _option_dedup_keys(name, identity)
@@ -120,6 +123,9 @@ def _species_options(db: Database, photo_id: int, primary: Row | None, min_conf:
             "source": source,
             "confidence": confidence,
             "primary": False,
+            # The sentence for a species a nearby-species list chose over a
+            # higher-scored guess (``services.location_picks``), else None.
+            "location_pick": location_pick,
         })
 
     confirmed = db.photo_species.get_species_for_photos(
@@ -132,7 +138,7 @@ def _species_options(db: Database, photo_id: int, primary: Row | None, min_conf:
         photo_id, min_detector_confidence=min_conf,
     ):
         add(row["species"], _prediction_scientific_name(db, row), "prediction",
-            row["confidence"], resolver.prediction(row))
+            row["confidence"], resolver.prediction(row), location_picks.row_sentence(row))
     if primary:
         primary_keys = _option_dedup_keys(
             primary["species"], resolver.prediction(primary),
@@ -619,6 +625,9 @@ def create_inat_blueprint(
             "species": species,
             "scientific_name": scientific,
             "confidence": pred["confidence"] if pred else 0,
+            # Why the prefilled species is not the highest-scored guess, when
+            # a nearby-species list chose it; None otherwise.
+            "location_pick": location_picks.row_sentence(pred),
             # Every species on the photo (confirmed keywords, then each
             # detection's top prediction); the fields above stay the primary.
             "species_options": _species_options(db, photo_id, pred, min_conf),

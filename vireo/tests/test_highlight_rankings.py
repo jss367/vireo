@@ -454,6 +454,65 @@ def test_new_ranking_rules_or_settings_rank_again(ranked_db, monkeypatch):
     config.set("detector_confidence", 0.99)
     assert highlight_rankings.refresh(db)["mode"] == "full"
     _assert_current(db)
+    # Either setting that puts location picks in force, globally or in the workspace.
+    for setting in ("species_location_picks", "species_location_checks"):
+        config.set(setting, False)
+        assert highlight_rankings.refresh(db)["mode"] == "full"
+        db.workspaces.update(db.require_workspace_id(), config_overrides={setting: True})
+        db.commit()
+        assert highlight_rankings.refresh(db)["mode"] == "full"
+        _assert_current(db)
+
+
+def _pick_lower_guess(db, photo):
+    """Store a location pick naming one of the photo's regions by its lower-scored guess."""
+    guesses: dict[int, list[int]] = {}
+    for detection, prediction in db.conn.execute(
+        """SELECT pr.detection_id, pr.id FROM predictions pr
+           JOIN detections d ON d.id = pr.detection_id
+           WHERE d.photo_id = ? ORDER BY pr.detection_id, pr.confidence DESC, pr.id DESC""", (photo,),
+    ):
+        guesses.setdefault(detection, []).append(prediction)
+    for detection, predictions in guesses.items():
+        if len(predictions) > 1:
+            db.conn.execute(
+                """INSERT OR REPLACE INTO location_picks
+                       (workspace_id, detection_id, photo_id, prediction_id, displaced_prediction_id,
+                        cell, taxon_group, min_score, decided_at)
+                   VALUES (?, ?, ?, ?, ?, 'cell', 'birds', 0.3, '2026-01-01T00:00:00+00:00')""",
+                (db.require_workspace_id(), detection, photo, predictions[-1], predictions[0]),
+            )
+            return detection
+    return None
+
+
+def test_a_location_pick_moves_its_photo_to_the_chosen_species_and_back(ranked_db):
+    db, _fid, ids, _rng = ranked_db
+    with db.transaction():
+        picked = [photo for photo in ids if _pick_lower_guess(db, photo) is not None]
+    assert len(picked) > 5
+    assert highlight_rankings.refresh(db)["mode"] == "sections"
+    _assert_current(db)
+    cards = [
+        dict(zip(_RANKED_FIELDS, row, strict=True))
+        for section in [*_stored(db, HighlightsQuery(scope="workspace"))["buckets"],
+                        *_stored(db, HighlightsQuery(scope="workspace"))["undecided"]]
+        for row in section["photos"]
+    ]
+    assert any(card["location_pick"] for card in cards)
+    # A write that removes a pick (its region's guess changed) ranks the photo again.
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE predictions SET confidence = confidence * 0.9 WHERE detection_id IN "
+            "(SELECT detection_id FROM location_picks WHERE photo_id = ?)", (picked[0],),
+        )
+    assert db.conn.execute("SELECT COUNT(*) FROM location_picks WHERE photo_id = ?", (picked[0],)).fetchone()[0] == 0
+    highlight_rankings.refresh(db)
+    _assert_current(db)
+    with db.transaction():
+        db.conn.execute("DELETE FROM location_picks")
+    assert highlight_rankings.refresh(db)["mode"] == "sections"
+    _assert_current(db)
 
 
 def test_too_many_changes_rank_the_whole_workspace(ranked_db, monkeypatch):
@@ -554,7 +613,7 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
     conn = db.conn
     photo = rng.choice(ids)
     species = rng.choice(SPECIES)
-    kind = rng.randrange(21)
+    kind = rng.randrange(23)
     if kind == 0:
         conn.execute("UPDATE photos SET flag = ? WHERE id = ?", (rng.choice(["none", "flagged", "rejected"]), photo))
     elif kind == 1:
@@ -644,6 +703,10 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
             (photo, f"{photo}.png", rng.choice([0.0, 0.2])),
         )
         conn.execute("UPDATE photos SET active_mask_variant = 'sam', mask_path = ? WHERE id = ?", (f"{photo}.png", photo))
+    elif kind == 21:
+        _pick_lower_guess(db, photo)
+    elif kind == 22:
+        conn.execute("DELETE FROM location_picks WHERE photo_id = ?", (photo,))
     return ids
 
 

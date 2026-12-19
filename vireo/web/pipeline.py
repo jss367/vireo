@@ -35,7 +35,7 @@ from pipeline_results import (
 )
 from retained_regions import clears_floor
 from runtime_warnings import build_cpu_runtime_warning, runtime_warning_work_units
-from services import detection_store, process_runs, saved_processes, subject_masks
+from services import detection_store, location_picks, process_runs, saved_processes, subject_masks
 from services.local_folder import (
     local_copy_scan_conflict,
     stage_pending_source_paths,
@@ -2130,6 +2130,7 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
     from species_memberships import explain_subject_roles, subject_from_row, subject_spans_frame
     from subjects import kept_by
     rows = db.predictions.top_unrejected_by_detection([photo_id]).get(photo_id, [])
+    picks = {row["detection_id"]: location_picks.row_sentence(row) for row in rows}
     names = db.photo_species.get_species_for_photos([photo_id]).get(photo_id, [])
     roles = explain_subject_roles(
         {"species_names": list(names), "subject_predictions": [subject_from_row(r) for r in rows]},
@@ -2164,6 +2165,9 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
             "top_confidence": best["confidence"] if best else None,
             "highlights_role": role,
             "highlights_species": species,
+            # Why Highlights names a species other than the best label: a
+            # nearby-species list chose it (``services.location_picks``).
+            "location_pick": picks.get(det["id"]),
         })
     return regions
 
