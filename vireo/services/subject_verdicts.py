@@ -1,4 +1,4 @@
-"""The reviewer's verdict on a detector region: reject it as background, or retain it again.
+"""The reviewer's verdict on a detector region: not an animal, an animal after all, or none.
 
 A detector proposes boxes and a classifier ranks species inside every one of
 them, so a stump or a pine branch can carry a strong "Mule Deer" with no
@@ -19,6 +19,19 @@ the verdict. Changing the verdict also refreshes the photo's evidence in the
 pipeline results cache (``pipeline.refresh_cache_predictions_for_photos``),
 which recomputes its encounter's species label from the remaining regions
 and touches no other photo.
+
+The opposite mistake has the opposite verdict. MegaDetector labels some
+animals "person" or "vehicle", and a photo whose retained regions all carry
+those labels has no subject. ``verdict='animal'`` on such a region keeps it
+as an animal subject on the reviewer's word: a promoted row in
+``subject_candidates`` under ``REVIEWER_CHECK``, exactly what a classifier's
+keep writes (``classify_job.candidate_subjects``), so the region reads
+``animal`` for every reader, keeps the detector's own label beside it, and
+survives a re-detect. It has no species, mask or quality until a Process run
+reaches the photo. ``verdict=None`` takes either verdict back.
+
+A region has one verdict at a time. ``not_animal`` on a region the reviewer
+kept withdraws the keep, so Undo and Redo replay a single value.
 """
 
 from __future__ import annotations
@@ -28,6 +41,8 @@ import os
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+import config as cfg
+from config import config_value
 from pipeline_locks import acquire_photo_mask
 from subjects import sync_primary
 
@@ -38,7 +53,10 @@ if TYPE_CHECKING:
     from db import Database
     from services.service_types import JsonDict
 
-VERDICTS = frozenset({"not_animal"})
+NOT_ANIMAL = "not_animal"
+ANIMAL = "animal"
+VERDICTS = frozenset({NOT_ANIMAL, ANIMAL})
+DETECTOR_MODEL = "megadetector-v6"
 ACTION_TYPE = "subject_verdict"
 ANALYSIS_BUSY_MESSAGE = "Subject analysis is running for this photo. Try again when it finishes."
 SOURCE_MAX_LENGTH = 80
@@ -54,11 +72,11 @@ class SubjectVerdictError(ValueError):
 
 
 def validate_verdict(value: object) -> str | None:
-    """The verdict a request body carries: ``'not_animal'`` or None (retain)."""
+    """The verdict a request body carries: ``'not_animal'``, ``'animal'`` or None."""
     if value is None:
         return None
     if not isinstance(value, str) or value not in VERDICTS:
-        raise SubjectVerdictError("verdict must be 'not_animal' or null")
+        raise SubjectVerdictError("verdict must be 'not_animal', 'animal' or null")
     return value
 
 
@@ -76,8 +94,17 @@ def validate_provenance(body: JsonDict) -> tuple[str | None, str | None]:
     return values[0], values[1]
 
 
-def _description(verdict: str | None, source: str | None, reason: str | None) -> str:
-    text = "Rejected region as not an animal" if verdict else "Restored region as a subject"
+def _description(
+    verdict: str | None, previous: str | None, source: str | None, reason: str | None,
+) -> str:
+    if verdict == ANIMAL:
+        text = "Kept a person/vehicle region as an animal subject"
+    elif verdict == NOT_ANIMAL:
+        text = "Rejected region as not an animal"
+    elif previous == ANIMAL:
+        text = "Returned region to the detector's label"
+    else:
+        text = "Restored region as a subject"
     if source and reason:
         return f"{text} — {source}: {reason}"
     if source:
@@ -118,14 +145,37 @@ def _photo_free_of_analysis(photo_id: int) -> Iterator[None]:
 
 
 def _apply(db: Database, photo_id: int, detection_id: int, verdict: str | None) -> None:
-    """Write the verdict and re-project the photo's primary subject (no commit)."""
+    """Write the verdict and re-project the photo's primary subject (no commit).
+
+    ``animal`` is the reviewer's keep in ``subject_candidates``; every other
+    verdict withdraws that keep, and only ``not_animal`` is stored on the
+    detection row.
+    """
     with _photo_free_of_analysis(photo_id):
-        db.detections.set_subject_verdict(detection_id, verdict)
+        db.detections.set_subject_verdict(detection_id, NOT_ANIMAL if verdict == NOT_ANIMAL else None)
+        if verdict == ANIMAL:
+            db.candidate_subjects.keep_by_reviewer(detection_id)
+        else:
+            db.candidate_subjects.withdraw_reviewer(detection_id)
         sync_primary(db, photo_id)
 
 
-def _locked_region(db: Database, detection_id: int) -> tuple[int, str | None]:
-    """The region's photo id and current verdict, read under the writer lock.
+def _require_keepable(db: Database, row: sqlite3.Row) -> None:
+    """Refuse ``animal`` on a region that keeping would not turn into a subject."""
+    if row["category"] == "animal":
+        raise SubjectVerdictError("This region is already an animal subject")
+    if row["detector_model"] != DETECTOR_MODEL:
+        raise SubjectVerdictError("Only a detector's person or vehicle region can be kept as an animal")
+    floor = float(config_value(db.get_effective_config(cfg.load()), "detector_confidence"))
+    if (row["detector_confidence"] or 0) < floor:
+        raise SubjectVerdictError(
+            "This region is below the detector confidence threshold, so keeping it would "
+            "not make it a subject. Draw a subject box around the animal instead."
+        )
+
+
+def _locked_region(db: Database, detection_id: int) -> tuple[sqlite3.Row, str | None]:
+    """The region's row and current verdict, read under the writer lock.
 
     Called inside ``set_subject_verdict``'s immediate transaction, so the
     row, its workspace visibility and the prior verdict are the state the
@@ -140,7 +190,9 @@ def _locked_region(db: Database, detection_id: int) -> tuple[int, str | None]:
         raise SubjectVerdictError("Detection not found in the active workspace", 404)
     if row["detector_model"] == "full-image":
         raise SubjectVerdictError("A full-image classification has no region to reject")
-    return int(row["photo_id"]), row["subject_verdict"]
+    if row["subject_verdict"]:
+        return row, row["subject_verdict"]
+    return row, ANIMAL if db.candidate_subjects.reviewer_kept(detection_id) else None
 
 
 def set_subject_verdict(
@@ -151,7 +203,9 @@ def set_subject_verdict(
 
     Raises ``SubjectVerdictError`` (404) when the detection is not in the
     active workspace, (400) for a full-image classification, which has no
-    region to reject, and (409) while subject analysis holds the photo.
+    region to reject, (400) for ``animal`` on a region that is already an
+    animal, is not the detector's, or sits below the detector confidence
+    floor, and (409) while subject analysis holds the photo.
     An unchanged verdict writes nothing and reports ``changed: False``.
     """
     # One unit of work, taken before anything is read: the detection row,
@@ -163,15 +217,18 @@ def set_subject_verdict(
     # ``_apply`` second, the one order every verdict writer uses; every
     # ``SubjectVerdictError`` raised inside rolls the unit back.
     with db.transaction(immediate=True):
-        photo_id, previous = _locked_region(db, detection_id)
+        row, previous = _locked_region(db, detection_id)
+        photo_id = int(row["photo_id"])
         result: JsonDict = {"photo_id": photo_id, "detection_id": detection_id,
                             "verdict": verdict, "previous_verdict": previous,
                             "changed": previous != verdict}
         if previous == verdict:
             return result
+        if verdict == ANIMAL:
+            _require_keepable(db, row)
         _apply(db, photo_id, detection_id, verdict)
         result["edit_id"] = db.record_edit(
-            ACTION_TYPE, _description(verdict, source, reason), _state(detection_id, verdict),
+            ACTION_TYPE, _description(verdict, previous, source, reason), _state(detection_id, verdict),
             [{"photo_id": photo_id, "old_value": _state(detection_id, previous),
               "new_value": _state(detection_id, verdict)}],
             source=source, reason=reason,

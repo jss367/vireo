@@ -1766,19 +1766,25 @@ def create_photos_blueprint(
 
     @blueprint.route("/api/detections/<int:detection_id>/subject-verdict", methods=["POST"])
     def api_detection_subject_verdict(detection_id: int) -> ResponseReturnValue:
-        """Reject a detector region as background, or retain it again.
+        """Record the reviewer's verdict on a detector region, or take it back.
 
-        Body: ``{"verdict": "not_animal" | null, "source"?: str, "reason"?: str}``.
-        One Undo step; the photo's primary subject and its cached evidence
-        in Process Review follow. Answers with the photo's subject panel
-        payload plus the verdict, so the panel can re-render from it.
+        Body: ``{"verdict": "not_animal" | "animal" | null, "source"?: str,
+        "reason"?: str}``. ``not_animal`` rejects a region as background;
+        ``animal`` keeps a person/vehicle region as an animal subject, which
+        then needs a Process run for its species, mask and quality. One Undo
+        step; the photo's primary subject and its cached evidence in Process
+        Review follow. Answers with the photo's subject panel payload plus
+        the verdict, so the panel can re-render from it.
         """
         from services import subject_verdicts
         from subjects import payload
 
         body = request.get_json(silent=True)
         if not isinstance(body, dict) or "verdict" not in body:
-            return json_error("verdict is required: 'not_animal' to reject the region, null to retain it")
+            return json_error(
+                "verdict is required: 'not_animal' to reject the region, 'animal' to keep a "
+                "person or vehicle region as an animal, null to take the verdict back"
+            )
         db = get_db()
         try:
             verdict = subject_verdicts.validate_verdict(body["verdict"])

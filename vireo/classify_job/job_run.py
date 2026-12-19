@@ -415,7 +415,9 @@ class _ClassifyJobRun:
         )
 
     def finalize_cached_only(self, peek: _CachePeek) -> JsonDict:
-        return _finalize_cached_only(
+        from classify_job.candidate_subjects import with_person_vehicle_only
+
+        result = _finalize_cached_only(
             self.db, self.runner, self.job, self.params, self.photos,
             classifier_model=peek.desired_classifier_model,
             labels_fingerprint=peek.desired_labels_fingerprint,
@@ -425,6 +427,14 @@ class _ClassifyJobRun:
             peek_label_metas=peek.peek_label_metas,
             peek_succeeded=peek.peek_succeeded,
             detector_confidence=cast("float", peek.detector_confidence),
+        )
+        # A cached-only run loads no classifier, so no region was examined.
+        return with_person_vehicle_only(
+            result, self.db, [p["id"] for p in self.photos],
+            cast("float", peek.detector_confidence),
+            model_name=peek.desired_classifier_model,
+            model_type=peek.peek_model.get("model_type") if peek.peek_model else None,
+            ran=False,
         )
 
     # -- Phases 2-4: model, taxonomy, labels, classifier ---------------
@@ -1184,7 +1194,7 @@ class _ClassifyJobRun:
                 summary=", ".join(parts),
             )
 
-    def store_predictions(self) -> dict[str, int]:
+    def store_predictions(self) -> JsonDict:
         """Phase 7: Group and store predictions, then build the job result."""
         job, runner, thread_db = self.job, self.runner, self.db
         total, raw_results = self.total, self.raw_results
@@ -1241,7 +1251,7 @@ class _ClassifyJobRun:
             self.failed,
         )
 
-        return with_taxonomy_notice(self.job, {
+        return self._with_person_vehicle_only(with_taxonomy_notice(self.job, {
             "total": total,
             # Photos this run classified afresh; cached ones are
             # ``already_classified``. One photo can carry several results.
@@ -1255,4 +1265,15 @@ class _ClassifyJobRun:
             "detected": self.detected,
             "failed": self.failed,
             **self.blank_frame_counts,
-        })
+        }))
+
+    def _with_person_vehicle_only(self, result: JsonDict) -> JsonDict:
+        """Report the photos left without a subject: only people or vehicles were found."""
+        import config as cfg
+        from classify_job.candidate_subjects import with_person_vehicle_only
+
+        return with_person_vehicle_only(
+            result, self.db, [p["id"] for p in self.photos],
+            config_value(self.db.get_effective_config(cfg.load()), "detector_confidence"),
+            model_name=self.model_name, model_type=self.model_type, ran=True,
+        )

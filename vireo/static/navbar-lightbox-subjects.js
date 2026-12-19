@@ -23,6 +23,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
   if (!panel) return;
   const list = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectList'));
   const rejectedList = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectRejected'));
+  const unkeptList = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectUnkept'));
   const details = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectDetails'));
   const status = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectStatus'));
   const corrected = /** @type {HTMLInputElement} */ (document.getElementById('lightboxSubjectCorrected'));
@@ -103,18 +104,72 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     appendEditButton(item, region, readOnly);
     return item;
   }
+  // A region the detector labeled person or vehicle is not a subject. The
+  // detector gives some animals those labels, so each is shown with what a
+  // classifier made of it and one button to keep it as an animal.
+  /** @param {NavUnkeptRegion} region @param {boolean} readOnly @param {string | null} readOnlyTitle */
+  function unkeptCard(region, readOnly, readOnlyTitle) {
+    const item = document.createElement('div');
+    item.className = 'lb-subject-item';
+    const img = document.createElement('img');
+    img.src = '/photos/' + data?.photo_id + '/crop?detection_id=' + region.id + '&v=unkept';
+    img.alt = 'Region the detector labeled ' + region.category;
+    const caption = document.createElement('span');
+    caption.textContent = region.category + ' · ' + Math.round(region.detector_confidence * 100) + '% · '
+      + (region.checked_by ? region.checked_by + ' recognized no animal' : 'not checked for an animal');
+    const keep = document.createElement('button');
+    keep.type = 'button';
+    keep.className = 'lb-subject-keep';
+    keep.textContent = 'This is an animal';
+    keep.title = readOnlyTitle || 'Keep this region as an animal subject (one Undo step). It needs a Process run to be identified.';
+    keep.disabled = busy || readOnly;
+    keep.onclick = () => setVerdict(region.id, 'animal');
+    item.append(img, caption, keep);
+    return item;
+  }
+  /** @param {boolean} readOnly @param {string | null} readOnlyTitle */
+  function renderUnkept(readOnly, readOnlyTitle) {
+    const regions = data?.person_vehicle_regions || [];
+    if (!regions.length) return;
+    const heading = document.createElement('p');
+    heading.className = 'lb-subject-rejected-heading';
+    heading.textContent = 'The detector labeled these regions person or vehicle, so they are not subjects:';
+    unkeptList.append(heading);
+    regions.forEach(region => unkeptList.append(unkeptCard(region, readOnly, readOnlyTitle)));
+  }
   /** Disable every primary-subject control while the photo has no retained subject. */
   // Where the primary region came from. A region the detector labeled
   // person or vehicle is a subject only because the classifier recognized an
-  // animal in it, and says so.
+  // animal in it or the reviewer said it holds one, and says so.
   /** @param {NavSubject} subject */
   function regionOrigin(subject) {
     if (subject.evidence_basis === 'reviewer_box') return 'Reviewer-selected region · ';
     if (subject.detector_category) {
       return 'Detector region labeled ' + subject.detector_category
-        + ', kept because the classifier recognized an animal · ';
+        + (subject.kept_by === 'reviewer' ? ', kept because you marked it as an animal · '
+          : ', kept because the classifier recognized an animal · ');
     }
     return 'Localized detector region · ';
+  }
+  /** A photo with no retained subject: say why, and what the reviewer can do. */
+  /** @param {NavSubjectData} current */
+  function renderWithoutSubjects(current) {
+    analyzeButton.hidden = true;
+    automatic.disabled = corrected.disabled = cropButton.disabled = exposureButton.disabled = true;
+    const names = (current.full_image_predictions || []).map(p => p.species).join(', ');
+    status.textContent = (current.rejected.length ? 'Every detected region was rejected as not an animal. Restore one to review it again. ' : '')
+      + (current.person_vehicle_regions?.length ? 'The detector found only a person or vehicle here. If one of those regions holds an animal, choose "This is an animal". ' : '')
+      + 'No localized subject region. This does not establish animal absence. '
+      + (names ? 'Full-image classification only: ' + names + '. ' : '')
+      + (current.selection_explanation ? current.selection_explanation + ' ' : '')
+      + 'Draw a subject box to measure the visible animal.';
+  }
+  // Keeping a region makes it a subject at once; its species, mask and
+  // quality come only from a Process run that reaches this photo.
+  function processPendingNote() {
+    const pending = document.createElement('p');
+    pending.textContent = 'Not identified yet. Run Process on this photo to identify this region and measure its mask and quality.';
+    return pending;
   }
   function renderWithoutPrimary() {
     status.textContent = data?.selection_explanation || '';
@@ -128,6 +183,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     list.replaceChildren();
     details.replaceChildren();
     rejectedList.replaceChildren();
+    unkeptList.replaceChildren();
     panel.hidden = !data;
     if (panel.hidden || !data) return;
     // Scoped Pipeline Review views open the lightbox with _lbReadOnly to
@@ -140,7 +196,8 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     const readOnly = typeof lbState.readOnly !== 'undefined' && lbState.readOnly;
     const readOnlyTitle = readOnly && typeof lbState.readOnlyMessage === 'string' ? lbState.readOnlyMessage : null;
     /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectSummary')).textContent = 'Subjects (' + data.subjects.length + ')'
-      + (data.rejected.length ? ' · ' + data.rejected.length + ' rejected' : '');
+      + (data.rejected.length ? ' · ' + data.rejected.length + ' rejected' : '')
+      + (data.person_vehicle_regions?.length ? ' · ' + data.person_vehicle_regions.length + ' person/vehicle' : '');
     drawButton.disabled = searchButton.disabled = busy || readOnly;
     burstButton.disabled = busy || readOnly || !primary();
     retryButton.disabled = busy || readOnly || !primary();
@@ -151,15 +208,9 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
       rejectedList.append(heading);
       data.rejected.forEach((region, index) => rejectedList.append(rejectedCard(region, index, readOnly, readOnlyTitle)));
     }
+    renderUnkept(readOnly, readOnlyTitle);
     if (!data.subjects.length) {
-      analyzeButton.hidden = true;
-      automatic.disabled = corrected.disabled = cropButton.disabled = exposureButton.disabled = true;
-      const names = (data.full_image_predictions || []).map(p => p.species).join(', ');
-      status.textContent = (data.rejected.length ? 'Every detected region was rejected as not an animal. Restore one to review it again. ' : '')
-        + 'No localized subject region. This does not establish animal absence. '
-        + (names ? 'Full-image classification only: ' + names + '. ' : '')
-        + (data.selection_explanation ? data.selection_explanation + ' ' : '')
-        + 'Draw a subject box to measure the visible animal.';
+      renderWithoutSubjects(data);
       return;
     }
     // Stable spatial order keeps thumbnails from jumping when primary changes.
@@ -186,6 +237,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     const scope = document.createElement('p');
     scope.textContent = 'Box measurements only. Mask and eye analysis readiness is separate.';
     description.append(species, quality, scope);
+    if (subject.kept_by === 'reviewer' && !prediction) description.append(processPendingNote());
     details.append(img, description);
     if (data.full_image_predictions?.length) {
       const fallback = document.createElement('p');
@@ -273,7 +325,15 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
       if (data?.photo_id === vireoLightboxSession.requestedPhotoId()) render();
     }
   }
-  /** @param {number} detectionId @param {'not_animal' | null} verdict */
+  /** @param {'not_animal' | 'animal' | null} verdict @param {boolean} retained whether the region is a subject now */
+  function verdictToast(verdict, retained) {
+    if (verdict === 'animal') {
+      return 'Region kept as an animal subject. Run Process on this photo to identify it and measure its mask and quality. Undo returns it to the detector\'s label.';
+    }
+    if (verdict) return 'Region rejected as not an animal. Undo restores it.';
+    return retained ? 'Region restored as a subject.' : 'Region returned to the detector\'s label.';
+  }
+  /** @param {number} detectionId @param {'not_animal' | 'animal' | null} verdict */
   async function setVerdict(detectionId, verdict) {
     if (!data || busy || data.photo_id !== vireoLightboxSession.requestedPhotoId()) return;
     // A verdict re-projects the primary subject (sync_primary), which clears
@@ -301,7 +361,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
       _lbLoadMaskVariants(photoId);
       document.dispatchEvent(new CustomEvent('vireo:primary-subject-changed', {detail: {photoId}}));
       document.dispatchEvent(new CustomEvent('vireo:subject-verdict-changed', {detail: {photoId, detectionId, verdict}}));
-      showToast(result.warning || (verdict ? 'Region rejected as not an animal. Undo restores it.' : 'Region restored as a subject.'),
+      showToast(result.warning || verdictToast(verdict, result.subjects.subjects.some(s => s.id === detectionId)),
         result.warning ? 'warning' : 'success');
     } catch (error) {
       if (seq !== generation || vireoLightboxSession.requestedPhotoId() !== photoId) return;
