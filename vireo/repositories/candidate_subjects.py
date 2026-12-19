@@ -331,11 +331,12 @@ class CandidateSubjectRepository:
             promoted=True,
         )
 
-    def withdraw_reviewer(self, detection_id: int) -> None:
+    def withdraw_reviewer(self, detection_id: int) -> bool:
         """Take back a reviewer's keep; a no-op when the region has none.
 
         The region reads the detector's own label again unless a classifier's
-        check keeps it too.
+        check keeps it too. True when it does: the region stopped being an
+        animal subject.
         """
         row = self.conn.execute(
             """SELECT detector_category FROM subject_candidates
@@ -343,19 +344,19 @@ class CandidateSubjectRepository:
             (detection_id, REVIEWER_CHECK, REVIEWER_CHECK),
         ).fetchone()
         if row is None:
-            return
+            return False
         self.conn.execute(
             """DELETE FROM subject_candidates
                 WHERE detection_id = ? AND classifier_model = ? AND labels_fingerprint = ?""",
             (detection_id, REVIEWER_CHECK, REVIEWER_CHECK),
         )
-        self.conn.execute(
+        return self.conn.execute(
             """UPDATE detections SET category = ?, kept_subject = 0
                 WHERE id = ?
                   AND NOT EXISTS (SELECT 1 FROM subject_candidates sc
                                    WHERE sc.detection_id = ? AND sc.promoted = 1)""",
             (row["detector_category"], detection_id, detection_id),
-        )
+        ).rowcount > 0
 
     def checks_for_photo(self, photo_id: int, detector_model: str) -> list[sqlite3.Row]:
         """Every check of one photo's detector regions, for a rewrite to restore."""

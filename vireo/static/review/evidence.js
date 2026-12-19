@@ -137,12 +137,14 @@ async function rejectReviewRegion(predictionId) {
   reviewEvidenceSaving.add(detectionId);
   renderAll();
   try {
-    /** @type {{ok?:boolean;changed?:boolean;warning?:string}} */ var saved = await safeFetch('/api/detections/' + detectionId + '/subject-verdict', {
+    /** @type {{ok?:boolean;changed?:boolean;warning?:string;notice?:string}} */ var saved = await safeFetch('/api/detections/' + detectionId + '/subject-verdict', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({verdict: 'not_animal'}),
     });
     if (!saved || saved.ok !== true) throw new Error('The server did not confirm the rejection.');
     showToast(saved.warning || 'Region rejected as not an animal. Undo restores it.', saved.warning ? 'warning' : 'success');
+    // A withdrawn keep deleted the region's unreviewed species predictions.
+    if (saved.notice) showToast(saved.notice, 'info');
     if (_predictionEpochStale(epoch)) return;
     await loadPredictions();
   } catch (error) {

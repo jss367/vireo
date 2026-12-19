@@ -1040,6 +1040,33 @@ class PredictionRepository:
                 placeholders = ",".join("?" for _ in row)
                 self.conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", tuple(row.values()))
 
+    def discard_unreviewed(self, detection_id: int) -> int:
+        """Delete a region's species predictions nobody has reviewed; return how many.
+
+        For a region that stopped being a subject. Prediction readers select
+        by detector confidence and verdict, not by category, so a prediction
+        left on such a region would still be shown as species evidence. A
+        prediction with a review decision in any workspace is the user's and
+        stays. Two statuses the classify job writes are not decisions, so
+        those predictions go with the pending ones: ``alternative``, which
+        it gives a runner-up, and the ``accepted`` it gives a species already
+        tagged on the photo, marked ``AUTO_MATCH_REVIEW_MARKER``. The
+        region's classifier runs and match summaries go with the
+        rest, so a classify pass reads the region again if it becomes a
+        subject once more instead of taking it as already done.
+        """
+        for table in ("classifier_runs", "classifier_match_scores"):
+            self.conn.execute(f"DELETE FROM {table} WHERE detection_id = ?", (detection_id,))
+        return self.conn.execute(
+            """DELETE FROM predictions WHERE detection_id = ? AND NOT EXISTS
+                 (SELECT 1 FROM prediction_review r
+                   WHERE r.prediction_id = predictions.id
+                     AND r.status NOT IN ('pending', 'alternative')
+                     AND NOT (r.status = 'accepted'
+                              AND COALESCE(r.individual, '') = ?))""",
+            (detection_id, AUTO_MATCH_REVIEW_MARKER),
+        ).rowcount
+
     def evidence_review(self, detection_id):
         """Read the observed subject assessment, or None outside this workspace."""
         return self.conn.execute(

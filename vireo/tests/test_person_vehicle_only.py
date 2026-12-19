@@ -15,6 +15,7 @@ from classify_job.candidate_subjects import (
 )
 from job_summaries import describe_result
 from repositories.candidate_subjects import REVIEWER_CHECK
+from repositories.prediction_review import AUTO_MATCH_REVIEW_MARKER
 from services import detection_store, photo_ingest, stage_counts, subject_verdicts, workspace_folders
 from services.edit_history import redo_last_undo, undo_last_edit
 from subjects import payload
@@ -363,6 +364,147 @@ def test_rejecting_a_kept_region_withdraws_the_keep_and_undo_restores_it(db, sce
     assert [s["id"] for s in payload(db, photo_id)["subjects"]] == [region]
 
 
+def _classify(db, region):
+    """What a Process run stores for a kept region: a run, its match summary and two guesses."""
+    db.predictions.add(region, "Wood Duck", 0.8, "BioCLIP", labels_fingerprint="fp1")
+    # A runner-up is stored as an alternative, which is not a review decision.
+    db.predictions.add(
+        region, "Mandarin Duck", 0.1, "BioCLIP", labels_fingerprint="fp1", status="alternative",
+    )
+    db.model_runs.record_classifier_run(region, "BioCLIP", "fp1", 2)
+    db.model_runs.record_classifier_match_score(region, "BioCLIP", "fp1", 0.3)
+    db.commit()
+    return {
+        species: db.predictions.id_for_key(region, "BioCLIP", "fp1", species)
+        for species in ("Wood Duck", "Mandarin Duck")
+    }
+
+
+def _species(db, region):
+    return sorted(
+        species for species in ("Wood Duck", "Mandarin Duck")
+        if db.predictions.id_for_key(region, "BioCLIP", "fp1", species) is not None
+    )
+
+
+ONE_REMOVED = (
+    "Removed 1 unreviewed species prediction from this region, which is no longer an "
+    "animal subject. Keeping it as an animal again does not bring them back: run "
+    "Process to identify it."
+)
+TWO_REMOVED = ONE_REMOVED.replace("1 unreviewed species prediction", "2 unreviewed species predictions")
+
+
+def test_taking_a_keep_back_removes_the_predictions_nobody_reviewed(db, scene):
+    photo_id, region = scene["unchecked"], scene["unchecked_region"]
+    subject_verdicts.set_subject_verdict(db, region, "animal")
+    ids = _classify(db, region)
+    db.predictions.set_review_status(ids["Wood Duck"], db.require_workspace_id(), "accepted")
+    db.commit()
+    assert stage_counts.count_classify_pending_pairs(db, "BioCLIP", "fp1", [photo_id], FLOOR) == 0
+
+    back = subject_verdicts.set_subject_verdict(db, region, None)
+
+    assert back["predictions_removed"] == 1
+    assert back["notice"] == ONE_REMOVED
+    # The accepted prediction is the user's decision and stays.
+    assert _species(db, region) == ["Wood Duck"]
+    assert not db.model_runs.has_classifier_match_score(region, "BioCLIP", "fp1")
+    # Kept again, the region is work for the next run, not taken as classified.
+    subject_verdicts.set_subject_verdict(db, region, "animal")
+    assert stage_counts.count_classify_pending_pairs(db, "BioCLIP", "fp1", [photo_id], FLOOR) == 1
+
+
+def test_a_species_the_run_matched_to_a_tag_is_not_a_review_decision(db, scene):
+    region = scene["unchecked_region"]
+    subject_verdicts.set_subject_verdict(db, region, "animal")
+    # The classify job accepts a species already tagged on the photo itself.
+    db.predictions.add(
+        region, "Wood Duck", 0.8, "BioCLIP", labels_fingerprint="fp1", category="match",
+        status="accepted", individual=AUTO_MATCH_REVIEW_MARKER,
+    )
+    db.commit()
+
+    back = subject_verdicts.set_subject_verdict(db, region, None)
+
+    assert back["predictions_removed"] == 1
+    assert _species(db, region) == []
+
+
+def test_a_matched_species_the_user_rejected_stays(db, scene):
+    region = scene["unchecked_region"]
+    subject_verdicts.set_subject_verdict(db, region, "animal")
+    db.predictions.add(
+        region, "Wood Duck", 0.8, "BioCLIP", labels_fingerprint="fp1", category="match",
+        status="accepted", individual=AUTO_MATCH_REVIEW_MARKER,
+    )
+    wood_duck = db.predictions.id_for_key(region, "BioCLIP", "fp1", "Wood Duck")
+    db.predictions.set_review_status(wood_duck, db.require_workspace_id(), "rejected")
+    db.commit()
+
+    back = subject_verdicts.set_subject_verdict(db, region, None)
+
+    assert back["predictions_removed"] == 0
+    assert _species(db, region) == ["Wood Duck"]
+
+
+def test_undoing_a_keep_removes_its_predictions_and_says_so(db, scene):
+    region = scene["unchecked_region"]
+    subject_verdicts.set_subject_verdict(db, region, "animal")
+    _classify(db, region)
+
+    undone = undo_last_edit(db)
+
+    assert _category(db, region) == "person"
+    assert _species(db, region) == []
+    assert undone["notice"] == TWO_REMOVED
+    # Redo keeps the region again; only a Process run identifies it.
+    redone = redo_last_undo(db)
+    assert _category(db, region) == "animal"
+    assert _species(db, region) == []
+    assert "notice" not in redone
+
+
+def test_rejecting_a_kept_region_removes_its_unreviewed_predictions(db, scene):
+    region = scene["unchecked_region"]
+    subject_verdicts.set_subject_verdict(db, region, "animal")
+    _classify(db, region)
+
+    rejected = subject_verdicts.set_subject_verdict(db, region, "not_animal")
+
+    assert rejected["predictions_removed"] == 2 and rejected["notice"] == TWO_REMOVED
+    undo_last_edit(db)
+    assert _category(db, region) == "animal"
+    assert _species(db, region) == []
+
+
+def test_a_region_a_classifier_also_keeps_keeps_its_predictions(db, scene):
+    (region,) = [d["id"] for d in detection_store.get_detections(db, scene["kept"])]
+    assert db.candidate_subjects.keep_by_reviewer(region)
+    db.commit()
+    _classify(db, region)
+
+    back = subject_verdicts.set_subject_verdict(db, region, None)
+
+    assert back["changed"] and back["predictions_removed"] == 0 and "notice" not in back
+    assert _category(db, region) == "animal"
+    assert _species(db, region) == ["Mandarin Duck", "Wood Duck"]
+
+
+def test_restoring_a_rejected_animal_region_deletes_nothing(db, scene):
+    (region,) = [
+        d["id"] for d in detection_store.get_detections(db, scene["with_animal"])
+        if d["category"] == "animal"
+    ]
+    _classify(db, region)
+    rejected = subject_verdicts.set_subject_verdict(db, region, "not_animal")
+    restored = subject_verdicts.set_subject_verdict(db, region, None)
+
+    assert rejected["predictions_removed"] == 0 and restored["predictions_removed"] == 0
+    assert _species(db, region) == ["Mandarin Duck", "Wood Duck"]
+    assert db.model_runs.has_classifier_match_score(region, "BioCLIP", "fp1")
+
+
 def test_withdrawing_the_reviewers_keep_leaves_a_classifiers_keep(db, scene):
     photo_id = scene["kept"]
     (region,) = [d["id"] for d in detection_store.get_detections(db, photo_id)]
@@ -432,6 +574,29 @@ def test_route_keeps_a_person_region_and_undoes_it(app_and_db):
     assert client.get(f"/api/photos/{photo_id}/subjects").json["subjects"] == []
     assert client.post("/api/redo").status_code == 200
     assert _category(db, region) == "animal"
+
+
+def test_route_and_undo_say_when_a_withdrawn_keep_removed_predictions(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    photo_id = db.photos.list_page()[0]["id"]
+    (region,) = detection_store.write_detection_batch(
+        db, photo_id, "megadetector-v6", [_region("person", 0.44)],
+    )
+    db.commit()
+    url = f"/api/detections/{region}/subject-verdict"
+
+    assert client.post(url, json={"verdict": "animal"}).status_code == 200
+    _classify(db, region)
+    undone = client.post("/api/undo").json
+    assert undone["ok"] and undone["notice"] == TWO_REMOVED
+    assert "notice" not in client.post("/api/redo").json
+
+    _classify(db, region)
+    back = client.post(url, json={"verdict": None}).json
+    assert back["predictions_removed"] == 2 and back["notice"] == TWO_REMOVED
+    # Nothing is left for a reader to list as this region's species.
+    assert [r for r in db.predictions.get_rows(photo_ids=[photo_id]) if r["detection_id"] == region] == []
 
 
 def test_route_refuses_to_keep_an_animal_region(app_and_db):

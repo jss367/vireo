@@ -1292,6 +1292,8 @@ async function changeHistory(operation, btn) {
     // The change stands, but something that follows it did not (Process
     // Review's saved results); say so instead of leaving it to the log.
     if (data.warning) showToast(data.warning, 'warning');
+    // Something the replay did that its description does not say.
+    if (data.notice) showToast(data.notice, 'info');
     _historySessionCount = Math.max(0, _historySessionCount + (operation === 'undo' ? -1 : 1));
     /** @type {HTMLElement} */ (document.getElementById('historyBadge')).textContent = String(_historySessionCount || '');
     loadEditHistory();
@@ -1373,7 +1375,7 @@ function _bumpHistoryBadge() {
   var url = input instanceof Request ? input.url : String(input);
   var method = (opts && opts.method) || (input instanceof Request ? input.method : 'GET');
   var mutation = /^(POST|PUT|PATCH|DELETE)$/i.test(method);
-  var historyWrite = mutation && /\/(rating|flag|color_label|keywords|edit-recipe|batch\/|predictions\/|culling\/|misses\/reject|highlights\/(confirm|relabel)|species\/label-cluster|encounters\/species|sync\/discard|pipeline\/(detach-|group\/apply|save-cache)|photos\/\d+\/(wildlife_excluded|location))/.test(url);
+  var historyWrite = mutation && /\/(rating|flag|color_label|keywords|edit-recipe|batch\/|predictions\/|culling\/|misses\/reject|highlights\/(confirm|relabel)|species\/label-cluster|encounters\/species|sync\/discard|pipeline\/(detach-|group\/apply|save-cache)|photos\/\d+\/(wildlife_excluded|location)|detections\/\d+\/subject-verdict)/.test(url);
   if (historyWrite && historyBusy) {
     /** @type {Error & {code?: string}} */ var error = new Error('Undo or redo is still finishing — try again in a moment');
     error.code = 'history_busy';
