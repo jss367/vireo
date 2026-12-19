@@ -889,6 +889,30 @@ def _add_detector_run_blank_frame(conn):
         conn.execute("ALTER TABLE detector_runs ADD COLUMN blank_frame INTEGER")
 
 
+def _add_detection_kept_subject(conn):
+    """Mark the regions a classifier or the reviewer keeps as animal subjects."""
+    # A catalog with no detections table gets the column when create_tables
+    # builds the table.
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(detections)")}
+    if not columns:
+        return
+    if "kept_subject" not in columns:
+        conn.execute("ALTER TABLE detections ADD COLUMN kept_subject INTEGER NOT NULL DEFAULT 0")
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if "subject_candidates" in tables:
+        conn.execute(
+            """UPDATE detections SET kept_subject = 1
+                WHERE kept_subject = 0
+                  AND id IN (SELECT detection_id FROM subject_candidates WHERE promoted = 1)"""
+        )
+
+
+def _validate_detection_kept_subject(conn):
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(detections)")}
+    if columns and "kept_subject" not in columns:
+        raise RuntimeError("detections is missing kept_subject")
+
+
 def _reconcile_mask_review_primary_schema(conn):
     # Version 55 represented either primary provenance on main or mask reviews
     # on the feature branch; branch version 56 already added review revisions.
@@ -1017,6 +1041,10 @@ MIGRATIONS = (
     Migration(63, "highlight_rankings", create_highlight_rankings),
     Migration(64, "location_checklists", create_location_checklists),
     Migration(65, "detector_run_blank_frame", _add_detector_run_blank_frame),
+    Migration(
+        66, "detection_kept_subject",
+        _add_detection_kept_subject, _validate_detection_kept_subject,
+    ),
 )
 
 

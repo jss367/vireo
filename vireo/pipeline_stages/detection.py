@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import detection_summary
 from config import config_value
 from pipeline_stages.context import PipelineRun
+from retained_regions import clears_floor
 from services import detection_store, pipeline_scope
 
 if TYPE_CHECKING:
@@ -494,10 +495,7 @@ class _DetectPass:
         has_usable_animal = any(
             d.get("detector_model") != "full-image"
             and d.get("category", "animal") == "animal"
-            and d.get(
-                "confidence",
-                d.get("detector_confidence", 0),
-            ) >= det_conf
+            and clears_floor(d, det_conf)
             for d in dets
         )
         if has_usable_animal:

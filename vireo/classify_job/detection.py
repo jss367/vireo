@@ -19,6 +19,7 @@ from classify_job.common import compute_sharpness, detect_animals, frame_is_blan
 from config import config_value
 from focus_point import FocusArea
 from resource_ledger import ResourceWaitCancelled
+from retained_regions import clears_floor, is_kept
 from services import detection_store
 
 if TYPE_CHECKING:
@@ -78,6 +79,7 @@ def _stored_detection_list(db: Database, photo_id: int, min_conf: float | None =
         "box_h": d["box_h"],
         "confidence": d["detector_confidence"],
         "category": d["category"],
+        "kept_subject": int(is_kept(d)),
         # sqlite3.Row supports [key] but lacks .get(), and ``key in row`` is
         # not supported either; .keys() is the documented contains-check.
         # Fallback to None so test mocks (plain dicts without
@@ -429,6 +431,9 @@ class _DetectBatchRun:
         """
         det_list = []
         if len(det_ids) == len(detections):
+            # The detector does not know which of its regions the catalog
+            # keeps as subjects; a region it reproduces is still kept.
+            kept_ids = self.db.detections.kept_ids(photo["id"])
             for det, det_id in zip(detections, det_ids, strict=True):
                 det_list.append({
                     "id": det_id,
@@ -439,6 +444,7 @@ class _DetectBatchRun:
                     "confidence": det["confidence"],
                     "category": det.get("category", "animal"),
                     "detector_model": "megadetector-v6",
+                    "kept_subject": int(det_id in kept_ids),
                 })
         else:
             for det in detection_store.get_detections(
@@ -454,6 +460,7 @@ class _DetectBatchRun:
                     "confidence": det["detector_confidence"],
                     "category": det["category"],
                     "detector_model": det["detector_model"],
+                    "kept_subject": int(is_kept(det)),
                 })
         return det_list
 
@@ -1138,7 +1145,7 @@ def _classifier_candidates(detection_map: DetectionMap, floor: float) -> tuple[D
         confident = [
             d for d in detections
             if d.get("detector_model") != "full-image"
-            and (d.get("confidence") or 0) >= floor
+            and clears_floor(d, floor)
         ]
         animals = [
             d for d in confident

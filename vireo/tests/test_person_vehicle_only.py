@@ -380,7 +380,7 @@ def test_only_a_retained_person_or_vehicle_region_can_be_kept(db, scene):
         subject_verdicts.set_subject_verdict(db, animal, "animal")
     assert raised.value.status == 400
     (weak,) = [d["id"] for d in detection_store.get_detections(db, scene["below_floor"], min_conf=0)]
-    with pytest.raises(subject_verdicts.SubjectVerdictError, match="below the detector confidence threshold"):
+    with pytest.raises(subject_verdicts.SubjectVerdictError, match="at or above the detector confidence threshold"):
         subject_verdicts.set_subject_verdict(db, weak, "animal")
     assert _category(db, weak) == "person"
     assert db.edit_history.list_recent() == []

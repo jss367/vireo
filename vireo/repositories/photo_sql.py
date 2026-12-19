@@ -178,8 +178,8 @@ PHOTO_DATE_DESC_ORDER = "p.timestamp IS NULL, p.timestamp DESC, p.filename ASC, 
 #
 # * ``species IS NOT NULL`` — a detection-only row ("animal", no species) is
 #   not a species guess and has no confidence to rank by.
-# * ``detector_confidence >= <workspace floor>`` — detections under the
-#   floor are hidden everywhere (``detection_store.get_detections_for_photos``, the
+# * retained at the workspace's detector floor (confident enough, or a kept
+#   region) — other detections are hidden everywhere (``detection_store.get_detections_for_photos``, the
 #   dashboard counters, ``_prediction_exists``), so their predictions must
 #   not position a card either.
 # * status not ``rejected`` — a guess the user threw away must not keep the
@@ -205,7 +205,7 @@ TOP_PREDICTION_CONFIDENCE_EXPR = f"""(
             JOIN predictions conf_pr ON conf_pr.detection_id = conf_d.id
             {prediction_review_join('conf_pr', review_alias='conf_prv')}
             WHERE conf_d.photo_id = p.id
-              AND conf_d.detector_confidence >= ? AND conf_d.subject_verdict IS NULL
+              AND (conf_d.detector_confidence >= ? OR conf_d.kept_subject = 1) AND conf_d.subject_verdict IS NULL
               AND conf_pr.species IS NOT NULL
               AND {prediction_review_status('conf_prv')}
                   NOT IN ('rejected', 'alternative')

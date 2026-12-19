@@ -35,6 +35,7 @@ from classify_job.run_helpers import _CachePeek, _empty_classify_result, _rearm_
 from classify_job.store_predictions import _store_grouped_predictions
 from config import config_value
 from models import get_active_model, get_models
+from retained_regions import clears_floor
 from services import detection_store
 
 if TYPE_CHECKING:
@@ -1157,7 +1158,7 @@ class _ClassifyJobRun:
             # classify pass skips its photo, so count it here or nothing would.
             self.unread_candidates = outcome.unread
         for photo_id, regions in kept_regions(self.db, skipped).items():
-            confident = [r for r in regions if (r["confidence"] or 0) >= min_conf]
+            confident = [r for r in regions if clears_floor(r, min_conf)]
             if confident:
                 self.detection_map[photo_id] = confident
                 skipped.discard(photo_id)

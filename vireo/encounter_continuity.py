@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 
 from config import config_value
 from encounters import _confident_species_prediction, grouping_species_predictions
+from retained_regions import clears_floor
 from weak_detections import contextual_weak_runs
 
 
@@ -163,7 +164,7 @@ def _subject_box(evidence, animals, pid, floor):
     under it is no candidate, however the catalog ranks it, so a stronger box
     elsewhere in the frame cannot qualify it.
     """
-    ids = {id(d) for d in animals[pid] if d["confidence"] >= floor}
+    ids = {id(d) for d in animals[pid] if clears_floor(d, floor)}
     return next(d for d in evidence[pid] if id(d) in ids)
 
 
@@ -187,7 +188,7 @@ def _recover_weak(photos, evidence, animals, config):
             continue
         if (_time(by_id[right]) - _time(by_id[left])).total_seconds() > max_gap:
             continue
-        if any(sum(d["confidence"] >= floor for d in animals[pid]) != 1 for pid in (left, right)):
+        if any(sum(clears_floor(d, floor) for d in animals[pid]) != 1 for pid in (left, right)):
             continue
         winners = [_winner(by_id[pid].get("species_top5") or []) for pid in (left, right)]
         if not all(winners) or winners[0]["key"] != winners[1]["key"]:
@@ -241,7 +242,7 @@ def _matching_subject(detections, target, floor, confidence):
     for d in detections:
         if _conflicting_model(d.get("predictions", []), target):
             return None
-        if d["confidence"] >= floor:
+        if clears_floor(d, floor):
             strong = _winner(d.get("predictions", []), confidence)
             if strong and strong["key"] == target and _box(d):
                 matches.append(d)
@@ -355,7 +356,7 @@ def _recover_extended(photos, evidence, animals, config, *, anchor_context=False
             continue
         if any(a.get("isolated_species_context") for a in anchors):
             continue
-        if any(sum(d["confidence"] >= floor for d in animals[a["id"]]) != 1 for a in anchors):
+        if any(sum(clears_floor(d, floor) for d in animals[a["id"]]) != 1 for a in anchors):
             continue
         winners = [_winner(grouping_species_predictions(a) or []) for a in anchors]
         if not all(winners) or winners[0]["key"] != winners[1]["key"]:

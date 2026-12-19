@@ -37,7 +37,7 @@ def catalog(photo_source=None):
         CREATE TABLE folders(id,path,name,status);
         CREATE TABLE photos(id,folder_id,subject_tenengrad,eye_tenengrad,miss_computed_at);
         CREATE TABLE photo_workspace_visibility(photo_id,workspace_id);
-        CREATE TABLE detections(id,photo_id,category,detector_model,detector_confidence,subject_verdict);
+        CREATE TABLE detections(id,photo_id,category,detector_model,detector_confidence,subject_verdict,kept_subject DEFAULT 0);
         CREATE TABLE predictions(id,detection_id,species,confidence,classifier_model,labels_fingerprint,created_at);
         CREATE TABLE prediction_review(prediction_id,workspace_id,status);
         CREATE TABLE detector_runs(photo_id,detector_model,box_count);

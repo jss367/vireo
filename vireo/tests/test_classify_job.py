@@ -1191,6 +1191,7 @@ def test_detect_batch_handles_same_batch_detection_id_collapse(tmp_path):
         "confidence": 0.95,
         "category": "animal",
         "detector_model": "megadetector-v6",
+        "kept_subject": 0,
     }]
     mock_db.detections.get.assert_any_call(1, 0, "megadetector-v6", include_rejected=False)
     mock_db.detections.get.assert_any_call(1, 0.2, None, include_rejected=False)

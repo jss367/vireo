@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 65
+SCHEMA_VERSION = 66
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -1074,7 +1074,14 @@ class CanonicalSchema:
                 -- species evidence, grouping and primary-subject selection
                 -- together. The content-addressed upsert never touches it,
                 -- so the verdict survives a rerun that finds the same box.
-                subject_verdict     TEXT CHECK (subject_verdict IN ('not_animal'))
+                subject_verdict     TEXT CHECK (subject_verdict IN ('not_animal')),
+                -- 1 while a classifier or the reviewer keeps the region as
+                -- an animal subject (a promoted subject_candidates row). A
+                -- kept region is retained at every detector-confidence
+                -- floor: each reader that applies the floor accepts
+                -- kept_subject = 1 in place of the comparison. The
+                -- detector's own confidence stays in detector_confidence.
+                kept_subject        INTEGER NOT NULL DEFAULT 0
             );
 
             -- subject_size is declared REAL because compute_all_quality_features

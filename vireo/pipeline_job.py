@@ -70,6 +70,7 @@ from resource_ledger import (
     bind_resource_pure_cancel_check,
     suspend_resource_wait_timing,
 )
+from retained_regions import clears_floor
 from services import detection_store
 from volume_reachability import (
     load_known_mount_roots as _load_known_mount_roots,  # noqa: F401
@@ -1179,9 +1180,7 @@ def _cached_classify_detections(detections, floor, *, contextual_weak=False):
             not contextual_weak
             or detection.get("detector_model") == "megadetector-v6"
         )
-        and detection.get(
-            "confidence", detection.get("detector_confidence", 0),
-        ) >= floor
+        and clears_floor(detection, floor)
     ]
 
 
