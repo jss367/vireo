@@ -33,6 +33,7 @@ from config import read_raw_config_file, settings_write_lock
 from flask import Blueprint, Response, jsonify, request
 from proc import no_window_kwargs
 from runtime_warnings import runtime_execution_info
+from services.claude_desktop import ClaudeDesktopConfig, ClaudeDesktopConfigError
 from services.same_shot_duplicates import is_duplicate_review_member
 from services.update_readiness import restart_readiness
 
@@ -847,6 +848,46 @@ def create_system_blueprint(
         from mcp_server import connect_info
 
         return jsonify(connect_info())
+
+    def _claude_desktop_refusal() -> ErrorResponse | None:
+        """A refusal for a request from another machine, else ``None``.
+
+        The file is in the user's home folder, so only a request from this
+        machine may read or change it, as with remote setup.
+        """
+        if request.remote_addr not in ("127.0.0.1", "::1"):
+            return json_error("Claude Desktop setup is only available from this computer", 403)
+        return None
+
+    def _claude_desktop() -> tuple[ClaudeDesktopConfig, JsonDict]:
+        """Claude Desktop's settings file and this installation's entry for it."""
+        from mcp_server import SERVER_NAME, connect_info
+
+        entry = connect_info()["claude_desktop"]["mcpServers"][SERVER_NAME]
+        return ClaudeDesktopConfig.for_this_computer(sys.platform, SERVER_NAME), entry
+
+    @blueprint.get("/api/system/claude-desktop")
+    def api_claude_desktop_status() -> ResponseReturnValue:
+        """Whether Claude Desktop's settings file starts this Vireo installation."""
+        refusal = _claude_desktop_refusal()
+        if refusal is not None:
+            return refusal
+        desktop, entry = _claude_desktop()
+        return jsonify(desktop.status(entry))
+
+    @blueprint.route("/api/system/claude-desktop", methods=["POST", "DELETE"])
+    def api_claude_desktop_change() -> ResponseReturnValue:
+        """Add (POST) or remove (DELETE) Vireo in Claude Desktop's settings file."""
+        refusal = _claude_desktop_refusal()
+        if refusal is not None:
+            return refusal
+        desktop, entry = _claude_desktop()
+        try:
+            result = desktop.add(entry) if request.method == "POST" else desktop.remove(entry)
+        except ClaudeDesktopConfigError as exc:
+            log.warning("Claude Desktop settings change refused: %s", exc.message)
+            return jsonify({**desktop.status(entry), "message": exc.message, "changed": False}), 409
+        return jsonify(result)
 
     @blueprint.post("/api/system/mcp-check")
     def api_system_mcp_check() -> ResponseReturnValue:

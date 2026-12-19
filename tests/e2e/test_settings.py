@@ -1302,3 +1302,35 @@ def test_no_desktop_cleanup_in_browser(live_server, page):
     expect(page.locator("#cleanKeywords")).to_be_visible()
     expect(page.locator("#openUninstall")).to_be_hidden()
     expect(page.locator("#uninstallDialog")).to_be_hidden()
+
+
+def test_add_to_claude_desktop_button_reports_the_settings_file(live_server, page):
+    """The Claude Desktop row shows the state of Claude Desktop's settings
+    file, adds Vireo with one click and then offers Remove."""
+    calls = []
+
+    def claude_desktop(route):
+        calls.append(route.request.method)
+        if route.request.method == "GET":
+            route.fulfill(json={"state": "not_added", "config_path": "/x/claude_desktop_config.json"})
+        else:
+            route.fulfill(json={
+                "state": "added", "changed": True, "backed_up": True,
+                "backup_path": "/x/claude_desktop_config.json.vireo-backup",
+            })
+
+    page.route("**/api/system/claude-desktop", claude_desktop)
+    page.goto(f"{live_server['url']}/settings?category=integrations")
+    status = page.locator("#claudeDesktopStatus")
+    add = page.locator("#claudeDesktopAddButton")
+    remove = page.locator("#claudeDesktopRemoveButton")
+    expect(status).to_contain_text("Not added yet")
+    expect(remove).to_be_hidden()
+
+    add.click()
+
+    expect(status).to_contain_text("quit and reopen Claude Desktop")
+    expect(status).to_contain_text("claude_desktop_config.json.vireo-backup")
+    expect(add).to_be_hidden()
+    expect(remove).to_be_visible()
+    assert calls == ["GET", "POST"]

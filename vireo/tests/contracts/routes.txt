@@ -20,6 +20,7 @@ DELETE       /api/species-highlights
 DELETE       /api/workspaces/<int:ws_id>
 DELETE       /api/workspaces/<int:ws_id>/folders/<int:folder_id>
 DELETE,GET,PUT /api/photos/<int:photo_id>/versions/<version_id>
+DELETE,POST  /api/system/claude-desktop
 GET          /
 GET          /api/audit/camera-clocks
 GET          /api/audit/drift
@@ -175,6 +176,7 @@ GET          /api/storage/retained
 GET          /api/sync/location-writes
 GET          /api/sync/preview
 GET          /api/sync/status
+GET          /api/system/claude-desktop
 GET          /api/system/info
 GET          /api/system/mcp-config
 GET          /api/taxonomy/info
