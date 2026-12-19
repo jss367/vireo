@@ -611,6 +611,10 @@ class MasksFeaturesRepository:
                    pm.prompt_w, pm.prompt_h
               FROM photo_masks pm
              WHERE NOT EXISTS (
+                SELECT 1 FROM photos p
+                 WHERE p.id = pm.photo_id AND p.active_mask_variant = pm.variant
+             )
+               AND NOT EXISTS (
                 SELECT 1 FROM detections d
                  WHERE d.id = (
                        SELECT d2.id
@@ -632,7 +636,7 @@ class MasksFeaturesRepository:
         )
 
     def find_stale(self, detector_confidence: float | None = None) -> list[dict[str, Any]]:
-        """Return masks whose prompts differ from the selected primary.
+        """Return stale masks eligible for cleanup, excluding the active variant per photo.
 
         Selection uses the same primary-subject ordering as extraction
         (``repositories.subject_order.primary_order_sql``). When supplied, ``detector_confidence`` hides

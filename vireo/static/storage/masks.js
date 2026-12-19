@@ -3,7 +3,7 @@
 import { state } from './state.js';
 import { storageEscapeHtml, storageFormatBytes } from './format.js';
 import { loadStoragePanel } from './panel.js';
-import { confirmInPage, safeFetch } from './shared.js';
+import { confirmInPage, safeFetch, showToast } from './shared.js';
 
 /** @param {StorageMasks | undefined} storageData The masks summary /api/storage already returned, if any. */
 export async function loadMasksCard(storageData) {
@@ -71,7 +71,7 @@ function setAsideMasksNote(groups) {
       count.toLocaleString() + ' mask' + (count === 1 ? ' was' : 's were') +
       ' set aside by a Vireo update: ' +
       storageEscapeHtml(group.set_aside_reason || '') +
-      '. Nothing was deleted. The next Process run checks each against its original, ' +
+      '. The next Process run checks each against its original, ' +
       'reuses the ones that still match and makes the rest again.</div>';
   }).join('');
 }
@@ -191,15 +191,28 @@ export async function deleteInactiveMasks() {
 
 export async function deleteStaleMasks() {
   if (!(await confirmInPage({
-    title: 'Delete masks whose detection prompt no longer matches the photo primary detection?',
+    title: 'Delete stale masks?',
+    message: 'This removes masks that no longer match the primary subject. Each photo’s active mask is kept.',
     confirmLabel: 'Delete masks',
     danger: true,
   }))) return;
   try {
-    await safeFetch('/api/storage/masks/delete-stale', {
+    /** @type {{deleted: number, snapshots_deleted: number}} */
+    var result = await safeFetch('/api/storage/masks/delete-stale', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
     });
-  } catch(e) {}
-  await loadStoragePanel();
+    var message = result.deleted
+      ? 'Deleted ' + result.deleted.toLocaleString() + ' stale mask' + (result.deleted === 1 ? '.' : 's.')
+      : 'No stale masks were eligible for deletion.';
+    if (result.snapshots_deleted) {
+      message += ' Deleted ' + result.snapshots_deleted.toLocaleString() + ' unused edit mask snapshot' +
+        (result.snapshots_deleted === 1 ? '.' : 's.');
+    }
+    showToast(message, result.deleted || result.snapshots_deleted ? 'success' : 'info');
+  } catch(e) {
+    // safeFetch reports the error.
+  } finally {
+    await loadStoragePanel();
+  }
 }
