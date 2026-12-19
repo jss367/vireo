@@ -347,9 +347,9 @@ def open_library(path):
         "photos": ("companion_path", "active_mask_variant", "quality_input_recipe", "exif_data"),
         "detector_runs": ("input_fingerprint",),
         "detections": ("subject_verdict",),
-        "photo_masks": ("subject_size",),
         "classifier_match_scores": ("score_kind", "background_score"),
-        # Masks stored before their sizes were are never read as empty.
+        # A catalog whose masks carry no size gives NULL, which the loader
+        # reads as a mask that is not empty.
         "photo_masks": ("subject_size",),
     }.items():
         columns = {r["name"] for r in conn.execute(f"PRAGMA main.table_info({table})")}

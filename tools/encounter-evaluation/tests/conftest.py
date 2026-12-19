@@ -16,10 +16,7 @@ def library(tmp_path):
 
     path = tmp_path / "library.db"
     conn = sqlite3.connect(path)
-    # Stored columns only; computed expressions such as ``empty_subject_mask``
-    # are derived from them when read.
-    cols = [part.strip().removeprefix("p.") for part in PIPELINE_PHOTO_COLS.split(",")
-            if part.strip().startswith("p.")]
+    cols = [part.strip().removeprefix("p.") for part in PIPELINE_PHOTO_COLS.split(",")]
     conn.execute("CREATE TABLE photos (" + ",".join("id INTEGER PRIMARY KEY" if c == "id" else c for c in cols)
                  + ",file_hash,thumb_path)")
     conn.executescript("""

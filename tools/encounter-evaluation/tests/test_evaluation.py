@@ -692,15 +692,13 @@ def test_feature_reader_pipeline_repository_preserves_read_only_label_boundary()
     from photo_visibility_schema import create_photo_visibility_schema
     from repositories.pipeline_features import PIPELINE_PHOTO_COLS
 
-    columns = [part.strip().removeprefix("p.") for part in PIPELINE_PHOTO_COLS.split(",")
-               if part.strip().startswith("p.")]
+    columns = [part.strip().removeprefix("p.") for part in PIPELINE_PHOTO_COLS.split(",")]
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("CREATE TABLE photos (" + ",".join(
             "id INTEGER PRIMARY KEY" if column == "id" else column for column in columns
-        ) + ",active_mask_variant)")
-        conn.execute("CREATE TABLE photo_masks(photo_id INTEGER, variant TEXT, path TEXT, subject_size REAL)")
+        ) + ")")
         conn.execute("CREATE TABLE workspace_folders(workspace_id INTEGER, folder_id INTEGER, is_root INTEGER)")
         create_photo_visibility_schema(conn)
         conn.executescript("""
