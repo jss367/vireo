@@ -211,15 +211,15 @@ def test_ensure_keypoint_weights_missing_files_triggers_download(tmp_path, monke
         huggingface_hub, "hf_hub_download", _fake_hub_download
     )
 
-    onnx_path = kp.ensure_keypoint_weights("rtmpose-animal")
+    onnx_path = kp.ensure_keypoint_weights("superanimal-bird")
 
-    assert onnx_path == str(tmp_path / "rtmpose-animal" / "model.onnx")
+    assert onnx_path == str(tmp_path / "superanimal-bird" / "model.onnx")
     # Both model.onnx and config.json must be fetched.
     names = {name for _, _, name in downloaded}
     assert names == {"model.onnx", "config.json"}
     # Both files land at the expected on-disk location.
-    assert (tmp_path / "rtmpose-animal" / "model.onnx").is_file()
-    assert (tmp_path / "rtmpose-animal" / "config.json").is_file()
+    assert (tmp_path / "superanimal-bird" / "model.onnx").is_file()
+    assert (tmp_path / "superanimal-bird" / "config.json").is_file()
 
 
 def test_keypoint_retry_keeps_weights_downloaded_before_config_failure(tmp_path, monkeypatch):
@@ -248,13 +248,13 @@ def test_keypoint_retry_keeps_weights_downloaded_before_config_failure(tmp_path,
 
     monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
     with pytest.raises(RuntimeError, match="config temporarily unavailable"):
-        kp.ensure_keypoint_weights("rtmpose-animal")
+        kp.ensure_keypoint_weights("superanimal-bird")
 
-    model_path = tmp_path / "rtmpose-animal" / "model.onnx"
+    model_path = tmp_path / "superanimal-bird" / "model.onnx"
     assert model_path.read_bytes() == b"completed weights"
     assert not (model_path.parent / "config.json").exists()
     server_revision = "b" * 40
-    assert kp.ensure_keypoint_weights("rtmpose-animal") == str(model_path)
+    assert kp.ensure_keypoint_weights("superanimal-bird") == str(model_path)
     assert downloads == ["model.onnx", "config.json", "config.json"]
     assert revisions == ["a" * 40] * 3
     assert model_path.read_bytes() == b"completed weights"
