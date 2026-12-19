@@ -563,7 +563,7 @@ def _subject_for_detection(key, detection, db=None, detection_id=None):
             subject["candidate_subject"] = {
                 k: check[k] for k in ("detector_category", "classifier_model",
                     "labels_fingerprint", "top_species", "max_match_score",
-                    "background_score", "background_prompt")
+                    "background_score", "background_prompt", "faint_score", "faint_class")
             }
     return subject
 
@@ -865,7 +865,14 @@ def _validate_box_subject(subject):
     _validate_box(subject.get("box"))
     check = subject.get("candidate_subject")
     if check is not None:
-        if not isinstance(check, dict) or check.get("detector_category") not in ("person", "vehicle"):
+        if not isinstance(check, dict):
+            raise CacheFormatError("invalid candidate subject detector category")
+        if check.get("detector_category") == "animal":
+            from faint_regions import recognizes_faint_animal
+            _validate_confidence(check.get("faint_score"))
+            if not recognizes_faint_animal(check.get("faint_class"), check["faint_score"]):
+                raise CacheFormatError("invalid faint region evidence")
+        elif check.get("detector_category") not in ("person", "vehicle") or check.get("faint_score") is not None:
             raise CacheFormatError("invalid candidate subject detector category")
         if check["detector_category"] != subject.get("category"):
             raise CacheFormatError("candidate subject category differs from detector category")

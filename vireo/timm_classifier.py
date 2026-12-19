@@ -422,6 +422,11 @@ class TimmClassifier:
         self._std = preproc["std"]
 
         self._common_names = _common_names_from_descriptions(descs)
+        # The fixed iNat21 labels also identify broad groups on installations
+        # without a local taxonomy, or where a species has changed names.
+        self._label_groups = {
+            name: desc.rsplit(", ", 1)[-1] for name, desc in (descs or {}).items() if ", " in desc
+        }
 
         # Also use taxonomy.json for any names not in label_descriptions
         self._taxonomy = taxonomy
@@ -554,14 +559,19 @@ class TimmClassifier:
 
         return scientific_name
 
-    def _build_results(self, probs, threshold, raw_scores=None):
+    def _build_results(self, probs, threshold, raw_scores=None, *, top_only=False):
         """Build sorted prediction dicts from a probability array.
 
         ``raw_scores`` is the pre-softmax logit per class, aligned with
         ``probs``. It rides along as ``raw_score`` so callers can distinguish a
         real match from the closest of a set that contains nothing right.
         """
-        indexed = sorted(enumerate(probs), key=lambda x: x[1], reverse=True)
+        if top_only:
+            # Keep the full softmax denominator and resolve just the winning label.
+            best = int(np.argmax(probs))
+            indexed = [(best, probs[best])]
+        else:
+            indexed = sorted(enumerate(probs), key=lambda x: x[1], reverse=True)
         results = []
         for idx, score in indexed:
             score = float(score)
@@ -583,6 +593,13 @@ class TimmClassifier:
                         taxonomy = hierarchy
                     else:
                         taxonomy["scientific_name"] = scientific_name
+
+            if top_only and not taxonomy.get("class"):
+                from faint_regions import LABEL_CLASSES
+
+                animal_class = LABEL_CLASSES.get(self._label_groups.get(scientific_name, ""))
+                if animal_class:
+                    taxonomy = {**taxonomy, "class": animal_class}
 
             results.append(
                 {
@@ -614,11 +631,12 @@ class TimmClassifier:
             std=self._std,
         )
 
-    def classify(self, image, threshold=0.1):
+    def classify(self, image, threshold=0.1, *, top_only=False):
         """Classify an image and return predictions above threshold.
 
         Args:
             image: file path (str) or PIL Image
+            top_only: resolve names and taxonomy only for the top prediction.
             threshold: minimum confidence to include (default 0.1 -- lower than
                 BioCLIP's 0.4 since probability is spread across 10K classes)
 
@@ -643,7 +661,7 @@ class TimmClassifier:
         logits = output[0]  # shape: (1, num_classes)
         probs = onnx_runtime.softmax(logits, axis=-1).flatten()
 
-        return self._build_results(probs, threshold, np.asarray(logits).flatten())
+        return self._build_results(probs, threshold, np.asarray(logits).flatten(), top_only=top_only)
 
     def classify_batch(self, images, threshold=0.1):
         """Classify multiple PIL images.

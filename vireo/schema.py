@@ -898,6 +898,15 @@ def _add_detector_run_blank_frame(conn):
         conn.execute("ALTER TABLE detector_runs ADD COLUMN blank_frame INTEGER")
 
 
+def _add_faint_region_evidence(conn):
+    """Retain the top probability and taxonomic class separately from raw logits."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(subject_candidates)")}
+    if columns and "faint_score" not in columns:
+        conn.execute("ALTER TABLE subject_candidates ADD COLUMN faint_score REAL")
+    if columns and "faint_class" not in columns:
+        conn.execute("ALTER TABLE subject_candidates ADD COLUMN faint_class TEXT")
+
+
 def _add_detection_kept_subject(conn):
     """Mark the regions a classifier or the reviewer keeps as animal subjects."""
     # A catalog with no detections table gets the column when create_tables
@@ -1057,6 +1066,7 @@ MIGRATIONS = (
         _add_detection_kept_subject, _validate_detection_kept_subject,
     ),
     Migration(67, "location_picks", _add_location_picks),
+    Migration(68, "faint_region_evidence", _add_faint_region_evidence),
 )
 
 

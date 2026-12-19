@@ -1868,7 +1868,7 @@ def create_pipeline_blueprint(
             result["predictions"].append(pred)
 
         _attach_inspector_match_scores(db, photo_id, effective_cfg, result)
-        result["regions"] = _inspector_regions(db, photo_id, dets, result["predictions"])
+        result["regions"] = _inspector_regions(db, photo_id, dets, result["predictions"], min_conf)
         from species_memberships import SECONDARY_SUBJECT_FLOOR
         result["secondary_subject_floor"] = SECONDARY_SUBJECT_FLOOR
 
@@ -2122,13 +2122,13 @@ def _attach_inspector_primary(db: Database, photo_id: int, dets: list[Row], resu
         result["detection_conf"] = primary["detector_confidence"]
 
 
-def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions: list[JsonDict]) -> list[JsonDict]:
+def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions: list[JsonDict], min_conf: float) -> list[JsonDict]:
     """Every retained region of the photo, subject first, numbered as the
     inspector draws them, with its top prediction and what Highlights does
     with it (``species_memberships.explain_subject_roles``)."""
     from highlights_payload import species_canonicalizer
     from species_memberships import explain_subject_roles, subject_from_row, subject_spans_frame
-    from subjects import kept_by
+    from subjects import faint_reason, kept_by
     rows = db.predictions.top_unrejected_by_detection([photo_id]).get(photo_id, [])
     picks = {row["detection_id"]: location_picks.row_sentence(row) for row in rows}
     names = db.photo_species.get_species_for_photos([photo_id]).get(photo_id, [])
@@ -2155,9 +2155,10 @@ def _inspector_regions(db: Database, photo_id: int, dets: list[Row], predictions
             "detector_confidence": det["detector_confidence"],
             # The detector's own label for a person/vehicle region kept as
             # an animal subject; None for a region it labeled animal.
-            "detector_category": check["detector_category"] if check and check["promoted"] else None,
+            "detector_category": check["detector_category"] if check and check["promoted"] and check["faint_score"] is None else None,
             # Who keeps it: "reviewer" (This is an animal) or "classifier".
             "kept_by": kept_by(check),
+            **({"faint_reason": faint_reason(det, check, min_conf)} if check and check["promoted"] and check["faint_score"] is not None else {}),
             "is_subject": number == 1 and det["category"] == "animal",
             "chosen": det["id"] == chosen_id,
             "spans_frame": subject_spans_frame({"box_w": det["box_w"], "box_h": det["box_h"]}),

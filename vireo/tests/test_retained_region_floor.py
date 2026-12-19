@@ -31,6 +31,10 @@ NOT_A_FLOOR = {
         "detector_confidence) >= CONFIDENT_DETECTION":
             "asks whether the detector alone is sure enough to relax the background gate",
     },
+    "repositories/candidate_subjects.py": {
+        "detector_confidence < 0.20":
+            "limits the strongest unretained candidate to the measured iNat21 band",
+    },
     "repositories/subject_order.py": {
         "detector_confidence < {CONFIDENT_DETECTION}":
             "orders a photo's regions by the detector's own evidence",
