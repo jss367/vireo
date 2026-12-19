@@ -140,10 +140,9 @@ def tree_fingerprint(path: str, depth: int = 2) -> tuple[tuple[str, int], ...]:
             try:
                 with os.scandir(directory) as entries:
                     for entry in entries:
-                        if entry.is_dir(follow_symlinks=False):
-                            if remaining:
-                                below.append(entry.path)
-                                continue
+                        if entry.is_dir(follow_symlinks=False) and remaining:
+                            below.append(entry.path)
+                            continue
                         try:
                             mtime = entry.stat(follow_symlinks=False).st_mtime_ns
                         except OSError:
