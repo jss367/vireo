@@ -914,8 +914,9 @@ def test_update_photo_pipeline_features_writes_only_provided_columns(db, monkeyp
     db.masks_features.update_pipeline_features(pid, PipelineFeatures(eye_x=None, noise_estimate=0.9))
     db.commit()
     db.conn.set_trace_callback(None)
-    updates = [s for s in statements if s.startswith("UPDATE photos")]
-    assert updates == [f"UPDATE photos SET noise_estimate=0.9, eye_x=NULL WHERE id={pid}"]
+    # SQLite reports the statement again for each trigger program it starts.
+    updates = {s for s in statements if s.startswith("UPDATE photos")}
+    assert updates == {f"UPDATE photos SET noise_estimate=0.9, eye_x=NULL WHERE id={pid}"}
     p = _row(db, pid)
     assert p["eye_x"] is None
     assert p["noise_estimate"] == 0.9

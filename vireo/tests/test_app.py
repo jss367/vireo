@@ -7284,11 +7284,11 @@ class _HighlightReads:
         self.species_curation = self
         self.species_choices = self
 
-    def get_highlights(self, eligible_only=False):
+    def get_highlights(self, eligible_only=False, *, names=None):
         assert eligible_only is True
         return self._highlights
 
-    def get_globally_eligible_representatives(self):
+    def get_globally_eligible_representatives(self, *, names=None):
         return {}
 
     def comparisons(self):

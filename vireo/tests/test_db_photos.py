@@ -50,8 +50,16 @@ def _photo(db, folder_id, filename, **kw):
 
 
 def _trace(db):
+    """Record each statement once. SQLite reports a statement again for
+    every trigger program it starts, so a repeat of the last one is a
+    trigger firing, not a second statement."""
     statements = []
-    db.conn.set_trace_callback(statements.append)
+
+    def record(statement):
+        if not statements or statements[-1] != statement:
+            statements.append(statement)
+
+    db.conn.set_trace_callback(record)
     return statements
 
 
