@@ -73,6 +73,24 @@ def _photo_refs(life_list, highlights):
     return refs
 
 
+def cover_choices(life_list, highlights):
+    """Offer only the distinct photos selected for this publication."""
+    return [
+        {"id": pid, "species": refs[0][1], "filename": refs[0][0].get("filename", "")}
+        for pid, refs in _photo_refs(life_list, highlights).items()
+    ]
+
+
+def map_points(db, photo_ids):
+    """Round before rendering. Never put raw coordinates into the manifests."""
+    points = {}
+    for pid, location in db.locations.get_effective(photo_ids).items():
+        lat, lon = location["latitude"], location["longitude"]
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            points[pid] = (round(lat, 1), round(lon, 1))
+    return points
+
+
 def _rel_image_path(photo, context):
     stem = os.path.splitext(photo.get("filename") or "")[0]
     name = slugify(stem, fallback=f"photo-{photo['id']}")
@@ -168,7 +186,7 @@ def publish_site(db, vireo_dir, destination, life_list, highlights=None, options
         life_list: payload matching ``/api/life-list``.
         highlights: payload matching ``/api/highlights``.
         options: max_size, quality, working_copy_max_size, developed_dir,
-            include_locations, include_pages (default true: write the HTML
+            include_locations, include_map, cover_id, include_pages (default true: write the HTML
             pages and stylesheet as well as the data) and site_title.
         progress_cb: optional callback(current, total, current_file).
         cancel_check: optional callable; stop before the next photo when true.
@@ -284,11 +302,11 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
 
 
 def _write_pages(staging_path, published_life_list, published_highlights,
-                 site_title, generated_at):
+                 site_title, generated_at, points, cover_id):
     """Render the HTML pages and stylesheet into staging; their site paths."""
     pages = build_pages(
         published_life_list, published_highlights,
-        title=site_title, generated_at=generated_at,
+        title=site_title, generated_at=generated_at, points=points, cover_id=cover_id,
     )
     for page in pages:
         out_path = staging_path / page.path
@@ -319,13 +337,14 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
 
     # Refuse before exporting anything, so a folder holding someone's own
     # site costs no export time; the rendered paths are checked again below.
+    refs = _photo_refs(published_life_list, published_highlights)
     if include_pages:
-        planned = plan_page_paths(published_life_list, published_highlights)
+        points = map_points(db, list(refs)) if options.get("include_map") else {}
+        planned = plan_page_paths(published_life_list, published_highlights, points=points)
         refusal = _foreign_pages_error(destination, planned)
         if refusal:
             return {**unpublished, "errors": [refusal]}
 
-    refs = _photo_refs(published_life_list, published_highlights)
     image_paths, exported, errors = _export_photos(
         db, vireo_dir, staging, refs, options, progress_cb, cancel_check,
     )
@@ -341,7 +360,7 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
     if include_pages:
         page_paths = _write_pages(
             staging_path, published_life_list, published_highlights,
-            site_title, generated_at,
+            site_title, generated_at, points, options.get("cover_id"),
         )
         refusal = _foreign_pages_error(destination, page_paths)
         if refusal:
@@ -383,6 +402,13 @@ def _commit_site(destination_path, staging_path, paths, cancel_check=None, begin
 
 
 def _commit_site_locked(destination_path, staging_path, paths, cancel_check, begin_commit):
+    # A previously shared map must not remain reachable after opting out.
+    # Include its removal in the same backup and rollback as the new pages.
+    remove_map = ("index.html" in paths and "map.html" not in paths
+                  and (destination_path / "map.html").is_file()
+                  and not foreign_files(destination_path, ["map.html"]))
+    if remove_map:
+        paths = [*paths, "map.html"]
     # Check every destination before modifying any published content. Existing
     # files may be writable even when their directories cannot be modified.
     for rel_path in paths:
@@ -435,6 +461,9 @@ def _commit_site_locked(destination_path, staging_path, paths, cancel_check, beg
         for rel_path in paths:
             # Include the current file: copyfile may truncate it before raising.
             modified.append(rel_path)
+            if remove_map and rel_path == "map.html":
+                (destination_path / rel_path).unlink()
+                continue
             # Keep the existing inode's ownership, ACLs, and mode.
             shutil.copyfile(staging_path / rel_path, destination_path / rel_path)
     except BaseException as error:  # broad: restore the previous site on any failure, interrupt included, then re-raise

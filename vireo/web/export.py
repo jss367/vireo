@@ -523,6 +523,12 @@ def create_export_blueprint(
         include_pages, error = _publish_site_bool(body, "include_pages", True)
         if error:
             return {}, error
+        include_map, error = _publish_site_bool(body, "include_map", False)
+        if error:
+            return {}, error
+        cover_id = body.get("cover_id")
+        if cover_id is not None and (type(cover_id) is not int or cover_id < 1):
+            return {}, "cover_id must be a positive photo ID"
         site_title = body.get("site_title", "")
         if not isinstance(site_title, str):
             return {}, "site_title must be a string"
@@ -558,6 +564,8 @@ def create_export_blueprint(
             "include_locations": include_locations,
             "include_pages": include_pages,
             "site_title": site_title,
+            "include_map": include_map and include_pages,
+            "cover_id": cover_id,
             "max_size": max_size,
             "quality": quality,
         }, None
@@ -592,6 +600,7 @@ def create_export_blueprint(
             life_list = build_life_list_payload(
                 db,
                 photos_per_species=options["photos_per_species"],
+                include_lineage=True,
             )
         else:
             life_list = _empty_published_life_list(
@@ -626,14 +635,14 @@ def create_export_blueprint(
         )
         return photo_ids
 
-    def _publish_site_page_count(life_list: JsonDict, highlights: JsonDict, options: JsonDict) -> int:
+    def _publish_site_page_count(life_list: JsonDict, highlights: JsonDict, options: JsonDict, points: dict) -> int:
         """HTML pages the publish writes (the stylesheet is not a page)."""
         if not options["include_pages"]:
             return 0
         from site_render import plan_page_paths
 
         return sum(
-            1 for path in plan_page_paths(life_list, highlights) if path.endswith(".html")
+            1 for path in plan_page_paths(life_list, highlights, points=points) if path.endswith(".html")
         )
 
     @blueprint.route("/api/jobs/publish-site/preflight", methods=["POST"])
@@ -644,8 +653,19 @@ def create_export_blueprint(
         )
         if error:
             return json_error(error)
-        life_list, highlights = _build_publish_site_payloads(get_db(), options)
+        from site_publish import cover_choices, map_points
+
+        db = get_db()
+        life_list, highlights = _build_publish_site_payloads(db, options)
+        photo_ids = _publish_site_photo_ids(life_list, highlights)
+        points = map_points(db, photo_ids) if options["include_map"] else {}
+        extra = {}
+        if options["include_map"]:
+            extra["mapped_photos"] = len(points)
+        if options["include_pages"] and request.get_json().get("cover_choices") is True:
+            extra["covers"] = cover_choices(life_list, highlights)
         return jsonify({
+            **extra,
             "life_list_species": life_list.get("meta", {}).get(
                 "species_count", 0,
             ),
@@ -653,9 +673,9 @@ def create_export_blueprint(
             "unidentified_photos": len(
                 (highlights.get("unidentified") or {}).get("photos") or []
             ),
-            "image_count": len(_publish_site_photo_ids(life_list, highlights)),
+            "image_count": len(photo_ids),
             "data_file_count": 3,
-            "page_count": _publish_site_page_count(life_list, highlights, options),
+            "page_count": _publish_site_page_count(life_list, highlights, options, points),
         })
 
     @blueprint.route("/api/jobs/publish-site", methods=["POST"])
@@ -723,6 +743,8 @@ def create_export_blueprint(
                     "include_locations": include_locations,
                     "include_pages": options["include_pages"],
                     "site_title": options["site_title"],
+                    "cover_id": options["cover_id"],
+                    "include_map": options["include_map"],
                 },
                 progress_cb=progress_cb,
                 cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
