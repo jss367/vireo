@@ -168,6 +168,16 @@ def _subject_box(evidence, animals, pid, floor):
     return next(d for d in evidence[pid] if id(d) in ids)
 
 
+def _anchor_box(animals, pid, floor):
+    """The region that makes ``pid`` an anchor: the one its floor retains.
+
+    Callers have checked that exactly one region clears ``floor``. A kept
+    region clears it below a stronger box the floor drops, so the anchor's
+    first-listed box is not always the retained one.
+    """
+    return next(d for d in animals[pid] if clears_floor(d, floor))
+
+
 def _predictions(detections, top_k):
     return sorted((p for d in detections for p in d.get("predictions", [])), key=lambda p: -p[1])[:top_k]
 
@@ -197,7 +207,7 @@ def _recover_weak(photos, evidence, animals, config):
         selected = {}
         for pid in ids:
             subject = _subject_box(evidence, animals, pid, _WEAK_BOX_FLOOR)
-            if any(_overlap(subject, animals[a][0]) < 0.02 for a in (left, right)):
+            if any(_overlap(subject, _anchor_box(animals, a, floor)) < 0.02 for a in (left, right)):
                 break
             if any(_conflicting_model(d.get("predictions", []), target) for d in animals[pid] if d is not subject):
                 break
@@ -371,7 +381,7 @@ def _recover_extended(photos, evidence, animals, config, *, anchor_context=False
         selected = {}
         for pid in ids:
             primary = _subject_box(evidence, animals, pid, box_floor)
-            if any(_overlap(primary, animals[a["id"]][0]) < overlap for a in anchors):
+            if any(_overlap(primary, _anchor_box(animals, a["id"], floor)) < overlap for a in anchors):
                 break
             if _visual_conflict(by_id[pid], anchors):
                 break
