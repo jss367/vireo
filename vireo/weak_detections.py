@@ -357,18 +357,27 @@ def matching_full_image_runs(
     Unlike ordinary weak-box rescue, every middle frame must independently
     identify the anchors' species with the confident-species gate. Require a
     real positive-confidence animal box overlapping both anchor boxes, at most
-    three middle frames, and at most three seconds from anchor to anchor. A
+    three middle frames, and at most three seconds from anchor to anchor. Each
+    middle frame's boxes are listed subject first (the catalog's primary
+    order); that first box is the one checked against the anchors. A
     full-image prediction alone cannot turn an empty scene into an encounter.
     Species keys (including source identities), not display names, must agree.
     No confirmed photo tags are used as evidence here.
     """
     from encounters import _confident_species_prediction
 
-    def best_box(pid):
-        candidates = [d for d in detections_by_photo.get(pid, [])
-                      if _get(d, "category", "animal") == "animal"
-                      and _get(d, "detector_model") != "full-image"]
-        return max(candidates, key=_confidence, default=None)
+    def animal_boxes(pid):
+        return [d for d in detections_by_photo.get(pid, [])
+                if _get(d, "category", "animal") == "animal"
+                and _get(d, "detector_model") != "full-image"]
+
+    def anchor_box(pid):
+        return max(animal_boxes(pid), key=_confidence, default=None)
+
+    def subject_box(pid):
+        # The first listed box is the one the rescue hands on as the frame's
+        # subject, so it is the one that has to continue the anchors' animal.
+        return next(iter(animal_boxes(pid)), None)
 
     def overlap(a, b):
         if a is None or b is None:
@@ -408,7 +417,7 @@ def matching_full_image_runs(
         if any(sum(_confidence(d) >= detector_confidence and _get(d, 'category', 'animal') == 'animal'
                    for d in detections_by_photo.get(pid, [])) != 1 for pid in (left, right)):
             continue
-        if any(overlap(best_box(pid), best_box(anchor)) < 0.10 for pid in ids for anchor in (left, right)):
+        if any(overlap(subject_box(pid), anchor_box(anchor)) < 0.10 for pid in ids for anchor in (left, right)):
             continue
         matched.append({**run, 'species': winners[0]['species'], 'species_key': winners[0]['key'],
                         'evidence': 'full_image_sequence',

@@ -4332,6 +4332,14 @@ def test_full_image_rescue_names_the_catalog_primary(tmp_path, monkeypatch):
         assert middle['weak_detection_context']['evidence'] == 'full_image_sequence'
         assert middle['detection_conf'] == .09
         assert middle['detection_box'] == focused
+        # The box that must continue the anchors' animal is that same subject:
+        # a more confident box near the anchors cannot vouch for a subject
+        # somewhere else in the frame.
+        db.conn.execute("UPDATE detections SET box_x=.05, box_y=.05, box_w=.1, box_h=.1 WHERE id=?",
+                        (detection_ids[1][1],))
+        db.commit()
+        moved = load_photo_features(db, effective_config=cfg.DEFAULTS)[1]
+        assert moved['subject_absent'] and not moved['subject_uncertain']
     finally:
         db.close()
 
