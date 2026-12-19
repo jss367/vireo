@@ -44,11 +44,9 @@ def selected_ids(db: Database, values: object) -> list[int]:
 
 
 def _current(db: Database, ids: list[int], effective: JsonDict) -> list[JsonDict]:
+    """The selected photos' features; the loader reads the rescue anchors beside them."""
     from pipeline import load_photo_features
-    context = _context_ids(db, ids, effective)
-    wanted = set(ids)
-    return [photo for photo in load_photo_features(db, photo_ids=context, config=effective, effective_config=effective)
-            if photo["id"] in wanted]
+    return load_photo_features(db, photo_ids=ids, config=effective, effective_config=effective)
 
 
 def _current_photo(db: Database, pid: int, effective: JsonDict) -> JsonDict:
@@ -58,36 +56,6 @@ def _current_photo(db: Database, pid: int, effective: JsonDict) -> JsonDict:
     return photos[0]
 
 
-def _context_ids(db: Database, ids: list[int], effective: JsonDict) -> list[int]:
-    """Read neighboring rescue anchors without inferring on unselected photos.
-
-    The feature loader rescues a selected frame from its neighbors in two ways:
-    ordinary weak-box runs at the workspace's weak floor, and full-image
-    dropout runs around merely positive boxes (``matching_full_image_runs``).
-    Both kinds of anchor must be loaded, or the same frame reads as "no
-    qualifying subject" in a small request and "segmentation incomplete" in
-    the request that happens to include its encounter.
-    """
-    from services.detection_store import get_detections_for_photos
-    from weak_detections import FULL_IMAGE_RESCUE_WEAK_FLOOR, rescue_candidate_runs
-    options = effective.get("pipeline", {})
-    if not options.get("weak_detection_rescue_enabled", True):
-        return ids
-    with db.transaction(join=True):
-        db.pipeline_features.stage_scope_photo_ids(ids)
-    rows = db.pipeline_features.selected_folder_context(db.require_workspace_id())
-    weak_confidence = config_value(options, "weak_detection_confidence", section="pipeline")
-    detections = get_detections_for_photos(db, [row["id"] for row in rows],
-        min_conf=min(weak_confidence, FULL_IMAGE_RESCUE_WEAK_FLOOR), detector_model="megadetector-v6")
-    runs = rescue_candidate_runs(rows, detections, detector_confidence=config_value(effective, "detector_confidence"),
-        weak_confidence=weak_confidence, max_gap=config_value(options, "burst_time_gap", section="pipeline"))
-    context = set(ids)
-    for run in runs:
-        if context.intersection(run["photo_ids"]):
-            context.update([*run["photo_ids"], run["left_photo_id"], run["right_photo_id"]])
-    return sorted(context)
-
-
 def required_stages(photo: JsonDict) -> list[str]:
     readiness = subject_analysis_readiness(photo)
     if readiness["eligible"]:
@@ -95,7 +63,10 @@ def required_stages(photo: JsonDict) -> list[str]:
     reasons = readiness["reasons"]
     detection = any(reason.startswith("detection_") or reason == "no_qualifying_subject" for reason in reasons)
     segmentation = photo.get("analysis_provenance", {}).get("segmentation", {})
-    if not detection and segmentation.get("status") == "complete" and segmentation.get("current") is True:
+    # An empty mask is current for its subject and still unusable: measuring
+    # it again changes nothing, so the subject has to be segmented again.
+    if (not detection and "empty_subject_mask" not in reasons
+            and segmentation.get("status") == "complete" and segmentation.get("current") is True):
         return ["quality"]
     return (["detection"] if detection else []) + ["segmentation", "quality"]
 
@@ -116,6 +87,10 @@ def explain_selected(db: Database, photo_ids: list[int], effective: JsonDict) ->
                            "Retry will run detection again; it may still leave this photo in REVIEW.")
         elif any(reason.startswith("detection_") for reason in reasons):
             explanation = "Subject detection is unavailable or stale. The historical cause may be unknown."
+        elif "empty_subject_mask" in reasons:
+            explanation = ("The subject mask is empty: segmentation found no subject inside the detected region, "
+                           "so nothing was measured. Retry will segment it again; if the mask is still empty, "
+                           "choose or draw the subject's region.")
         elif any(reason.startswith("missing_subject_") or reason == "segmentation_incomplete" for reason in reasons):
             explanation = "Subject analysis is incomplete — segmentation or quality measurements are missing. Historical cause unknown."
         else:

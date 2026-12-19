@@ -120,6 +120,13 @@ OFFLINE_ERRNOS = frozenset(
 OFFLINE_WINERRORS = frozenset({53, 55, 59, 64, 67})
 
 
+# A decode that fails with an I/O error after this long is a share that
+# stopped answering, not a corrupt file: a damaged RAW fails as soon as
+# libraw reads the bad bytes, while a stalled SMB/NFS read waits out the
+# client's timeout (about a minute on macOS) before it reports EIO.
+STALLED_READ_SECONDS = 10.0
+
+
 def is_offline_error(exc):
     """Return True when ``exc`` is an ``OSError`` that means the volume
     holding the path is unreachable rather than a single entry being bad."""

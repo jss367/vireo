@@ -315,6 +315,38 @@ class CachesRepository:
             "SELECT id, thumb_path FROM photos"
         ).fetchall()
 
+    def unedited_thumbnail_rows(self) -> list[sqlite3.Row]:
+        """Every photo that has a thumbnail and no edit recipe, in id order.
+
+        Each row carries the folder path and the columns thumbnail source
+        selection reads, for the pass that replaces stand-in thumbnails
+        (``thumbnail_repair``).
+        """
+        return self.conn.execute(
+            "SELECT p.id, p.folder_id, p.filename, p.working_copy_path, "
+            "p.companion_path, p.file_mtime, p.working_copy_failed_at, "
+            "p.working_copy_failed_mtime, p.working_copy_failed_source, "
+            "f.path AS folder_path "
+            "FROM photos p JOIN folders f ON f.id = p.folder_id "
+            "WHERE p.thumb_path IS NOT NULL AND NOT EXISTS ("
+            "SELECT 1 FROM photo_edit_recipes r WHERE r.photo_id = p.id) "
+            "ORDER BY p.id"
+        ).fetchall()
+
+    def is_unedited_photo(self, photo_id: int, folder_id: int, filename: str) -> bool:
+        """Whether ``photo_id`` is still this file and still has no edit recipe.
+
+        Row ids are reused after a delete and a photo can be edited at any
+        time, so a pass that listed ``unedited_thumbnail_rows`` earlier asks
+        again before it publishes a thumbnail under the id.
+        """
+        return self.conn.execute(
+            "SELECT 1 FROM photos p WHERE p.id = ? AND p.folder_id = ? "
+            "AND p.filename = ? AND NOT EXISTS ("
+            "SELECT 1 FROM photo_edit_recipes r WHERE r.photo_id = p.id)",
+            (photo_id, folder_id, filename),
+        ).fetchone() is not None
+
     def set_thumbnail_paths(self, pairs: Iterable[tuple[str, int]]) -> None:
         """Set ``thumb_path`` for ``(thumb_path, photo_id)`` pairs; the caller
         commits (the pipeline's thumbnail stage batches them, and the

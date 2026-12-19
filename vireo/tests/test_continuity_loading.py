@@ -117,14 +117,44 @@ def test_hidden_agreeing_crop_model_vetoes_isolated_repair(sequence_db, top_k):
     assert len(run_grouping(photos)) == 3
 
 
-def test_partial_scope_never_borrows_an_out_of_scope_anchor(sequence_db):
+def test_weak_crop_recovery_names_the_catalog_primary(sequence_db):
+    """The recovered frame's subject is the box mask extraction prompts with,
+    which the burst's focus evidence can put ahead of a more confident box."""
+    from pipeline import load_photo_features
+
+    db, ids = sequence_db
+    classify(db, ids[0], 0.8)
+    classify(db, ids[2], 0.8)
+    preferred = {"x": 0.22, "y": 0.22, "w": 0.3, "h": 0.3}
+    confident, weaker = detection_store.write_detection_batch(db, ids[1], "megadetector-v6", [
+        {"box": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3}, "confidence": 0.06, "category": "animal"},
+        {"box": preferred, "confidence": 0.05, "category": "animal"},
+    ])
+    for did in (confident, weaker):
+        db.predictions.add(did, "Bluebird", 0.99, "classifier")
+    db.conn.execute("INSERT INTO subject_focus(detection_id, af, sharp, continuity) VALUES (?, 0, 0, 1)", (weaker,))
+    db.commit()
+    assert detection_store.get_detections_for_photos(
+        db, [ids[1]], min_conf=1e-6, detector_model="megadetector-v6")[ids[1]][0]["id"] == weaker
+    middle = load_photo_features(db, effective_config={})[1]
+    assert middle["weak_detection_context"]["evidence"] == "crop_sequence"
+    assert middle["detection_conf"] == 0.05 and middle["detection_box"] == preferred
+
+
+def test_partial_scope_reads_the_anchor_outside_it(sequence_db):
+    """A frame is the same rescued subject in a scope that leaves out one of
+    its anchors as in the whole load; the anchor itself is not returned."""
     from pipeline import load_photo_features
 
     db, ids = sequence_db
     for i, pid in enumerate(ids):
         classify(db, pid, 0.06 if i == 1 else 0.8)
+    whole = load_photo_features(db, effective_config={})[1]
+    assert whole["subject_uncertain"]
     photos = load_photo_features(db, effective_config={}, photo_ids=ids[1:])
-    assert len(photos) == 2 and photos[0]["subject_absent"]
+    assert [p["id"] for p in photos] == ids[1:]
+    assert photos[0]["subject_uncertain"] and not photos[0]["subject_absent"]
+    assert photos[0]["weak_detection_context"] == whole["weak_detection_context"]
 
 
 def test_unrelated_workspace_does_not_supply_a_matching_anchor(sequence_db):

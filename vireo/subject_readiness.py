@@ -78,7 +78,8 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     which is also true of it, so readers of that reason treat it the same.
     Stage failures must be supplied as provenance, never guessed from NULLs.
     Noise estimates and eye measurements are optional (their existing body/
-    background fallbacks remain valid); all basic quality inputs are required.
+    background fallbacks remain valid); all basic quality inputs are required,
+    and so is a mask that covers some of the frame (``empty_subject_mask``).
     """
     provenance = photo.get("analysis_provenance") or {}
     detection = provenance.get("detection", {})
@@ -104,6 +105,10 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     missing = [field for field in REQUIRED_QUALITY_FIELDS if not _measured(photo.get(field))]
     if missing:
         return {"status": "incomplete", "reasons": [f"missing_{field}" for field in missing], "eligible": False}
+    if photo["subject_size"] <= 0:
+        # A mask with no subject pixels measures nothing: its sharpness and
+        # exposure are zeroes of an empty region, not of the animal.
+        return {"status": "incomplete", "reasons": ["empty_subject_mask"], "eligible": False}
     if photo.get(MASK_OUTLIER_FIELD):
         return {"status": "complete", "reasons": [MASK_OUTLIER_REASON], "eligible": False}
     return {"status": "complete", "reasons": [], "eligible": True}

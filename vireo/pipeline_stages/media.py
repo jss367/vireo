@@ -181,7 +181,10 @@ class _ThumbPass:
             _is_working_copy_source,
             _retry_thumbnail_after_working_copy_eviction,
             generate_thumbnail,
+            is_stand_in_thumbnail,
         )
+
+        self.is_stand_in_thumbnail = is_stand_in_thumbnail
 
         self.is_working_copy_source = _is_working_copy_source
         self.retry_thumbnail_after_working_copy_eviction = (
@@ -371,7 +374,7 @@ class _ThumbPass:
         if not self._still_owns(thumb.photo_id, canonical_path):
             return False
         thumb_path = os.path.join(self.cache_dir, f"{thumb.photo_id}.jpg")
-        thumb.already_exists = os.path.exists(thumb_path)
+        thumb.already_exists = self._already_cached(thumb_path)
         thumb.recipe = self.thread_db.get_photo_edit_recipe(thumb.photo_id)
         # Unedited RAWs need catalog detail too: a missing, unreadable or
         # undecodable source must still be able to retry its paired JPEG.
@@ -443,7 +446,7 @@ class _ThumbPass:
             folder_path = folders.get(photo["folder_id"], "")
             thumb = _ThumbPhoto(photo_id, os.path.join(folder_path, photo["filename"]))
             thumb_path = os.path.join(self.cache_dir, f"{photo_id}.jpg")
-            thumb.already_exists = os.path.exists(thumb_path)
+            thumb.already_exists = self._already_cached(thumb_path)
             try:
                 if not self._thumbnail_collection_photo(thumb, photo, folders, folder_path):
                     continue
@@ -494,6 +497,14 @@ class _ThumbPass:
         result_path = self._retry_with_working_copy(thumb, result_path)
         self._tally(thumb, result_path)
         return True
+
+    def _already_cached(self, thumb_path: str) -> bool:
+        """Whether the stage counts this photo's thumbnail as already cached.
+
+        A working-copy stand-in is rendered again from the original, so it
+        counts as a new thumbnail rather than a cached one.
+        """
+        return os.path.exists(thumb_path) and not self.is_stand_in_thumbnail(thumb_path)
 
     # -- per-photo render --------------------------------------------
 

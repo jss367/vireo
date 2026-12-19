@@ -4799,12 +4799,17 @@ def test_extract_plan_counts_rescued_masks_and_stale_prompts(tmp_path, monkeypat
     assert stale['detail']['pending'] == 1
     assert stale['detail']['stale'] == 1
 
-    # The job cannot rescue the middle when its selected scope omits an anchor.
+    # A scope that omits an anchor still rescues the middle: the anchor is in
+    # the catalog, so every reader calls the frame a rescued subject, and a run
+    # that skipped it would leave it without the mask they then report missing.
     scoped = extract(photo_ids=ids[:2])
-    assert scoped['state'] == 'done-prior'
-    assert scoped['detail']['eligible'] == 1
+    assert scoped['state'] == 'will-run'
+    assert scoped['detail']['eligible'] == 2
+    assert scoped['detail']['pending'] == 1
     excluded = extract(exclude_photo_ids=[ids[-1]])
-    assert excluded['detail']['eligible'] == 1
+    assert excluded['detail']['eligible'] == 2
+    only_middle = extract(photo_ids=[ids[1]])
+    assert only_middle['detail']['eligible'] == 1 and only_middle['detail']['pending'] == 1
 
 
 @pytest.mark.parametrize('confidence', [0.15, 0.05])
