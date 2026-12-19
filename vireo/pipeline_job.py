@@ -40,6 +40,7 @@ from pipeline_stages import (
     detection,
     features,
     grouping,
+    location_checks,
     media,
     models,
     scanning,
@@ -1140,6 +1141,7 @@ STAGE_WEIGHTS = {
     "model_loader": 2,
     "detect": 15,
     "classify": 30,
+    "location_checks": 2,
     "extract_masks": 10,
     "eye_keypoints": 15,
     "regroup": 6,
@@ -1535,7 +1537,8 @@ def _update_stages(runner, job_id, stages):
 
 def _current_stage_id(stages):
     """The running stage whose label is the primary phase, or None."""
-    for name in ["suggest_edits", "misses", "regroup", "eye_keypoints", "extract_masks", "classify", "detect",
+    for name in ["suggest_edits", "misses", "regroup", "eye_keypoints", "extract_masks", "location_checks",
+                 "classify", "detect",
                  "model_loader", "previews", "thumbnails", "scan", "ingest"]:
         if stages.get(name, {}).get("status") == "running":
             return name
@@ -1819,6 +1822,7 @@ def _initial_stages():
         "model_loader": {"status": "pending", "label": "Loading models"},
         "detect": {"status": "pending", "count": 0, "label": "Detecting subjects"},
         "classify": {"status": "pending", "count": 0, "cached": 0, "seen": 0, "label": "Classifying species"},
+        "location_checks": {"status": "pending", "count": 0, "label": "Checking species near photo locations"},
         "extract_masks": {"status": "pending", "count": 0, "label": "Extracting features"},
         "eye_keypoints": {"status": "pending", "count": 0, "label": "Detecting eye keypoints"},
         "regroup": {"status": "pending", "label": "Grouping encounters"},
@@ -1897,6 +1901,7 @@ def _pipeline_step_defs(params, effective_model_ids, resolved_specs,
         step_defs.extend(_classify_step_defs(
             effective_model_ids, resolved_specs, resolution_error,
         ))
+    step_defs.append({"id": "location_checks", "label": "Check species near photo locations"})
     if not params.skip_extract_masks:
         step_defs.append({"id": "extract_masks", "label": "Extract features"})
         step_defs.append({"id": "eye_keypoints", "label": "Detect eye keypoints"})
@@ -2187,6 +2192,10 @@ def _wire_model_stages(run, control, shared, *, effective_vireo_dir,
         grouping.miss_stage, run=run,
     )
 
+    location_checks_stage = partial(
+        location_checks.location_checks_stage, run=run,
+    )
+
     suggest_edits_stage = partial(
         suggest_edits.suggest_edits_stage, run=run,
         media_dir=effective_vireo_dir,
@@ -2201,6 +2210,7 @@ def _wire_model_stages(run, control, shared, *, effective_vireo_dir,
         "regroup": regroup_stage,
         "misses": miss_stage,
         "suggest_edits": suggest_edits_stage,
+        "location_checks": location_checks_stage,
     }
 
 
@@ -2268,6 +2278,11 @@ def _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage):
     # must land in a terminal state so the jobs tree finalizes cleanly on
     # a loader-triggered abort.
     control.run_pause_participant("classify", stage_fns["classify"])
+
+    # Phase 3.2: nearby-species lists for the photos' locations (needs the
+    # predictions classify stored, or earlier ones when classify is off).
+    # It waits on iNaturalist, not on the photos, and writes only its own table.
+    control.run_pause_participant("location_checks", stage_fns["location_checks"])
 
     # Phase 3: extract-masks (needs classify output)
     control.run_pause_participant("extract_masks", stage_fns["extract_masks"])

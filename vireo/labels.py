@@ -437,79 +437,113 @@ def _fetch_species_counts_page(url, page, group_name, group_prefix,
     return data
 
 
+class SpeciesCountsUnavailable(RuntimeError):
+    """iNaturalist did not give a complete ``species_counts`` answer.
+
+    A page could not be fetched after its retries, or an answer was not the
+    shape the endpoint documents. Whatever pages arrived are not a species
+    list: a caller that reads the list as complete must store none of it.
+    """
+
+
+SPECIES_COUNTS_PER_PAGE = 500
+
+
+def _species_count_pages(query, filter_params, group_name, group_prefix,
+                         progress_callback, *, complete=False, pause_seconds=0.0):
+    """Yield ``(results, fetched, total)`` for each page of one ``species_counts`` query.
+
+    Stops after the page that reaches ``total_results``, or at an empty page.
+    Raises ``SpeciesCountsUnavailable`` when a page cannot be fetched. With
+    ``complete``, an answer without a ``results`` list and a ``total_results``
+    count, or an empty page before the total is reached, raises too, so a
+    caller never mistakes part of a list for all of it. ``pause_seconds``
+    waits between pages, for callers that make many requests in a row.
+    """
+    page = 1
+    fetched = 0
+    while True:
+        params = urllib.parse.urlencode(
+            {**query, "per_page": SPECIES_COUNTS_PER_PAGE, "page": page, **filter_params}
+        )
+        url = f"{INAT_API}/observations/species_counts?{params}"
+        if page > 1 and pause_seconds:
+            import time
+
+            time.sleep(pause_seconds)
+        data = _fetch_species_counts_page(
+            url, page, group_name, group_prefix, progress_callback,
+        )
+        if data is None:
+            raise SpeciesCountsUnavailable(
+                f"Could not fetch page {page} of {group_name} species "
+                f"from iNaturalist"
+            )
+        well_formed = (
+            isinstance(data, dict) and isinstance(data.get("results"), list)
+            and isinstance(data.get("total_results"), int)
+        )
+        if complete and not well_formed:
+            raise SpeciesCountsUnavailable(
+                f"iNaturalist's answer for page {page} of {group_name} species "
+                f"was not a species list"
+            )
+        results = data.get("results", [])
+        total = data.get("total_results", 0)
+        if not results:
+            if complete and fetched < total:
+                raise SpeciesCountsUnavailable(
+                    f"iNaturalist returned {fetched} of {total} {group_name} species"
+                )
+            return
+        fetched = (page - 1) * SPECIES_COUNTS_PER_PAGE + len(results)
+        yield results, fetched, total
+        if fetched >= total:
+            return
+        page += 1
+
+
 def _fetch_group_species(place_id, group, group_prefix, filter_params,
                          progress_callback, strict, records):
     """Page through one taxon group's species counts, appending to ``records``."""
-    taxon_id = group["id"]
     group_name = group["name"]
 
     if progress_callback:
         progress_callback(f"{group_prefix}: starting...", 0, 0)
 
-    page = 1
-    per_page = 500
     group_species = []
-    group_total = 0
+    pages = _species_count_pages(
+        {"place_id": place_id, "taxon_id": group["id"]}, filter_params,
+        group_name, group_prefix, progress_callback,
+    )
+    try:
+        for results, fetched, group_total in pages:
+            for r in results:
+                taxon = r.get("taxon", {})
+                common_name = taxon.get("preferred_common_name", "")
+                scientific_name = taxon.get("name", "")
+                name = common_name or scientific_name
+                if name:
+                    group_species.append(name)
+                    entry = None
+                    if scientific_name and isinstance(taxon.get("id"), int):
+                        entry = {
+                            "taxon_id": taxon["id"],
+                            "scientific_name": scientific_name,
+                            "common_name": common_name,
+                            "rank": taxon.get("rank"),
+                        }
+                    records.append((name, entry))
 
-    while True:
-        params = urllib.parse.urlencode(
-            {
-                "place_id": place_id,
-                "taxon_id": taxon_id,
-                "per_page": per_page,
-                "page": page,
-                **filter_params,
-            }
-        )
-        url = f"{INAT_API}/observations/species_counts?{params}"
-
-        data = _fetch_species_counts_page(
-            url, page, group_name, group_prefix, progress_callback,
-        )
-
-        if data is None:
-            if strict:
-                raise RuntimeError(
-                    f"Could not fetch page {page} of {group_name} species "
-                    f"from iNaturalist"
+            if progress_callback:
+                progress_callback(
+                    f"{group_prefix}: {fetched}/{group_total} species",
+                    fetched,
+                    group_total,
                 )
-            break
-
-        results = data.get("results", [])
-        if not results:
-            break
-
-        group_total = data.get("total_results", 0)
-
-        for r in results:
-            taxon = r.get("taxon", {})
-            common_name = taxon.get("preferred_common_name", "")
-            scientific_name = taxon.get("name", "")
-            name = common_name or scientific_name
-            if name:
-                group_species.append(name)
-                entry = None
-                if scientific_name and isinstance(taxon.get("id"), int):
-                    entry = {
-                        "taxon_id": taxon["id"],
-                        "scientific_name": scientific_name,
-                        "common_name": common_name,
-                        "rank": taxon.get("rank"),
-                    }
-                records.append((name, entry))
-
-        fetched = (page - 1) * per_page + len(results)
-
-        if progress_callback:
-            progress_callback(
-                f"{group_prefix}: {fetched}/{group_total} species",
-                fetched,
-                group_total,
-            )
-
-        if fetched >= group_total:
-            break
-        page += 1
+    except SpeciesCountsUnavailable as error:
+        if strict:
+            raise RuntimeError(str(error)) from error
 
     log.info(
         "Fetched %d %s species for place %d",
@@ -517,6 +551,60 @@ def _fetch_group_species(place_id, group, group_prefix, filter_params,
         group_name,
         place_id,
     )
+
+
+def _nearby_species_entry(result, group_name):
+    """One checklist entry from a ``species_counts`` result, or raise.
+
+    An entry Vireo could not match to a prediction later (no taxon id, no
+    scientific name, no count) would make the stored list read as complete
+    while missing a species, so it fails the fetch instead.
+    """
+    taxon = result.get("taxon") if isinstance(result, dict) else None
+    count = result.get("count") if isinstance(result, dict) else None
+    if (not isinstance(taxon, dict) or not isinstance(taxon.get("id"), int)
+            or not isinstance(taxon.get("name"), str) or not taxon["name"].strip()
+            or isinstance(count, bool) or not isinstance(count, int) or count < 0):
+        raise SpeciesCountsUnavailable(
+            f"iNaturalist's {group_name} species list held an entry Vireo could not read"
+        )
+    return {
+        "taxon_id": taxon["id"],
+        "scientific_name": taxon["name"].strip(),
+        "common_name": taxon.get("preferred_common_name") or "",
+        "rank": taxon.get("rank"),
+        "count": count,
+    }
+
+
+def fetch_species_near(latitude, longitude, radius_km, group_key, *, pause_seconds=0.0):
+    """Species of one taxon group with research-grade observations near a point.
+
+    Asks ``species_counts`` for ``taxon_groups.json``'s ``group_key`` within
+    ``radius_km`` of the point and returns every entry as ``{taxon_id,
+    scientific_name, common_name, rank, count}``, where ``count`` is the
+    number of matching observations. An empty list means iNaturalist answered
+    and listed nothing.
+
+    Raises ``SpeciesCountsUnavailable`` when any page fails after its retries
+    or the answer is malformed: the result is the whole list or no list.
+    """
+    group = TAXON_GROUPS[group_key]
+    query = {
+        "lat": latitude, "lng": longitude, "radius": radius_km, "taxon_id": group["id"],
+    }
+    species = []
+    pages = _species_count_pages(
+        query, OBSERVATION_FILTERS["research"]["params"], group["name"], group["name"],
+        None, complete=True, pause_seconds=pause_seconds,
+    )
+    for results, _fetched, _total in pages:
+        species.extend(_nearby_species_entry(result, group["name"]) for result in results)
+    log.info(
+        "Fetched %d %s species within %s km of %s, %s",
+        len(species), group["name"], radius_km, latitude, longitude,
+    )
+    return species
 
 
 def fetch_species_list(

@@ -84,6 +84,7 @@ if TYPE_CHECKING:
     from repositories.keywords import KeywordRepository
     from repositories.local_folders import LocalFolderRepository
     from repositories.local_workspaces import LocalWorkspaceRepository
+    from repositories.location_checklists import LocationChecklistRepository
     from repositories.locations import LocationRepository
     from repositories.masks_features import MasksFeaturesRepository
     from repositories.meta import MetaRepository
@@ -1143,6 +1144,18 @@ class Database:
         from repositories.edit_suggestions import EditSuggestionRepository
 
         return EditSuggestionRepository(self.conn)
+
+    @property
+    def location_checklists(self) -> LocationChecklistRepository:
+        """Nearby-species checklists: ``db.location_checklists.states(cells)`` and friends.
+
+        What iNaturalist listed near each grid cell, per taxon group.
+        Catalog-wide, so it needs no active workspace; every access builds a
+        fresh repository on this connection.
+        """
+        from repositories.location_checklists import LocationChecklistRepository
+
+        return LocationChecklistRepository(self.conn)
 
     @property
     def candidate_subjects(self) -> CandidateSubjectRepository:

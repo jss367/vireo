@@ -8891,8 +8891,8 @@ def test_weighted_progress_monotonic_through_pipeline():
     overall percentage — no drops between phases."""
     stages = _empty_stages()
     order = ["ingest", "scan", "thumbnails", "previews", "model_loader",
-             "detect", "classify", "extract_masks", "eye_keypoints", "regroup",
-             "misses", "suggest_edits"]
+             "detect", "classify", "location_checks", "extract_masks",
+             "eye_keypoints", "regroup", "misses", "suggest_edits"]
     last_pct = -1.0
     for name in order:
         stages[name]["status"] = "completed"

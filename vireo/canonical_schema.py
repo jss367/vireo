@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 62
+SCHEMA_VERSION = 63
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -485,6 +485,28 @@ def create_edit_suggestions(conn):
     )""")
 
 
+def create_location_checklists(conn):
+    # What iNaturalist listed near one grid cell for one taxon group: a copy
+    # of a network answer, catalog-wide, fetched again when it is old.
+    # ``latitude``, ``longitude`` and ``radius_km`` are what the request
+    # carried (the cell's center, never a photo's position). ``fetched_at``
+    # is NULL until a complete answer arrives; ``error`` is the last
+    # request's failure, so a failed request never reads as an empty list.
+    conn.execute("""CREATE TABLE IF NOT EXISTS location_checklists (
+        cell TEXT NOT NULL,
+        taxon_group TEXT NOT NULL,
+        latitude REAL NOT NULL,
+        longitude REAL NOT NULL,
+        radius_km INTEGER NOT NULL,
+        species TEXT NOT NULL DEFAULT '[]',
+        species_count INTEGER NOT NULL DEFAULT 0,
+        fetched_at TEXT,
+        attempted_at TEXT NOT NULL,
+        error TEXT,
+        PRIMARY KEY (cell, taxon_group)
+    )""")
+
+
 def create_auxiliary_schema_objects(conn):
     """Shared auxiliary objects for fresh catalogs; migrations use the same DDL."""
     create_formerly_lazy_objects(conn)
@@ -505,6 +527,7 @@ def create_auxiliary_schema_objects(conn):
     create_videos(conn)
     create_video_sightings(conn)
     create_edit_suggestions(conn)
+    create_location_checklists(conn)
 
 
 class CanonicalSchema:

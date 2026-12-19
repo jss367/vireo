@@ -1,0 +1,163 @@
+"""Matching a prediction to a stored nearby-species list, and the sentences shown."""
+
+import nearby_species
+import pytest
+from nearby_species import NOT_RECORDED, RECORDED, UNKNOWN, Checklist
+from species_identity import SpeciesIdentity
+
+CORMORANT = {"taxon_id": 1289550, "scientific_name": "Urile penicillatus",
+             "common_name": "Brandt's Cormorant", "rank": "species", "count": 2311}
+REDPOLL = {"taxon_id": 145310, "scientific_name": "Acanthis flammea",
+           "common_name": "Redpoll", "rank": "species", "count": 1}
+HYBRID = {"taxon_id": 900001, "scientific_name": "Anas platyrhynchos × rubripes",
+          "common_name": "", "rank": "hybrid", "count": 4}
+SYNONYMS = {
+    "phalacrocorax penicillatus": "Urile penicillatus",
+    "acanthis cabaret": "Acanthis flammea cabaret",
+}
+PLACE = nearby_species.where(32.75, -117.25)
+
+
+def _list(*species):
+    return Checklist(list(species), SYNONYMS)
+
+
+def _identity(scientific=None, taxon_id=None, rank=None, name="A bird"):
+    return SpeciesIdentity("key", name, scientific, taxon_id, rank)
+
+
+def test_groups_come_from_the_bundled_taxon_groups():
+    assert set(nearby_species.GROUP_NOUNS) == set(nearby_species.TAXON_GROUPS)
+    for cls, group in (("Aves", "birds"), ("Mammalia", "mammals"), ("Reptilia", "reptiles"),
+                       ("Amphibia", "amphibians"), ("Insecta", "insects")):
+        assert nearby_species.taxon_group(cls, "Animalia") == group
+    assert nearby_species.taxon_group(None, "Plantae") == "plants"
+    assert nearby_species.taxon_group("Agaricomycetes", "Fungi") == "fungi"
+    assert nearby_species.taxon_group(" aves ", None) == "birds"
+
+
+@pytest.mark.parametrize("kind, reason, named", [
+    (("Arachnida", "Animalia"), "group_unsupported", "class Arachnida"),
+    ((None, "Chromista"), "group_unsupported", "kingdom Chromista"),
+    ((None, "Animalia"), "group_unknown", ""),
+    ((None, None), "group_unknown", ""),
+    (("", "  "), "group_unknown", ""),
+])
+def test_a_prediction_outside_the_groups_is_never_placed_in_one(kind, reason, named):
+    assert nearby_species.taxon_group(*kind) is None
+    assert nearby_species.unplaced_reason(*kind) == (reason, named)
+
+
+def test_a_taxon_id_match_wins_over_the_name():
+    found = _list(CORMORANT).find(_identity("Some older name", taxon_id=1289550))
+    assert (found.state, found.matched_by) == (RECORDED, "taxon_id")
+    assert found.subject == "Brandt's Cormorant (Urile penicillatus)"
+
+
+def test_both_classifier_names_of_one_bird_match():
+    """BioCLIP's tree of life says Phalacrocorax, iNaturalist's taxonomy says Urile."""
+    checklist = _list(CORMORANT)
+    current = checklist.find(_identity("Urile penicillatus"))
+    older = checklist.find(_identity("Phalacrocorax penicillatus"))
+    assert (current.state, current.matched_by) == (RECORDED, "scientific_name")
+    assert (older.state, older.matched_by) == (RECORDED, "synonym")
+    assert older.entry == current.entry == CORMORANT
+    assert checklist.find(_identity("urile  PENICILLATUS")).state == RECORDED
+
+
+def test_a_species_missing_from_the_list_is_not_recorded():
+    found = _list(CORMORANT).find(_identity("Gavia immer", rank="species", name="Common Loon"))
+    assert (found.state, found.reason) == (NOT_RECORDED, None)
+    assert found.subject == "Common Loon (Gavia immer)"
+
+
+def test_a_subspecies_is_read_against_its_species():
+    checklist = _list(REDPOLL)
+    # A trinomial, and an older binomial whose current name is a trinomial.
+    for scientific in ("Acanthis flammea rostrata", "Acanthis cabaret"):
+        found = checklist.find(_identity(scientific, rank="subspecies"))
+        assert (found.state, found.matched_by, found.entry) == (RECORDED, "species", REDPOLL)
+    missing = _list(CORMORANT).find(_identity("Acanthis flammea rostrata", name="Greenland Redpoll"))
+    assert missing.state == NOT_RECORDED
+    assert missing.subject.startswith("Acanthis flammea, the species of this prediction (Greenland Redpoll")
+
+
+def test_a_hybrid_or_a_genus_off_the_list_is_unknown_not_absent():
+    checklist = _list(CORMORANT, HYBRID)
+    assert checklist.find(_identity("Anas platyrhynchos × rubripes")).state == RECORDED
+    for scientific, rank, expected in (
+        ("Anas platyrhynchos × acuta", None, "hybrid"),
+        ("Larus glaucescens x occidentalis", "species", "hybrid"),
+        ("Larus", "genus", "genus"),
+        ("Laridae", "family", "family"),
+        ("Larus", None, ""),
+    ):
+        found = checklist.find(_identity(scientific, rank=rank))
+        assert (found.state, found.reason, found.rank) == (UNKNOWN, "rank_not_listed", expected)
+
+
+def test_a_prediction_with_no_scientific_name_is_unresolved():
+    found = _list(CORMORANT).find(_identity(None, name="mystery bird"))
+    assert (found.state, found.reason) == (UNKNOWN, "species_unresolved")
+    # A taxon id that is on the list still matches without a name.
+    assert _list(CORMORANT).find(_identity(None, taxon_id=1289550)).state == RECORDED
+
+
+def test_recorded_sentence_says_what_was_checked_and_when():
+    found = _list(CORMORANT).find(_identity("Urile penicillatus"))
+    sentence = nearby_species.explain(
+        found, group="birds", species_count=555, place=PLACE, checked="2026-12-18",
+    )
+    assert sentence == (
+        "iNaturalist has 2,311 research-grade observations of Brandt's Cormorant (Urile penicillatus) "
+        "within 50 km of this photo's location rounded to a half-degree grid (32.75, -117.25) "
+        "(checked 2026-12-18)."
+    )
+    one = nearby_species.explain(
+        _list(REDPOLL).find(_identity("Acanthis flammea rostrata")),
+        group="birds", species_count=1, place=PLACE, checked="2026-12-18",
+    )
+    assert "has 1 research-grade observation of Redpoll (Acanthis flammea) within" in one
+    assert one.endswith("This prediction is a subspecies or variety; the count is for its species.")
+
+
+def test_not_recorded_sentence_is_context_and_never_an_exclusion():
+    found = _list(CORMORANT).find(_identity("Gavia immer", name="Common Loon"))
+    sentence = nearby_species.explain(
+        found, group="birds", species_count=555, place=PLACE, checked="2026-12-18",
+    )
+    assert sentence == (
+        "Common Loon (Gavia immer) is not among the 555 bird species iNaturalist lists with "
+        "research-grade observations within 50 km of this photo's location rounded to a "
+        "half-degree grid (32.75, -117.25) (checked 2026-12-18). That does not rule it out: "
+        "nearby observations are not a complete range, and iNaturalist may list it under another "
+        "name. Check the location, the season and vagrants."
+    )
+    empty = nearby_species.explain(
+        _list().find(_identity("Gavia immer", name="Common Loon")),
+        group="fungi", species_count=0, place=PLACE, checked="2026-12-18",
+    )
+    assert empty.startswith("iNaturalist lists no fungus species with research-grade observations within 50 km")
+    assert "so Common Loon (Gavia immer) is not on that list. That does not rule it out" in empty
+
+
+def test_every_unknown_reason_has_a_complete_sentence():
+    words = {"group": "mammals", "date": "2026-12-18", "named": "class Arachnida", "name": "Larus", "rank": "genus"}
+    for reason in nearby_species.UNKNOWN_SENTENCES:
+        sentence = nearby_species.explain_unknown(reason, **words)
+        assert "{" not in sentence and sentence.endswith(".")
+    assert "which mammals are recorded" in nearby_species.explain_unknown("group_not_checked", group="mammals")
+    assert "failed (2026-12-18)" in nearby_species.explain_unknown("fetch_failed", group="birds", date="2026-12-18")
+    assert "is a genus, not a species" in nearby_species.explain_unknown("rank_not_listed", name="Larus", rank="genus")
+    assert "is a hybrid, so" in nearby_species.explain_unknown("rank_not_listed", name="A × B", rank="hybrid")
+    assert "is not a two-part species name" in nearby_species.explain_unknown("rank_not_listed", name="Larus")
+    assert "birds, mammals, reptiles, amphibians, insects, plants and fungi" in nearby_species.explain_unknown(
+        "group_unsupported", named="class Arachnida")
+
+
+def test_local_date_reads_a_stored_utc_timestamp():
+    from datetime import datetime
+
+    stamp = "2026-12-18T12:00:00+00:00"
+    assert nearby_species.local_date(stamp) == datetime.fromisoformat(stamp).astimezone().date().isoformat()
+    assert nearby_species.local_date(None) == nearby_species.local_date("not a date") == "date unknown"

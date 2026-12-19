@@ -67,6 +67,10 @@ DEFAULTS = {
     # Top photos of each species a Process run prepares a suggested edit
     # for; 0 turns suggested edits off (services.edit_suggestions).
     "edit_suggestions_per_species": 3,
+    # Whether a Process run asks iNaturalist which species are recorded near
+    # each photo's grid cell, and whether pages show the stored answer
+    # (services.species_locations). Off makes no request.
+    "species_location_checks": True,
     "inat_token": "",
     "hf_token": "",
     "google_maps_api_key": "",

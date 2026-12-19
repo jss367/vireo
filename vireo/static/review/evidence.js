@@ -6,7 +6,7 @@ import { renderAll } from './controls.js';
 import { _predictionEpochStale, loadPredictions } from './loading.js';
 import { reviewErrorMessage } from './photo-actions.js';
 import { reviewQueue } from './queue-state.js';
-import { escapeAttr, escapeHtml, safeFetch, showToast } from './shared.js';
+import { escapeAttr, escapeHtml, openExternalLink, safeFetch, showToast } from './shared.js';
 import { state } from './state.js';
 
 /** The action that rejects the region itself (a subject verdict), not an evidence assessment. */
@@ -74,6 +74,10 @@ export function reviewEvidenceHtml(pred) {
       e.geography.longitude.toFixed(4) + '. ' + geography;
     if (e.geography.observations_url) geography += ' <a target="_blank" rel="noopener noreferrer" href="' +
       escapeAttr(e.geography.observations_url) + '">Nearby observations (50 km)</a>';
+    // The request Vireo made, on iNaturalist's own page: the rounded position
+    // and the research-grade filter, so the count above can be checked.
+    if (e.geography.checked_url) geography += ' · <a target="_blank" rel="noopener noreferrer" href="' +
+      escapeAttr(e.geography.checked_url) + '">What Vireo checked</a>';
   }
   var decisions = [
     ['not_enough_evidence', 'Not enough evidence'], [REVIEW_REJECT_REGION, 'Not an animal: reject region'],
@@ -162,6 +166,9 @@ export function bindReviewEvidence() {
   });
   document.getElementById('grid')?.addEventListener('click', function(event) {
     if (!(event.target instanceof Element)) return;
+    // The iNaturalist links of the location evidence open in the system browser.
+    var link = event.target.closest(/** @type {'a'} */ ('.species-evidence a[target="_blank"]'));
+    if (link) { openExternalLink(event, link.href); return; }
     var button = event.target.closest(/** @type {'button'} */ ('button[data-evidence-prediction]'));
     if (!button) return;
     if (button.dataset.evidenceDecision === REVIEW_REJECT_REGION) rejectReviewRegion(Number(button.dataset.evidencePrediction));
