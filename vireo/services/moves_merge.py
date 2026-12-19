@@ -84,8 +84,8 @@ def merge_staged_tree_into_archive(db: Database, staged_root_id: int, archive_pa
 
     * Target has no folder row -> repoint the staged row to the target path,
       fix its ``parent_id`` to the (now-existing) target-parent folder, and
-      link it to the active workspace as a non-root (an existing archive
-      root ancestor already covers it). Every staged photo in that folder is
+      link it as a non-root under a covering archive root. Otherwise keep
+      separately rooted days scoped to the import. Every staged photo here is
       a newly-archived photo.
     * Target already has a folder row -> move the staged folder's photos
       into it (dropping any whose filename already exists there as an

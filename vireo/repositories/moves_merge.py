@@ -1281,6 +1281,7 @@ class _StagedTreeMerge:
             transfer_review_state, link_survivor_for_sibling_edits, KEYWORD_SOURCE_CONFLICT_SQL):
         self.conn = repo.conn
         self.KEYWORD_SOURCE_CONFLICT_SQL = KEYWORD_SOURCE_CONFLICT_SQL
+        self._folder_paths_below = repo.folder_paths_below
         self._subtree_prefix = repo._subtree_prefix
         self._subtree_relative = repo._subtree_relative
         self._join_subtree_path = repo._join_subtree_path
@@ -1666,11 +1667,7 @@ class _StagedTreeMerge:
                 (ws, sf["id"]),
             )
         else:
-            self.conn.execute(
-                "DELETE FROM workspace_folders "
-                "WHERE workspace_id = ? AND folder_id = ?",
-                (ws, sf["id"]),
-            )
+            self._preserve_uncovered_folder(sf["id"], target_path)
         # Every staged photo in a brand-new folder is newly
         # archived.
         new_count = self.conn.execute(
@@ -1683,6 +1680,30 @@ class _StagedTreeMerge:
         # this folder can resolve its parent even before counts
         # re-query.
         self.last_target_parent[target_path] = sf["id"]
+
+    def _preserve_uncovered_folder(self, folder_id: int, target_path: str) -> None:
+        """Keep imported days in a workspace scoped below the archive base.
+
+        The fold runs parent first. A new, separately linked day can follow
+        its photos as a root. Never root a container over existing catalog
+        folders: the next descendant refresh would expose unrelated photos.
+        """
+        linked = self.conn.execute(
+            "SELECT is_root FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?",
+            (self.ws, folder_id),
+        ).fetchone()
+        if linked is None:
+            return
+        if linked["is_root"] and not self._folder_paths_below(target_path):
+            return
+        # A staged parent may have folded into a preexisting folder. Preserve
+        # access to its linked descendants even without a covering root.
+        self.conn.execute(
+            "INSERT OR IGNORE INTO workspace_photos (workspace_id, photo_id) "
+            "SELECT ?, id FROM photos WHERE folder_id = ?", (self.ws, folder_id))
+        self.conn.execute(
+            "DELETE FROM workspace_folders WHERE workspace_id = ? AND folder_id = ?",
+            (self.ws, folder_id))
 
     def _fold_into_existing_folder(self, sf, target, target_path):
         """Existing folder: move photos in, drop filename-collisions."""
@@ -2033,9 +2054,9 @@ class _StagedTreeMerge:
         if match.collision is not None:
             self._replace_phantom_target(pid, match.collision)
         # The staged folder's workspace links are deleted with it below, so
-        # a sibling workspace sharing that folder would lose this photo.
+        # any workspace without a link to the destination needs a photo grant.
         keep_photo_visible_across_folder_change(
-            self.conn, pid, fold.target_id, except_workspace=self.ws)
+            self.conn, pid, fold.target_id)
         self.conn.execute(
             "UPDATE photos SET folder_id = ? "
             "WHERE id = ?",

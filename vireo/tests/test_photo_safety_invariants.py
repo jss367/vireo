@@ -1949,3 +1949,31 @@ def test_missing_original_sidecar_cleanup_keeps_sidecars_living_files_own(app_an
     assert sorted(os.listdir(folder)) == ["IMG_1.JPG", "IMG_1.xmp"]
     assert (folder / "IMG_1.xmp").read_text() == "<x:xmpmeta>jpeg rating</x:xmpmeta>"
     assert db.photos.get(jpeg_id) is not None
+
+
+def test_send_to_nas_keeps_imported_day_in_day_scoped_workspace():
+    """Exercise the visibility invariant across the verified NAS copy and catalog fold."""
+    from services import moves_merge
+
+    machine = PhotoSafetyMachine()
+    try:
+        machine.first_shoot(["DSC_0001.jpg"], 0)
+        assert machine._run_import(CARDS[0], _Runner())["ok"]
+        day = machine._photo_folders()[0]
+        db = machine.db
+        base = workspace_folders.add_folder(db, machine.moved, link_to_workspace=False)
+        previous = os.path.join(machine.moved, "earlier-day")
+        os.makedirs(previous)
+        workspace_folders.add_folder(db, previous, parent_id=base)
+        # Restricted scans root the photo-bearing days, not the import container.
+        stage = workspace_folders.add_folder(db, machine.library, link_to_workspace=False)
+        workspace_folders.add_workspace_folder(db, machine.ws_id, day["id"])
+        machine.no_photo_drops_out_of_a_workspace()
+        machine.no_photo_lost_or_overwritten()
+        shutil.copytree(machine.library, machine.moved, dirs_exist_ok=True)
+        moves_merge.merge_staged_tree_into_archive(db, stage, machine.moved)
+        machine.no_photo_drops_out_of_a_workspace()
+        machine.no_photo_lost_or_overwritten()
+        machine.catalog_matches_disk()
+    finally:
+        machine.teardown()
