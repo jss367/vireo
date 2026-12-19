@@ -92,6 +92,7 @@ from web.request_args import (
     request_missing_originals_folder_id,
     request_rules_arg,
     request_visual_arg,
+    too_many_photo_ids,
 )
 from web.responses import photo_not_found_error
 from working_copy_cache import working_copy_publication_guard
@@ -1126,7 +1127,7 @@ def create_photos_blueprint(
         if not raw_ids:
             return json_error("photo_ids required", 400)
         if len(raw_ids) > 500:
-            return json_error("too many photo_ids", 400)
+            return json_error(too_many_photo_ids(len(raw_ids), 500), 400)
 
         photo_ids = []
         seen = set()
@@ -1238,7 +1239,7 @@ def create_photos_blueprint(
         if not isinstance(raw_ids, list) or not raw_ids:
             return [], [], json_error("photo_ids required")
         if len(raw_ids) > 500:
-            return [], [], json_error("too many photo_ids", 400)
+            return [], [], json_error(too_many_photo_ids(len(raw_ids), 500), 400)
 
         photo_ids: list[int] = []
         seen: set[int] = set()

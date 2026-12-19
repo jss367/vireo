@@ -46,7 +46,12 @@ from services.pipeline_launch import (
 )
 from services.pipeline_scope import folder_photo_ids
 from services.review_group_changes import detach_review_photo
-from web.request_args import coerce_collection_id, parse_selection_photo_ids, reject_visual_collection
+from web.request_args import (
+    coerce_collection_id,
+    parse_selection_photo_ids,
+    reject_visual_collection,
+    too_many_photo_ids,
+)
 
 if TYPE_CHECKING:
     from sqlite3 import Row
@@ -799,7 +804,7 @@ def create_pipeline_blueprint(
         if not raw_ids:
             return json_error("photo_ids required", 400)
         if len(raw_ids) > 500:
-            return json_error("too many photo_ids", 400)
+            return json_error(too_many_photo_ids(len(raw_ids), 500), 400)
 
         photo_ids = []
         seen = set()

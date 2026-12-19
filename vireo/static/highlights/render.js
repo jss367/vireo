@@ -25,29 +25,46 @@ import { refreshSuggestions, renderSuggestionBar } from './suggestions.js';
 // The photos this species is not the subject of trail the row (the server
 // orders them last) under their own divider, found the same way: the
 // trailing run, so one promoted to the front by a highlight or
-// representative choice stays above it. The "Not yet analyzed" tail is the
-// run before that one.
+// representative choice stays above it. Before that run come the photos
+// where this species is one of two subjects and Vireo measured the other
+// (`scored_on_other_subject`), under a divider that says so: Process has
+// run on them, so "Not yet analyzed" would be false. The "Not yet analyzed"
+// tail is the run before that one.
 /** @param {HighlightsPhoto[]} photos */
 export function renderStripCards(photos) {
   var otherStart = photos.length;
   while (otherStart > 0 && !speciesIsSubject(/** @type {HighlightsPhoto} */ (photos[otherStart - 1]))) {
     otherStart--;
   }
-  var tailStart = otherStart;
-  for (var j = otherStart - 1; j >= 0; j--) {
+  var scoredElsewhereStart = otherStart;
+  while (scoredElsewhereStart > 0) {
+    var s = /** @type {HighlightsPhoto} */ (photos[scoredElsewhereStart - 1]);
+    if (!s.scored_on_other_subject || s.flag === 'flagged') break;
+    scoredElsewhereStart--;
+  }
+  var tailStart = scoredElsewhereStart;
+  for (var j = scoredElsewhereStart - 1; j >= 0; j--) {
     var q = /** @type {HighlightsPhoto} */ (photos[j]);
-    if (!q.is_analyzed && q.flag !== 'flagged') {
+    if (!q.is_analyzed && !q.scored_on_other_subject && q.flag !== 'flagged') {
       tailStart = j;
     } else {
       break;
     }
   }
-  var tailCount = otherStart - tailStart;
+  var tailCount = scoredElsewhereStart - tailStart;
+  var scoredElsewhereCount = otherStart - scoredElsewhereStart;
   var html = '';
   for (var i = 0; i < photos.length; i++) {
     if (i === tailStart && tailCount) {
       html += '<div class="analyzed-divider">Not yet analyzed — ' + tailCount
         + ' photo' + (tailCount === 1 ? '' : 's') + '</div>';
+    }
+    if (i === scoredElsewhereStart && scoredElsewhereCount) {
+      html += '<div class="analyzed-divider scored-elsewhere-divider" title="'
+        + escapeAttr('Vireo measures focus and exposure on one bird in each photo. In these photos it '
+          + 'measured another bird, so they have no score for this species and are in capture order.')
+        + '">Scored on another bird in the photo — ' + scoredElsewhereCount
+        + ' photo' + (scoredElsewhereCount === 1 ? '' : 's') + '</div>';
     }
     if (i === otherStart) {
       html += '<div class="analyzed-divider other-subject-divider">Another bird is the subject of the photos below</div>';
@@ -115,7 +132,9 @@ export function bucketDecision(bucket) {
     // `has_highlight_selection`).
     text = 'First photo: ranked by Vireo\'s score; nothing is highlighted here';
   } else if (kind === 'unanalyzed') {
-    text = 'First photo: not analyzed yet, so in capture order';
+    text = first.scored_on_other_subject
+      ? 'First photo: Vireo scored another bird in each photo here, so the order is capture order'
+      : 'First photo: not analyzed yet, so in capture order';
   }
   if (!text) return '';
   return '<div class="bucket-decision ' + escapeAttr(kind) + '">' + escapeAttr(text)

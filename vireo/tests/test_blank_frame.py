@@ -16,9 +16,9 @@ from blank_frame import (
     BLANK_FRAME_MAX_RANGE,
     BLANK_FRAME_REASON,
     BlankFrameDetections,
-    blank_frames_note,
     is_blank_frame,
     luminance_range,
+    retired_guesses_note,
 )
 from PIL import Image
 from services import detection_store, photo_ingest, review_decisions, workspace_folders
@@ -120,16 +120,29 @@ def test_the_limit_allows_one_level_of_rounding_and_no_more():
     assert not is_blank_frame(_image(two_levels))
 
 
-def test_the_summary_note():
-    assert blank_frames_note(0) == ""
-    assert blank_frames_note(1) == "1 blank frame skipped"
-    assert blank_frames_note(7) == "7 blank frames skipped"
-    assert blank_frames_note(7, 1) == (
-        "7 blank frames skipped (1 whole-frame species guess from an earlier run removed)"
+def test_the_note_for_removed_guesses():
+    assert retired_guesses_note(0) == ""
+    assert retired_guesses_note(1) == (
+        "1 whole-frame species guess from an earlier run was removed from a blank frame"
     )
-    assert blank_frames_note(7, 3) == (
-        "7 blank frames skipped (3 whole-frame species guesses from an earlier run removed)"
+    assert retired_guesses_note(3) == (
+        "3 whole-frame species guesses from an earlier run were removed from blank frames"
     )
+
+
+def test_blank_frames_are_one_group_of_the_detect_summary():
+    import detection_summary
+
+    assert detection_summary.group_sentences(
+        {"with_animal": 3, "nothing_detected": 2, "blank_frames": 7}, 12, 0.2,
+    ) == [
+        "Animal found in 3 of 12 photos",
+        "2 have nothing at or above the detector confidence setting (0.20)",
+        "7 are blank frames, so detection was not run on them",
+    ]
+    assert detection_summary.group_sentences({"blank_frames": 1}, 1)[1:] == [
+        "1 is a blank frame, so detection was not run on it",
+    ]
 
 
 # -- the detector -------------------------------------------------------------
@@ -590,12 +603,26 @@ def test_the_readiness_explanation_says_why_nothing_ran(catalog):
     assert "blank frame" not in by_id[empty]["explanation"]
 
 
-def test_the_detect_step_reports_blank_frames_apart_from_its_detection_count():
+def test_the_detect_step_counts_blank_frames_in_a_group_of_their_own(catalog):
+    from types import SimpleNamespace
+
     from pipeline_stages.detection import _DetectPass
     from test_pipeline_detect_summary import _StepRunner
 
+    db, folder_id, folder_path = catalog
+    blank_ids = [
+        _add_photo(db, folder_id, folder_path, f"blank{n}.jpg", _constant(221)) for n in range(2)
+    ]
+    empty = _add_photo(db, folder_id, folder_path, "empty.jpg", _gradient(64))
+    bird = _add_photo(db, folder_id, folder_path, "bird.jpg", _gradient(64))
+    for pid in blank_ids:
+        detection_store.write_detection_batch(db, pid, "megadetector-v6", [], blank_frame=True)
+    detection_store.write_detection_batch(db, empty, "megadetector-v6", [], blank_frame=False)
+    detection_store.write_detection_batch(db, bird, "megadetector-v6", [{
+        "box": {"x": 0.2, "y": 0.2, "w": 0.4, "h": 0.4}, "confidence": 0.9, "category": "animal",
+    }], blank_frame=False)
+    photo_ids = [*blank_ids, empty, bird]
     runner = _StepRunner()
-    from types import SimpleNamespace
     run = SimpleNamespace(
         job={"id": "job", "_blank_frames_retired": 2}, runner=runner,
         stages={"detect": {}}, result={"stages": {}}, errors=[],
@@ -604,24 +631,27 @@ def test_the_detect_step_reports_blank_frames_apart_from_its_detection_count():
         run, filter_excluded=None, source_offline_reason=lambda *_a: None,
         computation_cache_dir=None, detect_state={}, effective_vireo_dir="", loaded_models={},
     )
-    detect.photos = [{"id": pid, "folder_id": 7, "filename": f"DSC_{pid}.NEF"} for pid in range(1, 11)]
-    detect.folders = {7: "/photos"}
-    detect.total = 10
-    detect.total_detected = 3
-    detect.processed_ids = set(range(1, 11))
+    detect.photos = [{"id": pid, "folder_id": folder_id, "filename": f"DSC_{pid}.NEF"} for pid in photo_ids]
+    detect.folders = {folder_id: str(folder_path)}
+    detect.total = 4
+    detect.processed_ids = set(photo_ids)
     detect.stopped_early = False
     detect.missing_folders = {}
-    detect.thread_db = SimpleNamespace(model_runs=SimpleNamespace(
-        blank_frame_ids=lambda ids: {4, 5, 6, 7, 8, 9, 10} & set(ids),
-    ))
-    detect._count_blank_frames()
+    detect.thread_db = db
     detect._finish()
 
-    assert runner.steps["detect"]["summary"].endswith(
-        ". 7 blank frames skipped (2 whole-frame species guesses from an earlier run removed)"
+    # Every photo is in exactly one sentence: the blank frames are not also
+    # among the photos with nothing above the setting.
+    assert runner.steps["detect"]["summary"] == (
+        "Animal found in 1 of 4 photos. "
+        "1 has nothing at or above the detector confidence setting (0.20). "
+        "2 are blank frames, so detection was not run on them. "
+        "2 whole-frame species guesses from an earlier run were removed from blank frames"
     )
-    assert run.result["stages"]["detect"]["blank_frames"] == 7
-    assert run.result["stages"]["detect"]["blank_frames_retired"] == 2
+    result = run.result["stages"]["detect"]
+    assert (result["with_animal"], result["person_or_vehicle_only"]) == (1, 0)
+    assert (result["nothing_detected"], result["blank_frames"]) == (1, 2)
+    assert result["blank_frames_retired"] == 2
 
 
 def test_the_classify_job_reports_blank_frames(catalog, monkeypatch):
@@ -655,8 +685,9 @@ def test_the_classify_job_reports_blank_frames(catalog, monkeypatch):
     assert run.detect_subjects() is None
 
     assert steps["detect"]["summary"] == (
-        "0 animals detected in 2 photos. "
-        "1 blank frame skipped (1 whole-frame species guess from an earlier run removed)"
+        "Animal found in 0 of 2 photos. "
+        "1 is a blank frame, so detection was not run on it. "
+        "1 whole-frame species guess from an earlier run was removed from a blank frame"
     )
     assert run.blank_frame_counts == {"blank_frames": 1, "blank_frames_retired": 1}
 
@@ -688,7 +719,7 @@ def test_the_classify_job_adds_nothing_without_a_blank_frame(catalog, monkeypatc
 
     assert run.detect_subjects() is None
 
-    assert steps["detect"]["summary"] == "0 animals detected in 1 photos"
+    assert steps["detect"]["summary"] == "Animal found in 0 of 1 photo"
     assert run.blank_frame_counts == {}
 
 
@@ -758,9 +789,14 @@ def test_a_process_run_skips_a_blank_frame_and_says_so(tmp_path, monkeypatch):
     result, summaries = run()
 
     assert len(summaries) == 1
-    assert summaries[0].endswith(". 1 blank frame skipped")
+    assert summaries[0] == (
+        "Animal found in 0 of 2 photos. "
+        "1 has nothing at or above the detector confidence setting (0.20). "
+        "1 is a blank frame, so detection was not run on it"
+    )
     assert result["stages"]["detect"]["blank_frames"] == 1
-    assert result["stages"]["detect"]["blank_frames_retired"] == 0
+    assert result["stages"]["detect"]["nothing_detected"] == 1
+    assert "blank_frames_retired" not in result["stages"]["detect"]
     # The frame with content still gets its whole-frame attempt; the blank one gets nothing.
     assert len(classified) == 1
     assert _blank_flag(db, blank) == 1
@@ -775,7 +811,7 @@ def test_a_process_run_skips_a_blank_frame_and_says_so(tmp_path, monkeypatch):
     # A second run reuses the stored verdict: still skipped, still counted, nothing classified.
     result, summaries = run()
 
-    assert summaries[0].endswith(". 1 blank frame skipped")
+    assert summaries[0].endswith(". 1 is a blank frame, so detection was not run on it")
     assert result["stages"]["detect"]["blank_frames"] == 1
     assert len(classified) == 1
     assert whole_frame_rows(blank) == []

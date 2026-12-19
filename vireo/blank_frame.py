@@ -70,19 +70,15 @@ def is_blank_frame(image: Image.Image) -> bool:
     return luminance_range(image) <= BLANK_FRAME_MAX_RANGE
 
 
-def blank_frames_note(blank: int, retired: int = 0) -> str:
-    """The sentence a detect step adds to its summary, or "" with no blank frame.
+def retired_guesses_note(retired: int) -> str:
+    """The detect step's sentence for the guesses it removed, or "" for none.
 
-    ``blank`` photos were recognized as blank frames and skipped. ``retired``
-    of them had a whole-frame species guess from an earlier run, removed by
-    this one.
+    ``retired`` blank frames had a whole-frame species guess from an earlier
+    run, removed by this one. The blank frames themselves are counted by the
+    ``blank_frames`` group of ``detection_summary``.
     """
-    if not blank:
+    if not retired:
         return ""
-    note = f"{blank} blank frame{'' if blank == 1 else 's'} skipped"
-    if retired:
-        note += (
-            f" ({retired} whole-frame species guess{'' if retired == 1 else 'es'} "
-            "from an earlier run removed)"
-        )
-    return note
+    if retired == 1:
+        return "1 whole-frame species guess from an earlier run was removed from a blank frame"
+    return f"{retired:,} whole-frame species guesses from an earlier run were removed from blank frames"

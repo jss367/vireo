@@ -6,7 +6,8 @@ import contextlib
 import time
 from typing import TYPE_CHECKING, Any, cast
 
-from blank_frame import blank_frames_note
+import detection_summary
+from blank_frame import retired_guesses_note
 from classify_job.cache_coverage import _all_photos_cache_satisfied
 from classify_job.cached_only import _finalize_cached_only, _finalize_remaining_steps, _finalize_summary
 from classify_job.classify_pass import (
@@ -789,14 +790,12 @@ class _ClassifyJobRun:
         if not cancelled_after_detect:
             runner.update_step(
                 job["id"], "detect", status="completed",
-                summary=self._with_blank_frames_note(
-                    f"{detected} animals detected in {self.total} photos",
-                ),
+                summary=self._detect_summary(detected),
             )
             return None
         runner.update_step(
             job["id"], "detect", status="cancelled",
-            summary=f"Cancelled ({detected} animals detected so far)",
+            summary=f"Cancelled (animal found in {detection_summary.photos_phrase(detected)} so far)",
         )
         processed_ids = self.detect_handoff.processed_ids
         if processed_ids is None:
@@ -824,21 +823,38 @@ class _ClassifyJobRun:
         Read from the catalog, so a frame an earlier run recognized counts
         too: this run skips it as well. ``blank_frames_retired`` is how many
         had a whole-frame species guess the detect step removed. The result
-        carries both only when there is a blank frame.
+        carries each count only when it is above zero.
         """
-        blank = len(self.db.model_runs.blank_frame_ids(p["id"] for p in self.photos))
-        self.blank_frame_counts = {
-            "blank_frames": blank,
+        counts = {
+            "blank_frames": len(self.db.model_runs.blank_frame_ids(p["id"] for p in self.photos)),
             "blank_frames_retired": int(self.job.get("_blank_frames_retired") or 0),
-        } if blank else {}
+        }
+        self.blank_frame_counts = {key: count for key, count in counts.items() if count}
 
-    def _with_blank_frames_note(self, summary: str) -> str:
-        """``summary`` followed by the blank-frame sentence, when there is one."""
-        note = blank_frames_note(
-            self.blank_frame_counts.get("blank_frames", 0),
-            self.blank_frame_counts.get("blank_frames_retired", 0),
+    def _detect_summary(self, detected: int) -> str:
+        """What the finished detect step found, counted in photos.
+
+        ``detected`` is the number of photos with a classifier candidate: a
+        MegaDetector animal region at or above the workspace's detector
+        confidence. The job does not record which of the other photos the
+        detector could not read, so they get no sentence of their own.
+        """
+        if not self.detect_handoff.detection_ran:
+            # The errors list says why; "found in 0 of N" would read as the
+            # detector's answer.
+            return "Detection did not run"
+        sentences = detection_summary.group_sentences(
+            {
+                detection_summary.WITH_ANIMAL: detected,
+                "person_or_vehicle_only": len(self.detect_handoff.non_animal_ids),
+                "blank_frames": self.blank_frame_counts.get("blank_frames", 0),
+            },
+            self.total,
         )
-        return f"{summary}. {note}" if note else summary
+        retired_note = retired_guesses_note(self.blank_frame_counts.get("blank_frames_retired", 0))
+        if retired_note:
+            sentences.append(retired_note)
+        return ". ".join(sentences)
 
     def reapply_local_computation_cache(self) -> None:
         """Reapply the local computation cache now that detection has run.

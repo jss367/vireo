@@ -4189,7 +4189,9 @@ def test_compare_predictions_api_limits_targeted_photo_ids(app_and_db):
     )
 
     assert response.status_code == 400
-    assert response.get_json()["error"] == "too many photo_ids"
+    assert response.get_json()["error"] == (
+        f"too many photo_ids: {MAX_SELECTION_PHOTOS + 1} sent, at most {MAX_SELECTION_PHOTOS} per request"
+    )
 
 
 def test_collection_photo_narrowing_wraps_any_rules(app_and_db):

@@ -13,6 +13,7 @@ from datetime import datetime
 
 from keep_safety import review_ranked_response
 from scoring import scored_focus_basis
+from subject_readiness import analysis_reason_text
 
 DEFAULT_BEST_BATCH_MAX_PHOTOS = 120
 
@@ -180,8 +181,7 @@ def _quality_rank(photos, key, photo_id):
 def _best_batch_reasons(photo, photos, is_best=False):
     reasons = []
     if photo.get("selection_eligible") is False:
-        return ["Subject analysis needs review: " + reason.replace("_", " ")
-                for reason in photo.get("analysis_reasons", [])]
+        return [analysis_reason_text(reason, photo) for reason in photo.get("analysis_reasons", [])]
     reject_reasons = photo.get("reject_reasons") or []
     if reject_reasons:
         return [str(r).replace("_", " ") for r in reject_reasons[:3]]
