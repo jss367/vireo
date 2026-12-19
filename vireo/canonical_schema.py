@@ -400,7 +400,10 @@ def create_subject_candidates(conn):
     classifier evidence, and whether that check kept the region as an animal
     subject. A region is kept when any of its checks kept it; its
     ``detections.category`` then reads ``animal``, and these rows are the
-    record that the detector said otherwise.
+    record that the detector said otherwise. ``background_score`` and
+    ``background_prompt`` hold what the best species was compared with: the
+    best background prompt under a species list, the best label that is not
+    a land vertebrate in Tree of Life mode.
     """
     conn.execute("""CREATE TABLE IF NOT EXISTS subject_candidates (
         detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,

@@ -14,8 +14,9 @@ otherwise (``detector_category``) and of the evidence.
 Catalog-wide, like ``detections``: the answer is about the photo's pixels,
 not the workspace that asked. Deleting the detection cascades.
 
-What stays elsewhere: the rule that turns the classifier's scores into
-"recognized" (``background_match.is_recognized_animal``), the pass that reads
+What stays elsewhere: the rules that turn the classifier's scores into
+"recognized" (``background_match.is_recognized_animal`` under a species list,
+``is_recognized_in_tree_of_life`` without one), the pass that reads
 the crops (``classify_job.candidate_subjects``), and the detection writer's
 duty to keep a kept region's category across a re-detect
 (``DetectionsRepository.upsert_rows``).
@@ -66,12 +67,27 @@ PERSON_VEHICLE_ONLY_SQL = """(
                        AND an.category = 'animal'
                        AND (an.detector_confidence >= ? OR an.kept_subject = 1) AND an.subject_verdict IS NULL))"""
 
+def _decided_sql(alias: str) -> str:
+    """SQL that is true for a check row ``alias`` that decided something.
+
+    A check decides when it kept the region, or when it compared the best
+    species with a score that stands against it: the best background prompt,
+    or in Tree of Life mode the best label of another kind. A row with
+    neither had nothing to compare with and could keep nothing, so it reads
+    as not examined and the next run asks again.
+    """
+    return f"({alias}.promoted = 1 OR {alias}.background_score IS NOT NULL)"
+
+
+DECIDED_SQL = _decided_sql("sc")
+
 # Whether a classifier examined one of such a photo's person/vehicle regions
 # (and kept none: a kept region reads ``animal``). The ``?`` is the floor.
-PERSON_VEHICLE_CHECKED_SQL = """EXISTS (
+PERSON_VEHICLE_CHECKED_SQL = f"""EXISTS (
     SELECT 1 FROM subject_candidates sc
       JOIN detections cd ON cd.id = sc.detection_id
-     WHERE cd.photo_id = {photo}
+     WHERE {DECIDED_SQL}
+       AND cd.photo_id = {{photo}}
        AND cd.detector_model = 'megadetector-v6'
        AND cd.category != 'animal'
        AND (cd.detector_confidence >= ? OR cd.kept_subject = 1) AND cd.subject_verdict IS NULL)"""
@@ -120,6 +136,9 @@ class CandidateSubjectRepository:
     ) -> list[sqlite3.Row]:
         """Candidate regions not yet examined under this model and label set.
 
+        A check that decided nothing (``DECIDED_SQL``) does not count as an
+        examination.
+
         One row per photo (``id`` is the detection id), strongest region
         first by ``detector_confidence DESC, id ASC``. ``recheck`` returns
         every candidate, examined or not, for a run that re-infers on purpose.
@@ -130,7 +149,7 @@ class CandidateSubjectRepository:
             examined = "" if recheck else (
                 "AND NOT EXISTS (SELECT 1 FROM subject_candidates sc "
                 "WHERE sc.detection_id = c.id AND sc.classifier_model = ? "
-                "AND sc.labels_fingerprint = ?)"
+                f"AND sc.labels_fingerprint = ? AND {DECIDED_SQL})"
             )
             params: list[Any] = [min_conf, *chunk, min_conf]
             if not recheck:
@@ -148,7 +167,10 @@ class CandidateSubjectRepository:
 
         ``evidence`` carries ``detector_category``, ``classifier_model``,
         ``labels_fingerprint`` and the match fields of
-        ``classify_job.classify_pass._match_stats``. The check is keyed by
+        ``classify_job.classify_pass._match_stats``. ``background_score`` and
+        ``background_prompt`` are what the best species was compared with: the
+        best background prompt, or for a Tree of Life check the best label
+        that is not a land vertebrate. The check is keyed by
         (region, model, label set), so another model's or label set's answer
         is kept beside it. A promoted check sets ``detections.category`` to
         ``animal``. Recording the same key again replaces its evidence but
@@ -284,17 +306,19 @@ class CandidateSubjectRepository:
     def unkept_regions(self, photo_id: int, min_conf: float) -> list[sqlite3.Row]:
         """A photo's retained person/vehicle regions nothing kept, strongest first.
 
-        Each row is the detection plus the newest check of it
-        (``classifier_model`` is None when no classifier examined it).
+        Each row is the detection plus the newest check of it that decided
+        something (``classifier_model`` is None when no classifier examined
+        it; ``DECIDED_SQL``).
         """
         return self.conn.execute(
-            """SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
+            f"""SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
                       d.detector_confidence, d.category, d.detector_model,
                       sc.classifier_model, sc.top_species
                  FROM detections d
                  LEFT JOIN subject_candidates sc ON sc.rowid = (
                       SELECT newest.rowid FROM subject_candidates newest
                        WHERE newest.detection_id = d.id
+                         AND {_decided_sql("newest")}
                        ORDER BY newest.checked_at DESC, newest.rowid DESC LIMIT 1)
                 WHERE d.photo_id = ? AND d.detector_model = 'megadetector-v6'
                   AND d.category != 'animal'
