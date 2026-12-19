@@ -33,6 +33,7 @@ from canonical_schema import (
     create_detection_evidence_reviews,
     create_edit_suggestions,
     create_formerly_lazy_objects,
+    create_highlight_rankings,
     create_identity_alternatives,
     create_photo_versions,
     create_reviewed_gps,
@@ -1004,6 +1005,7 @@ MIGRATIONS = (
     Migration(60, "workspace_videos", create_videos),
     Migration(61, "confirmed_video_sightings", create_video_sightings),
     Migration(62, "edit_suggestions", create_edit_suggestions),
+    Migration(63, "highlight_rankings", create_highlight_rankings),
 )
 
 

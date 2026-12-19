@@ -42,6 +42,7 @@ from pipeline_stages import (
     grouping,
     media,
     models,
+    rank_highlights,
     scanning,
     suggest_edits,
 )
@@ -1152,6 +1153,7 @@ STAGE_WEIGHTS = {
     "regroup": 6,
     "misses": 4,
     "suggest_edits": 4,
+    "rank_highlights": 1,
 }
 
 
@@ -1542,7 +1544,7 @@ def _update_stages(runner, job_id, stages):
 
 def _current_stage_id(stages):
     """The running stage whose label is the primary phase, or None."""
-    for name in ["suggest_edits", "misses", "regroup", "eye_keypoints", "extract_masks", "classify", "detect",
+    for name in ["rank_highlights", "suggest_edits", "misses", "regroup", "eye_keypoints", "extract_masks", "classify", "detect",
                  "model_loader", "previews", "thumbnails", "scan", "ingest"]:
         if stages.get(name, {}).get("status") == "running":
             return name
@@ -1832,6 +1834,7 @@ def _initial_stages():
         "misses": {"status": "pending", "count": 0, "label": "Flagging missed shots"},
         "suggest_edits": {"status": "pending", "count": 0, "label": "Suggesting edits for top photos"},
         "archive": {"status": "pending", "count": 0, "label": "Archiving photos"},
+        "rank_highlights": {"status": "pending", "label": "Ranking highlights"},
     }
 
 
@@ -1915,6 +1918,7 @@ def _pipeline_step_defs(params, effective_model_ids, resolved_specs,
     step_defs.append({"id": "suggest_edits", "label": "Suggest edits for top photos"})
     if params.local_processing:
         step_defs.append({"id": "archive", "label": "Archive to destination"})
+    step_defs.append({"id": "rank_highlights", "label": "Rank highlights"})
     return step_defs
 
 
@@ -2208,6 +2212,7 @@ def _wire_model_stages(run, control, shared, *, effective_vireo_dir,
         "regroup": regroup_stage,
         "misses": miss_stage,
         "suggest_edits": suggest_edits_stage,
+        "rank_highlights": partial(rank_highlights.rank_highlights_stage, run=run),
     }
 
 
@@ -2298,6 +2303,10 @@ def _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage):
     control.run_pause_participant("suggest_edits", stage_fns["suggest_edits"])
 
     control.run_pause_participant("archive", archive_stage)
+
+    # Last: every earlier stage, the archive's folder moves included, changes
+    # what the workspace's stored Highlights ranking was computed from.
+    control.run_pause_participant("rank_highlights", stage_fns["rank_highlights"])
 
 
 def _run_regroup_and_misses(control, workspace_id, regroup_stage, miss_stage):

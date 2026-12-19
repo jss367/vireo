@@ -363,6 +363,11 @@ _REPRESENTATIVE_ELIGIBILITY_FILTER = f"""
                  )"""
 
 
+def _placeholders(values):
+    """``?, ?, ...`` for an IN list, which SQLite plans as equality lookups."""
+    return ", ".join("?" for _ in values) or "NULL"
+
+
 class SpeciesCurationRepository:
     def __init__(self, conn, resolve_workspace_id):
         self.conn = conn
@@ -403,7 +408,7 @@ class SpeciesCurationRepository:
 
     def get_highlights_candidates(
         self, folder_id, min_quality=0.0, photo_id=None, rules=None,
-        collection_id=None, *, preview_limit=None,
+        collection_id=None, *, preview_limit=None, photo_ids=None,
     ):
         """Return photos eligible for highlights selection.
 
@@ -412,7 +417,8 @@ class SpeciesCurationRepository:
         across every folder visible in the active workspace. When
         ``photo_id`` is set, the result is additionally restricted to that
         single photo so the photo-detail endpoint can compute its highlight
-        eligibility without rebuilding every workspace bucket. ``rules`` (a
+        eligibility without rebuilding every workspace bucket; ``photo_ids``
+        restricts it to a set of photos the same way. ``rules`` (a
         universal-filter rule tree) and ``collection_id`` restrict the result
         further, exactly as they restrict Browse's grid; both raise
         ``ValueError`` on a malformed tree or an unknown collection.
@@ -455,6 +461,7 @@ class SpeciesCurationRepository:
         """
         scope_sql, scope_params = self._highlight_scope(
             folder_id, photo_id, min_quality, rules, collection_id, preview_limit,
+            photo_ids=photo_ids,
         )
         cursor = self._highlight_candidate_rows(scope_sql, scope_params)
         columns = [column[0] for column in cursor.description]
@@ -540,7 +547,7 @@ class SpeciesCurationRepository:
 
     def _highlight_scope(
         self, folder_id, photo_id, min_quality, rules, collection_id, preview_limit,
-        *, missing_folders=False,
+        *, missing_folders=False, photo_ids=None,
     ):
         """``(sql, params)`` selecting the ids of the photos in a Highlights scope.
 
@@ -563,6 +570,9 @@ class SpeciesCurationRepository:
         else:
             photo_filter = "AND p.id = ?"
             photo_params = (photo_id,)
+        if photo_ids is not None:
+            photo_filter += " AND p.id IN (SELECT value FROM json_each(?))"
+            photo_params += (json.dumps([int(pid) for pid in photo_ids]),)
         rules_filter, rules_params = self._rules_scope_filter(
             rules, collection_id, include_offline_folders=missing_folders,
         )
@@ -573,7 +583,7 @@ class SpeciesCurationRepository:
         visibility_join = "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id"
         membership = "wf.workspace_id = ?"
         workspace_params = (ws,)
-        if preview_limit is not None or photo_id is not None:
+        if preview_limit is not None or photo_id is not None or photo_ids is not None:
             visibility_join = ""
             membership = photo_visible_in_workspace_sql("p.id")
             workspace_params = (ws, ws)
@@ -1318,7 +1328,7 @@ class SpeciesCurationRepository:
         ).fetchall()
         return {r["species"]: r["photo_id"] for r in rows}
 
-    def get_globally_eligible_representatives(self, species=None):
+    def get_globally_eligible_representatives(self, species=None, *, names=None):
         """``{species: [photo_id, ...]}`` of catalog-wide eligible representatives.
 
         Confirmed highlights use :meth:`get_representative_lists` eligibility
@@ -1329,6 +1339,8 @@ class SpeciesCurationRepository:
         ranking, so comparisons chained through an intermediate representative
         visible only in another workspace still settle a scoped pair — the
         chain's photo is still chosen for the species, just not in sight.
+
+        ``names`` keeps the rows stored under exactly those species names.
         """
         params: list = []
         species_filter = ""
@@ -1337,6 +1349,10 @@ class SpeciesCurationRepository:
             if canonical:
                 species_filter = " AND sr.species = ?"
                 params.append(canonical)
+        if names is not None:
+            names = list(names)
+            species_filter += f" AND sr.species IN ({_placeholders(names)})"
+            params.extend(names)
         rows = self.conn.execute(
             f"""SELECT sr.species, sr.photo_id
                FROM species_representatives sr
@@ -1352,15 +1368,30 @@ class SpeciesCurationRepository:
             ids = result.setdefault(row["species"], [])
             if row["photo_id"] not in ids:
                 ids.append(row["photo_id"])
+        # Every workspace that can see one of these highlights, by folder or
+        # by a photo shared into it (what ``photo_workspace_visibility``
+        # unions), read from the highlight rows outward.
         workspace_ids = [row[0] for row in self.conn.execute(
-            "SELECT DISTINCT v.workspace_id FROM photo_workspace_visibility v "
-            "JOIN species_representatives sr ON sr.photo_id = v.photo_id"
+            f"""SELECT wf.workspace_id
+                FROM species_representatives sr
+                JOIN photos p ON p.id = sr.photo_id
+                JOIN workspace_folders wf ON wf.folder_id = p.folder_id
+                WHERE 1 = 1 {species_filter}
+                UNION
+                SELECT wp.workspace_id
+                FROM species_representatives sr
+                JOIN workspace_photos wp ON wp.photo_id = sr.photo_id
+                WHERE 1 = 1 {species_filter}
+                ORDER BY 1""",
+            (*params, *params),
         )]
         for workspace_id in workspace_ids:
             # Resolve each workspace locally; reading traversal cannot switch
             # the caller's active workspace or apply its floor to another one.
             repository = SpeciesCurationRepository(self.conn, lambda ws=workspace_id: ws)
-            for name, photo_ids in repository.get_highlights(species, eligible_only=True).items():
+            for name, photo_ids in repository.get_highlights(
+                species, eligible_only=True, names=names,
+            ).items():
                 ids = result.setdefault(name, [])
                 ids.extend(pid for pid in photo_ids if pid not in ids)
         return result
@@ -1520,7 +1551,7 @@ class SpeciesCurationRepository:
             (ws, species),
         )
 
-    def get_highlights(self, species=None, eligible_only=False):
+    def get_highlights(self, species=None, eligible_only=False, *, names=None):
         """``{species: [photo_id, ...]}``: each species' highlights that the
         active workspace can see, newest selection first.
 
@@ -1542,6 +1573,8 @@ class SpeciesCurationRepository:
         stay eligible, because they appear on the Highlights page and can be
         saved as highlights. Filtering them out here would silently drop a
         highlight the user just chose until analysis ran.
+
+        ``names`` keeps the rows stored under exactly those species names.
         """
         if species is not None:
             species = self._keyword_taxa.resolve_species_display(species)
@@ -1558,6 +1591,10 @@ class SpeciesCurationRepository:
         eligibility_params = (self._detector_floor(),) if eligible_only else ()
         species_filter = "AND sh.species = ?" if species else ""
         species_params = (species,) if species else ()
+        if names is not None:
+            names = list(names)
+            species_filter += f" AND sh.species IN ({_placeholders(names)})"
+            species_params += tuple(names)
         # The eligibility SQL reads the workspace from the row it is checking.
         rows = self.conn.execute(
             f"""SELECT sh.species, sh.photo_id,
@@ -1584,9 +1621,10 @@ class SpeciesCurationRepository:
         that species' bucket under ``photo_species_memberships``."""
         if all(r["keyword_match"] for r in rows):
             return rows
-        scope_sql = "SELECT DISTINCT photo_id AS id FROM species_representatives"
-        names = self._highlight_species_names(scope_sql, ())
-        subjects = self._highlight_subject_predictions(ws, scope_sql, ())
+        scope_sql = "SELECT value AS id FROM json_each(?)"
+        scope_params = (json.dumps(sorted({r["photo_id"] for r in rows if not r["keyword_match"]})),)
+        names = self._highlight_species_names(scope_sql, scope_params)
+        subjects = self._highlight_subject_predictions(ws, scope_sql, scope_params)
         cache = {}
 
         def canonicalize(name):

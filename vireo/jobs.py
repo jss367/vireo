@@ -55,6 +55,7 @@ _NO_SLEEP_ASSERTION_JOB_TYPES = frozenset({
     "preview-cache-maintenance",
     "label-list-species-ids",
     "exif_search_backfill",
+    "highlight-ranking",
     "thumbnail-camera-rendering",
     "verify-models",
 })
