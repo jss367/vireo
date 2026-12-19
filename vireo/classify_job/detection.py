@@ -14,7 +14,8 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from classify_job.common import compute_sharpness, detect_animals, get_primary_detection, log
+from blank_frame import BlankFrameDetections
+from classify_job.common import compute_sharpness, detect_animals, frame_is_blank, get_primary_detection, log
 from config import config_value
 from focus_point import FocusArea
 from resource_ledger import ResourceWaitCancelled
@@ -204,6 +205,9 @@ class _DetectBatchRun:
         # MegaDetector for them either. Either the detector produced
         # rows (reuse them) or it ran and found nothing (skip entirely).
         if not self.reclassify and photo["id"] in self.already_detected_ids:
+            # An earlier model of this same run already made the check.
+            if self.cached_detections is None or photo["id"] not in self.cached_detections:
+                self._check_reused_frame(photo, image_path)
             self._reuse_prior_detections(photo)
             return
 
@@ -232,12 +236,17 @@ class _DetectBatchRun:
         portable_input, portable_photo_hash = self._portable_identity(
             photo, detector_runtime, focus,
         )
+        # The detector answers a blank frame without running the model, and
+        # the run row records that.
+        blank = isinstance(detections, BlankFrameDetections)
+
         def replace() -> list[int]:
             return detection_store.write_detection_batch(
                 self.db, photo["id"], "megadetector-v6", detections,
                 runtime_fingerprint=detector_runtime,
                 input_fingerprint=portable_input,
                 force_runtime_replace=self.reclassify,
+                blank_frame=blank,
             )
 
         pid = photo["id"]
@@ -253,7 +262,8 @@ class _DetectBatchRun:
         else:
             det_ids = replace()
 
-        if portable_input is not None:
+        # A blank frame has no detector output to share: the model never ran.
+        if portable_input is not None and not blank:
             self._publish_portable_result(
                 photo, detector_runtime, portable_photo_hash, portable_input, focus,
             )
@@ -274,6 +284,22 @@ class _DetectBatchRun:
             self._score_subject_quality(photo, image_path)
 
         self.processed_ids.add(photo["id"])
+
+    def _check_reused_frame(self, photo: sqlite3.Row, image_path: str) -> None:
+        """Make the blank-frame check a reused detector run does not carry.
+
+        A run that found nothing and has no check is measured once, with the
+        decode detection would use and without the model. An image that
+        cannot be read stays unchecked and is tried again on the next run.
+        """
+        pid = photo["id"]
+        if frame_is_blank is None or pid not in self.db.model_runs.unchecked_empty_frame_ids([pid]):
+            return
+        blank = frame_is_blank(image_path)
+        if blank is None:
+            return
+        with self.db.transaction():
+            self.db.model_runs.record_frame_check(pid, blank)
 
     def _reuse_prior_detections(self, photo: sqlite3.Row) -> None:
         # Prefer cached detections from an earlier model in this

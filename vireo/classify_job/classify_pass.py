@@ -724,6 +724,10 @@ class _ClassifyPhotosPass:
             self._classify_detections(
                 photo, photo_detections, folder_path, image_path,
             )
+        elif photo["id"] in self.db.model_runs.blank_frame_ids([photo["id"]]):
+            # Detection found a blank frame: there is nothing to classify,
+            # and a whole-frame pass would still name a species for it.
+            return
         else:
             self._classify_full_image(photo, folder_path, image_path)
 

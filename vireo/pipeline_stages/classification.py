@@ -1077,10 +1077,10 @@ class _ClassifyPass:
         # the fallback in that case and leave the photo without a
         # classifier run, while still rescuing sub-threshold animal
         # photos.
-        if self._has_confident_non_animal(photo_id):
-            # This is the only no-target path that skips inference.
-            # Track it so the ETA does not project confident person/
-            # vehicle tails as pending model work.
+        if self._has_confident_non_animal(photo_id) or self._is_blank_frame(photo_id):
+            # These are the only no-target paths that skip inference.
+            # Track them so the ETA does not project confident person/
+            # vehicle tails or blank frames as pending model work.
             spec.photos_unclassifiable.add(photo_id)
             return None
 
@@ -1190,6 +1190,10 @@ class _ClassifyPass:
                 self.thread_db, photo_id, min_conf=self.detector_confidence,
             )
         )
+
+    def _is_blank_frame(self, photo_id: int) -> bool:
+        """Whether detection found a blank frame, which has nothing to classify."""
+        return photo_id in self.thread_db.model_runs.blank_frame_ids([photo_id])
 
     def _full_image_detection_id(self, photo_id: int) -> int:
         """Reuse or write the synthetic full-image detection for a photo."""

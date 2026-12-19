@@ -474,9 +474,12 @@ class _DetectPass:
                 max_gap=config_value(_pipeline_cfg, "burst_time_gap", section="pipeline"),
             )
 
+        # A blank frame is never classified, so it gets no anchor.
+        blank_ids = thread_db.model_runs.blank_frame_ids(self.processed_ids)
         return [
             photo["id"] for photo in photos
             if photo["id"] in self.processed_ids
+            and photo["id"] not in blank_ids
             and self._needs_full_image_anchor(
                 photo["id"], _det_conf, _contextual_weak_ids,
             )
@@ -658,10 +661,22 @@ class _DetectPass:
         workspace's detector confidence, so a photo reused from an earlier
         detection is counted by the same rule as one detected in this run.
         A photo the detector never finished is in no group.
+
+        A blank frame retains nothing because the detector is never run on
+        it, so it is counted as ``blank_frames`` (present only when there is
+        one) and not as ``nothing_detected``. A blank frame with a region the
+        reviewer drew stays in the group that region puts it in.
         """
         floor = detection_store.detector_floor(self.thread_db, None)
         examined = [photo["id"] for photo in self.photos if photo["id"] in self.processed_ids]
-        return self.thread_db.detections.subject_group_counts(examined, floor), floor
+        groups = self.thread_db.detections.subject_group_counts(examined, floor)
+        blank_ids = self.thread_db.model_runs.blank_frame_ids(examined)
+        if blank_ids:
+            blank = self.thread_db.detections.subject_group_counts(blank_ids, floor)["nothing_detected"]
+            if blank:
+                groups["nothing_detected"] -= blank
+                groups["blank_frames"] = blank
+        return groups, floor
 
     def _summary(self, unexamined: int, reason: str | None, groups: dict[str, int], floor: float) -> str:
         """Every photo in scope is counted by exactly one sentence."""

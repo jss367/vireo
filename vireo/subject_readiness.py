@@ -15,6 +15,8 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+from blank_frame import BLANK_FRAME_REASON
+
 REQUIRED_QUALITY_FIELDS = (
     "subject_tenengrad", "bg_tenengrad", "subject_clip_high",
     "subject_clip_low", "subject_y_median", "crop_complete",
@@ -83,6 +85,9 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     Status is not_run, failed, incomplete or complete. ``complete`` can still
     be ineligible: the explicit no-qualifying-subject policy is manual review,
     and so is a mask far smaller than the neighboring frames' masks.
+    A blank frame (``blank_frame.py``) is complete and ineligible too, and
+    leads its reasons with ``blank_frame``; it keeps ``no_qualifying_subject``,
+    which is also true of it, so readers of that reason treat it the same.
     Stage failures must be supplied as provenance, never guessed from NULLs.
     Noise estimates and eye measurements are optional (their existing body/
     background fallbacks remain valid); all basic quality inputs are required,
@@ -97,6 +102,9 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
         return {"status": "not_run", "reasons": ["detection_not_run"], "eligible": False}
     segmentation = provenance.get("segmentation", {})
     for stage, evidence in (("detection", detection), ("segmentation", segmentation)):
+        if stage == "segmentation" and detection.get("blank_frame"):
+            return {"status": "complete", "reasons": [BLANK_FRAME_REASON, "no_qualifying_subject"],
+                    "eligible": False}
         if stage == "segmentation" and (detection.get("no_qualifying_subject")
                 or (not detection and photo.get("subject_absent"))):
             return {"status": "complete", "reasons": ["no_qualifying_subject"], "eligible": False}

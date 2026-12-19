@@ -881,6 +881,14 @@ def _add_primary_comparison_inputs(conn):
         conn.execute("ALTER TABLE photo_masks ADD COLUMN comparison_inputs TEXT")
 
 
+def _add_detector_run_blank_frame(conn):
+    # A catalog with no detector_runs table gets the column when
+    # create_tables builds the table.
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(detector_runs)")}
+    if columns and "blank_frame" not in columns:
+        conn.execute("ALTER TABLE detector_runs ADD COLUMN blank_frame INTEGER")
+
+
 def _reconcile_mask_review_primary_schema(conn):
     # Version 55 represented either primary provenance on main or mask reviews
     # on the feature branch; branch version 56 already added review revisions.
@@ -1008,6 +1016,7 @@ MIGRATIONS = (
     Migration(62, "edit_suggestions", create_edit_suggestions),
     Migration(63, "highlight_rankings", create_highlight_rankings),
     Migration(64, "location_checklists", create_location_checklists),
+    Migration(65, "detector_run_blank_frame", _add_detector_run_blank_frame),
 )
 
 

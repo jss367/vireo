@@ -167,10 +167,83 @@ class ModelRunsRepository:
                DO UPDATE SET runtime_fingerprint = excluded.runtime_fingerprint,
                              input_fingerprint = excluded.input_fingerprint,
                              box_count = excluded.box_count,
+                             blank_frame = NULL,
                              run_at = datetime('now')""",
             (photo_id, detector_model, runtime_fingerprint,
              input_fingerprint, box_count),
         )
+
+    # -- blank frames ---------------------------------------------------------
+
+    def record_frame_check(self, photo_id: int, blank: bool) -> bool:
+        """Store a blank-frame check on a photo's MegaDetector run (no commit).
+
+        Only for a run that found nothing and carries no check; True when the
+        check was stored. A run replaced since the caller measured the frame
+        has its own answer, or boxes, and is left as it is.
+        ``blank_frame.py`` describes the test.
+        """
+        cursor = self.conn.execute(
+            "UPDATE detector_runs SET blank_frame = ? "
+            "WHERE photo_id = ? AND detector_model = 'megadetector-v6' "
+            "AND box_count = 0 AND blank_frame IS NULL",
+            (int(blank), photo_id),
+        )
+        return cursor.rowcount > 0
+
+    def blank_frame_ids(self, photo_ids: Iterable[int]) -> set[int]:
+        """The photos in ``photo_ids`` whose MegaDetector run found a blank frame.
+
+        Species classification skips these photos. A run whose source file or
+        focus area changed since it was recorded describes another frame, so
+        its photo is not listed until detection measures the current one.
+        """
+        blank: set[int] = set()
+        for chunk in chunked(sorted(set(photo_ids))):
+            found = {row["photo_id"] for row in self.conn.execute(
+                f"""SELECT photo_id FROM detector_runs
+                    WHERE detector_model = 'megadetector-v6' AND blank_frame = 1
+                      AND photo_id IN ({','.join('?' * len(chunk))})""",
+                chunk,
+            )}
+            if found:
+                found -= self.stale_detector_input_ids(sorted(found))
+            blank.update(found)
+        return blank
+
+    def skipped_blank_frame_ids(self, photo_ids: Iterable[int]) -> set[int]:
+        """The blank frames in ``photo_ids`` that have nothing to classify.
+
+        The detector records no region on a blank frame, so a region it has
+        is one the reviewer drew, and classification runs on that region.
+        """
+        skipped = self.blank_frame_ids(photo_ids)
+        for chunk in chunked(sorted(skipped)):
+            skipped.difference_update(row["photo_id"] for row in self.conn.execute(
+                f"""SELECT DISTINCT photo_id FROM detections
+                    WHERE detector_model != 'full-image' AND subject_verdict IS NULL
+                      AND photo_id IN ({','.join('?' * len(chunk))})""",
+                chunk,
+            ))
+        return skipped
+
+    def unchecked_empty_frame_ids(self, photo_ids: Iterable[int]) -> set[int]:
+        """The photos in ``photo_ids`` with no detection and no blank-frame check.
+
+        A MegaDetector run that found nothing and carries no check comes from
+        a version that did not make one, or from an imported result. Only a
+        run without boxes can be a blank frame, so only these are measured.
+        """
+        unchecked: set[int] = set()
+        for chunk in chunked(sorted(set(photo_ids))):
+            unchecked.update(row["photo_id"] for row in self.conn.execute(
+                f"""SELECT photo_id FROM detector_runs
+                    WHERE detector_model = 'megadetector-v6'
+                      AND box_count = 0 AND blank_frame IS NULL
+                      AND photo_id IN ({','.join('?' * len(chunk))})""",
+                chunk,
+            ))
+        return unchecked
 
     def get_global_detection_stats(self) -> dict[str, int]:
         """Return global (workspace-agnostic) detector-cache counts.
@@ -737,12 +810,16 @@ class ModelRunsRepository:
         fresh_detections_by_photo: Mapping[int, Sequence[Mapping[str, Any]]] | None = None,
         fresh_processed_photo_ids: Iterable[int] | None = None,
     ) -> set[int]:
-        """Return photo ids the classify runtime skips without inference."""
+        """Return photo ids the classify runtime skips without inference.
+
+        These are blank frames without a region the reviewer drew, and
+        photos whose only confident boxes are people or vehicles.
+        """
         weak_photo_ids = set(contextual_weak_photo_ids or ())
         weak_conf = (
             float(weak_confidence) if weak_confidence is not None else min_conf
         )
-        unclassifiable: set = set()
+        unclassifiable: set = self.skipped_blank_frame_ids(photo_ids)
         normal_ids = [pid for pid in photo_ids if pid not in weak_photo_ids]
         weak_ids = [pid for pid in photo_ids if pid in weak_photo_ids]
 

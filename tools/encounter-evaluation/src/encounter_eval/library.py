@@ -341,11 +341,13 @@ def open_library(path):
     # background). Overlay legacy tables with connection-local views rather
     # than migrating the photographer's library: a catalog that predates the
     # verdict column has no rejected regions, so NULL retains every box.
+    # A detector run with a NULL ``blank_frame`` has not been measured, which
+    # is what every run in a catalog without that column is.
     for table, optional in {
         "predictions": ("source_taxon_id",),
         "keywords": ("source_taxon_id",),
         "photos": ("companion_path", "active_mask_variant", "quality_input_recipe", "exif_data"),
-        "detector_runs": ("input_fingerprint",),
+        "detector_runs": ("input_fingerprint", "blank_frame"),
         "detections": ("subject_verdict",),
         "classifier_match_scores": ("score_kind", "background_score"),
         # A catalog whose masks carry no size gives NULL, which the loader

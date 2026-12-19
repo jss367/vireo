@@ -14,6 +14,18 @@ from testing.waits import synchronization_timeout
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
+@pytest.fixture(autouse=True)
+def _flat_test_rasters_reach_the_model(monkeypatch):
+    """These tests hand ``detect_animals`` single-color rasters and fake the model.
+
+    A single-color raster is a blank frame, which the detector answers without
+    the model (``test_blank_frame.py``). Here it is a stand-in for a photo.
+    """
+    import detector
+
+    monkeypatch.setattr(detector, "is_blank_frame", lambda _image: False)
+
+
 def test_detect_animals_uses_hard_floor(monkeypatch):
     """detect_animals no longer takes a confidence_threshold param; it uses 0.01 floor."""
     from detector import RAW_CONF_FLOOR
