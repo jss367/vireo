@@ -169,6 +169,9 @@ def test_settings_cmd_f_opens_page_text_search(live_server, page):
     """Settings captures find shortcut and highlights page text matches."""
     url = live_server["url"]
     page.goto(f"{url}/settings", timeout=5000)
+    # Until the All Settings rows are loaded a setting's key finds only its
+    # control on a category page, and this test follows the row.
+    expect(page.locator("#setting-top_k_predictions")).to_be_attached()
 
     page.keyboard.press("Control+F")
 
