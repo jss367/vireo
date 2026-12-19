@@ -665,13 +665,21 @@
     setSearchError('');
     const prev = snapshots.pop();
     if (!prev) return;
+    // An undo that only restores the media type (or the pause state when no
+    // photo filter is set) changes nothing but which loaded cards show, so it
+    // takes the same local, unpersisted path as setMediaType()/toggleMute().
+    // Otherwise Browse would treat it as an expression change and detach an
+    // open saved collection.
+    const sameExpression = JSON.stringify(prev.root) === JSON.stringify(state.root)
+      && JSON.stringify(prev.visual || null) === JSON.stringify(state.visual || null);
+    const mediaOnly = sameExpression && (prev.muted === state.muted || !hasPhotoFilters());
     state.mediaType = prev.mediaType || 'all';
     state.root = prev.root;
     state.muted = prev.muted;
     state.visual = prev.visual || null;
     render();
-    schedulePersist();
-    if (state.onChange) state.onChange({ reason: null });
+    if (!mediaOnly) schedulePersist();
+    if (state.onChange) state.onChange({ reason: mediaOnly ? 'mediaType' : null });
   }
 
   function toast(/** @type {string} */ text, /** @type {boolean | undefined} */ withUndo = undefined) {

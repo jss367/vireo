@@ -1,5 +1,6 @@
 """Browse shares the grid with clips while keeping photo actions photo-only."""
 
+import json
 import shutil
 import subprocess
 
@@ -46,6 +47,37 @@ def test_media_type_is_a_browse_quick_filter(live_server, page):
     page.goto(live_server["url"] + "/review")
     expect(page.locator("#vireoFilterBar")).to_be_visible()
     expect(page.get_by_label("Media type")).to_have_count(0)
+
+
+def test_undoing_media_chip_removal_keeps_open_collection(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"][:2]
+    db.photo_review.set_flag(ids[0], "rejected")
+    db.commit()
+    collection_id = db.collections.add("Media undo test", json.dumps([
+        {"field": "flag", "op": "is", "value": "rejected"},
+    ]))
+    db.commit()
+    page.goto(live_server["url"] + "/browse")
+    page.locator(".grid-card").first.wait_for(state="visible")
+    page.locator(f'.tree-item[data-collection-id="{collection_id}"]').click()
+    photos = page.locator("#grid > .grid-card:visible")
+    expect(photos).to_have_count(1)
+    assert page.evaluate("browseState.openedCollectionId") == collection_id
+    media = page.locator(".vf-quick").get_by_label("Media type")
+    _select_media(page, "photos")
+    page.get_by_role("button", name="Remove Photos", exact=True).click()
+    expect(media).to_have_value("all")
+    queries = []
+    page.on("request", lambda r: queries.append(r.url) if "/api/photos/query" in r.url else None)
+    page.locator(".vf-toast button").click()
+    expect(media).to_have_value("photos")
+    expect(photos).to_have_count(1)
+    # Restoring only the media type is a local view change: the saved
+    # collection stays open and the grid is not re-queried.
+    assert page.evaluate("browseState.openedCollectionId") == collection_id
+    page.wait_for_timeout(300)
+    assert queries == []
 
 
 def test_open_clip_from_mixed_grid(live_server, page, tmp_path):
