@@ -2,6 +2,7 @@
 
 from background_match import BACKGROUND_MARGIN, CONFIDENT_DETECTION
 from focus_point import FocusMatch
+from repositories.retained_regions import retained_region_sql
 from species_memberships import FRAME_SPANNING_EXTENT
 
 #: Added to a run's best label score so cosine runs sort above runs scored on
@@ -82,14 +83,14 @@ def measured_subject_sql(alias="detections", *, rescue=True):
     longer reaches it does not qualify. A region kept as a subject
     (``kept_subject``) qualifies below the floor either way.
     """
-    retained = f"{alias}.detector_model != 'full-image' AND {alias}.subject_verdict IS NULL"
+    local = f"{alias}.detector_model != 'full-image'"
+    retained = retained_region_sql(alias)
     if not rescue:
-        return f"{retained} AND ({alias}.detector_confidence >= ? OR {alias}.kept_subject = 1)"
-    return f"""{retained} AND ({alias}.detector_confidence >= ?
-        OR {alias}.kept_subject = 1
+        return f"{local} AND {retained}"
+    return f"""{local} AND (({retained})
         OR ({alias}.category = 'animal'
             AND {alias}.detector_model IN ('megadetector-v6', 'reviewer-selected')
             AND EXISTS (SELECT 1 FROM photo_subject_state rescued
                          WHERE rescued.photo_id = {alias}.photo_id
                            AND rescued.detector_model = 'megadetector-v6'
-                           AND {alias}.detector_confidence >= rescued.min_conf)))"""
+                           AND {retained_region_sql(alias, floor="rescued.min_conf")})))"""

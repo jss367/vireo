@@ -75,6 +75,7 @@ from repositories.prediction_rules import (
     filter_prediction_rows_by_rules,
     relax_negated_prediction_leaves,
 )
+from repositories.retained_regions import retained_region_sql
 from repositories.subject_order import chosen_subject_sql, subject_rank_sql
 from settings_source import config_value
 from species_memberships import subject_evidence_order
@@ -749,7 +750,7 @@ class PredictionRepository:
                 f"""SELECT photo_id, COUNT(*) AS n FROM detections
                     WHERE photo_id IN ({placeholders})
                       AND detector_model != 'full-image'
-                      AND (detector_confidence >= ? OR kept_subject = 1) AND subject_verdict IS NULL
+                      AND {retained_region_sql()}
                     GROUP BY photo_id""",
                 [*chunk, detector_floor],
             ):
@@ -799,7 +800,7 @@ class PredictionRepository:
                       AND pr.species IS NOT NULL AND pr.species != ''
                       AND {prediction_review_status()}
                           NOT IN ('rejected', 'alternative')
-                      AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                      AND {retained_region_sql('d')}
                       AND pr.labels_fingerprint = (
                           SELECT pr2.labels_fingerprint
                           FROM predictions pr2
@@ -899,7 +900,7 @@ class PredictionRepository:
             ws, by_photo_id=photo_ids is not None,
         )
         base_conditions.append(
-            "(d.detector_model = 'full-image' OR (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL)"
+            f"(d.detector_model = 'full-image' OR {retained_region_sql('d')})"
         )
         base_params.append(detector_floor)
         if rules is not None:
@@ -1297,7 +1298,7 @@ class PredictionRepository:
                 (self.workspace_id, photo_id),
             ).fetchone()
         return self.conn.execute(
-            """SELECT pr.species, pr.scientific_name, pr.confidence,
+            f"""SELECT pr.species, pr.scientific_name, pr.confidence,
                       pr.detection_id, pr.classifier_model,
                       pr.labels_fingerprint, pr.source_taxon_id
                FROM predictions pr
@@ -1306,7 +1307,7 @@ class PredictionRepository:
                JOIN photo_workspace_visibility wf
                  ON wf.photo_id = p.id AND wf.workspace_id = ?
                WHERE d.photo_id = ?
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                 AND {retained_region_sql('d')}
                  AND pr.labels_fingerprint = (
                     SELECT pr2.labels_fingerprint FROM predictions pr2
                     WHERE pr2.detection_id = pr.detection_id
@@ -1328,7 +1329,7 @@ class PredictionRepository:
         both species instead of collapsing the photo to the single best
         guess. Rows carry the same columns as :meth:`get_top_for_photo`.
         """
-        floor_clause = "AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL" if min_detector_confidence is not None else ""
+        floor_clause = f"AND {retained_region_sql('d')}" if min_detector_confidence is not None else ""
         params = [self.workspace_id, photo_id]
         if min_detector_confidence is not None:
             params.append(min_detector_confidence)
@@ -1419,7 +1420,7 @@ class PredictionRepository:
                JOIN detections d ON d.id = pr.detection_id
                {prediction_review_join('pr')}
                WHERE d.photo_id = ?
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                 AND {retained_region_sql('d')}
                  AND d.detector_model != 'full-image'
                  AND pr.labels_fingerprint = (
                     SELECT pr2.labels_fingerprint FROM predictions pr2
@@ -1488,7 +1489,7 @@ class PredictionRepository:
                               {subject_rank_sql("d")} AS subject_rank
                        FROM detections d
                        WHERE d.photo_id IN ({placeholders})
-                         AND (d.detector_model = 'full-image' OR (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL)
+                         AND (d.detector_model = 'full-image' OR {retained_region_sql('d')})
                    )
                    SELECT sub.photo_id, sub.detection_id, sub.id, sub.species,
                           sub.confidence, sub.classifier_model, sub.group_id,
