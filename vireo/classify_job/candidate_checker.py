@@ -1,8 +1,9 @@
 """The stand-in classifier for the person/vehicle check.
 
 ``classify_job.candidate_subjects`` asks a classifier whether a person or
-vehicle region holds an animal. The answer needs cosine scores and background
-prompts, which a timm classifier does not produce. A run whose selected
+vehicle region holds an animal. The answer needs cosine scores and something
+to compare the best species with (background prompts, or the other labels of
+the Tree of Life), which a timm classifier does not produce. A run whose selected
 classifiers are all timm models therefore borrows one installed embedding
 model for that check alone, and the timm models then classify the regions it
 kept like any other animal region.
@@ -14,8 +15,9 @@ Choosing the stand-in, in order:
 2. The candidates are the built-in embedding models whose files are
    installed, newest first (``BioCLIP-2.5``, ``BioCLIP-2``, ``BioCLIP``). The
    check's thresholds were measured on BioCLIP scores
-   (``background_match.is_recognized_animal``), so a custom model is never
-   borrowed. Nothing is downloaded.
+   (``background_match.is_recognized_animal`` and
+   ``is_recognized_in_tree_of_life``), so a custom model is never borrowed.
+   Nothing is downloaded.
 3. The stand-in is the first candidate that can use the species list the run
    classifies against, exactly as it would if the user had selected it: the
    chosen lists, else Tree of Life where the model has those files.

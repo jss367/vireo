@@ -156,6 +156,8 @@ interface NavHistoryChange {
   edit_recipes?: Record<string, NavRecipe | null>;
   /** The edit_history row id this undo/redo acted on. A later undo/redo with the same id is this entry's own inverse. */
   entry_id?: number;
+  /** Something the replay did that its description does not say, such as predictions a withdrawn keep deleted. */
+  notice?: string;
   /** Set when the change stands but Process Review's saved results could not follow it. */
   pipeline_cache_stale?: boolean;
   warning?: string;

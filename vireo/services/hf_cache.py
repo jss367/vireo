@@ -415,6 +415,18 @@ def _public(group: JsonDict) -> CacheEntry:
     }
 
 
+def removable_inventory() -> tuple[list[str], int]:
+    """Count a shared blob once when selecting all eligible Vireo entries."""
+    _, found = _collect(_cache_dir(None), _models_dir(None))
+    blobs = {}
+    keys = []
+    for key, group in found.items():
+        if group["removable"]:
+            keys.append(key)
+            blobs.update(_reclaimable_blobs(group))
+    return sorted(keys), sum(blobs.values())
+
+
 def inventory(cache_dir: str | None = None, models_dir: str | None = None) -> CacheInventory:
     """Describe the Vireo entries in the hub cache, per model.
 

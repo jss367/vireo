@@ -344,7 +344,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     busy = true;
     render();
     try {
-      /** @type {{ok: boolean; changed: boolean; warning?: string; subjects: NavSubjectData}} */ const result = await safeFetch('/api/detections/' + detectionId + '/subject-verdict', {
+      /** @type {{ok: boolean; changed: boolean; warning?: string; notice?: string; subjects: NavSubjectData}} */ const result = await safeFetch('/api/detections/' + detectionId + '/subject-verdict', {
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({verdict})
       }, {toast: false});
       if (seq !== generation || vireoLightboxSession.requestedPhotoId() !== photoId) return;
@@ -363,6 +363,8 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
       document.dispatchEvent(new CustomEvent('vireo:subject-verdict-changed', {detail: {photoId, detectionId, verdict}}));
       showToast(result.warning || verdictToast(verdict, result.subjects.subjects.some(s => s.id === detectionId)),
         result.warning ? 'warning' : 'success');
+      // A withdrawn keep deleted the region's unreviewed species predictions.
+      if (result.notice) showToast(result.notice, 'info');
     } catch (error) {
       if (seq !== generation || vireoLightboxSession.requestedPhotoId() !== photoId) return;
       showToast((error instanceof Error ? error.message : '') || 'Could not save the subject verdict', 'error');

@@ -14,8 +14,9 @@ otherwise (``detector_category``) and of the evidence.
 Catalog-wide, like ``detections``: the answer is about the photo's pixels,
 not the workspace that asked. Deleting the detection cascades.
 
-What stays elsewhere: the rule that turns the classifier's scores into
-"recognized" (``background_match.is_recognized_animal``), the pass that reads
+What stays elsewhere: the rules that turn the classifier's scores into
+"recognized" (``background_match.is_recognized_animal`` under a species list,
+``is_recognized_in_tree_of_life`` without one), the pass that reads
 the crops (``classify_job.candidate_subjects``), and the detection writer's
 duty to keep a kept region's category across a re-detect
 (``DetectionsRepository.upsert_rows``).
@@ -67,12 +68,27 @@ PERSON_VEHICLE_ONLY_SQL = f"""(
                        AND an.category = 'animal'
                        AND {retained_region_sql('an')}))"""
 
+def _decided_sql(alias: str) -> str:
+    """SQL that is true for a check row ``alias`` that decided something.
+
+    A check decides when it kept the region, or when it compared the best
+    species with a score that stands against it: the best background prompt,
+    or in Tree of Life mode the best label of another kind. A row with
+    neither had nothing to compare with and could keep nothing, so it reads
+    as not examined and the next run asks again.
+    """
+    return f"({alias}.promoted = 1 OR {alias}.background_score IS NOT NULL)"
+
+
+DECIDED_SQL = _decided_sql("sc")
+
 # Whether a classifier examined one of such a photo's person/vehicle regions
 # (and kept none: a kept region reads ``animal``). The ``?`` is the floor.
 PERSON_VEHICLE_CHECKED_SQL = f"""EXISTS (
     SELECT 1 FROM subject_candidates sc
       JOIN detections cd ON cd.id = sc.detection_id
-     WHERE cd.photo_id = {{photo}}
+     WHERE {DECIDED_SQL}
+       AND cd.photo_id = {{photo}}
        AND cd.detector_model = 'megadetector-v6'
        AND cd.category != 'animal'
        AND {retained_region_sql('cd')})"""
@@ -121,6 +137,9 @@ class CandidateSubjectRepository:
     ) -> list[sqlite3.Row]:
         """Candidate regions not yet examined under this model and label set.
 
+        A check that decided nothing (``DECIDED_SQL``) does not count as an
+        examination.
+
         One row per photo (``id`` is the detection id), strongest region
         first by ``detector_confidence DESC, id ASC``. ``recheck`` returns
         every candidate, examined or not, for a run that re-infers on purpose.
@@ -131,7 +150,7 @@ class CandidateSubjectRepository:
             examined = "" if recheck else (
                 "AND NOT EXISTS (SELECT 1 FROM subject_candidates sc "
                 "WHERE sc.detection_id = c.id AND sc.classifier_model = ? "
-                "AND sc.labels_fingerprint = ?)"
+                f"AND sc.labels_fingerprint = ? AND {DECIDED_SQL})"
             )
             params: list[Any] = [min_conf, *chunk, min_conf]
             if not recheck:
@@ -149,7 +168,10 @@ class CandidateSubjectRepository:
 
         ``evidence`` carries ``detector_category``, ``classifier_model``,
         ``labels_fingerprint`` and the match fields of
-        ``classify_job.classify_pass._match_stats``. The check is keyed by
+        ``classify_job.classify_pass._match_stats``. ``background_score`` and
+        ``background_prompt`` are what the best species was compared with: the
+        best background prompt, or for a Tree of Life check the best label
+        that is not a land vertebrate. The check is keyed by
         (region, model, label set), so another model's or label set's answer
         is kept beside it. A promoted check sets ``detections.category`` to
         ``animal``. Recording the same key again replaces its evidence but
@@ -194,7 +216,24 @@ class CandidateSubjectRepository:
     def _mark_kept(self, detection_id: int) -> None:
         """Make a region an animal subject that every confidence floor retains."""
         self.conn.execute(
-            "UPDATE detections SET category = 'animal', kept_subject = 1 WHERE id = ?",
+            "UPDATE detections SET category = 'animal' WHERE id = ?", (detection_id,),
+        )
+        self.sync_kept(detection_id)
+
+    def sync_kept(self, detection_id: int) -> None:
+        """Set a region's ``kept_subject`` from its checks and its verdict.
+
+        A region is kept while a check recognized an animal in it and the
+        reviewer has not rejected it. Readers that hold only the flag (a
+        detect-phase copy, a per-photo summary) rely on a rejected region
+        never carrying it, so every write of a check or a verdict ends here.
+        """
+        self.conn.execute(
+            """UPDATE detections
+                  SET kept_subject = (subject_verdict IS NULL AND EXISTS (
+                          SELECT 1 FROM subject_candidates sc
+                           WHERE sc.detection_id = detections.id AND sc.promoted = 1))
+                WHERE id = ?""",
             (detection_id,),
         )
 
@@ -268,8 +307,9 @@ class CandidateSubjectRepository:
     def unkept_regions(self, photo_id: int, min_conf: float) -> list[sqlite3.Row]:
         """A photo's retained person/vehicle regions nothing kept, strongest first.
 
-        Each row is the detection plus the newest check of it
-        (``classifier_model`` is None when no classifier examined it).
+        Each row is the detection plus the newest check of it that decided
+        something (``classifier_model`` is None when no classifier examined
+        it; ``DECIDED_SQL``).
         """
         return self.conn.execute(
             f"""SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
@@ -279,6 +319,7 @@ class CandidateSubjectRepository:
                  LEFT JOIN subject_candidates sc ON sc.rowid = (
                       SELECT newest.rowid FROM subject_candidates newest
                        WHERE newest.detection_id = d.id
+                         AND {_decided_sql("newest")}
                        ORDER BY newest.checked_at DESC, newest.rowid DESC LIMIT 1)
                 WHERE d.photo_id = ? AND d.detector_model = 'megadetector-v6'
                   AND d.category != 'animal'
@@ -315,11 +356,12 @@ class CandidateSubjectRepository:
             promoted=True,
         )
 
-    def withdraw_reviewer(self, detection_id: int) -> None:
+    def withdraw_reviewer(self, detection_id: int) -> bool:
         """Take back a reviewer's keep; a no-op when the region has none.
 
         The region reads the detector's own label again unless a classifier's
-        check keeps it too.
+        check keeps it too. True when it does: the region stopped being an
+        animal subject.
         """
         row = self.conn.execute(
             """SELECT detector_category FROM subject_candidates
@@ -327,19 +369,19 @@ class CandidateSubjectRepository:
             (detection_id, REVIEWER_CHECK, REVIEWER_CHECK),
         ).fetchone()
         if row is None:
-            return
+            return False
         self.conn.execute(
             """DELETE FROM subject_candidates
                 WHERE detection_id = ? AND classifier_model = ? AND labels_fingerprint = ?""",
             (detection_id, REVIEWER_CHECK, REVIEWER_CHECK),
         )
-        self.conn.execute(
+        return self.conn.execute(
             """UPDATE detections SET category = ?, kept_subject = 0
                 WHERE id = ?
                   AND NOT EXISTS (SELECT 1 FROM subject_candidates sc
                                    WHERE sc.detection_id = ? AND sc.promoted = 1)""",
             (row["detector_category"], detection_id, detection_id),
-        )
+        ).rowcount > 0
 
     def checks_for_photo(self, photo_id: int, detector_model: str) -> list[sqlite3.Row]:
         """Every check of one photo's detector regions, for a rewrite to restore."""
@@ -396,10 +438,12 @@ class CandidateSubjectRepository:
         self.conn.execute(
             "DELETE FROM subject_candidates WHERE detection_id = ?", (old_id,),
         )
+        self.sync_kept(old_id)
         self.conn.execute(
-            """UPDATE detections SET category = 'animal', kept_subject = 1
+            """UPDATE detections SET category = 'animal'
                 WHERE id = ?
                   AND EXISTS (SELECT 1 FROM subject_candidates sc
                                WHERE sc.detection_id = ? AND sc.promoted = 1)""",
             (new_id, new_id),
         )
+        self.sync_kept(new_id)

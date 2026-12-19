@@ -8,6 +8,7 @@ import json
 import logging
 import os
 
+import background_match
 import numpy as np
 import onnx_runtime
 from app_paths import default_path
@@ -1029,35 +1030,88 @@ class Classifier:
             score = float(score)
             if score < threshold:
                 break  # sorted, so remaining are below threshold
-
-            entry = self._tol_classes[idx]
-            species = entry.get("common_name") or entry.get("species", "")
-            result = {
-                "species": species,
-                "score": score,
-                "raw_score": (
-                    None if raw_scores is None else float(raw_scores[idx])
-                ),
-                "auto_tag": f"auto:{species}",
-                "confidence_tag": f"auto:confidence:{score:.2f}",
-            }
-            taxonomy = {}
-            for rank in (
-                "kingdom",
-                "phylum",
-                "class",
-                "order",
-                "family",
-                "genus",
-            ):
-                if rank in entry and entry[rank]:
-                    taxonomy[rank] = entry[rank]
-            if entry.get("species"):
-                taxonomy["scientific_name"] = entry["species"]
-            if taxonomy:
-                result["taxonomy"] = taxonomy
-            results.append(result)
+            results.append(self._tol_result(
+                idx, score, None if raw_scores is None else float(raw_scores[idx]),
+            ))
         return results
+
+    def _tol_result(self, idx, score, raw_score):
+        """The prediction dict of Tree of Life label ``idx``."""
+        entry = self._tol_classes[idx]
+        species = entry.get("common_name") or entry.get("species", "")
+        result = {
+            "species": species,
+            "score": score,
+            "raw_score": raw_score,
+            "auto_tag": f"auto:{species}",
+            "confidence_tag": f"auto:confidence:{score:.2f}",
+        }
+        taxonomy = {}
+        for rank in (
+            "kingdom",
+            "phylum",
+            "class",
+            "order",
+            "family",
+            "genus",
+        ):
+            if rank in entry and entry[rank]:
+                taxonomy[rank] = entry[rank]
+        if entry.get("species"):
+            taxonomy["scientific_name"] = entry["species"]
+        if taxonomy:
+            result["taxonomy"] = taxonomy
+        return result
+
+    @property
+    def in_tree_of_life_mode(self):
+        """True when no species list is loaded and every Tree of Life label is."""
+        return getattr(self, "_mode", None) == "tol"
+
+    def tree_of_life_check(self):
+        """This classifier as the person/vehicle check reads it (:class:`TreeOfLifeCheck`)."""
+        return TreeOfLifeCheck(self)
+
+    def _tol_land_vertebrates(self):
+        """Boolean array over the Tree of Life labels: which are land vertebrates."""
+        mask = getattr(self, "_tol_land_vertebrate_mask", None)
+        if mask is None:
+            mask = np.fromiter(
+                (
+                    background_match.is_land_vertebrate(entry.get("class"), entry.get("genus"))
+                    for entry in self._tol_classes
+                ),
+                dtype=bool, count=len(self._tol_classes),
+            )
+            self._tol_land_vertebrate_mask = mask
+        return mask
+
+    def _tree_of_life_summary(self, img_features):
+        """The best Tree of Life label for an embedding, and its best rival of another kind.
+
+        The label's prediction dict plus ``land_vertebrate`` (whether it is a
+        bird, mammal, amphibian or reptile other than a human) and
+        ``other_score`` / ``other_label``: the best cosine among the labels
+        that are not land vertebrates and that label's name, None when every
+        label is one.
+        """
+        raw_scores = (img_features @ self._txt_embeddings).flatten()
+        probs = onnx_runtime.softmax(100.0 * raw_scores, axis=-1)
+        top = int(np.argmax(raw_scores))
+        land = self._tol_land_vertebrates()
+        result = self._tol_result(top, float(probs[top]), float(raw_scores[top]))
+        result["land_vertebrate"] = bool(land[top])
+        result["other_score"] = result["other_label"] = None
+        if not land.all():
+            other = int(np.argmax(np.where(land, -np.inf, raw_scores)))
+            entry = self._tol_classes[other]
+            # Most Tree of Life entries give the species as its epithet
+            # alone, which names nothing without the genus.
+            genus, species = entry.get("genus") or "", entry.get("species") or ""
+            binomial = species if not genus or species.startswith(genus) else f"{genus} {species}"
+            result["other_score"] = float(raw_scores[other])
+            result["other_label"] = entry.get("common_name") or binomial
+        return result
 
     def classify(self, image, threshold=0.4):
         """Classify an image and return predictions above threshold.
@@ -1134,3 +1188,30 @@ class Classifier:
             img_features = self._get_image_embedding(img)  # (1, D)
             results.append(self._classify_features(img_features, threshold))
         return results
+
+
+class TreeOfLifeCheck:
+    """A Tree of Life classifier that answers with its best label alone.
+
+    ``Classifier.classify_with_embedding`` ranks every label and builds a
+    prediction for each one above the threshold: all 870,000 of the Tree of
+    Life at threshold 0, about two seconds a region. The person/vehicle
+    check (``classify_job.candidate_subjects``) reads one label and two
+    scores, so this offers the same two calls and returns the region's
+    summary (``Classifier._tree_of_life_summary``) as its only prediction.
+    """
+
+    def __init__(self, classifier):
+        self._classifier = classifier
+
+    def classify_with_embedding(self, image, threshold=0):
+        """``([summary], embedding)`` for one image; ``threshold`` is not applied."""
+        img_features = self._classifier._get_image_embedding(image)
+        return (
+            [self._classifier._tree_of_life_summary(img_features)],
+            img_features.flatten(),
+        )
+
+    def classify_batch_with_embedding(self, images, threshold=0):
+        """One ``classify_with_embedding`` answer per image."""
+        return [self.classify_with_embedding(image, threshold) for image in images]

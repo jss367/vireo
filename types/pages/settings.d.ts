@@ -40,7 +40,9 @@ declare class VireoFolderBrowser {constructor(options: SettingsFolderBrowserOpti
 interface SettingsPipelineConfig {pipelineFromConfig(config: SettingsConfig): Record<string,number|boolean>; percent(value: unknown, key: string): number; asNumber(value: unknown, key: string): number; embeddingThresholdToDistancePercent(value: unknown): number; embeddingDistancePercentToThreshold(value: number): number; buildSliderDefaults(): {grouping: {burst_embedding_distance: number}}; defaultPipeline(): Record<string,number|boolean>;}
 // The shared globals the page's shared.js reads, and the page-hook registry
 // from vireo-page-hooks.js (types/page-hooks.d.ts).
+interface UninstallPlan {sizes: Record<string,number>; blocked: Record<string,string>; stamp: string; catalog: string}
 interface Window {
+  __TAURI_INTERNALS__?: {invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>};
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   safeEventSource(url: string, callbacks: SettingsStreamCallbacks): unknown;
   showToast?(message: string, kind?: string): void;

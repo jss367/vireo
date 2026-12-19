@@ -251,6 +251,29 @@ def test_crop_evidence_recovers_without_full_image_and_never_mutates_inputs():
     assert ps == original
 
 
+@pytest.mark.parametrize(("kept_box", "recovered"), [("on_subject", [2]), ("elsewhere", [])])
+def test_weak_rescue_measures_overlap_against_the_anchors_kept_box(kept_box, recovered):
+    """A kept box makes a frame an anchor below a stronger box the floor drops;
+    the weak frame has to continue the kept box, not the stronger one."""
+    photos = weak_sequence()
+    on_subject = photos[0]["evidence"][0]
+    elsewhere = {**on_subject, "id": 11, "box_x": 0.7, "box_y": 0.7, "box_w": 0.2, "box_h": 0.2,
+                 "sources": []}
+    on_subject["detector_confidence"], elsewhere["detector_confidence"] = (
+        (0.10, 0.15) if kept_box == "on_subject" else (0.15, 0.10)
+    )
+    photos[0]["evidence"].append(elsewhere)
+    evidence = compact(photos)
+    kept_id = on_subject["id"] if kept_box == "on_subject" else elsewhere["id"]
+    for detection in evidence[1]:
+        detection["kept_subject"] = int(detection["id"] == kept_id)
+
+    after = apply_encounter_continuity(photos, evidence, {})
+
+    assert [p["id"] for p, q in zip(photos, after, strict=True)
+            if p["subject_absent"] and not q["subject_absent"]] == recovered
+
+
 @pytest.mark.parametrize("source", ["full-image", "megadetector-v6"])
 def test_disagreeing_supplemental_models_veto_weak_rescue(source):
     photos = weak_sequence()

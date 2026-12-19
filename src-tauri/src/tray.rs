@@ -176,6 +176,9 @@ pub fn build_menu(
 
 /// Handle a menu item click.
 fn handle_menu_event(app: &AppHandle, id: &str) {
+    if crate::uninstall::stopping() {
+        return;
+    }
     match id {
         SHOW_WINDOW => show_main_window(app),
         HIDE_WINDOW => hide_main_window(app),

@@ -900,9 +900,11 @@ def _add_detection_kept_subject(conn):
         conn.execute("ALTER TABLE detections ADD COLUMN kept_subject INTEGER NOT NULL DEFAULT 0")
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if "subject_candidates" in tables:
+        # A region the reviewer rejected is not kept, whatever a check said.
+        not_rejected = "AND subject_verdict IS NULL" if "subject_verdict" in columns else ""
         conn.execute(
-            """UPDATE detections SET kept_subject = 1
-                WHERE kept_subject = 0
+            f"""UPDATE detections SET kept_subject = 1
+                WHERE kept_subject = 0 {not_rejected}
                   AND id IN (SELECT detection_id FROM subject_candidates WHERE promoted = 1)"""
         )
 

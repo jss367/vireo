@@ -27,6 +27,7 @@ general; this file covers what is specific to Settings.
 | `remote-targets.js` | Remote destination editor, folder browser, and connection checks |
 | `nas-setup.js` | Network-attached storage setup wizard |
 | `config.js` | Curated form loading/saving, secret-field tracking, and pipeline defaults |
+| `uninstall.js` | Desktop cleanup preview, storage selection and quit confirmation |
 | `system-tools.js` | System information, platform support, metadata tools, raw rendering tools, and the MCP connection snippets |
 | `models.js` | Model downloads, verification, selection, and removal |
 | `labels.js` | Species lists, taxonomy, place search, and embedding precomputation |

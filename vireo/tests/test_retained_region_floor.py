@@ -192,6 +192,74 @@ def test_a_kept_region_the_reviewer_rejects_is_not_retained(db):
     assert detection_store.get_detections(db, photo_id, min_conf=FLOOR) == []
 
 
+def _kept_flag(db, detection_id):
+    return db.conn.execute(
+        "SELECT kept_subject FROM detections WHERE id = ?", (detection_id,),
+    ).fetchone()[0]
+
+
+def test_a_rejected_region_is_not_kept_until_the_verdict_is_withdrawn(db):
+    """Readers that hold only the flag must not retain a rejected region by it."""
+    photo_id = _photo(db, "stump.jpg")
+    detection_id = _kept_region(db, photo_id)
+
+    db.detections.set_subject_verdict(detection_id, "not_animal")
+    db.commit()
+
+    assert _kept_flag(db, detection_id) == 0
+    assert db.detections.kept_ids(photo_id) == set()
+    assert [row["kept"] for row in db.detections.confidence_summary([photo_id])] == [0]
+
+    db.detections.set_subject_verdict(detection_id, None)
+    db.commit()
+
+    assert db.detections.kept_ids(photo_id) == {detection_id}
+    assert [row["id"] for row in detection_store.get_detections(db, photo_id, min_conf=HIGH_FLOOR)] == [detection_id]
+
+
+def test_a_check_that_recognizes_an_animal_does_not_keep_a_rejected_region(db):
+    photo_id = _photo(db, "stump.jpg")
+    (detection_id,) = detection_store.write_detection_batch(
+        db, photo_id, "megadetector-v6",
+        [{"box": BOX, "confidence": 0.4, "category": "person"}], runtime_fingerprint="rt1",
+    )
+    db.detections.set_subject_verdict(detection_id, "not_animal")
+    db.candidate_subjects.record(
+        detection_id,
+        {"classifier_model": "BioCLIP", "labels_fingerprint": "fp1", "detector_category": "person"},
+        promoted=True,
+    )
+    db.commit()
+
+    assert _kept_flag(db, detection_id) == 0
+
+    db.detections.set_subject_verdict(detection_id, None)
+    db.commit()
+
+    assert _kept_flag(db, detection_id) == 1
+
+
+def test_a_new_detector_runtime_leaves_a_rejected_kept_region_rejected(db):
+    photo_id = _photo(db, "stump.jpg")
+    detection_id = _kept_region(db, photo_id)
+    db.detections.set_subject_verdict(detection_id, "not_animal")
+    db.commit()
+
+    detection_store.write_detection_batch(
+        db, photo_id, "megadetector-v6",
+        [{"box": BOX, "confidence": 0.4, "category": "person"}], runtime_fingerprint="rt2",
+    )
+    db.commit()
+
+    assert _kept_flag(db, detection_id) == 0
+    assert detection_store.get_detections(db, photo_id, min_conf=FLOOR) == []
+
+    db.detections.set_subject_verdict(detection_id, None)
+    db.commit()
+
+    assert db.detections.kept_ids(photo_id) == {detection_id}
+
+
 def test_withdrawing_the_reviewers_keep_ends_the_exemption(db):
     photo_id = _photo(db, "goose.jpg")
     (detection_id,) = detection_store.write_detection_batch(
@@ -274,6 +342,8 @@ def test_an_older_catalog_gains_the_column_and_marks_its_kept_regions(tmp_path, 
         db.set_active_workspace(ws)
         db.folder_id = workspace_folders.add_folder(db, str(tmp_path), name="p")
         kept = _kept_region(db, _photo(db, "duck.jpg"))
+        rejected = _kept_region(db, _photo(db, "stump.jpg"))
+        db.detections.set_subject_verdict(rejected, "not_animal")
         (plain,) = detection_store.write_detection_batch(
             db, _photo(db, "heron.jpg"), "megadetector-v6",
             [{"box": BOX, "confidence": 0.9, "category": "animal"}], runtime_fingerprint="rt1",
@@ -287,4 +357,6 @@ def test_an_older_catalog_gains_the_column_and_marks_its_kept_regions(tmp_path, 
 
     with sqlite3.connect(db_path) as conn:
         assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
-        assert dict(conn.execute("SELECT id, kept_subject FROM detections")) == {kept: 1, plain: 0}
+        assert dict(conn.execute("SELECT id, kept_subject FROM detections")) == {
+            kept: 1, rejected: 0, plain: 0,
+        }

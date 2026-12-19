@@ -955,3 +955,14 @@ def test_remove_decides_on_state_collected_under_the_locks(hub, tmp_path, monkey
     monkeypatch.setattr(hf_cache, "_collect", collect_after_install)
     assert hf_cache.remove_unused()["removed"] == []
     assert blob.exists()
+
+
+def test_uninstall_inventory_counts_shared_blobs_once(hub):
+    from services import hf_cache
+
+    hub.add("sam2-tiny/image_encoder.onnx", b"shared bytes")
+    hub.add("sam2-small/image_encoder.onnx", b"shared bytes")
+    hub.add("model.onnx", b"private", repo="models--other--client")
+    keys, size = hf_cache.removable_inventory()
+    assert size == len(b"shared bytes")
+    assert len(keys) == 2

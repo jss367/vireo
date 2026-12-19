@@ -400,7 +400,10 @@ def create_subject_candidates(conn):
     classifier evidence, and whether that check kept the region as an animal
     subject. A region is kept when any of its checks kept it; its
     ``detections.category`` then reads ``animal``, and these rows are the
-    record that the detector said otherwise.
+    record that the detector said otherwise. ``background_score`` and
+    ``background_prompt`` hold what the best species was compared with: the
+    best background prompt under a species list, the best label that is not
+    a land vertebrate in Tree of Life mode.
     """
     conn.execute("""CREATE TABLE IF NOT EXISTS subject_candidates (
         detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,
@@ -1076,7 +1079,8 @@ class CanonicalSchema:
                 -- so the verdict survives a rerun that finds the same box.
                 subject_verdict     TEXT CHECK (subject_verdict IN ('not_animal')),
                 -- 1 while a classifier or the reviewer keeps the region as
-                -- an animal subject (a promoted subject_candidates row). A
+                -- an animal subject (a promoted subject_candidates row) and
+                -- subject_verdict is NULL: a rejected region is never kept. A
                 -- kept region is retained at every detector-confidence
                 -- floor: each reader that applies the floor accepts
                 -- kept_subject = 1 in place of the comparison. The

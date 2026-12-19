@@ -12,7 +12,10 @@ fails on a floor comparison that does neither.
 
 A reviewer's ``not_animal`` verdict is a separate condition
 (``subject_verdict IS NULL``) that every reader of retained regions applies
-as well.
+as well. A rejected region is never kept
+(``CandidateSubjectRepository.sync_kept`` clears the flag with the verdict and
+sets it again when the verdict is withdrawn), so a reader that holds only
+``kept_subject`` does not retain a rejected region by it.
 """
 
 from __future__ import annotations

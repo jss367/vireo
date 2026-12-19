@@ -105,6 +105,22 @@ def test_full_image_bridge_requires_own_species_evidence_and_real_box():
     assert matches[0]['evidence'] == 'full_image_sequence'
 
 
+def test_full_image_bridge_measures_overlap_against_the_anchors_kept_box():
+    """A kept box makes a frame an anchor below a stronger box the floor drops;
+    the middle frame has to continue the kept box, not the stronger one."""
+    from weak_detections import matching_full_image_runs
+
+    photos, detections, species, fallback = _full_image_bridge()
+    kept = {**detections[1][0], "confidence": 0.15, "kept_subject": 1}
+    elsewhere = {**detections[1][0], "confidence": 0.18, "x": 0.0, "y": 0.0, "w": 0.1, "h": 0.1}
+    detections[1] = [elsewhere, kept]
+
+    assert [m["photo_ids"] for m in matching_full_image_runs(photos, detections, species, fallback)] == [[2]]
+
+    detections[1] = [{**elsewhere, "kept_subject": 1}, {**kept, "kept_subject": 0}]
+    assert matching_full_image_runs(photos, detections, species, fallback) == []
+
+
 def test_full_image_bridge_rejects_conflicts_empty_scenes_and_unsupported_continuity():
     import copy
 

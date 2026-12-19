@@ -746,6 +746,47 @@ class TestTreeOfLifeMode:
         finally:
             os.unlink(path)
 
+    def test_tol_check_answers_with_the_best_label_and_its_rival(self, tmp_path):
+        """The person/vehicle check's view returns one summary, not a ranked list."""
+        clf = _make_tol_classifier(tmp_path)
+        clf._tol_classes = clf._tol_classes[:2] + [
+            {"species": "agrifolia", "kingdom": "Plantae", "class": "Magnoliopsida",
+             "genus": "Quercus"},
+        ]
+        clf._txt_embeddings = np.eye(512, 3, dtype=np.float32)
+        features = np.zeros((1, 512), dtype=np.float32)
+        features[0, :3] = [0.3, 0.6, 0.5]
+        clf._get_image_embedding = lambda image: features
+        assert clf.in_tree_of_life_mode
+
+        ((preds, embedding),) = clf.tree_of_life_check().classify_batch_with_embedding(
+            [Image.new("RGB", (8, 8))], threshold=0,
+        )
+
+        (top,) = preds
+        assert top["species"] == "American Crow"
+        assert top["raw_score"] == pytest.approx(0.6)
+        assert top["taxonomy"]["class"] == "Aves"
+        assert top["land_vertebrate"] is True
+        assert top["other_label"] == "Quercus agrifolia"
+        assert top["other_score"] == pytest.approx(0.5)
+        assert embedding.shape == (512,)
+
+    def test_tol_check_reports_no_rival_when_every_label_is_a_land_vertebrate(self, tmp_path):
+        clf = _make_tol_classifier(tmp_path)
+
+        (top,), _ = clf.tree_of_life_check().classify_with_embedding(
+            Image.new("RGB", (224, 224), color="green"),
+        )
+
+        assert top["land_vertebrate"] is True
+        assert top["other_score"] is None and top["other_label"] is None
+
+    def test_a_species_list_classifier_is_not_in_tree_of_life_mode(self, tmp_path):
+        clf = _make_tol_classifier(tmp_path)
+        clf._mode = "custom"
+        assert not clf.in_tree_of_life_mode
+
     def test_tol_label_space_size_counts_all_species(self, tmp_path):
         """ToL mode reports its full species count for the Jobs page row."""
         clf = _make_tol_classifier(tmp_path)

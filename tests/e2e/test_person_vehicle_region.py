@@ -84,6 +84,56 @@ def test_keep_a_person_region_as_an_animal_and_undo(live_server, page, tmp_path)
     expect(page.locator(".lb-subject-card")).to_have_count(0)
 
 
+REMOVED = (
+    "Removed 2 unreviewed species predictions from this region, which is no longer an "
+    "animal subject. Keeping it as an animal again does not bring them back: run "
+    "Process to identify it."
+)
+
+
+def _classify(db, region):
+    """What a Process run stores for a kept region."""
+    db.predictions.add(region, "Toco Toucan", 0.8, "BioCLIP", labels_fingerprint="fp1")
+    db.predictions.add(
+        region, "Keel-billed Toucan", 0.1, "BioCLIP", labels_fingerprint="fp1", status="alternative",
+    )
+    db.model_runs.record_classifier_run(region, "BioCLIP", "fp1", 2)
+    db.commit()
+
+
+def test_taking_a_keep_back_says_its_predictions_were_removed(live_server, page, tmp_path):
+    db = live_server["db"]
+    photo, region = _person_only_photo(db, tmp_path)
+    page.goto(live_server["url"] + "/browse")
+    _open_subjects(page, photo)
+    unkept = page.locator("#lightboxSubjectUnkept")
+
+    unkept.get_by_role("button", name="This is an animal").click()
+    expect(page.locator(".lb-subject-card")).to_have_count(1)
+    _classify(db, region)
+    # The Undo button follows the keep at once; it sits behind the lightbox.
+    expect(page.locator("#historyUndoBtn")).to_be_enabled()
+    page.keyboard.press("Escape")
+    expect(page.locator("#lightboxOverlay")).to_be_hidden()
+    page.locator("#historyUndoBtn").click()
+    expect(page.locator('#toastContainer [data-type="info"]')).to_contain_text(REMOVED)
+    _open_subjects(page, photo)
+    expect(unkept).to_contain_text("person · 44%")
+    assert db.predictions.id_for_key(region, "BioCLIP", "fp1", "Toco Toucan") is None
+
+    # Rejecting a kept region withdraws the keep too.
+    unkept.get_by_role("button", name="This is an animal").click()
+    expect(page.locator(".lb-subject-card")).to_have_count(1)
+    _classify(db, region)
+    page.locator("#toastContainer").evaluate("el => el.replaceChildren()")
+    page.locator(".lb-subject-item .lb-subject-reject").click()
+    expect(page.locator('#toastContainer [data-type="success"]')).to_contain_text(
+        "Region rejected as not an animal. Undo restores it.",
+    )
+    expect(page.locator('#toastContainer [data-type="info"]')).to_contain_text(REMOVED)
+    assert db.predictions.id_for_key(region, "BioCLIP", "fp1", "Toco Toucan") is None
+
+
 def test_process_note_links_to_the_photos_in_browse(live_server, page, tmp_path):
     db = live_server["db"]
     photo, _region = _person_only_photo(db, tmp_path)
@@ -100,10 +150,8 @@ def test_process_note_links_to_the_photos_in_browse(live_server, page, tmp_path)
     expect(link).to_have_text("Show photos with only a person or vehicle region in Browse →")
     link.click()
     page.wait_for_url("**/browse?filters=*")
-    page.wait_for_function(
-        "document.querySelector('.vf-total strong') && "
-        "document.querySelector('.vf-total strong').textContent !== ''",
-    )
-    assert page.inner_text(".vf-total strong") == "1"
+    # Browse reports the workspace's total before the filter from the link is
+    # applied, so the count is read once it has settled.
+    expect(page.locator(".vf-total strong")).to_have_text("1")
     expect(page.locator(".vf-chips")).to_contain_text("Only a person or vehicle region")
     expect(page.locator(f'.grid-card[data-id="{photo}"]')).to_be_visible()

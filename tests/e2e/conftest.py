@@ -146,7 +146,7 @@ def saved_pipeline_suggestions(monkeypatch):
 
 
 @pytest.fixture()
-def live_server(tmp_path, monkeypatch):
+def live_server(tmp_path, monkeypatch, request):
     """Start an isolated Flask server with seeded E2E data."""
     monkeypatch.setenv("HOME", str(tmp_path))
 
@@ -199,7 +199,13 @@ def live_server(tmp_path, monkeypatch):
     os.makedirs(thumb_dir)
 
     db = Database(db_path)
-    seed_data = seed_e2e_data(db, thumb_dir)
+    if getattr(request, "param", None) == "empty":
+        ws_id = db.ensure_default_workspace()
+        db.commit()
+        db.set_active_workspace(ws_id)
+        seed_data = {"photos": [], "folders": []}
+    else:
+        seed_data = seed_e2e_data(db, thumb_dir)
 
     app = create_app(db_path=db_path, thumb_cache_dir=thumb_dir)
 

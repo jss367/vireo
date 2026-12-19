@@ -383,7 +383,11 @@ def matching_full_image_runs(
                 and _get(d, "detector_model") != "full-image"]
 
     def anchor_box(pid):
-        return max(animal_boxes(pid), key=_confidence, default=None)
+        # The box that makes the frame an anchor. A kept box is retained
+        # below a stronger box the floor drops, so the strongest box of the
+        # frame is not always the retained one.
+        return max((d for d in animal_boxes(pid) if clears_floor(d, detector_confidence)),
+                   key=_confidence, default=None)
 
     def subject_box(pid):
         # The first listed box that clears the candidate floor is the one the

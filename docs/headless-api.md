@@ -85,6 +85,10 @@ label without borrowing a name or synonyms from a conflicting local taxon.
 holds no animal (a stump the detector boxed and the classifier ranked), and
 `restore_region` reverses it; both are one Undo step in Vireo and are described
 with the rest of the subject verdict in the species review evidence page.
+Both are marked destructive: on a person or vehicle region a reviewer had kept
+as an animal, either one takes the keep back, which deletes the region's
+unreviewed species predictions. The result then carries `predictions_removed`
+and a `notice` to pass on to the user.
 Every photo row (`get_photo`, `search_photos`, `find_photos_by_text`) carries
 the app's own analysis readiness, read from
 `POST /api/photos/analysis-readiness` (one call per returned page):

@@ -107,6 +107,41 @@ jobs:
       - name: Install Nikon RAW decoder
         uses: ./.github/actions/build-raw-decoder
 
+      # Exercise the exact decoder about to be packaged. The normal browser
+      # suite uses the stock wheel, which cannot decode every Nikon format.
+      - name: Cache public Nikon camera files
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: build/nikon-raw-samples
+          key: photo-review-${{ hashFiles('scripts/check_nikon_raw.py') }}
+
+      - name: Check release photos and capture the review gallery
+        if: runner.os == 'Linux'
+        id: photos
+        run: |
+          sudo apt-get install -y libimage-exiftool-perl
+          python -m playwright install --with-deps chromium
+          python -m pytest -o addopts='' -q tests/e2e/test_photo_quality.py tests/e2e/release_photos.py \
+            --timeout=300 --timeout-method=thread
+          python scripts/photo_review.py
+
+      - name: Save release photo review
+        if: always() && runner.os == 'Linux' && steps.photos.outcome != 'skipped'
+        id: gallery
+        uses: actions/upload-artifact@v6
+        with:
+          name: photo-review-${{ github.sha }}-${{ github.run_attempt }}
+          path: build/photo-review/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Link review gallery
+        if: runner.os == 'Linux'
+        run: |
+          echo '### Review the release photographs' >> "$GITHUB_STEP_SUMMARY"
+          echo '[Download the gallery](${{ steps.gallery.outputs.artifact-url }}), unzip and open index.html to inspect the evidence. Codex reviews publishing builds automatically.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload RAW decoder sources
         uses: actions/upload-artifact@v6
         with:
@@ -708,14 +743,55 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Only send identifiers. Codex independently verifies the run and
+  # downloads the gallery from GitHub under the reviewer's own credentials.
+  request-photo-review:
+    name: Request Codex visual review
+    needs: build
+    if: needs.build.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Notify the release reviewer
+        env:
+          REVIEW_WEBHOOK: ${{ secrets.VIREO_PHOTO_REVIEW_WEBHOOK }}
+        run: |
+          set -euo pipefail
+          : "${REVIEW_WEBHOOK:?Configure VIREO_PHOTO_REVIEW_WEBHOOK for the release reviewer}"
+          payload=$(jq -nc --arg repository "$GITHUB_REPOSITORY" --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_attempt "$GITHUB_RUN_ATTEMPT" --arg head_sha "$GITHUB_SHA" \
+            '{repository: $repository, run_id: $run_id, run_attempt: $run_attempt, head_sha: $head_sha}')
+          status=$(curl --silent --show-error --fail --retry 3 --retry-max-time 90 --max-time 20 \
+            --proto '=https' --header 'Content-Type: application/json' --data "$payload" \
+            --output /dev/null --write-out '%{http_code}' "$REVIEW_WEBHOOK")
+          [[ "$status" == 2?? ]] || { echo "Review request failed (HTTP $status)" >&2; exit 1; }
+
   # ── Release job ─────────────────────────────────────────
   release:
-    needs: build
+    name: Publish after photo review
+    environment: photo-review
+    needs: [build, request-photo-review]
     runs-on: ubuntu-latest
     # Every platform, including signed Windows artifacts, must succeed.
     if: needs.build.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != '')
 
     steps:
+      # GitHub creates an unprotected environment if one is missing. Refuse
+      # to publish without an actual review recorded for this workflow run.
+      - name: Require recorded photo approval
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { data } = await github.request(
+              'GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals',
+              { ...context.repo, run_id: context.runId }
+            );
+            if (!data.some(review => review.state === 'approved' &&
+              review.environments.some(env => env.name === 'photo-review'))) {
+              core.setFailed('No recorded photo review. Check the Codex review request and protected environment.');
+            }
+
       - name: Checkout repository
         uses: actions/checkout@v5
 

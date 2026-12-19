@@ -12,7 +12,11 @@ it like any other. A region it rejects is recorded, so the next run does not
 read the photo again; a person or a car stays out of species classification.
 
 The check runs once per (region, classifier model, label set). It needs
-cosine scores and background prompts, so a timm classifier examines nothing.
+cosine scores and something to compare the best species with, so a timm
+classifier examines nothing. Under a species list that is the best
+background prompt. Tree of Life mode has no background prompts, so there the
+best label must be a land vertebrate and is compared with the best label of
+any other kind (``background_match.is_recognized_in_tree_of_life``).
 
 The detect phase hands classify an in-memory copy of its boxes that still
 carries the detector's category; ``mark_kept_regions`` and ``kept_regions``
@@ -28,7 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import background_match
 from classify_job.classify_pass import (
@@ -42,7 +46,12 @@ from resource_ledger import ResourceWaitCancelled
 
 if TYPE_CHECKING:
     from classify_job.candidate_checker import StandInReport
-    from classify_job.classify_types import DetectionDict, DetectionMap, PhotoRecord
+    from classify_job.classify_types import (
+        DetectionDict,
+        DetectionMap,
+        PhotoRecord,
+        Prediction,
+    )
     from db import Database
     from PIL import Image
     from services.service_types import JsonDict
@@ -191,6 +200,51 @@ def _region(row: PhotoRecord) -> DetectionDict:
     }
 
 
+# Any: a ``Classifier``, its ``TreeOfLifeCheck`` view, or whatever classifier
+# the model record carries (``ClassifierModel.clf`` is untyped).
+def _check_classifier(model: ClassifierModel) -> Any:
+    """The classifier the check reads a crop with.
+
+    A Tree of Life classifier builds a prediction for each of its 870,000
+    labels when asked the usual way; the check reads the best label and its
+    best rival of another kind, which ``TreeOfLifeCheck`` returns alone.
+    """
+    clf = model.clf
+    if getattr(clf, "in_tree_of_life_mode", False) is True:
+        return clf.tree_of_life_check()
+    return clf
+
+
+def _verdict(preds: list[Prediction], model_type: str) -> tuple[dict[str, Any] | None, bool]:
+    """``(evidence, kept)`` for one region's predictions.
+
+    ``evidence`` is None when the classifier gave nothing to judge by: no
+    raw scores, or no score to compare the best species with. Such a region
+    is not recorded, so the next run asks about it again.
+    """
+    stats = _match_stats(preds, model_type) if preds else None
+    if stats is None:
+        return None, False
+    top = preds[0]
+    if "land_vertebrate" in top:
+        # A Tree of Life answer: the best label of another kind stands where
+        # the best background prompt stands for a species list, and is
+        # recorded in its place.
+        stats["background_score"] = top.get("other_score")
+        stats["background_prompt"] = top.get("other_label")
+        kept = background_match.is_recognized_in_tree_of_life(
+            top["land_vertebrate"], stats["max_match_score"],
+            stats["background_score"], stats["score_kind"],
+        )
+    else:
+        kept = background_match.is_recognized_animal(
+            stats["max_match_score"], stats["background_score"], stats["score_kind"],
+        )
+    if stats["background_score"] is None:
+        return None, False
+    return stats, kept
+
+
 def examine_candidates(
     db: Database,
     photos: Sequence[PhotoRecord],
@@ -213,6 +267,7 @@ def examine_candidates(
     if model.model_type == "timm" or not photos:
         return outcome
     by_id = {photo["id"]: photo for photo in photos}
+    clf = _check_classifier(model)
     pending = db.candidate_subjects.pending(
         by_id, min_conf, model.model_name, model.labels_fingerprint or "legacy",
         recheck=recheck,
@@ -229,22 +284,19 @@ def examine_candidates(
         try:
             with measure_seconds(timings, "inference"):
                 results, _failed = _classify_batch_images(
-                    [{"photo": photo, "img": img}], [img], model.clf, model.model_type,
+                    [{"photo": photo, "img": img}], [img], clf, model.model_type,
                     propagate_cancel=True,
                 )
         except ResourceWaitCancelled:
             break
         finally:
             img.close()
-        stats = _match_stats(results[0][0], model.model_type) if results[0] else None
+        stats, kept = _verdict(results[0][0], model.model_type) if results[0] else (None, False)
         if stats is None:
-            # Inference failed or reported no raw scores to judge by; the
-            # region is asked about again on the next run.
+            # Inference failed or reported nothing to judge by; the region
+            # is asked about again on the next run.
             outcome.unread += 1
             continue
-        kept = background_match.is_recognized_animal(
-            stats["max_match_score"], stats["background_score"], stats["score_kind"],
-        )
         with measure_seconds(timings, "storage"), db.transaction():
             recorded = db.candidate_subjects.record(
                 row["id"],

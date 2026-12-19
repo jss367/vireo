@@ -695,7 +695,9 @@ class DetectionsRepository:
         return {row["runtime_fingerprint"] for row in rows}
 
     def kept_ids(self, photo_id: int) -> set[int]:
-        """The ids of a photo's regions kept as subjects (``kept_subject``)."""
+        """The ids of a photo's regions kept as subjects (``kept_subject``).
+
+        A region the reviewer rejected is never among them."""
         return {
             row["id"] for row in self.conn.execute(
                 "SELECT id FROM detections WHERE photo_id = ? AND kept_subject = 1",
@@ -744,6 +746,9 @@ class DetectionsRepository:
             "UPDATE detections SET subject_verdict = ? WHERE id = ?",
             (verdict, detection_id),
         )
+        # A rejected region is not kept; a restored one is kept again when a
+        # check recognized an animal in it.
+        CandidateSubjectRepository(self.conn).sync_kept(detection_id)
 
     def subject_exposure_ev(self, detection_id: int) -> float | None:
         """The subject analysis's ``exposure_ev`` for one detection, or None if unanalysed."""

@@ -48,9 +48,9 @@ Vireo runs on Apple Silicon Macs, 64-bit Windows 11 PCs, and x86-64 Linux PCs ru
 
 ## Philosophy
 
-- **XMP is truth, the database is a cache.** The SQLite database can be rebuilt from your filesystem at any time.
-- **Show the user what's happening.** No black boxes — every scan, download, classification, and failure is visible.
-- **Work with the ecosystem.** Import from Lightroom, sync to XMP, submit to iNaturalist. Vireo orchestrates; it doesn't try to own the pipeline.
+- **Your work belongs to you.** Vireo works with your existing files and shares metadata through XMP. [Back up the catalog and managed files](docs/backup-and-restore.md) alongside your photos and sidecars to preserve all your work.
+- **AI suggests, humans decide.** You choose what to process, which identifications to confirm, and which photos to keep.
+- **Show the user what's happening.** Make progress, errors, and recovery steps easy to understand, with detailed logs available when needed.
 
 See [CORE_PHILOSOPHY.md](CORE_PHILOSOPHY.md) for more.
 
@@ -93,11 +93,10 @@ created by a newer Vireo release, update Vireo rather than starting fresh.
 
 ## Uninstalling
 
-Removing the Vireo application leaves its catalog, settings, downloaded models,
-and other support files on disk. Before uninstalling, use **Settings → Models**
-to remove downloaded models and **Storage → Hugging Face Cache → Manage** to
-review remaining download-cache entries. See the [uninstall guide](docs/uninstalling.md)
-for manual cleanup locations and how to preserve photos, edits, and catalog data.
+To reclaim disk space before uninstalling, choose **Vireo → Uninstall Vireo…**
+on Mac or **Settings → Storage & Maintenance → Uninstall Vireo…** in the desktop
+app. You can remove downloads and caches while keeping your catalog and photos.
+If you already removed the app, see the [manual cleanup guide](docs/uninstalling.md).
 
 ## Developing from source
 
@@ -172,6 +171,9 @@ real backlit, mixed-light, dark-plumage, and white-plumage photographs before
 enabling this by default.
 
 ## Tests
+
+See [Photo quality checks and release review](docs/photo-review.md) for camera
+references, browser screenshots and automatic Codex review before publication.
 
 ```bash
 python -m pytest tests/ vireo/tests/ -q

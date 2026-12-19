@@ -1740,6 +1740,14 @@ def test_get_job_reports_an_unknown_job(mcp):
     assert "Vireo answered 404" in call_error(mcp[0], "get_job", job_id="export/../nope")
 
 
+def test_region_tools_advertise_that_they_can_delete_predictions(mcp):
+    # Either one can withdraw a reviewer's keep, which deletes the region's
+    # unreviewed predictions.
+    tools = {tool.name: tool.model_dump(by_alias=True)["annotations"] for tool in anyio.run(mcp[0].list_tools)}
+    for name in ("reject_region", "restore_region"):
+        assert tools[name]["readOnlyHint"] is False and tools[name]["destructiveHint"] is True, name
+
+
 def test_edit_and_export_tools_advertise_side_effects(mcp):
     tools = {tool.name: tool.model_dump(by_alias=True)["annotations"] for tool in anyio.run(mcp[0].list_tools)}
     for name in ("get_edit", "suggest_crop", "suggest_tone", "view_edit", "list_export_presets",
