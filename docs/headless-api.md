@@ -646,7 +646,7 @@ by Vireo's score, then everything else by score. Each species carries a
 | `tie` | Several highlights in the scope have never been compared (`tied_photo_ids`). The newest is shown until someone compares them. |
 | `pick` | Nothing is highlighted here; a flagged pick leads, by Vireo's score among the picks. |
 | `score` | Nothing is highlighted or flagged; Vireo's score ordered the photos. |
-| `unanalyzed` | Nothing is highlighted and the first photo has no score of its subject, so the order is capture order. Either Process has not analyzed it, or the detector found no animal in it (see below). |
+| `unanalyzed` | Nothing is highlighted and the first photo has no score of its subject, so the order is capture order. Process has not analyzed it, the detector found no animal in it, or Process measured another bird in it (see below). |
 
 `contender_ids` lists every highlight of the species in the scope, best first,
 and each photo carries `is_highlighted` and `highlight_rank` (its place among
@@ -674,7 +674,11 @@ its subject. Each photo carries `species_presence` (`subject`, `in_frame` or
 `outside_crop`) and `subject_species`. A pick and quality score describe the
 photo's subject; they do not promote other species merely present in it.
 A second bird is a subject too when its region is at least half the area of
-the main bird's. A bird the frame's border cuts off is `in_frame` whatever its
+the main bird's. Process measures one region per photo, so that second bird
+has no score of its own: its entry carries `scored_on_other_subject: true`,
+`is_analyzed: false`, a `highlight_score` of 0 (plus the pick bonus) and the
+reason "scored on another bird", and is ordered by capture time after the
+species' scored and unanalyzed photos. Its pick still counts. A bird the frame's border cuts off is `in_frame` whatever its
 size while the main bird is whole in the frame.
 
 Each photo's `reasons` explain the score within the current scope. A focus
