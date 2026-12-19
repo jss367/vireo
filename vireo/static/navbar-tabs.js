@@ -58,6 +58,8 @@ export var NAV_ALL_PAGES = [
   {id: 'shortcuts',       label: 'Shortcuts',       href: '/shortcuts'},
   {id: 'keywords',        label: 'Keywords',        href: '/keywords'},
   {id: 'duplicates',      label: 'Duplicates',      href: '/duplicates'},
+  {id: 'system_health',   label: 'System Health',   href: '/system-health',
+   keywords: 'troubleshooting diagnostics support checks help'},
   {id: 'logs',            label: 'Logs',            href: '/logs'}
 ];
 
