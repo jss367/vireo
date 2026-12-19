@@ -119,8 +119,8 @@ def _split(*subjects, threshold=0.7):
     """The rows one photo with these subjects lands in."""
     row = {"id": 1, "filename": "a.jpg", "quality_score": 0.8, "subject_predictions": list(subjects)}
     _buckets, unidentified = collect_highlight_buckets([row], threshold)
-    sections, rest = split_undecided(unidentified)
-    return [(s["kind"], s["photos"][0]["guess_set_aside"]) for s in sections], rest
+    sections, no_guess = split_undecided(unidentified)
+    return [(s["kind"], s["photos"][0]["guess_set_aside"]) for s in sections], no_guess["photos"]
 
 
 def test_a_guess_only_its_confidence_keeps_out_is_low_confidence():
@@ -157,14 +157,10 @@ def test_a_guess_from_a_region_beside_the_unnamed_subject_is_set_aside():
     assert _split(alone) == ([("set_aside", "background")], [])
 
 
-def test_the_rows_run_pairs_then_low_confidence_then_set_aside(app_and_db):
-    app, db = app_and_db
-    fid = _folder(db)
-    _photo(db, fid, "a.jpg", [(SOCIAL, 0.5), (RUSTY, 0.3)])
-    _photo(db, fid, "b.jpg", [("Limpkin", 0.4)])
+def _set_aside_photo(db, fid, name):
     strip = db.conn.execute(
-        "INSERT INTO photos (folder_id, filename, quality_score, flag) VALUES (?, 'c.jpg', 0.8, 'none')",
-        (fid,),
+        "INSERT INTO photos (folder_id, filename, quality_score, flag) VALUES (?, ?, 0.8, 'none')",
+        (fid, name),
     ).lastrowid
     # The whole frame's guess, beside a detected region Vireo has no guess for.
     db.detections.save(
@@ -177,6 +173,15 @@ def test_the_rows_run_pairs_then_low_confidence_then_set_aside(app_and_db):
     )[0]
     db.predictions.add(whole, "Hoatzin", 0.95, "m")
     db.commit()
+    return strip
+
+
+def test_the_rows_run_pairs_then_low_confidence_then_set_aside(app_and_db):
+    app, db = app_and_db
+    fid = _folder(db)
+    _photo(db, fid, "a.jpg", [(SOCIAL, 0.5), (RUSTY, 0.3)])
+    _photo(db, fid, "b.jpg", [("Limpkin", 0.4)])
+    strip = _set_aside_photo(db, fid, "c.jpg")
     client = app.test_client()
 
     data = _highlights(client, fid)
@@ -389,3 +394,47 @@ def test_labeling_a_row_is_one_undo_step_and_keeps_the_right_guess(app_and_db):
     assert _keywords(db, rusty_first) == set()
     assert _status(db, rusty_first, RUSTY) == "pending"
     assert list(_rows(_highlights(client, fid))) == [PAIR_KEY]
+
+
+@pytest.mark.parametrize("workspace", [False, True])
+def test_bursts_are_grouped_within_each_unidentified_row_before_paging(app_and_db, workspace):
+    app, db = app_and_db
+    fid = _folder(db)
+    # Keep the fixture's existing photos out of the workspace's no-guess row.
+    db.conn.execute("UPDATE photos SET flag = 'rejected'")
+    # All four rows share capture times. Each needs its own lead, and the
+    # later single photo must come before the second frame of that row.
+    expected = {PAIR_KEY: [], "__low_confidence__": [], "__set_aside__": [], "__unidentified__": []}
+    for second, quality in [(0, 0.95), (1, 0.8), (30, 0.3)]:
+        ids = {
+            PAIR_KEY: _photo(db, fid, f"pair{second}.jpg", [(SOCIAL, 0.5), (RUSTY, 0.3)]),
+            "__low_confidence__": _photo(db, fid, f"weak{second}.jpg", [("Limpkin", 0.4)]),
+            "__set_aside__": _set_aside_photo(db, fid, f"aside{second}.jpg"),
+            "__unidentified__": _photo(db, fid, f"blank{second}.jpg"),
+        }
+        for key, pid in ids.items():
+            expected[key].append(pid)
+            db.conn.execute(
+                "UPDATE photos SET timestamp = ?, quality_score = ? WHERE id = ?",
+                (f"2024-03-10T08:00:{second:02d}", quality, pid),
+            )
+    db.commit()
+    client = app.test_client()
+    params = {"scope": "workspace", "view": "cards"} if workspace else {"folder_id": fid}
+    data = client.get("/api/highlights", query_string={**params, "limit_per_bucket": 2}).get_json()
+    rows = {**_rows(data), "__unidentified__": data["unidentified"]}
+    for key, (lead, mate, later) in expected.items():
+        row = rows[key]
+        cards = ([dict(zip(data["card_fields"], r, strict=True)) for r in row["card_rows"]]
+                 if workspace else row["photos"])
+        assert [p["id"] for p in cards] == [lead, later]
+        assert cards[0]["burst_more"] == 1
+        assert row["photo_count"] == 3 and row["has_more"]
+        assert row["burst_mate_count"] == 1
+        page = client.get("/api/highlights/bucket", query_string={
+            **params, "section": key, "offset": 2, "limit": 1,
+        }).get_json()
+        assert [p["id"] for p in page["photos"]] == [mate]
+        assert page["photos"][0]["burst_mate"]
+        assert page["burst_mate_count"] == 1
+        assert not page["has_more"]

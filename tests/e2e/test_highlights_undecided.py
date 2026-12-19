@@ -6,6 +6,7 @@ guess and photos with no guess each get their own row.
 """
 import re
 
+import pytest
 from playwright.sync_api import expect
 from services import photo_ingest
 
@@ -73,6 +74,9 @@ def test_a_row_between_two_species_is_labeled_in_one_click(live_server, page):
     expect(pair).to_have_count(1)
     expect(pair.locator(".bucket-meta")).to_contain_text("2 photos")
     expect(pair.locator(".bucket-meta")).to_contain_text("the two guesses add up to 80% confidence on average")
+    expect(pair.locator(".card-chip.burst")).to_have_text("+1 in burst")
+    pair.locator(".bucket-expand").click()
+    expect(pair.locator(".burst-mates-divider")).to_contain_text("1 photo")
     # Each card's two confidences run in the title's species order.
     expect(pair.locator(".highlights-card .card-chip.conf")).to_have_text(["30% · 50%", "60% · 20%"])
 
@@ -88,6 +92,9 @@ def test_a_row_between_two_species_is_labeled_in_one_click(live_server, page):
         "title", re.compile("has no guess for it.*Hoatzin at 95%"),
     )
 
+    # Labeling the collapsed row still includes the hidden frame.
+    pair.locator(".bucket-expand").click()
+    expect(pair.locator(".highlights-card")).to_have_count(1)
     pair.get_by_role("button", name=f"Label all 2 {SOCIAL}").click()
 
     labeled = _row(page, SOCIAL).filter(has_not=page.locator(".bucket-title", has_text="Can't decide"))
@@ -102,3 +109,59 @@ def test_a_row_between_two_species_is_labeled_in_one_click(live_server, page):
     expect(_row(page, f"Can't decide: {RUSTY} or {SOCIAL}").locator(".bucket-meta")).to_contain_text("2 photos")
     for pid in pair_ids:
         assert db.photo_keywords.get_for_photo(pid) == []
+
+
+@pytest.mark.parametrize(("title", "guesses"), [
+    ("Low-confidence guesses", [("Limpkin", 0.4)]),
+    ("No species guess", []),
+])
+def test_unidentified_burst_follows_expansion_picks_and_rejects(live_server, page, title, guesses):
+    db = live_server["db"]
+    folder = live_server["data"]["folders"][0]
+    first, second = [_photo(db, folder, f"burst-{i}.jpg", guesses) for i in (1, 2)]
+    page.goto(f"{live_server['url']}/highlights")
+    row = _row(page, title)
+    expect(row.locator(".card-filename")).to_have_text(["burst-1.jpg"])
+    expect(row.locator(".card-chip.burst")).to_have_text("+1 in burst")
+    visible = "() => import('/static/highlights/save.js').then(m => m.collectVisiblePhotoIds())"
+    saved = page.evaluate(visible)
+    assert first in saved and second not in saved
+
+    row.locator(".bucket-expand").click()
+    expect(row.locator(".card-filename")).to_have_text(["burst-1.jpg", "burst-2.jpg"])
+    assert second in page.evaluate(visible)
+    row.locator(f'[data-photo-id="{second}"].highlights-card').click()
+    expect(page.locator("#lightboxFilename")).to_contain_text("burst-2.jpg")
+    page.keyboard.press("p")
+    page.keyboard.press("Escape")
+    expect(row.locator(".card-filename")).to_have_text(["burst-2.jpg", "burst-1.jpg"])
+    row.locator(".bucket-expand").click()
+    expect(row.locator(".card-filename")).to_have_text(["burst-2.jpg"])
+
+    row.locator(".highlights-card").click()
+    expect(page.locator("#lightboxFilename")).to_contain_text("burst-2.jpg")
+    page.keyboard.press("x")
+    page.keyboard.press("Escape")
+    expect(row.locator(".card-filename")).to_have_text(["burst-1.jpg"])
+    expect(row.locator(".bucket-meta")).to_contain_text("1 photo")
+    expect(row.locator(".card-chip.burst")).to_have_count(0)
+    expect(row.locator(".bucket-expand")).to_have_count(0)
+
+
+def test_rejecting_the_only_loaded_card_fetches_the_next_burst_frame(live_server, page):
+    db = live_server["db"]
+    folder = live_server["data"]["folders"][0]
+    _photo(db, folder, "first.jpg", [])
+    _photo(db, folder, "second.jpg", [])
+    page.route("**/api/highlights?*", lambda route: route.continue_(
+        url=re.sub(r"limit_per_bucket=\d+", "limit_per_bucket=1", route.request.url),
+    ))
+    page.goto(f"{live_server['url']}/highlights")
+    row = _row(page, "No species guess")
+    expect(row.locator(".card-chip.burst")).to_have_text("+1 in burst")
+    row.locator(".highlights-card").click()
+    expect(page.locator("#lightboxFilename")).to_contain_text("first.jpg")
+    page.keyboard.press("x")
+    page.keyboard.press("Escape")
+    expect(row.locator(".card-filename")).to_have_text(["second.jpg"])
+    expect(row.locator(".bucket-expand")).to_have_count(0)

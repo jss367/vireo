@@ -33,21 +33,17 @@ export function collectVisiblePhotoIds() {
   /** @type {number[]} */
   var ids = [];
   var perRow = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value);
-  sortedBuckets().forEach(function(b) {
-    var visible = state.expandedBuckets.has(b.species) ? b.photos : collapsedRowPhotos(b.photos, perRow);
+  /** @param {HighlightsSection} row @param {boolean} expanded */
+  function addRow(row, expanded) {
+    var visible = expanded ? row.photos : collapsedRowPhotos(row.photos, perRow);
     visible.forEach(function(p) { ids.push(p.id); });
-  });
+  }
+  sortedBuckets().forEach(function(b) { addRow(b, state.expandedBuckets.has(b.species)); });
   var data = /** @type {HighlightsData} */ (state.currentData);
   (data.undecided || []).forEach(function(section) {
-    var shown = state.expandedBuckets.has(String(section.key)) ? section.photos : section.photos.slice(0, perRow);
-    shown.forEach(function(p) { ids.push(p.id); });
+    addRow(section, state.expandedBuckets.has(section.key));
   });
-  var unid = data.unidentified;
-  if (unid && unid.photo_count) {
-    var u = unid.photos;
-    var v = state.unidentifiedExpanded ? u : u.slice(0, perRow);
-    v.forEach(function(p) { ids.push(p.id); });
-  }
+  if (data.unidentified?.photo_count) addRow(data.unidentified, state.unidentifiedExpanded);
   return ids;
 }
 

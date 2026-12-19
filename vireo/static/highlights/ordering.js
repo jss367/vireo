@@ -125,7 +125,7 @@ export function applyBucketOrderingKeysFromPage(bucket, page) {
     /** @type {HighlightsBucket} */ (bucket).best_decision = page.best_decision;
   }
   if (page && typeof page.burst_mate_count === 'number') {
-    /** @type {HighlightsBucket} */ (bucket).burst_mate_count = page.burst_mate_count;
+    bucket.burst_mate_count = page.burst_mate_count;
   }
   if (page && Object.prototype.hasOwnProperty.call(page, 'best_timestamp')) {
     bucket.best_timestamp = page.best_timestamp;
@@ -161,7 +161,8 @@ export async function refetchBucketFromZero(target, isUnidentified) {
   if (!target) return true;
   var currentLen = Array.isArray(target.photos) ? target.photos.length : 0;
   var speciesKey = sectionKey(target, isUnidentified);
-  var targetLen = currentLen;
+  // Rejecting the only loaded card can leave its replacement on the next page.
+  var targetLen = currentLen || (target.has_more ? 1 : 0);
   if (targetLen <= 0) return true;
   // Stamp this refetch so a slower earlier one for the same bucket can't
   // clobber a newer response (Pick → Unpick before the first GET resolves),

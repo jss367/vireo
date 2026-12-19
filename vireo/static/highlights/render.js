@@ -160,11 +160,6 @@ export function bucketDecision(bucket) {
 
 /** @param {HighlightsBucket} bucket */
 export function renderBucket(bucket) {
-  var perRow = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value);
-  var expanded = state.expandedBuckets.has(bucket.species);
-  var collapsed = collapsedRowPhotos(bucket.photos, perRow);
-  var visible = expanded ? bucket.photos : collapsed;
-  var remaining = bucket.photo_count - visible.length;
   var badge = bucketBadge(bucket);
   var meta = bucket.photo_count + ' photo' + (bucket.photo_count === 1 ? '' : 's');
   if (bucket.highlight_count) meta += ' · ' + bucket.highlight_count + ' highlighted';
@@ -174,17 +169,6 @@ export function renderBucket(bucket) {
   // apart from the photos whose score the ID percentage averages.
   if (!bucket.is_accepted && bucket.whole_frame_count && bucket.certainty !== 'whole_frame') {
     meta += ' · ' + bucket.whole_frame_count + ' whole-frame guess' + (bucket.whole_frame_count === 1 ? '' : 'es');
-  }
-  var expandBtn = '';
-  // Show the affordance whenever photos are hidden (more loaded than the row
-  // shows) or unloaded (has_more). Gating on photo_count > perRow alone would
-  // strand backend rows after a rejection drops photo_count to perRow while
-  // has_more is still true — leaving no way to load the rest without a refresh.
-  if (bucket.photos.length > collapsed.length || bucket.has_more) {
-    expandBtn = '<button class="bucket-expand" data-species="'
-      + escapeAttr(bucket.species) + '">'
-      + (expanded ? (bucket.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining + ' more')
-      + '</button>';
   }
   var actions = '<div class="bucket-actions">';
   if (!bucket.is_accepted) {
@@ -199,8 +183,7 @@ export function renderBucket(bucket) {
     + '<div class="bucket-meta">' + meta + '</div>' + bucketDecision(bucket) + '</div>'
     + actions
     + '</div>'
-    + '<div class="bucket-strip">' + renderStripCards(visible, bucket.burst_mate_count) + '</div>'
-    + expandBtn
+    + rowBody(bucket, state.expandedBuckets.has(bucket.species), 'data-species="' + escapeAttr(bucket.species) + '"')
     + '</section>';
 }
 
@@ -210,24 +193,24 @@ function photosText(count) {
 }
 
 /**
- * The cards and the expand button of a row under the species rows.
+ * The cards and the expand button shared by every row.
  * `expandAttr` marks the button with the row it expands.
  * @param {HighlightsSection} section @param {boolean} expanded @param {string} expandAttr
  */
-function otherRowBody(section, expanded, expandAttr) {
+function rowBody(section, expanded, expandAttr) {
   var perRow = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value);
-  var visible = expanded ? section.photos : section.photos.slice(0, perRow);
+  var collapsed = collapsedRowPhotos(section.photos, perRow);
+  var visible = expanded ? section.photos : collapsed;
   var remaining = section.photo_count - visible.length;
   var expandBtn = '';
-  // Same as renderBucket: keep the load/expand affordance while photos are
-  // hidden or unloaded, so a rejection that drops photo_count to perRow with
-  // has_more still true doesn't strand the remaining backend rows.
-  if (section.photos.length > perRow || section.has_more) {
+  // Even a short row can hide burst frames or have more photos to load
+  // after a rejection. Keep the button available for both cases.
+  if (section.photos.length > collapsed.length || section.has_more) {
     expandBtn = '<button class="bucket-expand" ' + expandAttr + '>'
       + (expanded ? (section.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining + ' more')
       + '</button>';
   }
-  return '<div class="bucket-strip">' + renderStripCards(visible) + '</div>' + expandBtn;
+  return '<div class="bucket-strip">' + renderStripCards(visible, section.burst_mate_count) + '</div>' + expandBtn;
 }
 
 /**
@@ -302,7 +285,7 @@ export function renderUndecided(section) {
     + '<div class="bucket-meta">' + escapeAttr(meta) + '</div>' + singleGuessNote(section) + '</div>'
     + '<div class="bucket-actions">' + actions + '</div>'
     + '</div>'
-    + otherRowBody(section, state.expandedBuckets.has(section.key), 'data-section-key="' + key + '"')
+    + rowBody(section, state.expandedBuckets.has(section.key), 'data-section-key="' + key + '"')
     + '</section>';
 }
 
@@ -323,7 +306,7 @@ export function renderUnidentified() {
     + ' · Vireo found no animal to name in these, or has not classified them yet</div></div>'
     + '<div class="bucket-actions"><button class="bucket-action" data-action="change-unidentified">Set species</button></div>'
     + '</div>'
-    + otherRowBody(unid, state.unidentifiedExpanded, 'data-unid="1"')
+    + rowBody(unid, state.unidentifiedExpanded, 'data-unid="1"')
     + '</section>';
 }
 
