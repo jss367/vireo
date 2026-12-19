@@ -5,7 +5,6 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageOps
-from playwright.sync_api import expect
 from services import keyword_tagging
 
 REFERENCES = Path(__file__).with_name("photo_references")
@@ -70,6 +69,9 @@ def feature(db, pid, species):
 
 def capture(page, server, pid, reference, folder, *, baseline=False):
     """Use compositor screenshots so CSS effects and covering elements count."""
+    # Imported here so unit tests can use ``compare`` without Playwright installed.
+    from playwright.sync_api import expect
+
     page.set_viewport_size({"width": 1440, "height": 960})
     folder.mkdir(exist_ok=True, parents=True)
     browse = f'.grid-card[data-id="{pid}"]'
