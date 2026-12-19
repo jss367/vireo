@@ -15,6 +15,7 @@ from classify_job.candidate_subjects import (
 )
 from job_summaries import describe_result
 from repositories.candidate_subjects import REVIEWER_CHECK
+from repositories.prediction_review import AUTO_MATCH_REVIEW_MARKER
 from services import detection_store, photo_ingest, stage_counts, subject_verdicts, workspace_folders
 from services.edit_history import redo_last_undo, undo_last_edit
 from subjects import payload
@@ -412,6 +413,39 @@ def test_taking_a_keep_back_removes_the_predictions_nobody_reviewed(db, scene):
     # Kept again, the region is work for the next run, not taken as classified.
     subject_verdicts.set_subject_verdict(db, region, "animal")
     assert stage_counts.count_classify_pending_pairs(db, "BioCLIP", "fp1", [photo_id], FLOOR) == 1
+
+
+def test_a_species_the_run_matched_to_a_tag_is_not_a_review_decision(db, scene):
+    region = scene["unchecked_region"]
+    subject_verdicts.set_subject_verdict(db, region, "animal")
+    # The classify job accepts a species already tagged on the photo itself.
+    db.predictions.add(
+        region, "Wood Duck", 0.8, "BioCLIP", labels_fingerprint="fp1", category="match",
+        status="accepted", individual=AUTO_MATCH_REVIEW_MARKER,
+    )
+    db.commit()
+
+    back = subject_verdicts.set_subject_verdict(db, region, None)
+
+    assert back["predictions_removed"] == 1
+    assert _species(db, region) == []
+
+
+def test_a_matched_species_the_user_rejected_stays(db, scene):
+    region = scene["unchecked_region"]
+    subject_verdicts.set_subject_verdict(db, region, "animal")
+    db.predictions.add(
+        region, "Wood Duck", 0.8, "BioCLIP", labels_fingerprint="fp1", category="match",
+        status="accepted", individual=AUTO_MATCH_REVIEW_MARKER,
+    )
+    wood_duck = db.predictions.id_for_key(region, "BioCLIP", "fp1", "Wood Duck")
+    db.predictions.set_review_status(wood_duck, db.require_workspace_id(), "rejected")
+    db.commit()
+
+    back = subject_verdicts.set_subject_verdict(db, region, None)
+
+    assert back["predictions_removed"] == 0
+    assert _species(db, region) == ["Wood Duck"]
 
 
 def test_undoing_a_keep_removes_its_predictions_and_says_so(db, scene):

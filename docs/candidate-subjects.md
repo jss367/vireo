@@ -113,7 +113,9 @@ animal subject:
 - Taking the keep back, by Undo or by **Not an animal**, removes the species
   predictions a Process run made for the region that nobody has reviewed. A
   person or vehicle region is not a subject, so they would otherwise still be
-  listed as species evidence. A prediction you accepted or rejected stays.
+  listed as species evidence. A prediction you accepted or rejected stays; one
+  the run accepted itself, because the species was already tagged on the
+  photo, is not a review and goes with the rest.
   Vireo says how many it removed. Keeping the region again does not bring
   them back; the next Process run identifies it again.
 - A re-detect that finds the same region does not undo it.

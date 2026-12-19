@@ -1047,8 +1047,10 @@ class PredictionRepository:
         by detector confidence and verdict, not by category, so a prediction
         left on such a region would still be shown as species evidence. A
         prediction with a review decision in any workspace is the user's and
-        stays; ``alternative`` is the status the classify job gives a
-        runner-up, not a decision, so those go with the pending ones. The
+        stays. Two statuses the classify job writes are not decisions, so
+        those predictions go with the pending ones: ``alternative``, which
+        it gives a runner-up, and the ``accepted`` it gives a species already
+        tagged on the photo, marked ``AUTO_MATCH_REVIEW_MARKER``. The
         region's classifier runs and match summaries go with the
         rest, so a classify pass reads the region again if it becomes a
         subject once more instead of taking it as already done.
@@ -1059,8 +1061,10 @@ class PredictionRepository:
             """DELETE FROM predictions WHERE detection_id = ? AND NOT EXISTS
                  (SELECT 1 FROM prediction_review r
                    WHERE r.prediction_id = predictions.id
-                     AND r.status NOT IN ('pending', 'alternative'))""",
-            (detection_id,),
+                     AND r.status NOT IN ('pending', 'alternative')
+                     AND NOT (r.status = 'accepted'
+                              AND COALESCE(r.individual, '') = ?))""",
+            (detection_id, AUTO_MATCH_REVIEW_MARKER),
         ).rowcount
 
     def evidence_review(self, detection_id):
