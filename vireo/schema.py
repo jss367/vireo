@@ -880,7 +880,10 @@ def _add_primary_comparison_inputs(conn):
 
 
 def _add_detector_run_blank_frame(conn):
-    if "blank_frame" not in {row[1] for row in conn.execute("PRAGMA table_info(detector_runs)")}:
+    # A catalog with no detector_runs table gets the column when
+    # create_tables builds the table.
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(detector_runs)")}
+    if columns and "blank_frame" not in columns:
         conn.execute("ALTER TABLE detector_runs ADD COLUMN blank_frame INTEGER")
 
 
