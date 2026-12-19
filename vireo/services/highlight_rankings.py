@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING
 
 import settings_source
 from highlights_payload import (
+    UNIDENTIFIED_KEY,
     HighlightsQuery,
     card_sections,
     collect_highlight_buckets,
@@ -53,15 +54,16 @@ from highlights_payload import (
     normalize_highlight_confirmation_filter,
     normalize_highlight_presence_filter,
     sort_highlight_buckets,
+    sort_undecided_sections,
     species_canonicalizer,
 )
 from keyword_normalization import keyword_match_key
-from repositories.highlight_rankings import UNIDENTIFIED
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     from db import Database
+    from repositories.highlight_rankings import StoredSection
     from services.service_types import JsonDict
 
 log = logging.getLogger(__name__)
@@ -245,21 +247,22 @@ def _rebuild(db: Database, params: RankingParams, retry_busy: bool) -> JsonDict:
     # see is on the catalog's lists when the ranking is stored.
     with db.transaction():
         db.hold_read_snapshot()
-        sections = card_sections(db, query, query.candidates(db, None))
+        sections = _stored(*card_sections(db, query, query.candidates(db, None)))
         summary = _scope_summary(db, query)
     with db.transaction(immediate=True, retry_busy=retry_busy):
-        stored = repo.finish_rebuild(token, _stored(sections))
+        stored = repo.finish_rebuild(token, sections)
         if stored:
             repo.store_summary({**summary, "eligible": repo.photo_count()}, _now())
     return {"mode": "full" if stored else "superseded", "sections": len(sections)}
 
 
-def _stored(sections: JsonDict) -> JsonDict:
-    """``{name: (summary, card rows)}`` for the repository."""
-    return {
-        name: ({key: value for key, value in section.items() if key != "photos"}, section["photos"])
+def _stored(species: JsonDict, other: JsonDict) -> list[StoredSection]:
+    """``card_sections``' two kinds of section as the repository stores them."""
+    return [
+        (is_other, name, {key: value for key, value in section.items() if key != "photos"}, section["photos"])
+        for is_other, sections in ((False, species), (True, other))
         for name, section in sections.items()
-    }
+    ]
 
 
 def _scope_summary(db: Database, query: HighlightsQuery) -> JsonDict:
@@ -288,7 +291,9 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
     query = params.query()
     curation = db.species_curation
     canonicalize = species_canonicalizer(db)
-    affected = repo.sections_holding(dirty)
+    # The rows under the species rows are split from one ranked list, so
+    # they are ranked again together or not at all.
+    affected, others = repo.sections_holding(dirty)
     if dirty:
         # The sections each marked photo belongs in now.
         buckets, unidentified = collect_highlight_buckets(
@@ -297,8 +302,7 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
             canonicalize_species=canonicalize, include_score_parts=False,
         )
         affected.update(bucket["species"] for bucket in buckets)
-        if unidentified:
-            affected.add(UNIDENTIFIED)
+        others = others or bool(unidentified)
     # A species' highlights and comparisons order its section, and whether a
     # highlight still counts depends on its photo, here or in another workspace.
     # A comparison orders every species that shows photos it reaches.
@@ -307,18 +311,18 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
         repo.section_names(),
         {*repo.dirty_species(), *repo.highlight_species_of({*dirty, *reached})}, canonicalize,
     ))
-    members = repo.photo_ids_in(affected) | set(dirty)
+    members = repo.photo_ids_in(affected, others) | set(dirty)
     if len(members) > MAX_SECTION_PHOTOS:
         return None
-    sections = card_sections(
+    sections = _stored(*card_sections(
         db, query,
         curation.get_highlights_candidates(None, min_quality=params.min_quality, photo_ids=members),
-        only=affected,
-    ) if affected else {}
-    repo.replace_sections(affected, _stored(sections))
+        only=affected, others=others,
+    )) if affected or others else []
+    repo.replace_sections(affected, others, sections)
     repo.store_summary({**_scope_summary(db, query), "eligible": repo.photo_count()}, _now())
     repo.clear_dirty()
-    return len(affected)
+    return len(affected) + int(others)
 
 
 def _reached_by_comparisons(db: Database, photo_ids: Iterable[int]) -> set[int]:
@@ -356,7 +360,7 @@ def _sections_named(
     for name in species:
         keys.add(keyword_match_key(name))
         keys.add(keyword_match_key(canonicalize(name)))
-    return {name for name in stored if name != UNIDENTIFIED and keyword_match_key(name) in keys}
+    return {name for name in stored if keyword_match_key(name) in keys}
 
 
 def _checked_state(db: Database, params: RankingParams) -> JsonDict:
@@ -387,23 +391,30 @@ def ranked_cards(db: Database, query: HighlightsQuery, limit: int) -> JsonDict:
         with db.transaction():
             db.hold_read_snapshot()
             state = _checked_state(db, params)
-            summaries = repo.summaries()
-            rows = repo.first_rows(limit)
-    buckets = [
-        {**summary, "photos": rows.get(name, [])}
-        for name, summary in summaries.items() if name != UNIDENTIFIED
-    ]
+            species = repo.summaries()
+            species_rows = repo.first_rows(limit)
+            other = repo.summaries(other=True)
+            other_rows = repo.first_rows(limit, other=True)
+    buckets = [{**summary, "photos": species_rows.get(name, [])} for name, summary in species.items()]
     sort_highlight_buckets(buckets)
     # Whether a species has a highlight is in its stored summary. Only a
-    # named species has highlights, so that filter leaves Unidentified out.
+    # named species has highlights, so that filter leaves out every row
+    # under the species rows.
     highlight_filter = normalize_highlight_presence_filter(query.highlight_filter)
     buckets, _photos = filter_highlight_curation_state(buckets, [], highlight_filter)
-    unidentified = {**_empty_unidentified(), "photos": []}
-    if highlight_filter == "all" and UNIDENTIFIED in summaries:
-        unidentified = {**summaries[UNIDENTIFIED], "photos": rows.get(UNIDENTIFIED, [])}
+    if highlight_filter != "all":
+        other, other_rows = {}, {}
+    unidentified = {
+        **other.get(UNIDENTIFIED_KEY, _empty_unidentified()),
+        "photos": other_rows.get(UNIDENTIFIED_KEY, []),
+    }
     stored = json.loads(state["summary"])
     return {
         "buckets": buckets,
+        "undecided": sort_undecided_sections([
+            {**summary, "photos": other_rows.get(key, [])}
+            for key, summary in other.items() if key != UNIDENTIFIED_KEY
+        ]),
         "unidentified": unidentified,
         "folders": stored["folders"],
         "meta": {
@@ -411,6 +422,7 @@ def ranked_cards(db: Database, query: HighlightsQuery, limit: int) -> JsonDict:
             "eligible": stored["eligible"],
             "missing_folder_photos": stored["missing_folder_photos"],
             "confirmation": params.confirmation,
+            "confidence_threshold": query.confidence_threshold,
             "highlight_selection": highlight_filter,
             "search": "",
         },
@@ -418,10 +430,14 @@ def ranked_cards(db: Database, query: HighlightsQuery, limit: int) -> JsonDict:
     }
 
 
-def ranked_section(db: Database, query: HighlightsQuery, name: str, offset: int, limit: int) -> JsonDict | None:
+def ranked_section(
+    db: Database, query: HighlightsQuery, name: str, offset: int, limit: int, *, other: bool = False,
+) -> JsonDict | None:
     """One section of the workspace ranking for ``query`` with its card rows
     from ``offset`` (at most ``limit``), or None when the view has no such
-    section. ``name`` is a species, or ``''`` for the unidentified photos.
+    section. ``name`` is a species, or with ``other`` the key of a row under
+    the species rows. The row of photos with no guess always exists: it is
+    empty when there are none.
 
     Call only for a ``storable`` query. Raises ``RankingUnavailable`` when
     no stored ranking can be read.
@@ -433,12 +449,12 @@ def ranked_section(db: Database, query: HighlightsQuery, name: str, offset: int,
         with db.transaction():
             db.hold_read_snapshot()
             _checked_state(db, params)
-            summary = repo.summaries().get(name)
-            rows = repo.rows(name, offset, limit) if summary is not None else []
+            summary = repo.summaries(other=other).get(name)
+            rows = repo.rows(name, offset, limit, other=other) if summary is not None else []
     highlight_filter = normalize_highlight_presence_filter(query.highlight_filter)
-    if name == UNIDENTIFIED:
+    if other:
         if summary is None or highlight_filter != "all":
-            return {**_empty_unidentified(), "photos": []}
+            return {**_empty_unidentified(), "photos": []} if name == UNIDENTIFIED_KEY else None
         return {**summary, "photos": rows}
     if summary is None:
         return None

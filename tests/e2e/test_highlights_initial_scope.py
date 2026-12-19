@@ -1098,7 +1098,7 @@ def test_highlights_unidentified_search_includes_low_confidence_predictions(live
     with urlopen(f"{base}/api/highlights?scope=workspace&q=unidentified") as resp:
         payload = json.load(resp)
 
-    filenames = {p["filename"] for p in payload["unidentified"]["photos"]}
+    filenames = {p["filename"] for row in payload["undecided"] for p in row["photos"]}
     assert "low-conf-bird.jpg" in filenames
 
 

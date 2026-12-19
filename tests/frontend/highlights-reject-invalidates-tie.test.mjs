@@ -4,9 +4,10 @@ import {test} from 'node:test';
 import vm from 'node:vm';
 import {moduleAsScript} from './module-source.mjs';
 
-const source = moduleAsScript(
-  readFileSync(new URL('../../vireo/static/highlights/rejects.js', import.meta.url), 'utf8'),
-);
+// rejects.js walks the rows through ordering.js's otherSections.
+const source = ['ordering.js', 'rejects.js'].map(file => moduleAsScript(
+  readFileSync(new URL('../../vireo/static/highlights/' + file, import.meta.url), 'utf8'),
+)).join('\n');
 
 function run(state) {
   const context = vm.createContext({state, document: {getElementById: () => ({value: 'all'})}});
@@ -80,4 +81,29 @@ test('non-tie decisions aren\'t cleared by a prune, so unaffected rows keep thei
   const ctx = run(state);
   assert.equal(ctx.removeRejectedPhotoFromModel(2), true);
   assert.equal(state.currentData.buckets[0].best_decision.kind, 'highlight');
+});
+
+test('rejecting a photo takes it out of an undecided row\'s header numbers', () => {
+  const state = {
+    currentData: {
+      buckets: [],
+      undecided: [
+        // Two of four photos are loaded; the numbers describe all four.
+        {key: '__pair__:Hawk|Owl', kind: 'pair', options: ['Hawk', 'Owl'], photo_count: 4, avg_confidence: 0.8,
+          photos: [{id: 1, pair_confidences: [0.6, 0.3]}, {id: 2, pair_confidences: [0.5, 0.2]}]},
+        {key: '__low_confidence__', kind: 'low_confidence', options: [], photo_count: 2, single_guess_count: 1,
+          photos: [{id: 3, runner_up_species: null}, {id: 4, runner_up_species: 'Owl'}]},
+      ],
+      unidentified: null,
+    },
+  };
+  const ctx = run(state);
+  assert.equal(ctx.removeRejectedPhotoFromModel(1), true);
+  const pair = state.currentData.undecided[0];
+  assert.equal(pair.photo_count, 3);
+  assert.ok(Math.abs(pair.avg_confidence - (0.8 * 4 - 0.9) / 3) < 1e-12);
+  assert.equal(ctx.removeRejectedPhotoFromModel(3), true);
+  assert.equal(state.currentData.undecided[1].single_guess_count, 0);
+  assert.equal(ctx.removeRejectedPhotoFromModel(4), true);
+  assert.deepEqual(state.currentData.undecided.map(row => row.key), ['__pair__:Hawk|Owl']);
 });

@@ -17,12 +17,12 @@ import pytest
 from canonical_schema import HIGHLIGHT_RANKING_INPUTS, highlight_ranking_triggers
 from db import Database
 from highlights_payload import (
+    UNIDENTIFIED_KEY,
     HighlightsQuery,
     card_sections,
     ranked_highlight_cards,
     workspace_card_payload,
 )
-from repositories.highlight_rankings import UNIDENTIFIED
 from services import catalog_deletion, highlight_rankings, keyword_tagging, species_choices
 from services.highlight_rankings import RankingParams
 
@@ -64,6 +64,22 @@ def _detect(db, pid, rng, count=1):
     )
 
 
+def _guess(db, det, rng):
+    """A classifier's guess for a region, sometimes with a runner-up close
+    enough that the photo is between two species."""
+    first, second = rng.sample(SPECIES, 2)
+    confidence = round(0.3 + 0.7 * rng.random(), 3)
+    db.predictions.add(det, first, confidence, "m")
+    if rng.random() < 0.4:
+        # Often just enough that the two together reach the page's 70%.
+        close = 0.75 - confidence
+        runner_up = (
+            close if 0 < close <= confidence and rng.random() < 0.6
+            else min(confidence, 1 - confidence) * rng.random()
+        )
+        db.predictions.add(det, second, round(runner_up, 3), "m")
+
+
 def _seed(db, rng, photos=60):
     """A workspace whose photos cover the ways one lands in a section."""
     fid = _folder(db)
@@ -75,7 +91,7 @@ def _seed(db, rng, photos=60):
         if kind < 0.15:
             continue  # no subject at all: Unidentified
         for det in _detect(db, pid, rng, 2 if rng.random() < 0.2 else 1):
-            db.predictions.add(det, rng.choice(SPECIES), round(0.4 + 0.6 * rng.random(), 3), "m")
+            _guess(db, det, rng)
         if kind > 0.6:
             keyword_tagging.tag_photo(db, pid, db.keywords.add(rng.choice(SPECIES), is_species=True))
     db.commit()
@@ -96,8 +112,10 @@ def _stored(db, query):
     repo = db.highlight_rankings
     for bucket in ranked["buckets"]:
         bucket["photos"] = repo.rows(bucket["species"])
+    for row in ranked["undecided"]:
+        row["photos"] = repo.rows(row["key"], other=True)
     if ranked["unidentified"]["photo_count"]:
-        ranked["unidentified"]["photos"] = repo.rows(UNIDENTIFIED)
+        ranked["unidentified"]["photos"] = repo.rows(UNIDENTIFIED_KEY, other=True)
     return _plain(ranked)
 
 
@@ -105,6 +123,7 @@ def _assert_current(db, query=None):
     query = query or HighlightsQuery(scope="workspace")
     stored, fresh = _stored(db, query), _fresh(db, query)
     assert [b["species"] for b in stored["buckets"]] == [b["species"] for b in fresh["buckets"]]
+    assert [r["key"] for r in stored["undecided"]] == [r["key"] for r in fresh["undecided"]]
     for mine, theirs in zip(stored["buckets"], fresh["buckets"], strict=True):
         assert mine == theirs, mine["species"]
     assert stored == fresh
@@ -195,7 +214,7 @@ def test_one_changed_photo_ranks_only_its_sections_again(ranked_db, statement):
            JOIN predictions pr ON pr.detection_id = d.id
            ORDER BY pk.photo_id LIMIT 1"""
     ).fetchone()[0]
-    species = sorted(db.highlight_rankings.sections_holding([photo]))[0]
+    species = sorted(db.highlight_rankings.sections_holding([photo])[0])[0]
     with db.transaction():
         db.conn.execute(statement, {"photo": photo, "species": species, "ws": db.require_workspace_id()})
     assert highlight_rankings.pending(db)
@@ -350,13 +369,13 @@ def test_a_new_photo_and_a_new_species_join_the_ranking(ranked_db):
     with db.transaction():
         pid = _photo(db, fid, "new.jpg", rng)
     assert highlight_rankings.refresh(db) == {"mode": "sections", "sections": 1}
-    assert pid in db.highlight_rankings.photo_ids_in([UNIDENTIFIED])
+    assert pid in db.highlight_rankings.photo_ids_in([], True)
     with db.transaction():
         for det in _detect(db, pid, rng):
             db.predictions.add(det, "Reddish Egret", 0.97, "m")
     highlight_rankings.refresh(db)
     assert db.highlight_rankings.photo_ids_in(["Reddish Egret"]) == {pid}
-    assert pid not in db.highlight_rankings.photo_ids_in([UNIDENTIFIED])
+    assert pid not in db.highlight_rankings.photo_ids_in([], True)
     _assert_current(db)
 
 
@@ -513,7 +532,7 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
         conn.execute("DELETE FROM photo_keywords WHERE photo_id = ?", (photo,))
     elif kind == 5:
         for det in _detect(db, photo, rng):
-            db.predictions.add(det, species, round(rng.random(), 3), "m")
+            _guess(db, det, rng)
     elif kind == 6:
         conn.execute(
             "UPDATE predictions SET confidence = ? WHERE detection_id IN "
@@ -666,8 +685,24 @@ def test_the_page_and_its_section_pages_come_from_the_stored_ranking(app_and_db,
     }).get_json()
     assert other["species"] == "Unidentified"
     assert [p["id"] for p in other["photos"]] == [
-        row[0] for row in db.highlight_rankings.rows(UNIDENTIFIED)[:2]
+        row[0] for row in db.highlight_rankings.rows(UNIDENTIFIED_KEY, other=True)[:2]
     ]
+    # A row under the species rows is paged by its key, with its header numbers.
+    assert {row["kind"] for row in data["undecided"]} == {"pair", "low_confidence"}
+    for row in data["undecided"]:
+        rows = db.highlight_rankings.rows(row["key"], other=True)
+        page = client.get("/api/highlights/bucket", query_string={
+            "view": "cards", "scope": "workspace", "section": row["key"], "offset": 1, "limit": 2,
+        }).get_json()
+        assert [p["id"] for p in page["photos"]] == [r[0] for r in rows[1:3]]
+        assert page["photo_count"] == row["photo_count"] == len(rows)
+        assert page["has_more"] == (len(rows) > 3)
+        for field in ("avg_confidence", "single_guess_count"):
+            assert page.get(field) == row.get(field)
+    absent = client.get("/api/highlights/bucket", query_string={
+        "view": "cards", "scope": "workspace", "section": "__pair__:No Bird|Other Bird",
+    })
+    assert absent.status_code == 404
     missing = client.get("/api/highlights/bucket", query_string={
         "view": "cards", "scope": "workspace", "species": "No Such Bird",
     })

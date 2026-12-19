@@ -600,8 +600,11 @@ def highlight_ranking_triggers():
 def create_highlight_rankings(conn):
     # The workspace's Highlights ranking as last computed: one row per
     # workspace saying which filters it was ranked for and whether it still
-    # matches the catalog, its sections (one per species, '' for the
-    # unidentified photos) and each section's photos in order. ``stale``
+    # matches the catalog, its sections and each section's photos in order.
+    # A section is a species row, named by the species, or with ``other`` a
+    # row under the species rows, named by its key (a pair of species a
+    # classifier is between, the low-confidence guesses, the guesses set
+    # aside, the photos with no guess). ``stale``
     # means it must be ranked again from nothing; otherwise the dirty tables
     # list what changed since: photos, species, and the photos named by a
     # comparison that was recorded or removed.
@@ -617,17 +620,19 @@ def create_highlight_rankings(conn):
     )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS highlight_ranking_sections (
         workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
+        other INTEGER NOT NULL DEFAULT 0,
         section TEXT NOT NULL,
         summary TEXT NOT NULL,
-        PRIMARY KEY (workspace_id, section)
+        PRIMARY KEY (workspace_id, other, section)
     ) WITHOUT ROWID""")
     conn.execute("""CREATE TABLE IF NOT EXISTS highlight_ranking_photos (
         workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
+        other INTEGER NOT NULL DEFAULT 0,
         section TEXT NOT NULL,
         position INTEGER NOT NULL,
         photo_id INTEGER NOT NULL,
         card TEXT NOT NULL,
-        PRIMARY KEY (workspace_id, section, position)
+        PRIMARY KEY (workspace_id, other, section, position)
     ) WITHOUT ROWID""")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_highlight_ranking_photos_photo "

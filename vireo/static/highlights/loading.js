@@ -4,6 +4,7 @@
 
 import { VireoLoadingStatus, VireoViewPreferences, isAdvancedMode, loadingPhotos, safeFetch, showToast } from './shared.js';
 import { hideHighlightUndo, updateHighlightsLightboxControls } from './lightbox.js';
+import { otherSections } from './ordering.js';
 import { removeRejectedPhotoFromModel } from './rejects.js';
 import { render } from './render.js';
 import { highlightsScopeParams } from './scope.js';
@@ -73,7 +74,7 @@ function showLoadFailure(error, refreshCollections) {
 function unpackWorkspaceCards(data) {
   const fields = data.card_fields;
   if (!fields) return;
-  for (var section of [...(data.buckets || []), data.unidentified]) {
+  for (var section of [...(data.buckets || []), ...otherSections(data)]) {
     if (!section?.card_rows) continue;
     section.photos = section.card_rows.map(row =>
       /** @type {HighlightsPhoto} */ (Object.fromEntries(fields.map((key, i) => [key, row[i]])))
