@@ -32,6 +32,7 @@ pub mod ids {
     pub const NAV_LIGHTROOM: &str = "nav_lightroom";
     pub const NAV_DASHBOARD: &str = "nav_dashboard";
     pub const NAV_WORKSPACE: &str = "nav_workspace";
+    pub const UNINSTALL: &str = "uninstall";
     pub const NAV_SETTINGS: &str = "nav_settings";
     pub const NAV_LOGS: &str = "nav_logs";
     pub const ASK_QUESTION: &str = "ask_question";
@@ -254,6 +255,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
             .item(&check_updates)
             .separator()
             .item(&settings_item)
+            .item(&MenuItemBuilder::with_id(ids::UNINSTALL, "Uninstall Vireo…").build(app)?)
             .separator()
             .services()
             .separator()
@@ -296,7 +298,10 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         .separator()
         .close_window();
     #[cfg(not(target_os = "macos"))]
-    let file_builder = file_builder.separator().quit();
+    let file_builder = file_builder
+        .separator()
+        .item(&MenuItemBuilder::with_id(ids::UNINSTALL, "Uninstall Vireo…").build(app)?)
+        .quit();
     let file_menu = file_builder.build()?;
 
     // -- Edit menu (required for Cmd+C/V/X/A/Z on macOS) --

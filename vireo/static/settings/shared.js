@@ -149,3 +149,15 @@ export function pickDirectory(title, options) {
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
 }
+
+/** @returns {Promise<UninstallPlan>} */
+export function previewUninstall() {
+  if (!window.__TAURI_INTERNALS__) throw new Error('Open the Vireo desktop app to uninstall.');
+  return window.__TAURI_INTERNALS__.invoke('preview_uninstall');
+}
+
+/** @param {string[]} selected @param {string} stamp */
+export function applyUninstall(selected, stamp) {
+  if (!window.__TAURI_INTERNALS__) throw new Error('Open the Vireo desktop app to uninstall.');
+  return window.__TAURI_INTERNALS__.invoke('apply_uninstall', {selected, stamp});
+}

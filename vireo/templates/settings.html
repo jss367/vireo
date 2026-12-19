@@ -1185,6 +1185,15 @@
     </div>
   </div>
 
+  <div class="section tauri-only" style="display:none;">
+    <div class="section-title">Uninstall Vireo</div>
+    <div class="setting-row">
+      <div class="setting-label">Free up disk space before removing the app
+        <small>Review downloads and caches. Keep your catalog and settings by default.</small>
+      </div>
+      <button type="button" class="btn btn-secondary" id="openUninstall">Uninstall Vireo…</button>
+    </div>
+  </div>
   </section>
   <section data-settings-category="advanced" hidden>
     <h2>Advanced</h2>
@@ -1282,6 +1291,23 @@
 <script defer src="/static/vireo-folder-browser.js"></script>
 <script defer src="/static/vireo-rsync-help.js"></script>
 <script defer src="/static/vireo-filter.js"></script>
+<dialog id="uninstallDialog" aria-labelledby="uninstallTitle">
+  <h2 id="uninstallTitle">Uninstall Vireo</h2>
+  <p>Choose what to remove before you uninstall the app. Your photos, sidecars, custom models and catalog backups stay on disk.</p>
+  <fieldset id="uninstallChoices" disabled>
+    <legend>Files on this computer</legend>
+    <label><input type="checkbox" value="models"><span>Downloaded models<small>Vireo can download these again.</small></span><strong></strong></label>
+    <label><input type="checkbox" value="caches"><span>Thumbnails, previews and label embeddings<small>Rebuilding image caches requires the original photos.</small></span><strong></strong></label>
+    <label><input type="checkbox" value="logs"><span>Application logs</span><strong></strong></label>
+    <label><input type="checkbox" value="shared"><span>Shared Hugging Face downloads<small>Other apps may need to download these files again.</small></span><strong></strong></label>
+    <label><input type="checkbox" value="catalog"><span>Catalog and settings<small>Move to Trash. Back up first to keep catalog-only edits and workspaces.</small><small id="uninstallCatalog"></small></span><strong></strong></label>
+  </fieldset>
+  <p id="uninstallStatus" role="status"></p>
+  <footer>
+    <button type="button" class="btn btn-secondary" id="cancelUninstall" autofocus>Cancel</button>
+    <button type="button" class="btn btn-danger" id="applyUninstall" disabled>Clean Up and Quit</button>
+  </footer>
+</dialog>
 <script type="module" src="/static/settings/boot.js"></script>
 </body>
 </html>

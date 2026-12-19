@@ -1262,3 +1262,43 @@ def test_nearby_species_setting_discloses_the_request_and_overrides_per_workspac
     # Only this workspace is off: the global layer is untouched and its default is on.
     assert values["workspace"][key] is False
     assert key not in values["global"] and values["default"][key] is True
+
+
+def test_uninstall_desktop_choices_and_refusal(live_server, page):
+    page.add_init_script("""
+        window.requests = [];
+        window.__TAURI_INTERNALS__ = {async invoke(command, args) {
+          if (command === 'preview_uninstall') return {
+            sizes: {models: 1024, caches: 2048, logs: 0, shared: 4096, catalog: 8192},
+            blocked: {}, stamp: 'abc', catalog: '/catalog/vireo.db',
+          };
+          if (command === 'apply_uninstall') {
+            window.requests.push(args);
+            throw new Error('Finish active jobs first.');
+          }
+          return null;
+        }};
+    """)
+    page.goto(live_server["url"] + "/settings?category=storage&uninstall=1")
+    dialog = page.locator("#uninstallDialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("status")).to_contain_text("3.0 KB")
+    expect(dialog.get_by_label("Shared Hugging Face")).not_to_be_checked()
+    expect(dialog.get_by_label("Catalog and settings")).not_to_be_checked()
+    expect(dialog.get_by_label("Application logs")).to_be_disabled()
+    dialog.get_by_label("Catalog and settings").check()
+    dialog.get_by_label("Thumbnails, previews").uncheck()
+    expect(dialog.get_by_role("button", name="Clean Up and Quit")).to_be_disabled()
+    dialog.get_by_role("button", name="Cancel").click()
+    assert page.evaluate("window.requests") == []
+    page.get_by_role("button", name="Uninstall Vireo…").click()
+    dialog.get_by_role("button", name="Clean Up and Quit").click()
+    expect(dialog.get_by_role("status")).to_contain_text("Finish active jobs")
+    assert page.evaluate("window.requests") == [{"selected": ["models", "caches"], "stamp": "abc"}]
+
+
+def test_no_desktop_cleanup_in_browser(live_server, page):
+    page.goto(live_server["url"] + "/settings?category=storage&uninstall=1")
+    expect(page.locator("#cleanKeywords")).to_be_visible()
+    expect(page.locator("#openUninstall")).to_be_hidden()
+    expect(page.locator("#uninstallDialog")).to_be_hidden()

@@ -1605,6 +1605,7 @@ def _parse_main_args():
         action="store_true",
         help="Download and import the iNaturalist taxonomy, then exit",
     )
+    parser.add_argument("--uninstall-cleanup", help=argparse.SUPPRESS)
     parser.add_argument(
         "--migrate-storage", choices=("preview", "apply", "rollback"),
         help="Preview or apply an offline storage migration, or roll back an interrupted one, then exit",
@@ -1782,6 +1783,9 @@ def main():
     """Start the selected server mode and publish its runtime identity."""
     log.info("Startup: Python application imports complete")
     args = _parse_main_args()
+    if args.uninstall_cleanup is not None:
+        from services.uninstall import run_cleanup
+        raise SystemExit(run_cleanup(args.uninstall_cleanup))
     if args.migrate_storage:
         from services.storage_migration import run_cli
         raise SystemExit(run_cli(args.migrate_storage))

@@ -7,6 +7,10 @@ class StorageRepository:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
 
+    def has_pending_changes(self) -> bool:
+        """Uninstall must consider unsynced edits across every workspace."""
+        return self.conn.execute("SELECT 1 FROM pending_changes LIMIT 1").fetchone() is not None
+
     def local_copy_paths(self) -> list[str]:
         return [row[0] for row in self.conn.execute(
             "SELECT local_path FROM local_folder_mappings WHERE is_root=1 "
