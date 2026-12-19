@@ -12,7 +12,7 @@ import { closeHfCacheModal, openHfCacheModal, removeInstalledHfCache, removeUnus
 import { closeMasksModal, deleteInactiveMasks, deleteStaleMasks, openMasksModal } from './masks.js';
 import { renderStorageCards } from './overview.js';
 import {
-  clearSafeCaches, loadStoragePanel, openStorageFolder, refreshStoragePage, storageEl,
+  cleanupStorage, clearSafeCaches, loadStoragePanel, openStorageFolder, refreshStoragePage, storageEl,
 } from './panel.js';
 import { saveRetainedStoragePolicy } from './retained.js';
 import {
@@ -109,8 +109,13 @@ function delegateStorageClick(id, selector, action) {
 
 /** Buttons in rendered markup carry data attributes; these delegated listeners survive re-renders. */
 function bindStorageRenderedMarkup() {
-  delegateStorageClick('storageLocations', '[data-storage-location]', function(button) {
-    openStorageFolder(button.dataset.storageLocation || '');
+  for (const id of ['storageLocations', 'storageBreakdown']) {
+    delegateStorageClick(id, '[data-storage-location]', function(button) {
+      openStorageFolder(button.dataset.storageLocation || '');
+    });
+  }
+  delegateStorageClick('storageBreakdown', '[data-storage-cleanup]', function(button) {
+    if (button instanceof HTMLButtonElement) cleanupStorage(button);
   });
   delegateStorageClick('storageGrid', '[data-storage-review]', function(button) {
     var category = encodeURIComponent(button.dataset.storageReview || '');

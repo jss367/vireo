@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from flask import Response
     from flask.typing import ResponseReturnValue
     from services.service_types import ErrorResponse, JobDict, JsonDict, JsonError
+    from services.trash import TrashService
     from web.background_jobs import JobLaunch
     from web.web_types import AppConfig, GetDb, GetRunner
 
@@ -52,6 +53,10 @@ class _RecentMeasurement[T]:
         self._expires = 0.0
         self._fingerprint = fingerprint
         self._measured_state: object = None
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._result = None
 
     def _state(self) -> object:
         return self._fingerprint() if self._fingerprint is not None else None
@@ -120,7 +125,10 @@ def _assemble_storage_locations(
     return locations
 
 
-def create_storage_blueprint(get_db: GetDb, json_error: JsonError, db_path: str, config: AppConfig, *, get_runner: GetRunner) -> Blueprint:
+def create_storage_blueprint(
+    get_db: GetDb, json_error: JsonError, db_path: str, config: AppConfig, *,
+    get_runner: GetRunner, trash: TrashService,
+) -> Blueprint:
     """Build the storage blueprint.
 
     ``config`` is the Flask app's config mapping (``THUMB_CACHE_DIR``,
@@ -713,6 +721,33 @@ def create_storage_blueprint(get_db: GetDb, json_error: JsonError, db_path: str,
             "ok": not result["failed"], **result, **hf_cache_service.inventory(),
         })
 
+    @blueprint.route("/api/storage/cleanup", methods=["POST"])
+    def api_storage_cleanup() -> ResponseReturnValue:
+        from services.storage_cleanup import cleanup_for, remove
+        from services.storage_paths import auxiliary_paths, location_id
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or body.get("confirm") is not True:
+            return json_error("Confirm cleanup first.")
+        for owned in auxiliary_paths(db_path, config["THUMB_CACHE_DIR"], config, get_db()):
+            path = os.path.abspath(owned)
+            if location_id(path) != body.get("location"):
+                continue
+            reviewed = cleanup_for(path, os.path.abspath(db_path))
+            if not reviewed or reviewed.token != body.get("token"):
+                break
+            try:
+                remove(reviewed, path, os.path.abspath(db_path), trash)
+            except ValueError as exc:
+                return json_error(str(exc), 409)
+            except OSError:
+                log.exception("Storage cleanup failed for %s", path)
+                return json_error("Cleanup could not finish. Check the remaining files and try again.", 500)
+            finally:
+                overview.invalidate()
+            return jsonify({"ok": True})
+        return json_error("The files changed. Refresh Storage and review them again.", 409)
+
     @blueprint.route("/api/storage/open-folder", methods=["POST"])
     def api_storage_open_folder() -> ResponseReturnValue:
         """Open one of Vireo's server-selected storage paths."""
@@ -735,6 +770,9 @@ def create_storage_blueprint(get_db: GetDb, json_error: JsonError, db_path: str,
         from services.retained_cache import roots
         locations.update({"retained-" + family: path for family, path in roots(config).items()})
         for owned_path in auxiliary_paths(db_path, config["THUMB_CACHE_DIR"], config, get_db()):
+            if location_id == managed_location_id(owned_path) and os.path.isfile(owned_path):
+                from export import reveal_exported_files
+                return jsonify({"ok": reveal_exported_files([owned_path])})
             directory = owned_path if os.path.isdir(owned_path) else os.path.dirname(owned_path)
             locations[managed_location_id(directory)] = directory
         path = locations.get(location_id)

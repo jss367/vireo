@@ -295,3 +295,40 @@ def test_storage_can_recheck_thumbnail_records(live_server, page):
     if screenshot := os.environ.get('VIREO_THUMBNAIL_RECHECK_SCREENSHOT'):
         button.scroll_into_view_if_needed()
         page.screenshot(path=screenshot)
+
+
+def test_storage_reviews_unused_species_files_and_protects_unknowns(live_server, page, tmp_path, monkeypatch):
+    from services import storage_cleanup
+
+    original = storage_cleanup.default_path
+    monkeypatch.setattr(storage_cleanup, "default_path", lambda k: str(tmp_path) if k == "data" else original(k))
+    folder = tmp_path / "tol-artifacts" / "bioclip-2.5-vith14"
+    folder.mkdir(parents=True)
+    content = b"published" * 1024
+    files = {name: (len(content), hashlib.sha256(content).hexdigest()) for name in storage_cleanup._TOL_FILES}
+    monkeypatch.setattr(storage_cleanup, "_TOL_FILES", files)
+    for name in files:
+        (folder / name).write_bytes(content)
+    unknown = tmp_path / "notes.txt"
+    unknown.write_text("private notes")
+    (tmp_path / "runtime.lock").write_text("123")
+
+    page.goto(f"{live_server['url']}/storage")
+    for category in ("Other files", "Application settings and support files"):
+        details = page.locator("#storageBreakdown details").filter(has_text=category)
+        expect(details.locator("[data-storage-cleanup]")).to_have_count(0)
+        expect(details.locator("summary")).to_be_visible()
+    expect(page.locator("#storageBreakdown .storage-breakdown-row").filter(has_text="notes.txt")
+           .locator("[data-storage-location]")).to_have_count(1)
+    card = page.locator("#storageGrid .stat-card").filter(has_text="Unused species identification data")
+    card.get_by_role("button", name="Review files").click()
+    remove = page.get_by_role("button", name="Remove · 18 KB")
+    expect(remove).to_be_visible()
+    answer_dialogs(page, accept=False, times=1)
+    remove.click()
+    assert len(list(folder.iterdir())) == 2
+    answer_dialogs(page, times=1)
+    remove.click()
+    expect(card).to_have_count(0)
+    assert not list(folder.iterdir())
+    assert unknown.read_text() == "private notes"

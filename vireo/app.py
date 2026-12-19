@@ -1190,7 +1190,7 @@ def _register_library_blueprints(app, w):
     )
     app.register_blueprint(
         create_storage_blueprint(_get_db, json_error, db_path, app.config,
-                                 get_runner=lambda: app._job_runner)
+                                 get_runner=lambda: app._job_runner, trash=w.trash)
     )
     app.register_blueprint(create_catalog_backups_blueprint(
         _get_db, json_error, catalog_backups=app._catalog_backups,

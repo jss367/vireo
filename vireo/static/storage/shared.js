@@ -26,6 +26,10 @@ export function showToast(message, kind) {
   if (typeof window.showToast === 'function') window.showToast(message, kind);
 }
 
+export function revealLabel() {
+  return window.VIREO_REVEAL_LABEL || 'Open folder';
+}
+
 /** Ask a yes/no question in the page (Vireo.confirm, vireo-utils.js). @param {VireoConfirmOptions} options */
 export function confirmInPage(options) {
   return window.Vireo.confirm(options);

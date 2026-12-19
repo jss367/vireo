@@ -492,6 +492,7 @@ POST         /api/setup/complete
 POST         /api/shutdown
 POST         /api/species-best/choose
 POST         /api/species-highlights
+POST         /api/storage/cleanup
 POST         /api/storage/clear
 POST         /api/storage/clear-safe
 POST         /api/storage/delete-files
