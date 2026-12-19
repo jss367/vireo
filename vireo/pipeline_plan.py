@@ -790,7 +790,8 @@ class _ClassifyPlan:
         recheck = self.params.reclassify or self.params.raw_subject_analysis
         photos = self.candidate_regions if recheck else len(self.stand_in_pending)
         detecting = bool(
-            self.new_count
+            self.params.reclassify
+            or self.new_count
             or self.redetect_ids
             or set(self.scope_ids) - self.current_detector_photo_ids
         )

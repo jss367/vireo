@@ -46,6 +46,8 @@ CHECK_STEP_LABEL = "Check person/vehicle regions for animals"
 
 NONE_INSTALLED = "no BioCLIP model is installed to run it"
 INSTALL_REMEDY = "Install one in Settings › Models and run again."
+UNLISTED = "the list of installed models could not be read"
+UNLISTED_REMEDY = "Open Settings › Models to check them, then run again."
 
 
 def _is_embedding(spec: ModelSpec) -> bool:
@@ -141,6 +143,29 @@ def choose_stand_in(
     return None
 
 
+def select_stand_in(
+    selected: Sequence[ModelSpec], db: Database, *,
+    labels_file: str | None, labels_files: list[str] | None,
+) -> tuple[StandIn | None, StandInReport]:
+    """The stand-in for a run of ``selected`` and the report it starts with.
+
+    The run's own classifiers are already loaded when this is asked, so a
+    model registry that cannot be read costs only the check: the report
+    says the models could not be listed and the run classifies without it.
+    """
+    try:
+        candidates = stand_in_candidates(selected)
+    except (OSError, ValueError):
+        log.warning("Could not list models for the person/vehicle check", exc_info=True)
+        return None, StandInReport(problem=UNLISTED, remedy=UNLISTED_REMEDY)
+    stand_in = choose_stand_in(
+        candidates, db, labels_file=labels_file, labels_files=labels_files,
+    )
+    if stand_in is None:
+        return None, no_stand_in_report(candidates)
+    return stand_in, StandInReport(model=stand_in.name)
+
+
 @dataclass
 class StandInReport:
     """What a run whose classifiers cannot run the check did about it.
@@ -184,6 +209,12 @@ class StandInReport:
         if self.unread:
             parts.append(f"{self.unread} could not be read")
         return ", ".join(parts)
+
+    def stopped_summary(self) -> str:
+        """The check step's summary line when a cancel ended the check."""
+        if self.examined or self.unread:
+            return f"{self.step_summary()}, stopped early"
+        return "Skipped (cancelled)"
 
 
 def _regions(count: int) -> str:

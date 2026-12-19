@@ -845,25 +845,17 @@ class _ClassifyPass:
             self._close_check_step("Skipped (cancelled)")
             return
         run.runner.update_step(run.job["id"], step_id, status="running")
-        candidates = candidate_checker.stand_in_candidates(self.specs)
-        stand_in = candidate_checker.choose_stand_in(
-            candidates, self.thread_db,
+        stand_in, self.stand_in_report = candidate_checker.select_stand_in(
+            self.specs, self.thread_db,
             labels_file=run.params.labels_file,
             labels_files=run.params.labels_files,
         )
-        if stand_in is None:
-            self.stand_in_report = candidate_checker.no_stand_in_report(candidates)
-        else:
-            self.stand_in_report = candidate_checker.StandInReport(model=stand_in.name)
-            if self._stand_in_has_work(stand_in):
-                self._examine_with_stand_in(stand_in, step_id)
-        summary = self.stand_in_report.step_summary()
-        if run.control.should_abort(run.abort):
-            summary = (
-                f"{summary}, stopped early" if self.stand_in_report.examined
-                else "Skipped (cancelled)"
-            )
-        self._close_check_step(summary)
+        if stand_in is not None and self._stand_in_has_work(stand_in):
+            self._examine_with_stand_in(stand_in, step_id)
+        self._close_check_step(
+            self.stand_in_report.stopped_summary() if run.control.should_abort(run.abort)
+            else self.stand_in_report.step_summary(),
+        )
 
     def _close_check_step(self, summary: str) -> None:
         """Complete the check step unless a cancel or a failed load closed it."""
@@ -909,7 +901,7 @@ class _ClassifyPass:
         if bundle is None:
             if load_error is not None:
                 report.problem = f"{stand_in.name} failed to load"
-                report.remedy = "Repair it in Settings › Models and run Process again."
+                report.remedy = "Use Verify all models in Settings › Models, then run Process again."
             return
         held: LoadedModels = dict(bundle)
         spec = _SpecPass(
@@ -2235,6 +2227,11 @@ class _ClassifyPass:
         from classify_job.candidate_subjects import person_vehicle_only
 
         run = self.run
+        stand_in = self.stand_in_report
+        if stand_in is not None:
+            # The check ran before the classifiers, so its counts stand
+            # whatever stopped the run afterwards.
+            run.result["stages"]["classify"]["candidate_check"] = stand_in.result()
         if run.control.should_abort(run.abort):
             return
         # A contextual-weak photo has a weak animal box this run classified.
@@ -2244,9 +2241,6 @@ class _ClassifyPass:
             self.detector_confidence,
         )
         run.result["stages"]["classify"]["person_vehicle_only"] = found.counts()
-        stand_in = self.stand_in_report
-        if stand_in is not None:
-            run.result["stages"]["classify"]["candidate_check"] = stand_in.result()
         stood_in = stand_in is not None and stand_in.model is not None and not stand_in.problem
         sentence = found.describe(
             ran_check=stood_in or any(self.candidate_check_models.values()),
