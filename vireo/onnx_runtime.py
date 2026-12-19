@@ -5,6 +5,7 @@ image preprocessing, and common post-processing operations.
 """
 
 import contextlib
+import contextvars
 import logging
 import os
 import threading
@@ -174,6 +175,29 @@ def _sibling_paths_to_purge(model_path):
     return paths
 
 
+# Set inside ``installed_files_only()``: a model that fails to load is then
+# reported as it is, with nothing deleted and nothing downloaded.
+_installed_files_only = contextvars.ContextVar("installed_files_only", default=False)
+
+
+@contextlib.contextmanager
+def installed_files_only():
+    """Load models from the files on disk alone inside this block.
+
+    ``create_session_with_self_heal`` normally replaces a corrupt model by
+    downloading it again. A caller that loads a model the user did not ask
+    for (the stand-in of ``classify_job.candidate_checker``) must not reach
+    the network or delete files on its own, so inside this block a corrupt
+    file raises the loader's error unchanged. The setting follows the
+    calling thread's context, which is where a classifier factory runs.
+    """
+    token = _installed_files_only.set(True)
+    try:
+        yield
+    finally:
+        _installed_files_only.reset(token)
+
+
 def create_session_with_self_heal(model_path, redownload=None):
     """Load an ONNX session, self-healing on corrupt / truncated model files.
 
@@ -205,10 +229,11 @@ def create_session_with_self_heal(model_path, redownload=None):
     except Exception as first_err:  # broad: onnxruntime raises undocumented errors; anything but corruption re-raises unchanged
         if not _looks_like_corrupt_model(first_err):
             raise
-        if redownload is None:
+        if redownload is None or _installed_files_only.get():
             # Caller has no recovery strategy (e.g. custom user-supplied
-            # model with no known download source). Re-raise the original
-            # error so the user isn't silently losing their file.
+            # model with no known download source), or loads from the
+            # installed files alone. Re-raise the original error so the
+            # user isn't silently losing their file.
             raise
 
         log.warning(

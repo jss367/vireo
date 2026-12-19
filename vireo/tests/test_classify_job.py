@@ -5066,6 +5066,8 @@ def test_classify_cleanup_reports_closed_and_releases_owned_handle(tmp_path, mon
         classifier_cache_handle=SimpleNamespace(release=released),
         load_photos=lambda: phase("load"),
         finish_without_photos=lambda: phase("finish"),
+        stand_in_step_defs=lambda: [],
+        close_unreached_check_step=lambda: None,
     )
     monkeypatch.setattr(classify_job.run, "Database", lambda _path: owned)
     monkeypatch.setattr(classify_job.run, "_ClassifyJobRun", lambda *_args: phases)

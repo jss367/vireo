@@ -1908,6 +1908,7 @@ def _pipeline_step_defs(params, effective_model_ids, resolved_specs,
     if not params.skip_classify:
         step_defs.append({"id": "model_loader", "label": "Load models"})
         step_defs.append({"id": "detect", "label": "Detect subjects"})
+        step_defs.extend(_candidate_check_step_defs(resolved_specs, resolution_error))
         step_defs.extend(_classify_step_defs(
             effective_model_ids, resolved_specs, resolution_error,
         ))
@@ -1925,6 +1926,31 @@ def _pipeline_step_defs(params, effective_model_ids, resolved_specs,
         step_defs.append({"id": "archive", "label": "Archive to destination"})
     step_defs.append({"id": "rank_highlights", "label": "Rank highlights"})
     return step_defs
+
+
+def _candidate_check_step_defs(resolved_specs, resolution_error):
+    """The person/vehicle check's own row, for a run that may borrow a model.
+
+    A run whose classifiers are all timm models borrows an installed
+    embedding model for that check (``classify_job.candidate_checker``).
+    The row exists only when one is installed; the classify stage names the
+    model on it once it knows a region is waiting.
+    """
+    if resolution_error or not resolved_specs:
+        return []
+    from classify_job import candidate_checker
+
+    try:
+        candidates = candidate_checker.stand_in_candidates(resolved_specs)
+    except (OSError, ValueError):
+        log.warning("Could not list models for the person/vehicle check", exc_info=True)
+        return []
+    if not candidates:
+        return []
+    return [{
+        "id": candidate_checker.CHECK_STEP_ID,
+        "label": candidate_checker.CHECK_STEP_LABEL,
+    }]
 
 
 def _classify_step_defs(effective_model_ids, resolved_specs, resolution_error):

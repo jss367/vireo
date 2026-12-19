@@ -41,6 +41,7 @@ from classify_job.common import log
 from resource_ledger import ResourceWaitCancelled
 
 if TYPE_CHECKING:
+    from classify_job.candidate_checker import StandInReport
     from classify_job.classify_types import DetectionDict, DetectionMap, PhotoRecord
     from db import Database
     from PIL import Image
@@ -80,11 +81,17 @@ class PersonVehicleOnly:
         """The JSON form a job result carries."""
         return {"not_checked": self.not_checked, "not_recognized": self.not_recognized}
 
-    def describe(self, *, ran_check: bool, unable: Sequence[str] = ()) -> str | None:
+    def describe(
+        self, *, ran_check: bool, unable: Sequence[str] = (),
+        stand_in: StandInReport | None = None,
+    ) -> str | None:
         """What a finished run tells the user about these photos; None when there are none.
 
         ``ran_check`` says whether a classifier that can examine a region ran;
         ``unable`` names the run's classifiers that cannot (timm models).
+        ``stand_in`` is what the run did when none of its classifiers could
+        (``classify_job.candidate_checker``): the model it borrowed, or why
+        it borrowed none.
         """
         if not self.total:
             return None
@@ -98,17 +105,28 @@ class PersonVehicleOnly:
                 f"{self.not_recognized:,} of them"
             )
             parts.append(f"The classifier recognized no animal in {where}.")
+        if stand_in is not None and stand_in.model and stand_in.examined and unable:
+            parts.append(
+                f"{stand_in.model} ran that check in this run because "
+                f"{_names(unable)} cannot."
+            )
         if self.not_checked:
             who = ("It was" if one else "They were") if not self.not_recognized else (
                 f"{self.not_checked:,} of them {'was' if self.not_checked == 1 else 'were'}"
             )
+            remedy = None
             if ran_check:
                 why = "because the region could not be read or the run stopped first"
+            elif unable and stand_in is not None and stand_in.problem:
+                why = f"because {_names(unable)} cannot run that check and {stand_in.problem}"
+                remedy = stand_in.remedy
             elif unable:
                 why = f"because {_names(unable)} cannot run that check"
             else:
                 why = "because no classifier that can run that check ran"
             parts.append(f"{who} not checked for an animal, {why}.")
+            if remedy:
+                parts.append(remedy)
         parts.append(
             'To see these photos, filter Browse by "Only a person or vehicle region". '
             'Where the detector was wrong, open the photo and choose "This is an animal" '
@@ -133,18 +151,25 @@ def person_vehicle_only(db: Database, photo_ids: Iterable[int], min_conf: float)
 def with_person_vehicle_only(
     result: JsonDict, db: Database, photo_ids: Iterable[int], min_conf: float, *,
     model_name: str | None, model_type: str | None, ran: bool,
+    stand_in: StandInReport | None = None,
 ) -> JsonDict:
     """Add a classify job's person/vehicle-only counts and sentence to its result.
 
     ``ran`` says whether the classifier ran at all; a cached-only run loads
-    none, so nothing could have examined a region.
+    none, so nothing could have examined a region. ``stand_in`` is the
+    report of the model a timm run borrowed for the check, when it needed
+    one; its counts go on the result as ``candidate_check``.
     """
     found = person_vehicle_only(db, photo_ids, min_conf)
     result["person_vehicle_only"] = found.counts()
     is_timm = model_type == "timm"
+    if stand_in is not None:
+        result["candidate_check"] = stand_in.result()
+    stood_in = stand_in is not None and stand_in.model is not None and not stand_in.problem
     sentence = found.describe(
-        ran_check=ran and not is_timm,
-        unable=[model_name] if is_timm and model_name else (),
+        ran_check=ran and (not is_timm or stood_in),
+        unable=[model_name] if ran and is_timm and model_name else (),
+        stand_in=stand_in,
     )
     if sentence is not None:
         result["person_vehicle_only_notice"] = sentence

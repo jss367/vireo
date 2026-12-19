@@ -36,8 +36,47 @@ records the numbers. In those samples every person and car scored 0.33 to
 rule is a measurement, not a guarantee: a region it keeps by mistake can be
 rejected with **Not an animal**.
 
-The check needs cosine scores and background prompts, so it runs with BioCLIP
-models and not with a timm classifier.
+The check needs cosine scores and background prompts, which BioCLIP models
+produce and a timm classifier such as iNat21 (EVA-02 Large) does not. A run
+whose selected classifiers are all timm models borrows a BioCLIP model for the
+check (next section).
+
+## A run with only timm classifiers
+
+A run that selects only timm classifiers loads one installed BioCLIP model for
+this check, hands it back, and then classifies the regions it kept with the
+selected classifier. You do not have to select a BioCLIP model.
+
+Vireo chooses the model this way (`classify_job/candidate_checker.py`):
+
+1. If a selected classifier is a BioCLIP or other embedding model, that model
+   runs the check and nothing is borrowed.
+2. Otherwise the candidates are the built-in BioCLIP models whose files are
+   installed, newest first: BioCLIP-2.5, then BioCLIP-2, then BioCLIP. A custom
+   model is never borrowed, because the thresholds were measured on BioCLIP
+   scores. Nothing is downloaded.
+3. The first candidate that can use the run's species list is borrowed: the
+   lists you chose, or Tree of Life when no list is chosen and the model has
+   its Tree of Life files.
+
+The borrowed model is loaded only when a region is waiting for its answer.
+Each answer is stored under that model and species list, so a later run with
+nothing new to ask does not load it. A run that only reuses stored results
+loads no model at all. The run gives the selected classifier back to the
+shared model cache before it loads the borrowed one, and takes it again
+afterwards.
+
+The limits of the check are the same as with a selected BioCLIP model: only a
+species on the active list is recognized, and only the strongest person or
+vehicle region of each photo is examined.
+
+When no BioCLIP model is installed, or none can use the chosen species list,
+the regions are not checked and the finished run says so, with where to
+install one (Settings › Models). A borrowed model loads from its installed
+files only: if they are damaged, Vireo does not download them again for this
+check. The check's step fails with the loader's error, the run goes on to the
+selected classifier, and the finished run says the model failed to load and to
+repair it in Settings › Models.
 
 ## What it misses
 
@@ -82,17 +121,26 @@ A photo whose retained regions are all people or vehicles, none of them kept,
 has no subject. A finished run counts those photos in its scope and says which
 of two things happened:
 
-- **Not checked for an animal.** No classifier examined the region. This is
-  the case whenever the run's only classifier is a timm model. A Process run
-  ends with a note that names the classifier, stays on the Process page, and
-  links to the photos in Browse.
+- **Not checked for an animal.** No classifier examined the region: the run's
+  classifiers are all timm models and no BioCLIP model could be borrowed, the
+  borrowed model failed to load, the region could not be read, or the run
+  stopped first. The sentence gives the reason. A Process run ends with a note
+  that stays on the Process page and links to the photos in Browse.
 - **Checked, no animal recognized.** A classifier examined the region and kept
   nothing. The sentence is a detail line of the run in the Jobs panel; the run
-  goes on to Review as usual.
+  goes on to Review as usual. When a borrowed model ran the check, the
+  sentence names it ("BioCLIP-2 ran that check in this run because iNat21
+  (EVA-02 Large) cannot.").
 
 The standalone classify job reports the same sentence as a detail line. Both
 results carry `person_vehicle_only: {"not_checked": n, "not_recognized": m}`.
 A photo with a weak animal box rescued by its burst is left out of the count.
+
+A run that needed to borrow a model also carries `candidate_check`
+(`stages.classify.candidate_check` in a Process result):
+`{"model": name or null, "examined": n, "kept": k, "unread": u, "problem":
+reason or null, "summary": the step's line}`. `problem` is set when nothing
+was borrowed or the borrowed model failed to load.
 
 Browse can show these photos at any time, not only after a run: the filter
 **Only a person or vehicle region** has the same two values. Keeping or
@@ -109,6 +157,17 @@ rejecting a region takes its photo out of the filter.
 - The Process plan counts regions not yet examined under the selected model
   and species list as classify work, so "Already classified" means none are
   waiting.
+- A run that borrows a model has its own step, "Check person/vehicle regions
+  with BioCLIP-2", between detection and the first classifier. Its summary
+  counts the work ("BioCLIP-2 examined 12 person/vehicle regions, kept 3 as
+  subjects"), or says "No person or vehicle regions to check". The step is
+  listed only when a BioCLIP model is installed.
+- The Process plan says when the run will load that model: "Will load
+  BioCLIP-2 first to check 12 photos where the detector found only a person
+  or vehicle". While detection still has photos to read, the plan cannot count
+  them and says "Will load BioCLIP-2 if detection finds a photo with only a
+  person or vehicle". It says neither when no region is waiting. The plan's
+  `detail.candidate_check` is `{"model", "photos", "after_detection"}`.
 
 A kept region can be rejected like any other with **Not an animal**.
 
@@ -121,7 +180,9 @@ region; a model that already ran in that job classifies it on the next run, and 
 run finishes with a note naming the models it still needs.
 The Process plan reflects this: a region no embedding model has settled yet
 counts as pending for every selected model, and a kept region that an earlier
-model has not classified shows as an ordinary pending target.
+model has not classified shows as an ordinary pending target. In a run of
+timm classifiers alone the borrowed model is the one examiner: a region it has
+not settled counts as pending for each selected classifier.
 
 ## Storage
 
