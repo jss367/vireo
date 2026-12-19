@@ -480,9 +480,9 @@ def test_the_pick_sentence_names_both_guesses_the_fact_and_the_way_out():
     )
     assert sentence == (
         "Shown as Sick's Swift (iNat21, 45%) instead of Chimney Swift (BioCLIP-2.5, 97%), which "
-        "scored higher: iNaturalist's list of species recorded near this photo's location has "
-        "Sick's Swift and not Chimney Swift. That is a choice between two models' guesses, not an "
-        "identification: check the photo. \u201cLet nearby observations decide between models\u201d "
+        "scored higher, because iNaturalist's list of species recorded near this photo's location has "
+        "Sick's Swift and not Chimney Swift. Vireo chose between two models' guesses and identified "
+        "nothing, so check the photo. \u201cLet nearby observations decide between models\u201d "
         "in Settings turns this off."
     )
     # The setting is named as the settings page labels it.

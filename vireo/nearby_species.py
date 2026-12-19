@@ -611,10 +611,10 @@ def explain_pick(chosen: PickGuess, displaced: PickGuess) -> str:
     """
     return (
         f"Shown as {_guess(chosen.species, chosen.model, chosen.score)} instead of "
-        f"{_guess(displaced.species, displaced.model, displaced.score)}, which scored higher: "
+        f"{_guess(displaced.species, displaced.model, displaced.score)}, which scored higher, because "
         f"iNaturalist's list of species recorded near this photo's location has {chosen.species} "
-        f"and not {displaced.species}. That is a choice between two models' guesses, not an "
-        f"identification: check the photo. "
+        f"and not {displaced.species}. Vireo chose between two models' guesses and identified "
+        f"nothing, so check the photo. "
         f"\u201c{PICK_SETTING_NAME}\u201d in Settings turns this off."
     )
 

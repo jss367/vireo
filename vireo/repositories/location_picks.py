@@ -152,34 +152,36 @@ class LocationPickRepository:
         species keyword, so the user has already said what it is.
         """
         rows = self.conn.execute(
-            f"""WITH current AS (
+            f"""WITH region AS (
                    SELECT pr.*, d.photo_id, {prediction_review_status()} AS status,
-                          ROW_NUMBER() OVER (
-                              PARTITION BY pr.detection_id, pr.classifier_model
-                              ORDER BY pr.confidence DESC, pr.id DESC
-                          ) AS model_rank
+                          MAX({prediction_review_status()} = 'accepted') OVER (
+                              PARTITION BY pr.detection_id
+                          ) AS accepted
                    FROM detections d
                    JOIN predictions pr ON pr.detection_id = d.id
                    {prediction_review_join('pr')}
                    WHERE d.photo_id IN (SELECT value FROM json_each(?))
                      AND (d.detector_model = 'full-image'
                           OR d.detector_confidence >= ? AND d.subject_verdict IS NULL)
-                     AND pr.species IS NOT NULL
-                     AND {prediction_review_status()} != 'rejected'
-                     AND pr.labels_fingerprint = (
+               ), current AS (
+                   SELECT region.*,
+                          ROW_NUMBER() OVER (
+                              PARTITION BY region.detection_id, region.classifier_model
+                              ORDER BY region.confidence DESC, region.id DESC
+                          ) AS model_rank
+                   FROM region
+                   WHERE region.species IS NOT NULL
+                     AND region.status != 'rejected'
+                     AND region.labels_fingerprint = (
                          SELECT pr2.labels_fingerprint FROM predictions pr2
-                         WHERE pr2.detection_id = pr.detection_id
-                           AND pr2.classifier_model = pr.classifier_model
+                         WHERE pr2.detection_id = region.detection_id
+                           AND pr2.classifier_model = region.classifier_model
                          ORDER BY pr2.created_at DESC, pr2.id DESC
                          LIMIT 1
                      )
                ), tops AS (SELECT * FROM current WHERE model_rank = 1)
                SELECT tops.*,
-                      (EXISTS (
-                           SELECT 1 FROM predictions own
-                           {prediction_review_join('own', 'own_rev', required=True)}
-                           WHERE own.detection_id = tops.detection_id AND own_rev.status = 'accepted'
-                       ) OR EXISTS (
+                      (tops.accepted OR EXISTS (
                            SELECT 1 FROM photo_keywords pk
                            JOIN keywords k ON k.id = pk.keyword_id
                            WHERE pk.photo_id = tops.photo_id AND {_SPECIES_KEYWORD}
@@ -189,10 +191,7 @@ class LocationPickRepository:
                    SELECT detection_id FROM tops GROUP BY detection_id HAVING COUNT(DISTINCT species) > 1
                )
                ORDER BY tops.detection_id, tops.confidence DESC, tops.id DESC""",
-            (
-                workspace_id, _json_list(int(photo_id) for photo_id in photo_ids), detector_floor,
-                workspace_id,
-            ),
+            (workspace_id, _json_list(int(photo_id) for photo_id in photo_ids), detector_floor),
         ).fetchall()
         return [dict(row) for row in rows]
 

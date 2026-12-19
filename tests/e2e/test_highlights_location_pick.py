@@ -15,9 +15,9 @@ from e2e.test_prediction_evidence import RUFOUS_BACKED, _locate_birds, _store_bi
 NAVIGATION_TIMEOUT_MS = 10_000
 SENTENCE = (
     "Shown as Rufous-backed Robin (iNat21, 75%) instead of American Robin (BioCLIP-2, 92%), which "
-    "scored higher: iNaturalist's list of species recorded near this photo's location has "
-    "Rufous-backed Robin and not American Robin. That is a choice between two models' guesses, not "
-    "an identification: check the photo. “Let nearby observations decide between models” in "
+    "scored higher, because iNaturalist's list of species recorded near this photo's location has "
+    "Rufous-backed Robin and not American Robin. Vireo chose between two models' guesses and identified "
+    "nothing, so check the photo. “Let nearby observations decide between models” in "
     "Settings turns this off."
 )
 
