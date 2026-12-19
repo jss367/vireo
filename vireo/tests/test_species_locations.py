@@ -12,6 +12,7 @@ import schema
 from canonical_schema import SCHEMA_VERSION
 from db import Database
 from location_cells import cell_for
+from nearby_species import NOT_RECORDED_REASON
 from services import photo_ingest, species_locations
 from services.species_locations import Check
 
@@ -45,14 +46,15 @@ def _locate(db, photo_id, position=SAN_DIEGO):
     db.commit()
 
 
-def _predict(db, photo_id, species, scientific, kind=BIRD, model="BioCLIP-2.5", fingerprint="tol", **taxonomy):
+def _predict(db, photo_id, species, scientific, kind=BIRD, model="BioCLIP-2.5", fingerprint="tol",
+             score=.9, status="pending", **taxonomy):
     """One detection with one prediction a fixed model head named."""
     existing = db.conn.execute("SELECT id FROM detections WHERE photo_id = ?", (photo_id,)).fetchone()
     detection = existing["id"] if existing else db.detections.save(photo_id, [{
         "box": {"x": .1, "y": .2, "w": .3, "h": .4}, "confidence": .9, "category": "animal",
     }], detector_model="test-detector")[0]
     db.predictions.add(
-        detection, species, .9, model, labels_fingerprint=fingerprint,
+        detection, species, score, model, labels_fingerprint=fingerprint, status=status,
         taxonomy={**kind, "scientific_name": scientific, **taxonomy},
     )
     db.commit()
@@ -97,10 +99,32 @@ def _store(db, group="birds", species=(CORMORANT, GULL), cell=CELL, age_days=0):
     return fetched
 
 
-def _geography(app, **params):
+def _rows(app, **params):
     response = app.test_client().get("/api/predictions", query_string={"evidence": "1", **params})
     assert response.status_code == 200
-    return {row["species"]: row["evidence"]["geography"] for row in response.get_json()["predictions"]}
+    return response.get_json()["predictions"]
+
+
+def _evidence(app, **params):
+    return {row["species"]: row["evidence"] for row in _rows(app, **params)}
+
+
+def _geography(app, **params):
+    return {species: evidence["geography"] for species, evidence in _evidence(app, **params).items()}
+
+
+def _statements(db, rows):
+    """The SQL statements ``attach_prediction_evidence`` runs for a page of rows."""
+    from services.prediction_evidence import attach_prediction_evidence
+
+    statements = []
+    db.conn.set_trace_callback(statements.append)
+    try:
+        # The conftest fixture fails the test if this reached the request.
+        attach_prediction_evidence(db, rows, db.effective_config())
+    finally:
+        db.conn.set_trace_callback(None)
+    return statements
 
 
 @pytest.fixture
@@ -399,17 +423,24 @@ def test_the_survey_and_the_page_place_every_prediction_in_the_same_group(mixed,
 
 
 def test_a_page_reads_its_lineages_in_one_statement(mixed):
-    from services.prediction_evidence import attach_prediction_evidence
-
     _app, db, _cells = mixed
     rows = [dict(row) for row in db.predictions.get_rows()]
-    statements = []
-    db.conn.set_trace_callback(statements.append)
-    try:
-        attach_prediction_evidence(db, rows, db.effective_config())
-    finally:
-        db.conn.set_trace_callback(None)
+    statements = _statements(db, rows)
     assert len(rows) == len(MIXED)
+    assert len([s for s in statements if "WITH RECURSIVE" in s]) == 1
+
+
+def test_other_models_candidates_share_the_pages_lineage_read(mixed):
+    """A page of one model's rows reads the other models' candidates in the same statement."""
+    _app, db, _cells = mixed
+    for row in db.conn.execute("SELECT id, photo_id FROM detections").fetchall():
+        db.predictions.add(row["id"], "Coyote by another model", .1, "Second", labels_fingerprint="second",
+                           taxonomy={"scientific_name": "Canis latrans"})
+    db.commit()
+    rows = [dict(row) for row in db.predictions.get_rows() if row["model"] != "Second"]
+    statements = _statements(db, rows)
+    assert len(rows) == len(MIXED)
+    assert all(len(row["evidence"]["model_candidates"]) == 2 for row in rows)
     assert len([s for s in statements if "WITH RECURSIVE" in s]) == 1
 
 
@@ -850,21 +881,321 @@ def test_evidence_says_not_recorded_as_context_never_an_exclusion(cormorant):
     assert "taxon_id=3&view=species" in geo["checked_url"]
 
 
-def test_not_recorded_changes_nothing_else_about_the_prediction(cormorant):
-    """The fact is shown; no row is reordered, hidden, relabeled or given a review reason."""
+def test_not_recorded_adds_one_review_reason_and_changes_nothing_else(cormorant):
+    """A pending prediction gains the reason; no row is reordered, hidden, relabeled or decided."""
     app, db, _photo_id = cormorant
+    second = db.photos.list_page()[1]["id"]
+    _locate(db, second)
+    _predict(db, second, "Western Gull", "Larus occidentalis", score=.8)
 
-    def rows():
-        response = app.test_client().get("/api/predictions", query_string={"evidence": "1"})
-        return response.get_json()["predictions"]
-
-    before = rows()
+    before = _rows(app)
+    keywords = db.conn.execute("SELECT photo_id, keyword_id FROM photo_keywords ORDER BY 1, 2").fetchall()
     _store(db, species=[GULL])
-    after = rows()
-    assert after[0]["evidence"]["geography"]["state"] == "not_recorded_nearby"
+    after = _rows(app)
+    assert [row["species"] for row in after] == [row["species"] for row in before] == [
+        "Brandt's Cormorant", "Western Gull",
+    ]
+    cormorant_row, gull_row = after
+    assert cormorant_row["evidence"]["geography"]["state"] == "not_recorded_nearby"
+    assert cormorant_row["evidence"]["reasons"] == [NOT_RECORDED_REASON]
+    assert gull_row["evidence"]["geography"]["state"] == "recorded_nearby"
+    assert gull_row["evidence"]["reasons"] == before[1]["evidence"]["reasons"] == []
+    # Everything but the nearby-species evidence and that reason is what it was:
+    # the status, the species, the alternatives, the card and the scores.
     for row in (*before, *after):
         row["evidence"].pop("geography")
+        row["evidence"].pop("reasons")
+        for candidate in row["evidence"]["model_candidates"]:
+            candidate.pop("geography")
     assert after == before
+    assert {row["status"] for row in after} == {"pending"}
+    assert db.conn.execute(
+        "SELECT photo_id, keyword_id FROM photo_keywords ORDER BY 1, 2").fetchall() == keywords
+
+
+def test_only_a_pending_prediction_gets_the_reason(app_and_db):
+    """A decided prediction has had its look, and an alternative is not a card of its own."""
+    from services import review_decisions
+
+    app, db = app_and_db
+    first, second, third = [photo["id"] for photo in db.photos.list_page()]
+    for photo_id, name in ((first, "Pending"), (second, "Accepted"), (third, "Rejected")):
+        _locate(db, photo_id)
+        _predict(db, photo_id, name, "Urile pelagicus")
+    _predict(db, first, "Alternative", "Urile urile", score=.05, status="alternative")
+    _store(db, species=[GULL])
+    ids = {row["species"]: row["id"] for row in _rows(app)}
+    review_decisions.update_prediction_status(db, ids["Accepted"], "accepted")
+    review_decisions.update_prediction_status(db, ids["Rejected"], "rejected")
+    db.commit()
+
+    rows = {row["species"]: row for row in _rows(app)}
+    assert {name: row["status"] for name, row in rows.items()} == {
+        "Pending": "pending", "Accepted": "accepted", "Rejected": "rejected",
+    }
+    assert {row["evidence"]["geography"]["state"] for row in rows.values()} == {"not_recorded_nearby"}
+    assert rows["Pending"]["evidence"]["reasons"] == [NOT_RECORDED_REASON]
+    assert rows["Accepted"]["evidence"]["reasons"] == rows["Rejected"]["evidence"]["reasons"] == []
+
+    # The assistants' evidence carries the alternative row too: same state, no reason of its own.
+    packet = app.test_client().post("/api/photos/species-evidence", json={"photo_ids": [first, second]}).get_json()
+    (subject,) = packet["photos"][0]["subjects"]
+    by_species = {prediction["species"]: prediction["evidence"] for prediction in subject["predictions"]}
+    assert by_species["Alternative"]["geography"]["state"] == "not_recorded_nearby"
+    assert by_species["Alternative"]["reasons"] == []
+    assert by_species["Pending"]["reasons"] == [NOT_RECORDED_REASON]
+    assert subject["review_reasons"].count(NOT_RECORDED_REASON) == 1
+    (accepted,) = packet["photos"][1]["subjects"]
+    assert NOT_RECORDED_REASON not in accepted["review_reasons"]
+
+
+def test_an_unknown_result_or_the_setting_off_adds_no_reason(app_and_db):
+    app, db = app_and_db
+    first, second, third = [photo["id"] for photo in db.photos.list_page()]
+    for photo_id in (first, second):
+        _locate(db, photo_id)
+    _predict(db, first, "Pelagic Cormorant", "Urile pelagicus")
+    _predict(db, second, "Mallard × American Black Duck", "Anas platyrhynchos × rubripes")
+    _predict(db, third, "Unlocated Cormorant", "Urile pelagicus")
+    found = _evidence(app)
+    assert {evidence["geography"]["reason"] for evidence in found.values()} == {"not_checked", "no_location"}
+    assert all(evidence["reasons"] == [] for evidence in found.values())
+
+    _store(db, species=[GULL])
+    found = _evidence(app)
+    assert found["Pelagic Cormorant"]["reasons"] == [NOT_RECORDED_REASON]
+    # A hybrid off the list and a photo with no position are unknown, not absent.
+    assert found["Mallard × American Black Duck"]["geography"]["reason"] == "rank_not_listed"
+    assert found["Unlocated Cormorant"]["geography"]["reason"] == "no_location"
+    assert found["Mallard × American Black Duck"]["reasons"] == found["Unlocated Cormorant"]["reasons"] == []
+
+    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.commit()
+    off = _evidence(app)
+    assert {evidence["geography"]["reason"] for evidence in off.values()} == {"checks_off"}
+    assert all(evidence["reasons"] == [] for evidence in off.values())
+    assert all("nearby_relatives" not in evidence["geography"] for evidence in off.values())
+
+
+# --- the species of the same genus on the list -----------------------------
+
+
+def _gull(species, common, count):
+    return {"taxon_id": 4000 + count, "scientific_name": f"Larus {species}", "common_name": common,
+            "rank": "species", "count": count}
+
+
+def test_not_recorded_names_the_species_of_the_same_genus_on_the_list(cormorant):
+    app, db, photo_id = cormorant
+    _predict(db, photo_id, "Glaucous-winged Gull", "Larus glaucescens", model="iNat21", fingerprint="inat", score=.5)
+    _store(db, species=[GULL, COYOTE])
+    found = _geography(app)
+
+    # Exactly one: a statement about the list, between the absence and the caveat.
+    gull = found["Glaucous-winged Gull"]
+    assert gull["state"] == "not_recorded_nearby"
+    assert gull["nearby_relatives"] == [{
+        "taxon_id": 4364, "scientific_name": "Larus occidentalis", "common_name": "Western Gull",
+        "observation_count": 9876,
+    }]
+    assert "nearby_relatives_total" not in gull
+    assert (
+        " (checked " in gull["explanation"]
+        and "). The only Larus species on that list is Western Gull (Larus occidentalis), with 9,876 "
+        "research-grade observations. That does not rule it out: " in gull["explanation"]
+    )
+    # None: the classifier's older name is read in the genus the synonym map calls current.
+    brandts = found["Brandt's Cormorant"]
+    assert brandts["nearby_relatives"] == []
+    assert (
+        "). Vireo reads Phalacrocorax penicillatus under its current name, Urile penicillatus. "
+        "No Urile species is on that list. That does not rule it out: " in brandts["explanation"]
+    )
+
+    # Several, the most observed first, and more than five say how many there are.
+    gulls = [_gull(f"species{n}", f"Gull {n}", 10 * n) for n in range(1, 4)]
+    _store(db, species=gulls)
+    gull = _geography(app)["Glaucous-winged Gull"]
+    assert [relative["observation_count"] for relative in gull["nearby_relatives"]] == [30, 20, 10]
+    assert "nearby_relatives_total" not in gull
+    assert (
+        "). Larus species on that list, with their research-grade observations: Gull 3 (Larus species3), 30; "
+        "Gull 2 (Larus species2), 20; Gull 1 (Larus species1), 10. That does not rule it out: " in gull["explanation"]
+    )
+    _store(db, species=[_gull(f"species{n}", f"Gull {n}", 10 * n) for n in range(1, 8)])
+    gull = _geography(app)["Glaucous-winged Gull"]
+    assert [relative["observation_count"] for relative in gull["nearby_relatives"]] == [70, 60, 50, 40, 30]
+    assert gull["nearby_relatives_total"] == 7
+    assert "). 7 Larus species are on that list. The 5 with the most research-grade observations: Gull 7 " in (
+        gull["explanation"]
+    )
+    assert gull["explanation"].endswith("Check the location, the season and vagrants.")
+
+
+def test_only_a_not_recorded_result_names_relatives(app_and_db):
+    app, db = app_and_db
+    first, second, third = [photo["id"] for photo in db.photos.list_page()]
+    for photo_id in (first, second, third):
+        _locate(db, photo_id)
+    _predict(db, first, "Western Gull", "Larus occidentalis")
+    _predict(db, second, "Gull hybrid", "Larus glaucescens × occidentalis")
+    _predict(db, third, "Gull", "Larus", rank="genus")
+    _store(db, species=[GULL])
+    found = _geography(app)
+    assert [found[name]["state"] for name in ("Western Gull", "Gull hybrid", "Gull")] == [
+        "recorded_nearby", "unknown", "unknown",
+    ]
+    assert all("nearby_relatives" not in geo and "Larus species" not in geo["explanation"] for geo in found.values())
+
+
+# --- each model's candidate, and what the lists say between them -----------
+
+
+def _two_models(db, photo_id, other, scientific, **how):
+    """A second model's candidate on the photo's region, below the first model's."""
+    _predict(db, photo_id, other, scientific, model="iNat21", fingerprint="inat", score=.6, **how)
+
+
+def test_each_models_candidate_carries_its_own_result_and_the_lists_tell_them_apart(cormorant):
+    app, db, photo_id = cormorant
+    _two_models(db, photo_id, "Pelagic Cormorant", "Urile pelagicus")
+    unchecked = _evidence(app)
+    _store(db)
+    found = _evidence(app)
+
+    expected = [
+        {"model": "BioCLIP-2.5", "species": "Brandt's Cormorant", "relative_score": .9, "geography": {
+            "state": "recorded_nearby", "observation_count": 2311, "matched_by": "synonym",
+            "summary": "2,311 research-grade observations nearby",
+        }},
+        {"model": "iNat21", "species": "Pelagic Cormorant", "relative_score": .6, "geography": {
+            "state": "not_recorded_nearby", "summary": "not on iNaturalist's nearby list",
+        }},
+    ]
+    comparison = {
+        "sentence": (
+            "Nearby observations tell these candidates apart. Brandt's Cormorant (BioCLIP-2.5) has 2,311 "
+            "research-grade observations on iNaturalist near this photo's location. Pelagic Cormorant (iNat21) "
+            "is not on iNaturalist's list for that location. That is context, not a verdict: check the photo."
+        ),
+        "recorded": [{"species": "Brandt's Cormorant", "models": ["BioCLIP-2.5"], "observation_count": 2311}],
+        "not_recorded": [{"species": "Pelagic Cormorant", "models": ["iNat21"]}],
+        "unknown": [],
+    }
+    # Both cards of the region say the same thing, in the order they had before any list was stored.
+    for evidence in found.values():
+        assert evidence["model_candidates"] == expected
+        assert evidence["location_comparison"] == comparison
+        assert evidence["disagreement"] is True
+    for evidence in unchecked.values():
+        assert [c["species"] for c in evidence["model_candidates"]] == [c["species"] for c in expected]
+        assert {c["geography"]["reason"] for c in evidence["model_candidates"]} == {"not_checked"}
+        assert all("summary" not in c["geography"] for c in evidence["model_candidates"])
+        assert "location_comparison" not in evidence
+    # The comparison adds no reason of its own: only the species missing from the list has that one.
+    assert NOT_RECORDED_REASON in found["Pelagic Cormorant"]["reasons"]
+    assert NOT_RECORDED_REASON not in found["Brandt's Cormorant"]["reasons"]
+    assert [row["species"] for row in _rows(app)] == ["Brandt's Cormorant", "Pelagic Cormorant"]
+
+
+@pytest.mark.parametrize("other, scientific, listed, states", [
+    # Two models, one species: nothing to tell apart, whichever way the list reads.
+    ("Brandt's Cormorant", "Phalacrocorax penicillatus", (CORMORANT,), {"recorded_nearby"}),
+    ("Brandt's Cormorant", "Phalacrocorax penicillatus", (GULL,), {"not_recorded_nearby"}),
+    # Different species the list treats alike.
+    ("Western Gull", "Larus occidentalis", (CORMORANT, GULL), {"recorded_nearby"}),
+    ("Western Gull", "Larus occidentalis", (COYOTE,), {"not_recorded_nearby"}),
+    # One is on the list and the other has no result: that is not a difference the list states.
+    ("Gull hybrid", "Larus glaucescens × occidentalis", (CORMORANT,), {"recorded_nearby", "unknown"}),
+])
+def test_candidates_the_lists_do_not_tell_apart_get_no_comparison(cormorant, other, scientific, listed, states):
+    app, db, photo_id = cormorant
+    _two_models(db, photo_id, other, scientific)
+    _store(db, species=listed)
+    for row in _rows(app):
+        evidence = row["evidence"]
+        assert {c["geography"]["state"] for c in evidence["model_candidates"]} == states
+        assert "location_comparison" not in evidence
+
+
+def test_one_model_alone_has_a_result_and_no_comparison(cormorant):
+    app, db, _photo_id = cormorant
+    _store(db, species=[GULL])
+    (evidence,) = _evidence(app).values()
+    assert [c["geography"]["state"] for c in evidence["model_candidates"]] == ["not_recorded_nearby"]
+    assert "location_comparison" not in evidence
+
+
+def test_a_comparison_names_a_candidate_with_no_result_and_a_count_for_a_species(cormorant):
+    app, db, photo_id = cormorant
+    db.conn.execute("UPDATE predictions SET scientific_name = 'Urile penicillatus penicillatus'")
+    db.commit()
+    _two_models(db, photo_id, "Pelagic Cormorant", "Urile pelagicus")
+    _predict(db, photo_id, "Coyote", "Canis latrans", MAMMAL, model="Third", score=.3)
+    _store(db)
+    evidence = _evidence(app)["Coyote"]
+    assert [c["geography"] for c in evidence["model_candidates"]] == [
+        {"state": "recorded_nearby", "observation_count": 2311, "matched_by": "species",
+         "summary": "2,311 research-grade observations of its species nearby"},
+        {"state": "not_recorded_nearby", "summary": "not on iNaturalist's nearby list"},
+        {"state": "unknown", "reason": "group_not_checked"},
+    ]
+    comparison = evidence["location_comparison"]
+    assert comparison["sentence"] == (
+        "Nearby observations tell these candidates apart. Brandt's Cormorant (BioCLIP-2.5) has 2,311 "
+        "research-grade observations on iNaturalist near this photo's location (the count is for its species). "
+        "Pelagic Cormorant (iNat21) is not on iNaturalist's list for that location. "
+        "Vireo has no nearby-species result for Coyote (Third). "
+        "That is context, not a verdict: check the photo."
+    )
+    assert comparison["unknown"] == [{"species": "Coyote", "models": ["Third"]}]
+
+
+def test_models_naming_one_species_share_an_entry_and_one_species_is_never_compared_with_itself():
+    from services.prediction_evidence import _location_comparison
+
+    def candidate(model, species, state, count=None):
+        geography = {"state": state}
+        if count is not None:
+            geography.update(observation_count=count, matched_by="taxon_id")
+        return {"model": model, "species": species, "relative_score": .5, "geography": geography}
+
+    swift = [candidate("A", "Sick's Swift", "recorded_nearby", 212), candidate("B", "Vaux's Swift", "not_recorded_nearby"),
+             candidate("C", "Sick's Swift", "recorded_nearby", 212)]
+    comparison = _location_comparison(swift, ["sicks", "vauxs", "sicks"])
+    assert comparison["recorded"] == [{"species": "Sick's Swift", "models": ["A", "C"], "observation_count": 212}]
+    assert "Sick's Swift (A, C) has 212 research-grade observations" in comparison["sentence"]
+    # One identity the list matched under one name and not under another is not two species.
+    same = [candidate("A", "Sick's Swift", "recorded_nearby", 212), candidate("B", "Sicks Swift", "not_recorded_nearby")]
+    assert _location_comparison(same, ["sicks", "sicks"]) is None
+    assert _location_comparison(swift[:1], ["sicks"]) is None
+    assert _location_comparison([], []) is None
+
+
+def test_reviews_note_on_what_nearby_means_names_the_radius_a_request_uses():
+    from pathlib import Path
+
+    from location_cells import RADIUS_KM
+
+    script_path = Path(species_locations.__file__).resolve().parents[1] / "static/review/evidence.js"
+    script = script_path.read_text(encoding="utf-8")
+    assert f"research-grade iNaturalist observations within {RADIUS_KM} km of this photo’s" in script
+
+
+def test_the_setting_off_shows_none_of_it(cormorant):
+    app, db, photo_id = cormorant
+    _two_models(db, photo_id, "Pelagic Cormorant", "Urile pelagicus")
+    _store(db)
+    assert "location_comparison" in _evidence(app)["Pelagic Cormorant"]
+    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.commit()
+    for evidence in _evidence(app).values():
+        assert "location_comparison" not in evidence
+        assert NOT_RECORDED_REASON not in evidence["reasons"]
+        assert "nearby_relatives" not in evidence["geography"]
+        assert [c["geography"] for c in evidence["model_candidates"]] == [
+            {"state": "unknown", "reason": "checks_off"}, {"state": "unknown", "reason": "checks_off"},
+        ]
 
 
 def test_unknown_states_each_name_their_reason(app_and_db):
@@ -982,18 +1313,59 @@ def test_reading_evidence_makes_no_request_and_few_queries(app_and_db):
         _locate(db, photo_id)
         _predict(db, photo_id, name, "Larus occidentalis")
     _store(db, "birds", [GULL])
-    statements = []
     rows = [dict(row) for row in db.predictions.get_rows()]
-    db.conn.set_trace_callback(statements.append)
-    try:
-        from services.prediction_evidence import attach_prediction_evidence
-
-        # The conftest fixture fails the test if this reached the request.
-        attach_prediction_evidence(db, rows, db.effective_config())
-    finally:
-        db.conn.set_trace_callback(None)
+    statements = _statements(db, rows)
     assert {row["evidence"]["geography"]["state"] for row in rows} == {"recorded_nearby"}
     assert len([s for s in statements if "FROM location_checklists" in s]) == 2
+
+
+def test_candidates_and_relatives_add_no_read_per_row(app_and_db):
+    """The other models' candidates and the same-genus species come from what the page already read."""
+    app, db = app_and_db
+    photos = [photo["id"] for photo in db.photos.list_page()]
+
+    def page(photo_ids, *, second_model):
+        for photo_id in photo_ids:
+            _locate(db, photo_id)
+            _predict(db, photo_id, "Glaucous-winged Gull", "Larus glaucescens")
+            if second_model:
+                _predict(db, photo_id, "Western Gull", "Larus occidentalis", model="iNat21",
+                         fingerprint="inat", score=.6)
+        return [dict(row) for row in db.predictions.get_rows(photo_ids=photo_ids)]
+
+    _store(db, "birds", [GULL])
+    one_model = _statements(db, page(photos[:1], second_model=False))
+    one_photo = _statements(db, page(photos[:1], second_model=True))
+    rows = page(photos, second_model=True)
+    two_models = _statements(db, rows)
+    assert len(rows) == 2 * len(photos)
+    for row in rows:
+        evidence = row["evidence"]
+        assert "location_comparison" in evidence
+        assert [c["geography"]["state"] for c in evidence["model_candidates"]] == [
+            "not_recorded_nearby", "recorded_nearby",
+        ]
+    absent = next(row for row in rows if row["species"] == "Glaucous-winged Gull")
+    assert [r["scientific_name"] for r in absent["evidence"]["geography"]["nearby_relatives"]] == [
+        "Larus occidentalis",
+    ]
+    # One read of the lists' states and one of the one list, however many rows and models.
+    for statements in (one_model, one_photo, two_models):
+        assert len([s for s in statements if "FROM location_checklists" in s]) == 2
+    # Six rows on three photos cost what two rows on one photo cost. The second
+    # model adds one statement to a page: the resolver's lookup of its species'
+    # name, which the cross-model comparison makes with or without the lists.
+    assert len(two_models) == len(one_photo) == len(one_model) + 1
+
+    # A candidate of another kind is read against its own list, once for the page.
+    for photo_id in photos:
+        _predict(db, photo_id, "Coyote", "Canis latrans", MAMMAL, model="Third", score=.3)
+    _store(db, "mammals", [COYOTE])
+    birds_only = [dict(row) for row in db.predictions.get_rows() if row["model"] == "BioCLIP-2.5"]
+    statements = _statements(db, birds_only)
+    assert len(birds_only) == len(photos)
+    assert all(len(row["evidence"]["model_candidates"]) == 3 for row in birds_only)
+    assert len([s for s in statements if "FROM location_checklists" in s]) == 3
 
 
 def test_species_evidence_for_assistants_carries_the_same_state(cormorant):
@@ -1005,3 +1377,26 @@ def test_species_evidence_for_assistants_carries_the_same_state(cormorant):
     geo = subject["predictions"][0]["evidence"]["geography"]
     assert geo == _geography(app)["Brandt's Cormorant"]
     assert geo["state"] == "recorded_nearby" and geo["observation_count"] == 2311
+
+
+def test_species_evidence_for_assistants_carries_the_reason_the_relatives_and_the_comparison(cormorant):
+    """``get_species_evidence`` returns this route's body: the same evidence Review reads."""
+    app, db, photo_id = cormorant
+    _two_models(db, photo_id, "Glaucous-winged Gull", "Larus glaucescens")
+    _store(db)
+    packet = app.test_client().post("/api/photos/species-evidence", json={"photo_ids": [photo_id]}).get_json()
+    (subject,) = packet["photos"][0]["subjects"]
+    shown = _evidence(app)
+    by_species = {prediction["species"]: prediction["evidence"] for prediction in subject["predictions"]}
+    assert by_species == shown
+    gull = by_species["Glaucous-winged Gull"]
+    assert gull["reasons"].count(NOT_RECORDED_REASON) == 1
+    assert [relative["scientific_name"] for relative in gull["geography"]["nearby_relatives"]] == ["Larus occidentalis"]
+    assert gull["location_comparison"]["not_recorded"] == [{"species": "Glaucous-winged Gull", "models": ["iNat21"]}]
+    assert [c["geography"]["state"] for c in gull["model_candidates"]] == ["recorded_nearby", "not_recorded_nearby"]
+    assert NOT_RECORDED_REASON in subject["review_reasons"]
+    assert NOT_RECORDED_REASON in packet["photos"][0]["review_reasons"]
+    # Reading it selects nothing: both species stay inspection candidates, as before the list was stored.
+    assert {c["species_identity"]["scientific_name"] for c in packet["candidate_selections"]} == {
+        "Phalacrocorax penicillatus", "Larus glaucescens",
+    }

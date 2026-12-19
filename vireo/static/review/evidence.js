@@ -49,16 +49,38 @@ export function reviewEvidenceBlocksAccept(id) {
   });
 }
 
-/** @param {ReviewPrediction} pred */
+/**
+ * What "nearby" means beside a model's species, shown whenever one is. The
+ * radius is the server's (location_cells.RADIUS_KM).
+ */
+var REVIEW_NEARBY_NOTE = 'Nearby means research-grade iNaturalist observations within 50 km of this photo’s ' +
+  'location rounded to a half-degree grid. A species missing from that list is not ruled out.';
+
+/**
+ * The models' species for one region, in the server's order. Each carries
+ * what the stored iNaturalist list says of it (nothing when there is no
+ * result), and the server's sentence follows when the lists hold one species
+ * and not another. It is context: no row is moved, hidden or preselected.
+ * @param {ReviewPrediction} pred
+ */
 export function reviewModelEvidenceHtml(pred) {
   var evidence = pred.evidence;
   if (!evidence || evidence.model_candidates.length < 2) return '';
+  var listed = false;
+  var rows = evidence.model_candidates.map(function(candidate) {
+    var nearby = candidate.geography?.summary || '';
+    if (nearby) listed = true;
+    return '<li>' + escapeHtml(candidate.model) + ': ' + escapeHtml(candidate.species) +
+      ' · ' + reviewRelativeScore(candidate.relative_score) + '% relative score' +
+      (nearby ? ' · <span class="candidate-nearby">' + escapeHtml(nearby) + '</span>' : '') + '</li>';
+  }).join('');
   return '<div class="species-evidence"><strong>' +
     (evidence.disagreement ? 'Models disagree on this region' : 'Models propose the same species on this region') +
-    '</strong><ul>' + evidence.model_candidates.map(function(candidate) {
-      return '<li>' + escapeHtml(candidate.model) + ': ' + escapeHtml(candidate.species) +
-        ' · ' + reviewRelativeScore(candidate.relative_score) + '% relative score</li>';
-    }).join('') + '</ul><small>Each score uses its own model and candidate list; compare the names, not the numbers.</small></div>';
+    '</strong><ul>' + rows + '</ul>' +
+    (evidence.location_comparison ? '<p class="location-comparison">' +
+      escapeHtml(evidence.location_comparison.sentence) + '</p>' : '') +
+    '<small>Each score uses its own model and candidate list; compare the names, not the numbers.' +
+    (listed ? ' ' + REVIEW_NEARBY_NOTE : '') + '</small></div>';
 }
 
 /** @param {ReviewPrediction} pred */

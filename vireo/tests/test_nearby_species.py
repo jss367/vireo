@@ -218,3 +218,169 @@ def test_local_date_reads_a_stored_utc_timestamp():
     stamp = "2026-12-18T12:00:00+00:00"
     assert nearby_species.local_date(stamp) == datetime.fromisoformat(stamp).astimezone().date().isoformat()
     assert nearby_species.local_date(None) == nearby_species.local_date("not a date") == "date unknown"
+
+
+# --- the species of the same genus on the list -----------------------------
+
+
+def _coot(species, common, count, taxon_id=None, rank="species"):
+    return {"taxon_id": taxon_id or count, "scientific_name": f"Fulica {species}",
+            "common_name": common, "rank": rank, "count": count}
+
+
+AMERICAN = _coot("americana", "American Coot", 1204)
+HAWAIIAN = _coot("alai", "Hawaiian Coot", 12)
+EURASIAN = _identity("Fulica atra", rank="species", name="Eurasian Coot")
+
+
+def _absent(checklist, identity=EURASIAN, species_count=555):
+    found = checklist.find(identity)
+    assert found.state == NOT_RECORDED
+    return nearby_species.explain(
+        found, group="birds", species_count=species_count, place=PLACE, checked="2026-12-18",
+        relatives=checklist.relatives(identity),
+    )
+
+
+def test_the_only_species_of_the_genus_on_the_list_is_named_as_a_fact_about_the_list():
+    checklist = _list(CORMORANT, HAWAIIAN)
+    relatives = checklist.relatives(EURASIAN)
+    assert (relatives.genus, relatives.species, relatives.total, relatives.renamed) == (
+        "Fulica", (HAWAIIAN,), 1, None,
+    )
+    assert _absent(checklist) == (
+        "Eurasian Coot (Fulica atra) is not among the 555 bird species iNaturalist lists with "
+        "research-grade observations within 50 km of this photo's location rounded to a "
+        "half-degree grid (32.75, -117.25) (checked 2026-12-18). "
+        "The only Fulica species on that list is Hawaiian Coot (Fulica alai), with 12 "
+        "research-grade observations. "
+        "That does not rule it out: nearby observations are not a complete range, and iNaturalist "
+        "may list it under another name. Check the location, the season and vagrants."
+    )
+    single = _absent(_list({**HAWAIIAN, "count": 1, "common_name": ""}))
+    assert "The only Fulica species on that list is Fulica alai, with 1 research-grade observation. " in single
+
+
+def test_several_species_of_the_genus_are_listed_most_observed_first():
+    # Stored in the opposite order, and two with the same count fall back to the name.
+    tied = _coot("armillata", "Red-gartered Coot", 12)
+    checklist = _list(HAWAIIAN, tied, CORMORANT, AMERICAN)
+    relatives = checklist.relatives(EURASIAN)
+    assert relatives.species == (AMERICAN, HAWAIIAN, tied) and relatives.total == 3
+    assert (
+        " Fulica species on that list, with their research-grade observations: "
+        "American Coot (Fulica americana), 1,204; Hawaiian Coot (Fulica alai), 12; "
+        "Red-gartered Coot (Fulica armillata), 12. That does not rule it out: "
+    ) in _absent(checklist)
+
+
+def test_a_genus_with_no_species_on_the_list_says_so():
+    checklist = _list(CORMORANT, REDPOLL)
+    relatives = checklist.relatives(EURASIAN)
+    assert (relatives.species, relatives.total) == ((), 0)
+    assert "(checked 2026-12-18). No Fulica species is on that list. That does not rule it out: " in _absent(checklist)
+    # A list with nothing on it has no genus to speak of: its own sentence stands.
+    empty = _absent(_list(), species_count=0)
+    assert "Fulica species" not in empty and "is not on that list. That does not rule it out" in empty
+
+
+def test_more_than_five_species_of_the_genus_are_counted_and_the_five_most_observed_named():
+    coots = [_coot(f"species{n}", f"Coot {n}", 10 * n) for n in range(1, 8)]
+    checklist = _list(*coots)
+    relatives = checklist.relatives(EURASIAN)
+    assert nearby_species.MAX_RELATIVES == 5 and relatives.total == 7
+    assert [entry["count"] for entry in relatives.species] == [70, 60, 50, 40, 30]
+    assert (
+        " 7 Fulica species are on that list. The 5 with the most research-grade observations: "
+        "Coot 7 (Fulica species7), 70; Coot 6 (Fulica species6), 60; Coot 5 (Fulica species5), 50; "
+        "Coot 4 (Fulica species4), 40; Coot 3 (Fulica species3), 30. That does not rule it out: "
+    ) in _absent(checklist)
+
+
+def test_the_genus_is_the_one_the_synonym_map_calls_current():
+    """A classifier's older name is read in its current genus, and an entry under an older name with it."""
+    synonyms = {
+        "phalacrocorax penicillatus": "Urile penicillatus",
+        "phalacrocorax pelagicus": "Urile pelagicus",
+    }
+    pelagic = {"taxon_id": 3, "scientific_name": "Urile pelagicus", "common_name": "Pelagic Cormorant",
+               "rank": "species", "count": 40}
+    older = {"taxon_id": 4, "scientific_name": "Phalacrocorax pelagicus", "common_name": "Pelagic Cormorant",
+             "rank": "species", "count": 40}
+    double_crested = {"taxon_id": 5, "scientific_name": "Phalacrocorax auritus", "common_name": "",
+                      "rank": "species", "count": 900}
+    brandts = _identity("Phalacrocorax penicillatus", rank="species", name="Brandt's Cormorant")
+    for entry in (pelagic, older):
+        checklist = Checklist([entry, double_crested], synonyms)
+        relatives = checklist.relatives(brandts)
+        # Phalacrocorax auritus kept its genus, so it is not a relative of a bird now in Urile.
+        assert (relatives.genus, relatives.species, relatives.total) == ("Urile", (entry,), 1)
+        assert relatives.renamed == ("Phalacrocorax penicillatus", "Urile penicillatus")
+        sentence = nearby_species.explain_relatives(relatives)
+        assert sentence == (
+            "Vireo reads Phalacrocorax penicillatus under its current name, Urile penicillatus. "
+            f"The only Urile species on that list is Pelagic Cormorant ({entry['scientific_name']}), "
+            "with 40 research-grade observations."
+        )
+    # A name the map leaves alone names no rename, and a subspecies is read in its genus.
+    current = Checklist([pelagic], synonyms).relatives(_identity("Urile penicillatus penicillatus"))
+    assert (current.genus, current.total, current.renamed) == ("Urile", 1, None)
+
+
+def test_only_species_count_as_relatives_and_a_nameless_prediction_has_none():
+    duck = {"taxon_id": 6, "scientific_name": "Anas acuta", "common_name": "Northern Pintail",
+            "rank": "species", "count": 9}
+    complex_ = {"taxon_id": 7, "scientific_name": "Anas", "common_name": "Dabblers", "rank": "genus", "count": 99}
+    checklist = _list(HYBRID, duck, complex_)
+    relatives = checklist.relatives(_identity("Anas crecca", rank="species"))
+    assert (relatives.species, relatives.total) == ((duck,), 1)
+    assert checklist.relatives(_identity(None, name="mystery bird")) is None
+    # A hybrid or a genus off the list is unknown, so nothing asks for its relatives.
+    for scientific, rank in (("Anas platyrhynchos × acuta", None), ("Larus", "genus")):
+        assert checklist.find(_identity(scientific, rank=rank)).state == UNKNOWN
+
+
+# --- the comparison between model candidates -------------------------------
+
+
+def test_a_candidate_summary_says_what_the_list_holds_in_a_few_words():
+    assert nearby_species.summarize(RECORDED, 212) == "212 research-grade observations nearby"
+    assert nearby_species.summarize(RECORDED, 1) == "1 research-grade observation nearby"
+    assert nearby_species.summarize(RECORDED, 1204, for_species=True) == (
+        "1,204 research-grade observations of its species nearby"
+    )
+    assert nearby_species.summarize(NOT_RECORDED) == "not on iNaturalist's nearby list"
+    assert nearby_species.summarize(UNKNOWN) == ""
+
+
+def test_the_comparison_sentence_names_each_candidate_and_is_not_a_verdict():
+    Candidate = nearby_species.Candidate
+    assert nearby_species.explain_comparison([
+        Candidate("Sick's Swift (BioCLIP-2.5)", RECORDED, 212),
+        Candidate("Vaux's Swift (iNat21)", NOT_RECORDED),
+    ]) == (
+        "Nearby observations tell these candidates apart. "
+        "Sick's Swift (BioCLIP-2.5) has 212 research-grade observations on iNaturalist near this photo's location. "
+        "Vaux's Swift (iNat21) is not on iNaturalist's list for that location. "
+        "That is context, not a verdict: check the photo."
+    )
+    several = nearby_species.explain_comparison([
+        Candidate("Vaux's Swift (iNat21)", NOT_RECORDED),
+        Candidate("Redpoll (A, B)", RECORDED, 1, for_species=True),
+        Candidate("Chimney Swift (C)", NOT_RECORDED),
+        Candidate("Swift sp. (D)", UNKNOWN),
+    ])
+    assert several == (
+        "Nearby observations tell these candidates apart. "
+        "Redpoll (A, B) has 1 research-grade observation on iNaturalist near this photo's location "
+        "(the count is for its species). "
+        "Vaux's Swift (iNat21) and Chimney Swift (C) are not on iNaturalist's list for that location. "
+        "Vireo has no nearby-species result for Swift sp. (D). "
+        "That is context, not a verdict: check the photo."
+    )
+
+
+def test_the_review_reason_names_the_list_and_claims_no_more():
+    assert nearby_species.NOT_RECORDED_REASON == (
+        "Not on iNaturalist's list of species recorded near this photo's location"
+    )
