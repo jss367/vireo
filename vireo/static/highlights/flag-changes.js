@@ -40,11 +40,20 @@ export function onHighlightFlagChanged(e) {
       .some(function(h) { return curationFilterAffectedByReject(h.photo); });
     // A comparison opened from the explanation may be past the loaded
     // page. Refresh its link and the full row count after rejecting it.
+    // In a row that shows some burst by one photo, any photo may be what
+    // holds a burst together: rejecting the one that stands for it, one under
+    // it, or a pick or highlight between two others changes which photos the
+    // server shows first and their counts. A row with no photo moved down
+    // cannot gain one by losing a photo.
+    var burstRows = findAllHighlightPhotoContainers(detail.photoId)
+      .filter(function(h) { return h.bucket && h.bucket.burst_mate_count; })
+      .map(function(h) { return h.section; });
     if (!photo || filterAffected || state.currentData?.scope === 'collection') {
       removeRejectedPhotoFromModel(detail.photoId);
       loadHighlights();
     } else if (removeRejectedPhotoFromModel(detail.photoId)) {
       render();
+      refetchBurstRows(burstRows);
     }
   } else if (state.rejectedFromGrid.has(detail.photoId)) {
     // A previously-rejected photo was un-rejected — it re-qualifies for
@@ -60,6 +69,18 @@ export function onHighlightFlagChanged(e) {
   } else {
     handleHighlightPickChange(detail);
   }
+}
+
+// The rejected photo is already off the grid; this replaces each row's loaded
+// photos with the server's order, so the burst it left is led by the photo
+// the server now puts first and pagination continues from that order.
+/** @param {HighlightsSection[]} rows */
+function refetchBurstRows(rows) {
+  if (!rows.length) return;
+  Promise.allSettled(rows.map(function(row) { return refetchBucketFromZero(row, false); }))
+    .then(function(results) {
+      if (results.some(function(r) { return r.status === 'fulfilled' && r.value; })) render();
+    });
 }
 
 /**

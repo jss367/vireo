@@ -1,6 +1,7 @@
 // Saving the visible highlights as a collection (replace or new).
 // ES module.
 
+import { collapsedRowPhotos } from './cards.js';
 import { safeFetch } from './shared.js';
 import { loadHighlights, sortedBuckets } from './loading.js';
 import { state } from './state.js';
@@ -33,7 +34,7 @@ export function collectVisiblePhotoIds() {
   var ids = [];
   var perRow = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value);
   sortedBuckets().forEach(function(b) {
-    var visible = state.expandedBuckets.has(b.species) ? b.photos : b.photos.slice(0, perRow);
+    var visible = state.expandedBuckets.has(b.species) ? b.photos : collapsedRowPhotos(b.photos, perRow);
     visible.forEach(function(p) { ids.push(p.id); });
   });
   var data = /** @type {HighlightsData} */ (state.currentData);

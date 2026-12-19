@@ -6,7 +6,7 @@
 import { updateComparisonCount } from './comparisons.js';
 import { escapeAttr, safeFetch } from './shared.js';
 import { applyUndecidedStatsFromPage, otherSections, sectionKey, setBucketRowParam } from './ordering.js';
-import { attachCardClicks, attachHighlightOrderButtons, renderCard, speciesIsSubject } from './cards.js';
+import { attachCardClicks, attachHighlightOrderButtons, collapsedRowPhotos, renderCard, speciesIsSubject } from './cards.js';
 import { updateHighlightsLightboxControls } from './lightbox.js';
 import { isHighlightsAdvancedMode, sortedBuckets } from './loading.js';
 import { formatPercent, formatScore, highlightsScopeParams } from './scope.js';
@@ -32,13 +32,22 @@ import { refreshSuggestions, renderSuggestionBar } from './suggestions.js';
 // (`scored_on_other_subject`), under a divider that says so: Process has
 // run on them, so "Not yet analyzed" would be false. The "Not yet analyzed"
 // tail is the run before that one.
-/** @param {HighlightsPhoto[]} photos */
-export function renderStripCards(photos) {
+// Between those runs and the other-subject run come the photos that repeat a
+// burst already shown above (`burst_mate`), burst by burst, under one divider.
+// `mateCount` is the server's count of them over the whole row; without it
+// the divider counts the ones in `photos`.
+/** @param {HighlightsPhoto[]} photos @param {number} [mateCount] */
+export function renderStripCards(photos, mateCount) {
   var otherStart = photos.length;
   while (otherStart > 0 && !speciesIsSubject(/** @type {HighlightsPhoto} */ (photos[otherStart - 1]))) {
     otherStart--;
   }
-  var scoredElsewhereStart = otherStart;
+  var mateStart = otherStart;
+  while (mateStart > 0 && /** @type {HighlightsPhoto} */ (photos[mateStart - 1]).burst_mate) {
+    mateStart--;
+  }
+  var mates = mateCount || otherStart - mateStart;
+  var scoredElsewhereStart = mateStart;
   while (scoredElsewhereStart > 0) {
     var s = /** @type {HighlightsPhoto} */ (photos[scoredElsewhereStart - 1]);
     if (!s.scored_on_other_subject || s.flag === 'flagged') break;
@@ -54,7 +63,7 @@ export function renderStripCards(photos) {
     }
   }
   var tailCount = scoredElsewhereStart - tailStart;
-  var scoredElsewhereCount = otherStart - scoredElsewhereStart;
+  var scoredElsewhereCount = mateStart - scoredElsewhereStart;
   var html = '';
   for (var i = 0; i < photos.length; i++) {
     if (i === tailStart && tailCount) {
@@ -67,6 +76,12 @@ export function renderStripCards(photos) {
           + 'measured another bird, so they have no score for this species and are in capture order.')
         + '">Scored on another bird in the photo — ' + scoredElsewhereCount
         + ' photo' + (scoredElsewhereCount === 1 ? '' : 's') + '</div>';
+    }
+    if (i === mateStart && mateStart < otherStart) {
+      html += '<div class="analyzed-divider burst-mates-divider" title="'
+        + escapeAttr('Each burst is shown once above, by the photo that comes first in the row\'s order. '
+          + 'These are the other photos of those bursts, one burst after another.')
+        + '">More from the bursts above — ' + mates + ' photo' + (mates === 1 ? '' : 's') + '</div>';
     }
     if (i === otherStart) {
       html += '<div class="analyzed-divider other-subject-divider">Another bird is the subject of the photos below</div>';
@@ -147,7 +162,8 @@ export function bucketDecision(bucket) {
 export function renderBucket(bucket) {
   var perRow = parseInt(/** @type {HTMLInputElement} */ (document.getElementById('perRowSlider')).value);
   var expanded = state.expandedBuckets.has(bucket.species);
-  var visible = expanded ? bucket.photos : bucket.photos.slice(0, perRow);
+  var collapsed = collapsedRowPhotos(bucket.photos, perRow);
+  var visible = expanded ? bucket.photos : collapsed;
   var remaining = bucket.photo_count - visible.length;
   var badge = bucketBadge(bucket);
   var meta = bucket.photo_count + ' photo' + (bucket.photo_count === 1 ? '' : 's');
@@ -160,11 +176,11 @@ export function renderBucket(bucket) {
     meta += ' · ' + bucket.whole_frame_count + ' whole-frame guess' + (bucket.whole_frame_count === 1 ? '' : 'es');
   }
   var expandBtn = '';
-  // Show the affordance whenever photos are hidden (more loaded than one row)
-  // or unloaded (has_more). Gating on photo_count > perRow alone would strand
-  // backend rows after a rejection drops photo_count to perRow while has_more
-  // is still true — leaving no way to load the rest without a refresh.
-  if (bucket.photos.length > perRow || bucket.has_more) {
+  // Show the affordance whenever photos are hidden (more loaded than the row
+  // shows) or unloaded (has_more). Gating on photo_count > perRow alone would
+  // strand backend rows after a rejection drops photo_count to perRow while
+  // has_more is still true — leaving no way to load the rest without a refresh.
+  if (bucket.photos.length > collapsed.length || bucket.has_more) {
     expandBtn = '<button class="bucket-expand" data-species="'
       + escapeAttr(bucket.species) + '">'
       + (expanded ? (bucket.has_more ? 'Load more' : 'Show fewer') : '+ ' + remaining + ' more')
@@ -183,7 +199,7 @@ export function renderBucket(bucket) {
     + '<div class="bucket-meta">' + meta + '</div>' + bucketDecision(bucket) + '</div>'
     + actions
     + '</div>'
-    + '<div class="bucket-strip">' + renderStripCards(visible) + '</div>'
+    + '<div class="bucket-strip">' + renderStripCards(visible, bucket.burst_mate_count) + '</div>'
     + expandBtn
     + '</section>';
 }

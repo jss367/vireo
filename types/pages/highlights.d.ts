@@ -37,6 +37,10 @@ interface HighlightsPhoto {
    * measurements were taken on another one: no score ranks it here.
    */
   scored_on_other_subject?: boolean;
+  /** The row shows this photo's burst by an earlier photo; it is under the burst divider. */
+  burst_mate?: boolean;
+  /** On the photo that stands for a burst: how many of the row's photos of that burst are under the divider. */
+  burst_more?: number;
   /** The species the photo is a picture of, by bucket name. */
   subject_species_list?: string[];
   /**
@@ -61,6 +65,8 @@ interface HighlightsBucket extends HighlightsSection {
   whole_frame_count?: number;
   /** Why the first photo leads the row; see `highlights_payload.best_decision`. */
   best_decision?: HighlightsBestDecision | null;
+  /** The row's photos that repeat a burst an earlier photo shows, loaded or not. */
+  burst_mate_count?: number;
 }
 interface HighlightsBestDecision {
   kind: 'highlight' | 'tie' | 'in_frame' | 'outside_crop' | 'pick' | 'score' | 'unanalyzed';
@@ -88,6 +94,7 @@ interface HighlightsPhotoHit {
 /** A page of one bucket from /api/highlights/bucket. */
 interface HighlightsBucketPage extends HighlightsSection {
   loaded_count: number; has_more: boolean; best_decision?: HighlightsBestDecision | null;
+  burst_mate_count?: number;
   /** An undecided row's numbers, sent with every page of it. */
   avg_confidence?: number | null; single_guess_count?: number;
 }

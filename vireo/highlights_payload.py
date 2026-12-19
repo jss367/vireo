@@ -12,6 +12,7 @@ import math
 import re
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
+from datetime import datetime
 from operator import itemgetter
 
 from db import text_search_match
@@ -468,6 +469,96 @@ def _sort_highlights_first(photos, representative_order):
     ))
 
 
+# Two photos of a row are in one burst when they are in the same folder and
+# no more than this many seconds apart, the gap Best Batch chains frames by.
+BURST_GAP_SECONDS = 8.0
+_EPOCH = datetime(1970, 1, 1)
+
+
+def _capture_seconds(timestamp):
+    """A capture time as seconds on the camera's clock, or None when it does
+    not parse. A stored offset is dropped: frames of one burst share it."""
+    try:
+        taken = datetime.fromisoformat(str(timestamp))
+    except (TypeError, ValueError):
+        return None
+    return (taken.replace(tzinfo=None) - _EPOCH).total_seconds()
+
+
+def _row_bursts(photos):
+    """``{photo id: burst number}`` for the photos that share a burst.
+
+    A burst is a run of ``photos`` in one folder, each taken within
+    ``BURST_GAP_SECONDS`` of the next. Only the given photos chain, so a
+    row's bursts depend on nothing outside the row. A photo with no usable
+    capture time or folder is in no burst.
+    """
+    by_folder = {}
+    for photo in photos:
+        taken = _capture_seconds(photo.get("timestamp"))
+        if taken is not None and photo.get("folder_id") is not None:
+            by_folder.setdefault(photo["folder_id"], []).append((taken, photo["id"]))
+    bursts = {}
+    for frames in by_folder.values():
+        frames.sort()
+        start = 0
+        for end in range(1, len(frames) + 1):
+            if end < len(frames) and frames[end][0] - frames[end - 1][0] <= BURST_GAP_SECONDS:
+                continue
+            if end - start > 1:
+                number = len(bursts)
+                bursts.update((photo_id, number) for _taken, photo_id in frames[start:end])
+            start = end
+    return bursts
+
+
+def _lead_each_burst(photos):
+    """Show each burst of a row once before any burst's other photos.
+
+    Frames of one burst are near copies, so a row in plain score order can
+    open with a dozen of the same moment. Walking the row's order, the first
+    photo of each burst keeps its place and carries ``burst_more``, the
+    number of that burst's photos moved down. A highlight or a pick keeps
+    its place too: the user put it there. The moved photos (``burst_mate``)
+    follow the kept ones burst by burst, in the order their bursts lead,
+    ahead of the trailing photos the species is not the subject of. Those
+    are in no burst here: their order already describes another bird.
+    Returns how many photos moved.
+    """
+    for photo in photos:
+        photo["burst_mate"] = False
+        photo["burst_more"] = 0
+    bursts = _row_bursts([p for p in photos if _species_is_subject(p)])
+    if not bursts:
+        return 0
+    moved = {}
+    leads = {}
+    kept = []
+    for photo in photos:
+        burst = bursts.get(photo["id"])
+        if burst is not None:
+            if burst not in leads:
+                leads[burst] = photo
+            elif not (photo.get("is_highlighted") or _pick_counts(photo)):
+                photo["burst_mate"] = True
+                moved.setdefault(burst, []).append(photo)
+                continue
+        kept.append(photo)
+    if not moved:
+        return 0
+    for burst, mates in moved.items():
+        leads[burst]["burst_more"] = len(mates)
+    tail = len(kept)
+    while tail and not _species_is_subject(kept[tail - 1]):
+        tail -= 1
+    photos[:] = [
+        *kept[:tail],
+        *(photo for burst in leads if burst in moved for photo in moved[burst]),
+        *kept[tail:],
+    ]
+    return sum(len(mates) for mates in moved.values())
+
+
 def bucket_best_score(photos):
     """Return the highest highlight_score in a bucket, or None if empty.
 
@@ -605,7 +696,7 @@ def _link_reason_photos(decision, photos):
         decision["reason_parts"] = parts
 
 
-def apply_highlight_preferences(db, buckets, *, only_these=False):
+def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=True):
     """Mark each bucket's highlights, number them and put them first.
 
     A species' highlights are ranked within the bucket's own photos, so a
@@ -614,6 +705,12 @@ def apply_highlight_preferences(db, buckets, *, only_these=False):
     species-level state (``preferred_photo_id``, ``has_highlight_selection``)
     covers every highlight the workspace can see, so it stays true when the
     highlight is outside the current folder or search result.
+
+    The order this leaves is the row's: highlights, picks, then one photo of
+    each burst before the bursts' other photos (``_lead_each_burst``), whose
+    count is the bucket's ``burst_mate_count``. ``lead_bursts=False`` keeps
+    plain score order after the picks, for a caller that lists a species'
+    photos best first whatever burst they are in.
 
     ``only_these`` reads the highlights of these buckets' species alone, for
     a caller that ranks a few species of a large catalog. The result is the
@@ -667,6 +764,8 @@ def apply_highlight_preferences(db, buckets, *, only_these=False):
         # does not leave a stale tail count anchoring the divider above
         # analyzed content.
         bucket["unanalyzed_count"] = _bucket_unanalyzed_count(photos)
+        # After the count above, which reads the score order's own tail.
+        bucket["burst_mate_count"] = _lead_each_burst(photos) if lead_bursts else 0
         bucket["best_decision"] = best_decision(
             top, ranking, choice_note(notes, species, top.get("id")),
         )
@@ -1126,6 +1225,7 @@ def _highlight_candidate_photo(
         "id": r["id"],
         "filename": r["filename"],
         "timestamp": r.get("timestamp"),
+        "folder_id": r.get("folder_id"),
         "folder_name": r.get("folder_name"),
         "folder_path": r.get("folder_path"),
         "keyword_names": r.get("keyword_names") or "",
@@ -1166,6 +1266,7 @@ def _highlight_candidate_photo(
             name for name, value in presence.items() if value.kind == SUBJECT
         ],
         "species_region_id": None,
+        "burst_mate": False, "burst_more": 0,
         "prediction_id": prediction.get("prediction_id"),
         "predicted_species": prediction.get("species"),
         "predicted_confidence": prediction.get("confidence"),
@@ -1553,7 +1654,7 @@ _CARD_FIELDS = (
     "predicted_confidence",
     "predicted_detector_confidence", "whole_frame", "background_like",
     "has_accepted_species", "is_confirmable_prediction", "is_analyzed",
-    "scored_on_other_subject",
+    "scored_on_other_subject", "burst_mate", "burst_more",
     "highlight_score", "highlight_base_score", "reasons",
     "runner_up_species", "runner_up_confidence", "pair_confidences", "guess_set_aside",
 )
