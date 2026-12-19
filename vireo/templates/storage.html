@@ -162,19 +162,6 @@ dialog.modal-overlay::backdrop { background: transparent; }
     </div>
     <div id="storageLowSpaceWarning" class="storage-note storage-warning" style="display:none;"></div>
     <div id="storageLocations"></div>
-    <details class="storage-note" id="storageMigrationHelp">
-      <summary>Move an existing installation to standard storage folders</summary>
-      <p>Migration is optional and runs with Vireo closed. Back up your catalog and settings first.
-        Preview with <code>python scripts/migrate_storage.py</code> from a source checkout, then quit
-        Vireo and run <code>python scripts/migrate_storage.py --apply</code>.</p>
-      <p>Desktop installations can run the bundled <code>vireo-server</code> with
-        <code>--migrate-storage preview</code>, then <code>--migrate-storage apply</code>.
-        The preview reports the actual source and destination folders.</p>
-      <p>Files move without a second copy. Compatibility links remain in <code>~/.vireo</code>
-        so saved paths keep working; keep that folder. If interrupted, keep Vireo closed and
-        repeat the apply command, or use <code>--rollback</code> from source
-        (<code>--migrate-storage rollback</code> for the server) to restore the old layout.</p>
-    </details>
     <div class="storage-legend">
       <span class="stat-kind safe">Safe to clear</span> regenerates automatically &nbsp;
       <span class="stat-kind managed">Quota managed</span> removes oldest files over its limit &nbsp;

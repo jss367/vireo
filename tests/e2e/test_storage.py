@@ -100,8 +100,6 @@ def test_existing_model_cache_cleanup_confirms_and_keeps_weights(live_server, pa
     weights = Path(models.DEFAULT_MODELS_DIR) / "bioclip-2/image_encoder.onnx"
     before = weights.read_bytes()
     page.goto(f"{live_server['url']}/storage")
-    page.locator("#storageMigrationHelp summary").click()
-    expect(page.locator("#storageMigrationHelp")).to_contain_text("--migrate-storage preview")
     page.locator('[data-storage-manage="hf-cache"]').click()
     button = page.locator("#hfCacheRemoveInstalled")
     expect(button).to_be_enabled()
