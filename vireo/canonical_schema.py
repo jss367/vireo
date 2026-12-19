@@ -497,7 +497,7 @@ def create_edit_suggestions(conn):
 # species that shows neither photo. Its ``key`` is ``(species, photos)``: the
 # species is marked, and each photo is listed so the refresh can find every
 # species the comparison reaches.
-# ``test_highlight_ranking_inputs.py`` fails when the ranking reads a table or
+# ``test_highlight_rankings.py`` fails when the ranking reads a table or
 # column this list does not cover.
 _DETECTION_PHOTO = "(SELECT d.photo_id FROM detections d WHERE d.id = {row}.detection_id)"
 _CHOICE_SPECIES = "(SELECT c.species FROM species_choices c WHERE c.id = {row}.choice_id)"
