@@ -46,9 +46,12 @@ def catalog_health(db_path: str, *, budget_seconds: float = 15) -> str:
 
 def _space(path: Path) -> dict[str, int] | None:
     # Caches may not have been created yet. Never mask permission or I/O errors
-    # by reporting free space on a different parent volume.
+    # by reporting free space on a different parent volume. A file in place of a
+    # directory is an error too, even where disk_usage accepts file paths.
     for candidate in (path, *path.parents):
         try:
+            if candidate.exists() and not candidate.is_dir():
+                return None
             usage = shutil.disk_usage(candidate)
             return {"free": usage.free, "capacity": usage.total}
         except FileNotFoundError:
