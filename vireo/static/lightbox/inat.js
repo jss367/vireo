@@ -51,17 +51,31 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
 }
 
 /**
- * Why the prefilled taxon is not the classifier's highest-scored guess: a
- * nearby-species list chose it. The server writes the sentence
- * (nearby_species.explain_pick). Shown whatever the user then picks, so it
- * is worded as a statement about the prefill.
+ * Why the species the dialog will send is not the classifier's
+ * highest-scored guess for its subject: a nearby-species list chose it. The
+ * server writes the sentence (nearby_species.explain_pick), for the
+ * prefilled taxon and for each species option. ``item.location_pick`` holds
+ * the sentence of the species now chosen, so the note follows the picker.
  *
- * @param {InatQueueItem} item
+ * @param {InatQueueItem} item @param {number} idx
  */
-function _inatLocationPickHtml(item) {
-  if (!item.location_pick) return '';
-  return '<p class="inat-location-pick" style="font-size:12px;color:var(--text-secondary);margin:6px 0 0;">' +
-    'Prefilled by location. ' + escapeHtml(item.location_pick) + '</p>';
+function _inatLocationPickHtml(item, idx) {
+  return '<p id="inatLocationPick' + idx + '" class="inat-location-pick" style="font-size:12px;color:var(--text-secondary);margin:6px 0 0;"' +
+    (item.location_pick ? '' : ' hidden') + '>' + escapeHtml(_inatLocationPickText(item)) + '</p>';
+}
+
+/** @param {InatQueueItem} item */
+function _inatLocationPickText(item) {
+  return item.location_pick ? 'By location: ' + item.location_pick : '';
+}
+
+/** Show the chosen species' sentence, or hide the note when no list chose it. @param {number} idx */
+function _inatShowLocationPick(idx) {
+  var note = document.getElementById('inatLocationPick' + idx);
+  var item = inatQueue[idx];
+  if (!note || !item) return;
+  note.textContent = _inatLocationPickText(item);
+  note.hidden = !item.location_pick;
 }
 
 /** @param {InatSpeciesOption} option */
@@ -111,6 +125,10 @@ function _inatBindSpeciesChoices(root, onChange) {
       var option = item && (item.species_options || [])[Number(select.value)];
       if (!item || !option) return;
       item.taxon_name = _inatOptionTaxon(option);
+      // Each option carries its own sentence: a second subject's species can
+      // be a location pick when the prefilled one is not.
+      item.location_pick = option.location_pick || null;
+      _inatShowLocationPick(idx);
       onChange(idx, item.taxon_name);
     });
   });
@@ -141,7 +159,7 @@ function _inatQuickOptions(item, idx) {
   return '<fieldset style="border:0;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:8px;">' +
     '<legend style="font-size:13px;color:var(--text-primary);margin-bottom:7px;">Include with this photo</legend>' +
     _inatSpeciesChoiceHtml(item, idx) +
-    _inatLocationPickHtml(item) +
+    _inatLocationPickHtml(item, idx) +
     '<label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:8px;">' +
       '<input id="inatIncludeTaxon' + idx + '" type="checkbox"' + (hasTaxon ? ' checked' : ' disabled') + '> Taxon: <span id="inatTaxonText' + idx + '">' + escapeHtml(taxonText) + '</span>' +
     '</label>' +
@@ -644,7 +662,7 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
         '</div>' +
       '</div>' +
       _inatSpeciesChoiceHtml(item, idx) +
-      _inatLocationPickHtml(item) +
+      _inatLocationPickHtml(item, idx) +
       '<div class="inat-card-fields">' +
         '<div><label>Species / Taxon</label><input id="inatTaxon' + idx + '" value="' + escapeAttr(item.taxon_name) + '"></div>' +
         '<div><label>Date observed</label><input id="inatDate' + idx + '" type="date" value="' + escapeAttr(item.observed_on) + '"></div>' +

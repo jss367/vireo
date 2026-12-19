@@ -162,7 +162,8 @@ Every place that names the chosen species says so with the same sentence,
 which names both guesses, their models and scores, and the setting that
 turns it off: the "By location" chip on a Highlights card, the lightbox
 Subjects panel, the Process inspector's Highlights cell, the iNaturalist
-dialog ("Prefilled by location.") and `evidence.location_pick` here. A pick
+dialog (for the species its picker has chosen, so a second subject's pick
+is shown when that species is selected) and `evidence.location_pick` here. A pick
 is a choice between two models' guesses, not an identification: it changes
 no prediction's status, score or order in `model_candidates`, accepts
 nothing, and Review's queue, Cull grouping, triage, encounter labels and ID
