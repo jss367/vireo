@@ -43,6 +43,7 @@ from pipeline_stages import (
     location_checks,
     media,
     models,
+    rank_highlights,
     scanning,
     suggest_edits,
 )
@@ -550,7 +551,9 @@ def _preflight_mask_outcomes(
       A stale prompt means the mask must be regenerated, which an offline
       source makes impossible — so it is at risk, not a cache hit. Treating
       it as a hit would suppress the outage and leave scoring using a mask
-      and embedding derived from a detection that no longer applies.
+      and embedding derived from a detection that no longer applies. A
+      stored mask with no pixels (``subject_size == 0``) is likewise never
+      reused — the loop re-runs SAM for it — so it is at risk too.
 
     Only the at-risk set is unmasked-and-unreachable, so only it should
     drive the unreadable count, the reconnect message, and the failure latch.
@@ -568,6 +571,11 @@ def _preflight_mask_outcomes(
         primary = dets[0]
         existing = thread_db.masks_features.get_mask(photo_id, sam2_variant)
         if existing is None or not existing["path"]:
+            at_risk.add(photo_id)
+            continue
+        # A stored mask without pixels is not reused by the loop either: SAM
+        # has to run again, which the offline source makes impossible.
+        if existing.get("subject_size") == 0:
             at_risk.add(photo_id)
             continue
         cached_prompt = (
@@ -1147,6 +1155,7 @@ STAGE_WEIGHTS = {
     "regroup": 6,
     "misses": 4,
     "suggest_edits": 4,
+    "rank_highlights": 1,
 }
 
 
@@ -1537,8 +1546,8 @@ def _update_stages(runner, job_id, stages):
 
 def _current_stage_id(stages):
     """The running stage whose label is the primary phase, or None."""
-    for name in ["suggest_edits", "misses", "regroup", "eye_keypoints", "extract_masks", "location_checks",
-                 "classify", "detect",
+    for name in ["rank_highlights", "suggest_edits", "misses", "regroup", "eye_keypoints", "extract_masks",
+                 "location_checks", "classify", "detect",
                  "model_loader", "previews", "thumbnails", "scan", "ingest"]:
         if stages.get(name, {}).get("status") == "running":
             return name
@@ -1829,6 +1838,7 @@ def _initial_stages():
         "misses": {"status": "pending", "count": 0, "label": "Flagging missed shots"},
         "suggest_edits": {"status": "pending", "count": 0, "label": "Suggesting edits for top photos"},
         "archive": {"status": "pending", "count": 0, "label": "Archiving photos"},
+        "rank_highlights": {"status": "pending", "label": "Ranking highlights"},
     }
 
 
@@ -1913,6 +1923,7 @@ def _pipeline_step_defs(params, effective_model_ids, resolved_specs,
     step_defs.append({"id": "suggest_edits", "label": "Suggest edits for top photos"})
     if params.local_processing:
         step_defs.append({"id": "archive", "label": "Archive to destination"})
+    step_defs.append({"id": "rank_highlights", "label": "Rank highlights"})
     return step_defs
 
 
@@ -2211,6 +2222,7 @@ def _wire_model_stages(run, control, shared, *, effective_vireo_dir,
         "misses": miss_stage,
         "suggest_edits": suggest_edits_stage,
         "location_checks": location_checks_stage,
+        "rank_highlights": partial(rank_highlights.rank_highlights_stage, run=run),
     }
 
 
@@ -2306,6 +2318,10 @@ def _run_later_phases(control, shared, stage_fns, workspace_id, archive_stage):
     control.run_pause_participant("suggest_edits", stage_fns["suggest_edits"])
 
     control.run_pause_participant("archive", archive_stage)
+
+    # Last: every earlier stage, the archive's folder moves included, changes
+    # what the workspace's stored Highlights ranking was computed from.
+    control.run_pause_participant("rank_highlights", stage_fns["rank_highlights"])
 
 
 def _run_regroup_and_misses(control, workspace_id, regroup_stage, miss_stage):

@@ -557,22 +557,22 @@ def test_a_chosen_highlight_leads_even_where_the_species_is_only_in_frame(app_an
     assert plover["best_decision"]["kind"] == "highlight"
 
 
-def test_workspace_card_pages_share_rank_and_invalidate_after_edit(app_and_db, monkeypatch):
+def test_workspace_card_pages_share_one_stored_ranking(app_and_db, monkeypatch):
     import config
-    import web.highlights as routes
+    from services import highlight_rankings
 
     app, db = app_and_db
     client = app.test_client()
     fid = _folder(db)
     pid, _, _ = _teal_photo_with_wigeon_subject(db, fid)
     calls = []
-    rank = routes.ranked_highlight_cards
+    rank = highlight_rankings.card_sections
 
-    def count_rank(*args):
-        calls.append(1)
-        return rank(*args)
+    def count_rank(*args, **kwargs):
+        calls.append(kwargs.get("only"))
+        return rank(*args, **kwargs)
 
-    monkeypatch.setattr(routes, "ranked_highlight_cards", count_rank)
+    monkeypatch.setattr(highlight_rankings, "card_sections", count_rank)
     url = "/api/highlights?scope=workspace&view=cards"
     data = client.get(url).get_json()
     full = client.get("/api/highlights?scope=workspace").get_json()
@@ -585,17 +585,19 @@ def test_workspace_card_pages_share_rank_and_invalidate_after_edit(app_and_db, m
         assert page["photos"] == [card]
     found = client.get(url + "&species=wigeon").get_json()
     assert [b["species"] for b in found["buckets"]] == ["American Wigeon"]
-    assert len(calls) == 1
+    # The page, each section page and the species search read one ranking.
+    assert calls == [None]
 
     # The global detector floor lives outside SQLite. Raising it removes
     # the predicted wigeon membership and keeps the teal keyword.
     config.set("detector_confidence", 0.99)
     assert [b["species"] for b in client.get(url).get_json()["buckets"]] == ["Green-winged Teal"]
-    assert len(calls) == 2
+    assert calls == [None, None]
     db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (pid,))
     db.commit()
     assert client.get(url).get_json()["buckets"] == []
-    assert len(calls) == 3
+    # One photo changed, so only its section was ranked again.
+    assert calls == [None, None, {"Green-winged Teal"}]
 
 
 #: A drake and a hen side by side, the drake the primary subject: both are

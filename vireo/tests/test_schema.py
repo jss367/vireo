@@ -5,7 +5,7 @@ import threading
 import catalog_backups
 import pytest
 import schema
-from canonical_schema import SCHEMA_VERSION
+from canonical_schema import SCHEMA_VERSION, highlight_ranking_triggers
 from db import Database
 from services import photo_ingest, workspace_folders
 
@@ -929,6 +929,10 @@ def test_version_34_catalog_gains_subject_detail_columns(tmp_path):
     path = str(tmp_path / "vireo.db")
     schema.ensure_schema(path)
     with sqlite3.connect(path) as conn:
+        # A version 34 catalog has no Highlights ranking; its triggers name
+        # the columns dropped here.
+        for name, _sql in highlight_ranking_triggers():
+            conn.execute(f"DROP TRIGGER {name}")
         for table in ("photo_masks", "photos"):
             conn.execute(f"ALTER TABLE {table} DROP COLUMN subject_detail")
             conn.execute(f"ALTER TABLE {table} DROP COLUMN subject_detail_px")

@@ -44,6 +44,14 @@ def load(file, ns, names=None, classes=None, assignments=False):
     )
 
 
+def constant(file, name):
+    """The literal a module-level name is assigned in a product file, unimported."""
+    for node in ast.parse((ROOT / file).read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"{name} is not assigned in {file}")
+
+
 def nested(file, ns, names):
     nodes = [
         n
@@ -396,7 +404,7 @@ def focus_checks():
 
 
 def rows_checks():
-    ns = {}
+    ns = {"EMPTY_ACTIVE_MASK_SQL": constant("repositories/photo_sql.py", "EMPTY_ACTIVE_MASK_SQL")}
     load(
         "repositories/photos.py",
         ns,
@@ -420,9 +428,9 @@ def rows_checks():
     INSERT INTO photo_workspace_visibility VALUES(1,1),(2,2),(3,1),(4,1);
     INSERT INTO detections(photo_id,category,detector_model,detector_confidence) VALUES(1,'animal','detector',.9),(1,'animal','detector',.1),(1,'animal','full-image',1),(1,'person','detector',.9);""")
     c.executescript("""ALTER TABLE photos ADD COLUMN active_mask_variant;
-    CREATE TABLE photo_masks(photo_id,variant,path);
+    CREATE TABLE photo_masks(photo_id,variant,path,subject_size);
     UPDATE photos SET active_mask_variant='invented-v1' WHERE id=1;
-    INSERT INTO photo_masks VALUES(1,'invented-v1','mask'),(1,'stale','other-mask'),(2,'invented-v1','mask');""")
+    INSERT INTO photo_masks VALUES(1,'invented-v1','mask',.1),(1,'stale','other-mask',0),(2,'invented-v1','mask',.1);""")
     r = ns["PhotoRepository"]()
     r.conn = c
     r.workspace_id = 1
@@ -437,6 +445,10 @@ def rows_checks():
     assert r.analysis_evidence_rows([1], 0.2)[1]["mask_variant"] is None
     c.execute("UPDATE photo_masks SET path='mask' WHERE photo_id=1 AND variant='invented-v1'")
     assert (row["has_mask"], row["has_quality"], row["has_eye"], row["detection_count"]) == (1, 1, 1, 1)
+    # An active mask without pixels has no quality evidence; a stale one is ignored.
+    c.execute("UPDATE photo_masks SET subject_size=0 WHERE photo_id=1 AND variant='invented-v1'")
+    assert r.analysis_evidence_rows([1], 0.2)[1]["has_quality"] == 0
+    c.execute("UPDATE photo_masks SET subject_size=.1 WHERE photo_id=1 AND variant='invented-v1'")
     c.execute(
         "INSERT INTO photos SELECT 5,folder_id,filename,extension,timestamp,flag,rating,quality_score,sharpness,mask_path,subject_tenengrad,eye_tenengrad,crop_complete,subject_size,active_mask_variant FROM photos WHERE id=1"
     )

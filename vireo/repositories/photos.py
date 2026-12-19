@@ -28,6 +28,7 @@ from repositories.photo_row_deletion import photo_row_deletion
 from repositories.photo_sql import (
     CAMERA_SERIAL_SQL,
     CAPTURE_TIME_STATE_SQL,
+    EMPTY_ACTIVE_MASK_SQL,
     REVIEWED_GPS_EXISTS,
     location_keyword_exists_sql,
 )
@@ -469,7 +470,8 @@ class PhotoRepository:
 
         Each row carries ``id``, ``has_mask``, ``has_quality``, ``has_eye``
         (0/1 for ``mask_path``, ``subject_tenengrad`` and ``eye_tenengrad``
-        being set), ``crop_complete``, ``subject_size`` and
+        being set; ``has_quality`` is 0 when the mask covers no pixels, whose
+        measurements describe nothing), ``crop_complete``, ``subject_size`` and
         ``detection_count``: the photo's animal boxes from a real detector
         (not the ``full-image`` fallback) at or above ``min_conf``. Not
         workspace-scoped; callers pass ids they have already resolved.
@@ -484,7 +486,8 @@ class PhotoRepository:
                              WHERE pm.photo_id = p.id
                                AND pm.variant = p.active_mask_variant
                                AND pm.path = p.mask_path LIMIT 1) AS mask_variant,
-                           (p.subject_tenengrad IS NOT NULL) AS has_quality,
+                           (p.subject_tenengrad IS NOT NULL
+                            AND NOT {EMPTY_ACTIVE_MASK_SQL}) AS has_quality,
                            (p.eye_tenengrad IS NOT NULL) AS has_eye,
                            p.crop_complete, p.subject_size,
                            (SELECT COUNT(*) FROM detections d

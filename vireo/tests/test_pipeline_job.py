@@ -8892,7 +8892,8 @@ def test_weighted_progress_monotonic_through_pipeline():
     stages = _empty_stages()
     order = ["ingest", "scan", "thumbnails", "previews", "model_loader",
              "detect", "classify", "location_checks", "extract_masks",
-             "eye_keypoints", "regroup", "misses", "suggest_edits"]
+             "eye_keypoints", "regroup", "misses", "suggest_edits",
+             "rank_highlights"]
     last_pct = -1.0
     for name in order:
         stages[name]["status"] = "completed"
@@ -10234,6 +10235,85 @@ def test_extract_masks_preflight_offline_photos_are_counted_unreadable(
     )
 
 
+def test_extract_masks_preflight_offline_empty_cached_mask_is_unreadable(
+    tmp_path, monkeypatch,
+):
+    """A stored mask with no pixels is not a reusable cache hit, so an
+    offline source must report it unreadable rather than cached.
+
+    The mask loop re-runs SAM for a ``subject_size == 0`` row; the offline
+    pre-flight has to apply the same gate or it counts a photo that still
+    needs segmentation as successfully masked (``cached_offline``). A
+    matching cached mask with pixels still counts as cached.
+    """
+    import config as cfg
+
+    db_path, db, ws_id = _open_db(tmp_path)
+    folder_path = str(tmp_path / "photos")
+    os.makedirs(folder_path, exist_ok=True)
+    folder_id = workspace_folders.add_folder(db, folder_path)
+
+    empty = _add_photo_with_detection(db, folder_id, folder_path, "a.jpg")
+    filled = _add_photo_with_detection(db, folder_id, folder_path, "b.jpg")
+    collection_id = db.collections.add(
+        "Cached but offline",
+        json.dumps([{"field": "photo_ids", "value": [empty, filled]}]),
+    )
+    db.commit()
+
+    pipeline_cfg = db.get_effective_config(cfg.load()).get("pipeline", {})
+    sam2_variant = pipeline_cfg.get("sam2_variant")
+    dinov2_variant = pipeline_cfg.get("dinov2_variant")
+
+    # Seed a matching cache entry for both photos: mask row, mask file on
+    # local disk, and photos-row variants already consistent.
+    mask_dir = tmp_path / ".vireo" / "masks"
+    os.makedirs(mask_dir, exist_ok=True)
+    from PIL import Image
+    for photo_id in (empty, filled):
+        mask_file = str(mask_dir / f"{photo_id}.{sam2_variant}.png")
+        Image.new("L", (4, 4), 255).save(mask_file)
+        db.masks_features.upsert_mask(
+            photo_id,
+            sam2_variant,
+            mask_file,
+            "MegaDetector",
+            (0.1, 0.1, 0.5, 0.5),
+        )
+        subject_masks.set_active_mask_variant(db, photo_id, sam2_variant)
+    db.commit()
+    db.conn.execute(
+        "UPDATE photos SET dino_embedding_variant=? WHERE id IN (?, ?)",
+        (dinov2_variant, empty, filled),
+    )
+    # A legacy mask stored with no pixels.
+    db.conn.execute(
+        "UPDATE photo_masks SET subject_size=0 WHERE photo_id=?", (empty,),
+    )
+    db.conn.execute(
+        "UPDATE photo_masks SET subject_size=0.25 WHERE photo_id=?", (filled,),
+    )
+    db.conn.commit()
+
+    _stub_extract_masks_heavy_ops(monkeypatch)
+
+    # The source is gone before the stage starts, so the pre-flight probe
+    # drops both photos before the per-photo loop runs.
+    import shutil
+    shutil.rmtree(folder_path, ignore_errors=True)
+
+    runner, result = _run_extract_masks_only(db_path, ws_id, collection_id)
+
+    em = result["stages"]["extract_masks"]
+    assert em.get("unreadable") == 1, (
+        f"The empty cached mask needs segmentation the offline source "
+        f"cannot provide; got {em!r}"
+    )
+    assert em["masked"] == 1, (
+        f"Only the cached mask with pixels counts as masked; got {em!r}"
+    )
+
+
 def test_extract_masks_single_unreadable_file_is_reported_not_skipped(
     tmp_path, monkeypatch,
 ):
@@ -11148,6 +11228,157 @@ def test_extract_masks_skips_sam_when_cached_with_same_prompt(
     rows_after = db.masks_features.list_masks_for_photo(pid)
     assert len(rows_after) == 1
     assert rows_after[0]["path"] == first_path
+
+
+# ---------------------------------------------------------------------------
+# extract_masks and SAM masks without pixels
+#
+# SAM can answer with a mask that covers nothing. That is "no subject found in
+# the detected region": nothing is measured, embedded or stored for it, the
+# photo is counted under its own outcome, and a stored empty mask is never
+# reused as a cached result.
+# ---------------------------------------------------------------------------
+
+
+def _mask_stage_with_models(tmp_path, monkeypatch, masks):
+    """A one-photo mask worklist whose SAM stub returns ``masks`` in turn.
+
+    The catalog writers are real. Returns ``(db_path, db, ws_id,
+    collection_id, photo_id, calls)``; ``calls`` counts the model and
+    measurement calls so a test can prove nothing was derived from a mask.
+    """
+    import dino_embed
+    import masking
+    import numpy as np
+    import quality
+
+    db_path, db, ws_id = _open_db(tmp_path)
+    folder_path = str(tmp_path / "photos")
+    os.makedirs(folder_path, exist_ok=True)
+    folder_id = workspace_folders.add_folder(db, folder_path)
+    photo_id = _add_photo_with_detection(db, folder_id, folder_path, "bird.jpg")
+    collection_id = db.collections.add(
+        "Empty mask", json.dumps([{"field": "photo_ids", "value": [photo_id]}]),
+    )
+    db.commit()
+    calls = {"sam": 0, "quality": 0, "completeness": 0, "embed": 0}
+    pending = list(masks)
+
+    def generate(proxy, det_box, variant=None):
+        calls["sam"] += 1
+        return pending.pop(0)
+
+    def measure(proxy, mask):
+        calls["quality"] += 1
+        return {"subject_tenengrad": 1.5, "bg_tenengrad": 0.3, "subject_clip_high": 0.01,
+                "subject_clip_low": 0.01, "subject_y_median": 100.0, "bg_separation": 50.0}
+
+    def completeness(mask):
+        calls["completeness"] += 1
+        return 0.9
+
+    def embed(proxy, variant=None):
+        calls["embed"] += 1
+        return np.zeros(384, dtype=np.float32)
+
+    monkeypatch.setattr(masking, "render_proxy", lambda *a, **k: np.zeros((4, 4, 3), dtype=np.uint8))
+    monkeypatch.setattr(masking, "generate_mask", generate)
+    monkeypatch.setattr(masking, "crop_completeness", completeness)
+    monkeypatch.setattr(masking, "crop_subject", lambda p, m, margin=0.15: None)
+    monkeypatch.setattr(masking, "ensure_sam2_weights", lambda **k: None)
+    monkeypatch.setattr(quality, "compute_all_quality_features", measure)
+    monkeypatch.setattr(dino_embed, "embed", embed)
+    monkeypatch.setattr(dino_embed, "embedding_to_blob", lambda e: b"blob")
+    monkeypatch.setattr(dino_embed, "ensure_dinov2_weights", lambda **k: None)
+    return db_path, db, ws_id, collection_id, photo_id, calls
+
+
+def _mask_derived_columns(db, photo_id):
+    return dict(db.conn.execute(
+        "SELECT mask_path, active_mask_variant, subject_tenengrad, crop_complete, subject_detail, "
+        "dino_subject_embedding, dino_global_embedding, dino_embedding_variant FROM photos WHERE id=?",
+        (photo_id,),
+    ).fetchone())
+
+
+def test_extract_masks_empty_sam_mask_stores_nothing_and_is_counted(tmp_path, monkeypatch):
+    """A mask without pixels is "no subject found": the stage measures and
+    stores nothing for it and reports it under its own outcome, as a counted
+    result of a completed stage."""
+    import numpy as np
+
+    db_path, db, ws_id, collection_id, photo_id, calls = _mask_stage_with_models(
+        tmp_path, monkeypatch, [np.zeros((4, 4), dtype=bool)],
+    )
+
+    runner, result = _run_extract_masks_only(db_path, ws_id, collection_id)
+
+    assert calls == {"sam": 1, "quality": 0, "completeness": 0, "embed": 0}
+    assert db.masks_features.list_masks_for_photo(photo_id) == []
+    assert set(_mask_derived_columns(db, photo_id).values()) == {None}
+    em = result["stages"]["extract_masks"]
+    assert (em["masked"], em["skipped"], em["empty_masks"], em["failed"]) == (0, 0, 1, 0)
+    assert em["outcomes"]["counts"] == {"sam_empty_mask": 1}
+    assert em["outcomes"]["samples"]["sam_empty_mask"] == [{"photo_id": photo_id}]
+    final = _extract_masks_final_update(runner)
+    assert final["status"] == "completed"
+    assert "1 with no subject found by segmentation" in final["summary"]
+    assert not [e for e in result.get("errors", []) if "extract_masks" in e]
+
+
+def test_extract_masks_small_nonzero_mask_is_stored(tmp_path, monkeypatch):
+    """Only a mask with no pixels at all is refused: one pixel is a subject."""
+    import numpy as np
+
+    mask = np.zeros((4, 4), dtype=bool)
+    mask[3, 3] = True
+    db_path, db, ws_id, collection_id, photo_id, calls = _mask_stage_with_models(
+        tmp_path, monkeypatch, [mask],
+    )
+
+    _, result = _run_extract_masks_only(db_path, ws_id, collection_id)
+
+    em = result["stages"]["extract_masks"]
+    assert (em["masked"], em["empty_masks"]) == (1, 0)
+    assert calls["quality"] == 1 and calls["completeness"] == 1
+    row = db.masks_features.get_mask(photo_id, "sam2-small")
+    assert row["subject_size"] == pytest.approx(1 / 16)
+    assert row["subject_tenengrad"] == 1.5
+    assert _mask_derived_columns(db, photo_id)["mask_path"] == row["path"]
+
+
+def test_extract_masks_does_not_reuse_a_stored_empty_mask(tmp_path, monkeypatch):
+    """A stored mask whose ``subject_size`` is 0 is not a cache hit: the next
+    run segments the photo again and replaces it when SAM finds a subject."""
+    import numpy as np
+
+    full = np.ones((4, 4), dtype=bool)
+    db_path, db, ws_id, collection_id, photo_id, calls = _mask_stage_with_models(
+        tmp_path, monkeypatch, [full, full, np.zeros((4, 4), dtype=bool)],
+    )
+    _run_extract_masks_only(db_path, ws_id, collection_id)
+    _run_extract_masks_only(db_path, ws_id, collection_id)
+    assert calls["sam"] == 1, "a mask with pixels must stay a cache hit"
+
+    db.conn.execute("UPDATE photo_masks SET subject_size=0 WHERE photo_id=?", (photo_id,))
+    db.conn.execute("UPDATE photos SET subject_size=0 WHERE id=?", (photo_id,))
+    db.commit()
+    _, result = _run_extract_masks_only(db_path, ws_id, collection_id)
+
+    assert calls["sam"] == 2
+    assert result["stages"]["extract_masks"]["masked"] == 1
+    assert db.masks_features.get_mask(photo_id, "sam2-small")["subject_size"] == 1.0
+
+    # SAM answering empty again leaves the stored row alone and counts the photo.
+    db.conn.execute("UPDATE photo_masks SET subject_size=0 WHERE photo_id=?", (photo_id,))
+    db.commit()
+    stored = db.masks_features.get_mask(photo_id, "sam2-small")
+    _, result = _run_extract_masks_only(db_path, ws_id, collection_id)
+
+    assert calls["sam"] == 3
+    em = result["stages"]["extract_masks"]
+    assert (em["masked"], em["empty_masks"]) == (0, 1)
+    assert db.masks_features.get_mask(photo_id, "sam2-small") == stored
 
 
 def test_extract_masks_skips_weight_download_when_all_cached(
