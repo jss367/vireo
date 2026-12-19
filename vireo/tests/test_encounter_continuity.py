@@ -350,7 +350,7 @@ def test_default_recovers_eight_weak_frames_without_changing_predictions(score, 
 @pytest.mark.parametrize("guard", [
     "nine_frames", "over_ten_seconds", "missing_box", "low_box", "overlap", "folder",
     "anchor_prediction", "anchor_full_image", "middle_full_image", "secondary_model",
-    "visual_conflict", "isolated_anchor", "multiple_subjects", "disabled",
+    "visual_conflict", "isolated_anchor", "multiple_subjects", "disabled", "low_primary",
 ])
 def test_extended_context_guards(guard):
     photos = extended_sequence(9 if guard == "nine_frames" else 8, score=0.4)
@@ -363,6 +363,13 @@ def test_extended_context_guards(guard):
         photos[4]["evidence"][0]["detector_confidence"] = 0.029
     elif guard == "overlap":
         photos[4]["evidence"][0]["box_x"] = 0.45
+    elif guard == "low_primary":
+        # The catalog lists a box under the floor first; the box that clears
+        # the floor is elsewhere in the frame and cannot qualify it.
+        elsewhere = deepcopy(photos[4]["evidence"][0])
+        elsewhere.update(id=99, box_x=0.55)
+        photos[4]["evidence"][0]["detector_confidence"] = 0.01
+        photos[4]["evidence"].append(elsewhere)
     elif guard == "folder":
         photos[-1]["folder_id"] = 2
     elif guard == "anchor_prediction":
