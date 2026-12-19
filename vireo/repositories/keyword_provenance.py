@@ -69,6 +69,7 @@ from repositories.photo_species import PhotoSpeciesRepository
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.prediction_rules import DECIDED_PREDICTION_STATUSES
 from repositories.predictions import PredictionRepository
+from repositories.retained_regions import retained_region_sql
 from repositories.species_curation import SpeciesCurationRepository
 from repositories.sync import SyncRepository
 from settings_source import config_value
@@ -2503,7 +2504,7 @@ def _live_neighbour_species(conn, ws, photo_id, this_pred_id, *, effective_confi
                  AND pr.detection_id IS NOT ?
                  AND {prediction_review_status()}
                      NOT IN ('rejected', 'alternative')
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                 AND {retained_region_sql('d')}
                  AND pr.labels_fingerprint = (
                      SELECT pr2.labels_fingerprint
                      FROM predictions pr2

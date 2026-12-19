@@ -48,6 +48,7 @@ from repositories.photo_visibility import (
     keep_photo_visible_across_folder_change,
     remap_photo_visibility,
 )
+from repositories.retained_regions import retained_region_sql
 from repositories.species_provenance import SpeciesProvenanceRepository
 
 log = logging.getLogger(__name__)
@@ -296,7 +297,7 @@ class MovesMergeRepository:
                     "EXISTS (SELECT 1 FROM predictions pr "
                     "JOIN detections d ON d.id = pr.detection_id "
                     "WHERE d.photo_id = p.id "
-                    "  AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL)"
+                    f"  AND {retained_region_sql('d')})"
                 )
                 params.append(move_min_conf)
             else:
@@ -304,7 +305,7 @@ class MovesMergeRepository:
                     "NOT EXISTS (SELECT 1 FROM predictions pr "
                     "JOIN detections d ON d.id = pr.detection_id "
                     "WHERE d.photo_id = p.id "
-                    "  AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL)"
+                    f"  AND {retained_region_sql('d')})"
                 )
                 params.append(move_min_conf)
         if "imported_before" in criteria:

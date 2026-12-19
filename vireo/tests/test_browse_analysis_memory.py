@@ -6,6 +6,7 @@ import ast
 import sqlite3
 from pathlib import Path
 
+from repositories.retained_regions import retained_region_sql
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +25,7 @@ def selected_class(text, name, methods, ns):
 
 
 def catalog(photo_source=None):
-    ns = {"TOP_SPECIES_RANKING_SQL": TOP_SPECIES_RANKING_SQL}
+    ns = {"TOP_SPECIES_RANKING_SQL": TOP_SPECIES_RANKING_SQL, "retained_region_sql": retained_region_sql}
     cls = selected_class(
         photo_source or (ROOT / "repositories/photos.py").read_text(encoding="utf-8"),
         "PhotoRepository",

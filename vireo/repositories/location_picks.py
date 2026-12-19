@@ -42,6 +42,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+from repositories.retained_regions import retained_region_sql
 from settings_source import config_value
 
 CHECKS_SETTING = "species_location_checks"
@@ -162,8 +163,7 @@ class LocationPickRepository:
                    {prediction_review_join('pr')}
                    WHERE d.photo_id IN (SELECT value FROM json_each(?))
                      AND (d.detector_model = 'full-image'
-                          OR (d.detector_confidence >= ? OR d.kept_subject = 1)
-                             AND d.subject_verdict IS NULL)
+                          OR ({retained_region_sql('d')}))
                ), current AS (
                    SELECT region.*,
                           ROW_NUMBER() OVER (
