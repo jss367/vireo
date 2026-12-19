@@ -1240,6 +1240,9 @@ class _ClassifyJobRun:
         if self.classifier_cache_handle is not None:
             self.classifier_cache_handle.release()
             self.classifier_cache_handle = None
+        # The cache can free the run's classifier only once nothing here
+        # holds it; ``_take_back_classifier`` loads it again.
+        self.clf = None
         self._record_stand_in_labels(stand_in)
         step_id = candidate_checker.CHECK_STEP_ID
         target = _ClassifierTarget(

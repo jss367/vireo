@@ -434,6 +434,7 @@ def _timm_job(db, photos, tmp_path, clf, events):  # noqa: F811
     own = MagicMock()
     own.release.side_effect = lambda: events.append(f"release {TIMM['name']}")
     run.classifier_cache_handle = own
+    own_clf = run.clf
 
     def acquire(target):
         from onnx_runtime import _installed_files_only
@@ -441,10 +442,13 @@ def _timm_job(db, photos, tmp_path, clf, events):  # noqa: F811
         name = target.spec["name"]
         # Only the borrowed model is held to the files on disk.
         assert _installed_files_only.get() is (target.spec is not TIMM)
+        # The run holds no classifier while another one loads, so the cache
+        # can free the one it handed back.
+        assert run.clf is None
         events.append(f"load {name}")
         handle = MagicMock()
         handle.release.side_effect = lambda: events.append(f"release {name}")
-        return handle, (run.clf if target.spec is TIMM else clf)
+        return handle, (own_clf if target.spec is TIMM else clf)
 
     run._acquire_classifier = acquire
     run._emb_progress = lambda current, total: None
