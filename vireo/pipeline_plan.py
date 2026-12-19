@@ -2007,6 +2007,10 @@ def _stage_plans(db, params, db_path, ws_id, photo_ids, new_count,
     return {
         "Previews": previews,
         "Classify": classify,
+        "LocationChecks": _location_checks_plan(
+            db, photo_ids, effective_cfg, import_no_new,
+            classify_will_run=classify["state"] == "will-run" or bool(new_count),
+        ),
         "Extract": extract,
         "EyeKeypoints": eye,
         "Group": regroup,
@@ -2015,6 +2019,25 @@ def _stage_plans(db, params, db_path, ws_id, photo_ids, new_count,
             ranking_will_change=upstream_will_run or regroup["state"] == "will-run" or bool(new_count),
         ),
     }
+
+
+def _location_checks_plan(db, photo_ids, effective_cfg, import_no_new, *, classify_will_run):
+    """What the run's location-check stage does: nearby-species lists from iNaturalist.
+
+    Reads the catalog only. The stage reads the predictions stored when it
+    runs, so a run that classifies first gets the count for the predictions
+    stored now, worded as such.
+    """
+    from services import species_locations
+
+    if not species_locations.checks_enabled(effective_cfg):
+        return species_locations.plan_entry(None, classify_will_run=classify_will_run)
+    if import_no_new:
+        return {"state": "will-skip", "summary": "No new photos to check"}
+    scope = db.photos.get_ids() if photo_ids is None else photo_ids
+    return species_locations.plan_entry(
+        species_locations.survey(db, scope), classify_will_run=classify_will_run,
+    )
 
 
 def _suggest_edits_plan(db, params, import_no_new, *, ranking_will_change):

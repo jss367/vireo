@@ -131,3 +131,40 @@ test('a rejection the server did not confirm is reported and keeps the queue', a
   assert.equal(toasts[0][1], 'error');
   assert.match(toasts[0][0], /^Region was not rejected: /);
 });
+
+test('nearby-species evidence shows the server sentence as written, with both links', () => {
+  const ctx = harness();
+  ctx.escapeHtml = text => String(text).replaceAll('<', '&lt;');
+  ctx.escapeAttr = text => String(text).replaceAll('"', '&quot;');
+  const explanation = 'Common Loon (Gavia immer) is not among the 555 bird species iNaturalist lists ' +
+    'with research-grade observations within 50 km of this photo\'s location rounded to a half-degree ' +
+    'grid (32.75, -117.25) (checked 2026-12-18). That does not rule it out: nearby observations are ' +
+    'not a complete range, and iNaturalist may list it under another name. Check the location, the ' +
+    'season and vagrants.';
+  const card = geography => {
+    const full = prediction(1, 10);
+    Object.assign(full.evidence, {
+      score: {model: 'bioclip', explanation: 'relative', raw_value: null, raw_kind: null, label_count: 3},
+      match: {explanation: 'listed'}, geography,
+      subject: {decision: 'unreviewed', revision: 0, detector_model: 'megadetector-v6', detector_score: .9, category: 'animal', explanation: 'box'},
+    });
+    return ctx.reviewEvidenceHtml(full);
+  };
+  const checked = card({state: 'not_recorded_nearby', explanation, latitude: 32.7157, longitude: -117.1611,
+    source: 'Catalog GPS', observations_url: 'https://www.inaturalist.org/observations?lat=32.7157',
+    checked_url: 'https://www.inaturalist.org/observations?lat=32.75&lng=-117.25&radius=50'});
+  assert.ok(checked.includes('Catalog GPS: 32.7157, -117.1611. ' + explanation));
+  assert.match(checked, /href="https:\/\/www\.inaturalist\.org\/observations\?lat=32\.7157">Nearby observations \(50 km\)<\/a>/);
+  assert.match(checked, /href="https:\/\/www\.inaturalist\.org\/observations\?lat=32\.75&lng=-117\.25&radius=50">What Vireo checked<\/a>/);
+  // The state changes no control and adds no reason: the same card without it differs only in that paragraph.
+  const unchecked = card({state: 'unknown', reason: 'not_checked', explanation: 'Not asked yet.',
+    latitude: 32.7157, longitude: -117.1611, source: 'Catalog GPS',
+    observations_url: 'https://www.inaturalist.org/observations?lat=32.7157'});
+  assert.doesNotMatch(unchecked, /What Vireo checked/);
+  const paragraph = /<p>Catalog GPS: .*?<\/p><\/details>/s;
+  assert.equal(checked.replace(paragraph, ''), unchecked.replace(paragraph, ''));
+  // A photo with no position shows the reason alone, and no link.
+  const unlocated = card({state: 'unknown', reason: 'no_location', explanation: 'Vireo has no usable location for this photo.'});
+  assert.ok(unlocated.includes('<p>Vireo has no usable location for this photo.</p></details>'));
+  assert.doesNotMatch(unlocated, /inaturalist\.org/);
+});

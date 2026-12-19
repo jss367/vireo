@@ -399,6 +399,98 @@ def test_effective_photo_locations_chunks_and_resolves_workspace_per_chunk(
     assert len(calls) == 2
 
 
+@pytest.fixture
+def every_position_source(db, fid):
+    """Photos covering each way ``get_effective`` finds, or fails to find, a position."""
+    country = _kw(db, "Country", lat=10.0, lng=20.0)
+    county = _kw(db, "County", parent_id=country, lat=11.0, lng=21.0)
+    park = _kw(db, "Park", parent_id=county, lat=12.0, lng=22.0)
+    island = _kw(db, "Island", lat=13.0, lng=23.0)  # top level, and the highest id of the four
+    name_only = _kw(db, "Somewhere", parent_id=park)
+    half_place = _kw(db, "Half", parent_id=park, lat=14.0)
+    bird = _kw(db, "Bird", kw_type="taxonomy", lat=15.0, lng=25.0)
+    photos = {
+        "exif": _photo(db, fid, "exif.jpg", 1.0, 2.0),
+        "exif_with_keyword": _photo(db, fid, "exif-kw.jpg", 1.5, 2.5),
+        "reviewed_over_exif": _photo(db, fid, "reviewed.jpg", 3.0, 4.0),
+        "reviewed_only": _photo(db, fid, "reviewed-only.jpg"),
+        "reviewed_over_half": _photo(db, fid, "reviewed-half.jpg", None, 4.0),
+        "half_latitude": _photo(db, fid, "half-lat.jpg", 5.0, None),
+        "half_longitude": _photo(db, fid, "half-lng.jpg", None, 6.0),
+        "half_with_keyword": _photo(db, fid, "half-kw.jpg", 7.0, None),
+        "keyword_only": _photo(db, fid, "kw.jpg"),
+        "child_before_top_level": _photo(db, fid, "child.jpg"),
+        "newest_child": _photo(db, fid, "newest.jpg"),
+        "newest_top_level": _photo(db, fid, "tops.jpg"),
+        "unusable_keywords": _photo(db, fid, "unusable.jpg"),
+        "nothing": _photo(db, fid, "nothing.jpg"),
+        "zero": _photo(db, fid, "zero.jpg", 0.0, 0.0),
+    }
+    links = {
+        "exif_with_keyword": [park],
+        "half_with_keyword": [park],
+        "keyword_only": [country],
+        "child_before_top_level": [county, island],  # the child wins though the island is newer
+        "newest_child": [county, park, name_only],
+        "newest_top_level": [country, island],
+        "unusable_keywords": [name_only, half_place, bird],
+        "reviewed_over_half": [park],
+    }
+    for name, keywords in links.items():
+        for keyword in keywords:
+            _link(db, photos[name], keyword)
+    for name, position in (
+        ("reviewed_over_exif", (30.0, 40.0)), ("reviewed_only", (31.0, 41.0)),
+        ("reviewed_over_half", (32.0, 42.0)),
+    ):
+        db.conn.execute(
+            "INSERT INTO reviewed_gps (photo_id, latitude, longitude, evidence) VALUES (?, ?, ?, 'test')",
+            (photos[name], *position),
+        )
+    db.conn.commit()
+    return photos
+
+
+def test_effective_coordinates_are_get_effectives_for_every_source(db, every_position_source):
+    photos = every_position_source
+    ids = [*photos.values(), 424242, photos["exif"]]
+
+    coordinates = db.locations.effective_coordinates(ids)
+
+    effective = db.locations.get_effective(ids, verify_workspace=False)
+    assert coordinates == {
+        photo_id: (row["latitude"], row["longitude"]) for photo_id, row in effective.items()
+    }
+    by_name = {name: coordinates.get(photo_id) for name, photo_id in photos.items()}
+    assert by_name == {
+        "exif": (1.0, 2.0), "exif_with_keyword": (1.5, 2.5), "zero": (0.0, 0.0),
+        "reviewed_over_exif": (30.0, 40.0), "reviewed_only": (31.0, 41.0),
+        "reviewed_over_half": (32.0, 42.0),
+        "half_latitude": None, "half_longitude": None, "half_with_keyword": (12.0, 22.0),
+        "keyword_only": (10.0, 20.0), "child_before_top_level": (11.0, 21.0),
+        "newest_child": (12.0, 22.0), "newest_top_level": (13.0, 23.0),
+        "unusable_keywords": None, "nothing": None,
+    }
+    assert {row["source"] for row in effective.values()} == {"exif", "reviewed_gps", "keyword"}
+
+
+def test_effective_coordinates_take_two_statements_and_no_workspace(db, every_position_source):
+    ids = list(every_position_source.values()) + list(range(50_000, 50_000 + 2 * _SQLITE_PARAM_CHUNK_SIZE))
+    expected = db.locations.effective_coordinates(ids)
+    db.set_active_workspace(None)
+    statements = _trace(db)
+    assert db.locations.effective_coordinates(iter(ids)) == expected
+    assert len(statements) == 2
+    assert "CROSS JOIN keywords" in statements[1]  # photo_keywords first, whatever the planner knows
+    statements.clear()
+    located = [every_position_source["exif"], every_position_source["reviewed_only"]]
+    assert set(db.locations.effective_coordinates(located)) == set(located)
+    assert len(statements) == 1  # every photo had its own pair: no keyword read
+    statements.clear()
+    assert db.locations.effective_coordinates([]) == {}
+    assert statements == []
+
+
 # -- exported location leaves and paths -------------------------------------------
 
 

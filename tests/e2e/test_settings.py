@@ -1232,3 +1232,33 @@ def test_advanced_load_after_curated_save_uses_current_values(live_server, page,
     row = page.locator("#setting-photos_per_page")
     expect(row.locator('input[type="number"]')).to_have_value(new_value)
     expect(row.get_by_role("button", name="Reset", include_hidden=True)).to_have_count(1)
+
+
+def test_nearby_species_setting_discloses_the_request_and_overrides_per_workspace(live_server, page):
+    """One switch turns the iNaturalist location checks off, globally or for a
+    workspace, and its description says what is sent before the user decides."""
+    url = live_server["url"]
+    key = "species_location_checks"
+    page.goto(f"{url}/settings?category=advanced", timeout=5000)
+    _wait_for_settings_idle(page)
+    row = page.locator(f'#allSettingsCategories .setting-row-card[data-key="{key}"]')
+    expect(row).to_contain_text("Check species against nearby observations")
+    expect(row).to_contain_text(
+        "Vireo asks iNaturalist which species have research-grade observations within 50 km of "
+        "each photo's location, rounded to a half-degree grid."
+    )
+    expect(row).to_contain_text("Off: no request is made to iNaturalist and no nearby-species result is shown.")
+    expect(row.locator(f'input[data-input-key="{key}"]')).to_be_checked()
+
+    page.locator('.scope-tab[data-scope="workspace"]').click()
+    checkbox = row.locator(f'input[data-input-key="{key}"]')
+    with page.expect_response(
+        lambda r: r.request.method == "PATCH" and "/api/settings/workspace" in r.url
+    ) as saved:
+        checkbox.uncheck()
+    assert saved.value.json()["ok"] is True
+    values = page.request.get(f"{url}/api/settings/values").json()
+    assert values["effective"][key] is False
+    # Only this workspace is off: the global layer is untouched and its default is on.
+    assert values["workspace"][key] is False
+    assert key not in values["global"] and values["default"][key] is True

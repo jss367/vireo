@@ -49,6 +49,46 @@ The response contains:
   `subject` means the species outscored every prompt or the detector was
   trusted; `unavailable` means the run never scored them (a run from before
   the prompts existed, or a model without them).
+- `evidence.geography`: whether iNaturalist has recorded the predicted species
+  near where the photo was taken. `state` is `recorded_nearby` (with
+  `observation_count`), `not_recorded_nearby` or `unknown`, and `explanation`
+  is the sentence Review shows. What was checked: research-grade iNaturalist
+  observations within 50 km of the photo's position rounded to a half-degree
+  grid cell (`checked` gives the cell center, radius, taxon group and quality
+  grade; `checked_at` the time of the answer; `checked_url` opens the same
+  query on iNaturalist; `species_listed` is the size of the list the
+  prediction was read against). The photo's own coordinates are never sent.
+  `not_recorded_nearby` is context, never an exclusion: nearby observations
+  are not a complete range, vagrants occur, and iNaturalist may list the
+  species under another name. Nothing in Vireo orders, hides, relabels or
+  accepts a prediction by this state, and an agent must not treat it as a
+  reason to reject one without looking. `unknown` carries a `reason`:
+  `no_location` (no GPS and no location keyword with coordinates),
+  `checks_off` (the "Check species against nearby observations" setting is
+  off for this workspace), `not_checked` and `group_not_checked` (no Process
+  run has asked for this location, or for this kind of animal there),
+  `fetch_failed` (the last request failed and no earlier answer is stored;
+  `attempted_at` says when),
+  `group_unknown` and `group_unsupported` (the prediction is not in one of
+  the checked groups: birds, mammals, reptiles, amphibians, insects, plants,
+  fungi), `species_unresolved`, and `rank_not_listed` (a hybrid or a rank
+  above species, which a species list cannot hold). A prediction's group is
+  the class and kingdom stored on it; a prediction stored without them, or a
+  custom label whose stored ranks are a guess, is placed by the class and
+  kingdom of its taxon in the catalog's taxonomy (found by iNaturalist taxon
+  id, then scientific name, then known synonyms; a subspecies by its species
+  and a hybrid by its first parent). `group_unknown` is what remains: no such
+  taxon, or a name two kinds of organism share. The Process run decides the
+  lists to fetch with the same rule, so a group named here is one the run
+  fetches. A prediction is matched
+  by iNaturalist taxon id, then scientific name, then known synonyms
+  (`matched_by`, `matched_taxon`); a subspecies is read against its species.
+  The lists are fetched only by a Process run's "Check species near photo
+  locations" stage, for lists that are missing or older than 90 days. Reading
+  evidence never makes a request and never refreshes a stored answer, so read
+  `checked_at` for its age. `latitude`, `longitude` and `source` are the
+  photo's own position in the catalog, and `observations_url` is a link built
+  from them that Vireo itself never requests.
 - `current_label_selection`: the workspace or global default lists, source,
   availability, usable count and content fingerprint. These describe current
   defaults, not an individual job's possibly different request settings.
@@ -183,6 +223,7 @@ and says what Highlights did with each region and why.
    reviewer, method and supporting frames. Preserve user-reviewed assignments.
 
 This first integration provides evidence and guarded edits through the connector.
-It does not add a new classifier, validate species ranges from GPS, prove animal
-tracking, require agreement between all models, or repair earlier labels. Those
-claims require separate evidence and evaluation.
+It does not add a new classifier, validate species ranges from GPS (the
+nearby-observation state above reports what iNaturalist lists near a photo and
+excludes nothing), prove animal tracking, require agreement between all models,
+or repair earlier labels. Those claims require separate evidence and evaluation.

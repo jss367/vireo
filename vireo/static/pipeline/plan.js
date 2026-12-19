@@ -224,16 +224,19 @@ function _stageSummaryFor(stage) {
   return (fromPlan && fromPlan.summary) || '';
 }
 
-// The run's last stage has no card: it prepares suggested edits for the top
-// photos, picks and highlights, which Highlights then shows. Its row comes
-// from the plan alone, so the user sees it before pressing Start.
-function _suggestEditsPlanRow() {
+// Two stages have no card, so their rows come from the plan alone and the
+// user sees them before pressing Start. LocationChecks asks iNaturalist which
+// species are recorded near the photos' locations, after classification;
+// SuggestEdits, the run's last stage, prepares suggested edits for the top
+// photos, picks and highlights, which Highlights then shows.
+/** @param {string} key @param {string} id @param {string} name */
+function _planOnlyRow(key, id, name) {
   var entry = state.pipelinePlan && state.pipelinePlan.stages
-    ? state.pipelinePlan.stages.SuggestEdits : null;
+    ? state.pipelinePlan.stages[key] : null;
   if (!entry) return '';
   var rowState = entry.state || 'will-run';
-  return '<div class="plan-stage-row ' + rowState + '" id="planSuggestEdits">' +
-    '<span class="plan-stage-name">Suggested edits</span>' +
+  return '<div class="plan-stage-row ' + rowState + '" id="' + id + '">' +
+    '<span class="plan-stage-name">' + name + '</span>' +
     '<span class="plan-stage-pill">' + _formatPillLabel(undefined, entry, rowState) + '</span>' +
     '<span class="plan-stage-summary">' + escapeHtml(entry.summary || '') + '</span>' +
   '</div>';
@@ -267,12 +270,15 @@ function _renderPlanSummary() {
         '<span class="plan-stage-summary">' + escapeHtml(summary || '') + '</span>' +
       '</div>'
     );
+    if (stage.suffix === 'Classify') {
+      rows.push(_planOnlyRow('LocationChecks', 'planLocationChecks', 'Species near location'));
+    }
   });
   if (!state.pipelinePlan && !Object.keys(state.runningStages).length && !Object.keys(state.stageOutcomes).length) {
     box.innerHTML = '<div class="plan-loading">Loading plan…</div>';
     return;
   }
-  rows.push(_suggestEditsPlanRow());
+  rows.push(_planOnlyRow('SuggestEdits', 'planSuggestEdits', 'Suggested edits'));
   box.innerHTML = rows.join('');
 }
 
