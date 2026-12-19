@@ -75,6 +75,22 @@ def _resolve_token_validation(page, held):
     page.wait_for_timeout(50)
 
 
+def test_github_draft_goes_to_the_browser_but_stays_out_of_logs(live_server, page):
+    page.goto(f"{live_server['url']}/browse")
+    _mock_tauri(page)
+    page.evaluate("window.logInfo = message => window.lastOpenLog = message")
+    page.locator("#reportToggle").click()
+    page.get_by_label("Issue description").fill("private-draft")
+    page.get_by_role("button", name="Review issue").click()
+    assert _open_commands(page) == []
+    page.get_by_role("button", name="Open on GitHub").click()
+    url = _open_commands(page)[0]["args"]["url"]
+    assert url.startswith("https://github.com/jss367/vireo/issues/new?body=private-draft")
+    assert page.evaluate("window.lastOpenLog") == (
+        "openExternal: opened https://github.com/jss367/vireo/issues/new"
+    )
+
+
 def test_native_quick_open_reviews_checked_metadata_before_opening(live_server, page):
     page.goto(f"{live_server['url']}/browse")
     original_url = page.url

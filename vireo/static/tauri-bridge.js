@@ -130,13 +130,15 @@ async function openExternal(url) {
     logWarn('openExternal called with an empty URL');
     return false;
   }
+  // A GitHub issue draft travels in the query string.
+  var destination = url.split(/[?#]/)[0];
   if (isTauri()) {
     try {
       await requireTauriBridge().invoke('open_external_url', { url: url });
-      logInfo('openExternal: opened ' + url);
+      logInfo('openExternal: opened ' + destination);
       return true;
     } catch (e) {
-      logError('openExternal failed for ' + url + ': ' + nativeErrorMessage(e));
+      logError('openExternal failed for ' + destination + ': ' + nativeErrorMessage(e));
       return false;
     }
   }
@@ -144,7 +146,7 @@ async function openExternal(url) {
   // sever its opener, and navigate it only after we know it was not blocked.
   var win = window.open('about:blank', '_blank');
   if (!win) {
-    logWarn('openExternal: window.open was blocked (popup blocker?) for ' + url);
+    logWarn('openExternal: window.open was blocked (popup blocker?) for ' + destination);
     return false;
   }
   try { win.opener = null; } catch (e) {}

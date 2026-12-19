@@ -230,8 +230,9 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   padding: 24px;
   box-shadow: 0 8px 32px rgba(0,0,0,0.3);
 }
-#reportDestination, #reportJson { overflow-wrap: anywhere; }
-#reportJson { max-height: 28vh; overflow: auto; white-space: pre-wrap; }
+#reportBody { margin-top: 6px; min-height: 92px; }
+.report-local { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-primary); }
+.report-local .report-hint { margin-bottom: 0; }
 .report-modal label.report-hint { display: block; color: var(--text-primary); }
 .report-modal h3 { margin: 0 0 12px; color: var(--text-primary); }
 .report-modal textarea {
@@ -250,7 +251,8 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .report-modal textarea:focus { border-color: var(--accent); outline: none; }
 .report-modal .report-hint {
   font-size: 12px;
-  color: var(--text-ghost);
+  color: var(--text-secondary);
+  line-height: 1.45;
   margin: 8px 0 16px;
 }
 .report-modal .report-actions { display: flex; gap: 8px; justify-content: flex-end; }
@@ -260,11 +262,6 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   padding: 8px 12px;
   border-radius: 6px;
   display: none;
-}
-.report-modal .report-status.success {
-  background: rgba(76, 175, 80, 0.15);
-  color: #4caf50;
-  display: block;
 }
 .report-modal .report-status.error {
   background: rgba(244, 67, 54, 0.15);

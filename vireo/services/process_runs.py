@@ -38,7 +38,7 @@ NOT_STAGE_SETTINGS = frozenset({
     "grouping_history_max_mb", "retained_cache_max_mb", "retained_cache_max_age_days",
     "inat_token", "hf_token", "google_maps_api_key", "google_maps_prefer_english",
     "scan_roots", "scan_workers", "setup_complete", "rsync_bin", "ssh_bin", "remote_targets",
-    "darktable_bin", "external_editor", "external_editors", "export_presets", "report_url",
+    "darktable_bin", "external_editor", "external_editors", "export_presets",
     "darktable_style", "darktable_output_format", "darktable_output_dir", "darktable_auto_convert_dng",
     "dng_converter_bin", "open_in_browser", "time_format", "browse_card_fields", "filter_shortcuts",
     "photos_per_page", "working_copy_cache_max_mb", "preview_cache_max_mb", "browse_thumb_default",

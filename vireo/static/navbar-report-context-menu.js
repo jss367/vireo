@@ -2,17 +2,19 @@ import { showToast } from './navbar-shared-helpers.js';
 
 /** @type {number | null} */ var _reportEscToken = null;
 
-/** @type {string | null} */
-let previewId = null;
+const newIssue = 'https://github.com/jss367/vireo/issues/new';
+// Keep the encoded URL short enough for system browser launchers.
+const maxIssueUrl = 2000;
 let reportRevision = 0;
 
 function reportControls() {
   return {
     description: /** @type {HTMLTextAreaElement} */ (document.getElementById('reportDescription')),
-    diagnostics: /** @type {HTMLInputElement} */ (document.getElementById('reportDiagnostics')),
-    button: /** @type {HTMLButtonElement} */ (document.getElementById('reportSendBtn')),
+    system: /** @type {HTMLInputElement} */ (document.getElementById('reportSystem')),
+    review: /** @type {HTMLButtonElement} */ (document.getElementById('reportReviewBtn')),
+    download: /** @type {HTMLButtonElement} */ (document.getElementById('reportDownloadBtn')),
     preview: /** @type {HTMLElement} */ (document.getElementById('reportPreview')),
-    json: /** @type {HTMLElement} */ (document.getElementById('reportJson')),
+    body: /** @type {HTMLTextAreaElement} */ (document.getElementById('reportBody')),
     destination: /** @type {HTMLElement} */ (document.getElementById('reportDestination')),
     status: /** @type {HTMLElement} */ (document.getElementById('reportStatus')),
   };
@@ -20,25 +22,23 @@ function reportControls() {
 
 export function resetReportPreview() {
   reportRevision++;
-  previewId = null;
   const c = reportControls();
   c.preview.hidden = true;
-  c.json.textContent = '';
+  c.body.value = '';
   c.destination.textContent = '';
   c.status.className = 'report-status';
   c.status.textContent = '';
-  c.button.disabled = false;
-  c.button.textContent = 'Review report';
-  c.description.disabled = c.diagnostics.disabled = false;
+  c.review.disabled = c.download.disabled = false;
+  c.review.textContent = 'Review issue';
 }
 
 export function openReportModal() {
-  if (_reportEscToken) Keymap.popEsc(_reportEscToken);
+  if (document.getElementById('reportModal')?.classList.contains('active')) return;
   _reportEscToken = Keymap.pushEsc(closeReportModal);
   resetReportPreview();
   const c = reportControls();
   c.description.value = '';
-  c.diagnostics.checked = false;
+  c.system.checked = true;
   document.getElementById('reportModal')?.classList.add('active');
   c.description.focus();
 }
@@ -49,75 +49,73 @@ export function closeReportModal() {
   resetReportPreview();
 }
 
-export async function sendReport() {
+/** @param {string} body */
+function issueUrl(body) {
+  const url = new URL(newIssue);
+  url.searchParams.set('body', body);
+  return url.href.length <= maxIssueUrl ? url.href : newIssue;
+}
+
+export function reviewReport() {
+  const c = reportControls();
+  if (c.preview.hidden) {
+    prepareReport('draft');
+    return;
+  }
+  openExternalWithRecovery(issueUrl(c.body.value));
+}
+
+export function downloadDiagnostics() {
+  prepareReport('download');
+}
+
+/** @param {'draft' | 'download'} action */
+async function prepareReport(action) {
   const c = reportControls();
   const description = c.description.value.trim();
-  if (c.button.disabled) return;
-  if (!description) {
+  if (action === 'draft' && !description) {
     c.status.className = 'report-status error';
-    c.status.textContent = 'Enter a description to review your report.';
+    c.status.textContent = 'Enter a description of the issue.';
     c.description.focus();
     return;
   }
   const revision = reportRevision;
-  const sending = previewId !== null;
-  c.button.disabled = true;
-  c.description.disabled = c.diagnostics.disabled = sending;
-  c.button.textContent = sending ? 'Sending…' : 'Preparing…';
-  c.status.textContent = '';
+  c.review.disabled = c.download.disabled = true;
   c.status.className = 'report-status';
   try {
     const response = await fetch('/api/report-issue', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(sending ? {action: 'send', preview_id: previewId} :
-        {action: 'preview', description, include_diagnostics: c.diagnostics.checked}),
+      body: JSON.stringify({action, description, include_system: c.system.checked}),
     });
     const data = await response.json();
     if (revision !== reportRevision) return;
     if (!response.ok || data.error) throw new Error(data.error || response.statusText);
-    if (data.status === 'preview') {
-      previewId = data.preview_id;
-      c.destination.textContent = data.destination ? 'Send to ' + data.destination : 'Save to this device';
-      c.json.textContent = JSON.stringify(data.diagnostics, null, 2);
+    if (action === 'draft') {
+      c.body.value = data.body;
+      const prefilled = issueUrl(c.body.value) !== newIssue;
+      c.destination.textContent = prefilled
+        ? 'Opening GitHub sends this draft to GitHub. You can edit it there before posting.'
+        : 'This draft is too long for a link. Copy it above and paste it into the blank GitHub issue.';
       c.preview.hidden = false;
-      c.button.dataset.delivery = data.destination ? 'send' : 'download';
-      c.button.textContent = data.destination ? 'Send report' : 'Download report';
-      c.button.disabled = false;
-      c.json.focus();
-    } else if (data.status === 'sent') {
-      c.status.className = 'report-status success';
-      c.status.textContent = 'Report sent — thanks!';
-      c.button.textContent = 'Sent';
-      setTimeout(() => { if (revision === reportRevision) closeReportModal(); }, 2000);
-    } else if (data.status === 'download') {
-      const automaticSendFailed = c.button.dataset.delivery === 'send';
+      c.review.textContent = prefilled ? 'Open on GitHub' : 'Open blank issue';
+      c.body.focus();
+      if (!prefilled) c.body.select();
+    } else {
       const blob = new Blob([JSON.stringify(data.diagnostics, null, 2)], {type: 'application/json'});
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'vireo-issue-report.json';
+      a.download = 'vireo-diagnostics.json';
       a.click();
-      URL.revokeObjectURL(url);
-      resetReportPreview();
-      c.status.className = 'report-status success';
-      c.status.textContent = automaticSendFailed
-        ? 'Could not send automatically. Report downloaded. You can report the issue on '
-        : 'Report downloaded. You can report the issue on ';
-      const support = document.createElement('a');
-      support.href = 'https://github.com/jss367/vireo/issues';
-      support.target = '_blank';
-      support.rel = 'noopener';
-      support.textContent = 'Vireo’s public issue tracker';
-      c.status.append(support, '.');
-    } else {
-      throw new Error('Unexpected response from Vireo');
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   } catch (err) {
     if (revision !== reportRevision) return;
-    resetReportPreview();
     c.status.className = 'report-status error';
-    c.status.textContent = err instanceof Error ? err.message : 'Could not prepare or send the report.';
+    c.status.textContent = err instanceof Error ? err.message : 'Could not prepare the report.';
+  } finally {
+    if (revision === reportRevision) c.review.disabled = c.download.disabled = false;
   }
 }
 

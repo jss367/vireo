@@ -320,7 +320,6 @@ def test_report_issue_config_keeps_only_identifier_strings(app_and_db):
 
     app, _db = app_and_db
     current = cfg.load()
-    current["report_url"] = ""
     current["remote_targets"] = [{
         "id": "t1", "name": "Home NAS", "host": "nas.home.example",
         "user": "jsmith", "remote_path": "/volume1/photos", "port": 22,
@@ -364,11 +363,6 @@ def test_report_issue_app_state_reports_the_active_workspace_and_counts(app_and_
     report said workspace "unknown" with zero folders, photos and predictions.
     """
     app, db = app_and_db
-    import config as cfg
-
-    current = cfg.load()
-    current["report_url"] = ""
-    cfg.save(current)
 
     resp = app.test_client().post(
         "/api/report-issue", json={"description": "state"},
@@ -393,7 +387,6 @@ def test_report_issue_config_redacts_out_of_schema_enum_string(app_and_db):
 
     app, _db = app_and_db
     current = cfg.load()
-    current["report_url"] = ""
     cfg.save(current)
     # ``cfg.save`` validates, so bypass it to model a legacy unvalidated
     # write path leaving a private string on an enum key.
@@ -416,7 +409,6 @@ def test_report_issue_config_redacts_out_of_schema_list_string(app_and_db):
 
     app, _db = app_and_db
     current = cfg.load()
-    current["report_url"] = ""
     cfg.save(current)
     on_disk = json.load(open(cfg.CONFIG_PATH))
     on_disk["subject_types"] = ["taxonomy", "private-tag-leak"]
