@@ -38,39 +38,74 @@ def test_questionable_detections_and_revisitable_uncertainty(page, live_server):
     expect(page.locator('.card .btn-accept')).to_have_count(1)
 
 
-def test_card_says_what_inaturalist_lists_near_the_photo_without_changing_the_queue(page, live_server):
-    """The nearby-species sentence comes from stored lists; opening Review asks iNaturalist nothing
-    (the root conftest fails a test that does) and the fact moves no card."""
-    from datetime import UTC, datetime
+REASON = "Not on iNaturalist's list of species recorded near this photo's location"
+SAN_DIEGO = (32.7157, -117.1611)
 
-    from location_cells import cell_for
 
-    db = live_server['db']
-    hawk, _hawk2, _hawk3, robin, _robin2 = live_server['data']['photos']
-    cell = cell_for(32.7157, -117.1611)
-    for pid in (hawk, robin):
-        db.conn.execute('UPDATE photos SET latitude=32.7157, longitude=-117.1611 WHERE id=?', (pid,))
+def _locate_birds(db, photo_ids):
+    """Give the photos a position and their seeded predictions a class and a scientific name."""
+    for pid in photo_ids:
+        db.conn.execute('UPDATE photos SET latitude=?, longitude=? WHERE id=?', (*SAN_DIEGO, pid))
     db.conn.execute(
         """UPDATE predictions SET taxonomy_kingdom='Animalia', taxonomy_class='Aves',
                scientific_name=CASE species WHEN 'Red-tailed Hawk' THEN 'Buteo jamaicensis'
                                             ELSE 'Turdus migratorius' END""")
-    fetched = datetime.now(UTC).isoformat(timespec='seconds')
-    db.location_checklists.store(
-        cell.key, 'birds', latitude=cell.latitude, longitude=cell.longitude, radius_km=50,
-        species=[{'taxon_id': 5212, 'scientific_name': 'Buteo jamaicensis',
-                  'common_name': 'Red-tailed Hawk', 'rank': 'species', 'count': 4321}],
-        fetched_at=fetched)
     db.commit()
 
+
+def _store_birds(db, species):
+    """Store iNaturalist's answer for the birds around the photos' grid cell, as a Process run would."""
+    from datetime import UTC, datetime
+
+    from location_cells import cell_for
+
+    cell = cell_for(*SAN_DIEGO)
+    db.location_checklists.store(
+        cell.key, 'birds', latitude=cell.latitude, longitude=cell.longitude, radius_km=50,
+        species=species, fetched_at=datetime.now(UTC).isoformat(timespec='seconds'))
+    db.commit()
+
+
+HAWK = {'taxon_id': 5212, 'scientific_name': 'Buteo jamaicensis', 'common_name': 'Red-tailed Hawk',
+        'rank': 'species', 'count': 4321}
+RUFOUS_BACKED = {'taxon_id': 12716, 'scientific_name': 'Turdus rufopalliatus',
+                 'common_name': 'Rufous-backed Robin', 'rank': 'species', 'count': 37}
+
+
+def _card_ids(page):
+    return page.locator('.card').evaluate_all('cards => cards.map(card => card.dataset.predId || card.id)')
+
+
+def test_card_not_on_the_nearby_list_gains_a_review_reason_and_nothing_else_changes(page, live_server):
+    """The nearby-species sentence comes from stored lists; opening Review asks iNaturalist nothing
+    (the root conftest fails a test that does). A pending prediction that is not on the list gains
+    one review reason, which lists its card under Questionable detections; its place in the queue,
+    its status, its Accept button and the photo's keywords stay as they were."""
+    db = live_server['db']
+    hawk, _hawk2, _hawk3, robin, _robin2 = live_server['data']['photos']
+    _locate_birds(db, (hawk, robin))
+    keywords = [tuple(row) for row in db.photo_keywords.get_for_photo(robin)]
+    statuses = [tuple(row) for row in db.conn.execute('SELECT * FROM prediction_review ORDER BY 1, 2')]
+
+    # Before any list is stored: the queue's order, and nothing questionable.
     page.goto(live_server['url'] + '/review')
     expect(page.locator('.card')).to_have_count(5)
-    order = page.locator('.card').evaluate_all('cards => cards.map(card => card.dataset.predId || card.id)')
+    order = _card_ids(page)
+    expect(page.locator('.evidence-reasons')).to_have_count(0)
+    accept = page.locator('.card', has_text='robin1.jpg').locator('.btn-accept').inner_text()
+    predicted = page.locator('.card', has_text='robin1.jpg').locator('.card-prediction').inner_text()
+
+    _store_birds(db, [HAWK, RUFOUS_BACKED])
+    page.reload()
+    expect(page.locator('.card')).to_have_count(5)
+    assert _card_ids(page) == order
 
     card = page.locator('.card', has_text='hawk1.jpg')
     card.get_by_text('Score, subject and location evidence').click()
     expect(card).to_contain_text(
         'iNaturalist has 4,321 research-grade observations of Red-tailed Hawk (Buteo jamaicensis) within '
         "50 km of this photo's location rounded to a half-degree grid (32.75, -117.25) (checked ")
+    expect(card.locator('.evidence-reasons')).to_have_count(0)
     checked = card.get_by_role('link', name='What Vireo checked')
     assert checked.get_attribute('href') == (
         'https://www.inaturalist.org/observations?lat=32.75&lng=-117.25&radius=50'
@@ -83,20 +118,80 @@ def test_card_says_what_inaturalist_lists_near_the_photo_without_changing_the_qu
     assert page.evaluate('window.__opened') == [checked.get_attribute('href')]
 
     robin_card = page.locator('.card', has_text='robin1.jpg')
+    expect(robin_card.locator('.evidence-reasons li')).to_have_text([REASON])
     robin_card.get_by_text('Score, subject and location evidence').click()
-    expect(robin_card).to_contain_text('is not among the 1 bird species iNaturalist lists')
-    expect(robin_card).to_contain_text('That does not rule it out')
-    # Not recorded nearby is context: the card keeps its Accept button, gains
-    # no review reason and stays out of Questionable detections.
-    expect(robin_card.locator('.btn-accept')).to_have_count(1)
-    expect(robin_card.locator('.evidence-reasons')).to_have_count(0)
-    assert page.locator('.card').evaluate_all(
-        'cards => cards.map(card => card.dataset.predId || card.id)') == order
-    page.locator('#reviewEvidenceFilter').select_option('questionable')
-    expect(page.locator('.card', has_text='robin1.jpg')).to_have_count(0)
+    expect(robin_card).to_contain_text('is not among the 2 bird species iNaturalist lists')
+    # What the list holds of the same genus is a sentence, placed before the caveat.
+    expect(robin_card).to_contain_text(
+        'The only Turdus species on that list is Rufous-backed Robin (Turdus rufopalliatus), with 37 '
+        'research-grade observations. That does not rule it out')
+    # It is not an action: the card still has its one Accept, for the species it predicted.
+    expect(robin_card.locator('.btn-accept')).to_have_text([accept])
+    expect(robin_card.locator('.card-prediction')).to_have_text(predicted)
+    expect(robin_card.locator('button', has_text='Rufous-backed')).to_have_count(0)
+    expect(robin_card.locator('button', has_text='rufopalliatus')).to_have_count(0)
 
-    # A photo with no position says so instead of naming a result.
+    # Questionable detections now lists that card, and only that one.
+    page.locator('#reviewEvidenceFilter').select_option('questionable')
+    expect(page.locator('.card')).to_have_count(1)
+    expect(page.locator('.card')).to_contain_text('robin1.jpg')
+    expect(page.locator('.card .btn-accept')).to_have_count(1)
+
+    # A photo with no position says so instead of naming a result, and has no reason.
     page.locator('#reviewEvidenceFilter').select_option('all')
+    expect(page.locator('.card')).to_have_count(5)
+    assert _card_ids(page) == order
     unlocated = page.locator('.card', has_text='hawk2.jpg')
     unlocated.get_by_text('Score, subject and location evidence').click()
     expect(unlocated).to_contain_text('Vireo has no usable location for this photo')
+    expect(unlocated.locator('.evidence-reasons')).to_have_count(0)
+
+    # Reading the evidence decided nothing and tagged nothing.
+    assert [tuple(row) for row in db.photo_keywords.get_for_photo(robin)] == keywords
+    assert [tuple(row) for row in db.conn.execute('SELECT * FROM prediction_review ORDER BY 1, 2')] == statuses
+
+
+def test_comparison_box_says_what_the_list_holds_for_each_models_species(page, live_server):
+    """Two models name different species for one region and the stored list has one of them:
+    each species carries its result, a sentence says so, and neither card moves or is chosen."""
+    from labels_fingerprint import TOL_SENTINEL
+
+    db = live_server['db']
+    robin = live_server['data']['photos'][3]
+    _locate_birds(db, (robin,))
+    detection = db.conn.execute('SELECT id FROM detections WHERE photo_id=?', (robin,)).fetchone()[0]
+    db.predictions.add(
+        detection, 'Rufous-backed Robin', .4, 'iNat21', labels_fingerprint=TOL_SENTINEL,
+        taxonomy={'kingdom': 'Animalia', 'class': 'Aves', 'scientific_name': 'Turdus rufopalliatus'})
+    db.commit()
+
+    page.goto(live_server['url'] + f'/review?photo_id={robin}')
+    expect(page.locator('.card')).to_have_count(2)
+    order = _card_ids(page)
+    expect(page.locator('.card').first).to_contain_text('Models disagree on this region')
+    expect(page.locator('.candidate-nearby')).to_have_count(0)
+    expect(page.locator('.location-comparison')).to_have_count(0)
+
+    _store_birds(db, [RUFOUS_BACKED])
+    page.reload()
+    expect(page.locator('.card')).to_have_count(2)
+    assert _card_ids(page) == order
+    for index in range(2):
+        card = page.locator('.card').nth(index)
+        # The candidates keep the order they had, each with what the list says of it.
+        expect(card.locator('.species-evidence li:has(.candidate-nearby)')).to_have_text([
+            "BioCLIP-2: American Robin · 92.00% relative score · not on iNaturalist's nearby list",
+            'iNat21: Rufous-backed Robin · 40.00% relative score · 37 research-grade observations nearby',
+        ])
+        expect(card.locator('.location-comparison')).to_have_text(
+            'Nearby observations tell these candidates apart. Rufous-backed Robin (iNat21) has 37 '
+            "research-grade observations on iNaturalist near this photo's location. American Robin "
+            "(BioCLIP-2) is not on iNaturalist's list for that location. That is context, not a verdict: "
+            'check the photo.')
+        expect(card).to_contain_text(
+            'Nearby means research-grade iNaturalist observations within 50 km of this photo’s location '
+            'rounded to a half-degree grid. A species missing from that list is not ruled out.')
+        # Neither candidate is chosen: each card keeps its own Accept.
+        expect(card.locator('.btn-accept')).to_have_count(1)
+    assert not db.conn.execute(
+        "SELECT 1 FROM prediction_review WHERE status IN ('accepted', 'rejected')").fetchall()

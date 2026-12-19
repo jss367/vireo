@@ -36,6 +36,15 @@ The response contains:
   Current Review rows reuse Review's score explanations, raw match assessment,
   subject assessment and disagreement between models on the **same detection**.
   Separate animals are not evidence of disagreement between classifiers.
+- `evidence.model_candidates`: each model's top candidate for the detection,
+  in a fixed order that no evidence changes. Each has its own `geography`
+  (`state`; `observation_count` and `matched_by` when recorded; `reason` when
+  unknown; `summary`, the few words Review shows beside the species). When
+  the candidates name different species and the stored lists hold at least
+  one and not at least one other, `evidence.location_comparison` gives a
+  `sentence` saying so, with `recorded`, `not_recorded` and `unknown` listing
+  the species and the models naming each. The comparison is context: it
+  picks no candidate, and its sentence ends by saying so.
 - `evidence.background`: how the region scored against the classifier's
   background prompts (bark, twigs, water, sky, ...) beside its best species
   label. `state` is `background` when the best prompt came within
@@ -62,7 +71,23 @@ The response contains:
   are not a complete range, vagrants occur, and iNaturalist may list the
   species under another name. Nothing in Vireo orders, hides, relabels or
   accepts a prediction by this state, and an agent must not treat it as a
-  reason to reject one without looking. `unknown` carries a `reason`:
+  reason to reject one without looking. It has one effect: a pending
+  prediction that is `not_recorded_nearby` gets the review reason "Not on
+  iNaturalist's list of species recorded near this photo's location" (in
+  `evidence.reasons` and the subject's `review_reasons`), so Review lists its
+  card under Questionable detections. Accepted, rejected and alternative
+  predictions get no such reason, and neither does `unknown`.
+  A `not_recorded_nearby` result also carries `nearby_relatives`: the species
+  of the prediction's genus that are on the same list, most observed first,
+  at most five, each with `taxon_id`, `scientific_name`, `common_name` and
+  `observation_count` (`nearby_relatives_total` gives the full number when
+  there are more). The genus is the first word of the prediction's current
+  scientific name, compared through the same synonym map as the match
+  itself. The explanation states what the list holds ("The only Fulica
+  species on that list is ...", "No Fulica species is on that list."). That
+  is a fact about the list, not a suggested identification: Vireo offers no
+  action for a relative, and an agent must not assign one without looking at
+  the photo. `unknown` carries a `reason`:
   `no_location` (no GPS and no location keyword with coordinates),
   `checks_off` (the "Check species against nearby observations" setting is
   off for this workspace), `not_checked` and `group_not_checked` (no Process
@@ -224,6 +249,7 @@ and says what Highlights did with each region and why.
 
 This first integration provides evidence and guarded edits through the connector.
 It does not add a new classifier, validate species ranges from GPS (the
-nearby-observation state above reports what iNaturalist lists near a photo and
+nearby-observation state above reports what iNaturalist lists near a photo,
+adds a review reason to a pending prediction that is not on the list, and
 excludes nothing), prove animal tracking, require agreement between all models,
 or repair earlier labels. Those claims require separate evidence and evaluation.

@@ -117,6 +117,13 @@ Each prediction's evidence.geography says whether iNaturalist has research-grade
 observations of that species within 50 km of the photo's location (rounded to a
 half-degree grid), from lists a Process run stored. not_recorded_nearby is
 context, never an exclusion, and unknown gives its reason; quote the explanation.
+A pending prediction that is not_recorded_nearby carries a review reason saying
+so, which is a prompt to look and not a rejection. Its geography.nearby_relatives
+lists the species of the same genus that are on the list: a fact about the list,
+never an identification to assign without looking. evidence.model_candidates
+gives each model's species its own geography, and evidence.location_comparison
+has a sentence when the list holds one model's species and not another's; that
+picks no candidate.
 It does not verify same-animal continuity or approve label propagation. Inspect
 the frame and the specified detection using view_photo(view="subject",
 detection_id=...). Use preview_species_assignment, then apply_species_assignment

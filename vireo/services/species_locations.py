@@ -23,13 +23,19 @@ Three callers, each with its own part:
   (``pipeline_stages.location_checks``) calls it.
 - ``NearbySpecies`` answers, for a prediction, ``recorded_nearby``,
   ``not_recorded_nearby`` or ``unknown`` with the reason, from the stored
-  lists. Opening Review or a photo reaches only this.
+  lists. A ``not_recorded_nearby`` answer also names the species of the same
+  genus that are on the list (``nearby_relatives``). Opening Review or a
+  photo reaches only this.
 
 The ``species_location_checks`` setting (global, with a workspace override)
 turns all of it off: no request, and no nearby-species result on a page.
 
 A result is context. Nothing here orders, hides, relabels or accepts a
-prediction, and "not recorded" never excludes a species.
+prediction, and "not recorded" never excludes a species. Its one effect
+outside the evidence it is shown in is a review reason:
+``services.prediction_evidence`` gives a pending prediction that is
+``not_recorded_nearby`` the reason ``nearby_species.NOT_RECORDED_REASON``,
+which lists its card under Review's Questionable detections.
 """
 
 from __future__ import annotations
@@ -403,6 +409,17 @@ def _unknown(reason: str, **words: str) -> JsonDict:
     }
 
 
+def _relatives_fields(relatives: nearby_species.Relatives) -> JsonDict:
+    """A not-recorded result's ``nearby_relatives``, with the total when the list holds more."""
+    fields: JsonDict = {"nearby_relatives": [{
+        "taxon_id": entry.get("taxon_id"), "scientific_name": entry["scientific_name"],
+        "common_name": entry.get("common_name"), "observation_count": entry["count"],
+    } for entry in relatives.species]}
+    if relatives.total > len(relatives.species):
+        fields["nearby_relatives_total"] = relatives.total
+    return fields
+
+
 class NearbySpecies:
     """What the stored lists say about a page of prediction rows.
 
@@ -410,6 +427,10 @@ class NearbySpecies:
     stored lists' states, one of the lineages ``TaxonGroups`` needs for the
     located photos' rows, and one of each list a prediction is read against.
     It makes no request.
+
+    ``predictions`` holds every row ``result`` will be asked about: the
+    page's rows and the other models' candidates for their regions, which are
+    on the same photos and so add no read of positions or states.
     """
 
     def __init__(
@@ -481,10 +502,20 @@ class NearbySpecies:
                 "fetch_failed", group=group, date=nearby_species.local_date(state["attempted_at"]),
             )
             return {**failed, "taxon_group": group, "attempted_at": state["attempted_at"]}
-        return self._found(checklist.find(identity), state, group)
+        finding = checklist.find(identity)
+        relatives = checklist.relatives(identity) if finding.state == nearby_species.NOT_RECORDED else None
+        return self._found(finding, state, group, relatives)
 
-    def _found(self, finding: nearby_species.Finding, state: Mapping[str, Any], group: str) -> JsonDict:
-        """The result for a prediction read against a stored list."""
+    def _found(
+        self, finding: nearby_species.Finding, state: Mapping[str, Any], group: str,
+        relatives: nearby_species.Relatives | None = None,
+    ) -> JsonDict:
+        """The result for a prediction read against a stored list.
+
+        ``relatives`` is what the list holds of a not-recorded prediction's
+        genus; its species go into the result and its sentence into the
+        explanation.
+        """
         entry = finding.entry
         result: JsonDict = {
             "state": finding.state, "reason": finding.reason, "taxon_group": group,
@@ -503,8 +534,10 @@ class NearbySpecies:
         result["explanation"] = nearby_species.explain(
             finding, group=group, species_count=state["species_count"],
             place=nearby_species.where(state["latitude"], state["longitude"], state["radius_km"]),
-            checked=nearby_species.local_date(state["fetched_at"]),
+            checked=nearby_species.local_date(state["fetched_at"]), relatives=relatives,
         )
+        if relatives is not None:
+            result.update(_relatives_fields(relatives))
         if entry is not None:
             result["observation_count"] = entry["count"]
             result["matched_by"] = finding.matched_by

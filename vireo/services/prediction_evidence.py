@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 from urllib.parse import quote_plus
 
@@ -37,7 +38,9 @@ def geographic_context(
     without one the state is ``unknown`` because nothing was looked up. With
     the checks off the answer says so, whether or not the photo has a position. The
     result is context: ``not_recorded_nearby`` never excludes a species, and
-    no caller may order, hide or accept a prediction by it.
+    no caller may order, hide, relabel or accept a prediction by it. It has
+    one effect: ``_review_reasons`` gives a pending prediction in that state
+    a review reason.
     """
     lat, lon = (position or {}).get('latitude'), (position or {}).get('longitude')
     if position is None or not is_coordinate_pair(lat, lon):
@@ -117,7 +120,101 @@ def _review_reasons(prediction: JsonDict, evidence: JsonDict) -> list[str]:
         reasons.append(f'Region matches background (“{prompt}”) about as well as any listed species')
     if prediction.get('status') == 'pending' and (prediction.get('confidence') or 0) >= 0.95:
         reasons.append('High relative score — audit for a possible high-score error')
+    # Only a prediction still waiting for a decision: an accepted or rejected
+    # one has had its look, and an alternative is not a card of its own.
+    if prediction.get('status') == 'pending' and evidence['geography']['state'] == nearby_species.NOT_RECORDED:
+        reasons.append(nearby_species.NOT_RECORDED_REASON)
     return reasons
+
+
+def _candidate_geography(nearby: NearbySpecies, candidate: JsonDict) -> JsonDict:
+    """One model's candidate read against the stored lists, in brief.
+
+    The state, the observation count of a recorded species, the reason for
+    an unknown one, and the few words Review shows beside the species.
+    """
+    result = nearby.result(candidate)
+    if result is None:
+        return {'state': nearby_species.UNKNOWN, 'reason': 'no_location'}
+    state = result['state']
+    if state == nearby_species.UNKNOWN:
+        return {'state': state, 'reason': result.get('reason')}
+    brief: JsonDict = {'state': state}
+    if state == nearby_species.RECORDED:
+        brief['observation_count'] = result['observation_count']
+        brief['matched_by'] = result['matched_by']
+    brief['summary'] = nearby_species.summarize(
+        state, brief.get('observation_count'), for_species=brief.get('matched_by') == 'species',
+    )
+    return brief
+
+
+def _location_comparison(candidates: list[JsonDict], keys: list[str]) -> JsonDict | None:
+    """What the stored lists say when the models of a region name different species.
+
+    ``candidates`` are the region's ``model_candidates`` and ``keys`` their
+    species identities. There is a comparison only when one species is
+    recorded nearby and a different one is not; it says so and decides
+    nothing. Models that name one species share an entry, in the order the
+    candidates are listed.
+    """
+    grouped: dict[tuple[str, str], JsonDict] = {}
+    for candidate, key in zip(candidates, keys, strict=True):
+        geography = candidate['geography']
+        entry = grouped.setdefault((key, geography['state']), {
+            'species': candidate['species'], 'models': [], 'state': geography['state'],
+            'observation_count': geography.get('observation_count'),
+            'for_species': geography.get('matched_by') == 'species',
+        })
+        entry['models'].append(candidate['model'])
+    recorded = {key for key, state in grouped if state == nearby_species.RECORDED}
+    absent = {key for key, state in grouped if state == nearby_species.NOT_RECORDED}
+    if not recorded or not absent or len(recorded | absent) < 2:
+        return None
+    sentence = nearby_species.explain_comparison([nearby_species.Candidate(
+        f"{entry['species']} ({', '.join(entry['models'])})", entry['state'],
+        entry['observation_count'], entry['for_species'],
+    ) for entry in grouped.values()])
+
+    def named(state: str) -> list[JsonDict]:
+        return [
+            {'species': entry['species'], 'models': entry['models'], **(
+                {'observation_count': entry['observation_count']} if state == nearby_species.RECORDED else {}
+            )} for entry in grouped.values() if entry['state'] == state
+        ]
+
+    return {
+        'sentence': sentence, 'recorded': named(nearby_species.RECORDED),
+        'not_recorded': named(nearby_species.NOT_RECORDED), 'unknown': named(nearby_species.UNKNOWN),
+    }
+
+
+def _region_candidates(
+    candidates: Iterable[JsonDict], nearby: NearbySpecies, resolver: SpeciesResolver,
+) -> tuple[list[JsonDict], bool, JsonDict | None]:
+    """A region's ``model_candidates``, whether they disagree, and their location comparison."""
+    rows = list(candidates)
+    keys = [resolver.prediction(row).key for row in rows]
+    model_candidates = [{
+        'model': row['model'], 'species': row['species'], 'relative_score': row['confidence'],
+        'geography': _candidate_geography(nearby, row),
+    } for row in rows]
+    return model_candidates, len(set(keys)) > 1, _location_comparison(model_candidates, keys)
+
+
+def _top_candidates(siblings: list[JsonDict]) -> dict[int, dict[str, JsonDict]]:
+    """Each model's top raw candidate per detection.
+
+    The comparison is made on the SAME detection: two animals in one photo
+    do not establish cross-model disagreement.
+    """
+    tops: dict[int, dict[str, JsonDict]] = {}
+    for sibling in siblings:
+        model = sibling['model']
+        models = tops.setdefault(sibling['detection_id'], {})
+        if model not in models or (sibling.get('confidence') or 0) > (models[model].get('confidence') or 0):
+            models[model] = sibling
+    return tops
 
 
 def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config: JsonDict) -> None:
@@ -129,20 +226,22 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
     )]
     contexts = db.predictions.evidence_context([p['id'] for p in predictions])
     resolver = SpeciesResolver(db=db)
+    tops = _top_candidates(siblings)
+    shown = {prediction['detection_id'] for prediction in predictions}
     # One read of the photos' positions and stored lists for the whole page.
-    nearby = NearbySpecies(db, predictions, config, resolver)
-    # Compare each model's top raw candidate on the SAME detection. Two
-    # animals in one photo do not establish cross-model disagreement.
-    tops: dict[int, dict[str, JsonDict]] = {}
-    for sibling in siblings:
-        model = sibling['model']
-        models = tops.setdefault(sibling['detection_id'], {})
-        if model not in models or (sibling.get('confidence') or 0) > (models[model].get('confidence') or 0):
-            models[model] = sibling
+    # The other models' candidates for the page's regions are on the same
+    # photos, so they add no read of positions or of the lists' states.
+    nearby = NearbySpecies(db, [
+        *predictions, *(row for detection in shown for row in tops.get(detection, {}).values()),
+    ], config, resolver)
+    # A region's candidates are the same for every row of it, so they are read once.
+    regions: dict[int, tuple[list[JsonDict], bool, JsonDict | None]] = {}
     for prediction in predictions:
         context = contexts.get(prediction['id'], {})
-        candidates = list(tops.get(prediction['detection_id'], {}).values())
-        identities = {resolver.prediction(p).key for p in candidates}
+        detection = prediction['detection_id']
+        if detection not in regions:
+            regions[detection] = _region_candidates(tops.get(detection, {}).values(), nearby, resolver)
+        model_candidates, disagreement, comparison = regions[detection]
         evidence = {
             'score': {
                 'model': prediction['model'], 'kind': 'candidate_relative_softmax',
@@ -152,11 +251,8 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
                 'explanation': 'Softmax share within this model’s candidate list; not a probability of correct identification. Scores from different models or label lists are not directly comparable.',
             },
             'subject': _subject_context(prediction, context),
-            'disagreement': len(identities) > 1,
-            'model_candidates': [{
-                'model': p['model'], 'species': p['species'],
-                'relative_score': p['confidence'],
-            } for p in candidates],
+            'disagreement': disagreement,
+            'model_candidates': model_candidates,
             'match': match_confidence.assess(
                 prediction['model'], context.get('score_kind'),
                 context.get('max_match_score'), context.get('match_margin'), config,
@@ -172,5 +268,7 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
                 nearby.result(prediction),
             ),
         }
+        if comparison is not None:
+            evidence['location_comparison'] = comparison
         evidence['reasons'] = _review_reasons(prediction, evidence)
         prediction['evidence'] = evidence

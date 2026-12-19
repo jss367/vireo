@@ -95,6 +95,7 @@ SCHEMA = {
         "desc": "Vireo asks iNaturalist which species have research-grade observations within 50 km of each photo's location, rounded to a half-degree grid. "
                 "A Process run does this for photos that have a location and a prediction of a bird, mammal, reptile, amphibian, insect, plant or fungus, and keeps each answer for 90 days; the request carries the rounded position and that group, never the photo or its exact coordinates. "
                 "Review then says whether a predicted species is on the list for the photo's location. That is context only: it never hides, reorders or accepts a prediction, and a species missing from the list is not ruled out. "
+                "Review lists a pending prediction of a species missing from the list under Questionable detections, names the species of the same genus that are on the list, and says when the list has one model's species and not another's. "
                 "Off: no request is made to iNaturalist and no nearby-species result is shown.",
     },
     "grouping_history_max_mb": {

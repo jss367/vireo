@@ -331,8 +331,15 @@ the grid's row filters so a hidden model cannot suppress a disagreement.
 
 The Questionable detections view shows one card per region, including model
 or keyword disagreements, weak/full-image subject evidence, below-threshold
-raw matches, saved deferrals, and pending relative scores of at least 95%
-for auditing. These are review heuristics, not calibrated error judgments.
+raw matches, regions that score like background, saved deferrals, pending
+relative scores of at least 95% for auditing, and pending predictions of a
+species that is not on iNaturalist's list for the photo's location. The
+filter is "the card has at least one review reason" (`filterReviewRows` in
+`grid.js`), and the reasons are written by the server
+(`services/prediction_evidence._review_reasons`); there is no separate
+server-side count of questionable cards, so the heading, tabs and Accept All
+count what the filter shows. These are review heuristics, not calibrated
+error judgments.
 The detector-score heuristic uses 0.50, independently of the workspace's
 existing detector visibility floor.
 
@@ -344,9 +351,28 @@ to a half-degree grid, read from lists a Process run stored
 (`services/species_locations.py`); opening Review makes no request. The card
 shows the server's `explanation` sentence as it is, and a "What Vireo checked"
 link to the same query on iNaturalist; both links open in the system browser
-through `openExternalLink` (`shared.js`). The statement is context: it adds no
-review reason, does not move a card into Questionable detections and does not
-change the order, and a species missing from the list is never excluded.
+through `openExternalLink` (`shared.js`). The statement is context: a species
+missing from the list is never excluded, and the state changes no card's
+order, status, Accept button or keywords. It has one effect on the queue: a
+pending prediction that is `not_recorded_nearby` carries the review reason
+"Not on iNaturalist's list of species recorded near this photo's location",
+which lists its card under Questionable detections. Accepted and rejected
+predictions and `unknown` results get no such reason, and with the "Check
+species against nearby observations" setting off nothing below appears.
+
+A `not_recorded_nearby` explanation also says which species of the same genus
+are on that list (`geography.nearby_relatives`, at most five, most observed
+first). It is a statement about the list. The card offers no action for a
+relative: do not add an accept or tag control for one.
+
+The model comparison box (`reviewModelEvidenceHtml`, shown for two or more
+model candidates) keeps the server's order of `model_candidates` and shows
+each candidate's `geography.summary` beside its species ("212 research-grade
+observations nearby", "not on iNaturalist's nearby list", nothing when the
+state is unknown), with a note saying what "nearby" means. When the
+candidates name different species and the lists hold one and not another,
+the server adds `evidence.location_comparison` and the box shows its
+`sentence` as written. The box preselects and reorders nothing.
 
 `POST /api/detections/<id>/evidence-review` accepts `decision`,
 `observed_revision` and `observed_workspace_id`. Decisions are `unreviewed`,

@@ -156,7 +156,8 @@ test('nearby-species evidence shows the server sentence as written, with both li
   assert.ok(checked.includes('Catalog GPS: 32.7157, -117.1611. ' + explanation));
   assert.match(checked, /href="https:\/\/www\.inaturalist\.org\/observations\?lat=32\.7157">Nearby observations \(50 km\)<\/a>/);
   assert.match(checked, /href="https:\/\/www\.inaturalist\.org\/observations\?lat=32\.75&lng=-117\.25&radius=50">What Vireo checked<\/a>/);
-  // The state changes no control and adds no reason: the same card without it differs only in that paragraph.
+  // The state changes no control on the card: the same card without it differs only in that paragraph.
+  // (A review reason for a pending not-recorded prediction is the server's, in evidence.reasons.)
   const unchecked = card({state: 'unknown', reason: 'not_checked', explanation: 'Not asked yet.',
     latitude: 32.7157, longitude: -117.1611, source: 'Catalog GPS',
     observations_url: 'https://www.inaturalist.org/observations?lat=32.7157'});
@@ -167,4 +168,81 @@ test('nearby-species evidence shows the server sentence as written, with both li
   const unlocated = card({state: 'unknown', reason: 'no_location', explanation: 'Vireo has no usable location for this photo.'});
   assert.ok(unlocated.includes('<p>Vireo has no usable location for this photo.</p></details>'));
   assert.doesNotMatch(unlocated, /inaturalist\.org/);
+});
+
+test('the comparison box shows each model\'s nearby result beside its species and the server sentence, in the server\'s order', () => {
+  const ctx = harness();
+  ctx.escapeHtml = text => String(text).replaceAll('<', '&lt;');
+  const sentence = 'Nearby observations tell these candidates apart. Sick\'s Swift (BioCLIP-2.5) has 212 ' +
+    'research-grade observations on iNaturalist near this photo\'s location. Vaux\'s Swift (iNat21) is not on ' +
+    'iNaturalist\'s list for that location. That is context, not a verdict: check the photo.';
+  const box = (candidates, comparison) => {
+    const pred = prediction(1, 10);
+    Object.assign(pred.evidence, {disagreement: true, model_candidates: candidates});
+    if (comparison) pred.evidence.location_comparison = comparison;
+    return ctx.reviewModelEvidenceHtml(pred);
+  };
+  // The lower-scored candidate is the recorded one and stays second.
+  const vaux = {model: 'iNat21', species: 'Vaux\'s Swift', relative_score: .91,
+    geography: {state: 'not_recorded_nearby', summary: 'not on iNaturalist\'s nearby list'}};
+  const sicks = {model: 'BioCLIP-2.5', species: 'Sick\'s Swift', relative_score: .4,
+    geography: {state: 'recorded_nearby', observation_count: 212, summary: '212 research-grade observations nearby'}};
+  const html = box([vaux, sicks], {sentence, recorded: [], not_recorded: [], unknown: []});
+  assert.ok(html.includes('<ul><li>iNat21: Vaux\'s Swift · 91.00% relative score · ' +
+    '<span class="candidate-nearby">not on iNaturalist\'s nearby list</span></li>' +
+    '<li>BioCLIP-2.5: Sick\'s Swift · 40.00% relative score · ' +
+    '<span class="candidate-nearby">212 research-grade observations nearby</span></li></ul>' +
+    '<p class="location-comparison">' + sentence + '</p>'));
+  assert.match(html, /Nearby means research-grade iNaturalist observations within 50 km of this photo’s location rounded to a half-degree grid\. A species missing from that list is not ruled out\.<\/small>/);
+  // The box is evidence only: it holds no control that accepts, tags or picks a candidate.
+  assert.doesNotMatch(html, /<button|<a |<input|data-evidence|btn-accept/);
+
+  // A candidate with no result shows nothing beside its species, and no sentence is invented.
+  const unknown = {model: 'Third', species: 'Swift sp.', relative_score: .2, geography: {state: 'unknown', reason: 'not_checked'}};
+  const mixed = box([sicks, unknown]);
+  assert.ok(mixed.includes('<li>Third: Swift sp. · 20.00% relative score</li>'));
+  assert.doesNotMatch(mixed, /location-comparison/);
+  assert.match(mixed, /Nearby means/);
+  // With no result at all (or the checks off) the box is what it was before the lists existed.
+  const off = {state: 'unknown', reason: 'checks_off'};
+  const plain = box([{...vaux, geography: off}, {...sicks, geography: off}]);
+  assert.equal(plain, '<div class="species-evidence"><strong>Models disagree on this region</strong><ul>' +
+    '<li>iNat21: Vaux\'s Swift · 91.00% relative score</li><li>BioCLIP-2.5: Sick\'s Swift · 40.00% relative score</li></ul>' +
+    '<small>Each score uses its own model and candidate list; compare the names, not the numbers.</small></div>');
+  assert.equal(box([{...vaux, geography: undefined}, {...sicks, geography: undefined}]), plain);
+  assert.equal(box([sicks]), '');
+  // The sentence is the server's text, escaped like any other.
+  assert.ok(box([vaux, sicks], {sentence: 'a <b> c'}).includes('<p class="location-comparison">a &lt;b> c</p>'));
+});
+
+test('the species of the same genus on the list are a sentence of the explanation, never an action', () => {
+  const ctx = harness();
+  ctx.escapeHtml = text => String(text).replaceAll('<', '&lt;');
+  ctx.escapeAttr = text => String(text).replaceAll('"', '&quot;');
+  const absent = 'Eurasian Coot (Fulica atra) is not among the 555 bird species iNaturalist lists with ' +
+    'research-grade observations within 50 km of this photo\'s location rounded to a half-degree grid ' +
+    '(19.75, -155.75) (checked 2026-12-18).';
+  const relatives = ' The only Fulica species on that list is Hawaiian Coot (Fulica alai), with 1,204 research-grade observations.';
+  const caveat = ' That does not rule it out: nearby observations are not a complete range, and iNaturalist ' +
+    'may list it under another name. Check the location, the season and vagrants.';
+  const card = geography => {
+    const full = prediction(1, 10);
+    Object.assign(full.evidence, {
+      score: {model: 'bioclip', explanation: 'relative', raw_value: null, raw_kind: null, label_count: 3},
+      match: {explanation: 'listed'}, geography: {state: 'not_recorded_nearby', ...geography},
+      reasons: ['Not on iNaturalist\'s list of species recorded near this photo\'s location'],
+      subject: {decision: 'unreviewed', revision: 0, detector_model: 'megadetector-v6', detector_score: .9, category: 'animal', explanation: 'box'},
+    });
+    return ctx.reviewEvidenceHtml(full);
+  };
+  const withRelatives = card({explanation: absent + relatives + caveat, nearby_relatives: [
+    {taxon_id: 473, scientific_name: 'Fulica alai', common_name: 'Hawaiian Coot', observation_count: 1204}]});
+  const without = card({explanation: absent + caveat});
+  assert.ok(withRelatives.includes('<p>' + absent + relatives + caveat + '</p></details>'));
+  // The reason the server gave the pending prediction is listed on the card.
+  assert.ok(withRelatives.includes('<ul class="evidence-reasons"><li>Not on iNaturalist\'s list of species recorded near this photo\'s location</li></ul>'));
+  // The relative adds one sentence and nothing to press: the cards differ only by it.
+  assert.equal(withRelatives.replace(relatives, ''), without);
+  assert.equal(withRelatives.match(/<button/g).length, 4);
+  assert.doesNotMatch(withRelatives, /Hawaiian Coot<\/(a|button)>|data-relative|473/);
 });
