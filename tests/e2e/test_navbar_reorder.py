@@ -1,5 +1,7 @@
 """Pointer drag-reorder of the navbar tab strip."""
 
+from playwright.sync_api import expect
+
 
 def _nav_ids(page):
     return page.eval_on_selector_all(
@@ -8,11 +10,22 @@ def _nav_ids(page):
     )
 
 
+def _open_browse(page, url):
+    """Open Browse and wait for the navbar tabs to reach their final place.
+
+    The workspace button shows a placeholder until the workspace's name
+    loads, and the tabs shift sideways when it does. A drag aimed at where a
+    tab was before that lands on its close button and never starts.
+    """
+    page.goto(f"{url}/browse")
+    page.wait_for_selector(".nav-tab[data-nav-id='cull']")
+    expect(page.locator("#wsCurrentName")).not_to_have_text("Workspace")
+
+
 def test_drag_reorder_persists_with_real_mouse(live_server, page):
     """A real native drag moves the tab and persists across reload."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
-    page.wait_for_selector(".nav-tab[data-nav-id='cull']")
+    _open_browse(page, url)
 
     before = _nav_ids(page)
     assert before[0] == "import"
@@ -52,8 +65,7 @@ def test_reorder_uses_pointer_release_without_html_drop(live_server, page):
     proves the reorder happens purely through the pointer-event path.
     """
     url = live_server["url"]
-    page.goto(f"{url}/browse")
-    page.wait_for_selector(".nav-tab[data-nav-id='cull']")
+    _open_browse(page, url)
 
     before = _nav_ids(page)
 
@@ -99,8 +111,7 @@ def test_reorder_uses_pointer_release_without_html_drop(live_server, page):
 def test_aborted_drag_outside_strip_does_not_reorder(live_server, page):
     """Releasing outside the navbar must not persist the last inside position."""
     url = live_server["url"]
-    page.goto(f"{url}/browse")
-    page.wait_for_selector(".nav-tab[data-nav-id='cull']")
+    _open_browse(page, url)
 
     before = _nav_ids(page)
     src = page.query_selector(".nav-tab[data-nav-id='cull']")

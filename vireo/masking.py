@@ -21,6 +21,13 @@ from services.hf_cache_lock import cache_access
 
 log = logging.getLogger(__name__)
 
+
+def _size_hint(variant):
+    """The variant's download size from ``model_manifest.json``, for progress messages."""
+    from model_manifest import PIPELINE_MODELS
+    return PIPELINE_MODELS.get(variant, {}).get("size_estimate", "")
+
+
 # SAM2 variant names (used for model directory lookup)
 SAM2_VARIANTS = {
     "sam2-tiny": "sam2-tiny",
@@ -29,13 +36,6 @@ SAM2_VARIANTS = {
     "sam2-large": "sam2-large",
 }
 
-# Rough size estimate surfaced in the download progress message, per variant.
-_SAM2_SIZE_HINT = {
-    "sam2-tiny": "~40 MB",
-    "sam2-small": "~150 MB",
-    "sam2-base-plus": "~320 MB",
-    "sam2-large": "~900 MB",
-}
 
 # SAM2 image encoder native input size
 SAM2_INPUT_SIZE = 1024
@@ -84,7 +84,7 @@ def sam2_status(variant):
     return {
         "variant": variant,
         "ready": os.path.isfile(encoder_path) and os.path.isfile(decoder_path),
-        "size_hint": _SAM2_SIZE_HINT.get(variant, ""),
+        "size_hint": _size_hint(variant),
     }
 
 
@@ -142,7 +142,7 @@ def _hf_download_sam2_weights(variant, progress_callback=None):
 
         os.makedirs(model_dir, exist_ok=True)
 
-        size_hint = _SAM2_SIZE_HINT.get(variant, "")
+        size_hint = _size_hint(variant)
         files = [("image_encoder.onnx", encoder_path),
                  ("mask_decoder.onnx", decoder_path)]
         missing = [(name, path) for name, path in files if not os.path.isfile(path)]

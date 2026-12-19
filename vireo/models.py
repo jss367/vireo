@@ -402,8 +402,24 @@ def _add_missing_optional_files(entry, km, model_dir):
             entry["label_descriptions_error"] = failure
 
 
+def _install_bytes(path):
+    """Bytes a model install occupies on disk: every file in its folder, or the one file."""
+    from services.storage_paths import directory_bytes
+
+    if os.path.isdir(path):
+        return directory_bytes(path)
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
 def get_models():
     """Return list of all models (known + custom) with download status.
+
+    A downloaded entry carries ``disk_bytes``, the size of everything in its
+    install folder (the Tree of Life files included), which is what removing
+    it frees. ``size_mb`` is the catalog's download size.
 
     Each entry includes a `state` field with one of:
       - "ok":         model files are all present and pass validation
@@ -460,6 +476,7 @@ def get_models():
         # too so the same repair pass fetches optionals when it repairs.
         if downloaded:
             _add_missing_optional_files(entry, km, model_dir)
+            entry["disk_bytes"] = _install_bytes(model_dir)
         result.append(entry)
 
     # Add custom models
@@ -490,6 +507,7 @@ def get_models():
                     "state": "ok" if downloaded else "missing",
                     "supports_label_lists": True,
                     "label_list_tag": "uses label list",
+                    "disk_bytes": _install_bytes(path) if downloaded else None,
                 }
             )
 

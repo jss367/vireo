@@ -72,6 +72,29 @@ def test_other_errors_are_not_retried(tmp_path, monkeypatch):
     assert calls["n"] == 1
 
 
+def test_before_attempt_runs_before_every_windows_retry_and_can_stop_it(tmp_path, monkeypatch):
+    src, dst = tmp_path / "new.tmp", tmp_path / "b"
+    src.write_bytes(b"new")
+    dst.write_bytes(b"old")
+    replace, calls = _flaky(os.replace, failures=2)
+    monkeypatch.setattr(file_replace, "sys", _Win32())
+    monkeypatch.setattr(file_replace.os, "replace", replace)
+    monkeypatch.setattr(file_replace.time, "sleep", lambda _s: None)
+    checks = []
+
+    def check():
+        checks.append(calls["n"])
+        if len(checks) == 3:
+            raise RuntimeError("destination changed")
+
+    with pytest.raises(RuntimeError):
+        file_replace.replace_file(str(src), str(dst), before_attempt=check)
+
+    assert checks == [0, 1, 2]
+    assert calls["n"] == 2
+    assert dst.read_bytes() == b"old"
+
+
 def test_off_windows_it_is_exactly_os_replace(tmp_path, monkeypatch):
     replace, calls = _flaky(os.replace, failures=1)
     monkeypatch.setattr(file_replace, "sys", _Posix())

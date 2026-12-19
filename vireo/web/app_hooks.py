@@ -84,6 +84,10 @@ RESERVATION_EXEMPT_ENDPOINTS = frozenset({
     "edit_suggestions.api_edit_suggestions_status",
     # Explicit diagnostic action, but its MCP tool calls only read the catalog.
     "system.api_system_mcp_check",
+}) | frozenset({
+    # Writes Claude Desktop's own settings file, never the catalog, so a
+    # NAS send has nothing to protect from it.
+    "system.api_claude_desktop_change",
 })
 
 # These requests still reserve their workspace against a new transfer or

@@ -16,15 +16,23 @@ from functools import cache
 _WINDOWS_RETRY_DELAYS = (0.0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2)
 
 
-def replace_file(src, dst):
-    """``os.replace(src, dst)``, retrying a transient Windows lock."""
+def replace_file(src, dst, *, before_attempt=None):
+    """``os.replace(src, dst)``, retrying a transient Windows lock.
+
+    ``before_attempt``, if given, is called right before every rename attempt
+    (including each Windows retry); an exception it raises stops the replace.
+    """
     if sys.platform != "win32":
+        if before_attempt is not None:
+            before_attempt()
         os.replace(src, dst)
         return
     last_exc = None
     for delay in _WINDOWS_RETRY_DELAYS:
         if delay:
             time.sleep(delay)
+        if before_attempt is not None:
+            before_attempt()
         try:
             os.replace(src, dst)
             return

@@ -44,7 +44,14 @@ def set_range(page, name, value):
 @pytest.mark.parametrize('modifier', ['Meta', 'Control'])
 def test_unsaved_adjustments_keyboard_undo_redo(live_server, page, editor_photo, modifier):
     requests = []
-    page.on('request', lambda req: requests.append(req) if req.method in ('PUT', 'POST') else None)
+
+    def record_write(req):
+        # A newer preview cancels the render still in flight for the older
+        # one. That request changes nothing the editor saves.
+        if req.method in ('PUT', 'POST') and not req.url.endswith('/api/edit-preview/cancel'):
+            requests.append(req)
+
+    page.on('request', record_write)
     set_range(page, 'exposure', 1)
     set_range(page, 'contrast', 25)
     # Sliders retain focus after editing; shortcuts must still reach the editor.

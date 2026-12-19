@@ -784,7 +784,7 @@ class _DetectSubjectsRun:
         """
         runner, job = self.runner, self.job
         # Require at least one photo — a no-op reclassify over 0 photos should
-        # not trigger a ~300 MB MegaDetector download.
+        # not trigger a ~100 MB MegaDetector download.
         needs_fresh_detection = bool(self.photos) and (
             self.reclassify or any(
                 p["id"] not in self.already_detected_ids for p in self.photos

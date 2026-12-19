@@ -156,7 +156,7 @@ def test_pipeline_model_delete_asks_about_the_named_model(live_server, page):
     name = 'Eye "Finder" o\'Clock'
     page.route("**/api/models/pipeline", lambda route: route.fulfill(json={"models": [{
         "id": "eye-finder", "name": name, "description": "Finds eyes", "role": "Eyes",
-        "status": "downloaded", "size": "12 MB",
+        "status": "downloaded", "disk_bytes": 12 * 1024 * 1024,
     }]}))
     deleted = []
 

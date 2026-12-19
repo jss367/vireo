@@ -220,6 +220,26 @@ def test_get_models_downloaded_flag(tmp_path, monkeypatch):
     assert bioclip[0]["downloaded"] is True
 
 
+def test_get_models_reports_the_install_folder_size(tmp_path, monkeypatch):
+    """``disk_bytes`` counts the Tree of Life files with the weights, matching Storage's figure."""
+    import models
+
+    monkeypatch.setattr(models, "CONFIG_PATH", str(tmp_path / "models.json"))
+    monkeypatch.setattr(models, "DEFAULT_MODELS_DIR", str(tmp_path / "models"))
+    model_dir = tmp_path / "models" / "bioclip-2"
+    model_dir.mkdir(parents=True)
+    for name in models.KNOWN_MODELS[1]["files"]:
+        (model_dir / name).write_bytes(b"w" * 100)
+    _make_fake_data_file(model_dir / "image_encoder.onnx.data")
+    _make_fake_data_file(model_dir / "text_encoder.onnx.data")
+    expected = sum(path.stat().st_size for path in model_dir.iterdir())
+
+    by_id = {m["id"]: m for m in models.get_models()}
+    assert by_id["bioclip-2"]["downloaded"] is True
+    assert by_id["bioclip-2"]["disk_bytes"] == expected
+    assert "disk_bytes" not in by_id["bioclip-vit-b-16"]
+
+
 # ---------------------------------------------------------------------------
 # get_active_model / set_active_model
 # ---------------------------------------------------------------------------
@@ -3380,7 +3400,7 @@ def test_hf_download_publishes_every_file_by_rename_without_copying(tmp_path, mo
     monkeypatch.setattr(_shutil, "copyfile", no_copy)
 
     for name, blob in contents.items():
-        out = models._hf_download_with_retry(models.ONNX_REPO, name, str(dest_dir))
+        out = models._hf_download_with_retry("owner/repo", name, str(dest_dir))
         assert out == str(dest_dir / name)
         assert (dest_dir / name).read_bytes() == blob
 

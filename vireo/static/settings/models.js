@@ -3,8 +3,20 @@
 
 import { revealSettingsTarget, settingsElement, settingsErrorMessage } from './page.js';
 import {
-  confirmInPage, escapeAttr, escapeHtml, estimateSuffix, safeEventSource, safeFetch, showToast,
+  confirmInPage, escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, safeFetch, showToast,
 } from './shared.js';
+
+/**
+ * A model's size: what its folder holds once downloaded (Tree of Life files
+ * included, so it matches Storage's Models figure), the catalog's download
+ * size before that.
+ * @param {SettingsModel} m
+ */
+function modelSizeText(m) {
+  if (m.disk_bytes != null) return formatBytes(m.disk_bytes) + ' on disk';
+  if (m.size_mb) return (m.size_mb >= 1000 ? (m.size_mb / 1000).toFixed(1) + ' GB' : m.size_mb + ' MB') + ' download';
+  return m.size_estimate ? m.size_estimate + ' download' : '';
+}
 
 // Use the management card’s existing action and progress display from the summary.
 /** @param {HTMLElement} summary @param {Element|null|undefined} card */
@@ -42,7 +54,7 @@ export async function loadPipelineModels() {
       html += '<td style="padding:8px;"><strong>' + m.name + '</strong><br><span style="color:var(--text-dim);font-size:11px;">' + m.description + '</span></td>';
       html += '<td style="padding:8px;color:var(--text-dim);">' + m.role + '</td>';
       html += '<td style="padding:8px;color:' + statusColor + ';">' + statusText + '</td>';
-      html += '<td style="padding:8px;color:var(--text-dim);">' + (m.size || m.size_estimate) + '</td>';
+      html += '<td style="padding:8px;color:var(--text-dim);">' + escapeHtml(modelSizeText(m)) + '</td>';
       html += '<td style="padding:8px;text-align:right;">';
       if (m.status === 'downloaded') {
         html += '<button class="btn-sm btn-danger" data-pipeline-model-action="delete" data-model-id="' + escapeAttr(m.id) + '" data-model-name="' + escapeAttr(m.name) + '">Delete</button>';
@@ -172,7 +184,7 @@ export async function loadModels() {
       html += '<span style="font-size:14px;color:var(--text-primary);font-weight:600;">' + escapeHtml(m.name) + '</span>';
       html += '<span style="font-size:11px;color:var(--text-faint);">' + escapeHtml(m.architecture || m.model_str) + '</span>';
       if (m.parameters) html += '<span style="font-size:11px;color:var(--text-faint);">' + escapeHtml(m.parameters) + ' params</span>';
-      if (m.size_mb) html += '<span style="font-size:11px;color:var(--text-faint);">' + (m.size_mb >= 1000 ? (m.size_mb / 1000).toFixed(1) + ' GB' : m.size_mb + ' MB') + '</span>';
+      if (modelSizeText(m)) html += '<span style="font-size:11px;color:var(--text-faint);">' + escapeHtml(modelSizeText(m)) + '</span>';
       html += activeTag;
       html += '</div>';
       html += '<div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">' + escapeHtml(m.description || '') + '</div>';

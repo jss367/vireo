@@ -8,7 +8,7 @@ interface SettingsShortcut {id:string;label:string;group:string;rules:SettingsRu
 interface SettingsFieldSpec {key:string;label?:string;type:string;ops:string[];values?:(string|number)[];labels?:Record<string,string>;category?:string;enum?:string[];pages?:string[];min?:number;max?:number;step?:number}
 interface SettingsEditor {name:string;path:string}
 interface SettingsRemoteTarget {id:string;name:string;host:string;user:string;port:number|string;ssh_key:string;remote_path:string;mount_path:string;local_archive_root:string;bwlimit_kbps:number|string}
-interface SettingsModel {id:string;name:string;description?:string;role?:string;status?:string;state?:string;size?:string;size_estimate?:string;downloaded?:boolean;missing_optional_files?:string[];label_descriptions_error?:string;architecture?:string;model_str?:string;parameters?:string;size_mb?:number;verify_skipped_reason?:string;weights_path?:string;source?:string}
+interface SettingsModel {id:string;name:string;description?:string;role?:string;status?:string;state?:string;disk_bytes?:number|null;size_estimate?:string;downloaded?:boolean;missing_optional_files?:string[];label_descriptions_error?:string;architecture?:string;model_str?:string;parameters?:string;size_mb?:number;verify_skipped_reason?:string;weights_path?:string;source?:string}
 interface SettingsMount {mount_point:string;host:string;user?:string;display_name?:string;remote_path?:string;fstype?:string;share?:string}
 interface SettingsNasWizard {step:string;mounts:SettingsMount[];mount:SettingsMount|null;host:string;user:string;port:number;keyAuthOk:boolean;pubKeyLine:string;remotePath:string;archiveRoot:string;browsePath:string;remoteBrowsePath:string;keyPath?:string;sshKey?:string;sshInfo?:unknown;name?:string}
 interface SettingsJobProgress {job_eta?: {seconds:number} | null;phase?:string;percent?:number;current?:number;total?:number;current_file?:string;message?:string}
@@ -135,3 +135,5 @@ interface SettingsPlatformReadiness {platform?:string;support_tier?:string;windo
 interface SettingsDarktableAsset {platform?:string;version?:string;name?:string;size?:number;digest?:string;url?:string}
 
 interface ModelRemovalResponse {ok?:boolean;kept_path?:string|null;cache_cleanup?:{freed:number;failed:Array<{error:string}>};}
+/** GET/POST/DELETE /api/system/claude-desktop: what Claude Desktop's settings file says about Vireo. */
+interface SettingsClaudeDesktopStatus {state:'added'|'not_added'|'different'|'not_found'|'unreadable'|'unsupported';config_path?:string|null;backup_path?:string|null;entry?:{command?:string;args?:string[]}|null;message?:string;changed?:boolean;backed_up?:boolean}

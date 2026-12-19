@@ -6,6 +6,7 @@
 import { importSettingsFile, loadAllSettings, setSettingsScope } from './all-settings.js';
 import { setSettingsBaseline } from './autosave.js';
 import { loadCatalogBackups, setupCatalogBackups } from './catalog-backups.js';
+import { addToClaudeDesktop, loadClaudeDesktopStatus, removeFromClaudeDesktop } from './claude-desktop.js';
 import {
   loadConfig, resetPipelineDefaults, saveConfig, toggleGoogleMapsKeyVisibility, toggleInatTokenVisibility,
   validateInatToken,
@@ -108,6 +109,8 @@ var SETTINGS_HANDLERS = {
   // data-settings-arg is the id of the snippet to copy.
   copyMcpSnippet: function(_event, el) { copyMcpSnippet(arg(el)); },
   checkMcpConnection: function() { return checkMcpConnection(); },
+  addToClaudeDesktop: function() { return addToClaudeDesktop(); },
+  removeFromClaudeDesktop: function() { return removeFromClaudeDesktop(); },
   addExternalEditor: function() { addExternalEditor(); },
   browseForDarktable: function() { return browseForDarktable(); },
   browseForOutputDir: function() { return browseForOutputDir(); },
@@ -162,6 +165,7 @@ loadModels();
 loadTaxonomy();
 loadSystemInfo();
 loadMcpConnectInfo();
+loadClaudeDesktopStatus();
 loadConfig();
 loadWsOverrides();
 loadScanRoots();

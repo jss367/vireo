@@ -991,18 +991,18 @@ def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
     pages = publish(cover_id=meta["p1"])
     assert "families.html" in pages and "map.html" in pages
     assert len([p for p in pages if p.endswith(".html")]) == preview["page_count"]
-    assert "Cardinalidae" in (dest / "families.html").read_text()
+    assert "Cardinalidae" in (dest / "families.html").read_text(encoding="utf-8")
     assert "32.1°N" in (dest / "map.html").read_text(encoding="utf-8")
     for path in [*dest.rglob("*.html"), *dest.rglob("*.json")]:
-        content = path.read_text()
+        content = path.read_text(encoding="utf-8")
         assert "32.123456" not in content and "117.283456" not in content
         assert "Backyard" not in content
         if path.suffix == ".html":
             assert all(target.is_file() for target in _site_links(path, dest))
     publish(include_map=False, include_locations=True)
     assert not (dest / "map.html").exists()
-    assert "map.html" not in (dest / "index.html").read_text()
-    (dest / "map.html").write_text("my custom map")
+    assert "map.html" not in (dest / "index.html").read_text(encoding="utf-8")
+    (dest / "map.html").write_text("my custom map", encoding="utf-8")
     publish(include_map=False)
-    assert (dest / "map.html").read_text() == "my custom map"
+    assert (dest / "map.html").read_text(encoding="utf-8") == "my custom map"
     db.close()
