@@ -147,12 +147,14 @@ def decide(db: Database, photo_ids: Iterable[int]) -> int:
 def revalidate(db: Database, checks: Iterable[species_locations.Check]) -> int:
     """Remove the picks the lists just fetched again no longer support; returns how many.
 
-    Every workspace's picks decided from those ``(cell, taxon group)`` lists
-    are read against the rule again, each with the score floor it was decided
-    under. A pick stays only when the rule still chooses the same guess over
-    the same one. Nothing is added: a workspace gains picks at its own run.
+    Every workspace's picks in those lists' cells are read against the rule
+    again, each with the score floor it was decided under: a third model's
+    guess in another taxon group is part of the decision, so a list of any
+    group at the cell can end a pick. A pick stays only when the rule still
+    chooses the same guess over the same one. Nothing is added: a workspace
+    gains picks at its own run.
     """
-    stored = db.location_picks.in_lists((check.cell.key, check.group) for check in checks)
+    stored = db.location_picks.in_cells({check.cell.key for check in checks})
     by_workspace: dict[int, list[JsonDict]] = {}
     for pick in stored:
         by_workspace.setdefault(pick["workspace_id"], []).append(pick)

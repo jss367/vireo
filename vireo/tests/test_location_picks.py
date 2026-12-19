@@ -14,7 +14,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import nearby_species
 import pytest
@@ -34,6 +34,7 @@ from test_species_locations import (
     _rows,
     _run_stage,
     _store,
+    _taxa,
 )
 
 SICKS = {"taxon_id": 6571, "scientific_name": "Chaetura meridionalis",
@@ -186,6 +187,51 @@ def test_a_near_certain_guess_keeps_its_place_against_a_guess_under_the_floor(ap
     _override(db, species_location_pick_min_score=0.0)
     assert location_picks.decide(db, [photo_id]) == 1
     assert _picks(db)[0]["min_score"] == 0.0
+
+
+def test_a_list_of_another_group_at_the_cell_can_end_a_pick(app_and_db):
+    """A third model's guess in another taxon group is part of the decision."""
+    _app, db = app_and_db
+    photo_id = db.photos.list_page()[0]["id"]
+    # The third model's label set is not a built-in one, so its group is read from ``taxa``.
+    _taxa(db)
+    _swifts(db, photo_id)
+    _predict(db, photo_id, "Coyote", "Canis latrans", MAMMAL, model="Third", fingerprint="third", score=.2)
+    _store(db, species=LISTED)
+    _store(db, "mammals", [])
+    assert location_picks.decide(db, [photo_id]) == 1
+    assert _picks(db)[0]["taxon_group"] == "birds"
+    # The mammal list now holds the third guess: two listed species, nothing to tell apart.
+    _store(db, "mammals", [{"taxon_id": 42051, "scientific_name": "Canis latrans",
+                            "common_name": "Coyote", "rank": "species", "count": 310}])
+    assert location_picks.revalidate(db, [Check(CELL, "mammals")]) == 1
+    assert _picks(db) == []
+
+
+def test_a_submission_that_names_no_species_sends_the_highest_scored_guess(picked, tmp_path):
+    """A pick's species reaches iNaturalist only when the request names it."""
+    import config as cfg
+    from PIL import Image
+
+    app, db, photo_id = picked
+    assert db.predictions.get_top_for_photo(photo_id)["species"] == "Sick's Swift"
+    assert db.predictions.get_top_for_photo(photo_id, location_pick=False)["species"] == "Chimney Swift"
+    photo = db.photos.get(photo_id)
+    # The fixture's folder is not on disk; a submission reads the file.
+    db.conn.execute("UPDATE folders SET path = ? WHERE id = ?", (str(tmp_path), photo["folder_id"]))
+    db.commit()
+    Image.new("RGB", (100, 100)).save(tmp_path / photo["filename"])
+    cfg.save({**cfg.load(), "inat_token": "fake-token"})
+    client = app.test_client()
+    with patch("inat.submit_observation", return_value=(1, "u")) as submit:
+        response = client.post("/api/inat/submit", json={"photo_id": photo_id})
+    assert response.status_code == 200, response.get_json()
+    assert submit.call_args.kwargs["taxon_name"] == "Chaetura pelagica"
+    with patch("inat.submit_observation", return_value=(2, "u")) as submit:
+        db.conn.execute("DELETE FROM inat_submissions")
+        db.commit()
+        client.post("/api/inat/submit", json={"photo_id": photo_id, "taxon_name": "Chaetura meridionalis"})
+    assert submit.call_args.kwargs["taxon_name"] == "Chaetura meridionalis"
 
 
 def test_a_listed_guess_of_another_kind_of_animal_decides_nothing(app_and_db):

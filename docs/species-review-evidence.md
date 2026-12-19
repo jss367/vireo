@@ -166,7 +166,9 @@ dialog ("Prefilled by location.") and `evidence.location_pick` here. A pick
 is a choice between two models' guesses, not an identification: it changes
 no prediction's status, score or order in `model_candidates`, accepts
 nothing, and Review's queue, Cull grouping, triage, encounter labels and ID
-Conflicts keep reading the highest-scored guess.
+Conflicts keep reading the highest-scored guess. So does an iNaturalist
+submission that names no species: a pick's species is sent only when the
+request names it, which the dialog does after showing the sentence.
 - `current_label_selection`: the workspace or global default lists, source,
   availability, usable count and content fingerprint. These describe current
   defaults, not an individual job's possibly different request settings.

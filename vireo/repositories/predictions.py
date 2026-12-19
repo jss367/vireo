@@ -1258,7 +1258,7 @@ class PredictionRepository:
             ).fetchall()
         return {r["photo_id"] for r in rows}
 
-    def get_top_for_photo(self, photo_id, min_detector_confidence=None):
+    def get_top_for_photo(self, photo_id, min_detector_confidence=None, *, location_pick=True):
         """Return the highest-confidence *current* prediction for a photo.
 
         "Current" means: workspace-scoped via workspace_folders, and for
@@ -1285,11 +1285,15 @@ class PredictionRepository:
         region (``repositories.location_picks``), the row is the pick, and
         ``displaced_species``, ``displaced_confidence`` and
         ``displaced_model`` name the higher-scored guess it replaced. Those
-        columns are NULL on every other row.
+        columns are NULL on every other row. ``location_pick=False`` gives
+        the highest-scored row whatever the picks say, for a caller that
+        acts on the species without showing the user the pick's sentence.
         """
         rows = self._current_rows_for_photo(photo_id, min_detector_confidence)
         if not rows:
             return None
+        if not location_pick:
+            return rows[0]
         # The photo's leading region is the one with the highest score, as
         # without picks; a pick only changes which of its guesses is named.
         top = rows[0]

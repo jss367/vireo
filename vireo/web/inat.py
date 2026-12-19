@@ -1001,10 +1001,12 @@ def create_inat_blueprint(
         # fingerprint, scoped to the active workspace, and respecting the
         # workspace-effective detector_confidence floor — submitting a
         # stale or below-threshold taxon to iNaturalist is permanent and
-        # not easily reversible.
+        # not easily reversible. A location pick is left out: its species
+        # goes to iNaturalist only when the request names it, which the
+        # dialog does after showing the pick's sentence.
         min_conf = config_value(db.get_effective_config(user_cfg), "detector_confidence")
         pred = db.predictions.get_top_for_photo(
-            photo_id, min_detector_confidence=min_conf,
+            photo_id, min_detector_confidence=min_conf, location_pick=False,
         )
 
         taxon, observed_on, photo_lat, photo_lng = _observation_defaults(
@@ -1094,8 +1096,9 @@ def create_inat_blueprint(
         # Current-fingerprint + workspace-scoped top prediction,
         # respecting the active detector_confidence floor — avoids
         # submitting a stale-label-set or now-hidden taxon to iNaturalist.
+        # A location pick is left out, as in the single submission.
         pred = db.predictions.get_top_for_photo(
-            photo_id, min_detector_confidence=min_conf,
+            photo_id, min_detector_confidence=min_conf, location_pick=False,
         )
 
         taxon, observed_on, photo_lat, photo_lng = _observation_defaults(

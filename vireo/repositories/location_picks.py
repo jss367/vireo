@@ -232,21 +232,22 @@ class LocationPickRepository:
             [(workspace_id, *pick) for pick in wanted],
         )
 
-    def in_lists(self, lists: Iterable[tuple[str, str]]) -> list[dict[str, Any]]:
-        """Every workspace's picks decided from the given ``(cell, taxon group)`` lists.
+    def in_cells(self, cells: Iterable[str]) -> list[dict[str, Any]]:
+        """Every workspace's picks of photos in the given cells.
 
         ``workspace_id``, ``detection_id``, ``photo_id``, the two prediction
         ids and the ``min_score`` each was decided under, so a caller can
-        read them against a list that was fetched again.
+        read them against a list that was fetched again. A pick depends on
+        the list of every taxon group its region's guesses are in, not only
+        the one it names, so the cell alone selects it.
         """
-        wanted = _json_list(f"{cell}\n{group}" for cell, group in lists)
         rows = self.conn.execute(
             """SELECT workspace_id, detection_id, photo_id, prediction_id,
                       displaced_prediction_id, min_score
                FROM location_picks
-               WHERE cell || char(10) || taxon_group IN (SELECT value FROM json_each(?))
+               WHERE cell IN (SELECT value FROM json_each(?))
                ORDER BY workspace_id, detection_id""",
-            (wanted,),
+            (_json_list(cells),),
         ).fetchall()
         return [dict(row) for row in rows]
 
