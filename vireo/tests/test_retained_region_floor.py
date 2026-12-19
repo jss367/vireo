@@ -34,8 +34,6 @@ NOT_A_FLOOR = {
     "repositories/subject_order.py": {
         "detector_confidence < {CONFIDENT_DETECTION}":
             "orders a photo's regions by the detector's own evidence",
-        "detector_confidence >= rescued.min_conf":
-            "the weak-rescue floor, one alternative of an expression that also accepts a kept region",
     },
     "repositories/detections.py": {
         'detector_confidence"] > previous["detector_confidence"]':
