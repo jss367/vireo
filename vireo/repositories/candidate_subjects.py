@@ -35,6 +35,7 @@ import sqlite3
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from repositories.retained_regions import retained_region_sql
 from sql_chunks import chunked
 
 # The detector's own category of a kept region ``d``, else its stored one.
@@ -54,27 +55,27 @@ REVIEWER_CHECK = "reviewer"
 # person or vehicle. ``{photo}`` is the photo id expression; the two ``?`` are
 # the workspace's detector-confidence floor. A photo with any retained animal
 # region (a reviewer's box included) has a subject and does not match.
-PERSON_VEHICLE_ONLY_SQL = """(
+PERSON_VEHICLE_ONLY_SQL = f"""(
     EXISTS (SELECT 1 FROM detections pv
-             WHERE pv.photo_id = {photo}
+             WHERE pv.photo_id = {{photo}}
                AND pv.detector_model = 'megadetector-v6'
                AND pv.category != 'animal'
-               AND (pv.detector_confidence >= ? OR pv.kept_subject = 1) AND pv.subject_verdict IS NULL)
+               AND {retained_region_sql('pv')})
     AND NOT EXISTS (SELECT 1 FROM detections an
-                     WHERE an.photo_id = {photo}
+                     WHERE an.photo_id = {{photo}}
                        AND an.detector_model != 'full-image'
                        AND an.category = 'animal'
-                       AND (an.detector_confidence >= ? OR an.kept_subject = 1) AND an.subject_verdict IS NULL))"""
+                       AND {retained_region_sql('an')}))"""
 
 # Whether a classifier examined one of such a photo's person/vehicle regions
 # (and kept none: a kept region reads ``animal``). The ``?`` is the floor.
-PERSON_VEHICLE_CHECKED_SQL = """EXISTS (
+PERSON_VEHICLE_CHECKED_SQL = f"""EXISTS (
     SELECT 1 FROM subject_candidates sc
       JOIN detections cd ON cd.id = sc.detection_id
-     WHERE cd.photo_id = {photo}
+     WHERE cd.photo_id = {{photo}}
        AND cd.detector_model = 'megadetector-v6'
        AND cd.category != 'animal'
-       AND (cd.detector_confidence >= ? OR cd.kept_subject = 1) AND cd.subject_verdict IS NULL)"""
+       AND {retained_region_sql('cd')})"""
 
 _COLUMNS = (
     "detection_id", "classifier_model", "labels_fingerprint",
@@ -86,7 +87,7 @@ _COLUMNS = (
 # MegaDetector region of each photo that has no retained animal region.
 # Also examine a non-animal region with stronger AF evidence than every
 # retained animal. An off-center bystander must not hide that candidate.
-_TOP_CANDIDATE_SQL = """
+_TOP_CANDIDATE_SQL = f"""
     SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
            d.detector_confidence, d.category, d.detector_model, d.kept_subject,
            ROW_NUMBER() OVER (
@@ -96,8 +97,8 @@ _TOP_CANDIDATE_SQL = """
       FROM detections d LEFT JOIN subject_focus f ON f.detection_id=d.id
      WHERE d.detector_model = 'megadetector-v6'
        AND d.category != 'animal'
-       AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
-       AND d.photo_id IN ({placeholders})
+       AND {retained_region_sql('d')}
+       AND d.photo_id IN ({{placeholders}})
        AND NOT EXISTS (
              SELECT 1 FROM detections a
               WHERE a.photo_id = d.photo_id
@@ -105,7 +106,7 @@ _TOP_CANDIDATE_SQL = """
                 AND a.category = 'animal'
                 AND COALESCE((SELECT af FROM subject_focus WHERE detection_id=a.id), 0)
                     >= COALESCE(f.af, 0)
-                AND (a.detector_confidence >= ? OR a.kept_subject = 1) AND a.subject_verdict IS NULL
+                AND {retained_region_sql('a')}
            )
 """
 
@@ -271,7 +272,7 @@ class CandidateSubjectRepository:
         (``classifier_model`` is None when no classifier examined it).
         """
         return self.conn.execute(
-            """SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
+            f"""SELECT d.id, d.photo_id, d.box_x, d.box_y, d.box_w, d.box_h,
                       d.detector_confidence, d.category, d.detector_model,
                       sc.classifier_model, sc.top_species
                  FROM detections d
@@ -281,7 +282,7 @@ class CandidateSubjectRepository:
                        ORDER BY newest.checked_at DESC, newest.rowid DESC LIMIT 1)
                 WHERE d.photo_id = ? AND d.detector_model = 'megadetector-v6'
                   AND d.category != 'animal'
-                  AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                  AND {retained_region_sql('d')}
                 ORDER BY d.detector_confidence DESC, d.id""",
             (photo_id, min_conf),
         ).fetchall()

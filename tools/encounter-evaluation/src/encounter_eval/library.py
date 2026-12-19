@@ -178,15 +178,17 @@ class FeatureReader:
         A region the reviewer rejected as background (``subject_verdict``
         set) is not retained anywhere in production, so it must not set a
         photo's detection box, rescue a weak detection or carry its
-        predictions into the evidence here either.
+        predictions into the evidence here either. A region the reviewer
+        kept (``kept_subject``) is retained even below the floor.
         """
+        from repositories.retained_regions import retained_region_sql
+
         result = defaultdict(list)
         ids = list(dict.fromkeys(photo_ids))
         for start in range(0, len(ids), 400):
             chunk = ids[start:start + 400]
             sql = (f"SELECT * FROM detections WHERE photo_id IN ({','.join('?' for _ in chunk)})"
-                   " AND (detector_confidence >= ? OR kept_subject = 1)"
-                   " AND subject_verdict IS NULL")
+                   f" AND {retained_region_sql()}")
             params = [*chunk, min_conf]
             if detector_model is not None:
                 sql += " AND detector_model = ?"

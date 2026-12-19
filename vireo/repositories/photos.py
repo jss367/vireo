@@ -32,6 +32,7 @@ from repositories.photo_sql import (
     REVIEWED_GPS_EXISTS,
     location_keyword_exists_sql,
 )
+from repositories.retained_regions import retained_region_sql
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from sql_chunks import chunked
 
@@ -494,7 +495,7 @@ class PhotoRepository:
                              WHERE d.photo_id = p.id
                                AND d.category = 'animal'
                                AND d.detector_model != 'full-image'
-                               AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL) AS detection_count
+                               AND {retained_region_sql('d')}) AS detection_count
                       FROM photos p WHERE p.id IN ({placeholders})""",
                 (min_conf, *chunk),
             ).fetchall()
@@ -1182,11 +1183,10 @@ class PhotoRepository:
         # ids and the detector_confidence read-time threshold.
         min_conf = detector_confidence()
         classified = self.conn.execute(
-            """SELECT COUNT(*) FROM _browse_summary_ids s
+            f"""SELECT COUNT(*) FROM _browse_summary_ids s
                WHERE EXISTS (
                    SELECT 1 FROM detections det
-                   WHERE det.photo_id = s.id AND (det.detector_confidence >= ? OR det.kept_subject = 1)
-                     AND det.subject_verdict IS NULL
+                   WHERE det.photo_id = s.id AND {retained_region_sql('det')}
                      AND EXISTS (SELECT 1 FROM predictions pred WHERE pred.detection_id = det.id))""",
             (min_conf,),
         ).fetchone()[0]
@@ -1241,12 +1241,12 @@ class PhotoRepository:
         Qualifying animal boxes are a separate, threshold-dependent metric.
         """
         row = self.conn.execute(
-            """SELECT
+            f"""SELECT
                  SUM(EXISTS (
                      SELECT 1 FROM detections det
                       WHERE det.photo_id = s.id AND det.category = 'animal'
                         AND det.detector_model != 'full-image'
-                        AND (det.detector_confidence >= ? OR det.kept_subject = 1) AND det.subject_verdict IS NULL)) AS with_detection,
+                        AND {retained_region_sql('det')})) AS with_detection,
                  SUM(EXISTS (
                      SELECT 1 FROM detector_runs dr
                       WHERE dr.photo_id = s.id AND dr.detector_model != 'full-image'

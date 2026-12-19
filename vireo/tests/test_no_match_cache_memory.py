@@ -30,7 +30,9 @@ def make_repo():
     root = ROOT
     ns = {"Any": object}
     t = ast.parse((root / "repositories/model_runs.py").read_text(encoding="utf-8"))
-    nodes = [n for n in t.body if isinstance(n, (ast.Assign, ast.ClassDef, ast.FunctionDef))]
+    policy = ast.parse((root / "repositories/retained_regions.py").read_text(encoding="utf-8"))
+    nodes = [n for n in policy.body if isinstance(n, ast.FunctionDef) and n.name == "retained_region_sql"]
+    nodes.extend(n for n in t.body if isinstance(n, (ast.Assign, ast.ClassDef, ast.FunctionDef)))
     exec(
         compile(
             ast.Module(body=nodes, type_ignores=[]),
