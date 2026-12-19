@@ -1250,7 +1250,10 @@ def test_nearby_species_setting_discloses_the_request_and_overrides_per_workspac
         "Vireo asks iNaturalist which species have research-grade observations within 50 km of "
         "each photo's location, rounded to a half-degree grid."
     )
-    expect(row).to_contain_text("Off: no request is made to iNaturalist and no nearby-species result is shown.")
+    expect(row).to_contain_text(
+        "Off: no request is made to iNaturalist, no nearby-species result is shown, "
+        "and no list decides between models."
+    )
     expect(row.locator(f'input[data-input-key="{key}"]')).to_be_checked()
 
     page.locator('.scope-tab[data-scope="workspace"]').click()
