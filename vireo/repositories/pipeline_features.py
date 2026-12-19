@@ -28,12 +28,10 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from repositories.photo_sql import EMPTY_ACTIVE_MASK_SQL
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 
 # Photo columns the pipeline stages read for each workspace photo.
-# ``empty_subject_mask`` is 1 when the active mask covers no pixels.
-PIPELINE_PHOTO_COLS = f"""
+PIPELINE_PHOTO_COLS = """
     p.id, p.folder_id, p.filename, p.timestamp,
     p.width, p.height, p.latitude, p.longitude,
     p.subject_size,
@@ -46,8 +44,7 @@ PIPELINE_PHOTO_COLS = f"""
     p.focal_length, p.burst_id, p.noise_estimate,
     p.subject_detail, p.subject_detail_px,
     p.flag, p.rating,
-    p.eye_x, p.eye_y, p.eye_conf, p.eye_tenengrad,
-    {EMPTY_ACTIVE_MASK_SQL} AS empty_subject_mask
+    p.eye_x, p.eye_y, p.eye_conf, p.eye_tenengrad
 """
 
 _SCOPE_SQL = " AND p.id IN (SELECT id FROM pipeline_scope_ids)"
@@ -278,6 +275,9 @@ class PipelineFeaturesRepository:
         masquerades as a completed detector verdict. A detector run can be
         legacy (no portable input fingerprint); its presence still establishes
         completion, while stamped runs can be checked against source identity.
+        ``mask_subject_size`` is the active mask's own size: the photo row's
+        ``subject_size`` can hold the detector box's area, so only this value
+        says whether the mask covers any pixels.
         """
         scope_sql = _SCOPE_SQL if scoped else ""
         return self.conn.execute(
@@ -287,7 +287,8 @@ class PipelineFeaturesRepository:
                        p.quality_input_recipe,
                        dr.detector_model AS run_model, dr.input_fingerprint,
                        pm.path AS stored_mask_path, pm.detector_model AS mask_model,
-                       pm.prompt_x, pm.prompt_y, pm.prompt_w, pm.prompt_h
+                       pm.prompt_x, pm.prompt_y, pm.prompt_w, pm.prompt_h,
+                       pm.subject_size AS mask_subject_size
                   FROM photos p
                   JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                   LEFT JOIN detector_runs dr ON dr.photo_id = p.id
