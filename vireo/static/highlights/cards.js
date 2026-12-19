@@ -1,5 +1,6 @@
-// Photo cards: thumbnails (or the suggested edit Vireo prepared), card
-// markup, and their click and order buttons.
+// Photo cards: thumbnails (or the row's own bird in a photo of several
+// species, or the suggested edit Vireo prepared), card markup, and their
+// click and order buttons.
 // ES module.
 
 import { escapeAttr, hasLightbox, openLightbox, photoThumbnailUrl } from './shared.js';
@@ -75,6 +76,23 @@ export function presenceChip(p) {
     + '">Not the subject</span>';
 }
 
+// A photo in two species rows is one picture, so its thumbnail under the
+// second species shows the first one's bird. The server names the region
+// such a card shows instead (`species_region_id`); the badge says the card
+// is part of the photo, and the lightbox still opens the whole frame.
+/** @param {HighlightsPhoto} p @param {string} thumbSrc */
+function regionImage(p, thumbSrc) {
+  if (p.species_region_id == null) return '';
+  var species = p.bucket_species || 'this species';
+  return '<div class="card-image"><img class="region" src="/photos/' + p.id + '/crop?detection_id='
+    + encodeURIComponent(String(p.species_region_id))
+    + '" data-fallback-src="' + escapeAttr(thumbSrc) + '" alt="' + escapeAttr(p.filename) + '" loading="lazy">'
+    + '<span class="region-badge" title="'
+    + escapeAttr('This photo shows more than one species. The card shows the ' + species
+      + ' Vireo found in it; open the photo to see the whole frame.')
+    + '">Part of photo</span></div>';
+}
+
 /** @param {HighlightsPhoto} p @param {number} idx */
 export function renderCard(p, idx) {
   var thumbSrc = photoThumbnailUrl(p);
@@ -108,12 +126,15 @@ export function renderCard(p, idx) {
     : '';
   // A photo with a suggested edit shows the proposed frame, whole, with a
   // badge saying it is not saved; the thumbnail stands in if it fails to load.
-  var suggestion = openSuggestion(p);
-  var image = suggestion
+  // A suggestion frames the photo's primary subject, so a card that shows
+  // another bird's region keeps the region.
+  var region = regionImage(p, thumbSrc);
+  var suggestion = region ? null : openSuggestion(p);
+  var image = region || (suggestion
     ? '<div class="card-image"><img class="suggested" src="' + escapeAttr(suggestionCardImage(suggestion))
       + '" data-fallback-src="' + escapeAttr(thumbSrc) + '" alt="' + escapeAttr(p.filename) + '" loading="lazy">'
       + suggestionBadge(p) + '</div>'
-    : '<img src="' + thumbSrc + '" alt="' + escapeAttr(p.filename) + '" loading="lazy">';
+    : '<img src="' + thumbSrc + '" alt="' + escapeAttr(p.filename) + '" loading="lazy">');
   return '<div class="highlights-card'
     + (p.is_highlighted ? ' highlight-card' : '')
     + (idx === 0 ? ' best-card' : '')

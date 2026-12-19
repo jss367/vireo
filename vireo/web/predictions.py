@@ -47,6 +47,7 @@ from web.request_args import (
     reject_visual_collection,
     request_rules_arg,
     request_visual_arg,
+    too_many_photo_ids,
 )
 
 if TYPE_CHECKING:
@@ -91,8 +92,8 @@ def _request_photo_ids_arg() -> list[int] | None:
             seen.add(pid)
     if not ids:
         raise ValueError("photo_ids must contain at least one id")
-    if len(ids) > 1000:
-        raise ValueError("too many photo_ids")
+    if len(ids) > MAX_SELECTION_PHOTOS:
+        raise ValueError(too_many_photo_ids(len(ids), MAX_SELECTION_PHOTOS))
     return ids
 
 
@@ -437,7 +438,7 @@ def create_predictions_blueprint(
         if not values:
             return None, None
         if len(values) > MAX_SELECTION_PHOTOS:
-            return None, json_error(f"too many {name}s")
+            return None, json_error(too_many_photo_ids(len(values), MAX_SELECTION_PHOTOS, name=f"{name}s"))
         try:
             photo_ids = [int(value) for value in values]
         except (TypeError, ValueError):
@@ -1472,7 +1473,9 @@ def create_predictions_blueprint(
             pred_ids, stop_after_photos=MAX_SELECTION_PHOTOS,
         )
         if len(set(photo_by_pred.values())) > MAX_SELECTION_PHOTOS:
-            return [], json_error("too many photos in selection", 400)
+            return [], json_error(
+                f"too many photos in selection: at most {MAX_SELECTION_PHOTOS} per request", 400,
+            )
         for pid in pred_ids:
             if pid not in photo_by_pred:
                 return [], json_error(f"Prediction {pid} not found", 404)

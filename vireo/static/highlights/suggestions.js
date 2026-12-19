@@ -275,6 +275,8 @@ export async function cancelSuggestionJob() {
 /**
  * A card's suggestion image that fails to load falls back to the photo's
  * thumbnail; the badge stays, and the review says the preview is unavailable.
+ * A region image (`cards.js`) falls back the same way and loses its "Part of
+ * photo" badge, because the card then shows the whole photo.
  *
  * @param {HTMLElement} content
  */
@@ -284,7 +286,11 @@ export function bindSuggestionImageFallback(content) {
     var fallback = img && img.dataset ? img.dataset.fallbackSrc : '';
     if (!fallback) return;
     delete img.dataset.fallbackSrc;
-    img.classList.remove('suggested');
+    if (img.classList.contains('region')) {
+      var badge = img.parentElement && img.parentElement.querySelector('.region-badge');
+      if (badge) badge.remove();
+    }
+    img.classList.remove('suggested', 'region');
     img.src = fallback;
   }, true);
 }

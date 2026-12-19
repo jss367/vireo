@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from import_dedup import compute_file_hash
 from import_job.adoption import _WALK_CANCELLED, _WALK_HANDLED, _CardFile, _resolve_dest_collision
 from import_job.copy_verify import DestReadCancelled, copy_and_hash_verify
-from import_job.progress import _IMPORT_ETA_PROGRESS_KEYS
+from import_job.progress import _IMPORT_ETA_PROGRESS_KEYS, files_finished
 from import_job.remote_view import DestinationUnavailable, RemoteToolError, new_stage_token
 from import_job.state import _counts, _fail, _LandedFile, _record_checker
 from import_job.timing import live_copy_rate
@@ -398,11 +398,11 @@ class _RsyncTransport:
                        current_file: str) -> None:
         """Report one actually-transferred file of the current batch rsync.
 
-        Leaves ``current``/``total`` (and the ETA fields derived from them)
-        exactly as the last ordinary ``_emit`` set them: this is the truth
-        channel next to the prepared-files counter, not a second driver of
-        it. ``_emit`` clears the transfer keys, so they exist only while a
-        batch is on the wire.
+        ``current`` advances with the transfer: the files already booked
+        plus this batch's ``transfer_current``, which are on the NAS and
+        booked as copied once the batch is checked. The ETA fields stay as
+        the last ordinary ``_emit`` set them. ``_emit`` clears the transfer
+        keys, so they exist only while a batch is on the wire.
 
         (``state`` is a parameter rather than a capture: the pre-move
         closure captured the enclosing run's ``state`` for
@@ -420,6 +420,7 @@ class _RsyncTransport:
                if k in job["progress"]},
         }
         job["progress"].update(extra)
+        job["progress"]["current"] = files_finished(state, transfer_current)
         job["progress"]["current_file"] = current_file
         runner.update_step(
             job["id"], "import",
@@ -820,9 +821,9 @@ class _RsyncTransport:
         batch_size = len(batch_st.to_transfer)
         sent = _SentBytes(state, flat)
         # Flat batch: one rsync into the dir. rsync names each file
-        # as it lands; forward that as the batch's honest
-        # actually-crossed-the-network counter next to the
-        # prepared-files counter (which already reads ``emitted``).
+        # as it lands; forward that as the batch's
+        # crossed-the-network counter, which also advances the
+        # import's overall count.
         if flat:
             rc, stderr, timed_out = self._do_rsync(
                 [str(sf) for sf, _bn, _sh, _sz, _mt in flat],

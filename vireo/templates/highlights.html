@@ -84,7 +84,8 @@
   .highlight-undo button:disabled { opacity:0.6; cursor:default; }
 
   .card-image { position:relative; }
-  .highlights-card img.suggested { object-fit:contain; }
+  .highlights-card img.suggested, .highlights-card img.region { object-fit:contain; }
+  .region-badge { position:absolute; left:6px; bottom:6px; padding:3px 8px; border-radius:999px; border:1px solid rgba(255,255,255,.55); background:rgba(0,0,0,.72); color:#fff; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; }
   .suggestion-badge { position:absolute; left:6px; bottom:6px; padding:3px 8px; border-radius:999px; border:1px solid rgba(255,255,255,.55); background:rgba(0,0,0,.72); color:#fff; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; cursor:pointer; }
   .suggestion-badge:hover, .suggestion-badge:focus-visible { border-color:#fff; background:var(--accent); color:var(--accent-text); }
   .suggestion-bar { display:flex; align-items:center; gap:16px; flex-wrap:wrap; padding:0 24px 8px; font-size:13px; color:var(--text-secondary); }

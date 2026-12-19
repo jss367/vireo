@@ -1173,6 +1173,7 @@ def _clear_derived_scores(photos):
         "area_score", "noise_score", "quality_composite", "comparable_quality",
         "reject_reasons", "label", "rarity_protected",
         "analysis_status", "analysis_reasons", "selection_eligible", "eye_focus_score", "focus_evidence",
+        "subject_mask_outlier",
     ]
     for p in photos:
         for k in derived_keys:

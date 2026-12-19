@@ -711,7 +711,10 @@ def create_inat_blueprint(
         if not isinstance(submissions, list) or not submissions:
             return json_error("submissions array is required")
         if len(submissions) > MAX_SELECTION_PHOTOS:
-            return json_error("too many photos in selection", 400)
+            return json_error(
+                f"too many photos in selection: {len(submissions)} sent, at most {MAX_SELECTION_PHOTOS} per request",
+                400,
+            )
         submissions, invalid = _normalize_export_submissions(submissions)
         if invalid is not None:
             return json_error(invalid)

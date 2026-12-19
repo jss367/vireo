@@ -982,9 +982,9 @@ def _register_burst_tools(server, client):
         """The burst of frames shot around a photo, ranked by Vireo's
         quality analysis. A provisional ranked candidate still needs manual
         review; ranking alone does not establish an automatic keeper. A frame
-        ranks only when its subject analysis is complete: in a scored burst
-        each frame carries selection_eligible, analysis_status and
-        analysis_reasons. An ineligible frame's quality fields are null.
+        ranks only when its analysis is complete and its mask is no fragment
+        next to its neighbors': each frame of a scored burst has selection_eligible,
+        analysis_status and analysis_reasons; ineligible ones have null quality.
 
         ``review_reasons`` says why the ranking should not be taken at face
         value, ``coverage`` how many frames have each kind of analysis.
