@@ -27,6 +27,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from services import workspace_folders
+from services.offline_removal import OfflineRemoval
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -126,7 +127,7 @@ def delete_photos(
     return {"deleted": len(all_ids), "ids": all_ids, "files": files}
 
 
-def delete_folder(db: Database, folder_id: int) -> JsonDict:
+def delete_folder(db: Database, folder_id: int, *, offline: OfflineRemoval | None = None) -> JsonDict:
     """Delete a folder, its descendant folders, and all their photos/data.
 
     Must cover the whole subtree: folders.parent_id has no ON DELETE
@@ -181,6 +182,7 @@ def delete_folder(db: Database, folder_id: int) -> JsonDict:
             folder_id,
             active_ws,
             delete_photos=delete_chunk,
+            before_delete=partial(offline.check, db) if offline else None,
             remember_removals=partial(workspace_folders.remember_workspace_folder_removals, db),
         )
     prune_pipeline_cache_for_ids(db, deleted_ids)

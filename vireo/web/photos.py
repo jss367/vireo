@@ -716,21 +716,25 @@ def create_photos_blueprint(
         ) = _sort_missing_removals(db, ws_id, photo_ids, delete_sidecars)
 
         cleanup = SidecarCleanup()
-        if delete_sidecars:
+        if delete_sidecars and mode != "vireo":
             cleanup = trash_orphaned_sidecars(sidecar_targets, trash.trash_paths)
-
         deleted_count = 0
         if confirmed_ids:
             try:
                 result = run_batch_delete(
                     db, confirmed_ids, mode, include_companions=False,
                     confirm_permanent=confirm_permanent,
+                    offline_confirmation=body.get("offline_confirmation"),
                 )
             except ValueError as exc:
                 return json_error(str(exc))
             deleted_count = int(result.get("deleted") or 0)
             if deleted_count:
                 invalidate_missing_originals()
+
+        # Cancellation of an offline-copy warning must leave sidecars alone.
+        if delete_sidecars and mode == "vireo":
+            cleanup = trash_orphaned_sidecars(sidecar_targets, trash.trash_paths)
 
         # A cache invalidation is still worth doing when everything came
         # back online: the ready payload we just refused to trust for

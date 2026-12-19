@@ -188,7 +188,19 @@ def cache_photo_original(db, photo, vireo_dir, folders):
         return _cache_photo_original(db, photo, vireo_dir, folders)
 
 
-def _releasable_cached_paths(base, photo_id, photo, folder, row):
+def managed_offline_path(base, photo_id, family, relative):
+    """Only trust the expected file for this photo inside the resolved cache."""
+    path = os.path.join(base, relative)
+    parent = os.path.join(base, "offline", family)
+    if (os.path.dirname(path) != parent
+            or os.path.realpath(parent) != parent
+            or not os.path.basename(path).startswith(f"{photo_id}.")
+            or os.path.islink(path)):
+        raise ValueError("Cached path is outside the managed originals cache")
+    return path
+
+
+def releasable_cached_paths(base, photo_id, photo, folder, row):
     """Return ``[(cached_path, size)]`` safe to unlink for one photo.
 
     Raises ``ValueError`` (or ``OSError``) naming why a managed copy must be
@@ -210,13 +222,7 @@ def _releasable_cached_paths(base, photo_id, photo, folder, row):
         relative = row[column]
         if not relative:
             continue
-        path = os.path.join(base, relative)
-        parent = os.path.join(base, "offline", family)
-        if (os.path.dirname(path) != parent
-                or os.path.realpath(parent) != parent
-                or not os.path.basename(path).startswith(f"{photo_id}.")
-                or os.path.islink(path)):
-            raise ValueError("Cached path is outside the managed originals cache")
+        path = managed_offline_path(base, photo_id, family, relative)
         source = sources[family]
         source_real = os.path.normcase(os.path.realpath(source)) if source else ""
         offline_root = os.path.normcase(os.path.join(base, "offline"))
@@ -278,7 +284,7 @@ def release_photo_original(
             return {"status": "kept", "bytes": 0, "reason": "Source folder is unavailable"}
         base = os.path.realpath(vireo_dir)
         try:
-            paths = _releasable_cached_paths(base, photo_id, photo, folder, row)
+            paths = releasable_cached_paths(base, photo_id, photo, folder, row)
         except (OSError, ValueError) as exc:
             return {"status": "kept", "bytes": 0, "reason": str(exc)}
 
