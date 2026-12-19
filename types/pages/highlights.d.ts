@@ -53,6 +53,8 @@ interface HighlightsPhoto {
 /** A species bucket or a row under the species rows: the photos loaded so far. */
 interface HighlightsSection {
   card_rows?: unknown[][];
+  /** The row's photos that repeat a burst an earlier photo shows, loaded or not. */
+  burst_mate_count?: number;
   /** The bucket endpoint's name for a row under the species rows. */
   key?: string;
   species?: string; photos: HighlightsPhoto[]; photo_count: number; has_more?: boolean; loaded_count?: number;
@@ -65,8 +67,6 @@ interface HighlightsBucket extends HighlightsSection {
   whole_frame_count?: number;
   /** Why the first photo leads the row; see `highlights_payload.best_decision`. */
   best_decision?: HighlightsBestDecision | null;
-  /** The row's photos that repeat a burst an earlier photo shows, loaded or not. */
-  burst_mate_count?: number;
 }
 interface HighlightsBestDecision {
   kind: 'highlight' | 'tie' | 'in_frame' | 'outside_crop' | 'pick' | 'score' | 'unanalyzed';
@@ -94,7 +94,6 @@ interface HighlightsPhotoHit {
 /** A page of one bucket from /api/highlights/bucket. */
 interface HighlightsBucketPage extends HighlightsSection {
   loaded_count: number; has_more: boolean; best_decision?: HighlightsBestDecision | null;
-  burst_mate_count?: number;
   /** An undecided row's numbers, sent with every page of it. */
   avg_confidence?: number | null; single_guess_count?: number;
 }

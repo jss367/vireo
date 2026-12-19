@@ -71,7 +71,7 @@ log = logging.getLogger(__name__)
 #: Bump when the ranking of the same catalog values changes: how a photo is
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
-RANKING_VERSION = 2
+RANKING_VERSION = 3
 #: More marked photos than this are ranked as a whole workspace.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
@@ -373,7 +373,10 @@ def _checked_state(db: Database, params: RankingParams) -> JsonDict:
 
 
 def _empty_unidentified() -> JsonDict:
-    return {"photo_count": 0, "unanalyzed_count": 0, "best_score": None, "best_timestamp": None}
+    return {
+        "photo_count": 0, "unanalyzed_count": 0, "burst_mate_count": 0,
+        "best_score": None, "best_timestamp": None,
+    }
 
 
 def ranked_cards(db: Database, query: HighlightsQuery, limit: int) -> JsonDict:
