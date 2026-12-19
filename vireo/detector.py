@@ -111,7 +111,7 @@ def _hf_download_megadetector_weights(progress_callback=None):
         return MEGADETECTOR_ONNX_PATH
 
     # Serialize concurrent first-run downloads. Without the lock, two parallel
-    # jobs would both start a ~300 MB download; without the atomic replace
+    # jobs would both start a ~100 MB download; without the atomic replace
     # below, a second caller could also observe a half-copied file at the
     # final path and try to load it as ONNX.
     with _download_lock:
@@ -122,7 +122,7 @@ def _hf_download_megadetector_weights(progress_callback=None):
 
         if progress_callback:
             progress_callback(
-                "Downloading MegaDetector V6 (~300 MB, first run only)...", 0, 1
+                "Downloading MegaDetector V6 (~100 MB, first run only)...", 0, 1
             )
         log.info("MegaDetector weights missing — downloading from Hugging Face")
 

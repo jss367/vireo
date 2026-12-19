@@ -147,3 +147,33 @@ def test_delete_purges_the_models_hugging_face_cache_entry(
         assert not blob.exists() and not snap.exists()
         assert snap.parent.is_dir(), "safe cleanup retains directory anchors"
     assert other.exists()
+
+
+def test_settings_lists_and_deletes_the_eye_keypoint_models(app_and_db, models_root, monkeypatch):
+    """SuperAnimal weights download on first use into models/; Settings shows and removes them."""
+    import keypoints
+
+    bird = models_root / "models" / "superanimal-bird"
+    bird.mkdir()
+    (bird / "model.onnx").write_bytes(b"w" * 3000)
+    (bird / "config.json").write_bytes(b"{}")
+    monkeypatch.setitem(keypoints._sessions, "superanimal-bird", object())
+    app, _ = app_and_db
+    listed = {m["id"]: m for m in app.test_client().get("/api/models/pipeline").get_json()["models"]}
+    assert listed["superanimal-bird"]["status"] == "downloaded"
+    assert listed["superanimal-bird"]["disk_bytes"] == 3002
+    assert listed["superanimal-quadruped"]["status"] == "not downloaded"
+
+    resp = _post(app, {"model_id": "superanimal-bird"})
+    assert resp.status_code == 200
+    assert not bird.exists()
+    assert "superanimal-bird" not in keypoints._sessions
+
+
+def test_pipeline_model_size_counts_every_file_in_its_folder(app_and_db, models_root):
+    """Delete frees the whole folder, so the size Settings shows includes stray files."""
+    (models_root / "models" / "sam2-large" / "mask_decoder.onnx").write_bytes(b"d" * 10)
+    (models_root / "models" / "sam2-large" / "leftover.tmp").write_bytes(b"t" * 100)
+    app, _ = app_and_db
+    listed = {m["id"]: m for m in app.test_client().get("/api/models/pipeline").get_json()["models"]}
+    assert listed["sam2-large"]["disk_bytes"] == 111

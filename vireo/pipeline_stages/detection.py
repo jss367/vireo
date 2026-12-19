@@ -248,7 +248,7 @@ class _DetectPass:
     def _ensure_detector_weights(self) -> None:
         """Ensure MegaDetector weights only when we actually need fresh
         detection work — an offline rerun over already-detected photos
-        should not trigger a ~300 MB download.
+        should not trigger a ~100 MB download.
         """
         run = self.run
         needs_fresh_detection = bool(self.photos) and (

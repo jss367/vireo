@@ -115,6 +115,45 @@ def auxiliary_paths(db_path: str, thumb_dir: str, config: Mapping[str, Any], db:
     return paths
 
 
+def tree_fingerprint(path: str, depth: int = 2) -> tuple[tuple[str, int], ...]:
+    """Modification times of ``path``, its directories up to ``depth`` levels
+    down, and the entries those directories directly contain.
+
+    Each listed entry is part of the result, so two equal fingerprints mean no
+    file appeared or vanished in a directory this many levels deep, even when
+    the change landed within the same timestamp tick as the previous
+    fingerprint and left the directory's own mtime unchanged (coarse clocks
+    such as Windows'). It lists only these directories, not a walk of every
+    file, which lets a cached size measurement be reused only while the
+    folders it covers are unchanged. A missing path is part of the result.
+    """
+    found: list[tuple[str, int]] = []
+    level = [path]
+    for remaining in range(depth, -1, -1):
+        below: list[str] = []
+        for directory in level:
+            try:
+                found.append((directory, os.stat(directory).st_mtime_ns))
+            except OSError:
+                found.append((directory, -1))
+                continue
+            try:
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        if entry.is_dir(follow_symlinks=False) and remaining:
+                            below.append(entry.path)
+                            continue
+                        try:
+                            mtime = entry.stat(follow_symlinks=False).st_mtime_ns
+                        except OSError:
+                            mtime = -1
+                        found.append((entry.path, mtime))
+            except OSError:
+                continue
+        level = below
+    return tuple(sorted(found))
+
+
 def directory_bytes(path: str, *, measured: Mapping[str, int] | None = None) -> int:
     """Logical file bytes without following nested symlinks or duplicate blobs."""
     if measured and path in measured:
