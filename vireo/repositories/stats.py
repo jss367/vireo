@@ -958,7 +958,7 @@ class StatsRepository:
                         AND d2.detector_model IN ('megadetector-v6', 'reviewer-selected')
                         AND d2.category = 'animal'
                         AND d2.subject_verdict IS NULL
-                        AND d2.detector_confidence >= r.min_conf
+                        AND (d2.detector_confidence >= r.min_conf OR d2.kept_subject = 1)
                       ORDER BY {primary_order_sql("d2")}
                       LIMIT 1)
                 JOIN photo_masks pm

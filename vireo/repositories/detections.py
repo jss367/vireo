@@ -853,10 +853,12 @@ class DetectionsRepository:
         ).fetchall()
 
     def miss_detection_rows(self, photo_ids: Sequence[int]) -> list[sqlite3.Row]:
-        """The animal, non-full-image detections of ``photo_ids`` (one chunk),
-        each photo's rows primary first: ``photo_id``, the box,
-        ``detector_confidence`` and ``kept_subject``. No confidence floor;
-        callers apply one with ``retained_regions.clears_floor``."""
+        """The animal, non-full-image detections of ``photo_ids`` (one chunk)
+        the reviewer has not rejected, each photo's rows primary first:
+        ``photo_id``, the box, ``detector_confidence`` and ``kept_subject``.
+        No confidence floor; callers apply one with
+        ``retained_regions.clears_floor``. A rejected region is neither a
+        photo's subject box nor its best below-floor candidate."""
         from repositories.subject_order import primary_order_sql
 
         placeholders = ",".join("?" * len(photo_ids))
@@ -867,6 +869,7 @@ class DetectionsRepository:
             f"WHERE photo_id IN ({placeholders}) "
             f"  AND (detector_model IS NULL OR detector_model != 'full-image') "
             f"  AND COALESCE(category, 'animal') = 'animal' "
+            f"  AND subject_verdict IS NULL "
             f"ORDER BY photo_id, {primary_order_sql()}",
             photo_ids,
         ).fetchall()
