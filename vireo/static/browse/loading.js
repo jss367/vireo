@@ -26,7 +26,8 @@ import {
 } from './lightbox.js';
 import { ensureViewportHydrated, rearmInfiniteScrollObserver } from './scroll.js';
 import { findBrowsePhoto } from './selection-panel.js';
-import { buildBrowseIdsRequest, refreshCardSelectionVisuals } from './selection.js';
+import { renderVideoCards } from './media-grid.js';
+import { buildBrowseIdsRequest, clearSelection, refreshCardSelectionVisuals } from './selection.js';
 import {
   clearOfflineCollectionState, hasCollectionAvailabilityScope, syncSidebarHighlights,
   updateOfflineCollectionState,
@@ -331,6 +332,16 @@ function clearBrowseLoadedWindow() {
 
 /** @param {BrowseFilterChange | undefined} info */
 export function onBrowseFilterChange(info) {
+  // Switching media only changes which cards we show in the loaded window.
+  if (info?.reason === 'mediaType') {
+    closeDetail();
+    clearSelection();
+    renderVideoCards();
+    document.getElementById('gridContainer')?.scrollTo(0, 0);
+    rearmInfiniteScrollObserver();
+    requestAnimationFrame(ensureViewportHydrated);
+    return;
+  }
   if (state.timelineMode) loadCalendarData();
   if (state.activeCollectionId && !state.dashboardCollectionScope) state.activeCollectionId = null;
   // Any user-driven change to the filter chips means the bar no

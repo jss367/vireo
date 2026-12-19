@@ -5,7 +5,7 @@
    link). Every module it imports has been evaluated by the time its body
    runs. ES module (see browse/README.md). */
 import { loadBrowseVideos } from './videos.js';
-import { renderVideoCards, videoSpecies } from './media-grid.js';
+import { videoSpecies } from './media-grid.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
@@ -50,7 +50,7 @@ import { ensureViewportHydrated, observer, rearmInfiniteScrollObserver } from '.
 import { bindBrowseMarkup } from './markup.js';
 import { bindSelectionPanelActions } from './selection-panel-events.js';
 import { browseCompare, openBrowseCompare } from './selection-panel.js';
-import { clearSelection, getActiveSelection } from './selection.js';
+import { getActiveSelection } from './selection.js';
 import {
   filterByCollection, loadCollectionCounts, loadCollections, renderCollectionList,
   syncSidebarHighlights,
@@ -62,10 +62,15 @@ import { updateFilterSummary, updateThumbSize } from './view-controls.js';
 import { bindBrowseHistogram } from './histogram.js';
 
 // The desktop build resolves template includes only, so compose the filter
-// bar's shared row (sort, size, stacks, boxes, calendar) in the browser.
+// bar's Browse-only controls in the browser.
 /** @type {HTMLElement} */ (document.querySelector('#vireoFilterBar .vf-secondary')).appendChild(
   /** @type {HTMLElement} */ (document.querySelector('.browse-view-controls'))
 );
+
+const filters = /** @type {HTMLElement} */ (document.getElementById('vireoFilterPopover'));
+filters.querySelector('.vf-quick-grid')?.prepend(/** @type {HTMLElement} */ (document.getElementById('browseMediaFilter')));
+filters.setAttribute('aria-label', 'Edit media filters');
+/** @type {HTMLElement} */ (filters.querySelector('h2')).textContent = 'Filter media';
 
 /* ---------- Page hooks ---------- */
 // The shared navbar and lightbox call these through Vireo.pageHook (see
@@ -122,15 +127,6 @@ VireoViewPreferences.restoreAll(/** @type {HTMLElement | null} */ (document.quer
 updateThumbSize(/** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value);
 bootstrapBrowse();
 loadBrowseVideos();
-document.getElementById('browseMediaType')?.addEventListener('change', () => {
-  closeDetail();
-  clearSelection();
-  renderVideoCards();
-  VireoFilter?.refresh();
-  document.getElementById('gridContainer')?.scrollTo(0, 0);
-  rearmInfiniteScrollObserver();
-  requestAnimationFrame(ensureViewportHydrated);
-});
 
 // Subscribe to folder-health changes (dispatched from the navbar's polling)
 // here rather than beside refreshBrowseAfterFolderHealthChange in
@@ -330,7 +326,7 @@ function startBrowseFilterBar() {
   state.browseFilterInitPromise = VireoFilter.init({
     page: 'browse',
     root: document.getElementById('vireoFilterBar'),
-    scopeLabel: 'Workspace \u00b7 All available photos',
+    scopeLabel: 'Workspace \u00b7 All available media',
     onChange: onBrowseFilterChange,
     getScope: browseFilterScope,
     videoSpecies,
@@ -705,7 +701,7 @@ function startDeepLinkFilterBar() {
     VireoFilter.init({
       page: 'browse',
       root: document.getElementById('vireoFilterBar'),
-      scopeLabel: 'Workspace · All available photos',
+      scopeLabel: 'Workspace · All available media',
       onChange: onBrowseFilterChange,
       getScope: browseFilterScope,
       videoSpecies,

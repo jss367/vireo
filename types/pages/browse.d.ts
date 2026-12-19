@@ -60,6 +60,8 @@ interface BrowseFilterOptions {videoSpecies?: (rules: BrowseRuleGroup, query: st
 interface BrowseFilterController {
   isReady(): boolean; hasFilters(): boolean;
   refresh(): void;
+  getMediaType(): string;
+  setVideoTotal(total: number): void;
   getRules(): BrowseRuleGroup | null;
   getUserRules(): BrowseRuleGroup | null;
   getVisual(): BrowseVisual | null;

@@ -54,6 +54,9 @@
     page: 'browse',
     root: { mode: 'all', rules: [] },
     muted: false,
+    // Browse merges clips locally. Keep this choice out of saved photo queries.
+    mediaType: 'all',
+    videoTotal: 0,
     visual: null,       // {prompt, strength} — the CLIP clause, outside the tree
     visualInfo: null,   // last server-reported visual status/coverage
     scopeLabel: '',
@@ -536,6 +539,9 @@
 
   function chipEntries(/** @type {FilterGroup} */ root = state.root) {
     const entries = /** @type {FilterChip[]} */ ([]);
+    if (state.mediaType !== 'all') {
+      entries.push({ media: true, label: state.mediaType === 'videos' ? 'Videos' : 'Photos' });
+    }
     if (state.visual) {
       const status = state.visualInfo && state.visualInfo.status;
       entries.push({
@@ -602,19 +608,23 @@
 
   // Anything in the bar, applied or not: what Clear removes.
   function hasUserFilters() {
-    return state.root.rules.length > 0 || Boolean(state.visual);
+    return state.mediaType !== 'all' || state.root.rules.length > 0 || Boolean(state.visual);
   }
 
   // Whether the user's expression narrows the results. A rule with nothing
   // chosen does not.
   function hasAppliedFilters() {
+    return state.mediaType !== 'all' || hasPhotoFilters();
+  }
+
+  function hasPhotoFilters() {
     return Boolean(state.visual) || state.root.rules.some(nodeApplied);
   }
 
   // ---- mutation + change plumbing --------------------------------------
 
   function snapshot() {
-    snapshots.push(clone({ root: state.root, muted: state.muted, visual: state.visual }));
+    snapshots.push(clone({ mediaType: state.mediaType, root: state.root, muted: state.muted, visual: state.visual }));
     if (snapshots.length > 20) snapshots.shift();
   }
 
@@ -655,12 +665,21 @@
     setSearchError('');
     const prev = snapshots.pop();
     if (!prev) return;
+    // An undo that only restores the media type (or the pause state when no
+    // photo filter is set) changes nothing but which loaded cards show, so it
+    // takes the same local, unpersisted path as setMediaType()/toggleMute().
+    // Otherwise Browse would treat it as an expression change and detach an
+    // open saved collection.
+    const sameExpression = JSON.stringify(prev.root) === JSON.stringify(state.root)
+      && JSON.stringify(prev.visual || null) === JSON.stringify(state.visual || null);
+    const mediaOnly = sameExpression && (prev.muted === state.muted || !hasPhotoFilters());
+    state.mediaType = prev.mediaType || 'all';
     state.root = prev.root;
     state.muted = prev.muted;
     state.visual = prev.visual || null;
     render();
-    schedulePersist();
-    if (state.onChange) state.onChange({ reason: null });
+    if (!mediaOnly) schedulePersist();
+    if (state.onChange) state.onChange({ reason: mediaOnly ? 'mediaType' : null });
   }
 
   function toast(/** @type {string} */ text, /** @type {boolean | undefined} */ withUndo = undefined) {
@@ -675,6 +694,7 @@
 
   function refreshWouldMatch() {
     const epoch = ++wouldMatchEpoch;
+    if (state.mediaType === 'videos') return;
     const context = state.getContextRules ? state.getContextRules() : [];
     // Mirror effectiveRules' mode-preserving compose: a paused-view
     // "would match" counter must reflect what unpausing would apply, not
@@ -997,13 +1017,15 @@
   }
 
   function renderTotal() {
-    const total = state.resultTotal;
+    const videos = getMediaType() === 'videos';
+    const total = videos ? state.videoTotal : state.resultTotal;
+    const unit = (videos ? 'video' : 'photo') + (total === 1 ? '' : 's');
     const el = /** @type {HTMLElement} */ ($('.vf-total strong'));
     if (el) el.textContent = total == null ? '' : Number(total).toLocaleString();
     const label = $('.vf-total span');
-    if (label) label.textContent = total == null ? '' : (total === 1 ? 'photo' : 'photos');
+    if (label) label.textContent = total == null ? '' : unit;
     const matchEl = /** @type {HTMLElement} */ ($('.vf-match-count'));
-    if (matchEl) matchEl.textContent = total == null ? '' : `${Number(total).toLocaleString()} matching ${total === 1 ? 'photo' : 'photos'}`;
+    if (matchEl) matchEl.textContent = total == null ? '' : `${Number(total).toLocaleString()} matching ${unit}`;
   }
 
   function renderLight() {
@@ -1024,7 +1046,7 @@
     /** @type {HTMLButtonElement} */ ($('.vf-clear')).hidden = !hasUserFilters() && /** @type {HTMLInputElement} */ ($('.vf-search input')).getAttribute('aria-invalid') !== 'true';
     /** @type {HTMLElement} */ ($('.vf-mute')).hidden = !hasAppliedFilters() && !state.muted;
     const saveBtn = /** @type {HTMLElement} */ ($('.vf-save-collection'));
-    if (saveBtn) saveBtn.hidden = !hasAppliedFilters();
+    if (saveBtn) saveBtn.hidden = state.mediaType === 'videos' || !hasPhotoFilters();
     renderVisualNote();
     renderHandoff();
     requestAnimationFrame(updateChipOverflow);
@@ -1066,7 +1088,7 @@
     /** @type {HTMLElement} */ ($('.vf-shortcuts')).classList.toggle('muted', state.muted);
     const note = /** @type {HTMLElement} */ ($('.vf-paused-note'));
     if (state.muted) {
-      const n = state.wouldMatch;
+      const n = state.mediaType === 'videos' ? null : state.wouldMatch;
       note.textContent = n == null
         ? 'Filters paused — showing everything in scope · press \\ to resume'
         : `Filters paused — showing everything in scope · ${n} would match · press \\ to resume`;
@@ -1380,6 +1402,8 @@
       btn.setAttribute('aria-pressed', String(active));
     });
     renderShortcutHint();
+    const media = /** @type {HTMLSelectElement | null} */ ($('#browseMediaType'));
+    if (media) media.value = state.mediaType;
     const rating = findRootRule('rating');
     const opSel = /** @type {HTMLSelectElement} */ ($('.vf-quick-rating select'));
     if (rating && ['>=', 'is', '<='].includes(rating.op || '')) opSel.value = rating.op || '';
@@ -2112,13 +2136,16 @@
     }
   }
 
+  function resetFilters() {
+    state.root = { mode: 'all', rules: [] };
+    state.mediaType = 'all';
+    state.muted = false;
+    state.visual = null;
+    state.visualInfo = null;
+  }
+
   function clearAllFilters() {
-    mutate(() => {
-      state.root = { mode: 'all', rules: [] };
-      state.muted = false;
-      state.visual = null;
-      state.visualInfo = null;
-    }, { reason: 'filtersCleared' });
+    mutate(resetFilters, { reason: 'filtersCleared' });
     toast('Filters cleared', true);
   }
 
@@ -2186,6 +2213,11 @@
         e.stopPropagation();
         const entry = chipEntries()[Number(x.dataset.chipX)];
         if (entry) {
+          if (entry.media) {
+            setMediaType('all');
+            toast('Filter removed', true);
+            return;
+          }
           if (entry.visual || (entry.node && entry.node._qs)) {
             cancelQuickSearchTimer();
             clearUnappliedQuickSearchText();
@@ -2208,7 +2240,20 @@
     });
   }
 
+  function getMediaType() {
+    return state.muted ? 'all' : state.mediaType;
+  }
+
+  function setMediaType(/** @type {string} */ value) {
+    mutate(() => {
+      state.mediaType = value;
+      if (!hasUserFilters()) state.muted = false;
+    }, { reason: 'mediaType', noPersist: true });
+  }
+
   function installQuickFilterEvents() {
+    const media = /** @type {HTMLSelectElement | null} */ ($('#browseMediaType'));
+    media?.addEventListener('change', () => setMediaType(media.value));
     // Quick filters
     /** @type {HTMLElement} */ ($('.vf-shortcuts')).addEventListener('click', (e) => { const eventTarget = e.target; if (!(eventTarget instanceof HTMLElement)) return;
       const btn = /** @type {HTMLElement | null} */ (eventTarget.closest('[data-shortcut]'));
@@ -2519,7 +2564,7 @@
   function expressionSummary() {
     const parts = [];
     if (state.visual) parts.push(`✦ Visually similar to “${state.visual.prompt}” (${state.visual.strength})`);
-    chipEntries(appliedRoot()).forEach((entry) => { if (!entry.visual) parts.push(entry.label); });
+    chipEntries(appliedRoot()).forEach((entry) => { if (!entry.visual && !entry.media) parts.push(entry.label); });
     return parts.join(' AND ') || 'No filters';
   }
 
@@ -2626,7 +2671,7 @@
   function renderHandoff() {
     const btn = /** @type {HTMLElement} */ ($('.vf-handoff'));
     if (!btn) return;
-    btn.hidden = !hasAppliedFilters();
+    btn.hidden = state.mediaType === 'videos' || !hasPhotoFilters();
   }
 
   function openHandoffMenu() {
@@ -2640,8 +2685,10 @@
 
   function toggleMute() {
     if (!hasAppliedFilters() && !state.muted) { toast('No filters to pause'); return; }
+    const mediaOnly = state.mediaType !== 'all' && !hasPhotoFilters();
     mutate(() => { state.muted = !state.muted; }, {
-      reason: !state.muted ? 'filtersPaused' : undefined,
+      reason: mediaOnly ? 'mediaType' : !state.muted ? 'filtersPaused' : undefined,
+      noPersist: mediaOnly,
     });
     toast(state.muted ? 'Filters paused — press \\ to resume' : 'Filters resumed');
   }
@@ -2754,6 +2801,11 @@
         return restorePersisted().then(finish);
       });
     },
+    getMediaType,
+    setVideoTotal(total) {
+      state.videoTotal = total;
+      if (state.ready) renderTotal();
+    },
     getRules() { return effectiveRules(); },
     // Settings renders the same sentence for a stored shortcut that the bar
     // will put on its chip, so what you configure is what you will read.
@@ -2799,6 +2851,7 @@
       clearUnappliedQuickSearchText();
       mutate(() => {
         state.root = root;
+        state.mediaType = 'all';
         state.muted = false;
         state.visual = (
           visual && typeof visual.prompt === 'string' && visual.prompt
@@ -2908,10 +2961,7 @@
       cancelQuickSearchTimer();
       clearUnappliedQuickSearchText();
       if (silent) {
-        state.root = { mode: 'all', rules: [] };
-        state.muted = false;
-        state.visual = null;
-        state.visualInfo = null;
+        resetFilters();
         schedulePersist();
         if (state.ready) render();
         return;
@@ -2920,12 +2970,7 @@
         clearUnappliedQuickSearchText();
         return;
       }
-      mutate(() => {
-        state.root = { mode: 'all', rules: [] };
-        state.muted = false;
-        state.visual = null;
-        state.visualInfo = null;
-      }, { reason: 'filtersCleared' });
+      mutate(resetFilters, { reason: 'filtersCleared' });
     },
     isReady() { return !!state.ready && !!state.fields; },
     isMuted() { return state.muted; },
