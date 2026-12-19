@@ -365,8 +365,9 @@ def test_readiness_is_the_same_alone_and_within_its_encounter(retry_library, tmp
     positive box plus a full-image classification. The pipeline rescues it from
     the anchors, so readiness has to load them whatever the request contains.
     """
+    from pipeline import edge_rescue_runs
     from services import detection_store
-    from services.analysis_retry import _context_ids
+    from weak_detections import rescue_scope_photo_ids
     _, db, ids, calls = retry_library
     box = {"x": .1, "y": .1, "w": .7, "h": .7}
     for index, pid in enumerate(ids):
@@ -380,7 +381,7 @@ def test_readiness_is_the_same_alone_and_within_its_encounter(retry_library, tmp
         db.predictions.add(did, "Mandarin Duck", .95, "inat21", category="match")
     db.commit()
     effective = db.get_effective_config({})
-    assert _context_ids(db, [ids[1]], effective) == sorted(ids)
+    assert rescue_scope_photo_ids(edge_rescue_runs(db, [ids[1]], effective)) == set(ids)
     alone = explain_selected(db, [ids[1]], effective)["photos"][0]
     together = next(photo for photo in explain_selected(db, ids, effective)["photos"] if photo["photo_id"] == ids[1])
     assert (alone["status"], alone["reasons"]) == (together["status"], together["reasons"])
