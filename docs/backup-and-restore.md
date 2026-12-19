@@ -171,6 +171,32 @@ not in it; add their folders again on the **Import** page. Photos you moved or
 deleted since then show up as missing. Vireo reports them in a notice; click
 **Review** on it to deal with them.
 
+## If the desktop app cannot start
+
+**Startup Recovery** opens when Vireo cannot initialize its storage or start
+the local server. Reconnect any missing drives and choose **Retry startup**.
+If a newer version of Vireo created your catalog, update Vireo and leave
+the catalog where it is.
+
+**Start with temporary settings** uses default app preferences for one
+session. It leaves saved app preferences alone and pauses scheduled backups
+and background maintenance. Workspace settings, edits, and file operations
+still take effect. Quit Vireo completely and reopen it to return to your
+saved preferences.
+
+To inspect backups without opening the catalog in Vireo, choose **Review
+backups**. Choose **Restore…** on a compatible backup and check the name in
+the confirmation dialog. **Prepare Restore** verifies the copy and schedules
+it for the next startup. Choose **Retry startup** to apply it now, or quit
+and reopen Vireo later. The restore preserves the previous catalog as
+**Before restore**. Original photos stay where they are.
+
+If Vireo cannot preserve the current catalog or the recovery tool is
+unavailable, keep the original files. Use **Open backup folder** and
+**Open logs** to locate them. **Copy summary** copies the displayed version,
+platform, and failure category. Avoid posting private paths or raw logs when
+you use **Report issue** to open GitHub.
+
 ## Restore a daily or manual backup in Vireo
 
 1. Open **Settings → Storage & Maintenance → Catalog backups**. Find the last

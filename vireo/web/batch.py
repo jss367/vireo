@@ -17,10 +17,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 import places
 from db import KEYWORD_TYPES
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from keep_safety import best_batch_application_error
 from services import keyword_tagging
 from services.edit_history import atomic_edit, change_photo_location
+from services.offline_removal import OfflineCopiesAtRisk, OfflineRemoval
 from services.pending_changes import (
     queue_keyword_add,
     queue_keyword_remove,
@@ -628,6 +629,32 @@ def create_batch_blueprint(
                 )
         return jsonify({"ok": True, "updated": len(removed_ids)})
 
+    @blueprint.app_errorhandler(OfflineCopiesAtRisk)
+    def offline_warning(exc: OfflineCopiesAtRisk) -> ResponseReturnValue:
+        return jsonify(error=str(exc), code="offline_copies_at_risk", photo_ids=exc.ids,
+                       names=exc.names, version=exc.version), 409
+
+    @blueprint.route("/api/batch/save-offline", methods=["POST"])
+    def api_save_offline() -> ResponseReturnValue:
+        """Save the threatened copies independently of any removal request."""
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected a selection and destination.")
+        ids = body.get("photo_ids")
+        destination = body.get("destination")
+        if not isinstance(ids, list) or not ids or any(type(pid) is not int for pid in ids):
+            return json_error("Select the photos to save.")
+        if not isinstance(destination, str) or not destination.strip():
+            return json_error("Choose a folder for the copies.")
+        guard = OfflineRemoval(current_app.config["THUMB_CACHE_DIR"], body.get("version"))
+        try:
+            folder = guard.save(get_db(), ids, destination)
+        except ValueError as exc:
+            return json_error(str(exc))
+        except OSError as exc:
+            return json_error(f"Could not save all offline files. Nothing was removed. {exc}", 409)
+        return jsonify(folder=folder, saved=len(ids))
+
     @blueprint.route("/api/batch/delete", methods=["POST"])
     def api_batch_delete() -> ResponseReturnValue:
         """Delete photos from Vireo, optionally moving files to trash.
@@ -645,6 +672,7 @@ def create_batch_blueprint(
             result = run_batch_delete(
                 db, photo_ids, mode, include_companions,
                 confirm_permanent=body.get("confirm_permanent") is True,
+                offline_confirmation=body.get("offline_confirmation"),
             )
         except ValueError as exc:
             return json_error(str(exc))

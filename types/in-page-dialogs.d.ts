@@ -13,6 +13,8 @@ interface VireoConfirmOptions {
   cancelLabel?: string;
   // Style the confirm button as destructive.
   danger?: boolean;
+  // Resolves the confirmation as declined and invokes the alternative.
+  alternative?: {label: string; choose: () => void};
 }
 
 interface VireoPromptOptions {
@@ -60,4 +62,5 @@ interface VireoDialogParts {
   input: HTMLInputElement | HTMLSelectElement | null;
   cancel: HTMLButtonElement | null;
   accept: HTMLButtonElement;
+  alternative: HTMLButtonElement | null;
 }

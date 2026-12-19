@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from exif_orientation import exif_orientation, orientation_swaps_axes
-from mask_consistency import flag_small_masks
+from mask_consistency import flag_displaced_subjects, flag_small_masks
 from subject_readiness import _measured, explicit_decision, mark_analysis_readiness, subject_analysis_readiness
 
 log = logging.getLogger(__name__)
@@ -400,6 +400,8 @@ def score_encounter(encounter, config=None):
         - analysis_status, analysis_reasons, selection_eligible
         - subject_mask_outlier on a photo whose mask is a fragment next to
           its neighboring frames (unranked, with the sentence to show)
+        - subject_displaced on a photo whose subject is not where its
+          neighboring frames have it (unranked, with the sentence to show)
         - label: REVIEW for unavailable analysis; REJECT or None otherwise
           (explicit photographer decisions take precedence)
 
@@ -411,8 +413,10 @@ def score_encounter(encounter, config=None):
         encounter dict (modified in place)
     """
     cfg = {**DEFAULTS, **_normalize_scoring_config(config)}
-    # A fragment of the animal measures sharper than a whole body; it leaves
-    # the ranking before any percentile is taken over the encounter.
+    # A frame measured on something other than its neighbors' subject, or on
+    # a fragment of the animal (which measures sharper than a whole body),
+    # leaves the ranking before any percentile is taken over the encounter.
+    flag_displaced_subjects(encounter["photos"])
     flag_small_masks(encounter["photos"])
     photos = [p for p in encounter["photos"] if mark_analysis_readiness(p)]
 

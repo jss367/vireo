@@ -921,7 +921,7 @@ class FolderRepository:
                     [active_ws] + chunk,
                 )
 
-    def delete(self, folder_id, active_ws, *, delete_photos, remember_removals):
+    def delete(self, folder_id, active_ws, *, delete_photos, remember_removals, before_delete=None):
         """Delete a folder subtree and its photos in one transaction.
 
         Folders another workspace links to are kept and only unlinked from
@@ -953,6 +953,8 @@ class FolderRepository:
         )
 
         photo_ids = self._photo_ids_in_folders(ordered_delete_ids)
+        if before_delete is not None:
+            before_delete(photo_ids)
 
         # No commit: the caller's one unit of work keeps a failure partway
         # from committing the photo deletes while leaving the folder rows

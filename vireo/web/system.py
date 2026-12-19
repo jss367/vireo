@@ -16,7 +16,6 @@ import json
 import logging
 import os
 import queue
-import secrets
 import sqlite3
 import subprocess
 import sys
@@ -366,28 +365,6 @@ def _issue_report_platform(private_paths: list[str]) -> tuple[list[str], JsonDic
     except Exception:  # broad: inference runtimes raise undocumented errors; the report goes out without them
         log.warning("Could not collect inference runtime info for issue report", exc_info=True)
     return filesystems, support_info, execution_info
-
-
-def _send_issue_report(report_url: str, bundle: JsonDict) -> Response:
-    """POST the bundle to ``report_url``; fall back to a download."""
-    import urllib.request
-
-    try:
-        payload = json.dumps(bundle).encode("utf-8")
-        req = urllib.request.Request(
-            report_url,
-            data=payload,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        resp = urllib.request.urlopen(req, timeout=10)
-        if 200 <= resp.status < 300:
-            return jsonify({"status": "sent"})
-        else:
-            return jsonify({"status": "download", "diagnostics": bundle})
-    except Exception:  # broad: network and HTTP errors vary; the user gets the bundle to download instead
-        log.exception("Failed to send report to %s", report_url)
-        return jsonify({"status": "download", "diagnostics": bundle})
 
 
 def create_system_blueprint(
@@ -995,51 +972,41 @@ def create_system_blueprint(
             "config": sanitized_config,
         }
 
-    # Retain a bounded set of local snapshots so Send uses exactly what was reviewed.
-    previews: dict[str, tuple[str, JsonDict]] = {}
-    previews_lock = threading.Lock()
-
     @blueprint.route("/api/report-issue", methods=["POST"])
     def api_report_issue() -> ResponseReturnValue:
+        """Prepare a public draft or a separate local download without contacting GitHub."""
+        import platform
+
         data = request.get_json(force=True, silent=True)
         if not isinstance(data, dict):
             return json_error("A description is required")
-        action = data.get("action", "submit")
-        if action == "send":
-            token = data.get("preview_id")
-            with previews_lock:
-                preview = previews.pop(token, None) if isinstance(token, str) else None
-            if preview is None:
-                return json_error("Please review the report again")
-            report_url, bundle = preview
-        elif action in ("preview", "submit"):
-            description = data.get("description")
-            if not isinstance(description, str) or not description.strip():
-                return json_error("A description is required")
-            diagnostics = data.get("include_diagnostics", True)
-            if not isinstance(diagnostics, bool):
-                return json_error("include_diagnostics must be true or false")
-            description = description.strip()
-            bundle = collect_report(description) if diagnostics else {"description": description}
-            try:
-                effective = get_db().get_effective_config(cfg.load())
-            except Exception:  # broad: allow reporting even when the catalog is degraded
-                log.exception("Failed to load effective config for issue report")
-                effective = cfg.load()
-            report_url = effective.get("report_url", "")
-            if action == "preview":
-                token = secrets.token_urlsafe()
-                with previews_lock:
-                    if len(previews) >= 8:
-                        del previews[next(iter(previews))]
-                    previews[token] = (report_url, bundle)
-                return jsonify({"status": "preview", "preview_id": token,
-                                "diagnostics": bundle, "destination": report_url})
-        else:
+        action = data.get("action")
+        description = data.get("description", "")
+        if not isinstance(description, str) or (action != "download" and not description.strip()):
+            return json_error("A description is required")
+        description = description.strip()
+
+        if action == "draft":
+            # Build the public text independently so new diagnostic fields stay local.
+            include_system = data.get("include_system", False)
+            if not isinstance(include_system, bool):
+                return json_error("include_system must be true or false")
+            if include_system:
+                system = platform.system()
+                release = platform.release()
+                if system == "Darwin":
+                    system, release = "macOS", platform.mac_ver()[0]
+                description += (
+                    f"\n\nVireo {_application_version()} on {system} {release} ({platform.machine()})"
+                )
+            return jsonify({"body": description})
+        if action not in (None, "download"):
             return json_error("Unknown report action")
 
-        if report_url:
-            return _send_issue_report(report_url, bundle)
+        diagnostics = data.get("include_diagnostics", True)
+        if not isinstance(diagnostics, bool):
+            return json_error("include_diagnostics must be true or false")
+        bundle = collect_report(description) if diagnostics else {"description": description}
         return jsonify({"status": "download", "diagnostics": bundle})
 
     return blueprint

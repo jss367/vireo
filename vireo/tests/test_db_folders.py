@@ -1629,6 +1629,7 @@ def test_delete_folder_passes_the_photo_delete_and_removal_record_as_callbacks()
     }
     assert passed == {
         "delete_photos": "delete_chunk",
+        "before_delete": "partial(offline.check, db) if offline else None",
         "remember_removals": "partial(workspace_folders.remember_workspace_folder_removals, db)",
     }
     chunk = next(

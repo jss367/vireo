@@ -42,6 +42,7 @@ interface AuditVerifyJob {
   result?: {checked: number; baselined?: number; missing?: number; modified?: number; corrupt?: number; unreadable?: number} | null;
 }
 interface Window {
+  requestRemoval(url: string, init: RequestInit): Promise<{removed: number} | null>;
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;
   timeAgo(iso: string | null | undefined): string;

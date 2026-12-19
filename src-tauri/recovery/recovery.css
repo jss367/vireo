@@ -1,0 +1,63 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fdfaf0;
+  --panel: #fffef9;
+  --border: #dfd7bb;
+  --ink: #31322e;
+  --secondary: #5e605a;
+  --accent: #e8bd26;
+  --notice: #85540d;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a1f2e;
+    --panel: #0e2a3d;
+    --border: #2c5063;
+    --ink: #e0f0f0;
+    --secondary: #b0cccc;
+    --accent: #24e5ca;
+    --notice: #ffce77;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 780px; margin: auto; padding: 24px 32px; }
+header, .brand, .controls, li { display: flex; align-items: center; gap: 10px; }
+header, li { justify-content: space-between; }
+.brand { font-size: 18px; font-weight: 650; }
+.brand span { font-size: 14px; color: var(--secondary); font-weight: 450; }
+h1 { font-size: 26px; letter-spacing: -.025em; margin: 24px 0 4px; }
+h2 { font-size: 16px; margin: 0; }
+p { margin: 4px 0 0; color: var(--secondary); }
+.hint, summary { font-size: 13px; }
+summary { cursor: pointer; width: fit-content; margin-top: 10px; font-weight: 550; }
+.controls { flex-wrap: wrap; margin-top: 14px; }
+button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  padding: 7px 13px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  color: inherit;
+  background: var(--panel);
+  cursor: pointer;
+}
+button:hover { border-color: var(--secondary); }
+button:disabled { cursor: progress; opacity: .6; }
+button.primary { color: #19262b; background: var(--accent); border-color: var(--accent); }
+section { margin-top: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 19px; }
+#status:not(:empty), #blocked:not(:empty) { margin-top: 12px; color: var(--notice); font-weight: 550; }
+#status:not(:empty) { position: sticky; top: 0; background: var(--bg); padding-block: 8px; }
+pre { margin: 10px 0 0; padding: 10px 12px; border-radius: 6px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+#detail { background: var(--panel); max-height: 160px; overflow: auto; }
+ul { list-style: none; padding: 0; margin: 12px 0 0; max-height: 240px; overflow: auto; }
+li { border-top: 1px solid var(--border); padding: 10px 0; overflow-wrap: anywhere; }
+li button { flex-shrink: 0; }
+@media (max-width: 560px) {
+  main { padding: 18px; }
+  .brand span { display: none; }
+}

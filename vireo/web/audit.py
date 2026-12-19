@@ -25,6 +25,7 @@ from services.local_folder import (
     stage_pending_source_paths,
 )
 from services.maintenance_history import remove_orphans_with_history, resolve_drift_with_history
+from services.offline_removal import OfflineRemoval
 
 if TYPE_CHECKING:
     from db import Database
@@ -354,7 +355,9 @@ def create_audit_blueprint(
         if not photo_ids:
             return jsonify({"ok": True, "removed": 0})
 
-        result = remove_orphans_with_history(db, photo_ids)
+        result = remove_orphans_with_history(
+            db, photo_ids, offline=OfflineRemoval(config["THUMB_CACHE_DIR"], body.get("offline_confirmation")),
+        )
         cleanup_cached_files_for_deleted_photos(result.get("files", []))
         if result.get("deleted"):
             invalidate_missing_originals()

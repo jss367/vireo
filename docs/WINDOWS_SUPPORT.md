@@ -47,10 +47,11 @@ failed verification must produce an error and leave the original untouched.
 
 ## Reporting a Windows problem
 
-Use Help → Report an Issue and mention that the problem occurred on Windows.
-The diagnostic bundle includes Windows build, architecture, WebView2 version,
-inference provider, dependency readiness, and filesystem type. Tokens,
-configured executable paths, and catalog photo paths are redacted.
+Choose Help → Report an Issue to review a draft and open it on GitHub.
+Posted issues are public. If you need more detail, choose Download diagnostics
+to save the Windows build, architecture, WebView2 version, inference provider,
+dependency readiness, filesystem type and recent logs locally. Check for private
+information before sharing excerpts.
 
 ## Release certification
 

@@ -9,6 +9,7 @@ Reads templates from vireo/templates/, resolves includes, writes to outdir.
 import argparse
 import os
 import re
+import shutil
 
 TEMPLATE_DIR = os.path.join(os.path.dirname(__file__), "..", "vireo", "templates")
 INCLUDE_RE = re.compile(r"\{%\s*include\s+['\"]([^'\"]+)['\"]\s*%\}")
@@ -27,6 +28,13 @@ def resolve_includes(content, template_dir):
 def build(outdir):
     template_dir = os.path.abspath(TEMPLATE_DIR)
     os.makedirs(outdir, exist_ok=True)
+
+    # This window must be available before the local HTTP server starts.
+    recovery = os.path.join(template_dir, "..", "..", "src-tauri", "recovery")
+    shutil.copytree(recovery, os.path.join(outdir, "recovery"), dirs_exist_ok=True)
+
+    shutil.copyfile(os.path.join(template_dir, "..", "static", "favicon.png"),
+                    os.path.join(outdir, "recovery", "vireo.png"))
 
     count = 0
     for fname in sorted(os.listdir(template_dir)):

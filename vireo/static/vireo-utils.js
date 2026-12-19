@@ -125,9 +125,12 @@ window.Vireo.dom = window.Vireo.dom || {
       'accept', options.danger ? 'vireo-confirm-danger' : 'modal-btn-primary', options.confirmLabel || 'OK');
     var actions = element('div', 'modal-actions', '');
     if (cancel) actions.appendChild(cancel);
+    var alternative = options.alternative
+      ? button('alternative', 'modal-btn-primary', options.alternative.label) : null;
+    if (alternative) actions.appendChild(alternative);
     actions.appendChild(accept);
     dialog.appendChild(actions);
-    return {dialog: dialog, input: input, cancel: cancel, accept: accept};
+    return {dialog: dialog, input: input, cancel: cancel, accept: accept, alternative: alternative};
   }
 
   // Every key belongs to the dialog while it is open. The page's shortcuts
@@ -137,7 +140,7 @@ window.Vireo.dom = window.Vireo.dom || {
   // propagation does not cancel a key's default action.
   /** @param {VireoDialogParts} parts @param {(accepted: boolean) => void} finish */
   function keyHandler(parts, finish) {
-    var stops = /** @type {HTMLElement[]} */ ([parts.input, parts.cancel, parts.accept].filter(Boolean));
+    var stops = /** @type {HTMLElement[]} */ ([parts.input, parts.cancel, parts.alternative, parts.accept].filter(Boolean));
     /** @param {KeyboardEvent} event */
     return function onKeydown(event) {
       event.stopImmediatePropagation();
@@ -183,6 +186,10 @@ window.Vireo.dom = window.Vireo.dom || {
       var onKeydown = keyHandler(parts, finish);
       window.addEventListener('keydown', onKeydown, true);
       if (parts.cancel) parts.cancel.addEventListener('click', function() { finish(false); });
+      if (parts.alternative) parts.alternative.addEventListener('click', function() {
+        options.alternative?.choose();
+        finish(false);
+      });
       parts.accept.addEventListener('click', function() { finish(true); });
       dialog.addEventListener('cancel', function(event) { event.preventDefault(); finish(false); });
       dialog.showModal();

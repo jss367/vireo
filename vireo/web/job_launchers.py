@@ -42,6 +42,7 @@ from services.local_workspace import (
     stage_boundary_lock,
 )
 from services.mask_extraction import MaskExtractionOptions, extract_masks
+from services.offline_removal import OfflineRemoval
 from services.photo_deletion import permanent_delete_error
 from services.preview_warmup import warm_previews
 from services.startup_tasks import metadata_repair_count
@@ -454,6 +455,16 @@ def create_job_launchers_blueprint(
         if unconfirmed:
             return json_error(unconfirmed)
 
+        # Prompt before starting a job. The worker checks again inside the
+        # catalog transaction in case the source or cache changed meanwhile.
+        offline_confirmation = body.get("offline_confirmation")
+        if mode == "vireo" and all(type(pid) is int for pid in photo_ids):
+            db = get_db()
+            visible = db.photo_visibility.visible_photo_ids(photo_ids)
+            OfflineRemoval(config["THUMB_CACHE_DIR"], offline_confirmation).check(
+                db, visible, companions=include_companions,
+            )
+
         def work(job: JobDict) -> JsonDict:
             thread_db = ctx.thread_db()
             started = time.time()
@@ -478,6 +489,7 @@ def create_job_launchers_blueprint(
                     include_companions,
                     progress_callback=progress,
                     confirm_permanent=confirm_permanent,
+                    offline_confirmation=offline_confirmation,
                 )
                 if result.get("deleted"):
                     invalidate_missing_originals()

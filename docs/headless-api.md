@@ -116,7 +116,19 @@ but is not ranked: among the frames shot within three seconds with an
 overlapping subject box, more than half (and at least two) have a mask over
 four times the size of its own, so its measurements describe a fragment of
 the animal. Its `reasons` give
-the sizes compared.
+the sizes compared. A frame whose reason is
+`subject_region_differs_from_neighbors` has complete analysis and is not
+ranked either: the nearest frames before and after it (at most half a second
+apart) have the subject in one place that its own subject box does not touch,
+at least two more of the frames within three seconds have the subject there
+than where this frame has it, and the detector stored a region at that place
+in this frame too that is not an animal subject (labeled a person or a
+vehicle, or below the confidence floor). Its measurements probably describe a
+leaf, a second animal or another object. An animal that moved is not marked,
+because it leaves no region behind, and neither is a frame where that place
+holds an animal subject: the picture has two animals, which is the burst
+reason `multiple_subjects`. A burst holding a marked frame carries the review
+reason `subject_region_differs_from_neighbors`.
 `set_flag` accepts optional
 `source` (who decided, up to 60 characters) and `reason` (why, up to 300);
 `get_photo` returns the current `flag_note` with only flag, source, reason,
