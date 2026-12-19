@@ -106,7 +106,13 @@ species and turns down the photo's top guess otherwise.
 
 Every row is paged and refetched through `/api/highlights/bucket` under its
 own key (`sectionKey`: the row's `key`, or `__unidentified__`), and the
-request-ordering state below is kept per key. Code that walks "every row"
+request-ordering state below is kept per key. A species row is named in the
+request as `species` and a row under the species rows as `section`
+(`setBucketRowParam`), so a row's key is never read as a species name. Each
+page of an undecided row carries the row's header numbers (`avg_confidence`,
+`single_guess_count`), which `applyUndecidedStatsFromPage` copies; a local
+prune adjusts them from the removed photo (`rejects.js`), never by recounting
+the loaded cards. Code that walks "every row"
 uses `otherSections(data)` beside `data.buckets`; a row missed there keeps a
 rejected photo on screen or leaves it out of Save as Collection. An undecided
 row's expansion is kept in `state.expandedBuckets` under its key.

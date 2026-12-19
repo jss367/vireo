@@ -17,6 +17,23 @@ export function curationFilterAffectedByReject(photo) {
   return highlightFilter !== 'all' && !!photo.is_highlighted;
 }
 
+// Take one rejected photo out of the numbers an undecided row's header
+// reports. They describe every photo of the row, loaded or not, so they are
+// adjusted from the removed photo and the row's previous total and never
+// recounted from the loaded cards.
+/** @param {HighlightsSection} section @param {HighlightsPhoto | undefined} removed @param {number} total */
+function pruneUndecidedStats(section, removed, total) {
+  var row = /** @type {HighlightsUndecided} */ (section);
+  if (!removed) return;
+  if (typeof row.single_guess_count === 'number' && !removed.runner_up_species) {
+    row.single_guess_count = Math.max(0, row.single_guess_count - 1);
+  }
+  var pair = removed.pair_confidences;
+  if (typeof row.avg_confidence === 'number' && pair && total > 1) {
+    row.avg_confidence = (row.avg_confidence * total - (pair[0] || 0) - (pair[1] || 0)) / (total - 1);
+  }
+}
+
 // Drop a photo from the in-memory model after it is rejected, so the grid
 // matches the backend query (which excludes rejected photos). Returns true if
 // anything changed.
@@ -33,6 +50,8 @@ export function removeRejectedPhotoFromModel(photoId) {
     // its original, stable photo set.
     var kept = section.photos.filter(function(p) { return p.id !== photoId; });
     if (kept.length !== before) {
+      pruneUndecidedStats(section, section.photos.find(function(p) { return p.id === photoId; }),
+        section.photo_count || before);
       section.photos = kept;
       section.photo_count = Math.max(0, (section.photo_count || before) - 1);
       if (typeof section.loaded_count === 'number') {

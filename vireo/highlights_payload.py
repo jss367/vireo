@@ -896,6 +896,10 @@ _PAIR_KEY_PREFIX = "__pair__:"
 _GUESS_ROW_KINDS = ((LOW_CONFIDENCE_KEY, "low_confidence"), (SET_ASIDE_KEY, "set_aside"))
 
 
+#: The numbers an undecided row's header reports about all of its photos.
+UNDECIDED_STAT_FIELDS = ("avg_confidence", "single_guess_count")
+
+
 def is_other_section_key(key):
     """True for the bucket endpoint's name of a row under the species rows."""
     return (

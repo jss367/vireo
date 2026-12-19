@@ -294,6 +294,11 @@ def photo_species_memberships(
     return memberships
 
 
+#: Slack for comparing a sum of two confidences with a threshold. Far below
+#: the 0.05 steps the confidence slider moves in.
+_CONFIDENCE_SUM_TOLERANCE = 1e-9
+
+
 def undecided_pair(subjects, canonicalize_species=None, confidence_threshold=0.0):
     """The two species the leading subject of a photo is between, or None.
 
@@ -328,7 +333,9 @@ def undecided_pair(subjects, canonicalize_species=None, confidence_threshold=0.0
     top, second = canonical(leading["species"]), canonical(second)
     if species_match_key(top) == species_match_key(second):
         return None
-    if confidence + second_confidence < confidence_threshold:
+    # Two stored confidences that add up to the threshold on paper can fall
+    # a rounding error short of it (0.6 + 0.3 against 0.9).
+    if confidence + second_confidence < confidence_threshold - _CONFIDENCE_SUM_TOLERANCE:
         return None
     return (top, confidence), (second, second_confidence)
 

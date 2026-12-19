@@ -81,7 +81,11 @@ interface HighlightsPhotoHit {
   photo: HighlightsPhoto; photos: HighlightsPhoto[]; bucket: HighlightsBucket | null; section: HighlightsSection;
 }
 /** A page of one bucket from /api/highlights/bucket. */
-interface HighlightsBucketPage extends HighlightsSection {loaded_count: number; has_more: boolean; best_decision?: HighlightsBestDecision | null}
+interface HighlightsBucketPage extends HighlightsSection {
+  loaded_count: number; has_more: boolean; best_decision?: HighlightsBestDecision | null;
+  /** An undecided row's numbers, sent with every page of it. */
+  avg_confidence?: number | null; single_guess_count?: number;
+}
 interface HighlightsData {
   years?: string[];
   card_fields?: string[];

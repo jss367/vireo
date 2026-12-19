@@ -116,7 +116,8 @@ for (const isUnidentified of [false, true]) {
       assert.equal(pending.length, 2);
       assert.equal(pending[0].params.get('offset'), '1');
       assert.equal(pending[1].params.get('offset'), '0');
-      assert.equal(pending[0].params.get('species'), isUnidentified ? '__unidentified__' : 'Hawk');
+      assert.equal(pending[0].params.get(isUnidentified ? 'section' : 'species'), isUnidentified ? '__unidentified__' : 'Hawk');
+      assert.equal(pending[0].params.get(isUnidentified ? 'species' : 'section'), null);
       const finishRefresh = () => pending[1].resolve({photos: [{id: 2}], loaded_count: 1, has_more: true});
       if (refetchFirst) { finishRefresh(); assert.equal(await refresh, true); }
       pending[0].resolve({photos: [{id: 2}], loaded_count: 2, has_more: false});
@@ -449,13 +450,17 @@ for (const isUnidentified of [false, true]) {
 test('a row of undecided photos loads its pages under its own key', async () => {
   const requested = [];
   const {state, toasts, getIdsFor} = harness(async url => {
-    requested.push(new URL(url, 'http://localhost').searchParams.get('species'));
-    return {photos: [{id: 2}], loaded_count: 2, has_more: false};
+    const params = new URL(url, 'http://localhost').searchParams;
+    requested.push([params.get('section'), params.get('species')]);
+    return {photos: [{id: 2}], loaded_count: 2, has_more: false, avg_confidence: 0.8};
   }, true);
   const pair = {key: '__pair__:Hawk|Owl', kind: 'pair', options: ['Hawk', 'Owl'], photos: [{id: 1}], has_more: true};
   state.currentData = {buckets: [], undecided: [pair], unidentified: null};
 
   assert.deepEqual(Array.from(await getIdsFor(pair)), [1, 2]);
-  assert.deepEqual(requested, ['__pair__:Hawk|Owl']);
+  // The key travels as `section`, never as a species name.
+  assert.deepEqual(requested, [['__pair__:Hawk|Owl', null]]);
+  // The header's number follows the server's row.
+  assert.equal(pair.avg_confidence, 0.8);
   assert.deepEqual(toasts, []);
 });

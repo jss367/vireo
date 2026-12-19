@@ -9,6 +9,7 @@ species row at any confidence joins the set-aside row, and only a photo with
 no guess stays unidentified.
 """
 
+import pytest
 from highlights_payload import collect_highlight_buckets, split_undecided
 from services.edit_history import undo_last_edit
 from species_memberships import undecided_pair
@@ -89,6 +90,13 @@ def test_two_guesses_that_together_reach_the_threshold_are_a_pair():
     assert undecided_pair([subject], None, 0.7) == ((SOCIAL, 0.5), (RUSTY, 0.3))
     # Together under the threshold: a third species is as likely as either.
     assert undecided_pair([subject], None, 0.85) is None
+
+
+def test_a_sum_that_meets_the_threshold_is_not_lost_to_rounding():
+    """0.6 + 0.3 is 0.8999999999999999 in floating point."""
+    subject = _subject(SOCIAL, 0.6, RUSTY, 0.3)
+    assert undecided_pair([subject], None, 0.9) == ((SOCIAL, 0.6), (RUSTY, 0.3))
+    assert undecided_pair([subject], None, 0.91) is None
 
 
 def test_a_lone_guess_is_not_a_pair():
@@ -182,7 +190,7 @@ def test_the_rows_run_pairs_then_low_confidence_then_set_aside(app_and_db):
     assert sorted(b["species"] for b in lowered["buckets"]) == ["Limpkin", SOCIAL]
     assert [row["kind"] for row in lowered["undecided"]] == ["set_aside"]
     page = client.get(
-        "/api/highlights/bucket", query_string={"folder_id": fid, "species": "__set_aside__"},
+        "/api/highlights/bucket", query_string={"folder_id": fid, "section": "__set_aside__"},
     ).get_json()
     assert [p["id"] for p in page["photos"]] == [strip]
 
@@ -275,12 +283,14 @@ def test_bucket_endpoint_pages_each_row_by_its_key(app_and_db):
 
     page = client.get(
         "/api/highlights/bucket", query_string={
-            "folder_id": fid, "species": PAIR_KEY, "offset": 1, "limit": 1,
+            "folder_id": fid, "section": PAIR_KEY, "offset": 1, "limit": 1,
         },
     ).get_json()
     assert [p["id"] for p in page["photos"]] == [pair_ids[1]]
     assert page["photo_count"] == 3
     assert page["has_more"] is True
+    # The row's header numbers cover the whole row, not the page.
+    assert page["avg_confidence"] == pytest.approx(0.8)
 
     rest = client.get(
         "/api/highlights/bucket",
@@ -290,9 +300,34 @@ def test_bucket_endpoint_pages_each_row_by_its_key(app_and_db):
 
     missing = client.get(
         "/api/highlights/bucket",
-        query_string={"folder_id": fid, "species": "__pair__:Limpkin|Sora"},
+        query_string={"folder_id": fid, "section": "__pair__:Limpkin|Sora"},
     )
     assert missing.status_code == 404
+    unknown = client.get(
+        "/api/highlights/bucket", query_string={"folder_id": fid, "section": SOCIAL},
+    )
+    assert unknown.status_code == 400
+
+
+@pytest.mark.parametrize("workspace_cards", [False, True])
+def test_a_species_named_like_a_row_key_keeps_its_own_row(app_and_db, workspace_cards):
+    """A row under the species rows is asked for as ``section``, so a species
+    whose name is that row's key is still reached by ``species``."""
+    app, db = app_and_db
+    fid = _folder(db)
+    named = _photo(db, fid, "named.jpg", [("__low_confidence__", 0.9)])
+    weak = _photo(db, fid, "weak.jpg", [("Limpkin", 0.4)])
+    client = app.test_client()
+    scope = {"scope": "workspace", "view": "cards"} if workspace_cards else {"folder_id": fid}
+
+    def page(**row):
+        return client.get("/api/highlights/bucket", query_string={**scope, **row}).get_json()
+
+    assert [p["id"] for p in page(species="__low_confidence__")["photos"]] == [named]
+    low = page(section="__low_confidence__")
+    assert weak in [p["id"] for p in low["photos"]]
+    assert named not in [p["id"] for p in low["photos"]]
+    assert low["single_guess_count"] == low["photo_count"]
 
 
 def test_workspace_cards_carry_the_same_rows(app_and_db):
@@ -316,7 +351,7 @@ def test_workspace_cards_carry_the_same_rows(app_and_db):
 
     page = client.get(
         "/api/highlights/bucket",
-        query_string={"scope": "workspace", "view": "cards", "species": PAIR_KEY},
+        query_string={"scope": "workspace", "view": "cards", "section": PAIR_KEY},
     ).get_json()
     assert [p["id"] for p in page["photos"]] == [pid]
 

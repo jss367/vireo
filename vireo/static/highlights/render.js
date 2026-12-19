@@ -5,7 +5,7 @@
 
 import { updateComparisonCount } from './comparisons.js';
 import { escapeAttr, safeFetch } from './shared.js';
-import { otherSections, sectionKey } from './ordering.js';
+import { applyUndecidedStatsFromPage, otherSections, sectionKey, setBucketRowParam } from './ordering.js';
 import { attachCardClicks, attachHighlightOrderButtons, renderCard, speciesIsSubject } from './cards.js';
 import { updateHighlightsLightboxControls } from './lightbox.js';
 import { isHighlightsAdvancedMode, sortedBuckets } from './loading.js';
@@ -326,7 +326,7 @@ export async function loadMoreSection(target, isOther) {
   // Skip pagination until a successful refetch or a full reload rebases this
   // bucket on the backend's current order.
   if (state.bucketRefetchFailed[speciesKey]) return false;
-  params.set('species', speciesKey);
+  setBucketRowParam(params, speciesKey, isOther);
   params.set('offset', String(offset));
   params.set('limit', '500');
   /** @type {HighlightsBucketPage} */
@@ -338,6 +338,7 @@ export async function loadMoreSection(target, isOther) {
   target.photos = target.photos.concat(page.photos || []);
   target.loaded_count = page.loaded_count;
   target.has_more = page.has_more;
+  applyUndecidedStatsFromPage(target, page);
   return true;
 }
 
