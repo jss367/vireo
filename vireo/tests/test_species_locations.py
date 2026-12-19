@@ -12,7 +12,7 @@ import schema
 from canonical_schema import SCHEMA_VERSION
 from db import Database
 from location_cells import cell_for
-from services import species_locations
+from services import photo_ingest, species_locations
 from services.species_locations import Check
 
 SAN_DIEGO = (32.7157, -117.1611)
@@ -58,6 +58,35 @@ def _predict(db, photo_id, species, scientific, kind=BIRD, model="BioCLIP-2.5", 
     db.commit()
 
 
+def _classless(db, photo_id, species, scientific=None, taxon_id=None, **how):
+    """A prediction stored with no class and no kingdom, with or without a source taxon."""
+    _predict(db, photo_id, species, scientific, kind={}, **how)
+    db.conn.execute("UPDATE predictions SET source_taxon_id = ? WHERE species = ?", (taxon_id, species))
+    db.commit()
+
+
+def _taxa(db):
+    """A small ``taxa`` tree: birds, a mammal, a spider, a butterfly and a genus name two kingdoms share."""
+    def add(inat_id, name, rank, parent=None, common=None, kingdom="Animalia"):
+        db.taxa.upsert_taxon(inat_id, name, rank, kingdom, common)
+        local_id = db.taxa.local_id_for_inat_id(inat_id)
+        if parent is not None:
+            db.taxa.set_parent(local_id, parent)
+        return local_id
+
+    birds = add(3, "Aves", "class")
+    add(6930, "Anas platyrhynchos", "species", add(6924, "Anas", "genus", birds), "Mallard")
+    add(CORMORANT["taxon_id"], "Urile penicillatus", "species", add(1289549, "Urile", "genus", birds),
+        "Brandt's Cormorant")
+    add(COYOTE["taxon_id"], "Canis latrans", "species", add(40151, "Mammalia", "class"), "Coyote")
+    add(900100, "Latrodectus hesperus", "species", add(47119, "Arachnida", "class"), "Western Black Widow")
+    insects = add(47158, "Insecta", "class")
+    add(48662, "Danaus plexippus", "species", insects, "Monarch")
+    add(48508, "Pieris", "genus", insects)
+    add(51870, "Pieris", "genus", add(47126, "Plantae", "kingdom", kingdom="Plantae"), kingdom="Plantae")
+    db.commit()
+
+
 def _store(db, group="birds", species=(CORMORANT, GULL), cell=CELL, age_days=0):
     fetched = (datetime.now(UTC) - timedelta(days=age_days)).isoformat(timespec="seconds")
     db.location_checklists.store(
@@ -88,7 +117,7 @@ def cormorant(app_and_db):
 def answers(monkeypatch):
     """Replace the request with canned lists; ``calls`` records what was asked."""
     calls = []
-    lists = {"birds": [CORMORANT, GULL], "mammals": [COYOTE]}
+    lists = {"birds": [CORMORANT, GULL], "mammals": [COYOTE], "insects": [], "plants": []}
 
     def fetch(latitude, longitude, radius_km, group, *, pause_seconds=0):
         calls.append((latitude, longitude, radius_km, group))
@@ -244,6 +273,144 @@ def test_a_prediction_in_no_group_calls_for_no_list(app_and_db):
     _predict(db, photo_id, "Black Widow", "Latrodectus hesperus", {"kingdom": "Animalia", "class": "Arachnida"})
     found = species_locations.survey(db, [photo_id])
     assert (found.photos, found.no_location, found.checks) == (1, 0, ())
+
+
+def test_prediction_kinds_group_the_photos_by_what_decides_a_group(app_and_db):
+    _app, db = app_and_db
+    first, second, third = [photo["id"] for photo in db.photos.list_page()]
+    for photo_id in (first, second):
+        _predict(db, photo_id, "Western Gull", "Larus occidentalis")
+    _classless(db, second, "Coyote", "Canis latrans", taxon_id=42051, fingerprint="custom-list")
+    gull = ("Western Gull", "Larus occidentalis", None, "tol", "BioCLIP-2.5", "Aves", "Animalia")
+    coyote = ("Coyote", "Canis latrans", 42051, "custom-list", "BioCLIP-2.5", None, None)
+    assert db.location_checklists.prediction_kinds([first, second, third, 424242]) == {
+        gull: {first, second}, coyote: {second},
+    }
+    assert db.location_checklists.prediction_kinds([third]) == {}
+
+
+def test_a_prediction_stored_without_a_class_is_placed_by_its_taxon(app_and_db, answers):
+    """Its list is fetched and it reads against that list, like a row that stored its class."""
+    app, db = app_and_db
+    calls, _lists = answers
+    photo_id = db.photos.list_page()[0]["id"]
+    _locate(db, photo_id)
+    _taxa(db)
+    _classless(db, photo_id, "Brandt's Cormorant", "Urile penicillatus", taxon_id=1289550,
+               fingerprint="custom-list")
+
+    found = species_locations.survey(db, [photo_id])
+    assert found.checks == found.owed == (Check(CELL, "birds"),)
+    before = _geography(app)["Brandt's Cormorant"]
+    assert (before["reason"], before["taxon_group"]) == ("not_checked", "birds")
+
+    species_locations.run_checks(db, found.owed, should_stop=lambda: False, on_progress=lambda *_: None)
+    assert [call[3] for call in calls] == ["birds"]
+    after = _geography(app)["Brandt's Cormorant"]
+    assert (after["state"], after["matched_by"], after["observation_count"]) == ("recorded_nearby", "taxon_id", 2311)
+
+
+#: ``(label, how it is stored, the group it belongs in, the reason when in none)``.
+#: "classless" rows store no class or kingdom; "custom" rows have no source
+#: taxon, so their stored names are a guess from the label text.
+MIXED = [
+    ("Western Gull", {"scientific": "Larus occidentalis"}, "birds", None),
+    ("Coyote", {"scientific": "Canis latrans", "kind": MAMMAL, "model": "iNat21"}, "mammals", None),
+    ("Black Widow", {"scientific": "Latrodectus hesperus", "kind": {"kingdom": "Animalia", "class": "Arachnida"}},
+     None, "group_unsupported"),
+    ("Coast Live Oak", {"scientific": "Quercus agrifolia", "kind": {"kingdom": "Plantae"}}, "plants", None),
+    ("Cormorant by taxon id", {"classless": True, "scientific": "Urile penicillatus", "taxon_id": 1289550,
+                               "fingerprint": "custom-list"}, "birds", None),
+    ("Coyote by name", {"classless": True, "scientific": "Canis latrans"}, "mammals", None),
+    ("Cormorant by older name", {"classless": True, "scientific": "Phalacrocorax penicillatus"}, "birds", None),
+    ("Mallard hybrid", {"classless": True, "scientific": "Anas platyrhynchos × rubripes"}, "birds", None),
+    ("Coyote subspecies", {"classless": True, "scientific": "Canis latrans ochropus"}, "mammals", None),
+    ("Monarch under another id", {"classless": True, "scientific": "Danaus plexippus", "taxon_id": 999999,
+                                  "fingerprint": "custom-list"}, "insects", None),
+    ("Spider by taxon id", {"classless": True, "scientific": "Latrodectus hesperus", "taxon_id": 900100,
+                            "fingerprint": "custom-list"}, None, "group_unsupported"),
+    ("Shrub or butterfly", {"classless": True, "scientific": "Pieris"}, None, "group_unknown"),
+    ("Not in the catalog's taxa", {"classless": True, "scientific": "Nemo nusquam"}, None, "group_unknown"),
+    # A custom label whose stored ranks belong to another taxon: the label's own taxon decides.
+    ("Mallard", {"scientific": "Larus occidentalis", "fingerprint": "custom-list"}, "birds", None),
+    ("Monarch", {"scientific": "Larus occidentalis", "fingerprint": "custom-list"}, "insects", None),
+    ("Mystery Warbler", {"scientific": "Setophaga petechia", "fingerprint": "custom-list"}, None, "group_unknown"),
+]
+
+
+@pytest.fixture
+def mixed(app_and_db):
+    """One photo per ``MIXED`` row, each in its own grid cell."""
+    app, db = app_and_db
+    _taxa(db)
+    folder_id = db.photos.get(db.photos.list_page()[0]["id"])["folder_id"]
+    cells = {}
+    for index, (label, how, _group, _reason) in enumerate(MIXED):
+        how = dict(how)
+        photo_id = photo_ingest.add_photo(
+            db, folder_id=folder_id, filename=f"mixed-{index}.jpg", extension=".jpg",
+            file_size=10, file_mtime=1.0,
+        )
+        position = (10.25 + index, 20.25)
+        _locate(db, photo_id, position)
+        cells[label] = cell_for(*position)
+        scientific = how.pop("scientific")
+        if how.pop("classless", False):
+            _classless(db, photo_id, label, scientific, how.pop("taxon_id", None), **how)
+        else:
+            _predict(db, photo_id, label, scientific, **how)
+    return app, db, cells
+
+
+def test_the_survey_and_the_page_place_every_prediction_in_the_same_group(mixed, answers):
+    """A page never names a group the Process run would not fetch, row by row."""
+    app, db, cells = mixed
+    photo_ids = [photo["id"] for photo in db.photos.list_page(per_page=100)]
+    statements = []
+    db.conn.set_trace_callback(statements.append)
+    try:
+        found = species_locations.survey(db, photo_ids)
+    finally:
+        db.conn.set_trace_callback(None)
+    assert len([s for s in statements if "WITH RECURSIVE" in s]) == 1  # one lineage read, not one a row
+
+    surveyed = {(check.cell, check.group) for check in found.checks}
+    assert surveyed == {(cells[label], group) for label, _how, group, _reason in MIXED if group}
+    states = _geography(app, per_page=100)
+    for label, _how, group, reason in MIXED:
+        assert states[label].get("taxon_group") == group, label
+        assert states[label]["reason"] == (reason if group is None else "not_checked"), label
+        assert ((cells[label], states[label].get("taxon_group")) in surveyed) == (group is not None), label
+
+    # The run fetches what the survey named, and then no row is still waiting for a list.
+    species_locations.run_checks(db, found.owed, should_stop=lambda: False, on_progress=lambda *_: None)
+    states = _geography(app, per_page=100)
+    for label, _how, group, _reason in MIXED:
+        assert states[label].get("reason") not in ("not_checked", "group_not_checked", "fetch_failed"), label
+        assert states[label].get("taxon_group") == group, label
+    assert states["Cormorant by older name"]["state"] == "recorded_nearby"
+    assert states["Coyote subspecies"]["matched_by"] == "species"
+    assert states["Monarch"]["state"] == "not_recorded_nearby"
+    hybrid = states["Mallard hybrid"]
+    assert (hybrid["state"], hybrid["reason"]) == ("unknown", "rank_not_listed")
+    assert "is a hybrid" in hybrid["explanation"]
+    assert "could not tell which kind" in states["Shrub or butterfly"]["explanation"]
+    assert "none of those groups (class Arachnida)" in states["Spider by taxon id"]["explanation"]
+
+
+def test_a_page_reads_its_lineages_in_one_statement(mixed):
+    from services.prediction_evidence import attach_prediction_evidence
+
+    _app, db, _cells = mixed
+    rows = [dict(row) for row in db.predictions.get_rows()]
+    statements = []
+    db.conn.set_trace_callback(statements.append)
+    try:
+        attach_prediction_evidence(db, rows, db.effective_config())
+    finally:
+        db.conn.set_trace_callback(None)
+    assert len(rows) == len(MIXED)
+    assert len([s for s in statements if "WITH RECURSIVE" in s]) == 1
 
 
 # --- fetching what is owed -------------------------------------------------

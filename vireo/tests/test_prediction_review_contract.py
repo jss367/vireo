@@ -64,10 +64,10 @@ RAW_READS = {
     # The classifier's own class for one prediction id the caller already chose.
     # A workspace's accept or reject does not change which class the model named.
     'repositories/edit_suggestions.py:EditSuggestionRepository.class_evidence': 1,
-    # The classes the photos' stored predictions name decide which
+    # The taxa the photos' stored predictions name decide which
     # nearby-species lists a Process run fetches. The lists are catalog-wide,
-    # and a workspace's accept or reject does not change the class a model named.
-    'repositories/location_checklists.py:LocationChecklistRepository.prediction_taxa': 1,
+    # and a workspace's accept or reject does not change the taxon a model named.
+    'repositories/location_checklists.py:LocationChecklistRepository.prediction_kinds': 1,
     'repositories/edit_history.py:EditHistoryRepository.ensure_prediction_instances': 1,
     'repositories/edit_history.py:EditHistoryRepository.prediction_scope': 1,
     'repositories/edit_history.py:EditHistoryRepository.undo_prediction_accept_statuses': 2,

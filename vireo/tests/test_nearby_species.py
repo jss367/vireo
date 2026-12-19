@@ -48,6 +48,35 @@ def test_a_prediction_outside_the_groups_is_never_placed_in_one(kind, reason, na
     assert nearby_species.unplaced_reason(*kind) == (reason, named)
 
 
+def test_place_names_the_group_or_why_there_is_none():
+    assert nearby_species.place("Aves", "Animalia") == nearby_species.Placement("birds")
+    assert nearby_species.place(None, "Fungi") == nearby_species.Placement("fungi")
+    assert nearby_species.place("Arachnida", "Animalia") == nearby_species.Placement(
+        None, "group_unsupported", "class Arachnida",
+    )
+    assert nearby_species.place(None, None) == nearby_species.Placement(None, "group_unknown")
+
+
+@pytest.mark.parametrize("name, names", [
+    ("Urile penicillatus", ("Urile penicillatus",)),
+    ("Phalacrocorax penicillatus", ("Phalacrocorax penicillatus", "Urile penicillatus")),
+    # A hybrid is in its first parent's class.
+    ("Anas platyrhynchos × rubripes", ("Anas platyrhynchos × rubripes", "Anas platyrhynchos")),
+    ("Anas platyrhynchos x Anas rubripes", ("Anas platyrhynchos x Anas rubripes", "Anas platyrhynchos")),
+    ("Phalacrocorax penicillatus × pelagicus",
+     ("Phalacrocorax penicillatus × pelagicus", "Phalacrocorax penicillatus", "Urile penicillatus")),
+    ("Platanus × hispanica", ("Platanus × hispanica",)),
+    # A subspecies is in its species' class.
+    ("Junco hyemalis  oreganus", ("Junco hyemalis oreganus", "Junco hyemalis")),
+    ("Acanthis cabaret", ("Acanthis cabaret", "Acanthis flammea cabaret", "Acanthis flammea")),
+    ("Larus", ("Larus",)),
+    (None, ()),
+    ("  ", ()),
+])
+def test_lineage_names_go_from_the_name_to_its_species(name, names):
+    assert nearby_species.lineage_names(name, SYNONYMS) == names
+
+
 def test_a_taxon_id_match_wins_over_the_name():
     found = _list(CORMORANT).find(_identity("Some older name", taxon_id=1289550))
     assert (found.state, found.matched_by) == (RECORDED, "taxon_id")

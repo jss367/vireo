@@ -6,6 +6,13 @@ cell (``location_cells``: the position rounded to half a degree, so no photo's
 coordinates are sent), one list per taxon group its predictions belong to.
 The lists are in ``location_checklists`` (``db.location_checklists``).
 
+Which group a prediction is in is decided in one place, ``TaxonGroups.place``:
+by the class and kingdom stored on the prediction, and when those place it
+nowhere (a row stored without them, or a custom label whose stored ranks are
+a guess), by the class and kingdom of its taxon in the catalog's ``taxa``
+tree. ``survey`` and ``NearbySpecies`` both call it with the prediction's
+row, so a page never names a group the Process run would not fetch.
+
 Three callers, each with its own part:
 
 - ``survey`` says which lists a set of photos calls for and which of those
@@ -39,12 +46,13 @@ import nearby_species
 from config import config_value
 from labels import SpeciesCountsUnavailable, fetch_species_near
 from location_cells import RADIUS_KM, Cell, cell_for
-from species_identity import resolved_prediction_taxonomy
+from repositories.location_checklists import PREDICTION_KIND_COLUMNS
+from species_identity import SpeciesResolver, resolved_prediction_taxonomy
 
 if TYPE_CHECKING:
     from db import Database
     from services.service_types import JsonDict
-    from species_identity import SpeciesIdentity, SpeciesResolver
+    from species_identity import SpeciesIdentity
 
 log = logging.getLogger(__name__)
 
@@ -106,20 +114,117 @@ def _is_owed(state: Mapping[str, Any] | None, now: datetime) -> bool:
     return now - fetched > timedelta(days=MAX_AGE_DAYS)
 
 
+def _kind(row: Mapping[str, Any]) -> tuple[Any, ...]:
+    """The values of a prediction row that decide its taxon group.
+
+    A catalog row names its model ``classifier_model``; the prediction
+    listings name it ``model``.
+    """
+    return (
+        row.get("species"), row.get("scientific_name"), row.get("source_taxon_id"),
+        row.get("labels_fingerprint"), row.get("classifier_model", row.get("model")),
+        row.get("taxonomy_class"), row.get("taxonomy_kingdom"),
+    )
+
+
+class TaxonGroups:
+    """The taxon group of a prediction, decided the same way for every caller.
+
+    The class and kingdom a reader may show for the row
+    (``resolved_prediction_taxonomy``) decide first. When they name nothing
+    (``group_unknown``), the prediction's taxon is found in the ``taxa``
+    tree, by iNaturalist taxon id and then by ``nearby_species.lineage_names``,
+    and its class and kingdom decide. A name that belongs to taxa of
+    different kinds decides nothing.
+
+    ``prepare`` reads the lineages of a whole set of rows in one statement;
+    ``place`` on a row that was not prepared reads its own.
+    """
+
+    def __init__(self, db: Database, resolver: SpeciesResolver) -> None:
+        self._db = db
+        self._resolver = resolver
+        self._placed: dict[tuple[Any, ...], nearby_species.Placement] = {}
+        self._by_id: dict[int, nearby_species.Placement] = {}
+        self._by_name: dict[str, set[nearby_species.Placement]] = {}
+        self._asked: set[int | str] = set()
+
+    def prepare(self, rows: Iterable[Mapping[str, Any]]) -> None:
+        """Decide the group of every row, with one lineage read for those that need it."""
+        pending: dict[tuple[Any, ...], tuple[int | None, tuple[str, ...]]] = {}
+        for row in rows:
+            kind = _kind(row)
+            if kind in self._placed or kind in pending:
+                continue
+            taxonomy = resolved_prediction_taxonomy(row, self._resolver)
+            stored = nearby_species.place(taxonomy.get("taxonomy_class"), taxonomy.get("taxonomy_kingdom"))
+            if stored.reason != "group_unknown":
+                self._placed[kind] = stored
+                continue
+            identity = self._resolver.prediction(row)
+            pending[kind] = identity.taxon_id, nearby_species.lineage_names(identity.scientific_name)
+        if not pending:
+            return
+        self._read_lineages(pending.values())
+        for kind, (taxon_id, names) in pending.items():
+            self._placed[kind] = self._from_lineage(taxon_id, names)
+
+    def place(self, row: Mapping[str, Any]) -> nearby_species.Placement:
+        """The group ``row`` is checked in, or why it is in none."""
+        kind = _kind(row)
+        if kind not in self._placed:
+            self.prepare([row])
+        return self._placed[kind]
+
+    def _read_lineages(self, wanted: Iterable[tuple[int | None, tuple[str, ...]]]) -> None:
+        ids: set[int] = set()
+        names: set[str] = set()
+        for taxon_id, taxon_names in wanted:
+            if taxon_id is not None:
+                ids.add(taxon_id)
+            names.update(taxon_names)
+        ids -= self._asked
+        names -= self._asked
+        if not ids and not names:
+            return
+        self._asked |= ids | names
+        for row in self._db.taxa.lineages(ids, names):
+            placement = nearby_species.place(row["class_name"], row["kingdom_name"])
+            if row["taxon_id"] is not None:
+                self._by_id[row["taxon_id"]] = placement
+            self._by_name.setdefault(row["scientific_name"], set()).add(placement)
+
+    def _from_lineage(self, taxon_id: int | None, names: tuple[str, ...]) -> nearby_species.Placement:
+        unknown = nearby_species.Placement(None, "group_unknown")
+        if taxon_id is not None and taxon_id in self._by_id:
+            return self._by_id[taxon_id]
+        for name in names:
+            found = self._by_name.get(name)
+            if found:
+                # Two taxa share the name: only an answer they agree on is one.
+                return next(iter(found)) if len(found) == 1 else unknown
+        return unknown
+
+
 def survey(db: Database, photo_ids: Iterable[int], now: datetime | None = None) -> Survey:
     """Which lists the photos' predictions call for, and which are owed. No request is made."""
+    kinds = db.location_checklists.prediction_kinds(photo_ids)
+    rows = [dict(zip(PREDICTION_KIND_COLUMNS, kind, strict=True)) for kind in kinds]
+    taxon_groups = TaxonGroups(db, SpeciesResolver(db=db))
+    taxon_groups.prepare(rows)
     groups: dict[int, set[str]] = {}
-    for row in db.location_checklists.prediction_taxa(photo_ids):
-        group = nearby_species.taxon_group(row["taxonomy_class"], row["taxonomy_kingdom"])
-        found = groups.setdefault(row["photo_id"], set())
-        if group is not None:
-            found.add(group)
-    positions = db.locations.get_effective(list(groups), verify_workspace=False)
+    for row, photos in zip(rows, kinds.values(), strict=True):
+        group = taxon_groups.place(row).group
+        for photo_id in photos:
+            found = groups.setdefault(photo_id, set())
+            if group is not None:
+                found.add(group)
+    positions = db.locations.effective_coordinates(groups)
     checks: set[Check] = set()
     no_location = 0
     for photo_id, photo_groups in groups.items():
         position = positions.get(photo_id)
-        cell = cell_for(position["latitude"], position["longitude"]) if position else None
+        cell = cell_for(*position) if position else None
         if cell is None:
             no_location += 1
             continue
@@ -299,17 +404,23 @@ def _unknown(reason: str, **words: str) -> JsonDict:
 
 
 class NearbySpecies:
-    """What the stored lists say about predictions on a set of photos.
+    """What the stored lists say about a page of prediction rows.
 
-    Built once for a page of prediction rows: one read of the photos'
-    positions, one of the stored lists' states, and one of each list a
-    prediction is read against. It makes no request.
+    Built once for the page: one read of the photos' positions, one of the
+    stored lists' states, one of the lineages ``TaxonGroups`` needs for the
+    located photos' rows, and one of each list a prediction is read against.
+    It makes no request.
     """
 
-    def __init__(self, db: Database, photo_ids: Iterable[int], config: Mapping[str, Any] | None) -> None:
+    def __init__(
+        self, db: Database, predictions: Iterable[Mapping[str, Any]],
+        config: Mapping[str, Any] | None, resolver: SpeciesResolver,
+    ) -> None:
         self._db = db
+        self._resolver = resolver
         self.enabled = checks_enabled(config)
-        ids = list(dict.fromkeys(photo_ids))
+        rows = list(predictions)
+        ids = list(dict.fromkeys(row["photo_id"] for row in rows))
         self._positions: dict[int, JsonDict] = (
             db.locations.get_effective(ids, verify_workspace=False) if ids else {}
         )
@@ -322,33 +433,31 @@ class NearbySpecies:
             if self.enabled else {}
         )
         self._checked_cells = {cell for cell, _group in self._states}
+        self._groups = TaxonGroups(db, resolver)
+        if self.enabled:
+            self._groups.prepare(row for row in rows if row["photo_id"] in self._cells)
         self._lists: dict[tuple[str, str], nearby_species.Checklist | None] = {}
-        self._results: dict[tuple[Cell, SpeciesIdentity, object, object], JsonDict] = {}
+        self._results: dict[tuple[Cell, SpeciesIdentity, nearby_species.Placement], JsonDict] = {}
 
     def position(self, photo_id: int) -> JsonDict | None:
         """The photo's effective position (``db.locations.get_effective``), or None."""
         return self._positions.get(photo_id)
 
-    def result(self, photo_id: int, prediction: Mapping[str, Any], resolver: SpeciesResolver) -> JsonDict | None:
-        """The nearby-species result for one prediction row.
+    def result(self, prediction: Mapping[str, Any]) -> JsonDict | None:
+        """The nearby-species result for one prediction row of the page.
 
         With the checks off the answer is ``checks_off`` for every photo,
         located or not. Otherwise None means the photo has no position.
         """
         if not self.enabled:
             return _unknown("checks_off")
-        cell = self._cells.get(photo_id)
+        cell = self._cells.get(prediction["photo_id"])
         if cell is None:
             return None
-        taxonomy = resolved_prediction_taxonomy(prediction, resolver)
-        identity = resolver.prediction(prediction)
-        key = (cell, identity, taxonomy.get("taxonomy_class"), taxonomy.get("taxonomy_kingdom"))
-        try:
-            cached = self._results.get(key)
-        except TypeError:  # an unhashable stored value: answer without the cache
-            return self._assess(cell, identity, taxonomy)
+        key = cell, self._resolver.prediction(prediction), self._groups.place(prediction)
+        cached = self._results.get(key)
         if cached is None:
-            cached = self._results[key] = self._assess(cell, identity, taxonomy)
+            cached = self._results[key] = self._assess(*key)
         return cached
 
     def _checklist(self, cell: Cell, group: str) -> nearby_species.Checklist | None:
@@ -358,12 +467,10 @@ class NearbySpecies:
             self._lists[key] = None if species is None else nearby_species.Checklist(species)
         return self._lists[key]
 
-    def _assess(self, cell: Cell, identity: SpeciesIdentity, taxonomy: Mapping[str, Any]) -> JsonDict:
-        kind = taxonomy.get("taxonomy_class"), taxonomy.get("taxonomy_kingdom")
-        group = nearby_species.taxon_group(*kind)
+    def _assess(self, cell: Cell, identity: SpeciesIdentity, placement: nearby_species.Placement) -> JsonDict:
+        group = placement.group
         if group is None:
-            reason, named = nearby_species.unplaced_reason(*kind)
-            return _unknown(reason, named=named)
+            return _unknown(placement.reason, named=placement.named)
         state = self._states.get((cell.key, group))
         checklist = self._checklist(cell, group) if state and state["fetched_at"] else None
         if state is None or (state["fetched_at"] and checklist is None):

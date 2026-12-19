@@ -72,7 +72,15 @@ The response contains:
   `group_unknown` and `group_unsupported` (the prediction is not in one of
   the checked groups: birds, mammals, reptiles, amphibians, insects, plants,
   fungi), `species_unresolved`, and `rank_not_listed` (a hybrid or a rank
-  above species, which a species list cannot hold). A prediction is matched
+  above species, which a species list cannot hold). A prediction's group is
+  the class and kingdom stored on it; a prediction stored without them, or a
+  custom label whose stored ranks are a guess, is placed by the class and
+  kingdom of its taxon in the catalog's taxonomy (found by iNaturalist taxon
+  id, then scientific name, then known synonyms; a subspecies by its species
+  and a hybrid by its first parent). `group_unknown` is what remains: no such
+  taxon, or a name two kinds of organism share. The Process run decides the
+  lists to fetch with the same rule, so a group named here is one the run
+  fetches. A prediction is matched
   by iNaturalist taxon id, then scientific name, then known synonyms
   (`matched_by`, `matched_taxon`); a subspecies is read against its species.
   The lists are fetched only by a Process run's "Check species near photo

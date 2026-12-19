@@ -12,9 +12,10 @@ Catalog-wide: an answer describes a place, not a workspace. It is a copy of
 what a network service said, kept so pages read it without a request; a
 Process run fetches it again when it is old.
 
-``prediction_taxa`` is the one read of other tables: the class and kingdom of
-every stored prediction of a set of photos, which decides the taxon groups a
-photo's cell is checked for.
+``prediction_kinds`` is the one read of other tables: for a set of photos, the
+distinct values of the prediction columns that decide a prediction's taxon
+group (``PREDICTION_KIND_COLUMNS``) and the photos carrying each, which
+decides the taxon groups a photo's cell is checked for.
 
 What stays elsewhere: the grid (``location_cells``), matching a prediction to
 an entry (``nearby_species``), and deciding what to fetch and when
@@ -29,6 +30,14 @@ import json
 import sqlite3
 from collections.abc import Iterable
 from typing import Any
+
+#: The ``predictions`` columns that decide which taxon group a prediction is
+#: in: its stored class and kingdom, and what ``SpeciesResolver.prediction``
+#: reads to name its taxon.
+PREDICTION_KIND_COLUMNS: tuple[str, ...] = (
+    "species", "scientific_name", "source_taxon_id", "labels_fingerprint",
+    "classifier_model", "taxonomy_class", "taxonomy_kingdom",
+)
 
 
 def _json_list(values: Iterable[Any]) -> str:
@@ -92,17 +101,24 @@ class LocationChecklistRepository:
             (cell, taxon_group, latitude, longitude, radius_km, attempted_at, error),
         )
 
-    def prediction_taxa(self, photo_ids: Iterable[int]) -> list[sqlite3.Row]:
-        """Distinct ``(photo_id, taxonomy_class, taxonomy_kingdom)`` of the photos' predictions.
+    def prediction_kinds(self, photo_ids: Iterable[int]) -> dict[tuple[Any, ...], set[int]]:
+        """``{kind: photo ids}`` for the photos' stored predictions.
 
-        Every stored prediction counts, whatever its label set, review status
-        or workspace, so the groups read here cover the groups any reader of
-        those predictions derives.
+        A kind is one combination of ``PREDICTION_KIND_COLUMNS``, in that
+        order. Every stored prediction counts, whatever its label set, review
+        status or workspace, so the kinds read here cover the predictions any
+        reader of those photos is shown. A catalog repeats a few thousand
+        kinds over hundreds of thousands of rows, so the caller decides a
+        group once per kind.
         """
-        return self.conn.execute(
-            """SELECT DISTINCT d.photo_id, pr.taxonomy_class, pr.taxonomy_kingdom
-               FROM detections d
-               JOIN predictions pr ON pr.detection_id = d.id
-               WHERE d.photo_id IN (SELECT value FROM json_each(?))""",
+        kinds: dict[tuple[Any, ...], set[int]] = {}
+        cursor = self.conn.execute(
+            f"""SELECT d.photo_id, {", ".join("pr." + column for column in PREDICTION_KIND_COLUMNS)}
+                FROM detections d
+                JOIN predictions pr ON pr.detection_id = d.id
+                WHERE d.photo_id IN (SELECT value FROM json_each(?))""",
             (_json_list(int(photo_id) for photo_id in photo_ids),),
-        ).fetchall()
+        )
+        for row in cursor:
+            kinds.setdefault(row[1:], set()).add(row[0])
+        return kinds

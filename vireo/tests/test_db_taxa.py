@@ -131,6 +131,53 @@ def test_identity_lookups(db):
     assert len(taxa.identities_by_preferred_common_name("shared")) == 2
 
 
+# -- lineages -------------------------------------------------------------------
+
+
+def _lineage(row):
+    return (row["taxon_id"], row["scientific_name"], row["rank"], row["class_name"], row["kingdom_name"])
+
+
+def test_lineages_give_class_and_kingdom_of_many_taxa_in_one_statement(db, tree):
+    taxa = db.taxa
+    hawk = taxa.upsert_inat_export_taxon(5212, "Buteo jamaicensis", "species", "Animalia")
+    taxa.set_parent(hawk, tree["family"])
+    plants = taxa.upsert_inat_export_taxon(47126, "Plantae", "kingdom", "Plantae")
+    insects = taxa.upsert_inat_export_taxon(47158, "Insecta", "class", "Animalia")
+    # One genus name, two kingdoms: the shrub's row names no kingdom of its own.
+    shrub = taxa.upsert_inat_export_taxon(51870, "Pieris", "genus", None)
+    butterfly = taxa.upsert_inat_export_taxon(48508, "Pieris", "genus", "Animalia")
+    taxa.set_parent(shrub, plants)
+    taxa.set_parent(butterfly, insects)
+    taxa.upsert_inat_export_taxon(900, "Incertae sedis", "species", None)
+    db.commit()
+
+    statements = []
+    db.conn.set_trace_callback(statements.append)
+    try:
+        rows = taxa.lineages([5212, 3, 900, 5067, 424242], ["Pieris", "Accipitridae", "pieris", "Nope"])
+    finally:
+        db.conn.set_trace_callback(None)
+    assert len(statements) == 1
+    assert sorted(map(_lineage, rows), key=lambda row: row[0]) == [
+        (3, "Aves", "class", "Aves", "Animalia"),  # a class is its own class
+        (900, "Incertae sedis", "species", None, None),
+        (5067, "Accipitridae", "family", "Aves", "Animalia"),  # asked by id and by name: one row
+        (5212, "Buteo jamaicensis", "species", "Aves", "Animalia"),
+        (48508, "Pieris", "genus", "Insecta", "Animalia"),
+        (51870, "Pieris", "genus", None, "Plantae"),  # the kingdom ancestor names it
+    ]
+    assert taxa.lineages([], []) == []
+
+
+def test_lineages_stop_on_a_parent_chain_that_loops(db, tree):
+    db.taxa.set_parent(tree["aves"], tree["family"])  # Aves > ... > Accipitridae > Aves
+    db.commit()
+    assert [_lineage(row) for row in db.taxa.lineages([5067], [])] == [
+        (5067, "Accipitridae", "family", "Aves", "Animalia"),
+    ]
+
+
 # -- common names and informal groups -------------------------------------------
 
 
@@ -182,6 +229,7 @@ def test_repository_methods_never_commit(db):
     taxa.set_common_name(local_id, "Birds")
     taxa.add_common_name(local_id, "birds", "en")
     taxa.link_informal_group(taxa.ensure_informal_group("Birds"), local_id)
+    taxa.lineages([3], ["Mammalia"])
     taxa.prune_absent_inat_ids([3])
     assert db.in_transaction
     other = sqlite3.connect(db.conn.execute("PRAGMA database_list").fetchone()[2])

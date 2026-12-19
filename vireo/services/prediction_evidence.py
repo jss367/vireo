@@ -130,7 +130,7 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
     contexts = db.predictions.evidence_context([p['id'] for p in predictions])
     resolver = SpeciesResolver(db=db)
     # One read of the photos' positions and stored lists for the whole page.
-    nearby = NearbySpecies(db, (p['photo_id'] for p in predictions), config)
+    nearby = NearbySpecies(db, predictions, config, resolver)
     # Compare each model's top raw candidate on the SAME detection. Two
     # animals in one photo do not establish cross-model disagreement.
     tops: dict[int, dict[str, JsonDict]] = {}
@@ -169,7 +169,7 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
             ),
             'geography': geographic_context(
                 nearby.position(prediction['photo_id']), prediction,
-                nearby.result(prediction['photo_id'], prediction, resolver),
+                nearby.result(prediction),
             ),
         }
         evidence['reasons'] = _review_reasons(prediction, evidence)

@@ -1,9 +1,11 @@
 """Whether a predicted species is on iNaturalist's list for a photo's grid cell.
 
-The pure part of the nearby-species check: which taxon group a prediction
-belongs to, how a prediction is matched to an entry of a stored list
-(``Checklist.find``), and the sentences shown to the user. It reads no
-catalog and makes no request; ``services.species_locations`` does both.
+The pure part of the nearby-species check: which taxon group a class and
+kingdom belong to (``place``), the names a prediction's taxon is looked up by
+when its stored ranks say nothing (``lineage_names``), how a prediction is
+matched to an entry of a stored list (``Checklist.find``), and the sentences
+shown to the user. It reads no catalog and makes no request;
+``services.species_locations`` does both.
 
 A result is context, never a verdict. ``not_recorded_nearby`` says the
 species is absent from one list fetched on one date, and its sentence says
@@ -123,8 +125,67 @@ def unplaced_reason(taxonomy_class: object, taxonomy_kingdom: object) -> tuple[s
     return "group_unknown", ""
 
 
+@dataclass(frozen=True)
+class Placement:
+    """The taxon group a prediction is checked in, or why it is in none.
+
+    ``reason`` is ``group_unsupported`` (``named`` says which class or
+    kingdom) or ``group_unknown`` when ``group`` is None.
+    """
+
+    group: str | None = None
+    reason: str = ""
+    named: str = ""
+
+
+def place(taxonomy_class: object, taxonomy_kingdom: object) -> Placement:
+    """Where a class and kingdom put a prediction."""
+    group = taxon_group(taxonomy_class, taxonomy_kingdom)
+    if group is not None:
+        return Placement(group)
+    return Placement(None, *unplaced_reason(taxonomy_class, taxonomy_kingdom))
+
+
 def _key(name: str) -> str:
     return " ".join(name.casefold().split())
+
+
+def _with_current(scientific_name: str | None, synonyms: Mapping[str, str]) -> list[str]:
+    """A scientific name, then the current name of an older one."""
+    if not scientific_name or not scientific_name.strip():
+        return []
+    names = [" ".join(scientific_name.split())]
+    current = synonyms.get(_key(scientific_name))
+    if current and _key(current) != _key(scientific_name):
+        names.append(current)
+    return names
+
+
+def _species_name(name: str) -> str | None:
+    """The species a longer name belongs to: a subspecies' species, a hybrid's first parent."""
+    words = name.split()
+    mark = next((at for at, word in enumerate(words) if word.casefold() in _HYBRID_MARKS), None)
+    lead = words if mark is None else words[:mark]
+    if len(lead) < 2 or (mark is None and len(words) < 3):
+        return None
+    return " ".join(lead[:2])
+
+
+def lineage_names(scientific_name: str | None, synonyms: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """The names to find a prediction's taxon by, the most exact first.
+
+    The name itself and the current name of an older one, then the species a
+    subspecies belongs to or the first parent of a hybrid (``Anas
+    platyrhynchos`` for ``Anas platyrhynchos × rubripes``), which is in the
+    same class.
+    """
+    known = load_scientific_synonyms() if synonyms is None else synonyms
+    names = _with_current(scientific_name, known)
+    for name in list(names):
+        for wider in _with_current(_species_name(name), known):
+            if wider not in names:
+                names.append(wider)
+    return tuple(names)
 
 
 def _is_hybrid(name: str, rank: str) -> bool:
@@ -170,13 +231,7 @@ class Checklist:
 
     def _names(self, scientific_name: str | None) -> list[str]:
         """The prediction's scientific name, then the current name of an older one."""
-        if not scientific_name or not scientific_name.strip():
-            return []
-        names = [scientific_name.strip()]
-        current = self._synonyms.get(_key(scientific_name))
-        if current and _key(current) != _key(scientific_name):
-            names.append(current)
-        return names
+        return _with_current(scientific_name, self._synonyms)
 
     def find(self, identity: SpeciesIdentity) -> Finding:
         """Read a resolved prediction against the list."""
