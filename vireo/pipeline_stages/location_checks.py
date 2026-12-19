@@ -10,6 +10,9 @@ With the lists stored it then decides the workspace's location picks for the
 run's photos (``services.location_picks``): the regions whose models name
 different species, where the list holds one and not the higher-scored other.
 That step sends nothing, and the summary says how many subjects it decided.
+A list fetched again is stored in one transaction with the removal of the
+picks, in any workspace, that it no longer supports, so a run cancelled
+between two lists leaves no pick the stored lists contradict.
 
 A request that fails is an error of the run, named with how many locations
 were not checked; the stage still ends and the later stages run. Photos with
@@ -27,8 +30,6 @@ import nearby_species
 from services import location_picks, species_locations
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from db import Database
     from pipeline_stages.context import PipelineRun
     from services.species_locations import Check, Outcome, Survey
@@ -129,17 +130,13 @@ def location_checks_stage(run: PipelineRun) -> None:
             _finish(run, "failed", "Failed", error=str(error))
 
 
-def _decide_picks(db: Database, photo_ids: list[int], refreshed: Iterable[Check]) -> dict[str, int]:
+def _decide_picks(db: Database, photo_ids: list[int]) -> int:
     """Decide the run's location picks from the stored lists; no request is made.
 
-    Picks of any workspace decided from a list this run fetched again are
-    read against it first, and the ones it no longer supports removed.
-    ``location_picks`` counts the subjects of the run's photos the lists
-    decide in this workspace (0 with the setting off, which leaves the stored
-    picks alone).
+    Returns how many subjects of the run's photos the lists decide in this
+    workspace (0 with the setting off, which leaves the stored picks alone).
     """
-    withdrawn = location_picks.revalidate(db, refreshed)
-    return {"location_picks": location_picks.decide(db, photo_ids), "location_picks_withdrawn": withdrawn}
+    return location_picks.decide(db, photo_ids)
 
 
 def _check_locations(run: PipelineRun, db: Database) -> None:
@@ -153,7 +150,7 @@ def _check_locations(run: PipelineRun, db: Database) -> None:
         "locations": found.owed_locations, "requests": total,
     }
     if not total:
-        picks = _decide_picks(db, photo_ids, ())
+        picks = {"location_picks": _decide_picks(db, photo_ids), "location_picks_withdrawn": 0}
         run.result["stages"][STAGE] = {**counts, "checked": 0, "not_checked": 0, "species": 0, **picks}
         _finish(run, "completed", "; ".join(filter(None, [
             _nothing_owed_summary(found), no_location, nearby_species.picks_summary(picks["location_picks"]),
@@ -166,14 +163,25 @@ def _check_locations(run: PipelineRun, db: Database) -> None:
         run.runner.update_step(run.job["id"], STAGE, progress={"current": done, "total": of})
         run.emit_progress(run.runner, run.job["id"], run.stages, STAGE, "Checking species near photo locations")
 
+    withdrawn = 0
+
+    def on_stored(check: Check) -> None:
+        # Picks of any workspace decided from the list just read again are
+        # checked against it in the transaction that stores it, so a run
+        # cancelled or failed after this list leaves no pick the stored list
+        # does not support.
+        nonlocal withdrawn
+        withdrawn += location_picks.revalidate(db, [check])
+
     outcome = species_locations.run_checks(
-        db, found.owed, should_stop=lambda: run.control.should_abort(run.abort), on_progress=on_progress,
+        db, found.owed, should_stop=lambda: run.control.should_abort(run.abort),
+        on_progress=on_progress, on_stored=on_stored,
     )
-    # A cancelled run decides nothing more; the picks it had stay as they were.
-    picks = (
-        {"location_picks": 0, "location_picks_withdrawn": 0} if outcome.cancelled
-        else _decide_picks(db, photo_ids, outcome.checked)
-    )
+    # A cancelled run decides no new pick; the ones its lists still support stay.
+    picks = {
+        "location_picks": 0 if outcome.cancelled else _decide_picks(db, photo_ids),
+        "location_picks_withdrawn": withdrawn,
+    }
     run.result["stages"][STAGE] = {
         **counts, "checked": outcome.locations_checked, "not_checked": outcome.locations_not_checked,
         "species": outcome.species, "requests_failed": len(outcome.failed),

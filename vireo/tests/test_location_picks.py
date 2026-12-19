@@ -816,6 +816,33 @@ def test_the_stage_withdraws_picks_a_refreshed_list_no_longer_supports(outing):
     assert _picks(db) == []
 
 
+def test_a_cancelled_stage_still_withdraws_picks_its_refreshed_list_no_longer_supports(outing, monkeypatch):
+    db, photo_id, collection, lists = outing
+    _run_stage(db, collection_id=collection)
+    assert len(_picks(db)) == 1
+    # A second list is owed, so the run can be cancelled between the two.
+    other = next(photo["id"] for photo in db.photos.list_page() if photo["id"] != photo_id)
+    _locate(db, other)
+    _predict(db, other, "Coyote", "Canis latrans", MAMMAL, model="iNat21")
+    lists["birds"].append(CHIMNEY)
+    db.conn.execute("UPDATE location_checklists SET fetched_at = '2020-01-01T00:00:00+00:00'")
+    db.commit()
+    calls = []
+
+    def fetch(latitude, longitude, radius_km, group, *, pause_seconds=0):
+        calls.append(group)
+        return list(lists[group])
+
+    monkeypatch.setattr(species_locations, "fetch_species_near", fetch)
+    run, final = _run_stage(db, collection_id=collection, cancel_after=1, calls=calls)
+    assert calls == ["birds"]
+    result = run.result["stages"]["location_checks"]
+    assert (result["location_picks"], result["location_picks_withdrawn"]) == (0, 1)
+    assert final["summary"].startswith("Cancelled (")
+    # The stored list holds both swifts now, and no pick says it tells them apart.
+    assert _picks(db) == []
+
+
 def test_the_stage_decides_nothing_with_picks_off_and_leaves_stored_picks_alone(outing):
     db, photo_id, collection, _lists = outing
     _run_stage(db, collection_id=collection)

@@ -364,8 +364,15 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _fetch_and_store(db: Database, check: Check, outcome: Outcome) -> bool:
-    """Fetch one list and store it, or store why it could not be fetched."""
+def _fetch_and_store(
+    db: Database, check: Check, outcome: Outcome, on_stored: Callable[[Check], None] | None,
+) -> bool:
+    """Fetch one list and store it, or store why it could not be fetched.
+
+    ``on_stored(check)`` runs in the transaction that stores a complete
+    answer, so what a caller derives from the list changes with it or not at
+    all.
+    """
     cell = check.cell
     asked = {"latitude": cell.latitude, "longitude": cell.longitude, "radius_km": RADIUS_KM}
     try:
@@ -384,6 +391,8 @@ def _fetch_and_store(db: Database, check: Check, outcome: Outcome) -> bool:
         return False
     with db.transaction():
         db.location_checklists.store(cell.key, check.group, species=species, fetched_at=_now(), **asked)
+        if on_stored is not None:
+            on_stored(check)
     outcome.checked.append(check)
     outcome.species += len(species)
     return True
@@ -391,7 +400,7 @@ def _fetch_and_store(db: Database, check: Check, outcome: Outcome) -> bool:
 
 def run_checks(
     db: Database, owed: Iterable[Check], *, should_stop: Callable[[], bool],
-    on_progress: Callable[[int, int], None],
+    on_progress: Callable[[int, int], None], on_stored: Callable[[Check], None] | None = None,
 ) -> Outcome:
     """Fetch the owed lists from iNaturalist, one request sequence per list.
 
@@ -399,6 +408,9 @@ def run_checks(
     goes on; after ``STOP_AFTER_FAILURES`` failures in a row it stops asking
     and the rest are ``not_tried``. ``should_stop`` is read before each list
     (a cancelled run); ``on_progress(done, total)`` after each.
+    ``on_stored(check)`` runs inside the transaction that stores each
+    complete answer: a list read again and the stored location picks it no
+    longer supports change together, whether or not the run reaches its end.
     """
     outcome = Outcome(owed=tuple(owed))
     failures_in_a_row = 0
@@ -410,7 +422,7 @@ def run_checks(
             break
         if index and REQUEST_PAUSE_SECONDS:
             time.sleep(REQUEST_PAUSE_SECONDS)
-        failures_in_a_row = 0 if _fetch_and_store(db, check, outcome) else failures_in_a_row + 1
+        failures_in_a_row = 0 if _fetch_and_store(db, check, outcome, on_stored) else failures_in_a_row + 1
         on_progress(index + 1, len(outcome.owed))
     return outcome
 

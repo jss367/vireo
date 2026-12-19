@@ -491,6 +491,28 @@ def test_run_checks_stops_at_a_cancel_without_asking_again(db, answers):
     assert (outcome.checked, outcome.not_tried, outcome.failed) == ([owed[0]], [owed[1]], [])
 
 
+def test_run_checks_stores_a_list_in_the_transaction_on_stored_runs_in(db, answers):
+    seen = []
+
+    def read(check):
+        seen.append((db.in_transaction, db.location_checklists.species(check.cell.key, check.group)))
+
+    owed = (Check(CELL, "birds"),)
+    species_locations.run_checks(db, owed, should_stop=lambda: False, on_progress=lambda *_: None, on_stored=read)
+    assert seen == [(True, [CORMORANT, GULL])]
+
+    def refuse(check):
+        raise RuntimeError("could not use the list")
+
+    other = (Check(cell_for(40.7, -74.1), "birds"),)
+    with pytest.raises(RuntimeError):
+        species_locations.run_checks(
+            db, other, should_stop=lambda: False, on_progress=lambda *_: None, on_stored=refuse,
+        )
+    # The list is not stored without what was derived from it, so it is still owed.
+    assert db.location_checklists.states([other[0].cell.key]) == {}
+
+
 # --- the Process stage -----------------------------------------------------
 
 
