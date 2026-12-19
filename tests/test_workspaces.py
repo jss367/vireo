@@ -2324,9 +2324,7 @@ def test_archive_merge_preserves_narrower_workspace_root(db):
     root_paths = {
         r["path"] for r in workspace_folders.get_workspace_folder_roots(db, ws_id)
     }
-    assert "/archive/USA/2026" in root_paths
-    assert "/archive/USA" not in root_paths
-    assert "/archive/USA/2027/2027-01-01" not in root_paths
+    assert root_paths == {"/archive/USA/2026", "/archive/USA/2027/2027-01-01"}
 
     archive_link = db.conn.execute(
         """SELECT is_root FROM workspace_folders
@@ -2368,7 +2366,7 @@ def test_archive_merge_preserves_narrower_workspace_root(db):
           WHERE wf.workspace_id = ? AND p.filename = ?""",
         (ws_id, "future.jpg"),
     ).fetchone()
-    assert future_photo is None
+    assert future_photo["filename"] == "future.jpg"
 
 
 def test_archive_merge_scoped_root_invalidates_new_images_cache(db):
@@ -2464,7 +2462,7 @@ def test_archive_merge_new_path_preserves_narrower_workspace_root(db):
     root_paths = {
         r["path"] for r in workspace_folders.get_workspace_folder_roots(db, ws_id)
     }
-    assert root_paths == {"/archive/USA/2026"}
+    assert root_paths == {"/archive/USA/2026", "/archive/USA/2027/2027-01-01"}
 
     archive_link = db.conn.execute(
         """SELECT 1 FROM workspace_folders
@@ -2480,7 +2478,7 @@ def test_archive_merge_new_path_preserves_narrower_workspace_root(db):
           WHERE wf.workspace_id = ? AND p.filename = ?""",
         (ws_id, "future.jpg"),
     ).fetchone()
-    assert future_photo is None
+    assert future_photo["filename"] == "future.jpg"
 
 
 def test_archive_merge_nested_new_path_does_not_link_out_of_scope_intermediate(db):
@@ -2490,9 +2488,8 @@ def test_archive_merge_nested_new_path_does_not_link_out_of_scope_intermediate(d
     base ``/archive/USA``. Merging into a nested new path ``/archive/USA/2027/
     Trip`` requires materializing ``/archive/USA/2027`` as a folder row for
     ``parent_id`` chaining. That intermediate must not be linked to the
-    workspace: no workspace root covers it, and any non-root link would let
-    ``_materialize_workspace_descendants`` (called by ``get_workspace_folders``)
-    pull the merged ``/archive/USA/2027/Trip`` subtree into the workspace.
+    workspace: only the imported Trip may become a root, and linking the
+    intermediate could expose other descendants when folder links refresh.
     """
     ws_id = db.create_workspace("USA2026")
     db.commit()
@@ -2525,7 +2522,7 @@ def test_archive_merge_nested_new_path_does_not_link_out_of_scope_intermediate(d
     root_paths = {
         r["path"] for r in workspace_folders.get_workspace_folder_roots(db, ws_id)
     }
-    assert root_paths == {"/archive/USA/2026"}
+    assert root_paths == {"/archive/USA/2026", "/archive/USA/2027/Trip"}
 
     intermediate_row = db.conn.execute(
         "SELECT id FROM folders WHERE path = ?",
@@ -2539,13 +2536,12 @@ def test_archive_merge_nested_new_path_does_not_link_out_of_scope_intermediate(d
     ).fetchone()
     assert intermediate_link is None
 
-    # get_workspace_folders() runs _materialize_workspace_descendants; the
-    # merged Trip subtree must remain invisible to this scoped workspace.
+    # Materialization keeps the imported Trip but not its broad parent.
     linked_paths = {
         r["path"] for r in workspace_folders.get_workspace_folders(db, ws_id)
     }
     assert "/archive/USA/2027" not in linked_paths
-    assert "/archive/USA/2027/Trip" not in linked_paths
+    assert "/archive/USA/2027/Trip" in linked_paths
 
     future_photo = db.conn.execute(
         """SELECT p.filename
@@ -2554,7 +2550,7 @@ def test_archive_merge_nested_new_path_does_not_link_out_of_scope_intermediate(d
           WHERE wf.workspace_id = ? AND p.filename = ?""",
         (ws_id, "future.jpg"),
     ).fetchone()
-    assert future_photo is None
+    assert future_photo["filename"] == "future.jpg"
 
 
 def test_archive_merge_new_path_prunes_stale_broad_nonroot_link(db):
@@ -2611,11 +2607,11 @@ def test_archive_merge_new_path_prunes_stale_broad_nonroot_link(db):
 
     assert result["new_photos"] == 1
 
-    # The narrower root survives untouched.
+    # Keep the existing root and only the imported leaf as roots.
     root_paths = {
         r["path"] for r in workspace_folders.get_workspace_folder_roots(db, ws_id)
     }
-    assert root_paths == {"/archive/USA/2026"}
+    assert root_paths == {"/archive/USA/2026", "/archive/USA/2027/Trip"}
 
     # The stale ``/archive/USA`` non-root link is gone.
     archive_link_after = db.conn.execute(
@@ -2625,15 +2621,13 @@ def test_archive_merge_new_path_prunes_stale_broad_nonroot_link(db):
     ).fetchone()
     assert archive_link_after is None
 
-    # ``get_workspace_folders`` runs ``_materialize_workspace_descendants``;
-    # the merged Trip subtree and the new 2027 intermediate must remain
-    # invisible to this scoped workspace.
+    # Materialization keeps the imported Trip but not its broad ancestors.
     linked_paths = {
         r["path"] for r in workspace_folders.get_workspace_folders(db, ws_id)
     }
     assert "/archive/USA" not in linked_paths
     assert "/archive/USA/2027" not in linked_paths
-    assert "/archive/USA/2027/Trip" not in linked_paths
+    assert "/archive/USA/2027/Trip" in linked_paths
 
     future_photo = db.conn.execute(
         """SELECT p.filename
@@ -2642,7 +2636,7 @@ def test_archive_merge_new_path_prunes_stale_broad_nonroot_link(db):
           WHERE wf.workspace_id = ? AND p.filename = ?""",
         (ws_id, "future.jpg"),
     ).fetchone()
-    assert future_photo is None
+    assert future_photo["filename"] == "future.jpg"
 
 
 def test_archive_merge_prunes_stale_nonroot_ancestor_above_scoped_root(db):
@@ -2721,11 +2715,11 @@ def test_archive_merge_prunes_stale_nonroot_ancestor_above_scoped_root(db):
 
     moves_merge.merge_staged_tree_into_archive(db, staged_archive_id, "/archive/USA")
 
-    # Scoped root survives untouched.
+    # Keep the existing root and only the imported leaf as roots.
     root_paths = {
         r["path"] for r in workspace_folders.get_workspace_folder_roots(db, ws_id)
     }
-    assert root_paths == {"/archive/USA/2026"}
+    assert root_paths == {"/archive/USA/2026", "/archive/USA/2027/2027-01-01"}
 
     # The stale ``/archive`` non-root ancestor link is gone, so a later
     # ``_materialize_workspace_descendants`` cannot pull the whole archive
@@ -2738,7 +2732,7 @@ def test_archive_merge_prunes_stale_nonroot_ancestor_above_scoped_root(db):
     assert archive_base_link is None
 
     # ``get_workspace_folders`` invokes ``_materialize_workspace_descendants``;
-    # verify neither the broad archive base nor sibling years surface.
+    # the imported day stays visible without exposing its ancestors or siblings.
     linked_paths = {
         r["path"] for r in workspace_folders.get_workspace_folders(db, ws_id)
     }
@@ -2746,9 +2740,9 @@ def test_archive_merge_prunes_stale_nonroot_ancestor_above_scoped_root(db):
     assert "/archive/USA" not in linked_paths
     assert "/archive/USA/2020" not in linked_paths
     assert "/archive/USA/2027" not in linked_paths
-    assert "/archive/USA/2027/2027-01-01" not in linked_paths
+    assert "/archive/USA/2027/2027-01-01" in linked_paths
 
-    # Out-of-scope sibling photos stay hidden.
+    # Preexisting out-of-scope photos stay hidden.
     old_photo = db.conn.execute(
         """SELECT p.filename
            FROM photos p
@@ -2765,7 +2759,7 @@ def test_archive_merge_prunes_stale_nonroot_ancestor_above_scoped_root(db):
           WHERE wf.workspace_id = ? AND p.filename = ?""",
         (ws_id, "future.jpg"),
     ).fetchone()
-    assert future_photo is None
+    assert future_photo["filename"] == "future.jpg"
 
 
 def test_move_folders_validates_source_workspace(db):

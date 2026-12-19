@@ -1725,8 +1725,8 @@ def test_merge_new_path_under_descendant_root_prunes_ancestor(db):
     moves_merge.merge_staged_tree_into_archive(db, stage, "/photos/2027")
     links = _ws_links(db, ws)
     assert "/photos" not in links
-    # Not covered by any workspace root: the staged link is dropped.
-    assert "/photos/2027" not in links
+    # The moved root stays visible without broadening to the parent.
+    assert links["/photos/2027"] == 1
     assert links["/photos/2026"] == 1
 
 
@@ -2557,3 +2557,44 @@ def test_higher_rank_homonym_collision_rollback_survives_sync_and_history(db, tm
             assert 'Unrelated note' in read_keywords(str(paths[pid]))
             assert note in _kw_ids(db, pid)
     assert db.identity_alternatives.for_photos()[identity_photo]['reason'] == 'Uncertain silhouette'
+
+
+@pytest.mark.parametrize("existing_day", [False, True])
+def test_send_to_nas_keeps_imported_day_without_exposing_archive(db, existing_day):
+    ws = db.require_workspace_id()
+    base = _folder(db, "/archive", link=False)
+    year = _folder(db, "/archive/2026", base, link=False)
+    _folder(db, "/archive/2026/day-a", year, root=True)
+    other = _folder(db, "/archive/2026/day-c", year, link=False)
+    _photo(db, other, "unrelated.jpg")
+    if existing_day:
+        target = _folder(db, "/archive/2026/day-b", year, link=False)
+        _photo(db, target, "private.jpg")
+    stage = _folder(db, "/stage", link=False)
+    staged_year = _folder(db, "/stage/2026", stage, link=False)
+    day = _folder(db, "/stage/2026/day-b", staged_year, root=True)
+    _photo(db, day, "import.jpg")
+
+    moves_merge.merge_staged_tree_into_archive(db, stage, "/archive")
+    workspace_folders.materialize_workspace_descendants(db, ws)
+    assert _visible_to(db, ws) == {"import.jpg"}
+    expected = {"/archive/2026/day-a": 1}
+    if not existing_day:
+        expected["/archive/2026/day-b"] = 1
+    assert _ws_links(db, ws) == expected
+
+
+def test_send_to_nas_does_not_root_a_missing_parent_of_other_days(db):
+    ws = db.require_workspace_id()
+    base = _folder(db, "/archive", link=False)
+    _folder(db, "/archive/2025", base, root=True)
+    other = _folder(db, "/archive/2026/other", link=False)
+    _photo(db, other, "unrelated.jpg")
+    stage = _folder(db, "/stage", link=False)
+    year = _folder(db, "/stage/2026", stage, root=True)
+    _photo(db, year, "import.jpg")
+
+    moves_merge.merge_staged_tree_into_archive(db, stage, "/archive")
+    workspace_folders.materialize_workspace_descendants(db, ws)
+    assert _ws_links(db, ws) == {"/archive/2025": 1}
+    assert _visible_to(db, ws) == {"import.jpg"}
