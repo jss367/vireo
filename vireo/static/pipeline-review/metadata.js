@@ -314,7 +314,11 @@ export function buildQualityEvidenceHtml(photo) {
     html += '</div>';
   }
   var status = photo.analysis_status || 'unknown';
+  // A mask far smaller than its neighbors' is complete analysis left out of
+  // the ranking; the server sends the sentence that says so.
+  var outlier = photo.subject_mask_outlier;
   html += '<section aria-label="Subject analysis"><strong>Saved subject analysis: ' + escapeHtml(status) + '</strong>' +
+    (outlier && outlier.message ? '<p>' + escapeHtml(outlier.message) + '</p>' : '') +
     '<p>Check the current stages and any recorded failures before retrying.</p>' +
     '<button type="button"' + renderedAction('click', 'openAnalysisRetry', {photo: photo.id}) +
     '>Analysis details and retry…</button></section>';
