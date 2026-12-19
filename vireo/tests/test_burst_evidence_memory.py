@@ -1,4 +1,4 @@
-"""Selected AST; invented SQLite and fake images only. The one product import does no I/O."""
+"""Selected AST; invented SQLite and fake images only. Product imports do no I/O."""
 
 import ast
 import builtins
@@ -404,7 +404,11 @@ def focus_checks():
 
 
 def rows_checks():
-    ns = {"EMPTY_ACTIVE_MASK_SQL": constant("repositories/photo_sql.py", "EMPTY_ACTIVE_MASK_SQL")}
+    from repositories.retained_regions import retained_region_sql
+    ns = {
+        "EMPTY_ACTIVE_MASK_SQL": constant("repositories/photo_sql.py", "EMPTY_ACTIVE_MASK_SQL"),
+        "retained_region_sql": retained_region_sql,
+    }
     load(
         "repositories/photos.py",
         ns,

@@ -6,7 +6,7 @@ animal in it) clears every floor, because that answer does not depend on how
 sure the detector was. Its ``detector_confidence`` stays the detector's own
 number, so the evidence readers rank and display is unchanged.
 
-SQL readers spell the rule ``(detector_confidence >= ? OR kept_subject = 1)``
+SQL readers use ``repositories.retained_regions.retained_region_sql``
 and Python readers call ``clears_floor``; ``test_retained_region_floor.py``
 fails on a floor comparison that does neither.
 

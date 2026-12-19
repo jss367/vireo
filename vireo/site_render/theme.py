@@ -26,8 +26,10 @@ _BASE = """<!DOCTYPE html>
 <header class="site-header">
   <a class="site-title" href="{{ root }}index.html">{{ site_title }}</a>
   <nav class="site-nav">
-    {% if has_life_list %}<a href="{{ root }}life-list.html">Life List</a>{% endif %}
     {% if has_highlights %}<a href="{{ root }}highlights.html">Highlights</a>{% endif %}
+    {% if has_families %}<a href="{{ root }}families.html">Families</a>{% endif %}
+    {% if has_life_list %}<a href="{{ root }}life-list.html">Life List</a>{% endif %}
+    {% if has_map %}<a href="{{ root }}map.html">Map</a>{% endif %}
   </nav>
 </header>
 <main>
@@ -38,11 +40,11 @@ _BASE = """<!DOCTYPE html>
 </html>
 """
 
-_MACROS = """{% macro gallery(items, prefix) %}
+_MACROS = """{% macro gallery(items, prefix, portfolio=false) %}
 <div class="gallery">
 {% for item in items %}
   <a class="tile" id="{{ prefix }}t{{ loop.index }}" href="#{{ prefix }}p{{ loop.index }}">
-    <img src="{{ item.thumb }}" alt="{{ item.alt }}" loading="lazy"{% if item.thumb_width %} width="{{ item.thumb_width }}" height="{{ item.thumb_height }}"{% endif %}>
+    <img src="{{ item.thumb }}" alt="{{ item.alt }}"{% if portfolio and loop.first %} srcset="{{ item.image }}" fetchpriority="high"{% else %} loading="lazy"{% endif %}{% if item.thumb_width %} width="{{ item.thumb_width }}" height="{{ item.thumb_height }}"{% endif %}>
   </a>
 {% endfor %}
 </div>
@@ -63,8 +65,10 @@ _MACROS = """{% macro gallery(items, prefix) %}
 {% endfor %}
 {% endmacro %}
 
-{% macro card(item) %}
-<a class="card" href="{{ item.href }}">
+{% macro card(item, first_genus=false) %}
+<a class="card" href="{{ item.href }}" {% if first_genus %}id="genus-{{ item.genus.id }}"{% endif %}
+   data-search="{{ item.search }}" data-name="{{ item.name }}" data-number="{{ item.number or 999999999 }}"
+   data-taxonomy="{{ item.taxonomy }}">
   {% if item.cover %}
   <img src="{{ item.cover.thumb }}" alt="{{ item.name }}" loading="lazy">
   {% else %}
@@ -73,9 +77,23 @@ _MACROS = """{% macro gallery(items, prefix) %}
   <span class="card-body">
     <span class="card-title">{{ item.name }}</span>
     {% if item.scientific_name %}<span class="card-sub"><i>{{ item.scientific_name }}</i></span>{% endif %}
+    {% if item.family %}<span class="card-sub">{{ item.family.label }}</span>{% endif %}
     {% if item.first_seen %}<span class="card-sub">First seen {{ item.first_seen }}</span>{% endif %}
   </span>
 </a>
+{% endmacro %}
+{% macro lineage_nav(lineage, show_family=false) %}
+<nav class="crumbs" aria-label="Taxonomy">
+  <a href="../families.html">Families</a>
+  {% for rank in ("class", "order") %}
+    {% set node = lineage.get(rank) %}
+    {% if node %}<a href="../families.html#{{ rank }}-{{ node.id }}">{{ node.label }}</a>{% endif %}
+  {% endfor %}
+  {% if show_family and lineage.family %}
+    <a href="../{{ lineage.family.path }}">{{ lineage.family.label }}</a>
+    {% if lineage.genus %}<a href="../{{ lineage.family.path }}#genus-{{ lineage.genus.id }}"><i>{{ lineage.genus.name }}</i></a>{% endif %}
+  {% endif %}
+</nav>
 {% endmacro %}
 """
 
@@ -83,13 +101,22 @@ _INDEX = """{% extends "base.html" %}
 {% from "macros.html" import gallery %}
 {% block main %}
 <section class="hero">
-  <h1>{{ site_title }}</h1>
-  <p class="muted">
-    {{ species_count }} species · {{ photo_count }} photo{{ "" if photo_count == 1 else "s" }}
-  </p>
+  {% if hero %}<img src="{{ hero.image }}" alt="{{ hero.alt }}" fetchpriority="high">{% endif %}
+  <div>
+    <p class="eyebrow">A photographic field guide</p>
+    <h1>{{ site_title }}</h1>
+    <p>{{ species_count }} species · {{ photo_count }} photo{{ "" if photo_count == 1 else "s" }}{% if family_count %} · {{ family_count }} {{ "family" if family_count == 1 else "families" }}{% endif %}</p>
+  </div>
+  {% if hero and hero.species_href %}<a href="{{ hero.species_href }}">{{ hero.species_name }} ↗</a>{% endif %}
 </section>
 {% if has_life_list or has_highlights %}
 <section class="sections">
+  {% if has_families %}
+  <a class="section-card" href="families.html">
+    {% if family_cover %}<img src="{{ family_cover.thumb or family_cover.image }}" alt="" loading="lazy">{% endif %}
+    <span>Families</span>
+  </a>
+  {% endif %}
   {% if has_life_list %}
   <a class="section-card" href="life-list.html">
     {% if life_list_cover %}<img src="{{ life_list_cover.thumb }}" alt="" loading="lazy">{% endif %}
@@ -115,13 +142,185 @@ _LIFE_LIST = """{% extends "base.html" %}
 {% from "macros.html" import card %}
 {% block main %}
 <h1>Life List</h1>
-<p class="muted">{{ species_count }} species</p>
+<div class="tools">
+  <p class="muted" id="count" role="status">{{ species_count }} species</p>
+  <input hidden type="search" id="find" aria-label="Search species and families" placeholder="Search species and families">
+  <select hidden id="sort" aria-label="Sort Life List">
+    <option value="taxonomy">Taxonomic</option>
+    <option value="name">Alphabetical</option>
+    <option value="number">First seen</option>
+  </select>
+</div>
+<div id="list">
 {% for label, cards in groups %}
 {% if label %}<h2>{{ label }} <span class="muted">{{ cards|length }}</span></h2>{% endif %}
 <div class="cards">
 {% for item in cards %}{{ card(item) }}{% endfor %}
 </div>
 {% endfor %}
+</div>
+<script type="text/javascript">
+const list = document.getElementById('list');
+const cards = Array.from(list.querySelectorAll('.card'));
+const find = document.getElementById('find');
+const sort = document.getElementById('sort');
+function filterCards() {
+  const term = find.value.trim().toLowerCase();
+  let count = 0;
+  for (const card of cards) {
+    card.hidden = !card.dataset.search.toLowerCase().includes(term);
+    if (!card.hidden) count++;
+  }
+  document.getElementById('count').textContent = count ? count + ' species' : 'No matching species';
+}
+function arrange() {
+  const key = sort.value;
+  cards.sort((a,b) => key === 'number' ? Number(a.dataset.number) - Number(b.dataset.number)
+    : a.dataset[key].localeCompare(b.dataset[key], 'en'));
+  list.className = 'cards';
+  list.replaceChildren(...cards);
+}
+find.hidden = sort.hidden = false;
+find.addEventListener('input', filterCards);
+sort.addEventListener('change', arrange);
+arrange();
+filterCards();
+</script>
+{% endblock %}
+"""
+
+_FAMILIES = """{% extends "base.html" %}
+{% block main %}
+<h1>Families</h1>
+<div class="tools">
+  <p class="muted" id="count" role="status">{{ count }} {{ "family" if count == 1 else "families" }}</p>
+  <input type="search" id="find" hidden aria-label="Search families" placeholder="Search families">
+  <select id="group" hidden aria-label="Filter by class or order">
+    <option value="">All classes and orders</option>
+    {% for (cls, order), families in groups %}
+    {% if cls and loop.changed(cls.id) %}<option value="class-{{ cls.id }}">{{ cls.label }}</option>{% endif %}
+    {% if order %}<option value="order-{{ order.id }}"> {{ order.label }}</option>{% endif %}
+    {% endfor %}
+  </select>
+</div>
+<div class="cards">
+{% for (cls, order), families in groups %}
+  {% for item in families %}
+    <a class="card" href="{{ item.family.path }}"
+       data-class="{% if cls %}class-{{ cls.id }}{% endif %}" data-order="{% if order %}order-{{ order.id }}{% endif %}"
+       data-ancestors="{% if cls %}{{ cls.label }} {{ cls.name }}{% endif %} {% if order %}{{ order.label }} {{ order.name }}{% endif %}">
+      {% if item.cover %}<img loading="lazy" src="{{ item.cover.thumb or item.cover.image }}" alt="">{% else %}<span class="card-empty">No photo published</span>{% endif %}
+      <span class="card-body">
+        <span class="card-title">{{ item.family.label }}</span>
+        <span class="card-sub"><i>{{ item.family.name }}</i> · {{ item.count }} species</span>
+        {% if order %}<span class="card-sub">{{ order.name }}</span>{% endif %}
+      </span>
+    </a>
+  {% endfor %}
+{% endfor %}
+</div>
+<script type="text/javascript">
+const find = document.getElementById('find');
+const group = document.getElementById('group');
+find.hidden = group.hidden = false;
+function filterFamilies() {
+  const term = find.value.trim().toLowerCase();
+  let count = 0;
+  for (const card of document.querySelectorAll('.card')) {
+    const inGroup = !group.value || [card.dataset.class, card.dataset.order].includes(group.value);
+    card.hidden = !inGroup || !(card.dataset.ancestors + ' ' + card.textContent).toLowerCase().includes(term);
+    if (!card.hidden) count++;
+  }
+  document.getElementById('count').textContent = count ? count + (count === 1 ? ' family' : ' families') : 'No matching families';
+}
+function readGroup() {
+  group.value = location.hash.slice(1);
+  if (!group.value) group.value = '';
+  filterFamilies();
+}
+find.addEventListener('input', filterFamilies);
+group.addEventListener('change', () => { location.hash = group.value; filterFamilies(); });
+window.addEventListener('hashchange', readGroup);
+readGroup();
+</script>
+{% endblock %}
+"""
+
+_FAMILY = """{% extends "base.html" %}
+{% from "macros.html" import card, lineage_nav %}
+{% block main %}
+{{ lineage_nav(lineage) }}
+<h1>{{ family.label }}</h1>
+<p class="scientific"><i>{{ family.name }}</i> · {{ cards|length }} species</p>
+<div class="cards">
+{% for item in cards %}
+{{ card(item, item.genus and loop.changed(item.genus.id)) }}
+{% endfor %}
+</div>
+{% endblock %}
+"""
+
+_MAP = """{% extends "base.html" %}
+{% from "macros.html" import gallery %}
+{% block main %}
+<h1>Map</h1>
+<div class="tools">
+  <p class="muted">Approximate sightings · Rounded to 0.1°</p>
+  <button hidden id="out" aria-label="Zoom out">−</button>
+  <button hidden id="in" aria-label="Zoom in">+</button>
+  <select id="place" hidden aria-label="Choose a location">
+    <option value="">All locations</option>
+    {% for place in places %}<option value="place-{{ loop.index }}">{{ place.label }} ({{ place.photos|length }})</option>{% endfor %}
+  </select>
+</div>
+<div class="viewport"><div class="world">
+  <svg viewBox="0 0 3600 1800" aria-hidden="true"><path fill-rule="evenodd" d="{{ land }}"/></svg>
+  {% for place in places %}
+  <a class="pin" href="#place-{{ loop.index }}" style="left:{{ place.x }}%;top:{{ place.y }}%" aria-label="{{ place.label }}" title="{{ place.label }}"></a>
+  {% endfor %}
+</div></div>
+<small class="muted">Land outlines from Natural Earth</small>
+{% for place in places %}
+<section class="place" id="place-{{ loop.index }}">
+  <h2>{{ place.label }}</h2>
+  {{ gallery(place.photos, "m" ~ loop.index ~ "-") }}
+</section>
+{% endfor %}
+<script type="text/javascript">
+const picker = document.getElementById('place');
+const viewport = document.querySelector('.viewport');
+const world = document.querySelector('.world');
+const zoomIn = document.getElementById('in');
+const zoomOut = document.getElementById('out');
+let level = 1;
+picker.hidden = zoomIn.hidden = zoomOut.hidden = false;
+zoomOut.disabled = true;
+function zoom(factor) {
+  const focus = world.querySelector('.active') || (level === 1 && world.querySelector('.pin'));
+  const x = focus ? focus.offsetLeft : viewport.scrollLeft + viewport.clientWidth / 2;
+  const y = focus ? focus.offsetTop : viewport.scrollTop + viewport.clientHeight / 2;
+  level *= factor;
+  world.style.width = (100 * level) + '%';
+  viewport.scrollTo(x * factor - viewport.clientWidth / 2, y * factor - viewport.clientHeight / 2);
+  zoomOut.disabled = level === 1;
+  zoomIn.disabled = level === 32;
+}
+zoomIn.addEventListener('click', () => zoom(2));
+zoomOut.addEventListener('click', () => zoom(0.5));
+function selectPlace(id) {
+  picker.value = id;
+  for (const section of document.querySelectorAll('.place')) section.hidden = !!id && section.id !== id;
+  for (const pin of document.querySelectorAll('.pin')) pin.classList.toggle('active', pin.hash === '#' + id);
+}
+picker.addEventListener('change', () => {
+  selectPlace(picker.value);
+  const pin = world.querySelector('.active');
+  if (pin) viewport.scrollTo(pin.offsetLeft - viewport.clientWidth / 2, pin.offsetTop - viewport.clientHeight / 2);
+});
+for (const pin of document.querySelectorAll('.pin')) {
+  pin.addEventListener('click', () => selectPlace(pin.hash.slice(1)));
+}
+</script>
 {% endblock %}
 """
 
@@ -139,8 +338,9 @@ _HIGHLIGHTS = """{% extends "base.html" %}
 """
 
 _SPECIES = """{% extends "base.html" %}
-{% from "macros.html" import gallery %}
+{% from "macros.html" import gallery, lineage_nav %}
 {% block main %}
+{% if species.lineage.family %}{{ lineage_nav(species.lineage, true) }}{% endif %}
 <h1>{{ species.name }}</h1>
 {% if species.scientific_name %}<p class="scientific"><i>{{ species.scientific_name }}</i></p>{% endif %}
 <dl class="facts">
@@ -150,7 +350,7 @@ _SPECIES = """{% extends "base.html" %}
   {% if species.locations %}<div><dt>Places</dt><dd>{{ species.locations|join(", ") }}</dd></div>{% endif %}
 </dl>
 {% if photos %}
-{{ gallery(photos, "") }}
+<div class="portfolio">{{ gallery(photos, "", true) }}</div>
 {% else %}
 <p class="muted">No photo of this species was published.</p>
 {% endif %}
@@ -161,6 +361,9 @@ TEMPLATES = {
     "base.html": _BASE,
     "macros.html": _MACROS,
     "index.html": _INDEX,
+    "families.html": _FAMILIES,
+    "family.html": _FAMILY,
+    "map.html": _MAP,
     "life_list.html": _LIFE_LIST,
     "highlights.html": _HIGHLIGHTS,
     "species.html": _SPECIES,
@@ -168,15 +371,20 @@ TEMPLATES = {
 
 STYLESHEET = """/* """ + GENERATOR_MARKER + """ */
 :root {
-  --bg: #101211;
+  --bg: #111715;
   --surface: #1a1d1c;
   --text: #ecefed;
   --muted: #9aa39f;
-  --accent: #8fd1b4;
+  --accent: #cee1b2;
   --gap: 8px;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+body { overflow-wrap: anywhere; }
+h1, h2, .site-title, .section-card span { font-family: Georgia, serif; font-weight: normal; }
+:target.card { outline: 2px solid var(--accent); }
 html { background: var(--bg); }
 body {
   margin: 0;
@@ -187,33 +395,71 @@ body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 main { max-width: 1400px; margin: 0 auto; padding: 8px 16px 48px; }
-h1 { font-size: 2rem; font-weight: 600; margin: 24px 0 4px; }
-h2 { font-size: 1.25rem; font-weight: 600; margin: 40px 0 12px; }
+h1 { font-size: clamp(2.3rem, 4vw, 4rem); line-height: 1.12; margin: 28px 0 10px; }
+h2 { font-size: 1.65rem; margin: 32px 0 16px; }
 .muted { color: var(--muted); font-weight: 400; }
 .scientific { color: var(--muted); margin: 0 0 12px; }
 
 .site-header {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px;
-  max-width: 1400px; margin: 0 auto; padding: 20px 16px 0;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px;
+  max-width: 1400px; margin: 0 auto; padding: 20px 16px 12px;
 }
-.site-title { color: var(--text); font-size: 1.1rem; font-weight: 600; }
-.site-nav { display: flex; gap: 20px; }
-.site-nav a { color: var(--muted); }
+.site-title { color: var(--text); font-size: 1.55rem; }
+.site-nav { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .94rem; }
+.site-nav a { color: #c5cec5; }
 .site-nav a:hover { color: var(--text); }
 .site-footer { color: var(--muted); font-size: .85rem; text-align: center; padding: 24px 16px 40px; }
 
-.hero h1 { font-size: clamp(2rem, 5vw, 3.25rem); margin-top: 32px; }
+.hero {
+  position: relative; isolation: isolate; display: flex; flex-wrap: wrap;
+  align-items: end; justify-content: space-between; gap: 16px;
+  min-height: clamp(340px, 46vw, 640px); border-radius: 10px;
+  overflow: hidden; padding: clamp(20px, 4vw, 54px); background: var(--surface);
+}
+.hero img, .hero::after { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero img { object-fit: cover; z-index: -2; }
+.hero::after { content: ""; background: linear-gradient(transparent 22%, #09120f45 55%, #09120fe8); z-index: -1; }
+.hero h1 { font-size: clamp(2.6rem, 6vw, 5.6rem); letter-spacing: -.035em; margin: 10px 0; }
 .hero p { margin: 0; }
-
+.eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: .18em; font-size: .74rem; font-weight: 600; }
+.hero a { color: white; font-size: .94rem; }
+.tools, .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 18px 0 24px; }
+.tools p { margin: 0 auto 0 0; }
+.tools input, .tools select {
+  background: var(--surface); font: inherit; color: var(--text); padding: 10px 14px;
+  border-radius: 6px; border: 1px solid #53615b; max-width: 100%;
+}
+.tools input { width: 17rem; }
+.crumbs a + a::before { content: "›"; margin-right: 12px; color: var(--muted); }
+.viewport { aspect-ratio: 2; overflow: auto; margin: 16px auto 6px; max-width: 1100px; background: #192c31; border-radius: 8px; }
+.world { position: relative; }
+.tools button { background: var(--surface); border: 1px solid #53615b; border-radius: 6px; font-size: 1.4rem; width: 44px; height: 44px; }
+.tools button:enabled { cursor: pointer; color: var(--accent); }
+.world svg { width: 100%; display: block; fill: #516e62; }
+.pin {
+  position: absolute; transform: translate(-50%, -50%); width: 15px; height: 15px; border-radius: 50%;
+  background: #ffd992; border: 2px solid #283520; box-shadow: 0 0 0 4px #ffd99244;
+}
+.pin.active, .pin:hover, .pin:focus-visible { z-index: 1; background: white; box-shadow: 0 0 0 6px #fff5; }
+.portfolio .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px; }
+.portfolio .tile { margin: 0; }
+.portfolio .tile:first-child { grid-column: 1 / -1; background: transparent; }
+.portfolio .tile img { height: 100%; object-fit: cover; }
+.portfolio .tile:first-child img { height: auto; max-height: 78vh; object-fit: contain; }
+.portfolio .tile:hover img { transform: none; }
+.highlight-section .gallery { columns: 3 320px; }
+.highlight-section .gallery:has(.tile:only-child) { columns: 1; max-width: 880px; }
+.highlight-section .gallery:has(.tile:nth-child(2):last-child) { columns: 2 300px; }
 .sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 32px; }
 .section-card {
-  position: relative; display: block; aspect-ratio: 2 / 1; overflow: hidden;
+  position: relative; display: block; aspect-ratio: 2.6 / 1; overflow: hidden;
   border-radius: 6px; background: var(--surface); color: var(--text);
 }
 .section-card img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .75; transition: opacity .2s; }
 .section-card:hover img { opacity: .95; }
+.section-card::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(transparent 35%, #0c1514c9); }
 .section-card span {
-  position: absolute; left: 16px; bottom: 12px; font-size: 1.4rem; font-weight: 600;
+  z-index: 2; position: absolute; left: 16px; bottom: 12px; font-size: 1.7rem;
   text-shadow: 0 1px 8px rgba(0, 0, 0, .8);
 }
 .section-card:hover { text-decoration: none; }
@@ -261,6 +507,13 @@ h2 { font-size: 1.25rem; font-weight: 600; margin: 40px 0 12px; }
 
 @media (max-width: 600px) {
   .gallery { columns: 2; }
+  .site-nav { font-size: .88rem; gap: 14px; }
+  .tools p { flex-basis: 100%; }
+  .tools select { min-width: 0; }
+  .tools input { flex: 1 1 100%; min-width: 0; }
+  .hero { align-content: end; min-height: 410px; }
+  .hero img { object-position: center; }
+  .hero::after { background: linear-gradient(transparent, #09120fe8); }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .lightbox-nav { font-size: 2rem; padding: 8px; }
 }

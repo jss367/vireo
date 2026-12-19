@@ -11,6 +11,7 @@ empty-subject-mask test (``EMPTY_ACTIVE_MASK_SQL``).
 """
 
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+from repositories.retained_regions import retained_region_sql
 
 # Keep the input snapshot identical on write and read. A primary switch,
 # a new detector frame, or replacement of the original invalidates the
@@ -221,7 +222,7 @@ TOP_PREDICTION_CONFIDENCE_EXPR = f"""(
             JOIN predictions conf_pr ON conf_pr.detection_id = conf_d.id
             {prediction_review_join('conf_pr', review_alias='conf_prv')}
             WHERE conf_d.photo_id = p.id
-              AND (conf_d.detector_confidence >= ? OR conf_d.kept_subject = 1) AND conf_d.subject_verdict IS NULL
+              AND {retained_region_sql('conf_d')}
               AND conf_pr.species IS NOT NULL
               AND {prediction_review_status('conf_prv')}
                   NOT IN ('rejected', 'alternative')

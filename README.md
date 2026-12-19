@@ -94,6 +94,18 @@ catalog is older, Vireo shows its path and schema version and leaves it unchange
 Keep the original if you need its edits or organization. If the catalog was
 created by a newer Vireo release, update Vireo rather than starting fresh.
 
+## Troubleshooting
+
+Open **Help → Check System Health** or press **F1** and choose **Check System
+Health**. Review the catalog, backups, disk space, photo folders, pending
+metadata changes, identification models, and ExifTool in one place. Use
+**Check folders** for a live scan after reconnecting a drive.
+
+Expand **Diagnostic summary** to preview what **Copy summary** puts on your
+clipboard. It excludes names, paths, and logs. **Report issue** opens a
+separate form where you can choose whether to include more diagnostics and
+review the report before sending it.
+
 ## Uninstalling
 
 To reclaim disk space before uninstalling, choose **Vireo → Uninstall Vireo…**

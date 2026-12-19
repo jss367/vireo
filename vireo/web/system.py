@@ -33,6 +33,7 @@ from flask import Blueprint, Response, jsonify, request
 from proc import no_window_kwargs
 from runtime_warnings import runtime_execution_info
 from services.same_shot_duplicates import is_duplicate_review_member
+from services.system_health import catalog_health, disk_health
 from services.update_readiness import restart_readiness
 
 if TYPE_CHECKING:
@@ -404,6 +405,16 @@ def create_system_blueprint(
         from runtime import SERVICE_MARKER
 
         return jsonify({"service": SERVICE_MARKER, "status": "ok"})
+
+    @blueprint.get("/api/system/catalog-health")
+    def api_catalog_health() -> ResponseReturnValue:
+        return jsonify(status=catalog_health(db_path))
+
+    @blueprint.get("/api/system/disk-health")
+    def api_disk_health() -> ResponseReturnValue:
+        from models import DEFAULT_MODELS_DIR
+
+        return jsonify(disk_health(db_path, config["THUMB_CACHE_DIR"], DEFAULT_MODELS_DIR))
 
     @blueprint.get("/api/version")
     @blueprint.get("/api/v1/version")

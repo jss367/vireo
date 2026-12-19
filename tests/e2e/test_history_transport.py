@@ -90,6 +90,38 @@ def test_first_lightbox_adjustment_enables_undo(live_server, page):
     expect(exposure).to_have_value('1')
 
 
+def test_slider_moved_before_a_late_photo_detail_is_kept(live_server, page):
+    """Browse and the lightbox each request the photo; the first enables the sliders."""
+    page.goto(live_server['url'] + '/browse')
+    seen = []
+    held = []
+
+    def hold_all_but_the_first(route):
+        seen.append(route)
+        if len(seen) == 1 or held is None:
+            route.continue_()
+        else:
+            held.append(route)
+
+    page.route(re.compile(r'/api/photos/\d+$'), hold_all_but_the_first)
+    page.locator('.grid-card').first.dblclick()
+    page.locator('#lightboxAdjustBtn').click()
+    exposure = page.locator('#lbAdjExposure')
+    expect(exposure).to_be_enabled()
+    deadline = time.monotonic() + 5
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert held, 'only one request for the photo detail was made'
+    exposure.fill('1')
+    exposure.dispatch_event('input')
+    late, held = held, None
+    for route in late:
+        with page.expect_response(route.request.url):
+            route.continue_()
+    expect(page.locator('#historyUndoBtn')).to_be_enabled()
+    expect(exposure).to_have_value('1')
+
+
 def test_pending_cache_save_blocks_undo(live_server, page):
     photo_id = live_server['data']['photos'][0]
     page.goto(live_server['url'] + '/browse')

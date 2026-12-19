@@ -283,6 +283,12 @@
     ],
     "sharedWrites": []
   },
+  "system-health": {
+    "route": "/system-health",
+    "template": "system_health.html",
+    "pageHooks": [],
+    "sharedWrites": []
+  },
   "welcome": {
     "route": "/welcome",
     "template": "welcome.html",

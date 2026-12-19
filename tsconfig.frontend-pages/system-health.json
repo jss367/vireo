@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.frontend.base.json",
+  "files": [
+    "../types/pages/system-health.d.ts",
+    "../vireo/static/system-health/boot.js",
+    "../vireo/static/system-health/checks.js",
+    "../vireo/static/system-health/shared.js"
+  ]
+}

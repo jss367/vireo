@@ -159,3 +159,45 @@ def test_front_page_section_cards_use_different_photos():
     life_card, highlights_card = index.split('class="section-card"')[1:3]
     assert "p-1.jpg" in life_card
     assert "p-2.jpg" in highlights_card
+
+
+def test_field_guide_groups_by_identity_and_handles_unknown_species():
+    birds = {"id": 1, "name": "Aves", "common_name": "Birds"}
+    lineage = {
+        "class": birds,
+        "order": {"id": 2, "name": "Piciformes", "common_name": "Woodpeckers and Allies"},
+        "family": {"id": 3, "name": "Picidae", "common_name": "Woodpeckers"},
+        "genus": {"id": 4, "name": "Colaptes"},
+    }
+    life = _life_list(
+        _entry("Northern Flicker", 1, [_photo(1, "Northern Flicker")], taxonomic_class=birds,
+               lineage=lineage, scientific_name="Colaptes auratus"),
+        _entry("Acorn Woodpecker", 2, [_photo(2, "Acorn Woodpecker")], taxonomic_class=birds,
+               lineage={**lineage, "genus": {"id": 5, "name": "Melanerpes"}}),
+        _entry("Unknown", 3, [], taxonomic_class=None),
+    )
+    points = {1: (12.3, -45.6), 2: (12.3, -45.6), 99: (0, 0)}
+    pages = _pages(life, points=points, cover_id=2)
+    assert list(pages) == site_render.plan_page_paths(life, {}, points=points)
+    assert 'src="images/photos/p-2.jpg"' in pages["index.html"]
+    assert "Birds" in pages["families.html"]
+    family = pages["families/picidae-3.html"]
+    assert "Northern Flicker" in family and "Acorn Woodpecker" in family
+    assert "Unknown" not in family and "Unknown" in pages["life-list.html"]
+    assert 'href="../families/picidae-3.html#genus-4"' in pages["species/northern-flicker.html"]
+    assert 'id="genus-4"' in family
+    assert pages["map.html"].count('class="pin"') == 1
+    assert "12.3°N" in pages["map.html"] and "45.6°W" in pages["map.html"]
+    assert "map.html" not in _pages(life, points={99: (0, 0)})
+    assert "p-99.jpg" not in _pages(life, cover_id=99)["index.html"]
+
+
+def test_class_object_without_lineage_and_missing_photos():
+    life = _life_list(
+        _entry("Jay", 1, [], taxonomic_class={"name": "Aves", "id": 1, "common_name": "Birds"}),
+        _entry("Coyote", 2, [], taxonomic_class={"name": "Mammalia", "id": 2}),
+    )
+    pages = _pages(life)
+    assert "Birds" in pages["life-list.html"] and "Mammalia" in pages["life-list.html"]
+    assert "families.html" not in pages
+    assert "map.html" not in pages

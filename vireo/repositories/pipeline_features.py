@@ -30,6 +30,7 @@ from typing import Any
 
 from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL
 from repositories.photo_visibility import photo_visible_in_workspace_sql
+from repositories.retained_regions import retained_region_sql
 
 # Photo columns the pipeline stages read for each workspace photo.
 PIPELINE_PHOTO_COLS = """
@@ -50,10 +51,10 @@ PIPELINE_PHOTO_COLS = """
 
 _SCOPE_SQL = " AND p.id IN (SELECT id FROM pipeline_scope_ids)"
 
-_WEAK_DETECTION_FLOOR_SQL = """AND (
-              (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+_WEAK_DETECTION_FLOOR_SQL = f"""AND (
+              {retained_region_sql('d')}
               OR (
-                  (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                  {retained_region_sql('d')}
                   AND d.detector_model = 'megadetector-v6'
                   AND d.category = 'animal'
                   AND d.photo_id IN (
@@ -156,7 +157,7 @@ class PipelineFeaturesRepository:
         ``min_conf``, which stays index-friendly for the rest of the workspace.
         """
         if weak_confidence is None:
-            return "AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL", (min_conf,)
+            return f"AND {retained_region_sql('d')}", (min_conf,)
         return _WEAK_DETECTION_FLOOR_SQL, (min_conf, weak_confidence)
 
     def subject_detection_rows(
@@ -340,14 +341,14 @@ class PipelineFeaturesRepository:
     def count_detected_photos(self, workspace_id: int, min_conf: float) -> int:
         """Workspace photos in reachable folders with a real detector box at ``min_conf``."""
         row = self.conn.execute(
-            """SELECT COUNT(DISTINCT p.id) AS n
+            f"""SELECT COUNT(DISTINCT p.id) AS n
                FROM photos p
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                JOIN folders f ON f.id = p.folder_id
                              AND f.status IN ('ok', 'partial')
                JOIN detections d ON d.photo_id = p.id
                                 AND d.detector_model != 'full-image'
-                                AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                                AND {retained_region_sql('d')}
                WHERE wf.workspace_id = ?""",
             (min_conf, workspace_id),
         ).fetchone()
@@ -369,7 +370,7 @@ class PipelineFeaturesRepository:
             join_detection = (
                 "JOIN detections d ON d.photo_id = p.id "
                 "AND d.detector_model != 'full-image' "
-                "AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL"
+                f"AND {retained_region_sql('d')}"
             )
             params_prefix.append(detection_min_conf)
 

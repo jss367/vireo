@@ -329,7 +329,7 @@ ALL_NAV_IDS = frozenset({
     "misses", "highlights", "life_list", "inaturalist", "browse", "edit", "map", "location_review",
     "dashboard", "storage", "audit", "card_cleanup", "move", "id_conflicts",
     "settings", "workspace", "lightroom", "shortcuts",
-    "keywords", "duplicates", "logs",
+    "keywords", "duplicates", "system_health", "logs",
 })
 
 DEFAULT_TABS = [

@@ -554,9 +554,22 @@ export function _lbCurrentRecipeHasOrientation() {
   return _lbRecipeHasGeometricEdit(_lbEditRecipeByPhoto[String(photoId)]);
 }
 
+// True while the open photo has a slider the user moved whose save has not
+// finished. A recipe a page read from the server before that save lands is
+// older than the sliders.
+function _lbAdjustmentInputPending(/** @type {LightboxPhotoId | null} */ photoId) {
+  var key = String(photoId);
+  return !!_lbAdjustSaveInFlightByPhoto[key] || !!_lbQueuedAdjustmentSaveByPhoto[key] ||
+    (!!lbState.adjustSaveTimer && vireoLightboxSession.requestedPhotoId() === Number(photoId));
+}
+
+// Pages call this with the recipe a photo list or detail response carried.
+// While a slider is waiting to be saved the sliders and the recipe their save
+// starts from are kept: replacing them would snap the slider back and save
+// the value it had before.
 /** @type {LightboxApi['vireoRememberPhotoEditRecipe']} */ export function vireoRememberPhotoEditRecipe(photoId, recipe, options) {
   if (options && options.skipIfLocallyWritten && _lbEditRecipeWriteSeqFor(photoId)) return;
-  _lbRememberEditRecipe(photoId, recipe);
+  _lbRememberEditRecipe(photoId, recipe, _lbAdjustmentInputPending(photoId));
 }
 
 // Record the server's render key for a photo. Call this *after* remembering

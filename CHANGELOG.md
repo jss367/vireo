@@ -46,6 +46,12 @@ All notable changes to Vireo are documented in this file.
   list instead of scrolling out of reach.
 
 ### Added
+- **Browse your published photos by family.** Choose a cover in **Life List →
+  Publish Website**. Visitors can find related species through Families, search
+  common and scientific names, and sort by taxonomy, name, or first sighting.
+  The optional offline map shows published photos with locations rounded to
+  0.1°. It defaults to off and is separate from sharing location keywords.
+  Publishing now handles Life List entries linked to the downloaded taxonomy.
 - **Publish Website builds a finished website.** The Life List's Publish
   button now writes a site you can open straight from the folder or upload to
   any static host (GitHub Pages, Netlify Drop and the like): a home page, the
