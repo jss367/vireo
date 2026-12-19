@@ -137,6 +137,32 @@ def test_storage_card_shortcuts(live_server, page, tmp_path):
     expect(page.locator("#masksModalRows")).to_contain_text("sam2-small")
 
 
+@pytest.mark.parametrize("already_deleted", [False, True])
+def test_stale_mask_cleanup_reports_actual_result(live_server, page, tmp_path, already_deleted):
+    db = live_server["db"]
+    mask = tmp_path / "masks" / "stale.png"
+    mask.parent.mkdir(exist_ok=True)
+    mask.write_bytes(b"mask")
+    db.masks_features.upsert_mask(
+        live_server["data"]["photos"][0], "sam2-small", str(mask),
+        "megadetector-v6", (0.1, 0.1, 0.8, 0.8),
+    )
+    db.commit()
+    page.goto(f"{live_server['url']}/storage")
+    page.get_by_role("button", name="Delete stale (1)").click()
+    expect(page.get_by_text("Each photo’s active mask is kept.", exact=False)).to_be_visible()
+    if already_deleted:
+        # Another tab cleaned up while the confirmation was open.
+        response = page.request.post(f"{live_server['url']}/api/storage/masks/delete-stale")
+        assert response.json()["deleted"] == 1
+    page.get_by_role("button", name="Delete masks", exact=True).click()
+    message = "No stale masks were eligible for deletion." if already_deleted else "Deleted 1 stale mask."
+    expect(page.get_by_text(message, exact=True)).to_be_visible()
+    expect(page.locator("#masksCard")).to_contain_text("No SAM masks yet.")
+    expect(page.get_by_role("button", name="Delete stale")).to_have_count(0)
+    assert not mask.exists()
+
+
 def test_quota_apply_aborts_when_pending_storage_autosave_fails(
     live_server, page,
 ):
