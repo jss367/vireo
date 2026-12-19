@@ -171,6 +171,7 @@ interface NavSubject {
   evidence_basis?: string;
   /** The detector's own label ('person' or 'vehicle') for a region kept as an animal subject. */
   detector_category?: string | null;
+  faint_reason?: string | null;
   /** Who keeps such a region: the reviewer ("This is an animal") or a classifier. */
   kept_by?: 'reviewer' | 'classifier' | null;
   id: number;
@@ -407,6 +408,7 @@ interface NavInspectorRegion {
   detector_confidence: number;
   /** The detector's own label ('person' or 'vehicle') for a region kept as an animal subject. */
   detector_category?: string | null;
+  faint_reason?: string | null;
   kept_by?: 'reviewer' | 'classifier' | null;
   is_subject: boolean;
   chosen: boolean;

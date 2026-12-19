@@ -474,6 +474,9 @@ def _subject_payload(db, photo_id, inspection_photo):
         check = kept.get(detection["id"])
         detection["detector_category"] = check["detector_category"] if check and check["promoted"] else None
         detection["kept_by"] = kept_by(check)
+        if check and check["promoted"] and check["faint_score"] is not None:
+            detection["detector_category"] = None
+            detection["faint_reason"] = faint_reason(detection, check, cfg.config_value(effective, "detector_confidence"))
         detection["analysis"] = ({"crop": json.loads(analysis["crop"]),
             "quality_score": analysis["quality_score"], "exposure_ev": analysis["exposure_ev"],
             "basis": "detection_box", "source_key": analysis["source_key"]} if analysis else None)
@@ -506,6 +509,16 @@ def _subject_payload(db, photo_id, inspection_photo):
             "rejected": rejected,
             "person_vehicle_regions": _person_vehicle_regions(
                 db, photo_id, cfg.config_value(effective, "detector_confidence"))}
+
+
+def faint_reason(region, check, floor):
+    """Explain a classifier keep without implying the detector score changed."""
+    if not check or not check["promoted"] or check["faint_score"] is None:
+        return None
+    confidence = region["detector_confidence"]
+    below = f", below the {floor:.2f} threshold" if confidence < floor else ""
+    return (f"Detector confidence {confidence:.2f}{below}. Kept because "
+            f"{check['classifier_model']} identified {check['top_species']} ({check['faint_score']:.2f}).")
 
 
 def kept_by(check):
