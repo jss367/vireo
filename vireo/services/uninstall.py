@@ -1,4 +1,4 @@
-"""Desktop cleanup. Only the bundled server can apply a selection, offline.
+"""Desktop cleanup. Apply a selection only while the server is offline.
 
 The webview supplies category names and a preview fingerprint, never a path.
 Keep registrations for reinstall and keep shared downloads independently
@@ -14,7 +14,9 @@ import re
 import sqlite3
 import stat
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass, field
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -26,7 +28,7 @@ from model_manifest import KNOWN_MODELS, PIPELINE_MODELS
 from send2trash import send2trash
 from services import hf_cache
 from services.hf_cache_lock import DOWNLOAD_LOCK
-from services.hf_cache_tree import supported
+from services.hf_cache_tree import CacheTree, supported
 
 if TYPE_CHECKING:
     from services.service_types import JsonDict
@@ -51,8 +53,8 @@ def _overlap(first: Path, second: Path) -> bool:
     return first.is_relative_to(second) or second.is_relative_to(first)
 
 
-def _identity(path: Path) -> tuple[int, int, int, int]:
-    info = path.lstat()
+def _identity(path: Path, tree: CacheTree | None = None) -> tuple[int, int, int, int]:
+    info = path.lstat() if tree is None else tree.lstat(str(path))
     if not stat.S_ISREG(info.st_mode):
         raise ValueError(f"Expected a regular file at {path}")
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
@@ -87,21 +89,33 @@ class Plan:
         sizes["shared"] = self.shared_size
         # Logs grow while the app is open. SQLite can checkpoint the catalog
         # during shutdown, so bind it to the file identity, not the byte count.
-        scope = [(str(path), info[:2] if key == "catalog" else info)
-                 for key in ("models", "caches", "catalog") for path, info in self.files[key].items()]
-        stamp = hashlib.sha256(json.dumps([sorted(scope), self.shared, self.shared_size]).encode()).hexdigest()
-        return {"sizes": sizes, "blocked": self.blocked, "stamp": stamp, "catalog": default_path("database")}
+        stamp = hashlib.sha256(json.dumps([self.shared, self.shared_size]).encode())
+        for key in ("models", "caches", "catalog"):
+            for path in sorted(self.files[key]):
+                info = self.files[key][path]
+                stamp.update(json.dumps([str(path), info[:2] if key == "catalog" else info]).encode())
+        return {"sizes": sizes, "blocked": self.blocked, "stamp": stamp.hexdigest(), "catalog": default_path("database")}
 
     def delete(self, key: str) -> None:
-        parents = set()
-        for path, info in self.files[key].items():
-            if path.parent not in parents:
-                if _linked(path.parent) or path.parent.resolve() != self.roots[path.parent]:
-                    raise ValueError(f"Folder changed during cleanup: {path.parent}")
-                parents.add(path.parent)
-            if _identity(path) != info:
-                raise ValueError(f"File changed during cleanup: {path}")
-            path.unlink()
+        # On POSIX, pin each parent through the last unlink so a directory
+        # swap cannot redirect cleanup into a library. On Windows, recheck
+        # junctions, resolved parents and individual file identities.
+        for parent, paths in groupby(self.files[key], key=lambda path: path.parent):
+            root = self.roots[parent]
+            if _linked(parent) or parent.resolve() != root:
+                raise ValueError(f"Folder changed during cleanup: {parent}")
+            # Close one folder before pinning the next, even for installations
+            # with more model directories than the process descriptor limit.
+            with CacheTree(str(root)) if supported() else nullcontext() as tree:
+                for path in paths:
+                    target = root / path.name
+                    if (tree is None and parent.resolve() != root
+                            or _identity(target, tree) != self.files[key][path]):
+                        raise ValueError(f"File changed during cleanup: {path}")
+                    if tree is None:
+                        target.unlink()
+                    else:
+                        tree.unlink(str(target))
 
 
 def _collect_models(plan: Plan) -> None:
@@ -146,7 +160,8 @@ def _collect_caches(plan: Plan) -> None:
 def _catalog_guard(db: Database, plan: Plan) -> None:
     if db.storage.has_pending_changes():
         plan.blocked["catalog"] = "Sync pending metadata changes in all workspaces first."
-    elif db.storage.local_copy_paths() or db.caches.offline_original_cached_count() or db.working_copies.count_with_working_copy():
+    elif (db.storage.local_copy_paths() or db.caches.offline_original_cached_count()
+          or db.working_copies.count_with_working_copy()):
         plan.blocked["catalog"] = "Review working copies and offline originals in Storage first."
     for name in MEDIA:
         folder = _path("data") / name
@@ -164,8 +179,11 @@ def _catalog_guard(db: Database, plan: Plan) -> None:
 def _measure(db: Database) -> Plan:
     plan = Plan([Path(p).resolve() for p in db.storage.source_folder_paths() + db.storage.local_copy_paths() if p])
     _catalog_guard(db, plan)
-    _collect_models(plan)
-    _collect_caches(plan)
+    if _linked(_path("models").parent):
+        plan.blocked["models"] = plan.blocked["caches"] = "Review the linked cache folder separately."
+    else:
+        _collect_models(plan)
+        _collect_caches(plan)
     plan.collect("logs", _path("log").parent, r"vireo\.log(?:\.[123])?")
     if sys.platform == "darwin":
         plan.collect("logs", _path("desktop_logs_macos"), r"Vireo(?:_[0-9_-]+)?\.log")

@@ -146,3 +146,25 @@ def test_cli_preview(home, capsys, monkeypatch):
     assert preview["catalog"] == str(home / "vireo.db")
     assert len(preview["stamp"]) == 64
     assert not os.path.exists(default_path("log"))
+
+
+def test_photo_source_overlap_blocks_cleanup(home, monkeypatch):
+    from repositories.storage import StorageRepository
+
+    thumb = _file(Path(default_path("thumbnails")) / "1.jpg")
+    monkeypatch.setattr(StorageRepository, "source_folder_paths", lambda self: [str(thumb.parent)])
+    preview = uninstall.cleanup("preview")
+    assert "caches" in preview["blocked"]
+    with pytest.raises(ValueError, match="shared folder"):
+        _apply(preview, "caches")
+    assert thumb.exists()
+
+
+def test_pending_metadata_blocks_catalog_even_after_preview(home, monkeypatch):
+    from repositories.storage import StorageRepository
+
+    preview = uninstall.cleanup("preview")
+    monkeypatch.setattr(StorageRepository, "has_pending_changes", lambda self: True)
+    with pytest.raises(ValueError, match="pending metadata"):
+        _apply(preview, "catalog")
+    assert (home / "vireo.db").is_file()
