@@ -62,11 +62,11 @@ test('a successful server check identifies the catalog and asks for client verif
   await pending;
   assert.equal(h.elements.mcpCheckButton.disabled, false);
   const text = h.elements.mcpCheckResult.textContent;
-  assert.match(text, /server started and answered read-only tools/);
+  assert.match(text, /assistant connection started and read this catalog/);
   assert.match(text, /Workspace: Birds \(id 7\)/);
   assert.match(text, /Photos: 12/);
   assert.match(text, /\/My Photos\/Birds/);
-  assert.match(text, /assistant’s own MCP status/);
+  assert.match(text, /ask it to call Vireo’s vireo_status tool/);
   assert(!text.includes('assistant connected'));
 });
 
@@ -74,7 +74,7 @@ test('an actionable server failure permits retry', async () => {
   const h = harness(async () => ({ok: false, message: 'Open Vireo and retry.'}));
   await h.ctx.checkMcpConnection();
   assert.equal(h.elements.mcpCheckButton.disabled, false);
-  assert.equal(h.elements.mcpCheckResult.textContent, 'Server check failed: Open Vireo and retry.');
+  assert.equal(h.elements.mcpCheckResult.textContent, 'Test failed: Open Vireo and retry.');
 });
 
 test('transport failures never echo raw exception text', async () => {
