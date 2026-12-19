@@ -37,6 +37,7 @@ from canonical_schema import (
     create_highlight_rankings,
     create_identity_alternatives,
     create_location_checklists,
+    create_location_picks,
     create_photo_versions,
     create_reviewed_gps,
     create_same_shot_reviews,
@@ -882,6 +883,13 @@ def _add_primary_comparison_inputs(conn):
         conn.execute("ALTER TABLE photo_masks ADD COLUMN comparison_inputs TEXT")
 
 
+def _add_location_picks(conn):
+    create_location_picks(conn)
+    # The stored Highlights ranking reads the picks, so its triggers are
+    # written again with the ones that watch them.
+    create_highlight_ranking_triggers(conn, replace=True)
+
+
 def _add_detector_run_blank_frame(conn):
     # A catalog with no detector_runs table gets the column when
     # create_tables builds the table.
@@ -1056,7 +1064,8 @@ MIGRATIONS = (
         66, "detection_kept_subject",
         _add_detection_kept_subject, _validate_detection_kept_subject,
     ),
-    Migration(67, "segmentation_miss", _add_segmentation_miss),
+    Migration(67, "location_picks", _add_location_picks),
+    Migration(68, "segmentation_miss", _add_segmentation_miss),
 )
 
 

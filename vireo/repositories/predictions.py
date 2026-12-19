@@ -62,6 +62,12 @@ from keyword_normalization import normalize_keyword_display
 from repositories import chunks
 from repositories.collections import CollectionRepository
 from repositories.effective_config import active_effective_config
+from repositories.location_picks import (
+    displaced_columns,
+    location_pick_join,
+    location_pick_order,
+    picks_in_force,
+)
 from repositories.photo_sql import TOP_PREDICTION_CONFIDENCE_EXPR
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import (
@@ -1279,7 +1285,7 @@ class PredictionRepository:
             ).fetchall()
         return {r["photo_id"] for r in rows}
 
-    def get_top_for_photo(self, photo_id, min_detector_confidence=None):
+    def get_top_for_photo(self, photo_id, min_detector_confidence=None, *, location_pick=True):
         """Return the highest-confidence *current* prediction for a photo.
 
         "Current" means: workspace-scoped via workspace_folders, and for
@@ -1301,71 +1307,47 @@ class PredictionRepository:
         or None if no eligible prediction exists. The stored scientific name
         is raw: resolve it with ``species_identity.resolved_prediction_taxonomy``
         before showing or submitting it.
+
+        When the workspace has a location pick in force for the leading
+        region (``repositories.location_picks``), the row is the pick, and
+        ``displaced_species``, ``displaced_confidence`` and
+        ``displaced_model`` name the higher-scored guess it replaced. Those
+        columns are NULL on every other row. ``location_pick=False`` gives
+        the highest-scored row whatever the picks say, for a caller that
+        acts on the species without showing the user the pick's sentence.
         """
-        if min_detector_confidence is None:
-            return self.conn.execute(
-                """SELECT pr.species, pr.scientific_name, pr.confidence,
-                          pr.detection_id, pr.classifier_model,
-                          pr.labels_fingerprint, pr.source_taxon_id
-                   FROM predictions pr
-                   JOIN detections d ON d.id = pr.detection_id
-                   JOIN photos p ON p.id = d.photo_id
-                   JOIN photo_workspace_visibility wf
-                     ON wf.photo_id = p.id AND wf.workspace_id = ?
-                   WHERE d.photo_id = ?
-                     AND pr.labels_fingerprint = (
-                        SELECT pr2.labels_fingerprint FROM predictions pr2
-                        WHERE pr2.detection_id = pr.detection_id
-                          AND pr2.classifier_model = pr.classifier_model
-                        ORDER BY pr2.created_at DESC, pr2.id DESC
-                        LIMIT 1
-                     )
-                   ORDER BY pr.confidence DESC LIMIT 1""",
-                (self.workspace_id, photo_id),
-            ).fetchone()
-        return self.conn.execute(
-            """SELECT pr.species, pr.scientific_name, pr.confidence,
-                      pr.detection_id, pr.classifier_model,
-                      pr.labels_fingerprint, pr.source_taxon_id
-               FROM predictions pr
-               JOIN detections d ON d.id = pr.detection_id
-               JOIN photos p ON p.id = d.photo_id
-               JOIN photo_workspace_visibility wf
-                 ON wf.photo_id = p.id AND wf.workspace_id = ?
-               WHERE d.photo_id = ?
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
-                 AND pr.labels_fingerprint = (
-                    SELECT pr2.labels_fingerprint FROM predictions pr2
-                    WHERE pr2.detection_id = pr.detection_id
-                      AND pr2.classifier_model = pr.classifier_model
-                    ORDER BY pr2.created_at DESC, pr2.id DESC
-                    LIMIT 1
-                 )
-               ORDER BY pr.confidence DESC LIMIT 1""",
-            (self.workspace_id, photo_id, min_detector_confidence),
-        ).fetchone()
+        rows = self._current_rows_for_photo(photo_id, min_detector_confidence)
+        if not rows:
+            return None
+        if not location_pick:
+            return rows[0]
+        # The photo's leading region is the one with the highest score, as
+        # without picks; a pick only changes which of its guesses is named.
+        top = rows[0]
+        return next((
+            row for row in rows
+            if row["detection_id"] == top["detection_id"] and row["displaced_species"] is not None
+        ), top)
 
-    def get_top_per_detection_for_photo(self, photo_id, min_detector_confidence=None):
-        """Each detection's highest-confidence *current* prediction.
+    def _current_rows_for_photo(self, photo_id, min_detector_confidence):
+        """A photo's current-label-set predictions, highest score first.
 
-        The per-subject counterpart of :meth:`get_top_for_photo`, with the
-        same workspace scope, latest-labels-fingerprint rule and optional
-        ``min_detector_confidence`` floor: a photo with two animals gets one
-        row per detection (most confident first), so a caller can offer
-        both species instead of collapsing the photo to the single best
-        guess. Rows carry the same columns as :meth:`get_top_for_photo`.
+        A row a location pick chose carries what it displaced
+        (``displaced_columns``); every other row has those columns NULL.
         """
         floor_clause = "AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL" if min_detector_confidence is not None else ""
-        params = [self.workspace_id, photo_id]
+        params = [picks_in_force(self.effective_config()), self.workspace_id, self.workspace_id, photo_id]
         if min_detector_confidence is not None:
             params.append(min_detector_confidence)
-        rows = self.conn.execute(
+        return self.conn.execute(
             f"""SELECT pr.species, pr.scientific_name, pr.confidence,
                        pr.detection_id, pr.classifier_model,
-                       pr.labels_fingerprint, pr.source_taxon_id
+                       pr.labels_fingerprint, pr.source_taxon_id,
+                       {displaced_columns('pr')}
                 FROM predictions pr
                 JOIN detections d ON d.id = pr.detection_id
                 JOIN photos p ON p.id = d.photo_id
+                {location_pick_join('pr.detection_id')}
                 JOIN photo_workspace_visibility wf
                   ON wf.photo_id = p.id AND wf.workspace_id = ?
                 WHERE d.photo_id = ?
@@ -1380,9 +1362,24 @@ class PredictionRepository:
                 ORDER BY pr.confidence DESC, pr.detection_id""",
             params,
         ).fetchall()
+
+    def get_top_per_detection_for_photo(self, photo_id, min_detector_confidence=None):
+        """Each detection's highest-confidence *current* prediction.
+
+        The per-subject counterpart of :meth:`get_top_for_photo`, with the
+        same workspace scope, latest-labels-fingerprint rule and optional
+        ``min_detector_confidence`` floor: a photo with two animals gets one
+        row per detection (most confident first), so a caller can offer
+        both species instead of collapsing the photo to the single best
+        guess. Rows carry the same columns as :meth:`get_top_for_photo`,
+        and a region with a location pick in force gives the pick.
+        """
         top = {}
-        for row in rows:
-            top.setdefault(row["detection_id"], row)
+        for row in self._current_rows_for_photo(photo_id, min_detector_confidence):
+            detection = row["detection_id"]
+            # A region's row is its highest-scored guess unless a pick chose another.
+            if detection not in top or row["displaced_species"] is not None:
+                top[detection] = row
         return list(top.values())
 
     def get_top_confidences(self, photo_ids):
@@ -1481,8 +1478,10 @@ class PredictionRepository:
     def top_unrejected_by_detection(self, photo_ids, min_detector_confidence=None):
         """``{photo_id: [row, ...]}``: one row per detection, that detection's
         highest-confidence prediction the active workspace has not rejected,
-        from its latest label set; each photo's list runs highest confidence
-        first (ties to the higher id).
+        from its latest label set (ties to the higher id), or the guess a
+        location pick in force chose for it (``repositories.location_picks``),
+        whose row names what it replaced in ``displaced_species``,
+        ``displaced_confidence`` and ``displaced_model``.
 
         Rows have the shape ``top_unrejected_by_photo`` documents plus the
         region evidence ``species_memberships`` ranks subjects by
@@ -1504,6 +1503,7 @@ class PredictionRepository:
         ws = self.workspace_id
         detector_floor = (min_detector_confidence if min_detector_confidence is not None
                           else config_value(self.effective_config(), "detector_confidence"))
+        in_force = picks_in_force(self.effective_config())
         # Rank retained regions before prediction filtering: an unclassified
         # or rejected primary must not promote a secondary into its place.
         results = {}
@@ -1523,7 +1523,9 @@ class PredictionRepository:
                           sub.max_match_score, sub.background_score, sub.score_kind,
                           sub.box_x, sub.box_y, sub.box_w, sub.box_h,
                           sub.subject_chosen,
-                          sub.subject_rank
+                          sub.subject_rank,
+                          sub.displaced_species, sub.displaced_confidence,
+                          sub.displaced_model
                    FROM (
                        SELECT d.photo_id, d.id AS detection_id, pr.id,
                               pr.species, pr.confidence, d.box_x, d.box_y, d.box_w, d.box_h,
@@ -1534,13 +1536,15 @@ class PredictionRepository:
                               d.detector_confidence, d.detector_model,
                               cms.max_match_score, cms.background_score,
                               cms.score_kind,
+                              {displaced_columns('pr')},
                               ROW_NUMBER() OVER (
                                   PARTITION BY d.id
-                                  ORDER BY pr.confidence DESC, pr.id DESC
+                                  ORDER BY {location_pick_order('pr')}
                               ) AS rn
                        FROM ranked_detections d
                        JOIN predictions pr ON pr.detection_id = d.id
                        {prediction_review_join('pr')}
+                       {location_pick_join('pr.detection_id')}
                        {CLASSIFIER_MATCH_SCORE_JOIN}
                        WHERE pr.species IS NOT NULL
                          AND {prediction_review_status()} != 'rejected'
@@ -1554,7 +1558,7 @@ class PredictionRepository:
                    ) sub
                    WHERE sub.rn = 1
                    ORDER BY sub.photo_id, subject_rank""",
-                (*chunk, detector_floor, ws),
+                (*chunk, detector_floor, ws, in_force, ws),
             ).fetchall()
             for row in sorted(rows, key=subject_evidence_order):
                 results.setdefault(row["photo_id"], []).append(row)

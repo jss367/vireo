@@ -2109,6 +2109,7 @@ def _location_checks_plan(db, photo_ids, effective_cfg, import_no_new, *, classi
     runs, so a run that classifies first gets the count for the predictions
     stored now, worded as such.
     """
+    from repositories.location_picks import PICKS_SETTING
     from services import species_locations
 
     if not species_locations.checks_enabled(effective_cfg):
@@ -2118,6 +2119,7 @@ def _location_checks_plan(db, photo_ids, effective_cfg, import_no_new, *, classi
     scope = db.photos.get_ids() if photo_ids is None else photo_ids
     return species_locations.plan_entry(
         species_locations.survey(db, scope), classify_will_run=classify_will_run,
+        picks=bool(config_value(effective_cfg, PICKS_SETTING)),
     )
 
 

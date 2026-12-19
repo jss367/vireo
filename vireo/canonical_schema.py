@@ -530,6 +530,7 @@ HIGHLIGHT_RANKING_INPUTS = (
     ("photo_keywords", None, "photo", "{row}.photo_id"),
     ("photo_edit_recipes", None, "photo", "{row}.photo_id"),
     ("workspace_photos", None, "photo", "{row}.photo_id"),
+    ("location_picks", None, "photo", "{row}.photo_id"),
     ("species_representatives", None, "species", "{row}.species"),
     ("species_choices", None, "comparison", ("{row}.species", ("{row}.photo_id",))),
     ("species_choice_winners", None, "comparison", (_CHOICE_SPECIES, ("{row}.photo_id", _CHOICE_PHOTO))),
@@ -705,6 +706,177 @@ def create_location_checklists(conn):
         error TEXT,
         PRIMARY KEY (cell, taxon_group)
     )""")
+
+
+# What a location pick is decided from, beyond the stored lists: the
+# predictions of its region, the review status of each (a rejected one is not
+# a candidate and an accepted one settles the region), the photo's position
+# (``LocationsRepository.effective_coordinates``: reviewed GPS, the photo's
+# own pair, then a location keyword with coordinates) and the photo's species
+# keywords (a photo the user tagged gets no pick). A write to any of them
+# deletes the picks it could change, so a stored pick is never read against
+# inputs newer than itself; the next Process run decides again.
+# ``LOCATION_PICK_POSITION_COLUMNS`` names the columns the position is read
+# from; ``test_location_picks.py`` fails when ``effective_coordinates`` reads
+# one that is not listed.
+LOCATION_PICK_POSITION_COLUMNS = {
+    "photos": ("latitude", "longitude"),
+    "reviewed_gps": ("photo_id", "latitude", "longitude"),
+    "photo_keywords": ("photo_id", "keyword_id"),
+    "keywords": ("latitude", "longitude", "type", "parent_id"),
+}
+_PICK_PREDICTION_COLUMNS = (
+    "detection_id", "classifier_model", "labels_fingerprint", "species", "confidence",
+    "scientific_name", "taxonomy_kingdom", "taxonomy_class", "created_at", "source_taxon_id",
+)
+_PICK_KEYWORD_COLUMNS = ("latitude", "longitude", "type", "parent_id", "is_species")
+# A keyword that can change a pick: a location with coordinates (it can be
+# the photo's position) or a species (the user's own identification).
+_PICK_KEYWORD = (
+    "(k.type = 'location' AND k.latitude IS NOT NULL AND k.longitude IS NOT NULL"
+    " OR k.is_species = 1 OR k.type = 'taxonomy')"
+)
+_DECIDING_STATUSES = "('accepted', 'rejected')"
+
+
+def _changed(columns):
+    return " OR ".join(f"OLD.{column} IS NOT NEW.{column}" for column in columns)
+
+
+def _pick_trigger(name, event, table, deletes, *, when=""):
+    body = "\n                ".join(deletes)
+    condition = f"\n            WHEN {when}" if when else ""
+    return (f"trg_location_picks_{name}", f"""CREATE TRIGGER IF NOT EXISTS trg_location_picks_{name}
+            AFTER {event} ON {table}{condition}
+            BEGIN
+                {body}
+            END""")
+
+
+def _pick_keyword_triggers():
+    def photo(row):
+        return f"DELETE FROM location_picks WHERE photo_id = {row}.photo_id;"
+
+    def tagged(row):
+        return f"EXISTS (SELECT 1 FROM keywords k WHERE k.id = {row}.keyword_id AND {_PICK_KEYWORD})"
+
+    # A keyword is deleted only after the rows that tag photos with it
+    # (``photo_keywords.keyword_id`` references it), and each of those rows
+    # fires its own trigger while the keyword can still be read.
+    of_keyword = (
+        "DELETE FROM location_picks WHERE photo_id IN "
+        "(SELECT pk.photo_id FROM photo_keywords pk WHERE pk.keyword_id = OLD.id);"
+    )
+    return [
+        _pick_trigger("photo_keywords_insert", "INSERT", "photo_keywords", [photo("NEW")], when=tagged("NEW")),
+        _pick_trigger("photo_keywords_delete", "DELETE", "photo_keywords", [photo("OLD")], when=tagged("OLD")),
+        _pick_trigger(
+            "photo_keywords_update", "UPDATE", "photo_keywords", [photo("OLD"), photo("NEW")],
+            when=f"{tagged('OLD')} OR {tagged('NEW')}",
+        ),
+        _pick_trigger(
+            "keywords_update", f"UPDATE OF {', '.join(_PICK_KEYWORD_COLUMNS)}", "keywords",
+            [of_keyword], when=_changed(_PICK_KEYWORD_COLUMNS),
+        ),
+    ]
+
+
+def location_pick_triggers():
+    """``(name, sql)`` of every trigger that deletes the picks a write could change."""
+    def region(row):
+        return f"DELETE FROM location_picks WHERE detection_id = {row}.detection_id;"
+
+    def reviewed(row):
+        return (
+            f"DELETE FROM location_picks WHERE workspace_id = {row}.workspace_id AND detection_id = "
+            f"(SELECT pr.detection_id FROM predictions pr WHERE pr.id = {row}.prediction_id);"
+        )
+
+    def photo(row, column="photo_id"):
+        return f"DELETE FROM location_picks WHERE photo_id = {row}.{column};"
+
+    position = LOCATION_PICK_POSITION_COLUMNS["photos"]
+    return [
+        _pick_trigger("predictions_insert", "INSERT", "predictions", [region("NEW")]),
+        _pick_trigger("predictions_delete", "DELETE", "predictions", [region("OLD")]),
+        _pick_trigger(
+            "predictions_update", f"UPDATE OF {', '.join(_PICK_PREDICTION_COLUMNS)}", "predictions",
+            [region("OLD"), region("NEW")], when=_changed(_PICK_PREDICTION_COLUMNS),
+        ),
+        _pick_trigger(
+            "prediction_review_insert", "INSERT", "prediction_review", [reviewed("NEW")],
+            when=f"NEW.status IN {_DECIDING_STATUSES}",
+        ),
+        _pick_trigger(
+            "prediction_review_delete", "DELETE", "prediction_review", [reviewed("OLD")],
+            when=f"OLD.status IN {_DECIDING_STATUSES}",
+        ),
+        _pick_trigger(
+            "prediction_review_update", "UPDATE OF status", "prediction_review", [reviewed("NEW")],
+            when=(
+                "OLD.status IS NOT NEW.status AND "
+                f"(OLD.status IN {_DECIDING_STATUSES} OR NEW.status IN {_DECIDING_STATUSES})"
+            ),
+        ),
+        _pick_trigger(
+            "photos_update", f"UPDATE OF {', '.join(position)}", "photos",
+            [photo("NEW", "id")], when=_changed(position),
+        ),
+        _pick_trigger("reviewed_gps_insert", "INSERT", "reviewed_gps", [photo("NEW")]),
+        _pick_trigger("reviewed_gps_delete", "DELETE", "reviewed_gps", [photo("OLD")]),
+        _pick_trigger("reviewed_gps_update", "UPDATE", "reviewed_gps", [photo("OLD"), photo("NEW")]),
+        *_pick_keyword_triggers(),
+    ]
+
+
+def create_location_picks(conn):
+    # Where the nearby-species lists decided between the classifier models of
+    # one region: the workspace shows ``prediction_id`` (a species on the list
+    # for the photo's grid cell) in place of ``displaced_prediction_id`` (the
+    # higher-scored guess of another model, a species not on it). ``cell``
+    # and ``taxon_group`` name the list it was decided from and ``min_score``
+    # the score floor in force. Decided by a Process run from stored lists;
+    # readers apply it only while the workspace's settings allow.
+    conn.execute("""CREATE TABLE IF NOT EXISTS location_picks (
+        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,
+        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
+        displaced_prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,
+        cell TEXT NOT NULL,
+        taxon_group TEXT NOT NULL,
+        min_score REAL NOT NULL,
+        decided_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, detection_id)
+    ) WITHOUT ROWID""")
+    for name, columns in (
+        ("detection", "detection_id"), ("photo", "photo_id"), ("prediction", "prediction_id"),
+        ("displaced", "displaced_prediction_id"), ("cell", "cell, taxon_group"),
+    ):
+        conn.execute(f"CREATE INDEX IF NOT EXISTS idx_location_picks_{name} ON location_picks({columns})")
+    create_location_pick_triggers(conn)
+
+
+def create_location_pick_triggers(conn):
+    """Create the triggers of ``location_pick_triggers``.
+
+    ``create_tables`` runs on an older catalog before its migrations do, when
+    a watched table or column may not exist yet; nothing is created then, and
+    the migration that adds the picks creates them once every earlier
+    migration has run.
+    """
+    watched = {
+        "predictions": _PICK_PREDICTION_COLUMNS, "prediction_review": ("status", "workspace_id"),
+        "photos": LOCATION_PICK_POSITION_COLUMNS["photos"], "reviewed_gps": ("photo_id",),
+        "photo_keywords": ("photo_id", "keyword_id"), "keywords": _PICK_KEYWORD_COLUMNS,
+        "location_picks": ("photo_id",),
+    }
+    for table, columns in watched.items():
+        present = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if not set(columns) <= present:
+            return
+    for _name, sql in location_pick_triggers():
+        conn.execute(sql)
 
 
 def create_auxiliary_schema_objects(conn):
@@ -1839,6 +2011,9 @@ class CanonicalSchema:
         from photo_visibility_schema import create_photo_visibility_schema
 
         create_photo_visibility_schema(self.conn)
+        # After the tables its triggers watch, and before the stored ranking,
+        # which watches it.
+        create_location_picks(self.conn)
         # After every table its triggers watch, the visibility tables included.
         create_highlight_rankings(self.conn)
         if fresh:

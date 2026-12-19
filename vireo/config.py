@@ -71,6 +71,13 @@ DEFAULTS = {
     # each photo's grid cell, and whether pages show the stored answer
     # (services.species_locations). Off makes no request.
     "species_location_checks": True,
+    # Whether the stored lists may choose which of a region's model guesses
+    # Highlights, the lightbox caption and the iNaturalist prefill show, and
+    # the lowest score a guess on the list needs to replace a higher-scored
+    # one that is not (nearby_species.decide_pick). In force only while the
+    # checks above are on too.
+    "species_location_picks": True,
+    "species_location_pick_min_score": 0.3,
     "inat_token": "",
     "hf_token": "",
     "google_maps_api_key": "",

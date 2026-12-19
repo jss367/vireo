@@ -99,8 +99,13 @@ RAW_READS = {
     'repositories/predictions.py:PredictionRepository.get_existing_photo_ids': 2,
     'repositories/predictions.py:PredictionRepository.get_for_photo': 2,
     'repositories/predictions.py:PredictionRepository.get_scope': 1,
-    'repositories/predictions.py:PredictionRepository.get_top_for_photo': 2,
-    'repositories/predictions.py:PredictionRepository.get_top_per_detection_for_photo': 1,
+    # The one read behind get_top_for_photo and get_top_per_detection_for_photo.
+    'repositories/predictions.py:PredictionRepository._current_rows_for_photo': 1,
+    # A location pick names its two predictions by id. A catalog trigger
+    # deletes the pick when any review of its region is written in its
+    # workspace, so the rows these joins reach carry no later decision.
+    'repositories/location_picks.py:location_pick_join': 1,
+    'repositories/location_picks.py:_PICK_WITH_GUESSES': 1,
     'repositories/predictions.py:PredictionRepository.id_for_key': 1,
     'repositories/predictions.py:PredictionRepository.out_of_workspace_ids': 1,
     'repositories/predictions.py:PredictionRepository.photo_ids_by_prediction': 1,

@@ -59,6 +59,39 @@ def test_direct_dialog_picker_fills_the_taxon_field(live_server, page):
     expect(page.locator("#inatTaxon0")).to_have_value("Haemorhous mexicanus")
 
 
+PICK = (
+    "Shown as House Finch (iNat21, 60%) instead of Purple Finch (BioCLIP-2.5, 97%), which scored "
+    "higher, because iNaturalist's list of species recorded near this photo's location has House "
+    "Finch and not Purple Finch."
+)
+
+
+def test_the_note_names_the_location_pick_of_the_species_chosen(live_server, page):
+    """A second subject's species can be a location pick when the prefilled one is not."""
+    options = [
+        {**OPTIONS[1], "location_pick": None},
+        {"species": "House Finch", "scientific_name": "Haemorhous mexicanus", "source": "prediction",
+         "confidence": 0.6, "primary": False, "location_pick": PICK},
+    ]
+    for mode in ("quick", "direct"):
+        _open(live_server, page, mode, options)
+        note = page.locator("#inatLocationPick0")
+        expect(note).to_be_hidden()
+        page.locator("#inatSpecies0").select_option(label="House Finch (Haemorhous mexicanus) · 60% prediction")
+        expect(note).to_have_text("By location: " + PICK)
+        page.locator("#inatSpecies0").select_option(
+            label="Northern Cardinal (Cardinalis cardinalis) · 95% prediction")
+        expect(note).to_be_hidden()
+
+
+def test_the_note_names_the_location_pick_of_the_prefilled_species(live_server, page):
+    prepared = {**_prepared("quick", [{**OPTIONS[1], "location_pick": PICK}]), "location_pick": PICK}
+    page.route("**/api/inat/prepare/1", lambda route: route.fulfill(json=prepared))
+    page.goto(f"{live_server['url']}/browse")
+    page.evaluate("submitToInat(1)")
+    expect(page.locator("#inatLocationPick0")).to_have_text("By location: " + PICK)
+
+
 def test_single_species_photo_has_no_picker(live_server, page):
     _open(live_server, page, "quick", OPTIONS[1:])
     expect(page.locator("#inatSpecies0")).to_have_count(0)

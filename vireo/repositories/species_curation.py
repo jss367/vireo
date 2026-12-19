@@ -58,6 +58,12 @@ from repositories.collections import CollectionRepository
 from repositories.effective_config import active_effective_config
 from repositories.folder_subtrees import folder_subtree_ids
 from repositories.keyword_taxa import KeywordTaxonRepository
+from repositories.location_picks import (
+    displaced_columns,
+    location_pick_join,
+    location_pick_order,
+    picks_in_force,
+)
 from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import (
@@ -193,7 +199,8 @@ _HIGHLIGHT_PREDICTION_MATCH = f"""
                                LIMIT 1
                            )
                            -- Top non-rejected prediction for THIS detection
-                           -- (newest fingerprint per classifier model).
+                           -- (newest fingerprint per classifier model), or
+                           -- the guess a location pick in force chose.
                            -- Mirrors _highlight_subject_predictions' per-
                            -- detection ROW_NUMBER() pick, so a photo
                            -- joins each subject's bucket.
@@ -201,6 +208,7 @@ _HIGHLIGHT_PREDICTION_MATCH = f"""
                                SELECT pr3.id
                                FROM predictions pr3
                                {prediction_review_join('pr3', review_alias='pr3_rev', workspace='sh.workspace_id')}
+                               {location_pick_join('pr3.detection_id', 'lp3', workspace='sh.workspace_id', displaced=False)}
                                WHERE pr3.detection_id = pr.detection_id
                                  AND pr3.species IS NOT NULL
                                  AND {prediction_review_status('pr3_rev')} != 'rejected'
@@ -212,7 +220,7 @@ _HIGHLIGHT_PREDICTION_MATCH = f"""
                                      ORDER BY pr4.created_at DESC, pr4.id DESC
                                      LIMIT 1
                                  )
-                               ORDER BY pr3.confidence DESC, pr3.id DESC
+                               ORDER BY {location_pick_order('pr3', 'lp3')}
                                LIMIT 1
                            )
                            AND sh.species = COALESCE(
@@ -719,7 +727,11 @@ class SpeciesCurationRepository:
         of the classifier that made the top one (NULL when it stored only
         one). A second model's guess is never the runner-up: two models
         naming the same species would read as a choice between it and
-        itself."""
+        itself.
+
+        A region with a location pick in force (``repositories.location_picks``)
+        gives the pick, and the subject's ``location_pick`` names the model
+        and the higher-scored guess it replaced."""
         # Rank retained regions before prediction filtering: an unclassified
         # or rejected primary must not promote a secondary into its place.
         subjects = {}
@@ -737,22 +749,26 @@ class SpeciesCurationRepository:
                       sub.box_x, sub.box_y, sub.box_w, sub.box_h,
                       sub.subject_chosen,
                       sub.subject_rank,
-                      sub.runner_up_species, sub.runner_up_confidence
+                      sub.runner_up_species, sub.runner_up_confidence,
+                      sub.classifier_model, sub.displaced_species,
+                      sub.displaced_confidence, sub.displaced_model
                FROM (
                    SELECT d.photo_id, d.id AS detection_id, pr.id, pr.species,
+                          pr.classifier_model, {displaced_columns('pr')},
                           pr.confidence, d.detector_confidence, d.detector_model,
                           d.box_x, d.box_y, d.box_w, d.box_h,
                           d.subject_chosen, d.subject_rank,
                           cms.max_match_score, cms.background_score, cms.score_kind,
                           ROW_NUMBER() OVER (
                               PARTITION BY d.id
-                              ORDER BY pr.confidence DESC, pr.id DESC
+                              ORDER BY {location_pick_order('pr')}
                           ) AS rn,
                           LEAD(pr.species) OVER model_guesses AS runner_up_species,
                           LEAD(pr.confidence) OVER model_guesses AS runner_up_confidence
                    FROM ranked_detections d
                    JOIN predictions pr ON pr.detection_id = d.id
                    {prediction_review_join('pr')}
+                   {location_pick_join('pr.detection_id')}
                    {CLASSIFIER_MATCH_SCORE_JOIN}
                    WHERE pr.species IS NOT NULL
                      AND {prediction_review_status()} != 'rejected'
@@ -770,7 +786,7 @@ class SpeciesCurationRepository:
                ) sub
                WHERE sub.rn = 1
                ORDER BY sub.photo_id, subject_rank""",
-            (*scope_params, self._detector_floor(), ws),
+            (*scope_params, self._detector_floor(), ws, picks_in_force(self.effective_config()), ws),
         )
         # subject_rank is unique within each photo and leads the evidence key.
         for row in rows:
@@ -1588,7 +1604,10 @@ class SpeciesCurationRepository:
             joins = _HIGHLIGHT_ELIGIBILITY_JOINS
             eligibility_filter = _HIGHLIGHT_ELIGIBILITY_FILTER
             keyword_match = _HIGHLIGHT_KEYWORD_MATCH
-        eligibility_params = (self._detector_floor(),) if eligible_only else ()
+        # The detector floor, then whether location picks are in force.
+        eligibility_params = (
+            (self._detector_floor(), picks_in_force(self.effective_config())) if eligible_only else ()
+        )
         species_filter = "AND sh.species = ?" if species else ""
         species_params = (species,) if species else ()
         if names is not None:
