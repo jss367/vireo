@@ -329,6 +329,7 @@ def _classify_plan(
     plan = _ClassifyPlan(
         db, params, photo_ids, new_count, detector_confidence,
         pipeline_cfg or {}, models, label_resolution,
+        _stand_in_checker(models, params.labels_files, db),
     )
     plan.resolve_scope()
     plan.count_targets()
@@ -364,7 +365,30 @@ def _classify_plan(
         if not params.reclassify:
             missing.difference_update(plan.current_detector_photo_ids)
         result["detail"]["detector_pending"] = len(db.photos.filter_out_wildlife_excluded(missing))
-    return plan.with_redetection(result)
+    result, redetected = plan.with_redetection(result)
+    return plan.with_candidate_check(result), redetected
+
+
+def _stand_in_checker(models, labels_files, db):
+    """The model a run of ``models`` borrows for the person/vehicle check.
+
+    ``(model, labels_fingerprint)``, or None when a selected model runs the
+    check itself or no installed embedding model can use the run's species
+    list. Follows ``classify_job.candidate_checker``, which the run obeys:
+    the installed built-in embedding models newest first, taking the first
+    whose labels resolve.
+    """
+    from classify_job import candidate_checker
+
+    candidates = candidate_checker.stand_in_candidates(models)
+    if not candidates:
+        return None
+    resolution = _resolve_labels_for_models(candidates, labels_files, db)
+    for model in candidates:
+        info = resolution[model["id"]]
+        if not info.get("blocked"):
+            return model, info["fingerprint"]
+    return None
 
 
 def _classify_skip_result(summary):
@@ -402,7 +426,7 @@ class _ClassifyPlan:
 
     def __init__(
         self, db, params, photo_ids, new_count, detector_confidence,
-        pipeline_cfg, models, label_resolution,
+        pipeline_cfg, models, label_resolution, stand_in=None,
     ):
         self.db = db
         self.params = params
@@ -412,6 +436,9 @@ class _ClassifyPlan:
         self.pipeline_cfg = pipeline_cfg
         self.models = models
         self.label_resolution = label_resolution
+        # ``_stand_in_checker``'s answer: the model borrowed for the
+        # person/vehicle check and its label set, or None.
+        self.stand_in = stand_in
 
     # -- scope and targets -------------------------------------------
 
@@ -505,6 +532,9 @@ class _ClassifyPlan:
         target for every runnable model, pending for an embedding model
         until that model has examined it, and pending for any other model
         while some embedding model still has to.
+
+        A run of timm models alone borrows an embedding model for the check
+        (``self.stand_in``), which then counts as the one examiner.
         """
         examining = [
             m for m in self.models
@@ -514,7 +544,15 @@ class _ClassifyPlan:
         self.candidate_regions = 0
         self.pending_candidates = {}
         self.unsettled_candidates = set()
-        if not examining:
+        self.stand_in_pending = set()
+        if not examining and self.stand_in is not None:
+            model, fingerprint = self.stand_in
+            self.stand_in_pending = stage_counts.candidate_subject_ids(
+                self.db, self.fallback_photo_ids, self.detector_confidence,
+                classifier_model=model["name"], labels_fingerprint=fingerprint,
+            )
+            self.unsettled_candidates = set(self.stand_in_pending)
+        if not examining and self.stand_in is None:
             return
         self.candidate_regions = len(stage_counts.candidate_subject_ids(
             self.db, self.fallback_photo_ids, self.detector_confidence,
@@ -733,6 +771,44 @@ class _ClassifyPlan:
             result["summary"] += f" + {photos} to detect again, because {reason}"
         detail["pending"] = detail.get("pending", 0) + most
         detail["eligible"] = detail.get("eligible", 0) + most
+        return result
+
+    def with_candidate_check(self, result):
+        """Say that the run loads a second model for the person/vehicle check.
+
+        A run of timm models alone borrows an installed embedding model to
+        examine photos where the detector found only a person or vehicle.
+        ``detail.candidate_check`` names it with the photos known to be
+        waiting; ``after_detection`` is true when detection still has
+        photos to read, so more can turn up than the plan can count.
+        Nothing is said when the model has nothing to examine: the run does
+        not load it then.
+        """
+        if self.stand_in is None or "detail" not in result:
+            return result
+        name = self.stand_in[0]["name"]
+        recheck = self.params.reclassify or self.params.raw_subject_analysis
+        photos = self.candidate_regions if recheck else len(self.stand_in_pending)
+        detecting = bool(
+            self.new_count
+            or self.redetect_ids
+            or set(self.scope_ids) - self.current_detector_photo_ids
+        )
+        result["detail"]["candidate_check"] = {
+            "model": name, "photos": photos, "after_detection": detecting,
+        }
+        if result["state"] != "will-run":
+            return result
+        if photos:
+            result["summary"] += (
+                f". Will load {name} first to check {photos} photo{_plural(photos)} "
+                "where the detector found only a person or vehicle"
+            )
+        elif detecting:
+            result["summary"] += (
+                f". Will load {name} if detection finds a photo with only a "
+                "person or vehicle"
+            )
         return result
 
     def name_label_read_error(self, result):

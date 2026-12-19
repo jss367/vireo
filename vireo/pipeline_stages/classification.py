@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from classifier import Classifier
+    from classify_job.candidate_checker import StandIn, StandInReport
+    from classify_job.candidate_subjects import CandidateOutcome
     from db import Database
     from PIL import Image
     from pipeline_stages.stage_types import (
@@ -36,6 +38,7 @@ if TYPE_CHECKING:
         DetectState,
         LoadedModels,
         LoadModelBundle,
+        ModelBundle,
         ModelSpec,
         RecordUnattemptedCacheHit,
         SourceOfflineReason,
@@ -175,6 +178,12 @@ def _finish_without_classifying(
         [spec["id"] for spec in specs_for_step_ids]
         or effective_model_ids
         or ["__unresolved__"]
+    )
+    from classify_job.candidate_checker import CHECK_STEP_ID
+
+    # The stand-in check never ran either. A run without that step ignores this.
+    run.runner.update_step(
+        run.job["id"], CHECK_STEP_ID, status="completed", summary="Skipped",
     )
     for mid in step_model_ids:
         run.runner.update_step(
@@ -442,6 +451,9 @@ class _ClassifyPass:
         # Each classifier that reached its candidate check, by name: whether
         # it can examine a person/vehicle region (a timm model cannot).
         self.candidate_check_models: dict[str, bool] = {}
+        # What the run did when none of its classifiers can run that check
+        # (``_check_with_stand_in``); None when one of them can.
+        self.stand_in_report: StandInReport | None = None
         self.total_failed = 0
         self.total_skipped_existing = 0
         # Unique photo IDs that failed in any model, so the rollup
@@ -557,6 +569,7 @@ class _ClassifyPass:
 
     def run_all(self) -> None:
         self._setup()
+        self._check_with_stand_in()
         for spec_idx, active_spec in enumerate(self.specs):
             self._classify_with_spec(spec_idx, active_spec)
         self._finalize()
@@ -756,10 +769,28 @@ class _ClassifyPass:
                   "labels", "label_source", "use_tol",
                   "active_model"):
             loaded_models.pop(k, None)
+        bundle, load_error = self._load_bundle(active_spec, step_id)
+        if bundle is None:
+            if load_error is not None:
+                self.skipped_model_names.append(active_spec["name"])
+            return None
+        loaded_models.update(bundle)
+        return bundle["clf"], bundle["model_type"], bundle["model_name"]
+
+    def _load_bundle(
+        self, active_spec: ModelSpec, step_id: str,
+    ) -> tuple[ModelBundle | None, Exception | None]:
+        """Load ``active_spec``'s classifier, closing ``step_id`` when it cannot.
+
+        Returns ``(bundle, None)``; ``(None, None)`` when a cancel stopped
+        the load (the step reads skipped); ``(None, error)`` when the model
+        failed to load (the step reads failed with the error).
+        """
+        run = self.run
         try:
-            bundle = self.load_model_bundle(
+            return self.load_model_bundle(
                 active_spec, self.tax, self.thread_db, progress_step=step_id,
-            )
+            ), None
         except Exception as model_err:  # broad: model loaders raise undocumented errors; one bad model skips only its step
             is_classification_cancelled = (
                 model_err.__class__.__name__ == "ClassificationCancelled"
@@ -777,12 +808,11 @@ class _ClassifyPass:
                     summary="Skipped (cancelled)",
                 )
                 self.completed_step_ids.add(step_id)
-                return None
+                return None, None
             log.warning(
                 "Skipping model %s: %s",
                 active_spec["name"], model_err, exc_info=True,
             )
-            self.skipped_model_names.append(active_spec["name"])
             run.runner.update_step(
                 run.job["id"], step_id,
                 status="failed",
@@ -790,13 +820,129 @@ class _ClassifyPass:
                 summary=f"Failed to load: {model_err}",
             )
             self.failed_step_ids.add(step_id)
-            return None
-        loaded_models.update(bundle)
-        return bundle["clf"], bundle["model_type"], bundle["model_name"]
+            return None, model_err
+
+    # -- the person/vehicle check for a run of timm classifiers -------
+
+    def _check_with_stand_in(self) -> None:
+        """Run the person/vehicle check with a borrowed model when no selected one can.
+
+        A timm classifier cannot examine a person/vehicle region, so a run
+        of timm classifiers alone borrows an installed embedding model for
+        that check (``classify_job.candidate_checker`` gives the rule). It
+        is loaded only when a region is waiting for its answer, examines the
+        regions before the first classifier picks its targets, and is handed
+        back before that classifier loads, so the pass holds one model at a
+        time. The run's ``candidate_check`` step says what happened.
+        """
+        from classify_job import candidate_checker
+
+        run = self.run
+        if not candidate_checker.needs_stand_in(self.specs):
+            return
+        step_id = candidate_checker.CHECK_STEP_ID
+        if run.control.should_abort(run.abort):
+            self._close_check_step("Skipped (cancelled)")
+            return
+        run.runner.update_step(run.job["id"], step_id, status="running")
+        candidates = candidate_checker.stand_in_candidates(self.specs)
+        stand_in = candidate_checker.choose_stand_in(
+            candidates, self.thread_db,
+            labels_file=run.params.labels_file,
+            labels_files=run.params.labels_files,
+        )
+        if stand_in is None:
+            self.stand_in_report = candidate_checker.no_stand_in_report(candidates)
+        else:
+            self.stand_in_report = candidate_checker.StandInReport(model=stand_in.name)
+            if self._stand_in_has_work(stand_in):
+                self._examine_with_stand_in(stand_in, step_id)
+        summary = self.stand_in_report.step_summary()
+        if run.control.should_abort(run.abort):
+            summary = (
+                f"{summary}, stopped early" if self.stand_in_report.examined
+                else "Skipped (cancelled)"
+            )
+        self._close_check_step(summary)
+
+    def _close_check_step(self, summary: str) -> None:
+        """Complete the check step unless a cancel or a failed load closed it."""
+        from classify_job.candidate_checker import CHECK_STEP_ID
+
+        if CHECK_STEP_ID in self.completed_step_ids | self.failed_step_ids:
+            return
+        self.run.runner.update_step(
+            self.run.job["id"], CHECK_STEP_ID, status="completed", summary=summary,
+        )
+        self.completed_step_ids.add(CHECK_STEP_ID)
+
+    def _stand_in_has_work(self, stand_in: StandIn) -> bool:
+        """Whether a region still waits for ``stand_in``'s answer."""
+        return bool(self.thread_db.candidate_subjects.pending(
+            [p["id"] for p in self.photos if p["id"] not in self.contextual_weak_ids],
+            self.detector_confidence, stand_in.name, stand_in.labels_fingerprint,
+            recheck=not self._uses_cache(),
+        ))
+
+    def _examine_with_stand_in(self, stand_in: StandIn, step_id: str) -> None:
+        """Load ``stand_in``, let it examine the waiting regions, and hand it back."""
+        run = self.run
+        report = cast("StandInReport", self.stand_in_report)
+        run.runner.update_step(
+            run.job["id"], step_id,
+            label=f"Check person/vehicle regions with {stand_in.name}",
+        )
+        run.emit_progress(
+            run.runner, run.job["id"], run.stages, "classify",
+            f"Loading {stand_in.name} to check person/vehicle regions...",
+            step_id=step_id,
+        )
+        # The first classifier is already loaded. Hand it back before the
+        # stand-in loads; its own pass takes it again from the shared cache.
+        self.release_classifier_cache_handle(self.loaded_models)
+        from onnx_runtime import installed_files_only
+
+        # The user did not select this model: it loads from the files on
+        # disk or not at all, with no repair download.
+        with installed_files_only():
+            bundle, load_error = self._load_bundle(stand_in.spec, step_id)
+        if bundle is None:
+            if load_error is not None:
+                report.problem = f"{stand_in.name} failed to load"
+                report.remedy = "Repair it in Settings › Models and run Process again."
+            return
+        held: LoadedModels = dict(bundle)
+        spec = _SpecPass(
+            index=0, spec=stand_in.spec, step_id=step_id,
+            clf=bundle["clf"], model_type=bundle["model_type"],
+            model_name=bundle["model_name"], fp=bundle["labels_fingerprint"],
+        )
+        if self.raw_session is None:
+            spec.sources = PhotoSources(getattr(spec.clf, "_input_size", None))
+        try:
+            outcome = self._keep_recognized_candidates(spec)
+        finally:
+            if spec.sources is not None:
+                spec.sources.close()
+            self.release_classifier_cache_handle(held)
+        report.examined = outcome.examined
+        report.kept = len(outcome.kept_photo_ids)
+        report.unread = outcome.unread
+        self.total_failed += spec.failed
+        if self.offline_reason:
+            # The source died under the check. The classifiers skip
+            # themselves for the same reason; this step says why it stopped.
+            run.runner.update_step(
+                run.job["id"], step_id, status="failed",
+                summary=report.step_summary(),
+                error=f"Stopped: source {self.offline_reason}",
+            )
+            self.failed_step_ids.add(step_id)
+        self.model_timings[f"{step_id}:{stand_in.spec['id']}"] = self._timing_breakdown(spec)
 
     # -- person/vehicle regions that hold an animal -------------------
 
-    def _keep_recognized_candidates(self, spec: _SpecPass) -> None:
+    def _keep_recognized_candidates(self, spec: _SpecPass) -> CandidateOutcome:
         """Ask this model about person/vehicle regions on photos with no animal region.
 
         MegaDetector labels some animals "person" or "vehicle"; such a photo
@@ -856,6 +1002,7 @@ class _ClassifyPass:
                 f"classify {'it' if spec.candidates_kept == 1 else 'them'} "
                 f"with {earlier}."
             )
+        return outcome
 
     # -- preflight ---------------------------------------------------
 
@@ -2097,9 +2244,14 @@ class _ClassifyPass:
             self.detector_confidence,
         )
         run.result["stages"]["classify"]["person_vehicle_only"] = found.counts()
+        stand_in = self.stand_in_report
+        if stand_in is not None:
+            run.result["stages"]["classify"]["candidate_check"] = stand_in.result()
+        stood_in = stand_in is not None and stand_in.model is not None and not stand_in.problem
         sentence = found.describe(
-            ran_check=any(self.candidate_check_models.values()),
+            ran_check=stood_in or any(self.candidate_check_models.values()),
             unable=[n for n, can in self.candidate_check_models.items() if not can],
+            stand_in=stand_in,
         )
         if sentence is None:
             return
@@ -2156,9 +2308,10 @@ class _ClassifyPass:
         # reached a terminal state. Without this, a late-loop exception
         # would overwrite the 'completed' status of earlier models that
         # finished successfully, misreporting per-model outcomes.
+        from classify_job.candidate_checker import CHECK_STEP_ID
+
         specs_for_step_ids = self.loaded_models.get("resolved_specs") or []
-        for spec in specs_for_step_ids:
-            sid = f"classify:{spec['id']}"
+        for sid in [CHECK_STEP_ID, *(f"classify:{spec['id']}" for spec in specs_for_step_ids)]:
             if sid in self.completed_step_ids or sid in self.failed_step_ids:
                 continue
             run.runner.update_step(

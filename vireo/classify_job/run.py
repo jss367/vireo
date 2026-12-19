@@ -62,15 +62,19 @@ def run_classify_job(
             {"id": "load_taxonomy", "label": "Load taxonomy"},
             {"id": "load_model", "label": "Load model"},
             {"id": "detect", "label": "Detect subjects"},
+            *classify.stand_in_step_defs(),
             {"id": "classify", "label": "Classify species"},
             {"id": "finalize", "label": "Finalize results"},
         ])
 
         return _run_classify_phases(classify, job, runner, params)
     finally:
-        if classify.classifier_cache_handle is not None:
-            classify.classifier_cache_handle.release()
-        thread_db.close()
+        try:
+            classify.close_unreached_check_step()
+        finally:
+            if classify.classifier_cache_handle is not None:
+                classify.classifier_cache_handle.release()
+            thread_db.close()
 
 
 def _run_classify_phases(
@@ -162,6 +166,8 @@ def _run_classify_phases(
     if not params.reclassify:
         classify.reapply_local_computation_cache()
 
-    classify.keep_recognized_candidates()
+    cancelled = classify.keep_recognized_candidates()
+    if cancelled is not None:
+        return cancelled
     classify.classify_photos()
     return _with_common_names_notice(job, classify.store_predictions())

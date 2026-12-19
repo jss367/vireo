@@ -642,3 +642,30 @@ def test_image_heal_invalidates_stale_text_embedding_cache(tmp_path, monkeypatch
     assert np.array_equal(clf._txt_embeddings, fresh_embeddings), (
         "classifier must hold the recomputed embeddings, not the stale cache"
     )
+
+
+def test_installed_files_only_reports_a_corrupt_model_without_downloading(tmp_path):
+    """A model the user did not select is loaded from disk or not at all:
+    inside ``installed_files_only`` the corrupt file is neither deleted nor
+    downloaded again, and the block's end restores the repair."""
+    from onnx_runtime import create_session_with_self_heal, installed_files_only
+
+    model_path = tmp_path / "model.onnx"
+    model_path.write_bytes(b"corrupt stub")
+    redownload = MagicMock()
+    error = _onnx_load_error()
+
+    with patch("onnx_runtime.create_session", side_effect=error), installed_files_only():
+        with pytest.raises(Exception, match="INVALID_PROTOBUF") as raised:
+            create_session_with_self_heal(str(model_path), redownload=redownload)
+
+    assert raised.value is error
+    redownload.assert_not_called()
+    assert model_path.read_bytes() == b"corrupt stub"
+
+    good_session = MagicMock()
+    with patch("onnx_runtime.create_session", side_effect=[error, good_session]):
+        assert create_session_with_self_heal(
+            str(model_path), redownload=redownload,
+        ) is good_session
+    redownload.assert_called_once()

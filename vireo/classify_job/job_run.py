@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import detection_summary
+from classify_job import candidate_checker
 from classify_job.cache_coverage import _all_photos_cache_satisfied
 from classify_job.cached_only import _finalize_cached_only, _finalize_remaining_steps, _finalize_summary
 from classify_job.classify_pass import (
@@ -38,11 +40,23 @@ from services import detection_store
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from classify_job.classify_types import AnyClassifier
+    from classify_job.candidate_checker import StandIn, StandInReport
+    from classify_job.classify_types import AnyClassifier, ModelSpec, PhotoRecord
     from classify_job.common import ClassifyParams
     from db import Database
     from jobs import JobRunner
     from services.service_types import JobDict, JsonDict
+
+
+@dataclass(frozen=True)
+class _ClassifierTarget:
+    """One classifier to take from the shared cache: the model and its label set."""
+
+    spec: ModelSpec
+    labels: list[str] | None
+    use_tol: bool
+    # Receives label-embedding progress while the classifier is built.
+    embedding_progress: Callable[[int, int], None]
 
 
 class _ClassifyJobRun:
@@ -71,6 +85,9 @@ class _ClassifyJobRun:
         # Person/vehicle regions ``keep_recognized_candidates`` could not
         # read or score; reported with the classify pass's failures.
         self.unread_candidates = 0
+        # What the run did about the person/vehicle check when its own
+        # classifier cannot run it (``_check_with_stand_in``); else None.
+        self.stand_in_report: StandInReport | None = None
         # Filled once detection has run and found a blank frame.
         self.blank_frame_counts: dict[str, int] = {}
 
@@ -196,27 +213,36 @@ class _ClassifyJobRun:
         matching stored objects before model resolution so their raw
         results participate in the ordinary database cache gates.
         """
-        try:
-            from computation_cache import ArtifactStore, materialize_local_store
+        self._reuse_cache(
+            self._apply_stored_results, "Could not apply local computation cache",
+        )
 
-            cache_store = (
-                ArtifactStore(self.computation_cache_dir)
-                if self.computation_cache_dir else None
+    def _reuse_cache(self, work: Callable[[], None], failure: str) -> None:
+        """Run one computation-cache step, logging ``failure`` if it raises."""
+        try:
+            work()
+        except Exception:  # broad: cache reuse is an optimization; on any failure classify computes the results itself
+            log.warning(failure, exc_info=True)
+
+    def _apply_stored_results(self) -> None:
+        from computation_cache import ArtifactStore, materialize_local_store
+
+        cache_store = (
+            ArtifactStore(self.computation_cache_dir)
+            if self.computation_cache_dir else None
+        )
+        reused = (
+            materialize_local_store(self.db, store=cache_store)
+            if not self.params.reclassify else {}
+        )
+        if reused.get("detector_runs_applied") or reused.get(
+            "classifier_runs_applied"
+        ):
+            log.info(
+                "Portable cache applied %d detector and %d classifier runs",
+                reused.get("detector_runs_applied", 0),
+                reused.get("classifier_runs_applied", 0),
             )
-            reused = (
-                materialize_local_store(self.db, store=cache_store)
-                if not self.params.reclassify else {}
-            )
-            if reused.get("detector_runs_applied") or reused.get(
-                "classifier_runs_applied"
-            ):
-                log.info(
-                    "Portable cache applied %d detector and %d classifier runs",
-                    reused.get("detector_runs_applied", 0),
-                    reused.get("classifier_runs_applied", 0),
-                )
-        except Exception:  # broad: cache reuse is an optimization; on any failure classify recomputes
-            log.warning("Could not apply local computation cache", exc_info=True)
 
     # -- cached-only shortcut ------------------------------------------
 
@@ -580,12 +606,20 @@ class _ClassifyJobRun:
         )
         return self.cancelled_before_start(["detect", "classify", "finalize"])
 
-    def _classifier_factory(self, _factory_cancel_check: Callable[[], bool]) -> Callable[[], AnyClassifier]:
+    def _main_target(self) -> _ClassifierTarget:
+        """The run's own classifier, with the labels phase 3 loaded for it."""
+        return _ClassifierTarget(
+            self.active_model, self.labels, self.use_tol, self._emb_progress,
+        )
+
+    def _classifier_factory(
+        self, _factory_cancel_check: Callable[[], bool], target: _ClassifierTarget,
+    ) -> Callable[[], AnyClassifier]:
         """The ``factory`` ``acquire_cached_classifier`` builds on a cache miss."""
-        model_type, model_str = self.model_type, self.model_str
-        weights_path, labels, use_tol = self.weights_path, self.labels, self.use_tol
+        spec, labels, use_tol = target.spec, target.labels, target.use_tol
+        model_str, weights_path = spec["model_str"], spec["weights_path"]
         tax, thread_db = self.tax, self.db
-        if model_type == "timm":
+        if spec.get("model_type", "bioclip") == "timm":
             def _construct_classifier() -> AnyClassifier:
                 if _factory_cancel_check():
                     raise ClassificationCancelled("classification cancelled")
@@ -600,11 +634,64 @@ class _ClassifyJobRun:
                     labels=None if use_tol else labels,
                     model_str=model_str,
                     pretrained_str=weights_path,
-                    embedding_progress_callback=self._emb_progress,
+                    embedding_progress_callback=target.embedding_progress,
                     cancel_check=_factory_cancel_check,
                     pause_check=self._factory_pause_check,
                 )
         return _construct_classifier
+
+    def _acquire_classifier(self, target: _ClassifierTarget) -> tuple[Any, AnyClassifier]:
+        """Take ``target``'s classifier from the shared cache, building it on a miss.
+
+        Returns the cache handle and the classifier. Raises
+        ``ClassificationCancelled`` or ``ResourceWaitCancelled`` when a
+        cancel lands before the classifier is ready.
+        """
+        from classifier import ClassifierLoadPaused
+        from classifier_cache import acquire_cached_classifier
+        from computation_cache import taxonomy_identity
+
+        spec = target.spec
+        model_type = spec.get("model_type", "bioclip")
+        _factory_cancel_check = self._factory_cancel_check
+        _construct_classifier = self._classifier_factory(_factory_cancel_check, target)
+        while True:
+            try:
+                handle = acquire_cached_classifier(
+                    model_type=model_type,
+                    model_str=spec["model_str"],
+                    weights_path=spec["weights_path"],
+                    labels=None if target.use_tol else target.labels,
+                    factory=_construct_classifier,
+                    files=spec.get("files"),
+                    # Optional-artifact presence must flip the
+                    # fingerprint too. timm declares
+                    # label_descriptions.json as optional and
+                    # TimmClassifier reads it to translate to common
+                    # names, so after a Repair downloads it we must
+                    # not reuse the pre-repair classifier still
+                    # emitting scientific names. bioclip-2.5's ToL
+                    # artifacts are declared the same way.
+                    optional_files=spec.get("optional_files"),
+                    taxonomy_fingerprint=(
+                        taxonomy_identity(self.tax)
+                        if model_type == "timm" else None
+                    ),
+                    cancel_check=_factory_cancel_check,
+                )
+                return handle, cast("AnyClassifier", handle.__enter__())
+            except ClassifierLoadPaused:
+                # The factory stepped out of the shared load lock with
+                # its label embeddings checkpointed. Park here, where
+                # no lock is held, then construct again: the resumed
+                # computation continues from the checkpoint. A Cancel
+                # during the pause surfaces on the retry through the
+                # factory's own cancel probe.
+                log.info(
+                    "Classifier load paused; parking until Resume",
+                )
+                self.runner.is_cancelled(self.job["id"])
+                continue
 
     def load_classifier(self) -> dict[str, int] | None:
         """Phase 4: Initialize classifier.
@@ -622,9 +709,7 @@ class _ClassifyJobRun:
         workspace is unchanged.
         """
         job, runner = self.job, self.runner
-        model_type, model_str = self.model_type, self.model_str
-        weights_path, labels, use_tol = self.weights_path, self.labels, self.use_tol
-        tax = self.tax
+        model_type, use_tol = self.model_type, self.use_tol
         effective_name = self.effective_name
         runner.update_step(job["id"], "load_model", status="running")
         if model_type == "timm":
@@ -636,55 +721,15 @@ class _ClassifyJobRun:
 
         self._progress(0, self.total, phase_msg, "Step 3/5: Loading model")
 
-        _factory_cancel_check = self._factory_cancel_check
         if model_type == "timm" and runner.is_cancelled(job["id"]):
             return self._cancel_model_load()
-        _construct_classifier = self._classifier_factory(_factory_cancel_check)
+
+        from resource_ledger import ResourceWaitCancelled
 
         try:
-            from classifier import ClassifierLoadPaused
-            from classifier_cache import acquire_cached_classifier
-            from computation_cache import taxonomy_identity
-            from resource_ledger import ResourceWaitCancelled
-
-            while True:
-                try:
-                    self.classifier_cache_handle = acquire_cached_classifier(
-                        model_type=model_type,
-                        model_str=model_str,
-                        weights_path=weights_path,
-                        labels=None if use_tol else labels,
-                        factory=_construct_classifier,
-                        files=self.active_model.get("files"),
-                        # Optional-artifact presence must flip the
-                        # fingerprint too. timm declares
-                        # label_descriptions.json as optional and
-                        # TimmClassifier reads it to translate to common
-                        # names, so after a Repair downloads it we must
-                        # not reuse the pre-repair classifier still
-                        # emitting scientific names. bioclip-2.5's ToL
-                        # artifacts are declared the same way.
-                        optional_files=self.active_model.get("optional_files"),
-                        taxonomy_fingerprint=(
-                            taxonomy_identity(tax)
-                            if model_type == "timm" else None
-                        ),
-                        cancel_check=_factory_cancel_check,
-                    )
-                    self.clf = self.classifier_cache_handle.__enter__()
-                    break
-                except ClassifierLoadPaused:
-                    # The factory stepped out of the shared load lock with
-                    # its label embeddings checkpointed. Park here, where
-                    # no lock is held, then construct again: the resumed
-                    # computation continues from the checkpoint. A Cancel
-                    # during the pause surfaces on the retry through the
-                    # factory's own cancel probe.
-                    log.info(
-                        "Classifier load paused; parking until Resume",
-                    )
-                    runner.is_cancelled(job["id"])
-                    continue
+            self.classifier_cache_handle, self.clf = self._acquire_classifier(
+                self._main_target(),
+            )
         except (ClassificationCancelled, ResourceWaitCancelled):
             # Two cancellation shapes reach here: ``ClassificationCancelled``
             # from ``ModelCache``'s waiter-local cancel probe, and
@@ -877,52 +922,52 @@ class _ClassifyJobRun:
         "No model available") even though the answer is already sitting
         in the local store.
         """
+        self._reuse_cache(
+            self._reapply_stored_results,
+            "Could not reapply local computation cache after detect",
+        )
+
+    def _reapply_stored_results(self) -> None:
+        from computation_cache import (
+            full_image_runtime_fingerprint,
+            materialize_local_store,
+            megadetector_runtime_fingerprint,
+            source_input,
+        )
+
         try:
-            from computation_cache import (
-                full_image_runtime_fingerprint,
-                materialize_local_store,
-                megadetector_runtime_fingerprint,
-                source_input,
-            )
+            local_runtime = megadetector_runtime_fingerprint()
+        except (OSError, ValueError):
+            local_runtime = None
+        known_runtimes = {full_image_runtime_fingerprint()}
+        if local_runtime:
+            known_runtimes.add(local_runtime)
 
-            try:
-                local_runtime = megadetector_runtime_fingerprint()
-            except (OSError, ValueError):
-                local_runtime = None
-            known_runtimes = {full_image_runtime_fingerprint()}
-            if local_runtime:
-                known_runtimes.add(local_runtime)
+        full_runtime = full_image_runtime_fingerprint()
+        self._anchor_empty_scene_photos(full_runtime, source_input)
 
-            full_runtime = full_image_runtime_fingerprint()
-            self._anchor_empty_scene_photos(full_runtime, source_input)
+        known_classifier_runtimes = self._known_classifier_runtimes(
+            local_runtime, full_runtime,
+        )
 
-            known_classifier_runtimes = self._known_classifier_runtimes(
-                local_runtime, full_runtime,
-            )
+        from computation_cache import ArtifactStore
 
-            from computation_cache import ArtifactStore
-
-            reapply_store = (
-                ArtifactStore(self.computation_cache_dir)
-                if self.computation_cache_dir else None
-            )
-            reapplied = materialize_local_store(
-                self.db,
-                store=reapply_store,
-                known_runtimes=known_runtimes,
-                known_classifier_runtimes=(
-                    known_classifier_runtimes or None
-                ),
-            )
-            if reapplied.get("classifier_runs_applied"):
-                log.info(
-                    "Portable cache added %d classifier runs after detect",
-                    reapplied["classifier_runs_applied"],
-                )
-        except Exception:  # broad: cache reuse is an optimization; on any failure the fresh results stand
-            log.warning(
-                "Could not reapply local computation cache after detect",
-                exc_info=True,
+        reapply_store = (
+            ArtifactStore(self.computation_cache_dir)
+            if self.computation_cache_dir else None
+        )
+        reapplied = materialize_local_store(
+            self.db,
+            store=reapply_store,
+            known_runtimes=known_runtimes,
+            known_classifier_runtimes=(
+                known_classifier_runtimes or None
+            ),
+        )
+        if reapplied.get("classifier_runs_applied"):
+            log.info(
+                "Portable cache added %d classifier runs after detect",
+                reapplied["classifier_runs_applied"],
             )
 
     def _anchor_empty_scene_photos(
@@ -1058,20 +1103,31 @@ class _ClassifyJobRun:
                 known_classifier_runtimes = set()
         return known_classifier_runtimes
 
-    def keep_recognized_candidates(self) -> None:
-        """Ask the classifier about person/vehicle regions the detect phase set aside.
+    def keep_recognized_candidates(self) -> dict[str, int] | None:
+        """Ask a classifier about person/vehicle regions the detect phase set aside.
 
         ``detect_handoff.non_animal_ids`` holds the photos whose only
         confident boxes are people or vehicles. MegaDetector gives some
-        animals those labels, so the classifier examines each photo's
-        strongest such region once (``classify_job.candidate_subjects``).
+        animals those labels, so a classifier examines each photo's
+        strongest such region once (``classify_job.candidate_subjects``):
+        this run's own, or for a timm classifier, which cannot, an installed
+        embedding model borrowed for the check (``_check_with_stand_in``).
         A photo whose region is kept in the catalog, by this run or an
         earlier one, moves into ``detection_map`` with that region as its
         classifier candidate; the rest stay skipped.
+
+        Returns the job result when a cancel ends the run here, else ``None``.
         """
         skipped = self.detect_handoff.non_animal_ids
-        if not skipped or self.runner.is_cancelled(self.job["id"]):
-            return
+        cancelled = self.runner.is_cancelled(self.job["id"])
+        borrows = self.model_type == "timm"
+        if not skipped or cancelled:
+            if borrows:
+                self._close_check_step(
+                    "Skipped (cancelled)" if cancelled
+                    else "No person or vehicle regions to check",
+                )
+            return None
         import config as cfg
         from classify_job.candidate_subjects import examine_candidates, kept_regions
         from classify_job.classify_pass import _prepare_image
@@ -1079,28 +1135,207 @@ class _ClassifyJobRun:
         min_conf = config_value(
             self.db.get_effective_config(cfg.load()), "detector_confidence",
         )
-        outcome = examine_candidates(
-            self.db,
-            [p for p in self.photos if p["id"] in skipped],
-            ClassifierModel(
-                clf=self.clf, model_type=self.model_type,
-                model_name=self.model_name, labels_fingerprint=self.fp,
-            ),
-            min_conf=min_conf,
-            prepare_crop=lambda photo, region: _prepare_image(
-                photo, self.folders, region, self.vireo_dir,
-            )[0],
-            should_stop=lambda: self.runner.is_cancelled(self.job["id"]),
-            recheck=bool(self.params.reclassify),
-        )
-        # A region that could not be read or scored was not examined; the
-        # classify pass skips its photo, so count it here or nothing would.
-        self.unread_candidates = outcome.unread
+        photos = [p for p in self.photos if p["id"] in skipped]
+        result = None
+        if borrows:
+            result = self._check_with_stand_in(photos, min_conf)
+        else:
+            outcome = examine_candidates(
+                self.db, photos,
+                ClassifierModel(
+                    clf=self.clf, model_type=self.model_type,
+                    model_name=self.model_name, labels_fingerprint=self.fp,
+                ),
+                min_conf=min_conf,
+                prepare_crop=lambda photo, region: _prepare_image(
+                    photo, self.folders, region, self.vireo_dir,
+                )[0],
+                should_stop=lambda: self.runner.is_cancelled(self.job["id"]),
+                recheck=bool(self.params.reclassify),
+            )
+            # A region that could not be read or scored was not examined; the
+            # classify pass skips its photo, so count it here or nothing would.
+            self.unread_candidates = outcome.unread
         for photo_id, regions in kept_regions(self.db, skipped).items():
             confident = [r for r in regions if (r["confidence"] or 0) >= min_conf]
             if confident:
                 self.detection_map[photo_id] = confident
                 skipped.discard(photo_id)
+        return result
+
+    def _close_check_step(self, summary: str, **fields: object) -> None:
+        """Finish the stand-in check's step; a run without that step ignores this."""
+        self.runner.update_step(
+            self.job["id"], candidate_checker.CHECK_STEP_ID,
+            **{"status": "completed", "summary": summary, **fields},
+        )
+
+    def close_unreached_check_step(self) -> None:
+        """Close the stand-in check's step when the run ended before reaching it.
+
+        A cached-only run, a cancel or an empty scope returns before the
+        check; a step left pending would spin on the Jobs page forever.
+        """
+        for step in self.job.get("steps") or ():
+            if step["id"] != candidate_checker.CHECK_STEP_ID:
+                continue
+            if step["status"] == "pending":
+                self._close_check_step("Skipped: the run ended before this check")
+            elif step["status"] == "running":
+                self._close_check_step("The run ended during this check", status="failed")
+
+    def stand_in_step_defs(self) -> list[dict[str, str]]:
+        """The stand-in check's step, when this run may borrow a model for it.
+
+        Decided before the model is resolved, from the model the run would
+        use: only a timm classifier borrows, and only when an embedding
+        model is installed.
+        """
+        try:
+            models = get_models()
+            selected = (
+                next((m for m in models if m["id"] == self.params.model_id and m["downloaded"]), None)
+                if self.params.model_id else get_active_model()
+            )
+        except (OSError, ValueError):
+            # ``resolve_model`` reports an unreadable model registry.
+            return []
+        if not selected or not candidate_checker.stand_in_candidates([selected], models):
+            return []
+        return [{
+            "id": candidate_checker.CHECK_STEP_ID,
+            "label": candidate_checker.CHECK_STEP_LABEL,
+        }]
+
+    def _check_with_stand_in(
+        self, photos: list[PhotoRecord], min_conf: float,
+    ) -> dict[str, int] | None:
+        """Run the person/vehicle check with a borrowed embedding model.
+
+        ``classify_job.candidate_checker`` chooses the model. It loads only
+        when a region waits for its answer. The run's own classifier is
+        handed back to the shared cache first and taken again afterwards, so
+        the job holds one classifier at a time. Returns the job result when
+        a cancel lands before the run's classifier is back, else ``None``.
+        """
+        candidates = candidate_checker.stand_in_candidates([self.active_model])
+        stand_in = candidate_checker.choose_stand_in(
+            candidates, self.db,
+            labels_file=self.params.labels_file,
+            labels_files=self.params.labels_files,
+        )
+        if stand_in is None:
+            self.stand_in_report = candidate_checker.no_stand_in_report(candidates)
+            self._close_check_step(self.stand_in_report.step_summary())
+            return None
+        report = self.stand_in_report = candidate_checker.StandInReport(model=stand_in.name)
+        recheck = bool(self.params.reclassify)
+        if not self.db.candidate_subjects.pending(
+            [p["id"] for p in photos], min_conf,
+            stand_in.name, stand_in.labels_fingerprint, recheck=recheck,
+        ):
+            self._close_check_step(report.step_summary())
+            return None
+        self.runner.update_step(
+            self.job["id"], candidate_checker.CHECK_STEP_ID, status="running",
+            label=f"Check person/vehicle regions with {stand_in.name}",
+        )
+        self._progress(
+            0, len(photos),
+            f"Loading {stand_in.name} to check person/vehicle regions...",
+            "Checking person/vehicle regions",
+        )
+        self._examine_with_stand_in(stand_in, photos, min_conf, recheck)
+        return self._take_back_classifier()
+
+    def _examine_with_stand_in(
+        self, stand_in: StandIn, photos: list[PhotoRecord], min_conf: float, recheck: bool,
+    ) -> None:
+        """Load ``stand_in``, let it examine ``photos``' regions, and hand it back."""
+        from classify_job.candidate_subjects import examine_candidates
+        from classify_job.classify_pass import _prepare_image
+        from resource_ledger import ResourceWaitCancelled
+
+        report = cast("StandInReport", self.stand_in_report)
+        if self.classifier_cache_handle is not None:
+            self.classifier_cache_handle.release()
+            self.classifier_cache_handle = None
+        # The cache can free the run's classifier only once nothing here
+        # holds it; ``_take_back_classifier`` loads it again.
+        self.clf = None
+        self._record_stand_in_labels(stand_in)
+        step_id = candidate_checker.CHECK_STEP_ID
+        target = _ClassifierTarget(
+            stand_in.spec, stand_in.labels, stand_in.use_tol,
+            lambda current, total: self.runner.update_step(
+                self.job["id"], step_id, progress={"current": current, "total": total},
+            ),
+        )
+        from onnx_runtime import installed_files_only
+
+        try:
+            # The user did not select this model: it loads from the files
+            # on disk or not at all, with no repair download.
+            with installed_files_only():
+                handle, clf = self._acquire_classifier(target)
+        except (ClassificationCancelled, ResourceWaitCancelled):
+            self._close_check_step("Skipped (cancelled)")
+            return
+        except Exception as err:  # broad: model loaders raise undocumented errors; a stand-in that fails to load only skips the check
+            log.warning("Stand-in %s failed to load", stand_in.name, exc_info=True)
+            report.problem = f"{stand_in.name} failed to load"
+            report.remedy = "Repair it in Settings › Models and run Classify again."
+            self._close_check_step(
+                f"Failed to load {stand_in.name}: {err}", status="failed", error=str(err),
+            )
+            return
+        try:
+            outcome = examine_candidates(
+                self.db, photos,
+                ClassifierModel(
+                    clf=clf, model_type=stand_in.spec.get("model_type", "bioclip"),
+                    model_name=stand_in.name,
+                    labels_fingerprint=stand_in.labels_fingerprint,
+                ),
+                min_conf=min_conf,
+                prepare_crop=lambda photo, region: _prepare_image(
+                    photo, self.folders, region, self.vireo_dir,
+                )[0],
+                should_stop=lambda: self.runner.is_cancelled(self.job["id"]),
+                recheck=recheck,
+            )
+        finally:
+            handle.release()
+        report.examined = outcome.examined
+        report.kept = len(outcome.kept_photo_ids)
+        report.unread = self.unread_candidates = outcome.unread
+        self._close_check_step(report.step_summary())
+
+    def _record_stand_in_labels(self, stand_in: StandIn) -> None:
+        """Record the label set the stand-in answers under, as phase 3 does for the run's own."""
+        from labels_fingerprint import compute_full_fingerprint
+
+        full = compute_full_fingerprint(stand_in.labels)
+        _record_labels_fingerprint(
+            self.db, stand_in.labels_fingerprint, stand_in.labels,
+            sources=_sources_from_metas(list(stand_in.label_metas)),
+            full_fingerprint=full if len(full) == 64 else None,
+        )
+
+    def _take_back_classifier(self) -> dict[str, int] | None:
+        """Take the run's own classifier from the shared cache again.
+
+        Returns the job result when a cancel lands first, else ``None``.
+        """
+        from resource_ledger import ResourceWaitCancelled
+
+        try:
+            self.classifier_cache_handle, self.clf = self._acquire_classifier(
+                self._main_target(),
+            )
+        except (ClassificationCancelled, ResourceWaitCancelled):
+            return self.cancelled_before_start(["classify", "finalize"])
+        return None
 
     # -- Phases 6-7: classification and storage ------------------------
 
@@ -1270,4 +1505,5 @@ class _ClassifyJobRun:
             result, self.db, [p["id"] for p in self.photos],
             config_value(self.db.get_effective_config(cfg.load()), "detector_confidence"),
             model_name=self.model_name, model_type=self.model_type, ran=True,
+            stand_in=self.stand_in_report,
         )

@@ -311,9 +311,17 @@ class _BundleLoad:
         silent corruption and truncated downloads that slipped past
         hf_hub_download. Result is cached in-process so subsequent
         pipeline runs pay zero cost.
+
+        Not made for a model loaded from its installed files alone
+        (``onnx_runtime.installed_files_only``): the comparison fetches
+        the published hashes, and that load must not wait on the network.
         """
+        from onnx_runtime import loading_installed_files_only
+
         active_model = self.active_model
         hf_subdir = active_model.get("hf_subdir")
+        if loading_installed_files_only():
+            return
         if hf_subdir and not self.model_is_custom and self.weights_path:
             import model_verify
             try:
@@ -435,8 +443,13 @@ class _BundleLoad:
         bad. A transient ONNX failure (memory pressure, mmap race,
         test-suite monkeypatches from another process) should not
         permanently mark a healthy install as "Incomplete".
+
+        A model loaded from its installed files alone is not compared
+        against the published hashes, so its failure is handled as an
+        unverifiable one, the way a failure without a network is.
         """
         import model_verify
+        from onnx_runtime import loading_installed_files_only
 
         active_model = self.active_model
         weights_path = self.weights_path
@@ -446,6 +459,7 @@ class _BundleLoad:
             weights_path
             and hf_subdir
             and not self.model_is_custom
+            and not loading_installed_files_only()
         ):
             try:
                 result = model_verify.verify_model(

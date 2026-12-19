@@ -200,6 +200,7 @@ def _stage(db, photo_ids, check_models, *, weak=()):
     stage.detector_confidence = FLOOR
     stage.contextual_weak_ids = set(weak)
     stage.candidate_check_models = check_models
+    stage.stand_in_report = None
     stage.run = MagicMock()
     stage.run.control.should_abort.return_value = False
     stage.run.result = {"stages": {"classify": {}}}
