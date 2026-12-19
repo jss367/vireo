@@ -7,6 +7,7 @@ sessions. Model files are stored in ~/.vireo/models/{model-id}/.
 import json
 import logging
 import os
+from collections.abc import Sequence
 
 import background_match
 import numpy as np
@@ -1018,22 +1019,28 @@ class Classifier:
         return results
 
     def _build_tol_results(self, probs, threshold, raw_scores=None):
-        """Build sorted prediction dicts from a probability array (Tree of Life mode).
+        """The Tree of Life predictions at or above ``threshold``, best first.
 
-        Each entry in tol_classes is a dict with taxonomy fields.
-        ``raw_scores`` carries the pre-softmax cosine similarity per label; see
+        Returns a :class:`RankedPredictions`: the labels are ranked here and
+        each prediction dict is built when a caller reads it. ``raw_scores``
+        carries the pre-softmax cosine similarity per label; see
         ``_build_custom_results``.
         """
-        indexed = sorted(enumerate(probs), key=lambda x: x[1], reverse=True)
-        results = []
-        for idx, score in indexed:
-            score = float(score)
-            if score < threshold:
-                break  # sorted, so remaining are below threshold
-            results.append(self._tol_result(
-                idx, score, None if raw_scores is None else float(raw_scores[idx]),
-            ))
-        return results
+        probs = np.asarray(probs)
+        # Stable, so labels with equal scores stay in label order.
+        order = np.argsort(-probs, kind="stable")
+        # Compared as float64, like a Python float against the threshold: a
+        # float32 comparison rounds the threshold first and can admit a score
+        # just below it.
+        kept = int(np.count_nonzero(probs.astype(np.float64) >= threshold))
+
+        def build(idx):
+            return self._tol_result(
+                idx, float(probs[idx]),
+                None if raw_scores is None else float(raw_scores[idx]),
+            )
+
+        return RankedPredictions(order[:kept], build)
 
     def _tol_result(self, idx, score, raw_score):
         """The prediction dict of Tree of Life label ``idx``."""
@@ -1120,7 +1127,9 @@ class Classifier:
             image: file path (str) or PIL Image
 
         Returns:
-            list of dicts with species, score, auto_tag, confidence_tag
+            sequence of dicts with species, score, auto_tag, confidence_tag,
+            best first: a list under a species list, a
+            :class:`RankedPredictions` in Tree of Life mode
         """
         preds, _ = self.classify_with_embedding(image, threshold)
         return preds
@@ -1136,7 +1145,8 @@ class Classifier:
 
         Returns:
             (predictions, embedding) where:
-                predictions: list of dicts with species, score, auto_tag, confidence_tag
+                predictions: sequence of dicts with species, score, auto_tag,
+                    confidence_tag (see ``classify``)
                 embedding: numpy float32 array (the normalized image embedding vector)
         """
         img_features = self._get_image_embedding(image)  # (1, embedding_dim)
@@ -1190,15 +1200,61 @@ class Classifier:
         return results
 
 
+class RankedPredictions(Sequence):
+    """Predictions ranked best first, each built when it is read.
+
+    The Tree of Life has about 870,000 labels and a classification at
+    threshold 0 ranks all of them, while a caller reads the first few and
+    the count. Building a dict for every label took about two seconds an
+    image and several hundred megabytes, so this holds the ranked label
+    indices and builds a prediction on first access. It reads like the list
+    it stands for: length, truth value, indexing, slicing (a list) and
+    iteration. A prediction is built once, so a value a caller sets on one
+    is there when it is read again.
+    """
+
+    def __init__(self, order, build):
+        self._order = order
+        self._build = build
+        self._built = {}
+
+    def __len__(self):
+        return len(self._order)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self._order)))]
+        if index < 0:
+            index += len(self._order)
+        if not 0 <= index < len(self._order):
+            raise IndexError("prediction index out of range")
+        prediction = self._built.get(index)
+        if prediction is None:
+            prediction = self._built[index] = self._build(int(self._order[index]))
+        return prediction
+
+    def __eq__(self, other):
+        if not isinstance(other, Sequence) or isinstance(other, (str, bytes)):
+            return NotImplemented
+        return len(self) == len(other) and all(
+            mine == theirs for mine, theirs in zip(self, other, strict=True)
+        )
+
+    __hash__ = None
+
+    def __repr__(self):
+        return f"<RankedPredictions of {len(self)}>"
+
+
 class TreeOfLifeCheck:
     """A Tree of Life classifier that answers with its best label alone.
 
-    ``Classifier.classify_with_embedding`` ranks every label and builds a
-    prediction for each one above the threshold: all 870,000 of the Tree of
-    Life at threshold 0, about two seconds a region. The person/vehicle
-    check (``classify_job.candidate_subjects``) reads one label and two
-    scores, so this offers the same two calls and returns the region's
-    summary (``Classifier._tree_of_life_summary``) as its only prediction.
+    The person/vehicle check (``classify_job.candidate_subjects``) reads the
+    best label and the best label of another kind, which a ranked list gives
+    only by walking it past every land vertebrate. This offers the
+    classifier's two calls and returns the region's summary
+    (``Classifier._tree_of_life_summary``), which finds both scores directly,
+    as its only prediction.
     """
 
     def __init__(self, classifier):

@@ -43,7 +43,8 @@ if TYPE_CHECKING:
     from services.service_types import JobDict
     # One image's classifier output: its ranked predictions and, for
     # embedding models, the image embedding.
-    _ImageResult = tuple[list[Prediction], np.ndarray | None]
+    # A ranked list, or the classifier's lazily built ``RankedPredictions``.
+    _ImageResult = tuple[Sequence[Prediction], np.ndarray | None]
     from classifier import Classifier
     from timm_classifier import TimmClassifier
 
@@ -186,7 +187,7 @@ def _prepare_image(
     return img, folder_path, image_path
 
 
-def _match_stats(all_preds: list[Prediction], model_type: str) -> dict[str, Any] | None:
+def _match_stats(all_preds: Sequence[Prediction], model_type: str) -> dict[str, Any] | None:
     """Summarize how well the best label in the list actually matched.
 
     Every caller here classifies with ``threshold=0``, so ``all_preds`` is the
@@ -379,7 +380,7 @@ def _store_batch_embedding(db: Database, entry: BatchEntry, model_name: str, emb
 
 
 def _batch_raw_result(
-    entry: BatchEntry, all_preds: list[Prediction], embedding: np.ndarray | None, model_type: str,
+    entry: BatchEntry, all_preds: Sequence[Prediction], embedding: np.ndarray | None, model_type: str,
     top_k: int,
 ) -> RawResult:
     """The raw classifier result for one entry with predictions."""
