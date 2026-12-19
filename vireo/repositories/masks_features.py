@@ -1001,15 +1001,16 @@ class MasksFeaturesRepository:
 
     def list_photos_for_eye_keypoint_stage(
         self, min_conf: float, extra_where: str, scope_params: Sequence[Any], *,
-        eye_kp_fingerprint_version: str,
+        eye_kp_fingerprint_version: str, rescue: bool = True,
     ) -> list[dict[str, Any]]:
         """Photos in the active workspace eligible for the eye-keypoint stage.
 
         ``min_conf`` (detector floor), ``extra_where`` / ``scope_params``
-        (photo scope) and ``eye_kp_fingerprint_version`` (the pipeline's
-        current keypoint fingerprint) are resolved by the façade.
+        (photo scope), ``eye_kp_fingerprint_version`` (the pipeline's
+        current keypoint fingerprint) and ``rescue`` (weak-detection rescue
+        is on, so a rescued frame's subject counts) are resolved by the façade.
         """
-        from repositories.subject_order import primary_order_sql
+        from repositories.subject_order import measured_subject_sql, primary_order_sql
         ws_id = self.workspace_id
         # Resolve the effective primary the same way mask extraction and
         # ``set_active_mask_variant`` do: the top-ordered non-full-image
@@ -1051,8 +1052,7 @@ class MasksFeaturesRepository:
                  ON wf.photo_id = p.id AND wf.workspace_id = ?
                JOIN detections d
                  ON d.photo_id = p.id
-                AND d.detector_model != 'full-image'
-                AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                AND {measured_subject_sql("d", rescue=rescue)}
                JOIN predictions pr ON pr.detection_id = d.id
                JOIN photo_masks pm
                  ON pm.photo_id = p.id
@@ -1067,8 +1067,7 @@ class MasksFeaturesRepository:
                  AND d.id = (
                     SELECT d2.id FROM detections d2
                     WHERE d2.photo_id = p.id
-                      AND (d2.detector_confidence >= ? OR d2.kept_subject = 1) AND d2.subject_verdict IS NULL
-                      AND d2.detector_model != 'full-image'
+                      AND {measured_subject_sql("d2", rescue=rescue)}
                     ORDER BY {primary_order_sql("d2")}
                     LIMIT 1
                  )

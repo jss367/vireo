@@ -72,7 +72,7 @@ def _make_cancellation_error():
 class _Entry:
     __slots__ = (
         "key", "load_lock", "value", "refcount", "idle_timer", "evict_token",
-        "load_error",
+        "load_error", "waiters_retry",
     )
 
     def __init__(self, key):
@@ -94,6 +94,10 @@ class _Entry:
         # acquire+release cycled a new timer in finds a mismatch and bails.
         self.evict_token = None
         self.load_error = None
+        # True when the failed load ran under a restriction its waiters do
+        # not share; they then load with their own factory instead of
+        # taking this error.
+        self.waiters_retry = False
 
 
 class _Handle:
@@ -192,8 +196,9 @@ class ModelCache:
                     # still be healthy, so release the abandoned entry and
                     # retry against a fresh cache entry.
                     load_error = entry.load_error
+                    waiters_retry = entry.waiters_retry
                     self._release_entry(entry)
-                    if _is_caller_cancelled_error(load_error):
+                    if waiters_retry or _is_caller_cancelled_error(load_error):
                         continue
                     raise load_error
                 return _Handle(self, entry, entry.value)
@@ -288,6 +293,11 @@ class ModelCache:
             # Surface to this caller and any waiters under the
             # load_lock; remove the entry so future acquires retry.
             entry.load_error = e
+            # A load from the installed files alone fails where a waiter's
+            # own load could repair the model, so its failure is not theirs.
+            from onnx_runtime import loading_installed_files_only
+
+            entry.waiters_retry = loading_installed_files_only()
             self._abandon(key, entry)
             raise
         entry.value = value

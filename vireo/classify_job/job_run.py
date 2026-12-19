@@ -1219,17 +1219,15 @@ class _ClassifyJobRun:
         the job holds one classifier at a time. Returns the job result when
         a cancel lands before the run's classifier is back, else ``None``.
         """
-        candidates = candidate_checker.stand_in_candidates([self.active_model])
-        stand_in = candidate_checker.choose_stand_in(
-            candidates, self.db,
+        stand_in, report = candidate_checker.select_stand_in(
+            [self.active_model], self.db,
             labels_file=self.params.labels_file,
             labels_files=self.params.labels_files,
         )
+        self.stand_in_report = report
         if stand_in is None:
-            self.stand_in_report = candidate_checker.no_stand_in_report(candidates)
-            self._close_check_step(self.stand_in_report.step_summary())
+            self._close_check_step(report.step_summary())
             return None
-        report = self.stand_in_report = candidate_checker.StandInReport(model=stand_in.name)
         recheck = bool(self.params.reclassify)
         if not self.db.candidate_subjects.pending(
             [p["id"] for p in photos], min_conf,
@@ -1285,7 +1283,7 @@ class _ClassifyJobRun:
         except Exception as err:  # broad: model loaders raise undocumented errors; a stand-in that fails to load only skips the check
             log.warning("Stand-in %s failed to load", stand_in.name, exc_info=True)
             report.problem = f"{stand_in.name} failed to load"
-            report.remedy = "Repair it in Settings › Models and run Classify again."
+            report.remedy = "Use Verify all models in Settings › Models, then run Classify again."
             self._close_check_step(
                 f"Failed to load {stand_in.name}: {err}", status="failed", error=str(err),
             )
@@ -1310,7 +1308,10 @@ class _ClassifyJobRun:
         report.examined = outcome.examined
         report.kept = len(outcome.kept_photo_ids)
         report.unread = self.unread_candidates = outcome.unread
-        self._close_check_step(report.step_summary())
+        self._close_check_step(
+            report.stopped_summary() if self.runner.is_cancelled(self.job["id"])
+            else report.step_summary(),
+        )
 
     def _record_stand_in_labels(self, stand_in: StandIn) -> None:
         """Record the label set the stand-in answers under, as phase 3 does for the run's own."""
@@ -1336,6 +1337,14 @@ class _ClassifyJobRun:
             )
         except (ClassificationCancelled, ResourceWaitCancelled):
             return self.cancelled_before_start(["classify", "finalize"])
+        # The cache may have rebuilt the classifier, which then read the
+        # ``label_descriptions.json`` on disk now; runs carry what it read.
+        from computation_cache import with_consumed_label_descriptions
+
+        self.classifier_identity = with_consumed_label_descriptions(
+            self.classifier_identity, self.clf,
+        )
+        self.job["_classifier_model_identity"] = self.classifier_identity
         return None
 
     # -- Phases 6-7: classification and storage ------------------------

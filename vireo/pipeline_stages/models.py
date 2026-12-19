@@ -445,22 +445,22 @@ class _BundleLoad:
         permanently mark a healthy install as "Incomplete".
 
         A model loaded from its installed files alone is not compared
-        against the published hashes, so its failure is handled as an
-        unverifiable one, the way a failure without a network is.
+        against the published hashes, so nothing confirms its files are
+        bad: the failure is reported and the install is left as it is.
         """
         import model_verify
         from onnx_runtime import loading_installed_files_only
 
+        if loading_installed_files_only():
+            raise RuntimeError(
+                f"Model '{self.model_name}' failed to load from its "
+                f"installed files: {load_err}"
+            ) from load_err
         active_model = self.active_model
         weights_path = self.weights_path
         files_ok = False
         hf_subdir = active_model.get("hf_subdir")
-        if (
-            weights_path
-            and hf_subdir
-            and not self.model_is_custom
-            and not loading_installed_files_only()
-        ):
+        if weights_path and hf_subdir and not self.model_is_custom:
             try:
                 result = model_verify.verify_model(
                     weights_path, hf_subdir,

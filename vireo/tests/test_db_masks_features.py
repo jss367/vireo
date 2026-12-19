@@ -1163,6 +1163,62 @@ def test_list_photos_for_eye_keypoint_stage_is_workspace_scoped(db):
     assert subject_masks.list_photos_for_eye_keypoint_stage(db) == []
 
 
+def _rescued_eye_ready(db, name, fid, conf=0.1, floor=0.05, policy_model="megadetector-v6"):
+    """A masked, classified photo whose only box is under the detector floor.
+
+    ``policy_model`` is what the photo's stored subject policy names: the
+    mask stage writes ``megadetector-v6`` for a frame it rescued, and every
+    other sync of the subject writes None.
+    """
+    pid = _photo(db, name, fid)
+    det = _det(db, pid, conf=conf)
+    db.predictions.add(det, species="Robin", confidence=0.8, model="BioCLIP",
+                      taxonomy={"class": "Aves", "scientific_name": "Turdus"})
+    _mask(db, pid, path=f"/m/{pid}.png")
+    subject_masks.set_active_mask_variant(db, pid, "sam2-small", weak_rescue_min_conf=min(conf, floor))
+    db.subjects.set_primary_state(pid, det, floor, policy_model)
+    db.commit()
+    return pid, det
+
+
+def test_eye_stage_covers_a_weak_rescued_subject(db):
+    """The eye stage and its counts find a rescued frame's subject at its rescue floor."""
+    from services import stage_counts
+
+    fid = _folder(db)
+    rescued, det = _rescued_eye_ready(db, "rescued.jpg", fid)
+    # The same weak box and active mask under a policy no rescue wrote (a
+    # floor the workspace later raised) and under a rescue floor the box
+    # does not reach: neither is a subject.
+    _rescued_eye_ready(db, "raised.jpg", fid, policy_model=None)
+    _rescued_eye_ready(db, "under.jpg", fid, conf=0.03)
+
+    def covered():
+        return [r["id"] for r in subject_masks.list_photos_for_eye_keypoint_stage(db)]
+
+    assert covered() == [rescued]
+    assert stage_counts.count_eye_keypoint_eligible(db) == 1
+    assert stage_counts.count_eye_keypoint_attemptable(db, 0.5) == 1
+    assert db.pipeline_features.effective_primary_box(rescued, 0.2)["id"] == det
+    assert db.pipeline_features.effective_primary_box(rescued, 0.2, rescue=False) is None
+
+    db.masks_features.update_pipeline_features(
+        rescued, PipelineFeatures(eye_kp_fingerprint="v0", eye_tenengrad=1.0),
+    )
+    db.commit()
+    assert stage_counts.count_eye_keypoint_stale(db) == 1
+    assert db.pipeline_features.count_eye_keypoint_attempts(db._ws_id(), 0.2, "v0") == 1
+    assert db.pipeline_features.count_eye_keypoint_attempts(db._ws_id(), 0.2, "v0", rescue=False) == 0
+
+    db.workspaces.update(db._ws_id(), config_overrides={
+        "pipeline": {"weak_detection_rescue_enabled": False},
+    })
+    db.commit()
+    assert covered() == []
+    assert stage_counts.count_eye_keypoint_eligible(db) == 0
+    assert stage_counts.count_eye_keypoint_stale(db) == 0
+
+
 # -- embeddings ----------------------------------------------------------------
 
 

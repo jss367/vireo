@@ -74,9 +74,12 @@ When no BioCLIP model is installed, or none can use the chosen species list,
 the regions are not checked and the finished run says so, with where to
 install one (Settings › Models). A borrowed model loads from its installed
 files only: if they are damaged, Vireo does not download them again for this
-check. The check's step fails with the loader's error, the run goes on to the
-selected classifier, and the finished run says the model failed to load and to
-repair it in Settings › Models.
+check, and it does not compare them with the published hashes. The check's
+step fails with the loader's error, the run goes on to the selected
+classifier, and the finished run says the model failed to load and to use
+Verify all models in Settings › Models. The failed load does not mark the
+model as incomplete, because nothing confirmed its files are bad; the
+verification does, and then offers Repair.
 
 ## What it misses
 

@@ -157,9 +157,13 @@ def list_photos_for_eye_keypoint_stage(
     mask extraction and ``set_active_mask_variant`` use: user
     override in ``photo_subject_choices`` → subject-analysis quality
     score → detector confidence. Anchoring on the current floor
-    (not the cached ``photo_subject_state``) means a workspace
-    raising ``detector_confidence`` above the previously stored
-    subject still surfaces the new primary for the eye stage.
+    (not the detection cached in ``photo_subject_state``) means a
+    workspace raising ``detector_confidence`` above the previously
+    stored subject still surfaces the new primary for the eye stage.
+    A weak-rescued frame has no region at that floor: its subject is
+    found at the floor its rescue recorded
+    (``repositories.subject_order.measured_subject_sql``), while the
+    workspace has weak-detection rescue on.
     Within the chosen detection, predictions carrying routable
     taxonomy info (``taxonomy_class`` or ``scientific_name`` set)
     rank ahead of predictions missing both, so a top-confidence but
@@ -185,6 +189,7 @@ def list_photos_for_eye_keypoint_stage(
     return repo.list_photos_for_eye_keypoint_stage(
         min_conf, extra_where, scope_params,
         eye_kp_fingerprint_version=EYE_KP_FINGERPRINT_VERSION,
+        rescue=stage_counts.weak_rescue_enabled(db),
     )
 
 

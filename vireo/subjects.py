@@ -10,6 +10,7 @@ import math
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from functools import partial
+from typing import NamedTuple
 
 import numpy as np
 from focus_point import FocusMatch
@@ -30,6 +31,21 @@ def retained(db, photo_id, min_conf=None, *, detector_model=None):
     return [d for d in detections
             if d.get("category", "animal") == "animal" and d.get("detector_model") != "full-image"
             and (detector_model is None or d.get("detector_model") in (detector_model, REVIEWER_MODEL))]
+
+
+class _Policy(NamedTuple):
+    """The confidence floor a photo's subjects are read under, and the one
+    detector that floor narrows the boxes to (None for every detector)."""
+
+    min_conf: float | None
+    detector_model: str | None
+
+    def retained(self, db, photo_id):
+        return retained(db, photo_id, self.min_conf, detector_model=self.detector_model)
+
+    def sync(self, db, photo_id, *, analysis_image=None):
+        sync_primary(db, photo_id, min_conf=self.min_conf, detector_model=self.detector_model,
+                     analysis_image=analysis_image)
 
 
 def suggested_crop(detection, padding=0.15):
@@ -87,12 +103,18 @@ def analyze_image(image, detections):
 
 
 def analyze_photo(db, photo_id, image_path, *, min_conf=None, force=False, checkpoint=None, detection_id=None,
-                  validate_publication=None):
-    """Backfill on cached detection runs too; failed/offline reads remain retryable."""
+                  validate_publication=None, detector_model=None):
+    """Backfill on cached detection runs too; failed/offline reads remain retryable.
+
+    ``detector_model`` names the detector whose boxes ``min_conf`` applies to,
+    as ``retained`` reads it: a weak-rescue caller passes the rescue floor
+    together with the detector that floor was validated for.
+    """
     from image_loader import subject_box_image_path
     from pipeline_locks import acquire_photo_mask
 
-    detections = retained(db, photo_id, min_conf)
+    policy = _Policy(min_conf, detector_model)
+    detections = policy.retained(db, photo_id)
     if detection_id is not None:
         detections = [d for d in detections if d["id"] == detection_id]
         if not detections:
@@ -108,7 +130,7 @@ def analyze_photo(db, photo_id, image_path, *, min_conf=None, force=False, check
             with acquire_photo_mask(photo_id):
                 if checkpoint:
                     checkpoint()
-                sync_primary(db, photo_id, min_conf=min_conf)
+                policy.sync(db, photo_id)
                 db.commit_with_retry()
         return 0
     photo = db.photos.get(photo_id, verify_workspace=True)
@@ -119,11 +141,11 @@ def analyze_photo(db, photo_id, image_path, *, min_conf=None, force=False, check
     from analysis_moves import reading
     with reading(db, photo_id, image_path, verify=True, checkpoint=checkpoint):
         return _analyze_original(db, photo_id, image_path, detections, force, checkpoint, detection_id,
-                                 min_conf, validate_publication)
+                                 policy, validate_publication)
 
 
 def _analyze_original(db, photo_id, image_path, detections, force, checkpoint, detection_id,
-                      min_conf, validate_publication):
+                      policy, validate_publication):
     from analysis_moves import earlier, validate
     from detection_id import detection_prompt_runtime
     from image_loader import RAW_DECODE_ALIGNED, aligned_source_state, load_image
@@ -145,7 +167,7 @@ def _analyze_original(db, photo_id, image_path, detections, force, checkpoint, d
         with acquire_photo_mask(photo_id):
             if checkpoint:
                 checkpoint()
-            sync_primary(db, photo_id, min_conf=min_conf)
+            policy.sync(db, photo_id)
             db.commit_with_retry()
         return 0
     image = load_image(image_path, max_size=1024, raw_decode=RAW_DECODE_ALIGNED)
@@ -165,15 +187,15 @@ def _analyze_original(db, photo_id, image_path, detections, force, checkpoint, d
                 validate(db, photo_id, mapping_only=True)
                 if validate_publication:
                     validate_publication()
-                results = _current_analysis_results(db, photo_id, pending or detections, results, detection_id, min_conf)
+                results = _current_analysis_results(db, photo_id, pending or detections, results, detection_id, policy)
                 db.subjects.save_analyses(source_key, results)
-                sync_primary(db, photo_id, min_conf=min_conf, analysis_image=image)
+                policy.sync(db, photo_id, analysis_image=image)
     return len(results)
 
 
-def _current_analysis_results(db, photo_id, pending, results, detection_id, min_conf):
+def _current_analysis_results(db, photo_id, pending, results, detection_id, policy):
     """Recheck every measured box under the publication writer transaction."""
-    current = {d["id"]: d for d in retained(db, photo_id, min_conf)}
+    current = {d["id"]: d for d in policy.retained(db, photo_id)}
     # IDs quantize coordinates: both scoped and unscoped work must compare
     # the exact geometry, including edits that retain the same detection ID.
     valid = {d["id"] for d in pending if d["id"] in current
