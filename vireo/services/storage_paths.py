@@ -115,6 +115,37 @@ def auxiliary_paths(db_path: str, thumb_dir: str, config: Mapping[str, Any], db:
     return paths
 
 
+def tree_fingerprint(path: str, depth: int = 2) -> tuple[tuple[str, int], ...]:
+    """Modification times of ``path`` and its directories up to ``depth`` levels down.
+
+    Adding or removing a file changes its parent directory's mtime, so two
+    equal fingerprints mean no file appeared or vanished in a directory this
+    many levels deep. It costs one ``stat`` per directory, not a walk of every
+    file, which lets a cached size measurement be reused only while the
+    folders it covers are unchanged. A missing path is part of the result.
+    """
+    found: list[tuple[str, int]] = []
+    level = [path]
+    for remaining in range(depth, -1, -1):
+        below: list[str] = []
+        for directory in level:
+            try:
+                found.append((directory, os.stat(directory).st_mtime_ns))
+            except OSError:
+                found.append((directory, -1))
+                continue
+            if not remaining:
+                continue
+            try:
+                with os.scandir(directory) as entries:
+                    below.extend(entry.path for entry in entries
+                                 if entry.is_dir(follow_symlinks=False))
+            except OSError:
+                continue
+        level = below
+    return tuple(sorted(found))
+
+
 def directory_bytes(path: str, *, measured: Mapping[str, int] | None = None) -> int:
     """Logical file bytes without following nested symlinks or duplicate blobs."""
     if measured and path in measured:

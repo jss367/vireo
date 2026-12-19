@@ -18,7 +18,7 @@
         "config.json"
       ],
       "description": "2024 model trained on TreeOfLife-10M. Smallest and fastest BioCLIP variant.",
-      "size_mb": 400,
+      "size_mb": 605,
       "architecture": "ViT-B/16",
       "parameters": "150M",
       "supports_label_lists": true,
@@ -43,7 +43,7 @@
         "tol_classes.json"
       ],
       "description": "2025 model with ViT-L/14 backbone, 428M parameters. Higher accuracy than v1, slower on CPU.",
-      "size_mb": 1500,
+      "size_mb": 4530,
       "architecture": "ViT-L/14",
       "parameters": "428M",
       "supports_label_lists": true,
@@ -70,7 +70,7 @@
         "tol_classes.json"
       ],
       "description": "2025 model with ViT-H/14 backbone, 986M parameters. Largest BioCLIP variant.",
-      "size_mb": 3900,
+      "size_mb": 7655,
       "architecture": "ViT-H/14",
       "parameters": "986M",
       "supports_label_lists": true,
@@ -94,7 +94,7 @@
         "label_descriptions.json"
       ],
       "description": "EVA-02 Large fine-tuned on iNaturalist 2021. 10K species, 92% top-1. No label files needed.",
-      "size_mb": 1200,
+      "size_mb": 1260,
       "architecture": "EVA-02 Large",
       "parameters": "304M",
       "supports_label_lists": false,
@@ -104,12 +104,20 @@
   ],
   "pipeline": {
     "megadetector-v6": {
+      "name": "MegaDetector V6",
+      "role": "Detection",
+      "description": "YOLOv9-c animal detector (ONNX)",
+      "size_estimate": "~100 MB",
       "subfolder": "megadetector-v6",
       "files": [
         "model.onnx"
       ]
     },
     "sam2-tiny": {
+      "name": "SAM2 Tiny",
+      "role": "Segmentation",
+      "description": "SAM2 mask generation (sam2-tiny, ONNX)",
+      "size_estimate": "~125 MB",
       "subfolder": "sam2-tiny",
       "files": [
         "image_encoder.onnx",
@@ -117,6 +125,10 @@
       ]
     },
     "sam2-small": {
+      "name": "SAM2 Small",
+      "role": "Segmentation",
+      "description": "SAM2 mask generation (sam2-small, ONNX)",
+      "size_estimate": "~155 MB",
       "subfolder": "sam2-small",
       "files": [
         "image_encoder.onnx",
@@ -124,6 +136,10 @@
       ]
     },
     "sam2-base-plus": {
+      "name": "SAM2 Base+",
+      "role": "Segmentation",
+      "description": "SAM2 mask generation (sam2-base-plus, ONNX)",
+      "size_estimate": "~295 MB",
       "subfolder": "sam2-base-plus",
       "files": [
         "image_encoder.onnx",
@@ -131,6 +147,10 @@
       ]
     },
     "sam2-large": {
+      "name": "SAM2 Large",
+      "role": "Segmentation",
+      "description": "SAM2 mask generation (sam2-large, ONNX)",
+      "size_estimate": "~870 MB",
       "subfolder": "sam2-large",
       "files": [
         "image_encoder.onnx",
@@ -138,6 +158,10 @@
       ]
     },
     "vit-s14": {
+      "name": "DINOv2 ViT-S/14",
+      "role": "Embeddings",
+      "description": "384-dim embeddings for grouping (ONNX)",
+      "size_estimate": "~90 MB",
       "subfolder": "dinov2-vit-s14",
       "files": [
         "model.onnx",
@@ -145,6 +169,10 @@
       ]
     },
     "vit-b14": {
+      "name": "DINOv2 ViT-B/14",
+      "role": "Embeddings",
+      "description": "768-dim embeddings for grouping (ONNX)",
+      "size_estimate": "~350 MB",
       "subfolder": "dinov2-vit-b14",
       "files": [
         "model.onnx",
@@ -152,10 +180,36 @@
       ]
     },
     "vit-l14": {
+      "name": "DINOv2 ViT-L/14",
+      "role": "Embeddings",
+      "description": "1024-dim embeddings for grouping (ONNX)",
+      "size_estimate": "~1.2 GB",
       "subfolder": "dinov2-vit-l14",
       "files": [
         "model.onnx",
         "model.onnx.data"
+      ]
+    },
+    "superanimal-bird": {
+      "name": "SuperAnimal Bird",
+      "role": "Eye keypoints",
+      "description": "Finds a bird's eye for the eye-focus check (DeepLabCut, ONNX)",
+      "size_estimate": "~100 MB",
+      "subfolder": "superanimal-bird",
+      "files": [
+        "model.onnx",
+        "config.json"
+      ]
+    },
+    "superanimal-quadruped": {
+      "name": "SuperAnimal Quadruped",
+      "role": "Eye keypoints",
+      "description": "Finds a mammal's eye for the eye-focus check (DeepLabCut, ONNX)",
+      "size_estimate": "~100 MB",
+      "subfolder": "superanimal-quadruped",
+      "files": [
+        "model.onnx",
+        "config.json"
       ]
     }
   }

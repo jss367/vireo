@@ -14601,13 +14601,13 @@ def test_pipeline_models_dinov2_incomplete_without_data_sidecar(
     assert resp.status_code == 200
     entry = next(m for m in resp.get_json()["models"] if m["id"] == "vit-b14")
     assert entry["status"] == "incomplete"
-    assert entry["size"] is None
+    assert entry["disk_bytes"] is None
 
 
 def test_pipeline_models_dinov2_downloaded_sums_graph_and_data(
     app_and_db, monkeypatch, tmp_path,
 ):
-    """DINOv2 reports 'downloaded' with total size once both files exist."""
+    """DINOv2 reports 'downloaded' with its folder's size once both files exist."""
     monkeypatch.setenv("HOME", str(tmp_path))
     variant_dir = tmp_path / ".vireo" / "models" / "dinov2-vit-b14"
     variant_dir.mkdir(parents=True)
@@ -14620,7 +14620,7 @@ def test_pipeline_models_dinov2_downloaded_sums_graph_and_data(
     assert resp.status_code == 200
     entry = next(m for m in resp.get_json()["models"] if m["id"] == "vit-b14")
     assert entry["status"] == "downloaded"
-    assert entry["size"] == "11.0 MB"
+    assert entry["disk_bytes"] == 11 * 1024 * 1024
 
 
 def test_embedding_matrix_excludes_timm_models(app_and_db, monkeypatch, tmp_path):
