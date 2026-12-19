@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/vireo-base.css">
+<link rel="stylesheet" href="/static/system-health/layout.css">
+<title>Vireo - System Health</title>
+</head>
+<body>
+{% include '_navbar.html' %}
+{% include '_sync_panel.html' %}
+<main class="content health">
+  <header>
+    <div>
+      <h1>System Health</h1>
+      <p id="healthOverview" role="status">Checking Vireo…</p>
+    </div>
+    <button type="button" id="checkAgain" disabled>Check again</button>
+  </header>
+  <ul class="health-list" aria-label="System checks">
+    <li id="check-catalog" data-status="checking">
+      <span class="health-status">Checking</span>
+      <div>
+        <h2>Catalog integrity</h2>
+        <p class="health-detail"></p>
+      </div>
+      <a class="health-action" href="/settings#catalogBackupsSection">Recovery options</a>
+    </li>
+    <li id="check-backups" data-status="checking">
+      <span class="health-status">Checking</span>
+      <div>
+        <h2>Catalog backups</h2>
+        <p class="health-detail"></p>
+      </div>
+      <a class="health-action" href="/settings#catalogBackupsSection">Manage backups</a>
+    </li>
+    <li id="check-disk" data-status="checking">
+      <span class="health-status">Checking</span>
+      <div>
+        <h2>Disk space</h2>
+        <p class="health-detail"></p>
+      </div>
+      <a class="health-action" href="/storage">Manage storage</a>
+    </li>
+    <li id="check-folders" data-status="checking">
+      <span class="health-status">Checking</span>
+      <div>
+        <h2>Photo folders</h2>
+        <p class="health-detail"></p>
+      </div>
+      <button class="health-action" type="button" data-navbar-on="click:openMissingFoldersModal">Check folders</button>
+    </li>
+    <li id="check-sync" data-status="checking">
+      <span class="health-status">Checking</span>
+      <div>
+        <h2>Metadata sync</h2>
+        <p class="health-detail"></p>
+      </div>
+      <button class="health-action" type="button" id="reviewSync" hidden>Review changes</button>
+    </li>
+    <li id="check-models" data-status="checking">
+      <span class="health-status">Checking</span>
+      <div>
+        <h2>AI identification</h2>
+        <p class="health-detail"></p>
+      </div>
+      <a class="health-action" href="/settings#manage-models">Manage models</a>
+    </li>
+    <li id="check-exiftool" data-status="checking">
+      <span class="health-status">Checking</span>
+      <div>
+        <h2>ExifTool</h2>
+        <p class="health-detail"></p>
+      </div>
+      <a class="health-action" href="/settings#exiftoolStatus">ExifTool details</a>
+    </li>
+  </ul>
+  <section aria-labelledby="supportHeading">
+    <header>
+      <h2 id="supportHeading">Troubleshooting</h2>
+      <div class="health-actions">
+        <a class="health-action" href="/logs">Open logs</a>
+        <button type="button" data-navbar-on="click:openReportModal">Report issue</button>
+      </div>
+    </header>
+    <p>Checks run locally. The summary excludes names, paths, and logs.
+       You can review a separate issue report before sending it.</p>
+    <details id="summaryDetails">
+      <summary>Diagnostic summary</summary>
+      <pre id="healthSummary"></pre>
+      <button type="button" id="copySummary" disabled>Copy summary</button>
+      <span id="copyStatus" role="status"></span>
+    </details>
+  </section>
+</main>
+<script type="module" src="/static/system-health/boot.js"></script>
+</body>
+</html>

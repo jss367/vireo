@@ -87,6 +87,7 @@ pub mod ids {
     pub const TOOLS_CANCEL_JOB: &str = "tools_cancel_job";
     pub const HELP_KEYBOARD_SHORTCUTS: &str = "help_keyboard_shortcuts";
     pub const HELP_OPEN_HELP: &str = "help_open_help";
+    pub const HELP_SYSTEM_HEALTH: &str = "help_system_health";
     pub const HELP_OPEN_LOGS: &str = "help_open_logs";
     pub const HELP_COPY_DIAGNOSTICS: &str = "help_copy_diagnostics";
 }
@@ -123,6 +124,7 @@ pub fn route_for_id(id: &str) -> Option<&'static str> {
         ids::NAV_SETTINGS => Some("/settings"),
         ids::NAV_LOGS => Some("/logs"),
         ids::HELP_KEYBOARD_SHORTCUTS => Some("/shortcuts"),
+        ids::HELP_SYSTEM_HEALTH => Some("/system-health"),
         ids::HELP_OPEN_LOGS => Some("/logs"),
         _ => None,
     }
@@ -141,10 +143,11 @@ pub fn sync_navigation_shortcuts(app: &AppHandle, paths: &[String]) -> tauri::Re
                 if let tauri::menu::MenuItemKind::MenuItem(item) = item {
                     // Settings keeps its conventional Cmd/Ctrl+, binding;
                     // its numbered shortcut is handled by the web key handler.
-                    // Shortcuts lives in Help but can still be a numbered tab.
+                    // Help pages can still be numbered tabs.
                     let id = item.id().0.as_str();
                     if (id.starts_with("nav_") && id != ids::NAV_SETTINGS)
                         || id == ids::HELP_KEYBOARD_SHORTCUTS
+                        || id == ids::HELP_SYSTEM_HEALTH
                     {
                         item.set_accelerator(None::<&str>)?;
                         items.push(item);
@@ -540,9 +543,12 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
     let open_help = MenuItemBuilder::with_id(ids::HELP_OPEN_HELP, "Vireo Help")
         .accelerator("F1")
         .build(app)?;
+    let health =
+        MenuItemBuilder::with_id(ids::HELP_SYSTEM_HEALTH, "Check System Health").build(app)?;
     let open_logs = MenuItemBuilder::with_id(ids::HELP_OPEN_LOGS, "Open Logs").build(app)?;
     let copy_diagnostics =
-        MenuItemBuilder::with_id(ids::HELP_COPY_DIAGNOSTICS, "Copy Diagnostics").build(app)?;
+        MenuItemBuilder::with_id(ids::HELP_COPY_DIAGNOSTICS, "Copy Diagnostics with Logs")
+            .build(app)?;
     let ask_question = MenuItemBuilder::with_id(ids::ASK_QUESTION, "Ask a Question").build(app)?;
     let report_issue =
         MenuItemBuilder::with_id(ids::REPORT_ISSUE, "Report an Issue...").build(app)?;
@@ -550,6 +556,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         .item(&keyboard_shortcuts)
         .item(&open_help)
         .separator()
+        .item(&health)
         .item(&open_logs)
         .item(&copy_diagnostics);
 

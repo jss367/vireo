@@ -175,6 +175,8 @@ GET          /api/storage/retained
 GET          /api/sync/location-writes
 GET          /api/sync/preview
 GET          /api/sync/status
+GET          /api/system/catalog-health
+GET          /api/system/disk-health
 GET          /api/system/info
 GET          /api/system/mcp-config
 GET          /api/taxonomy/info
@@ -255,6 +257,7 @@ GET          /settings
 GET          /shortcuts
 GET          /stats
 GET          /storage
+GET          /system-health
 GET          /thumbnails/<filename>
 GET          /thumbnails/duplicate/<filename>
 GET          /welcome

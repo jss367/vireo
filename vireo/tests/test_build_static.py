@@ -18,7 +18,7 @@ def test_build_static_produces_files():
             "browse.html", "review.html", "lightroom.html", "audit.html",
             "cull.html", "pipeline.html", "pipeline_review.html",
             "workspace.html", "id_conflicts.html",
-            "settings.html", "stats.html", "logs.html",
+            "settings.html", "stats.html", "logs.html", "system_health.html",
         ]
         for page in expected_pages:
             path = os.path.join(outdir, page)

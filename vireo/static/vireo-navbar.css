@@ -146,6 +146,14 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   flex-direction: column;
   box-shadow: 0 8px 32px rgba(0,0,0,0.3);
 }
+.help-health {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-primary);
+  color: color-mix(in srgb, var(--accent) 42%, var(--text-primary));
+  font-size: 14px;
+  text-decoration: none;
+}
+.help-health:hover { background: var(--bg-tertiary); }
 .help-search {
   padding: 16px;
   border-bottom: 1px solid var(--border-primary);

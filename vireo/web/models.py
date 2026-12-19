@@ -85,6 +85,7 @@ def create_models_blueprint(
                     "name": m["name"],
                     "description": m.get("description", ""),
                     "size_mb": m.get("size_mb", 0),
+                    "state": m.get("state"),
                     "downloaded": m.get("downloaded", False),
                     "model_type": m.get("model_type", "bioclip"),
                 }
