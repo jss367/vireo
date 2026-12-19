@@ -195,7 +195,7 @@ def test_get_thumb_path_returns_path_if_exists(tmp_path):
 
 
 def test_generate_all_uses_working_copy(tmp_path):
-    """generate_all uses working copy instead of original for RAW photos."""
+    """generate_all falls back to the working copy of a RAW whose original is gone."""
     from db import Database
     from thumbnails import generate_all
 
@@ -2140,6 +2140,114 @@ def test_serve_thumbnail_keeps_volume_open_when_a_file_fails_fast(
         "SELECT working_copy_failed_at FROM photos WHERE id=?", (pid,),
     ).fetchone()
     assert row["working_copy_failed_at"] is not None
+
+
+def _unedited_raw_with_dark_working_copy(tmp_path, monkeypatch):
+    """A NEF whose camera image is bright and whose working copy is dark."""
+    import thumbnails
+
+    app, db, pid, thumb_dir = _make_app_with_real_photo(
+        tmp_path, monkeypatch, filename="bird.nef",
+    )
+    working_dir = os.path.join(os.path.dirname(thumb_dir), "working")
+    os.makedirs(working_dir, exist_ok=True)
+    Image.new("RGB", (800, 600), (60, 60, 60)).save(
+        os.path.join(working_dir, f"{pid}.jpg"), "JPEG",
+    )
+    db.conn.execute(
+        "UPDATE photos SET working_copy_path=? WHERE id=?",
+        (f"working/{pid}.jpg", pid),
+    )
+    db.conn.commit()
+    real_load = thumbnails.load_image
+    raw = {"decodes": True, "reads": 0}
+
+    def load(path, max_size=None, **kwargs):
+        if str(path).lower().endswith(".nef"):
+            raw["reads"] += 1
+            return Image.new("RGB", (800, 600), (210, 200, 190)) if raw["decodes"] else None
+        return real_load(path, max_size=max_size, **kwargs)
+
+    monkeypatch.setattr(thumbnails, "load_image", load)
+    return app, db, pid, thumb_dir, raw
+
+
+def _served_thumbnail_brightness(app, pid):
+    import io
+
+    resp = app.test_client().get(f"/thumbnails/{pid}.jpg")
+    try:
+        assert resp.status_code == 200
+        with Image.open(io.BytesIO(resp.data)) as image:
+            return image.convert("L").getpixel((10, 10))
+    finally:
+        resp.close()
+
+
+def test_serve_thumbnail_renders_an_unedited_raw_from_the_camera_image(
+    tmp_path, monkeypatch,
+):
+    """The working copy of a RAW is darker than the camera image the preview
+    and the full-size view show, so a missing thumbnail is not rendered from it."""
+    from thumbnails import CAMERA_STAMP, thumbnail_stamp
+
+    app, _db, pid, thumb_dir, _raw = _unedited_raw_with_dark_working_copy(
+        tmp_path, monkeypatch,
+    )
+
+    assert _served_thumbnail_brightness(app, pid) > 150
+    assert thumbnail_stamp(os.path.join(thumb_dir, f"{pid}.jpg")) == CAMERA_STAMP
+
+
+def test_serve_thumbnail_falls_back_to_a_stamped_stand_in_when_the_raw_fails(
+    tmp_path, monkeypatch,
+):
+    from thumbnails import is_stand_in_thumbnail
+
+    app, _db, pid, thumb_dir, raw = _unedited_raw_with_dark_working_copy(
+        tmp_path, monkeypatch,
+    )
+    raw["decodes"] = False
+
+    assert _served_thumbnail_brightness(app, pid) < 100
+    assert is_stand_in_thumbnail(os.path.join(thumb_dir, f"{pid}.jpg"))
+
+
+def test_serve_thumbnail_uses_a_stand_in_without_reading_an_offline_volume(
+    tmp_path, monkeypatch,
+):
+    import web.media_thumbnails as media
+    from thumbnails import is_stand_in_thumbnail
+
+    app, db, pid, thumb_dir, raw = _unedited_raw_with_dark_working_copy(
+        tmp_path, monkeypatch,
+    )
+    gate = _FakeVolumeGate(reachable=False)
+    monkeypatch.setattr(media, "shared_volume_reachability", lambda: gate)
+
+    assert _served_thumbnail_brightness(app, pid) < 100
+    assert raw["reads"] == 0
+    assert gate.checked and gate.checked[0].endswith("bird.nef")
+    assert is_stand_in_thumbnail(os.path.join(thumb_dir, f"{pid}.jpg"))
+    row = db.conn.execute(
+        "SELECT working_copy_failed_at FROM photos WHERE id=?", (pid,),
+    ).fetchone()
+    assert row["working_copy_failed_at"] is None
+
+
+def test_serve_thumbnail_keeps_serving_a_cached_stand_in(tmp_path, monkeypatch):
+    """Opening a page never re-renders a stand-in: that waits for Process or
+    a thumbnail recheck, so a grid of them costs no reads of the originals."""
+    app, _db, pid, _thumb_dir, raw = _unedited_raw_with_dark_working_copy(
+        tmp_path, monkeypatch,
+    )
+    raw["decodes"] = False
+    assert _served_thumbnail_brightness(app, pid) < 100
+    raw["decodes"] = True
+    raw["reads"] = 0
+
+    assert _served_thumbnail_brightness(app, pid) < 100
+    assert raw["reads"] == 0
 
 
 def test_capture_load_errors_collects_only_the_inner_block(tmp_path):

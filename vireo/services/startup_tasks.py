@@ -25,7 +25,7 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
@@ -469,11 +469,119 @@ class StartupTasks:
             runner.wait_for_background_io(job["id"])
             return runner.is_cancelled(job["id"])
 
+        thumb_dir = self._app.config["THUMB_CACHE_DIR"]
         with Database(self._db_path) as db:
-            return backfill_thumb_paths(
-                db, self._app.config["THUMB_CACHE_DIR"],
+            result = backfill_thumb_paths(
+                db, thumb_dir,
                 progress_callback=progress, cancel_check=cancel_check,
             )
+            if not result.get("unchecked"):
+                self._replace_stand_ins_after_recheck(job, db, result, cancel_check)
+            return result
+
+    def _replace_stand_ins_after_recheck(
+        self, job: JobDict, db: Database, result: JsonDict,
+        cancel_check: Callable[[], bool],
+    ) -> None:
+        """Re-render stand-in thumbnails and fold the counts into ``result``."""
+        import config as cfg
+        from app_paths import media_root
+        from config import config_value
+        from thumbnail_repair import replace_stand_in_thumbnails
+
+        runner = self._app._job_runner
+        thumb_dir = self._app.config["THUMB_CACHE_DIR"]
+
+        def progress(current: int, total: int, replaced: int) -> None:
+            job["progress"].update(current=current, total=total)
+            runner.push_event(job["id"], "progress", {
+                "current": current, "total": total,
+                "phase": f"Checked {current:,} of {total:,} thumbnails for the "
+                         f"camera image; re-rendered {replaced:,}",
+            })
+
+        user_cfg = cfg.load()
+        stand_ins = replace_stand_in_thumbnails(
+            db, thumb_dir, media_root(thumb_dir),
+            size=config_value(user_cfg, "thumbnail_size"),
+            quality=config_value(user_cfg, "thumbnail_quality"),
+            progress_callback=progress, cancel_check=cancel_check,
+        )
+        result["stand_ins"] = {
+            key: stand_ins[key]
+            for key in (
+                "checked", "replaced", "waiting", "missing", "undecodable",
+                "unverified", "cancelled", "busy",
+            )
+        }
+        result["summary"] = ". ".join(
+            part for part in (result.get("summary"), stand_ins["summary"]) if part
+        )
+
+    def kickoff_stand_in_thumbnail_pass(self) -> None:
+        """Replace thumbnails of unedited RAWs that show a working copy.
+
+        A working copy is far darker than the camera rendering the rest of
+        the app shows (see ``thumbnail_repair``). The pass reads originals,
+        so it runs as a system JobRunner job (visible in the bottom panel
+        and Jobs page). It runs at startup until a pass leaves no stand-in
+        waiting for a drive, a few launches at most; after that Process and
+        the explicit thumbnail recheck replace what is left.
+        """
+        import config as cfg
+        from app_paths import media_root
+        from config import config_value
+        from thumbnail_repair import replace_stand_in_thumbnails, startup_pass_due
+
+        db_path = self._db_path
+        try:
+            with Database(db_path) as check_db:
+                due = startup_pass_due(check_db)
+        except sqlite3.Error:
+            log.exception("Stand-in thumbnails: pending check failed")
+            return
+        if not due:
+            log.debug("Stand-in thumbnails: startup pass closed, skipping")
+            return
+
+        runner = self._app._job_runner
+        thumb_dir = self._app.config["THUMB_CACHE_DIR"]
+
+        def work(job: JobDict) -> JobResult:
+            def progress(current: int, total: int, replaced: int) -> None:
+                job["progress"].update(current=current, total=total)
+                runner.push_event(job["id"], "progress", {
+                    "current": current, "total": total,
+                    "phase": f"Checked {current:,} of {total:,} thumbnails; "
+                             f"re-rendered {replaced:,} from the camera image",
+                })
+
+            def cancel_check() -> bool:
+                if runner.is_cancelled(job["id"]):
+                    return True
+                runner.wait_for_background_io(job["id"])
+                return runner.is_cancelled(job["id"])
+
+            user_cfg = cfg.load()
+            with Database(db_path) as thread_db:
+                return replace_stand_in_thumbnails(
+                    thread_db, thumb_dir, media_root(thumb_dir),
+                    size=config_value(user_cfg, "thumbnail_size"),
+                    quality=config_value(user_cfg, "thumbnail_quality"),
+                    progress_callback=progress, cancel_check=cancel_check,
+                )
+
+        try:
+            runner.start(
+                "thumbnail-camera-rendering", work,
+                config={"trigger": "startup"},
+                lineage=JobLineage.system(
+                    "At startup, RAW thumbnails had not all been checked for "
+                    "ones that show the working copy instead of the camera image"
+                ),
+            )
+        except (RuntimeError, ValueError, sqlite3.Error):
+            log.exception("Failed to start the stand-in thumbnail job")
 
     def kickoff_label_identity_backfill(self) -> None:
         """Recover taxon IDs for predictions made from legacy label lists.

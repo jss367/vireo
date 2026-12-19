@@ -178,3 +178,26 @@ def test_rescue_candidate_runs_cover_both_contextual_rescues():
     assert rescue_floor({"weak_detection_context": {"species": "x"}}, .12) == .12
     assert rescue_floor({"weak_detection_context": {"evidence": "full_image_sequence"}}, .12) == FULL_IMAGE_RESCUE_WEAK_FLOOR
     assert rescue_floor({}, .12) == .12
+
+
+def test_partly_scoped_sequences_returns_only_the_sequences_a_scope_cuts():
+    from weak_detections import partly_scoped_sequences
+
+    first, _ = _photos([0.9, 0.15, 0.9])
+    later, _ = _photos([0.9, 0.9])
+    for offset, photo in enumerate(later, start=10):
+        photo["id"] = offset
+        photo["timestamp"] = (datetime(2026, 7, 18, 9, 0, 0) + timedelta(seconds=offset)).isoformat()
+    elsewhere, _ = _photos([0.9, 0.9], folder_id=2)
+    for photo in elsewhere:
+        photo["id"] += 20
+    undated = {"id": 30, "folder_id": 1, "timestamp": None}
+    photos = [*later, *reversed(first), *elsewhere, undated]
+
+    # Photo 2 leaves 1 and 3 of its sequence outside; 10 and 11 make a whole
+    # sequence, and so do 21 and 22 in the other folder.
+    assert [p["id"] for p in partly_scoped_sequences(photos, {2, 10, 11, 21, 22, 30})] == [1, 2, 3]
+    assert partly_scoped_sequences(photos, {1, 2, 3}) == []
+    assert partly_scoped_sequences(photos, set()) == []
+    # A pause longer than the gap ends the sequence, so 1 is not 2's neighbor.
+    assert [p["id"] for p in partly_scoped_sequences(photos, {2}, max_gap=0.01)] == []

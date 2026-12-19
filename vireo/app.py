@@ -978,6 +978,16 @@ def _schedule_startup_backfills(app, startup):
         _taxa_load_timer.daemon = True
         _taxa_load_timer.start()
 
+    # Thumbnails of unedited RAWs that show the darker working copy (see
+    # StartupTasks.kickoff_stand_in_thumbnail_pass). A system JobRunner job,
+    # skipped once a pass has found none left.
+    app._kickoff_stand_in_thumbnail_pass = startup.kickoff_stand_in_thumbnail_pass
+
+    if not os.environ.get("VIREO_DISABLE_STARTUP_BACKFILL_TIMERS"):
+        _stand_in_timer = threading.Timer(20.0, startup.kickoff_stand_in_thumbnail_pass)
+        _stand_in_timer.daemon = True
+        _stand_in_timer.start()
+
     # Searchable EXIF values for photos written before the search-text
     # triggers existed (see StartupTasks.kickoff_exif_search_backfill).
     # Ephemeral JobRunner job, skipped when every photo is indexed.
