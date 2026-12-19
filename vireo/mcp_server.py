@@ -75,7 +75,10 @@ incomplete, failed, complete or unknown (readiness could not be checked), with
 analysis_reasons saying why. Quality fields (quality_score, sharpness,
 subject_sharpness) can appear before analysis is complete, for example while
 a Process run is between detection and segmentation; then quality_preliminary
-is true and the numbers are not comparison evidence. The reason
+is true and the numbers are not comparison evidence. A photo's quality_score
+measures its own subject region; a burst frame's quality is a composite ranked
+within that burst. They are different measures, so do not compare one with the
+other, and a photo can have either without the other. The reason
 empty_subject_mask means segmentation found no subject in the detected region:
 the photo has no subject measurements and is not ranked. get_photo adds
 analysis_explanation.

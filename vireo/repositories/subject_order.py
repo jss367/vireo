@@ -66,3 +66,28 @@ def subject_rank_sql(alias="detections"):
     """The detection's position among its photo's rows in ``primary_order_sql``
     (1 = primary), as a window expression over the rows the query keeps."""
     return f"ROW_NUMBER() OVER (PARTITION BY {alias}.photo_id ORDER BY {primary_order_sql(alias)})"
+
+
+def measured_subject_sql(alias="detections", *, rescue=True):
+    """The regions that may be the subject a photo's mask and eye were measured on.
+
+    Binds one parameter, the workspace's detector floor. A region at the
+    floor qualifies. With ``rescue`` (the workspace has weak-detection rescue
+    on), so does a MegaDetector or reviewer animal region at the lower floor
+    the photo's stored subject policy records: the mask stage writes that
+    policy (``photo_subject_state`` with ``detector_model`` set) only for a
+    frame it validated as a weak-detection rescue, and every other sync of
+    the photo's subject writes the policy without a detector. A floor the
+    workspace later raised is therefore not a rescue, and a subject that no
+    longer reaches it does not qualify.
+    """
+    retained = f"{alias}.detector_model != 'full-image' AND {alias}.subject_verdict IS NULL"
+    if not rescue:
+        return f"{retained} AND {alias}.detector_confidence >= ?"
+    return f"""{retained} AND ({alias}.detector_confidence >= ?
+        OR ({alias}.category = 'animal'
+            AND {alias}.detector_model IN ('megadetector-v6', 'reviewer-selected')
+            AND EXISTS (SELECT 1 FROM photo_subject_state rescued
+                         WHERE rescued.photo_id = {alias}.photo_id
+                           AND rescued.detector_model = 'megadetector-v6'
+                           AND {alias}.detector_confidence >= rescued.min_conf)))"""
