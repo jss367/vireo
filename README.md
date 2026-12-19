@@ -93,11 +93,10 @@ created by a newer Vireo release, update Vireo rather than starting fresh.
 
 ## Uninstalling
 
-Removing the Vireo application leaves its catalog, settings, downloaded models,
-and other support files on disk. Before uninstalling, use **Settings → Models**
-to remove downloaded models and **Storage → Hugging Face Cache → Manage** to
-review remaining download-cache entries. See the [uninstall guide](docs/uninstalling.md)
-for manual cleanup locations and how to preserve photos, edits, and catalog data.
+To reclaim disk space before uninstalling, choose **Vireo → Uninstall Vireo…**
+on Mac or **Settings → Storage & Maintenance → Uninstall Vireo…** in the desktop
+app. You can remove downloads and caches while keeping your catalog and photos.
+If you already removed the app, see the [manual cleanup guide](docs/uninstalling.md).
 
 ## Developing from source
 

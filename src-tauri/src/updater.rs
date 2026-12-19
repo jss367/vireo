@@ -767,6 +767,23 @@ fn fetch_readiness(app: &AppHandle) -> Result<Readiness, String> {
     serde_json::from_str(&body).map_err(|e| e.to_string())
 }
 
+pub fn reserve_for_cleanup(app: &AppHandle) -> Result<(), String> {
+    let readiness = fetch_readiness(app)?;
+    if !restart_without_asking(&Ok(readiness), crate::sidecar::other_gui_clients_attached()) {
+        return Err(
+            "Finish or cancel active and paused jobs and close other Vireo windows first.".into(),
+        );
+    }
+    let mut state = state();
+    if state.running || state.after_jobs || state.countdown.is_some() {
+        return Err("Wait for the update check or cancel the scheduled restart first.".into());
+    }
+    // Hold the updater guard through exit. A background check or a menu
+    // restart must not replace the helper while it is cleaning up.
+    state.running = true;
+    Ok(())
+}
+
 /// Hand `pending` to a new waiting thread and show what it waits for.
 fn start_waiting(app: &AppHandle, pending: PendingUpdate, readiness: &Readiness) {
     let generation = state().wait_for_jobs(pending, waiting_for_text(&readiness.blocking));

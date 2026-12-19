@@ -32,6 +32,7 @@ import {
   checkMcpConnection, copyMcpSnippet, loadDarktableStatus, loadLocationWriteStatus, loadMcpConnectInfo,
   loadSystemInfo, queueLocationWrites,
 } from './system-tools.js';
+import { setupUninstall } from './uninstall.js';
 import { loadWsOverrides, saveWsConfig, toggleWsOverride } from './workspace.js';
 
 /** A control's data-settings-arg: the one argument its handler takes. @param {HTMLElement} el */
@@ -184,3 +185,5 @@ loadTaxonGroups();
 loadObservationFilters();
 
 setupSettingsNativeFilePickers();
+
+setupUninstall();

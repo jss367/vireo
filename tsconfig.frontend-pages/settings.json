@@ -22,6 +22,7 @@
     "../vireo/static/settings/shared.js",
     "../vireo/static/settings/state.js",
     "../vireo/static/settings/system-tools.js",
+    "../vireo/static/settings/uninstall.js",
     "../vireo/static/settings/workspace.js"
   ]
 }
