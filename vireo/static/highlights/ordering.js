@@ -119,9 +119,13 @@ export function applyBucketOrderingKeysFromPage(bucket, page) {
     }
     bucket.best_score = best;
   }
-  // Why the first photo leads belongs to the order it was computed with.
+  // Why the first photo leads belongs to the order it was computed with, and
+  // so does the number of photos under the row's burst divider.
   if (page && Object.prototype.hasOwnProperty.call(page, 'best_decision')) {
     /** @type {HighlightsBucket} */ (bucket).best_decision = page.best_decision;
+  }
+  if (page && typeof page.burst_mate_count === 'number') {
+    /** @type {HighlightsBucket} */ (bucket).burst_mate_count = page.burst_mate_count;
   }
   if (page && Object.prototype.hasOwnProperty.call(page, 'best_timestamp')) {
     bucket.best_timestamp = page.best_timestamp;

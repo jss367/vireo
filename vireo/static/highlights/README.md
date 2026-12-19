@@ -22,7 +22,7 @@ has no Jinja values to hand over, and its controls name their handlers in
 | `comparisons.js` | Side-by-side choices between tied leaders in the filtered view, using the shared Browse comparison viewer |
 | `loading.js` | `loadHighlights()` with its reject-prune guard and the loading line (`#highlightsStatus`: the wait, its seconds, a failure with a retry), bucket sorting, the advanced-mode sort options, `debounceLoad`, and the undo/redo hook |
 | `render.js` | `render()`, each species row with the line saying why its first photo leads (`bucketDecision`), the rows under them for photos Vireo could not name (`renderOtherSections`), the expand and row action buttons, and `loadMoreSection` |
-| `cards.js` | Photo cards, their thumbnails (the row's own bird for a second species in a photo), and their click and highlight-order buttons |
+| `cards.js` | Photo cards, their thumbnails (the row's own bird for a second species in a photo), the chip on a card that stands for a burst, which cards a row shows before it is expanded (`collapsedRowPhotos`), and their click and highlight-order buttons |
 | `species.js` | Confirming a row, labeling a whole undecided row (`labelPhotoIds`), the species modal, and adding, removing, reordering and promoting highlights, each scoped to the selected folder or collection |
 | `ordering.js` | Finding a photo in the loaded rows, the rows under the species rows (`otherSections`) and the key the bucket endpoint knows each by (`sectionKey`), and `refetchBucketFromZero` with its per-bucket sequence guard |
 | `rejects.js` | Whether a reject needs a reload under a curation filter, and pruning a rejected photo from the loaded rows |
@@ -178,6 +178,23 @@ When a reason names another photo, `reason_parts` provides the text and
 current filenames for that row before pagination. Each filename opens a
 two-photo lightbox with the winner first and the referenced photo selected.
 Arrow keys switch between them without expanding the row.
+
+## One card per burst
+
+The server orders a species row so each burst is shown once before any
+burst's other photos (`highlights_payload._lead_each_burst`). A burst here is
+a run of the row's photos in one folder, each taken within 8 seconds of the
+next. The photo that stands for a burst carries `burst_more`, the number of
+the row's photos of that burst the server moved down; those carry
+`burst_mate` and follow the other photos burst by burst, under the "More from
+the bursts above" divider, whose count is the row's `burst_mate_count`. A
+highlight or a pick is never moved.
+
+A row that is not expanded shows `collapsedRowPhotos`: one row's worth of
+cards with no `burst_mate` among them, which is also what Save as Collection
+takes from it. Rejecting a photo with either field refetches its rows
+(`refetchBurstRows`), because the server then leads the burst with another
+photo and pagination must continue from that order.
 
 ## What a highlight write claims
 

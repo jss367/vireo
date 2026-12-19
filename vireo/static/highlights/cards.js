@@ -122,6 +122,26 @@ export function presenceChip(p) {
     + '">Not the subject</span>';
 }
 
+// A row shows each burst once before any burst's other photos. The card that
+// stands for a burst says how many more of it the row holds.
+/** @param {HighlightsPhoto} p */
+export function burstChip(p) {
+  var more = p.burst_more || 0;
+  if (!more) return '';
+  return '<span class="card-chip burst" title="'
+    + escapeAttr(more + ' more photo' + (more === 1 ? '' : 's') + ' in this row '
+      + (more === 1 ? 'is' : 'are') + ' from the same burst as this one: the same folder, each taken within '
+      + '8 seconds of the next. The row shows one photo of each burst first and the others after them.')
+    + '">+' + more + ' in burst</span>';
+}
+
+// The cards of a row that is not expanded: one row's worth, without the
+// photos that repeat a burst already shown.
+/** @param {HighlightsPhoto[]} photos @param {number} perRow */
+export function collapsedRowPhotos(photos, perRow) {
+  return photos.filter(function(p) { return !p.burst_mate; }).slice(0, perRow);
+}
+
 // A photo in two species rows is one picture, so its thumbnail under the
 // second species shows the first one's bird. The server names the region
 // such a card shows instead (`species_region_id`); the badge says the card
@@ -192,7 +212,7 @@ export function renderCard(p, idx) {
     + order
     + image
     + '<div class="card-filename" title="' + escapeAttr(p.filename) + '">' + escapeAttr(p.filename) + '</div>'
-    + '<div class="card-info">' + scoreChip + conf + presence + alsoTagged + reasons + '</div>'
+    + '<div class="card-info">' + scoreChip + conf + burstChip(p) + presence + alsoTagged + reasons + '</div>'
     + '</div>';
 }
 

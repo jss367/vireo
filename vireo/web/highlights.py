@@ -1330,6 +1330,9 @@ def create_highlights_blueprint(
             # Why the first photo leads, recomputed with the order, so a
             # refetch after a pick or reject never shows a stale reason.
             "best_decision": row.get("best_decision"),
+            # The photos under the row's burst divider, counted over the
+            # whole row and not the page.
+            "burst_mate_count": row.get("burst_mate_count", 0),
             # A row Vireo could not name describes its photos in its header,
             # so its numbers come back with every page of it.
             **{name: row[name] for name in UNDECIDED_STAT_FIELDS if name in row},

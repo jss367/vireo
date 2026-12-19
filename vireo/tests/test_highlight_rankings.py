@@ -18,6 +18,7 @@ import pytest
 from canonical_schema import HIGHLIGHT_RANKING_INPUTS, highlight_ranking_triggers
 from db import Database
 from highlights_payload import (
+    _RANKED_FIELDS,
     UNIDENTIFIED_KEY,
     HighlightsQuery,
     card_sections,
@@ -41,6 +42,12 @@ def _folder(db, path="/shore"):
     return fid
 
 
+def _burst_time(day, minute):
+    """A capture time among few days and minutes, seconds apart, so rows hold
+    bursts: a photo's place then depends on the row's other capture times."""
+    return f"2026-05-{1 + day % 3:02d}T10:{minute % 5:02d}:{(0, 4, 8, 30)[(day + minute) % 4]:02d}"
+
+
 def _photo(db, fid, name, rng):
     measured = rng.random() < 0.8
     return db.conn.execute(
@@ -48,7 +55,7 @@ def _photo(db, fid, name, rng):
                                subject_tenengrad, bg_tenengrad, noise_estimate, subject_size,
                                subject_detail, crop_complete, bg_separation)
            VALUES (?, ?, ?, 'none', ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (fid, name, f"2026-05-{rng.randint(1, 28):02d}T10:{rng.randint(0, 59):02d}:00",
+        (fid, name, _burst_time(rng.randint(1, 28), rng.randint(0, 59)),
          round(rng.random(), 3) if measured else None,
          rng.random() * 900 if measured else None, rng.random() * 90 if measured else None,
          rng.random() * 4 if measured else None, rng.random() * 0.5 if measured else None,
@@ -344,6 +351,28 @@ def test_a_deleted_photo_leaves_its_sections(ranked_db):
     _assert_current(db)
 
 
+def test_a_capture_time_that_takes_a_photo_out_of_its_burst_ranks_its_rows_again(ranked_db):
+    """A row shows each burst once before its other photos, so one photo's
+    capture time decides where the others of its burst stand."""
+    db, _fid, _ids, _rng = ranked_db
+    moved, more = _RANKED_FIELDS.index("burst_mate"), _RANKED_FIELDS.index("burst_more")
+    row = next(
+        db.highlight_rankings.rows(section) for section in sorted(db.highlight_rankings.sections_holding(_ids)[0])
+        if any(card[moved] for card in db.highlight_rankings.rows(section))
+    )
+    lead = next(card for card in row if card[more])
+    mate = next(card for card in row if card[moved])
+
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp = '2031-01-01T00:00:00' WHERE id = ?", (mate[0],))
+    assert highlight_rankings.refresh(db)["mode"] == "sections"
+    _assert_current(db)
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET timestamp = '2031-01-02T00:00:00' WHERE id = ?", (lead[0],))
+    assert highlight_rankings.refresh(db)["mode"] == "sections"
+    _assert_current(db)
+
+
 def test_a_statement_with_its_own_conflict_clause_still_marks_the_ranking(ranked_db):
     db, _fid, _ids, _rng = ranked_db
     species, photo = _first_in(db)
@@ -584,7 +613,8 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
     elif kind == 14:
         ids = [*ids, _photo(db, fid, f"added_{rng.randrange(10**9)}.jpg", rng)]
     elif kind == 15:
-        conn.execute("UPDATE photos SET timestamp = ? WHERE id = ?", (f"2026-06-{rng.randint(1, 28):02d}T09:00:00", photo))
+        day = rng.randint(1, 28)
+        conn.execute("UPDATE photos SET timestamp = ? WHERE id = ?", (_burst_time(day, day // 3), photo))
     elif kind == 16 and rng.random() < 0.2:
         conn.execute("UPDATE folders SET status = ? WHERE id = ?", (rng.choice(["ok", "missing", "partial"]), fid))
     elif kind == 17:

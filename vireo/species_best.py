@@ -283,7 +283,7 @@ def build_species_best_payload(db, query=None):
         key for key in map(keyword_match_key, seen_species)
         if key not in listed and wanted in (None, key)
     })
-    apply_highlight_preferences(db, buckets)
+    apply_highlight_preferences(db, buckets, lead_bursts=False)
     bursts = _bucket_bursts(db, buckets, candidates) if query.distinct_bursts else None
     entries = sorted(
         (_species_entry(bucket, per_species, bursts) for bucket in buckets),
