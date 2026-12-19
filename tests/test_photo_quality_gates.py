@@ -54,13 +54,29 @@ def test_photo_checks_are_required_for_pr_and_release():
     assert upload["with"]["if-no-files-found"] == "error"
     publish = jobs["release"]
     request = jobs["request-photo-review"]
-    assert request["needs"] == "build"
+    assert set(request["needs"]) == {"full-e2e", "build"}
     assert request["if"] == publish["if"]
     assert request["permissions"] == {}
     assert request["steps"][0]["env"]["REVIEW_WEBHOOK"] == "${{ secrets.VIREO_PHOTO_REVIEW_WEBHOOK }}"
-    assert set(publish["needs"]) == {"build", "request-photo-review"}
+    assert set(publish["needs"]) == {"full-e2e", "build", "request-photo-review"}
     assert publish["environment"] == "photo-review"
     approval = publish["steps"][0]["with"]["script"]
     assert "review.state === 'approved'" in approval
     assert "env.name === 'photo-review'" in approval
     assert "core.setFailed" in approval
+
+
+def test_release_runs_the_whole_browser_suite_beside_the_builds():
+    """Publishing waits for every shard, and the shards cover the suite."""
+    jobs = yaml.safe_load((WORKFLOWS / "build-release.yml").read_text())["jobs"]
+    assert "needs" not in jobs["build"]
+    for name in ("request-photo-review", "release"):
+        assert "full-e2e" in jobs[name]["needs"]
+        assert "needs.full-e2e.result == 'success'" in jobs[name]["if"]
+
+    suite = yaml.safe_load((WORKFLOWS / "e2e-full.yml").read_text())["jobs"]["full-e2e"]
+    shards = suite["strategy"]["matrix"]["shard"]
+    run = next(step["run"] for step in suite["steps"] if "pytest" in step.get("run", ""))
+    assert shards == list(range(1, len(shards) + 1))
+    assert f"--shard ${{{{ matrix.shard }}}}/{len(shards)}" in run
+    assert not suite.get("continue-on-error")
