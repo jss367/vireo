@@ -30,6 +30,8 @@ PYPROJECT = REPO_ROOT / "pyproject.toml"
 
 LOCKFILE_SYNC = r"^\s*\(cd src-tauri && cargo update --workspace\)"
 DEPENDENCY_CHECK = r"^\s*\(cd src-tauri && cargo check --locked\)"
+EXIFTOOL_CHECK = r"^\s*python scripts/fetch_exiftool\.py --check"
+VERSION_SYNC = r"^\s*python scripts/sync_version\.py"
 TAG_COMMAND = r'^\s*git tag "'
 PUBLISH_GUARD = r"^if\s+\$PUBLISH\s*;\s*then\s*$"
 
@@ -177,6 +179,26 @@ def test_dependency_check_gates_the_tag():
     )
 
 
+def test_exiftool_check_runs_before_any_version_write():
+    """A dead ExifTool pin must stop a publish before there is anything to undo.
+
+    CI fetches the pinned archive only after the tag is pushed, so this check
+    is the one chance to find a removed archive while the release can still be
+    abandoned without a tag.
+    """
+    lines = _code_lines()
+    check = _sole_index(lines, EXIFTOOL_CHECK)
+
+    assert check < _sole_index(lines, VERSION_SYNC), (
+        "`fetch_exiftool.py --check` must run before `sync_version.py` so a "
+        "dead pin fails the release before any manifest is rewritten"
+    )
+    assert any(start < check < end for start, end in _publish_block_ranges(lines)), (
+        "`fetch_exiftool.py --check` must sit inside an `if $PUBLISH; then` "
+        "block. A local build fetches its own copy and can reuse one offline."
+    )
+
+
 def test_cargo_lock_version_matches_pyproject():
     """A stale Cargo.lock means CI has to re-resolve during a tagged build."""
     expected = tomllib.loads(PYPROJECT.read_text())["project"]["version"]
@@ -287,6 +309,11 @@ def release_repo(tmp_path):
             '    done\n'
             '    exit 0\n'
             'fi\n'
+            'if [[ "$1" == "scripts/fetch_exiftool.py" ]]; then\n'
+            '    echo "exiftool $2" >> "$GATES_LOG"\n'
+            '    if [[ "${DEAD_EXIFTOOL_PIN:-}" == "1" ]]; then exit 1; fi\n'
+            '    exit 0\n'
+            'fi\n'
             'if [[ "$1" == "-m" && "$2" == "pytest" ]]; then\n'
             '    echo "pytest" >> "$GATES_LOG"\n'
             '    if [[ "${ADVANCE_REMOTE:-}" == "1" ]]; then\n'
@@ -337,8 +364,8 @@ def test_release_syncs_remote_source_before_testing_and_publishes_both_refs(rele
     assert result.returncode == 0, result.stderr
     assert (repo / "new-source.txt").is_file()
     assert gates.read_text().splitlines() == [
-        "cargo update --workspace", "release catalog make --current",
-        "cargo check --locked", "pytest",
+        "exiftool --check", "cargo update --workspace",
+        "release catalog make --current", "cargo check --locked", "pytest",
     ]
     for ext in ("db.gz", "json"):
         assert _git(remote, "show", f"v1.2.4:vireo/tests/fixtures/release_catalogs/v1.2.4.{ext}") == "1.2.4"
@@ -389,6 +416,21 @@ def test_release_preflight_rejects_unsafe_state_before_version_writes(release_re
     assert not gates.exists()
     assert _git(remote, "show-ref") == remote_before
     assert "Tag pushed." not in result.stdout
+
+
+def test_release_stops_on_a_dead_exiftool_pin_before_version_writes(release_repo):
+    repo, remote, _, gates, _ = release_repo
+    version_before = (repo / "pyproject.toml").read_text()
+    remote_before = _git(remote, "show-ref")
+
+    result = _run_release(release_repo, DEAD_EXIFTOOL_PIN="1")
+
+    assert result.returncode != 0
+    assert gates.read_text().splitlines() == ["exiftool --check"]
+    assert (repo / "pyproject.toml").read_text() == version_before
+    assert _git(repo, "status", "--porcelain") == ""
+    assert _git(repo, "tag", "--list") == ""
+    assert _git(remote, "show-ref") == remote_before
 
 
 def test_release_atomic_push_rejects_remote_race_and_keeps_tested_source(release_repo):
