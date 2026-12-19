@@ -692,13 +692,15 @@ def test_feature_reader_pipeline_repository_preserves_read_only_label_boundary()
     from photo_visibility_schema import create_photo_visibility_schema
     from repositories.pipeline_features import PIPELINE_PHOTO_COLS
 
-    columns = [part.strip().removeprefix("p.") for part in PIPELINE_PHOTO_COLS.split(",")]
+    columns = [part.strip().removeprefix("p.") for part in PIPELINE_PHOTO_COLS.split(",")
+               if part.strip().startswith("p.")]
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("CREATE TABLE photos (" + ",".join(
             "id INTEGER PRIMARY KEY" if column == "id" else column for column in columns
-        ) + ")")
+        ) + ",active_mask_variant)")
+        conn.execute("CREATE TABLE photo_masks(photo_id INTEGER, variant TEXT, path TEXT, subject_size REAL)")
         conn.execute("CREATE TABLE workspace_folders(workspace_id INTEGER, folder_id INTEGER, is_root INTEGER)")
         create_photo_visibility_schema(conn)
         conn.executescript("""
@@ -767,12 +769,12 @@ def test_readiness_provenance_overlays_preserve_current_evidence_and_read_only_s
                 CREATE TABLE subject_focus(detection_id, af, sharp, continuity);
                 INSERT INTO subject_focus VALUES(1, 4, 0, 0);
                 CREATE TABLE photo_masks(photo_id, variant, path, detector_model,
-                    prompt_x, prompt_y, prompt_w, prompt_h);
+                    prompt_x, prompt_y, prompt_w, prompt_h, subject_size);
             """)
             writer.execute("UPDATE photos SET exif_data=?, file_hash=?, mask_path=?, active_mask_variant='sam2-small' "
                            "WHERE id=1", (json.dumps(exif), "a" * 64, str(mask)))
             writer.execute("UPDATE detector_runs SET input_fingerprint=? WHERE photo_id=1", (input_fingerprint,))
-            writer.execute("INSERT INTO photo_masks VALUES(1,'sam2-small',?,'megadetector-v6',.1,.1,.4,.4)",
+            writer.execute("INSERT INTO photo_masks VALUES(1,'sam2-small',?,'megadetector-v6',.1,.1,.4,.4,.2)",
                            (str(mask),))
     before = library.read_bytes()
     conn = open_library(library)
