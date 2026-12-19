@@ -198,6 +198,16 @@ def installed_files_only():
         _installed_files_only.reset(token)
 
 
+def loading_installed_files_only():
+    """Whether the calling context is inside ``installed_files_only()``.
+
+    A loader step that would ask the network about a model's files (the
+    SHA-256 comparison against the published hashes) reads this and treats
+    the model as it does when the network is unreachable.
+    """
+    return _installed_files_only.get()
+
+
 def create_session_with_self_heal(model_path, redownload=None):
     """Load an ONNX session, self-healing on corrupt / truncated model files.
 

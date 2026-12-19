@@ -689,3 +689,49 @@ def test_the_plan_says_the_model_may_load_when_detection_has_photos_to_read(tmp_
         "Will run — no detections cached yet (MegaDetector will run first). "
         "Will load BioCLIP-2 if detection finds a photo with only a person or vehicle"
     )
+
+
+# -- a borrowed model never asks the network about its files --------------------
+
+
+def _bundle_load(tmp_path):
+    from pipeline_stages.models import _BundleLoad
+
+    load = _BundleLoad.__new__(_BundleLoad)
+    load.active_model = {**BIOCLIP_2, "hf_subdir": "bioclip-2"}
+    load.weights_path = str(tmp_path)
+    load.model_name = BIOCLIP_2["name"]
+    load.model_is_custom = False
+    load.incomplete_model_message = lambda name, _custom: f"{name} is incomplete"
+    return load
+
+
+def test_a_model_loaded_from_installed_files_is_not_compared_with_published_hashes(tmp_path, monkeypatch):
+    import model_verify
+    from onnx_runtime import installed_files_only
+
+    calls = []
+    monkeypatch.setattr(model_verify, "verify_if_needed", lambda *a, **k: calls.append(a))
+    load = _bundle_load(tmp_path)
+
+    with installed_files_only():
+        load.verify_weights_lazily()
+    assert calls == []
+
+    # A model the user selected is still verified.
+    load.verify_weights_lazily()
+    assert len(calls) == 1
+
+
+def test_a_failed_load_from_installed_files_fetches_no_hashes(tmp_path, monkeypatch):
+    import model_verify
+    from onnx_runtime import installed_files_only
+
+    monkeypatch.setattr(
+        model_verify, "verify_model",
+        lambda *a, **k: pytest.fail("the published hashes are not fetched for a borrowed model"),
+    )
+    load = _bundle_load(tmp_path)
+
+    with installed_files_only(), pytest.raises(RuntimeError, match="BioCLIP-2 is incomplete"):
+        load.raise_incomplete_model(ValueError("INVALID_PROTOBUF"))
