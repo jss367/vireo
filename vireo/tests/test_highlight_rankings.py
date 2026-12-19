@@ -525,7 +525,7 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
     conn = db.conn
     photo = rng.choice(ids)
     species = rng.choice(SPECIES)
-    kind = rng.randrange(20)
+    kind = rng.randrange(21)
     if kind == 0:
         conn.execute("UPDATE photos SET flag = ? WHERE id = ?", (rng.choice(["none", "flagged", "rejected"]), photo))
     elif kind == 1:
@@ -604,6 +604,16 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
         choices = [row[0] for row in conn.execute("SELECT id FROM species_choices ORDER BY id")]
         if choices:
             conn.execute("DELETE FROM species_choices WHERE id = ?", (rng.choice(choices),))
+    elif kind == 20:
+        # The photo's active mask, sometimes one that covers no pixels.
+        conn.execute(
+            """INSERT INTO photo_masks (photo_id, variant, path, created_at, detector_model,
+                                        prompt_x, prompt_y, prompt_w, prompt_h, subject_size)
+               VALUES (?, 'sam', ?, 0, 'MDV6', 0.1, 0.1, 0.3, 0.3, ?)
+               ON CONFLICT(photo_id, variant) DO UPDATE SET subject_size = excluded.subject_size""",
+            (photo, f"{photo}.png", rng.choice([0.0, 0.2])),
+        )
+        conn.execute("UPDATE photos SET active_mask_variant = 'sam', mask_path = ? WHERE id = ?", (f"{photo}.png", photo))
     return ids
 
 
