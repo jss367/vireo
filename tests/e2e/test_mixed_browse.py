@@ -7,6 +7,47 @@ import pytest
 from playwright.sync_api import expect
 
 
+def _select_media(page, value):
+    page.wait_for_function("VireoFilter.isReady()")
+    page.locator(".vf-filters-btn").click()
+    page.locator("#vireoFilterPopover").get_by_label("Media type").select_option(value)
+    page.locator(".vf-done").click()
+
+
+def test_media_type_is_a_browse_quick_filter(live_server, page):
+    clips = [{"id": 1, "path": "/1.mov", "name": "1.mov", "flag": "none",
+              "version": "abc", "rating": 5, "keywords": [], "warning": "No preview"}]
+    page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
+    page.goto(live_server["url"] + "/browse")
+    photos = page.locator("#grid > .grid-card:visible")
+    expect(photos).to_have_count(5)
+    expect(page.locator("#browseSidebar #openVideos")).to_be_visible()
+    expect(page.locator("#browseSidebar #browseMediaType")).to_have_count(0)
+    media = page.locator(".vf-quick").get_by_label("Media type")
+    expect(media).to_have_value("all")
+    _select_media(page, "videos")
+    expect(page.locator(".vf-count")).to_have_text("1")
+    expect(page.locator(".vf-total")).to_have_text("1 video")
+    expect(photos).to_have_count(0)
+    page.locator(".vf-mute").click()
+    expect(photos).to_have_count(5)
+    page.locator(".vf-mute").click()
+    expect(photos).to_have_count(0)
+    page.get_by_role("button", name="Remove Videos", exact=True).click()
+    expect(media).to_have_value("all")
+    expect(photos).to_have_count(5)
+    page.locator(".vf-toast button").click()
+    expect(media).to_have_value("videos")
+    expect(photos).to_have_count(0)
+    page.locator(".vf-clear").click()
+    expect(media).to_have_value("all")
+    expect(page.locator(".vf-count")).to_be_hidden()
+    expect(photos).to_have_count(5)
+    page.goto(live_server["url"] + "/review")
+    expect(page.locator("#vireoFilterBar")).to_be_visible()
+    expect(page.get_by_label("Media type")).to_have_count(0)
+
+
 def test_open_clip_from_mixed_grid(live_server, page, tmp_path):
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         pytest.skip("Requires FFmpeg and FFprobe")
@@ -37,18 +78,17 @@ def test_open_clip_from_mixed_grid(live_server, page, tmp_path):
     expect(page.locator("#grid > :first-child")).to_contain_text(clip.name)
     photos.first.click()
     expect(page.locator("#batchBar")).to_be_visible()
-    select = page.locator("#browseMediaType")
-    select.select_option("videos")
+    _select_media(page, "videos")
     expect(photos).to_have_count(0)
     expect(page.locator("#batchBar")).to_be_hidden()
     expect(videos).to_be_visible()
     page.locator("#grid").focus()
     page.keyboard.press("Control+a")
     expect(page.locator("#batchBar")).to_be_hidden()
-    select.select_option("photos")
+    _select_media(page, "photos")
     expect(photos).to_have_count(5)
     expect(videos).to_have_count(0)
-    select.select_option("all")
+    _select_media(page, "all")
     expect(videos).to_have_count(1)
     page.reload()
     expect(videos).to_contain_text("★★★★★")
@@ -74,8 +114,15 @@ def test_mix_respects_folder_and_filter_scope(live_server, page):
     page.goto(url + "?color_label=red")
     expect(page.locator("#browseVideoCount")).to_have_text("Photo-only filter")
     expect(videos).to_have_count(0)
-    page.locator("#browseMediaType").select_option("videos")
+    _select_media(page, "videos")
     expect(page.locator("#noVideos")).to_be_visible()
+    expect(page.locator(".vf-total")).to_have_text("0 videos")
+    expect(page.locator(".vf-handoff")).to_be_hidden()
+    page.locator(".vf-filters-btn").click()
+    expect(page.locator(".vf-save-collection")).to_be_hidden()
+    page.locator(".vf-clear-rules").click()
+    expect(page.get_by_label("Media type")).to_have_value("all")
+    expect(videos).to_have_count(2)
 
 
 def test_video_only_matches_and_multi_flag_filter(live_server, page):
@@ -95,7 +142,7 @@ def test_video_only_matches_and_multi_flag_filter(live_server, page):
     expect(videos).to_contain_text("1.mov")
     page.click('.vf-shortcuts [data-value="none"]')
     expect(videos).to_have_count(2)
-    page.locator("#browseMediaType").select_option("photos")
+    _select_media(page, "photos")
     expect(page.locator("#emptyState")).to_be_visible()
 
 
@@ -107,13 +154,13 @@ def test_native_review_navigation_skips_hidden_photos_in_videos_mode(live_server
     page.goto(live_server["url"] + "/browse")
     selected = page.locator("#grid > .grid-card.selected")
     expect(page.locator("#grid > .browse-video-card")).to_have_count(1)
-    page.locator("#browseMediaType").select_option("videos")
+    _select_media(page, "videos")
     expect(page.locator("#grid > .grid-card:visible")).to_have_count(0)
     # Review > Next Photo in the desktop app calls the page hook directly.
     page.evaluate("() => Vireo.pageHook('moveBrowseSelection')(1)")
     expect(selected).to_have_count(0)
     assert page.evaluate("() => pageModules.selectionState.selection.anchorIndex") < 0
-    page.locator("#browseMediaType").select_option("all")
+    _select_media(page, "all")
     page.evaluate("() => Vireo.pageHook('moveBrowseSelection')(1)")
     expect(selected).to_have_count(1)
     expect(selected).to_have_attribute("data-idx", "0")
@@ -254,11 +301,11 @@ def test_video_species_options_follow_media_mode_and_folder(live_server, page):
     page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
     page.goto(live_server["url"] + "/browse?folder_id=" + str(live_server["data"]["folders"][0]))
     expect(page.locator("#grid > .browse-video-card")).to_have_count(1)
-    page.locator("#browseMediaType").select_option("videos")
+    _select_media(page, "videos")
     picker = _add_picker(page, "species")
     expect(picker.get_by_role("checkbox", name="Osprey", exact=True)).to_be_visible()
     expect(picker.get_by_role("checkbox", name="Barn Owl", exact=True)).to_have_count(0)
     expect(picker.get_by_role("checkbox", name="Red-tailed Hawk", exact=True)).to_have_count(0)
-    page.locator("#browseMediaType").select_option("photos")
+    page.get_by_label("Media type").select_option("photos")
     expect(picker.get_by_role("checkbox", name="Red-tailed Hawk", exact=True)).to_be_visible()
     expect(picker.get_by_role("checkbox", name="Osprey", exact=True)).to_have_count(0)

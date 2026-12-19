@@ -13,7 +13,6 @@ let ordered = [];
 let buttons = new WeakMap();
 /** @type {(clip: Clip, ordered: Clip[]) => void} */
 let play;
-const mode = /** @type {HTMLSelectElement} */ (document.getElementById('browseMediaType'));
 const container = /** @type {HTMLElement} */ (document.getElementById('gridContainer'));
 const grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
 
@@ -109,8 +108,9 @@ function filteredClips(group = VireoFilter?.getRules()) {
 // grid for clip names, counting each species just once per matching clip.
 /** @param {BrowseRuleGroup} rules @param {string} query */
 export function videoSpecies(rules, query) {
-  const only = mode.value === 'videos';
-  const clips = mode.value === 'photos' ? [] : filteredClips(rules) || [];
+  const mode = VireoFilter.getMediaType();
+  const only = mode === 'videos';
+  const clips = mode === 'photos' ? [] : filteredClips(rules) || [];
   const term = query.toLowerCase();
   /** @type {Map<string, {value: string, count: number}>} */
   const names = new Map();
@@ -190,13 +190,14 @@ function videoCard(clip) {
 }
 
 export function renderVideoCards() {
-  if (!mode) return;
-  const only = mode.value === 'videos';
-  const scoped = mode.value === 'photos' ? [] : filteredClips();
+  const mode = VireoFilter.getMediaType();
+  const only = mode === 'videos';
+  const scoped = mode === 'photos' ? [] : filteredClips();
   const clips = scoped || [];
+  if (only) VireoFilter.setVideoTotal(clips.length);
   const sort = /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect')).value;
   clips.sort((a, b) => order(a, b, sort));
-  container.dataset.media = mode.value;
+  container.dataset.media = mode;
   container.classList.toggle('has-videos', clips.length > 0);
   const summary = /** @type {HTMLElement} */ (document.getElementById('browseVideoCount'));
   summary.textContent = !scoped && library.length ? 'Photo-only filter' :

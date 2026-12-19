@@ -2007,12 +2007,6 @@ body.sidebar-resizing {
   <!-- Sidebar -->
   <aside class="sidebar" id="browseSidebar">
     <div class="sidebar-section">
-      <label class="sidebar-title" for="browseMediaType">Media type</label>
-      <select id="browseMediaType">
-        <option value="all">All media</option>
-        <option value="photos">Photos</option>
-        <option value="videos">Videos</option>
-      </select>
       <div class="video-library-actions">
         <button type="button" id="openVideos">Manage videos</button>
         <span id="browseVideoCount" aria-live="polite"></span>
@@ -2044,6 +2038,16 @@ body.sidebar-resizing {
     <!-- Universal filter bar (shared module) + Browse view controls -->
     <div class="filter-bar browse-filter-shell">
       {% include '_filterbar.html' %}
+      <label class="vf-quick-group" id="browseMediaFilter">
+        <span>Media type</span>
+        <span class="vf-quick-control">
+          <select id="browseMediaType">
+            <option value="all">All media</option>
+            <option value="photos">Photos</option>
+            <option value="videos">Videos</option>
+          </select>
+        </span>
+      </label>
       <div class="browse-view-controls">
         <!-- A native select is as wide as its longest option, and this row shares
              one line with the filter bar's chip row. Keep option labels about as
