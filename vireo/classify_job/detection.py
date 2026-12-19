@@ -202,7 +202,9 @@ class _DetectBatchRun:
         # MegaDetector for them either. Either the detector produced
         # rows (reuse them) or it ran and found nothing (skip entirely).
         if not self.reclassify and photo["id"] in self.already_detected_ids:
-            self._check_reused_frame(photo, image_path)
+            # An earlier model of this same run already made the check.
+            if self.cached_detections is None or photo["id"] not in self.cached_detections:
+                self._check_reused_frame(photo, image_path)
             self._reuse_prior_detections(photo)
             return
 
