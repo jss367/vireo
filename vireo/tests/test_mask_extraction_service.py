@@ -130,6 +130,20 @@ def test_mask_an_upgrade_set_aside_is_proven_and_reused_without_sam(db, tmp_path
     assert db.masks_features.get_mask(pid, "sam2-base")["set_aside_by"] is None
 
 
+def test_reused_mask_clears_another_variants_no_subject_answer(db, tmp_path, extraction):
+    pid = seed_photo(db, tmp_path, "other-variant-miss")
+    assert run(extraction)["masked"] == 1
+    did = db.conn.execute("SELECT id FROM detections WHERE photo_id=?", (pid,)).fetchone()[0]
+    db.masks_features.record_segmentation_miss(pid, did, "sam2-large", None)
+    db.commit()
+    assert db.culling.photo_signals(pid)["empty_subject_mask"] == 1
+
+    assert run(extraction)["masked"] == 1
+    assert len(extraction.generated) == 1
+    assert db.conn.execute("SELECT segmentation_miss FROM photos WHERE id=?", (pid,)).fetchone()[0] is None
+    assert db.culling.photo_signals(pid)["empty_subject_mask"] == 0
+
+
 def test_regenerated_set_aside_mask_is_not_counted_as_reused(db, tmp_path, extraction):
     import schema
 

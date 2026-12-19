@@ -209,6 +209,14 @@ class MasksFeaturesRepository:
             (variant, generation, photo_id, detection_id),
         )
 
+    def clear_segmentation_miss(self, photo_id: int) -> None:
+        """Drop a saved negative answer once the active mask is confirmed current."""
+        self.conn.execute(
+            "UPDATE photos SET segmentation_miss = NULL "
+            "WHERE id = ? AND segmentation_miss IS NOT NULL",
+            (photo_id,),
+        )
+
     def segmentation_miss(
         self, photo_id: int, detection_id: int, variant: str | None,
     ) -> dict[str, Any] | None:

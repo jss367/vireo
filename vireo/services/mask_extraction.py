@@ -551,6 +551,10 @@ class _MaskExtractionRun:
             # the run produced; ``mask_cache_invalidated`` already
             # surfaces the drop and flips ``ok`` to False.
             if not invalidated:
+                # Another variant's no-subject answer no longer describes
+                # the active mask; left in place it keeps the photo unranked.
+                thread_db.masks_features.clear_segmentation_miss(item.photo_id)
+                thread_db.commit_with_retry()
                 self.masked += 1
                 if was_set_aside:
                     self.set_aside_reused += 1

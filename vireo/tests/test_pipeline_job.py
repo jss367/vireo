@@ -21044,3 +21044,23 @@ def test_no_subject_is_reused_until_the_prompt_changes(tmp_path, monkeypatch, em
     assert stage_counts.count_photos_pending_masks(db, sam2_variant="sam2-small")["pending"] == 1
     _run_extract_masks_only(db_path, ws, collection)
     assert calls["sam"] == 2 and calls["quality"] == 1
+
+
+def test_reused_mask_clears_another_variants_no_subject_answer(tmp_path, monkeypatch):
+    import numpy as np
+
+    db_path, db, ws, collection, pid, calls = _mask_stage_with_models(
+        tmp_path, monkeypatch, [np.ones((4, 4), dtype=bool)],
+    )
+    _run_extract_masks_only(db_path, ws, collection)
+    assert calls["sam"] == 1
+    did = db.subjects.primary_state(pid)["detection_id"]
+    # A sam2-large run on the same subject found nothing; the small mask stays active.
+    db.masks_features.record_segmentation_miss(pid, did, "sam2-large", None)
+    db.commit()
+    assert db.culling.photo_signals(pid)["empty_subject_mask"] == 1
+
+    _run_extract_masks_only(db_path, ws, collection)
+    assert calls["sam"] == 1
+    assert db.conn.execute("SELECT segmentation_miss FROM photos WHERE id=?", (pid,)).fetchone()[0] is None
+    assert db.culling.photo_signals(pid)["empty_subject_mask"] == 0

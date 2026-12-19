@@ -1269,6 +1269,10 @@ class _MaskPass:
             tag = "cache_invalidated" if invalidated else "cached"
             self.outcomes.record(item.photo_id, tag)
             if not invalidated:
+                # Another variant's no-subject answer no longer describes
+                # the active mask; left in place it keeps the photo unranked.
+                self.thread_db.masks_features.clear_segmentation_miss(item.photo_id)
+                self.thread_db.commit_with_retry()
                 self.masked += 1
                 if item.existing is not None and item.existing.get("set_aside_by") is not None:
                     self.set_aside_reused += 1
