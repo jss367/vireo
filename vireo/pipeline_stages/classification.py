@@ -439,6 +439,9 @@ class _ClassifyPass:
         self.rebuilt: set[int] = set()
         self.total_full_image_fallbacks = 0
         self.total_candidates_kept = 0
+        # Each classifier that reached its candidate check, by name: whether
+        # it can examine a person/vehicle region (a timm model cannot).
+        self.candidate_check_models: dict[str, bool] = {}
         self.total_failed = 0
         self.total_skipped_existing = 0
         # Unique photo IDs that failed in any model, so the rollup
@@ -833,6 +836,7 @@ class _ClassifyPass:
         )
         spec.candidates_kept = len(outcome.kept_photo_ids)
         self.total_candidates_kept += spec.candidates_kept
+        self.candidate_check_models[spec.spec["name"]] = spec.model_type != "timm"
         mark_kept_regions(self.thread_db, self.cached_detections)
         if spec.candidates_kept and spec.index:
             # The models before this one picked their targets while these
@@ -2069,6 +2073,40 @@ class _ClassifyPass:
             "models_skipped": len(self.skipped_model_names),
             "skipped_model_names": self.skipped_model_names,
         }
+        self._report_person_vehicle_only()
+
+    def _report_person_vehicle_only(self) -> None:
+        """Say how many photos have no subject because only people or vehicles were found.
+
+        The counts go on the stage result. A run that left some of those
+        regions unchecked for an animal also notes it, which keeps the
+        Process page on the result; a run whose classifier looked and
+        recognized nothing reports the sentence as a detail instead
+        (``person_vehicle_only_notice``). Tagged with no stage's name:
+        nothing was skipped.
+        """
+        from classify_job.candidate_subjects import person_vehicle_only
+
+        run = self.run
+        if run.control.should_abort(run.abort):
+            return
+        # A contextual-weak photo has a weak animal box this run classified.
+        found = person_vehicle_only(
+            self.thread_db,
+            [p["id"] for p in self.photos if p["id"] not in self.contextual_weak_ids],
+            self.detector_confidence,
+        )
+        run.result["stages"]["classify"]["person_vehicle_only"] = found.counts()
+        sentence = found.describe(
+            ran_check=any(self.candidate_check_models.values()),
+            unable=[n for n, can in self.candidate_check_models.items() if not can],
+        )
+        if sentence is None:
+            return
+        if found.not_checked:
+            run.note(f"[person_vehicle_only] {sentence}")
+        else:
+            run.result["person_vehicle_only_notice"] = sentence
 
     def _report_source_outage(self, n_source_skipped_photos: int) -> None:
         """Name a dead source or unreachable folders as a classify failure."""
