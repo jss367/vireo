@@ -26,7 +26,12 @@ SCORE_FIELDS = (
     "focus_score", "eye_focus_score", "exposure_score", "composition_score",
     "area_score", "noise_score", "quality_composite", "comparable_quality",
 )
-#: The readiness reason for a photo whose subject mask covers no pixels.
+# A completed attempt with no subject, recorded separately from legacy empty masks.
+SEGMENTATION_NO_SUBJECT = "segmentation_no_subject"
+SEGMENTATION_NO_SUBJECT_TEXT = (
+    "Segmentation found no subject in the selected region. "
+    "This photo has no subject measurements and is excluded from ranking."
+)
 EMPTY_SUBJECT_MASK = "empty_subject_mask"
 #: What that reason means, in the words ranking cards and the retry dialog show.
 EMPTY_SUBJECT_MASK_TEXT = (
@@ -113,6 +118,8 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
             return {"status": status, "reasons": [f"{stage}_{status}"], "eligible": False}
         if evidence.get("current") is False:
             return {"status": "incomplete", "reasons": [f"{stage}_stale"], "eligible": False}
+    if segmentation.get("no_subject"):
+        return {"status": "incomplete", "reasons": [SEGMENTATION_NO_SUBJECT], "eligible": False}
     if not (photo.get("mask_path") or photo.get("subject_mask_available")):
         status = "incomplete" if detection or photo.get("detection_box") else "not_run"
         return {"status": status, "reasons": ["missing_subject_mask"], "eligible": False}
@@ -149,6 +156,8 @@ def analysis_reason_text(reason: str, photo: Mapping[str, Any]) -> str:
     outlier = photo.get(MASK_OUTLIER_FIELD)
     if reason == MASK_OUTLIER_REASON and isinstance(outlier, Mapping) and outlier.get("message"):
         return str(outlier["message"])
+    if reason == SEGMENTATION_NO_SUBJECT:
+        return SEGMENTATION_NO_SUBJECT_TEXT
     if reason == EMPTY_SUBJECT_MASK:
         return EMPTY_SUBJECT_MASK_TEXT
     return "Subject analysis needs review: " + reason.replace("_", " ")

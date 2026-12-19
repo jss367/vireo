@@ -96,7 +96,11 @@ the app's own analysis readiness, read from
 photo's current inputs and settings (readiness `eligible`), `analysis_status`
 is `not_run`, `incomplete`, `failed`, `complete` or `unknown` (the readiness
 call failed, with the error in `analysis_explanation`), and `analysis_reasons`
-holds the readiness codes. The code `empty_subject_mask` (status `incomplete`)
+holds the readiness codes. With `segmentation_no_subject` (status `incomplete`),
+segmentation found no subject in the selected region. The photo stays in
+review and has no subject measurements for ranking. Process reuses this
+answer until the primary region, segmentation model, or source frame changes.
+Retry runs segmentation again on request. The legacy code `empty_subject_mask` (status `incomplete`)
 means segmentation ran on the detected region and found no subject: the stored
 mask has no pixels, so the photo has no subject measurements, is not ranked,
 and a later Process run segments it again. Quality fields such as `quality_score` can be

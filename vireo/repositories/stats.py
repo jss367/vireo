@@ -24,13 +24,15 @@ import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 
 from repositories.keyword_identity_sql import identity_sql
-from repositories.photo_sql import EMPTY_ACTIVE_MASK_SQL
+from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, EMPTY_ACTIVE_MASK_SQL
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 
 # A ``photo_masks pm`` row that has pixels, or was stored before sizes were.
 # A mask without pixels is pending work for the mask stage, so the counters
 # of reusable masks leave it out.
-_NOT_EMPTY_MASK_SQL = "(pm.subject_size IS NULL OR pm.subject_size != 0)"
+_NOT_EMPTY_MASK_SQL = f"""(pm.subject_size IS NULL OR pm.subject_size != 0)
+    AND NOT ({CURRENT_SEGMENTATION_MISS_SQL}
+             AND json_extract(p.segmentation_miss, '$.variant') = pm.variant)"""
 
 
 class StatsRepository:
@@ -715,15 +717,28 @@ class StatsRepository:
         """Return (pending, eligible) for the extract-masks stage.
 
         A mask without pixels (``subject_size = 0``) is pending: the stage
-        does not reuse it and runs segmentation again.
+        does not reuse it and runs segmentation again unless a matching
+        no-subject answer has been recorded since then.
         """
         ws = self.workspace_id_fn()
         detection_predicate = self._mask_detection_predicate("d", rescue_floors)
+        from repositories.subject_order import primary_order_sql
+
+        # Check the primary for this workspace and rescue floor. Merely
+        # finding the old detection among today's candidates is insufficient.
+        primary = detection_predicate.replace("d.", "d2.")
+        answered = f"""{CURRENT_SEGMENTATION_MISS_SQL}
+            AND json_extract(p.segmentation_miss, '$.detection_id') = (
+                SELECT d2.id FROM detections d2 WHERE d2.photo_id = p.id
+                  AND d2.category = 'animal' AND {primary}
+                ORDER BY {primary_order_sql("d2")} LIMIT 1)"""
         if sam2_variant:
             row = self.conn.execute(
                 f"""SELECT
                       COUNT(DISTINCT p.id) AS eligible,
                       COUNT(DISTINCT CASE
+                        WHEN {answered} AND json_extract(p.segmentation_miss, '$.variant') = ?
+                        THEN NULL
                         WHEN p.mask_path IS NULL
                           OR pm.photo_id IS NULL
                           OR pm.path IS NULL
@@ -739,13 +754,14 @@ class StatsRepository:
                     LEFT JOIN photo_masks pm
                       ON pm.photo_id = p.id AND pm.variant = ?
                     WHERE 1=1{scope_sql}""",
-                (ws, min_conf, sam2_variant, *scope_params),
+                (min_conf, sam2_variant, ws, min_conf, sam2_variant, *scope_params),
             ).fetchone()
         else:
             row = self.conn.execute(
                 f"""SELECT
                       COUNT(DISTINCT p.id) AS eligible,
-                      COUNT(DISTINCT CASE WHEN p.mask_path IS NULL
+                      COUNT(DISTINCT CASE WHEN {answered} THEN NULL
+                                          WHEN p.mask_path IS NULL
                                             OR {EMPTY_ACTIVE_MASK_SQL}
                                           THEN p.id END)
                         AS pending
@@ -756,7 +772,7 @@ class StatsRepository:
                       ON d.photo_id = p.id
                      AND {detection_predicate}
                     WHERE 1=1{scope_sql}""",
-                (ws, min_conf, *scope_params),
+                (min_conf, ws, min_conf, *scope_params),
             ).fetchone()
         return {
             "eligible": row["eligible"] or 0,

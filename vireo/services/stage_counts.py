@@ -259,7 +259,8 @@ def count_photos_pending_masks(
     eligible = photos in scope with at least one real detection above the
         workspace's effective detector_confidence, or a validated MegaDetector
         animal rescue in ``rescue_floors`` at its per-photo floor
-    pending  = eligible photos whose mask_path IS NULL, or when
+    pending  = eligible photos without a current no-subject answer
+        whose mask_path IS NULL, or when
         ``sam2_variant`` is supplied, whose ``photo_masks`` row for that
         variant is missing/incomplete
 

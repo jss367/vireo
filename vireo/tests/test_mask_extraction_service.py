@@ -488,3 +488,49 @@ def test_companion_box_cannot_prompt_raw_even_without_a_rejected_preview(
     db.commit()
     assert run(extraction)["masked"] == 1
     assert len(extraction.generated) == 1
+
+
+def test_job_reuses_negative_answer_but_rechecks_replaced_original(db, tmp_path, extraction):
+    from frame_identity import source_generation
+    from image_loader import aligned_source_state
+    from PIL import Image
+
+    pid = seed_photo(db, tmp_path, "replaced")
+    path = tmp_path / "replaced" / "replaced.jpg"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(b"first")
+    rendered = []
+
+    def render(path, longest_edge):
+        rendered.append(path)
+        image = Image.new("RGB", (4, 4))
+        image.info.update(vireo_source_generation=source_generation(aligned_source_state(path)),
+                          vireo_subject_frame_id="frame", vireo_native_size=image.size)
+        return image
+
+    extraction.deps.render_proxy = render
+    extraction.deps.generate_mask = lambda proxy, box, variant: None
+    assert run(extraction)["skipped"] == 1
+    assert run(extraction)["skipped"] == 1
+    assert len(rendered) == 1
+    path.write_bytes(b"second")
+    assert run(extraction)["skipped"] == 1
+    assert len(rendered) == 2
+    db.conn.execute("UPDATE photos SET file_mtime=2 WHERE id=?", (pid,))
+    db.commit()
+    assert run(extraction)["skipped"] == 1
+    assert len(rendered) == 3
+
+
+def test_inference_error_is_retryable(db, tmp_path, extraction):
+    pid = seed_photo(db, tmp_path, "retryable")
+    generate = extraction.deps.generate_mask
+
+    def fail(proxy, box, variant):
+        raise RuntimeError("Inference unavailable")
+
+    extraction.deps.generate_mask = fail
+    assert run(extraction)["failed"] == 1
+    assert db.conn.execute("SELECT segmentation_miss FROM photos WHERE id=?", (pid,)).fetchone()[0] is None
+    extraction.deps.generate_mask = generate
+    assert run(extraction)["masked"] == 1

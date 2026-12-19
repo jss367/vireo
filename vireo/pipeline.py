@@ -703,8 +703,15 @@ class _FeatureLoad:
         if detection["no_qualifying_subject"] and (rows.get("megadetector-v6") or {}).get("blank_frame"):
             detection["blank_frame"] = True
         segmentation = {"status": "incomplete"}
+        expected_variant = self.pipeline_cfg.get("sam2_variant")
+        miss = evidence.get("segmentation_miss")
+        if miss and primary:
+            answer = json.loads(miss)
+            detection_id = subjects[0]["detection_id"] if subjects else self.raw_mdv6_dets[pid][0]["id"]
+            if answer["detection_id"] == detection_id and answer["variant"] == (expected_variant or "sam2-small"):
+                return {"detection": detection,
+                        "segmentation": {"status": "complete", "current": True, "no_subject": True}}
         if row["mask_path"] and primary:
-            expected_variant = self.pipeline_cfg.get("sam2_variant")
             current = (
                 evidence.get("stored_mask_path") == row["mask_path"]
                 and evidence.get("mask_model") == model

@@ -17,7 +17,6 @@ import onnx_runtime
 from app_paths import default_path
 from detection_id import AutomaticFrameError, PromptFrameError, UnverifiedReviewerBox, require_original_box
 from PIL import Image, ImageFilter
-from resource_ledger import ResourceWaitCancelled
 from services.hf_cache_lock import cache_access
 
 log = logging.getLogger(__name__)
@@ -370,7 +369,8 @@ def generate_mask(image, detection_box, variant="sam2-small"):
         variant: SAM2 model variant
 
     Returns:
-        numpy boolean array (H, W) — True where subject is, or None on failure
+        numpy boolean array (H, W) — True where subject is.
+        Inference failures propagate so callers can retry the photo.
     """
     encoder_session, decoder_session, generation = _get_sam2_sessions(variant)
     image.info["vireo_sam_generation"] = generation
@@ -383,48 +383,37 @@ def generate_mask(image, detection_box, variant="sam2-small"):
     bw = detection_box["w"] * orig_w
     bh = detection_box["h"] * orig_h
 
-    try:
-        # Step 1: Preprocess image and run encoder
-        input_tensor = onnx_runtime.preprocess_image(
-            image,
-            size=(SAM2_INPUT_SIZE, SAM2_INPUT_SIZE),
-            mean=_IMAGENET_MEAN,
-            std=_IMAGENET_STD,
-        )
+    # Step 1: Preprocess image and run encoder
+    input_tensor = onnx_runtime.preprocess_image(
+        image,
+        size=(SAM2_INPUT_SIZE, SAM2_INPUT_SIZE),
+        mean=_IMAGENET_MEAN,
+        std=_IMAGENET_STD,
+    )
 
-        # Provider-aware inference coordination is scoped tightly to the
-        # encoder forward pass. Preprocessing above and decoder setup below
-        # run without holding CPU or accelerator inference resources.
-        from pipeline_locks import acquire_inference_resources
-        enc_input_name = encoder_session.get_inputs()[0].name
-        with acquire_inference_resources(encoder_session):
-            enc_outputs = encoder_session.run(None, {enc_input_name: input_tensor})
-        point_coords, point_labels = _sam2_box_prompt(
-            bx, by, bw, bh, orig_w, orig_h,
-        )
+    # Provider-aware inference coordination is scoped tightly to the
+    # encoder forward pass. Preprocessing above and decoder setup below
+    # run without holding CPU or accelerator inference resources.
+    from pipeline_locks import acquire_inference_resources
+    enc_input_name = encoder_session.get_inputs()[0].name
+    with acquire_inference_resources(encoder_session):
+        enc_outputs = encoder_session.run(None, {enc_input_name: input_tensor})
+    point_coords, point_labels = _sam2_box_prompt(
+        bx, by, bw, bh, orig_w, orig_h,
+    )
 
-        # Step 3: Run mask decoder
-        decoder_inputs = _sam2_decoder_inputs(
-            decoder_session, enc_outputs, point_coords, point_labels,
-            orig_h, orig_w,
-        )
-        with acquire_inference_resources(decoder_session):
-            dec_outputs = decoder_session.run(None, decoder_inputs)
-        # Outputs: masks (1, N, H, W) and scores (1, N)
-        masks = dec_outputs[0]  # (1, N, H, W)
-        scores = dec_outputs[1]  # (1, N)
+    # Step 3: Run mask decoder
+    decoder_inputs = _sam2_decoder_inputs(
+        decoder_session, enc_outputs, point_coords, point_labels,
+        orig_h, orig_w,
+    )
+    with acquire_inference_resources(decoder_session):
+        dec_outputs = decoder_session.run(None, decoder_inputs)
+    # Outputs: masks (1, N, H, W) and scores (1, N)
+    masks = dec_outputs[0]  # (1, N, H, W)
+    scores = dec_outputs[1]  # (1, N)
 
-        return _best_sam2_mask(masks, scores, orig_h, orig_w)
-    except ResourceWaitCancelled:
-        # Cooperative cancellation while waiting for the CPU inference
-        # lease is not a mask failure — swallowing it would let the
-        # extract-masks loop keep loading and preprocessing every
-        # remaining image before the next cancellation checkpoint,
-        # substantially delaying JobRunner.shutdown().
-        raise
-    except Exception:  # broad: SAM2 inference raises undocumented errors; the caller falls back to no mask
-        log.warning("SAM2 mask generation failed", exc_info=True)
-        return None
+    return _best_sam2_mask(masks, scores, orig_h, orig_w)
 
 
 def save_mask(mask, masks_dir, photo_id, variant, *, frame_id=None):

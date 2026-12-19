@@ -21018,3 +21018,29 @@ def test_classify_selects_and_records_source_per_crop(tmp_path, monkeypatch):
     timings = result["stages"]["classify"]["timings_seconds_by_model"][model]
     assert all(timings[part] > 0 for part in ("image_load", "inference", "storage"))
     db.close()
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_no_subject_is_reused_until_the_prompt_changes(tmp_path, monkeypatch, empty):
+    import numpy as np
+    from pipeline_job import _preflight_mask_outcomes
+    from services import stage_counts
+
+    miss = np.zeros((4, 4), dtype=bool) if empty else None
+    db_path, db, ws, collection, pid, calls = _mask_stage_with_models(
+        tmp_path, monkeypatch, [miss, np.ones((4, 4), dtype=bool)],
+    )
+    _run_extract_masks_only(db_path, ws, collection)
+    _run_extract_masks_only(db_path, ws, collection)
+    assert calls == {"sam": 1, "quality": 0, "completeness": 0, "embed": 0}
+    assert stage_counts.count_photos_pending_masks(db, sam2_variant="sam2-small")["pending"] == 0
+    assert stage_counts.count_photos_pending_masks(db, sam2_variant="sam2-large")["pending"] == 1
+    assert _preflight_mask_outcomes(db, [{"id": pid}], "sam2-small", None, .2) == (set(), set())
+    db.conn.execute("UPDATE detections SET frame_id='different' WHERE photo_id=?", (pid,))
+    assert stage_counts.count_photos_pending_masks(db, sam2_variant="sam2-small")["pending"] == 1
+    db.rollback()
+    db.conn.execute("UPDATE detections SET box_x=box_x+0.01 WHERE photo_id=?", (pid,))
+    db.commit()
+    assert stage_counts.count_photos_pending_masks(db, sam2_variant="sam2-small")["pending"] == 1
+    _run_extract_masks_only(db_path, ws, collection)
+    assert calls["sam"] == 2 and calls["quality"] == 1

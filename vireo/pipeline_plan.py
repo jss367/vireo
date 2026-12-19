@@ -1253,7 +1253,7 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
         return {
             "state": "done-prior",
             "summary": (
-                f"Masks present for all {eligible} eligible "
+                f"Segmentation complete for all {eligible} eligible "
                 f"photo{_plural(eligible)}"
             ),
             "detail": {"eligible": eligible, "pending": 0, "stale": 0,

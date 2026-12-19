@@ -1163,3 +1163,26 @@ def test_branch_catalog_at_51_gains_reviewed_gps(tmp_path):
     with sqlite3.connect(path) as conn:
         assert conn.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
         assert conn.execute("SELECT name FROM sqlite_master WHERE name='reviewed_gps'").fetchone()
+
+
+def test_version_66_adds_segmentation_outcome_and_preserves_measurements(tmp_path):
+    path = str(tmp_path / "vireo.db")
+    schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        for name, _sql in highlight_ranking_triggers():
+            conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+        conn.execute("ALTER TABLE photos DROP COLUMN segmentation_miss")
+        conn.execute("INSERT INTO photos(id, quality_score, mask_path) VALUES (1, .8, 'bird.png')")
+        conn.execute(
+            """INSERT INTO photo_masks(photo_id, variant, path, created_at, detector_model,
+                   prompt_x, prompt_y, prompt_w, prompt_h, subject_size)
+               VALUES (1, 'sam2-small', 'bird.png', 100, 'megadetector-v6', .1, .1, .2, .2, .25)"""
+        )
+        conn.execute("PRAGMA user_version = 66")
+
+    schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT quality_score, mask_path, segmentation_miss FROM photos").fetchone() == (.8, "bird.png", None)
+        assert conn.execute("SELECT subject_size FROM photo_masks").fetchone() == (.25,)
+        trigger = conn.execute("SELECT sql FROM sqlite_master WHERE name='trg_highlight_ranking_photos_update'").fetchone()
+        assert "segmentation_miss" in trigger[0]

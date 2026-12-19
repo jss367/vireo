@@ -78,9 +78,11 @@ a Process run is between detection and segmentation; then quality_preliminary
 is true and the numbers are not comparison evidence. A photo's quality_score
 measures its own subject region; a burst frame's quality is a composite ranked
 within that burst. They are different measures, so do not compare one with the
-other, and a photo can have either without the other. The reason
-empty_subject_mask means segmentation found no subject in the detected region:
-the photo has no subject measurements and is not ranked. get_photo adds
+other, and a photo can have either without the other. The reasons
+segmentation_no_subject and empty_subject_mask mean segmentation found no
+subject in the detected region. The photo has no subject measurements and is
+excluded from ranking. Process reuses segmentation_no_subject for unchanged
+inputs. Retry runs segmentation again. get_photo adds
 analysis_explanation.
 
 Several photos at once: contact_sheet draws up to 12 photos in one labeled

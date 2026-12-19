@@ -743,9 +743,8 @@ class _MaskPass:
                 self.run.errors.append(self.em_offline_preflight_error)
         self.masked = 0
         self.skipped = 0
-        # Photos SAM returned a mask without pixels for. Nothing is stored
-        # for them: an empty mask measures nothing, and a stored one would
-        # read as a finished analysis. Counted apart from ``skipped`` so
+        # Photos for which SAM returned a mask without pixels. Only the
+        # outcome is saved. Counted apart from ``skipped`` so
         # the result says how many photos ended this way.
         self.empty_masks = 0
         self.em_failed = 0
@@ -1165,18 +1164,7 @@ class _MaskPass:
         item.entry["detector_model"] = selected["detector_model"]
         item.entry["prompt"] = tuple(selected["box_" + k] for k in "xywh")
         require_original_box(item.detector_runtime)
-        if self._reuse_cached_mask(item):
-            invalidated = False
-            if item.existing is not None and item.existing["subject_detail"] is None:
-                invalidated = self._measure_cached_detail(item)
-            # A dropped cache row means the photo now has no mask; the
-            # next run regenerates it, so do not count it as masked.
-            tag = "cache_invalidated" if invalidated else "cached"
-            self.outcomes.record(item.photo_id, tag)
-            if not invalidated:
-                self.masked += 1
-                if item.existing is not None and item.existing.get("set_aside_by") is not None:
-                    self.set_aside_reused += 1
+        if self._reuse_segmentation(item):
             self.processed = i + 1
             return _NEXT_PHOTO
 
@@ -1224,11 +1212,14 @@ class _MaskPass:
         # preprocessing + prompt-coord math, would block other
         # pipelines' GPU work for CPU-only phases.
         mask = self._generate_aligned_mask(item, proxy)
-        if mask is None or not self._has_subject(item, mask):
-            self.processed = i + 1
-            return _NEXT_PHOTO
         if run.control.should_abort_without_pause(run.abort):
             return _STOP
+        if mask is None or not self._has_subject(item, mask):
+            subject_masks.record_segmentation_miss(
+                self.thread_db, item.photo_id, self.sam2_variant, item.entry, item.detector_runtime, proxy,
+            )
+            self.processed = i + 1
+            return _NEXT_PHOTO
 
         completeness, features, analysis_report, embeddings = (
             self._analyze_and_embed(item, proxy, mask)
@@ -1260,6 +1251,29 @@ class _MaskPass:
             self.thread_db, photo_id, min_conf=subject_floor,
             detector_model=subject_detector,
         )
+
+    def _reuse_segmentation(self, item: _MaskPhoto) -> bool:
+        """Account for a current answer before opening the source or loading models."""
+        if not self.run.params.repair and subject_masks.reuse_segmentation_miss(
+            self.thread_db, item.photo_id, item.entry["detection_id"], self.sam2_variant, item.image_path,
+        ):
+            self.outcomes.record(item.photo_id, "cached_no_subject")
+            self.skipped += 1
+            return True
+        if self._reuse_cached_mask(item):
+            invalidated = False
+            if item.existing is not None and item.existing["subject_detail"] is None:
+                invalidated = self._measure_cached_detail(item)
+            # A dropped cache row means the photo now has no mask; the
+            # next run regenerates it, so do not count it as masked.
+            tag = "cache_invalidated" if invalidated else "cached"
+            self.outcomes.record(item.photo_id, tag)
+            if not invalidated:
+                self.masked += 1
+                if item.existing is not None and item.existing.get("set_aside_by") is not None:
+                    self.set_aside_reused += 1
+            return True
+        return False
 
     def _reuse_cached_mask(self, item: _MaskPhoto) -> bool:
         """Re-activate an unchanged cached mask instead of rerunning SAM.
@@ -1413,7 +1427,7 @@ class _MaskPass:
         SAM answered, and the answer is that the detected region holds no
         subject. Storing that mask would give the photo zero-valued quality
         measurements that read as a finished analysis, so nothing is
-        measured, embedded or written; a mask row the photo already has is
+        measured or embedded. A mask row the photo already has is
         left as it is.
         """
         if np.any(mask):
