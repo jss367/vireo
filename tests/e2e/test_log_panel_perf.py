@@ -53,38 +53,28 @@ def test_live_log_burst_does_not_refilter_per_line(live_server, page):
     # Wait for the coalesced render to settle. Checking the cap alone is
     # racy: the navbar backfills startup logs via the bulk path on load,
     # so lpCount can already read '200' before the injected burst's rAF
-    # flush runs. Also require the newest injected line to be present —
-    # that can only be true after the burst flushed.
-    page.wait_for_function(
+    # flush runs. Also require the newest injected line to be present,
+    # which can only be true after the burst flushed. The server's own
+    # request log streams into the same panel, so a real line can follow the
+    # burst at any moment: the burst's newest line is looked for among the
+    # lines shown, and everything is read in the call that finds it.
+    result = page.wait_for_function(
         """() => {
-            const countOk =
-                document.getElementById('lpCount').textContent === '200';
-            const els = document.querySelectorAll('#lpContent .lp-line');
-            const last = els.length ? els[els.length - 1].textContent : '';
-            return countOk && last.includes('burst line 299');
+            const els = Array.from(
+                document.querySelectorAll('#lpContent .lp-line'));
+            const countText = document.getElementById('lpCount').textContent;
+            if (countText !== '200') return null;
+            if (!els.some(el => el.textContent.includes('burst line 299'))) {
+                return null;
+            }
+            return {filterCalls: window.__filterCalls, lineCount: els.length};
         }"""
-    )
+    ).json_value()
+    filter_calls = result["filterCalls"]
 
-    filter_calls = page.evaluate("window.__filterCalls")
-    line_count = page.evaluate(
-        "document.querySelectorAll('#lpContent .lp-line').length"
-    )
-    count_text = page.evaluate(
-        "document.getElementById('lpCount').textContent"
-    )
-    last_visible = page.evaluate(
-        """() => {
-            const els = document.querySelectorAll('#lpContent .lp-line');
-            const last = els[els.length - 1];
-            return last ? last.textContent : '';
-        }"""
-    )
-
-    # Bound + correctness preserved by the fix.
-    assert line_count == 200, f"DOM not capped at 200: {line_count}"
-    assert count_text == "200", f"lpCount wrong: {count_text!r}"
-    assert "burst line 299" in last_visible, (
-        f"newest line not rendered: {last_visible!r}"
+    # Bound preserved by the fix.
+    assert result["lineCount"] == 200, (
+        f"DOM not capped at 200: {result['lineCount']}"
     )
 
     # The actual regression assertion: the expensive O(n) re-filter must be
