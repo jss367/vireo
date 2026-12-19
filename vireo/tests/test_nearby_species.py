@@ -111,6 +111,34 @@ def test_a_subspecies_is_read_against_its_species():
     assert missing.subject.startswith("Acanthis flammea, the species of this prediction (Greenland Redpoll")
 
 
+def test_a_subspecies_of_a_renamed_species_is_read_against_the_current_name():
+    """The list says Astur gentilis; a classifier still says Accipiter gentilis gentilis."""
+    goshawk = {"taxon_id": 1, "scientific_name": "Astur gentilis",
+               "common_name": "Eurasian Goshawk", "rank": "species", "count": 7}
+    synonyms = {"accipiter gentilis": "Astur gentilis"}
+    found = Checklist([goshawk], synonyms).find(_identity("Accipiter gentilis gentilis", rank="subspecies"))
+    assert (found.state, found.matched_by, found.entry) == (RECORDED, "species", goshawk)
+    missing = Checklist([CORMORANT], synonyms).find(_identity("Accipiter gentilis gentilis"))
+    assert missing.state == NOT_RECORDED
+    assert missing.subject.startswith("Astur gentilis, the species of this prediction")
+
+
+def test_an_entry_under_the_older_name_matches_a_prediction_under_the_current_one():
+    older = {**CORMORANT, "scientific_name": "Phalacrocorax penicillatus"}
+    checklist = _list(older)
+    found = checklist.find(_identity("Urile penicillatus"))
+    assert (found.state, found.matched_by, found.entry) == (RECORDED, "synonym", older)
+    species = checklist.find(_identity("Urile penicillatus penicillatus", rank="subspecies"))
+    assert (species.state, species.matched_by) == (RECORDED, "species")
+
+
+def test_a_rename_of_a_rename_still_matches():
+    entry = {"taxon_id": 2, "scientific_name": "Genus third", "common_name": "", "rank": "species", "count": 1}
+    synonyms = {"genus first": "Genus second", "genus second": "Genus third", "genus loop": "Genus loop"}
+    assert Checklist([entry], synonyms).find(_identity("Genus first")).state == RECORDED
+    assert Checklist([entry], synonyms).find(_identity("Genus loop", rank="species")).state == NOT_RECORDED
+
+
 def test_a_hybrid_or_a_genus_off_the_list_is_unknown_not_absent():
     checklist = _list(CORMORANT, HYBRID)
     assert checklist.find(_identity("Anas platyrhynchos × rubripes")).state == RECORDED

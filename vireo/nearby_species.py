@@ -13,10 +13,11 @@ that this does not rule the species out. Nothing here orders, hides or
 accepts a prediction.
 
 A prediction is matched by iNaturalist taxon id first, then by scientific
-name, then by the current name ``scientific_name_synonyms.json`` gives an
-older one (two classifiers call Brandt's Cormorant ``Phalacrocorax
-penicillatus`` and ``Urile penicillatus``). A subspecies is read against its
-species, which is what the list holds. A hybrid or a genus that is not on
+name. Two names are the same taxon when ``scientific_name_synonyms.json``
+gives them the same current name, whichever side has the older one (two
+classifiers call Brandt's Cormorant ``Phalacrocorax penicillatus`` and
+``Urile penicillatus``). A subspecies is read against its species, which is
+what the list holds, compared the same way. A hybrid or a genus that is not on
 the list is ``unknown``: its absence from a list of species says nothing.
 """
 
@@ -161,6 +162,17 @@ def _with_current(scientific_name: str | None, synonyms: Mapping[str, str]) -> l
     return names
 
 
+def _current_key(name: str, synonyms: Mapping[str, str]) -> str:
+    """The key of the name the synonym map calls current, following renames of renames."""
+    key = _key(name)
+    for _ in range(4):
+        current = synonyms.get(key)
+        if not current or _key(current) == key:
+            break
+        key = _key(current)
+    return key
+
+
 def _species_name(name: str) -> str | None:
     """The species a longer name belongs to: a subspecies' species, a hybrid's first parent."""
     words = name.split()
@@ -221,32 +233,45 @@ def _identity_name(identity: SpeciesIdentity) -> str:
 
 
 class Checklist:
-    """One stored (grid cell, taxon group) answer, indexed for matching."""
+    """One stored (grid cell, taxon group) answer, indexed for matching.
+
+    A name and an entry are the same taxon when they are spelled the same or
+    the synonym map gives both the same current name, whichever of the two is
+    the older one. The prediction's own name and the species of a subspecies
+    are both compared that way.
+    """
 
     def __init__(self, species: list[dict[str, Any]], synonyms: Mapping[str, str] | None = None) -> None:
         self.count = len(species)
         self._synonyms = load_scientific_synonyms() if synonyms is None else synonyms
         self._by_id = {entry["taxon_id"]: entry for entry in species}
         self._by_name = {_key(entry["scientific_name"]): entry for entry in species}
+        self._by_current: dict[str, dict[str, Any]] = {}
+        for entry in species:
+            self._by_current.setdefault(_current_key(entry["scientific_name"], self._synonyms), entry)
 
-    def _names(self, scientific_name: str | None) -> list[str]:
-        """The prediction's scientific name, then the current name of an older one."""
-        return _with_current(scientific_name, self._synonyms)
+    def _entry(self, name: str) -> tuple[Mapping[str, Any], bool] | None:
+        """The entry for a scientific name and whether it is spelled the same, or None."""
+        entry = self._by_name.get(_key(name))
+        if entry is not None:
+            return entry, True
+        entry = self._by_current.get(_current_key(name, self._synonyms))
+        return None if entry is None else (entry, False)
 
     def find(self, identity: SpeciesIdentity) -> Finding:
         """Read a resolved prediction against the list."""
         if identity.taxon_id is not None and identity.taxon_id in self._by_id:
             entry = self._by_id[identity.taxon_id]
             return Finding(RECORDED, entry=entry, matched_by="taxon_id", subject=_entry_name(entry))
-        names = self._names(identity.scientific_name)
+        names = _with_current(identity.scientific_name, self._synonyms)
         if not names:
             return Finding(UNKNOWN, "species_unresolved")
-        for position, name in enumerate(names):
-            if (entry := self._by_name.get(_key(name))) is not None:
-                return Finding(
-                    RECORDED, entry=entry, subject=_entry_name(entry),
-                    matched_by="scientific_name" if position == 0 else "synonym",
-                )
+        if (match := self._entry(names[0])) is not None:
+            entry, same_spelling = match
+            return Finding(
+                RECORDED, entry=entry, subject=_entry_name(entry),
+                matched_by="scientific_name" if same_spelling else "synonym",
+            )
         rank = (identity.rank or "").casefold()
         if any(_is_hybrid(name, rank) for name in names):
             return Finding(UNKNOWN, "rank_not_listed", subject=_identity_name(identity), rank="hybrid")
@@ -256,10 +281,13 @@ class Checklist:
         """A name the list does not hold: read its species, or say what it is."""
         species_names = [" ".join(name.split()[:2]) for name in names if len(name.split()) >= 3]
         for name in species_names:
-            if (entry := self._by_name.get(_key(name))) is not None:
-                return Finding(RECORDED, entry=entry, matched_by="species", subject=_entry_name(entry))
+            if (match := self._entry(name)) is not None:
+                return Finding(RECORDED, entry=match[0], matched_by="species", subject=_entry_name(match[0]))
         if species_names:
-            subject = f"{species_names[-1]}, the species of this prediction ({_identity_name(identity)}),"
+            # The sentence names the species as the synonym map now calls it,
+            # which is the name the list was searched for last.
+            species = _with_current(species_names[-1], self._synonyms)[-1]
+            subject = f"{species}, the species of this prediction ({_identity_name(identity)}),"
             return Finding(NOT_RECORDED, subject=subject, matched_by="species")
         if rank and rank not in _SPECIES_RANKS:
             return Finding(UNKNOWN, "rank_not_listed", subject=_identity_name(identity), rank=rank)
