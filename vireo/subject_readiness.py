@@ -26,6 +26,12 @@ SCORE_FIELDS = (
 )
 #: The readiness reason for a photo whose subject mask covers no pixels.
 EMPTY_SUBJECT_MASK = "empty_subject_mask"
+# ``mask_consistency.flag_small_masks`` records under this key that a photo's
+# mask is far smaller than the same subject's masks in neighboring frames.
+# The measurements are complete, but they describe a fragment of the animal,
+# so the photo is not ranked against whole-subject measurements.
+MASK_OUTLIER_FIELD = "subject_mask_outlier"
+MASK_OUTLIER_REASON = "subject_mask_smaller_than_neighbors"
 
 
 def explicit_decision(photo: Mapping[str, Any]) -> str | None:
@@ -70,7 +76,8 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     """Return ``status``, machine-readable ``reasons`` and ``eligible``.
 
     Status is not_run, failed, incomplete or complete. ``complete`` can still
-    be ineligible: the explicit no-qualifying-subject policy is manual review.
+    be ineligible: the explicit no-qualifying-subject policy is manual review,
+    and so is a mask far smaller than the neighboring frames' masks.
     Stage failures must be supplied as provenance, never guessed from NULLs.
     Noise estimates and eye measurements are optional (their existing body/
     background fallbacks remain valid); all basic quality inputs are required.
@@ -100,6 +107,8 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     missing = [field for field in REQUIRED_QUALITY_FIELDS if not _measured(photo.get(field))]
     if missing:
         return {"status": "incomplete", "reasons": [f"missing_{field}" for field in missing], "eligible": False}
+    if photo.get(MASK_OUTLIER_FIELD):
+        return {"status": "complete", "reasons": [MASK_OUTLIER_REASON], "eligible": False}
     return {"status": "complete", "reasons": [], "eligible": True}
 
 
@@ -116,6 +125,14 @@ def empty_subject_mask(photo: Mapping[str, Any]) -> bool:
         return True
     size = photo.get("subject_size")
     return _measured(size) and size == 0
+
+
+def analysis_reason_text(reason: str, photo: Mapping[str, Any]) -> str:
+    """The sentence a ranking card shows for one readiness reason."""
+    outlier = photo.get(MASK_OUTLIER_FIELD)
+    if reason == MASK_OUTLIER_REASON and isinstance(outlier, Mapping) and outlier.get("message"):
+        return str(outlier["message"])
+    return "Subject analysis needs review: " + reason.replace("_", " ")
 
 
 def _measured(value: Any) -> bool:

@@ -9,6 +9,7 @@ import os
 from dataclasses import dataclass, field
 
 from species_identity import SpeciesResolver
+from subject_readiness import MASK_OUTLIER_FIELD, analysis_reason_text
 from subjects import retained
 
 
@@ -146,9 +147,10 @@ def _measurement_settings(pipeline):
 def analysis_key(path, detection, effective_cfg, *, state=None):
     """Bind a generation to exact source, box, model settings, and pixel scale."""
     import keypoints as kp
-    from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
+    from catalog_stamps import EYE_KP_FINGERPRINT_VERSION, EYE_KP_UNUSED_VERSION
     from masking import _sam2_model_dir
     pipeline = effective_cfg.get("pipeline", {})
+    eye_version = EYE_KP_FINGERPRINT_VERSION if pipeline.get("eye_detect_enabled", False) else EYE_KP_UNUSED_VERSION
     from image_loader import aligned_source_state
     state = state or aligned_source_state(path)
     weights = []
@@ -168,7 +170,7 @@ def analysis_key(path, detection, effective_cfg, *, state=None):
             weights.append((weight, info.st_size, info.st_mtime_ns))
         except FileNotFoundError:
             weights.append((weight, None))
-    inputs = [ANALYSIS_RECIPE_VERSION, EYE_KP_FINGERPRINT_VERSION, detection.get("prediction_fingerprint"), state.realpath, state.size, state.mtime_ns, state.ctime_ns, state.inode, detection["id"],
+    inputs = [ANALYSIS_RECIPE_VERSION, eye_version, detection.get("prediction_fingerprint"), state.realpath, state.size, state.mtime_ns, state.ctime_ns, state.inode, detection["id"],
               detection["detector_model"], dict(detection).get("runtime_fingerprint"), dict(detection).get("frame_id"), [detection["box_" + k] for k in "xywh"], 1024,
               _measurement_settings(pipeline), weights]
     return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
@@ -317,6 +319,11 @@ def comparison_frames(db, photos, comparison, effective_cfg):
                 "id", "filename", "width", "height", "flag", "rating", "flag_confirmation_status",
             )}
             frame.update(features)
+            # What the mask-size comparison between neighboring frames reads:
+            # when the frame was shot and where the selected region lies.
+            frame["timestamp"] = photo.get("timestamp")
+            frame["detection_box"] = {k: detection["box_" + k] for k in "xywh"}
+            frame["subject_mask_reviewed"] = review["verdict"] == "valid"
             frame["subject_mask_available"] = bool(analysis["mask_png"])
             frame["analysis_provenance"] = {"detection": {"status": "complete", "current": True, "no_qualifying_subject": False},
                                             "segmentation": {"status": "complete", "current": True}}
@@ -337,6 +344,15 @@ def _mark_unavailable_comparison_cards(cards, photos):
             continue
         reasons = photo.get("analysis_reasons", [])
         card = by_id[photo["id"]]
+        if photo.get(MASK_OUTLIER_FIELD):
+            # The measurements are current, so nothing is left to analyze:
+            # the card stays "ready" and is listed unranked with the reason.
+            card.update(
+                label=photo["label"], has_quality=False, has_eye=False, selection_eligible=False,
+                analysis_status=photo["analysis_status"], analysis_reasons=reasons,
+                reasons=[analysis_reason_text(reason, photo) for reason in reasons],
+            )
+            continue
         reason = "Selected measurements are incomplete: " + ", ".join(reasons)
         card["comparison_evidence"].update(status="selected_incomplete", reason=reason)
         card.update(

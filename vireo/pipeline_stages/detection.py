@@ -7,6 +7,7 @@ import os
 import time
 from typing import TYPE_CHECKING, Any
 
+import detection_summary
 from config import config_value
 from pipeline_stages.context import PipelineRun
 from services import detection_store, pipeline_scope
@@ -132,7 +133,6 @@ class _DetectPass:
         with self.run.verification.stage(self.verification):
             self._detect_batches()
 
-        self.detect_state["total_detected"] = self.total_detected
         # The stale-detection purge is DEFERRED to classify_stage and
         # only fires after the first model successfully classifies.
         # Deleting the pre-run detection rows here would cascade through
@@ -290,7 +290,6 @@ class _DetectPass:
         processed_ids: set = self.detect_state["processed_ids"]
         self.this_run_detections = this_run_detections
         self.processed_ids = processed_ids
-        self.total_detected = 0
         self.reused_ids = set()
         batch_options: dict[str, Any] = {"repair": run.params.repair} if run.params.repair else {}
         start_time = time.time()
@@ -307,7 +306,7 @@ class _DetectPass:
             # across DB writes and CPU sharpness/quality work, blocking
             # a concurrent pipeline's GPU stages on this pipeline's
             # non-GPU work.
-            det_map, det_count, det_processed = self.detect_batch(
+            det_map, _photos_with_any_box, det_processed = self.detect_batch(
                 batch, self.folders, run.runner, run.job,
                 run.params.reclassify, self.thread_db,
                 already_detected_ids=already_detected,
@@ -320,7 +319,6 @@ class _DetectPass:
                     if photo["id"] not in run.params.repair.detected:
                         run.params.repair.skipped.setdefault(str(photo["id"]), "detection_failed")
             self.reused_ids.update(already_detected & det_processed)
-            self.total_detected += det_count
             already_detected.update(det_processed)
             for pid, dets in det_map.items():
                 this_run_detections.setdefault(pid, dets)
@@ -653,23 +651,41 @@ class _DetectPass:
         )
         return len(missed), offline[1] if offline else None
 
-    def _summary(self, unexamined: int, reason: str | None) -> str:
+    def _subject_groups(self) -> tuple[dict[str, int], float]:
+        """The examined photos split by what they retain, and the floor applied.
+
+        Read from the catalog once detection has finished, at the
+        workspace's detector confidence, so a photo reused from an earlier
+        detection is counted by the same rule as one detected in this run.
+        A photo the detector never finished is in no group.
+        """
+        floor = detection_store.detector_floor(self.thread_db, None)
+        examined = [photo["id"] for photo in self.photos if photo["id"] in self.processed_ids]
+        return self.thread_db.detections.subject_group_counts(examined, floor), floor
+
+    def _summary(self, unexamined: int, reason: str | None, groups: dict[str, int], floor: float) -> str:
+        """Every photo in scope is counted by exactly one sentence."""
         total = self.total
         missing_note = pipeline_scope.missing_folder_note(self.missing_folders, processed=total, finished=True)
         if not total:
             return missing_note or "No photos to detect"
-        if not unexamined:
-            summary = f"{self.total_detected} animals detected in {total} photos"
-        else:
+        examined = sum(groups.values())
+        # A run that examined nothing has no finding to report: "found in 0
+        # of N" would read as the detector's answer.
+        sentences = detection_summary.group_sentences(groups, total, floor) if examined else []
+        if unexamined:
             photos = "photo" if unexamined == 1 else "photos"
-            missed = (
+            sentences.append(
                 f"{unexamined} {photos} could not be read: {reason}" if reason
                 else f"{unexamined} {photos} could not be examined; the log names each one"
             )
-            summary = (
-                f"{self.total_detected} animals detected in "
-                f"{total - unexamined} of {total} photos. {missed}"
+        elif examined < total:
+            left = total - examined
+            sentences.append(
+                f"{detection_summary.photos_phrase(left)} {'was' if left == 1 else 'were'} "
+                "not examined before the run stopped"
             )
+        summary = ". ".join(sentences)
         return f"{summary}. {missing_note}" if missing_note else summary
 
     def _finish(self) -> None:
@@ -681,14 +697,17 @@ class _DetectPass:
                 "Detect left %d of %d photos unexamined (%s)",
                 unexamined, total, reason or "source reachable",
             )
+        groups, floor = self._subject_groups()
+        self.detect_state["total_detected"] = groups[detection_summary.WITH_ANIMAL]
         run.stages["detect"]["status"] = "completed"
         run.runner.update_step(
             run.job["id"], "detect", status="completed",
-            summary=self._summary(unexamined, reason),
+            summary=self._summary(unexamined, reason, groups, floor),
         )
         run.result["stages"]["detect"] = {
             "total": total,
-            "detected": self.total_detected,
+            **groups,
+            "detector_confidence": floor,
             "verification": self.verification,
             "processed": len(self.processed_ids),
             "reused": len(self.reused_ids),

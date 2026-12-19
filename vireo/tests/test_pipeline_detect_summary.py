@@ -1,7 +1,11 @@
-"""The detect step says how many photos the detector never read, and why.
+"""The detect step counts photos, and says which photos each number counts.
 
-A source volume that drops mid-run makes every decode fail. The step used
-to end "0 animals detected in 217 photos", which reads as a real result.
+Every photo in scope falls under exactly one sentence: it holds an animal
+region, only a person or vehicle, or nothing at the detector confidence
+setting, or the detector never examined it. A source volume that drops
+mid-run makes every decode fail; a summary that then reported "0 of 217"
+would read as the detector's answer, so that run reports only the photos it
+could not read, and why.
 """
 
 import json
@@ -32,9 +36,19 @@ class _StepRunner:
         self.steps.setdefault(step_id, {}).update(fields)
 
 
-def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_early=False, missing_folders=None):
+def _groups(with_animal=0, person_or_vehicle_only=0, nothing_detected=0):
+    return {
+        "with_animal": with_animal,
+        "person_or_vehicle_only": person_or_vehicle_only,
+        "nothing_detected": nothing_detected,
+    }
+
+
+def _finished(photo_ids, processed_ids, *, offline=None, groups=None, stopped_early=False, missing_folders=None):
     """Finish a detect pass over ``photo_ids`` and return its step and result.
 
+    ``groups`` stands in for the catalog's count of the examined photos
+    (``_groups(...)``); the pipeline-run tests below read the real one.
     With ``missing_folders`` the result also carries the run's ``errors``.
     """
     probes = []
@@ -56,8 +70,8 @@ def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_ear
     detect.photos = [{"id": pid, "folder_id": 7, "filename": f"DSC_{pid}.NEF"} for pid in photo_ids]
     detect.folders = {7: "/Volumes/NAS/Raw"}
     detect.total = len(photo_ids)
-    detect.total_detected = detected
     detect.processed_ids = set(processed_ids)
+    detect._subject_groups = lambda: (groups or _groups(), 0.2)
     detect.stopped_early = stopped_early
     detect.missing_folders = missing_folders or {}
     detect._finish()
@@ -67,27 +81,60 @@ def _finished(photo_ids, processed_ids, *, offline=None, detected=0, stopped_ear
     return runner.steps["detect"], result, probes
 
 
-def test_every_photo_read_keeps_the_plain_summary():
-    step, result, probes = _finished([1, 2, 3], [1, 2, 3], detected=2)
-    assert step == {"status": "completed", "summary": "2 animals detected in 3 photos"}
+def test_every_photo_read_is_counted_in_one_of_three_groups():
+    step, result, probes = _finished(
+        [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6], groups=_groups(3, 1, 2),
+    )
+    assert step == {"status": "completed", "summary": (
+        "Animal found in 3 of 6 photos. 1 has only a person or vehicle. "
+        "2 have nothing at or above the detector confidence setting (0.20)"
+    )}
     assert result == {
-        "total": 3, "detected": 2, "processed": 3,
-        "reused": 0, "rebuilt": 3, "failed": 0,
+        "total": 6, "with_animal": 3, "person_or_vehicle_only": 1, "nothing_detected": 2,
+        "detector_confidence": 0.2, "processed": 6,
+        "reused": 0, "rebuilt": 6, "failed": 0,
         "verification": {"reads": 0, "bytes": 0},
     }
     assert probes == []
+
+
+def test_a_group_with_no_photos_gets_no_sentence():
+    step, _, _ = _finished([1, 2, 3], [1, 2, 3], groups=_groups(with_animal=3))
+    assert step["summary"] == "Animal found in 3 of 3 photos"
+    step, _, _ = _finished([1], [1], groups=_groups(nothing_detected=1))
+    assert step["summary"] == (
+        "Animal found in 0 of 1 photo. "
+        "1 has nothing at or above the detector confidence setting (0.20)"
+    )
+
+
+def test_the_finished_step_hands_classify_the_photos_with_an_animal():
+    """``stages.classify.detected`` reads this count, so it means the same thing."""
+    state = {}
+    detect = _DetectPass(
+        SimpleNamespace(
+            job={"id": "job"}, runner=_StepRunner(),
+            stages={"detect": {}}, result={"stages": {}}, errors=[],
+        ),
+        filter_excluded=None, source_offline_reason=lambda *_a: None,
+        computation_cache_dir=None, detect_state=state, effective_vireo_dir="",
+        loaded_models={},
+    )
+    detect.photos, detect.folders, detect.total = [{"id": 1, "folder_id": 7, "filename": "a.NEF"}], {}, 1
+    detect.processed_ids = {1}
+    detect._subject_groups = lambda: (_groups(with_animal=1), 0.2)
+    detect._finish()
+    assert state["total_detected"] == 1
 
 
 def test_offline_source_is_named_as_the_reason():
     step, result, probes = _finished(
         [1, 2, 3], [], offline=("mount", "volume /Volumes/NAS is not mounted"),
     )
-    assert step["summary"] == (
-        "0 animals detected in 0 of 3 photos. "
-        "3 photos could not be read: volume /Volumes/NAS is not mounted"
-    )
+    assert step["summary"] == "3 photos could not be read: volume /Volumes/NAS is not mounted"
     assert result == {
-        "total": 3, "detected": 0, "processed": 0,
+        "total": 3, "with_animal": 0, "person_or_vehicle_only": 0, "nothing_detected": 0,
+        "detector_confidence": 0.2, "processed": 0,
         "reused": 0, "rebuilt": 0, "failed": 3,
         "verification": {"reads": 0, "bytes": 0},
         "unexamined": 3, "unexamined_reason": "volume /Volumes/NAS is not mounted",
@@ -96,20 +143,30 @@ def test_offline_source_is_named_as_the_reason():
 
 
 def test_one_bad_file_on_a_reachable_source_is_counted_without_blaming_the_volume():
-    step, result, _ = _finished([1, 2, 3], [1, 3], detected=1)
+    step, result, _ = _finished([1, 2, 3], [1, 3], groups=_groups(with_animal=1, nothing_detected=1))
     assert step["summary"] == (
-        "1 animals detected in 2 of 3 photos. "
+        "Animal found in 1 of 3 photos. "
+        "1 has nothing at or above the detector confidence setting (0.20). "
         "1 photo could not be examined; the log names each one"
     )
     assert result["unexamined"] == 1
     assert result["unexamined_reason"] is None
 
 
-def test_a_stopped_run_reports_no_unread_photos():
-    step, result, probes = _finished([1, 2, 3], [1], detected=1, stopped_early=True)
-    assert step["summary"] == "1 animals detected in 3 photos"
+def test_a_stopped_run_says_how_many_photos_it_never_reached():
+    step, result, probes = _finished([1, 2, 3], [1], groups=_groups(with_animal=1), stopped_early=True)
+    assert step["summary"] == (
+        "Animal found in 1 of 3 photos. 2 photos were not examined before the run stopped"
+    )
     assert "unexamined" not in result
     assert probes == []
+    step, _, _ = _finished([1, 2], [1], groups=_groups(person_or_vehicle_only=1), stopped_early=True)
+    assert step["summary"] == (
+        "Animal found in 0 of 2 photos. 1 has only a person or vehicle. "
+        "1 photo was not examined before the run stopped"
+    )
+    step, _, _ = _finished([1, 2], [], stopped_early=True)
+    assert step["summary"] == "2 photos were not examined before the run stopped"
 
 
 def test_no_photos_keeps_its_own_summary():
@@ -159,12 +216,10 @@ def test_pipeline_run_reports_a_photo_whose_image_would_not_load(tmp_path, monke
         if step_id == "detect" and "summary" in fields
     ]
     # The folder is a readable local one, so the real probe blames no volume.
-    assert summaries == [
-        "0 animals detected in 0 of 1 photos. "
-        "1 photo could not be examined; the log names each one"
-    ]
+    assert summaries == ["1 photo could not be examined; the log names each one"]
     assert result["stages"]["detect"] == {
-        "total": 1, "detected": 0, "processed": 0,
+        "total": 1, "with_animal": 0, "person_or_vehicle_only": 0, "nothing_detected": 0,
+        "detector_confidence": 0.2, "processed": 0,
         "reused": 0, "rebuilt": 0, "failed": 1,
         "verification": {"reads": 0, "bytes": 0},
         "unexamined": 1, "unexamined_reason": None,

@@ -44,12 +44,15 @@ class DetectionHandoff:
     only); ``None`` until ``_detect_subjects`` records it. ``reused_ids``:
     reclassify photos whose redetection failed, classified on their stored
     boxes. ``non_animal_ids``: photos whose only confident boxes are people
-    or vehicles, which the classify pass skips.
+    or vehicles, which the classify pass skips. ``detection_ran``: False when
+    the detector was unavailable or failed, so the run classifies whole
+    frames and the detect step has no finding to report.
     """
 
     processed_ids: set[int] | None = None
     reused_ids: set[int] = field(default_factory=set)
     non_animal_ids: set[int] = field(default_factory=set)
+    detection_ran: bool = True
 
 
 def _stored_detection_list(db: Database, photo_id: int, min_conf: float | None = None) -> list[DetectionDict]:
@@ -725,6 +728,7 @@ class _DetectSubjectsRun:
         self.handoff.reused_ids = self.reused_stored_ids
         self.handoff.non_animal_ids = set()
         self.handoff.processed_ids = None
+        self.handoff.detection_ran = True
         self.job["_detect_cancelled"] = False
 
     def backfill_cached_subject_analysis(self) -> None:
@@ -830,10 +834,15 @@ class _DetectSubjectsRun:
             if self._detect_photo(i, photo, start_time):
                 skipped_det += 1
 
+        candidates, non_animal_ids = _classifier_candidates(
+            self.detection_map, cast("float", self.det_conf_threshold),
+        )
         log.info(
-            "Detection done: %d animals detected out of %d photos (%d skipped, already detected)",
-            self.detected,
+            "Detection done: animal found in %d of %d photos, %d with only a person or vehicle "
+            "(%d reused stored regions)",
+            len(candidates),
             self.total,
+            len(non_animal_ids),
             skipped_det,
         )
 
@@ -959,6 +968,7 @@ class _DetectSubjectsRun:
             job["errors"].append(f"Detection unavailable: {msg[:200]}")
         self.detection_map = {}
         self.detected = 0
+        self.handoff.detection_ran = False
 
     def report_detection_failed(self, e: Exception) -> None:
         """Record an unexpected detection failure and drop to full-image classification."""
@@ -975,6 +985,7 @@ class _DetectSubjectsRun:
         self.job["errors"].append(f"Detection failed: {str(e)[:200]}")
         self.detection_map = {}
         self.detected = 0
+        self.handoff.detection_ran = False
 
 
 def _detect_subjects(

@@ -5,6 +5,7 @@ from pathlib import Path
 import image_edits
 import local_masks
 import pytest
+from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
 from edit_recipe import RecipeError, normalize_recipe
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
@@ -24,7 +25,8 @@ def eye_photo(client_with_photo, tmp_path):
     db.masks_features.upsert_mask(pid, "sam2-small", str(path), "test", tuple(box.values()))
     db.conn.execute(
         """UPDATE photos SET mask_path=?, active_mask_variant='sam2-small',
-           eye_x=.25, eye_y=.2, eye_conf=.92, eye_kp_fingerprint='v1' WHERE id=?""", (str(path), pid),
+           eye_x=.25, eye_y=.2, eye_conf=.92, eye_kp_fingerprint=? WHERE id=?""",
+        (str(path), EYE_KP_FINGERPRINT_VERSION, pid),
     )
     db.commit()
     return app.test_client(), db, pid, Path(app.config["THUMB_CACHE_DIR"]).parent

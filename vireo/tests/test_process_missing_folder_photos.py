@@ -15,7 +15,7 @@ import pytest
 from pipeline_job import PipelineParams, run_pipeline_job
 from pipeline_plan import PipelinePlanParams, compute_plan
 from services import photo_ingest, pipeline_scope, workspace_folders
-from test_pipeline_detect_summary import _finished
+from test_pipeline_detect_summary import _finished, _groups
 from test_pipeline_job import FakeRunner, _drop_jpeg, _make_job, _open_db, _setup_fake_downloaded_model
 
 CHECK = "Choose Review on the missing folders notice and Check Again"
@@ -118,10 +118,14 @@ def test_plan_with_every_folder_reachable_has_no_note(tmp_path):
 
 
 def test_detect_summary_adds_the_skipped_photos_to_a_run_that_processed_others():
-    step, result, _ = _finished([1, 2, 3], [1, 2, 3], detected=2, missing_folders={"/Volumes/NAS/Brazil": [8, 9]})
+    step, result, _ = _finished(
+        [1, 2, 3], [1, 2, 3], groups=_groups(with_animal=2, nothing_detected=1),
+        missing_folders={"/Volumes/NAS/Brazil": [8, 9]},
+    )
 
     assert step["summary"] == (
-        "2 animals detected in 3 photos. 2 more photos were skipped: their folder is marked missing "
+        "Animal found in 2 of 3 photos. 1 has nothing at or above the detector confidence setting (0.20). "
+        "2 more photos were skipped: their folder is marked missing "
         f"(/Volumes/NAS/Brazil). {CHECK}, then run Process again"
     )
     assert result["missing_folders"] == {"/Volumes/NAS/Brazil": 2}

@@ -122,8 +122,8 @@ function stepProgressHtml(step) {
   html += stepProgressHtml(step);
 
   // 7: Summary for terminal steps. The backend writes explanatory
-  // summaries on completed, cancelled ("Cancelled (N animals detected
-  // so far)"), and some failed steps (e.g. scan) — show them all.
+  // summaries on completed, cancelled ("Cancelled (animal found in N
+  // photos so far)"), and some failed steps (e.g. scan) — show them all.
   var isTerminal = step.status === 'completed' || step.status === 'cancelled' || step.status === 'failed';
   if (isTerminal && step.summary) {
     html += '<span class="tree-step-summary">(' + escapeHtml(step.summary) + ')</span>';

@@ -3122,7 +3122,8 @@ def test_pipeline_classifies_full_image_when_detector_finds_nothing(
     )
     assert first["stages"]["detect"] == {
         "total": 1,
-        "detected": 0,
+        "with_animal": 0, "person_or_vehicle_only": 0, "nothing_detected": 1,
+        "detector_confidence": 0.2,
         "processed": 1,
         "reused": 0, "rebuilt": 1, "failed": 0,
         "verification": {"reads": 0, "bytes": 0},

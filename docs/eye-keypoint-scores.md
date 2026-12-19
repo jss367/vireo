@@ -20,7 +20,9 @@ Both installed ONNX graphs inspected on 2026-10-20 end at `ConvTranspose`
 with a bias, without sigmoid, softmax, or clipping after it. The decoder
 (`keypoints.decode_heatmaps`) takes the argmax and keeps that cell's value.
 `decode_simcc` instead keeps `min(max(x), max(y))`. Geometry rescaling changes
-coordinates only. There is no score transformation at persistence.
+coordinates only: a heatmap cell maps to its center at the model's stride of
+8 input pixels (a 256 px input gives 33 cells), and the position inside the
+peak cell is the centroid of the positive scores in the 5x5 window around it. There is no score transformation at persistence.
 
 These are the inspected model artifacts, identified by SHA-256 rather than
 assuming that a mutable model name identifies a particular build:
