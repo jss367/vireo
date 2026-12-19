@@ -130,12 +130,15 @@ def location_checks_stage(run: PipelineRun) -> None:
             _finish(run, "failed", "Failed", error=str(error))
 
 
-def _decide_picks(db: Database, photo_ids: list[int]) -> int:
+def _decide_picks(run: PipelineRun, db: Database, photo_ids: list[int]) -> int:
     """Decide the run's location picks from the stored lists; no request is made.
 
     Returns how many subjects of the run's photos the lists decide in this
-    workspace (0 with the setting off, which leaves the stored picks alone).
+    workspace: 0 with the setting off, and 0 for a run cancelled by now,
+    both of which leave the stored picks alone.
     """
+    if run.control.should_abort(run.abort):
+        return 0
     return location_picks.decide(db, photo_ids)
 
 
@@ -150,7 +153,7 @@ def _check_locations(run: PipelineRun, db: Database) -> None:
         "locations": found.owed_locations, "requests": total,
     }
     if not total:
-        picks = {"location_picks": _decide_picks(db, photo_ids), "location_picks_withdrawn": 0}
+        picks = {"location_picks": _decide_picks(run, db, photo_ids), "location_picks_withdrawn": 0}
         run.result["stages"][STAGE] = {**counts, "checked": 0, "not_checked": 0, "species": 0, **picks}
         _finish(run, "completed", "; ".join(filter(None, [
             _nothing_owed_summary(found), no_location, nearby_species.picks_summary(picks["location_picks"]),
@@ -178,10 +181,7 @@ def _check_locations(run: PipelineRun, db: Database) -> None:
         on_progress=on_progress, on_stored=on_stored,
     )
     # A cancelled run decides no new pick; the ones its lists still support stay.
-    picks = {
-        "location_picks": 0 if outcome.cancelled else _decide_picks(db, photo_ids),
-        "location_picks_withdrawn": withdrawn,
-    }
+    picks = {"location_picks": _decide_picks(run, db, photo_ids), "location_picks_withdrawn": withdrawn}
     run.result["stages"][STAGE] = {
         **counts, "checked": outcome.locations_checked, "not_checked": outcome.locations_not_checked,
         "species": outcome.species, "requests_failed": len(outcome.failed),

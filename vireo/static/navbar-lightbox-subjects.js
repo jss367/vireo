@@ -59,9 +59,8 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     button.append(img, caption);
     // A caption naming a species a nearby-species list chose says so.
     const pick = subject.predictions[0]?.location_pick;
-    button.title = readOnlyTitle
-      || (subject.is_primary ? 'Primary: ' : 'Make primary: ') + caption.textContent
-        + (pick ? '. By location: ' + pick : '');
+    button.title = (readOnlyTitle || (subject.is_primary ? 'Primary: ' : 'Make primary: ') + caption.textContent)
+      + (pick ? '. By location: ' + pick : '');
     button.onclick = () => choose(subject.id);
     // Rejecting says the box holds no animal: it leaves review, species
     // evidence and grouping everywhere, and the next box becomes primary.

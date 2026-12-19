@@ -607,11 +607,17 @@ def explain_pick(chosen: PickGuess, displaced: PickGuess) -> str:
     """The sentence shown wherever a pick's species is shown.
 
     It says what was shown in place of what, that the other guess scored
-    higher, the one fact that decided it, and where to turn it off.
+    higher, the one fact that decided it, and where to turn it off. Two
+    guesses with one score are told apart by their order alone, so the
+    sentence then says the other would be shown, not that it scored higher.
     """
+    standing = (
+        "which scored higher" if displaced.score > chosen.score
+        else "which has the same score and would otherwise be shown"
+    )
     return (
         f"Shown as {_guess(chosen.species, chosen.model, chosen.score)} instead of "
-        f"{_guess(displaced.species, displaced.model, displaced.score)}, which scored higher, because "
+        f"{_guess(displaced.species, displaced.model, displaced.score)}, {standing}, because "
         f"iNaturalist's list of species recorded near this photo's location has {chosen.species} "
         f"and not {displaced.species}. Vireo chose between two models' guesses and identified "
         f"nothing, so check the photo. "

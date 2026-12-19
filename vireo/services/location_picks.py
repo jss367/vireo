@@ -123,18 +123,22 @@ def decide(db: Database, photo_ids: Iterable[int]) -> int:
     stored = 0
     for chunk in chunked(sorted(set(photo_ids)), _PHOTO_CHUNK):
         picks = []
-        for detection_id, region in _regions(db, workspace_id, chunk, detector_floor).items():
-            decision = region.decision(floor)
-            if decision is None or decision.withheld or decision.chosen.group is None:
-                continue
-            picks.append({
-                "detection_id": detection_id, "photo_id": region.photo_id,
-                "prediction_id": decision.chosen.prediction_id,
-                "displaced_prediction_id": decision.displaced.prediction_id,
-                "cell": region.cell, "taxon_group": decision.chosen.group,
-                "min_score": floor, "decided_at": decided_at,
-            })
-        with db.transaction():
+        # The writer lock is held from the read to the write: a position,
+        # prediction or review change that commits in between would delete
+        # nothing, and the pick decided from the older values would be stored
+        # after it. The block reads the catalog only, so the lock is short.
+        with db.transaction(immediate=True, retry_busy=True):
+            for detection_id, region in _regions(db, workspace_id, chunk, detector_floor).items():
+                decision = region.decision(floor)
+                if decision is None or decision.withheld or decision.chosen.group is None:
+                    continue
+                picks.append({
+                    "detection_id": detection_id, "photo_id": region.photo_id,
+                    "prediction_id": decision.chosen.prediction_id,
+                    "displaced_prediction_id": decision.displaced.prediction_id,
+                    "cell": region.cell, "taxon_group": decision.chosen.group,
+                    "min_score": floor, "decided_at": decided_at,
+                })
             db.location_picks.replace(workspace_id, chunk, picks)
         stored += len(picks)
     return stored

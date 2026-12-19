@@ -467,6 +467,15 @@ def test_a_tie_on_score_goes_to_the_newer_prediction_as_every_reader_breaks_it()
     assert _decide(_candidate(3, "chimney swift", 0.5, RECORDED), newer) is None
 
 
+def test_the_sentence_for_a_tied_pick_does_not_say_the_other_guess_scored_higher():
+    tied = nearby_species.explain_pick(
+        nearby_species.PickGuess("Chimney Swift", "iNat21", 0.5),
+        nearby_species.PickGuess("Sick's Swift", "BioCLIP-2.5", 0.5),
+    )
+    assert "instead of Sick's Swift (BioCLIP-2.5, 50%), which has the same score and would otherwise be shown, because" in tied
+    assert "scored higher" not in tied
+
+
 def test_a_region_the_user_identified_is_never_decided():
     swift = _candidate(1, "chimney swift", 0.97, NOT_RECORDED)
     sicks = _candidate(2, "sick's swift", 0.45, RECORDED)

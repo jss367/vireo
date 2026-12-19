@@ -51,7 +51,7 @@ The response contains:
   where nearby observations decided between models (below). `role` is
   `chosen` or `displaced`, `explanation` is the sentence Vireo shows, and
   `chosen` / `displaced` give each guess's `species`, `model` and
-  `confidence`. It is absent when no pick is stored or the settings are off.
+  `relative_score`. It is absent when no pick is stored or the settings are off.
 - `evidence.background`: how the region scored against the classifier's
   background prompts (bark, twigs, water, sky, ...) beside its best species
   label. `state` is `background` when the best prompt came within

@@ -843,6 +843,39 @@ def test_a_cancelled_stage_still_withdraws_picks_its_refreshed_list_no_longer_su
     assert _picks(db) == []
 
 
+def test_a_run_cancelled_during_its_last_request_decides_no_new_pick(outing, monkeypatch):
+    db, _photo_id, collection, lists = outing
+    calls = []
+
+    def fetch(latitude, longitude, radius_km, group, *, pause_seconds=0):
+        calls.append(group)
+        return list(lists[group])
+
+    monkeypatch.setattr(species_locations, "fetch_species_near", fetch)
+    # The cancel arrives while the only list is being fetched, so no later
+    # list is left for the fetch loop to notice it at.
+    run, _final = _run_stage(db, collection_id=collection, cancel_after=1, calls=calls)
+    assert calls == ["birds"]
+    assert run.result["stages"]["location_checks"]["location_picks"] == 0
+    assert _picks(db) == []
+
+
+def test_deciding_holds_the_writer_lock_from_its_read_to_its_write(disagreement, monkeypatch):
+    _app, db, photo_id = disagreement
+    seen = []
+    read = location_picks._regions
+
+    def reading(*args, **kwargs):
+        seen.append(db.in_transaction)
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(location_picks, "_regions", reading)
+    assert location_picks.decide(db, [photo_id]) == 1
+    # A change committed between the read and the write would delete no pick,
+    # and the one decided from the older values would be stored after it.
+    assert seen == [True]
+
+
 def test_the_stage_decides_nothing_with_picks_off_and_leaves_stored_picks_alone(outing):
     db, photo_id, collection, _lists = outing
     _run_stage(db, collection_id=collection)
