@@ -456,6 +456,32 @@ def test_photos_queued_while_the_job_runs_are_prepared_by_it(owls, monkeypatch):
     assert db.edit_suggestions.get(ids[1])["status"] == "open"
 
 
+def test_pause_during_cleanup_keeps_suggestion_queue_open(owls, monkeypatch):
+    app, db, ids = owls
+    client = app.test_client()
+    runner = app._job_runner
+    original = edit_suggestions.remove_unused_images
+
+    def pause_once(*args, **kwargs):
+        monkeypatch.setattr(edit_suggestions, "remove_unused_images", original)
+        job = next(j for j in runner.list_jobs() if j["type"] == "edit-suggestions")
+        assert runner.pause_job(job["id"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(edit_suggestions, "remove_unused_images", pause_once)
+    url = "/api/edit-suggestions/prepare"
+    job_id = client.post(url, json={"photo_ids": [ids[0]]}).json["job_id"]
+    try:
+        wait_for_job_via_client(client, job_id, terminal=("paused",), timeout=5)
+        assert _status(client, ids[0])["job"]["status"] == "paused"
+        assert client.post(url, json={"photo_ids": [ids[1]]}).json["job_id"] == job_id
+        assert db.edit_suggestions.get(ids[1]) is None
+        assert runner.resume_job(job_id)
+        assert wait_for_job_via_client(client, job_id)["result"]["ready"] == 2
+    finally:
+        runner.cancel_job(job_id)
+
+
 def test_photos_queued_while_the_job_cleans_up_are_prepared_by_it(owls, monkeypatch):
     import threading
 

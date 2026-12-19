@@ -55,6 +55,7 @@ def test_scan_review_and_seek(app_and_db, clip):
     response = client.post("/api/videos/scan", json={"source": str(clip.parent)})
     assert response.status_code == 200, response.data
     job = wait_for_job_via_client(client, response.json["job_id"])
+    assert job["pausable"]
     assert job["status"] == "completed", job.get("errors")
     item, = client.get("/api/videos").json["clips"]
     base = f"/api/videos/{item['id']}"

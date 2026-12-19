@@ -661,6 +661,57 @@ def test_startup_pass_runs_as_a_system_job_until_it_finishes(client_with_photo, 
     assert [j["id"] for j in jobs] == [job["id"]]
 
 
+@pytest.mark.parametrize("action", ["resume", "cancel"])
+@pytest.mark.parametrize("startup", [True, False])
+def test_pause_before_rendering_next_thumbnail(client_with_photo, monkeypatch, startup, action):
+    import threading
+
+    from testing.waits import synchronization_timeout
+    from thumbnails import CAMERA_STAMP, STAND_IN_STAMP, thumbnail_stamp
+
+    app, db, pid = client_with_photo
+    thumb = _stand_in_for_client_photo(app, db, pid)
+    _decode_nef_as_camera_image(monkeypatch)
+    runner = app._job_runner
+    client = app.test_client()
+    entered, release = threading.Event(), threading.Event()
+    push = runner.push_event
+
+    def before_render(job_id, event, data):
+        push(job_id, event, data)
+        if event == "progress" and "re-rendered" in data.get("phase", "") and data["current"] == 0:
+            entered.set()
+            assert release.wait(synchronization_timeout(10))
+
+    monkeypatch.setattr(runner, "push_event", before_render)
+    if startup:
+        app._kickoff_stand_in_thumbnail_pass()
+        job_id = next(j["id"] for j in runner.list_jobs() if j["type"] == "thumbnail-camera-rendering")
+    else:
+        job_id = client.post("/api/thumbnail-cache/recheck").json["job_id"]
+    try:
+        assert entered.wait(synchronization_timeout(5))
+        assert client.post(f"/api/jobs/{job_id}/pause").status_code == 200
+        release.set()
+        job = wait_for_job_via_runner(runner, job_id, terminal=("paused",), timeout=5)
+        assert job["pausable"] and not job.get("pause_unavailable_reason")
+        assert thumbnail_stamp(thumb) == STAND_IN_STAMP
+        if not startup:
+            # Joining a paused recheck must never park the request thread.
+            with monkeypatch.context() as patch:
+                def unexpected_wait(*args, **kwargs):
+                    pytest.fail("Joining a job consulted a blocking pause checkpoint")
+                patch.setattr(runner, "is_cancelled", unexpected_wait)
+                assert client.post("/api/thumbnail-cache/recheck").json == {"job_id": job_id, "joined": True}
+        assert client.post(f"/api/jobs/{job_id}/{action}").status_code == 200
+        finished = wait_for_job_via_runner(runner, job_id)
+        assert finished["status"] == ("completed" if action == "resume" else "cancelled")
+        assert thumbnail_stamp(thumb) == (CAMERA_STAMP if action == "resume" else STAND_IN_STAMP)
+    finally:
+        release.set()
+        runner.cancel_job(job_id)
+
+
 def test_explicit_recheck_also_replaces_stand_ins(client_with_photo, monkeypatch):
     from thumbnails import CAMERA_STAMP, thumbnail_stamp
 

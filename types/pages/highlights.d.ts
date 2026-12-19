@@ -132,7 +132,7 @@ interface HighlightSuggestionStatus {
   photos: Record<string, HighlightSuggestion>;
   /** Top photos, picks and highlights with no current suggestion. */
   missing: number[];
-  job: {id: string; current: number; total: number} | null;
+  job: {id: string; status: string; current: number; total: number} | null;
   /** Leading photos per species row that are top candidates; 0 when suggested edits are off. */
   top_per_species?: number;
 }

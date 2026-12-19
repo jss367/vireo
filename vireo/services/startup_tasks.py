@@ -131,11 +131,11 @@ class StartupTasks:
         from services.retained_cache import cleanup, source_verifier
 
         runner = self._app._job_runner
-        def checkpoint() -> None:
-            if runner.is_cancelled(job["id"]):
+        def check_cancelled() -> None:
+            # Source verification also polls inside the renderer guard.
+            if runner.cancellation_requested(job["id"]):
                 raise RuntimeError("Storage maintenance cancelled")
         def io_checkpoint() -> None:
-            checkpoint()
             runner.wait_for_background_io(job["id"])
         def progress(current: int, total: int, path: str) -> None:
             runner.push_event(job["id"], "progress", {
@@ -149,7 +149,7 @@ class StartupTasks:
         with Database(self._db_path) as db:
             result = cleanup(settings, db.storage.source_folder_paths(),
                              source_is_readable=source_verifier(
-                                 db, settings, checkpoint, read_checkpoint=io_checkpoint),
+                                 db, settings, check_cancelled, read_checkpoint=io_checkpoint),
                              checkpoint=io_checkpoint, progress=progress)
             workspaces = db.workspaces.list_all()
             retired_total: dict[str, int] = {}
@@ -448,7 +448,7 @@ class StartupTasks:
             config={"trigger": "user"},
         )
         result = {"job_id": job_id, "joined": joined}
-        if joined and self._app._job_runner.is_cancelled(job_id):
+        if joined and self._app._job_runner.cancellation_requested(job_id):
             result["cancelling"] = True
         return result
 

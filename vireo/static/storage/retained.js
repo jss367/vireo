@@ -159,14 +159,18 @@ export async function saveRetainedStoragePolicy(button) {
 /** @param {string} jobId */
 export function watchRetainedStorageJob(jobId) {
   var status = /** @type {HTMLElement} */ (document.getElementById('retainedStorageStatus'));
-  var watching = 'Storage cleanup is running. Follow progress or cancel in Jobs.';
+  var watching = 'Follow storage cleanup in Jobs.';
   status.textContent = watching;
   async function poll() {
     try {
       /** @type {{status:string;_persisted?:boolean;progress?:{job_eta?:{seconds:number}|null}}} */ var job = await safeFetch('/api/jobs/' + encodeURIComponent(jobId), {}, {toast: false});
       if (['completed', 'failed', 'cancelled'].indexOf(job.status) < 0 || !job._persisted) {
-        status.textContent = job.status === 'running' && job.progress?.job_eta
-          ? 'Storage cleanup' + estimateSuffix(job.progress) : watching;
+        if (job.status === 'paused' || job.status === 'pausing') {
+          status.textContent = 'Storage cleanup is ' + job.status + '. Resume or cancel in Jobs.';
+        } else {
+          status.textContent = job.status === 'running' && job.progress?.job_eta
+            ? 'Storage cleanup' + estimateSuffix(job.progress) : watching;
+        }
         setTimeout(poll, 1000);
         return;
       }

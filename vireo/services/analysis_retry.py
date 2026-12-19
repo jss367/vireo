@@ -42,6 +42,7 @@ EMPTY_SUBJECT_MASK_EXPLANATION = (
 class RetryContext(Protocol):
     def thread_db(self) -> Database: ...
     def checkpoint(self, job: JobDict) -> None: ...
+    def check_cancelled(self, job: JobDict) -> None: ...
 
 
 def selected_ids(db: Database, values: object) -> list[int]:
@@ -392,7 +393,7 @@ def run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective: 
     from resource_ledger import bind_resource_cancel_check
 
     def cancellation_probe() -> bool:
-        ctx.checkpoint(job)
+        ctx.check_cancelled(job)
         return False
 
     with bind_resource_cancel_check(cancellation_probe):
@@ -412,12 +413,13 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
     refreshed = False
     job["result"] = result
     job["progress"]["total"] = len(photo_ids)
-    def checkpoint() -> None:
-        ctx.checkpoint(job)
+    # Inner probes may run under a photo mask or workspace lock.
+    def check_cancelled() -> None:
+        ctx.check_cancelled(job)
     try:
         selected_ids(db, photo_ids)
         for index, pid in enumerate(photo_ids):
-            checkpoint()
+            ctx.checkpoint(job)
             stage = "readiness"
             try:
                 selected_ids(db, [pid])
@@ -428,7 +430,7 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
                 if expected_primary_detection_id is not None:
                     stage = "segmentation and quality"
                     job["progress"]["phase"] = "Rebuilding selected subject measurements"
-                    retry_features(db, pid, effective, cache_dir, checkpoint,
+                    retry_features(db, pid, effective, cache_dir, check_cancelled,
                                    expected_primary_detection_id=expected_primary_detection_id,
                                    expected_reviewer_revision=expected_reviewer_revision,
                                    on_published=lambda photo_id=pid: published.add(photo_id))
@@ -437,7 +439,7 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
                 if "detection" in stages:
                     stage = "detection"
                     job["progress"]["phase"] = "Retrying subject detection"
-                    retry_detection(db, pid, checkpoint, on_published=lambda photo_id=pid: published.add(photo_id))
+                    retry_detection(db, pid, check_cancelled, on_published=lambda photo_id=pid: published.add(photo_id))
                     ran.append("detection")
                     photo = _current_photo(db, pid, effective)
                     stages = required_stages(photo)
@@ -445,7 +447,7 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
                 if stages and not no_subject:
                     stage = "quality" if stages == ["quality"] else "segmentation and quality"
                     job["progress"]["phase"] = f"Retrying {stage} measurements"
-                    retry_features(db, pid, effective, cache_dir, checkpoint, quality_only=stages == ["quality"],
+                    retry_features(db, pid, effective, cache_dir, check_cancelled, quality_only=stages == ["quality"],
                                    expected_primary_detection_id=expected_primary_detection_id,
                                    on_published=lambda photo_id=pid: published.add(photo_id))
                     ran.extend(stage_name for stage_name in stages if stage_name != "detection")
@@ -453,7 +455,7 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
                 result["photos"].append({"photo_id": pid, "status": "complete" if after["eligible"] else "review",
                                          "stages_run": ran, "analysis": after})
             except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
-                checkpoint()  # resource cancellation must unwind as cancellation, not a photo failure
+                check_cancelled()  # resource cancellation must unwind as cancellation, not a photo failure
                 log.exception("Selected analysis retry failed for photo %s during %s", pid, stage)
                 outcome = {"photo_id": pid, "status": "failed", "stage": stage, "error": str(exc)}
                 result["photos"].append(outcome)
@@ -462,7 +464,8 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
             job["progress"]["current"] = index + 1
         job["progress"]["phase"] = "Refreshing affected review suggestions"
         try:
-            _refresh_review(db, effective, results_dir, photo_ids, checkpoint)
+            ctx.checkpoint(job)
+            _refresh_review(db, effective, results_dir, photo_ids, check_cancelled)
         except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
             result["ok"] = False
             result["review_refresh"] = {"status": "failed", "photo_ids": photo_ids, "error": str(error)}

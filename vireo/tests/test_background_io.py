@@ -48,8 +48,12 @@ def test_background_io_waits_visibly_and_can_be_stopped(transfer_type, finish):
         assert progress["current"] == 7
         assert not resumed.is_set()
         if finish == "complete":
+            assert runner.pause_job(background)
+            wait_for_job_via_runner(runner, background, terminal=("paused",), timeout=5)
             release.set()
             wait_for_job_via_runner(runner, transfer)
+            assert not resumed.is_set()
+            assert runner.resume_job(background)
         elif finish == "cancel":
             runner.cancel_job(background)
         else:

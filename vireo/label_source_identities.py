@@ -398,12 +398,14 @@ def apply_legacy(db, saved_metas=None, *, fetch=None, identities_by_file=None, s
         db, saved_metas, fetch=fetch, identities_by_file=identities_by_file,
         source_snapshots=source_snapshots, cancel_check=cancel_check,
     )
+    # The startup job can pause at this check. Validate the source
+    # snapshots after resuming and never park with the catalog writer.
+    _check_cancelled(cancel_check)
     with db.transaction(immediate=True):
         for meta in saved_metas:
             snapshot = source_snapshots.get(meta.get("labels_file"))
             if snapshot is not None and _source_snapshot([meta]) != snapshot:
                 raise RuntimeError("Label source files changed before legacy commit; retry required")
-        _check_cancelled(cancel_check)
         changes = _changes(
             db.species_identity_repairs.unstamped_legacy_predictions(),
             identities, LEGACY_REPAIR_REASON,

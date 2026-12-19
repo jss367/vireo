@@ -682,9 +682,13 @@ class JobRunner:
             previous_phase = None
             waiting = False
             try:
-                while self.storage_transfer_active():
-                    if self._workers.shutting_down or job_id in self._control.cancelled:
+                while True:
+                    # A manual pause and a transfer can overlap. Recheck both
+                    # after waking, including transfers started while paused.
+                    if self._workers.shutting_down or self.is_cancelled(job_id):
                         raise RuntimeError("Background work cancelled")
+                    if not self.storage_transfer_active():
+                        break
                     if job is not None and not waiting:
                         previous_phase = job["progress"].get("phase", "")
                         self.push_event(job_id, "progress", {
@@ -692,8 +696,6 @@ class JobRunner:
                         })
                         waiting = True
                     self._pause_condition.wait(timeout=0.25)
-                if self._workers.shutting_down or job_id in self._control.cancelled:
-                    raise RuntimeError("Background work cancelled")
             finally:
                 if waiting:
                     self.push_event(job_id, "progress", {"phase": previous_phase})

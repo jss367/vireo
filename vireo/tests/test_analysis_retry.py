@@ -61,6 +61,8 @@ class Context:
         if self.cancel and self.cancel():
             raise JobCancelled("Job cancelled")
 
+    check_cancelled = checkpoint
+
 
 def execute(db, ids, directory, *, cancel=None):
     effective = db.get_effective_config({"pipeline": {"sam2_variant": "sam2-small", "eye_detect_enabled": False}})
@@ -897,6 +899,37 @@ def test_read_refresh_keeps_a_new_generation_queued_during_publication(retry_lib
     assert runs == [[ids[0]], [ids[0]]]
     assert load_results_raw(str(tmp_path), ws)["refreshed"] == 2
     assert review_refresh.pending_refresh(str(tmp_path), ws) == {}
+
+
+def test_pause_during_segmentation_releases_photo_lock_before_waiting(retry_library, monkeypatch):
+    import masking
+    from pipeline_locks import acquire_photo_mask
+    from wait import wait_for_job_via_client
+
+    app, db, ids, calls = retry_library
+    client = app.test_client()
+    original = masking.generate_mask
+
+    def pause_once(*args, **kwargs):
+        monkeypatch.setattr(masking, "generate_mask", original)
+        job = next(j for j in app._job_runner.list_jobs() if j["type"] == "analysis-retry")
+        assert app._job_runner.pause_job(job["id"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(masking, "generate_mask", pause_once)
+    job_id = client.post("/api/photos/analysis-retry", json={"photo_ids": ids[:2]}).json["job_id"]
+    try:
+        paused = wait_for_job_via_client(client, job_id, terminal=("paused",), timeout=10)
+        assert paused["progress"]["current"] == 1
+        assert len(calls["detection"]) == 1
+        lock = acquire_photo_mask(ids[0])
+        assert lock.acquire(blocking=False)
+        lock.release()
+        assert app._job_runner.resume_job(job_id)
+        assert wait_for_job_via_client(client, job_id)["status"] == "completed"
+        assert len(calls["detection"]) == 2
+    finally:
+        app._job_runner.cancel_job(job_id)
 
 
 def test_api_partial_cancel_persists_refreshed_outcomes(retry_library, tmp_path, monkeypatch):

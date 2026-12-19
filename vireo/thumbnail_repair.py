@@ -406,6 +406,8 @@ class _StandInPass:
             self.unverified += len(unread)
             self.stamped_waiting = self.stamped_waiting or waiting
             for row in unread:
+                if cancel_check is not None and cancel_check():
+                    return False
                 if verdicts[row["id"]] != _CHANGED:
                     self._stamp_in_place(row)
         elif waiting or False not in verdicts.values():

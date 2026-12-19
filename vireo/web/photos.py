@@ -1682,7 +1682,7 @@ def create_photos_blueprint(
         def work(job: JobDict) -> JsonDict:
             with contextlib.closing(ctx.thread_db()) as db:
                 return search(db, options, job, lambda: ctx.checkpoint(job),
-                              lambda: ctx.runner.is_cancelled(job["id"]))
+                              lambda: ctx.runner.cancellation_requested(job["id"]))
 
         return ctx.start("subject-search", work, config=options)
 
@@ -1718,8 +1718,9 @@ def create_photos_blueprint(
                 path = subject_box_image_path(photo, vireo_dir, folders)
                 job["progress"]["current_file"] = photo["filename"]
                 count = analyze_photo(thread_db, photo_id, path, detection_id=detection_id,
-                                      force=detection_id is not None, checkpoint=lambda: ctx.checkpoint(job))
+                                      force=detection_id is not None, checkpoint=lambda: ctx.check_cancelled(job))
                 if detection_id is not None:
+                    ctx.checkpoint(job)
                     comparison = SubjectComparison(subject_overrides={photo_id: detection_id})
                     outcome = analyze_selected_subject(thread_db, photo, comparison,
                                                        thread_db.get_effective_config(cfg.load()), lambda: ctx.checkpoint(job))

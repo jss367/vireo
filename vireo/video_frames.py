@@ -70,9 +70,6 @@ def save_frame(db, row, source, seconds, folder, begin_commit=None):
         raise VideoError("Choose an existing output folder.")
     folder = folder.resolve()
     pixels = video_frame(source, seconds)
-    stat = source.stat()
-    if (stat.st_mtime_ns, stat.st_size) != (row["modified_ns"], row["size"]):
-        raise VideoError("Clip changed during extraction.")
     with Image.open(io.BytesIO(pixels)) as frame:
         output = io.BytesIO()
         frame.convert("RGB").save(output, "JPEG", quality=96, subsampling=0, exif=frame_exif(row, seconds))
@@ -82,6 +79,10 @@ def save_frame(db, row, source, seconds, folder, begin_commit=None):
     if begin_commit is not None and not begin_commit():
         from job_runner.work_control import JobCancelled
         raise JobCancelled("Frame extraction cancelled")
+    # The commit gate can pause indefinitely. Check the clip after resuming.
+    stat = source.stat()
+    if (stat.st_mtime_ns, stat.st_size) != (row["modified_ns"], row["size"]):
+        raise VideoError("Clip changed during extraction.")
     if not os.path.lexists(path):
         if sidecar_slot_taken(str(path)):
             raise VideoError("An existing sidecar has this name. Choose another folder.")

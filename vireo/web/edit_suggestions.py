@@ -50,7 +50,7 @@ def _active_job(runner: JobRunner, workspace_id: int | None) -> JsonDict | None:
         ):
             progress = job.get("progress") or {}
             return {
-                "id": job["id"],
+                "id": job["id"], "status": job["status"],
                 "current": progress.get("current", 0),
                 "total": progress.get("total", 0),
             }
