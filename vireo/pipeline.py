@@ -707,6 +707,10 @@ class _FeatureLoad:
                 and self.mask_isfile(row["mask_path"])
             )
             segmentation = {"status": "complete", "current": current}
+            # A current mask with no pixels: segmentation found no subject,
+            # which readiness reports as ``empty_subject_mask``.
+            if current and evidence.get("mask_subject_size") == 0:
+                segmentation["empty_mask"] = True
         # No-subject verdicts need no segmentation; the readiness policy keeps
         # them in REVIEW independently of missing mask measurements.
         if detection["no_qualifying_subject"]:

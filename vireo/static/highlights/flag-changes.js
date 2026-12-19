@@ -97,9 +97,7 @@ function handleHighlightPickChange(detail) {
   // pick and their server order.
   var refetches = hits.map(function(hit) {
     hit.photo.flag = next;
-    var isUnidentified = hit.bucket === null;
-    var target = isUnidentified ? /** @type {HighlightsData} */ (state.currentData).unidentified : hit.bucket;
-    return target ? refetchBucketFromZero(target, isUnidentified) : Promise.resolve(true);
+    return refetchBucketFromZero(hit.section, hit.bucket === null);
   });
   // A photo can also sit in a bucket whose loaded window doesn't contain it
   // (the bucket has more than perRow photos and the picked photo was past the

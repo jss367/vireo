@@ -5,6 +5,7 @@
 
 import { speciesIsSubject } from './cards.js';
 import { sortedBuckets } from './loading.js';
+import { otherSections } from './ordering.js';
 import { render } from './render.js';
 import { escapeAttr, safeFetch, showToast } from './shared.js';
 import { state } from './state.js';
@@ -24,7 +25,7 @@ function loadedPhotos() {
   /** @type {HighlightsPhoto[]} */
   var photos = [];
   var sections = /** @type {HighlightsSection[]} */ (sortedBuckets());
-  if (data.unidentified) sections = sections.concat([data.unidentified]);
+  sections = sections.concat(otherSections(data));
   sections.forEach(function(section) {
     (section.photos || []).forEach(function(photo) {
       if (seen.has(photo.id) || !speciesIsSubject(photo)) return;

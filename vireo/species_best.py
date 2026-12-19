@@ -12,7 +12,8 @@ page leads that species with over the same photos:
 3. everything else by Vireo's score, unanalyzed photos last. A photo
    whose score was measured on a background-like region (the detector
    boxed a leaf and missed the animal) counts as unanalyzed, and so does
-   one of two birds side by side when Process measured the other.
+   one of two birds side by side when Process measured the other, and one
+   whose subject mask is empty (segmentation found no subject).
 4. photos where the species is only in frame or outside the crop
    (``species_presence``); another bird's pick or score does not promote them.
 

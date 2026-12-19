@@ -79,6 +79,10 @@ from species_presence import crop_geometry
 # the eye window could resolve an eye (``scoring.eye_measurement_reliable``).
 ACTIVE_MASK_JOIN = """LEFT JOIN photo_masks pm ON pm.photo_id = p.id
                 AND pm.variant = p.active_mask_variant AND pm.path = p.mask_path"""
+# 1 when that mask covers no pixels: segmentation found no subject, so the
+# row's quality measurements describe nothing and the ranking reads the photo
+# as not analyzed (``highlights_payload``).
+EMPTY_MASK_COLUMN = "COALESCE(pm.subject_size = 0, 0) AS empty_subject_mask"
 
 _HIGHLIGHT_ELIGIBILITY_JOINS = """
                    JOIN photos p ON p.id = sh.photo_id
@@ -636,6 +640,7 @@ class SpeciesCurationRepository:
                       p.subject_detail, p.subject_detail_px,
                       pm.prompt_w AS subject_box_w,
                       pm.prompt_h AS subject_box_h,
+                      {EMPTY_MASK_COLUMN},
                       kw.keyword_names
                FROM scope
                JOIN photos p ON p.id = scope.id
@@ -698,7 +703,13 @@ class SpeciesCurationRepository:
         """``{photo_id: [subject, ...]}``: each scoped photo's detections'
         top non-rejected prediction with the region evidence
         ``species_memberships`` ranks by, in ``subject_evidence_order``
-        (the photo's primary subject first, whole-frame rows last)."""
+        (the photo's primary subject first, whole-frame rows last).
+
+        ``runner_up_species`` / ``runner_up_confidence`` are the second guess
+        of the classifier that made the top one (NULL when it stored only
+        one). A second model's guess is never the runner-up: two models
+        naming the same species would read as a choice between it and
+        itself."""
         # Rank retained regions before prediction filtering: an unclassified
         # or rejected primary must not promote a secondary into its place.
         subjects = {}
@@ -715,7 +726,8 @@ class SpeciesCurationRepository:
                       sub.max_match_score, sub.background_score, sub.score_kind,
                       sub.box_x, sub.box_y, sub.box_w, sub.box_h,
                       sub.subject_chosen,
-                      sub.subject_rank
+                      sub.subject_rank,
+                      sub.runner_up_species, sub.runner_up_confidence
                FROM (
                    SELECT d.photo_id, d.id AS detection_id, pr.id, pr.species,
                           pr.confidence, d.detector_confidence, d.detector_model,
@@ -725,7 +737,9 @@ class SpeciesCurationRepository:
                           ROW_NUMBER() OVER (
                               PARTITION BY d.id
                               ORDER BY pr.confidence DESC, pr.id DESC
-                          ) AS rn
+                          ) AS rn,
+                          LEAD(pr.species) OVER model_guesses AS runner_up_species,
+                          LEAD(pr.confidence) OVER model_guesses AS runner_up_confidence
                    FROM ranked_detections d
                    JOIN predictions pr ON pr.detection_id = d.id
                    {prediction_review_join('pr')}
@@ -739,6 +753,10 @@ class SpeciesCurationRepository:
                          ORDER BY pr2.created_at DESC, pr2.id DESC
                          LIMIT 1
                      )
+                   WINDOW model_guesses AS (
+                       PARTITION BY d.id, pr.classifier_model
+                       ORDER BY pr.confidence DESC, pr.id DESC
+                   )
                ) sub
                WHERE sub.rn = 1
                ORDER BY sub.photo_id, subject_rank""",
@@ -828,6 +846,7 @@ class SpeciesCurationRepository:
                       p.subject_detail, p.subject_detail_px,
                       p.width, p.height, p.exif_data,
                       pm.prompt_w AS subject_box_w, pm.prompt_h AS subject_box_h,
+                      {EMPTY_MASK_COLUMN},
                       k.name AS species, t.id AS taxon_id, t.inat_id,
                       t.rank AS taxon_rank, t.name AS scientific_name,
                       t.common_name

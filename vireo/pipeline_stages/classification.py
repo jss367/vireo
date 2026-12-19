@@ -397,6 +397,10 @@ class _ClassifyPass:
         self.grouping_window = user_cfg.get("grouping_window_seconds", 5)
         self.similarity_threshold = config_value(user_cfg, "similarity_threshold")
         self.detector_confidence = config_value(user_cfg, "detector_confidence")
+        # Guesses kept per region. The ones after the first are what let
+        # Highlights name the two species a low-confidence region is
+        # between.
+        self.top_k = config_value(user_cfg, "top_k_predictions")
         self.pipeline_cfg = user_cfg.get("pipeline", {})
         self.raw_session = None
         self.input_recipe = None
@@ -1655,7 +1659,7 @@ class _ClassifyPass:
         flush_started = time.time()
         n_batch_failed = self.classify_job._flush_batch(
             pending, spec.clf, spec.model_type, spec.model_name,
-            self.thread_db, raw_results, timings=spec.timings,
+            self.thread_db, raw_results, top_k=self.top_k, timings=spec.timings,
         )
         spec.inference_seconds += max(time.time() - flush_started, 0.0)
         spec.failed += n_batch_failed

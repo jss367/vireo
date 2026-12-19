@@ -3,13 +3,26 @@
 The column lists a photo row is read with (``PHOTO_COLS``, and
 ``PHOTO_DETAIL_COLS`` for the detail view), the date orderings, the
 Life List ancestor suppression clause, the displayed-prediction confidence
-expression, the location-keyword test and the inclusive date bound.
+expression, the location-keyword test, the inclusive date bound and the
+empty-subject-mask test (``EMPTY_ACTIVE_MASK_SQL``).
 ``CollectionRepository``, ``PhotoRepository``, ``LocationRepository``,
-``PredictionRepository`` and ``SpeciesCurationRepository`` import them from
-here.
+``PredictionRepository``, ``SpeciesCurationRepository`` and
+``PipelineFeaturesRepository`` import them from here.
 """
 
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+
+# 1 for a photo ``p`` whose active subject mask covers no pixels, else 0.
+# Segmentation found no subject there, so the measurements on that mask row
+# and their copies on ``photos`` describe nothing: readiness, ranking and
+# coverage read the photo as not analyzed. The test reads the mask row, not
+# ``photos.subject_size``, which the detection stage also writes from the box.
+EMPTY_ACTIVE_MASK_SQL = """EXISTS (
+    SELECT 1 FROM photo_masks empty_mask
+     WHERE empty_mask.photo_id = p.id
+       AND empty_mask.variant = p.active_mask_variant
+       AND empty_mask.path = p.mask_path
+       AND empty_mask.subject_size = 0)"""
 
 # Audit and track matching group camera clocks by the same body identifiers.
 CAMERA_SERIAL_SQL = """COALESCE(
