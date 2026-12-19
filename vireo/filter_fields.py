@@ -29,6 +29,15 @@ COLOR_VALUES = ["red", "yellow", "green", "blue", "purple"]
 # "reviewed-but-not-accepted/rejected" rule even though the underlying data
 # supports it.
 PREDICTION_STATUS_VALUES = ["pending", "accepted", "rejected", "reviewed"]
+# Photos with no subject because every region the detector retained is a
+# person or vehicle (``repositories.candidate_subjects``): ``not_checked``
+# when no classifier examined such a region for an animal, ``not_recognized``
+# when one did and recognized none. Every other photo matches neither value.
+PERSON_VEHICLE_REGION_VALUES = ["not_checked", "not_recognized"]
+PERSON_VEHICLE_REGION_LABELS = {
+    "not_checked": "Not checked for an animal",
+    "not_recognized": "Checked, no animal recognized",
+}
 
 
 # Mutations a user can make without leaving the photo grid. Every field
@@ -179,6 +188,13 @@ FILTER_FIELDS = {
     "prediction_status": _field("Prediction status", "Quality & AI", "enum",
                                 ENUM_OPS, values=PREDICTION_STATUS_VALUES,
                                 pages=["review"], changed_by=[MUTATION_PREDICTION]),
+    # Moved by a Process run and by the lightbox's "This is an animal", neither
+    # of which is an in-grid mutation.
+    "person_vehicle_region": _field(
+        "Only a person or vehicle region", "Quality & AI", "enum", ENUM_OPS,
+        values=PERSON_VEHICLE_REGION_VALUES, labels=PERSON_VEHICLE_REGION_LABELS,
+        changed_by=[],
+    ),
     "classifier_model": _field("Classifier model", "Quality & AI", "text",
                                ["contains", "is", "is not"], pages=["review"],
                                suggest=True, picker=True, default_op="is",

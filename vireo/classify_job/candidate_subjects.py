@@ -17,6 +17,11 @@ cosine scores and background prompts, so a timm classifier examines nothing.
 The detect phase hands classify an in-memory copy of its boxes that still
 carries the detector's category; ``mark_kept_regions`` and ``kept_regions``
 let each classify path bring that copy in line with the catalog.
+
+A photo whose person/vehicle regions nothing kept has no subject.
+``person_vehicle_only`` counts those photos for a finished run and
+``PersonVehicleOnly.describe`` is the sentence the run reports, which says
+whether a classifier looked at them or none could.
 """
 
 from __future__ import annotations
@@ -39,6 +44,7 @@ if TYPE_CHECKING:
     from classify_job.classify_types import DetectionDict, DetectionMap, PhotoRecord
     from db import Database
     from PIL import Image
+    from services.service_types import JsonDict
 
     # Loads the crop of one detection of one photo; None when it cannot be read.
     PrepareCrop = Callable[[PhotoRecord, DetectionDict], "Image.Image | None"]
@@ -55,6 +61,94 @@ class CandidateOutcome:
     unread: int = 0
     """Regions whose crop could not be loaded or scored; they are asked
     about again on the next run."""
+
+
+@dataclass(frozen=True)
+class PersonVehicleOnly:
+    """Photos of a run left without a subject: the detector found only people or vehicles."""
+
+    not_checked: int = 0
+    """Photos none of whose person/vehicle regions a classifier examined."""
+    not_recognized: int = 0
+    """Photos where a classifier examined such a region and recognized no animal."""
+
+    @property
+    def total(self) -> int:
+        return self.not_checked + self.not_recognized
+
+    def counts(self) -> dict[str, int]:
+        """The JSON form a job result carries."""
+        return {"not_checked": self.not_checked, "not_recognized": self.not_recognized}
+
+    def describe(self, *, ran_check: bool, unable: Sequence[str] = ()) -> str | None:
+        """What a finished run tells the user about these photos; None when there are none.
+
+        ``ran_check`` says whether a classifier that can examine a region ran;
+        ``unable`` names the run's classifiers that cannot (timm models).
+        """
+        if not self.total:
+            return None
+        one = self.total == 1
+        parts = [
+            f"{'1 photo has' if one else f'{self.total:,} photos have'} no subject "
+            f"because the detector found only a person or vehicle in {'it' if one else 'them'}."
+        ]
+        if self.not_recognized:
+            where = ("it" if one else "any of them") if not self.not_checked else (
+                f"{self.not_recognized:,} of them"
+            )
+            parts.append(f"The classifier recognized no animal in {where}.")
+        if self.not_checked:
+            who = ("It was" if one else "They were") if not self.not_recognized else (
+                f"{self.not_checked:,} of them {'was' if self.not_checked == 1 else 'were'}"
+            )
+            if ran_check:
+                why = "because the region could not be read or the run stopped first"
+            elif unable:
+                why = f"because {_names(unable)} cannot run that check"
+            else:
+                why = "because no classifier that can run that check ran"
+            parts.append(f"{who} not checked for an animal, {why}.")
+        parts.append(
+            'To see these photos, filter Browse by "Only a person or vehicle region". '
+            'Where the detector was wrong, open the photo and choose "This is an animal" '
+            "in its Subjects panel."
+        )
+        return " ".join(parts)
+
+
+def _names(names: Sequence[str]) -> str:
+    if len(names) <= 2:
+        return " and ".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def person_vehicle_only(db: Database, photo_ids: Iterable[int], min_conf: float) -> PersonVehicleOnly:
+    """Count the photos of ``photo_ids`` whose only retained regions are people or vehicles."""
+    checked = db.candidate_subjects.person_vehicle_only(photo_ids, min_conf)
+    recognized = sum(1 for was_checked in checked.values() if was_checked)
+    return PersonVehicleOnly(not_checked=len(checked) - recognized, not_recognized=recognized)
+
+
+def with_person_vehicle_only(
+    result: JsonDict, db: Database, photo_ids: Iterable[int], min_conf: float, *,
+    model_name: str | None, model_type: str | None, ran: bool,
+) -> JsonDict:
+    """Add a classify job's person/vehicle-only counts and sentence to its result.
+
+    ``ran`` says whether the classifier ran at all; a cached-only run loads
+    none, so nothing could have examined a region.
+    """
+    found = person_vehicle_only(db, photo_ids, min_conf)
+    result["person_vehicle_only"] = found.counts()
+    is_timm = model_type == "timm"
+    sentence = found.describe(
+        ran_check=ran and not is_timm,
+        unable=[model_name] if is_timm and model_name else (),
+    )
+    if sentence is not None:
+        result["person_vehicle_only_notice"] = sentence
+    return result
 
 
 def _region(row: PhotoRecord) -> DetectionDict:

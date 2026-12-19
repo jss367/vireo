@@ -48,16 +48,64 @@ models and not with a timm classifier.
 - A photo where a second, weaker person or vehicle region holds the animal.
   Only the strongest is examined.
 
-For those, draw the subject box in the Subjects panel
-(`docs/reviewer-selected-subjects.md`).
+For a region the check did not keep, or never examined, say so yourself (next
+section). When the detector drew no region around the animal at all, draw the
+subject box in the Subjects panel (`docs/reviewer-selected-subjects.md`).
+
+## Say a region is an animal yourself
+
+The lightbox Subjects panel lists every person or vehicle region the detector
+retained and nothing kept, with its crop, the detector's label and confidence,
+and whether a classifier examined it ("BioCLIP-2.5 recognized no animal" or
+"not checked for an animal"). **This is an animal** keeps the region as an
+animal subject:
+
+- It becomes a subject everywhere a classifier-kept region does, and the panel
+  and the pipeline inspector say "kept because you marked it as an animal"
+  beside the detector's label.
+- It has no species, mask or quality yet. The panel says so, and the next
+  Process run on the photo classifies, masks and scores it; the Process plan
+  counts it as pending work.
+- It is one Undo step. **Not an animal** on the kept subject rejects it, and
+  restoring that returns the region to the detector's label.
+- A re-detect that finds the same region does not undo it.
+
+Only a region at or above the workspace's detector confidence can be kept,
+because a weaker one would not be retained as a subject; draw a box for those.
+
+Over HTTP this is the subject verdict route with `"verdict": "animal"`
+(`docs/species-review-evidence.md`).
+
+## Photos left without a subject
+
+A photo whose retained regions are all people or vehicles, none of them kept,
+has no subject. A finished run counts those photos in its scope and says which
+of two things happened:
+
+- **Not checked for an animal.** No classifier examined the region. This is
+  the case whenever the run's only classifier is a timm model. A Process run
+  ends with a note that names the classifier, stays on the Process page, and
+  links to the photos in Browse.
+- **Checked, no animal recognized.** A classifier examined the region and kept
+  nothing. The sentence is a detail line of the run in the Jobs panel; the run
+  goes on to Review as usual.
+
+The standalone classify job reports the same sentence as a detail line. Both
+results carry `person_vehicle_only: {"not_checked": n, "not_recognized": m}`.
+A photo with a weak animal box rescued by its burst is left out of the count.
+
+Browse can show these photos at any time, not only after a run: the filter
+**Only a person or vehicle region** has the same two values. Keeping or
+rejecting a region takes its photo out of the filter.
 
 ## Where it shows
 
 - The classify step's summary counts the regions kept in that run
   ("3 person/vehicle regions kept as subjects").
 - The lightbox Subjects panel and the pipeline inspector say when a subject is
-  a region the detector labeled person or vehicle. Its detector percentage is
-  the detector's confidence in that label, not in "animal".
+  a region the detector labeled person or vehicle, and whether the classifier
+  or you kept it. Its detector percentage is the detector's confidence in that
+  label, not in "animal".
 - The Process plan counts regions not yet examined under the selected model
   and species list as classify work, so "Already classified" means none are
   waiting.
@@ -80,7 +128,9 @@ model has not classified shows as an ordinary pending target.
 `subject_candidates` holds one row per check, keyed by region, classifier
 model and label set: the detector's own category, the best species and its
 score, the best background prompt and its score, and whether that check kept
-the region. A region is kept when any of its checks kept it, and its
+the region. A reviewer's **This is an animal** is one more row, under the
+name `reviewer` in place of a classifier model and label set, with no scores.
+A region is kept when any of its checks kept it, and its
 `detections.category` is then `animal`. Changing the species list or the model
 examines the remaining regions again without discarding earlier answers; a
 region already kept stays kept.

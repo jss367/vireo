@@ -97,6 +97,13 @@ animal, record a subject verdict:
   lightbox Subjects panel's "Not an animal" next to each region, where rejected
   regions stay listed with a Restore button.
 
+The opposite verdict, `{"verdict": "animal"}`, keeps a region the detector
+labeled person or vehicle as an animal subject (`docs/candidate-subjects.md`).
+The subject panel lists those regions as `person_vehicle_regions`. It is
+refused (400) for a region that is already an animal, is not the detector's,
+or is below the workspace's detector confidence. `{"verdict": null}` takes it
+back. There is no MCP tool for it: no MCP read lists these regions yet.
+
 The verdict is a fact about the pixels, so it is catalog-wide rather than
 per workspace, and it is one Undo step with your `source` and `reason` in the
 Undo panel. From then on the region is not retained anywhere: its predictions

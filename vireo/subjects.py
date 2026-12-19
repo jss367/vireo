@@ -438,7 +438,8 @@ def _subject_payload(db, photo_id, inspection_photo):
     choice = db.subjects.choice(photo_id)
     analyses = db.subjects.analyses_for_photo(photo_id)
     import config as cfg
-    floor = db.get_effective_config(cfg.load()).get("classifier_confidence", 0)
+    effective = db.get_effective_config(cfg.load())
+    floor = effective.get("classifier_confidence", 0)
     predictions = db.subjects.visible_predictions(db.require_workspace_id(), photo_id, floor)
     grouped = {}
     for prediction in predictions:
@@ -450,6 +451,7 @@ def _subject_payload(db, photo_id, inspection_photo):
         # animal subject (``classify_job.candidate_subjects``), else None.
         check = kept.get(detection["id"])
         detection["detector_category"] = check["detector_category"] if check and check["promoted"] else None
+        detection["kept_by"] = kept_by(check)
         detection["analysis"] = ({"crop": json.loads(analysis["crop"]),
             "quality_score": analysis["quality_score"], "exposure_ev": analysis["exposure_ev"],
             "basis": "detection_box", "source_key": analysis["source_key"]} if analysis else None)
@@ -479,7 +481,31 @@ def _subject_payload(db, photo_id, inspection_photo):
             "choice_unavailable": bool(choice and choice["detection_id"] != primary_id),
             # Regions the user rejected as background: not retained, shown
             # with their crops so the rejection is visible and reversible.
-            "rejected": rejected}
+            "rejected": rejected,
+            "person_vehicle_regions": _person_vehicle_regions(
+                db, photo_id, cfg.config_value(effective, "detector_confidence"))}
+
+
+def kept_by(check):
+    """Who keeps a person/vehicle region as an animal: the reviewer, a classifier, or None."""
+    from repositories.candidate_subjects import REVIEWER_CHECK
+
+    if not check or not check["promoted"]:
+        return None
+    return "reviewer" if check["classifier_model"] == REVIEWER_CHECK else "classifier"
+
+
+def _person_vehicle_regions(db, photo_id, floor):
+    """Regions at or above ``floor`` the detector labeled person or vehicle and nothing kept.
+
+    Not subjects. The panel lists them so a reviewer can say one holds an
+    animal (``services.subject_verdicts``); ``checked_by`` names the
+    classifier that examined the region and recognized no animal, else None.
+    """
+    return [{"id": row["id"], **_box(row), "category": row["category"],
+             "detector_confidence": row["detector_confidence"],
+             "checked_by": row["classifier_model"]}
+            for row in db.candidate_subjects.unkept_regions(photo_id, floor)]
 
 
 def search_state(db, photo_id):

@@ -258,8 +258,12 @@ function regionDetectorText(r) {
   if (r.detector_model === 'reviewer-selected') return 'drawn by you';
   var text = escapeHtml(String(r.detector_model || '')) + ' ' + Math.round(r.detector_confidence * 100) + '%';
   // The detector's score is for its own label. A person or vehicle region
-  // is listed here only because the classifier recognized an animal in it.
-  if (r.detector_category) text += ' as ' + escapeHtml(r.detector_category) + ', kept: the classifier recognized an animal';
+  // is listed here only because the classifier recognized an animal in it,
+  // or because the reviewer said it holds one.
+  if (r.detector_category) {
+    text += ' as ' + escapeHtml(r.detector_category)
+      + (r.kept_by === 'reviewer' ? ', kept: you marked it as an animal' : ', kept: the classifier recognized an animal');
+  }
   return text;
 }
 

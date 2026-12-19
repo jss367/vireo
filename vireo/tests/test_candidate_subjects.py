@@ -728,6 +728,7 @@ def _stage_pass(db, photos, specs):
     stage.detector_confidence = FLOOR
     stage.cached_detections = {}
     stage.total_candidates_kept = 0
+    stage.candidate_check_models = {}
     stage.run = MagicMock()
     stage._read_image = lambda spec, photo, region: (_crop(photo["id"]), "", "", False)
     stage._should_stop = lambda: False
