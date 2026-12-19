@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 63
+SCHEMA_VERSION = 64
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -483,6 +483,196 @@ def create_edit_suggestions(conn):
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         decided_at TEXT
     )""")
+
+
+# What the stored Highlights ranking reads, as ``(table, columns, kind, key)``.
+# A write to one of these tables marks the stored rankings: ``photo`` names
+# the photo whose sections must be ranked again, ``species`` the species, and
+# ``all`` marks every ranking stale. ``columns`` limits the UPDATE trigger to
+# the columns the ranking reads (None: any column); ``key`` is the SQL for
+# the photo id or species name, with ``{row}`` standing for NEW or OLD.
+# ``comparison`` is a row of a recorded choice between highlights. A
+# comparison is between two photos whatever species it was recorded for, and
+# the ranking follows it through other comparisons, so it can reorder a
+# species that shows neither photo. Its ``key`` is ``(species, photos)``: the
+# species is marked, and each photo is listed so the refresh can find every
+# species the comparison reaches.
+# ``test_highlight_ranking_inputs.py`` fails when the ranking reads a table or
+# column this list does not cover.
+_DETECTION_PHOTO = "(SELECT d.photo_id FROM detections d WHERE d.id = {row}.detection_id)"
+_CHOICE_SPECIES = "(SELECT c.species FROM species_choices c WHERE c.id = {row}.choice_id)"
+_CHOICE_PHOTO = "(SELECT c.photo_id FROM species_choices c WHERE c.id = {row}.choice_id)"
+HIGHLIGHT_RANKING_INPUTS = (
+    ("photos", (
+        "folder_id", "filename", "extension", "timestamp", "width", "height",
+        "rating", "flag", "thumb_path", "quality_score", "subject_sharpness",
+        "subject_size", "sharpness", "phash_crop", "mask_path",
+        "active_mask_variant", "subject_tenengrad", "bg_tenengrad",
+        "crop_complete", "bg_separation", "subject_clip_high",
+        "subject_clip_low", "subject_y_median", "noise_estimate",
+        "eye_tenengrad", "eye_x", "eye_y", "eye_conf", "subject_detail",
+        "subject_detail_px", "exif_data",
+    ), "photo", "{row}.id"),
+    ("detections", None, "photo", "{row}.photo_id"),
+    ("predictions", None, "photo", _DETECTION_PHOTO),
+    ("prediction_review", None, "photo",
+     "(SELECT d.photo_id FROM predictions pr JOIN detections d ON d.id = pr.detection_id"
+     " WHERE pr.id = {row}.prediction_id)"),
+    ("classifier_match_scores", None, "photo", _DETECTION_PHOTO),
+    ("subject_focus", None, "photo", _DETECTION_PHOTO),
+    ("photo_subject_choices", None, "photo", "{row}.photo_id"),
+    ("photo_masks", None, "photo", "{row}.photo_id"),
+    ("photo_keywords", None, "photo", "{row}.photo_id"),
+    ("photo_edit_recipes", None, "photo", "{row}.photo_id"),
+    ("workspace_photos", None, "photo", "{row}.photo_id"),
+    ("species_representatives", None, "species", "{row}.species"),
+    ("species_choices", None, "comparison", ("{row}.species", ("{row}.photo_id",))),
+    ("species_choice_winners", None, "comparison", (_CHOICE_SPECIES, ("{row}.photo_id", _CHOICE_PHOTO))),
+    ("species_choice_losers", None, "comparison", (_CHOICE_SPECIES, ("{row}.photo_id", _CHOICE_PHOTO))),
+    ("keywords", ("name", "is_species", "type", "taxon_id", "parent_id"), "all", None),
+    ("taxa", ("rank", "parent_id"), "all", None),
+    ("folders", ("name", "path", "status", "parent_id"), "all", None),
+    ("workspace_folders", None, "all", None),
+    ("workspaces", ("config_overrides",), "all", None),
+)
+# A new workspace has no stored ranking and a deleted one takes its ranking
+# with it, so only a change to a workspace's settings matters.
+_HIGHLIGHT_RANKING_EVENTS = {"workspaces": ("UPDATE",)}
+
+
+_HIGHLIGHT_RANKING_LISTS = {
+    "photo": ("highlight_ranking_dirty_photos", "photo_id"),
+    "species": ("highlight_ranking_dirty_species", "species"),
+    "compared": ("highlight_ranking_dirty_comparisons", "photo_id"),
+}
+
+
+def _highlight_ranking_mark(kind, key, row):
+    if kind == "all":
+        return "UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;"
+    if kind == "comparison":
+        species, photos = key
+        return "\n                    ".join([
+            _highlight_ranking_mark("species", species, row),
+            *(_highlight_ranking_mark("compared", photo, row) for photo in photos),
+        ])
+    table, column = _HIGHLIGHT_RANKING_LISTS[kind]
+    value = key.format(row=row)
+    # A ranking already marked stale is rebuilt whole, so it needs no list.
+    # NOT EXISTS, not OR IGNORE: a conflict clause on the statement that
+    # fires a trigger replaces the ones inside it, so under an
+    # ``INSERT OR ABORT`` an ``OR IGNORE`` here would raise on a listed row.
+    return (
+        f"INSERT INTO {table} (workspace_id, {column}) "
+        f"SELECT r.workspace_id, {value} FROM highlight_rankings r "
+        f"WHERE r.stale = 0 AND {value} IS NOT NULL AND NOT EXISTS ("
+        f"SELECT 1 FROM {table} listed "
+        f"WHERE listed.workspace_id = r.workspace_id AND listed.{column} = {value});"
+    )
+
+
+def highlight_ranking_triggers():
+    """``(name, sql)`` of every trigger that marks the stored rankings."""
+    triggers = []
+    for table, columns, kind, key in HIGHLIGHT_RANKING_INPUTS:
+        for event in _HIGHLIGHT_RANKING_EVENTS.get(table, ("INSERT", "UPDATE", "DELETE")):
+            rows = {"INSERT": ("NEW",), "UPDATE": ("OLD", "NEW"), "DELETE": ("OLD",)}[event]
+            if kind == "all":
+                rows = rows[:1]
+            when = ""
+            timing = event
+            if event == "UPDATE" and columns:
+                timing = "UPDATE OF " + ", ".join(columns)
+                changed = " OR ".join(f"OLD.{c} IS NOT NEW.{c}" for c in columns)
+                when = f"\n                WHEN {changed}"
+            body = "\n                    ".join(
+                _highlight_ranking_mark(kind, key, row) for row in rows
+            )
+            name = f"trg_highlight_ranking_{table}_{event.lower()}"
+            triggers.append((name, f"""CREATE TRIGGER IF NOT EXISTS {name}
+                AFTER {timing} ON {table}{when}
+                BEGIN
+                    {body}
+                END"""))
+    return triggers
+
+
+def create_highlight_rankings(conn):
+    # The workspace's Highlights ranking as last computed: one row per
+    # workspace saying which filters it was ranked for and whether it still
+    # matches the catalog, its sections and each section's photos in order.
+    # A section is a species row, named by the species, or with ``other`` a
+    # row under the species rows, named by its key (a pair of species a
+    # classifier is between, the low-confidence guesses, the guesses set
+    # aside, the photos with no guess). ``stale``
+    # means it must be ranked again from nothing; otherwise the dirty tables
+    # list what changed since: photos, species, and the photos named by a
+    # comparison that was recorded or removed.
+    # ``rebuild_token`` is set while a full ranking is being computed.
+    conn.execute("""CREATE TABLE IF NOT EXISTS highlight_rankings (
+        workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+        params TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        stale INTEGER NOT NULL DEFAULT 0,
+        rebuild_token TEXT,
+        summary TEXT NOT NULL DEFAULT '{}',
+        ranked_at TEXT
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS highlight_ranking_sections (
+        workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
+        other INTEGER NOT NULL DEFAULT 0,
+        section TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, other, section)
+    ) WITHOUT ROWID""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS highlight_ranking_photos (
+        workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
+        other INTEGER NOT NULL DEFAULT 0,
+        section TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        photo_id INTEGER NOT NULL,
+        card TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, other, section, position)
+    ) WITHOUT ROWID""")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_highlight_ranking_photos_photo "
+        "ON highlight_ranking_photos(workspace_id, photo_id)"
+    )
+    conn.execute("""CREATE TABLE IF NOT EXISTS highlight_ranking_dirty_photos (
+        workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
+        photo_id INTEGER NOT NULL,
+        PRIMARY KEY (workspace_id, photo_id)
+    ) WITHOUT ROWID""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS highlight_ranking_dirty_species (
+        workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
+        species TEXT NOT NULL,
+        PRIMARY KEY (workspace_id, species)
+    ) WITHOUT ROWID""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS highlight_ranking_dirty_comparisons (
+        workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
+        photo_id INTEGER NOT NULL,
+        PRIMARY KEY (workspace_id, photo_id)
+    ) WITHOUT ROWID""")
+    create_highlight_ranking_triggers(conn)
+
+
+def create_highlight_ranking_triggers(conn, *, replace=False):
+    """Create the triggers of ``HIGHLIGHT_RANKING_INPUTS``.
+
+    ``create_tables`` runs on an older catalog before its migrations do, when
+    a watched column may not exist yet; nothing is created then, and the
+    migration that adds the stored ranking creates the triggers once every
+    earlier migration has run. A migration that changes the list passes
+    ``replace`` so the catalog's triggers are dropped and written again.
+    """
+    for table, columns, _kind, _key in HIGHLIGHT_RANKING_INPUTS:
+        present = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if not present or not set(columns or ()) <= present:
+            return
+    for name, sql in highlight_ranking_triggers():
+        if replace:
+            conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+        conn.execute(sql)
 
 
 def create_location_checklists(conn):
@@ -1626,6 +1816,8 @@ class CanonicalSchema:
         from photo_visibility_schema import create_photo_visibility_schema
 
         create_photo_visibility_schema(self.conn)
+        # After every table its triggers watch, the visibility tables included.
+        create_highlight_rankings(self.conn)
         if fresh:
             self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self.conn.commit()

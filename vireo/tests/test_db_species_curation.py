@@ -1554,7 +1554,7 @@ def test_species_curation_signatures_unchanged():
     })
     assert sig["repo.get_highlights_candidates"] == (
         "(self, folder_id, min_quality=0.0, photo_id=None, rules=None, "
-        "collection_id=None, *, preview_limit=None)"
+        "collection_id=None, *, preview_limit=None, photo_ids=None)"
     )
     assert sig["repo.set_photo_preference"] == (
         "(self, purpose, species, photo_id)"
@@ -1575,7 +1575,7 @@ def test_species_curation_signatures_unchanged():
         "(self, eligible_only=False, species=None, ranked=True)"
     )
     assert sig["repo.get_highlights"] == (
-        "(self, species=None, eligible_only=False)"
+        "(self, species=None, eligible_only=False, *, names=None)"
     )
 
 

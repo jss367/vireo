@@ -126,7 +126,7 @@ def test_culling_pauses_during_metadata_loading(client_with_photo, monkeypatch, 
     db.conn.commit()
     entered, release = threading.Event(), threading.Event()
     queries = []
-    match = "FROM predictions pr" if phase == "predictions" else "SELECT quality_score, sharpness"
+    match = "FROM predictions pr" if phase == "predictions" else "SELECT p.quality_score, p.sharpness"
     original = JobLaunch.thread_db
 
     class Connection:

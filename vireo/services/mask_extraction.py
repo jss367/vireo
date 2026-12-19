@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     from services.service_types import JobDict, JsonDict
 
 log = logging.getLogger(__name__)
+# How many photos with an empty SAM mask the job result names; the count
+# covers all of them.
+EMPTY_MASK_SAMPLE_LIMIT = 20
 
 
 @dataclass(frozen=True)
@@ -200,30 +203,7 @@ class _MaskExtractionRun:
 
         folders = {f["id"]: f["path"] for f in self.thread_db.folders.tree()}
         self.total = len(photos)
-        self.masked = 0
-        self.skipped = 0
-        self.failed = 0
-        # A source file that never opened is not the same as "SAM found
-        # no subject here", even though both leave the photo unmasked.
-        # Only the second is an answer about the photo; the first means
-        # we never looked. Folding them together would let a dropped share
-        # finish this job green while every unmasked photo went on to be
-        # hard-rejected in Process Review as `no_subject_mask`. Mirrors
-        # extract_masks_stage in pipeline_job.
-        self.unreadable = 0
-        # Masks measured for subject detail this run, and those whose
-        # source could not be read for it (still masked, measurement
-        # pending). Both the cached and the fresh-mask path credit
-        # ``detail_unreadable`` so the job result does not claim
-        # completion with planned work pending.
-        self.detail_measured = 0
-        # Masks an upgrade set aside that this run proved and reused without SAM.
-        self.set_aside_reused = 0
-        self.detail_unreadable = 0
-        # Cached mask PNGs that failed to decode this run: see
-        # ``_measure_cached_detail`` for how the drop is done and why
-        # dropping the row is what breaks the loop.
-        self.mask_cache_invalidated = 0
+        self._reset_counts()
         job["_start_time"] = time.time()
 
         for i, photo in enumerate(photos):
@@ -276,6 +256,40 @@ class _MaskExtractionRun:
             )
 
         return self._result()
+
+    def _reset_counts(self) -> None:
+        """Zero the per-photo outcome counters the job result reports."""
+        self.masked = 0
+        self.skipped = 0
+        # Photos SAM returned a mask without pixels for. Nothing is stored
+        # for them: an empty mask measures nothing, and a stored one would
+        # read as a finished analysis. Counted apart from ``skipped`` so
+        # the result says how many photos ended this way.
+        self.empty_masks = 0
+        # The first of those photos, so the job result can name them.
+        self.empty_mask_photo_ids: list[int] = []
+        self.failed = 0
+        # A source file that never opened is not the same as "SAM found
+        # no subject here", even though both leave the photo unmasked.
+        # Only the second is an answer about the photo; the first means
+        # we never looked. Folding them together would let a dropped share
+        # finish this job green while every unmasked photo went on to be
+        # hard-rejected in Process Review as `no_subject_mask`. Mirrors
+        # extract_masks_stage in pipeline_job.
+        self.unreadable = 0
+        # Masks measured for subject detail this run, and those whose
+        # source could not be read for it (still masked, measurement
+        # pending). Both the cached and the fresh-mask path credit
+        # ``detail_unreadable`` so the job result does not claim
+        # completion with planned work pending.
+        self.detail_measured = 0
+        # Masks an upgrade set aside that this run proved and reused without SAM.
+        self.set_aside_reused = 0
+        self.detail_unreadable = 0
+        # Cached mask PNGs that failed to decode this run: see
+        # ``_measure_cached_detail`` for how the drop is done and why
+        # dropping the row is what breaks the loop.
+        self.mask_cache_invalidated = 0
 
     def _extract_verified_photo(self, item: _MaskPhoto) -> bool:
         from analysis_moves import reading
@@ -382,6 +396,14 @@ class _MaskExtractionRun:
         if mask is None:
             self.skipped += 1
             return False
+        if not deps.np.any(mask):
+            # SAM answered that the detected region holds no subject. No
+            # measurement or embedding is taken from that mask and no row
+            # is written; one the photo already has is left as it is.
+            self.empty_masks += 1
+            if len(self.empty_mask_photo_ids) < EMPTY_MASK_SAMPLE_LIMIT:
+                self.empty_mask_photo_ids.append(item.photo_id)
+            return False
 
         # Compute crop completeness + all quality features, plus the
         # fixed-scale subject detail (comparable across encounters)
@@ -464,7 +486,9 @@ class _MaskExtractionRun:
         existing = item.existing = thread_db.masks_features.get_mask(
             item.photo_id, self.sam2_variant,
         )
-        if existing is None:
+        # A stored mask without pixels is not a result to reuse: SAM runs
+        # again, and an upgrade's set-aside copy of one is never reactivated.
+        if existing is None or existing.get("subject_size") == 0:
             return False
         from masking import cached_mask_frame_matches
 
@@ -750,6 +774,8 @@ class _MaskExtractionRun:
                 f"unreadable or could not be aligned to the source and will be rebuilt on the next Extract run."
             )
         return {"masked": self.masked, "skipped": self.skipped,
+                "empty_masks": self.empty_masks,
+                "empty_mask_photo_ids": self.empty_mask_photo_ids,
                 **({"verification": self.verification} if self.verification["reads"] else {}),
                 "failed": failed, "unreadable": unreadable, "total": total,
                 "detail_measured": self.detail_measured,

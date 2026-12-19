@@ -535,9 +535,28 @@ def _extract_masks(result: dict, config: dict) -> tuple[str, list[str]]:
     parts = [_n(masked, "mask") + " extracted"]
     if skipped:
         parts.append(f"{skipped:,} skipped")
+    empty = _int(result, "empty_masks")
+    if empty:
+        parts.append(f"{empty:,} {_EMPTY_MASK_TEXT}")
     if failed:
         parts.append(f"{failed:,} failed")
-    return ", ".join(parts), _error_details(result)
+    details = _error_details(result)
+    details += _empty_mask_details(result.get("empty_mask_photo_ids"), empty)
+    return ", ".join(parts), details
+
+
+# A photo whose SAM mask had no pixels: nothing is stored for it.
+_EMPTY_MASK_TEXT = "with no subject found by segmentation"
+
+
+def _empty_mask_details(photo_ids: Any, total: int) -> list[str]:
+    """Name the photos segmentation found no subject in, up to the sample kept."""
+    if not isinstance(photo_ids, list) or not photo_ids:
+        return []
+    heading = f"{_n(total, 'photo')} {_EMPTY_MASK_TEXT} (no mask or subject measurement stored)"
+    if total > len(photo_ids):
+        heading += f", first {len(photo_ids):,} listed"
+    return _list_details([{"photo_id": pid} for pid in photo_ids], heading + ":")
 
 
 def _develop(result: dict, config: dict) -> tuple[str, list[str]]:
@@ -813,10 +832,13 @@ def _mask_coverage(result: dict) -> str:
     no_subject = sum(counts.get(k, 0) for k in (
         "detector_completed_zero_boxes", "no_qualifying_detection", "no_retained_animal",
     ))
+    empty = counts.get("sam_empty_mask", 0)
     parts = [f"Subject masks for {masked:,} of {_n(total, 'photo')}"]
     if no_subject:
         parts.append(f"{no_subject:,} without a qualifying subject")
-    if other := total - masked - no_subject:
+    if empty:
+        parts.append(f"{empty:,} {_EMPTY_MASK_TEXT}")
+    if other := total - masked - no_subject - empty:
         parts.append(f"{other:,} with incomplete mask analysis")
     return " · ".join(parts)
 
@@ -1104,6 +1126,13 @@ def _pipeline(result: dict, config: dict) -> tuple[str, list[str], bool]:
         result = {**result, "errors": [e for e in errors if e not in notes]}
     summary, details = _generic(result, config)
     masks = _mask_coverage(result)
+    outcomes = ((result.get("stages") or {}).get("extract_masks") or {}).get("outcomes") or {}
+    samples = (outcomes.get("samples") or {}).get("sam_empty_mask")
+    if isinstance(samples, list):
+        details = details + _empty_mask_details(
+            [s.get("photo_id") for s in samples if isinstance(s, dict)],
+            (outcomes.get("counts") or {}).get("sam_empty_mask", 0),
+        )
     return masks or summary, details, bool(masks)
 
 

@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from repositories.edits import EditsRepository
     from repositories.exif_search import ExifSearchRepository
     from repositories.folders import FolderRepository
+    from repositories.highlight_rankings import HighlightRankingRepository
     from repositories.identity_alternatives import IdentityAlternativesRepository
     from repositories.imports import ImportRepository
     from repositories.inat import InatRepository
@@ -1156,6 +1157,19 @@ class Database:
         from repositories.location_checklists import LocationChecklistRepository
 
         return LocationChecklistRepository(self.conn)
+
+    @property
+    def highlight_rankings(self) -> HighlightRankingRepository:
+        """Stored Highlights rankings: ``db.highlight_rankings.state()`` and friends.
+
+        Each workspace's ranking as last computed and the lists of what
+        changed since. Every access builds a fresh repository on this
+        connection; its methods resolve the active workspace when they run
+        (raising ``RuntimeError`` when none is set).
+        """
+        from repositories.highlight_rankings import HighlightRankingRepository
+
+        return HighlightRankingRepository(self.conn, self._ws_id)
 
     @property
     def candidate_subjects(self) -> CandidateSubjectRepository:
