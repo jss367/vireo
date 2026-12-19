@@ -61,6 +61,10 @@ RAW_READS = {
     # subquery), the same spirit as CROSS_WORKSPACE_REVIEWS.
     'repositories/detections.py:DetectionsRepository.update_reviewer_region': 1,
     'repositories/detections.py:DetectionsRepository.workspace_miss_rows': 1,
+    # Withdrawing a reviewer's keep retires the region's predictions but keeps
+    # any that a workspace has decided (correlated prediction_review subquery
+    # over every workspace), as update_reviewer_region does.
+    'repositories/predictions.py:PredictionRepository.discard_unreviewed': 1,
     # The classifier's own class for one prediction id the caller already chose.
     # A workspace's accept or reject does not change which class the model named.
     'repositories/edit_suggestions.py:EditSuggestionRepository.class_evidence': 1,
