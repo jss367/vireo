@@ -173,6 +173,9 @@ enabling this by default.
 
 ## Tests
 
+See [Photo quality checks and release review](docs/photo-review.md) for camera
+references, browser screenshots and automatic Codex review before publication.
+
 ```bash
 python -m pytest tests/ vireo/tests/ -q
 ```
