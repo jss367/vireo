@@ -124,7 +124,7 @@ def test_batches_start_from_legacy_cache_during_metadata_outage(app_and_db, tmp_
         httpx2 = pytest.importorskip("httpx2")
 
     app, _db = app_and_db
-    model_name = "rtmpose-animal" if kind == "keypoint" else "sam2-small"
+    model_name = "superanimal-bird" if kind == "keypoint" else "sam2-small"
     files = ["model.onnx", "config.json"] if kind == "keypoint" else ["image_encoder.onnx", "mask_decoder.onnx"]
     cache = tmp_path / "hub"
     repo = cache / ("models--" + models.ONNX_REPO.replace("/", "--"))
@@ -307,7 +307,7 @@ def test_repair_releases_known_bad_weights_before_staging_legacy_cache(tmp_path,
     monkeypatch.setattr(huggingface_hub, "try_to_load_from_cache", lambda **kw: str(cache_blob))
     monkeypatch.setattr("time.sleep", lambda *_: None)
     models._download_and_verify_file(
-        filename, str(model_dir), "weights",
+        filename, str(model_dir), "bioclip-2",
         {filename: hashlib.sha256(cache_blob.read_bytes()).hexdigest()}, None,
     )
     assert destination.read_bytes() == cache_blob.read_bytes()
@@ -330,9 +330,9 @@ def test_repair_continues_when_mismatching_weights_cannot_be_unlinked(fake_hub, 
 
     monkeypatch.setattr(os, "unlink", unlink)
     sys.modules["huggingface_hub"].try_to_load_from_cache = lambda **_: None
-    expected = b"bytes of weights/model.onnx"
+    expected = b"bytes of bioclip-2/model.onnx"
     models._download_and_verify_file(
-        destination.name, str(tmp_path), "weights",
+        destination.name, str(tmp_path), "bioclip-2",
         {destination.name: hashlib.sha256(expected).hexdigest()}, None,
     )
     assert blocked and len(calls) == 1
@@ -510,3 +510,51 @@ def test_download_batch_refuses_mutable_revision_before_any_transfer(tmp_path, m
     with pytest.raises(RuntimeError, match="immutable revision"):
         DownloadBatch("owner/model", str(tmp_path))
     assert not (tmp_path / ".vireo-download-progress.json").exists()
+
+
+def test_an_unlisted_onnx_repo_folder_is_refused_before_any_transfer(fake_hub, tmp_path):
+    """A model fetched from Vireo's repository must be in the manifest, which is what Settings lists."""
+    from hub_download import fetch_hub_file
+    from model_manifest import ONNX_REPO, UnlistedModelError
+
+    calls, _state = fake_hub
+    dest = tmp_path / "models" / "rtmpose-animal" / "model.onnx"
+    with pytest.raises(UnlistedModelError, match="rtmpose-animal"):
+        fetch_hub_file(ONNX_REPO, "model.onnx", str(dest), subfolder="rtmpose-animal")
+    with pytest.raises(UnlistedModelError):
+        fetch_hub_file(ONNX_REPO, "model.onnx", str(dest))
+    assert calls == []
+    assert not (tmp_path / "models").exists()
+
+
+def test_listed_onnx_repo_folders_and_other_repositories_download(fake_hub, tmp_path):
+    from hub_download import fetch_hub_file
+    from model_manifest import ONNX_REPO
+
+    calls, _state = fake_hub
+    fetch_hub_file(ONNX_REPO, "model.onnx", str(tmp_path / "bird" / "model.onnx"),
+                   subfolder="superanimal-bird")
+    fetch_hub_file(ONNX_REPO, "model.onnx", str(tmp_path / "timm" / "model.onnx"),
+                   subfolder="timm-eva02-large-inat21")
+    fetch_hub_file("someone/their-model", "model.onnx", str(tmp_path / "custom" / "model.onnx"))
+    assert len(calls) == 3
+
+
+def test_every_model_vireo_downloads_on_first_use_is_in_the_manifest():
+    """The eye-keypoint, SAM2, DINOv2 and MegaDetector models download when a run needs them.
+
+    Each must have a ``pipeline`` entry, or the download is refused and the model
+    is missing from Settings.
+    """
+    import detector
+    import dino_embed
+    import masking
+    import pipeline
+    from model_manifest import PIPELINE_MODELS
+
+    listed = {spec["subfolder"] for spec in PIPELINE_MODELS.values()}
+    wanted = set(pipeline._EYE_KEYPOINT_MODEL_FOR_CLASS.values())
+    wanted |= set(masking.SAM2_VARIANTS.values())
+    wanted |= {f"dinov2-{variant}" for variant in dino_embed.DINOV2_VARIANTS}
+    wanted.add(os.path.basename(detector.MEGADETECTOR_ONNX_DIR))
+    assert wanted <= listed, sorted(wanted - listed)

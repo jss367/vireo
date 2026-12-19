@@ -3400,7 +3400,7 @@ def test_hf_download_publishes_every_file_by_rename_without_copying(tmp_path, mo
     monkeypatch.setattr(_shutil, "copyfile", no_copy)
 
     for name, blob in contents.items():
-        out = models._hf_download_with_retry(models.ONNX_REPO, name, str(dest_dir))
+        out = models._hf_download_with_retry("owner/repo", name, str(dest_dir))
         assert out == str(dest_dir / name)
         assert (dest_dir / name).read_bytes() == blob
 

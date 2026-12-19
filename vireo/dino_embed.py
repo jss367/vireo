@@ -26,12 +26,12 @@ DINOV2_VARIANTS = {
     "vit-l14": 1024,
 }
 
-# Rough size estimate surfaced in the download progress message, per variant.
-_DINOV2_SIZE_HINT = {
-    "vit-s14": "~85 MB",
-    "vit-b14": "~350 MB",
-    "vit-l14": "~1.2 GB",
-}
+
+def _size_hint(variant):
+    """The variant's download size from ``model_manifest.json``, for progress messages."""
+    from model_manifest import PIPELINE_MODELS
+    return PIPELINE_MODELS.get(variant, {}).get("size_estimate", "")
+
 
 # DINOv2 native input size
 DINOV2_INPUT_SIZE = 518
@@ -74,7 +74,7 @@ def dinov2_status(variant):
     return {
         "variant": variant,
         "ready": os.path.isfile(model_path) and os.path.isfile(data_path),
-        "size_hint": _DINOV2_SIZE_HINT.get(variant, ""),
+        "size_hint": _size_hint(variant),
     }
 
 
@@ -210,7 +210,7 @@ def _hf_download_dinov2_weights(variant, progress_callback=None):
 
         os.makedirs(model_dir, exist_ok=True)
 
-        size_hint = _DINOV2_SIZE_HINT.get(variant, "")
+        size_hint = _size_hint(variant)
         if progress_callback:
             progress_callback(
                 f"Downloading DINOv2 {variant} ({size_hint}, first run only)...",
