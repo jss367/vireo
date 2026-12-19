@@ -2021,6 +2021,22 @@ def _life_list_species_entry(
     }
 
 
+def _number_life_list(species_entries, lineages):
+    # Life-list numbering: chronological by first confirmed sighting,
+    # the way birders count lifers. Species with no capture time go
+    # last, alphabetically, so they still get a stable number.
+    species_entries.sort(key=lambda e: (
+        e["first_seen"] is None,
+        e["first_seen"] or "",
+        _life_list_alphabetical_key(e["species"]),
+        e["species"].lower(),
+    ))
+    for i, e in enumerate(species_entries, start=1):
+        e["number"] = i
+        if lineages is not None:
+            e["lineage"] = lineages.get(e["taxon_id"], {})
+
+
 def build_life_list_payload(
     db,
     photos_per_species: int | None = 12,
@@ -2031,6 +2047,7 @@ def build_life_list_payload(
     trip=None,
     *,
     include_videos=False,
+    include_lineage=False,
 ):
     rows = db.species_curation.get_life_list_candidates(species=species_filter, trip=trip)
     if include_videos and trip is None:
@@ -2048,9 +2065,12 @@ def build_life_list_payload(
     elif taxon_id is not None:
         rows = [row for row in rows if row["taxon_id"] == taxon_id]
     location_rows = [] if trip is not None else db.species_curation.get_life_list_location_rows(species=species_filter)
-    class_by_taxon = db.species_curation.get_class_ancestors({
-        row["taxon_id"] for row in rows if row["taxon_id"] is not None
-    })
+    taxon_ids = {row["taxon_id"] for row in rows if row["taxon_id"] is not None}
+    lineages = db.species_curation.get_taxon_lineages(taxon_ids) if include_lineage else None
+    if lineages is not None:
+        class_by_taxon = {tid: lineage.get("class") for tid, lineage in lineages.items()}
+    else:
+        class_by_taxon = db.species_curation.get_class_ancestors(taxon_ids)
     photo_offset = max(0, int(photo_offset))
     if photos_per_species is None:
         photo_limit = None
@@ -2088,17 +2108,7 @@ def build_life_list_payload(
             locations.get(identity, []), photo_offset, photo_limit, choices,
         ))
 
-    # Life-list numbering: chronological by first confirmed sighting,
-    # the way birders count lifers. Species with no capture time go
-    # last, alphabetically, so they still get a stable number.
-    species_entries.sort(key=lambda e: (
-        e["first_seen"] is None,
-        e["first_seen"] or "",
-        _life_list_alphabetical_key(e["species"]),
-        e["species"].lower(),
-    ))
-    for i, e in enumerate(species_entries, start=1):
-        e["number"] = i
+    _number_life_list(species_entries, lineages)
     life_list_photos = []
     for entry in species_entries:
         if entry.get("best"):

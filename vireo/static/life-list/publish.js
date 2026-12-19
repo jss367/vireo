@@ -2,18 +2,23 @@
 
 import { publishFolderBrowser, state } from './state.js';
 import {
-  createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, pickDirectory, safeEventSource,
+  createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, photoThumbnailUrl, pickDirectory, safeEventSource,
   safeFetch, showToast,
 } from './shared.js';
 
 /** @returns {LifePublishOptions} */ export function publishRequestOptions() {
+  var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
+  var locations = /** @type {HTMLInputElement} */ (document.getElementById('publishLocations'));
+  var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
   return {
+    include_map: pages && /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).checked,
+    cover_id: pages && cover.value ? Number(cover.value) : null,
     include_life_list: /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked,
     photos_per_species: parseInt(/** @type {HTMLSelectElement} */ (document.getElementById('publishLifeListPhotos')).value, 10),
     include_highlights: /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked,
     limit_per_bucket: parseInt(/** @type {HTMLSelectElement} */ (document.getElementById('publishHighlightPhotos')).value, 10),
-    include_locations: /** @type {HTMLInputElement} */ (document.getElementById('publishLocations')).checked,
-    include_pages: /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked,
+    include_locations: !locations.disabled && locations.checked,
+    include_pages: pages,
     site_title: /** @type {HTMLInputElement} */ (document.getElementById('publishTitle')).value.trim(),
     max_size: /** @type {HTMLSelectElement} */ (document.getElementById('publishMaxSize')).value,
   };
@@ -23,8 +28,30 @@ import {
   return count.toLocaleString() + ' ' + (count === 1 ? singular : plural);
 }
 
+export function previewCover() {
+  var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
+  var preview = /** @type {HTMLImageElement} */ (document.getElementById('publishCoverPreview'));
+  preview.hidden = !cover.value || cover.disabled;
+  if (!preview.hidden) preview.src = photoThumbnailUrl({id:Number(cover.value), filename:''});
+}
+
+/** @param {NonNullable<LifePublishPreflight['covers']>} photos */
+function updateCovers(photos) {
+  var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
+  var current = cover.value;
+  var choices = document.createDocumentFragment();
+  choices.append(new Option('Automatic', ''));
+  photos.forEach(function(photo) {
+    choices.append(new Option(photo.species + ' · ' + photo.filename, String(photo.id)));
+  });
+  cover.replaceChildren(choices);
+  cover.value = photos.some(p => String(p.id) === current) ? current : '';
+  previewCover();
+}
+
 /** @param {LifePublishPreflight} data */ export function renderPublishPreflight(data) {
   var options = publishRequestOptions();
+  if (data.covers) updateCovers(data.covers);
   var parts = [];
   if (options.include_life_list) {
     parts.push(pluralizePublishCount(
@@ -42,6 +69,9 @@ import {
     }
   }
   parts.push(pluralizePublishCount(data.image_count, 'unique photo', 'unique photos'));
+  if (options.include_map) parts.push(data.mapped_photos
+    ? pluralizePublishCount(data.mapped_photos, 'mapped photo', 'mapped photos')
+    : 'no map (no coordinates available)');
   if (options.include_pages) parts.push(pluralizePublishCount(data.page_count || 0, 'page', 'pages'));
   parts.push(pluralizePublishCount(data.data_file_count, 'data file', 'data files'));
   /** @type {HTMLElement} */ (document.getElementById('publishPreflight')).textContent = 'Will publish ' + parts.join(' · ') + '.';
@@ -64,7 +94,7 @@ export async function refreshPublishPreflight() {
     /** @type {LifePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(options),
+      body: JSON.stringify({...options, cover_choices: options.include_pages}),
     }, { toast: false });
     if (sequence !== state.publishPreflightSequence || !modal.classList.contains('open')) return;
     renderPublishPreflight(data);
@@ -77,6 +107,10 @@ export async function refreshPublishPreflight() {
 }
 
 export function publishSettingsChanged() {
+  var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
+  /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).disabled = !pages;
+  /** @type {HTMLSelectElement} */ (document.getElementById('publishCover')).disabled = !pages;
+  previewCover();
   var includeLifeList = /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked;
   var includeHighlights = /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked;
   /** @type {HTMLSelectElement} */ (document.getElementById('publishLifeListPhotos')).disabled = !includeLifeList;

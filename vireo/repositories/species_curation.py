@@ -1069,10 +1069,16 @@ class SpeciesCurationRepository:
         :meth:`get_taxon_subtree` and also prevents malformed cyclic taxonomy
         data from making the recursive query run forever.
         """
+        lineages = self.get_taxon_lineages(taxon_ids, ranks=("class",))
+        return {tid: lineage["class"] for tid, lineage in lineages.items()}
+
+    def get_taxon_lineages(self, taxon_ids, *, ranks=("class", "order", "family", "genus")):
+        """Fetch the browsing hierarchy in batches, keyed by the original taxon ID."""
         ids = [taxon_id for taxon_id in taxon_ids if taxon_id is not None]
         if not ids:
             return {}
-        classes = {}
+        lineages = {}
+        rank_slots = ",".join("?" for _ in ranks)
         for chunk in chunks(ids):
             placeholders = ",".join("?" for _ in chunk)
             rows = self.conn.execute(
@@ -1087,17 +1093,17 @@ class SpeciesCurationRepository:
                            FROM up u JOIN taxa t ON t.id = u.parent_id
                            WHERE u.depth < 12
                        )
-                       SELECT origin_id, id, name, common_name
-                       FROM up WHERE rank = 'class'""",
-                chunk,
+                       SELECT origin_id, rank, id, name, common_name
+                       FROM up WHERE rank IN ({rank_slots})""",
+                [*chunk, *ranks],
             ).fetchall()
             for row in rows:
-                classes.setdefault(row["origin_id"], {
+                lineages.setdefault(row["origin_id"], {}).setdefault(row["rank"], {
                     "id": row["id"],
                     "name": row["name"],
                     "common_name": row["common_name"],
                 })
-        return classes
+        return lineages
 
     def get_life_list_best_photo_by_taxon(self, taxon_ids):
         """Map taxon_id -> {id, filename} of a representative (highest quality_score,
