@@ -164,12 +164,27 @@ def _find_standard_homebrew_tool(name: str) -> str | None:
     return None
 
 
+def exiftool_ships_with_vireo() -> bool:
+    """Return True in a desktop build that packages its own ExifTool.
+
+    ``scripts/build_sidecar.py`` bundles ExifTool into the Windows and macOS
+    desktop builds only, so a Linux or source install still needs its own.
+    """
+    return bool(getattr(sys, "_MEIPASS", None)) and (
+        sys.platform == "win32" or sys.platform == "darwin"
+    )
+
+
 def _exiftool_install_hint() -> str:
     """Platform-appropriate guidance for installing exiftool.
 
-    The macOS-only ``brew install exiftool`` hint is wrong on Windows
-    (no Homebrew) and Linux, so tailor the message per platform.
+    A desktop build includes ExifTool, so its users are told to reinstall
+    Vireo, never to install a developer tool. The macOS-only
+    ``brew install exiftool`` hint is wrong on Windows (no Homebrew) and
+    Linux, so source installs get a per-platform message.
     """
+    if exiftool_ships_with_vireo():
+        return "reinstall Vireo, which includes ExifTool"
     if sys.platform == "win32":
         return "download it from https://exiftool.org"
     if sys.platform == "darwin":

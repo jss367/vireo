@@ -914,10 +914,9 @@ def create_models_blueprint(
         exiftool_status = {
             "installed": exiftool_probe["available"],
             "version": exiftool_probe["version"],
-            "bundled": bool(
-                getattr(sys, "_MEIPASS", None) and exiftool_probe["available"]
-            ),
+            "bundled": bool(getattr(sys, "_MEIPASS", None) and exiftool_probe["available"]),
             "brew_available": find_homebrew() is not None,
+            "hint": exiftool_probe["hint"],
         }
 
         # timm models have a fixed class set — no labels needed

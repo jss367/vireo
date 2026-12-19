@@ -65,6 +65,7 @@ def test_run_exiftool_no_flag_on_posix(monkeypatch):
 def test_exiftool_install_hint_per_platform(monkeypatch):
     import metadata
 
+    monkeypatch.delattr(metadata.sys, "_MEIPASS", raising=False)
     monkeypatch.setattr(metadata.sys, "platform", "win32")
     assert "exiftool.org" in metadata._exiftool_install_hint()
 
@@ -75,3 +76,19 @@ def test_exiftool_install_hint_per_platform(monkeypatch):
     hint = metadata._exiftool_install_hint()
     assert "brew" not in hint
     assert "package manager" in hint
+
+
+def test_desktop_build_exiftool_hint_says_reinstall_vireo(monkeypatch, tmp_path):
+    """The Windows and macOS desktop builds ship ExifTool, so a missing or
+    broken copy is fixed by reinstalling Vireo, not by installing Homebrew."""
+    import metadata
+
+    monkeypatch.setattr(metadata.sys, "_MEIPASS", str(tmp_path), raising=False)
+    for platform in ("win32", "darwin"):
+        monkeypatch.setattr(metadata.sys, "platform", platform)
+        hint = metadata._exiftool_install_hint()
+        assert hint == "reinstall Vireo, which includes ExifTool"
+
+    # The Linux build bundles no ExifTool, so it keeps the package-manager hint.
+    monkeypatch.setattr(metadata.sys, "platform", "linux")
+    assert "package manager" in metadata._exiftool_install_hint()
