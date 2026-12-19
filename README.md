@@ -48,9 +48,9 @@ Vireo runs on Apple Silicon Macs, 64-bit Windows 11 PCs, and x86-64 Linux PCs ru
 
 ## Philosophy
 
-- **XMP is truth, the database is a cache.** The SQLite database can be rebuilt from your filesystem at any time.
-- **Show the user what's happening.** No black boxes — every scan, download, classification, and failure is visible.
-- **Work with the ecosystem.** Import from Lightroom, sync to XMP, submit to iNaturalist. Vireo orchestrates; it doesn't try to own the pipeline.
+- **Your work belongs to you.** Vireo works with your existing files and shares metadata through XMP. [Back up the catalog and managed files](docs/backup-and-restore.md) alongside your photos and sidecars to preserve all your work.
+- **AI suggests, humans decide.** You choose what to process, which identifications to confirm, and which photos to keep.
+- **Show the user what's happening.** Make progress, errors, and recovery steps easy to understand, with detailed logs available when needed.
 
 See [CORE_PHILOSOPHY.md](CORE_PHILOSOPHY.md) for more.
 
