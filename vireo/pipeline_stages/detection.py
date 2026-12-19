@@ -8,7 +8,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import detection_summary
-from blank_frame import retired_guesses_note
 from config import config_value
 from pipeline_stages.context import PipelineRun
 from services import detection_store, pipeline_scope
@@ -701,9 +700,6 @@ class _DetectPass:
                 f"{detection_summary.photos_phrase(left)} {'was' if left == 1 else 'were'} "
                 "not examined before the run stopped"
             )
-        retired_note = retired_guesses_note(int(self.run.job.get("_blank_frames_retired") or 0))
-        if retired_note:
-            sentences.append(retired_note)
         summary = ". ".join(sentences)
         return f"{summary}. {missing_note}" if missing_note else summary
 
@@ -733,9 +729,6 @@ class _DetectPass:
             "rebuilt": len(self.processed_ids - self.reused_ids),
             "failed": unexamined,
         }
-        retired = int(run.job.get("_blank_frames_retired") or 0)
-        if retired:
-            run.result["stages"]["detect"]["blank_frames_retired"] = retired
         if unexamined:
             run.result["stages"]["detect"]["unexamined"] = unexamined
             run.result["stages"]["detect"]["unexamined_reason"] = reason

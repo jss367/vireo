@@ -2243,8 +2243,10 @@ def _inspector_classification_diagnostics(
         "full_image_prediction_count": len(full_image_pred_rows),
         "full_image_classifier_run_count": len(full_image_classifier_runs),
         # Detection found a frame with no picture in it (``blank_frame.py``)
-        # and skipped it, and classification with it.
-        "blank_frame": photo_id in db.model_runs.blank_frame_ids([photo_id]),
+        # and skipped it, and classification with it. A region the reviewer
+        # drew on the frame is classified like any other, so the frame is
+        # then reported by its regions.
+        "blank_frame": photo_id in db.model_runs.skipped_blank_frame_ids([photo_id]),
         "hidden_classifier_run_count": sum(
             1
             for r in classifier_runs

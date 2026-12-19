@@ -163,7 +163,7 @@ def retry_detection(db: Database, pid: int, checkpoint: Callable[[], None],
     from cache_identity import detector_input
     from computation_cache import megadetector_runtime_fingerprint
     from detector import detect_animals, ensure_megadetector_weights
-    from services.detection_store import retire_blank_frame_guess, write_detection_batch
+    from services.detection_store import write_detection_batch
 
     _, path, identity = _source(db, pid)
     checkpoint()
@@ -195,8 +195,6 @@ def retry_detection(db: Database, pid: int, checkpoint: Callable[[], None],
                 raise ValueError("Camera autofocus metadata changed during detection; retry this photo")
             blank = isinstance(detections, BlankFrameDetections)
             write_detection_batch(db, pid, "megadetector-v6", detections, runtime, input_fp, blank_frame=blank)
-            if blank:
-                retire_blank_frame_guess(db, pid)
             # The writer can preserve a reviewed result from a different input.
             stored = db.model_runs.detector_run_identity(pid, "megadetector-v6")
             if (stored is None or stored["runtime_fingerprint"] != runtime

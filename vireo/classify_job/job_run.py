@@ -7,7 +7,6 @@ import time
 from typing import TYPE_CHECKING, Any, cast
 
 import detection_summary
-from blank_frame import retired_guesses_note
 from classify_job.cache_coverage import _all_photos_cache_satisfied
 from classify_job.cached_only import _finalize_cached_only, _finalize_remaining_steps, _finalize_summary
 from classify_job.classify_pass import (
@@ -820,6 +819,8 @@ class _ClassifyJobRun:
                 self.photos = processed
                 self.total = len(processed)
                 job["progress"]["total"] = self.total
+                # The count describes the photos the run still reports on.
+                self._count_blank_frames()
                 return None
         _finalize_remaining_steps(
             runner, job["id"], ["classify", "finalize"],
@@ -831,15 +832,11 @@ class _ClassifyJobRun:
         """Count the blank frames among this run's photos once detection ran.
 
         Read from the catalog, so a frame an earlier run recognized counts
-        too: this run skips it as well. ``blank_frames_retired`` is how many
-        had a whole-frame species guess the detect step removed. The result
-        carries each count only when it is above zero.
+        too: this run skips it as well. The result carries the count only
+        when it is above zero.
         """
-        counts = {
-            "blank_frames": len(self.db.model_runs.blank_frame_ids(p["id"] for p in self.photos)),
-            "blank_frames_retired": int(self.job.get("_blank_frames_retired") or 0),
-        }
-        self.blank_frame_counts = {key: count for key, count in counts.items() if count}
+        blank = len(self.db.model_runs.blank_frame_ids(p["id"] for p in self.photos))
+        self.blank_frame_counts = {"blank_frames": blank} if blank else {}
 
     def _detect_summary(self, detected: int) -> str:
         """What the finished detect step found, counted in photos.
@@ -861,9 +858,6 @@ class _ClassifyJobRun:
             },
             self.total,
         )
-        retired_note = retired_guesses_note(self.blank_frame_counts.get("blank_frames_retired", 0))
-        if retired_note:
-            sentences.append(retired_note)
         return ". ".join(sentences)
 
     def reapply_local_computation_cache(self) -> None:

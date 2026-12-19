@@ -73,25 +73,6 @@ def write_detection_batch(
         )
 
 
-def retire_blank_frame_guess(db: Database, photo_id: int) -> bool:
-    """Remove a blank frame's whole-frame species guess; True when one was removed.
-
-    A photo without a detection is classified as a whole frame, and before
-    blank frames were recognized (``blank_frame.py``) that included them: a
-    classifier names a species for a flat gray raster too. The synthetic
-    ``full-image`` detection takes its predictions and classifier runs with
-    it. A guess the user accepted or rejected is their decision and stays.
-    No commit: the caller's unit of work holds this with the run row that
-    says the frame is blank.
-    """
-    if not get_detections(db, photo_id, detector_model="full-image", min_conf=0):
-        return False
-    if db.model_runs.detector_run_is_pinned(photo_id, "full-image"):
-        return False
-    db.detections.clear(photo_id, detector_model="full-image")
-    return True
-
-
 def detector_floor(db: Database, min_conf: float | None) -> float:
     return (
         min_conf if min_conf is not None

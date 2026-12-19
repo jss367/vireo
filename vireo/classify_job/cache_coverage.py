@@ -100,7 +100,7 @@ def _all_photos_cache_satisfied(
                 chunk, run_filter, detector_confidence,
             )
         )
-        if _detection_owes_work(db, chunk, chunk_covered):
+        if chunk_covered and db.model_runs.stale_detector_input_ids(chunk):
             return False
         total += chunk_total
         covered += chunk_covered
@@ -114,20 +114,6 @@ def _all_photos_cache_satisfied(
     if total == 0 or covered != total:
         return False
     return covered_photos == len(photo_ids)
-
-
-def _detection_owes_work(db: Database, chunk: Sequence[int], covered: int) -> bool:
-    """Whether detection still has something to do for ``chunk``.
-
-    Covered results on a stale detector input are not reusable. An empty
-    detector run without a blank-frame check (a run recorded without one, or
-    an imported one) is measured during detection; the cached-only finalize
-    skips detection, which would keep a blank frame's whole-frame species
-    guess indefinitely.
-    """
-    if covered and db.model_runs.stale_detector_input_ids(chunk):
-        return True
-    return bool(db.model_runs.unchecked_empty_frame_ids(chunk))
 
 
 def _cache_run_filter(

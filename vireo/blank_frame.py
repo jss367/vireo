@@ -68,17 +68,3 @@ def luminance_range(image: Image.Image) -> int:
 def is_blank_frame(image: Image.Image) -> bool:
     """Whether ``image`` has no picture in it (see the module docstring)."""
     return luminance_range(image) <= BLANK_FRAME_MAX_RANGE
-
-
-def retired_guesses_note(retired: int) -> str:
-    """The detect step's sentence for the guesses it removed, or "" for none.
-
-    ``retired`` blank frames had a whole-frame species guess from an earlier
-    run, removed by this one. The blank frames themselves are counted by the
-    ``blank_frames`` group of ``detection_summary``.
-    """
-    if not retired:
-        return ""
-    if retired == 1:
-        return "1 whole-frame species guess from an earlier run was removed from a blank frame"
-    return f"{retired:,} whole-frame species guesses from an earlier run were removed from blank frames"

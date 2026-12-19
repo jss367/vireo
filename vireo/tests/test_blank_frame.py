@@ -18,10 +18,9 @@ from blank_frame import (
     BlankFrameDetections,
     is_blank_frame,
     luminance_range,
-    retired_guesses_note,
 )
 from PIL import Image
-from services import detection_store, photo_ingest, review_decisions, workspace_folders
+from services import detection_store, photo_ingest, workspace_folders
 
 # The detector's first-pass frame: 1280 px on the long side, 3:2.
 WIDTH, HEIGHT = 1280, 853
@@ -118,16 +117,6 @@ def test_the_limit_allows_one_level_of_rounding_and_no_more():
     two_levels[:, : WIDTH // 2] = 102
     assert is_blank_frame(_image(one_level))
     assert not is_blank_frame(_image(two_levels))
-
-
-def test_the_note_for_removed_guesses():
-    assert retired_guesses_note(0) == ""
-    assert retired_guesses_note(1) == (
-        "1 whole-frame species guess from an earlier run was removed from a blank frame"
-    )
-    assert retired_guesses_note(3) == (
-        "3 whole-frame species guesses from an earlier run were removed from blank frames"
-    )
 
 
 def test_blank_frames_are_one_group_of_the_detect_summary():
@@ -264,8 +253,65 @@ def test_a_run_row_carries_its_own_blank_frame_check(catalog):
     assert db.model_runs.unchecked_empty_frame_ids([photo_id]) == {photo_id}
 
     with db.transaction():
-        db.model_runs.record_frame_check(photo_id, True)
+        assert db.model_runs.record_frame_check(photo_id, True) is True
     assert _blank_flag(db, photo_id) == 1
+
+    # A check is stored once: a run that has its answer keeps it.
+    with db.transaction():
+        assert db.model_runs.record_frame_check(photo_id, False) is False
+    assert _blank_flag(db, photo_id) == 1
+
+
+def test_a_check_is_not_stored_on_a_run_with_boxes(catalog):
+    """A frame measured before a re-detection replaced its empty run."""
+    db, folder_id, folder_path = catalog
+    photo_id = _add_photo(db, folder_id, folder_path, "bird.jpg", _gradient(64))
+    detection_store.write_detection_batch(db, photo_id, "megadetector-v6", [
+        {"box": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.3}, "confidence": 0.9, "category": "animal"},
+    ])
+
+    with db.transaction():
+        assert db.model_runs.record_frame_check(photo_id, True) is False
+    assert db.model_runs.blank_frame_ids([photo_id]) == set()
+
+
+def test_a_verdict_for_a_replaced_file_is_not_the_photo_s_verdict(catalog):
+    """The run describes the file it read; a changed file waits for its own detection."""
+    from cache_identity import catalog_detector_input
+
+    db, folder_id, folder_path = catalog
+    photo_id = _add_photo(db, folder_id, folder_path, "blank.jpg", _constant(221))
+    first, second = "a" * 64, "b" * 64
+    db.conn.execute("UPDATE photos SET file_hash = ? WHERE id = ?", (first, photo_id))
+    db.commit()
+    detection_store.write_detection_batch(
+        db, photo_id, "megadetector-v6", [],
+        input_fingerprint=catalog_detector_input(first, "megadetector-v6", None)[1],
+        blank_frame=True,
+    )
+    assert db.model_runs.blank_frame_ids([photo_id]) == {photo_id}
+
+    db.conn.execute("UPDATE photos SET file_hash = ? WHERE id = ?", (second, photo_id))
+    db.commit()
+
+    assert db.model_runs.blank_frame_ids([photo_id]) == set()
+    assert db.model_runs.skipped_blank_frame_ids([photo_id]) == set()
+
+
+def test_a_blank_frame_with_a_reviewer_region_is_not_skipped(catalog):
+    """Classification runs on a region the reviewer drew, blank frame or not."""
+    db, folder_id, folder_path = catalog
+    plain = _add_photo(db, folder_id, folder_path, "plain.jpg", _constant(221))
+    drawn = _add_photo(db, folder_id, folder_path, "drawn.jpg", _constant(221))
+    for pid in (plain, drawn):
+        detection_store.write_detection_batch(db, pid, "megadetector-v6", [], blank_frame=True)
+    detection_store.write_detection_batch(db, drawn, "reviewer", [
+        {"box": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.3}, "confidence": 1.0, "category": "animal"},
+    ])
+
+    assert db.model_runs.blank_frame_ids([plain, drawn]) == {plain, drawn}
+    assert db.model_runs.skipped_blank_frame_ids([plain, drawn]) == {plain}
+    assert db.model_runs.get_unclassifiable_photos([plain, drawn], min_conf=0.2) == {plain}
 
 
 def test_only_a_run_without_boxes_is_left_to_check(catalog):
@@ -378,8 +424,12 @@ def test_a_blank_frame_is_not_published_as_detector_output(catalog, monkeypatch)
     assert published == []
 
 
-def test_an_earlier_empty_run_is_checked_once_and_its_guess_removed(catalog, monkeypatch):
-    """A blank frame processed before the check existed is recognized on the next run."""
+def test_an_earlier_empty_run_is_checked_once_and_keeps_its_guess(catalog, monkeypatch):
+    """A blank frame whose run carries no check is recognized on the next run.
+
+    The whole-frame species guess an earlier run stored stays: the check
+    records what the frame is and removes nothing.
+    """
     import classify_job.detection as detection
 
     db, folder_id, folder_path = catalog
@@ -391,79 +441,22 @@ def test_an_earlier_empty_run_is_checked_once_and_its_guess_removed(catalog, mon
     monkeypatch.setattr(detection, "frame_is_blank", lambda path: checks.append(path) or real_check(path))
     never_detect = lambda _path: pytest.fail("a reused run is not detected again")  # noqa: E731
 
-    _result, job = _detect(
+    _detect(
         db, [photo_id], folder_id, folder_path, monkeypatch, detect=never_detect, already={photo_id},
     )
 
     assert _blank_flag(db, photo_id) == 1
-    assert detection_store.get_detections(db, photo_id, detector_model="full-image", min_conf=0) == []
+    assert [d["id"] for d in detection_store.get_detections(
+        db, photo_id, detector_model="full-image", min_conf=0,
+    )] == [detection_id]
     assert db.conn.execute(
         "SELECT COUNT(*) FROM predictions WHERE detection_id = ?", (detection_id,),
-    ).fetchone()[0] == 0
-    assert job["_blank_frames_retired"] == 1
+    ).fetchone()[0] == 1
     assert len(checks) == 1
 
     # The check is stored, so the next run does not decode the photo again.
     _detect(db, [photo_id], folder_id, folder_path, monkeypatch, detect=never_detect, already={photo_id})
     assert len(checks) == 1
-
-
-def test_an_earlier_empty_run_with_content_keeps_its_guess(catalog, monkeypatch):
-    db, folder_id, folder_path = catalog
-    photo_id = _add_photo(db, folder_id, folder_path, "sky.jpg", _gradient(64))
-    detection_store.write_detection_batch(db, photo_id, "megadetector-v6", [])
-    detection_id, _prediction_id = _whole_frame_guess(db, photo_id)
-
-    _result, job = _detect(
-        db, [photo_id], folder_id, folder_path, monkeypatch, detect=lambda _path: [], already={photo_id},
-    )
-
-    assert _blank_flag(db, photo_id) == 0
-    assert [d["id"] for d in detection_store.get_detections(
-        db, photo_id, detector_model="full-image", min_conf=0,
-    )] == [detection_id]
-    assert "_blank_frames_retired" not in job
-
-
-def test_a_guess_the_user_reviewed_stays_on_a_blank_frame(catalog, monkeypatch):
-    db, folder_id, folder_path = catalog
-    photo_id = _add_photo(db, folder_id, folder_path, "blank.jpg", _constant(221))
-    detection_store.write_detection_batch(db, photo_id, "megadetector-v6", [])
-    detection_id, prediction_id = _whole_frame_guess(db, photo_id)
-    review_decisions.set_review_status(db, prediction_id, db.active_workspace_id, "accepted")
-    db.commit()
-
-    _result, job = _detect(
-        db, [photo_id], folder_id, folder_path, monkeypatch, detect=lambda _path: [], already={photo_id},
-    )
-
-    assert _blank_flag(db, photo_id) == 1
-    assert [d["id"] for d in detection_store.get_detections(
-        db, photo_id, detector_model="full-image", min_conf=0,
-    )] == [detection_id]
-    assert db.conn.execute(
-        "SELECT status FROM prediction_review WHERE prediction_id = ?", (prediction_id,),
-    ).fetchone()["status"] == "accepted"
-    assert "_blank_frames_retired" not in job
-
-
-def test_an_unchecked_empty_run_keeps_the_classify_job_off_its_cached_only_path(catalog):
-    """A cached whole-frame guess must not let the classify job skip the pending check."""
-    from classify_job.cache_coverage import _all_photos_cache_satisfied
-
-    db, folder_id, folder_path = catalog
-    photo_id = _add_photo(db, folder_id, folder_path, "blank.jpg", _constant(221))
-    detection_store.write_detection_batch(db, photo_id, "megadetector-v6", [])
-    detection_id, _prediction_id = _whole_frame_guess(db, photo_id)
-    db.model_runs.record_classifier_run(detection_id, "BioCLIP", "fp", prediction_count=1)
-    db.commit()
-
-    assert db.model_runs.unchecked_empty_frame_ids([photo_id]) == {photo_id}
-    assert _all_photos_cache_satisfied(db, [photo_id]) is False
-
-    with db.transaction():
-        db.model_runs.record_frame_check(photo_id, False)
-    assert _all_photos_cache_satisfied(db, [photo_id]) is True
 
 
 def test_an_unreadable_photo_stays_unchecked(catalog, monkeypatch):
@@ -643,7 +636,7 @@ def test_the_detect_step_counts_blank_frames_in_a_group_of_their_own(catalog):
     photo_ids = [*blank_ids, empty, bird]
     runner = _StepRunner()
     run = SimpleNamespace(
-        job={"id": "job", "_blank_frames_retired": 2}, runner=runner,
+        job={"id": "job"}, runner=runner,
         stages={"detect": {}}, result={"stages": {}}, errors=[],
     )
     detect = _DetectPass(
@@ -664,13 +657,11 @@ def test_the_detect_step_counts_blank_frames_in_a_group_of_their_own(catalog):
     assert runner.steps["detect"]["summary"] == (
         "Animal found in 1 of 4 photos. "
         "1 has nothing at or above the detector confidence setting (0.20). "
-        "2 are blank frames, so detection was not run on them. "
-        "2 whole-frame species guesses from an earlier run were removed from blank frames"
+        "2 are blank frames, so detection was not run on them"
     )
     result = run.result["stages"]["detect"]
     assert (result["with_animal"], result["person_or_vehicle_only"]) == (1, 0)
     assert (result["nothing_detected"], result["blank_frames"]) == (1, 2)
-    assert result["blank_frames_retired"] == 2
 
 
 def test_the_classify_job_reports_blank_frames(catalog, monkeypatch):
@@ -691,7 +682,7 @@ def test_the_classify_job_reports_blank_frames(catalog, monkeypatch):
         is_cancelled=lambda _job_id: False,
     )
     run = job_run._ClassifyJobRun.__new__(job_run._ClassifyJobRun)
-    run.job = {"id": "job-1", "_blank_frames_retired": 1}
+    run.job = {"id": "job-1"}
     run.runner = runner
     run.params = SimpleNamespace(reclassify=False)
     run.db = db
@@ -705,10 +696,9 @@ def test_the_classify_job_reports_blank_frames(catalog, monkeypatch):
 
     assert steps["detect"]["summary"] == (
         "Animal found in 0 of 2 photos. "
-        "1 is a blank frame, so detection was not run on it. "
-        "1 whole-frame species guess from an earlier run was removed from a blank frame"
+        "1 is a blank frame, so detection was not run on it"
     )
-    assert run.blank_frame_counts == {"blank_frames": 1, "blank_frames_retired": 1}
+    assert run.blank_frame_counts == {"blank_frames": 1}
 
 
 def test_the_classify_job_adds_nothing_without_a_blank_frame(catalog, monkeypatch):
@@ -815,7 +805,6 @@ def test_a_process_run_skips_a_blank_frame_and_says_so(tmp_path, monkeypatch):
     )
     assert result["stages"]["detect"]["blank_frames"] == 1
     assert result["stages"]["detect"]["nothing_detected"] == 1
-    assert "blank_frames_retired" not in result["stages"]["detect"]
     # The frame with content still gets its whole-frame attempt; the blank one gets nothing.
     assert len(classified) == 1
     assert _blank_flag(db, blank) == 1

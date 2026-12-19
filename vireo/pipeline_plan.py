@@ -662,9 +662,9 @@ class _ClassifyPlan:
     def name_frame_checks(self, result):
         """Say that the detect stage checks photos with no detection for blank frames.
 
-        A photo found blank loses the whole-frame species guess an earlier
-        run gave it, so a plan that called the stage done would describe a
-        run that does more. Each check is one unit of ``pending`` and
+        The checks decode each of those photos, so a plan that called the
+        stage done would describe a run that does less than this one. Each
+        check is one unit of ``pending`` and
         ``eligible``; ``detail.blank_frame_checks`` is how many there are.
         """
         count = self.frame_check_count

@@ -236,23 +236,18 @@ class _DetectBatchRun:
         portable_input, portable_photo_hash = self._portable_identity(
             photo, detector_runtime, focus,
         )
-        # The detector answers a blank frame without running the model. The
-        # run row records that, and the frame's whole-frame species guess
-        # from an earlier run goes with it, in the same unit of work.
+        # The detector answers a blank frame without running the model, and
+        # the run row records that.
         blank = isinstance(detections, BlankFrameDetections)
 
         def replace() -> list[int]:
-            with self.db.transaction():
-                ids = detection_store.write_detection_batch(
-                    self.db, photo["id"], "megadetector-v6", detections,
-                    runtime_fingerprint=detector_runtime,
-                    input_fingerprint=portable_input,
-                    force_runtime_replace=self.reclassify,
-                    blank_frame=blank,
-                )
-                if blank:
-                    self._retire_whole_frame_guess(photo["id"])
-            return ids
+            return detection_store.write_detection_batch(
+                self.db, photo["id"], "megadetector-v6", detections,
+                runtime_fingerprint=detector_runtime,
+                input_fingerprint=portable_input,
+                force_runtime_replace=self.reclassify,
+                blank_frame=blank,
+            )
 
         pid = photo["id"]
         if self.repair:
@@ -305,19 +300,6 @@ class _DetectBatchRun:
             return
         with self.db.transaction():
             self.db.model_runs.record_frame_check(pid, blank)
-            if blank:
-                self._retire_whole_frame_guess(pid)
-
-    def _retire_whole_frame_guess(self, photo_id: int) -> None:
-        """Remove a blank frame's whole-frame species guess from an earlier run.
-
-        ``detection_store.retire_blank_frame_guess`` says what goes and what
-        stays. Counted on the job so the detect step can say how many it
-        removed.
-        """
-        if detection_store.retire_blank_frame_guess(self.db, photo_id):
-            self.job["_blank_frames_retired"] = self.job.get("_blank_frames_retired", 0) + 1
-            log.info("Photo %s is a blank frame; removed its whole-frame species guess", photo_id)
 
     def _reuse_prior_detections(self, photo: sqlite3.Row) -> None:
         # Prefer cached detections from an earlier model in this

@@ -665,8 +665,8 @@ def _load_frame(image_path, max_size):
 def frame_is_blank(image_path):
     """Whether the frame ``detect_animals`` would read is a blank frame.
 
-    For a photo detected before blank frames were recognized: the same decode
-    and the same test, without the model. ``None`` when the image cannot be
+    For a detector run that carries no check: the same decode and the same
+    test, without the model. ``None`` when the image cannot be
     loaded, which leaves the photo unchecked.
     """
     try:
