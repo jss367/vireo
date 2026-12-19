@@ -411,7 +411,9 @@ class _ClassifyJobRun:
         )
 
     def finalize_cached_only(self, peek: _CachePeek) -> JsonDict:
-        return _finalize_cached_only(
+        from classify_job.candidate_subjects import with_person_vehicle_only
+
+        result = _finalize_cached_only(
             self.db, self.runner, self.job, self.params, self.photos,
             classifier_model=peek.desired_classifier_model,
             labels_fingerprint=peek.desired_labels_fingerprint,
@@ -421,6 +423,14 @@ class _ClassifyJobRun:
             peek_label_metas=peek.peek_label_metas,
             peek_succeeded=peek.peek_succeeded,
             detector_confidence=cast("float", peek.detector_confidence),
+        )
+        # A cached-only run loads no classifier, so no region was examined.
+        return with_person_vehicle_only(
+            result, self.db, [p["id"] for p in self.photos],
+            cast("float", peek.detector_confidence),
+            model_name=peek.desired_classifier_model,
+            model_type=peek.peek_model.get("model_type") if peek.peek_model else None,
+            ran=False,
         )
 
     # -- Phases 2-4: model, taxonomy, labels, classifier ---------------

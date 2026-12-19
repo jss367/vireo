@@ -150,24 +150,16 @@ def _finalize_cached_only(
         thread_db, runner, job, params, tax, total,
         raw_results, resolved_model, resolved_fingerprint,
     )
-    from classify_job.candidate_subjects import with_person_vehicle_only
-
-    return with_person_vehicle_only(
-        with_taxonomy_notice(job, {
-            "total": total,
-            "classified": 0,
-            "predictions_stored": group_result["predictions_stored"],
-            "burst_groups": group_result["burst_groups"],
-            "already_classified": reused_results,
-            "already_labeled": group_result["already_labeled"],
-            "detected": 0,
-            "failed": 0,
-        }),
-        thread_db, photo_ids, detector_confidence,
-        model_name=classifier_model,
-        model_type=peek_model.get("model_type") if peek_model else None,
-        ran=False,
-    )
+    return with_taxonomy_notice(job, {
+        "total": total,
+        "classified": 0,
+        "predictions_stored": group_result["predictions_stored"],
+        "burst_groups": group_result["burst_groups"],
+        "already_classified": reused_results,
+        "already_labeled": group_result["already_labeled"],
+        "detected": 0,
+        "failed": 0,
+    })
 
 
 def _finalize_cached_results(
