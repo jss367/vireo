@@ -209,23 +209,50 @@ function singleGuessNote(section) {
 }
 
 /**
+ * The title of a row Vireo cannot name and the line saying why its photos
+ * are there. @param {HighlightsUndecided} section @returns {{title: string, meta: string}}
+ */
+function undecidedHeading(section) {
+  var count = photosText(section.photo_count);
+  if (section.kind === 'pair') {
+    // A classifier's confidence is its own score, not the chance it is
+    // right, so the line reports the score and does not call it certainty.
+    return {
+      title: 'Can\'t decide: ' + section.options.join(' or '),
+      meta: count + ' · the two guesses add up to ' + formatPercent(section.avg_confidence)
+        + ' confidence' + (section.photo_count === 1 ? '' : ' on average'),
+    };
+  }
+  if (section.kind === 'set_aside') {
+    // Lowering Auto-ID confidence never names these, so the line must not
+    // read as if it would.
+    return {
+      title: 'Guesses Vireo set aside',
+      meta: count + ' · each guess comes from the whole frame or from a region Vireo does not treat as '
+        + 'the photo\'s subject, so no Auto-ID confidence gives it a species row. Each card says which.',
+    };
+  }
+  return {
+    title: 'Low-confidence guesses',
+    meta: count + ' · the guess for each is under '
+      + formatPercent(/** @type {HighlightsData} */ (state.currentData).meta.confidence_threshold),
+  };
+}
+
+/**
  * A row Vireo cannot name: the photos between two species, each with a
- * button that labels the whole row, or the photos with a lone weak guess.
+ * button that labels the whole row, the photos with a lone weak guess, or
+ * the photos whose guess Vireo set aside.
  * @param {HighlightsUndecided} section
  */
 export function renderUndecided(section) {
   if (!section.photo_count) return '';
   var key = escapeAttr(section.key);
-  var title = 'Low-confidence guesses';
-  var meta = photosText(section.photo_count) + ' · the best guess for each is under '
-    + formatPercent(/** @type {HighlightsData} */ (state.currentData).meta.confidence_threshold);
+  var heading = undecidedHeading(section);
+  var title = heading.title;
+  var meta = heading.meta;
   var actions = '';
   if (section.kind === 'pair') {
-    title = 'Can\'t decide: ' + section.options.join(' or ');
-    // A classifier's confidence is its own score, not the chance it is
-    // right, so the line reports the score and does not call it certainty.
-    meta = photosText(section.photo_count) + ' · the two guesses add up to '
-      + formatPercent(section.avg_confidence) + ' confidence' + (section.photo_count === 1 ? '' : ' on average');
     actions = section.options.map(function(species) {
       return '<button class="bucket-action primary" data-action="label-undecided" data-section-key="' + key
         + '" data-species="' + escapeAttr(species) + '">Label ' + (section.photo_count === 1 ? 'it' : 'all '

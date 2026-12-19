@@ -87,10 +87,16 @@ A photo no species row takes is in one of three kinds of row, all under the
 "Not identified" divider:
 
 - `data.undecided` holds one `pair` row per two species a classifier is
-  between ("Can't decide: A or B") and one `low_confidence` row for the
-  photos with a lone weak guess. A photo is in a pair's row when its
-  classifier's top two guesses together reach the Auto-ID confidence the
-  payload was built with (`meta.confidence_threshold`).
+  between ("Can't decide: A or B"), one `low_confidence` row for the photos
+  whose guess is under the Auto-ID confidence, and one `set_aside` row for
+  the photos whose guess comes from a region that opens no species row at
+  any confidence (background-like, a whole-frame guess beside a detected
+  region, a weak or frame-wide second region). A photo is in a pair's row
+  when its classifier's top two guesses together reach the Auto-ID
+  confidence the payload was built with (`meta.confidence_threshold`). The
+  `low_confidence` line may say "under N%" only because the server puts
+  every guess the slider cannot admit in `set_aside` (the photo's
+  `guess_set_aside` reason, which its card's chip spells out).
 - `data.unidentified` holds the photos with no guess.
 
 Each pair row has one button per species. It loads every page of the row

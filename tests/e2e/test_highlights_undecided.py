@@ -4,6 +4,8 @@ A photo whose classifier is split between two species sits in a row titled
 with both, and one button labels the whole row. Photos with a lone weak
 guess and photos with no guess each get their own row.
 """
+import re
+
 from playwright.sync_api import expect
 from services import photo_ingest
 
@@ -50,6 +52,19 @@ def test_a_row_between_two_species_is_labeled_in_one_click(live_server, page):
     ]
     _photo(db, folder_id, "weak.jpg", [("Limpkin", 0.4)])
     _photo(db, folder_id, "no-animal.jpg", [])
+    # A sure guess for the whole frame, beside a region Vireo has no guess
+    # for: no confidence setting gives it a species row.
+    beside = _photo(db, folder_id, "beside.jpg", [])
+    db.detections.save(
+        beside, [{"box": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3}, "confidence": 0.9, "category": "animal"}],
+        detector_model="test-detector",
+    )
+    whole = db.detections.save(
+        beside, [{"box": {"x": 0, "y": 0, "w": 1, "h": 1}, "confidence": 0, "category": "animal"}],
+        detector_model="full-image",
+    )[0]
+    db.predictions.add(detection_id=whole, species="Hoatzin", confidence=0.95, model="BioCLIP-2")
+    db.commit()
 
     page.goto(f"{live_server['url']}/highlights")
     expose_page_modules(page, "highlights", "highlightsState")
@@ -62,10 +77,16 @@ def test_a_row_between_two_species_is_labeled_in_one_click(live_server, page):
     expect(pair.locator(".highlights-card .card-chip.conf")).to_have_text(["30% · 50%", "60% · 20%"])
 
     weak = _row(page, "Low-confidence guesses")
-    expect(weak.locator(".bucket-meta")).to_contain_text("under 70%")
+    expect(weak.locator(".bucket-meta")).to_contain_text("the guess for each is under 70%")
     expect(weak.locator(".bucket-decision")).to_contain_text("1 has only a top guess stored")
     expect(weak.locator(".highlights-card .card-chip")).to_have_text(["Limpkin 40%"])
     expect(_row(page, "No species guess").locator(".card-filename")).to_have_text(["no-animal.jpg"])
+    set_aside = _row(page, "Guesses Vireo set aside")
+    expect(set_aside.locator(".card-filename")).to_have_text(["beside.jpg"])
+    expect(set_aside.locator(".bucket-meta")).to_contain_text("no Auto-ID confidence gives it a species row")
+    expect(set_aside.locator(".card-chip.conf")).to_have_attribute(
+        "title", re.compile("has no guess for it.*Hoatzin at 95%"),
+    )
 
     pair.get_by_role("button", name=f"Label all 2 {SOCIAL}").click()
 

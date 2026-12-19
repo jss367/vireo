@@ -21,6 +21,12 @@ export function predictionChip(p) {
   if (p.predicted_confidence == null) return '';
   var pct = formatPercent(p.predicted_confidence);
   if (!p.bucket_species && !p.whole_frame && !p.background_like) return guessChip(p, pct);
+  // A whole-frame guess beside a detected region names nothing however
+  // sure it is, so the chip does not blame "no animal detected".
+  if (p.guess_set_aside === 'whole_frame_unused') {
+    return '<span class="card-chip conf" title="' + escapeAttr('Vireo found a region in this photo but has no guess for it; this is its guess for the whole frame, '
+      + p.predicted_species + ' at ' + pct) + '">Whole frame</span>';
+  }
   if (p.whole_frame) {
     return '<span class="card-chip conf" title="' + escapeAttr('No animal detected; whole-frame guess at ' + pct) + '">Whole frame</span>';
   }
@@ -29,6 +35,24 @@ export function predictionChip(p) {
   }
   return '<span class="card-chip conf">ID ' + pct + '</span>';
 }
+
+// Why a guess names no species row at any confidence, for a region that is
+// neither the whole frame nor background-like (those have their own chips).
+/** @type {Record<string, {label: string, why: string} | undefined>} */
+var SET_ASIDE_CHIPS = {
+  below_floor: {
+    label: 'Weak second region',
+    why: 'The photo\'s main region has no guess, and the detector was not sure this second region is an animal.',
+  },
+  spans_frame: {
+    label: 'Frame-wide region',
+    why: 'The photo\'s main region has no guess, and this second region spans the frame, as trunks and foreground do.',
+  },
+  no_confidence: {
+    label: 'No confidence stored',
+    why: 'This guess has no confidence stored, so Vireo cannot compare it with the Auto-ID confidence.',
+  },
+};
 
 // The chip of a photo no species row takes. Its row's title cannot name the
 // guess, so the chip does: both confidences in the order of the row's two
@@ -41,6 +65,11 @@ function guessChip(p, pct) {
   if (p.pair_confidences) {
     return '<span class="card-chip conf" title="' + escapeAttr(said) + '">'
       + p.pair_confidences.map(formatPercent).join(' · ') + '</span>';
+  }
+  var setAside = SET_ASIDE_CHIPS[p.guess_set_aside || ''];
+  if (setAside) {
+    return '<span class="card-chip conf" title="' + escapeAttr(setAside.why + ' Its guess: ' + said) + '">'
+      + setAside.label + '</span>';
   }
   return '<span class="card-chip reason" title="' + escapeAttr(said) + '">'
     + escapeAttr(p.predicted_species + ' ' + pct) + '</span>';

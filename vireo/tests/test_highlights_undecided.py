@@ -3,10 +3,13 @@
 A photo no species row takes is not just "unidentified". When its
 classifier's top two guesses together reach the page's confidence, the photo
 is between those two species and joins that pair's row, where one click
-labels the whole row. A photo with a lone weak guess joins the
-low-confidence row, and only a photo with no guess stays unidentified.
+labels the whole row. A photo whose guess is under that confidence joins the
+low-confidence row, a photo whose guess comes from a region that opens no
+species row at any confidence joins the set-aside row, and only a photo with
+no guess stays unidentified.
 """
 
+from highlights_payload import collect_highlight_buckets, split_undecided
 from services.edit_history import undo_last_edit
 from species_memberships import undecided_pair
 
@@ -102,6 +105,86 @@ def test_a_whole_frame_guess_is_not_a_pair():
     """No animal was detected, so its percentages are shares of scenery."""
     subject = _subject(SOCIAL, 0.5, RUSTY, 0.3, detector_model="full-image")
     assert undecided_pair([subject], None, 0.7) is None
+
+
+def _split(*subjects, threshold=0.7):
+    """The rows one photo with these subjects lands in."""
+    row = {"id": 1, "filename": "a.jpg", "quality_score": 0.8, "subject_predictions": list(subjects)}
+    _buckets, unidentified = collect_highlight_buckets([row], threshold)
+    sections, rest = split_undecided(unidentified)
+    return [(s["kind"], s["photos"][0]["guess_set_aside"]) for s in sections], rest
+
+
+def test_a_guess_only_its_confidence_keeps_out_is_low_confidence():
+    assert _split(_subject(SOCIAL, 0.5, subject_rank=1)) == ([("low_confidence", None)], [])
+
+
+def test_a_background_like_guess_is_set_aside_however_sure_it_is():
+    """Lowering the confidence slider never gives this guess a species row,
+    so it is not listed as a guess under the slider."""
+    background = _subject(
+        SOCIAL, 0.99, subject_rank=1, detector_confidence=0.31,
+        max_match_score=0.4179, background_score=0.4113, score_kind="cosine",
+    )
+    assert _split(background) == ([("set_aside", "background")], [])
+    assert _split(background, threshold=0.1) == ([("set_aside", "background")], [])
+
+
+def test_a_guess_from_a_region_beside_the_unnamed_subject_is_set_aside():
+    """The photo's main region has no guess; a weak second region and the
+    whole frame cannot speak for it."""
+    weak = _subject(SOCIAL, 0.9, subject_rank=2, detector_confidence=0.3)
+    assert _split(weak) == ([("set_aside", "below_floor")], [])
+    strip = _subject(SOCIAL, 0.9, subject_rank=2, detector_confidence=0.9, box_w=0.2, box_h=1.0)
+    assert _split(strip) == ([("set_aside", "spans_frame")], [])
+    whole = _subject(SOCIAL, 0.9, subject_rank=2, detector_model="full-image")
+    assert _split(whole) == ([("set_aside", "whole_frame_unused")], [])
+    # The region beside it is still why, even when the frame scored like background.
+    scenery = _subject(
+        SOCIAL, 0.9, subject_rank=2, detector_model="full-image",
+        max_match_score=0.4179, background_score=0.4113, score_kind="cosine",
+    )
+    assert _split(scenery) == ([("set_aside", "whole_frame_unused")], [])
+    alone = dict(scenery, subject_rank=1)
+    assert _split(alone) == ([("set_aside", "background")], [])
+
+
+def test_the_rows_run_pairs_then_low_confidence_then_set_aside(app_and_db):
+    app, db = app_and_db
+    fid = _folder(db)
+    _photo(db, fid, "a.jpg", [(SOCIAL, 0.5), (RUSTY, 0.3)])
+    _photo(db, fid, "b.jpg", [("Limpkin", 0.4)])
+    strip = db.conn.execute(
+        "INSERT INTO photos (folder_id, filename, quality_score, flag) VALUES (?, 'c.jpg', 0.8, 'none')",
+        (fid,),
+    ).lastrowid
+    # The whole frame's guess, beside a detected region Vireo has no guess for.
+    db.detections.save(
+        strip, [{"box": {"x": 0.2, "y": 0.2, "w": 0.3, "h": 0.3}, "confidence": 0.9, "category": "animal"}],
+        detector_model="MDV6",
+    )
+    whole = db.detections.save(
+        strip, [{"box": {"x": 0, "y": 0, "w": 1, "h": 1}, "confidence": 0, "category": "animal"}],
+        detector_model="full-image",
+    )[0]
+    db.predictions.add(whole, "Hoatzin", 0.95, "m")
+    db.commit()
+    client = app.test_client()
+
+    data = _highlights(client, fid)
+
+    assert [row["kind"] for row in data["undecided"]] == ["pair", "low_confidence", "set_aside"]
+    set_aside = data["undecided"][2]
+    assert [p["id"] for p in set_aside["photos"]] == [strip]
+    assert set_aside["photos"][0]["guess_set_aside"] == "whole_frame_unused"
+    # The slider cannot move it into a species row or the low-confidence row.
+    lowered = _highlights(client, fid, "&confidence_threshold=0.1")
+    assert sorted(b["species"] for b in lowered["buckets"]) == ["Limpkin", SOCIAL]
+    assert [row["kind"] for row in lowered["undecided"]] == ["set_aside"]
+    page = client.get(
+        "/api/highlights/bucket", query_string={"folder_id": fid, "species": "__set_aside__"},
+    ).get_json()
+    assert [p["id"] for p in page["photos"]] == [strip]
 
 
 def test_photos_between_the_same_two_species_share_a_row(app_and_db):

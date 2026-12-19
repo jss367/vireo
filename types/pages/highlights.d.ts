@@ -15,6 +15,11 @@ interface HighlightsPhoto {
   runner_up_species?: string | null; runner_up_confidence?: number | null;
   /** For a photo between two species: its confidence in each, in the order of its row's `options`. */
   pair_confidences?: number[] | null;
+  /**
+   * Why the photo's guess names no species row at any confidence
+   * (`species_memberships.set_aside_reason`); null when only its confidence keeps it out.
+   */
+  guess_set_aside?: 'whole_frame_unused' | 'background' | 'below_floor' | 'spans_frame' | 'no_confidence' | null;
   /** The bucket this entry belongs to; a two-species photo has one entry per bucket. */
   bucket_species?: string | null;
   /** Every species the photo carries as a keyword, whichever bucket this entry is in. */
@@ -60,10 +65,12 @@ interface HighlightsBestDecision {
 }
 /**
  * A row of photos Vireo could not name: `pair` holds the photos between the
- * two species in `options`, `low_confidence` the photos with a lone weak guess.
+ * two species in `options`, `low_confidence` the photos whose guess is under
+ * the Auto-ID confidence, `set_aside` the photos whose guess comes from a
+ * region that opens no species row at any confidence.
  */
 interface HighlightsUndecided extends HighlightsSection {
-  key: string; kind: 'pair' | 'low_confidence'; options: string[];
+  key: string; kind: 'pair' | 'low_confidence' | 'set_aside'; options: string[];
   /** `pair`: how sure the classifier is, on average, that a photo is one of the two. */
   avg_confidence?: number | null;
   /** `low_confidence`: photos whose classifier run stored only its top guess. */

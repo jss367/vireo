@@ -22,6 +22,7 @@ from species_memberships import (
     candidate_subjects,
     photo_species_memberships,
     primary_subject,
+    set_aside_reason,
     species_match_key,
     subject_is_background_like,
     subject_is_chosen,
@@ -805,6 +806,7 @@ def collect_highlight_buckets(
                 )
                 photo.update(_undecided_fields(
                     fallback, undecided_pair(subjects, canonicalize_species, confidence_threshold),
+                    set_aside_reason(subjects),
                 ))
                 unidentified_photos.append(photo)
             continue
@@ -888,28 +890,41 @@ def _species_region_id(row, membership, presence_kind, canonicalize_species=None
 #: The bucket endpoint's names for the rows under the species rows.
 UNIDENTIFIED_KEY = "__unidentified__"
 LOW_CONFIDENCE_KEY = "__low_confidence__"
+SET_ASIDE_KEY = "__set_aside__"
 _PAIR_KEY_PREFIX = "__pair__:"
+#: The rows that are not a pair of species, in the order the page shows them.
+_GUESS_ROW_KINDS = ((LOW_CONFIDENCE_KEY, "low_confidence"), (SET_ASIDE_KEY, "set_aside"))
 
 
 def is_other_section_key(key):
     """True for the bucket endpoint's name of a row under the species rows."""
-    return key in (UNIDENTIFIED_KEY, LOW_CONFIDENCE_KEY) or key.startswith(_PAIR_KEY_PREFIX)
+    return (
+        key in (UNIDENTIFIED_KEY, LOW_CONFIDENCE_KEY, SET_ASIDE_KEY)
+        or key.startswith(_PAIR_KEY_PREFIX)
+    )
 
 
-def _undecided_fields(guess, pair):
+def _undecided_fields(guess, pair, set_aside=None):
     """Which row under the species rows an unidentified photo belongs to.
 
     ``undecided_key`` names the row: one per pair of species the classifier
-    is between (``pair``, from ``undecided_pair``), one for every other
-    photo with a guess, and None for a photo with no guess at all.
-    ``undecided_options`` is the pair in name order, the row's two species,
-    and ``pair_confidences`` this photo's confidence in each, in that order.
+    is between (``pair``, from ``undecided_pair``); one for the photos whose
+    guess only its confidence keeps out of a species row; one for the photos
+    whose guess no confidence setting would admit (``set_aside``, from
+    ``set_aside_reason``, kept on the photo as ``guess_set_aside``); and
+    None for a photo with no guess at all. ``undecided_options`` is the pair
+    in name order, the row's two species, and ``pair_confidences`` this
+    photo's confidence in each, in that order.
     """
     if pair is None:
+        key = None
+        if guess:
+            key = SET_ASIDE_KEY if set_aside else LOW_CONFIDENCE_KEY
         return {
-            "undecided_key": LOW_CONFIDENCE_KEY if guess else None,
+            "undecided_key": key,
             "undecided_options": [],
             "pair_confidences": None,
+            "guess_set_aside": set_aside if guess else None,
         }
     ordered = sorted(pair, key=lambda guess: (species_match_key(guess[0]), guess[0]))
     options = [name for name, _confidence in ordered]
@@ -917,6 +932,7 @@ def _undecided_fields(guess, pair):
         "undecided_key": _PAIR_KEY_PREFIX + "|".join(options),
         "undecided_options": options,
         "pair_confidences": [confidence for _name, confidence in ordered],
+        "guess_set_aside": None,
     }
 
 
@@ -926,8 +942,11 @@ def split_undecided(unidentified_photos):
 
     ``sections`` has one entry per pair of species (``kind`` ``pair``, with
     the two names in ``options``), largest first, then one for the photos
-    whose guess stands alone (``low_confidence``). ``rest`` is the photos
-    with no guess. Each keeps the order ``unidentified_photos`` is in.
+    whose guess is under the confidence the page asks for
+    (``low_confidence``), then one for the photos whose guess comes from a
+    region that opens no species row at any confidence (``set_aside``).
+    ``rest`` is the photos with no guess. Each keeps the order
+    ``unidentified_photos`` is in.
     """
     grouped, rest = {}, []
     for photo in unidentified_photos:
@@ -936,13 +955,14 @@ def split_undecided(unidentified_photos):
             rest.append(photo)
         else:
             grouped.setdefault(key, []).append(photo)
-    low_confidence = grouped.pop(LOW_CONFIDENCE_KEY, None)
+    guess_rows = [(key, kind, grouped.pop(key, None)) for key, kind in _GUESS_ROW_KINDS]
     sections = [
         _undecided_section(key, "pair", photos)
         for key, photos in sorted(grouped.items(), key=lambda item: (-len(item[1]), item[0]))
     ]
-    if low_confidence:
-        sections.append(_undecided_section(LOW_CONFIDENCE_KEY, "low_confidence", low_confidence))
+    sections.extend(
+        _undecided_section(key, kind, photos) for key, kind, photos in guess_rows if photos
+    )
     return sections, rest
 
 
@@ -960,7 +980,7 @@ def _undecided_section(key, kind, photos):
         section["avg_confidence"] = sum(
             sum(p["pair_confidences"]) for p in photos
         ) / len(photos)
-    else:
+    elif kind == "low_confidence":
         # Photos whose classifier run kept only its top guess, so Vireo
         # cannot say whether they are a choice between two species.
         section["single_guess_count"] = sum(
@@ -1077,8 +1097,9 @@ def _highlight_candidate_photo(
         "predicted_detector_confidence": prediction.get("detector_confidence"),
         "runner_up_species": prediction.get("runner_up_species"),
         "runner_up_confidence": prediction.get("runner_up_confidence"),
-        # Set by ``_undecided_fields`` for a photo between two species.
+        # Set by ``_undecided_fields`` for a photo no species row takes.
         "pair_confidences": None,
+        "guess_set_aside": None,
         # The prediction came from the whole frame (the detector found no
         # animal) or from a region the classifier scored like background;
         # either way the page says so instead of showing a bare "ID 96%".
@@ -1453,7 +1474,7 @@ _CARD_FIELDS = (
     "predicted_detector_confidence", "whole_frame", "background_like",
     "has_accepted_species", "is_confirmable_prediction", "is_analyzed",
     "highlight_score", "highlight_base_score", "reasons",
-    "runner_up_species", "runner_up_confidence", "pair_confidences",
+    "runner_up_species", "runner_up_confidence", "pair_confidences", "guess_set_aside",
 )
 _card_values = itemgetter(*_CARD_FIELDS)
 _CURATION_FIELDS = ("is_highlighted", "highlight_rank", "is_species_representative")

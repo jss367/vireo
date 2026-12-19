@@ -333,6 +333,41 @@ def undecided_pair(subjects, canonicalize_species=None, confidence_threshold=0.0
     return (top, confidence), (second, second_confidence)
 
 
+def unopened_reason(subject):
+    """Why a subject outside :func:`bucket_opening_subjects` opens no bucket:
+    ``whole_frame_unused``, ``background``, ``below_floor`` or
+    ``spans_frame`` (see :func:`explain_subject_roles`)."""
+    if subject_is_whole_frame(subject):
+        return "whole_frame_unused"
+    if subject_is_background_like(subject) and not subject_is_chosen(subject):
+        return "background"
+    if (subject.get("detector_confidence") or 0.0) < SECONDARY_SUBJECT_FLOOR:
+        return "below_floor"
+    return "spans_frame"
+
+
+def set_aside_reason(subjects):
+    """Why the guess a photo shows names no species row at any confidence,
+    or None when only its confidence keeps it out.
+
+    ``subjects`` is :func:`candidate_subjects` for a photo no species bucket
+    takes; the photo shows the first one's guess. That guess is set aside
+    when its region may not open a bucket (:func:`unopened_reason`) or when
+    it carries no confidence to compare.
+    """
+    if not subjects:
+        return None
+    leading = subjects[0]
+    if not any(s is leading for s in bucket_opening_subjects(subjects)):
+        # A whole-frame guess is turned down for the region the detector
+        # found beside it; alone in the photo, only scoring like background
+        # keeps it from opening a bucket.
+        if subject_is_whole_frame(leading) and primary_subject([leading]) is leading:
+            return "background"
+        return unopened_reason(leading)
+    return "no_confidence" if leading.get("confidence") is None else None
+
+
 def explain_subject_roles(row, canonicalize_species=None):
     """``{detection_id: (role, species)}``: what Highlights does with each
     subject of one ``get_highlights_candidates``-shaped row, for the Pipeline
@@ -379,13 +414,7 @@ def explain_subject_roles(row, canonicalize_species=None):
             role = ("tags_disagree", None)
         elif id(subject) in opening:
             role = ("same_species", species)
-        elif subject_is_whole_frame(subject):
-            role = ("whole_frame_unused", None)
-        elif subject_is_background_like(subject) and not subject_is_chosen(subject):
-            role = ("background", None)
-        elif (subject.get("detector_confidence") or 0.0) < SECONDARY_SUBJECT_FLOOR:
-            role = ("below_floor", None)
         else:
-            role = ("spans_frame", None)
+            role = (unopened_reason(subject), None)
         roles[subject["detection_id"]] = role
     return roles
