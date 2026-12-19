@@ -10156,6 +10156,85 @@ def test_extract_masks_preflight_offline_photos_are_counted_unreadable(
     )
 
 
+def test_extract_masks_preflight_offline_empty_cached_mask_is_unreadable(
+    tmp_path, monkeypatch,
+):
+    """A stored mask with no pixels is not a reusable cache hit, so an
+    offline source must report it unreadable rather than cached.
+
+    The mask loop re-runs SAM for a ``subject_size == 0`` row; the offline
+    pre-flight has to apply the same gate or it counts a photo that still
+    needs segmentation as successfully masked (``cached_offline``). A
+    matching cached mask with pixels still counts as cached.
+    """
+    import config as cfg
+
+    db_path, db, ws_id = _open_db(tmp_path)
+    folder_path = str(tmp_path / "photos")
+    os.makedirs(folder_path, exist_ok=True)
+    folder_id = workspace_folders.add_folder(db, folder_path)
+
+    empty = _add_photo_with_detection(db, folder_id, folder_path, "a.jpg")
+    filled = _add_photo_with_detection(db, folder_id, folder_path, "b.jpg")
+    collection_id = db.collections.add(
+        "Cached but offline",
+        json.dumps([{"field": "photo_ids", "value": [empty, filled]}]),
+    )
+    db.commit()
+
+    pipeline_cfg = db.get_effective_config(cfg.load()).get("pipeline", {})
+    sam2_variant = pipeline_cfg.get("sam2_variant")
+    dinov2_variant = pipeline_cfg.get("dinov2_variant")
+
+    # Seed a matching cache entry for both photos: mask row, mask file on
+    # local disk, and photos-row variants already consistent.
+    mask_dir = tmp_path / ".vireo" / "masks"
+    os.makedirs(mask_dir, exist_ok=True)
+    from PIL import Image
+    for photo_id in (empty, filled):
+        mask_file = str(mask_dir / f"{photo_id}.{sam2_variant}.png")
+        Image.new("L", (4, 4), 255).save(mask_file)
+        db.masks_features.upsert_mask(
+            photo_id,
+            sam2_variant,
+            mask_file,
+            "MegaDetector",
+            (0.1, 0.1, 0.5, 0.5),
+        )
+        subject_masks.set_active_mask_variant(db, photo_id, sam2_variant)
+    db.commit()
+    db.conn.execute(
+        "UPDATE photos SET dino_embedding_variant=? WHERE id IN (?, ?)",
+        (dinov2_variant, empty, filled),
+    )
+    # A legacy mask stored with no pixels.
+    db.conn.execute(
+        "UPDATE photo_masks SET subject_size=0 WHERE photo_id=?", (empty,),
+    )
+    db.conn.execute(
+        "UPDATE photo_masks SET subject_size=0.25 WHERE photo_id=?", (filled,),
+    )
+    db.conn.commit()
+
+    _stub_extract_masks_heavy_ops(monkeypatch)
+
+    # The source is gone before the stage starts, so the pre-flight probe
+    # drops both photos before the per-photo loop runs.
+    import shutil
+    shutil.rmtree(folder_path, ignore_errors=True)
+
+    runner, result = _run_extract_masks_only(db_path, ws_id, collection_id)
+
+    em = result["stages"]["extract_masks"]
+    assert em.get("unreadable") == 1, (
+        f"The empty cached mask needs segmentation the offline source "
+        f"cannot provide; got {em!r}"
+    )
+    assert em["masked"] == 1, (
+        f"Only the cached mask with pixels counts as masked; got {em!r}"
+    )
+
+
 def test_extract_masks_single_unreadable_file_is_reported_not_skipped(
     tmp_path, monkeypatch,
 ):
