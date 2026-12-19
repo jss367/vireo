@@ -135,3 +135,5 @@ interface SettingsPlatformReadiness {platform?:string;support_tier?:string;windo
 interface SettingsDarktableAsset {platform?:string;version?:string;name?:string;size?:number;digest?:string;url?:string}
 
 interface ModelRemovalResponse {ok?:boolean;kept_path?:string|null;cache_cleanup?:{freed:number;failed:Array<{error:string}>};}
+/** GET/POST/DELETE /api/system/claude-desktop: what Claude Desktop's settings file says about Vireo. */
+interface SettingsClaudeDesktopStatus {state:'added'|'not_added'|'different'|'not_found'|'unreadable'|'unsupported';config_path?:string|null;backup_path?:string|null;entry?:{command?:string;args?:string[]}|null;message?:string;changed?:boolean;backed_up?:boolean}

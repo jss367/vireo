@@ -948,16 +948,25 @@
     <p style="font-size:12px;color:var(--text-dim);">
       Set up each assistant you use. The Claude Code and Codex lines are commands to run in <span id="mcpCommandShell">a terminal</span> on this computer.
     </p>
-    <div class="setting-row" style="align-items:flex-start;">
+    <div class="setting-row" style="align-items:flex-start;" id="claudeDesktopRow">
       <div class="setting-label">
         Claude Desktop
-        <small>In Claude Desktop, open Settings &rarr; Developer &rarr; Edit Config. Paste this into the file that opens and save it, then quit and reopen Claude Desktop. If the file already lists other servers under <code>mcpServers</code>, add the <code>vireo</code> entry next to them.</small>
+        <small id="claudeDesktopStatus" role="status" aria-live="polite">Checking Claude Desktop&hellip;</small>
       </div>
-      <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;flex:1;">
+      <div style="display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-sm" id="claudeDesktopAddButton" hidden data-settings-on="click:addToClaudeDesktop">Add to Claude Desktop</button>
+        <button type="button" class="btn-sm" id="claudeDesktopRemoveButton" hidden data-settings-on="click:removeFromClaudeDesktop">Remove from Claude Desktop</button>
+        <a id="claudeDesktopDownload" href="https://claude.ai/download" hidden target="_blank" rel="noopener noreferrer" data-settings-on="click:openExternalLink" style="font-size:12px;">Download Claude Desktop</a>
+      </div>
+    </div>
+    <details id="claudeDesktopManual" style="margin:-4px 0 8px;">
+      <summary style="font-size:12px;color:var(--text-dim);cursor:pointer;">Add it to Claude Desktop by hand instead</summary>
+      <p style="font-size:12px;color:var(--text-dim);">In Claude Desktop, open Settings &rarr; Developer &rarr; Edit Config. Paste this into the file that opens and save it, then quit and reopen Claude Desktop. If the file already lists other servers under <code>mcpServers</code>, add the <code>vireo</code> entry next to them.</p>
+      <div style="display:flex;align-items:flex-start;gap:8px;min-width:0;">
         <pre id="mcpClaudeDesktopJson" style="flex:1;min-width:0;margin:0;font-size:12px;white-space:pre-wrap;word-break:break-all;background:var(--bg-input);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 8px;user-select:all;">Loading&hellip;</pre>
         <button type="button" class="btn-sm" data-settings-on="click:copyMcpSnippet" data-settings-arg="mcpClaudeDesktopJson">Copy</button>
       </div>
-    </div>
+    </details>
     <div class="setting-row" style="align-items:flex-start;">
       <div class="setting-label">
         Claude Code
