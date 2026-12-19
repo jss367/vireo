@@ -417,7 +417,7 @@ class SpeciesCurationRepository:
 
     def get_highlights_candidates(
         self, folder_id, min_quality=0.0, photo_id=None, rules=None,
-        collection_id=None, *, preview_limit=None, photo_ids=None,
+        collection_id=None, *, photo_ids=None,
     ):
         """Return photos eligible for highlights selection.
 
@@ -469,7 +469,7 @@ class SpeciesCurationRepository:
         with prediction confidence and user ratings.
         """
         scope_sql, scope_params = self._highlight_scope(
-            folder_id, photo_id, min_quality, rules, collection_id, preview_limit,
+            folder_id, photo_id, min_quality, rules, collection_id,
             photo_ids=photo_ids,
         )
         cursor = self._highlight_candidate_rows(scope_sql, scope_params)
@@ -512,7 +512,7 @@ class SpeciesCurationRepository:
         would not be candidates in a reachable folder either.
         """
         scope_sql, scope_params = self._highlight_scope(
-            folder_id, None, min_quality, rules, collection_id, None,
+            folder_id, None, min_quality, rules, collection_id,
             missing_folders=True,
         )
         rows = self.conn.execute(
@@ -538,7 +538,7 @@ class SpeciesCurationRepository:
         recently tagged first.
         """
         scope_sql, scope_params = self._highlight_scope(
-            folder_id, None, min_quality, rules, collection_id, None,
+            folder_id, None, min_quality, rules, collection_id,
             missing_folders=True,
         )
         names = self._highlight_species_names(scope_sql, scope_params)
@@ -555,7 +555,7 @@ class SpeciesCurationRepository:
         }
 
     def _highlight_scope(
-        self, folder_id, photo_id, min_quality, rules, collection_id, preview_limit,
+        self, folder_id, photo_id, min_quality, rules, collection_id,
         *, missing_folders=False, photo_ids=None,
     ):
         """``(sql, params)`` selecting the ids of the photos in a Highlights scope.
@@ -592,7 +592,7 @@ class SpeciesCurationRepository:
         visibility_join = "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id"
         membership = "wf.workspace_id = ?"
         workspace_params = (ws,)
-        if preview_limit is not None or photo_id is not None or photo_ids is not None:
+        if photo_id is not None or photo_ids is not None:
             visibility_join = ""
             membership = photo_visible_in_workspace_sql("p.id")
             workspace_params = (ws, ws)
@@ -611,9 +611,6 @@ class SpeciesCurationRepository:
             *workspace_params, *folder_params, *photo_params, min_quality, min_quality,
             *rules_params,
         )
-        if preview_limit is not None:
-            scope_sql += " ORDER BY p.id DESC LIMIT ?"
-            scope_params += (preview_limit,)
         return scope_sql, scope_params
 
     def _rules_scope_filter(self, rules, collection_id, *, include_offline_folders=False):
