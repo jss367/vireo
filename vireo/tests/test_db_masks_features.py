@@ -21,6 +21,7 @@ import textwrap
 import config as cfg
 import db as db_module
 import pytest
+from canonical_schema import highlight_ranking_triggers
 from db import Database
 from repositories.masks_features import MaskQuality, MasksFeaturesRepository, PipelineFeatures, safe_remove_mask_file
 from services import detection_store, photo_ingest, subject_masks, workspace_folders
@@ -909,14 +910,17 @@ def test_update_photo_pipeline_features_writes_only_provided_columns(db, monkeyp
         5.0, 6.0, 0.7, 8.0, "v1", "q",
     )
 
+    # SQLite reports a statement again for every trigger program it starts,
+    # so the one write is counted without the Highlights ranking triggers.
+    for name, _sql in highlight_ranking_triggers():
+        db.conn.execute(f"DROP TRIGGER {name}")
     statements = []
     db.conn.set_trace_callback(statements.append)
     db.masks_features.update_pipeline_features(pid, PipelineFeatures(eye_x=None, noise_estimate=0.9))
     db.commit()
     db.conn.set_trace_callback(None)
-    # SQLite reports the statement again for each trigger program it starts.
-    updates = {s for s in statements if s.startswith("UPDATE photos")}
-    assert updates == {f"UPDATE photos SET noise_estimate=0.9, eye_x=NULL WHERE id={pid}"}
+    updates = [s for s in statements if s.startswith("UPDATE photos")]
+    assert updates == [f"UPDATE photos SET noise_estimate=0.9, eye_x=NULL WHERE id={pid}"]
     p = _row(db, pid)
     assert p["eye_x"] is None
     assert p["noise_estimate"] == 0.9

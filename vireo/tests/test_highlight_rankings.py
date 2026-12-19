@@ -11,6 +11,7 @@ import random
 import shutil
 import sqlite3
 import threading
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -511,6 +512,14 @@ def test_each_workspace_keeps_its_own_ranking(ranked_db):
     _assert_current(db)
 
 
+def _some_highlights(conn, rng, count):
+    """Up to ``count`` highlight rows, chosen by the test's own seed."""
+    rows = conn.execute(
+        "SELECT species, photo_id FROM species_representatives ORDER BY species, photo_id"
+    ).fetchall()
+    return rng.sample(rows, min(count, len(rows)))
+
+
 def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of write
     """One random write to a table the ranking reads; returns the photo ids left."""
     conn = db.conn
@@ -554,12 +563,10 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
     elif kind == 9:
         conn.execute("DELETE FROM species_representatives WHERE photo_id = ?", (photo,))
     elif kind == 10:
-        row = conn.execute(
-            "SELECT species, photo_id FROM species_representatives ORDER BY RANDOM() LIMIT 1"
-        ).fetchone()
+        row = _some_highlights(conn, rng, 1)
         if row:
             species_choices.choose_best(
-                db, row["species"], row["photo_id"], scope=species_choices.PhotoScope(), reason="random",
+                db, row[0]["species"], row[0]["photo_id"], scope=species_choices.PhotoScope(), reason="random",
             )
     elif kind == 11:
         conn.execute(
@@ -582,21 +589,21 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
         conn.execute("UPDATE folders SET status = ? WHERE id = ?", (rng.choice(["ok", "missing", "partial"]), fid))
     elif kind == 17:
         # A highlight of one species becomes a highlight of another too.
-        row = conn.execute("SELECT photo_id FROM species_representatives ORDER BY RANDOM() LIMIT 1").fetchone()
+        row = _some_highlights(conn, rng, 1)
         if row:
-            keyword_tagging.tag_photo(db, row["photo_id"], db.keywords.add(species, is_species=True))
-            species_choices.add_highlight(db, species, row["photo_id"], scope=species_choices.PhotoScope())
+            keyword_tagging.tag_photo(db, row[0]["photo_id"], db.keywords.add(species, is_species=True))
+            species_choices.add_highlight(db, species, row[0]["photo_id"], scope=species_choices.PhotoScope())
     elif kind == 18:
         # A comparison between two highlights, whatever species each is in.
-        rows = conn.execute(
-            "SELECT species, photo_id FROM species_representatives ORDER BY RANDOM() LIMIT 2"
-        ).fetchall()
+        rows = _some_highlights(conn, rng, 2)
         if len(rows) == 2 and rows[0]["photo_id"] != rows[1]["photo_id"]:
             species_choices.choose_best(
                 db, rows[0]["species"], rows[0]["photo_id"], over=[rows[1]["photo_id"]], reason="random",
             )
     elif kind == 19:
-        conn.execute("DELETE FROM species_choices WHERE id = (SELECT id FROM species_choices ORDER BY RANDOM() LIMIT 1)")
+        choices = [row[0] for row in conn.execute("SELECT id FROM species_choices ORDER BY id")]
+        if choices:
+            conn.execute("DELETE FROM species_choices WHERE id = ?", (rng.choice(choices),))
     return ids
 
 
@@ -739,17 +746,27 @@ def test_a_catalog_that_refuses_the_write_still_shows_the_page(app_and_db, monke
     _seed(db, random.Random(5))
     db.commit()
     client = app.test_client()
-    expected = client.get("/api/highlights").get_json()
+    cards = {"scope": "workspace", "view": "cards"}
+    expected = client.get("/api/highlights", query_string=cards).get_json()
+    species = expected["buckets"][0]["species"]
+    rows = [{"species": species}, {"section": expected["undecided"][0]["key"]}]
+    expected_rows = [
+        client.get("/api/highlights/bucket", query_string={**cards, **row}).get_json() for row in rows
+    ]
+    refused = []
 
     def locked(*_args):
+        refused.append(1)
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(highlight_rankings, "_refresh", locked)
-    page = client.get("/api/highlights")
+    page = client.get("/api/highlights", query_string=cards)
     assert page.status_code == 200 and page.get_json() == expected
-    species = expected["buckets"][0]["species"]
-    bucket = client.get("/api/highlights/bucket", query_string={"species": species})
-    assert bucket.status_code == 200 and bucket.get_json()["species"] == species
+    assert len(refused) == 1
+    for row, expected_row in zip(rows, expected_rows, strict=True):
+        bucket = client.get("/api/highlights/bucket", query_string={**cards, **row})
+        assert bucket.status_code == 200 and bucket.get_json() == expected_row
+    assert len(refused) == 3
 
     # A failure that is not a refused write is a bug, and is not hidden.
     def broken(*_args):
@@ -860,10 +877,12 @@ def test_a_catalog_from_an_older_release_gets_every_trigger(tmp_path, monkeypatc
     with gzip.open(oldest, "rb") as src, open(db_path, "wb") as dst:
         shutil.copyfileobj(src, dst)
     schema.ensure_schema(str(db_path))
+    # Read before the catalog is opened, which would create a missing trigger.
+    with closing(sqlite3.connect(db_path)) as conn:
+        present = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
+    assert {name for name, _sql in highlight_ranking_triggers()} <= present
     db = Database(str(db_path))
     try:
-        present = {row[0] for row in db.conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")}
-        assert {name for name, _sql in highlight_ranking_triggers()} <= present
         assert highlight_rankings.refresh(db)["mode"] == "full"
         _assert_current(db)
     finally:

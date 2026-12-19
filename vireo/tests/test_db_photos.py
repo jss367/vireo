@@ -18,6 +18,7 @@ import textwrap
 
 import config as cfg
 import pytest
+from canonical_schema import highlight_ranking_triggers
 from db import _SQLITE_PARAM_CHUNK_SIZE, Database
 from repositories.photo_sql import PHOTO_COLS, PHOTO_DETAIL_COLS
 from services import (
@@ -50,17 +51,17 @@ def _photo(db, folder_id, filename, **kw):
 
 
 def _trace(db):
-    """Record each statement once. SQLite reports a statement again for
-    every trigger program it starts, so a repeat of the last one is a
-    trigger firing, not a second statement."""
     statements = []
-
-    def record(statement):
-        if not statements or statements[-1] != statement:
-            statements.append(statement)
-
-    db.conn.set_trace_callback(record)
+    db.conn.set_trace_callback(statements.append)
     return statements
+
+
+def _without_ranking_triggers(db):
+    """Drop the Highlights ranking triggers. SQLite reports a statement
+    again for every trigger program it starts, so a test that counts the
+    statements of a write to a watched column runs without them."""
+    for name, _sql in highlight_ranking_triggers():
+        db.conn.execute(f"DROP TRIGGER {name}")
 
 
 def _sql(statements, needle):
@@ -1388,6 +1389,7 @@ def test_clear_photo_thumb_paths_clears_only_named_photos_in_chunks_of_900(db, l
     for pid in (lib["a"], lib["b"], lib["f"]):
         db.photos.set_thumb_path(pid, f"{pid}.jpg")
         db.commit()
+    _without_ranking_triggers(db)
     statements = _trace(db)
     db.photos.clear_thumb_paths([lib["a"]] + list(range(100_000, 100_899)) + [lib["f"]])
     db.commit()
