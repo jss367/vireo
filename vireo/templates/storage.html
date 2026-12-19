@@ -44,6 +44,9 @@ body { padding-bottom: 36px; }
 .storage-breakdown { margin-top: 16px; }
 .storage-breakdown summary { cursor: pointer; font-size: 13px; padding: 10px 0; }
 .storage-breakdown-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.storage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; }
+.storage-actions a { color: var(--accent); }
+.storage-actions [data-storage-cleanup] { color: var(--warning); }
 .storage-breakdown-row strong { float: right; margin-left: 12px; font-variant-numeric: tabular-nums; }
 .storage-breakdown-row p { color: var(--text-dim); font-size: 12px; margin: 5px 0; }
 .storage-breakdown-row code { display: block; font-size: 11px; color: var(--text-secondary); overflow-wrap: anywhere; }
@@ -166,7 +169,7 @@ dialog.modal-overlay::backdrop { background: transparent; }
       <span class="stat-kind safe">Safe to clear</span> regenerates automatically &nbsp;
       <span class="stat-kind managed">Quota managed</span> removes oldest files over its limit &nbsp;
       <span class="stat-kind download">Download again</span> can be restored from its source &nbsp;
-      <span class="stat-kind keep">Keep</span> contains catalog or original data
+      <span class="stat-kind keep">Keep</span> includes important data or settings
     </div>
     <div class="storage-sort">
       <label for="storageSort">Sort by</label>

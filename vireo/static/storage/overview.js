@@ -27,11 +27,10 @@ export function renderStorageCards(categories) {
       '<div class="stat-label">' + storageEscapeHtml(c.name) +
         (c.count != null ? ' (' + c.count.toLocaleString() + ')' : '') +
       '</div>';
+    if (c.kindLabel) html += '<span class="stat-kind ' + c.kind + '">' + c.kindLabel + '</span>';
     if (c.review) {
       html += '<button type="button" class="btn-manage" data-storage-review="' +
-        storageEscapeHtml(c.name) + '">' + c.kindLabel + '</button>';
-    } else {
-      html += '<span class="stat-kind ' + c.kind + '">' + c.kindLabel + '</span>';
+        storageEscapeHtml(c.name) + '">' + c.review + '</button>';
     }
     if (c.note) {
       html += '<div class="stat-note">' + storageEscapeHtml(c.note) + '</div>';
