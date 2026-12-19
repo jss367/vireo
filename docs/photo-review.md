@@ -4,26 +4,49 @@ Vireo should show the same exposure, color and composition when you open a
 photograph from Browse or Highlights. A deliberate card crop, an edit or an
 offline fallback can change the image. A naturally dark photo should stay dark.
 
-## Publishing
+## Automatic review and publication
 
-1. Open **Build & Release** in GitHub Actions and download the photo review
-   artifact linked in the Linux build summary. The artifact name includes the
-   commit and build attempt. Use the latest successful Linux build for this run.
-2. Unzip it and open `index.html`. Check the mixed grid first. Look for
-   detail in the shadows, natural bird colors and a bright sky. Compare the
-   Nikon references with the cards and the opened photos. Check the portrait,
-   saved crop and restored thumbnail. Open the full screenshots to check for
-   clipping, misplaced controls and overlays.
-3. In **Review deployments**, approve **photo-review** only if the images and
-   layout look right. Reject the deployment if they do not. Preserve the
-   failing comparison with a regression test before trying a new release.
+After all three platform builds pass, GitHub Actions wakes the T3 Code
+task **Review Vireo release photographs**. Codex inspects the gallery and
+records its findings on the protected `photo-review` deployment using the
+maintainer's GitHub account. A passing decision lets publication and the
+website update continue automatically. A clear visual defect blocks
+publication. An inconclusive review leaves it pending for investigation.
+Artifact-only builds produce the gallery without requesting approval.
 
-The tag and builds precede this review. The public release and website update
-wait for it. Artifact-only builds produce a gallery without publishing.
-The repository's `photo-review` environment requires a reviewer, allows the
-maintainer who started a release to review it and disables administrator
-bypass. Publication also checks GitHub's approval record for this run, so
-deleting the environment cannot silently remove the requirement.
+The reviewer compares the mixed grid, Nikon cards, opened photos, orientation,
+crop and restored thumbnail against their references. It also examines the
+full screenshots for clipped controls, missing content, distortion and
+obscuring overlays. Only the temporary offline view may look darker.
+
+### If a release is waiting
+
+Check the **Request Codex visual review** job and the T3 task on the
+maintainer's Mac. The Mac must be online with T3 Connect running and GitHub
+CLI authenticated as the reviewer. If the task was interrupted, rerun the
+request job and its dependent publication job. For a real regression, fix the
+rendering and add a regression test before publishing a new candidate.
+
+The Linux job summary links to the review artifact. To inspect it, unzip
+the archive and open `index.html`. The artifact name includes the commit
+and the attempt that built it. A partial retry may reuse a successful Linux
+build from an earlier attempt of the same run.
+
+### Setup and trust boundaries
+
+The Actions secret `VIREO_PHOTO_REVIEW_WEBHOOK` holds the private webhook
+URL from T3 task settings. The notification carries only the repository,
+run ID, attempt and commit. Keep the URL private. Rotate the secret if the
+task is recreated. The workflow requires successful delivery and a recorded
+approval before publishing. The protected environment allows review by the
+maintainer who started the release and disables administrator bypass.
+
+The task runs a pinned copy of `scripts/release_photo_decision.py` from
+the trusted repository. It verifies the workflow, initiator, revision, tag,
+platform builds, gallery digest and pending environment independently with
+GitHub. It extracts only images and checks the run and gallery again before
+submitting a verdict. Update the task's pinned helper when changing those
+checks or the expected image list. Never run code from a review artifact.
 
 ## Running the checks
 
@@ -54,8 +77,8 @@ python scripts/photo_review.py
 
 Open `build/photo-review/index.html`. The release tests use the app's import,
 scan and Process jobs, actual sensor decoding and the thumbnail repair pass.
-Test species labels put the landscapes on Highlights. The Z9 companion is its embedded JPEG with capture metadata copied from the
-RAW. An offline test moves a temporary copy out of reach. The gallery uses
+Test species labels put the landscapes on Highlights. The Z9 companion is
+its embedded JPEG with capture metadata copied from the RAW. An offline test moves a temporary copy out of reach. The gallery uses
 temporary catalogs and contains no photos from a user's library.
 
 ## Maintaining references
@@ -76,4 +99,5 @@ the camera references from Vireo's rendered output.
 Comparisons measure aspect ratio, channel bias, mean absolute error and the
 95th percentile of errors over a 36 × 24 grid. The wider screenshot tolerance
 allows small badges and browser resampling. This catches large visual changes.
-Fine detail, subtle color shifts and new camera formats still need human review.
+Fine detail and subtle color shifts can still escape automated review. Add
+representative files when supporting new cameras.

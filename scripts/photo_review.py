@@ -35,7 +35,7 @@ code{overflow-wrap:anywhere}figcaption,code{font-size:.9em}
              """<p>Compare exposure, color and framing against each reference. Select an image to inspect it at full size.
 Check for clipped controls, missing photos, stretched birds and overlays that obscure subjects.
 The offline copy can look darker. After reconnection the thumbnail should match the camera again.</p>
-<p>Approve <b>photo-review</b> in GitHub Actions only if the gallery looks right. Reject the deployment if any view fails.</p>"""]
+<p>Codex reviews this gallery automatically for publishing builds. The release waits for a passing review.</p>"""]
     parts.append(group("Browse in mixed light", [figure("wildlife/browse.png", "Browse")]))
     for name in ("eagle", "robin", "shadow"):
         parts.append(group(name.capitalize(), [

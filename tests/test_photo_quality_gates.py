@@ -53,7 +53,12 @@ def test_photo_checks_are_required_for_pr_and_release():
         assert path in check["run"]
     assert upload["with"]["if-no-files-found"] == "error"
     publish = jobs["release"]
-    assert publish["needs"] == "build"
+    request = jobs["request-photo-review"]
+    assert request["needs"] == "build"
+    assert request["if"] == publish["if"]
+    assert request["permissions"] == {}
+    assert request["steps"][0]["env"]["REVIEW_WEBHOOK"] == "${{ secrets.VIREO_PHOTO_REVIEW_WEBHOOK }}"
+    assert set(publish["needs"]) == {"build", "request-photo-review"}
     assert publish["environment"] == "photo-review"
     approval = publish["steps"][0]["with"]["script"]
     assert "review.state === 'approved'" in approval
