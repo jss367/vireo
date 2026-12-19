@@ -229,6 +229,9 @@ def test_detector_frame_proof_tracks_transient_thumbnail_failures(db, tmp_path, 
 
     monkeypatch.setattr(detector, "_infer_array", infer)
     monkeypatch.setattr(detector, "_tiled_fallback", lambda *args: [])
+    # The fake RAW's preview is one flat color; this test is about the frame
+    # proof, so the blank-frame check must not stop it before the model.
+    monkeypatch.setattr(detector, "is_blank_frame", lambda image: False)
     detections = detector.detect_animals(source)
     folder = workspace_folders.add_folder(db, str(tmp_path))
     pid = photo_ingest.add_photo(db, folder, source.name, ".nef", 100, 1)

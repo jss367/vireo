@@ -32,6 +32,8 @@ def write_detection_batch(
     runtime_fingerprint: str = "legacy",
     input_fingerprint: str | None = None,
     force_runtime_replace: bool = False,
+    *,
+    blank_frame: bool | None = None,
 ) -> list[int]:
     """Atomically replace detections and record the detector_runs row.
 
@@ -47,6 +49,8 @@ def write_detection_batch(
         detections: list of dicts {box: {x,y,w,h}, confidence, category}.
             An empty list records an empty-scene run (box_count=0) and
             clears any prior detection rows for the same (photo, model).
+        blank_frame: the run's blank-frame check (``blank_frame.py``), or
+            None when the frame was not checked.
     Returns:
         list of new detection IDs (empty if detections was empty).
     """
@@ -65,6 +69,7 @@ def write_detection_batch(
             input_fingerprint,
             force_runtime_replace,
             is_pinned=db.model_runs.detector_run_is_pinned,
+            blank_frame=blank_frame,
         )
 
 

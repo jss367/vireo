@@ -20,9 +20,10 @@ if TYPE_CHECKING:
     from taxonomy import Taxonomy
 
 try:
-    from detector import detect_animals, get_primary_detection
+    from detector import detect_animals, frame_is_blank, get_primary_detection
 except ImportError:
     detect_animals = None
+    frame_is_blank = None
     get_primary_detection = None
 
 try:

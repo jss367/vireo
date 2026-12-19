@@ -331,6 +331,8 @@ function renderDetectionStep(data, photoId) {
     html += '<p style="color:var(--text-dim);font-size:13px;">No subject above the current detector threshold. ' +
       diag.hidden_detection_count + ' lower-confidence detection' + (diag.hidden_detection_count === 1 ? ' is' : 's are') +
       ' stored' + (maxDetectorPct != null ? ' (best ' + maxDetectorPct + '%, threshold ' + detectorThresholdPct + '%)' : '') + '.</p>';
+  } else if (diag.blank_frame) {
+    html += blankFrameNote('Subject detection');
   } else {
     html += '<p style="color:var(--text-dim);font-size:13px;">No subject detected</p>';
   }
@@ -430,6 +432,14 @@ function renderPredictionContext(predictions) {
   return html;
 }
 
+// A blank frame is a photo with no picture in it: the detector recognizes
+// one before running the model, and nothing downstream runs on it.
+/** @param {string} stage the step that was skipped, as the sentence's subject */
+function blankFrameNote(stage) {
+  return '<p style="color:var(--text-dim);font-size:13px;">Blank frame: every pixel has the same brightness, ' +
+    'so there is nothing to detect or identify. ' + stage + ' was not run on it.</p>';
+}
+
 // Why no prediction is listed: which stage ran, and what hid its output.
 /** @param {NonNullable<NavPipelinePhotoData['classification_diagnostics']>} diag */
 function renderNoPredictionsNote(diag) {
@@ -465,6 +475,8 @@ function renderNoPredictionsNote(diag) {
     html += '<p style="color:var(--text-dim);font-size:13px;">Classification ran, but no predictions were stored above the classification threshold.</p>';
   } else if ((diag.hidden_detection_count || 0) > 0) {
     html += '<p style="color:var(--text-dim);font-size:13px;">No predictions visible because all stored detections are below the current detector threshold.</p>';
+  } else if (diag.blank_frame) {
+    html += blankFrameNote('Species identification');
   } else {
     html += '<p style="color:var(--text-dim);font-size:13px;">No predictions yet &mdash; run classification first</p>';
   }

@@ -35,6 +35,13 @@ FOLLOWING_GROUPS: tuple[tuple[str, str, str], ...] = (
         "has nothing at or above the detector confidence setting ({floor})",
         "have nothing at or above the detector confidence setting ({floor})",
     ),
+    (
+        # ``blank_frame.py``: the detector is never run on these, so they are
+        # not among the photos with nothing above the setting.
+        "blank_frames",
+        "is a blank frame, so detection was not run on it",
+        "are blank frames, so detection was not run on them",
+    ),
 )
 
 

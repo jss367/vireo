@@ -131,7 +131,9 @@ def _classify_run(runner, *, total, handoff):
     run.job = {"id": "job", "progress": {}, "errors": []}
     run.runner = runner
     run.params = SimpleNamespace(reclassify=False)
-    run.photos, run.folders, run.db, run.vireo_dir = [], {}, None, None
+    run.photos, run.folders, run.vireo_dir = [], {}, None
+    # Once detection has run, the job reads which photos are blank frames.
+    run.db = SimpleNamespace(model_runs=SimpleNamespace(blank_frame_ids=lambda _ids: set()))
     run.detect_handoff = handoff
     run.total = total
     return run

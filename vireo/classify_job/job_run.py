@@ -88,6 +88,8 @@ class _ClassifyJobRun:
         # What the run did about the person/vehicle check when its own
         # classifier cannot run it (``_check_with_stand_in``); else None.
         self.stand_in_report: StandInReport | None = None
+        # Filled once detection has run and found a blank frame.
+        self.blank_frame_counts: dict[str, int] = {}
 
     def _progress(self, current: int, total: int, current_file: str, phase: str, **extra: object) -> None:
         self.runner.push_event(
@@ -816,6 +818,7 @@ class _ClassifyJobRun:
             handoff=self.detect_handoff,
         )
         detection_map, detected = self.detection_map, self.detected
+        self._count_blank_frames()
         cancelled_after_detect = (
             runner.is_cancelled(job["id"])
             or bool(job.get("_detect_cancelled"))
@@ -861,12 +864,24 @@ class _ClassifyJobRun:
                 self.photos = processed
                 self.total = len(processed)
                 job["progress"]["total"] = self.total
+                # The count describes the photos the run still reports on.
+                self._count_blank_frames()
                 return None
         _finalize_remaining_steps(
             runner, job["id"], ["classify", "finalize"],
             status="cancelled", summary="Cancelled",
         )
-        return _empty_classify_result(self.total, detected=detected)
+        return {**_empty_classify_result(self.total, detected=detected), **self.blank_frame_counts}
+
+    def _count_blank_frames(self) -> None:
+        """Count the blank frames among this run's photos once detection ran.
+
+        Read from the catalog, so a frame an earlier run recognized counts
+        too: this run skips it as well. The result carries the count only
+        when it is above zero.
+        """
+        blank = len(self.db.model_runs.blank_frame_ids(p["id"] for p in self.photos))
+        self.blank_frame_counts = {"blank_frames": blank} if blank else {}
 
     def _detect_summary(self, detected: int) -> str:
         """What the finished detect step found, counted in photos.
@@ -880,13 +895,15 @@ class _ClassifyJobRun:
             # The errors list says why; "found in 0 of N" would read as the
             # detector's answer.
             return "Detection did not run"
-        return ". ".join(detection_summary.group_sentences(
+        sentences = detection_summary.group_sentences(
             {
                 detection_summary.WITH_ANIMAL: detected,
                 "person_or_vehicle_only": len(self.detect_handoff.non_animal_ids),
+                "blank_frames": self.blank_frame_counts.get("blank_frames", 0),
             },
             self.total,
-        ))
+        )
+        return ". ".join(sentences)
 
     def reapply_local_computation_cache(self) -> None:
         """Reapply the local computation cache now that detection has run.
@@ -969,9 +986,12 @@ class _ClassifyJobRun:
         machine).
         """
         thread_db = self.db
+        # A blank frame is never classified, so it gets no anchor.
+        blank_ids = thread_db.model_runs.blank_frame_ids(p["id"] for p in self.photos)
         empty_scene_ids = [
             photo["id"] for photo in self.photos
             if not self.detection_map.get(photo["id"])
+            and photo["id"] not in blank_ids
         ]
         # Import CacheFormatError locally so a NULL / non-canonical
         # file_hash escapes into full_input=None instead of the
@@ -1473,6 +1493,7 @@ class _ClassifyJobRun:
             "already_labeled": group_result["already_labeled"],
             "detected": self.detected,
             "failed": self.failed,
+            **self.blank_frame_counts,
         }))
 
     def _with_person_vehicle_only(self, result: JsonDict) -> JsonDict:
