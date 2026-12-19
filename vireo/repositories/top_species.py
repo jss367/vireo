@@ -1,6 +1,7 @@
 """Shared ranking for Browse species counts and their drill-down filter."""
 
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+from repositories.retained_regions import retained_region_sql
 
 # Bind workspace id, then the effective detector-confidence floor.
 TOP_SPECIES_RANKING_SQL = f"""
@@ -12,7 +13,7 @@ SELECT det.photo_id, pred.species,
 FROM predictions pred
 JOIN detections det ON det.id = pred.detection_id
 {prediction_review_join('pred')}
-WHERE (det.detector_confidence >= ? OR det.kept_subject = 1) AND det.subject_verdict IS NULL
+WHERE {retained_region_sql('det')}
   AND {prediction_review_status()} != 'rejected'
   AND pred.labels_fingerprint = (
       SELECT pr2.labels_fingerprint FROM predictions pr2

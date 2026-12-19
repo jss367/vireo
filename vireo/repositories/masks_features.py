@@ -32,6 +32,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from repositories import UNSET
+from repositories.retained_regions import retained_region_sql
 
 # A migration stopped trusting the mask (``photo_masks.set_aside_by``). Only
 # the mask stage, which checks the mask against the original, may use it again.
@@ -384,7 +385,7 @@ class MasksFeaturesRepository:
             f"d.box_w AS primary_w, d.box_h AS primary_h "
             f"FROM photo_masks pm LEFT JOIN detections d ON d.id=("
             f"SELECT id FROM detections WHERE photo_id=pm.photo_id "
-            f"AND (detector_confidence >= ? OR kept_subject = 1) AND subject_verdict IS NULL AND detector_model!='full-image' "
+            f"AND {retained_region_sql()} AND detector_model!='full-image' "
             f"AND category='animal' {detector_filter} "
             f"ORDER BY {primary_order_sql()} LIMIT 1) "
             f"WHERE pm.photo_id=? AND pm.variant=?",
@@ -566,7 +567,7 @@ class MasksFeaturesRepository:
             conf_pred = ""
             params = ()
         else:
-            conf_pred = " AND (d2.detector_confidence >= ? OR d2.kept_subject = 1) AND d2.subject_verdict IS NULL"
+            conf_pred = f" AND {retained_region_sql('d2')}"
             params = (detector_confidence,)
         return (
             f"""
@@ -691,7 +692,7 @@ class MasksFeaturesRepository:
                   JOIN detections d
                     ON d.photo_id = p.id
                    AND d.detector_model != 'full-image'
-                   AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                   AND {retained_region_sql('d')}
                  WHERE 1=1{scope_sql}""",
             (ws, min_conf, *scope_params),
         ).fetchone()
@@ -708,7 +709,7 @@ class MasksFeaturesRepository:
                   JOIN detections d
                     ON d.photo_id = p.id
                    AND d.detector_model != 'full-image'
-                   AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                   AND {retained_region_sql('d')}
                  WHERE pm.variant != 'unknown'
                    AND pm.path IS NOT NULL
                    AND pm.path != ''
@@ -932,7 +933,7 @@ class MasksFeaturesRepository:
                  JOIN detections d ON d.photo_id = p.id
                 WHERE wf.workspace_id = ?
                   AND d.detector_model != 'full-image'
-                  AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                  AND {retained_region_sql('d')}
                 ORDER BY p.id, {primary_order_sql("d")}""",
             (self.workspace_id, min_conf),
         ).fetchall()
@@ -960,7 +961,7 @@ class MasksFeaturesRepository:
                     JOIN detections d ON d.photo_id = p.id
                     WHERE p.folder_id IN ({placeholders})
                       AND p.mask_path IS NULL
-                      AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                      AND {retained_region_sql('d')}
                     ORDER BY p.id, {primary_order_sql("d")}""",
                 [ws_id, *folder_ids, min_conf],
             ).fetchall()
@@ -974,7 +975,7 @@ class MasksFeaturesRepository:
                    JOIN detections d ON d.photo_id = p.id
                    WHERE wf.workspace_id = ?
                      AND p.mask_path IS NULL
-                     AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                     AND {retained_region_sql('d')}
                    ORDER BY p.id, {primary_order_sql("d")}""",
                 (ws_id, min_conf),
             ).fetchall()
@@ -1052,7 +1053,7 @@ class MasksFeaturesRepository:
                JOIN detections d
                  ON d.photo_id = p.id
                 AND d.detector_model != 'full-image'
-                AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                AND {retained_region_sql('d')}
                JOIN predictions pr ON pr.detection_id = d.id
                JOIN photo_masks pm
                  ON pm.photo_id = p.id
@@ -1067,7 +1068,7 @@ class MasksFeaturesRepository:
                  AND d.id = (
                     SELECT d2.id FROM detections d2
                     WHERE d2.photo_id = p.id
-                      AND (d2.detector_confidence >= ? OR d2.kept_subject = 1) AND d2.subject_verdict IS NULL
+                      AND {retained_region_sql('d2')}
                       AND d2.detector_model != 'full-image'
                     ORDER BY {primary_order_sql("d2")}
                     LIMIT 1

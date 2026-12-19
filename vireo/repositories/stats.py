@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterable, Sequence
 from repositories.keyword_identity_sql import identity_sql
 from repositories.photo_sql import EMPTY_ACTIVE_MASK_SQL
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+from repositories.retained_regions import retained_region_sql
 
 # A ``photo_masks pm`` row that has pixels, or was stored before sizes were.
 # A mask without pixels is pending work for the mask stage, so the counters
@@ -111,7 +112,7 @@ class StatsRepository:
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                WHERE wf.workspace_id = ?
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}""",
+                 AND {retained_region_sql('d')}{scope_sql}""",
             (ws, min_conf, *scope_params),
         ).fetchone()[0] or 0
         classified = self.conn.execute(
@@ -122,7 +123,7 @@ class StatsRepository:
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                WHERE wf.workspace_id = ?
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}""",
+                 AND {retained_region_sql('d')}{scope_sql}""",
             (ws, min_conf, *scope_params),
         ).fetchone()[0] or 0
         result = {"total": photo_row["total"] or 0}
@@ -169,7 +170,7 @@ class StatsRepository:
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                WHERE wf.workspace_id = ?
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}
+                 AND {retained_region_sql('d')}{scope_sql}
                GROUP BY p.folder_id""",
             (ws, min_conf, *scope_params),
         ).fetchall()
@@ -182,7 +183,7 @@ class StatsRepository:
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                WHERE wf.workspace_id = ?
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}
+                 AND {retained_region_sql('d')}{scope_sql}
                GROUP BY p.folder_id""",
             (ws, min_conf, *scope_params),
         ).fetchall()
@@ -231,7 +232,7 @@ class StatsRepository:
                 JOIN photo_workspace_visibility wf
                   ON wf.photo_id = p.id AND wf.workspace_id = ?
                 WHERE d.detector_model != 'full-image' AND COALESCE(d.category, 'animal') = 'animal'
-                  AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}""",
+                  AND {retained_region_sql('d')}{scope_sql}""",
             (ws, min_conf, *scope_params),
         ).fetchone()
         return {
@@ -255,7 +256,7 @@ class StatsRepository:
                         ON wf.photo_id = p.id AND wf.workspace_id = ?
                      WHERE d.detector_model != 'full-image'
                        AND COALESCE(d.category, 'animal') = 'animal'
-                       AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}
+                       AND {retained_region_sql('d')}{scope_sql}
                 )
                 SELECT COUNT(*) AS primary_dets,
                        COUNT(DISTINCT photo_id) AS photos_with_dets
@@ -286,7 +287,7 @@ class StatsRepository:
                  AND cr.labels_fingerprint = ?
                    AND cr.input_recipe IS NULL AND cr.runtime_fingerprint != 'incomplete'
                 WHERE d.detector_model != 'full-image' AND COALESCE(d.category, 'animal') = 'animal'
-                  AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                  AND {retained_region_sql('d')}
                   AND cr.detection_id IS NULL{scope_sql}""",
             (ws, classifier_model, labels_fingerprint, min_conf, *scope_params),
         ).fetchone()
@@ -311,7 +312,7 @@ class StatsRepository:
                         ON wf.photo_id = p.id AND wf.workspace_id = ?
                      WHERE d.detector_model != 'full-image'
                        AND COALESCE(d.category, 'animal') = 'animal'
-                       AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}
+                       AND {retained_region_sql('d')}{scope_sql}
                 )
                 SELECT COUNT(*) AS pending
                   FROM ranked d
@@ -339,7 +340,7 @@ class StatsRepository:
                 JOIN photo_workspace_visibility wf
                   ON wf.photo_id = p.id AND wf.workspace_id = ?
                WHERE d.detector_model != 'full-image' AND COALESCE(d.category, 'animal') = 'animal'
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                 AND {retained_region_sql('d')}
                  AND EXISTS (
                     SELECT 1 FROM classifier_runs cr_stale
                      WHERE cr_stale.detection_id = d.id
@@ -376,7 +377,7 @@ class StatsRepository:
                         ON wf.photo_id = p.id AND wf.workspace_id = ?
                      WHERE d.detector_model != 'full-image'
                        AND COALESCE(d.category, 'animal') = 'animal'
-                       AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}
+                       AND {retained_region_sql('d')}{scope_sql}
                 )
                 SELECT COUNT(*) AS n
                   FROM ranked d
@@ -425,7 +426,7 @@ class StatsRepository:
                          SELECT 1 FROM detections d
                           WHERE d.photo_id = p.id
                             AND d.detector_model != 'full-image'
-                            AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                            AND {retained_region_sql('d')}
                        ){scope_sql}""",
             (ws, detector_model, min_conf, *scope_params),
         ).fetchone()
@@ -463,7 +464,7 @@ class StatsRepository:
                              SELECT 1 FROM detections d
                               WHERE d.photo_id = p.id
                                 AND d.detector_model != 'full-image'
-                                AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                                AND {retained_region_sql('d')}
                            ){scope_sql}
                   )
                 SELECT COUNT(*) AS pending
@@ -514,7 +515,7 @@ class StatsRepository:
                              SELECT 1 FROM detections d
                               WHERE d.photo_id = p.id
                                 AND d.detector_model != 'full-image'
-                                AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                                AND {retained_region_sql('d')}
                            ){scope_sql}
                   )
                 SELECT COUNT(*) AS n
@@ -548,20 +549,20 @@ class StatsRepository:
         """
         # Scalar: total real detections in scope.
         total_row = self.conn.execute(
-            """SELECT COUNT(*) AS n
+            f"""SELECT COUNT(*) AS n
                FROM detections d
                JOIN photos p ON p.id = d.photo_id
                JOIN photo_workspace_visibility wf
                  ON wf.photo_id = p.id AND wf.workspace_id = ?
                WHERE d.detector_model != 'full-image'
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL""",
+                 AND {retained_region_sql('d')}""",
             (workspace_id, min_conf),
         ).fetchone()
         total_real_detections = total_row["n"] or 0
 
         # Per-pair aggregates from classifier_runs joined to in-scope detections.
         pair_rows = self.conn.execute(
-            """SELECT cr.classifier_model      AS classifier_model,
+            f"""SELECT cr.classifier_model      AS classifier_model,
                       cr.labels_fingerprint    AS labels_fingerprint,
                       COUNT(DISTINCT cr.detection_id) AS classified_dets,
                       COUNT(DISTINCT d.photo_id)      AS photos_covered,
@@ -572,14 +573,14 @@ class StatsRepository:
                JOIN photo_workspace_visibility wf
                  ON wf.photo_id = p.id AND wf.workspace_id = ?
                WHERE d.detector_model != 'full-image'
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                 AND {retained_region_sql('d')}
                GROUP BY cr.classifier_model, cr.labels_fingerprint""",
             (workspace_id, min_conf),
         ).fetchall()
 
         # Per-pair predictions row count (so the grand total can sum it).
         pred_count_rows = self.conn.execute(
-            """SELECT pr.classifier_model      AS classifier_model,
+            f"""SELECT pr.classifier_model      AS classifier_model,
                       pr.labels_fingerprint    AS labels_fingerprint,
                       COUNT(*)                 AS n
                FROM predictions pr
@@ -588,7 +589,7 @@ class StatsRepository:
                JOIN photo_workspace_visibility wf
                  ON wf.photo_id = p.id AND wf.workspace_id = ?
                WHERE d.detector_model != 'full-image'
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                 AND {retained_region_sql('d')}
                GROUP BY pr.classifier_model, pr.labels_fingerprint""",
             (workspace_id, min_conf),
         ).fetchall()
@@ -618,7 +619,7 @@ class StatsRepository:
         # Cap rows per (model, fp) pair in SQL via ROW_NUMBER so a workspace
         # with millions of predictions doesn't materialize them all in Python.
         rows = self.conn.execute(
-            """SELECT classifier_model, labels_fingerprint, top1
+            f"""SELECT classifier_model, labels_fingerprint, top1
                FROM (
                  SELECT classifier_model,
                         labels_fingerprint,
@@ -639,7 +640,7 @@ class StatsRepository:
                      ON wf.photo_id = p.id
                     AND wf.workspace_id = ?
                    WHERE d.detector_model != 'full-image'
-                     AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                     AND {retained_region_sql('d')}
                      AND pr.confidence IS NOT NULL
                    GROUP BY pr.classifier_model, pr.labels_fingerprint,
                             pr.detection_id
@@ -686,7 +687,7 @@ class StatsRepository:
         A separate temp table keeps large rescue sets off SQLite's parameter
         limit and does not overwrite the caller's staged photo scope.
         """
-        ordinary = f"{alias}.detector_model != 'full-image' AND ({alias}.detector_confidence >= ? OR {alias}.kept_subject = 1) AND {alias}.subject_verdict IS NULL"
+        ordinary = f"{alias}.detector_model != 'full-image' AND {retained_region_sql(alias)}"
         if not rescue_floors:
             return ordinary
         self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS mask_rescue_floors "
@@ -698,11 +699,9 @@ class StatsRepository:
              AND {ordinary})
             OR ({alias}.detector_model IN ('megadetector-v6', 'reviewer-selected')
                 AND {alias}.category = 'animal'
-                AND {alias}.subject_verdict IS NULL
                 AND EXISTS (SELECT 1 FROM mask_rescue_floors r
                             WHERE r.photo_id = {alias}.photo_id
-                              AND ({alias}.detector_confidence >= r.min_conf
-                                   OR {alias}.kept_subject = 1)))
+                              AND {retained_region_sql(alias, floor='r.min_conf')}))
         )"""
 
     def count_photos_pending_masks(
@@ -985,7 +984,7 @@ class StatsRepository:
                 JOIN detections d
                   ON d.photo_id = p.id
                  AND d.detector_model != 'full-image'
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                 AND {retained_region_sql('d')}
                 JOIN predictions pr ON pr.detection_id = d.id
                 JOIN photo_masks pm
                   ON pm.photo_id = p.id
@@ -1000,7 +999,7 @@ class StatsRepository:
                   AND d.id = (
                       SELECT d2.id FROM detections d2
                       WHERE d2.photo_id = p.id
-                        AND (d2.detector_confidence >= ? OR d2.kept_subject = 1) AND d2.subject_verdict IS NULL
+                        AND {retained_region_sql('d2')}
                         AND d2.detector_model != 'full-image'
                       ORDER BY {primary_order_sql("d2")}
                       LIMIT 1
@@ -1022,7 +1021,7 @@ class StatsRepository:
                 JOIN detections d
                   ON d.photo_id = p.id
                  AND d.detector_model != 'full-image'
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                 AND {retained_region_sql('d')}
                 JOIN predictions pr ON pr.detection_id = d.id
                 JOIN photo_masks pm
                   ON pm.photo_id = p.id
@@ -1040,7 +1039,7 @@ class StatsRepository:
                   AND d.id = (
                       SELECT d2.id FROM detections d2
                       WHERE d2.photo_id = p.id
-                        AND (d2.detector_confidence >= ? OR d2.kept_subject = 1) AND d2.subject_verdict IS NULL
+                        AND {retained_region_sql('d2')}
                         AND d2.detector_model != 'full-image'
                       ORDER BY {primary_order_sql("d2")}
                       LIMIT 1
@@ -1089,7 +1088,7 @@ class StatsRepository:
                     JOIN detections d
                       ON d.photo_id = p.id
                      AND d.detector_model != 'full-image'
-                     AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+                     AND {retained_region_sql('d')}
                     JOIN predictions pr ON pr.detection_id = d.id
                     JOIN photo_masks pm
                       ON pm.photo_id = p.id
@@ -1104,7 +1103,7 @@ class StatsRepository:
                       AND d.id = (
                           SELECT d2.id FROM detections d2
                           WHERE d2.photo_id = p.id
-                            AND (d2.detector_confidence >= ? OR d2.kept_subject = 1) AND d2.subject_verdict IS NULL
+                            AND {retained_region_sql('d2')}
                             AND d2.detector_model != 'full-image'
                           ORDER BY {primary_order_sql("d2")}
                           LIMIT 1
@@ -1253,7 +1252,7 @@ class StatsRepository:
                  ON wf.photo_id = p.id AND wf.workspace_id = ?
                LEFT JOIN folders f ON f.id = p.folder_id
                {prediction_review_join('pr')}
-               WHERE (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL
+               WHERE {retained_region_sql('d')}
                  AND pr.labels_fingerprint = (
                     SELECT pr2.labels_fingerprint FROM predictions pr2
                     WHERE pr2.detection_id = pr.detection_id
@@ -1324,7 +1323,7 @@ class StatsRepository:
                JOIN photos p ON p.id = d.photo_id
                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                WHERE wf.workspace_id = ?
-                 AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL{scope_sql}""",
+                 AND {retained_region_sql('d')}{scope_sql}""",
             (ws, min_conf, *scope_params),
         ).fetchone()[0]
 

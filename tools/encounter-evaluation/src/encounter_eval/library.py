@@ -180,12 +180,14 @@ class FeatureReader:
         photo's detection box, rescue a weak detection or carry its
         predictions into the evidence here either.
         """
+        from repositories.retained_regions import retained_region_sql
+
         result = defaultdict(list)
         ids = list(dict.fromkeys(photo_ids))
         for start in range(0, len(ids), 400):
             chunk = ids[start:start + 400]
             sql = (f"SELECT * FROM detections WHERE photo_id IN ({','.join('?' for _ in chunk)})"
-                   " AND detector_confidence >= ? AND subject_verdict IS NULL")
+                   f" AND {retained_region_sql()}")
             params = [*chunk, min_conf]
             if detector_model is not None:
                 sql += " AND detector_model = ?"
@@ -195,7 +197,7 @@ class FeatureReader:
                 result[r["photo_id"]].append({
                     "id": r["id"], "x": r["box_x"], "y": r["box_y"], "w": r["box_w"], "h": r["box_h"],
                     "confidence": r["detector_confidence"], "category": r["category"],
-                    "detector_model": r["detector_model"],
+                    "detector_model": r["detector_model"], "kept_subject": r["kept_subject"],
                 })
         return result
 
@@ -348,7 +350,7 @@ def open_library(path):
         "keywords": ("source_taxon_id",),
         "photos": ("companion_path", "active_mask_variant", "quality_input_recipe", "exif_data"),
         "detector_runs": ("input_fingerprint", "blank_frame"),
-        "detections": ("subject_verdict",),
+        "detections": ("subject_verdict", "kept_subject"),
         "classifier_match_scores": ("score_kind", "background_score"),
         # A catalog whose masks carry no size gives NULL, which the loader
         # reads as a mask that is not empty.
@@ -357,7 +359,10 @@ def open_library(path):
         columns = {r["name"] for r in conn.execute(f"PRAGMA main.table_info({table})")}
         missing = [column for column in optional if column not in columns]
         if columns and missing:
-            projection = ", ".join(f"NULL AS {column}" for column in missing)
+            projection = ", ".join(
+                "0 AS kept_subject" if column == "kept_subject" else f"NULL AS {column}"
+                for column in missing
+            )
             # Subject ordering breaks ties between score runs by their real
             # rowid. Views otherwise expose NULL for that implicit column.
             rowid = "rowid AS rowid, " if table == "classifier_match_scores" else ""

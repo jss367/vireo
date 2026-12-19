@@ -65,6 +65,7 @@ from repositories.prediction_review import (
     prediction_review_join,
     prediction_review_status,
 )
+from repositories.retained_regions import retained_region_sql
 from repositories.species_choices import SpeciesChoiceRepository
 from repositories.subject_order import chosen_subject_sql, subject_rank_sql
 from settings_source import config_value
@@ -181,7 +182,7 @@ _HIGHLIGHT_PREDICTION_MATCH = f"""
                          JOIN predictions pr ON pr.detection_id = d.id
                          {prediction_review_join('pr', workspace='sh.workspace_id')}
                          WHERE d.photo_id = sh.photo_id
-                           AND (d.detector_model = 'full-image' OR (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL)
+                           AND (d.detector_model = 'full-image' OR {retained_region_sql('d')})
                            AND pr.species IS NOT NULL
                            AND {prediction_review_status()} != 'rejected'
                            AND pr.labels_fingerprint = (
@@ -729,7 +730,7 @@ class SpeciesCurationRepository:
                           {subject_rank_sql("d")} AS subject_rank
                    FROM detections d
                    WHERE d.photo_id IN (SELECT id FROM scope)
-                     AND (d.detector_model = 'full-image' OR (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL)
+                     AND (d.detector_model = 'full-image' OR {retained_region_sql('d')})
                )
                SELECT sub.photo_id, sub.detection_id, sub.id, sub.species,
                       sub.confidence, sub.detector_confidence, sub.detector_model,

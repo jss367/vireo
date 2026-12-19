@@ -37,6 +37,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from repositories.candidate_subjects import CandidateSubjectRepository
+from repositories.retained_regions import retained_region_sql
 from retained_regions import clears_floor
 
 
@@ -518,9 +519,7 @@ class DetectionsRepository:
         which only the readers that show the user what they rejected use.
         """
         q = ("SELECT * FROM detections WHERE photo_id = ? "
-             "AND (detector_confidence >= ? OR kept_subject = 1)")
-        if not include_rejected:
-            q += " AND subject_verdict IS NULL"
+             f"AND {retained_region_sql(include_rejected=include_rejected)}")
         params = [photo_id, min_conf]
         if detector_model is not None:
             q += " AND detector_model = ?"
@@ -551,10 +550,8 @@ class DetectionsRepository:
                 f"       detector_confidence, category, detector_model, kept_subject "
                 f"FROM detections "
                 f"WHERE photo_id IN ({placeholders}) "
-                f"  AND (detector_confidence >= ? OR kept_subject = 1)"
+                f"  AND {retained_region_sql(include_rejected=include_rejected)}"
             )
-            if not include_rejected:
-                q += " AND subject_verdict IS NULL"
             params = [*chunk, min_conf]
             if detector_model is not None:
                 q += " AND detector_model = ?"
@@ -635,8 +632,7 @@ class DetectionsRepository:
                         SELECT MAX(COALESCE(category, 'animal') = 'animal') AS has_animal
                         FROM detections
                         WHERE photo_id IN ({','.join('?' * len(chunk))})
-                          AND (detector_confidence >= ? OR kept_subject = 1)
-                          AND subject_verdict IS NULL
+                          AND {retained_region_sql()}
                           AND (detector_model IS NULL OR detector_model != 'full-image')
                         GROUP BY photo_id
                     )""",
@@ -830,7 +826,7 @@ class DetectionsRepository:
             "          AND (d.detector_model IS NULL "
             "               OR d.detector_model != 'full-image') "
             "          AND COALESCE(d.category, 'animal') = 'animal' "
-            "          AND (d.detector_confidence >= ? OR d.kept_subject = 1) AND d.subject_verdict IS NULL) "
+            f"          AND {retained_region_sql('d')}) "
             "         AS detection_conf, "
             "       EXISTS (SELECT 1 FROM detections k "
             "                WHERE k.photo_id = p.id AND k.kept_subject = 1 "

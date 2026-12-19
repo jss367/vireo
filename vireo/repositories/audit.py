@@ -27,6 +27,7 @@ from typing import Any
 from repositories.photo_row_deletion import photo_row_deletion
 from repositories.photo_sql import CAMERA_SERIAL_SQL, CAPTURE_TIME_STATE_SQL
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+from repositories.retained_regions import retained_region_sql
 from repositories.subject_order import primary_order_sql
 
 
@@ -92,8 +93,7 @@ class AuditRepository:
                 SELECT p.id, p.filename, p.quality_score, p.active_mask_variant,
                        (SELECT d.id FROM detections d WHERE d.photo_id=p.id
                         AND d.category='animal' AND d.detector_model!='full-image'
-                        AND d.subject_verdict IS NULL
-                        AND (d.detector_confidence >= COALESCE(policy.min_conf, ?) OR d.kept_subject = 1)
+                        AND {retained_region_sql('d', floor='COALESCE(policy.min_conf, ?)')}
                         AND (policy.detector_model IS NULL OR d.detector_model IN (policy.detector_model, 'reviewer-selected'))
                         ORDER BY {primary_order_sql("d")} LIMIT 1) AS detection_id
                 FROM photo_workspace_visibility v JOIN photos p ON p.id=v.photo_id
