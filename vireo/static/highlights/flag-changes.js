@@ -45,9 +45,7 @@ export function onHighlightFlagChanged(e) {
     // it, or a pick or highlight between two others changes which photos the
     // server shows first and their counts. A row with no photo moved down
     // cannot gain one by losing a photo.
-    var burstRows = findAllHighlightPhotoContainers(detail.photoId)
-      .filter(function(h) { return h.bucket && h.bucket.burst_mate_count; })
-      .map(function(h) { return h.section; });
+    var burstRows = burstRowsHolding(findAllHighlightPhotoContainers(detail.photoId));
     if (!photo || filterAffected || state.currentData?.scope === 'collection') {
       removeRejectedPhotoFromModel(detail.photoId);
       loadHighlights();
@@ -69,6 +67,23 @@ export function onHighlightFlagChanged(e) {
   } else {
     handleHighlightPickChange(detail);
   }
+}
+
+// The species rows a photo is in that show some burst by one photo. A photo
+// with two species can be loaded in one row and past the loaded page of the
+// other, so the rows come from the species every entry names
+// (`bucket_species_list`) and not only from the rows it was found in.
+/** @param {HighlightsPhotoHit[]} hits @returns {HighlightsSection[]} */
+function burstRowsHolding(hits) {
+  /** @type {Set<string>} */
+  var names = new Set();
+  hits.forEach(function(hit) {
+    if (hit.bucket) names.add(hit.bucket.species);
+    (hit.photo.bucket_species_list || []).forEach(function(name) { names.add(name); });
+  });
+  return ((state.currentData && state.currentData.buckets) || []).filter(function(bucket) {
+    return names.has(bucket.species) && !!bucket.burst_mate_count;
+  });
 }
 
 // The rejected photo is already off the grid; this replaces each row's loaded
