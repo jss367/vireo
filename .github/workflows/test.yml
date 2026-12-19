@@ -65,6 +65,9 @@ jobs:
               path.startsWith("tests/") ||
               path.startsWith(".basedpyright/") ||
               path.startsWith(".github/actions/") ||
+              path === ".github/workflows/build-release.yml" ||
+              path === ".github/workflows/e2e-full.yml" ||
+              path.startsWith("website/public/images/field/") ||
               path === ".github/workflows/pr-agent.yml" ||
               path === ".github/workflows/test-main.yml" ||
               path === ".github/workflows/main-health.yml" ||
@@ -434,6 +437,21 @@ jobs:
           else
             python -m playwright install ${{ matrix.browser }}
           fi
+
+      - name: Compare camera pixels and browser screenshots
+        if: needs.changes.outputs.python == 'true' && runner.os != 'Windows'
+        id: photos
+        run: python -m pytest -o addopts='' -q tests/e2e/test_photo_quality.py --browser ${{ matrix.browser }} --timeout=90 --timeout-method=thread
+
+      - name: Save photo regression evidence
+        if: failure() && steps.photos.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: photo-regression-${{ matrix.browser }}
+          path: |
+            build/photo-review/
+            tests/e2e/photo_references/
+          retention-days: 7
 
       - name: Run critical browser journeys
         if: needs.changes.outputs.python == 'true' && matrix.browser == 'chromium'

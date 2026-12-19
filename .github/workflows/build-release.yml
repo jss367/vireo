@@ -107,6 +107,41 @@ jobs:
       - name: Install Nikon RAW decoder
         uses: ./.github/actions/build-raw-decoder
 
+      # Exercise the exact decoder about to be packaged. The normal browser
+      # suite uses the stock wheel, which cannot decode every Nikon format.
+      - name: Cache public Nikon camera files
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: build/nikon-raw-samples
+          key: photo-review-${{ hashFiles('scripts/check_nikon_raw.py') }}
+
+      - name: Check release photos and capture the review gallery
+        if: runner.os == 'Linux'
+        id: photos
+        run: |
+          sudo apt-get install -y libimage-exiftool-perl
+          python -m playwright install --with-deps chromium
+          python -m pytest -o addopts='' -q tests/e2e/test_photo_quality.py tests/e2e/release_photos.py \
+            --timeout=300 --timeout-method=thread
+          python scripts/photo_review.py
+
+      - name: Save release photo review
+        if: always() && runner.os == 'Linux' && steps.photos.outcome != 'skipped'
+        id: gallery
+        uses: actions/upload-artifact@v6
+        with:
+          name: photo-review-${{ github.sha }}-${{ github.run_attempt }}
+          path: build/photo-review/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Link review gallery
+        if: runner.os == 'Linux'
+        run: |
+          echo '### Review the release photographs' >> "$GITHUB_STEP_SUMMARY"
+          echo '[Download the gallery](${{ steps.gallery.outputs.artifact-url }}), unzip and open index.html. Review the photos before approving publication.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload RAW decoder sources
         uses: actions/upload-artifact@v6
         with:
@@ -710,12 +745,29 @@ jobs:
 
   # ── Release job ─────────────────────────────────────────
   release:
+    name: Publish after photo review
+    environment: photo-review
     needs: build
     runs-on: ubuntu-latest
     # Every platform, including signed Windows artifacts, must succeed.
     if: needs.build.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != '')
 
     steps:
+      # GitHub creates an unprotected environment if one is missing. Refuse
+      # to publish without an actual review recorded for this workflow run.
+      - name: Require recorded photo approval
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { data } = await github.request(
+              'GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals',
+              { ...context.repo, run_id: context.runId }
+            );
+            if (!data.some(review => review.state === 'approved' &&
+              review.environments.some(env => env.name === 'photo-review'))) {
+              core.setFailed('Review the photo gallery and approve the photo-review environment.');
+            }
+
       - name: Checkout repository
         uses: actions/checkout@v5
 

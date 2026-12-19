@@ -349,7 +349,7 @@ if $PUBLISH; then
         exit 1
     fi
     echo ""
-    echo "Tag pushed. CI will test, build, and publish the release."
+    echo "Tag pushed. CI will test and build. Review the photo gallery in Actions and approve photo-review to publish."
     echo "Monitor: https://github.com/jss367/vireo/actions"
     echo "Release: https://github.com/jss367/vireo/releases/tag/v$NEW_VERSION"
 else
@@ -357,5 +357,5 @@ else
     echo "  git push"
     echo "  git tag v$NEW_VERSION && git push origin v$NEW_VERSION"
     echo ""
-    echo "CI will test, build, and publish the release."
+    echo "CI will test and build. Review the photo gallery in Actions and approve photo-review to publish."
 fi
