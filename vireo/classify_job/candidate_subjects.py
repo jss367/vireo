@@ -205,9 +205,9 @@ def _region(row: PhotoRecord) -> DetectionDict:
 def _check_classifier(model: ClassifierModel) -> Any:
     """The classifier the check reads a crop with.
 
-    A Tree of Life classifier builds a prediction for each of its 870,000
-    labels when asked the usual way; the check reads the best label and its
-    best rival of another kind, which ``TreeOfLifeCheck`` returns alone.
+    A Tree of Life classifier asked the usual way returns its labels ranked;
+    the check reads the best label and its best rival of another kind, which
+    ``TreeOfLifeCheck`` finds directly and returns alone.
     """
     clf = model.clf
     if getattr(clf, "in_tree_of_life_mode", False) is True:
@@ -215,7 +215,7 @@ def _check_classifier(model: ClassifierModel) -> Any:
     return clf
 
 
-def _verdict(preds: list[Prediction], model_type: str) -> tuple[dict[str, Any] | None, bool]:
+def _verdict(preds: Sequence[Prediction], model_type: str) -> tuple[dict[str, Any] | None, bool]:
     """``(evidence, kept)`` for one region's predictions.
 
     ``evidence`` is None when the classifier gave nothing to judge by: no
