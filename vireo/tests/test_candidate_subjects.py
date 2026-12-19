@@ -112,6 +112,43 @@ def test_recognized_animal_needs_cosine_scores():
     assert not background_match.is_recognized_animal(0.9, 0.1, "logit")
 
 
+@pytest.mark.parametrize(("taxon_class", "genus", "expected"), [
+    ("Aves", "Aix", True),
+    ("Mammalia", "Lynx", True),
+    ("Amphibia", "Hyla", True),
+    ("Squamata", "Anolis", True),     # the Tree of Life gives a reptile's order
+    ("Testudines", "Trachemys", True),
+    ("Mammalia", "Homo", False),      # "person" is the right label for a human
+    ("Insecta", "Danaus", False),
+    ("Magnoliopsida", "Quercus", False),
+    (None, "Acanthodes", False),      # a label with no class recorded
+])
+def test_land_vertebrates_are_the_animals_the_detector_looks_for(taxon_class, genus, expected):
+    assert background_match.is_land_vertebrate(taxon_class, genus) is expected
+
+
+@pytest.mark.parametrize(("land_vertebrate", "match", "other", "expected"), [
+    (True, 0.62, 0.40, True),     # a tanager among every label of the tree
+    (True, 0.58, 0.44, True),     # at the match threshold, just past the gap
+    (True, 0.70, 0.60, False),    # a strong label with a rival close behind
+    (True, 0.57, 0.30, False),    # floodlights named as a starling
+    (True, 0.62, 0.55, False),    # a wall: a plant label scores nearly as well
+    (False, 0.70, 0.70, False),   # the best label is a flower
+    (True, 0.62, None, False),    # nothing to compare with
+    (True, None, 0.40, False),
+])
+def test_tree_of_life_recognition_needs_a_land_vertebrate_well_ahead(
+    land_vertebrate, match, other, expected,
+):
+    assert background_match.is_recognized_in_tree_of_life(
+        land_vertebrate, match, other,
+    ) is expected
+
+
+def test_tree_of_life_recognition_needs_cosine_scores():
+    assert not background_match.is_recognized_in_tree_of_life(True, 0.9, 0.1, "logit")
+
+
 # -- which regions are candidates --------------------------------------
 
 
@@ -782,3 +819,116 @@ def test_af_candidate_gets_checked_with_a_bystander_in_frame(db):
     rows = db.candidate_subjects.pending([photo["id"]], FLOOR, "BioCLIP", "fp1")
     assert [row["id"] for row in rows] == [candidate]
     assert db.detections.get(photo["id"], FLOOR)[0]["id"] == bystander
+
+
+# -- Tree of Life mode --------------------------------------------------
+
+TREE = [
+    {"species": "Aix sponsa", "common_name": "Wood Duck", "class": "Aves", "genus": "Aix"},
+    {"species": "Homo sapiens", "common_name": "Human", "class": "Mammalia", "genus": "Homo"},
+    {"species": "Typha latifolia", "common_name": "Broadleaf Cattail",
+     "class": "Liliopsida", "genus": "Typha"},
+    {"species": "Danaus plexippus", "common_name": "Monarch", "class": "Insecta",
+     "genus": "Danaus"},
+]
+
+
+def _tree_of_life(scores_by_tag, classes=TREE):
+    """A Tree of Life ``Classifier`` whose labels score ``scores_by_tag[img.tag]``.
+
+    Label ``i`` is unit vector ``i``, so an image's embedding is its row of
+    cosines. Ranking every label is the slow path the check must not take.
+    """
+    np = pytest.importorskip("numpy")
+    from classifier import Classifier
+
+    clf = Classifier.__new__(Classifier)
+    clf._mode = "tol"
+    clf._tol_classes = classes
+    clf._txt_embeddings = np.eye(len(classes), dtype=np.float32)
+    clf._get_image_embedding = lambda img: np.array([scores_by_tag[img.tag]], dtype=np.float32)
+    clf._build_tol_results = MagicMock(side_effect=AssertionError("ranked every label"))
+    return clf
+
+
+def _examine_tree(db, photo, scores):
+    return examine_candidates(
+        db, [photo], _model(_tree_of_life({photo["id"]: scores}), fp="tol"), min_conf=FLOOR,
+        prepare_crop=lambda photo, region: _crop(photo["id"]),
+    )
+
+
+def test_tree_of_life_keeps_a_region_whose_best_label_is_a_bird(db):
+    duck = _photo(db, "duck.jpg")
+    (region,) = _detect(db, duck, [_region("person", 0.44)])
+
+    outcome = _examine_tree(db, duck, [0.62, 0.30, 0.41, 0.20])
+
+    assert outcome.kept_photo_ids == {duck["id"]}
+    assert _category(db, region) == "animal"
+    check = db.candidate_subjects.evidence([region])[region]
+    assert (check["top_species"], check["promoted"]) == ("Wood Duck", 1)
+    assert check["max_match_score"] == pytest.approx(0.62)
+    # The best label of another kind is recorded where a species list
+    # records its best background prompt.
+    assert check["background_prompt"] == "Broadleaf Cattail"
+    assert check["background_score"] == pytest.approx(0.41)
+
+
+@pytest.mark.parametrize("scores", [
+    [0.55, 0.30, 0.20, 0.20],   # a bird label, but a weak one
+    [0.62, 0.30, 0.55, 0.20],   # a plant label scores nearly as well
+    [0.62, 0.52, 0.20, 0.20],   # so does the human label
+    [0.40, 0.70, 0.20, 0.20],   # the best label is a human
+    [0.40, 0.20, 0.70, 0.20],   # the best label is a plant
+    [0.40, 0.20, 0.20, 0.70],   # the best label is an insect
+])
+def test_tree_of_life_refuses_a_region_without_a_clear_land_vertebrate(db, scores):
+    hiker = _photo(db, "hiker.jpg")
+    (region,) = _detect(db, hiker, [_region("person", 0.9)])
+
+    outcome = _examine_tree(db, hiker, scores)
+
+    assert (outcome.examined, outcome.kept_photo_ids) == (1, set())
+    assert _category(db, region) == "person"
+    assert db.candidate_subjects.evidence([region])[region]["promoted"] == 0
+    assert db.candidate_subjects.pending([hiker["id"]], FLOOR, "BioCLIP", "tol") == []
+
+
+def test_tree_of_life_with_nothing_but_land_vertebrates_decides_nothing(db):
+    duck = _photo(db, "duck.jpg")
+    (region,) = _detect(db, duck, [_region("person", 0.44)])
+    clf = _tree_of_life({duck["id"]: [0.62, 0.30]}, classes=TREE[:1] * 2)
+
+    outcome = examine_candidates(
+        db, [duck], _model(clf, fp="tol"), min_conf=FLOOR,
+        prepare_crop=lambda photo, region: _crop(photo["id"]),
+    )
+
+    assert (outcome.examined, outcome.unread) == (0, 1)
+    assert db.candidate_subjects.evidence([region]) == {}
+
+
+def test_a_check_that_compared_the_species_with_nothing_is_asked_again(db):
+    duck = _photo(db, "duck.jpg")
+    (region,) = _detect(db, duck, [_region("person", 0.44)])
+    with db.transaction():
+        db.candidate_subjects.record(
+            region,
+            {"detector_category": "person", "classifier_model": "BioCLIP",
+             "labels_fingerprint": "tol", "top_species": "Wood Duck",
+             "max_match_score": 0.62},
+            promoted=False,
+        )
+
+    assert [r["id"] for r in db.candidate_subjects.pending(
+        [duck["id"]], FLOOR, "BioCLIP", "tol",
+    )] == [region]
+    assert db.candidate_subjects.person_vehicle_only([duck["id"]], FLOOR) == {duck["id"]: False}
+    (listed,) = db.candidate_subjects.unkept_regions(duck["id"], FLOOR)
+    assert listed["classifier_model"] is None
+
+    outcome = _examine_tree(db, duck, [0.62, 0.30, 0.41, 0.20])
+
+    assert outcome.kept_photo_ids == {duck["id"]}
+    assert _category(db, region) == "animal"
