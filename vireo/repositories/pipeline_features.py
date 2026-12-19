@@ -28,6 +28,7 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.retained_regions import retained_region_sql
 
@@ -289,7 +290,9 @@ class PipelineFeaturesRepository:
                        dr.detector_model AS run_model, dr.input_fingerprint, dr.blank_frame,
                        pm.path AS stored_mask_path, pm.detector_model AS mask_model,
                        pm.prompt_x, pm.prompt_y, pm.prompt_w, pm.prompt_h,
-                       pm.subject_size AS mask_subject_size
+                       pm.subject_size AS mask_subject_size,
+                       CASE WHEN {CURRENT_SEGMENTATION_MISS_SQL}
+                            THEN p.segmentation_miss END AS segmentation_miss
                   FROM photos p
                   JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
                   LEFT JOIN detector_runs dr ON dr.photo_id = p.id

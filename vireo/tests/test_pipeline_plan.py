@@ -1250,7 +1250,7 @@ def test_plan_keeps_done_work_beside_photos_detected_again(tmp_path, monkeypatch
     assert (classify["detail"]["pending"], classify["detail"]["eligible"]) == (1, 2)
     assert extract["summary"] == (
         "Will make masks for up to 1 photo that Classify detects again "
-        "(Masks present for all 1 eligible photo)"
+        "(Segmentation complete for all 1 eligible photo)"
     )
     assert (extract["detail"]["pending"], extract["detail"]["eligible"]) == (1, 2)
 

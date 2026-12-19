@@ -885,15 +885,12 @@ def test_generate_mask_reraises_resource_wait_cancelled(monkeypatch):
             )
 
 
-def test_generate_mask_still_swallows_ordinary_inference_failures(monkeypatch):
-    """The broad ``except Exception`` catch is retained for genuine
-    mask-generation failures (torn NumPy shape, decoder blew up, etc.):
-    the extract-masks loop keeps going and marks that one photo skipped.
-    Only ``ResourceWaitCancelled`` is escalated.
-    """
+def test_generate_mask_propagates_inference_failures(monkeypatch):
+    """An inference error must never be cached as a no-subject answer."""
     from unittest.mock import MagicMock
 
     import masking
+    import pytest
 
     mock_enc = MagicMock()
     mock_dec = MagicMock()
@@ -907,10 +904,8 @@ def test_generate_mask_still_swallows_ordinary_inference_failures(monkeypatch):
     img = Image.new("RGB", (150, 100))
     detection_box = {"x": 0.2, "y": 0.2, "w": 0.4, "h": 0.4}
 
-    result = masking.generate_mask(
-        img, detection_box, variant="sam2-small",
-    )
-    assert result is None
+    with pytest.raises(RuntimeError, match="simulated ONNX crash"):
+        masking.generate_mask(img, detection_box, variant="sam2-small")
 
 
 def test_sam_sessions_track_replaced_weights_and_reject_mid_load_change(tmp_path, monkeypatch):

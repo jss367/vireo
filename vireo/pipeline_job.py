@@ -570,6 +570,8 @@ def _preflight_mask_outcomes(
         if not dets:
             continue
         primary = dets[0]
+        if thread_db.masks_features.segmentation_miss(photo_id, primary["id"], sam2_variant):
+            continue
         existing = thread_db.masks_features.get_mask(photo_id, sam2_variant)
         if existing is None or not existing["path"]:
             at_risk.add(photo_id)

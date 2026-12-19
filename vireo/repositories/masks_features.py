@@ -32,6 +32,7 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 from repositories import UNSET
+from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, SEGMENTATION_INPUTS_SQL
 from repositories.retained_regions import retained_region_sql
 
 # A migration stopped trusting the mask (``photo_masks.set_aside_by``). Only
@@ -195,6 +196,40 @@ class MasksFeaturesRepository:
     def remove_file(self, path: str | None) -> None:
         """Delete a mask file, only inside the masks directory."""
         safe_remove_mask_file(self.masks_dir, path)
+
+    def record_segmentation_miss(
+        self, photo_id: int, detection_id: int, variant: str, generation: str | None,
+    ) -> None:
+        """Save a negative answer separately from the last successful mask."""
+        self.conn.execute(
+            f"""UPDATE photos AS p SET segmentation_miss = json_object(
+                    'detection_id', md.id, 'variant', ?,
+                    'inputs', {SEGMENTATION_INPUTS_SQL}, 'generation', ?)
+                FROM detections md
+                WHERE p.id = ? AND md.photo_id = p.id AND md.id = ?""",
+            (variant, generation, photo_id, detection_id),
+        )
+
+    def clear_segmentation_miss(self, photo_id: int) -> None:
+        """Drop a saved negative answer once the active mask is confirmed current."""
+        self.conn.execute(
+            "UPDATE photos SET segmentation_miss = NULL "
+            "WHERE id = ? AND segmentation_miss IS NOT NULL",
+            (photo_id,),
+        )
+
+    def segmentation_miss(
+        self, photo_id: int, detection_id: int, variant: str | None,
+    ) -> dict[str, Any] | None:
+        """Return a matching answer using catalog data alone, even offline."""
+        row = self.conn.execute(
+            f"""SELECT p.segmentation_miss FROM photos p
+                WHERE p.id = ? AND {CURRENT_SEGMENTATION_MISS_SQL}
+                  AND json_extract(p.segmentation_miss, '$.detection_id') = ?
+                  AND json_extract(p.segmentation_miss, '$.variant') = ?""",
+            (photo_id, detection_id, variant or "sam2-small"),
+        ).fetchone()
+        return json.loads(row[0]) if row else None
 
     def retire_prompt_masks(self, photo_id: int, detector_model: str, box: Mapping[str, float]) -> None:
         """Retire the changed prompt while preserving other regions and immutable files."""
@@ -416,7 +451,7 @@ class MasksFeaturesRepository:
             if has_detection_context:
                 raise ValueError("This mask belongs to another subject; run mask extraction for the primary subject")
         self.conn.execute(
-            "UPDATE photos SET mask_path=?, active_mask_variant=?, "
+            "UPDATE photos SET segmentation_miss=NULL, mask_path=?, active_mask_variant=?, "
             "subject_size=?, subject_tenengrad=?, bg_tenengrad=?, "
             "crop_complete=?, quality_input_recipe=?, subject_clip_high=?, subject_clip_low=?, "
             "subject_y_median=?, bg_separation=?, phash_crop=?, noise_estimate=?, "

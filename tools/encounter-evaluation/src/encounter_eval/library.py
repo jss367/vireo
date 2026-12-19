@@ -349,9 +349,12 @@ def open_library(path):
     for table, optional in {
         "predictions": ("source_taxon_id",),
         "keywords": ("source_taxon_id",),
-        "photos": ("companion_path", "active_mask_variant", "quality_input_recipe", "exif_data"),
+        # A catalog without ``segmentation_miss`` never saved a no-subject
+        # answer, so NULL leaves every mask eligible as before.
+        "photos": ("companion_path", "active_mask_variant", "quality_input_recipe", "exif_data",
+                   "file_size", "file_mtime", "segmentation_miss"),
         "detector_runs": ("input_fingerprint", "blank_frame"),
-        "detections": ("subject_verdict", "kept_subject"),
+        "detections": ("subject_verdict", "kept_subject", "runtime_fingerprint", "frame_id"),
         "classifier_match_scores": ("score_kind", "background_score"),
         # A catalog whose masks carry no size gives NULL, which the loader
         # reads as a mask that is not empty.
@@ -374,6 +377,7 @@ def open_library(path):
     for table, columns in {
         "detection_subjects": ("detection_id", "crop", "quality_score", "exposure_ev"),
         "photo_subject_choices": ("photo_id", "detection_id"),
+        "photo_subject_state": ("photo_id", "detection_id", "min_conf", "detector_model", "refresh_pending"),
         "subject_focus": ("detection_id", "af", "sharp", "continuity"),
         "workspace_photos": ("workspace_id", "photo_id"),
         "classifier_match_scores": ("rowid", "detection_id", "score_kind", "max_match_score",

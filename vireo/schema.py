@@ -898,6 +898,14 @@ def _add_detector_run_blank_frame(conn):
         conn.execute("ALTER TABLE detector_runs ADD COLUMN blank_frame INTEGER")
 
 
+def _add_segmentation_miss(conn: sqlite3.Connection) -> None:
+    """Record completed segmentation without disturbing any stored masks."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
+    if columns and "segmentation_miss" not in columns:
+        conn.execute("ALTER TABLE photos ADD COLUMN segmentation_miss TEXT")
+    create_highlight_ranking_triggers(conn, replace=True)
+
+
 def _add_faint_region_evidence(conn):
     """Retain the top probability and taxonomic class separately from raw logits."""
     columns = {row[1] for row in conn.execute("PRAGMA table_info(subject_candidates)")}
@@ -1067,6 +1075,7 @@ MIGRATIONS = (
     ),
     Migration(67, "location_picks", _add_location_picks),
     Migration(68, "faint_region_evidence", _add_faint_region_evidence),
+    Migration(69, "segmentation_miss", _add_segmentation_miss),
 )
 
 

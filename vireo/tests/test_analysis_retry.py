@@ -1341,3 +1341,21 @@ def test_pinned_quality_retry_publishes_selected_evidence_with_legacy_mask(retry
                    quality_only=True, expected_primary_detection_id=did)
     assert calls["segmentation"] == ["sam2-small"]
     assert usable_selected_analysis(db.subjects.ranking_analysis(did, key))
+
+
+def test_explicit_retry_replaces_a_saved_no_subject_result(retry_library, tmp_path):
+    _, db, ids, calls = retry_library
+    pid = ids[0]
+    execute(db, [pid], tmp_path)
+    did = db.subjects.primary_state(pid)["detection_id"]
+    db.masks_features.record_segmentation_miss(pid, did, "sam2-small", None)
+    db.commit()
+    calls["detection"].clear()
+    calls["segmentation"].clear()
+
+    result, _ = execute(db, [pid], tmp_path)
+
+    assert result["photos"][0]["stages_run"] == ["segmentation", "quality"]
+    assert calls == {"detection": [], "segmentation": ["sam2-small"]}
+    assert result["readiness"]["photos"][0]["eligible"]
+    assert db.masks_features.segmentation_miss(pid, did, "sam2-small") is None

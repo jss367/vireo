@@ -556,7 +556,8 @@ def _extract_masks(result: dict, config: dict) -> tuple[str, list[str]]:
     return ", ".join(parts), details
 
 
-# A photo whose SAM mask had no pixels: nothing is stored for it.
+# The negative answer is stored without a mask or measurements.
+_NO_SUBJECT_OUTCOMES = ("sam_empty_mask", "sam_no_mask", "cached_no_subject")
 _EMPTY_MASK_TEXT = "with no subject found by segmentation"
 
 
@@ -843,7 +844,7 @@ def _mask_coverage(result: dict) -> str:
     no_subject = sum(counts.get(k, 0) for k in (
         "detector_completed_zero_boxes", "no_qualifying_detection", "no_retained_animal",
     ))
-    empty = counts.get("sam_empty_mask", 0)
+    empty = sum(counts.get(k, 0) for k in _NO_SUBJECT_OUTCOMES)
     parts = [f"Subject masks for {masked:,} of {_n(total, 'photo')}"]
     if no_subject:
         parts.append(f"{no_subject:,} without a qualifying subject")
@@ -1141,12 +1142,15 @@ def _pipeline(result: dict, config: dict) -> tuple[str, list[str], bool]:
     if faint:
         details = [str(faint), *details]
     outcomes = ((result.get("stages") or {}).get("extract_masks") or {}).get("outcomes") or {}
-    samples = (outcomes.get("samples") or {}).get("sam_empty_mask")
-    if isinstance(samples, list):
-        details = details + _empty_mask_details(
-            [s.get("photo_id") for s in samples if isinstance(s, dict)],
-            (outcomes.get("counts") or {}).get("sam_empty_mask", 0),
-        )
+    samples = outcomes.get("samples") or {}
+    counts = outcomes.get("counts") or {}
+    photo_ids = [
+        sample["photo_id"] for key in _NO_SUBJECT_OUTCOMES
+        if isinstance(samples.get(key), list)
+        for sample in samples[key] if isinstance(sample, dict) and "photo_id" in sample
+    ]
+    if photo_ids:
+        details = details + _empty_mask_details(photo_ids, sum(_int(counts, key) for key in _NO_SUBJECT_OUTCOMES))
     return masks or summary, details, bool(masks)
 
 

@@ -64,7 +64,7 @@ from repositories.location_picks import (
     location_pick_order,
     picks_in_force,
 )
-from repositories.photo_sql import LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE
+from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import (
     CLASSIFIER_MATCH_SCORE_JOIN,
@@ -89,7 +89,7 @@ ACTIVE_MASK_JOIN = """LEFT JOIN photo_masks pm ON pm.photo_id = p.id
 # 1 when that mask covers no pixels: segmentation found no subject, so the
 # row's quality measurements describe nothing and the ranking reads the photo
 # as not analyzed (``highlights_payload``).
-EMPTY_MASK_COLUMN = "COALESCE(pm.subject_size = 0, 0) AS empty_subject_mask"
+EMPTY_MASK_COLUMN = f"({CURRENT_SEGMENTATION_MISS_SQL} OR COALESCE(pm.subject_size = 0, 0)) AS empty_subject_mask"
 
 _HIGHLIGHT_ELIGIBILITY_JOINS = """
                    JOIN photos p ON p.id = sh.photo_id

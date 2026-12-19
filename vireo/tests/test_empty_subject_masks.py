@@ -226,17 +226,16 @@ def test_extract_job_summary_names_the_empty_mask_photos():
 
 def test_process_summary_counts_and_names_the_empty_mask_photos():
     outcomes = {"counts": {"completed": 3, "sam_empty_mask": 1, "sam_no_mask": 1},
-                "samples": {"sam_empty_mask": [{"photo_id": 7}]}}
+                "samples": {"sam_empty_mask": [{"photo_id": 7}], "sam_no_mask": [{"photo_id": 8}]}}
     result = {"stages": {"extract_masks": {"outcomes": outcomes}}, "errors": []}
 
     described = describe_result("pipeline", result, {})
     summary, details = described["summary"], described["details"]
 
-    assert summary == ("Subject masks for 3 of 5 photos · 1 with no subject found by segmentation"
-                       " · 1 with incomplete mask analysis")
-    assert details[-2:] == [
-        "1 photo with no subject found by segmentation (no mask or subject measurement stored):",
-        "Photo 7",
+    assert summary == "Subject masks for 3 of 5 photos · 2 with no subject found by segmentation"
+    assert details[-3:] == [
+        "2 photos with no subject found by segmentation (no mask or subject measurement stored):",
+        "Photo 7", "Photo 8",
     ]
 
 
@@ -252,3 +251,48 @@ def test_ranking_cards_say_what_an_empty_mask_means():
     assert analysis_reason_text("missing_subject_mask", photo) == (
         "Subject analysis needs review: missing subject mask"
     )
+
+
+def test_saved_miss_with_no_mask_excludes_box_score_and_explains_retry(catalog):
+    from services import analysis_retry
+    from subject_readiness import SEGMENTATION_NO_SUBJECT, SEGMENTATION_NO_SUBJECT_TEXT
+    from subjects import sync_primary
+
+    app, db, measured, pid = catalog
+    db.conn.execute("DELETE FROM photo_masks WHERE photo_id=?", (pid,))
+    db.conn.execute("UPDATE photos SET mask_path=NULL, active_mask_variant=NULL, sharpness=120 WHERE id=?", (pid,))
+    sync_primary(db, pid, min_conf=.2)
+    did = db.subjects.primary_state(pid)["detection_id"]
+    db.masks_features.record_segmentation_miss(pid, did, "sam2-small", None)
+    db.commit()
+
+    data = app.test_client().get("/api/species-best", query_string={"per_species": 2}).get_json()
+    first, second = data["species"][0]["photos"]
+    assert (first["id"], second["id"]) == (measured, pid)
+    assert second["quality_score"] == .90 and second["is_analyzed"] is False
+    assert second["highlight_score"] == 0 and second["reasons"] == [EMPTY_MASK_REASON]
+    assert _load_photo_signals(db, [measured, pid], {}, None)[1][pid] == .12
+    assert db.photos.analysis_evidence_rows([pid], .2)[pid]["has_quality"] == 0
+    config = {"detector_confidence": .2, "pipeline": {"sam2_variant": "sam2-small"}}
+    result = analysis_retry.explain_selected(db, [pid], config)["photos"][0]
+    assert result["reasons"] == [SEGMENTATION_NO_SUBJECT]
+    assert result["status"] == "incomplete" and not result["eligible"]
+    assert result["explanation"].startswith(SEGMENTATION_NO_SUBJECT_TEXT)
+    assert result["required_stages"] == ["segmentation", "quality"]
+    config["pipeline"]["sam2_variant"] = "sam2-large"
+    assert analysis_retry.explain_selected(db, [pid], config)["photos"][0]["reasons"] == ["segmentation_incomplete"]
+
+
+def test_new_answer_supersedes_old_mask_without_erasing_it(catalog):
+    from subjects import sync_primary
+
+    _app, db, pid, _other = catalog
+    sync_primary(db, pid, min_conf=.2)
+    did = db.subjects.primary_state(pid)["detection_id"]
+    before = db.masks_features.get_mask(pid, "sam2-small")
+    db.masks_features.record_segmentation_miss(pid, did, "sam2-small", None)
+    assert db.masks_features.get_mask(pid, "sam2-small") == before
+    assert db.culling.photo_signals(pid)["empty_subject_mask"] == 1
+    db.masks_features.set_active_variant(pid, "sam2-small", .2)
+    assert db.masks_features.segmentation_miss(pid, did, "sam2-small") is None
+    assert db.culling.photo_signals(pid)["empty_subject_mask"] == 0

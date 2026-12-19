@@ -22,11 +22,43 @@ from detection_id import PromptFrameError, detection_prompt_runtime
 from services import stage_counts
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from db import Database
     from PIL import Image
     from services.service_types import JsonDict
+
+
+def reuse_segmentation_miss(
+    db: Database, photo_id: int, detection_id: int, variant: str | None, path: str,
+) -> bool:
+    """Check the file generation too when the original is reachable."""
+    miss = db.masks_features.segmentation_miss(photo_id, detection_id, variant)
+    if not miss or not miss["generation"]:
+        return bool(miss)
+    from analysis_moves import earlier
+    from frame_identity import generation_matches
+    from image_loader import aligned_source_state
+
+    try:
+        state = aligned_source_state(path)
+    except OSError:
+        # Offline, the catalog snapshot is the only available evidence.
+        return True
+    return generation_matches(miss["generation"], state, earlier(state))
+
+
+def record_segmentation_miss(
+    db: Database, photo_id: int, variant: str | None, entry: Mapping[str, Any],
+    runtime: str | None, proxy: Image.Image,
+) -> None:
+    """Publish only an answer to the prompt we actually processed."""
+    with db.transaction(immediate=True, retry_busy=True):
+        require_current_prompt(db, entry["detection_id"], runtime, entry["prompt"])
+        db.masks_features.record_segmentation_miss(
+            photo_id, entry["detection_id"], variant or "sam2-small",
+            getattr(proxy, "info", {}).get("vireo_source_generation"),
+        )
 
 
 def require_current_prompt(

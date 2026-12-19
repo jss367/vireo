@@ -130,6 +130,20 @@ def test_mask_an_upgrade_set_aside_is_proven_and_reused_without_sam(db, tmp_path
     assert db.masks_features.get_mask(pid, "sam2-base")["set_aside_by"] is None
 
 
+def test_reused_mask_clears_another_variants_no_subject_answer(db, tmp_path, extraction):
+    pid = seed_photo(db, tmp_path, "other-variant-miss")
+    assert run(extraction)["masked"] == 1
+    did = db.conn.execute("SELECT id FROM detections WHERE photo_id=?", (pid,)).fetchone()[0]
+    db.masks_features.record_segmentation_miss(pid, did, "sam2-large", None)
+    db.commit()
+    assert db.culling.photo_signals(pid)["empty_subject_mask"] == 1
+
+    assert run(extraction)["masked"] == 1
+    assert len(extraction.generated) == 1
+    assert db.conn.execute("SELECT segmentation_miss FROM photos WHERE id=?", (pid,)).fetchone()[0] is None
+    assert db.culling.photo_signals(pid)["empty_subject_mask"] == 0
+
+
 def test_regenerated_set_aside_mask_is_not_counted_as_reused(db, tmp_path, extraction):
     import schema
 
@@ -488,3 +502,49 @@ def test_companion_box_cannot_prompt_raw_even_without_a_rejected_preview(
     db.commit()
     assert run(extraction)["masked"] == 1
     assert len(extraction.generated) == 1
+
+
+def test_job_reuses_negative_answer_but_rechecks_replaced_original(db, tmp_path, extraction):
+    from frame_identity import source_generation
+    from image_loader import aligned_source_state
+    from PIL import Image
+
+    pid = seed_photo(db, tmp_path, "replaced")
+    path = tmp_path / "replaced" / "replaced.jpg"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(b"first")
+    rendered = []
+
+    def render(path, longest_edge):
+        rendered.append(path)
+        image = Image.new("RGB", (4, 4))
+        image.info.update(vireo_source_generation=source_generation(aligned_source_state(path)),
+                          vireo_subject_frame_id="frame", vireo_native_size=image.size)
+        return image
+
+    extraction.deps.render_proxy = render
+    extraction.deps.generate_mask = lambda proxy, box, variant: None
+    assert run(extraction)["skipped"] == 1
+    assert run(extraction)["skipped"] == 1
+    assert len(rendered) == 1
+    path.write_bytes(b"second")
+    assert run(extraction)["skipped"] == 1
+    assert len(rendered) == 2
+    db.conn.execute("UPDATE photos SET file_mtime=2 WHERE id=?", (pid,))
+    db.commit()
+    assert run(extraction)["skipped"] == 1
+    assert len(rendered) == 3
+
+
+def test_inference_error_is_retryable(db, tmp_path, extraction):
+    pid = seed_photo(db, tmp_path, "retryable")
+    generate = extraction.deps.generate_mask
+
+    def fail(proxy, box, variant):
+        raise RuntimeError("Inference unavailable")
+
+    extraction.deps.generate_mask = fail
+    assert run(extraction)["failed"] == 1
+    assert db.conn.execute("SELECT segmentation_miss FROM photos WHERE id=?", (pid,)).fetchone()[0] is None
+    extraction.deps.generate_mask = generate
+    assert run(extraction)["masked"] == 1

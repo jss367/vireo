@@ -21,6 +21,8 @@ from subject_readiness import (
     EMPTY_SUBJECT_MASK,
     EMPTY_SUBJECT_MASK_TEXT,
     REQUIRED_QUALITY_FIELDS,
+    SEGMENTATION_NO_SUBJECT,
+    SEGMENTATION_NO_SUBJECT_TEXT,
     subject_analysis_readiness,
 )
 
@@ -78,7 +80,7 @@ def required_stages(photo: JsonDict) -> list[str]:
     # An empty mask is current for its subject and still unusable: measuring
     # it again changes nothing, so segmentation runs again, never quality
     # alone on the stored mask.
-    if (not detection and EMPTY_SUBJECT_MASK not in reasons
+    if (not detection and EMPTY_SUBJECT_MASK not in reasons and SEGMENTATION_NO_SUBJECT not in reasons
             and segmentation.get("status") == "complete" and segmentation.get("current") is True):
         return ["quality"]
     return (["detection"] if detection else []) + ["segmentation", "quality"]
@@ -100,6 +102,9 @@ def explain_selected(db: Database, photo_ids: list[int], effective: JsonDict) ->
                            "Retry will run detection again; it may still leave this photo in REVIEW.")
         elif any(reason.startswith("detection_") for reason in reasons):
             explanation = "Subject detection is unavailable or stale. The historical cause may be unknown."
+        elif SEGMENTATION_NO_SUBJECT in reasons:
+            explanation = (SEGMENTATION_NO_SUBJECT_TEXT + " Retry runs segmentation again. "
+                           "You can also choose another region in the Subjects panel.")
         elif EMPTY_SUBJECT_MASK in reasons:
             explanation = EMPTY_SUBJECT_MASK_EXPLANATION
         elif any(reason.startswith("missing_subject_") or reason == "segmentation_incomplete" for reason in reasons):

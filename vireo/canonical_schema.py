@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 68
+SCHEMA_VERSION = 69
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -507,6 +507,7 @@ def create_edit_suggestions(conn):
 _DETECTION_PHOTO = "(SELECT d.photo_id FROM detections d WHERE d.id = {row}.detection_id)"
 _CHOICE_SPECIES = "(SELECT c.species FROM species_choices c WHERE c.id = {row}.choice_id)"
 _CHOICE_PHOTO = "(SELECT c.photo_id FROM species_choices c WHERE c.id = {row}.choice_id)"
+_SEGMENTATION_SOURCE_COLUMNS = ("file_hash", "file_size", "file_mtime", "companion_path")
 HIGHLIGHT_RANKING_INPUTS = (
     ("photos", (
         "folder_id", "filename", "extension", "timestamp", "width", "height",
@@ -516,7 +517,7 @@ HIGHLIGHT_RANKING_INPUTS = (
         "crop_complete", "bg_separation", "subject_clip_high",
         "subject_clip_low", "subject_y_median", "noise_estimate",
         "eye_tenengrad", "eye_x", "eye_y", "eye_conf", "subject_detail",
-        "subject_detail_px", "exif_data",
+        "subject_detail_px", "exif_data", "segmentation_miss", *_SEGMENTATION_SOURCE_COLUMNS,
     ), "photo", "{row}.id"),
     ("detections", None, "photo", "{row}.photo_id"),
     ("predictions", None, "photo", _DETECTION_PHOTO),
@@ -526,6 +527,7 @@ HIGHLIGHT_RANKING_INPUTS = (
     ("classifier_match_scores", None, "photo", _DETECTION_PHOTO),
     ("subject_focus", None, "photo", _DETECTION_PHOTO),
     ("photo_subject_choices", None, "photo", "{row}.photo_id"),
+    ("photo_subject_state", ("photo_id", "detection_id"), "photo", "{row}.photo_id"),
     ("photo_masks", None, "photo", "{row}.photo_id"),
     ("photo_keywords", None, "photo", "{row}.photo_id"),
     ("photo_edit_recipes", None, "photo", "{row}.photo_id"),
@@ -589,7 +591,12 @@ def highlight_ranking_triggers():
             timing = event
             if event == "UPDATE" and columns:
                 timing = "UPDATE OF " + ", ".join(columns)
-                changed = " OR ".join(f"OLD.{c} IS NOT NEW.{c}" for c in columns)
+                # Source metadata only affects ranking through a saved miss.
+                changed = " OR ".join(
+                    f"(NEW.segmentation_miss IS NOT NULL AND OLD.{c} IS NOT NEW.{c})"
+                    if table == "photos" and c in _SEGMENTATION_SOURCE_COLUMNS
+                    else f"OLD.{c} IS NOT NEW.{c}" for c in columns
+                )
                 when = f"\n                WHEN {changed}"
             body = "\n                    ".join(
                 _highlight_ranking_mark(kind, key, row) for row in rows
@@ -986,6 +993,7 @@ class CanonicalSchema:
                 quality_input_recipe     TEXT,
                 subject_detail           REAL,
                 subject_detail_px        REAL,
+                segmentation_miss        TEXT,
                 UNIQUE(folder_id, filename)
             );
 

@@ -261,9 +261,8 @@ class _MaskExtractionRun:
         """Zero the per-photo outcome counters the job result reports."""
         self.masked = 0
         self.skipped = 0
-        # Photos SAM returned a mask without pixels for. Nothing is stored
-        # for them: an empty mask measures nothing, and a stored one would
-        # read as a finished analysis. Counted apart from ``skipped`` so
+        # Photos for which SAM returned a mask without pixels. Only the
+        # outcome is saved. Counted apart from ``skipped`` so
         # the result says how many photos ended this way.
         self.empty_masks = 0
         # The first of those photos, so the job result can name them.
@@ -373,6 +372,11 @@ class _MaskExtractionRun:
             self.skipped += 1
             return False
         require_original_box(photo.get("detector_runtime"))
+        if subject_masks.reuse_segmentation_miss(
+            self.thread_db, item.photo_id, photo["detection_id"], self.sam2_variant, item.image_path,
+        ):
+            self.skipped += 1
+            return False
         if self._reuse_cached_mask(item):
             return False
 
@@ -393,13 +397,16 @@ class _MaskExtractionRun:
         deps.require_aligned_detector_prompt(proxy, photo.get("detector_runtime"), detector_model=photo.get("detector_model"))
         mask = deps.generate_mask(proxy, det_box, variant=self.sam2_variant)
         item.comparison_inputs = measurement_inputs(proxy, photo["detection_id"], photo["detector_runtime"], getattr(proxy, "info", {}).get("vireo_sam_generation"))
-        if mask is None:
-            self.skipped += 1
-            return False
-        if not deps.np.any(mask):
+        self._verify_checkpoint()
+        if mask is None or not deps.np.any(mask):
+            subject_masks.record_segmentation_miss(
+                self.thread_db, item.photo_id, self.sam2_variant, photo, photo["detector_runtime"], proxy,
+            )
+            if mask is None:
+                self.skipped += 1
+                return False
             # SAM answered that the detected region holds no subject. No
-            # measurement or embedding is taken from that mask and no row
-            # is written; one the photo already has is left as it is.
+            # measurement or embedding is taken. Existing masks stay intact.
             self.empty_masks += 1
             if len(self.empty_mask_photo_ids) < EMPTY_MASK_SAMPLE_LIMIT:
                 self.empty_mask_photo_ids.append(item.photo_id)
@@ -544,6 +551,10 @@ class _MaskExtractionRun:
             # the run produced; ``mask_cache_invalidated`` already
             # surfaces the drop and flips ``ok`` to False.
             if not invalidated:
+                # Another variant's no-subject answer no longer describes
+                # the active mask; left in place it keeps the photo unranked.
+                thread_db.masks_features.clear_segmentation_miss(item.photo_id)
+                thread_db.commit_with_retry()
                 self.masked += 1
                 if was_set_aside:
                     self.set_aside_reused += 1

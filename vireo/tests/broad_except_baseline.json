@@ -41,7 +41,7 @@
   "label_photos.py": 2,
   "label_source_identities.py": 3,
   "labels.py": 1,
-  "masking.py": 2,
+  "masking.py": 1,
   "metadata.py": 1,
   "model_cache.py": 4,
   "model_verify.py": 2,
