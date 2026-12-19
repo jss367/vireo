@@ -1,4 +1,4 @@
-interface StorageOverviewCategory {name:string;size:number;type?:string|null;release?:boolean;settings?:boolean;hfCache?:boolean;note?:string|null;count?:number;workingCopyLimit?:boolean;review?:boolean;kind:string;kindLabel:string}
+interface StorageOverviewCategory {name:string;size:number;type?:string|null;release?:boolean;settings?:boolean;hfCache?:boolean;note?:string|null;count?:number;workingCopyLimit?:boolean;review?:string;kind:string;kindLabel:string}
 interface HfCacheEntry {retained_reason?:string|null;removable?:boolean;retained_size?:number;name:string;key:string;size:number;file_count:number;installed:boolean;install_path?:string}
 interface HfCacheInventory {retained_size?:number;entries:HfCacheEntry[];unused_size:number;installed_size?:number;failed?:Array<{path:string;error:string}>;freed?:number}
 interface RetainedStoragePolicy {retained_cache_max_mb:number;retained_cache_max_age_days:number;grouping_history_max_mb:number}
@@ -9,7 +9,12 @@ interface StorageVolume {name?:string;free?:number|null;capacity?:number|null}
 interface StorageLocation {id:string;path?:string;labels?:string[];volume?:StorageVolume}
 interface StorageCount {size:number;count:number}
 interface StorageWorkingCopies {size:number;count:number;quota_bytes:number}
-interface StorageAuxiliaryCategory {name:string;size:number;entries:Array<{size:number;description:string;path:string}>}
+interface StorageCleanup {kind:'species'|'logs'|'catalog';size:number;token:string}
+interface StorageAuxiliaryEntry {size:number;description:string;path:string;location:string;cleanup?:StorageCleanup}
+interface StorageAuxiliaryCategory {
+  name:string;size:number;entries:StorageAuxiliaryEntry[];
+  action:'keep'|'labels'|'masks'|'inspect'|'review';
+}
 interface StorageMaskVariant {variant:string;count?:number;bytes?:number;active_count?:number}
 interface StorageSetAsideMasks {set_aside_by:number;set_aside_reason:string;masks:number;active:number}
 interface StorageMasks {variants?:StorageMaskVariant[];total_bytes?:number;stale_count?:number;set_aside?:StorageSetAsideMasks[]}
@@ -31,6 +36,7 @@ interface StorageEmbeddingMatrix {
 
 // The shared globals the page's shared.js reads.
 interface Window {
+  VIREO_REVEAL_LABEL?:string;
   VireoReleaseOriginals:{storageButton():string};
   Vireo:VireoPageHookRegistry&VireoInPageDialogs;
   safeFetch<T = unknown>(url:string,options?:RequestInit,settings?:{toast?:boolean}):Promise<T>;

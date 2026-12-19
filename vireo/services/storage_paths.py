@@ -86,6 +86,7 @@ def auxiliary_paths(db_path: str, thumb_dir: str, config: Mapping[str, Any], db:
         "gui_clients", "gui_clients_lock", "log",
     )]
     paths += [default_path("runtime") + ".tmp"]
+    paths += [os.path.join(default_path("data"), name) for name in ("tol-artifacts", "encounter-evaluation")]
     paths += [default_path("log") + f".{i}" for i in range(1, 4)]
     paths += db.storage.local_copy_paths()
     if sys.platform == "darwin":
@@ -94,7 +95,7 @@ def auxiliary_paths(db_path: str, thumb_dir: str, config: Mapping[str, Any], db:
     # commonly share a parent and both exact filename patterns must apply.
     patterns = [
         (catalog, re.compile(re.escape(os.path.basename(db_path)) +
-                            r"\.pre-v\d+\.bak\Z|(?:pipeline|culling)_results_ws[1-9][0-9]*\.json\Z")),
+                            r"(?:\.pre-v\d+\.bak|\.old-\d{8})\Z|(?:pipeline|culling)_results_ws[1-9][0-9]*\.json\Z")),
         (os.path.dirname(models.CONFIG_PATH), re.compile(
             re.escape(os.path.basename(models.CONFIG_PATH)) + r"\.corrupt(?:\.[0-9a-f]+)?\Z")),
     ]

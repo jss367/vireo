@@ -414,6 +414,34 @@ def _install_bytes(path):
         return 0
 
 
+def references_species_files(folder, files):
+    """Include incomplete installs, custom registrations and linked model files."""
+    from pathlib import Path
+
+    roots = [Path(DEFAULT_MODELS_DIR) / model["id"] for model in KNOWN_MODELS]
+    try:
+        with _FILE_IO_LOCK, open(CONFIG_PATH, "rb") as stream:
+            config = json.load(stream)
+    except FileNotFoundError:
+        config = _default_config()
+    except ValueError:
+        return True
+    if not isinstance(config, dict) or not isinstance(config.get("models"), list):
+        return True
+    for entry in config["models"]:
+        if not isinstance(entry, dict) or not isinstance(entry.get("weights_path"), str):
+            return True
+        root = Path(entry["weights_path"])
+        roots.append(root.parent if root.is_file() else root)
+    targets = {file.resolve() for file in files}
+    folder = folder.resolve()
+    return any(
+        root.resolve() == folder
+        or any((root / file.name).resolve() in targets for file in files)
+        for root in roots
+    )
+
+
 def get_models():
     """Return list of all models (known + custom) with download status.
 

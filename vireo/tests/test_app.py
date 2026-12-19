@@ -14911,7 +14911,7 @@ def test_api_storage_masks_delete_inactive(app_and_db, tmp_path):
 
 def test_api_storage_masks_delete_stale(app_and_db, tmp_path):
     app, db = app_and_db
-    masks_dir, p1, _p2 = _seed_masks(db, tmp_path)
+    masks_dir, p1, p2 = _seed_masks(db, tmp_path)
     # Add a detection that matches sam2-small's prompt for p1, so it's not stale.
     db.conn.execute(
         "INSERT INTO detections(photo_id, detector_model, box_x, box_y, "
@@ -14930,11 +14930,18 @@ def test_api_storage_masks_delete_stale(app_and_db, tmp_path):
     )
     db.commit()
     client = app.test_client()
+    # Photo 2 has no matching detection, but its mask is active. Only
+    # the extra variant on photo 1 is eligible for cleanup.
+    assert client.get("/api/storage/masks").get_json()["stale_count"] == 1
     r = client.post("/api/storage/masks/delete-stale")
     assert r.status_code == 200
     body = r.get_json()
     assert body["ok"] is True
-    assert body["deleted"] >= 1
+    assert body["deleted"] == 1
+    assert not f.exists()
+    assert (masks_dir / f"{p2}.sam2-small.png").exists()
+    assert client.get("/api/storage/masks").get_json()["stale_count"] == 0
+    assert client.get("/api/storage").get_json()["masks"]["stale_count"] == 0
     # The stale sam3-small row is gone.
     n = db.conn.execute(
         "SELECT COUNT(*) FROM photo_masks WHERE variant='sam3-small'"

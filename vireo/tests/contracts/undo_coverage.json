@@ -289,6 +289,7 @@
       "POST /api/preview-cache/clear",
       "POST /api/remote-setup/install-key",
       "POST /api/report-issue",
+      "POST /api/storage/cleanup",
       "POST /api/storage/clear",
       "POST /api/storage/clear-safe",
       "POST /api/storage/delete-files",

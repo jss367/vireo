@@ -11,7 +11,7 @@ import { hfCacheCardNote } from './hf-cache.js';
 import { loadMasksCard } from './masks.js';
 import { renderStorageCards, showStorageLoadError } from './overview.js';
 import { loadRetainedStorage } from './retained.js';
-import { confirmInPage, formatTime, safeFetch, storageVisitOptions, showToast } from './shared.js';
+import { confirmInPage, formatTime, revealLabel, safeFetch, storageVisitOptions, showToast } from './shared.js';
 
 /** @param {string} id */
 export function storageEl(id) {
@@ -111,9 +111,60 @@ export function storageCategories(s) {
     {name: 'Offline Originals', size: s.offline_originals.size, count: s.offline_originals.count, release: true, type: null, kind: 'keep', kindLabel: 'Release when done'},
   ];
   (s.other.categories || []).forEach(function(c) {
-    categories.push({name: c.name, size: c.size, review: true, kind: 'keep', kindLabel: 'Review before removing'});
+    var species = c.entries.some(entry => entry.cleanup?.kind === 'species');
+    var logs = c.entries.some(entry => entry.cleanup?.kind === 'logs');
+    var review = species ? 'Review files' : logs ? 'Review logs' :
+      c.action === 'keep' || c.action === 'inspect' ? 'View files' : 'Review before removing';
+    categories.push({name: c.name, size: c.size, review: review, kind: species ? 'download' : 'keep',
+      kindLabel: species ? 'Download again' : c.action === 'keep' ? 'Keep' : ''});
   });
   return categories;
+}
+
+/** @param {StorageAuxiliaryEntry} entry @param {StorageAuxiliaryCategory} category */
+function storageActions(entry, category) {
+  if (category.action === 'keep') return '';
+  var location = storageEscapeAttr(entry.location);
+  var html = '<button type="button" class="btn-secondary" data-storage-location="' + location + '">' +
+    storageEscapeHtml(revealLabel()) + '</button>';
+  if (category.action === 'labels') html += '<a href="/settings?category=identification#labelsContent">Manage species lists</a>';
+  if (category.action === 'masks') html += '<a href="#masksCard">Go to Masks</a>';
+  var cleanup = entry.cleanup;
+  if (cleanup) {
+    var label = cleanup.kind === 'catalog' ? 'Move to Trash' : cleanup.kind === 'logs' ? 'Clear old logs' : 'Remove';
+    html += '<button type="button" class="btn-secondary" data-storage-cleanup="' + storageEscapeAttr(cleanup.kind) +
+      '" data-location="' + location + '" data-token="' + storageEscapeAttr(cleanup.token) + '">' +
+      label + ' · ' + storageFormatBytes(cleanup.size) + '</button>';
+  }
+  return '<div class="storage-actions">' + html + '</div>';
+}
+
+/** @param {HTMLButtonElement} button */
+export async function cleanupStorage(button) {
+  var kind = button.dataset.storageCleanup;
+  var title = button.textContent || 'Remove files';
+  var message = kind === 'catalog'
+    ? 'This old catalog may be the only copy of earlier edits. Verify your backup first. Space is freed when you empty the Trash.'
+    : kind === 'logs'
+      ? 'Older diagnostic logs will be permanently deleted. The current log stays available.'
+      : 'Vireo will verify both BioCLIP 2.5 files before permanently deleting them. Downloading them again requires an internet connection.';
+  var path = button.closest('.storage-breakdown-row')?.querySelector('code')?.textContent;
+  if (!(await confirmInPage({
+    title: title + '?', message: message + (path ? '\n\n' + path : ''), confirmLabel: title, danger: true,
+  }))) return;
+  button.disabled = true;
+  button.textContent = kind === 'species' ? 'Verifying and removing…' : 'Removing…';
+  try {
+    await safeFetch('/api/storage/cleanup', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({location: button.dataset.location, token: button.dataset.token, confirm: true}),
+    }, {toast: false});
+    showToast(kind === 'catalog' ? 'Old catalog moved to the Trash' : 'Files removed', 'success');
+  } catch(e) {
+    showToast((e instanceof Error && e.message) || 'Could not remove files', 'error');
+  }
+  await loadStoragePanel();
 }
 
 /** The auxiliary files and folders, largest first in each category. @param {StorageAuxiliaryCategory[]} auxiliaryCategories */
@@ -126,11 +177,13 @@ export function renderStorageBreakdown(auxiliaryCategories) {
     breakdownHtml += '<details id="storage-breakdown-' + storageEscapeHtml(encodeURIComponent(c.name)) +
       '" data-category-root="' + storageEscapeAttr(root) + '" data-category-bytes="' + c.size + '"><summary>' + storageEscapeHtml(c.name) +
       ' · ' + storageFormatBytes(c.size) + ' · View files and folders</summary>';
+    var sharedDescription = c.action === 'keep' || c.action === 'inspect';
+    if (sharedDescription) breakdownHtml += '<p class="storage-legend">' + storageEscapeHtml(c.entries[0]?.description) + '</p>';
     c.entries.forEach(function(entry) {
       breakdownHtml += '<div class="storage-breakdown-row"><strong>' +
-        storageFormatBytes(entry.size) + '</strong><p>' +
-        storageEscapeHtml(entry.description) + '</p><code>' +
-        storageEscapeHtml(entry.path) + '</code></div>';
+        storageFormatBytes(entry.size) + '</strong>' +
+        (sharedDescription ? '' : '<p>' + storageEscapeHtml(entry.description) + '</p>') +
+        '<code>' + storageEscapeHtml(entry.path) + '</code>' + storageActions(entry, c) + '</div>';
     });
     breakdownHtml += '</details>';
   });
