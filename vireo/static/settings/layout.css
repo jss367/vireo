@@ -39,3 +39,17 @@ button.collapsible-header { width: 100%; font: inherit; font-weight: 600; backgr
 .settings-shell :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #pipelineModelStatus > div { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
 #settingsResults button:focus-visible { outline-offset: -2px; }
+
+#uninstallDialog { box-sizing: border-box; width: min(540px, 94vw); max-height: 90vh; padding: 24px; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-secondary); border-radius: 12px; }
+#uninstallDialog::backdrop { background: rgb(0 0 0 / 55%); }
+#uninstallDialog h2 { margin: 0; font-size: 21px; }
+#uninstallDialog p, #uninstallDialog small { color: var(--text-secondary); line-height: 1.45; font-size: 13px; overflow-wrap: anywhere; }
+#uninstallDialog fieldset { margin: 20px 0 0; padding: 0; min-width: 0; border: none; }
+#uninstallDialog legend { font-size: 13px; font-weight: 600; padding: 0 0 6px; }
+#uninstallDialog label { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: start; gap: 10px; padding: 12px 0; border-top: 1px solid var(--border-primary); font-size: 14px; cursor: pointer; }
+#uninstallDialog input { margin: 2px 0; accent-color: var(--accent); }
+#uninstallDialog small { display: block; margin-top: 3px; font-size: 12px; }
+#uninstallDialog strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+#uninstallDialog .review, #uninstallStatus[data-error] { color: var(--warning); }
+#uninstallDialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+#uninstallDialog button:disabled { opacity: .5; cursor: default; }

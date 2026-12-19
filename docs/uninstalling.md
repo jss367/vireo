@@ -5,7 +5,36 @@ models, or support files. Keep these if you plan to reinstall and resume work.
 You can also remove downloaded models and disposable caches while keeping the
 catalog and your photo library.
 
-## Clean up while Vireo is installed
+## Use the desktop cleanup dialog
+
+1. Finish or cancel jobs, including paused jobs. Complete pending transfers
+   and sync metadata you want to keep. Close other Vireo windows and any
+   separately started Vireo servers.
+2. Choose **Vireo → Uninstall Vireo…** on macOS or **File → Uninstall Vireo…**
+   on Windows and Linux. You can also open **Settings → Storage & Maintenance
+   → Uninstall Vireo…** in the installed desktop app.
+3. Review the sizes. Vireo preselects downloaded models, thumbnails, previews,
+   label embeddings, and logs. It leaves shared Hugging Face downloads unchecked
+   because other apps may use them. The sizes are estimates based on file
+   lengths. The space you reclaim can differ.
+4. Leave **Catalog and settings** unchecked to resume work after reinstalling.
+   If you select it, [back up first](backup-and-restore.md). Vireo moves the
+   active catalog and main settings file to the system Trash after closing
+   the catalog. Catalog-only edits and workspaces will no longer be available
+   in Vireo. Review any warning about pending edits, working files, or linked
+   folders. Vireo leaves those files alone and can block catalog removal.
+5. Select **Clean Up and Quit** and confirm the list. Except for the catalog
+   and settings, selected files are deleted permanently. If cleanup fails,
+   reopen Vireo and review Storage before continuing.
+6. On a Mac, move the app revealed in Finder to the Trash after Vireo quits.
+   On Windows or Linux, [remove the app normally](#windows-and-linux).
+
+This removes only recognized files. Photos, sidecars, registered custom
+weights, backups, model registrations, and other support files can remain on
+disk. Use the locations below to review them. Shared download cleanup is
+unavailable on platforms without safe filesystem support.
+
+## Clean up individual categories while Vireo is installed
 
 1. Finish or cancel running jobs. Complete any pending photo transfers and
    metadata syncs you want to keep.

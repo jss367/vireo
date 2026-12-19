@@ -6,6 +6,7 @@ mod menu;
 mod navigation;
 mod sidecar;
 mod tray;
+mod uninstall;
 mod updater;
 use sidecar::{SidecarStartError, SidecarState};
 use tauri::webview::{DownloadEvent, NewWindowResponse};
@@ -389,6 +390,20 @@ pub fn run() {
         .on_menu_event(|app, event| {
             let id = event.id().0.as_str();
 
+            if id == menu::ids::UNINSTALL {
+                // Browser mode keeps the native window hidden. Cleanup needs
+                // the desktop bridge to stop the server and show the result.
+                if let Some(window) = app.get_webview_window("main") {
+                    let port = app.state::<SidecarState>().port;
+                    let url = format!("http://127.0.0.1:{port}/settings?category=storage&uninstall=1");
+                    let _ = window.navigate(url.parse().unwrap());
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+                return;
+            }
+
             if id == menu::ids::CHECK_FOR_UPDATES {
                 updater::spawn_update_check(app, true);
                 return;
@@ -449,6 +464,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            uninstall::preview_uninstall,
+            uninstall::apply_uninstall,
             get_server_port,
             sync_navigation_shortcuts,
             set_job_progress,
@@ -469,6 +486,11 @@ pub fn run() {
                         status: Some(ProgressBarStatus::None),
                         progress: None,
                     });
+                }
+                // Cleanup already stopped this backend. Do not send another
+                // shutdown to a reused port or install a pending update.
+                if uninstall::stopping() {
+                    return;
                 }
                 // Only install the pending update once this process is the
                 // last GUI client holding the backend. Replacing the packaged
