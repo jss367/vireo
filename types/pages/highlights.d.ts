@@ -23,8 +23,18 @@ interface HighlightsPhoto {
    * subject, or outside the photo's crop. A pick counts only for `subject`.
    */
   species_presence?: 'subject' | 'in_frame' | 'outside_crop';
+  /**
+   * This species is one of the photo's subjects, and the photo's quality
+   * measurements were taken on another one: no score ranks it here.
+   */
+  scored_on_other_subject?: boolean;
   /** The species the photo is a picture of, by bucket name. */
   subject_species_list?: string[];
+  /**
+   * The detection whose crop the card shows in place of the whole photo:
+   * this entry's species is a region other than the photo's primary subject.
+   */
+  species_region_id?: number | null;
   [key: string]: unknown;
 }
 /** A species bucket or the unidentified section: the photos loaded so far. */

@@ -15551,3 +15551,31 @@ def test_mask_brush_invalid_controls_leave_recipe_unchanged(client_with_photo, t
     })
     assert response.status_code == 400
     assert db.get_photo_edit_recipe(photo_id) is None
+
+
+@pytest.mark.parametrize("route", ["/api/batch/location", "/api/batch/location/text"])
+def test_batch_location_over_the_limit_names_the_limit(app_and_db, route):
+    """A refused batch says how many ids it got and how many fit in one request."""
+    from web.request_args import MAX_SELECTION_PHOTOS
+
+    app, _ = app_and_db
+    response = app.test_client().post(
+        route, json={"photo_ids": list(range(1, MAX_SELECTION_PHOTOS + 2)), "name": "Somewhere"},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        f"too many photo_ids: {MAX_SELECTION_PHOTOS + 1} sent, at most {MAX_SELECTION_PHOTOS} per request"
+    )
+
+
+@pytest.mark.parametrize("route", ["/api/batch/location", "/api/batch/location/text"])
+def test_batch_location_limit_counts_distinct_photos(app_and_db, route):
+    """Repeated ids count once, so a full selection sent with repeats passes the limit check."""
+    from web.request_args import MAX_SELECTION_PHOTOS
+
+    app, _ = app_and_db
+    ids = list(range(1, MAX_SELECTION_PHOTOS + 1))
+    response = app.test_client().post(route, json={"photo_ids": ids + ids[:5]})
+
+    assert "too many photo_ids" not in response.get_json().get("error", "")

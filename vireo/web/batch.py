@@ -35,7 +35,7 @@ from web.location_edits import (
     normalize_client_place_details,
     serialize_photo_location,
 )
-from web.request_args import parse_selection_photo_ids
+from web.request_args import MAX_SELECTION_PHOTOS, parse_selection_photo_ids, too_many_photo_ids
 from web.review_guards import check_location
 
 if TYPE_CHECKING:
@@ -66,8 +66,8 @@ def _batch_location_photo_ids(raw_ids: object) -> tuple[list[int], str | None]:
             seen.add(raw)
     if not photo_ids:
         return [], "photo_ids required"
-    if len(photo_ids) > 1000:
-        return [], "too many photo_ids"
+    if len(photo_ids) > MAX_SELECTION_PHOTOS:
+        return [], too_many_photo_ids(len(photo_ids), MAX_SELECTION_PHOTOS)
     return photo_ids, None
 
 

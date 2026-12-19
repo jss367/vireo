@@ -453,6 +453,90 @@ def test_a_species_cropped_out_sorts_last_and_leads_only_with_nothing_else(app_a
     assert buckets["Black-bellied Plover"]["best_decision"]["kind"] == "outside_crop"
 
 
+def _region_ids(buckets):
+    return {
+        (species, p["filename"]): p["species_region_id"]
+        for species, bucket in buckets.items() for p in bucket["photos"]
+    }
+
+
+def test_a_second_species_row_shows_its_own_region(app_and_db):
+    """Each row's card shows the bird the row names: the primary subject's
+    row keeps the whole photo, another species' row names its region."""
+    app, db = app_and_db
+    fid = _folder(db)
+    pair = _photo(db, fid, "pair.jpg")
+    drake_det, hen_det = _subjects(db, pair)
+    _pred(db, drake_det, "Mandarin Duck", 0.92)
+    _pred(db, hen_det, "Wood Duck", 0.8)
+    behind = _tagged_photo(db, fid, "behind.jpg", _BOTH, _DUNLIN_WITH_PLOVER_BEHIND)
+    plover_det = db.conn.execute(
+        "SELECT id FROM detections WHERE photo_id = ? AND box_w < 0.2", (behind,),
+    ).fetchone()["id"]
+
+    _data, buckets = _buckets(app.test_client(), fid)
+
+    assert _region_ids(buckets) == {
+        ("Mandarin Duck", "pair.jpg"): None,
+        ("Wood Duck", "pair.jpg"): hen_det,
+        ("Dunlin", "behind.jpg"): None,
+        # A small bird behind the subject is shown in its own row too.
+        ("Black-bellied Plover", "behind.jpg"): plover_det,
+    }
+
+
+def test_a_card_keeps_the_whole_photo_without_a_region_of_its_own(app_and_db):
+    """One species, a tag no region matches, and a cropped photo all keep
+    the photo: there is no other bird to show, or the crop is the picture."""
+    app, db = app_and_db
+    fid = _folder(db)
+    alone = _photo(db, fid, "alone.jpg")
+    (only_det,) = _subjects(db, alone, count=1)
+    _pred(db, only_det, "Mandarin Duck", 0.92)
+    # Tagged with two species; the detector found only the dunlin.
+    _tagged_photo(
+        db, fid, "unlocated.jpg", _BOTH, [("Dunlin", (0.3, 0.3, 0.4, 0.4), 0.9)],
+    )
+    cropped = _tagged_photo(
+        db, fid, "cropped.jpg", _BOTH, [
+            ("Dunlin", (0.1, 0.3, 0.3, 0.3), 0.9),
+            ("Black-bellied Plover", (0.55, 0.3, 0.3, 0.3), 0.8),
+        ],
+    )
+    db.set_photo_edit_recipe(
+        cropped, {"crop": {"x": 0.05, "y": 0.2, "w": 0.9, "h": 0.6}},
+    )
+    db.commit()
+
+    _data, buckets = _buckets(app.test_client(), fid)
+
+    assert set(_region_ids(buckets).values()) == {None}
+    assert set(_region_ids(buckets)) == {
+        ("Mandarin Duck", "alone.jpg"),
+        ("Dunlin", "unlocated.jpg"), ("Black-bellied Plover", "unlocated.jpg"),
+        ("Dunlin", "cropped.jpg"), ("Black-bellied Plover", "cropped.jpg"),
+    }
+
+
+def test_card_pages_carry_the_region_a_card_shows(app_and_db):
+    app, db = app_and_db
+    fid = _folder(db)
+    pair = _photo(db, fid, "pair.jpg")
+    drake_det, hen_det = _subjects(db, pair)
+    _pred(db, drake_det, "Mandarin Duck", 0.92)
+    _pred(db, hen_det, "Wood Duck", 0.8)
+
+    data = app.test_client().get(
+        "/api/highlights?scope=workspace&view=cards&confidence_threshold=0.5"
+    ).get_json()
+
+    region = data["card_fields"].index("species_region_id")
+    assert {
+        bucket["species"]: bucket["card_rows"][0][region]
+        for bucket in data["buckets"]
+    } == {"Mandarin Duck": None, "Wood Duck": hen_det}
+
+
 def test_a_chosen_highlight_leads_even_where_the_species_is_only_in_frame(app_and_db):
     """The rule orders what nobody chose; a highlight is the user's call."""
     app, db = app_and_db
@@ -512,3 +596,78 @@ def test_workspace_card_pages_share_rank_and_invalidate_after_edit(app_and_db, m
     db.commit()
     assert client.get(url).get_json()["buckets"] == []
     assert len(calls) == 3
+
+
+#: A drake and a hen side by side, the drake the primary subject: both are
+#: subjects of the photo, and Process measured the drake.
+_DRAKE_AND_HEN = [
+    ("Mandarin Duck", (0.1, 0.3, 0.4, 0.4), 0.9),
+    ("Wood Duck", (0.55, 0.3, 0.35, 0.35), 0.8),
+]
+
+
+def test_a_second_subject_is_not_ranked_by_the_first_birds_score(app_and_db):
+    """The pair's score is the drake's. In the Wood Duck row the pair has no
+    score: it follows the hen's own scored and unanalyzed photos, and says
+    whose score the photo carries."""
+    app, db = app_and_db
+    fid = _folder(db)
+    pair = _tagged_photo(db, fid, "pair.jpg", [], _DRAKE_AND_HEN, quality=0.95)
+    hen = [("Wood Duck", (0.3, 0.3, 0.4, 0.4), 0.9)]
+    alone = _tagged_photo(db, fid, "alone.jpg", [], hen, quality=0.2)
+    unscored = _tagged_photo(db, fid, "unscored.jpg", [], hen, quality=None)
+
+    _data, buckets = _buckets(app.test_client(), fid)
+
+    wood = buckets["Wood Duck"]
+    assert [p["id"] for p in wood["photos"]] == [alone, unscored, pair]
+    entry = wood["photos"][-1]
+    assert entry["species_presence"] == "subject"
+    assert entry["scored_on_other_subject"] is True
+    assert entry["is_analyzed"] is False
+    assert entry["highlight_score"] == 0
+    assert entry["reasons"] == ["scored on another bird"]
+    # Process would give the unscored photo a score; it would not give the
+    # pair one for this species.
+    assert wood["unanalyzed_count"] == 1
+    assert wood["best_decision"]["kind"] == "score"
+
+    drake = buckets["Mandarin Duck"]["photos"][0]
+    assert drake["scored_on_other_subject"] is False
+    assert drake["is_analyzed"] is True
+    assert drake["highlight_score"] > 0
+    assert "scored on another bird" not in drake["reasons"]
+
+
+def test_a_row_of_second_subjects_is_in_capture_order_until_one_is_picked(app_and_db):
+    app, db = app_and_db
+    fid = _folder(db)
+    first = _tagged_photo(db, fid, "first.jpg", [], _DRAKE_AND_HEN, quality=0.2)
+    second = _tagged_photo(db, fid, "second.jpg", [], _DRAKE_AND_HEN, quality=0.9)
+    db.conn.execute(
+        "UPDATE photos SET timestamp = '2026-01-01T10:00:0' || ? WHERE id = ?",
+        (1, first),
+    )
+    db.conn.execute(
+        "UPDATE photos SET timestamp = '2026-01-01T10:00:0' || ? WHERE id = ?",
+        (2, second),
+    )
+    db.commit()
+    client = app.test_client()
+
+    _data, buckets = _buckets(client, fid)
+
+    wood = buckets["Wood Duck"]
+    assert [p["id"] for p in wood["photos"]] == [first, second]
+    assert wood["best_decision"]["kind"] == "unanalyzed"
+    assert wood["unanalyzed_count"] == 0
+    # The drake's row still ranks the same photos by their score.
+    assert [p["id"] for p in buckets["Mandarin Duck"]["photos"]] == [second, first]
+
+    # The pair is a picture of both ducks, so a pick counts for the hen too.
+    db.conn.execute("UPDATE photos SET flag = 'flagged' WHERE id = ?", (second,))
+    db.commit()
+    _data, buckets = _buckets(client, fid)
+    wood = buckets["Wood Duck"]
+    assert [p["id"] for p in wood["photos"]] == [second, first]
+    assert wood["best_decision"]["kind"] == "pick"

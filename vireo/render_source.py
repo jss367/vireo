@@ -347,6 +347,41 @@ def path_satisfies_recipe_render(path, photo, recipe, max_size):
     )
 
 
+def camera_rendering_source(
+    photo, recipe, vireo_dir, folders, *, is_present=os.path.exists,
+):
+    """The RAW original an unedited photo is displayed from, else ``None``.
+
+    A working copy is the highlight-preserving decode, which carries no camera
+    tone curve and is far darker than the embedded camera JPEG. An unedited
+    RAW is therefore displayed from the original, whose default decode is that
+    camera JPEG, so thumbnails, previews and the full-size view agree.
+
+    ``None`` means the caller falls back to :func:`recipe_render_source`: the
+    photo is edited or not a RAW, its folder is unknown, ``is_present`` says
+    the original cannot be read, or the RAW already failed to decode at its
+    current mtime.
+    """
+    filename = photo_value(photo, "filename") or ""
+    if recipe or os.path.splitext(filename)[1].lower() not in RAW_EXTENSIONS:
+        return None
+    folder_path = folders.get(photo_value(photo, "folder_id"))
+    if not folder_path:
+        return None
+    original = os.path.join(folder_path, filename)
+    if not is_present(original):
+        return None
+    if has_current_working_copy_failure(
+        photo,
+        vireo_dir,
+        trust_existing_working_copy=False,
+        live_source_path=original,
+        folder_path=folder_path,
+    ):
+        return None
+    return original
+
+
 def recipe_render_source(photo, recipe, max_size, vireo_dir, folders):
     """Pick the file to decode for an edited render. Returns (path, using_wc).
 

@@ -45,6 +45,7 @@ if TYPE_CHECKING:
 # is allowed to emit for that selection.
 MAX_SELECTION_PHOTOS = 1000
 
+
 # Page-size cap for the paginated photo listings (Browse, ``/api/photos``,
 # collection photos), so every listing clamps ``per_page`` to the same bound.
 MAX_PER_PAGE = 500
@@ -54,6 +55,16 @@ MAX_PER_PAGE = 500
 # catalogs, so this is a sanity bound on the request rather than a policy
 # limit — each candidate is one more ID in one ranking query.
 MAX_FOCUS_PHOTO_IDS = 200
+
+
+def too_many_photo_ids(count: int, limit: int, *, name: str = "photo_ids") -> str:
+    """The error for a ``photo_ids`` list over a route's limit.
+
+    It names how many ids arrived and how many the route takes, so a caller
+    can split the list into requests that fit. ``name`` is the request field
+    when it is not ``photo_ids``.
+    """
+    return f"too many {name}: {count} sent, at most {limit} per request"
 
 
 def request_bool_arg(name: str) -> bool:
@@ -216,7 +227,7 @@ def parse_selection_photo_ids(
     if not photo_ids:
         return [], json_error("photo_ids required")
     if limit is not None and len(photo_ids) > limit:
-        return [], json_error("too many photo_ids", 400)
+        return [], json_error(too_many_photo_ids(len(photo_ids), limit), 400)
 
     visible_ids = set(db.photo_visibility.visible_photo_ids(photo_ids))
     for pid in photo_ids:

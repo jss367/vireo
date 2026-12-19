@@ -28,7 +28,7 @@ from species_memberships import (
     subject_is_whole_frame,
 )
 from species_preference import Preferences, choice_note
-from species_presence import IN_FRAME, SUBJECT, Presence, species_presence
+from species_presence import IN_FRAME, OUTSIDE_CROP, SUBJECT, Presence, species_presence
 
 
 class _Ranks:
@@ -135,19 +135,31 @@ def _scored_region_is_background(row, species, canonicalize_species=None):
     return species_match_key(name) != species_match_key(species)
 
 
+#: The reason an entry carries when its photo's measurements describe
+#: another bird: the species is not the photo's subject, or it is one of two
+#: subjects and Process measured the other (``Presence.measured``).
+OTHER_BIRD_REASON = "scored on another bird"
+
+
 def _measures_subject(photo):
-    """Whether the photo has a quality score measured on its subject. False
-    for a photo with no score and for one scored on a background-like
-    region; both are ordered by capture time, after the scored photos."""
+    """Whether the photo has a quality score measured on this entry's
+    species. False for a photo with no score, for one scored on a
+    background-like region and for one scored on another of its subjects;
+    all three are ordered by capture time, after the scored photos."""
     return (
         photo.get("quality_score") is not None
         and not photo.get("scored_region_is_background")
+        and not photo.get("scored_on_other_subject")
     )
 
 
 def _ranked_subject(photo):
     """Only compare measurements of this entry's species on a real subject."""
-    return _species_is_subject(photo) and not photo.get("scored_region_is_background")
+    return (
+        _species_is_subject(photo)
+        and not photo.get("scored_region_is_background")
+        and not photo.get("scored_on_other_subject")
+    )
 
 
 def _pick_counts(photo):
@@ -199,7 +211,7 @@ def _highlight_score_bucket(photos, picked_first=False, *, include_score_parts=T
         else:
             noise = 0.5
 
-        rich_available = not p.get("scored_region_is_background") and (
+        rich_available = _ranked_subject(p) and (
             detail_rank is not None
             or any(p.get(k) is not None for k in (
                 "subject_tenengrad", "eye_tenengrad", "crop_complete",
@@ -332,10 +344,10 @@ def focus_evidence(row):
 def _highlight_reasons(p, rating, focus, focus_label, rich_available,
                        exposure, crop, area):
     """The compact reason labels shown for one scored photo."""
-    if not _species_is_subject(p):
-        # The measurements below describe the photo's own subject, which is
-        # a different bird from this entry's species.
-        return ["scored on another bird"]
+    if not _species_is_subject(p) or p.get("scored_on_other_subject"):
+        # The measurements below describe the bird Process measured, which
+        # is a different bird from this entry's species.
+        return [OTHER_BIRD_REASON]
     if p.get("scored_region_is_background"):
         return [BACKGROUND_REGION_REASON]
     reasons = []
@@ -378,7 +390,9 @@ def _sort_highlight_bucket(photos, picked_first):
         #   2. analyzed non-picks: by highlight_score desc;
         #   3. unanalyzed non-picks: capture order (earliest first). A
         #      photo scored on a background-like region is unanalyzed here
-        #      (``_measures_subject``): its score describes scenery;
+        #      (``_measures_subject``): its score describes scenery. The
+        #      photos scored on another of their subjects follow as their
+        #      own run, so the page can say why they have no score;
         #   4. photos this species is not the subject of
         #      (``species_presence``): the ones with it in frame first, the
         #      bird that fills most of the frame leading, then the ones
@@ -406,7 +420,7 @@ def _sort_highlight_bucket(photos, picked_first):
             return (
                 0,
                 0 if p.get("flag") == "flagged" else 1,
-                0 if analyzed else 1,
+                0 if analyzed else 2 if p.get("scored_on_other_subject") else 1,
                 -(p.get("highlight_score") or 0) if analyzed else 0.0,
                 (ts is None, ts),
                 p.get("id", 0),
@@ -466,14 +480,18 @@ def _bucket_unanalyzed_count(photos):
     highlight — doesn't inflate the count with photos that
     now live above the divider. Unscored picks are excluded because they
     stay grouped with the other picks at the front regardless. The photos
-    the species is not the subject of trail the bucket under their own
-    divider, so the run is counted above them.
+    the species is not the subject of, and before them the ones scored on
+    another of their subjects, trail the bucket under their own dividers, so
+    the run is counted above them: running Process again gives neither a
+    score.
     """
     if not photos:
         return 0
     tail = 0
     for p in reversed(photos):
-        if not _species_is_subject(p):
+        if not _species_is_subject(p) or (
+            p.get("scored_on_other_subject") and p.get("flag") != "flagged"
+        ):
             if tail:
                 break
             continue
@@ -494,7 +512,8 @@ def best_decision(top, ranking, note, fallback_kind=None):
     Highlights page's own order) names what put it first: ``pick`` (a flagged
     pick, by Vireo's score among picks), ``score`` (Vireo's score) or
     ``unanalyzed`` (no score of its subject, so nothing but capture order:
-    not analyzed yet, or scored on a background-like region). When no
+    not analyzed yet, scored on a background-like region, or scored on
+    another of the photo's subjects). When no
     photo has the species as its subject, ``in_frame`` or ``outside_crop``
     names its presence instead of borrowing another species' pick or score.
 
@@ -813,12 +832,17 @@ def collect_highlight_buckets(
                 membership.species, {"is_accepted": True, "photos": []}
             )
             entry["is_accepted"] = entry["is_accepted"] and is_accepted
-            entry["photos"].append(_highlight_candidate_photo(
+            photo = _highlight_candidate_photo(
                 r, membership, confirmed, all_buckets, presence,
                 background_scored=is_accepted and _scored_region_is_background(
                     r, membership.species, canonicalize_species,
                 ),
-            ))
+            )
+            if len(memberships) > 1:
+                photo["species_region_id"] = _species_region_id(
+                    r, membership, photo["species_presence"], canonicalize_species,
+                )
+            entry["photos"].append(photo)
 
     buckets = []
     for species, entry in bucket_map.items():
@@ -837,6 +861,42 @@ def collect_highlight_buckets(
         reverse=True,
     )
     return buckets, unidentified_photos
+
+
+def _species_region_id(row, membership, presence_kind, canonicalize_species=None):
+    """The detection a card in this species' row shows in place of the whole
+    photo, None when the card shows the photo.
+
+    A photo in two or more species rows is one picture, so its thumbnail in
+    a second species' row shows the bird of the first: a frame with a drake
+    in front and a duck behind reads as the drake under either name. The row
+    of a species whose region is not the photo's primary subject shows that
+    region instead, so the bird on the card is the one the row names.
+
+    The photo's primary subject keeps the whole photo, which is a picture of
+    it. So does a species with no localized region of its own (a tag no
+    region matches borrows another region's prediction), a cropped photo
+    (the crop is the picture the user made, and the card shows it) and a
+    species outside that crop.
+    """
+    subject = membership.prediction
+    if (not subject or subject.get("detection_id") is None
+            or subject_is_whole_frame(subject)
+            or row.get("crop_geometry") or presence_kind == OUTSIDE_CROP):
+        return None
+    if not all((subject.get(key) or 0.0) > 0.0 for key in ("box_w", "box_h")):
+        return None
+    name = subject.get("species")
+    if canonicalize_species is not None:
+        name = canonicalize_species(name) or name
+    if species_match_key(name) != species_match_key(membership.species):
+        return None
+    localized = [
+        s for s in candidate_subjects(row) if not subject_is_whole_frame(s)
+    ]
+    if subject is primary_subject(localized):
+        return None
+    return subject["detection_id"]
 
 
 def _highlight_candidate_photo(
@@ -858,13 +918,16 @@ def _highlight_candidate_photo(
 
     ``background_scored`` says the photo's quality score was measured on a
     background-like region (``_scored_region_is_background``); the entry
-    then counts as not analyzed for this species.
+    then counts as not analyzed for this species. So does an entry whose
+    species is a subject while Process measured another one
+    (``Presence.measured``), which carries ``scored_on_other_subject``.
     """
     accepted = membership.accepted_name
     species = membership.species
     prediction = membership.prediction or {}
     presence = presence or {}
     here = presence.get(species) or Presence(SUBJECT)
+    other_scored = here.kind == SUBJECT and not here.measured
     return {
         "id": r["id"],
         "filename": r["filename"],
@@ -875,8 +938,12 @@ def _highlight_candidate_photo(
         "rating": r.get("rating") or 0,
         "flag": r.get("flag") or "none",
         "quality_score": r.get("quality_score"),
-        "is_analyzed": r.get("quality_score") is not None and not background_scored,
+        "is_analyzed": (
+            r.get("quality_score") is not None
+            and not background_scored and not other_scored
+        ),
         "scored_region_is_background": background_scored,
+        "scored_on_other_subject": other_scored,
         "subject_sharpness": r.get("subject_sharpness"),
         "subject_size": r.get("subject_size"),
         "sharpness": r.get("sharpness"),
@@ -902,6 +969,7 @@ def _highlight_candidate_photo(
         "subject_species_list": [
             name for name, value in presence.items() if value.kind == SUBJECT
         ],
+        "species_region_id": None,
         "prediction_id": prediction.get("prediction_id"),
         "predicted_species": prediction.get("species"),
         "predicted_confidence": prediction.get("confidence"),
@@ -1259,9 +1327,11 @@ def build_highlights_payload(db, query=None):
 _CARD_FIELDS = (
     "id", "filename", "timestamp", "flag", "species", "bucket_species",
     "confirmed_species_list", "bucket_species_list", "species_presence",
-    "subject_species_list", "predicted_species", "predicted_confidence",
+    "subject_species_list", "species_region_id", "predicted_species",
+    "predicted_confidence",
     "predicted_detector_confidence", "whole_frame", "background_like",
     "has_accepted_species", "is_confirmable_prediction", "is_analyzed",
+    "scored_on_other_subject",
     "highlight_score", "highlight_base_score", "reasons",
 )
 _card_values = itemgetter(*_CARD_FIELDS)

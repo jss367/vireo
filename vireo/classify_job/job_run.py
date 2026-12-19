@@ -6,6 +6,7 @@ import contextlib
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+import detection_summary
 from classify_job.cache_coverage import _all_photos_cache_satisfied
 from classify_job.cached_only import _finalize_cached_only, _finalize_remaining_steps, _finalize_summary
 from classify_job.classify_pass import (
@@ -795,12 +796,12 @@ class _ClassifyJobRun:
         if not cancelled_after_detect:
             runner.update_step(
                 job["id"], "detect", status="completed",
-                summary=f"{detected} animals detected in {self.total} photos",
+                summary=self._detect_summary(detected),
             )
             return None
         runner.update_step(
             job["id"], "detect", status="cancelled",
-            summary=f"Cancelled ({detected} animals detected so far)",
+            summary=f"Cancelled (animal found in {detection_summary.photos_phrase(detected)} so far)",
         )
         processed_ids = self.detect_handoff.processed_ids
         if processed_ids is None:
@@ -821,6 +822,26 @@ class _ClassifyJobRun:
             status="cancelled", summary="Cancelled",
         )
         return _empty_classify_result(self.total, detected=detected)
+
+    def _detect_summary(self, detected: int) -> str:
+        """What the finished detect step found, counted in photos.
+
+        ``detected`` is the number of photos with a classifier candidate: a
+        MegaDetector animal region at or above the workspace's detector
+        confidence. The job does not record which of the other photos the
+        detector could not read, so they get no sentence of their own.
+        """
+        if not self.detect_handoff.detection_ran:
+            # The errors list says why; "found in 0 of N" would read as the
+            # detector's answer.
+            return "Detection did not run"
+        return ". ".join(detection_summary.group_sentences(
+            {
+                detection_summary.WITH_ANIMAL: detected,
+                "person_or_vehicle_only": len(self.detect_handoff.non_animal_ids),
+            },
+            self.total,
+        ))
 
     def reapply_local_computation_cache(self) -> None:
         """Reapply the local computation cache now that detection has run.

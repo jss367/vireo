@@ -8733,12 +8733,10 @@ def test_remote_import_reports_per_file_transfer_progress(
     surface that as sub-phase progress (``phase_current``/``phase_total``/
     ``phase_label`` — the same keys the scanner's metadata phase uses, so
     the bottom panel renders them as-is) instead of discarding the
-    callback. The prepared-files counter (``current``/``total``) alone
-    reads as "files completed" while the batch is still crossing the
-    network — the UI transparency rule requires the real transfer count
-    alongside it. The prep counter itself must NOT move during the
-    transfer, and the transfer fields must not outlive the batch in
-    ``job["progress"]``."""
+    callback. ``current`` is read as files completed, so it counts the
+    files that have crossed the network and never the files the loop has
+    only inspected and queued. The transfer fields must not outlive the
+    batch in ``job["progress"]``."""
     import move as _move
     from import_job import ImportParams, run_import_job
 
@@ -8799,19 +8797,67 @@ def test_remote_import_reports_per_file_transfer_progress(
         assert ev["phase"].endswith(": transferring"), ev
         assert ev["phase_label"] == "Transferring batch", ev
         assert ev["phase_total"] == 2, ev
-        # The prepared-files counter must not be inflated or reset by
-        # transfer reporting.
-        assert ev["current"] == 2 and ev["total"] == 2, ev
+        # Nothing is booked before the transfer, so the overall count is
+        # the files this batch has put on the NAS.
+        assert ev["current"] == ev["phase_current"] and ev["total"] == 2, ev
         # Spec decision 1: transfer sub-progress events must also carry
         # the folders snapshot, or the Import page's folder table blanks
         # for the duration of every batch transfer.
         assert "folders" in ev, ev
     # Both the flat batch file and the collision-renamed file reported.
     assert max(ev["phase_current"] for ev in transfer_events) == 2
+    # While both files were only inspected and queued, none was done.
+    queued_events = [
+        data for _jid, etype, data in runner.events
+        if etype == "progress" and data["phase"].endswith(": importing")
+    ]
+    assert len(queued_events) == 2
+    assert [ev["current"] for ev in queued_events] == [0, 0]
+    progress_events = [data for _jid, etype, data in runner.events if etype == "progress"]
+    assert progress_events[-1]["current"] == 2
     # Transfer fields are batch-scoped: cleared once the batch settles.
     assert "phase_current" not in job["progress"], job["progress"]
     assert "phase_total" not in job["progress"], job["progress"]
     assert "phase_label" not in job["progress"], job["progress"]
+
+
+def test_local_import_overall_count_is_files_done(tmp_path):
+    """Each per-file event counts the files already copied, not the one in hand."""
+    from import_job import ImportParams
+
+    card = _make_card(tmp_path, [
+        ("DSC_0001.jpg", datetime(2026, 7, 3, 10, 0, 0), "red"),
+        ("DSC_0002.jpg", datetime(2026, 7, 3, 11, 0, 0), "green"),
+        ("DSC_0003.jpg", datetime(2026, 7, 3, 12, 0, 0), "blue"),
+    ])
+    runner = FakeRunner()
+    job = _make_job()
+    _run_import(tmp_path, ImportParams(
+        sources=[str(card)], destination=str(tmp_path / "archive"),
+    ), runner=runner, job=job)
+
+    events = [data for _jid, etype, data in runner.events if etype == "progress" and data["total"] == 3]
+    importing = [ev for ev in events if ev["phase"].endswith(": importing")]
+    assert [ev["current"] for ev in importing] == [0, 1, 2]
+    for ev in events:
+        booked = sum(sum(counts.values()) for counts in ev["folders"].values())
+        assert ev["current"] <= booked
+    assert events[-1]["current"] == 3
+    assert job["progress"]["current"] == 3
+
+
+def test_files_finished_counts_booked_outcomes_and_the_batch_in_transfer():
+    from import_job.progress import files_finished
+    from import_job.state import _ImportRunState
+
+    state = _ImportRunState(log_label="import")
+    state.copied, state.skipped_duplicate, state.failed = 1500, 200, 6
+    state.emitted = 1906
+
+    assert files_finished(state) == 1706
+    assert files_finished(state, in_transfer=5) == 1711
+    # Never more than the files the loop has taken up.
+    assert files_finished(state, in_transfer=400) == 1906
 
 
 def test_include_paths_imports_only_selected_files(tmp_path):

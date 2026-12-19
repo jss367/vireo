@@ -18,6 +18,26 @@ if TYPE_CHECKING:
     from services.service_types import JsonDict
 
 
+# An excursion is a run of frames at one position that sits between frames
+# taken at another: the camera reports a position some distance away, then is
+# back where it was. It is flagged when the camera could not have made the
+# trip. No one walks or drives away and back at EXCURSION_MIN_SPEED (144
+# km/h) between frames a few minutes apart, so that speed on either leg marks
+# a wrong fix. EXCURSION_MIN_METERS keeps ordinary receiver scatter, which
+# stays within tens of meters, out of the findings.
+EXCURSION_MIN_METERS = 300
+EXCURSION_MIN_SPEED = 40
+# The frames on either side of an excursion are this close in space and time.
+EXCURSION_RETURN_METERS = 100
+EXCURSION_MAX_SECONDS = 300
+
+# A jump is one move between consecutive positions with no return. The camera
+# may really have travelled, so it is flagged only above the speed of an
+# airliner, in meters per second.
+JUMP_MIN_METERS = 1000
+JUMP_MIN_SPEED = 350
+
+
 def _point(frame: ClockFrame) -> dict[str, float | None]:
     return {"latitude": frame.latitude, "longitude": frame.longitude}
 
@@ -35,14 +55,14 @@ def _finding(before: ClockFrame, run: list[ClockFrame], after: ClockFrame, folde
     if not all(map(has_usable_coordinates, (old, anchor, end))):
         return None
     outbound, inbound = _elapsed(before, first), _elapsed(last, after)
-    if min(outbound, inbound) < 0 or not 0 <= _elapsed(before, after) <= 300:
+    if min(outbound, inbound) < 0 or not 0 <= _elapsed(before, after) <= EXCURSION_MAX_SECONDS:
         return None
     if any(_elapsed(a, b) < 0 for a, b in pairwise(run)):
         return None
     outward, back = distance_meters(anchor, old), distance_meters(old, end)
-    if min(outward, back) < 1000 or distance_meters(anchor, end) > 100:
+    if min(outward, back) < EXCURSION_MIN_METERS or distance_meters(anchor, end) > EXCURSION_RETURN_METERS:
         return None
-    if max(outward / max(1, outbound), back / max(1, inbound)) < 100:
+    if max(outward / max(1, outbound), back / max(1, inbound)) < EXCURSION_MIN_SPEED:
         return None
     neighbor = before if outbound < inbound else after
     ids = [frame.ref for frame in run]
@@ -87,7 +107,7 @@ def _sequence_findings(sequence: list[ClockFrame], folder: str,
         if i in explained or seconds < 0 or not all(map(has_usable_coordinates, (start, end))):
             continue
         meters = distance_meters(start, end)
-        if meters >= 1000 and meters / max(1, seconds) >= 350:
+        if meters >= JUMP_MIN_METERS and meters / max(1, seconds) >= JUMP_MIN_SPEED:
             yield dict(
                 kind="jump",
                 folder=folder,

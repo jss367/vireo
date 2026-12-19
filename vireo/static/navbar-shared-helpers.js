@@ -2040,6 +2040,7 @@ function bpEscape(str) {
 export function formatJobType(type) {
   if (!type) return '';
   if (type === 'thumb_path_backfill') return 'Recheck thumbnails';
+  if (type === 'thumbnail-camera-rendering') return 'Re-render dark thumbnails';
   if (type === 'preview-cache-maintenance') return 'Preview cache maintenance';
   if (type === 'catalog-backups') return 'Move catalog backups';
   if (type === 'retained-cache-cleanup') return 'Generated file and history cleanup';

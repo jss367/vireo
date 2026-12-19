@@ -258,6 +258,27 @@ def test_source_and_configuration_changes_invalidate_analysis(comparison_library
     assert cached_analysis(db, photo, detection, changed)[1] is None
 
 
+def test_a_keypoint_version_change_invalidates_only_analyses_that_measured_an_eye(comparison_library, monkeypatch):
+    """An analysis made with eye detection off holds no keypoint output, so a
+    new keypoint version must not send every analyzed subject back to Process."""
+    import catalog_stamps
+    import config as cfg
+    from subject_ranking import analysis_key, source_path
+
+    _, db, pids, _ = comparison_library
+    path = source_path(db, db.photos.get(pids[0]))
+    detection, _ = resolve_subject(db, pids[0], SubjectComparison(TARGET))
+    effective = db.get_effective_config(cfg.load())
+    eye_off = {**effective, "pipeline": {**effective.get("pipeline", {}), "eye_detect_enabled": False}}
+    eye_on = {**effective, "pipeline": {**effective.get("pipeline", {}), "eye_detect_enabled": True}}
+    before_off, before_on = analysis_key(path, detection, eye_off), analysis_key(path, detection, eye_on)
+
+    monkeypatch.setattr(catalog_stamps, "EYE_KP_FINGERPRINT_VERSION", "next")
+
+    assert analysis_key(path, detection, eye_off) == before_off
+    assert analysis_key(path, detection, eye_on) != before_on
+
+
 def test_an_analysis_made_under_an_earlier_recipe_is_analysed_again(comparison_library, monkeypatch):
     """A stored feature that is now measured another way (the rendering the
     subject detail is read from) must not keep ranking a comparison: the

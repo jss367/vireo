@@ -33,26 +33,39 @@ _IMPORT_ETA_PROGRESS_KEYS = (
 _WORKING_COPY_ETA_MIN_ELAPSED = 1.0
 
 
-# Batch-scoped truth counters for the remote path: how many files of the
-# current per-batch rsync have actually crossed the network, next to the
-# ordinary ``current``/``total`` which advances while files are merely
-# inspected and queued. Uses the same sub-phase progress keys the scanner
-# emits (``phase_current``/``phase_total``/``phase_label``) so the bottom
-# panel's ``bpActiveProgress`` renders the batch counter without changes.
-# Cleared on every ordinary emit so they never outlive their batch.
+# Batch-scoped counters for the remote path: how many files of the current
+# per-batch rsync have crossed the network. Uses the same sub-phase progress
+# keys the scanner emits (``phase_current``/``phase_total``/``phase_label``)
+# so the bottom panel's ``bpActiveProgress`` renders the batch counter without
+# changes. Cleared on every ordinary emit so they never outlive their batch.
 _IMPORT_TRANSFER_PROGRESS_KEYS = (
     "phase_current", "phase_total", "phase_label",
 )
 
 
+def files_finished(state: _ImportRunState, in_transfer: int = 0) -> int:
+    """The published ``current`` of an import: card files that are done.
+
+    A file is done once its outcome is booked: copied and checked, already
+    in the archive, or failed. ``in_transfer`` adds the files of a remote
+    batch that have crossed the network and are not booked yet. Every
+    reader labels ``current`` of ``total`` as the import's overall progress,
+    so it must not count a file the loop has only inspected and queued:
+    ``state.emitted`` runs a whole batch ahead of the copy on the remote
+    path. It caps the result, so a count can never pass the files taken up.
+    """
+    booked = state.copied + state.skipped_duplicate + state.failed
+    return min(state.emitted, booked + in_transfer)
+
+
 class _ImportEtaEstimator:
     """Estimate import time from completed batches that landed new files.
 
-    The ordinary job progress counter advances while a batch is being
-    prepared.  For remote imports that means it can jump by 200 and then sit
-    unchanged while rsync and the restricted catalog scan do the expensive
-    work.  A lifetime ``current / elapsed`` rate therefore treats prepared
-    files -- and fast duplicate-only batches -- as completed transfers.
+    The batch loop takes files up faster than it finishes them. For remote
+    imports it inspects and queues a batch of 200 before rsync and the
+    restricted catalog scan do the expensive work. A lifetime rate over the
+    files taken up therefore treats queued files -- and fast duplicate-only
+    batches -- as completed transfers.
 
     Keep an independent settled count and separate quick duplicate-only
     batches from work that actually increased ``copied``. Until the first
@@ -312,6 +325,9 @@ def _make_emitter(job: JobDict, runner: JobRunner, state: _ImportRunState, eta: 
             else:
                 eta.note_batch_complete(current, state.copied)
             eta_fields = eta.fields(total)
+        # ``current`` as passed counts files taken up, which the estimator
+        # settles at batch ends. The published count is the files done.
+        current = min(current, files_finished(state))
         job["progress"]["current"] = current
         job["progress"]["total"] = total
         job["progress"]["current_file"] = current_file

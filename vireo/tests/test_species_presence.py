@@ -112,6 +112,59 @@ def test_uncropped_similar_sized_birds_are_both_subjects():
     }
 
 
+def _measured(presence):
+    return {name: value.measured for name, value in presence.items()}
+
+
+_DRAKE = _subject("Mandarin Duck", (0.1, 0.3, 0.45, 0.5), rank=1)
+_HEN = _subject("Wood Duck", (0.57, 0.6, 0.38, 0.36), rank=2)
+
+
+def test_only_the_primary_subject_of_two_was_measured():
+    """Process measures one region per photo. Both ducks are subjects, and
+    the photo's score describes the drake."""
+    for names in ([], ["Mandarin Duck", "Wood Duck"]):
+        presence = _presence(names, [_DRAKE, _HEN])
+        assert _kinds(presence) == {"Mandarin Duck": SUBJECT, "Wood Duck": SUBJECT}
+        assert _measured(presence) == {"Mandarin Duck": True, "Wood Duck": False}
+
+
+def test_two_regions_of_one_species_share_its_measurement():
+    hens = [_DRAKE, _HEN, _subject("Wood Duck", (0.6, 0.1, 0.3, 0.4), rank=3)]
+    drakes = [_DRAKE, _subject("Mandarin Duck", (0.57, 0.6, 0.38, 0.36), rank=2), _HEN]
+    assert _measured(_presence([], hens))["Wood Duck"] is False
+    assert _measured(_presence([], drakes)) == {
+        "Mandarin Duck": True, "Wood Duck": False,
+    }
+
+
+def test_a_tag_keeps_the_score_against_the_models_name_for_the_measured_bird():
+    """The measured region reads as a Mandarin Duck the user has not
+    confirmed, and the photo is tagged Wood Duck: the model may have
+    misnamed the bird the user tagged, so the tag keeps the score."""
+    presence = _presence(["Wood Duck"], [_DRAKE, _HEN])
+    assert _measured(presence) == {"Wood Duck": True, "Mandarin Duck": True}
+
+
+def test_a_crop_on_the_second_bird_does_not_move_the_measurement():
+    """The crop makes the hen the picture's bird; the score is still the
+    drake's, which the crop leaves out."""
+    presence = _presence(
+        ["Mandarin Duck", "Wood Duck"], [_DRAKE, _HEN],
+        crop={"x": 0.55, "y": 0.5, "w": 0.45, "h": 0.5},
+    )
+    assert _kinds(presence) == {"Mandarin Duck": OUTSIDE_CROP, "Wood Duck": SUBJECT}
+    assert _measured(presence)["Wood Duck"] is False
+
+
+def test_a_species_that_is_not_a_subject_leaves_measured_alone():
+    """``kind`` already says the score is another bird's."""
+    behind = _subject("Wood Duck", (0.8, 0.1, 0.1, 0.1), rank=2)
+    presence = _presence([], [_DRAKE, behind])
+    assert _kinds(presence)["Wood Duck"] == IN_FRAME
+    assert _measured(presence)["Wood Duck"] is True
+
+
 def test_a_much_smaller_second_bird_is_only_in_frame():
     dunlin = _subject("Dunlin", (0.3, 0.3, 0.4, 0.4), rank=1)
     plover = _subject("Black-bellied Plover", (0.8, 0.1, 0.1, 0.1), rank=2)

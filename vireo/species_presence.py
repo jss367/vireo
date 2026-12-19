@@ -18,6 +18,13 @@ things holds:
 Highlights counts a pick, and ranks by the photo's score, only where the
 species is the subject; the other two sort after and say so on the card.
 
+The quality score is narrower than the pick. Process measures one region
+per photo, its primary subject, so of two birds side by side only one was
+measured. ``Presence.measured`` is False for a species that is a subject of
+the photo while the measured region is another of the photo's species: the
+pick still counts there, and the score does not rank the photo or describe
+its focus.
+
 The photo's main bird is its primary subject
 (``species_memberships.primary_subject``), or, when the photo is cropped,
 the first region in subject order whose box center is inside the crop: a
@@ -85,10 +92,17 @@ class Presence:
     region to the species or none is in view, and it is the one per-species
     measurement Highlights has to order photos where the species is not the
     subject.
+
+    ``measured`` is False when the species is a subject of the photo and
+    the photo's quality measurements were taken on a region of another of
+    its species. It stays True wherever Vireo cannot tell which bird was
+    measured, and for a species that is not a subject, whose ``kind``
+    already says the score is another bird's.
     """
 
     kind: str
     frame_share: float | None = None
+    measured: bool = True
 
 
 def crop_geometry(recipe):
@@ -242,6 +256,12 @@ def species_presence(row, memberships, canonicalize_species=None):
         for s in in_view
     )
     main_is_whole = not _cut_off_by_frame(main)
+    # The region Process measured is the primary subject whatever the crop
+    # shows, and a background-like primary is still the one it measured.
+    scored = primary_subject(
+        [s for s in candidate_subjects(row) if not subject_is_whole_frame(s)]
+    )
+    scored_key = key_of(scored) if scored is not None else None
 
     def is_co_subject(subject):
         if main_is_whole and _cut_off_by_frame(subject):
@@ -256,7 +276,13 @@ def species_presence(row, memberships, canonicalize_species=None):
         shown = [s for s in located if id(s) in viewed]
         share = max((_area(s) for s in shown), default=None)
         if any(s is main or is_co_subject(s) for s in shown):
-            presence[name] = Presence(SUBJECT, share)
+            # A tag outranks the model's name for the measured region: a
+            # tagged species loses the score only to another tagged one.
+            other_scored = (
+                scored_key in bucket_keys and scored_key != key
+                and (key not in tagged or scored_key in tagged)
+            )
+            presence[name] = Presence(SUBJECT, share, measured=not other_scored)
         elif geometry and located and not shown:
             presence[name] = Presence(OUTSIDE_CROP)
         else:

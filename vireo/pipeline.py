@@ -161,11 +161,62 @@ def collection_covers_workspace(db, workspace_id, collection_id,
     return ws_photo_ids.issubset(covered_ids)
 
 
+def edge_rescue_runs(db, photo_ids, effective_cfg):
+    """Candidate rescue runs that reach outside ``photo_ids``.
+
+    A weak frame is rescued by the strong frames on both sides of it in its
+    folder. A scope that ends inside such a run (a burst whose first frame is
+    the weak one) must still read those neighbors, or the frame is "no
+    qualifying subject" in the small request and a rescued subject in the
+    request that covers its folder. Returns the runs holding both a scoped and
+    an unscoped photo; detections are read only for the camera sequences the
+    scope cuts through.
+    """
+    from weak_detections import (
+        FULL_IMAGE_RESCUE_WEAK_FLOOR,
+        partly_scoped_sequences,
+        rescue_candidate_runs,
+        rescue_scope_photo_ids,
+    )
+    pipeline_cfg = effective_cfg.get("pipeline", {})
+    scope = set(photo_ids)
+    if not (pipeline_cfg.get("weak_detection_rescue_enabled", True) and scope):
+        return []
+    max_gap = config_value(pipeline_cfg, "burst_time_gap", section="pipeline")
+    with db.transaction(join=True):
+        db.pipeline_features.stage_scope_photo_ids(sorted(scope))
+    rows = partly_scoped_sequences(
+        db.pipeline_features.selected_folder_context(db.require_workspace_id()),
+        scope, max_gap=max_gap,
+    )
+    if not rows:
+        return []
+    weak_confidence = config_value(pipeline_cfg, "weak_detection_confidence", section="pipeline")
+    detections = detection_store.get_detections_for_photos(
+        db, [row["id"] for row in rows],
+        min_conf=min(weak_confidence, FULL_IMAGE_RESCUE_WEAK_FLOOR),
+        detector_model="megadetector-v6",
+    )
+    edge_runs = []
+    for run in rescue_candidate_runs(
+        rows, detections,
+        detector_confidence=config_value(effective_cfg, "detector_confidence"),
+        weak_confidence=weak_confidence, max_gap=max_gap,
+    ):
+        members = rescue_scope_photo_ids([run])
+        if members & scope and members - scope:
+            edge_runs.append(run)
+    return edge_runs
+
+
 def find_mask_rescue_floors(db, photos, effective_cfg):
     """Validated mask-rescue floors for exactly the run's photos and settings.
 
     Load features only for candidate runs and their anchors. Both the Process
-    plan and mask extraction use this matching-species rescue decision.
+    plan and mask extraction use this matching-species rescue decision. A run
+    whose anchor lies outside ``photos`` still counts (``edge_rescue_runs``):
+    the feature loader reads that anchor, so the frame is masked by the run
+    that covers it instead of staying "missing subject mask" afterwards.
     """
     pipeline_cfg = effective_cfg.get("pipeline", {})
     weak_confidence = config_value(pipeline_cfg, "weak_detection_confidence", section="pipeline")
@@ -177,8 +228,9 @@ def find_mask_rescue_floors(db, photos, effective_cfg):
         rescue_floor,
         rescue_scope_photo_ids,
     )
+    photo_ids = [p["id"] for p in photos]
     raw_mdv6_dets = detection_store.get_detections_for_photos(
-        db, [p["id"] for p in photos],
+        db, photo_ids,
         min_conf=min(weak_confidence, FULL_IMAGE_RESCUE_WEAK_FLOOR),
         detector_model="megadetector-v6",
     )
@@ -188,6 +240,10 @@ def find_mask_rescue_floors(db, photos, effective_cfg):
         weak_confidence=weak_confidence,
         max_gap=config_value(pipeline_cfg, "burst_time_gap", section="pipeline"),
     ))
+    weak_scope_ids |= (
+        rescue_scope_photo_ids(edge_rescue_runs(db, photo_ids, effective_cfg))
+        & set(photo_ids)
+    )
     if not weak_scope_ids:
         return {}
     weak_features = load_photo_features(
@@ -238,8 +294,8 @@ def load_photo_features(db, collection_id=None, config=None,
         return []
 
     load = _FeatureLoad(db, ws_id, config, labels_fingerprint, mask_isfile)
-    load.load_rows(scoped_photo_ids)
     load.resolve_thresholds(effective_config)
+    load.load_rows(scoped_photo_ids)
     load.find_weak_runs()
     load.widen_detection_floor()
     load.load_subjects()
@@ -250,7 +306,7 @@ def load_photo_features(db, collection_id=None, config=None,
     load.rescue_weak_runs()
     load.load_analysis_provenance()
     photos = load.build_photos()
-    photos = load.apply_encounter_continuity(photos)
+    photos = load.requested(load.apply_encounter_continuity(photos))
     attach_flag_confirmations(photos, db.photo_review.culling_flag_states([p["id"] for p in photos]))
 
     log.info("Loaded %d photos with pipeline features", len(photos))
@@ -323,18 +379,38 @@ class _FeatureLoad:
         self.variant_mismatches = 0
 
     def load_rows(self, scoped_photo_ids):
+        """Read the scope's photos plus the neighbors their rescue reads.
+
+        ``requested`` drops those neighbors again once every decision that
+        needs them has been made.
+        """
         features = self.db.pipeline_features
         scoped = scoped_photo_ids is not None
+        self.requested_ids = None
         if scoped:
+            from weak_detections import rescue_scope_photo_ids
+
+            context = rescue_scope_photo_ids(
+                edge_rescue_runs(self.db, scoped_photo_ids, self.effective_cfg),
+            ) - set(scoped_photo_ids)
+            if context:
+                self.requested_ids = set(scoped_photo_ids)
             # Stage the scope in a connection-local temp table instead of inline
             # placeholders — a large collection exceeds SQLite's bound-parameter
             # cap (999 on legacy builds), and this scope is applied to the
             # subject and prediction queries too. Joined: the staging must not
             # leave a transaction open across the reads below.
             with self.db.transaction(join=True):
-                features.stage_scope_photo_ids(sorted(scoped_photo_ids))
+                features.stage_scope_photo_ids(sorted(set(scoped_photo_ids) | context))
         self.rows = features.feature_rows(self.ws_id, scoped=scoped)
         self.scoped = scoped
+        self.photo_ids_for_dets = [row["id"] for row in self.rows]
+
+    def requested(self, photos):
+        """The photos the caller asked for, without the rescue neighbors."""
+        if self.requested_ids is None:
+            return photos
+        return [photo for photo in photos if photo["id"] in self.requested_ids]
 
     def resolve_thresholds(self, effective_config):
         """Resolve the workspace-effective detector_confidence threshold once.
@@ -354,7 +430,6 @@ class _FeatureLoad:
             "weak_detection_rescue_enabled", True,
         )
         self.weak_confidence = config_value(self.pipeline_cfg, "weak_detection_confidence", section="pipeline")
-        self.photo_ids_for_dets = [row["id"] for row in self.rows]
 
     def find_weak_runs(self):
         """Find only low-confidence runs bracketed by normal-confidence animal
@@ -716,11 +791,18 @@ class _FeatureLoad:
                 self.db, self.photo_ids_for_dets, min_conf=self.min_conf,
                 detector_model='megadetector-v6',
             )
+        from weak_detections import FULL_IMAGE_RESCUE_WEAK_FLOOR
+
         lower_boxes = detection_store.get_detections_for_photos(
-            self.db, list(fallback), min_conf=0.0, detector_model='megadetector-v6',
+            self.db, list(fallback), min_conf=FULL_IMAGE_RESCUE_WEAK_FLOOR,
+            detector_model='megadetector-v6',
         )
-        raw.update({pid: sorted((d for d in dets if d['category'] == 'animal'),
-                                key=lambda d: d['confidence'], reverse=True)
+        # Keep the catalog's primary order (the photo's subject first), the
+        # one mask extraction and mask activation resolve at this floor. A
+        # second ranking by confidence here names a different subject when the
+        # focus point or the burst prefers a weaker box, and then the frame's
+        # own mask reads as stale and a retry cannot activate a new one.
+        raw.update({pid: [d for d in dets if d['category'] == 'animal']
                     for pid, dets in lower_boxes.items()})
         for run in matching_full_image_runs(
             self.rows, raw, self.species_by_photo, fallback,
@@ -1091,6 +1173,7 @@ def _clear_derived_scores(photos):
         "area_score", "noise_score", "quality_composite", "comparable_quality",
         "reject_reasons", "label", "rarity_protected",
         "analysis_status", "analysis_reasons", "selection_eligible", "eye_focus_score", "focus_evidence",
+        "subject_mask_outlier",
     ]
     for p in photos:
         for k in derived_keys:
