@@ -992,7 +992,7 @@ def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
     assert "families.html" in pages and "map.html" in pages
     assert len([p for p in pages if p.endswith(".html")]) == preview["page_count"]
     assert "Cardinalidae" in (dest / "families.html").read_text()
-    assert "32.1°N" in (dest / "map.html").read_text()
+    assert "32.1°N" in (dest / "map.html").read_text(encoding="utf-8")
     for path in [*dest.rglob("*.html"), *dest.rglob("*.json")]:
         content = path.read_text()
         assert "32.123456" not in content and "117.283456" not in content
