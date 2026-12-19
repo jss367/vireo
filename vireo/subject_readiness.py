@@ -26,6 +26,11 @@ SCORE_FIELDS = (
 )
 #: The readiness reason for a photo whose subject mask covers no pixels.
 EMPTY_SUBJECT_MASK = "empty_subject_mask"
+#: What that reason means, in the words ranking cards and the retry dialog show.
+EMPTY_SUBJECT_MASK_TEXT = (
+    "Segmentation ran on the detected region and found no subject: the stored subject mask "
+    "has no pixels, so this photo has no subject measurements and is not ranked."
+)
 # ``mask_consistency.flag_small_masks`` records under this key that a photo's
 # mask is far smaller than the same subject's masks in neighboring frames.
 # The measurements are complete, but they describe a fragment of the animal,
@@ -132,6 +137,8 @@ def analysis_reason_text(reason: str, photo: Mapping[str, Any]) -> str:
     outlier = photo.get(MASK_OUTLIER_FIELD)
     if reason == MASK_OUTLIER_REASON and isinstance(outlier, Mapping) and outlier.get("message"):
         return str(outlier["message"])
+    if reason == EMPTY_SUBJECT_MASK:
+        return EMPTY_SUBJECT_MASK_TEXT
     return "Subject analysis needs review: " + reason.replace("_", " ")
 
 

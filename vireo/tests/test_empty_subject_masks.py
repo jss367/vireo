@@ -8,6 +8,7 @@ was ranked against photos whose subject was measured.
 """
 
 import pytest
+from best_batch import _best_batch_reasons
 from culling import _load_photo_signals
 from highlights_payload import EMPTY_MASK_REASON, _highlight_score_bucket
 from job_summaries import describe_result
@@ -17,7 +18,9 @@ from selection import mmr_select
 from services import keyword_tagging, photo_ingest, stage_counts, subject_masks, workspace_folders
 from subject_readiness import (
     EMPTY_SUBJECT_MASK,
+    EMPTY_SUBJECT_MASK_TEXT,
     SCORE_FIELDS,
+    analysis_reason_text,
     mark_analysis_readiness,
     subject_analysis_readiness,
 )
@@ -235,3 +238,17 @@ def test_process_summary_counts_and_names_the_empty_mask_photos():
         "1 photo with no subject found by segmentation (no mask or subject measurement stored):",
         "Photo 7",
     ]
+
+
+def test_ranking_cards_say_what_an_empty_mask_means():
+    """A burst card names the cause, not the reason code with spaces."""
+    photo = _ready_photo(subject_size=0.0)
+    assert not mark_analysis_readiness(photo)
+
+    assert "no subject" in EMPTY_SUBJECT_MASK_TEXT and "no pixels" in EMPTY_SUBJECT_MASK_TEXT
+    assert analysis_reason_text(EMPTY_SUBJECT_MASK, photo) == EMPTY_SUBJECT_MASK_TEXT
+    assert _best_batch_reasons(photo, [photo]) == [EMPTY_SUBJECT_MASK_TEXT]
+    # Other reasons keep their wording.
+    assert analysis_reason_text("missing_subject_mask", photo) == (
+        "Subject analysis needs review: missing subject mask"
+    )

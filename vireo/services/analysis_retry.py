@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING, Protocol
 
 from config import config_value
 from services.service_types import JobDict, JsonDict
-from subject_readiness import EMPTY_SUBJECT_MASK, REQUIRED_QUALITY_FIELDS, subject_analysis_readiness
+from subject_readiness import (
+    EMPTY_SUBJECT_MASK,
+    EMPTY_SUBJECT_MASK_TEXT,
+    REQUIRED_QUALITY_FIELDS,
+    subject_analysis_readiness,
+)
 
 if TYPE_CHECKING:
     from db import Database
@@ -24,10 +29,9 @@ log = logging.getLogger(__name__)
 MAX_SELECTED_PHOTOS = 200
 # What ``empty_subject_mask`` means, for the retry dialog and MCP clients.
 EMPTY_SUBJECT_MASK_EXPLANATION = (
-    "Segmentation ran on the detected region and found no subject: the stored subject mask "
-    "has no pixels, so this photo has no subject measurements and is not ranked. "
-    "Retry will run segmentation again; it may find no subject again. If the region holds "
-    "no animal, reject it or choose another subject in the Subjects panel."
+    EMPTY_SUBJECT_MASK_TEXT + " Retry will run segmentation again; it may find no subject "
+    "again. If the region holds no animal, reject it or choose another subject in the "
+    "Subjects panel."
 )
 
 
