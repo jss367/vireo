@@ -201,7 +201,8 @@ score, the best background prompt and its score, and whether that check kept
 the region. A reviewer's **This is an animal** is one more row, under the
 name `reviewer` in place of a classifier model and label set, with no scores.
 A region is kept when any of its checks kept it. Its
-`detections.category` is then `animal` and its `detections.kept_subject` is 1,
+`detections.category` is then `animal` and its `detections.kept_subject` is 1
+(0 while the reviewer's **Not an animal** stands on the region),
 which every read of retained regions accepts in place of the confidence
 floor (`vireo/retained_regions.py`). Changing the species list or the model
 examines the remaining regions again without discarding earlier answers; a

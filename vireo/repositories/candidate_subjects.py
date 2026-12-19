@@ -193,7 +193,24 @@ class CandidateSubjectRepository:
     def _mark_kept(self, detection_id: int) -> None:
         """Make a region an animal subject that every confidence floor retains."""
         self.conn.execute(
-            "UPDATE detections SET category = 'animal', kept_subject = 1 WHERE id = ?",
+            "UPDATE detections SET category = 'animal' WHERE id = ?", (detection_id,),
+        )
+        self.sync_kept(detection_id)
+
+    def sync_kept(self, detection_id: int) -> None:
+        """Set a region's ``kept_subject`` from its checks and its verdict.
+
+        A region is kept while a check recognized an animal in it and the
+        reviewer has not rejected it. Readers that hold only the flag (a
+        detect-phase copy, a per-photo summary) rely on a rejected region
+        never carrying it, so every write of a check or a verdict ends here.
+        """
+        self.conn.execute(
+            """UPDATE detections
+                  SET kept_subject = (subject_verdict IS NULL AND EXISTS (
+                          SELECT 1 FROM subject_candidates sc
+                           WHERE sc.detection_id = detections.id AND sc.promoted = 1))
+                WHERE id = ?""",
             (detection_id,),
         )
 
@@ -395,10 +412,12 @@ class CandidateSubjectRepository:
         self.conn.execute(
             "DELETE FROM subject_candidates WHERE detection_id = ?", (old_id,),
         )
+        self.sync_kept(old_id)
         self.conn.execute(
-            """UPDATE detections SET category = 'animal', kept_subject = 1
+            """UPDATE detections SET category = 'animal'
                 WHERE id = ?
                   AND EXISTS (SELECT 1 FROM subject_candidates sc
                                WHERE sc.detection_id = ? AND sc.promoted = 1)""",
             (new_id, new_id),
         )
+        self.sync_kept(new_id)
