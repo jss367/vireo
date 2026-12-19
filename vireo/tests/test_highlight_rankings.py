@@ -244,6 +244,77 @@ def test_highlight_writes_rank_their_species_again(ranked_db):
     assert bucket["best_decision"]["kind"] == "highlight"
 
 
+def _highlights_of(db, fid, rng, members):
+    """Photos tagged and highlighted as ``{name: (species, ...)}`` says,
+    with no comparison between any two of them."""
+    photos = {}
+    for name, kinds in members.items():
+        pid = photos[name] = _photo(db, fid, f"{name}.jpg", rng)
+        for species in kinds:
+            keyword_tagging.tag_photo(db, pid, db.keywords.add(species, is_species=True))
+            db.set_species_representative(species, pid)
+    return photos
+
+
+def test_a_comparison_orders_every_species_that_shows_both_photos(ranked_db):
+    """A comparison is between two photos, whatever species it was made
+    for, so it orders them in every species they are both highlights of."""
+    db, fid, _ids, rng = ranked_db
+    with db.transaction():
+        photos = _highlights_of(db, fid, rng, {
+            "pair_a": ("Mallard", "Snowy Egret"), "pair_b": ("Mallard", "Snowy Egret"),
+        })
+    highlight_rankings.refresh(db)
+    _assert_current(db)
+
+    # Uncompared highlights are shown newest first, so the first comparison
+    # reverses both species' rows.
+    for better, worse in (("pair_a", "pair_b"), ("pair_b", "pair_a")):
+        with db.transaction():
+            species_choices.choose_best(db, "Mallard", photos[better], over=[photos[worse]], reason="sharper")
+        assert highlight_rankings.refresh(db)["mode"] == "sections"
+        _assert_current(db)
+        for species in ("Mallard", "Snowy Egret"):
+            order = [row[0] for row in db.highlight_rankings.rows(species)]
+            assert order.index(photos[better]) < order.index(photos[worse]), species
+
+
+def test_a_comparison_reaches_species_through_other_comparisons(ranked_db):
+    """Willet shows neither photo of the new comparison and is reordered by
+    it: s over p closes a circle (q over r, r over s, s over p, p over q), and
+    the newest decisions win, so the oldest, q over r, stops counting."""
+    db, fid, _ids, rng = ranked_db
+    with db.transaction():
+        photos = _highlights_of(db, fid, rng, {
+            "q": ("Willet", "Sanderling"), "r": ("Willet", "Osprey"),
+            "s": ("Osprey", "Mallard"), "p": ("Sanderling", "Mallard"),
+        })
+        db.species_choices.record("Willet", photos["q"], [photos["r"]])
+        db.species_choices.record("Osprey", photos["r"], [photos["s"]])
+        db.species_choices.record("Sanderling", photos["p"], [photos["q"]])
+    highlight_rankings.refresh(db)
+    _assert_current(db)
+
+    def willet():
+        return [row[0] for row in db.highlight_rankings.rows("Willet") if row[0] in (photos["q"], photos["r"])]
+
+    assert willet() == [photos["q"], photos["r"]]
+
+    with db.transaction():
+        closing = db.species_choices.record("Mallard", photos["s"], [photos["p"]])
+    assert highlight_rankings.refresh(db)["mode"] == "sections"
+    _assert_current(db)
+    # Uncompared again, so the newer highlight is shown first.
+    assert willet() == [photos["r"], photos["q"]]
+
+    # Taking the comparison back lets q over r count again.
+    with db.transaction():
+        db.conn.execute("DELETE FROM species_choices WHERE id = ?", (closing,))
+    assert highlight_rankings.refresh(db)["mode"] == "sections"
+    _assert_current(db)
+    assert willet() == [photos["q"], photos["r"]]
+
+
 def test_a_deleted_photo_leaves_its_sections(ranked_db):
     db, _fid, _ids, _rng = ranked_db
     species, photo = _first_in(db)
@@ -426,7 +497,7 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
     conn = db.conn
     photo = rng.choice(ids)
     species = rng.choice(SPECIES)
-    kind = rng.randrange(17)
+    kind = rng.randrange(20)
     if kind == 0:
         conn.execute("UPDATE photos SET flag = ? WHERE id = ?", (rng.choice(["none", "flagged", "rejected"]), photo))
     elif kind == 1:
@@ -490,6 +561,23 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
         conn.execute("UPDATE photos SET timestamp = ? WHERE id = ?", (f"2026-06-{rng.randint(1, 28):02d}T09:00:00", photo))
     elif kind == 16 and rng.random() < 0.2:
         conn.execute("UPDATE folders SET status = ? WHERE id = ?", (rng.choice(["ok", "missing", "partial"]), fid))
+    elif kind == 17:
+        # A highlight of one species becomes a highlight of another too.
+        row = conn.execute("SELECT photo_id FROM species_representatives ORDER BY RANDOM() LIMIT 1").fetchone()
+        if row:
+            keyword_tagging.tag_photo(db, row["photo_id"], db.keywords.add(species, is_species=True))
+            species_choices.add_highlight(db, species, row["photo_id"], scope=species_choices.PhotoScope())
+    elif kind == 18:
+        # A comparison between two highlights, whatever species each is in.
+        rows = conn.execute(
+            "SELECT species, photo_id FROM species_representatives ORDER BY RANDOM() LIMIT 2"
+        ).fetchall()
+        if len(rows) == 2 and rows[0]["photo_id"] != rows[1]["photo_id"]:
+            species_choices.choose_best(
+                db, rows[0]["species"], rows[0]["photo_id"], over=[rows[1]["photo_id"]], reason="random",
+            )
+    elif kind == 19:
+        conn.execute("DELETE FROM species_choices WHERE id = (SELECT id FROM species_choices ORDER BY RANDOM() LIMIT 1)")
     return ids
 
 

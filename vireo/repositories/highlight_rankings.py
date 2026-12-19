@@ -3,13 +3,13 @@
 Owns ``highlight_rankings`` (what a workspace's ranking was computed for and
 whether it still matches the catalog), ``highlight_ranking_sections`` and
 ``highlight_ranking_photos`` (each species' summary and its photos in order;
-the section ``''`` holds the unidentified photos) and the two dirty tables.
+the section ``''`` holds the unidentified photos) and the three dirty tables.
 
 The catalog marks a ranking itself: the triggers of
 ``canonical_schema.HIGHLIGHT_RANKING_INPUTS`` fire on every write to a table
 the ranking reads, whichever code or connection makes it. They set ``stale``
 when the whole ranking must be computed again, or list the photo or species
-whose sections changed. A ranking is current when it is not stale, no full
+whose sections changed, or the photos a changed comparison names. A ranking is current when it is not stale, no full
 ranking is in progress (``rebuild_token``) and both lists are empty.
 
 What stays elsewhere: computing a ranking (``highlights_payload``) and
@@ -57,7 +57,9 @@ class HighlightRankingRepository:
                       (SELECT COUNT(*) FROM highlight_ranking_dirty_photos d
                        WHERE d.workspace_id = r.workspace_id) AS dirty_photos,
                       (SELECT COUNT(*) FROM highlight_ranking_dirty_species d
-                       WHERE d.workspace_id = r.workspace_id) AS dirty_species
+                       WHERE d.workspace_id = r.workspace_id) AS dirty_species,
+                      (SELECT COUNT(*) FROM highlight_ranking_dirty_comparisons d
+                       WHERE d.workspace_id = r.workspace_id) AS dirty_comparisons
                FROM highlight_rankings r WHERE r.workspace_id = ?""",
             (self.workspace_id,),
         ).fetchone()
@@ -152,10 +154,19 @@ class HighlightRankingRepository:
             (self.workspace_id,),
         )]
 
+    def dirty_comparison_photo_ids(self) -> list[int]:
+        """The photos named by a comparison recorded or removed since the
+        ranking was stored."""
+        return [row[0] for row in self.conn.execute(
+            "SELECT photo_id FROM highlight_ranking_dirty_comparisons WHERE workspace_id = ? ORDER BY photo_id",
+            (self.workspace_id,),
+        )]
+
     def clear_dirty(self) -> None:
         ws = self.workspace_id
         self.conn.execute("DELETE FROM highlight_ranking_dirty_photos WHERE workspace_id = ?", (ws,))
         self.conn.execute("DELETE FROM highlight_ranking_dirty_species WHERE workspace_id = ?", (ws,))
+        self.conn.execute("DELETE FROM highlight_ranking_dirty_comparisons WHERE workspace_id = ?", (ws,))
 
     def highlight_species_of(self, photo_ids: Iterable[int]) -> set[str]:
         """The species that hold one of ``photo_ids`` as a highlight."""

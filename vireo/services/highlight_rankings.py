@@ -8,8 +8,9 @@ the stored ranking whenever a table it was computed from is written
 to date before it is read:
 
 * nothing marked: the ranking is current and nothing is computed;
-* a few photos or species marked: only the sections they are in, or would now
-  be in, are ranked again, inside one writer transaction;
+* a few photos, species or comparisons marked: only the sections they are in,
+  would now be in, or reach through other comparisons are ranked again,
+  inside one writer transaction;
 * the ranking marked stale, ranked for other filters or under other rules, or
   too much marked: the whole workspace is ranked again from a read snapshot
   and stored if no newer full ranking began meanwhile.
@@ -189,7 +190,7 @@ def pending(db: Database) -> bool:
     if state is None:
         return True
     params = RankingParams.decode(state["params"]) or RankingParams()
-    return not _usable(state, params) or bool(state["dirty_photos"] or state["dirty_species"])
+    return not _usable(state, params) or _marked(state)
 
 
 def refresh(db: Database, params: RankingParams | None = None, *, retry_busy: bool = False) -> JsonDict:
@@ -210,7 +211,7 @@ def _refresh(db: Database, params: RankingParams | None, retry_busy: bool) -> Js
     stored = RankingParams.decode(state["params"]) if state else None
     wanted = params or stored or RankingParams()
     if state is not None and _usable(state, wanted):
-        if not (state["dirty_photos"] or state["dirty_species"]):
+        if not _marked(state):
             return {"mode": "current"}
         if state["dirty_photos"] <= MAX_DIRTY_PHOTOS:
             with db.transaction(immediate=True, retry_busy=retry_busy):
@@ -218,6 +219,11 @@ def _refresh(db: Database, params: RankingParams | None, retry_busy: bool) -> Js
             if updated is not None:
                 return {"mode": "sections", "sections": updated}
     return _rebuild(db, wanted, retry_busy)
+
+
+def _marked(state: JsonDict) -> bool:
+    """Whether anything changed since the ranking was stored."""
+    return bool(state["dirty_photos"] or state["dirty_species"] or state["dirty_comparisons"])
 
 
 def _usable(state: JsonDict, wanted: RankingParams) -> bool:
@@ -295,8 +301,11 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
             affected.add(UNIDENTIFIED)
     # A species' highlights and comparisons order its section, and whether a
     # highlight still counts depends on its photo, here or in another workspace.
+    # A comparison orders every species that shows photos it reaches.
+    reached = _reached_by_comparisons(db, repo.dirty_comparison_photo_ids())
     affected.update(_sections_named(
-        repo.section_names(), {*repo.dirty_species(), *repo.highlight_species_of(dirty)}, canonicalize,
+        repo.section_names(),
+        {*repo.dirty_species(), *repo.highlight_species_of({*dirty, *reached})}, canonicalize,
     ))
     members = repo.photo_ids_in(affected) | set(dirty)
     if len(members) > MAX_SECTION_PHOTOS:
@@ -310,6 +319,33 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
     repo.store_summary({**_scope_summary(db, query), "eligible": repo.photo_count()}, _now())
     repo.clear_dirty()
     return len(affected)
+
+
+def _reached_by_comparisons(db: Database, photo_ids: Iterable[int]) -> set[int]:
+    """``photo_ids`` and every photo joined to one of them by comparisons.
+
+    A comparison counts for every species both of its photos are highlights
+    of, and it can stop an older one from counting: the newest decisions
+    win, so a comparison that closes a circle retires the oldest one in it,
+    which may be between two other photos. Whatever a recorded or removed
+    comparison changes is therefore among the photos joined to its own. The
+    photos of a removed comparison are in ``photo_ids`` themselves, so what
+    it joined is reached from both of its ends.
+    """
+    reached = set(photo_ids)
+    if not reached:
+        return reached
+    joined: dict[int, set[int]] = {}
+    for comparison in db.species_choices.comparisons():
+        joined.setdefault(comparison.better, set()).add(comparison.worse)
+        joined.setdefault(comparison.worse, set()).add(comparison.better)
+    pending_ids = list(reached)
+    while pending_ids:
+        for other in joined.get(pending_ids.pop(), ()):
+            if other not in reached:
+                reached.add(other)
+                pending_ids.append(other)
+    return reached
 
 
 def _sections_named(

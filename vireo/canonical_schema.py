@@ -491,10 +491,17 @@ def create_edit_suggestions(conn):
 # ``all`` marks every ranking stale. ``columns`` limits the UPDATE trigger to
 # the columns the ranking reads (None: any column); ``key`` is the SQL for
 # the photo id or species name, with ``{row}`` standing for NEW or OLD.
+# ``comparison`` is a row of a recorded choice between highlights. A
+# comparison is between two photos whatever species it was recorded for, and
+# the ranking follows it through other comparisons, so it can reorder a
+# species that shows neither photo. Its ``key`` is ``(species, photos)``: the
+# species is marked, and each photo is listed so the refresh can find every
+# species the comparison reaches.
 # ``test_highlight_ranking_inputs.py`` fails when the ranking reads a table or
 # column this list does not cover.
 _DETECTION_PHOTO = "(SELECT d.photo_id FROM detections d WHERE d.id = {row}.detection_id)"
 _CHOICE_SPECIES = "(SELECT c.species FROM species_choices c WHERE c.id = {row}.choice_id)"
+_CHOICE_PHOTO = "(SELECT c.photo_id FROM species_choices c WHERE c.id = {row}.choice_id)"
 HIGHLIGHT_RANKING_INPUTS = (
     ("photos", (
         "folder_id", "filename", "extension", "timestamp", "width", "height",
@@ -519,9 +526,9 @@ HIGHLIGHT_RANKING_INPUTS = (
     ("photo_edit_recipes", None, "photo", "{row}.photo_id"),
     ("workspace_photos", None, "photo", "{row}.photo_id"),
     ("species_representatives", None, "species", "{row}.species"),
-    ("species_choices", None, "species", "{row}.species"),
-    ("species_choice_winners", None, "species", _CHOICE_SPECIES),
-    ("species_choice_losers", None, "species", _CHOICE_SPECIES),
+    ("species_choices", None, "comparison", ("{row}.species", ("{row}.photo_id",))),
+    ("species_choice_winners", None, "comparison", (_CHOICE_SPECIES, ("{row}.photo_id", _CHOICE_PHOTO))),
+    ("species_choice_losers", None, "comparison", (_CHOICE_SPECIES, ("{row}.photo_id", _CHOICE_PHOTO))),
     ("keywords", ("name", "is_species", "type", "taxon_id", "parent_id"), "all", None),
     ("taxa", ("rank", "parent_id"), "all", None),
     ("folders", ("name", "path", "status", "parent_id"), "all", None),
@@ -533,11 +540,23 @@ HIGHLIGHT_RANKING_INPUTS = (
 _HIGHLIGHT_RANKING_EVENTS = {"workspaces": ("UPDATE",)}
 
 
+_HIGHLIGHT_RANKING_LISTS = {
+    "photo": ("highlight_ranking_dirty_photos", "photo_id"),
+    "species": ("highlight_ranking_dirty_species", "species"),
+    "compared": ("highlight_ranking_dirty_comparisons", "photo_id"),
+}
+
+
 def _highlight_ranking_mark(kind, key, row):
     if kind == "all":
         return "UPDATE highlight_rankings SET stale = 1 WHERE stale = 0;"
-    table = "highlight_ranking_dirty_photos" if kind == "photo" else "highlight_ranking_dirty_species"
-    column = "photo_id" if kind == "photo" else "species"
+    if kind == "comparison":
+        species, photos = key
+        return "\n                    ".join([
+            _highlight_ranking_mark("species", species, row),
+            *(_highlight_ranking_mark("compared", photo, row) for photo in photos),
+        ])
+    table, column = _HIGHLIGHT_RANKING_LISTS[kind]
     value = key.format(row=row)
     # A ranking already marked stale is rebuilt whole, so it needs no list.
     # NOT EXISTS, not OR IGNORE: a conflict clause on the statement that
@@ -583,8 +602,9 @@ def create_highlight_rankings(conn):
     # workspace saying which filters it was ranked for and whether it still
     # matches the catalog, its sections (one per species, '' for the
     # unidentified photos) and each section's photos in order. ``stale``
-    # means it must be ranked again from nothing; otherwise the two dirty
-    # tables list the photos and species whose sections changed since.
+    # means it must be ranked again from nothing; otherwise the dirty tables
+    # list what changed since: photos, species, and the photos named by a
+    # comparison that was recorded or removed.
     # ``rebuild_token`` is set while a full ranking is being computed.
     conn.execute("""CREATE TABLE IF NOT EXISTS highlight_rankings (
         workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -622,6 +642,11 @@ def create_highlight_rankings(conn):
         workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
         species TEXT NOT NULL,
         PRIMARY KEY (workspace_id, species)
+    ) WITHOUT ROWID""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS highlight_ranking_dirty_comparisons (
+        workspace_id INTEGER NOT NULL REFERENCES highlight_rankings(workspace_id) ON DELETE CASCADE,
+        photo_id INTEGER NOT NULL,
+        PRIMARY KEY (workspace_id, photo_id)
     ) WITHOUT ROWID""")
     create_highlight_ranking_triggers(conn)
 
