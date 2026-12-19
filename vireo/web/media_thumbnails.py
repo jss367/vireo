@@ -38,8 +38,8 @@ from render_source import (
     scaled_recipe_source_dimensions as _scaled_recipe_source_dimensions,
 )
 from services.same_shot_duplicates import is_duplicate_review_member
+from volume_reachability import STALLED_READ_SECONDS, is_offline_error
 from volume_reachability import get_shared as shared_volume_reachability
-from volume_reachability import is_offline_error
 from web.media_common import _requested_pair_source
 
 if TYPE_CHECKING:
@@ -54,11 +54,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# A decode that fails with an I/O error after this long is a share that
-# stopped answering, not a corrupt file: a damaged RAW fails as soon as
-# libraw reads the bad bytes, while a stalled SMB/NFS read waits out the
-# client's timeout (about a minute on macOS) before it reports EIO.
-STALLED_READ_SECONDS = 10.0
 # How long the browser should wait before asking again for a thumbnail
 # whose volume is offline. Matches ``VolumeReachability``'s offline window.
 VOLUME_OFFLINE_RETRY_SECONDS = 30

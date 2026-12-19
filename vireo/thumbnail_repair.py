@@ -17,16 +17,18 @@ each such group from their originals and compares. When a sample differs
 from the thumbnail on disk, every thumbnail of the group is compared and the
 differing ones are replaced.
 
-The pass runs at startup until every group has been compared
-(``STARTUP_PASS_LIMIT`` passes at most while a drive stays disconnected), and
-with each explicit thumbnail recheck.
+The pass runs at startup while a disconnected drive keeps it from finishing
+(``STARTUP_PASS_LIMIT`` passes at most), and with each explicit thumbnail
+recheck, which also compares again the groups no original could be read for.
 """
 
 import contextlib
+import itertools
 import json
 import logging
 import math
 import os
+import time
 from collections import Counter, defaultdict
 
 from file_replace import replace_file
@@ -38,7 +40,11 @@ from thumbnails import (
     generate_thumbnail,
     is_stand_in_stamp,
 )
-from volume_reachability import VolumeReachability, is_offline_error
+from volume_reachability import (
+    STALLED_READ_SECONDS,
+    VolumeReachability,
+    is_offline_error,
+)
 
 log = logging.getLogger(__name__)
 
@@ -56,10 +62,12 @@ SAMPLE_MINIMUM = 3
 SAMPLE_EVERY = 100
 
 # ``db_meta`` record of the finished passes. Unset until one finishes, then
-# ``_PASS_DONE`` once nothing waits for a disconnected drive, else JSON with
-# the count of finished passes and the folders whose groups still have to be
-# compared. The startup pass stops after ``STARTUP_PASS_LIMIT`` passes; an
-# explicit recheck still runs it.
+# ``_PASS_DONE`` once every group has been compared and no stand-in waits for
+# a disconnected drive, else JSON with the count of finished passes, the
+# folders whose groups still have to be compared, and whether any of it waits
+# for a drive. The startup pass runs only while something waits for a drive
+# and stops after ``STARTUP_PASS_LIMIT`` passes; an explicit recheck always
+# runs and compares the recorded folders again.
 PASS_KEY = "thumbnail_stand_in_pass"
 _PASS_DONE = "done"
 STARTUP_PASS_LIMIT = 3
@@ -101,28 +109,36 @@ def sample_rows(rows):
 
 
 def _pass_record(db):
-    """``(finished passes, folder ids still to compare)``.
+    """``(finished passes, folder ids still to compare, waits for a drive)``.
 
     The folder ids are ``None`` before the first finished pass, when every
-    folder is still to compare; ``(0, set())`` once nothing is left.
+    folder is still to compare, and empty once every group has been compared.
     """
     value = db.meta.get(PASS_KEY)
     if value is None:
-        return 0, None
+        return 0, None, True
     if value == _PASS_DONE:
-        return 0, set()
+        return 0, set(), False
     try:
         record = json.loads(value)
-        return int(record["passes"]), {int(folder) for folder in record["folders"]}
+        return (
+            int(record["passes"]),
+            {int(folder) for folder in record["folders"]},
+            bool(record["waiting"]),
+        )
     except (ValueError, TypeError, KeyError):
-        return 0, None
+        return 0, None, True
 
 
 def startup_pass_due(db):
-    """Whether the next startup should run the pass on its own."""
-    if db.meta.get(PASS_KEY) == _PASS_DONE:
-        return False
-    return _pass_record(db)[0] < STARTUP_PASS_LIMIT
+    """Whether the next startup should run the pass on its own.
+
+    Only a disconnected drive is worth another launch: a missing or damaged
+    original gives the same answer every time, so the groups it left
+    uncompared wait for an explicit recheck.
+    """
+    passes, _folders, waiting = _pass_record(db)
+    return waiting and passes < STARTUP_PASS_LIMIT
 
 
 def _is_read_failure(exc):
@@ -148,10 +164,12 @@ class _StandInPass:
         self.replaced = 0
         # Stand-ins left in place, by why the original gave no rendering.
         self.left = Counter()
-        # Unstamped thumbnails of groups no sample could be rendered for,
-        # and the folders of those groups that wait for a disconnected drive.
+        # Unstamped thumbnails no original said anything about, the folders
+        # of the groups left unjudged, and whether a drive that stopped
+        # answering is why one of those groups is unjudged.
         self.unverified = 0
         self.uncompared_folders = set()
+        self.group_waiting = False
         # Whether a thumbnail stamped during this pass waits for a drive.
         self.stamped_waiting = False
 
@@ -220,6 +238,7 @@ class _StandInPass:
         if not self._still_current(row):
             return _CHANGED
         self._discard_scratch(row["id"])
+        started = time.monotonic()
         with capture_load_errors() as load_errors:
             try:
                 rendered = generate_thumbnail(
@@ -234,16 +253,36 @@ class _StandInPass:
                 )
                 load_errors.append(exc)
                 rendered = None
+        elapsed = time.monotonic() - started
         if rendered:
             return _RENDERED
-        if any(_is_read_failure(exc) for exc in load_errors):
-            mount_root = self.reachability.check(original)[0]
-            if mount_root:
-                self.unreadable_roots.add(mount_root)
+        if self._volume_stopped_answering(original, elapsed, load_errors):
             return _WAITING
         # The marker keeps later passes from repeating the decode for a day.
         record_working_copy_failure(self.db, row, original)
         return _UNDECODABLE
+
+    def _volume_stopped_answering(self, original, elapsed, load_errors):
+        """Whether a failed read shows an outage; its volume is then set aside.
+
+        libraw reports every failed read as ``LibRawIOError``, a truncated
+        file on a healthy volume included, so the error alone is not an
+        outage: treating it as one would keep every other original of the
+        volume from being read. A damaged file fails as soon as its bad
+        bytes are read, while an outage holds the read for the client's
+        timeout or leaves the mount failing a fresh probe.
+        """
+        if not any(_is_read_failure(exc) for exc in load_errors):
+            return False
+        probed_root, reachable = VolumeReachability().check(original)
+        if not probed_root or (reachable and elapsed < STALLED_READ_SECONDS):
+            return False
+        # The cached gate may name the volume by another of its roots.
+        self.unreadable_roots.update(
+            root for root in (probed_root, self.reachability.check(original)[0])
+            if root
+        )
+        return True
 
     def _publish(self, row):
         """Move the scratch render over the photo's thumbnail.
@@ -307,6 +346,33 @@ class _StandInPass:
         self._publish(row)
         return True
 
+    def _sample_verdicts(self, rows, cancel_check):
+        """Compare originals of a group until enough of them answer.
+
+        The evenly spaced samples come first. One whose original is missing
+        or does not decode says nothing about the group, so the other rows
+        stand in for it: a group goes unjudged only when none of its
+        originals gives a rendering. Stops at the first thumbnail that
+        differs and at a drive that stopped answering. Returns the verdicts
+        by photo id, ``None`` when cancelled.
+        """
+        samples = sample_rows(rows)
+        sampled = {row["id"] for row in samples}
+        verdicts = {}
+        matched = 0
+        for row in itertools.chain(
+            samples, (row for row in rows if row["id"] not in sampled),
+        ):
+            if cancel_check is not None and cancel_check():
+                return None
+            verdict = verdicts[row["id"]] = self._compare(row)
+            if verdict is True or verdict == _WAITING:
+                break
+            matched += verdict is False
+            if matched == len(samples):
+                break
+        return verdicts
+
     def compare_group(self, rows, cancel_check):
         """Judge one group of unstamped thumbnails by a few of its originals.
 
@@ -314,13 +380,9 @@ class _StandInPass:
         group is compared and the differing ones are replaced. Returns False
         when cancelled before the group was settled.
         """
-        verdicts = {}
-        for row in sample_rows(rows):
-            if cancel_check is not None and cancel_check():
-                return False
-            verdicts[row["id"]] = self._compare(row)
-            if verdicts[row["id"]] is True:
-                break
+        verdicts = self._sample_verdicts(rows, cancel_check)
+        if verdicts is None:
+            return False
         holds_stand_ins = True in verdicts.values()
         if holds_stand_ins:
             for row in rows:
@@ -339,18 +401,22 @@ class _StandInPass:
             for row in unread:
                 if verdicts[row["id"]] != _CHANGED:
                     self._stamp_in_place(row)
-        elif False not in verdicts.values():
-            # No original of the group could be rendered.
-            self.unverified += len(rows)
-            if waiting:
-                self.uncompared_folders.add(rows[0]["folder_id"])
+        elif waiting or False not in verdicts.values():
+            # The drive stopped answering before enough originals did, or no
+            # original of the group gives a rendering. A later pass compares
+            # the folder again.
+            self.unverified += sum(
+                1 for row in rows if verdicts.get(row["id"]) is not False
+            )
+            self.uncompared_folders.add(rows[0]["folder_id"])
+            self.group_waiting = self.group_waiting or waiting
         self.settled += len(rows)
         return True
 
     def waits_for_a_drive(self):
         """Whether a later pass could do more once a drive is connected."""
         return bool(
-            self.left[_WAITING] or self.stamped_waiting or self.uncompared_folders
+            self.left[_WAITING] or self.stamped_waiting or self.group_waiting
         )
 
     def result(self, cancelled):
@@ -424,11 +490,11 @@ def replace_stand_in_thumbnails(
 
     Catalog-wide. Returns the counts and a summary. ``progress_callback``
     receives ``(settled, checked, replaced)`` thumbnail counts. A finished
-    pass records in ``db_meta`` whether a stand-in or a folder still waits
-    for a disconnected drive; a cancelled pass records nothing, so the next
-    one starts over.
+    pass records in ``db_meta`` the folders it could not compare and whether
+    anything waits for a disconnected drive; a cancelled pass records
+    nothing, so the next one starts over.
     """
-    passes, compare_folders = _pass_record(db)
+    passes, compare_folders, _waiting = _pass_record(db)
     run = _StandInPass(db, cache_dir, vireo_dir, size, quality)
     finished = _run(
         run, db.caches.unedited_thumbnail_rows(), compare_folders,
@@ -436,9 +502,12 @@ def replace_stand_in_thumbnails(
     )
     if finished:
         record = _PASS_DONE
-        if run.waits_for_a_drive():
+        waiting = run.waits_for_a_drive()
+        if waiting or run.uncompared_folders:
             record = json.dumps({
-                "passes": passes + 1, "folders": sorted(run.uncompared_folders),
+                "passes": passes + 1,
+                "folders": sorted(run.uncompared_folders),
+                "waiting": waiting,
             })
         with db.transaction():
             db.meta.set(PASS_KEY, record)

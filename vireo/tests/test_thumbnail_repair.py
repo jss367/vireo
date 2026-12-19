@@ -328,6 +328,44 @@ def test_a_group_without_a_readable_original_is_reported_unverified(library):
     assert result["noop"] is True
 
 
+def test_a_recheck_compares_an_unverified_group_once_its_original_is_back(library):
+    """No drive is awaited, so startup stops, but Recheck must still look."""
+    import thumbnail_repair
+
+    photo_id = library.add_raw(original=False, working_copy=False)
+    library.write_thumbnail(photo_id, WORKING)
+
+    assert library.run_pass()["unverified"] == 1
+    assert thumbnail_repair._pass_record(library.db) == (1, {library.folder_id}, False)
+    assert not thumbnail_repair.startup_pass_due(library.db)
+
+    (library.photos_dir / "bird.nef").write_bytes(b"raw")
+    result = library.run_pass()
+
+    assert (result["replaced"], result["unverified"]) == (1, 0)
+    assert _is_bright(library.brightness(photo_id))
+    assert library.pass_state() == "done"
+
+
+def test_another_original_stands_in_for_a_sample_that_cannot_be_read(
+    library, monkeypatch,
+):
+    """Five thumbnails are sampled at the first, middle and last."""
+    photo_ids = [
+        library.add_raw(f"{index}.nef", original=index == 1, working_copy=False)
+        for index in range(5)
+    ]
+    for photo_id in photo_ids:
+        library.write_thumbnail(photo_id, WORKING)
+    reads = _count_raw_reads(library, monkeypatch)
+
+    result = library.run_pass()
+
+    assert reads == ["1.nef"]
+    assert (result["replaced"], result["unverified"]) == (1, 4)
+    assert _is_bright(library.brightness(photo_ids[1]))
+
+
 def test_a_stand_in_found_by_sampling_is_stamped_when_its_original_fails(library):
     """Later passes read stamps only, so the stamp is what keeps it findable."""
     from thumbnails import is_stand_in_thumbnail
@@ -393,7 +431,7 @@ def test_only_folders_left_uncompared_are_compared_again(library, monkeypatch):
     result = library.run_pass()
 
     assert (result["replaced"], result["unverified"]) == (0, 1)
-    assert thumbnail_repair._pass_record(library.db) == (1, {library.folder_id})
+    assert thumbnail_repair._pass_record(library.db) == (1, {library.folder_id}, True)
 
     other_dir = library.photos_dir.parent / "other"
     other_dir.mkdir()
@@ -431,32 +469,78 @@ def test_an_undecodable_original_is_reported_and_marked(library):
     assert library.run_pass()["undecodable"] == 1
 
 
-def test_a_read_failure_stops_reading_that_drive_for_the_pass(library, monkeypatch):
+def _failing_reads(library, monkeypatch, on_read=None):
+    """Make every RAW read fail with an I/O error; returns the names read."""
     import image_loader
     import thumbnails
     from thumbnails import STAND_IN_STAMP
 
-    first = library.add_raw("a.nef")
-    second = library.add_raw("b.nef")
-    for photo_id in (first, second):
+    photo_ids = [library.add_raw("a.nef"), library.add_raw("b.nef")]
+    for photo_id in photo_ids:
         library.write_thumbnail(photo_id, WORKING, comment=STAND_IN_STAMP)
-    _volume(monkeypatch, {"answer": True})
     reads = []
 
-    def stalled(path, max_size=None, **kwargs):
+    def failing(path, max_size=None, **kwargs):
         reads.append(os.path.basename(path))
+        if on_read is not None:
+            on_read()
         image_loader._note_load_error(OSError(5, "Input/output error"))
         return None
 
-    monkeypatch.setattr(thumbnails, "load_image", stalled)
+    monkeypatch.setattr(thumbnails, "load_image", failing)
+    return photo_ids, reads
+
+
+def _failed_at(library, photo_id):
+    return library.db.conn.execute(
+        "SELECT working_copy_failed_at FROM photos WHERE id=?", (photo_id,),
+    ).fetchone()["working_copy_failed_at"]
+
+
+def test_a_stalled_read_stops_reading_that_drive_for_the_pass(library, monkeypatch):
+    import thumbnail_repair
+
+    _volume(monkeypatch, {"answer": True})
+    monkeypatch.setattr(thumbnail_repair, "STALLED_READ_SECONDS", 0.0)
+    (first, _second), reads = _failing_reads(library, monkeypatch)
+
     result = library.run_pass()
 
     assert reads == ["a.nef"]
     assert (result["waiting"], result["undecodable"]) == (2, 0)
-    row = library.db.conn.execute(
-        "SELECT working_copy_failed_at FROM photos WHERE id=?", (first,),
-    ).fetchone()
-    assert row["working_copy_failed_at"] is None
+    assert _failed_at(library, first) is None
+
+
+def test_a_read_that_fails_as_its_drive_drops_stops_reading_that_drive(
+    library, monkeypatch,
+):
+    reachable = {"answer": True}
+    _volume(monkeypatch, reachable)
+    (first, _second), reads = _failing_reads(
+        library, monkeypatch, on_read=lambda: reachable.update(answer=False),
+    )
+
+    result = library.run_pass()
+
+    assert reads == ["a.nef"]
+    assert (result["waiting"], result["undecodable"]) == (2, 0)
+    assert _failed_at(library, first) is None
+
+
+def test_a_damaged_raw_on_a_connected_drive_does_not_stop_the_others(
+    library, monkeypatch,
+):
+    """libraw reports a truncated file as an I/O error, and at once."""
+    _volume(monkeypatch, {"answer": True})
+    (first, second), reads = _failing_reads(library, monkeypatch)
+
+    result = library.run_pass()
+
+    assert reads == ["a.nef", "b.nef"]
+    assert (result["waiting"], result["undecodable"]) == (0, 2)
+    assert _failed_at(library, first) is not None
+    assert _failed_at(library, second) is not None
+    assert library.pass_state() == "done"
 
 
 def test_pass_skips_edited_and_non_raw_photos(library):
