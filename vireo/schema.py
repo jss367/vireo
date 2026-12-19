@@ -35,6 +35,7 @@ from canonical_schema import (
     create_formerly_lazy_objects,
     create_highlight_rankings,
     create_identity_alternatives,
+    create_location_checklists,
     create_photo_versions,
     create_reviewed_gps,
     create_same_shot_reviews,
@@ -1006,6 +1007,7 @@ MIGRATIONS = (
     Migration(61, "confirmed_video_sightings", create_video_sightings),
     Migration(62, "edit_suggestions", create_edit_suggestions),
     Migration(63, "highlight_rankings", create_highlight_rankings),
+    Migration(64, "location_checklists", create_location_checklists),
 )
 
 

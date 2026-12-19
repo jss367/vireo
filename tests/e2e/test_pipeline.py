@@ -511,6 +511,42 @@ def test_pipeline_plan_summary_says_which_photos_get_suggested_edits(live_server
     expect(row).to_contain_text("top 3 photos of each species, your picks and your highlights")
 
 
+def test_pipeline_plan_summary_says_what_it_will_ask_inaturalist(live_server, page):
+    """The location-check stage has no card, so its plan row is where the user
+    learns before pressing Start what the run sends to iNaturalist, or that
+    it sends nothing."""
+    db = live_server["db"]
+    page.goto(f"{live_server['url']}/pipeline")
+    page.locator("#folderScopeList input[type=checkbox]").first.check()
+    row = page.locator("#pipelinePlanSummary #planLocationChecks")
+    expect(row).to_be_visible()
+    expect(row).to_contain_text("Species near location")
+    # The seeded photos have no position, so the run has nothing to ask.
+    expect(row).to_have_class(re.compile(r"\bwill-skip\b"))
+    expect(row).to_contain_text("Nothing to check: no photo here has both a location and a prediction")
+    expect(row).to_contain_text("3 photos with predictions have no location and cannot be checked.")
+
+    db.conn.execute("UPDATE photos SET latitude = 32.7157, longitude = -117.1611")
+    db.conn.execute("UPDATE predictions SET taxonomy_kingdom = 'Animalia', taxonomy_class = 'Aves'")
+    db.commit()
+    page.reload()
+    page.locator("#folderScopeList input[type=checkbox]").first.check()
+    expect(row).to_have_class(re.compile(r"\bwill-run\b"))
+    expect(row).to_contain_text(
+        "Will ask iNaturalist which species have research-grade observations near the photos' "
+        "locations, each rounded to a half-degree grid: 1 location to check (birds)."
+    )
+
+    db.workspaces.update(db.require_workspace_id(), config_overrides={"species_location_checks": False})
+    db.commit()
+    page.reload()
+    page.locator("#folderScopeList input[type=checkbox]").first.check()
+    expect(row).to_have_class(re.compile(r"\bwill-skip\b"))
+    expect(row).to_contain_text(
+        "Off: Species location checks are off in Settings. Nothing is sent to iNaturalist."
+    )
+
+
 def test_pipeline_plan_summary_updates_on_toggle(live_server, page):
     url = live_server["url"]
     page.goto(f"{url}/pipeline")

@@ -109,15 +109,19 @@ def test_location_is_honest_context_and_never_an_exclusion(app_and_db):
     pid = db.photos.list_page()[0]['id']
     det = detection(db, pid)
     add(db, det, 'American Golden-Plover', .9994)
-    assert evidence_rows(app)[0]['evidence']['geography'] == {
-        'state': 'unknown', 'explanation': 'Geographic plausibility unknown: no usable catalog GPS.',
-    }
+    geo = evidence_rows(app)[0]['evidence']['geography']
+    assert (geo['state'], geo['reason']) == ('unknown', 'no_location')
+    assert geo['explanation'].startswith('Vireo has no usable location for this photo')
+    assert set(geo) == {'state', 'reason', 'explanation'}
     db.conn.execute('UPDATE photos SET latitude=0, longitude=0 WHERE id=?', (pid,))
     db.commit()
+    # A position alone says nothing about the species. This row carries no
+    # taxonomy, so Vireo cannot tell which list it would be read against.
     geo = evidence_rows(app)[0]['evidence']['geography']
-    assert geo['state'] == 'unknown' and geo['latitude'] == geo['longitude'] == 0
+    assert (geo['state'], geo['reason']) == ('unknown', 'group_unknown')
+    assert geo['latitude'] == geo['longitude'] == 0
     assert 'Catalog GPS' in geo['source']
-    assert 'missing sightings do not exclude' in geo['explanation']
+    assert 'was not compared with nearby observations' in geo['explanation']
     assert 'taxon_name=American+Golden-Plover' in geo['observations_url']
 
 

@@ -27,6 +27,7 @@ interface Window {
   showRevealFeedback?(response:unknown):void;
   openLightbox(id:number|string,filename:string,photos:ReviewLightboxPhoto[]):void;
   openContextMenu?(event:MouseEvent,items:ReviewMenuItem[]):void;
+  openExternalLink?(event:Event,url:string):boolean;
   isTauri?():boolean;
   matchesShortcut(event:KeyboardEvent,shortcut:string):boolean;
   formatShortcut(shortcut:string):string;
@@ -64,5 +65,5 @@ interface ReviewPredictionEvidence {
   disagreement:boolean;model_candidates:{model:string;species:string;relative_score:number}[];
   match:{state:string;explanation:string};
   background?:{state:string;background_score?:number|null;background_prompt?:string|null;detector_confidence?:number|null;explanation:string};
-  geography:{state:string;latitude?:number;longitude?:number;source?:string;observations_url?:string;explanation:string};reasons:string[];
+  geography:{state:string;reason?:string|null;latitude?:number;longitude?:number;source?:string;observations_url?:string;checked_url?:string;checked_at?:string;observation_count?:number;species_listed?:number;taxon_group?:string;explanation:string};reasons:string[];
 }

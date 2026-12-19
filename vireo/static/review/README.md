@@ -334,9 +334,19 @@ or keyword disagreements, weak/full-image subject evidence, below-threshold
 raw matches, saved deferrals, and pending relative scores of at least 95%
 for auditing. These are review heuristics, not calibrated error judgments.
 The detector-score heuristic uses 0.50, independently of the workspace's
-existing detector visibility floor. Catalog GPS supplies geographic context
-and a nearby-observations link; no validated range assessment is available,
-so plausibility remains unknown. Missing sightings never exclude a species.
+existing detector visibility floor.
+
+The photo's position (reviewed GPS, catalog GPS or a location keyword's
+coordinates) supplies geographic context and a nearby-observations link.
+`evidence.geography` also says whether iNaturalist has research-grade
+observations of the predicted species within 50 km of that position rounded
+to a half-degree grid, read from lists a Process run stored
+(`services/species_locations.py`); opening Review makes no request. The card
+shows the server's `explanation` sentence as it is, and a "What Vireo checked"
+link to the same query on iNaturalist; both links open in the system browser
+through `openExternalLink` (`shared.js`). The statement is context: it adds no
+review reason, does not move a card into Questionable detections and does not
+change the order, and a species missing from the list is never excluded.
 
 `POST /api/detections/<id>/evidence-review` accepts `decision`,
 `observed_revision` and `observed_workspace_id`. Decisions are `unreviewed`,

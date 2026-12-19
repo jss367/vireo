@@ -166,3 +166,24 @@ def isolated_trash(tmp_path, monkeypatch):
     monkeypatch.setattr(trash_module, "move_to_volume_trash", isolate_volume_trash)
     monkeypatch.setattr(subprocess, "run", prevent_real_finder_delete)
     return trash
+
+
+@pytest.fixture(autouse=True)
+def no_inaturalist_location_requests(monkeypatch):
+    """Keep a Process run in a test from asking iNaturalist about photo locations.
+
+    The location-check stage runs in every pipeline job. A test of that stage
+    replaces ``services.species_locations.fetch_species_near`` with its own
+    answer; any other test that reaches the request fails here instead of
+    making it. The pause between requests is dropped so no test waits on it.
+    """
+    from services import species_locations
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError(
+            "A test reached iNaturalist's species_counts endpoint. Replace "
+            "services.species_locations.fetch_species_near with a fake."
+        )
+
+    monkeypatch.setattr(species_locations, "fetch_species_near", refuse)
+    monkeypatch.setattr(species_locations, "REQUEST_PAUSE_SECONDS", 0)

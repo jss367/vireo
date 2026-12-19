@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import functools
-import math
 from typing import TYPE_CHECKING
 from urllib.parse import quote_plus
 
 import match_confidence
+import nearby_species
+from location_cells import is_coordinate_pair
 from services.service_types import JsonDict
+from services.species_locations import NearbySpecies
 from species_identity import SpeciesResolver
 
 if TYPE_CHECKING:
@@ -17,26 +19,45 @@ if TYPE_CHECKING:
 DECISIONS = frozenset({'unreviewed', 'not_enough_evidence', 'invalid_subject', 'subject_valid'})
 
 
-def geographic_context(row: JsonDict, prediction: JsonDict) -> JsonDict:
-    """GPS supplies context, never an inferred species range or exclusion."""
-    lat, lon = row.get('latitude'), row.get('longitude')
-    valid = (
-        isinstance(lat, (float, int)) and isinstance(lon, (float, int))
-        and math.isfinite(lat) and math.isfinite(lon)
-        and -90 <= lat <= 90 and -180 <= lon <= 180
-    )
-    if not valid:
-        return {'state': 'unknown', 'explanation': 'Geographic plausibility unknown: no usable catalog GPS.'}
+#: Where a photo's position came from (``db.locations.get_effective``'s ``source``).
+_POSITION_SOURCES = {
+    'reviewed_gps': 'Reviewed GPS',
+    'exif': 'Catalog GPS (camera metadata or manual assignment)',
+    'keyword': 'Location keyword',
+}
+
+
+def geographic_context(
+    position: JsonDict | None, prediction: JsonDict, nearby: JsonDict | None = None,
+) -> JsonDict:
+    """Where the photo was taken and whether its species is recorded near there.
+
+    ``position`` is the photo's effective position and ``nearby`` the stored
+    answer for this prediction (``services.species_locations.NearbySpecies``);
+    without one the state is ``unknown`` because nothing was looked up. With
+    the checks off the answer says so, whether or not the photo has a position. The
+    result is context: ``not_recorded_nearby`` never excludes a species, and
+    no caller may order, hide or accept a prediction by it.
+    """
+    lat, lon = (position or {}).get('latitude'), (position or {}).get('longitude')
+    if position is None or not is_coordinate_pair(lat, lon):
+        if nearby is not None and nearby.get('reason') == 'checks_off':
+            return dict(nearby)
+        return {
+            'state': nearby_species.UNKNOWN, 'reason': 'no_location',
+            'explanation': nearby_species.explain_unknown('no_location'),
+        }
     name = prediction.get('scientific_name') or prediction.get('species')
+    source = _POSITION_SOURCES.get(position.get('source') or 'exif', _POSITION_SOURCES['exif'])
+    if position.get('source') == 'keyword' and position.get('keyword_location_name'):
+        source = f"{source} “{position['keyword_location_name']}”"
+    looked_up = nearby if nearby is not None else {
+        'state': nearby_species.UNKNOWN, 'reason': 'not_checked',
+        'explanation': nearby_species.explain_unknown('not_checked'),
+    }
     return {
-        'state': 'unknown', 'latitude': lat, 'longitude': lon,
-        'source': 'Catalog GPS (camera metadata or manual assignment)',
+        **looked_up, 'latitude': lat, 'longitude': lon, 'source': source,
         'observations_url': _observations_url(lat, lon, name),
-        'explanation': (
-            'Geographic plausibility unknown: no validated species-range assessment. '
-            'Nearby iNaturalist observations are context, not a complete range; '
-            'missing sightings do not exclude a species. Check location accuracy, season and vagrants.'
-        ),
     }
 
 
@@ -108,6 +129,8 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
     )]
     contexts = db.predictions.evidence_context([p['id'] for p in predictions])
     resolver = SpeciesResolver(db=db)
+    # One read of the photos' positions and stored lists for the whole page.
+    nearby = NearbySpecies(db, predictions, config, resolver)
     # Compare each model's top raw candidate on the SAME detection. Two
     # animals in one photo do not establish cross-model disagreement.
     tops: dict[int, dict[str, JsonDict]] = {}
@@ -144,7 +167,10 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
                 detector_confidence=prediction.get('detector_confidence'),
                 whole_frame=prediction.get('detector_model') == 'full-image',
             ),
-            'geography': geographic_context(context, prediction),
+            'geography': geographic_context(
+                nearby.position(prediction['photo_id']), prediction,
+                nearby.result(prediction),
+            ),
         }
         evidence['reasons'] = _review_reasons(prediction, evidence)
         prediction['evidence'] = evidence

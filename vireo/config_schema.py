@@ -89,6 +89,14 @@ SCHEMA = {
                 "and Vireo prepares one for each photo you pick or highlight. A suggestion changes nothing until you accept it on Highlights. "
                 "0 turns suggested edits off.",
     },
+    "species_location_checks": {
+        "type": "bool", "category": "Behavior", "scope": "both",
+        "label": "Check species against nearby observations",
+        "desc": "Vireo asks iNaturalist which species have research-grade observations within 50 km of each photo's location, rounded to a half-degree grid. "
+                "A Process run does this for photos that have a location and a prediction of a bird, mammal, reptile, amphibian, insect, plant or fungus, and keeps each answer for 90 days; the request carries the rounded position and that group, never the photo or its exact coordinates. "
+                "Review then says whether a predicted species is on the list for the photo's location. That is context only: it never hides, reorders or accepts a prediction, and a species missing from the list is not ruled out. "
+                "Off: no request is made to iNaturalist and no nearby-species result is shown.",
+    },
     "grouping_history_max_mb": {
         "type": "int", "min": 0, "max": 1048576, "category": "Behavior", "scope": "global",
         "label": "Grouping undo snapshots per workspace (MB)",

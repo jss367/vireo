@@ -20,9 +20,10 @@ Callers reach the simple reads as ``db.locations`` (a fresh repository per
 access, see ``Database.locations``).
 """
 
+import json
 import sqlite3
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from repositories.collections import CollectionRepository
 from repositories.folder_subtrees import folder_subtree_ids
@@ -408,12 +409,65 @@ class LocationRepository:
             "already_queued": len(photo_ids) - queued,
         }
 
+    def effective_coordinates(self, photo_ids: Iterable[int]) -> dict[int, tuple[float, float]]:
+        """``{photo_id: (latitude, longitude)}``: ``get_effective``'s coordinates, for many photos.
+
+        The precedence is ``get_effective``'s: reviewed GPS, then the photo's
+        own pair, and when either coordinate is missing the location keyword
+        it picks (a child keyword before a top-level one, then the highest
+        id, among location keywords with both coordinates). Photos with no
+        complete pair are omitted. It reads neither the source nor the
+        keyword's name and checks no workspace, so a whole catalog takes two
+        statements where ``get_effective`` runs a windowed one per chunk.
+
+        The keyword read names ``photo_keywords`` first with CROSS JOIN,
+        which fixes the join order: a catalog without planner statistics
+        otherwise starts from ``keywords`` and probes every (keyword, photo)
+        pair.
+        """
+        ids = list(dict.fromkeys(int(photo_id) for photo_id in photo_ids))
+        if not ids:
+            return {}
+        found: dict[int, tuple[float, float]] = {}
+        unplaced: list[int] = []
+        for photo_id, latitude, longitude in self.conn.execute(
+            """SELECT p.id, COALESCE(g.latitude, p.latitude), COALESCE(g.longitude, p.longitude)
+               FROM photos p
+               LEFT JOIN reviewed_gps g ON g.photo_id = p.id
+               WHERE p.id IN (SELECT value FROM json_each(?))""",
+            (json.dumps(ids),),
+        ):
+            if latitude is not None and longitude is not None:
+                found[photo_id] = (latitude, longitude)
+            else:
+                unplaced.append(photo_id)
+        if not unplaced:
+            return found
+        ranks: dict[int, tuple[int, int]] = {}
+        for photo_id, top_level, keyword_id, latitude, longitude in self.conn.execute(
+            """SELECT pk.photo_id, k.parent_id IS NULL, k.id, k.latitude, k.longitude
+               FROM photo_keywords pk
+               CROSS JOIN keywords k ON k.id = pk.keyword_id
+               WHERE pk.photo_id IN (SELECT value FROM json_each(?))
+                 AND k.type = 'location'
+                 AND k.latitude IS NOT NULL
+                 AND k.longitude IS NOT NULL""",
+            (json.dumps(unplaced),),
+        ):
+            rank = (top_level, -keyword_id)
+            if photo_id not in ranks or rank < ranks[photo_id]:
+                ranks[photo_id] = rank
+                found[photo_id] = (latitude, longitude)
+        return found
+
     def get_effective(self, photo_ids, verify_workspace=True):
         """Return effective locations for many photos keyed by photo ID.
 
         Each chunk uses one query while preserving the single-photo lookup's
         EXIF-pair preference and linked-location fallback. Photos without a
         complete coordinate pair are omitted from the returned mapping.
+        ``effective_coordinates`` returns the same latitude and longitude
+        without the source; a change to the precedence here goes there too.
         """
         if not photo_ids:
             return {}
