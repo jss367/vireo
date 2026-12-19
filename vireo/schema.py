@@ -879,6 +879,11 @@ def _add_primary_comparison_inputs(conn):
         conn.execute("ALTER TABLE photo_masks ADD COLUMN comparison_inputs TEXT")
 
 
+def _add_detector_run_blank_frame(conn):
+    if "blank_frame" not in {row[1] for row in conn.execute("PRAGMA table_info(detector_runs)")}:
+        conn.execute("ALTER TABLE detector_runs ADD COLUMN blank_frame INTEGER")
+
+
 def _reconcile_mask_review_primary_schema(conn):
     # Version 55 represented either primary provenance on main or mask reviews
     # on the feature branch; branch version 56 already added review revisions.
@@ -1004,6 +1009,7 @@ MIGRATIONS = (
     Migration(60, "workspace_videos", create_videos),
     Migration(61, "confirmed_video_sightings", create_video_sightings),
     Migration(62, "edit_suggestions", create_edit_suggestions),
+    Migration(63, "detector_run_blank_frame", _add_detector_run_blank_frame),
 )
 
 

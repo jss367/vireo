@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
 
+from blank_frame import BLANK_FRAME_EXPLANATION, BLANK_FRAME_REASON, BlankFrameDetections
 from config import config_value
 from services.service_types import JobDict, JsonDict
 from subject_readiness import REQUIRED_QUALITY_FIELDS, subject_analysis_readiness
@@ -108,6 +109,8 @@ def explain_selected(db: Database, photo_ids: list[int], effective: JsonDict) ->
         reasons = readiness["reasons"]
         if readiness["eligible"]:
             explanation = "Subject analysis is complete for current inputs and settings."
+        elif BLANK_FRAME_REASON in reasons:
+            explanation = BLANK_FRAME_EXPLANATION
         elif "no_qualifying_subject" in reasons:
             explanation = ("Detection completed without a qualifying animal at the current threshold. "
                            "Retry will run detection again; it may still leave this photo in REVIEW.")
@@ -175,7 +178,7 @@ def retry_detection(db: Database, pid: int, checkpoint: Callable[[], None],
     from cache_identity import detector_input
     from computation_cache import megadetector_runtime_fingerprint
     from detector import detect_animals, ensure_megadetector_weights
-    from services.detection_store import write_detection_batch
+    from services.detection_store import retire_blank_frame_guess, write_detection_batch
 
     _, path, identity = _source(db, pid)
     checkpoint()
@@ -205,7 +208,10 @@ def retry_detection(db: Database, pid: int, checkpoint: Callable[[], None],
             db.hold_writer_lock()
             if db.subjects.focus_point(pid) != focus:
                 raise ValueError("Camera autofocus metadata changed during detection; retry this photo")
-            write_detection_batch(db, pid, "megadetector-v6", detections, runtime, input_fp)
+            blank = isinstance(detections, BlankFrameDetections)
+            write_detection_batch(db, pid, "megadetector-v6", detections, runtime, input_fp, blank_frame=blank)
+            if blank:
+                retire_blank_frame_guess(db, pid)
             # The writer can preserve a reviewed result from a different input.
             stored = db.model_runs.detector_run_identity(pid, "megadetector-v6")
             if (stored is None or stored["runtime_fingerprint"] != runtime

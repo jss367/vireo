@@ -621,6 +621,10 @@ class _FeatureLoad:
                 # unavailable for automatic decisions, not a negative verdict.
                 detection["current"] = False
         detection["no_qualifying_subject"] = has_run and not primary and pid not in self.rescued_weak_ids
+        # Detection found a frame with no picture in it. A region the user
+        # drew on it is a subject all the same.
+        if detection["no_qualifying_subject"] and (rows.get("megadetector-v6") or {}).get("blank_frame"):
+            detection["blank_frame"] = True
         segmentation = {"status": "incomplete"}
         if row["mask_path"] and primary:
             expected_variant = self.pipeline_cfg.get("sam2_variant")

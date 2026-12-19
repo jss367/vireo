@@ -62,6 +62,35 @@ test('detection-only pipeline describes the crop without claiming classification
   assert.match(content.innerHTML, /class="pipeline-crop-box"[^>]*><\/div><\/div><div class="pipeline-img-label">/);
 });
 
+test('a blank frame says why detection and identification did not run', () => {
+  const content = {innerHTML: ''};
+  const render = diagnostics => {
+    const ctx = load([
+      'boxStyle', 'regionNumbers', 'highlightsRoleText', 'regionDetectorText', 'renderRegionTable',
+      'renderDetectionImage', 'renderDetectionStep', 'formatMatchScore', 'renderPredictionTable',
+      'renderOriginalStep', 'renderCropStep', 'renderPredictionContext', 'blankFrameNote',
+      'renderNoPredictionsNote', 'renderClassificationStep', 'renderQualityStep', 'renderKeywordsStep',
+      'renderPipeline',
+    ].map(name => fn(inspector, name)), {
+      document: {getElementById: () => content},
+      escapeHtml: value => String(value),
+      renderMatchSummary: () => '',
+      renderMatchScoreTable: () => '',
+    });
+    ctx.renderPipeline({filename: 'frame.jpg', predictions: [], classification_diagnostics: diagnostics}, 42);
+    return content.innerHTML;
+  };
+  const blank = render({blank_frame: true});
+  assert.match(blank, /Blank frame: every pixel has the same brightness, so there is nothing to detect or identify\. Subject detection was not run on it\./);
+  assert.match(blank, /so there is nothing to detect or identify\. Species identification was not run on it\./);
+  assert.doesNotMatch(blank, /No subject detected|run classification first/);
+  // An empty scene with content keeps the ordinary wording.
+  const empty = render({blank_frame: false});
+  assert.match(empty, /No subject detected/);
+  assert.match(empty, /No predictions yet &mdash; run classification first/);
+  assert.doesNotMatch(empty, /Blank frame/);
+});
+
 test('detection image omits both crop box and crop legend when no crop exists', () => {
   const ctx = load([fn(inspector, 'boxStyle'), fn(inspector, 'renderDetectionImage')]);
   for (const crop of [undefined, null, {x: null}]) {

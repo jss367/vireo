@@ -1666,6 +1666,7 @@ def test_classify_plan_counts_full_image_fallback_pending(tmp_path, monkeypatch)
         file_size=100, file_mtime=1.0,
     )
     db.model_runs.record_detector_run(pid, "megadetector-v6", box_count=0)
+    db.model_runs.record_frame_check(pid, False)
     db.commit()
 
     import labels as labels_mod
@@ -1698,6 +1699,7 @@ def test_classify_plan_done_prior_for_full_image_fallback(tmp_path, monkeypatch)
         file_size=100, file_mtime=1.0,
     )
     db.model_runs.record_detector_run(pid, "megadetector-v6", box_count=0)
+    db.model_runs.record_frame_check(pid, False)
     db.commit()
     full_det_id = db.detections.save(
         pid,
@@ -1726,6 +1728,105 @@ def test_classify_plan_done_prior_for_full_image_fallback(tmp_path, monkeypatch)
     assert classify["detail"]["full_image_fallbacks"] == 1
     assert classify["detail"]["eligible"] == 1
     assert classify["detail"]["pending"] == 0
+
+
+def _classified_empty_photo(db, folder_id, tmp_path, monkeypatch, filename="empty.jpg"):
+    """A photo whose detector run found nothing and whose whole frame is classified."""
+    import labels as labels_mod
+    import models as models_mod
+    from labels_fingerprint import TOL_SENTINEL
+
+    pid = photo_ingest.add_photo(
+        db, folder_id=folder_id, filename=filename, extension=".jpg",
+        file_size=100, file_mtime=1.0,
+    )
+    db.model_runs.record_detector_run(pid, "megadetector-v6", box_count=0)
+    full_det_id = db.detections.save(
+        pid,
+        [{"box": {"x": 0, "y": 0, "w": 1, "h": 1}, "confidence": 0, "category": "animal"}],
+        detector_model="full-image",
+    )[0]
+    db.model_runs.record_classifier_run(full_det_id, "BioCLIP-2", TOL_SENTINEL, 1)
+    db.commit()
+    monkeypatch.setattr(models_mod, "get_models", lambda: [
+        {"id": "m1", "name": "BioCLIP-2", "model_str": "hf-hub:imageomics/bioclip-2",
+         "model_type": "bioclip", "downloaded": True, "weights_path": _tol_weights(tmp_path)},
+    ])
+    monkeypatch.setattr(labels_mod, "get_active_labels", lambda: [])
+    monkeypatch.setattr(labels_mod, "get_saved_labels", lambda: [])
+    return pid
+
+
+def test_plan_names_the_blank_frame_check_an_earlier_empty_run_still_gets(tmp_path, monkeypatch):
+    """A run recorded without a blank-frame check is not "Already done".
+
+    The detect stage decodes the photo once to make the check, and a frame
+    found blank loses its whole-frame species guess.
+    """
+    from pipeline_plan import compute_plan
+
+    db, folder_id = _make_db(tmp_path)
+    pid = _classified_empty_photo(db, folder_id, tmp_path, monkeypatch)
+
+    def classify():
+        return compute_plan(db, _params(model_ids=["m1"]), str(tmp_path / "test.db"))["stages"]["Classify"]
+
+    stage = classify()
+    assert stage["state"] == "will-run"
+    assert stage["summary"] == (
+        "Will check 1 photo with no detection for blank frames "
+        "(Already classified — 1 target across 1 model)"
+    )
+    assert stage["detail"]["blank_frame_checks"] == 1
+    assert stage["detail"]["pending"] == 1
+    assert stage["detail"]["eligible"] == 2
+
+    # Checked, with content: the run has nothing left to do.
+    db.model_runs.record_frame_check(pid, False)
+    db.commit()
+    stage = classify()
+    assert stage["state"] == "done-prior"
+    assert stage["summary"] == "Already classified — 1 target across 1 model"
+    assert stage["detail"]["blank_frame_checks"] == 0
+    assert stage["detail"]["pending"] == 0
+
+
+def test_plan_owes_a_blank_frame_no_classification(tmp_path, monkeypatch):
+    from pipeline_plan import compute_plan
+
+    db, folder_id = _make_db(tmp_path)
+    pid = photo_ingest.add_photo(
+        db, folder_id=folder_id, filename="blank.jpg", extension=".jpg",
+        file_size=100, file_mtime=1.0,
+    )
+    db.model_runs.record_detector_run(pid, "megadetector-v6", box_count=0)
+    db.model_runs.record_frame_check(pid, True)
+    db.commit()
+    other = _classified_empty_photo(db, folder_id, tmp_path, monkeypatch)
+    db.model_runs.record_frame_check(other, False)
+    db.commit()
+
+    stage = compute_plan(db, _params(model_ids=["m1"]), str(tmp_path / "test.db"))["stages"]["Classify"]
+
+    assert stage["state"] == "done-prior"
+    assert stage["detail"]["full_image_fallbacks"] == 1
+    assert stage["detail"]["blank_frame_checks"] == 0
+    assert stage["detail"]["pending"] == 0
+
+
+def test_reclassify_plan_names_no_blank_frame_check(tmp_path, monkeypatch):
+    """A Re-classify detects every photo again, and that detection makes the check."""
+    from pipeline_plan import compute_plan
+
+    db, folder_id = _make_db(tmp_path)
+    _classified_empty_photo(db, folder_id, tmp_path, monkeypatch)
+
+    stage = compute_plan(
+        db, _params(model_ids=["m1"], reclassify=True), str(tmp_path / "test.db"),
+    )["stages"]["Classify"]
+
+    assert stage["detail"]["blank_frame_checks"] == 0
+    assert "blank frames" not in stage["summary"]
 
 
 def test_classify_plan_tracks_contextual_weak_crop_instead_of_fallback(
@@ -4562,6 +4663,7 @@ def test_normal_plan_counts_raw_recipe_as_pending(tmp_path, monkeypatch, fallbac
     )
     if fallback:
         db.model_runs.record_detector_run(photo, "megadetector-v6", 0)
+        db.model_runs.record_frame_check(photo, False)
         db.commit()
     monkeypatch.setattr(models_mod, "get_models", lambda: [
         {"id": "m1", "name": "BioCLIP-2", "model_str": "hf-hub:imageomics/bioclip-2",

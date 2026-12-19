@@ -429,6 +429,7 @@ class _ClassifyPlan:
             runtime_fingerprint=self.detector_runtime,
         )
         self._count_redetection()
+        self._count_frame_checks()
         # A photo detected again gets new targets, so the ones it has now are
         # neither work to do nor work done.
         self.target_ids = self.photo_ids
@@ -643,12 +644,52 @@ class _ClassifyPlan:
         self.redetect_unconfirmed = len(unconfirmed)
         self.redetect_ids |= unconfirmed
 
+    def _count_frame_checks(self):
+        """Count the detected photos the detect stage still checks for a blank frame.
+
+        A reused detector run that found nothing and carries no blank-frame
+        check (``blank_frame.py``) gets one: the stage decodes the photo once,
+        without the model. A photo detected again is checked by that
+        detection, so it is not counted here.
+        """
+        self.frame_check_count = 0
+        if self.params.reclassify:
+            return
+        reused = (set(self.scope_ids) & self.current_detector_photo_ids) - self.redetect_ids
+        unchecked = self.db.model_runs.unchecked_empty_frame_ids(reused)
+        self.frame_check_count = len(self.db.photos.filter_out_wildlife_excluded(sorted(unchecked)))
+
+    def name_frame_checks(self, result):
+        """Say that the detect stage checks photos with no detection for blank frames.
+
+        A photo found blank loses the whole-frame species guess an earlier
+        run gave it, so a plan that called the stage done would describe a
+        run that does more. Each check is one unit of ``pending`` and
+        ``eligible``; ``detail.blank_frame_checks`` is how many there are.
+        """
+        count = self.frame_check_count
+        detail = result["detail"]
+        detail["blank_frame_checks"] = count
+        if not count:
+            return result
+        photos = f"{count} photo{_plural(count)}"
+        if result["state"] == "done-prior":
+            result["state"] = "will-run"
+            result["summary"] = (
+                f"Will check {photos} with no detection for blank frames ({result['summary']})"
+            )
+        else:
+            result["summary"] += f" + {photos} with no detection to check for blank frames"
+        detail["pending"] = detail.get("pending", 0) + count
+        detail["eligible"] = detail.get("eligible", 0) + count
+        return result
+
     def with_redetection(self, result):
         """``result`` naming the photos detected again, and those photos for Extract.
 
         The photos reach Extract only when Classify will run on them.
         """
-        result = self.name_redetection(result)
+        result = self.name_frame_checks(self.name_redetection(result))
         if self.params.reclassify and result["state"] == "will-run":
             return result, frozenset(self.db.photos.filter_out_wildlife_excluded(self.scope_ids))
         return result, frozenset(self.redetect_ids if result["state"] == "will-run" else ())

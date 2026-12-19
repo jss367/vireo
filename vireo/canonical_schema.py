@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 62
+SCHEMA_VERSION = 63
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -989,6 +989,10 @@ class CanonicalSchema:
                 input_fingerprint TEXT,
                 run_at          TEXT DEFAULT (datetime('now')),
                 box_count       INTEGER NOT NULL DEFAULT 0,
+                -- MegaDetector runs only. 1: the frame has no picture in it
+                -- (blank_frame.py) and the model was not run; 0: the frame was
+                -- checked and has content; NULL: not checked.
+                blank_frame     INTEGER,
                 PRIMARY KEY (photo_id, detector_model)
             );
 

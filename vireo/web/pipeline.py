@@ -2201,7 +2201,7 @@ def _attach_inspector_match_scores(db: Database, photo_id: int, effective_cfg: J
 def _inspector_classification_diagnostics(
     db: Database, photo_id: int, min_conf: float, raw_dets: list[Row], dets: list[Row], preds: list[Row],
 ) -> JsonDict:
-    """Counts that tell "classifier not run" from "hidden by the threshold"."""
+    """Counts that tell "classifier not run" from "hidden by the threshold" and from a blank frame."""
     current_pred_rows = db.model_runs.current_prediction_detector_confidences(
         photo_id, full_image=False,
     )
@@ -2234,6 +2234,9 @@ def _inspector_classification_diagnostics(
         "classifier_run_count": len(classifier_runs),
         "full_image_prediction_count": len(full_image_pred_rows),
         "full_image_classifier_run_count": len(full_image_classifier_runs),
+        # Detection found a frame with no picture in it (``blank_frame.py``)
+        # and skipped it, and classification with it.
+        "blank_frame": photo_id in db.model_runs.blank_frame_ids([photo_id]),
         "hidden_classifier_run_count": sum(
             1
             for r in classifier_runs

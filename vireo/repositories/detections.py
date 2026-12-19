@@ -352,12 +352,16 @@ class DetectionsRepository:
         force_runtime_replace: bool,
         *,
         is_pinned: Callable[[int, str], bool],
+        blank_frame: bool | None = None,
     ) -> list[int]:
         """Replace detections and record the detector_runs row (no commit).
 
         ``is_pinned(photo_id, detector_model)`` is
         ``ModelRunsRepository.detector_run_is_pinned``; it is consulted only when the
         run's identity changed and the caller did not force the replace.
+        ``blank_frame`` is the run's blank-frame check (``blank_frame.py``):
+        True, False, or None when the frame was not checked. The recorded
+        run always carries this run's answer, never an earlier run's.
         See ``Database.write_detection_batch``.
         """
         previous = self.conn.execute(
@@ -407,15 +411,17 @@ class DetectionsRepository:
         self.conn.execute(
             """INSERT INTO detector_runs
                  (photo_id, detector_model, runtime_fingerprint,
-                  input_fingerprint, box_count)
-               VALUES (?, ?, ?, ?, ?)
+                  input_fingerprint, box_count, blank_frame)
+               VALUES (?, ?, ?, ?, ?, ?)
                ON CONFLICT(photo_id, detector_model)
                DO UPDATE SET runtime_fingerprint = excluded.runtime_fingerprint,
                              input_fingerprint = excluded.input_fingerprint,
                              box_count = excluded.box_count,
+                             blank_frame = excluded.blank_frame,
                              run_at = datetime('now')""",
             (photo_id, detector_model, runtime_fingerprint,
-             input_fingerprint, len(ids)),
+             input_fingerprint, len(ids),
+             None if blank_frame is None else int(blank_frame)),
         )
         return ids
 

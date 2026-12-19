@@ -6,6 +6,7 @@ import contextlib
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+from blank_frame import blank_frames_note
 from classify_job.cache_coverage import _all_photos_cache_satisfied
 from classify_job.cached_only import _finalize_cached_only, _finalize_remaining_steps, _finalize_summary
 from classify_job.classify_pass import (
@@ -70,6 +71,8 @@ class _ClassifyJobRun:
         # Person/vehicle regions ``keep_recognized_candidates`` could not
         # read or score; reported with the classify pass's failures.
         self.unread_candidates = 0
+        # Filled once detection has run and found a blank frame.
+        self.blank_frame_counts: dict[str, int] = {}
 
     def _progress(self, current: int, total: int, current_file: str, phase: str, **extra: object) -> None:
         self.runner.push_event(
@@ -760,6 +763,7 @@ class _ClassifyJobRun:
             handoff=self.detect_handoff,
         )
         detection_map, detected = self.detection_map, self.detected
+        self._count_blank_frames()
         cancelled_after_detect = (
             runner.is_cancelled(job["id"])
             or bool(job.get("_detect_cancelled"))
@@ -785,7 +789,9 @@ class _ClassifyJobRun:
         if not cancelled_after_detect:
             runner.update_step(
                 job["id"], "detect", status="completed",
-                summary=f"{detected} animals detected in {self.total} photos",
+                summary=self._with_blank_frames_note(
+                    f"{detected} animals detected in {self.total} photos",
+                ),
             )
             return None
         runner.update_step(
@@ -810,7 +816,29 @@ class _ClassifyJobRun:
             runner, job["id"], ["classify", "finalize"],
             status="cancelled", summary="Cancelled",
         )
-        return _empty_classify_result(self.total, detected=detected)
+        return {**_empty_classify_result(self.total, detected=detected), **self.blank_frame_counts}
+
+    def _count_blank_frames(self) -> None:
+        """Count the blank frames among this run's photos once detection ran.
+
+        Read from the catalog, so a frame an earlier run recognized counts
+        too: this run skips it as well. ``blank_frames_retired`` is how many
+        had a whole-frame species guess the detect step removed. The result
+        carries both only when there is a blank frame.
+        """
+        blank = len(self.db.model_runs.blank_frame_ids(p["id"] for p in self.photos))
+        self.blank_frame_counts = {
+            "blank_frames": blank,
+            "blank_frames_retired": int(self.job.get("_blank_frames_retired") or 0),
+        } if blank else {}
+
+    def _with_blank_frames_note(self, summary: str) -> str:
+        """``summary`` followed by the blank-frame sentence, when there is one."""
+        note = blank_frames_note(
+            self.blank_frame_counts.get("blank_frames", 0),
+            self.blank_frame_counts.get("blank_frames_retired", 0),
+        )
+        return f"{summary}. {note}" if note else summary
 
     def reapply_local_computation_cache(self) -> None:
         """Reapply the local computation cache now that detection has run.
@@ -893,9 +921,12 @@ class _ClassifyJobRun:
         machine).
         """
         thread_db = self.db
+        # A blank frame is never classified, so it gets no anchor.
+        blank_ids = thread_db.model_runs.blank_frame_ids(p["id"] for p in self.photos)
         empty_scene_ids = [
             photo["id"] for photo in self.photos
             if not self.detection_map.get(photo["id"])
+            and photo["id"] not in blank_ids
         ]
         # Import CacheFormatError locally so a NULL / non-canonical
         # file_hash escapes into full_input=None instead of the
@@ -1207,4 +1238,5 @@ class _ClassifyJobRun:
             "already_labeled": group_result["already_labeled"],
             "detected": self.detected,
             "failed": self.failed,
+            **self.blank_frame_counts,
         })

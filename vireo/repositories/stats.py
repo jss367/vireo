@@ -395,7 +395,11 @@ class StatsRepository:
     def count_full_image_fallback_photos(
         self, detector_model, min_conf, scope_sql, scope_params,
     ):
-        """Count photos eligible for full-image fallback classification."""
+        """Count photos eligible for full-image fallback classification.
+
+        A blank frame is never classified, so the three fallback counters
+        leave it out.
+        """
         ws = self.workspace_id_fn()
         row = self.conn.execute(
             f"""SELECT COUNT(*) AS n
@@ -410,6 +414,7 @@ class StatsRepository:
                           WHERE consistent.photo_id = p.id
                             AND consistent.detector_model = dr.detector_model
                        ))
+                   AND COALESCE(dr.blank_frame, 0) = 0
                    AND NOT EXISTS (
                          SELECT 1 FROM detections d
                           WHERE d.photo_id = p.id
@@ -447,6 +452,7 @@ class StatsRepository:
                               WHERE consistent.photo_id = p.id
                                 AND consistent.detector_model = dr.detector_model
                            ))
+                       AND COALESCE(dr.blank_frame, 0) = 0
                        AND NOT EXISTS (
                              SELECT 1 FROM detections d
                               WHERE d.photo_id = p.id
@@ -497,6 +503,7 @@ class StatsRepository:
                               WHERE consistent.photo_id = p.id
                                 AND consistent.detector_model = dr.detector_model
                            ))
+                       AND COALESCE(dr.blank_frame, 0) = 0
                        AND NOT EXISTS (
                              SELECT 1 FROM detections d
                               WHERE d.photo_id = p.id

@@ -282,7 +282,7 @@ class PipelineFeaturesRepository:
                        CASE WHEN dr.detector_model='megadetector-v6' AND dr.input_fingerprint IS NOT NULL
                             THEN vireo_focus_area(p.exif_data) END AS focus_area,
                        p.quality_input_recipe,
-                       dr.detector_model AS run_model, dr.input_fingerprint,
+                       dr.detector_model AS run_model, dr.input_fingerprint, dr.blank_frame,
                        pm.path AS stored_mask_path, pm.detector_model AS mask_model,
                        pm.prompt_x, pm.prompt_y, pm.prompt_w, pm.prompt_h
                   FROM photos p

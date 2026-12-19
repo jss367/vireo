@@ -32,6 +32,8 @@ def write_detection_batch(
     runtime_fingerprint: str = "legacy",
     input_fingerprint: str | None = None,
     force_runtime_replace: bool = False,
+    *,
+    blank_frame: bool | None = None,
 ) -> list[int]:
     """Atomically replace detections and record the detector_runs row.
 
@@ -47,6 +49,8 @@ def write_detection_batch(
         detections: list of dicts {box: {x,y,w,h}, confidence, category}.
             An empty list records an empty-scene run (box_count=0) and
             clears any prior detection rows for the same (photo, model).
+        blank_frame: the run's blank-frame check (``blank_frame.py``), or
+            None when the frame was not checked.
     Returns:
         list of new detection IDs (empty if detections was empty).
     """
@@ -65,7 +69,27 @@ def write_detection_batch(
             input_fingerprint,
             force_runtime_replace,
             is_pinned=db.model_runs.detector_run_is_pinned,
+            blank_frame=blank_frame,
         )
+
+
+def retire_blank_frame_guess(db: Database, photo_id: int) -> bool:
+    """Remove a blank frame's whole-frame species guess; True when one was removed.
+
+    A photo without a detection is classified as a whole frame, and before
+    blank frames were recognized (``blank_frame.py``) that included them: a
+    classifier names a species for a flat gray raster too. The synthetic
+    ``full-image`` detection takes its predictions and classifier runs with
+    it. A guess the user accepted or rejected is their decision and stays.
+    No commit: the caller's unit of work holds this with the run row that
+    says the frame is blank.
+    """
+    if not get_detections(db, photo_id, detector_model="full-image", min_conf=0):
+        return False
+    if db.model_runs.detector_run_is_pinned(photo_id, "full-image"):
+        return False
+    db.detections.clear(photo_id, detector_model="full-image")
+    return True
 
 
 def detector_floor(db: Database, min_conf: float | None) -> float:

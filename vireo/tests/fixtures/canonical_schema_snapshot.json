@@ -316,7 +316,7 @@
    "table",
    "detector_runs",
    "detector_runs",
-   "CREATE TABLE detector_runs (\n                photo_id        INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n                detector_model  TEXT NOT NULL,\n                runtime_fingerprint TEXT NOT NULL DEFAULT 'legacy',\n                input_fingerprint TEXT,\n                run_at          TEXT DEFAULT (datetime('now')),\n                box_count       INTEGER NOT NULL DEFAULT 0,\n                PRIMARY KEY (photo_id, detector_model)\n            )"
+   "CREATE TABLE detector_runs (\n                photo_id        INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n                detector_model  TEXT NOT NULL,\n                runtime_fingerprint TEXT NOT NULL DEFAULT 'legacy',\n                input_fingerprint TEXT,\n                run_at          TEXT DEFAULT (datetime('now')),\n                box_count       INTEGER NOT NULL DEFAULT 0,\n                -- MegaDetector runs only. 1: the frame has no picture in it\n                -- (blank_frame.py) and the model was not run; 0: the frame was\n                -- checked and has content; NULL: not checked.\n                blank_frame     INTEGER,\n                PRIMARY KEY (photo_id, detector_model)\n            )"
   ],
   [
    "index",

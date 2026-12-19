@@ -7,6 +7,7 @@ import os
 import time
 from typing import TYPE_CHECKING, Any
 
+from blank_frame import blank_frames_note
 from config import config_value
 from pipeline_stages.context import PipelineRun
 from services import detection_store, pipeline_scope
@@ -116,6 +117,8 @@ class _DetectPass:
         self.loaded_models = loaded_models
         self.verification = {"reads": 0, "bytes": 0}
         self.reused_ids: set[int] = set()
+        self.blank_frames = 0
+        self.blank_frames_retired = 0
 
     # -- the run -----------------------------------------------------
 
@@ -340,6 +343,7 @@ class _DetectPass:
                 run.job["id"], "detect",
                 progress={"current": batch_idx, "total": total},
             )
+        self._count_blank_frames()
 
     # -- post-detect cache reapply -----------------------------------
 
@@ -476,9 +480,12 @@ class _DetectPass:
                 max_gap=config_value(_pipeline_cfg, "burst_time_gap", section="pipeline"),
             )
 
+        # A blank frame is never classified, so it gets no anchor.
+        blank_ids = thread_db.model_runs.blank_frame_ids(self.processed_ids)
         return [
             photo["id"] for photo in photos
             if photo["id"] in self.processed_ids
+            and photo["id"] not in blank_ids
             and self._needs_full_image_anchor(
                 photo["id"], _det_conf, _contextual_weak_ids,
             )
@@ -670,7 +677,21 @@ class _DetectPass:
                 f"{self.total_detected} animals detected in "
                 f"{total - unexamined} of {total} photos. {missed}"
             )
+        # Blank frames: one sentence of their own, after the detection count.
+        blank_note = blank_frames_note(self.blank_frames, self.blank_frames_retired)
+        if blank_note:
+            summary = f"{summary}. {blank_note}"
         return f"{summary}. {missing_note}" if missing_note else summary
+
+    def _count_blank_frames(self) -> None:
+        """Count the blank frames among the photos this stage examined.
+
+        Read from the catalog, so a frame recognized by an earlier run counts
+        too: this run skipped it as well. ``blank_frames_retired`` is how
+        many had a whole-frame species guess this run removed.
+        """
+        self.blank_frames = len(self.thread_db.model_runs.blank_frame_ids(self.processed_ids))
+        self.blank_frames_retired = int(self.run.job.get("_blank_frames_retired") or 0)
 
     def _finish(self) -> None:
         run = self.run
@@ -695,6 +716,9 @@ class _DetectPass:
             "rebuilt": len(self.processed_ids - self.reused_ids),
             "failed": unexamined,
         }
+        if self.blank_frames:
+            run.result["stages"]["detect"]["blank_frames"] = self.blank_frames
+            run.result["stages"]["detect"]["blank_frames_retired"] = self.blank_frames_retired
         if unexamined:
             run.result["stages"]["detect"]["unexamined"] = unexamined
             run.result["stages"]["detect"]["unexamined_reason"] = reason

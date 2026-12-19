@@ -9,6 +9,7 @@ import threading
 
 import numpy as np
 from app_paths import default_path
+from blank_frame import BlankFrameDetections, is_blank_frame
 from clipped_subjects import (
     SEED_CONFIDENCE,
     Extent,
@@ -35,6 +36,10 @@ MEGADETECTOR_ONNX_PATH = os.path.join(MEGADETECTOR_ONNX_DIR, "model.onnx")
 
 # MegaDetector input size
 INPUT_SIZE = 640
+
+# Long side of the frame the first detection pass decodes. The blank-frame
+# test is calibrated at this size (``blank_frame``).
+FAST_PATH_MAX_SIZE = 1280
 
 # MegaDetector class mapping (index -> label)
 CLASS_NAMES = {0: "animal", 1: "person", 2: "vehicle"}
@@ -647,6 +652,33 @@ def _clipped_subjects(session, input_name, image, evidence):
     return whole_subjects(evidence.seeds, evidence.extents)
 
 
+def _load_frame(image_path, max_size):
+    """The frame detection reads, or None when it cannot be loaded.
+
+    ``image_loader`` decodes RAW formats (NEF, CR2, ARW, etc.) as well.
+    """
+    from image_loader import RAW_DECODE_ALIGNED, load_image
+
+    return load_image(str(image_path), max_size=max_size, raw_decode=RAW_DECODE_ALIGNED)
+
+
+def frame_is_blank(image_path):
+    """Whether the frame ``detect_animals`` would read is a blank frame.
+
+    For a photo detected before blank frames were recognized: the same decode
+    and the same test, without the model. ``None`` when the image cannot be
+    loaded, which leaves the photo unchecked.
+    """
+    try:
+        img = _load_frame(image_path, FAST_PATH_MAX_SIZE)
+    except (OSError, ValueError):
+        log.warning("Could not load image for the blank-frame check: %s", image_path, exc_info=True)
+        return None
+    if img is None:
+        return None
+    return is_blank_frame(img)
+
+
 def detect_animals(image_path, *, focus=None):
     """Detect animals in an image using MegaDetector.
 
@@ -669,19 +701,20 @@ def detect_animals(image_path, *, focus=None):
         ``[]`` means "ran successfully, no boxes above the raw floor"
         (a real empty scene). ``None`` means "the run itself failed"
         (image decode error, ONNX error, etc.) — callers should NOT
-        cache a zero-box result for this case.
+        cache a zero-box result for this case. A ``BlankFrameDetections``
+        (an empty list) means the frame has no picture in it and the model
+        was not run (``blank_frame``).
     """
     session = _get_session()
 
     try:
-        # Load image ourselves using image_loader which supports RAW formats
-        # (NEF, CR2, ARW, etc.).
-        from image_loader import RAW_DECODE_ALIGNED, load_image
-
-        img = load_image(str(image_path), max_size=1280, raw_decode=RAW_DECODE_ALIGNED)
+        img = _load_frame(image_path, FAST_PATH_MAX_SIZE)
         if img is None:
             log.warning("Could not load image for detection: %s", image_path)
             return None
+        if is_blank_frame(img):
+            log.info("Blank frame, detection not run: %s", image_path)
+            return BlankFrameDetections()
         frame_id = img.info.get("vireo_subject_frame_id")
         img_array = np.array(img.convert("RGB"))
 
@@ -707,9 +740,7 @@ def detect_animals(image_path, *, focus=None):
             # Reload only weak photos at a larger source size. Cropping the
             # already-downsampled 1280px fast-path image merely enlarges the
             # same pixels and does not recover fine bird detail.
-            tiled_img = load_image(
-                str(image_path), max_size=TILED_SOURCE_MAX_SIZE, raw_decode=RAW_DECODE_ALIGNED,
-            )
+            tiled_img = _load_frame(image_path, TILED_SOURCE_MAX_SIZE)
             if tiled_img is not None:
                 frame_id = tiled_img.info.get("vireo_subject_frame_id")
             tiled_array = (
