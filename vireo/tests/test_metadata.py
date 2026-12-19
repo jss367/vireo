@@ -107,7 +107,7 @@ def test_find_exiftool_falls_back_to_path_when_bundled_broken(monkeypatch, tmp_p
         "path": str(system),
         "version": "13.59",
         "error": None,
-        "hint": "install it with: brew install exiftool",
+        "hint": "reinstall Vireo, which includes ExifTool",
     }
     assert metadata._run_exiftool(["/photos/test.jpg"]) == [
         {"SourceFile": "/photos/test.jpg"},

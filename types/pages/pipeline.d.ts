@@ -19,7 +19,7 @@ interface PipelineExtractReadiness {sam2?: PipelineModelReadiness; sam2_known?: 
 interface PipelineConfig {sam2_variant: string; dinov2_variant: string; proxy_longest_edge: number; preview_max_size?: number; eye_detect_enabled?: boolean;}
 interface PipelinePageInit {workspace_id: number; pipeline_config: PipelineConfig; taxonomy_available?: boolean; mask_variant_coverage?: PipelineCoverage[]; sam_variant_warning?: PipelineWarning | null;}
 interface PipelineFolder {id: number; parent_id?: number | null; path: string; workspace_photo_count?: number; photo_count?: number;}
-interface PipelineReadiness {model_ready?: boolean; needs_download?: boolean; model_name?: string; model_size_mb: number; use_tol?: boolean; labels_blocked?: boolean; labels_name: string; labels_skipped?: number; labels_count: number; embeddings_cached?: boolean; exiftool?: {installed?: boolean; brew_available?: boolean};}
+interface PipelineReadiness {model_ready?: boolean; needs_download?: boolean; model_name?: string; model_size_mb: number; use_tol?: boolean; labels_blocked?: boolean; labels_name: string; labels_skipped?: number; labels_count: number; embeddings_cached?: boolean; exiftool?: {installed?: boolean; brew_available?: boolean; hint?: string};}
 interface PipelineSlotInfo {job?: {id: string; status: string; phase?: string | null}; active: number; queued: number; slot_cap: number;}
 interface PipelineLabelFile {labels_file: string; usable_count?: number; species_count?: number; path?: string; name?: string; count?: number; active?: boolean;}
 interface PipelineCardAggregate {running: boolean; failed: boolean; warning: boolean; completed: number; skipped: number; present: number;}
