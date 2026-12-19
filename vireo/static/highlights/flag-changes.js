@@ -36,8 +36,8 @@ export function onHighlightFlagChanged(e) {
     // one the lightbox was opened from, and findHighlightPhoto returns the
     // preferred entry whose is_highlighted would then be false even though
     // another bucket's state goes stale.
-    var filterAffected = findAllHighlightPhotoContainers(detail.photoId)
-      .some(function(h) { return curationFilterAffectedByReject(h.photo); });
+    var hits = findAllHighlightPhotoContainers(detail.photoId);
+    var filterAffected = hits.some(function(h) { return curationFilterAffectedByReject(h.photo); });
     // A comparison opened from the explanation may be past the loaded
     // page. Refresh its link and the full row count after rejecting it.
     // In a row that shows some burst by one photo, any photo may be what
@@ -45,7 +45,7 @@ export function onHighlightFlagChanged(e) {
     // it, or a pick or highlight between two others changes which photos the
     // server shows first and their counts. A row with no photo moved down
     // cannot gain one by losing a photo.
-    var burstRows = burstRowsHolding(findAllHighlightPhotoContainers(detail.photoId));
+    var burstRows = burstRowsHolding(hits);
     if (!photo || filterAffected || state.currentData?.scope === 'collection') {
       removeRejectedPhotoFromModel(detail.photoId);
       loadHighlights();
@@ -69,12 +69,14 @@ export function onHighlightFlagChanged(e) {
   }
 }
 
-// The species rows a photo is in that show some burst by one photo. A photo
+// An unidentified photo belongs to exactly one row. A named photo
 // with two species can be loaded in one row and past the loaded page of the
 // other, so the rows come from the species every entry names
 // (`bucket_species_list`) and not only from the rows it was found in.
 /** @param {HighlightsPhotoHit[]} hits @returns {HighlightsSection[]} */
 function burstRowsHolding(hits) {
+  var other = hits.find(function(hit) { return !hit.bucket; });
+  if (other) return other.section.burst_mate_count ? [other.section] : [];
   /** @type {Set<string>} */
   var names = new Set();
   hits.forEach(function(hit) {
@@ -92,7 +94,7 @@ function burstRowsHolding(hits) {
 /** @param {HighlightsSection[]} rows */
 function refetchBurstRows(rows) {
   if (!rows.length) return;
-  Promise.allSettled(rows.map(function(row) { return refetchBucketFromZero(row, false); }))
+  Promise.allSettled(rows.map(function(row) { return refetchBucketFromZero(row, row.species == null); }))
     .then(function(results) {
       if (results.some(function(r) { return r.status === 'fulfilled' && r.value; })) render();
     });

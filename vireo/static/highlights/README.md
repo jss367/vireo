@@ -181,14 +181,17 @@ Arrow keys switch between them without expanding the row.
 
 ## One card per burst
 
-The server orders a species row so each burst is shown once before any
-burst's other photos (`highlights_payload._lead_each_burst`). A burst here is
+In every row, including those under "Not identified", the server shows each
+burst once before listing the remaining frames
+(`highlights_payload._lead_each_burst`). A burst here is
 a run of the row's photos in one folder, each taken within 8 seconds of the
 next. The photo that stands for a burst carries `burst_more`, the number of
 the row's photos of that burst the server moved down; those carry
 `burst_mate` and follow the other photos burst by burst, under the "More from
 the bursts above" divider, whose count is the row's `burst_mate_count`. A
-highlight or a pick is never moved.
+highlight or a pick is never moved. The server splits unidentified photos
+into rows before grouping bursts, so each row has its own lead even when
+photos in different rows share a capture time.
 
 A row that is not expanded shows `collapsedRowPhotos`: one row's worth of
 cards with no `burst_mate` among them, which is also what Save as Collection

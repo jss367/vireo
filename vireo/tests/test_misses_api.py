@@ -106,6 +106,46 @@ def test_api_misses_returns_grouped_counts(client, db_with_misses):
     assert no_subject["detector_confidence_threshold"] == pytest.approx(0.2)
 
 
+@pytest.mark.parametrize("confidence", [0.1, 0.9])
+def test_rejected_region_is_not_a_miss_cards_subject(client, db_with_misses, confidence):
+    """A region the reviewer rejected draws no box and is no candidate,
+    whether it was kept below the floor or cleared the floor by itself."""
+    _, db, ids = db_with_misses
+    db.conn.execute(
+        "UPDATE detections SET detector_confidence = ?, kept_subject = 1, "
+        "subject_verdict = 'not_animal' WHERE photo_id = ?",
+        (confidence, ids["no_subject"]),
+    )
+    db.conn.commit()
+
+    card = client.get("/api/misses").get_json()["no_subject"][0]
+    assert card["detection_box"] is None
+    assert card["raw_detection_conf"] is None
+
+    preview = client.post(
+        "/api/misses/recompute",
+        data=json.dumps({"detector_confidence": 0.2}),
+        content_type="application/json",
+    ).get_json()
+    cards = [p for p in preview["no_subject"] if p["id"] == ids["no_subject"]]
+    assert cards
+    assert cards[0]["detection_box"] is None
+    assert cards[0]["raw_detection_conf"] is None
+
+
+def test_kept_region_below_the_floor_is_a_miss_cards_subject(client, db_with_misses):
+    _, db, ids = db_with_misses
+    db.conn.execute(
+        "UPDATE detections SET kept_subject = 1 WHERE photo_id = ?",
+        (ids["no_subject"],),
+    )
+    db.conn.commit()
+
+    card = client.get("/api/misses").get_json()["no_subject"][0]
+    assert json.loads(card["detection_box"])["x"] == pytest.approx(0.2)
+    assert card["detection_conf"] == pytest.approx(0.1)
+
+
 def test_api_misses_filter_by_category(client, db_with_misses):
     r = client.get("/api/misses?category=clipped")
     assert r.status_code == 200

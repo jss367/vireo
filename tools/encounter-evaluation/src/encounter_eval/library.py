@@ -178,7 +178,8 @@ class FeatureReader:
         A region the reviewer rejected as background (``subject_verdict``
         set) is not retained anywhere in production, so it must not set a
         photo's detection box, rescue a weak detection or carry its
-        predictions into the evidence here either.
+        predictions into the evidence here either. A region the reviewer
+        kept (``kept_subject``) is retained even below the floor.
         """
         from repositories.retained_regions import retained_region_sql
 

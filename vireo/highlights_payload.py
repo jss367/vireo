@@ -1090,7 +1090,7 @@ def _undecided_fields(guess, pair, set_aside=None):
 
 
 def split_undecided(unidentified_photos):
-    """``(sections, rest)``: the unidentified photos as the Highlights page
+    """``(sections, no_guess)``: the unidentified photos as the Highlights page
     shows them.
 
     ``sections`` has one entry per pair of species (``kind`` ``pair``, with
@@ -1098,8 +1098,9 @@ def split_undecided(unidentified_photos):
     whose guess is under the confidence the page asks for
     (``low_confidence``), then one for the photos whose guess comes from a
     region that opens no species row at any confidence (``set_aside``).
-    ``rest`` is the photos with no guess. Each keeps the order
-    ``unidentified_photos`` is in.
+    ``no_guess`` is the section for photos with no guess. Each row leads
+    with one photo per burst in the original ranking order. Split first
+    so a photo in another row cannot hide a frame or join two bursts.
     """
     grouped, rest = {}, []
     for photo in unidentified_photos:
@@ -1112,7 +1113,10 @@ def split_undecided(unidentified_photos):
     sections = [
         _undecided_section(key, kinds.get(key, "pair"), photos) for key, photos in grouped.items()
     ]
-    return sort_undecided_sections(sections), rest
+    no_guess = _unidentified_section(rest)
+    for section in [*sections, no_guess]:
+        section["burst_mate_count"] = _lead_each_burst(section["photos"])
+    return sort_undecided_sections(sections), no_guess
 
 
 def sort_undecided_sections(sections):
@@ -1166,8 +1170,8 @@ def with_undecided_split(ranked):
     sections) taken out of ``unidentified``, which keeps the photos with no
     guess. The Highlights page reads this shape; other readers of
     ``unidentified`` get every unidentified photo."""
-    sections, rest = split_undecided(ranked["unidentified"]["photos"])
-    return {**ranked, "undecided": sections, "unidentified": _unidentified_section(rest)}
+    sections, no_guess = split_undecided(ranked["unidentified"]["photos"])
+    return {**ranked, "undecided": sections, "unidentified": no_guess}
 
 
 def _species_filter_keeps_unidentified(species_filter, match_case, whole_word):
@@ -1709,10 +1713,10 @@ def card_sections(db, query, candidates, *, only=None, others=True):
     species = {bucket["species"]: _compact_section(bucket) for bucket in buckets}
     other = {}
     if others and unidentified:
-        undecided, rest = split_undecided(unidentified)
+        undecided, no_guess = split_undecided(unidentified)
         other = {section["key"]: _compact_section(section) for section in undecided}
-        if rest:
-            other[UNIDENTIFIED_KEY] = _compact_section(_unidentified_section(rest))
+        if no_guess["photos"]:
+            other[UNIDENTIFIED_KEY] = _compact_section(no_guess)
     return species, other
 
 
@@ -1750,7 +1754,7 @@ def workspace_card_payload(db, query, ranked):
     # only the first page of it.
     other = {**ranked["unidentified"], "photos": unidentified}
     if not unidentified:
-        other["photo_count"] = other["unanalyzed_count"] = 0
+        other["photo_count"] = other["unanalyzed_count"] = other["burst_mate_count"] = 0
         other["best_score"] = other["best_timestamp"] = None
     sections = []
     recipes = {}

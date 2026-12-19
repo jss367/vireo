@@ -1304,8 +1304,8 @@ def create_highlights_blueprint(
             query.highlight_filter, within_view=bool(query.year),
         )
         # The rows under the species rows, as the page's first load splits them.
-        undecided, rest = split_undecided(unidentified_photos)
-        row = _requested_row(species, section_key, buckets, {"photos": rest}, undecided)
+        undecided, no_guess = split_undecided(unidentified_photos)
+        row = _requested_row(species, section_key, buckets, no_guess, undecided)
         if row is None:
             return json_error("species not found", 404)
         photos = row["photos"]

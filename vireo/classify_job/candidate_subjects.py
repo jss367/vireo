@@ -195,6 +195,7 @@ def _region(row: PhotoRecord) -> DetectionDict:
         "kept_subject": row["kept_subject"],
         "category": row["category"],
         "detector_model": row["detector_model"],
+        "kept_subject": row["kept_subject"],
     }
 
 
@@ -317,10 +318,11 @@ def kept_regions(db: Database, photo_ids: Iterable[int]) -> DetectionMap:
 
 
 def mark_kept_regions(db: Database, detections_by_photo: DetectionMap) -> None:
-    """Give kept regions their ``animal`` category in a detect-phase copy.
+    """Bring a detect-phase copy in line with the regions the catalog keeps.
 
     The copy was built from detector output, which says "person" or
-    "vehicle" for a region the catalog keeps as an animal.
+    "vehicle" for a region the catalog keeps as an animal and does not say
+    that the region is kept.
     """
     kept = db.candidate_subjects.kept_regions(detections_by_photo)
     for photo_id, rows in kept.items():
