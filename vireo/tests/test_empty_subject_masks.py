@@ -93,7 +93,7 @@ def catalog(app_and_db, tmp_path):
 def test_stored_zero_size_mask_is_not_ready():
     photo = _ready_photo(subject_size=0.0, crop_complete=0.0, subject_tenengrad=0.0)
     assert subject_analysis_readiness(photo) == {
-        "status": "failed", "reasons": [EMPTY_SUBJECT_MASK], "eligible": False,
+        "status": "incomplete", "reasons": [EMPTY_SUBJECT_MASK], "eligible": False,
     }
 
 

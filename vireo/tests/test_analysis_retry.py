@@ -111,7 +111,7 @@ def _empty_the_stored_mask(db, pid):
     db.commit()
 
 
-def test_stored_empty_mask_reads_as_failed_and_retry_segments_again(retry_library, tmp_path):
+def test_stored_empty_mask_is_not_ready_and_retry_segments_again(retry_library, tmp_path):
     from services.analysis_retry import EMPTY_SUBJECT_MASK_EXPLANATION
 
     _, db, ids, calls = retry_library
@@ -122,7 +122,7 @@ def test_stored_empty_mask_reads_as_failed_and_retry_segments_again(retry_librar
 
     (report,) = explain_selected(db, [ids[0]], db.get_effective_config({}))["photos"]
 
-    assert (report["status"], report["reasons"], report["eligible"]) == ("failed", ["empty_subject_mask"], False)
+    assert (report["status"], report["reasons"], report["eligible"]) == ("incomplete", ["empty_subject_mask"], False)
     assert report["explanation"] == EMPTY_SUBJECT_MASK_EXPLANATION
     assert report["required_stages"] == ["segmentation", "quality"]
 

@@ -60,7 +60,7 @@ def test_empty_mask_is_not_a_measured_subject():
 
     photo = complete_photo(subject_size=0., subject_tenengrad=0., quality_composite=.7, label="KEEP")
     assert subject_analysis_readiness(photo) == {
-        "status": "failed", "reasons": ["empty_subject_mask"], "eligible": False}
+        "status": "incomplete", "reasons": ["empty_subject_mask"], "eligible": False}
     assert required_stages(photo) == ["segmentation", "quality"]
     _, photos = run_triage([{"photos": [photo]}])
     assert photos[0]["label"] == "REVIEW" and photo["quality_composite"] is None

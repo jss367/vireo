@@ -87,8 +87,8 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
     Noise estimates and eye measurements are optional (their existing body/
     background fallbacks remain valid); all basic quality inputs are required,
     and so is a mask that covers some of the frame. A current mask with no
-    pixels is ``failed`` with ``empty_subject_mask``: segmentation ran and
-    found no subject, so its zeroes are not measurements.
+    pixels is ``incomplete`` with ``empty_subject_mask``: segmentation ran and
+    found no subject, so its zeroes are measurements of nothing.
     """
     provenance = photo.get("analysis_provenance") or {}
     detection = provenance.get("detection", {})
@@ -109,14 +109,13 @@ def subject_analysis_readiness(photo: Mapping[str, Any]) -> dict[str, Any]:
         status = "incomplete" if detection or photo.get("detection_box") else "not_run"
         return {"status": status, "reasons": ["missing_subject_mask"], "eligible": False}
     if empty_subject_mask(photo):
-        return {"status": "failed", "reasons": [EMPTY_SUBJECT_MASK], "eligible": False}
+        # A mask with no subject pixels measures nothing: its sharpness and
+        # exposure are zeroes of an empty region, not of the animal. Checked
+        # before the missing fields so the cause is named, not its symptoms.
+        return {"status": "incomplete", "reasons": [EMPTY_SUBJECT_MASK], "eligible": False}
     missing = [field for field in REQUIRED_QUALITY_FIELDS if not _measured(photo.get(field))]
     if missing:
         return {"status": "incomplete", "reasons": [f"missing_{field}" for field in missing], "eligible": False}
-    if photo["subject_size"] <= 0:
-        # A mask with no subject pixels measures nothing: its sharpness and
-        # exposure are zeroes of an empty region, not of the animal.
-        return {"status": "failed", "reasons": [EMPTY_SUBJECT_MASK], "eligible": False}
     if photo.get(MASK_OUTLIER_FIELD):
         return {"status": "complete", "reasons": [MASK_OUTLIER_REASON], "eligible": False}
     return {"status": "complete", "reasons": [], "eligible": True}
@@ -134,7 +133,7 @@ def empty_subject_mask(photo: Mapping[str, Any]) -> bool:
     if segmentation.get("empty_mask"):
         return True
     size = photo.get("subject_size")
-    return _measured(size) and size == 0
+    return _measured(size) and size <= 0
 
 
 def analysis_reason_text(reason: str, photo: Mapping[str, Any]) -> str:
