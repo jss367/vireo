@@ -4788,6 +4788,20 @@ def test_extract_plan_counts_rescued_masks_and_stale_prompts(tmp_path, monkeypat
                                  quality=MaskQuality(subject_detail=1.0, subject_detail_px=1.0),)
     subject_masks.set_active_mask_variant(db, pid, 'sam2-small', weak_rescue_min_conf=0.001)
     db.commit()
+    # The mask is kept, but detection never measured the box under its floor.
+    unscored = extract()
+    assert unscored['state'] == 'will-run'
+    assert unscored['summary'] == 'Will score 1 rescued weak detection (3 eligible)'
+    assert unscored['detail']['pending'] == unscored['detail']['score_pending'] == 1
+
+    box = db.conn.execute(
+        "SELECT id FROM detections WHERE photo_id=? AND detector_model='megadetector-v6'", (pid,),
+    ).fetchone()[0]
+    db.subjects.save_analyses('source', [{
+        'detection_id': box, 'crop': {'x': 0, 'y': 0, 'w': 1, 'h': 1},
+        'quality_score': 0.5, 'exposure_ev': 0.0, 'features': {'subject_sharpness': 1.0},
+    }])
+    db.commit()
     done = extract()
     assert done['state'] == 'done-prior'
     assert done['detail']['eligible'] == 3
@@ -4944,8 +4958,8 @@ def test_extract_plan_counts_detail_measurements_as_work(tmp_path):
     assert extract["state"] == "will-run"
     assert extract["summary"] == "Will measure subject detail for 1 cached mask (2 eligible)"
     assert extract["detail"] == {
-        "eligible": 2, "pending": 1, "stale": 0, "detail_pending": 1, "set_aside": 0,
-        "fingerprint_outdated": False,
+        "eligible": 2, "pending": 1, "stale": 0, "detail_pending": 1, "score_pending": 0,
+        "set_aside": 0, "fingerprint_outdated": False,
     }
 
     p_missing, _ = _add_photo_with_detection(db, folder_id, "missing.jpg")

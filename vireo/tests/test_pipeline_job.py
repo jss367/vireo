@@ -9443,14 +9443,11 @@ def test_extract_masks_stage_gates_weak_detection_on_matching_anchor_species(
         assert primary["detection_id"] == detection_ids[1]
 
 
-def test_extract_masks_stage_masks_full_image_rescued_dropout(tmp_path, monkeypatch):
-    """A full-image-rescued dropout frame enters the mask worklist at its own floor.
+def _rescued_dropout_collection(tmp_path):
+    """Three burst frames whose middle one has only a 0.05 MegaDetector box.
 
-    Its only MegaDetector box sits below ``weak_detection_confidence``, so the
-    ordinary weak floor never sees it; grouping still rescues the frame from
-    its anchors through the full-image classification. Mask extraction must
-    open the same frame, or a clean Full run leaves it "segmentation
-    incomplete" and the selected-photo retry cannot activate its mask.
+    Its neighbors and its own whole-image classification name the same
+    species, so the frame is a full-image-rescued dropout.
     """
     db_path, db, ws_id = _open_db(tmp_path)
     folder_path = str(tmp_path / "photos")
@@ -9487,11 +9484,24 @@ def test_extract_masks_stage_masks_full_image_rescued_dropout(tmp_path, monkeypa
         json.dumps([{"field": "photo_ids", "value": photo_ids}]),
     )
     db.commit()
-    state = _stub_extract_masks_heavy_ops(monkeypatch, original_proxy=True)
     params = PipelineParams(
         collection_id=collection_id, skip_classify=True,
         skip_extract_masks=False, skip_regroup=True,
     )
+    return db_path, db, ws_id, photo_ids, detection_ids, params
+
+
+def test_extract_masks_stage_masks_full_image_rescued_dropout(tmp_path, monkeypatch):
+    """A full-image-rescued dropout frame enters the mask worklist at its own floor.
+
+    Its only MegaDetector box sits below ``weak_detection_confidence``, so the
+    ordinary weak floor never sees it; grouping still rescues the frame from
+    its anchors through the full-image classification. Mask extraction must
+    open the same frame, or a clean Full run leaves it "segmentation
+    incomplete" and the selected-photo retry cannot activate its mask.
+    """
+    db_path, db, ws_id, photo_ids, detection_ids, params = _rescued_dropout_collection(tmp_path)
+    state = _stub_extract_masks_heavy_ops(monkeypatch, original_proxy=True)
     result = run_pipeline_job(_make_job(), FakeRunner(), db_path, ws_id, params)
 
     assert state["proxy_calls"] == 3
@@ -9502,6 +9512,70 @@ def test_extract_masks_stage_masks_full_image_rescued_dropout(tmp_path, monkeypa
     assert db.conn.execute(
         "SELECT mask_path FROM photos WHERE id=?", (photo_ids[1],),
     ).fetchone()[0] is not None
+
+
+def test_extract_masks_stage_scores_a_rescued_subject_box(tmp_path, monkeypatch):
+    """A rescued frame's box gets the quality score detection could not give it.
+
+    Detection measures boxes at the detector floor, so the 0.05 box has no
+    measurement when the mask stage makes it the photo's subject. The stage
+    measures that one box, the photo carries its score, and a second run has
+    nothing left to score.
+    """
+    db_path, db, ws_id, photo_ids, detection_ids, params = _rescued_dropout_collection(tmp_path)
+    rescued, box = photo_ids[1], detection_ids[1]
+    _stub_extract_masks_heavy_ops(monkeypatch, original_proxy=True)
+    assert db.subjects.analysis(box) is None
+
+    runner = FakeRunner()
+    result = run_pipeline_job(_make_job(), runner, db_path, ws_id, params)
+
+    extract = result["stages"]["extract_masks"]
+    assert (extract["rescue_scored"], extract["rescue_unscored"]) == (1, 0)
+    measured = db.subjects.analysis(box)
+    photo = db.conn.execute(
+        "SELECT quality_score, subject_sharpness, mask_path FROM photos WHERE id=?", (rescued,),
+    ).fetchone()
+    assert photo["quality_score"] == measured["quality_score"]
+    assert photo["subject_sharpness"] is not None and photo["mask_path"] is not None
+    state = db.subjects.primary_state(rescued)
+    assert (state["detection_id"], state["detector_model"]) == (box, "megadetector-v6")
+    assert state["min_conf"] < 0.05
+    summaries = [kw["summary"] for _, step, kw in runner.step_updates
+                 if step == "extract_masks" and kw.get("summary")]
+    assert "1 rescued weak detections scored" in summaries[-1]
+
+    again = run_pipeline_job(_make_job(), FakeRunner(), db_path, ws_id, params)
+    assert again["stages"]["extract_masks"]["rescue_scored"] == 0
+    assert db.conn.execute(
+        "SELECT quality_score FROM photos WHERE id=?", (rescued,),
+    ).fetchone()[0] == measured["quality_score"]
+
+
+def test_extract_masks_stage_reports_a_rescued_box_it_could_not_score(tmp_path, monkeypatch):
+    """An unreadable source leaves the box pending and the stage says so."""
+    import subjects
+
+    db_path, db, ws_id, photo_ids, detection_ids, params = _rescued_dropout_collection(tmp_path)
+    _stub_extract_masks_heavy_ops(monkeypatch, original_proxy=True)
+
+    def unreadable(*args, **kwargs):
+        raise ValueError("Could not load photo for subject analysis")
+
+    monkeypatch.setattr(subjects, "analyze_photo", unreadable)
+    job = _make_job()
+    with pytest.raises(RuntimeError, match="still lacks a quality score"):
+        run_pipeline_job(job, FakeRunner(), db_path, ws_id, params)
+
+    result = job["result"]
+    extract = result["stages"]["extract_masks"]
+    assert (extract["rescue_scored"], extract["rescue_unscored"]) == (0, 1)
+    assert extract["masked"] == 3
+    assert db.subjects.analysis(detection_ids[1]) is None
+    assert db.conn.execute(
+        "SELECT quality_score, mask_path FROM photos WHERE id=?", (photo_ids[1],),
+    ).fetchone()[:] == (None, db.masks_features.photo_mask_path(photo_ids[1]))
+    assert any("1 rescued weak detection still lacks a quality score" in e for e in result["errors"])
 
 
 def _mask_stage_photos(tmp_path, count):

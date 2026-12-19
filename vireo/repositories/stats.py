@@ -680,6 +680,13 @@ class StatsRepository:
             (self.workspace_id_fn(), *scope_params),
         ).fetchall()
 
+    def _stage_rescue_floors(self, rescue_floors):
+        """Put each rescued photo's floor in the TEMP table ``mask_rescue_floors``."""
+        self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS mask_rescue_floors "
+                          "(photo_id INTEGER PRIMARY KEY, min_conf REAL NOT NULL)")
+        self.conn.execute("DELETE FROM mask_rescue_floors")
+        self.conn.executemany("INSERT INTO mask_rescue_floors VALUES (?, ?)", rescue_floors.items())
+
     def _mask_detection_predicate(self, alias, rescue_floors):
         """Use the extraction stage's floor and detector gate per photo.
 
@@ -689,10 +696,7 @@ class StatsRepository:
         ordinary = f"{alias}.detector_model != 'full-image' AND {alias}.detector_confidence >= ? AND {alias}.subject_verdict IS NULL"
         if not rescue_floors:
             return ordinary
-        self.conn.execute("CREATE TEMP TABLE IF NOT EXISTS mask_rescue_floors "
-                          "(photo_id INTEGER PRIMARY KEY, min_conf REAL NOT NULL)")
-        self.conn.execute("DELETE FROM mask_rescue_floors")
-        self.conn.executemany("INSERT INTO mask_rescue_floors VALUES (?, ?)", rescue_floors.items())
+        self._stage_rescue_floors(rescue_floors)
         return f"""(
             (NOT EXISTS (SELECT 1 FROM mask_rescue_floors r WHERE r.photo_id = {alias}.photo_id)
              AND {ordinary})
@@ -926,6 +930,55 @@ class StatsRepository:
         ).fetchone()
         return row["n"] or 0
 
+    def count_rescue_unscored(self, sam2_variant, scope_sql, scope_params, *, rescue_floors):
+        """Count weak-rescued photos whose kept mask's subject box has no quality score.
+
+        The subject is the top-ordered MegaDetector or reviewer animal region
+        at the photo's rescue floor, as the mask stage picks it, and the
+        score is its ``detection_subjects`` row. Only a photo whose
+        selected-variant mask is active, has pixels, matches that region's
+        prompt and carries its subject detail is counted, so the count is
+        disjoint from ``pending``, ``stale`` and ``count_mask_detail_pending``:
+        the stage keeps the mask and measures the box.
+        """
+        if not rescue_floors:
+            return 0
+        from repositories.subject_order import primary_order_sql
+        self._stage_rescue_floors(rescue_floors)
+        row = self.conn.execute(
+            f"""SELECT COUNT(*) AS n
+                FROM mask_rescue_floors r
+                JOIN photos p ON p.id = r.photo_id
+                JOIN photo_workspace_visibility wf
+                  ON wf.photo_id = p.id AND wf.workspace_id = ?
+                JOIN detections d ON d.id = (
+                     SELECT d2.id FROM detections d2
+                      WHERE d2.photo_id = p.id
+                        AND d2.detector_model IN ('megadetector-v6', 'reviewer-selected')
+                        AND d2.category = 'animal'
+                        AND d2.subject_verdict IS NULL
+                        AND d2.detector_confidence >= r.min_conf
+                      ORDER BY {primary_order_sql("d2")}
+                      LIMIT 1)
+                JOIN photo_masks pm
+                  ON pm.photo_id = p.id
+                 AND pm.variant = ?
+                 AND pm.detector_model = d.detector_model
+                 AND pm.prompt_x = d.box_x
+                 AND pm.prompt_y = d.box_y
+                 AND pm.prompt_w = d.box_w
+                 AND pm.prompt_h = d.box_h
+               WHERE p.mask_path IS NOT NULL
+                 AND pm.path IS NOT NULL
+                 AND pm.path != ''
+                 AND {_NOT_EMPTY_MASK_SQL}
+                 AND pm.subject_detail IS NOT NULL
+                 AND NOT EXISTS (SELECT 1 FROM detection_subjects s
+                                  WHERE s.detection_id = d.id){scope_sql}""",
+            (self.workspace_id_fn(), sam2_variant, *scope_params),
+        ).fetchone()
+        return row["n"] or 0
+
     def count_set_aside_masks(
         self, sam2_variant, detector_confidence, scope_sql, scope_params, *, rescue_floors=None,
     ):
@@ -972,9 +1025,13 @@ class StatsRepository:
         ).fetchone()
         return row["n"] or 0
 
-    def count_eye_keypoint_eligible(self, min_conf, scope_sql, scope_params):
-        """Count photos eligible for the eye-keypoint stage."""
-        from repositories.subject_order import primary_order_sql
+    def count_eye_keypoint_eligible(self, min_conf, scope_sql, scope_params, *, rescue=True):
+        """Count photos eligible for the eye-keypoint stage.
+
+        ``rescue`` is ``measured_subject_sql``'s: with it, a weak-rescued
+        frame's subject counts, as in ``list_photos_for_eye_keypoint_stage``.
+        """
+        from repositories.subject_order import measured_subject_sql, primary_order_sql
         ws = self.workspace_id_fn()
         row = self.conn.execute(
             f"""SELECT COUNT(DISTINCT p.id) AS n
@@ -983,8 +1040,7 @@ class StatsRepository:
                   ON wf.photo_id = p.id AND wf.workspace_id = ?
                 JOIN detections d
                   ON d.photo_id = p.id
-                 AND d.detector_model != 'full-image'
-                 AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                 AND {measured_subject_sql("d", rescue=rescue)}
                 JOIN predictions pr ON pr.detection_id = d.id
                 JOIN photo_masks pm
                   ON pm.photo_id = p.id
@@ -999,8 +1055,7 @@ class StatsRepository:
                   AND d.id = (
                       SELECT d2.id FROM detections d2
                       WHERE d2.photo_id = p.id
-                        AND d2.detector_confidence >= ? AND d2.subject_verdict IS NULL
-                        AND d2.detector_model != 'full-image'
+                        AND {measured_subject_sql("d2", rescue=rescue)}
                       ORDER BY {primary_order_sql("d2")}
                       LIMIT 1
                   ){scope_sql}""",
@@ -1008,10 +1063,10 @@ class StatsRepository:
         ).fetchone()
         return row["n"] or 0
 
-    def count_eye_keypoint_stale(self, min_conf, scope_sql, scope_params):
+    def count_eye_keypoint_stale(self, min_conf, scope_sql, scope_params, *, rescue=True):
         """Count eligible photos stamped under a non-current eye fingerprint."""
         from catalog_stamps import EYE_KP_FINGERPRINT_VERSION
-        from repositories.subject_order import primary_order_sql
+        from repositories.subject_order import measured_subject_sql, primary_order_sql
         ws = self.workspace_id_fn()
         row = self.conn.execute(
             f"""SELECT COUNT(DISTINCT p.id) AS n
@@ -1020,8 +1075,7 @@ class StatsRepository:
                   ON wf.photo_id = p.id AND wf.workspace_id = ?
                 JOIN detections d
                   ON d.photo_id = p.id
-                 AND d.detector_model != 'full-image'
-                 AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                 AND {measured_subject_sql("d", rescue=rescue)}
                 JOIN predictions pr ON pr.detection_id = d.id
                 JOIN photo_masks pm
                   ON pm.photo_id = p.id
@@ -1039,8 +1093,7 @@ class StatsRepository:
                   AND d.id = (
                       SELECT d2.id FROM detections d2
                       WHERE d2.photo_id = p.id
-                        AND d2.detector_confidence >= ? AND d2.subject_verdict IS NULL
-                        AND d2.detector_model != 'full-image'
+                        AND {measured_subject_sql("d2", rescue=rescue)}
                       ORDER BY {primary_order_sql("d2")}
                       LIMIT 1
                   ){scope_sql}""",
@@ -1049,10 +1102,10 @@ class StatsRepository:
         return row["n"] or 0
 
     def count_eye_keypoint_attemptable(
-        self, min_species_conf, min_conf, scope_sql, scope_params,
+        self, min_species_conf, min_conf, scope_sql, scope_params, *, rescue=True,
     ):
         """Count photos whose winning prediction the eye stage would attempt."""
-        from repositories.subject_order import primary_order_sql
+        from repositories.subject_order import measured_subject_sql, primary_order_sql
         ws = self.workspace_id_fn()
         # Window function pins the same per-photo prediction the stage
         # would pick (taxonomy-present first, then detector_conf desc,
@@ -1087,8 +1140,7 @@ class StatsRepository:
                      AND wf.workspace_id = ?
                     JOIN detections d
                       ON d.photo_id = p.id
-                     AND d.detector_model != 'full-image'
-                     AND d.detector_confidence >= ? AND d.subject_verdict IS NULL
+                     AND {measured_subject_sql("d", rescue=rescue)}
                     JOIN predictions pr ON pr.detection_id = d.id
                     JOIN photo_masks pm
                       ON pm.photo_id = p.id
@@ -1103,8 +1155,7 @@ class StatsRepository:
                       AND d.id = (
                           SELECT d2.id FROM detections d2
                           WHERE d2.photo_id = p.id
-                            AND d2.detector_confidence >= ? AND d2.subject_verdict IS NULL
-                            AND d2.detector_model != 'full-image'
+                            AND {measured_subject_sql("d2", rescue=rescue)}
                           ORDER BY {primary_order_sql("d2")}
                           LIMIT 1
                       )

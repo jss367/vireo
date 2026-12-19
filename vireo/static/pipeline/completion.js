@@ -34,6 +34,10 @@ function _extractMasksSummary(ext) {
   if (ext.detail_measured) parts.push(ext.detail_measured + ' detail measured');
   if (ext.set_aside_reused) parts.push(ext.set_aside_reused + ' reused after an upgrade set them aside');
   if (ext.detail_unreadable) parts.push(ext.detail_unreadable + ' detail unmeasured');
+  // Weak-rescued subject boxes given a quality score this run, and those
+  // whose source could not be read for it (mask kept, score pending).
+  if (ext.rescue_scored) parts.push(ext.rescue_scored + ' rescued weak detections scored');
+  if (ext.rescue_unscored) parts.push(ext.rescue_unscored + ' rescued weak detections unscored');
   if (parts.length) return parts.join(', ');
   // Every counter is zero. `reason` means the backend emptied the worklist
   // because something went wrong (no detections, missing weights, everything
@@ -52,7 +56,7 @@ function _extractMasksSummary(ext) {
 /** @param {PipelineStageResult | null | undefined} ext */
 export function _extractMasksClean(ext) {
   if (!ext) return true;
-  return !ext.unreadable && !ext.failed && !ext.reason && !ext.detail_unreadable;
+  return !ext.unreadable && !ext.failed && !ext.reason && !ext.detail_unreadable && !ext.rescue_unscored;
 }
 
 // What the standalone Extract card should show for a finished job. The job

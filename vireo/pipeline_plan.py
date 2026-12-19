@@ -1137,12 +1137,14 @@ def _set_aside_note(set_aside):
     )
 
 
-def _extract_summary(work, detail_pending, new_count, eligible, set_aside=0):
-    """The Extract pill's text: masks to make, cached masks to measure, both."""
-    measure = (
-        f" and measure subject detail for {detail_pending} cached "
-        f"mask{_plural(detail_pending)}"
-    ) if detail_pending else ""
+def _extract_summary(work, detail_pending, new_count, eligible, set_aside=0, score_pending=0):
+    """The Extract pill's text: masks to make, and kept masks to measure or score."""
+    kept = []
+    if detail_pending:
+        kept.append(f"measure subject detail for {detail_pending} cached mask{_plural(detail_pending)}")
+    if score_pending:
+        kept.append(f"score {score_pending} rescued weak detection{_plural(score_pending)}")
+    measure = "".join(f" and {clause}" for clause in kept)
     note = _set_aside_note(set_aside)
     if new_count > 0:
         # Up-to-N new imports will need masks once classify produces
@@ -1154,10 +1156,7 @@ def _extract_summary(work, detail_pending, new_count, eligible, set_aside=0):
             f"({eligible + new_count} eligible){note}"
         )
     if work == 0:
-        return (
-            f"Will measure subject detail for {detail_pending} cached "
-            f"mask{_plural(detail_pending)} ({eligible} eligible)"
-        )
+        return f"Will {' and '.join(kept)} ({eligible} eligible)"
     return (
         f"Will extract masks for {work} "
         f"photo{_plural(work)}{measure} ({eligible} eligible){note}"
@@ -1242,18 +1241,22 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
     detail_pending = stage_counts.count_mask_detail_pending(
         db, sam2_variant, photo_ids, detector_confidence=min_conf, rescue_floors=rescue_floors,
     )
+    # Kept masks of weak-rescued frames whose subject box has no quality score.
+    score_pending = stage_counts.count_rescue_unscored(
+        db, sam2_variant, photo_ids, rescue_floors=rescue_floors,
+    )
     sam_warning = subject_masks.sam_variant_rerun_warning(db, sam2_variant, photo_ids)
     if eligible == 0:
         return _extract_no_eligible_plan(params, photo_ids, new_count)
-    if pending == 0 and stale == 0 and detail_pending == 0 and new_count == 0:
+    if pending == 0 and stale == 0 and detail_pending == 0 and score_pending == 0 and new_count == 0:
         return {
             "state": "done-prior",
             "summary": (
                 f"Masks present for all {eligible} eligible "
                 f"photo{_plural(eligible)}"
             ),
-            "detail": {"eligible": eligible, "pending": 0,
-                       "stale": 0, "detail_pending": 0, "fingerprint_outdated": False},
+            "detail": {"eligible": eligible, "pending": 0, "stale": 0,
+                       "detail_pending": 0, "score_pending": 0, "fingerprint_outdated": False},
         }
     # Stale masks (stored prompt no longer matches current detection) are
     # work the stage will redo, just like photos with no mask at all.
@@ -1270,12 +1273,13 @@ def _extract_plan(db, params, photo_ids, effective_cfg, new_count=0):
     set_aside = stage_counts.count_set_aside_masks(
         db, sam2_variant, photo_ids, detector_confidence=min_conf, rescue_floors=rescue_floors,
     )
-    summary = _extract_summary(work, detail_pending, new_count, eligible, set_aside)
+    summary = _extract_summary(work, detail_pending, new_count, eligible, set_aside, score_pending)
     detail = {
         "eligible": eligible + new_count,
-        "pending": work + detail_pending + new_count,
+        "pending": work + detail_pending + score_pending + new_count,
         "stale": stale,
         "detail_pending": detail_pending,
+        "score_pending": score_pending,
         "set_aside": set_aside,
         "fingerprint_outdated": stale > 0,
     }
