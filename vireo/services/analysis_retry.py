@@ -16,13 +16,24 @@ from typing import TYPE_CHECKING, Protocol
 from blank_frame import BLANK_FRAME_EXPLANATION, BLANK_FRAME_REASON, BlankFrameDetections
 from config import config_value
 from services.service_types import JobDict, JsonDict
-from subject_readiness import REQUIRED_QUALITY_FIELDS, subject_analysis_readiness
+from subject_readiness import (
+    EMPTY_SUBJECT_MASK,
+    EMPTY_SUBJECT_MASK_TEXT,
+    REQUIRED_QUALITY_FIELDS,
+    subject_analysis_readiness,
+)
 
 if TYPE_CHECKING:
     from db import Database
 
 log = logging.getLogger(__name__)
 MAX_SELECTED_PHOTOS = 200
+# What ``empty_subject_mask`` means, for the retry dialog and MCP clients.
+EMPTY_SUBJECT_MASK_EXPLANATION = (
+    EMPTY_SUBJECT_MASK_TEXT + " Retry will run segmentation again; it may find no subject "
+    "again. If the region holds no animal, reject it or choose another subject in the "
+    "Subjects panel."
+)
 
 
 class RetryContext(Protocol):
@@ -64,8 +75,9 @@ def required_stages(photo: JsonDict) -> list[str]:
     detection = any(reason.startswith("detection_") or reason == "no_qualifying_subject" for reason in reasons)
     segmentation = photo.get("analysis_provenance", {}).get("segmentation", {})
     # An empty mask is current for its subject and still unusable: measuring
-    # it again changes nothing, so the subject has to be segmented again.
-    if (not detection and "empty_subject_mask" not in reasons
+    # it again changes nothing, so segmentation runs again, never quality
+    # alone on the stored mask.
+    if (not detection and EMPTY_SUBJECT_MASK not in reasons
             and segmentation.get("status") == "complete" and segmentation.get("current") is True):
         return ["quality"]
     return (["detection"] if detection else []) + ["segmentation", "quality"]
@@ -87,10 +99,8 @@ def explain_selected(db: Database, photo_ids: list[int], effective: JsonDict) ->
                            "Retry will run detection again; it may still leave this photo in REVIEW.")
         elif any(reason.startswith("detection_") for reason in reasons):
             explanation = "Subject detection is unavailable or stale. The historical cause may be unknown."
-        elif "empty_subject_mask" in reasons:
-            explanation = ("The subject mask is empty: segmentation found no subject inside the detected region, "
-                           "so nothing was measured. Retry will segment it again; if the mask is still empty, "
-                           "choose or draw the subject's region.")
+        elif EMPTY_SUBJECT_MASK in reasons:
+            explanation = EMPTY_SUBJECT_MASK_EXPLANATION
         elif any(reason.startswith("missing_subject_") or reason == "segmentation_incomplete" for reason in reasons):
             explanation = "Subject analysis is incomplete — segmentation or quality measurements are missing. Historical cause unknown."
         else:

@@ -350,6 +350,9 @@ def open_library(path):
         "detector_runs": ("input_fingerprint", "blank_frame"),
         "detections": ("subject_verdict",),
         "classifier_match_scores": ("score_kind", "background_score"),
+        # A catalog whose masks carry no size gives NULL, which the loader
+        # reads as a mask that is not empty.
+        "photo_masks": ("subject_size",),
     }.items():
         columns = {r["name"] for r in conn.execute(f"PRAGMA main.table_info({table})")}
         missing = [column for column in optional if column not in columns]
@@ -370,7 +373,7 @@ def open_library(path):
         "classifier_match_scores": ("rowid", "detection_id", "score_kind", "max_match_score",
                                     "background_score", "run_at"),
         "photo_masks": ("photo_id", "variant", "path", "detector_model",
-                        "prompt_x", "prompt_y", "prompt_w", "prompt_h"),
+                        "prompt_x", "prompt_y", "prompt_w", "prompt_h", "subject_size"),
     }.items():
         if not conn.execute(f"PRAGMA main.table_info({table})").fetchone():
             projection = ", ".join(f"NULL AS {column}" for column in columns)

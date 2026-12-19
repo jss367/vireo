@@ -23,6 +23,7 @@ def test_startup_never_schedules_thumbnail_scan(client_with_photo, monkeypatch):
     startup.kickoff_label_identity_backfill = Mock()
     startup.kickoff_taxa_load = Mock()
     startup.kickoff_exif_search_backfill = Mock()
+    startup.kickoff_highlight_ranking = Mock()
     startup.kickoff_stand_in_thumbnail_pass = Mock()
     _schedule_startup_backfills(app, startup)
     for launch in scheduled:
@@ -30,7 +31,7 @@ def test_startup_never_schedules_thumbnail_scan(client_with_photo, monkeypatch):
     assert scheduled == [
         startup.kickoff_label_identity_backfill, startup.kickoff_taxa_load,
         startup.kickoff_stand_in_thumbnail_pass,
-        startup.kickoff_exif_search_backfill,
+        startup.kickoff_exif_search_backfill, startup.kickoff_highlight_ranking,
     ]
     assert not any(j['type'] == 'thumb_path_backfill' for j in app._job_runner.list_jobs())
 

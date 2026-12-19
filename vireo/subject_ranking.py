@@ -9,7 +9,12 @@ import os
 from dataclasses import dataclass, field
 
 from species_identity import SpeciesResolver
-from subject_readiness import MASK_OUTLIER_FIELD, analysis_reason_text
+from subject_readiness import (
+    EMPTY_SUBJECT_MASK,
+    EMPTY_SUBJECT_MASK_TEXT,
+    MASK_OUTLIER_FIELD,
+    analysis_reason_text,
+)
 from subjects import retained
 
 
@@ -353,14 +358,15 @@ def _mark_unavailable_comparison_cards(cards, photos):
                 reasons=[analysis_reason_text(reason, photo) for reason in reasons],
             )
             continue
-        reason = "Selected measurements are incomplete: " + ", ".join(reasons)
+        reason = (EMPTY_SUBJECT_MASK_TEXT if EMPTY_SUBJECT_MASK in reasons
+                  else "Selected measurements are incomplete: " + ", ".join(reasons))
         card["comparison_evidence"].update(status="selected_incomplete", reason=reason)
         card.update(
             label=photo["label"], has_quality=False, has_eye=False,
             evidence_status="subject_analysis_missing",
             analysis_status=photo["analysis_status"], analysis_reasons=reasons,
             evidence_reason=reason,
-            reasons=["Subject analysis needs review: " + reason.replace("_", " ") for reason in reasons],
+            reasons=[analysis_reason_text(reason, photo) for reason in reasons],
         )
 
 

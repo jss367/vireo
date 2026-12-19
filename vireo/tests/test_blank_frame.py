@@ -291,7 +291,7 @@ def test_an_upgraded_catalog_gets_the_column(tmp_path):
     Database(path).close()
     conn = sqlite3.connect(path)
     conn.execute("ALTER TABLE detector_runs DROP COLUMN blank_frame")
-    conn.execute("PRAGMA user_version = 62")
+    conn.execute("PRAGMA user_version = 63")
     conn.commit()
     conn.close()
 
@@ -301,7 +301,7 @@ def test_an_upgraded_catalog_gets_the_column(tmp_path):
     try:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(detector_runs)")}
         assert "blank_frame" in columns
-        assert conn.execute("PRAGMA user_version").fetchone()[0] >= 63
+        assert conn.execute("PRAGMA user_version").fetchone()[0] >= 64
     finally:
         conn.close()
 

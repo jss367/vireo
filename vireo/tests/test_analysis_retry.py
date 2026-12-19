@@ -104,6 +104,52 @@ def test_retry_recomputes_incomplete_cached_quality_without_detection_or_segment
     assert db.conn.execute("SELECT subject_clip_low FROM photos WHERE id=?", (ids[0],)).fetchone()[0] is not None
 
 
+def _empty_the_stored_mask(db, pid):
+    """Leave the photo as both bulk writers left a mask without pixels."""
+    db.conn.execute("UPDATE photo_masks SET subject_size=0, subject_tenengrad=0, crop_complete=0 "
+                    "WHERE photo_id=?", (pid,))
+    db.commit()
+
+
+def test_stored_empty_mask_is_not_ready_and_retry_segments_again(retry_library, tmp_path):
+    from services.analysis_retry import EMPTY_SUBJECT_MASK_EXPLANATION
+
+    _, db, ids, calls = retry_library
+    execute(db, [ids[0]], tmp_path)
+    _empty_the_stored_mask(db, ids[0])
+    # The photo row still holds a nonzero size: the mask row is what is read.
+    assert db.conn.execute("SELECT subject_size FROM photos WHERE id=?", (ids[0],)).fetchone()[0] > 0
+
+    (report,) = explain_selected(db, [ids[0]], db.get_effective_config({}))["photos"]
+
+    assert (report["status"], report["reasons"], report["eligible"]) == ("incomplete", ["empty_subject_mask"], False)
+    assert report["explanation"] == EMPTY_SUBJECT_MASK_EXPLANATION
+    assert report["required_stages"] == ["segmentation", "quality"]
+
+    calls["detection"].clear()
+    calls["segmentation"].clear()
+    result, _ = execute(db, [ids[0]], tmp_path)
+
+    assert result["photos"][0]["status"] == "complete"
+    assert result["photos"][0]["stages_run"] == ["segmentation", "quality"]
+    assert (calls["detection"], len(calls["segmentation"])) == ([], 1)
+    assert db.conn.execute("SELECT subject_size FROM photo_masks WHERE photo_id=?", (ids[0],)).fetchone()[0] > 0
+
+
+def test_retry_that_finds_no_subject_again_fails_and_keeps_the_reason(retry_library, tmp_path, monkeypatch):
+    _, db, ids, _ = retry_library
+    execute(db, [ids[0]], tmp_path)
+    _empty_the_stored_mask(db, ids[0])
+    monkeypatch.setattr("masking.generate_mask", lambda image, box, variant: np.zeros((image.height, image.width), bool))
+
+    result, _ = execute(db, [ids[0]], tmp_path)
+
+    assert not result["ok"]
+    assert result["photos"][0]["status"] == "failed"
+    assert result["photos"][0]["error"] == "No subject mask was produced"
+    assert result["readiness"]["photos"][0]["reasons"] == ["empty_subject_mask"]
+
+
 def test_persistent_failure_is_review_and_leaves_prior_mask_generation(retry_library, tmp_path, monkeypatch):
     from pipeline import load_photo_features, run_triage
 
@@ -396,9 +442,11 @@ def _damage_cached_quality(db, pid, *, invalid=True):
     if invalid:
         features["subject_clip_low"] = None
     else:
-        # Zero is a measurement for every field but the mask's own size:
-        # a mask covering none of the frame is an empty mask.
-        features.update(dict.fromkeys((f for f in REQUIRED_QUALITY_FIELDS if f != "subject_size"), 0.0))
+        # Zero is a valid measurement for every field but subject_size: a
+        # mask with pixels never measures zero size, and a zero there reads
+        # as an empty mask that the retry segments again.
+        zero_fields = [f for f in REQUIRED_QUALITY_FIELDS if f != "subject_size"]
+        features.update(dict.fromkeys(zero_fields, 0.0))
         for optional in ("eye_x", "eye_y", "eye_conf", "eye_tenengrad", "noise_estimate"):
             features.pop(optional, None)
     encoded = json.dumps(features)

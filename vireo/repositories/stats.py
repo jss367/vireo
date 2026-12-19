@@ -24,7 +24,13 @@ import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 
 from repositories.keyword_identity_sql import identity_sql
+from repositories.photo_sql import EMPTY_ACTIVE_MASK_SQL
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+
+# A ``photo_masks pm`` row that has pixels, or was stored before sizes were.
+# A mask without pixels is pending work for the mask stage, so the counters
+# of reusable masks leave it out.
+_NOT_EMPTY_MASK_SQL = "(pm.subject_size IS NULL OR pm.subject_size != 0)"
 
 
 class StatsRepository:
@@ -701,7 +707,11 @@ class StatsRepository:
     def count_photos_pending_masks(
         self, min_conf, sam2_variant, scope_sql, scope_params, *, rescue_floors=None,
     ):
-        """Return (pending, eligible) for the extract-masks stage."""
+        """Return (pending, eligible) for the extract-masks stage.
+
+        A mask without pixels (``subject_size = 0``) is pending: the stage
+        does not reuse it and runs segmentation again.
+        """
         ws = self.workspace_id_fn()
         detection_predicate = self._mask_detection_predicate("d", rescue_floors)
         if sam2_variant:
@@ -713,6 +723,7 @@ class StatsRepository:
                           OR pm.photo_id IS NULL
                           OR pm.path IS NULL
                           OR pm.path = ''
+                          OR pm.subject_size = 0
                         THEN p.id END) AS pending
                     FROM photos p
                     JOIN photo_workspace_visibility wf
@@ -729,7 +740,9 @@ class StatsRepository:
             row = self.conn.execute(
                 f"""SELECT
                       COUNT(DISTINCT p.id) AS eligible,
-                      COUNT(DISTINCT CASE WHEN p.mask_path IS NULL THEN p.id END)
+                      COUNT(DISTINCT CASE WHEN p.mask_path IS NULL
+                                            OR {EMPTY_ACTIVE_MASK_SQL}
+                                          THEN p.id END)
                         AS pending
                     FROM photos p
                     JOIN photo_workspace_visibility wf
@@ -819,7 +832,10 @@ class StatsRepository:
     def count_extract_stale(
         self, sam2_variant, detector_confidence, scope_sql, scope_params, *, rescue_floors=None,
     ):
-        """Count done-looking masks whose prompt no longer matches the primary."""
+        """Count done-looking masks whose prompt no longer matches the primary.
+
+        A mask without pixels is left to ``count_photos_pending_masks``.
+        """
         ws = self.workspace_id_fn()
         detection_predicate = self._mask_detection_predicate("d0", rescue_floors)
         primary_predicate = detection_predicate.replace("d0.", "d2.")
@@ -834,6 +850,7 @@ class StatsRepository:
                  AND p.mask_path IS NOT NULL
                  AND pm.path IS NOT NULL
                  AND pm.path != ''
+                 AND {_NOT_EMPTY_MASK_SQL}
                  AND EXISTS (
                     SELECT 1 FROM detections d0
                      WHERE d0.photo_id = pm.photo_id
@@ -869,8 +886,9 @@ class StatsRepository:
         selected-variant row is active, has a path, matches the primary
         detection's prompt (so it is a cache hit the stage re-activates
         rather than re-extracts) and ``subject_detail`` is NULL. Disjoint
-        from both ``pending`` (no usable row) and ``stale`` (prompt
-        mismatch, re-extracted with its detail) by those gates.
+        from both ``pending`` (no usable row, or a mask without pixels) and
+        ``stale`` (prompt mismatch, re-extracted with its detail) by those
+        gates.
         """
         ws = self.workspace_id_fn()
         detection_predicate = self._mask_detection_predicate("d0", rescue_floors)
@@ -886,6 +904,7 @@ class StatsRepository:
                  AND p.mask_path IS NOT NULL
                  AND pm.path IS NOT NULL
                  AND pm.path != ''
+                 AND {_NOT_EMPTY_MASK_SQL}
                  AND pm.subject_detail IS NULL
                  AND EXISTS (
                     SELECT 1 FROM detections d
@@ -916,7 +935,8 @@ class StatsRepository:
         its selected-variant row was the active one when it was set aside
         and still matches the primary detection's prompt. The stage checks
         each against the original before reusing it, so this is how many it
-        will check, not how many will pass.
+        will check, not how many will pass. A mask without pixels is not
+        checked: the stage runs segmentation again.
         """
         ws = self.workspace_id_fn()
         primary_predicate = self._mask_detection_predicate("d2", rescue_floors)
@@ -930,6 +950,7 @@ class StatsRepository:
                WHERE pm.variant = ?
                  AND pm.set_aside_by IS NOT NULL
                  AND pm.set_aside_active = 1
+                 AND {_NOT_EMPTY_MASK_SQL}
                  AND p.mask_path IS NULL
                  AND EXISTS (
                     SELECT 1 FROM detections d

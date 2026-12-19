@@ -7284,11 +7284,11 @@ class _HighlightReads:
         self.species_curation = self
         self.species_choices = self
 
-    def get_highlights(self, eligible_only=False):
+    def get_highlights(self, eligible_only=False, *, names=None):
         assert eligible_only is True
         return self._highlights
 
-    def get_globally_eligible_representatives(self):
+    def get_globally_eligible_representatives(self, *, names=None):
         return {}
 
     def comparisons(self):
@@ -11870,12 +11870,14 @@ def test_highlights_predictions_above_threshold_populate_buckets(app_and_db):
     assert photo["is_confirmable_prediction"] is True
     assert data["unidentified"]["photo_count"] == 0
 
-    # Threshold 0.90 — prediction below threshold, photo falls to Unidentified
+    # Threshold 0.90 — prediction below threshold, so no species row takes
+    # the photo; it has a guess, so it is in the low-confidence row.
     resp = client.get(f"/api/highlights?folder_id={fid}&confidence_threshold=0.90")
     data = resp.get_json()
     assert data["buckets"] == []
-    assert data["unidentified"]["photo_count"] == 1
-    photo = data["unidentified"]["photos"][0]
+    assert data["unidentified"]["photo_count"] == 0
+    assert [row["kind"] for row in data["undecided"]] == ["low_confidence"]
+    photo = data["undecided"][0]["photos"][0]
     assert photo["prediction_id"] is not None
     assert photo["predicted_species"] == "ʻIʻiwi"
     assert photo["is_confirmable_prediction"] is False

@@ -193,6 +193,15 @@ _STOP = "stop"
 _MASK_PHASES = ("decode", "segment", "analyze", "detail", "embed", "store")
 
 
+# The outcome recorded for a photo whose SAM mask has no pixels.
+EMPTY_MASK_OUTCOME = "sam_empty_mask"
+
+
+def _empty_masks(count: int) -> str:
+    """'N with no subject found by segmentation', for the step summary."""
+    return f"{count} with no subject found by segmentation"
+
+
 def _unmeasured_detail(count: int) -> str:
     """'N cached masks still lack a subject detail measurement', singular aware."""
     noun, verb = ("mask", "lacks") if count == 1 else ("masks", "lack")
@@ -695,6 +704,11 @@ class _MaskPass:
                 self.run.errors.append(self.em_offline_preflight_error)
         self.masked = 0
         self.skipped = 0
+        # Photos SAM returned a mask without pixels for. Nothing is stored
+        # for them: an empty mask measures nothing, and a stored one would
+        # read as a finished analysis. Counted apart from ``skipped`` so
+        # the result says how many photos ended this way.
+        self.empty_masks = 0
         self.em_failed = 0
         # Cached masks that lacked a subject detail measurement and got
         # one this run, and those whose source could not be read for it.
@@ -1112,9 +1126,7 @@ class _MaskPass:
         # preprocessing + prompt-coord math, would block other
         # pipelines' GPU work for CPU-only phases.
         mask = self._generate_aligned_mask(item, proxy)
-        if mask is None:
-            self.outcomes.record(item.photo_id, "sam_no_mask")
-            self.skipped += 1
+        if mask is None or not self._has_subject(item, mask):
             self.processed = i + 1
             return _NEXT_PHOTO
         if run.control.should_abort_without_pause(run.abort):
@@ -1164,7 +1176,9 @@ class _MaskPass:
         item.existing = existing = self.thread_db.masks_features.get_mask(
             item.photo_id, self.sam2_variant,
         )
-        if existing is None:
+        # A stored mask without pixels is not a result to reuse: SAM runs
+        # again, and an upgrade's set-aside copy of one is never reactivated.
+        if existing is None or existing.get("subject_size") == 0:
             return False
         from masking import cached_mask_frame_matches
 
@@ -1284,12 +1298,31 @@ class _MaskPass:
         return True
 
     def _generate_aligned_mask(self, item: _MaskPhoto, proxy: Image.Image) -> np.ndarray | None:
+        """The SAM mask for the photo's prompt; None (counted) when SAM made none."""
         with self._timed("segment"):
             item.frame_id = getattr(proxy, "info", {}).get("vireo_subject_frame_id")
             self.require_aligned_detector_prompt(proxy, item.detector_runtime, detector_model=item.entry.get("detector_model"))
             mask = self.generate_mask(proxy, item.det_box, variant=self.sam2_variant)
             item.comparison_inputs = measurement_inputs(proxy, item.entry["detection_id"], item.detector_runtime, getattr(proxy, "info", {}).get("vireo_sam_generation"))
-            return mask
+        if mask is None:
+            self.outcomes.record(item.photo_id, "sam_no_mask")
+            self.skipped += 1
+        return mask
+
+    def _has_subject(self, item: _MaskPhoto, mask: np.ndarray) -> bool:
+        """Whether the mask has any pixels; an empty one is counted and not stored.
+
+        SAM answered, and the answer is that the detected region holds no
+        subject. Storing that mask would give the photo zero-valued quality
+        measurements that read as a finished analysis, so nothing is
+        measured, embedded or written; a mask row the photo already has is
+        left as it is.
+        """
+        if np.any(mask):
+            return True
+        self.outcomes.record(item.photo_id, EMPTY_MASK_OUTCOME)
+        self.empty_masks += 1
+        return False
 
     def _analyze_and_embed(
         self, item: _MaskPhoto, proxy: Image.Image, mask: np.ndarray,
@@ -1599,7 +1632,7 @@ class _MaskPass:
             )
         run.result["stages"]["extract_masks"] = {
             "masked": self.masked + self.em_preflight_masked,
-            "skipped": self.skipped, "failed": self.em_failed,
+            "skipped": self.skipped, "empty_masks": self.empty_masks, "failed": self.em_failed,
             "unreadable": self.em_unreadable + self.em_preflight_unreadable,
             # Preflight-inclusive, matching the normal finalizer:
             # the loop total alone can't cover photos that never
@@ -1619,6 +1652,8 @@ class _MaskPass:
     def _summary(self, masked: int, unreadable: int, failed: int) -> str:
         """The step summary: every outcome with a count, in a fixed order."""
         parts = [f"{masked} masked", f"{self.skipped} skipped"]
+        if self.empty_masks:
+            parts.append(_empty_masks(self.empty_masks))
         if unreadable:
             parts.append(f"{unreadable} unreadable")
         if failed:
@@ -1748,6 +1783,7 @@ class _MaskPass:
                            error=em_rollup)
         run.result["stages"]["extract_masks"] = {
             "masked": em_masked_all, "skipped": self.skipped,
+            "empty_masks": self.empty_masks,
             "failed": em_failed,
             "unreadable": em_unreadable_all,
             "total": em_total_candidates,

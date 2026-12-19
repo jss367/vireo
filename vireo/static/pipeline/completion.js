@@ -20,6 +20,10 @@ function _extractMasksSummary(ext) {
   var parts = [];
   if (ext.masked) parts.push(ext.masked + ' masked');
   if (ext.skipped) parts.push(ext.skipped + ' skipped');
+  // SAM ran and returned a mask without pixels. No mask or measurement is
+  // stored for these photos, so they stay unranked; said apart from "skipped"
+  // because the detected region is the thing to look at.
+  if (ext.empty_masks) parts.push(ext.empty_masks + ' with no subject found by segmentation');
   // Distinct from "skipped": a skip means SAM looked and found no subject,
   // unreadable means the source file never opened (dropped share, corrupt
   // file). Both leave the photo unmasked, but only one is the user's to fix.

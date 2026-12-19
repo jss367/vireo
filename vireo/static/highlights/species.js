@@ -5,7 +5,8 @@
 import { safeFetch, showToast } from './shared.js';
 import { updateHighlightsLightboxControls } from './lightbox.js';
 import { loadHighlights } from './loading.js';
-import { loadMoreBucket } from './render.js';
+import { otherSections } from './ordering.js';
+import { loadMoreSection } from './render.js';
 import { addedHighlightToast, highlightsScopeParams, selectedScope, selectedScopeName, topHighlightToast } from './scope.js';
 import { state } from './state.js';
 
@@ -22,18 +23,21 @@ function cancelBulkAction() {
  * Resolve one displayed bucket before mutating its photos. A view change
  * cancels the action and discards its pending page; so does a page that
  * claims more photos without returning any. Either way the user is told.
+ * ``species`` is null for a row under the species rows.
  * @param {HighlightsSection | null | undefined} target
  * @param {string | null} species
  * @returns {Promise<number[] | null>}
  */
 export async function ensureFullBucketLoaded(target, species) {
   var data = state.currentData;
-  var current = species === null ? data?.unidentified : data?.buckets?.find(function(b) { return b.species === species; });
+  var current = species === null
+    ? otherSections(data).find(function(section) { return section === target; })
+    : data?.buckets?.find(function(b) { return b.species === species; });
   if (!target || current !== target || state.loadedHighlightsScope !== highlightsScopeParams().toString()) {
     return cancelBulkAction();
   }
   while (target.has_more) {
-    if (!await loadMoreBucket(species, species === null)) return cancelBulkAction();
+    if (!await loadMoreSection(target, species === null)) return cancelBulkAction();
   }
   return target.photos.map(function(p) { return p.id; });
 }
@@ -101,6 +105,25 @@ export async function confirmPhotoIds(photoIds, species, button) {
   } finally {
     if (button) button.disabled = false;
   }
+}
+
+/**
+ * Set ``species`` on every photo of a row Vireo could not name, as one Undo
+ * step. The server keeps a guess that names ``species`` and turns down the
+ * photo's top guess otherwise.
+ * @param {number[]} photoIds @param {string} species
+ */
+export async function labelPhotoIds(photoIds, species) {
+  if (!photoIds.length || !species) return;
+  /** @type {{species?: string} | null} */
+  var resp = await safeFetch('/api/highlights/relabel', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ photo_ids: photoIds, species: species }),
+  });
+  await loadHighlights();
+  showToast('Labeled ' + photoIds.length + (photoIds.length === 1 ? ' photo ' : ' photos ')
+    + ((resp && resp.species) || species) + '. Undo takes it back in one step.', 'success');
 }
 
 export async function loadSpeciesSuggestions() {
