@@ -408,6 +408,47 @@ def test_cancelled_load_waiter_retries_instead_of_inheriting_cancel(exc_class):
     )
 
 
+def test_a_waiter_loads_for_itself_when_an_installed_files_only_load_fails():
+    """A load from the installed files alone cannot repair a corrupt model.
+
+    A waiter that loads without that restriction can, so it runs its own
+    factory and does not take the restricted producer's error.
+    """
+    from onnx_runtime import installed_files_only
+
+    cache = ModelCache(idle_secs=60)
+    load_started = threading.Event()
+    let_fail = threading.Event()
+    values = []
+
+    def restricted_factory():
+        load_started.set()
+        let_fail.wait(timeout=synchronization_timeout(2.0))
+        raise RuntimeError("INVALID_PROTOBUF")
+
+    def restricted_loader():
+        with installed_files_only(), pytest.raises(RuntimeError), cache.acquire("k", restricted_factory):
+            pass
+
+    def waiting_loader():
+        with cache.acquire("k", lambda: "repaired") as value:
+            values.append(value)
+
+    ta = threading.Thread(target=restricted_loader)
+    ta.start()
+    assert load_started.wait(timeout=synchronization_timeout(1.0))
+    tb = threading.Thread(target=waiting_loader)
+    tb.start()
+    time.sleep(0.05)
+    let_fail.set()
+    ta.join(timeout=synchronization_timeout(2.0))
+    tb.join(timeout=synchronization_timeout(2.0))
+
+    assert not ta.is_alive()
+    assert not tb.is_alive()
+    assert values == ["repaired"]
+
+
 def test_waiter_cancel_check_unblocks_while_producer_still_loading():
     """Regression: without a waiter-local cancellation check, a waiter blocked
     on another caller's load_lock only observes its own cancellation after

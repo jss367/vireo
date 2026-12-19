@@ -136,6 +136,56 @@ def test_the_step_summary_counts_what_the_check_did(report, expected):
     assert report.result()["summary"] == expected
 
 
+@pytest.mark.parametrize(("report", "expected"), [
+    (StandInReport(model="BioCLIP-2"), "Skipped (cancelled)"),
+    (
+        StandInReport(model="BioCLIP-2", examined=1, kept=1),
+        "BioCLIP-2 examined 1 person/vehicle region, kept 1 as subject, stopped early",
+    ),
+    (
+        StandInReport(model="BioCLIP-2", unread=1),
+        "BioCLIP-2 examined 0 person/vehicle regions, kept 0 as subjects, "
+        "1 could not be read, stopped early",
+    ),
+])
+def test_a_cancelled_check_does_not_say_there_was_nothing_to_check(report, expected):
+    assert report.stopped_summary() == expected
+
+
+def test_an_unreadable_model_registry_costs_only_the_check(db, monkeypatch):  # noqa: F811
+    import models as models_mod
+
+    def unreadable():
+        raise OSError("config.json: permission denied")
+
+    monkeypatch.setattr(models_mod, "get_models", unreadable)
+
+    stand_in, report = candidate_checker.select_stand_in(
+        [TIMM], db, labels_file=None, labels_files=None,
+    )
+
+    assert stand_in is None
+    assert report.step_summary() == "Not run: the list of installed models could not be read"
+    assert report.remedy == "Open Settings › Models to check them, then run again."
+
+
+def test_a_check_that_read_no_region_still_reaches_the_result_details():
+    report = StandInReport(model="BioCLIP-2", unread=1)
+
+    details = describe_result(
+        "classify", {"total": 1, "classified": 0, "candidate_check": report.result()},
+    )["details"]
+
+    assert (
+        "BioCLIP-2 examined 0 person/vehicle regions, kept 0 as subjects, 1 could not be read"
+    ) in details
+    quiet = describe_result(
+        "classify",
+        {"total": 1, "classified": 0, "candidate_check": StandInReport(model="BioCLIP-2").result()},
+    )["details"]
+    assert "No person or vehicle regions to check" not in quiet
+
+
 # -- what the finished run says ---------------------------------------------
 
 
@@ -385,6 +435,22 @@ def test_a_stand_in_that_fails_to_load_fails_only_its_step(db, installed):  # no
     assert db.candidate_subjects.pending([duck["id"]], FLOOR, "BioCLIP-2", FP)
 
 
+def test_the_checks_counts_stay_on_the_result_when_a_classifier_then_stops_the_run(db, installed):  # noqa: F811
+    installed(BIOCLIP_2, TIMM)
+    car = _photo(db, "car.jpg")
+    _detect(db, car, [_region("vehicle", 0.9)])
+    stage = _timm_stage(db, [car], _clf({car["id"]: (0.37, 0.26)}), [])
+    stage._check_with_stand_in()
+    # The source dies under the timm classifier, which aborts the run.
+    stage.run.control.should_abort.return_value = True
+
+    stage._report_person_vehicle_only()
+
+    classify = stage.run.result["stages"]["classify"]
+    assert classify["candidate_check"]["examined"] == 1
+    assert "person_vehicle_only" not in classify
+
+
 def test_a_cancelled_run_and_a_run_with_an_embedding_model_borrow_nothing(db, installed):  # noqa: F811
     installed(BIOCLIP_2, TIMM)
     duck = _photo(db, "duck.jpg")
@@ -431,6 +497,7 @@ def _timm_job(db, photos, tmp_path, clf, events):  # noqa: F811
     run.params.labels_files = None
     run.stand_in_report = None
     run.unread_candidates = 0
+    run.classifier_identity = None
     own = MagicMock()
     own.release.side_effect = lambda: events.append(f"release {TIMM['name']}")
     run.classifier_cache_handle = own
@@ -523,6 +590,47 @@ def test_the_classify_job_says_when_no_model_can_be_borrowed(db, tmp_path, insta
     ) in notice
 
 
+def test_a_cancel_before_the_first_region_is_not_reported_as_nothing_to_check(db, tmp_path, installed, crops):  # noqa: F811
+    installed(BIOCLIP_2, TIMM)
+    duck = _photo(db, "duck.jpg")
+    _detect(db, duck, [_region("person", 0.44)])
+    run = _timm_job(db, [duck], tmp_path, _clf({duck["id"]: (0.55, 0.20)}), [])
+    borrowed = run._acquire_classifier
+
+    def acquire(target):
+        loaded = borrowed(target)
+        # The cancel lands once the borrowed model is in memory.
+        run.runner.is_cancelled.return_value = True
+        return loaded
+
+    run._acquire_classifier = acquire
+
+    run.keep_recognized_candidates()
+
+    run.runner.update_step.assert_any_call(
+        "classify-test", "candidate_check", status="completed", summary="Skipped (cancelled)",
+    )
+    assert db.candidate_subjects.pending([duck["id"]], FLOOR, "BioCLIP-2", FP)
+
+
+def test_the_run_is_stamped_with_what_the_retaken_classifier_read(db, tmp_path, installed, crops):  # noqa: F811
+    from computation_cache import LABEL_DESCRIPTIONS_IDENTITY_KEY
+
+    installed(BIOCLIP_2, TIMM)
+    duck = _photo(db, "duck.jpg")
+    _detect(db, duck, [_region("person", 0.44)])
+    run = _timm_job(db, [duck], tmp_path, _clf({duck["id"]: (0.37, 0.26)}), [])
+    run.classifier_identity = {"id": "timm", LABEL_DESCRIPTIONS_IDENTITY_KEY: "before-heal"}
+    run.job["_classifier_model_identity"] = run.classifier_identity
+    # The cache rebuilt the classifier, which read the healed file.
+    run.clf.label_descriptions_identity = "after-heal"
+
+    assert run.keep_recognized_candidates() is None
+
+    assert run.classifier_identity[LABEL_DESCRIPTIONS_IDENTITY_KEY] == "after-heal"
+    assert run.job["_classifier_model_identity"] is run.classifier_identity
+
+
 def test_a_cancel_while_the_job_retakes_its_classifier_ends_the_run(db, tmp_path, installed, crops):  # noqa: F811
     from classify_job.common import ClassificationCancelled
 
@@ -579,7 +687,7 @@ def test_an_unreached_check_step_is_closed(db, tmp_path):  # noqa: F811
 # -- the Process plan ---------------------------------------------------------
 
 
-def _plan_scene(tmp_path, monkeypatch, *, stand_in_installed, detected=True):
+def _plan_scene(tmp_path, monkeypatch, *, stand_in_installed, detected=True, category="person"):
     import labels as labels_mod
     import models as models_mod
     from services import photo_ingest
@@ -594,7 +702,7 @@ def _plan_scene(tmp_path, monkeypatch, *, stand_in_installed, detected=True):
         plan_db.detections.save(
             photo_id,
             [{"box": {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5},
-              "confidence": 0.7, "category": "person"}],
+              "confidence": 0.7, "category": category}],
             detector_model="megadetector-v6",
         )
         plan_db.model_runs.record_detector_run(photo_id, "megadetector-v6", box_count=1)
@@ -618,11 +726,13 @@ def _plan_scene(tmp_path, monkeypatch, *, stand_in_installed, detected=True):
     return plan_db, photo_id
 
 
-def _classify_plan(plan_db, tmp_path):
+def _classify_plan(plan_db, tmp_path, **params):
     from pipeline_plan import compute_plan
     from test_pipeline_plan import _params
 
-    plan = compute_plan(plan_db, _params(model_ids=["inat"]), str(tmp_path / "test.db"))
+    plan = compute_plan(
+        plan_db, _params(model_ids=["inat"], **params), str(tmp_path / "test.db"),
+    )
     return plan["stages"]["Classify"]
 
 
@@ -691,6 +801,22 @@ def test_the_plan_says_the_model_may_load_when_detection_has_photos_to_read(tmp_
     )
 
 
+def test_a_reclassify_detects_again_so_the_model_may_still_load(tmp_path, monkeypatch):
+    plan_db, _photo_id = _plan_scene(
+        tmp_path, monkeypatch, stand_in_installed=True, category="animal",
+    )
+
+    classify = _classify_plan(plan_db, tmp_path, reclassify=True)
+
+    # Nothing is waiting today, but the run reads every photo again.
+    assert classify["detail"]["candidate_check"] == {
+        "model": "BioCLIP-2", "photos": 0, "after_detection": True,
+    }
+    assert classify["summary"].endswith(
+        "Will load BioCLIP-2 if detection finds a photo with only a person or vehicle"
+    )
+
+
 # -- a borrowed model never asks the network about its files --------------------
 
 
@@ -733,5 +859,17 @@ def test_a_failed_load_from_installed_files_fetches_no_hashes(tmp_path, monkeypa
     )
     load = _bundle_load(tmp_path)
 
-    with installed_files_only(), pytest.raises(RuntimeError, match="BioCLIP-2 is incomplete"):
+    with installed_files_only(), pytest.raises(RuntimeError, match="failed to load from its installed files"):
         load.raise_incomplete_model(ValueError("INVALID_PROTOBUF"))
+
+    # Nothing confirmed the files are bad, so the install is not marked for repair.
+    assert not (tmp_path / model_verify.VERIFY_FAILED_SENTINEL).exists()
+
+    # A model the user selected is marked when its failure cannot be verified.
+    monkeypatch.setattr(
+        model_verify, "verify_model",
+        lambda *a, **k: (_ for _ in ()).throw(model_verify.VerifyError("offline")),
+    )
+    with pytest.raises(RuntimeError, match="BioCLIP-2 is incomplete"):
+        load.raise_incomplete_model(ValueError("INVALID_PROTOBUF"))
+    assert (tmp_path / model_verify.VERIFY_FAILED_SENTINEL).exists()
