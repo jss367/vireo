@@ -215,7 +215,7 @@ def test_cargo_lock_version_matches_pyproject():
 
 
 def test_release_keeps_the_mac_awake_through_e2e():
-    """A sleep during the ~30-minute E2E run fails a page load with
+    """A sleep during the 15-20 minute E2E run fails a page load with
     net::ERR_NETWORK_IO_SUSPENDED and aborts the release."""
     lines = _code_lines()
     caffeinate = _sole_index(lines, r"^\s*caffeinate -i -w \$\$ .*&\s*$")
@@ -232,7 +232,7 @@ def test_release_e2e_reruns_flakes_like_the_ci_release_gate():
 def test_local_build_checks_native_filters_before_e2e():
     """build_sidecar.py refuses to bundle without vireo._native_detail, and
     pip skips that optional extension without an error, so the local build
-    must find out before the ~47-minute E2E suite."""
+    must find out before the 15-20 minute E2E suite."""
     lines = _code_lines()
     check = _sole_index(lines, r"from vireo\._native_detail import Filters; Filters\(1\)")
     e2e = _sole_index(lines, r"^\s*python -m pytest tests/e2e/")
@@ -315,7 +315,12 @@ def release_repo(tmp_path):
             '    exit 0\n'
             'fi\n'
             'if [[ "$1" == "-m" && "$2" == "pytest" ]]; then\n'
+            '    if [[ "$3" == "--last-failed" ]]; then\n'
+            '        echo "pytest last-failed" >> "$GATES_LOG"\n'
+            '        exit "${E2E_ALONE_STATUS:-0}"\n'
+            '    fi\n'
             '    echo "pytest" >> "$GATES_LOG"\n'
+            '    if [[ -n "${E2E_STATUS_STUB:-}" ]]; then exit "$E2E_STATUS_STUB"; fi\n'
             '    if [[ "${ADVANCE_REMOTE:-}" == "1" ]]; then\n'
             '        git -C "$REMOTE_WRITER" commit --allow-empty -m "Remote advanced during tests"\n'
             '        git -C "$REMOTE_WRITER" push origin main\n'
@@ -428,6 +433,39 @@ def test_release_stops_on_a_dead_exiftool_pin_before_version_writes(release_repo
     assert result.returncode != 0
     assert gates.read_text().splitlines() == ["exiftool --check"]
     assert (repo / "pyproject.toml").read_text() == version_before
+    assert _git(repo, "status", "--porcelain") == ""
+    assert _git(repo, "tag", "--list") == ""
+    assert _git(remote, "show-ref") == remote_before
+
+
+def test_release_publishes_when_e2e_failures_pass_alone(release_repo):
+    """Parallel workers can starve a browser test; the run alone decides."""
+    _, remote, _, gates, _ = release_repo
+
+    result = _run_release(release_repo, E2E_STATUS_STUB="1")
+
+    assert result.returncode == 0, result.stderr
+    assert gates.read_text().splitlines()[-2:] == ["pytest", "pytest last-failed"]
+    assert _git(remote, "tag", "--list") == "v1.2.4"
+
+
+@pytest.mark.parametrize(("status", "alone", "runs"), [
+    ("1", "1", ["pytest", "pytest last-failed"]),
+    # --last-failed with nothing recorded: pytest exits 5, so a failure that
+    # left no test to run again cannot pass.
+    ("1", "5", ["pytest", "pytest last-failed"]),
+    # Interrupted or crashed: there is no complete list of failures to rerun.
+    ("2", "0", ["pytest"]),
+    ("3", "0", ["pytest"]),
+])
+def test_release_stops_on_broken_e2e(release_repo, status, alone, runs):
+    repo, remote, _, gates, _ = release_repo
+    remote_before = _git(remote, "show-ref")
+
+    result = _run_release(release_repo, E2E_STATUS_STUB=status, E2E_ALONE_STATUS=alone)
+
+    assert result.returncode != 0
+    assert [line for line in gates.read_text().splitlines() if line.startswith("pytest")] == runs
     assert _git(repo, "status", "--porcelain") == ""
     assert _git(repo, "tag", "--list") == ""
     assert _git(remote, "show-ref") == remote_before

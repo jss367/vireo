@@ -40,10 +40,10 @@ This script:
 1. Reads the current version from `pyproject.toml`
 2. Bumps it (patch/minor/major or explicit)
 3. Syncs the version across all manifests (`sync_version.py`)
-4. Runs E2E tests
+4. Runs E2E tests, four at a time, then runs any that failed again one at a time
 5. **Without `--publish`**: builds the Python sidecar via PyInstaller, builds the Tauri app (`.dmg` on Mac)
 6. Commits the version bump
-7. **With `--publish`**: tags, pushes — CI then builds all platforms and creates a public GitHub Release (no local build)
+7. **With `--publish`**: tags, pushes — CI then runs the browser suite and builds all platforms at the same time, and creates a public GitHub Release once both pass and the photo review is approved (no local build)
 
 ### Manual steps (if you prefer)
 

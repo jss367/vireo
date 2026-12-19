@@ -6,7 +6,7 @@ offline fallback can change the image. A naturally dark photo should stay dark.
 
 ## Automatic review and publication
 
-After all three platform builds pass, GitHub Actions wakes the T3 Code
+After the full browser suite and all three platform builds pass, GitHub Actions wakes the T3 Code
 task **Review Vireo release photographs**. Codex inspects the gallery and
 records its findings on the protected `photo-review` deployment using the
 maintainer's GitHub account. A passing decision lets publication and the

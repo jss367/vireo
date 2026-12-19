@@ -27,7 +27,7 @@ SCRIPT_ABS_PATH="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
 # Keep the Mac from idle-sleeping until this script exits. The E2E suite takes
-# ~30 minutes, and a sleep mid-run fails a page load with
+# 15-20 minutes, and a sleep mid-run fails a page load with
 # net::ERR_NETWORK_IO_SUSPENDED, which aborts the release.
 if command -v caffeinate >/dev/null 2>&1; then
     caffeinate -i -w $$ >/dev/null 2>&1 &
@@ -274,10 +274,28 @@ fi
 
 # --- Run E2E tests ---
 echo "==> Running E2E tests..."
-# Match the release gate in e2e-full.yml: retry a failed test up to twice so a
-# one-off timing flake doesn't block the release. A broken test still fails all
-# three attempts.
-python -m pytest tests/e2e/ -v --reruns 2 --reruns-delay 1
+# Like the release gate in e2e-full.yml, retry a failed test up to twice so a
+# one-off timing flake doesn't block the release.
+#
+# Four workers finish in about a quarter of the time, but they compete for the
+# machine, which can fail a timing-sensitive test that has nothing wrong with
+# it. Run whatever failed again with nothing beside it and let that decide: a
+# broken test fails there too. Only exit status 1 (tests ran, some failed) gets
+# that second run; a crash, an interrupt or a collection error stops the
+# release. The cache directory records the failures for --last-failed and is
+# separate so another pytest run in this checkout cannot change the list.
+E2E_CACHE=.pytest_cache/release-e2e
+rm -rf "$E2E_CACHE"
+E2E_STATUS=0
+python -m pytest tests/e2e/ -v -n 4 --reruns 2 --reruns-delay 1 -o cache_dir="$E2E_CACHE" || E2E_STATUS=$?
+if [[ "$E2E_STATUS" -eq 1 ]]; then
+    echo ""
+    echo "==> Running the failed E2E tests again, one at a time..."
+    python -m pytest --last-failed --last-failed-no-failures none tests/e2e/ -v --reruns 2 --reruns-delay 1 -o cache_dir="$E2E_CACHE"
+elif [[ "$E2E_STATUS" -ne 0 ]]; then
+    echo "ERROR: The E2E run stopped before finishing (pytest exit status $E2E_STATUS)." >&2
+    exit "$E2E_STATUS"
+fi
 echo ""
 
 # --- Local build (only when NOT publishing — CI handles publish builds) ---

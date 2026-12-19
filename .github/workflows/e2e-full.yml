@@ -15,10 +15,19 @@ concurrency:
 
 jobs:
   full-e2e:
+    name: full-e2e (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    # The complete suite takes about an hour on shared runners. Leave time for
-    # retries and the failure summary instead of cancelling near the finish.
-    timeout-minutes: 90
+    # The complete suite takes about an hour on one shared runner, so four
+    # runners each take an interleaved quarter (``--shard K/4`` from
+    # ``scripts/selected_tests_plugin.py``). Splitting by machine keeps each
+    # browser test alone on its runner, as these timing-sensitive tests need.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    # Leave time for retries and the failure summary instead of cancelling
+    # near the finish.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v5
@@ -32,7 +41,7 @@ jobs:
         run: |
           pip install -e ".[dev]"
           python -m playwright install --with-deps chromium
-      - name: Run complete Playwright suite
+      - name: Run this quarter of the complete Playwright suite
         # These browser tests are timing-sensitive and occasionally flake under
         # CI CPU contention (see the "harden flaky lightbox test" history). This
         # is the release gate, so a single transient flake must not block a
@@ -40,5 +49,6 @@ jobs:
         # fails all three attempts; only tests that pass on retry are tolerated.
         run: >-
           python -m pytest -o addopts='' -v tests/e2e/
+          --shard ${{ matrix.shard }}/4
           --tb=short --timeout=120 --timeout-method=thread
           --reruns 2 --reruns-delay 1
