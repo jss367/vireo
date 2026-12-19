@@ -58,7 +58,7 @@ def test_help_opens_health_and_shares_only_previewed_summary(page, live_server):
     assert "secret" not in copied and "/private" not in copied
     page.get_by_role("button", name="Report issue").click()
     expect(page.locator("#reportModal")).to_be_visible()
-    expect(page.locator("#reportDiagnostics")).not_to_be_checked()
+    expect(page.locator("#reportPreview")).to_be_hidden()
     expect(page.locator("#reportDescription")).to_be_empty()
 
 
