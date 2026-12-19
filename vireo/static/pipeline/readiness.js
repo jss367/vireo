@@ -73,8 +73,9 @@ export async function updateReadiness() {
       var exifMsg = '<span style="color:var(--warning,#f0c040);">&#9679;</span> ExifTool: not installed — metadata extraction will be skipped and scanning will be slower. ';
       if (r.exiftool.brew_available) {
         exifMsg += '<button data-process-install-exiftool style="background:var(--accent,#24E5CA);color:#000;border:none;border-radius:4px;padding:2px 10px;cursor:pointer;font-size:12px;">Install</button>';
-      } else {
-        exifMsg += 'Install <a href="https://brew.sh" target="_blank" style="color:var(--accent,#24E5CA);">Homebrew</a>, then run <code>brew install exiftool</code>';
+      } else if (r.exiftool.hint) {
+        var hint = String(r.exiftool.hint);
+        exifMsg += 'To fix, ' + escapeHtml(hint) + ', then restart Vireo.';
       }
       items.push(exifMsg);
     }

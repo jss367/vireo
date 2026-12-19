@@ -582,7 +582,12 @@ def create_system_blueprint(
         """Install ExifTool where Vireo can safely automate installation."""
         import subprocess
 
-        from metadata import clear_exiftool_cache, exiftool_status, find_homebrew
+        from metadata import (
+            clear_exiftool_cache,
+            exiftool_ships_with_vireo,
+            exiftool_status,
+            find_homebrew,
+        )
 
         # Reprobe: a broken bundled copy may have cached True previously,
         # or the caller may be retrying after a failed install.
@@ -607,6 +612,14 @@ def create_system_blueprint(
 
         brew = find_homebrew()
         if not brew:
+            if exiftool_ships_with_vireo():
+                return jsonify({
+                    "success": False,
+                    "error": (
+                        "Vireo includes ExifTool, but its copy could not run. "
+                        "Reinstall Vireo to restore it."
+                    ),
+                })
             return jsonify({
                 "success": False,
                 "error": "Homebrew is not installed. Install it from https://brew.sh, then run: brew install exiftool",

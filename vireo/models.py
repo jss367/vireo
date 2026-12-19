@@ -28,6 +28,13 @@ CONFIG_PATH = default_path("model_config")
 # Filenames that make up a Tree of Life install for a supporting model.
 TOL_ARTIFACT_FILES = ("tol_embeddings.npy", "tol_classes.json")
 
+# A desktop build always includes huggingface_hub, so its absence means a
+# damaged installation; only a source checkout installs it with pip.
+HUB_DOWNLOADER_MISSING = (
+    "Vireo's model downloader (huggingface_hub) is missing. Reinstall "
+    "Vireo; from a source checkout, run pip install huggingface_hub"
+)
+
 
 def supports_tree_of_life(model_str):
     """True if the given model_str's TYPE ships Tree of Life text embeddings.
@@ -895,9 +902,7 @@ def download_model(model_id, progress_callback=None):
     try:
         from huggingface_hub import hf_hub_download  # noqa: F401
     except ImportError:
-        raise RuntimeError(
-            "huggingface_hub not installed. Run: pip install huggingface_hub"
-        )
+        raise RuntimeError(HUB_DOWNLOADER_MISSING)
 
     files = km.get("files", [])
     hf_subdir = km.get("hf_subdir", model_id)
@@ -1726,9 +1731,7 @@ def download_hf_model(repo_id, progress_callback=None):
     try:
         from huggingface_hub import list_repo_files
     except ImportError:
-        raise RuntimeError(
-            "huggingface_hub not installed. Run: pip install huggingface_hub"
-        )
+        raise RuntimeError(HUB_DOWNLOADER_MISSING)
 
     os.makedirs(DEFAULT_MODELS_DIR, exist_ok=True)
 
