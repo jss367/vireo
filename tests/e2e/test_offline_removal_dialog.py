@@ -72,7 +72,7 @@ def test_remove_all_orphans_offers_to_save_a_batch(live_server, page, tmp_path):
         photo.unlink()
         ids.append(pid)
     page.goto(f"{live_server['url']}/audit")
-    page.locator('[data-tab="orphans"]').click()
+    page.locator('.tab[data-tab="orphans"]').click()
     page.locator("#btnOrphans").click()
     expect(page.locator("#orphanContent")).to_contain_text("heron.jpg")
     page.locator("#btnRemoveAllOrphans").click()
