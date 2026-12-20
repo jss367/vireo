@@ -12,7 +12,7 @@ export function formatScore(v) {
 
 /** @param {number | null | undefined} v */
 export function formatPercent(v) {
-  return v == null ? '' : Math.round(Number(v) * 100) + '%';
+  return v == null ? '' : (Number(v) * 100).toFixed(2).replace(/\.00$/, '') + '%';
 }
 
 /** @returns {{folder_id?: number, collection_id?: number, year?: string}} */
@@ -61,13 +61,18 @@ export function selectedScopeName(scope = selectedScope()) {
   return [period, speciesNavigation.selection()?.choice?.label].filter(Boolean).join(' · ');
 }
 
-// What a "make top highlight" click just claimed: how many other highlights
-// of the species the photo was placed ahead of, and within what.
-/** @param {number} overCount @param {string} scopeName */
-export function topHighlightToast(overCount, scopeName) {
-  if (!overCount) return 'Top highlight set' + (scopeName ? ' for ' + scopeName : '');
-  return 'Top highlight set, ahead of ' + overCount + ' other highlight'
-    + (overCount === 1 ? '' : 's') + (scopeName ? ' in ' + scopeName : '');
+// A choice in a folder or filtered view only ranks the highlights in that scope.
+export function bestPhotoLabel(make = false) {
+  const scope = selectedScope();
+  const place = scope.collection_id ? 'this collection' : scope.folder_id ? 'this folder' : '';
+  const target = [place, scope.rules || scope.visual ? 'this selection' : ''].filter(Boolean).join(' · ');
+  const period = scope.year || (target ? '' : 'all time');
+  return (make ? 'Make best' : 'Best') + (period ? ' of ' + period : '') + (target ? ' in ' + target : '');
+}
+
+/** @param {number} overCount @param {string} label */
+export function topHighlightToast(overCount, label) {
+  return label + ' set' + (overCount ? ', ahead of ' + overCount + ' other highlight' + (overCount === 1 ? '' : 's') : '');
 }
 
 // What adding a highlight just claimed: it goes after the highlights the

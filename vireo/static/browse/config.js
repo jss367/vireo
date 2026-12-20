@@ -2,23 +2,20 @@
    browse/README.md). */
 import { pagination } from './pagination.js';
 import { state } from './state.js';
-import { VireoViewPreferences, safeFetch, setKeyboardShortcuts } from './shared.js';
+import { browseShortcutDefaults, VireoViewPreferences, safeFetch, setKeyboardShortcuts } from './shared.js';
 
 /** @type {Record<string, string> | null} */ export var _shortcuts = null;
-var _BROWSE_SC_DEFAULTS = {rate_0:'0',rate_1:'1',rate_2:'2',rate_3:'3',rate_4:'4',rate_5:'5',
-  flag:'p',reject:'x',unflag:'u',undo:'ctrl+z',redo:'ctrl+shift+z',select_all:'ctrl+a',zoom:'z',
-  compare:'c',color_red:'6',color_yellow:'7',color_green:'8',color_blue:'9'};
 export var _cfgPromise = (async function() {
   try {
     var cfg = await /** @type {Promise<BrowseConfig>} */ (safeFetch('/api/config', {}, { toast: false }));
     var saved = (cfg.keyboard_shortcuts || {}).browse || {};
-    _shortcuts = Object.assign({}, _BROWSE_SC_DEFAULTS, saved);
+    _shortcuts = Object.assign({}, browseShortcutDefaults, saved);
     setKeyboardShortcuts(cfg.keyboard_shortcuts || {});
     state.googleMapsApiKey = cfg.google_maps_api_key || '';
     state.googleMapsPreferEnglish = cfg.google_maps_prefer_english !== false;
     return cfg;
   } catch(e) {
-    _shortcuts = Object.assign({}, _BROWSE_SC_DEFAULTS);
+    _shortcuts = Object.assign({}, browseShortcutDefaults);
     return null;
   }
 })();

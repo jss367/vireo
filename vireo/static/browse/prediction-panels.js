@@ -168,7 +168,7 @@ function predictionEmptyMessage(/** @type {BrowsePredictionPhotoState | null} */
     // The two branches are exhaustive: no bucket is suppressed, so an empty
     // panel under a classifier that ran means either the floor hid
     // everything or there was nothing to hide.
-    if (hiddenCount) return 'No species above threshold — every prediction is below your confidence floor.';
+    if (hiddenCount) return 'No species above threshold — every prediction is below your minimum relative species score.';
     return 'Classification ran and produced no species for this photo.';
   }
   if (!photoState.detection_count) return 'Nothing detected — the detector ran and found no animals.';
@@ -177,7 +177,7 @@ function predictionEmptyMessage(/** @type {BrowsePredictionPhotoState | null} */
 
 function formatPredictionConfidence(/** @type {number | null | undefined} */ conf) {
   if (conf == null) return 'confidence unknown';
-  return Math.round(conf * 100) + '%';
+  return (conf * 100).toFixed(2).replace(/\.00$/, '') + '%';
 }
 
 // Mirrors Database.DECIDED_PREDICTION_STATUSES (vireo/db.py), which every
@@ -322,7 +322,7 @@ export function renderDetailPredictions(/** @type {DetailPredictionsResponse} */
       '<div class="selection-empty">' +
       escapeHtml(predictionEmptyMessage(photoState, hidden)) + '</div>' +
       (hidden ? '<div class="prediction-below-threshold">' + hidden +
-        (hidden === 1 ? ' prediction' : ' predictions') + ' below your confidence threshold (' +
+        (hidden === 1 ? ' prediction' : ' predictions') + ' below your relative species score threshold (' +
         formatPredictionConfidence(threshold) + ').</div>' : '');
     return;
   }
@@ -438,7 +438,7 @@ function detailPredictionRowHtml(/** @type {BrowsePredictionGroup} */ g, /** @ty
   // be making in Review.
   var ambiguous = !g.decided && g.ambiguous.length > 0;
   var cls = 'prediction-row' + (g.decided ? ' decided' : '') + (ambiguous ? ' ambiguous' : '');
-  var meta = formatPredictionConfidence(g.confidence) +
+  var meta = 'Relative species score: ' + formatPredictionConfidence(g.confidence) +
     ' · ' + Object.keys(g.models).join(', ');
   if (g.count > 1) meta += ' · on ' + g.count + ' detections';
   var actions;
@@ -509,7 +509,7 @@ function detailPredictionFooterHtml(
   if (hidden) {
     html += '<div class="prediction-below-threshold">' + hidden +
       (hidden === 1 ? ' more prediction is' : ' more predictions are') +
-      ' below your confidence threshold (' + formatPredictionConfidence(threshold) + ').</div>';
+      ' below your relative species score threshold (' + formatPredictionConfidence(threshold) + ').</div>';
   }
   return html;
 }
@@ -883,7 +883,7 @@ export function renderSelectionPredictions(/** @type {SelectionPredictionSuggest
   var hiddenNote = hidden
     ? '<div class="prediction-below-threshold">' + hidden +
       (hidden === 1 ? ' prediction is' : ' predictions are') +
-      ' below your confidence threshold (' +
+      ' below your relative species score threshold (' +
       formatPredictionConfidence(meta.threshold || 0) + ').</div>'
     : '';
   // The endpoint's borrowed-suppression counter, and the two-way empty
@@ -1020,7 +1020,7 @@ function selectionPredictionRowHtml(/** @type {SelectionPredictionSuggestion} */
   var range = p.min_confidence === p.max_confidence
     ? formatPredictionConfidence(p.max_confidence)
     : formatPredictionConfidence(p.min_confidence) + '–' + formatPredictionConfidence(p.max_confidence);
-  rowMeta += ' · ' + range;
+  rowMeta += ' · Relative species score: ' + range;
   var actions = selectionPredictionButtonsHtml(p, idx, selectedCount);
   var why = selectionPredictionWhy(p);
   return '<div class="prediction-row' + (ambiguousPhotos.length ? ' ambiguous' : '') + '">' +

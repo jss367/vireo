@@ -81,6 +81,7 @@ export function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupR
   items = items.concat(buildPhotoMenu(photoIds, {
     readOnlyHint: scopedWriteHint,
     rate: value => setPipelineReviewRating(photoIds, value),
+    stagesFlags: inGroupReview,
     flag: flag => {
       if (!inGroupReview) photoIds.forEach(id => setPipelineReviewFlag(id, flag));
       else if (flag === 'flagged') grmMovePick(photoIds);

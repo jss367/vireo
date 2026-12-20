@@ -465,6 +465,8 @@ def test_map_tab_can_be_pinned_before_leaflet_cdn_finishes(live_server, page):
 
 def test_review_views_share_tabs_and_can_be_pinned_separately(live_server, page):
     url = live_server["url"]
+    # The queue sidebar only exists when a process result is available.
+    page.route("**/api/pipeline/results", lambda route: route.fulfill(json={"photos": [], "encounters": []}))
     page.goto(f"{url}/pipeline/review")
     nav = page.locator(".review-navigation")
     review = page.locator(".nav-tab[data-nav-id='pipeline_review'].active")
@@ -483,6 +485,8 @@ def test_review_views_share_tabs_and_can_be_pinned_separately(live_server, page)
     page.reload()
     expect(pinned).to_be_visible()
     expect(nav.get_by_text("Pin tab")).to_be_hidden()
+    if page.locator("#queueToggle").is_visible():
+        page.locator("#queueToggle").click()
     page.locator(".misses-queue").click()
     expect(nav.locator("[aria-current=location]")).to_have_text("Review queues")
     expect(review).to_be_visible()
@@ -806,7 +810,7 @@ def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, pag
         "compare": "compare", "compare species predictions": "id_conflicts",
         "export": "export", "video": "videos", "backup": "backups", "sync": "sync",
         "geotag": "location_review", "folders": "workspace", "classify": "pipeline",
-        "Review": "review", "Process Review": "pipeline_review", "Rapid Review": "pipeline_rapid_review",
+        "Identify": "review", "Review": "pipeline_review", "Review queues": "pipeline_rapid_review",
         "Best Batch": "rank", "Website": "website", "ID Conflicts": "id_conflicts",
     }.items():
         page.fill("#cmdPaletteInput", query)
@@ -853,7 +857,8 @@ def test_palette_opens_specific_tools_without_starting_a_job(live_server, page):
 
 def test_best_batch_direct_visit_explains_how_to_start(live_server, page):
     page.goto(live_server["url"] + "/best-batch")
-    expect(page.locator("#bestStatus")).to_contain_text("Rank this batch")
+    expect(page.locator("#bestStatus")).to_contain_text("Rank related frames")
+    expect(page.locator("#bestStatus")).to_contain_text("Rank these photos")
     expect(page.locator("#bestSubtitle")).to_contain_text("Rank similar frames")
 
 
@@ -874,3 +879,17 @@ def test_ranking_and_burst_tasks_keep_the_selected_frames(live_server, page):
             page.wait_for_url("**/pipeline/review?browse_burst=1")
             expect(page.locator("#grmTitle")).to_have_text("Review Selected Photos")
             expect(page.locator("#grmCount")).to_contain_text("2")
+
+
+def test_ranking_task_describes_one_seed_and_larger_selections(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    cards = page.locator(".grid-card")
+    cards.first.click()
+    for count, action in [(1, "Rank related frames"), (3, "Rank these photos")]:
+        if count > 1:
+            cards.nth(count - 1).click(modifiers=["Shift"])
+            expect(page.locator("#compareBtn")).to_have_attribute("title", "Step through 3 selected photos in pairs")
+        page.keyboard.press("ControlOrMeta+K")
+        page.fill("#cmdPaletteInput", "Best Batch")
+        expect(page.locator('[data-nav-id="rank"].cmd-palette-result')).to_contain_text(action)
+        page.keyboard.press("Escape")

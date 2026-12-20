@@ -1936,9 +1936,9 @@ body.sidebar-resizing {
           <option value="sharpness">Sharpness (sharpest)</option>
           <option value="sharpness_asc">Sharpness (softest)</option>
           <option value="prediction_confidence"
-                  title="Ranks each photo by its strongest current species prediction that you haven't rejected. Photos with no prediction sort last.">AI confidence (highest)</option>
+                  title="Strongest current, unrejected species prediction per photo. Scores depend on the model and its candidate list. Photos without predictions sort last.">Relative species score (highest)</option>
           <option value="prediction_confidence_asc"
-                  title="Ranks each photo by its strongest current species prediction that you haven't rejected — weakest first, so the guesses worth checking come up front. Photos with no prediction sort last, because no guess is not a low-confidence guess.">AI confidence (lowest)</option>
+                  title="Weakest first, using each photo’s strongest current, unrejected prediction. Scores depend on the model and its candidate list. Photos without predictions sort last.">Relative species score (lowest)</option>
         </select>
         <label style="display:flex;align-items:center;gap:4px;" title="Thumbnail size">
           <input data-browse-on="input:updateThumbSize" type="range" id="thumbSizeSlider" min="120" max="400" step="20" value="220"
@@ -1996,7 +1996,7 @@ body.sidebar-resizing {
       <button data-browse-on="click:batchAddKeyword" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">+ Keyword</button>
       <button data-browse-on="click:addToCollection" style="background:var(--bg-tertiary);color:var(--info);border:none;border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">+ Collection</button>
       <span style="width:1px;height:20px;background:var(--border-primary);"></span>
-      <button data-browse-on="click:openBrowseCompare" id="compareBtn" title="Compare two selected photos side by side" style="display:none;background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Compare frames</button>
+      <button data-browse-on="click:openBrowseCompare" id="compareBtn" title="Step through the selected photos in pairs" style="display:none;background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Compare in pairs</button>
       <button data-browse-on="click:openSelectedInBurstReview" id="burstReviewBtn" title="Open selected photos in burst review" style="display:none;background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Review as a burst</button>
       <span style="width:1px;height:20px;background:var(--border-primary);"></span>
       <button data-browse-on="click:openExportModal" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Export</button>

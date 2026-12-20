@@ -301,6 +301,11 @@ export function batchSetFlag(flag) {
   });
 }
 
+/** @param {number} photoId */
+export function stagesPhotoFlags(photoId) {
+  return !!document.querySelector('#grmOverlay.open') && !!grmState.items?.some(photo => photo.id === photoId);
+}
+
 /** @param {number} photoId @param {string} flag */
 export function setPipelineReviewFlag(photoId, flag) {
   if (historyBusy()) {
@@ -329,8 +334,7 @@ export function setPipelineReviewFlag(photoId, flag) {
       showToast('Group Review is applying changes — wait for it to finish', 'warning');
       return Promise.resolve(false);
     }
-    var inGroup = grmState.items.some(function(p) { return p.id === photoId; });
-    if (inGroup) {
+    if (stagesPhotoFlags(photoId)) {
       _grmMarkTouched(photoId);
       if (flag === 'flagged') {
         grmState.rejects.delete(photoId);

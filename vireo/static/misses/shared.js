@@ -37,9 +37,13 @@ export function preferredScrollBehavior() {
   return window.preferredScrollBehavior();
 }
 
-/** The user's configured browse.flag/reject/unflag keys, if loaded. */
+const defaults = window.vireoShortcutDefaults('browse');
+export const formatShortcut = window.formatShortcut;
+
+/** The effective photo shortcuts shared by the hint and the keyboard handler. */
 export function browseShortcuts() {
-  return (window._vireoShortcuts && window._vireoShortcuts.browse) || {};
+  const keys = {...defaults, ...window._vireoShortcuts?.browse};
+  return {flag: keys.flag ?? '', reject: keys.reject ?? '', unflag: keys.unflag ?? ''};
 }
 
 export function hasLightbox() {

@@ -30,6 +30,7 @@ interface Window {
   openExternalLink?(event:Event,url:string):boolean;
   isTauri?():boolean;
   matchesShortcut(event:KeyboardEvent,shortcut:string):boolean;
+  vireoShortcutDefaults(context: 'review'): {accept:string;reject:string;skip_pending:string};
   formatShortcut(shortcut:string):string;
   _vireoShortcuts:Record<string,Record<string,string>>;
   vireoThumbnailUrl?(photo:ReviewPrediction|number|string):string;

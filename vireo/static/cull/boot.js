@@ -38,6 +38,7 @@ registerPageHooks({
       closePreview: () => state.browseCompare?.close(),
       readOnlyHint: () => cullOperationPending() || !cullSourcePhoto(id) ? 'Wait for culling to finish' : undefined,
       lightbox: view instanceof HTMLButtonElement ? () => view.click() : undefined,
+      stagesFlags: true,
       flag: flag => {
         setCullAction(id, flag === 'flagged' ? 'keep' : flag === 'rejected' ? 'reject' : 'review');
         if (target.closest('#cullRejectedDialog')) reviewCullRejected();

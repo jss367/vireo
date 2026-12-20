@@ -343,6 +343,7 @@ body { padding-bottom: 36px; }
   <div class="action-bar">
     <button class="btn btn-primary" data-cull-on="click:runCulling">Analyze for Culling</button>
     <button class="btn btn-secondary" id="cullSettingsBtn" style="font-size:12px;" data-cull-on="click:toggleCullSettings">Settings &#9662;</button>
+    <span style="font-size:12px;color:var(--text-secondary);">Culling decisions · Pending until Apply</span>
     <span id="cullStatus" style="font-size:12px;color:var(--text-dim);"></span>
     <button class="btn btn-primary" id="applyBtn" style="display:none;margin-left:auto;" data-cull-on="click:applyCulling">
       Apply Culling Decisions
@@ -557,6 +558,7 @@ body { padding-bottom: 36px; }
       </aside>
     </div>
     <footer>
+      <span>Pending until Apply</span>
       <span id="cullPinStatus" role="status"></span>
       <button type="button" id="cullReleasePin">Release pin</button>
       <button type="button" id="resetPan" hidden>Reset pan</button>

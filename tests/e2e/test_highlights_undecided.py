@@ -73,21 +73,21 @@ def test_a_row_between_two_species_is_labeled_in_one_click(live_server, page):
     pair = _row(page, f"Can't decide: {RUSTY} or {SOCIAL}")
     expect(pair).to_have_count(1)
     expect(pair.locator(".bucket-meta")).to_contain_text("2 photos")
-    expect(pair.locator(".bucket-meta")).to_contain_text("the two guesses add up to 80% confidence on average")
+    expect(pair.locator(".bucket-meta")).to_contain_text("the two relative scores add up to 80% on average")
     expect(pair.locator(".card-chip.burst")).to_have_text("+1 in burst")
     pair.locator(".bucket-expand").click()
     expect(pair.locator(".burst-mates-divider")).to_contain_text("1 photo")
     # Each card's two confidences run in the title's species order.
     expect(pair.locator(".highlights-card .card-chip.conf")).to_have_text(["30% · 50%", "60% · 20%"])
 
-    weak = _row(page, "Low-confidence guesses")
+    weak = _row(page, "Guesses below the minimum score")
     expect(weak.locator(".bucket-meta")).to_contain_text("the guess for each is under 70%")
     expect(weak.locator(".bucket-decision")).to_contain_text("1 has only a top guess stored")
     expect(weak.locator(".highlights-card .card-chip")).to_have_text(["Limpkin 40%"])
     expect(_row(page, "No species guess").locator(".card-filename")).to_have_text(["no-animal.jpg"])
     set_aside = _row(page, "Guesses Vireo set aside")
     expect(set_aside.locator(".card-filename")).to_have_text(["beside.jpg"])
-    expect(set_aside.locator(".bucket-meta")).to_contain_text("no Auto-ID confidence gives it a species row")
+    expect(set_aside.locator(".bucket-meta")).to_contain_text("lowering the minimum score cannot give it a species row")
     expect(set_aside.locator(".card-chip.conf")).to_have_attribute(
         "title", re.compile("has no guess for it.*Hoatzin at 95%"),
     )
@@ -112,7 +112,7 @@ def test_a_row_between_two_species_is_labeled_in_one_click(live_server, page):
 
 
 @pytest.mark.parametrize(("title", "guesses"), [
-    ("Low-confidence guesses", [("Limpkin", 0.4)]),
+    ("Guesses below the minimum score", [("Limpkin", 0.4)]),
     ("No species guess", []),
 ])
 def test_unidentified_burst_follows_expansion_picks_and_rejects(live_server, page, title, guesses):
@@ -165,3 +165,13 @@ def test_rejecting_the_only_loaded_card_fetches_the_next_burst_frame(live_server
     page.keyboard.press("Escape")
     expect(row.locator(".card-filename")).to_have_text(["second.jpg"])
     expect(row.locator(".bucket-expand")).to_have_count(0)
+
+
+def test_species_score_threshold_shows_percent_and_sends_ratio(live_server, page):
+    page.goto(f"{live_server['url']}/highlights")
+    expect(page.locator("#confidenceValue")).to_have_text("70%")
+    slider = page.get_by_label("Min relative species score")
+    with page.expect_request(lambda r: "/api/highlights?" in r.url and "confidence_threshold=0.75" in r.url):
+        slider.press("ArrowRight")
+    expect(page.locator("#confidenceValue")).to_have_text("75%")
+    expect(page.locator("#qualityValue")).to_have_text("0.00")

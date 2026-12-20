@@ -16,6 +16,8 @@ declare function escapeHtml(value:unknown):string;
 declare function escapeAttr(value:unknown):string;
 declare function photoThumbnailUrl(photo:MissPhoto|null|undefined):string;
 declare function showToast(message:string,kind?:string):void;
+declare function formatShortcut(value: string): string;
+declare function vireoShortcutDefaults(context: 'browse'): Record<string, string>;
 declare function matchesShortcut(event:KeyboardEvent,shortcut:string):boolean;
 declare function preferredScrollBehavior():ScrollBehavior;
 declare function requestLightboxFullscreen():void;

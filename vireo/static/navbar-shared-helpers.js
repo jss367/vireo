@@ -1,3 +1,4 @@
+import { RUN_PROCESS_KEY } from './shortcuts/labels.js';
 import { navbarState } from './navbar-state.js';
 import { lbState } from './lightbox/shared-state.js';
 import { navigateToPage } from './navbar-tabs.js';
@@ -524,6 +525,7 @@ async function nativeMenuReviewOrToolCommand(command) {
       await nativeMenuSetWildlifeExcluded(true);
       break;
     case 'tools_run_pipeline':
+      if (window.Keymap?.captureNativeShortcut(RUN_PROCESS_KEY)) break;
       var startPipeline = Vireo.pageHook('startPipeline');
       if (startPipeline) await startPipeline();
       else navigateToPage('/pipeline');

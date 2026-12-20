@@ -52,7 +52,7 @@ def test_browse_menu_makes_top_highlight(live_server, page):
 
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    item = menu.locator(".vireo-ctx-item", has_text="Best of All Time — Red-tailed Hawk")
+    item = menu.locator(".vireo-ctx-item", has_text="Make best of all time — Red-tailed Hawk")
     expect(item).to_be_visible()
 
     # The menu handler is fire-and-forget (safeFetch(...).then(...)); wait for
@@ -78,9 +78,9 @@ def test_browse_menu_makes_top_highlight(live_server, page):
         "is_species_representative": True,
     }], life_list
 
-    expect(card.locator(".representative-badge")).to_have_text("Top highlight")
+    expect(card.locator(".representative-badge")).to_have_text("Best of all time")
     card.click(button="right")
-    item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Best of All Time — Red-tailed Hawk")
+    item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Make best of all time — Red-tailed Hawk")
     # The displayed leader can still be tied with another year.
     expect(item).to_be_visible()
 
@@ -96,12 +96,12 @@ def test_browse_menu_hidden_for_photo_without_species(live_server, page):
 
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    expect(menu.locator(".vireo-ctx-item", has_text="Best of")).to_have_count(0)
+    expect(menu.locator(".vireo-ctx-item", has_text="Make best of")).to_have_count(0)
 
 
 def test_browse_menu_hidden_for_rejected_photo(live_server, page):
     """A species-tagged photo that has been rejected must not surface a
-    "Best of All Time" menu item — the server backstop
+    "Make best of all time" menu item — the server backstop
     (_photo_can_be_life_list_preference) rejects flag='rejected', so offering
     it in the menu would only ever produce an error toast."""
     url = live_server["url"]
@@ -128,7 +128,7 @@ def test_browse_menu_hidden_for_rejected_photo(live_server, page):
 
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    expect(menu.locator(".vireo-ctx-item", has_text="Best of")).to_have_count(0)
+    expect(menu.locator(".vireo-ctx-item", has_text="Make best of")).to_have_count(0)
 
 
 def test_browse_menu_hides_top_highlight_for_multi_select(live_server, page):
@@ -146,7 +146,7 @@ def test_browse_menu_hides_top_highlight_for_multi_select(live_server, page):
     hawk_card.click(button="right")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    item = menu.locator(".vireo-ctx-item", has_text="Best of")
+    item = menu.locator(".vireo-ctx-item", has_text="Make best of")
     expect(item).to_have_count(0)
 
 
@@ -160,19 +160,19 @@ def test_lightbox_panel_add_and_flip_to_selected(live_server, page):
 
     panel = page.locator("#lifeListLightboxPanel")
     expect(panel).to_be_visible()
-    add_btn = panel.locator("button", has_text="Make Top Highlight")
+    add_btn = panel.locator("button", has_text="Make best of all time")
     expect(add_btn).to_be_visible()
     add_btn.click()
 
     selected = panel.locator("button.primary")
-    expect(selected).to_have_text("Top Highlight")
+    expect(selected).to_have_text("Best of all time")
     assert re.search(r"\bprimary\b", selected.get_attribute("class") or "")
 
 
 def test_lightbox_panel_hides_after_current_photo_rejected(live_server, page):
     """When the currently-open photo is rejected via lightbox flag controls,
     _photo_can_be_life_list_preference stops accepting it on the server. The
-    panel must refresh so "Make Top Highlight" stops offering clicks that would
+    panel must refresh so "Make best of all time" stops offering clicks that would
     be guaranteed 4xxs."""
     url = live_server["url"]
     page.goto(f"{url}/life-list")
@@ -183,7 +183,7 @@ def test_lightbox_panel_hides_after_current_photo_rejected(live_server, page):
 
     panel = page.locator("#lifeListLightboxPanel")
     expect(panel).to_be_visible()
-    expect(panel.locator("button", has_text="Make Top Highlight")).to_be_visible()
+    expect(panel.locator("button", has_text="Make best of all time")).to_be_visible()
 
     # Reject via the same code path the lightbox flag chips call.
     page.evaluate("() => _lbApplyFlag(vireoLightboxSession.requestedPhotoId(), 'rejected')")
@@ -560,3 +560,18 @@ def test_life_list_filtered_download_and_empty_scope(live_server, page):
     button.click()
     expect(page.locator("#exportScope option[value=matching]")).to_be_disabled()
     expect(page.locator("#exportScopeNote")).to_contain_text("No species match")
+
+
+def test_undated_photo_offers_all_time_and_highlight_for_each_species(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][0]
+    db.conn.execute("UPDATE photos SET timestamp = NULL WHERE id = ?", (pid,))
+    keyword_tagging.tag_photo(db, pid, db.keywords.add("American Robin", is_species=True))
+    db.commit()
+    page.goto(f"{live_server['url']}/browse")
+    page.locator(f'.grid-card[data-id="{pid}"]').click(button="right")
+    menu = page.locator(".vireo-ctx-menu")
+    for species in ("Red-tailed Hawk", "American Robin"):
+        expect(menu.get_by_text(f"Make best of all time — {species}", exact=True)).to_be_visible()
+        expect(menu.get_by_text(f"Add to Highlights — {species}", exact=True)).to_be_visible()
+    expect(menu.get_by_text(re.compile(r"Make best of [0-9]"))).to_have_count(0)

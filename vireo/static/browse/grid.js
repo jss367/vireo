@@ -142,7 +142,7 @@ function refreshCardBadgesAndInfo(/** @type {HTMLElement} */ card, /** @type {Br
   }
   var rep = /** @type {HTMLElement | null} */ (wrap.querySelector('.representative-badge'));
   if (p.is_species_representative && !rep) {
-    wrap.insertAdjacentHTML('beforeend', '<span class="representative-badge">Top highlight</span>');
+    wrap.insertAdjacentHTML('beforeend', '<span class="representative-badge">Best of all time</span>');
   } else if (!p.is_species_representative && rep) {
     rep.remove();
   }

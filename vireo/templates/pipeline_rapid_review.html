@@ -507,15 +507,16 @@
           <div class="progress-stat"><strong id="rejectCount">0</strong><span>Rejects</span></div>
         </div>
         <div class="decision-grid">
-          <button disabled class="decision-btn pick" data-rapid-on="click:pick" title="Pick and advance">Pick <kbd data-rapid-key="pick"></kbd></button>
+          <button disabled class="decision-btn pick" data-rapid-on="click:pick" title="Stage this photo as a pick and advance">Pick <kbd data-rapid-key="pick"></kbd></button>
           <button disabled class="decision-btn review" data-rapid-on="click:leaveForReview" title="Apply to leave this photo unflagged and revisit it later">For later <kbd data-rapid-key="leave"></kbd></button>
-          <button disabled class="decision-btn reject" data-rapid-on="click:reject" title="Reject and advance">Reject <kbd data-rapid-key="reject"></kbd></button>
+          <button disabled class="decision-btn reject" data-rapid-on="click:reject" title="Stage this photo for rejection and advance">Reject <kbd data-rapid-key="reject"></kbd></button>
         </div>
         <p class="rapid-hint">Click the preview for the original at 1:1. Drag a tile to pan or Alt-drag to pan all visible frames.</p>
       </aside>
     </section>
     <footer class="rapid-footer">
       <div class="burst-progress">
+        <span>Pending until Apply</span>
         <span id="grmCount" role="status"></span>
         <progress id="frameProgress" aria-label="Reviewed frames in this burst" max="1" value="0"></progress>
         <span id="grmShortlistInfo" hidden>Comparing picks · Apply includes all frames</span>

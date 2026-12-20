@@ -3,8 +3,8 @@
 // ES module.
 
 import { state } from './state.js';
-import { RAPID_SHARED, SHORTCUT_DEFAULTS, SHORTCUT_LABELS, defaultsFor, effectiveRapidBindings } from './labels.js';
-import { escapeHtml, formatShortcut, parseShortcut, safeFetch } from './shared.js';
+import { reservedPageKey, RUN_PROCESS_KEY, RAPID_SHARED, SHORTCUT_DEFAULTS, SHORTCUT_LABELS, defaultsFor, effectiveRapidBindings } from './labels.js';
+import { escapeHtml, formatShortcut, safeFetch } from './shared.js';
 
 const RESET_ALL_STYLE = 'background:none;border:1px solid var(--text-ghost);color:var(--text-dim);'
   + 'border-radius:4px;padding:2px 10px;font-size:11px;cursor:pointer;';
@@ -52,7 +52,8 @@ function contextHtml(shortcuts, ctx) {
 export function renderShortcutsEditor() {
   var shortcuts = state.currentShortcuts;
   if (!shortcuts) return;
-  var html = '';
+  var html = '<div class="shortcut-row"><span class="shortcut-action">Run Process (desktop)</span>' +
+    '<kbd>' + formatShortcut(RUN_PROCESS_KEY) + '</kbd><span class="shortcut-default-hint">Fixed</span></div>';
   for (var ctx in SHORTCUT_LABELS) html += contextHtml(shortcuts, ctx);
   /** @type {HTMLElement} */ (document.getElementById('shortcutsEditor')).innerHTML = html;
 }
@@ -60,6 +61,7 @@ export function renderShortcutsEditor() {
 /** The other action in `ctx` already bound to `keyStr`, if any. @param {string} ctx @param {string} action @param {string | undefined} keyStr @param {ShortcutConfig | null} [config] */
 export function findConflict(ctx, action, keyStr, config = state.currentShortcuts) {
   if (!keyStr) return null;
+  if (keyStr.toLowerCase().replace(/^meta\+/, 'ctrl+') === RUN_PROCESS_KEY) return 'Run Process (desktop)';
   var bindings = config && config[ctx];
   if (!bindings) return null;
   for (var other in bindings) {
@@ -68,7 +70,15 @@ export function findConflict(ctx, action, keyStr, config = state.currentShortcut
   }
   const rapidAction = ctx === 'pipeline_rapid_review' ? action :
     ctx === 'browse' ? Object.keys(RAPID_SHARED).find(id => RAPID_SHARED[id] === action && !(id in (config?.pipeline_rapid_review || {}))) : null;
+  if (ctx === 'navigation' && config) {
+    for (const [id, key] of Object.entries(effectiveRapidBindings(config))) {
+      if (key === keyStr) return 'Review queues · ' + SHORTCUT_LABELS.pipeline_rapid_review?.[id];
+    }
+  }
   if (rapidAction && config) {
+    for (const [id, key] of Object.entries(config.navigation || {})) {
+      if (key === keyStr) return SHORTCUT_LABELS.navigation?.[id] || 'Navigation';
+    }
     for (const [other, key] of Object.entries(effectiveRapidBindings(config))) {
       if (other !== rapidAction && key === keyStr) return 'Review queues · ' + SHORTCUT_LABELS.pipeline_rapid_review?.[other];
     }
@@ -77,42 +87,8 @@ export function findConflict(ctx, action, keyStr, config = state.currentShortcut
 }
 
 /** @param {string | undefined} keyStr */
-function isBareShortcut(keyStr) {
-  if (!keyStr) return false;
-  var sc = parseShortcut(keyStr);
-  return !sc.ctrl && !sc.meta && !sc.shift && !sc.alt;
-}
-
-/** Whether a bare navigation key would collide with a page's own keys. @param {string | undefined} keyStr */
 export function isBarePageShortcut(keyStr) {
-  if (!keyStr || !isBareShortcut(keyStr)) return false;
-  var key = parseShortcut(keyStr).key;
-
-  // Bare navigation shortcuts are intentionally limited to unused letters.
-  // Non-letter keys retain their browser or page behavior unless combined
-  // with a modifier.
-  if (!/^[a-z]$/.test(key)) return true;
-
-  // Keep default and fixed page-local letters available in their owning views.
-  var reservedDefaults = [
-    'a', 'b', 'c', 'e', 'f', 'g', 'h', 'j', 'k', 'p', 's', 'u', 'x', 'z'
-  ];
-  if (reservedDefaults.indexOf(key) !== -1) {
-    return true;
-  }
-
-  // A bare navigation key is safe when no configurable page action uses it.
-  // This lets users choose otherwise-unused letters (for example "d") while
-  // preserving page actions such as Browse's "b", "p", and "x" bindings.
-  for (var ctx in state.currentShortcuts) {
-    if (ctx === 'navigation') continue;
-    var shortcuts = state.currentShortcuts[ctx] || {};
-    for (var action in shortcuts) {
-      var shortcut = shortcuts[action];
-      if (isBareShortcut(shortcut) && parseShortcut(/** @type {string} */ (shortcut)).key === key) return true;
-    }
-  }
-  return false;
+  return reservedPageKey(keyStr, state.currentShortcuts || {});
 }
 
 // Validate the candidate before changing the live editor state or saving.

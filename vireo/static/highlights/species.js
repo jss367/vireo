@@ -7,7 +7,7 @@ import { updateHighlightsLightboxControls } from './lightbox.js';
 import { loadHighlights } from './loading.js';
 import { otherSections } from './ordering.js';
 import { loadMoreSection } from './render.js';
-import { addedHighlightToast, highlightsScopeParams, selectedScope, selectedScopeName, topHighlightToast } from './scope.js';
+import { addedHighlightToast, bestPhotoLabel, formatPercent, highlightsScopeParams, selectedScope, selectedScopeName, topHighlightToast } from './scope.js';
 import { state } from './state.js';
 
 var INCOMPLETE_ROW_MESSAGE = 'Nothing was changed: this row\'s photos could not all be loaded '
@@ -71,7 +71,7 @@ export function photoCurrentLabel(photo) {
   }
   if (photo.predicted_species) {
     var conf = photo.predicted_confidence != null
-      ? ' (' + Math.round(photo.predicted_confidence * 100) + '%)'
+      ? ' (' + formatPercent(photo.predicted_confidence) + ' relative score)'
       : '';
     return 'Predicted: ' + photo.predicted_species + conf + also;
   }
@@ -226,6 +226,7 @@ export async function makeTopHighlight(species, photoId, button) {
   if (button) button.disabled = true;
   try {
     if (loadedRowsAreStale()) return;
+    const label = bestPhotoLabel();
     /** @type {{over?: number[]}} */
     var result = await safeFetch('/api/photo-preferences', {
       method: 'POST',
@@ -237,7 +238,7 @@ export async function makeTopHighlight(species, photoId, button) {
     await loadHighlights();
     updateHighlightsLightboxControls(state.activeLightboxPhotoId);
     if (typeof showToast === 'function') {
-      showToast(topHighlightToast(result && result.over ? result.over.length : 0, selectedScopeName()), 'success');
+      showToast(topHighlightToast(result && result.over ? result.over.length : 0, label), 'success');
     }
   } finally {
     if (button) button.disabled = false;

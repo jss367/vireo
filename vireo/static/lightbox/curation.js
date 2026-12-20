@@ -44,12 +44,12 @@ export function _lbRenderLifeListPanel(/** @type {number} */ photoId) {
     btn.type = 'button';
     if (entry.is_current_photo) {
       btn.className = 'primary';
-      btn.textContent = 'Top Highlight';
+      btn.textContent = 'Best of all time';
     } else {
-      btn.textContent = 'Make Top Highlight';
+      btn.textContent = 'Make best of all time';
     }
     btn.disabled = lbState.readOnly;
-    if (lbState.readOnly) btn.title = lbState.readOnlyMessage;
+    btn.title = lbState.readOnly ? lbState.readOnlyMessage : 'Choose the Life List photo for ' + entry.species + ' across all years';
     btn.addEventListener('click', function(event) {
       event.stopPropagation();
       setLifeListPhoto(entry.species, photoId, btn);
@@ -89,7 +89,7 @@ async function setLifeListPhoto(species, photoId, button, year) {
       detail: { species, photoId: year ? saved.workspace_leader : photoId },
     }));
     if (typeof showToast === 'function') {
-      showToast((year ? 'Best of ' + year + ' set for ' : 'Top highlight set for ') + species, 'success');
+      showToast((year ? 'Best of ' + year + ' set for ' : 'Best of all time set for ') + species, 'success');
     }
   } finally {
     if (button) button.disabled = false;
@@ -146,8 +146,8 @@ async function chooseSpeciesRepresentativeForPhoto(/** @type {number} */ photoId
   if (entries.length > 1) {
     var names = entries.map(function(e) { return e.species; });
     var choice = await Vireo.prompt({
-      title: 'Make this the top highlight of which species?',
-      label: 'Species', choices: names, value: names[0], confirmLabel: 'Make top highlight',
+      title: 'Make this the best of all time for which species?',
+      label: 'Species', choices: names, value: names[0], confirmLabel: 'Make best of all time',
     });
     if (!choice) return;
     entry = entries.find(function(e) { return e.species === choice; }) || { species: choice };
@@ -165,7 +165,7 @@ async function chooseSpeciesRepresentativeForPhoto(/** @type {number} */ photoId
     });
     if (!anyEligible && !opts.showFetchFallback) return [];
     return [{
-      label: 'Best of All Time',
+      label: 'Make best of all time',
       disabled: true,
       disabledHint: 'Select a single photo',
     }];
@@ -179,12 +179,12 @@ async function chooseSpeciesRepresentativeForPhoto(/** @type {number} */ photoId
     return entries.flatMap(function(entry) {
       var items = [];
       if (year) items.push({
-        label: 'Best of ' + year + ' — ' + entry.species,
+        label: 'Make best of ' + year + ' — ' + entry.species,
         onClick: function() { setLifeListPhoto(entry.species, photoId, undefined, year); },
       });
       // Even the provisional leader of a tie can be chosen over its peers.
       items.push({
-        label: 'Best of All Time — ' + entry.species,
+        label: 'Make best of all time — ' + entry.species,
         onClick: function() { setLifeListPhoto(entry.species, photoId); },
       });
       return items;
@@ -192,7 +192,7 @@ async function chooseSpeciesRepresentativeForPhoto(/** @type {number} */ photoId
   }
   if (!opts.showFetchFallback) return [];
   return [{
-    label: 'Best of All Time\u2026',
+    label: 'Make best of all time\u2026',
     onClick: function() { chooseSpeciesRepresentativeForPhoto(photoId); },
   }];
 }

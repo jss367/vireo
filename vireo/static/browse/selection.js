@@ -163,6 +163,7 @@ export function updateCompareButton(/** @type {number[]} */ ids) {
   var canCompare = ids.length >= 2;
   btn.style.display = canCompare ? '' : 'none';
   btn.disabled = !canCompare;
+  if (canCompare) btn.title = 'Step through ' + ids.length.toLocaleString() + ' selected photos in pairs';
 }
 
 export function updateBurstReviewButton(/** @type {number[]} */ ids) {
@@ -171,6 +172,7 @@ export function updateBurstReviewButton(/** @type {number[]} */ ids) {
   var canReview = ids.length >= 2;
   btn.style.display = canReview ? '' : 'none';
   btn.disabled = !canReview;
+  if (canReview) btn.title = 'Review ' + ids.length.toLocaleString() + ' selected photos as one burst';
 }
 
 // Re-apply the .selected highlight to match the current state of

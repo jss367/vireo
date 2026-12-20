@@ -1,4 +1,6 @@
 """End-to-end tests for the keymap registry and dispatcher."""
+from playwright.sync_api import expect
+
 from e2e.module_pages import import_page_modules
 
 
@@ -884,3 +886,49 @@ def test_all_editable_navigation_destinations_register(live_server, page):
     registered = page.evaluate("""() => Keymap.shortcutsForScope('global')
         .filter(binding => binding.category === 'Navigation').map(binding => binding.name)""")
     assert set(names) <= set(registered)
+
+
+def test_native_run_process_during_capture_warns_instead_of_navigating(live_server, page):
+    url = live_server["url"]
+    page.goto(f"{url}/shortcuts")
+    apply = page.locator('.shortcut-key-btn[data-ctx="pipeline_rapid_review"][data-action="apply"]')
+    apply.click()
+    page.evaluate("window.handleNativeMenuCommand('tools_run_pipeline')")
+    expect(apply).to_contain_text("Conflict: Run Process (desktop)")
+    assert page.url == f"{url}/shortcuts"
+    import_page_modules(page, "shortcuts", ["state"])
+    assert page.evaluate("pageModules.state.state.currentShortcuts.pipeline_rapid_review.apply") == "ctrl+enter"
+
+
+def test_sheet_and_lightbox_honor_remapped_and_unassigned_photo_keys(live_server, page):
+    url = live_server["url"]
+    page.goto(f"{url}/shortcuts")
+    for action, key in (("toggle_boxes", "Backspace"), ("color_red", "Alt+r"), ("lightroom", "Alt+l")):
+        page.locator(f'.shortcut-key-btn[data-action="{action}"]').click()
+        with page.expect_response(lambda r: r.url.endswith("/api/config") and r.request.method == "POST"):
+            page.keyboard.press(key)
+    page.goto(f"{url}/browse")
+    _wait_for_nav_shortcuts(page)
+    page.keyboard.press("?")
+    rows = page.locator("#shortcutsSheetContent .sc-row")
+    expect(rows.filter(has_text="Go to Lightroom")).to_contain_text("Alt+L")
+    expect(rows.filter(has_text="Color label: Red")).to_contain_text("Alt+R")
+    boxes = rows.filter(has_text="Toggle detection boxes")
+    expect(boxes).to_have_count(2)
+    expect(boxes).to_contain_text(["Unassigned", "Unassigned"])
+    expect(boxes.last).to_contain_text("Photo shortcut")
+    expect(rows.filter(has_text="Run Process")).to_contain_text("Fixed")
+    page.keyboard.press("Escape")
+    page.locator('.grid-card[data-id="1"]').click()
+    with page.expect_request("**/api/photos/1/color_label") as change:
+        page.keyboard.press("Alt+r")
+    assert change.value.post_data_json["color"] == "red"
+    page.evaluate("openLightbox(1, 'hawk1.jpg')")
+    expect(page.locator("#lightboxOverlay")).to_be_visible()
+    stored = "localStorage.getItem('vireo.lb.boxesVisible')"
+    before = page.evaluate(stored)
+    page.keyboard.press("b")
+    assert page.evaluate(stored) == before
+    page.keyboard.press("Escape")
+    page.keyboard.press("Alt+l")
+    page.wait_for_url(f"{url}/lightroom")

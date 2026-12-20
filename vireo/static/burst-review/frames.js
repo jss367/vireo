@@ -1,9 +1,9 @@
 /** @param {number} number */
 export function decisionButtons(number) {
   return '<div class="grm-votes">' +
-    '<button type="button" data-vote="keep" title="Keep" aria-label="Keep frame ' + number + '"><b>✓</b> <span>Keep</span></button>' +
-    '<button type="button" data-vote="clear" title="Clear flag" aria-label="Clear flag on frame ' + number + '">—</button>' +
-    '<button type="button" data-vote="reject" title="Reject" aria-label="Reject frame ' + number + '"><b>×</b> <span>Reject</span></button>' +
+    '<button type="button" data-vote="keep" title="Stage photo as pick" aria-label="Keep frame ' + number + '"><b>✓</b> <span>Keep</span></button>' +
+    '<button type="button" data-vote="clear" title="Clear staged decision" aria-label="Clear staged decision on frame ' + number + '">—</button>' +
+    '<button type="button" data-vote="reject" title="Stage photo rejection" aria-label="Reject frame ' + number + '"><b>×</b> <span>Reject</span></button>' +
     '</div>';
 }
 

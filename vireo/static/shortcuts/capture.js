@@ -36,10 +36,9 @@ export function startCapture(btn, ctx, action) {
     if (e.shiftKey) parts.push('shift');
     if (e.altKey) parts.push('alt');
     parts.push(e.key.toLowerCase());
-    var keyStr = parts.join('+');
-    if (ctx === 'navigation' && isBarePageShortcut(keyStr)) keyStr = '';
-
-    var conflict = findConflict(ctx, action, keyStr);
+    var keyStr = parts.length === 1 && e.key === 'Backspace' ? '' : parts.join('+');
+    var conflict = ctx === 'navigation' && isBarePageShortcut(keyStr)
+      ? 'Reserved page key' : findConflict(ctx, action, keyStr);
     if (conflict) {
       btn.classList.remove('capturing');
       state.capturingBtn = null;

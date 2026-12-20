@@ -105,6 +105,7 @@ interface Window {
   doUndo?: () => Promise<void>;
   doRedo?: () => Promise<void>;
 }
+declare function vireoShortcutDefaults(context: 'browse'): Record<string, string>;
 declare function matchesShortcut(event: KeyboardEvent, shortcut: string | undefined): boolean;
 declare function preferredScrollBehavior(): ScrollBehavior;
 declare function openLightbox(id: number, filename: string | undefined, photos?: BrowsePhoto[], options?: {preserveOneToOne?: boolean; readOnly?: boolean; readOnlyMessage?: string}): void;

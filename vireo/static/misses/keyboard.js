@@ -57,13 +57,10 @@ export function bindMissKeyboard() {
     // guard below so modifier-based rebindings still match. Acts on the
     // multi-selection if non-empty, otherwise falls back to the focused card.
     var sc = browseShortcuts();
-    var flagKey = sc.flag ?? 'p';
-    var rejectKey = sc.reject ?? 'x';
-    var unflagKey = sc.unflag ?? 'u';
     var missFlag = null;
-    if (matchesShortcut(e, flagKey)) missFlag = 'flagged';
-    else if (matchesShortcut(e, rejectKey)) missFlag = 'rejected';
-    else if (matchesShortcut(e, unflagKey)) missFlag = 'none';
+    if (matchesShortcut(e, sc.flag)) missFlag = 'flagged';
+    else if (matchesShortcut(e, sc.reject)) missFlag = 'rejected';
+    else if (matchesShortcut(e, sc.unflag)) missFlag = 'none';
     if (missFlag !== null) {
       if (state.selection.size > 0) {
         e.preventDefault();

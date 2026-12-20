@@ -395,7 +395,7 @@ export function bindReviewGridClicks() {
   var imgTag = '<img src="' + thumbUrl + '" loading="lazy" alt="' + escapeAttr(pred.filename || '') +
     '" style="' + imgStyle + '" data-photo-id="' + pred.photo_id + '" data-filename="' + escapeAttr(pred.filename || '') + '">';
   var representativeBadge = pred.is_species_representative
-    ? '<span class="representative-badge">Top highlight</span>'
+    ? '<span class="representative-badge">Best of all time</span>'
     : '';
 
   var imgHtml;
@@ -485,7 +485,7 @@ function reviewPredictionActions(pred, displaySpecies) {
     actionsHtml =
       '<div class="card-actions">' +
         '<button class="btn-accept" data-review-accept="' + pred.id + '">' + acceptLabel + '</button>' +
-        '<button class="btn-skip" data-review-reject="' + pred.id + '">Not ' + species + '</button>' +
+        '<button class="btn-skip" title="Reject prediction for this subject" data-review-reject="' + pred.id + '">Not ' + species + '</button>' +
       '</div>';
   }
 

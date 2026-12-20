@@ -64,7 +64,7 @@ def test_row_says_vireo_ordered_it_until_someone_chooses(live_server, page):
     expose_page_modules(page, "highlights", "highlightsState")
 
     expect(_hawk_row(page).locator(".bucket-decision")).to_have_text(
-        "First photo: the top highlight here, chosen by claude (wings fully spread)",
+        "Best of all time, chosen by claude (wings fully spread)",
         timeout=5000,
     )
     first = _hawk_row(page).locator(".highlights-card").first
@@ -129,19 +129,19 @@ def test_making_a_top_highlight_settles_a_tie_within_the_folder(live_server, pag
         "pid => vireoLightboxSession.requestedPhotoId() === pid", arg=hawks[0], timeout=3000,
     )
     button = page.locator('[data-lb-action="make-top-highlight"]')
-    expect(button).to_have_text("Make Top Highlight")
+    expect(button).to_have_text("Make best in this folder")
     button.click()
 
     expect(page.locator("#toastContainer")).to_contain_text(
-        "Top highlight set, ahead of 1 other highlight in this folder",
+        "Best in this folder set, ahead of 1 other highlight",
         timeout=5000,
     )
     expect(page.locator('[data-lb-action="make-top-highlight"]')).to_have_text(
-        "Top Highlight", timeout=5000,
+        "Best in this folder", timeout=5000,
     )
     page.keyboard.press("Escape")
     expect(_hawk_row(page).locator(".bucket-decision")).to_have_text(
-        "First photo: the top highlight here", timeout=5000,
+        "Best in this folder", timeout=5000,
     )
     first = _hawk_row(page).locator(".highlights-card").first
     assert int(first.get_attribute("data-photo-id")) == hawks[0]
@@ -228,7 +228,7 @@ def test_folder_highlights_menu_omits_unscoped_top_highlight(live_server, page, 
         page.keyboard.press("Shift+F10")
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    expect(menu.locator(".vireo-ctx-item", has_text="Best of")).to_have_count(0)
+    expect(menu.locator(".vireo-ctx-item", has_text="Make best of")).to_have_count(0)
     expect(menu.locator(".vireo-ctx-item", has_text="Add to Highlights")).to_have_count(0)
     expect(menu.locator(".vireo-ctx-item", has_text="Close Lightbox")).to_be_visible()
     page.keyboard.press("Escape")
@@ -277,7 +277,7 @@ def test_capture_year_and_comparison_queue(live_server, page):
     page.locator("#chooseA").click()
     expect(overlay).to_be_hidden()
     expect(start).to_be_disabled()
-    expect(row.locator(".bucket-decision")).to_contain_text("top highlight here")
+    expect(row.locator(".bucket-decision")).to_contain_text("Best of all time")
 
 
 def test_browse_favorite_only_beats_its_year(live_server, page):
@@ -289,14 +289,14 @@ def test_browse_favorite_only_beats_its_year(live_server, page):
         choose_best(db, "Red-tailed Hawk", later, over=[])
     page.goto(live_server["url"] + "/browse")
     page.locator(f'.grid-card[data-id="{first}"]').click(button="right")
-    action = page.locator(".vireo-ctx-item", has_text="Best of 2024 — Red-tailed Hawk")
+    action = page.locator(".vireo-ctx-item", has_text="Make best of 2024 — Red-tailed Hawk")
     with page.expect_response(lambda r: "/api/photo-preferences" in r.url) as saved:
         action.click()
     assert saved.value.json()["over"] == [second]
     _goto_highlights(page, live_server["url"])
     expect(_hawk_row(page).locator(".bucket-decision")).to_contain_text("newest of 2")
     page.select_option("#yearSelect", "2024")
-    expect(_hawk_row(page).locator(".bucket-decision")).to_contain_text("top highlight here")
+    expect(_hawk_row(page).locator(".bucket-decision")).to_contain_text("Best of 2024")
     expect(_hawk_row(page).locator(".highlights-card").first).to_have_attribute("data-photo-id", str(first))
 
 

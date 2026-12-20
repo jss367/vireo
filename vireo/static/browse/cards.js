@@ -99,7 +99,7 @@ function renderCardField(/** @type {string} */ field, /** @type {BrowsePhoto} */
     case 'quality_score':
       if (p.quality_score != null) return '<span style="font-size:10px;color:var(--text-ghost);" title="Quality score">' + p.quality_score.toFixed(2) + '</span>';
       return '';
-    // The value the "AI confidence" sorts rank on, so a card can
+    // The value the "Relative species score" sorts rank on, so a card can
     // explain its own position in the grid. Absent (rather than 0) when the
     // photo has no current, unrejected species prediction — the badge stays
     // off instead of claiming a confidence of zero.
@@ -113,17 +113,17 @@ function renderCardField(/** @type {string} */ field, /** @type {BrowsePhoto} */
         //
         // The server flags this per card; do NOT re-derive it from the sort
         // dropdown. A healthy visual clause keeps the grid similarity-ranked
-        // while the dropdown still reads "AI confidence", and that
+        // while the dropdown still reads "Relative species score", and that
         // path sends the cover's own score — so a select-derived label would
         // claim the relevance order came from a number that did not produce
         // it.
         var confIsStackLead = p.prediction_confidence_is_stack_lead === true;
         var confTitle = confIsStackLead
-          ? 'Confidence of the strongest current species prediction on the frame that leads this stack — the score this stack is sorted by'
-          : 'Confidence of the strongest current species prediction';
+          ? 'Highest relative species score on the frame that leads this stack — the score this stack is sorted by'
+          : 'Highest relative species score';
         return '<span style="font-size:10px;color:var(--text-ghost);" title="'
-          + escapeAttr(confTitle) + '">'
-          + Math.round(p.prediction_confidence * 100) + '%</span>';
+          + escapeAttr(confTitle + '. Scores depend on the model and its candidate list.') + '">'
+          + (p.prediction_confidence * 100).toFixed(2).replace(/\.00$/, '') + '%</span>';
       }
       return '';
     case 'color_label':
@@ -225,7 +225,7 @@ export function renderDetectionBoxes(/** @type {BrowsePhoto} */ p) {
     var conf = (d.confidence != null) ? Math.round(d.confidence * 100) + '%' : '';
     var cat = (d.category && d.category !== 'animal') ? escapeHtml(d.category) + ' ' : '';
     html += '<div class="det-box" data-photo-id="' + p.id + '" style="' + (hideDetectionOverlays ? 'display:none;' : '') + 'left:' + (d.x * 100) + '%;top:' + (d.y * 100) + '%;width:' + (d.w * 100) + '%;height:' + (d.h * 100) + '%;">' +
-      ((cat || conf) ? '<span class="det-box-label">' + cat + conf + '</span>' : '') +
+      ((cat || conf) ? '<span class="det-box-label" title="Detection confidence for this region">' + cat + conf + '</span>' : '') +
     '</div>';
   });
   return html;
@@ -273,7 +273,7 @@ export function renderPhotoCard(/** @type {BrowsePhoto} */ p, /** @type {number}
   }
   var inatBadge = state.inatSubmitted[String(p.id)] ? '<span class="inat-badge">iNat</span>' : '';
   var wildlifeBadge = p.wildlife_excluded ? '<span class="no-wildlife-badge">No Wildlife</span>' : '';
-  var representativeBadge = p.is_species_representative ? '<span class="representative-badge">Top highlight</span>' : '';
+  var representativeBadge = p.is_species_representative ? '<span class="representative-badge">Best of all time</span>' : '';
   var pairBadge = isRawJpegPair
     ? '<span class="pair-source-badge" data-pair-source-id="' + p.id + '">'
       + (pairSource === 'raw' ? 'RAW · JPEG pair' : 'JPEG · RAW pair')

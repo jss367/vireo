@@ -6,6 +6,7 @@ import { nativeMenuSetPhotoIdsOverride, safeFetch, showRevealFeedback, showToast
 import { closeSimilar, findSimilar } from './navbar-similar-photos.js';
 import { openLightbox } from './lightbox/navigation.js';
 import { closeLightbox } from './lightbox/controls.js';
+import { photoFlagTitles } from './shortcuts/labels.js';
 import { _lbApplyFlag } from './lightbox/flags.js';
 import { submitToInat, submitToInatBatch } from './lightbox/inat.js';
 import { vireoEditNav } from './navbar-edit-nav.js';
@@ -151,9 +152,10 @@ function photoActions(ids, options) {
  * @param {PhotoMenuOptions} options
  * @param {ReturnType<typeof photoActions>} action
  * @param {string | undefined} reason
+ * @param {boolean} staged
  * @returns {PhotoMenuItem[]}
  */
-function chipRows(options, action, reason) {
+function chipRows(options, action, reason, staged) {
   const guard = {disabled: !!reason, disabledHint: reason};
   /** @param {string | null} c @param {string} name */
   function colorChip(c, name) {
@@ -171,13 +173,14 @@ function chipRows(options, action, reason) {
   const colors = {chips: [colorChip(null, 'No color'), colorChip('red', 'Red'), colorChip('yellow', 'Yellow'),
     colorChip('green', 'Green'), colorChip('blue', 'Blue'), colorChip('purple', 'Purple')]};
   if (options.hasToolbarActions) return [colors];
+  const flags = photoFlagTitles(staged);
   return [
     {chips: [0, 1, 2, 3, 4, 5].map(n => ({...guard, label: n ? String(n) : '☆',
       title: n ? 'Rate ' + n : 'No rating',
       onClick: action((_, photos) => options.rate ? options.rate(n) : ratePhotos(photos, n), true)}))},
     colors,
-    {chips: [flagChip('flagged', '⚑', 'Flag as pick'), flagChip('rejected', '✕', 'Reject'),
-      flagChip('none', '○', 'Clear flag')]},
+    {chips: [flagChip('flagged', '⚑', flags.pick), flagChip('rejected', '✕', flags.reject),
+      flagChip('none', '○', flags.clear)]},
   ];
 }
 
@@ -206,7 +209,7 @@ export function buildPhotoMenu(photoIds, options = {}) {
     };
   }
   /** @type {PhotoMenuItem[]} */
-  const items = chipRows(options, action, readOnly);
+  const items = chipRows(options, action, readOnly, options.stagesFlags ?? !!Vireo.pageHook('stagesPhotoFlags')?.(id));
   /** @param {string} label @param {string | undefined} hint @param {() => unknown} onClick */
   function add(label, hint, onClick) {
     const reason = unavailable || hint;

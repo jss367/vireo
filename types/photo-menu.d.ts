@@ -29,6 +29,7 @@ interface PhotoMenuOptions {
   exportLabel?: string;
   currentId?: () => number | null;
   rate?: (rating: number) => unknown;
+  stagesFlags?: boolean;
   flag?: (flag: 'flagged' | 'rejected' | 'none') => unknown;
   color?: (color: string | null) => unknown;
   browse?: () => unknown;

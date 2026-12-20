@@ -163,7 +163,7 @@ export function renderGroupModal() {
     var kwHtml = grmKeywordBadgeHtml(p, keywordStats);
     var subjectHtml = grmSubjectBadgeHtml(p);
     var repHtml = dbSt.is_species_representative
-      ? '<span class="grm-card-representative">Top highlight</span>'
+      ? '<span class="grm-card-representative">Best of all time</span>'
       : '';
 
     var nat = grmNaturalDims(p);

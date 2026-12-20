@@ -31,11 +31,11 @@ export const SHORTCUT_LABELS = {
   },
   pipeline_rapid_review: {
     _title: 'Review queues',
-    pick: 'Pick photo',
-    reject: 'Reject photo',
+    pick: 'Stage pick',
+    reject: 'Stage rejection',
     forward: 'Next photo', previous: 'Previous photo',
     leave: 'Set aside for later and advance', undo: 'Undo last decision',
-    clear: 'Clear to review',
+    clear: 'Clear staged decision',
     apply: 'Apply staged changes',
     applyNext: 'Apply and open the next burst',
     previousBurst: 'Previous burst', nextBurst: 'Next burst',
@@ -57,7 +57,7 @@ export const SHORTCUT_LABELS = {
     undo: 'Undo last action',
     redo: 'Redo last undo',
     select_all: 'Select all photos',
-    compare: 'Compare selected photos',
+    compare: 'Compare selected photos in pairs',
     zoom: 'Toggle zoom (Lightbox, Review queues)',
     toggle_boxes: 'Toggle detection boxes (lightbox)',
     toggle_ui: 'Toggle UI controls (lightbox)',
@@ -105,7 +105,37 @@ export const RAPID_SHARED = {pick: 'flag', reject: 'reject', clear: 'unflag', zo
 export function effectiveRapidBindings(shortcuts) {
   const rapid = {...SHORTCUT_DEFAULTS.pipeline_rapid_review};
   for (const [action, shared] of Object.entries(RAPID_SHARED)) {
-    rapid[action] = shortcuts.browse?.[shared] ?? SHORTCUT_DEFAULTS.browse?.[shared];
+    rapid[action] = photoKey(shortcuts.browse, shared);
   }
   return {...rapid, ...shortcuts.pipeline_rapid_review};
+}
+
+// Mirrored by the desktop Tools menu. The shortcut editor and native
+// command bridge must also agree when the OS consumes the key first.
+export const RUN_PROCESS_KEY = 'ctrl+shift+p';
+
+/** An empty string is an explicit unassignment, including in inherited views.
+ * @param {Record<string, string | undefined> | undefined} browse @param {string} action */
+export function photoKey(browse, action) {
+  return browse?.[action] ?? SHORTCUT_DEFAULTS.browse?.[action] ?? '';
+}
+
+/** @param {boolean} staged */
+export function photoFlagTitles(staged) {
+  return staged
+    ? {pick: 'Stage photo as pick', reject: 'Stage photo rejection', clear: 'Clear staged decision'}
+    : {pick: 'Save photo as pick', reject: 'Reject photo immediately', clear: 'Clear saved flag'};
+}
+
+/** Bare page keys take priority over navigation. The editor and dispatcher
+ * must reserve the same letters, including customized page actions.
+ * @param {string | undefined} binding
+ * @param {Record<string,Record<string,string | undefined>>} shortcuts */
+export function reservedPageKey(binding, shortcuts) {
+  if (!binding || /^(ctrl|alt|shift|meta)\+/i.test(binding)) return false;
+  const key = binding.toLowerCase();
+  const reserved = ['a', 'b', 'c', 'e', 'f', 'g', 'h', 'j', 'k', 'p', 's', 'u', 'x', 'z'];
+  if (!/^[a-z]$/.test(key) || reserved.includes(key)) return true;
+  return Object.entries(shortcuts).some(([ctx, actions]) => ctx !== 'navigation'
+    && Object.values(actions || {}).some(value => value?.toLowerCase() === key));
 }

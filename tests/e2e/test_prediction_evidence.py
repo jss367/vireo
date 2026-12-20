@@ -195,3 +195,22 @@ def test_comparison_box_says_what_the_list_holds_for_each_models_species(page, l
         expect(card.locator('.btn-accept')).to_have_count(1)
     assert not db.conn.execute(
         "SELECT 1 FROM prediction_review WHERE status IN ('accepted', 'rejected')").fetchall()
+
+
+def test_relative_species_score_keeps_precision_across_views(page, live_server):
+    db = live_server["db"]
+    url = live_server["url"]
+    pid = live_server["data"]["photos"][0]
+    db.conn.execute(
+        "UPDATE predictions SET confidence = 0.9994 WHERE detection_id IN "
+        "(SELECT id FROM detections WHERE photo_id = ?)", (pid,),
+    )
+    db.commit()
+    page.route("**/api/config", lambda route: route.fulfill(json={"browse_card_fields": ["prediction_confidence"]}))
+    page.goto(f"{url}/browse")
+    card = page.locator(f'.grid-card[data-id="{pid}"]')
+    expect(card.locator('[title^="Highest relative species score"]')).to_have_text("99.94%")
+    page.goto(f"{url}/review?photo_id={pid}")
+    expect(page.locator(".card").first).to_contain_text("99.94% relative score")
+    page.goto(f"{url}/id-conflicts")
+    expect(page.locator(f'tr[data-photo-id="{pid}"] .pred-confidence').first).to_have_text("99.94% relative")

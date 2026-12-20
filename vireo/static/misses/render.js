@@ -4,7 +4,7 @@
 // ES module.
 
 import { state, CATEGORY_ORDER, CATEGORY_LABELS } from './state.js';
-import { VireoFilter, browseShortcuts, escapeAttr, escapeHtml, photoThumbnailUrl } from './shared.js';
+import { VireoFilter, browseShortcuts, escapeAttr, escapeHtml, formatShortcut, photoThumbnailUrl } from './shared.js';
 import { getSinceParam, parseDetectionBox } from './helpers.js';
 import { updateSelectionBar } from './selection.js';
 
@@ -50,13 +50,14 @@ export function render() {
   CATEGORY_ORDER.forEach(function(cat) {
     html += renderSection(cat, state.missesData[cat]);
   });
+  const keys = browseShortcuts();
   html +=
     '<div class="misses-hint">' +
       'Shortcuts: ' +
       'Arrow keys move by photo or row; <kbd>J</kbd>/<kbd>K</kbd> next/prev &middot; ' +
       '<kbd>Shift+J/K</kbd> extend selection &middot; ' +
-      [browseShortcuts().unflag ?? 'u', browseShortcuts().flag ?? 'p', browseShortcuts().reject ?? 'x']
-        .map(key => '<kbd>' + escapeHtml(key.toUpperCase() || 'Unassigned') + '</kbd>').join('/') +
+      [keys.unflag, keys.flag, keys.reject]
+        .map(key => '<kbd>' + escapeHtml(formatShortcut(key)) + '</kbd>').join('/') +
       ' clear/pick/reject (focused or selected) &middot; <kbd>Enter</kbd> open focused photo &middot; ' +
       '<kbd>B</kbd> open focused in Browse &middot; ' +
       '<kbd>Esc</kbd> clear selection &middot; ' +
@@ -149,7 +150,7 @@ export function render() {
           '<span class="dot cat-' + cat + '"></span>' +
           escapeHtml(CATEGORY_LABELS[cat]) +
         '</span>' +
-        (p.is_species_representative ? '<span class="miss-card-representative">Top highlight</span>' : '') +
+        (p.is_species_representative ? '<span class="miss-card-representative">Best of all time</span>' : '') +
         '<button class="miss-card-unflag" ' +
           'title="Remove this photo from ' + escapeAttr(CATEGORY_LABELS[cat]) + '" ' +
           'aria-label="Remove this photo from ' + escapeAttr(CATEGORY_LABELS[cat]) + '" ' +

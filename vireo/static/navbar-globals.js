@@ -44,6 +44,7 @@ import { closeLightbox } from './lightbox/controls.js';
 import { refreshLightboxCounter } from './lightbox/open-image.js';
 import { showDeleteDialog } from './lightbox/delete.js';
 import { submitToInat, submitToInatBatch } from './lightbox/inat.js';
+import { defaultsFor } from './shortcuts/labels.js';
 import { formatShortcut, matchesShortcut, parseShortcut } from './lightbox/keyboard.js';
 import { openPipeline } from './navbar-pipeline-inspector.js';
 import { findSimilar } from './navbar-similar-photos.js';
@@ -105,6 +106,7 @@ Object.assign(window, {
 
 /* ---------- Keyboard shortcuts ---------- */
 Object.assign(window, {
+  vireoShortcutDefaults: defaultsFor,
   matchesShortcut: matchesShortcut,
   parseShortcut: parseShortcut,
   formatShortcut: formatShortcut,

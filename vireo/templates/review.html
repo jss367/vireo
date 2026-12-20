@@ -804,8 +804,8 @@
     </select>
     <select class="model-selector" id="sortSelect" data-review-on="change:changeSort"
             data-view-preference="vireo.review.sort">
-      <option value="confidence_desc">Relative score (highest)</option>
-      <option value="confidence_asc">Relative score (lowest)</option>
+      <option value="confidence_desc">Relative species score (highest)</option>
+      <option value="confidence_asc">Relative species score (lowest)</option>
       <option value="species">Species (A-Z)</option>
       <option value="filename" selected>Filename (A-Z)</option>
       <option value="date">Date (oldest)</option>
@@ -831,7 +831,7 @@
       <span class="value" id="thumbSizeVal">400px</span>
     </label>
     <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted,#888);margin-left:12px;">
-      Min relative score:
+      Min relative species score:
       <input type="range" id="confFilter" min="0" max="90" step="5" value="0"
              style="width:80px;accent-color:var(--accent,#24E5CA);"
              data-review-on="input:setMinConfidence">
@@ -920,6 +920,7 @@
       <input type="range" id="grmLoupeZoomSlider" min="100" max="500" step="25" value="100" data-review-on="input:setLoupeZoom">
       <span id="grmLoupeZoomVal">1×</span>
     </div>
+    <span style="font-size:12px;color:var(--text-secondary);">Moves pending until Apply</span>
     <button id="grmApplyBtn" data-review-on="click:applyGroup" class="btn-batch-accept" style="margin-left:auto;padding:8px 20px;border:none;border-radius:4px;font-size:13px;font-weight:600;cursor:pointer;">Apply & Close</button>
   </div>
   <div class="grm-keys-bar">

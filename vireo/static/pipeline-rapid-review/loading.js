@@ -81,6 +81,7 @@ export function registerRapidHistoryHooks() {
       readOnly: rapid.applying || !rapid.seeded || !rapid.items.some(photo => photo.id === id),
       readOnlyMessage: 'Only photos in the active, loaded burst can be changed here',
     }),
+    stagesPhotoFlags: () => true,
     setFlagFor: async (id, flag) => {
       if (rapid.applying || !rapid.seeded || !rapid.items.some(photo => photo.id === id)) return false;
       decideFrame(id, flag === 'none' ? 'clear' : flag === 'flagged' ? 'keep' : 'reject');

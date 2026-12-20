@@ -38,7 +38,7 @@ import {
 } from './queue-state.js';
 import { bindReviewQueue, flagReviewPhoto, queuePhotoMenuOptions } from './queue.js';
 import {
-  VireoFilter, VireoViewPreferences, formatShortcut, publishKeyboardShortcuts, registerPageHooks, safeFetch,
+  VireoFilter, VireoViewPreferences, formatShortcut, publishKeyboardShortcuts, registerPageHooks, reviewShortcutDefaults, safeFetch,
   showToast,
 } from './shared.js';
 import { state } from './state.js';
@@ -121,17 +121,16 @@ bindIdentityAlternatives();
 document.addEventListener('DOMContentLoaded', _syncReviewDetectionBoxesBtn);
 
 (async function() {
-  /** @type {{accept:string;reject:string;skip_pending:string}} */
-  var shortcuts = {accept: 'a', reject: 'x', skip_pending: 's'};
+  const shortcuts = {...reviewShortcutDefaults};
   try {
     /** @type {{keyboard_shortcuts?:Record<string,{accept:string;reject:string;skip_pending:string}>}} */ var cfg = await safeFetch('/api/config', {}, { toast: false });
-    shortcuts = (cfg.keyboard_shortcuts || {}).review || shortcuts;
+    Object.assign(shortcuts, cfg.keyboard_shortcuts?.review);
     setReviewShortcuts(shortcuts);
     publishKeyboardShortcuts(cfg.keyboard_shortcuts || {});
     var el = /** @type {HTMLElement} */ (document.getElementById('kbdHintReview'));
     if (el) el.textContent = 'Keyboard: ' + formatShortcut(shortcuts.accept) + ' = accept, ' + formatShortcut(shortcuts.reject) + ' = reject prediction, ' + formatShortcut(shortcuts.skip_pending) + ' = skip for now';
   } catch(e) {
-    setReviewShortcuts({accept: 'a', reject: 'x', skip_pending: 's'});
+    setReviewShortcuts(reviewShortcutDefaults);
   }
 })();
 

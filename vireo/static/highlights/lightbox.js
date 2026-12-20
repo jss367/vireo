@@ -3,7 +3,7 @@
 // ES module.
 
 import { closeLightbox, escapeAttr, lightboxPhotoList, lightboxRequestedPhotoId, openLightbox, safeFetch, showToast } from './shared.js';
-import { selectedScope, selectedScopeName } from './scope.js';
+import { bestPhotoLabel } from './scope.js';
 import { loadHighlights } from './loading.js';
 import { findHighlightPhoto } from './ordering.js';
 import { addSpeciesHighlight, confirmPhotoIds, makeTopHighlight, moveSpeciesHighlight, photoCurrentLabel, photoSpeciesName, removeSpeciesHighlight, showSpeciesModal } from './species.js';
@@ -100,7 +100,7 @@ export function ensureHighlightsLightboxPanel() {
 export function updateHighlightsLightboxControls(photoId) {
   var panel = ensureHighlightsLightboxPanel();
   if (!panel) return;
-  // The shared lifelist panel's "Make Top Highlight" posts without a folder
+  // The shared lifelist panel's "Make best of all time" posts without a folder
   // scope; on Highlights that would quietly override the folder-scoped choice
   // this page's own panel records, so hide the duplicate here.
   var sharedLifeList = document.getElementById('lifeListLightboxPanel');
@@ -128,11 +128,8 @@ export function updateHighlightsLightboxControls(photoId) {
       // Leads this row already: the button still works, and settles a tie
       // with the row's other highlights in this photo's favor.
       var isTop = photo.is_highlighted && photo.highlight_rank === 1;
-      var scope = selectedScope();
-      var scopeName = scope.year ? selectedScopeName(scope) : '';
       html += '<button data-lb-action="make-top-highlight"' + (isTop ? ' class="primary"' : '') + '>'
-        + (isTop ? 'Top Highlight' : 'Make Top Highlight')
-        + (scopeName ? ' for ' + escapeAttr(scopeName) : '') + '</button>';
+        + escapeAttr(bestPhotoLabel(!isTop)) + '</button>';
     }
     if (photo.is_confirmable_prediction) {
       html += '<button class="primary" data-lb-action="confirm">Confirm</button>';

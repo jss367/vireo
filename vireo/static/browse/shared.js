@@ -46,6 +46,7 @@ function forwardIfPresent(name) {
 }
 
 // ---- vireo-utils.js, vireo-api.js, vireo-time.js, vireo-eta.js, keymap.js, tauri-bridge.js ----
+export const browseShortcutDefaults = window.vireoShortcutDefaults('browse');
 export const escapeHtml = window.escapeHtml;
 export const VireoTextSearch = window.VireoTextSearch;
 export const escapeAttr = window.escapeAttr;

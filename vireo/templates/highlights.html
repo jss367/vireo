@@ -212,9 +212,9 @@
     <span class="control-value" id="qualityValue">0.00</span>
   </div>
   <div class="control-group">
-    <label for="confidenceSlider">Auto-ID confidence</label>
-    <input type="range" id="confidenceSlider" min="50" max="95" value="70" step="5">
-    <span class="control-value" id="confidenceValue">0.70</span>
+    <label for="confidenceSlider">Min relative species score</label>
+    <input type="range" id="confidenceSlider" aria-describedby="speciesScoreHelp" min="50" max="95" value="70" step="5">
+    <span class="control-value" id="confidenceValue">70%</span>
   </div>
   <div class="control-group">
     <label for="perRowSlider">Per row</label>
@@ -233,7 +233,7 @@
       <option value="species_desc">Species Z-A</option>
       <option value="newest">Newest top photo</option>
       <option value="oldest">Oldest top photo</option>
-      <option value="confidence">Highest ID confidence</option>
+      <option value="confidence">Highest average relative species score</option>
       <option value="confirmed">Confirmed keywords first</option>
     </select>
   </div>
@@ -242,6 +242,11 @@
   <button class="save-btn" id="saveBtn" data-highlights-on="click:showSaveModal">Save visible photos…</button>
 </div>
 
+<details class="highlights-meta">
+  <summary>How to read species scores</summary>
+  <p id="speciesScoreHelp">The minimum applies to predictions that create a species row. Confirmed keywords stay eligible at any score. Each percentage is relative to one model’s candidate list. Changing the model or list can change the score even for the same photo.</p>
+  <p>Row averages use scored predictions from detected regions and exclude whole-frame guesses. When two species share a row, the total adds their scores for each photo before averaging. Detection confidence describes a region. Photo quality rates the image separately.</p>
+</details>
 <div class="highlights-meta" id="meta"></div>
 <div id="highlightUndo" class="highlight-undo" role="status" aria-live="polite">
   <span id="highlightUndoText"></span>

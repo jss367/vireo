@@ -426,8 +426,9 @@
   <div class="lightbox-bottom-bar" data-navbar-on="click:stopPropagation">
     <div id="lightboxActions" class="lightbox-actions">
       <div class="lb-tools">
-        <button id="lightboxFlagBtn" aria-pressed="false" title="Pick photo (P)" data-navbar-on="click:lightboxFlag"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4Q8 1 12 4T20 4V14Q16 17 12 14T5 14"/></svg>Pick</button>
-        <button id="lightboxRejectBtn" aria-pressed="false" title="Reject photo (X)" data-navbar-on="click:lightboxReject"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19L19 5"/></svg>Reject</button>
+        <span id="lightboxFlagScope" hidden></span>
+        <button id="lightboxFlagBtn" aria-pressed="false" title="Pick photo" data-navbar-on="click:lightboxFlag"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4Q8 1 12 4T20 4V14Q16 17 12 14T5 14"/></svg>Pick</button>
+        <button id="lightboxRejectBtn" aria-pressed="false" title="Reject photo" data-navbar-on="click:lightboxReject"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19L19 5"/></svg>Reject</button>
         <div id="lightboxRating" role="group" aria-label="Star rating"></div>
       </div>
       <button id="lightboxShowSpecies" title="Identify subjects" aria-controls="lightboxInspector">
