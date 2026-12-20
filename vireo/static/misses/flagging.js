@@ -50,6 +50,7 @@ import { clearSelection } from './selection.js';
   var data = await r.json();
   showToast('Rejected ' + (data.rejected || 0) + ' in ' + label, 'success');
   // Optimistically clear the section, then refetch.
+  state.coverage = null;
   state.missesData[cat] = [];
   pruneSelectionToVisible();
   render();

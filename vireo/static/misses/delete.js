@@ -48,6 +48,7 @@ export async function deleteSelectedMisses() {
     // immediately. clearSelection() would drop everything, including the
     // rows they still need to act on.
     actuallyDeleted.forEach(function(id) { state.selection.delete(id); });
+    state.coverage = null;
     removePhotosFromMissesData(actuallyDeleted);
     render();
     updateSelectionBar();

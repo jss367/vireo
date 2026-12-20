@@ -38,7 +38,7 @@ import { getActiveSelection, refreshCardSelectionVisuals, selectionIdsKey } from
 import {
   canReviewCollectionLocations, filterByCollection, loadCollectionCounts, loadCollections, scheduleCollectionCountsRefresh,
 } from './sidebar-collections.js';
-import { filterByFolder, loadFolders } from './sidebar-folders.js';
+import { displayedLocalStatus, filterByFolder, loadFolders } from './sidebar-folders.js';
 import { loadKeywords } from './sidebar-keywords.js';
 import {
   browsePhotoNavigationList, browseSelectionIdsForClick, browseStackCoverIdForPhoto,
@@ -296,10 +296,6 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
   var developmentSourceId = contextPhotoId != null
     ? Number(contextPhotoId)
     : (one ? Number(photoIds[0]) : null);
-  // Only a loaded photo's known status hides "View on Map"; anything else
-  // goes to the map, which explains a photo it cannot place. A right-click on
-  // an expanded stack member finds it through browseStackMembers, not the
-  // top-level photos array, so look it up through findBrowsePhoto.
   var oneLoaded = one ? findBrowsePhoto(Number(photoIds[0])) : null;
   var groupCoverId = browseStackCoverIdForPhoto(developmentSourceId);
   var groupPhotoId = groupCoverId == null ? developmentSourceId : groupCoverId; var groupPhoto = groupPhotoId == null ? null : findBrowsePhoto(groupPhotoId);
@@ -365,36 +361,35 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
     getPhoto: function(id) {
       return findBrowsePhoto(id);
     },
-  })).concat(photoOutputMenuItems(photoIds, oneLoaded?.location_status === 'none', opener)));
+  })).concat(photoOutputMenuItems(photoIds, opener)));
 }
 
 /**
  * @param {number[]} photoIds
- * @param {boolean} noMapLocation
  * @param {HTMLElement | null} opener
  */
-function photoOutputMenuItems(photoIds, noMapLocation, opener) {
+function photoOutputMenuItems(photoIds, opener) {
+  var selected = photoIds.length.toLocaleString() + (photoIds.length === 1 ? ' selected photo' : ' selected photos');
   return /** @type {BrowseMenuItem[]} */ ([
     { label: 'Adjust Capture Time\u2026', onClick: function() { openCaptureTimeModal(); } },
     { separator: true },
     { label: 'Locations', children: [
-      { label: 'View on Map', disabled: noMapLocation,
-        disabledHint: 'No map coordinates: no EXIF GPS and no location linked to a place',
+      { label: 'Show on map',
         onClick: function() { viewPhotosOnMap(photoIds); } },
       { label: 'Set map pin…', onClick: function() { openPhotoPins(photoIds, opener); } },
-      { label: 'Review on Map',
+      { label: 'Name locations from GPS',
         onClick: function() { reviewLocationsForSelection('', photoIds); } },
-      { label: 'Add Locations by Capture Time',
+      { label: 'Group missing GPS by time',
         onClick: function() { reviewLocationsForSelection('time', photoIds); } },
     ] },
-    { label: 'Local files', children: [
-      { label: 'Make Offline', onClick: function() { makeAvailableOffline(); } },
-      { label: 'Prepare Full Resolution',
+    { label: 'Local storage', children: [
+      { label: 'Cache originals for offline use', onClick: function() { makeAvailableOffline(photoIds); } },
+      { label: 'Prepare full-resolution previews and originals',
         onClick: function() { prepareFullResolutionSelection(photoIds); } },
       { separator: true },
-      { label: 'Release Local Originals…', disabled: VireoReleaseOriginals.isRunning(),
+      { label: 'Release cached originals for ' + selected + '…', disabled: VireoReleaseOriginals.isRunning(),
         onClick: function() {
-          VireoReleaseOriginals.release({photo_ids: photoIds}, photoIds.length.toLocaleString() + ' selected photos');
+          VireoReleaseOriginals.release({photo_ids: photoIds}, selected);
         } },
     ] },
     { label: 'Composite images', children: [
@@ -602,28 +597,58 @@ function moveFolder(/** @type {number} */ fid) {
   window.location.href = '/move?folder_id=' + encodeURIComponent(fid);
 }
 
-function workLocallyFolder(/** @type {number} */ fid) {
-  var local = localFolders();
-  if (local) {
-    local.stage(fid);
-    return;
+/**
+ * Both entry points open the same transfer controls. A pending import takes
+ * precedence over a working copy, which has a separate sync workflow.
+ * @param {number} fid
+ */
+function archiveFolderAction(fid) {
+  var archive = (pendingArchives() || []).find(function(item) {
+    return (item.folder_ids || []).some(function(id) { return Number(id) === fid; });
+  });
+  return archive && {
+    label: archive.state === 'ready' && archive.source_available !== false && !archive.error ? 'Send to NAS…' : 'View NAS transfer…',
+    onClick: function() { showPendingArchiveForFolder(fid); },
+  };
+}
+
+/** @param {number} fid */
+function localFolderAction(fid) {
+  const local = localFolders();
+  if (state.browseFolderRows.some(folder => folder.id === fid && folder.is_staged)) {
+    return {label: 'View staged imports…', onClick: () => { window.location.href = '/import'; }};
   }
-  window.location.href = '/workspace#work-locally';
+  var item = local?.statusFor(fid);
+  var status = displayedLocalStatus(fid);
+  const jobId = status?.jobId;
+  if (jobId) {
+    return {
+      label: 'View local copy job…',
+      onClick: () => { window.location.href = '/jobs?job=' + encodeURIComponent(jobId); },
+    };
+  }
+  var hasCopy = status || (item && item.state !== 'remote');
+  if (hasCopy || !local || !item || local.busy()) {
+    return {
+      label: hasCopy ? 'Manage local copy…' : 'View local storage in Workspace…',
+      onClick: function() { window.location.href = '/workspace#work-locally'; },
+    };
+  }
+  var blocker = local.blockingJobFor(fid);
+  return {
+    label: 'Work Locally…', disabled: !!blocker,
+    disabledHint: blocker ? local.blockingMessage(blocker) : undefined,
+    onClick: () => local.stage(fid),
+  };
 }
 
 /** @param {Event} event @param {HTMLElement} button */
 export function openPendingArchiveMenu(event, button) {
   event.stopPropagation();
-  var fid = Number(button.dataset.folderId);
-  var archive = (pendingArchives() || []).find(function(item) {
-    return (item.folder_ids || []).some(function(id) { return Number(id) === fid; });
-  });
-  if (!archive) return;
+  var action = archiveFolderAction(Number(button.dataset.folderId));
+  if (!action) return;
   var rect = button.getBoundingClientRect();
-  openContextMenu({clientX: rect.left, clientY: rect.bottom + 4}, [{
-    label: archive.state === 'ready' ? 'Send to NAS…' : 'View NAS transfer…',
-    onClick: function() { showPendingArchiveForFolder(fid); },
-  }], {onDismiss: function() {
+  openContextMenu({clientX: rect.left, clientY: rect.bottom + 4}, [action], {onDismiss: function() {
     button.setAttribute('aria-expanded', 'false');
     if (button.isConnected) button.focus();
   }});
@@ -893,9 +918,6 @@ document.addEventListener('contextmenu', function(e) {
   e.preventDefault();
   var fid = parseInt(ti.dataset.folderId || '', 10);
   if (isNaN(fid)) return;
-  var pendingArchive = (pendingArchives() || []).some(function(item) {
-    return (item.folder_ids || []).some(function(id) { return Number(id) === fid; });
-  });
   var items = [
     { label: 'Filter by this folder', onClick: function() { filterByFolder(fid); } },
     { separator: true },
@@ -903,15 +925,12 @@ document.addEventListener('contextmenu', function(e) {
     { label: 'Copy Path', onClick: function() { copyFolderPath(fid); } },
     { label: 'Show Associated Workspaces…', onClick: function() { showFolderWorkspaces(fid); } },
     { separator: true },
-    { label: pendingArchive ? 'Send to NAS\u2026' : 'Work Locally\u2026', onClick: function() {
-      if (pendingArchive) showPendingArchiveForFolder(fid);
-      else workLocallyFolder(fid);
-    } },
-    { label: 'Release Local Originals…', disabled: VireoReleaseOriginals.isRunning(),
+    archiveFolderAction(fid) || localFolderAction(fid),
+    { label: 'Release cached originals in this folder and subfolders…', disabled: VireoReleaseOriginals.isRunning(),
       onClick: function() {
         VireoReleaseOriginals.release({folder_id: fid}, 'this folder and its subfolders');
       } },
-    { label: 'Move\u2026', onClick: function() { moveFolder(fid); } },
+    { label: 'Move folder on disk…', onClick: function() { moveFolder(fid); } },
     { label: 'Rescan this Folder', onClick: function() { rescanFolder(fid); } },
   ];
   if (ti.dataset.workspaceRoot === '1') {
@@ -1012,9 +1031,9 @@ document.addEventListener('contextmenu', function(e) {
     items.push({ label: 'Filter by this Collection',
       onClick: function() { filterByCollection(cid); } });
     if (canReviewCollectionLocations(meta)) {
-      items.push({ label: 'Review Photo Locations',
+      items.push({ label: 'Name locations from GPS',
         onClick: function() { reviewLocationsForCollection(cid); } });
-      items.push({ label: 'Add Locations by Capture Time',
+      items.push({ label: 'Group missing GPS by time',
         onClick: function() { reviewLocationsForCollection(cid, 'time'); } });
     }
   }

@@ -66,6 +66,7 @@ dashboardEl('folderDetail').addEventListener('click', function(event) {
 // Attention cards' action buttons.
 /** @type {Record<string, () => unknown>} */
 var ATTENTION_ACTIONS = {
+  'reset': resetDashboardScope,
   'process-classify': function() { openProcess('classify'); },
   'process-previews': function() { openProcess('previews'); },
   'browse-unlocated': function() { openBrowse({location_status: 'none'}); },

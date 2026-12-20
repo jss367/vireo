@@ -173,7 +173,9 @@ interface DocumentEventMap {
 }
 declare var _missingFoldersSnapshotVersion: number;
 declare function _reconcileMissingFoldersInitSnapshot(ids: number[], snapshot: number | null, source: string, serverVersion?: number | null): boolean;
-interface Window {markMissingFoldersReconciliationPending?: () => void; vireoLocalFolders?: {load(): Promise<unknown>; stage(id: number): Promise<void>}}
+interface Window {markMissingFoldersReconciliationPending?: () => void; vireoLocalFolders?: {load(): Promise<unknown>; stage(id: number): Promise<boolean>;
+  statusFor(id: number): BrowseLocalFolder | null; busy(): boolean;
+  blockingJobFor(id: number): BrowseLocalBlocker | null; blockingMessage(job: BrowseLocalBlocker): string}}
 interface BrowseQueryBody {rules: BrowseRuleGroup | BrowseRule[]; sort: string; page?: number; per_page?: number; stacks?: boolean; ids_only?: boolean; include_availability?: boolean; include_offline?: boolean; visual?: BrowseVisual; folder_id?: number; collection_id?: number; focus_photo_id?: number; focus_photo_ids?: number[]}
 interface BrowseIdsResponse {photo_ids?: number[]; ids?: number[]}
 interface BrowsePage {visual?: unknown; focus_index?: number; focus_page?: number}
@@ -218,11 +220,12 @@ declare var VireoReleaseOriginals: {isRunning(): boolean; release(scope: {photo_
 interface Window {buildSpeciesHighlightMenuItems(ids: number[], options: {showFetchFallback: boolean}): BrowseMenuItem[]; buildSpeciesRepresentativeMenuItems(ids: number[], options: {getPhoto(id: number): BrowsePhoto | null}): BrowseMenuItem[]}
 interface BrowseFolder {is_workspace_root?: boolean; is_staged?: boolean; archived_from?: string[]; __synthetic_missing_local?: boolean}
 interface BrowsePhoto {path?: string}
-interface BrowseFolderStatus {kind: string; label: string; description: string; fallback?: boolean}
+interface BrowseFolderStatus {jobId?: string; kind: string; label: string; description: string; fallback?: boolean}
+interface BrowseLocalBlocker {type: string; status: string}
 interface BrowseLocalFolder {requested_folder_id?: number; root_folder_id: number; visible_ancestor_folder_id?: number; state: string; folder_name?: string; workspace_photo_count?: number; changes?: {created?: number; modified?: number; deleted?: number}; changes_error?: string; recovery_kind?: string}
-interface BrowseFolderJob {type: string; folder_ids?: number[]}
+interface BrowseFolderJob {id?: string; type: string; folder_ids?: number[]}
 interface BrowseLocalFolderData {legacy_workspace_session?: boolean; folders?: BrowseLocalFolder[]; jobs?: BrowseFolderJob[]}
-interface Window {vireoLocalFolderData?: BrowseLocalFolderData; vireoPendingArchives?: {folder_ids: number[]; state: string; destination?: string}[]}
+interface Window {vireoLocalFolderData?: BrowseLocalFolderData; vireoPendingArchives?: {folder_ids: number[]; state: string; destination?: string; source_available?: boolean; error?: string}[]}
 interface BrowseFolderStatusResult {statuses: Record<string, BrowseFolderStatus>; synthetic: BrowseFolder[]}
 
 interface BrowseSpeciesNames {

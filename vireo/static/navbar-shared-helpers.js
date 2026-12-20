@@ -890,6 +890,7 @@ export function formatDuration(seconds) {
 
 /** @type {Record<string,number>} */ var LEVEL_ORDER = { 'DEBUG': 0, 'INFO': 1, 'WARNING': 2, 'ERROR': 3, 'CRITICAL': 4 };
 /** @type {NavLogRecord[]} */ var lpLines = [];
+var lpVisible = 0;
 /** @type {EventSource | null} */ var lpSource = null;
 var lpMaxLines = 200;
 /** @type {NavJob[]} */ var activeJobs = [];
@@ -1971,7 +1972,21 @@ function _lpMakeLineEl(record, minOrder) {
   // Apply the active level filter to just this node — cheap, and avoids
   // re-scanning every existing line on each new line.
   if ((LEVEL_ORDER[record.level] || 0) < minOrder) div.style.display = 'none';
+  else lpVisible++;
   return div;
+}
+
+function updateLogPanelCount() {
+  var count = String(lpLines.length);
+  var prefix = _lpMinOrder() ? lpVisible + ' of ' : '';
+  /** @type {HTMLElement} */ (document.getElementById('lpCount')).textContent = prefix + count;
+  /** @type {HTMLElement} */ (document.getElementById('logsBadge')).textContent = count;
+}
+
+/** @param {ChildNode} node */
+function removeLogPanelLine(node) {
+  if (node instanceof HTMLElement && node.style.display !== 'none') lpVisible--;
+  node.remove();
 }
 
 function _lpFlush() {
@@ -1996,15 +2011,14 @@ function _lpFlush() {
   }
   container.appendChild(frag);
   while (container.childNodes.length > lpMaxLines && container.firstChild) {
-    container.firstChild.remove();
+    removeLogPanelLine(container.firstChild);
   }
 
   var autoScroll = /** @type {HTMLInputElement} */ (document.getElementById('lpAutoScroll'));
   if (autoScroll && autoScroll.checked) {
     container.scrollTop = container.scrollHeight;
   }
-  /** @type {HTMLElement} */ (document.getElementById('lpCount')).textContent = String(lpLines.length);
-  /** @type {HTMLElement} */ (document.getElementById('logsBadge')).textContent = String(lpLines.length);
+  updateLogPanelCount();
 }
 
 /** @param {NavLogRecord} record @param {boolean} [bulk] */
@@ -2016,14 +2030,13 @@ export function addLpLine(record, bulk) {
     if (lpLines.length >= lpMaxLines) {
       lpLines.shift();
       var firstB = /** @type {HTMLElement} */ (document.getElementById('lpContent')).firstChild;
-      if (firstB) firstB.remove();
+      if (firstB) removeLogPanelLine(firstB);
     }
     lpLines.push(record);
     /** @type {HTMLElement} */ (document.getElementById('lpContent')).appendChild(
       _lpMakeLineEl(record, _lpMinOrder())
     );
-    /** @type {HTMLElement} */ (document.getElementById('lpCount')).textContent = String(lpLines.length);
-    /** @type {HTMLElement} */ (document.getElementById('logsBadge')).textContent = String(lpLines.length);
+    updateLogPanelCount();
     return;
   }
   _lpPending.push(record);
@@ -2044,12 +2057,15 @@ export function addLpLine(record, bulk) {
 }
 
 export function lpApplyFilter() {
+  lpVisible = 0;
   var minLevel = /** @type {HTMLSelectElement} */ (document.getElementById('lpLevelFilter')).value;
   var minOrder = LEVEL_ORDER[minLevel] || 0;
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#lpContent .lp-line')).forEach(function(el) {
     var ok = (LEVEL_ORDER[el.dataset.level || ''] || 0) >= minOrder;
+    if (ok) lpVisible++;
     el.style.display = ok ? '' : 'none';
   });
+  updateLogPanelCount();
 }
 
 /** @param {unknown} str */

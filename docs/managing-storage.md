@@ -30,9 +30,30 @@ files**. If the selection has changed, review it again. The result shows
 the sizes of files Vireo removed. Disk free space can change by a different
 amount. Canceling a job leaves completed removals in place.
 
-If you plan to disconnect a drive, use **Work Locally** in Browse before you
-leave. A thumbnail or preview cannot replace an original. Verify transfers
-and keep a separate [backup](backup-and-restore.md) of your photos.
+## Choose what to take offline
+
+In **Browse**, select photos and open **Local storage** in the right-click
+menu or the **More** menu.
+
+- **Cache originals for offline use** copies the selected originals to
+  Vireo’s cache.
+- **Prepare full-resolution previews and originals** also prepares the
+  images the lightbox displays, including saved edits. Choose this before
+  reviewing a set at full size without the source drive.
+- To work on an entire folder, right-click its row and choose **Work
+  Locally**. Use **Manage local copy** to open **Workspace** and sync
+  changes back to the source or discard the copy. A pending import has
+  separate controls for sending files to network storage.
+
+**Release cached originals** applies to the selected photos, a folder and
+its subfolders, or every workspace when started from **Storage**. The
+confirmation estimates the space occupied by the cached originals. Vireo
+checks the sources and keeps copies it cannot safely release. All workspaces
+share the cache. Releasing it leaves your source photos, edits and local
+working folders intact.
+
+A thumbnail or preview cannot replace an original. Verify transfers and
+keep a separate [backup](backup-and-restore.md) of your photos.
 
 ## Choose a storage policy
 

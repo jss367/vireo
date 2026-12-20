@@ -438,8 +438,7 @@ export async function startExport() {
   }
 }
 
-export async function makeAvailableOffline() {
-  var activeIds = getActiveSelection();
+export async function makeAvailableOffline(/** @type {number[]} */ activeIds) {
   if (activeIds.length === 0) return;
   try {
     var data = await safeFetch('/api/jobs/offline-cache', {
@@ -472,7 +471,7 @@ function _setPrepareFullResolutionButton(/** @type {boolean} */ running, /** @ty
   } else if (running) {
     btn.textContent = 'Preparing…';
   } else {
-    btn.textContent = 'Prepare Full Resolution';
+    btn.textContent = 'Prepare full-resolution previews and originals';
   }
 }
 
