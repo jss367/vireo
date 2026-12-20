@@ -326,7 +326,7 @@ NO_LOCATION_INFORMATION_RULES = {
 ALL_NAV_IDS = frozenset({
     "import",
     "pipeline", "jobs", "pipeline_review", "pipeline_rapid_review", "review", "cull",
-    "misses", "highlights", "life_list", "inaturalist", "browse", "edit", "map", "location_review",
+    "misses", "highlights", "life_list", "website", "inaturalist", "browse", "edit", "map", "location_review",
     "dashboard", "storage", "audit", "card_cleanup", "move", "id_conflicts",
     "settings", "workspace", "lightroom", "shortcuts",
     "keywords", "duplicates", "system_health", "logs",
@@ -334,7 +334,7 @@ ALL_NAV_IDS = frozenset({
 
 DEFAULT_TABS = [
     "import", "browse", "pipeline", "pipeline_review",
-    "review", "cull", "jobs", "highlights", "misses", "storage", "settings",
+    "review", "cull", "jobs", "highlights", "misses", "website", "storage", "settings",
 ]
 
 # Retired nav id -> current nav id. Applied when reading a workspace's saved

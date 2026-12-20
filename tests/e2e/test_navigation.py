@@ -264,7 +264,7 @@ def test_navbar_renders_default_tabs_dynamically(live_server, page):
     assert "review" in nav_ids
     assert nav_ids == [
         "import", "browse", "pipeline", "pipeline_review", "review", "cull",
-        "jobs", "highlights", "misses", "storage", "settings",
+        "jobs", "highlights", "misses", "website", "storage", "settings",
     ]
     # No standalone Logs icon (it's now a tab if pinned)
     logs_icons = page.query_selector_all(".nav-icon[href='/logs']")

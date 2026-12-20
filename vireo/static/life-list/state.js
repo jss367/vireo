@@ -1,6 +1,5 @@
 // Life List page state: the /api/life-list payload and its request sequence,
-// per-species photo paging, the export column picks, the publish preflight and
-// site export, the shared folder browser, and the explorer's drill, rank-view
+// per-species photo paging, the export column picks, and the explorer's drill, rank-view
 // and leaf state. ES module: the page's other modules import `state` and read
 // and write its fields; nothing here is a global.
 
@@ -19,17 +18,6 @@
  * @property {Record<string,Promise<LifePhoto[]>>} lifeListLoadPromises
  *   One in-flight "more photos" page per species.
  * @property {Record<'species'|'photos',Record<string,boolean>|null>} lifeListExportColumnSelections
- * @property {ReturnType<typeof setTimeout>|null} publishPreflightTimer
- * @property {number} publishPreflightSequence
- * @property {boolean} publishPreflightReady
- * @property {{id:string, done:boolean}|null} publishJob
- *   The publish job this dialog started and follows to the end, so its
- *   progress and the Open website / Show folder buttons survive closing and
- *   reopening the dialog.
- * @property {boolean} siteExportStarting
- * @property {VireoFolderBrowser|null} publishFolderBrowser
- *   The shared folder browser the publish and site-export pickers use, made
- *   by boot.js.
  * @property {LifeExplorer|null} explorerData
  *   Last payload from /api/life-list/explorer.
  * @property {LifeCrumb[]} explorerPath
@@ -59,12 +47,6 @@ export const state = {
   lifeListLightboxTaxonId: null,
   lifeListLoadPromises: {},
   lifeListExportColumnSelections: {species: null, photos: null},
-  publishPreflightTimer: null,
-  publishPreflightSequence: 0,
-  publishPreflightReady: false,
-  publishJob: null,
-  siteExportStarting: false,
-  publishFolderBrowser: null,
   explorerData: null,
   explorerPath: [],
   explorerRankView: null,
@@ -75,9 +57,3 @@ export const state = {
   rankSearchTimer: null,
   explorerLoaded: false,
 };
-
-/** The shared folder browser; boot.js makes it before any picker can open. */
-export function publishFolderBrowser() {
-  if (!state.publishFolderBrowser) throw new Error('The Life List folder browser is not ready');
-  return state.publishFolderBrowser;
-}

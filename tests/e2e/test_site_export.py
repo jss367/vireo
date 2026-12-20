@@ -13,7 +13,7 @@ def test_site_export_dialog_starts_complete_export(live_server, page, tmp_path):
         route.fulfill(status=200, content_type='application/json', body='{"job_id":"site-export-test"}')
 
     page.route('**/api/jobs/export-site', start)
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/website")
     page.get_by_role('button', name='Export Entire Site', exact=True).click()
     modal = page.locator('#siteExportModal')
     expect(modal).to_be_visible()
@@ -33,7 +33,7 @@ def test_site_export_start_failure_can_be_retried(live_server, page, tmp_path):
     page.route('**/api/jobs/export-site', lambda route: route.fulfill(
         status=400, content_type='application/json', body='{"error":"Destination unavailable"}',
     ))
-    page.goto(f"{live_server['url']}/life-list")
+    page.goto(f"{live_server['url']}/website")
     page.get_by_role('button', name='Export Entire Site', exact=True).click()
     page.locator('#siteExportDest').fill(str(tmp_path / 'export'))
     page.locator('#siteExportSubmit').click()

@@ -261,6 +261,7 @@ GET          /storage
 GET          /system-health
 GET          /thumbnails/<filename>
 GET          /thumbnails/duplicate/<filename>
+GET          /website
 GET          /welcome
 GET          /workspace
 GET,POST     /api/edit-presets

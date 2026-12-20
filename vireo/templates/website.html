@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/png" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/vireo-base.css">
+<link rel="stylesheet" href="/static/vireo-folder-browser.css">
+<title>Vireo - Website</title>
+<style>
+  #publishCoverPreview { width:84px; height:56px; object-fit:contain; }
+  .publish-path-row { display:flex; gap:8px; align-items:center; }
+  .publish-path-row .modal-input { flex:1; }
+  .publish-option { display:flex; gap:8px; align-items:flex-start; margin-top:12px; font-size:13px; color:var(--text-secondary); }
+  .publish-content { margin:14px 0 0; padding:0; border:0; }
+  .publish-content legend { margin-bottom:8px; }
+  .publish-content-row { display:grid; grid-template-columns:minmax(0, 1fr) minmax(170px, .7fr); gap:12px; align-items:center; margin-top:8px; }
+  .publish-content-row .publish-option { margin-top:0; color:var(--text-primary); }
+  .publish-content-row .modal-input:disabled { opacity:.55; }
+  .publish-preflight { margin-top:14px; padding:10px 12px; border:1px solid var(--border-primary); border-radius:6px; background:var(--bg-tertiary); color:var(--text-secondary); font-size:12px; line-height:1.4; }
+  .publish-status { min-height:16px; margin-top:10px; font-size:12px; color:var(--text-secondary); }
+  .publish-done { display:flex; gap:8px; margin-top:10px; }
+  .publish-done[hidden] { display:none; }
+  .website { max-width:780px; margin:0 auto; padding:28px 20px 60px; }
+  .website header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+  .website h1 { font-size:24px; }
+  .website section { padding:20px; background:var(--bg-secondary); border:1px solid var(--border-primary); border-radius:8px; }
+  .website .modal-hint { font-size:12px; line-height:1.5; color:var(--text-secondary); }
+  .publish-status { overflow-wrap:anywhere; }
+  .publish-status:empty { display:none; }
+  #publishStatus summary { margin-top:6px; cursor:pointer; }
+  #publishStatus details div { margin-top:4px; }
+  .publish-path-row .modal-input { min-width:0; }
+  .publish-content { min-width:0; }
+  @media (max-width:640px) {
+    .publish-content-row { grid-template-columns:1fr; }
+    .website { padding:16px 12px 48px; }
+    .website section { padding:14px; }
+  }
+</style>
+</head>
+<body>
+{% include '_navbar.html' %}
+<main class="website">
+  <header>
+    <h1>Website</h1>
+    <button class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export Entire Site</button>
+  </header>
+  <section aria-label="Publish website">
+    <label class="modal-label" for="publishTitle">Site title</label>
+    <input id="publishTitle" class="modal-input" type="text" maxlength="120" placeholder="Wildlife Photos">
+    <label class="modal-label" for="publishDest" style="margin-top:12px;">Destination folder</label>
+    <div class="publish-path-row">
+      <input id="publishDest" class="modal-input" type="text" placeholder="/path/to/my-website">
+      <button class="modal-btn modal-btn-cancel" data-site-on="click:browsePublishDest">Browse</button>
+    </div>
+    <div class="modal-hint" id="publishHint">
+      Choose an empty folder. Open index.html locally or upload the folder to a static host.
+      Linked Life List species are grouped by family.
+    </div>
+    <label class="publish-option">
+      <input id="publishPages" type="checkbox" checked data-site-on="change:publishSettingsChanged">
+      <span>Build website pages. Turn off to write only the photos and data files (data/*.json) for a site you build yourself.</span>
+    </label>
+
+    <fieldset class="publish-content">
+      <legend class="modal-label">Content</legend>
+      <div class="publish-content-row">
+        <label class="publish-option">
+          <input id="publishLifeList" type="checkbox" checked data-site-on="change:publishSettingsChanged">
+          <span>Include Life List</span>
+        </label>
+        <select id="publishLifeListPhotos" class="modal-input" aria-label="Life List photos per species" data-site-on="change:publishSettingsChanged">
+          <option value="1">Top photo only</option>
+          <option value="3">Up to 3 per species</option>
+          <option value="12">Up to 12 per species</option>
+        </select>
+      </div>
+      <div class="publish-content-row">
+        <label class="publish-option">
+          <input id="publishHighlights" type="checkbox" data-site-on="change:publishSettingsChanged">
+          <span>Include Highlights</span>
+        </label>
+        <select id="publishHighlightPhotos" class="modal-input" aria-label="Highlight photos per category" data-site-on="change:publishSettingsChanged" disabled>
+          <option value="1">1 per category</option>
+          <option value="3" selected>Up to 3 per category</option>
+          <option value="12">Up to 12 per category</option>
+        </select>
+      </div>
+    </fieldset>
+
+    <label class="publish-option">
+      <input id="publishLocations" type="checkbox" data-site-on="change:publishSettingsChanged">
+      <span>Include location keywords in the published life list.</span>
+    </label>
+
+    <label class="publish-option">
+      <input id="publishMap" type="checkbox" data-site-on="change:publishSettingsChanged">
+      <span>Publish a map of photo locations rounded to 0.1°. This can reveal sensitive sites even without location keywords.</span>
+    </label>
+
+    <label class="modal-label" for="publishCover" style="margin-top:12px;">Home page cover</label>
+    <div class="publish-path-row">
+      <select id="publishCover" class="modal-input" style="min-width:0;" data-site-on="change:previewCover">
+        <option value="">Automatic</option>
+      </select>
+      <img hidden id="publishCoverPreview" alt="Selected cover">
+    </div>
+
+    <label class="modal-label" for="publishMaxSize" style="margin-top:12px;">Image max long edge</label>
+    <select id="publishMaxSize" class="modal-input" data-site-on="change:publishSettingsChanged">
+      <option value="2400">2400 px</option>
+      <option value="2048">2048 px</option>
+      <option value="1600">1600 px</option>
+      <option value="">Original size</option>
+    </select>
+
+    <div class="publish-preflight" id="publishPreflight" aria-live="polite">
+      Calculating what will be published…
+    </div>
+    <div class="publish-status" id="publishStatus" role="status"></div>
+    <div class="publish-done" id="publishDone" hidden>
+      <button class="modal-btn modal-btn-primary" id="publishOpenSiteBtn" data-site-on="click:openPublishedSite">Open website</button>
+      <button class="modal-btn modal-btn-cancel" data-site-on="click:revealPublishedSite">Show folder</button>
+    </div>
+    <div class="modal-actions">
+      <button id="publishSubmitBtn" class="modal-btn modal-btn-primary" data-site-on="click:startPublishSite" disabled>Publish</button>
+    </div>
+  </section>
+</main>
+
+<div class="modal-overlay" id="siteExportModal" data-site-on="click:siteExportBackdrop">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="siteExportTitle">
+    <h3 id="siteExportTitle">Export Entire Site</h3>
+    <p class="modal-hint">Export every photo in the active workspace, including unclassified and unpublished photos, with saved edits as full-resolution JPEGs.</p>
+    <p class="modal-hint">A new folder contains shared photos, album manifests for saved collections, photo metadata, the complete life list, and a README explaining the layout. Photos in multiple albums are saved once. Original RAW files are not included.</p>
+    <label class="modal-label" for="siteExportDest">Destination folder</label>
+    <div class="publish-path-row">
+      <input id="siteExportDest" class="modal-input" type="text" placeholder="/path/to/exports">
+      <button class="modal-btn modal-btn-cancel" data-site-on="click:browseSiteExportDest">Browse</button>
+    </div>
+    <label class="publish-option">
+      <input id="siteExportLocations" type="checkbox">
+      <span>Include location keywords and GPS coordinates.</span>
+    </label>
+    <p class="modal-hint">Follow progress in Jobs. Unreadable photos or unresolved albums are reported as an incomplete export with details in the export folder.</p>
+    <div id="siteExportStatus" class="publish-status" role="status"></div>
+    <div class="modal-actions">
+      <button id="siteExportSubmit" class="modal-btn modal-btn-primary" data-site-on="click:startSiteExport">Export Entire Site</button>
+      <button class="modal-btn modal-btn-cancel" data-site-on="click:closeSiteExportModal">Cancel</button>
+    </div>
+  </div>
+</div>
+
+{% include '_folder_browser.html' %}
+
+<script defer src="/static/vireo-folder-browser.js"></script>
+<script type="module" src="/static/website/boot.js"></script>
+</body>
+</html>

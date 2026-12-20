@@ -58,6 +58,7 @@ _TEMPLATES = {
     "/highlights": "highlights.html",
     "/inaturalist": "inaturalist.html",
     "/life-list": "life_list.html",
+    "/website": "website.html",
     "/locations/review": "location_review.html",
     "/misses": "misses.html",
     "/logs": "logs.html",
