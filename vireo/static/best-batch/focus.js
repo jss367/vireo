@@ -125,6 +125,7 @@ async function loadFocus(url) {
 
 /** @param {BestBatchCard} card */
 export function renderFocus(card) {
+  byId('inspectedFocusImg').dataset.photoId = String(card.id);
   choosing = false;
   eyeUrl = null;
   /** @type {HTMLButtonElement} */ (byId('headFocusBtn')).disabled = false;

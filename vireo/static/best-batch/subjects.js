@@ -32,6 +32,7 @@ export function renderSubject(card) {
   });
   select.value = String(state.subjectOverrides[String(card.id)] || '');
   var image = /** @type {HTMLImageElement} */ (byId('chosenSubjectImg'));
+  image.dataset.photoId = String(card.id);
   image.hidden = !card.crop_url;
   if (card.crop_url) image.src = card.crop_url;
   else image.removeAttribute('src');

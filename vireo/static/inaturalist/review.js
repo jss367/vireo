@@ -51,7 +51,7 @@ export function contactSheet(photos, more, hasMore, send, error) {
       image.loading = 'lazy';
       image.alt = '';
       image.src = thumbnail(photo);
-      image.addEventListener('contextmenu', event => showPhotoMenu(event, photo));
+      image.addEventListener('contextmenu', event => showPhotoMenu(event, photo, photos, send));
       label.append(check, image, caption(photo));
       return label;
     }));

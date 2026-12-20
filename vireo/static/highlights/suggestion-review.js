@@ -130,6 +130,7 @@ function showCurrent() {
   var image = /** @type {HTMLImageElement} */ (document.getElementById('suggestionImage'));
   image.hidden = false;
   image.alt = (current.before ? 'Unedited ' : 'Suggested edit of ') + filenameOf(photoId);
+  image.dataset.photoId = String(photoId);
   image.src = stageImageUrl(photoId, entry);
   showCropOutline(entry);
 }

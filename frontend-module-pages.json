@@ -27,6 +27,7 @@
       "getActiveSelection",
       "getDetailPhotoId",
       "getLightboxListPosition",
+      "getPhotoMenuOptions",
       "getPhotos",
       "getSelectedPhotoId",
       "markExportCustom",
@@ -63,7 +64,9 @@
     "template": "cull.html",
     "pageHooks": [
       "afterHistoryChange",
-      "beforeHistoryChange"
+      "beforeHistoryChange",
+      "getLightboxBrowseDisabledHint",
+      "getPhotoMenuOptions"
     ],
     "sharedWrites": []
   },
@@ -181,6 +184,7 @@
       "beforeHistoryChange",
       "buildExportPreflightRequest",
       "changeLocalHistory",
+      "getLightboxBrowseDisabledHint",
       "localHistoryStatus",
       "markExportCustom",
       "openExportModal",
@@ -203,7 +207,10 @@
       "afterHistoryChange",
       "beforeHistoryChange",
       "changeLocalHistory",
-      "localHistoryStatus"
+      "getLightboxBrowseDisabledHint",
+      "getLightboxOpenOptions",
+      "localHistoryStatus",
+      "setFlagFor"
     ],
     "sharedWrites": [
       "_vireoShortcuts"
@@ -256,6 +263,8 @@
       "acceptAllPending",
       "acceptPrediction",
       "getGroupModalSelection",
+      "getLightboxBrowseDisabledHint",
+      "getPhotoMenuOptions",
       "getPredictions",
       "rejectPrediction",
       "revealReviewPhoto",

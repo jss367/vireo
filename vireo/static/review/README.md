@@ -96,7 +96,7 @@ type-check project stays its own.
 
 The forwarders there look the global up at call time, so a shared function
 that may be absent keeps its `typeof` guard there (`hasContextMenu()`,
-`isTauri()`, `photoHasOrientationEdit()`, the menu-item builders that return
+`photoHasOrientationEdit()`, the menu-item builders that return
 an empty list, and `showToast` that no-ops) and one replaced at runtime is
 still the one called. The escape helpers, `VireoViewPreferences`,
 `VireoLoadingStatus` and `loadingPhotos`, which `_navbar.html` loads first and
@@ -108,6 +108,8 @@ functions. `boot.js` hands them to `registerPageHooks()` in `shared.js`, which
 registers them with `Vireo.registerPageHooks` (`vireo-page-hooks.js`); shared
 code asks for them with `Vireo.pageHook(name)` instead of looking for a global:
 
+- `getPhotoMenuOptions` — retain the review queue's workspace and flag checks
+- `getLightboxBrowseDisabledHint` — protect pending Group Review decisions when leaving the page
 - `getGroupModalSelection` — the native menu's selected photos while Group
   Review is open
 - `getPredictions` — the predictions the native menu's Accept and Reject

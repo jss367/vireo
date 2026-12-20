@@ -38,6 +38,7 @@ import { bindPreviewPageHide, retryEditorPreview } from './preview.js';
 import { bindRangeMasks } from './range-masks.js';
 import { resetAllEdits, saveRecipe } from './save.js';
 import { runEditorSearch, scheduleEditorSearch } from './search.js';
+import { isEditorDirty, state } from './state.js';
 import { registerPageHooks } from './shared.js';
 import { saveEditorSnapshot } from './versions.js';
 import {
@@ -179,7 +180,19 @@ function bindEditorMarkup() {
   });
 }
 
+// Keep the export filename preview in sync when it uses the rating token.
+document.addEventListener('photo:metadatachanged', ({detail}) => {
+  if (state.photo && state.photoId && detail.photoIds.includes(state.photoId) && detail.field === 'rating') {
+    state.photo.rating = Number(detail.value);
+  }
+});
+
 registerPageHooks({
+  getLightboxBrowseDisabledHint: (_id, inPlace) => {
+    if (!inPlace) return null;
+    if (state.photoId && state.savingPhotoIds[String(state.photoId)]) return 'Wait for the photo to finish saving';
+    return isEditorDirty() ? 'Save or revert your edits before leaving the editor' : null;
+  },
   // The navbar's undo/redo asks the editor's working history first, then
   // undoes saved edits.
   localHistoryStatus: localHistoryStatus,

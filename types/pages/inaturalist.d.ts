@@ -1,7 +1,7 @@
+/// <reference path="../photo-menu.d.ts" />
 interface CandidatePhoto {id: number; filename: string; timestamp?: string; location_name?: string}
 interface Window {
-  openContextMenu(event: MouseEvent, items: {label: string; onClick: () => void}[]): void;
-  openInBrowse(photoId: number): void;
+  openContextMenu(event: MouseEvent, items: PhotoMenuItem[]): void;
   photoThumbnailUrl(photo: CandidatePhoto): string;
   openLightbox(id: number, filename: string, photos: CandidatePhoto[]): void;
   openExternalLink(event: MouseEvent, url: string): void;

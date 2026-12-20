@@ -6,8 +6,7 @@
 // functions by global name. This module publishes exactly those names, and
 // nothing else: a name a page stops using comes off this list.
 //
-// Module pages do not use these globals. They import the navbar's modules
-// directly (see vireo/static/misses/shared.js).
+// Module pages reach this bridge through their shared.js adapters.
 //
 // navbar-boot.js imports this module last, so every name below is defined by
 // the time it is published. Classic page scripts are deferred behind
@@ -16,6 +15,7 @@
 // (vireo-page-hooks.js) is a separate classic script because pages register
 // with it while they parse.
 
+import { buildPhotoMenu } from './navbar-photo-menu.js';
 import { requestRemoval } from './navbar-offline-removal.js';
 import { navbarState } from './navbar-state.js';
 import { closeCommandPalette, vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
@@ -86,6 +86,7 @@ Object.assign(window, {
   vireoWorkspaceSwitcher: vireoWorkspaceSwitcher,
   vireoEditNav: vireoEditNav,
   openContextMenu: openContextMenu,
+  buildPhotoMenu: buildPhotoMenu,
   closeContextMenu: closeContextMenu,
   coerceSelectionOnContext: coerceSelectionOnContext,
   closeReportModal: closeReportModal,

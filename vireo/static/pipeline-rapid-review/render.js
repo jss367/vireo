@@ -61,6 +61,7 @@ export function renderCurrent() {
   if (!p) {
     resetRapidZoom();
     img.removeAttribute('src');
+    delete img.dataset.photoId;
     img.style.display = 'none';
     empty.style.display = '';
     empty.textContent = rapid.items.length ? 'Burst complete' : 'No active photo';
@@ -72,6 +73,7 @@ export function renderCurrent() {
     /** @type {HTMLElement} */ (document.getElementById('metricReviewed')).textContent = rapid.reviewed.size + '/' + rapid.items.length;
     return;
   }
+  img.dataset.photoId = String(p.id);
   img.style.display = '';
   var shouldZoom = rapid.zoomed && rapid.zoomPhotoId === p.id;
   var src = shouldZoom ? photoOriginalUrl(p.id) : photoPreviewUrl(p.id);
@@ -101,7 +103,7 @@ function thumbClass(p) {
 
 function renderFilmstrip() {
   var html = rapid.items.map(function(p) {
-    return '<button class="' + thumbClass(p) + '" data-rapid-photo="' + p.id + '" title="' + escapeHtml(p.filename || '') + '">' +
+    return '<button class="' + thumbClass(p) + '" data-photo-id="' + p.id + '" data-rapid-photo="' + p.id + '" title="' + escapeHtml(p.filename || '') + '">' +
       '<img src="' + escapeAttr(thumbnailUrl(p)) + '" alt=""></button>';
   }).join('');
   /** @type {HTMLElement} */ (document.getElementById('filmstrip')).innerHTML = html;
@@ -111,7 +113,7 @@ function renderFilmstrip() {
 function renderLane(id, photos) {
   var html = photos.map(function(p) {
     var muted = (!rapid.queue.includeRejected && photoFlag(p) === 'rejected') ? ' rejected-muted' : '';
-    return '<button class="mini-thumb' + muted + '" data-rapid-photo="' + p.id + '" title="' + escapeHtml(p.filename || '') + '">' +
+    return '<button class="mini-thumb' + muted + '" data-photo-id="' + p.id + '" data-rapid-photo="' + p.id + '" title="' + escapeHtml(p.filename || '') + '">' +
       '<img src="' + escapeAttr(thumbnailUrl(p)) + '" alt=""></button>';
   }).join('');
   /** @type {HTMLElement} */ (document.getElementById(id)).innerHTML = html;

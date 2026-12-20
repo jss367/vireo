@@ -18,7 +18,7 @@ export var RAPID_SCOPE = 'pipeline_rapid_review';
 /** @param {string} action */
 function handleRapidShortcutAction(action) {
   if (isQueuePromptOpen()) return true;
-  if (document.querySelector('.shortcuts-overlay.open, .help-overlay.active, .report-overlay.active, #commandPalette:not([hidden]), .modal-overlay.open')) return false;
+  if (document.querySelector('.lightbox-overlay.active, .similar-overlay.active, .vireo-ctx-menu, .shortcuts-overlay.open, .help-overlay.active, .report-overlay.active, #commandPalette:not([hidden]), .modal-overlay.open')) return false;
   switch (action) {
     case 'forward': moveRapidPhoto(1); break;
     case 'previous': moveRapidPhoto(-1); break;

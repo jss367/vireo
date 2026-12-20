@@ -1440,7 +1440,11 @@ def test_similar_result_lightbox_preserves_scoped_read_only_mode(live_server, pa
     page.evaluate(
         "pid => { pipelineReviewState.reviewScopeMode = 'workspace'; findSimilar(pid); }", photo_ids[0]
     )
-    page.locator(".similar-card").click()
+    page.locator(".similar-card").click(button="right")
+    menu = page.locator(".vireo-ctx-menu")
+    expect(menu.locator('.vireo-ctx-chip[aria-disabled="true"]')).to_have_count(15)
+    menu.get_by_text("Open in Lightbox", exact=True).click()
+    expect(page.locator("#similarOverlay")).to_be_hidden()
 
     expect(page.locator("#lightboxOverlay")).to_have_class(
         re.compile(r"\bactive\b")
@@ -2157,7 +2161,7 @@ def test_read_only_scope_disables_lightbox_and_native_mutations(live_server, pag
         "contextmenu", {"button": 2, "clientX": 400, "clientY": 300}
     )
     menu = page.locator(".vireo-ctx-menu")
-    expect(menu.locator(".vireo-ctx-chip.vireo-ctx-disabled")).to_have_count(9)
+    expect(menu.locator(".vireo-ctx-chip.vireo-ctx-disabled")).to_have_count(15)
     wildlife_item = menu.locator(
         ".vireo-ctx-item", has_text="Wildlife classification"
     )

@@ -1,11 +1,11 @@
 // Duplicates page: one copy's card in a duplicate group, and the cards'
-// right-click menu (Reveal in the file manager). The card's Keep and Trash
+// workspace-aware right-click menu. The card's Keep and Trash
 // buttons carry data-dup-action attributes that events.js handles.
 
 import { state } from './state.js';
 import { duplicateFileTrashIsPending, duplicateRequestError } from './cleanup.js';
 import {
-  escapeHtml, formatBytes, openContextMenu, revealLabel, safeFetch, showRevealFeedback, showToast,
+  buildPhotoMenu, escapeHtml, formatBytes, openContextMenu, safeFetch, showRevealFeedback, showToast,
   thumbnailUrl,
 } from './shared.js';
 
@@ -45,10 +45,7 @@ export function renderCard(photo, isWinner, reason, isResolvedLoser, winnerMissi
       ? 'In ' + escapeHtml(photo.workspaces.join(', '))
       : 'Not in any workspace') + '</div>';
   }
-  var meta = [];
-  if (photo.rating != null && photo.rating > 0) meta.push(photo.rating + '\u2605');
-  if (photo.file_size != null) meta.push(formatBytes(photo.file_size));
-  if (meta.length) html += '<div class="meta">' + meta.join(' \u00b7 ') + '</div>';
+  html += '<div class="meta">' + copyMetadata(photo) + '</div>';
   if (reason) html += '<div class="reason">' + escapeHtml(reason) + '</div>';
   // Overrides the decision: this copy becomes the kept one. Not offered for a
   // copy that is missing or unreachable, which the server refuses anyway.
@@ -90,22 +87,63 @@ export async function revealDuplicatePhoto(photoId) {
   }
 }
 
+/** @param {DuplicatePhoto} photo */
+export function copyMetadata(photo) {
+  return [photo.rating ? photo.rating + '★' : '', photo.file_size != null ? formatBytes(photo.file_size) : '']
+    .filter(Boolean).join(' · ');
+}
+
+// The results can include both exact duplicates and same-exposure groups.
+// Refresh the label in place so a rating never resets the cleanup selection.
+/** @param {DocumentEventMap['photo:metadatachanged']} event */
+function reflectRating({detail}) {
+  if (detail.field !== 'rating' || !state.lastScanResult) return;
+  const ids = new Set(detail.photoIds);
+  /** @param {DuplicatePhoto} photo */
+  function update(photo) {
+    if (!ids.has(photo.id)) return;
+    photo.rating = Number(detail.value);
+    document.querySelectorAll('.dup-card[data-photo-id="' + photo.id + '"] .meta').forEach(el => {
+      el.textContent = copyMetadata(photo);
+    });
+  }
+  for (const group of state.lastScanResult.proposals || []) {
+    update(group.winner);
+    group.other_kept?.forEach(update);
+    group.losers.forEach(update);
+  }
+  for (const group of state.lastScanResult.same_shot_groups || []) group.photos.forEach(update);
+}
+
 // Delegate so restored results, fresh scans, and filter re-renders all work.
 export function bindDuplicateCardContextMenu() {
   document.addEventListener('contextmenu', onDuplicateCardContextMenu);
+  document.addEventListener('photo:metadatachanged', reflectRating);
 }
 
 /** @param {MouseEvent} e */
-function onDuplicateCardContextMenu(e) {
+async function onDuplicateCardContextMenu(e) {
   if (!(e.target instanceof Element)) return;
-  var card = e.target.closest(/** @type {'div'} */ ('.dup-card[data-photo-id]'));
-  var results = /** @type {HTMLElement} */ (document.getElementById('results'));
-  if (!card || !results || (!results.contains(card) && !card.closest('#sameShotResults'))) return;
+  const card = e.target.closest(/** @type {'div'} */ (
+    '#results .dup-card[data-photo-id], #sameShotResults .dup-card[data-photo-id], #sameShotCompare img[data-photo-id]'));
+  if (!card) return;
+  const closePreview = () => card.closest('dialog')?.close();
   var photoId = Number(card.dataset.photoId);
   if (!Number.isInteger(photoId) || photoId <= 0) return;
   e.preventDefault();
-  openContextMenu(e, [{
-    label: revealLabel(),
-    onClick: function() { revealDuplicatePhoto(photoId); },
-  }]);
+  // Duplicate scans span workspaces. Probe the workspace-scoped endpoint
+  // on demand, keeping Reveal available even if the copy is out of scope.
+  const reveal = () => revealDuplicatePhoto(photoId);
+  let dismissed = false;
+  openContextMenu(e, buildPhotoMenu([photoId], {reveal, closePreview, unavailableHint: 'Checking workspace access…'}),
+    {onDismiss: () => { dismissed = true; }});
+  let unavailableHint;
+  try {
+    await safeFetch('/api/photos/' + photoId, {}, {toast: false});
+  } catch {
+    unavailableHint = 'This copy could not be opened in the active workspace';
+  }
+  if (dismissed) return;
+  if (!card.isConnected) unavailableHint = 'This comparison has changed. Select the photo again.';
+  openContextMenu(e, buildPhotoMenu([photoId], {reveal, closePreview, unavailableHint}));
 }

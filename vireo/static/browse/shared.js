@@ -243,3 +243,8 @@ export function confirmInPage(options) {
 export function promptInPage(options) {
   return window.Vireo.prompt(options);
 }
+
+/** @type {Window['buildPhotoMenu']} */
+export function buildPhotoMenu(ids, options) {
+  return window.buildPhotoMenu(ids, options);
+}

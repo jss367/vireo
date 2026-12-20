@@ -18,7 +18,6 @@
   "vireo/static/misses/scope.js:applyLegacyMissScopes": 114,
   "vireo/static/move/quick-move-preview.js:updateQuickMovePreview": 114,
   "vireo/static/move/quick-move-start.js:startQuickMove": 146,
-  "vireo/static/photo-editor/context-menu.js:buildPhotoEditorContextMenu": 155,
   "vireo/static/photo-editor/crop-drag.js:initCropDrag": 158,
   "vireo/static/pipeline-rapid-review/apply.js:applyBurstChanges": 306,
   "vireo/static/pipeline-review/events.js:bindPipelineReviewPhotoEvents": 182,

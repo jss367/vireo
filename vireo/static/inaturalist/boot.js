@@ -77,7 +77,12 @@ function candidate(entry, login) {
   preview.className = 'preview';
   preview.setAttribute('aria-label', 'Preview ' + entry.species);
   preview.append(image);
-  preview.addEventListener('contextmenu', event => showPhotoMenu(event, photos[index] || entry.best));
+  /** @param {number[]} ids */
+  const send = ids => submitToInat(ids[0] ?? entry.best.id, {
+    login, name: entry.scientific_name, id: entry.inat_id, additionalPhotoIds: ids.slice(1),
+  });
+  preview.addEventListener('contextmenu', event => showPhotoMenu(event, photos[index] || entry.best,
+    photos, entry.inat_id ? send : undefined));
   const info = document.createElement('div');
   info.className = 'info';
   const heading = document.createElement('h2');
@@ -132,10 +137,6 @@ function candidate(entry, login) {
       : 'No linked taxon';
     row.append(matchControls(entry.species, () => photos[index] || entry.best, () => load(false), report));
   } else {
-    /** @param {number[]} ids */
-    const send = ids => submitToInat(ids[0] ?? entry.best.id, {
-      login, name: entry.scientific_name, id: entry.inat_id, additionalPhotoIds: ids.slice(1),
-    });
     row.append(button('Send to iNaturalist', () => send([(photos[index] || entry.best).id])));
     if (entry.photo_count > 1) row.append(contactSheet(photos, more,
       () => photos.length < entry.photo_count, send, report));

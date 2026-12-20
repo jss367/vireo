@@ -128,12 +128,24 @@ async function prepareReport(action) {
 export function closeContextMenu(){
   if (_ctxEscToken !== null) { Keymap.popEsc(_ctxEscToken); _ctxEscToken = null; }
   const restoreFocus = _ctxEl?.contains(document.activeElement) ? _ctxReturnFocus : null;
-  if (_ctxEl) { _ctxEl.remove(); _ctxEl = null; }
+  if (_ctxEl) {
+    const dialog = _ctxEl.closest('dialog');
+    dialog?.removeEventListener('cancel', cancelDialogMenu);
+    dialog?.removeEventListener('close', closeContextMenu);
+    _ctxEl.remove();
+    _ctxEl = null;
+  }
   _ctxReturnFocus = null;
   if (restoreFocus?.isConnected) restoreFocus.focus();
   document.removeEventListener('mousedown', _outside, true);
   window.removeEventListener('blur', closeContextMenu);
   if (_ctxDismiss) { const f = _ctxDismiss; _ctxDismiss = null; f(); }
+}
+
+/** @param {Event} e */
+function cancelDialogMenu(e) {
+  e.preventDefault();
+  closeContextMenu();
 }
 
 /** @param {Event} e */
@@ -214,7 +226,7 @@ function _renderItem(item){
       else if (c.title) b.title = c.title;
       if (c.color) {
         b.dataset.color = c.color;
-        b.setAttribute('data-color-label-control', '');
+        if (!c.disabled) b.setAttribute('data-color-label-control', '');
         b.dataset.colorLabelBaseTitle = c.colorBaseTitle || c.color;
         b.dataset.colorLabelBaseAria =
           (c.colorBaseTitle || c.color) + ' label';
@@ -262,7 +274,11 @@ function _renderItem(item){
   menu.addEventListener('keydown', navigateContextMenu);
   menu.style.visibility = 'hidden';
   items.forEach(it => menu.appendChild(_renderItem(it)));
-  document.body.appendChild(menu);
+  // Only descendants of a native modal can receive clicks while it is open.
+  const dialog = event.target instanceof Element ? event.target.closest('dialog[open]') : null;
+  (dialog || document.body).appendChild(menu);
+  dialog?.addEventListener('cancel', cancelDialogMenu);
+  dialog?.addEventListener('close', closeContextMenu);
   // Clamp to viewport.
   const vw = window.innerWidth, vh = window.innerHeight;
   const rect = menu.getBoundingClientRect();
@@ -297,9 +313,14 @@ export function coerceSelectionOnContext(selectionSet, clickedId){
 // Tauri app window there are no tabs and the webview ignores
 // window.open(_, '_blank'), so navigate the single window in place instead —
 // matching how the native View menu switches pages.
-/** @param {number} photoId */
-export function openInBrowse(photoId){
-  var url = '/browse?photo_id=' + photoId;
+/** @param {number} photoId @param {PhotoDialog} [dialog] */
+export function openInBrowse(photoId, dialog) {
+  return openPhotoDestination(photoId, '/browse?photo_id=' + photoId +
+    (dialog ? '&photo_action=' + dialog : ''));
+}
+
+/** @param {number} photoId @param {string} url */
+export function openPhotoDestination(photoId, url) {
   var browseDisabledHint = Vireo.pageHook('getLightboxBrowseDisabledHint');
   if (typeof isTauri === 'function' && isTauri()) {
     var tauriBlockedHint = browseDisabledHint ? browseDisabledHint(photoId, true) : null;

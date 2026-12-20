@@ -63,6 +63,7 @@ function addCullInspectionPane(photo, label) {
   const images = pane.getElementsByTagName('img');
   const full = /** @type {HTMLImageElement} */ (images[0]);
   const crop = /** @type {HTMLImageElement} */ (images[1]);
+  crop.dataset.photoId = String(photo.id);
   const box = /** @type {HTMLElement} */ (pane.querySelector('i'));
   const eyeBox = /** @type {HTMLElement} */ (pane.querySelector('.inspect-eye'));
   const status = /** @type {HTMLElement} */ (pane.querySelector('p'));

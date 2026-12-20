@@ -102,3 +102,8 @@ export function registerPageHooks(hooks) {
 export function requestRemoval(url, init) {
   return window.requestRemoval(url, init);
 }
+
+/** @type {Window['buildPhotoMenu']} */
+export function buildPhotoMenu(ids, options) {
+  return window.buildPhotoMenu(ids, options);
+}

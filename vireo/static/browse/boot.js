@@ -13,7 +13,7 @@ import { claimBrowseWindow } from './window-requests.js';
 import {
   VireoBrowseCompare, VireoFilter, VireoViewPreferences, _reconcileMissingFoldersInitSnapshot,
   missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
-  showToast,
+  setNativeMenuPhotoIdsOverride, showToast,
 } from './shared.js';
 import { loadUntilPhotoRendered } from './anchors.js';
 import {
@@ -79,6 +79,8 @@ filters.setAttribute('aria-label', 'Edit media filters');
 // before the page starts, as they were globals from the moment the browse
 // scripts parsed.
 registerPageHooks({
+  getPhotoMenuOptions: (_id, target) => target.closest('#browseCompareOverlay')
+    ? {closePreview: () => browseCompare.close()} : undefined,
   getActiveSelection: getActiveSelection,
   getSelectedPhotoId: function() { return selection.focusedPhotoId; },
   getPhotos: function() { return state.photos; },
@@ -673,9 +675,28 @@ async function revealDeepLinkedPhoto(/** @type {BrowsePhotoDeepLink} */ link) {
   if (stop) return stop;
 
   syncSidebarHighlights();
-  if (el) flashDeepLinkedCard(el);
+  if (el) {
+    flashDeepLinkedCard(el);
+    openLinkedPhotoDialog(link.photoId, el);
+  }
   startDeepLinkFilterBar();
   return '';
+}
+
+// Only a successfully resolved grid card may open a dialog. Consume this
+// request once so refreshing the page never reopens a form.
+function openLinkedPhotoDialog(/** @type {number} */ id, /** @type {HTMLElement} */ card) {
+  const url = new URL(window.location.href);
+  const action = url.searchParams.get('photo_action');
+  if (!action || Number(url.searchParams.get('photo_id')) !== id) return;
+  url.searchParams.delete('photo_action');
+  history.replaceState(history.state, '', url);
+  if (action === 'export') openExportModal([id]);
+  if (action === 'keyword' || action === 'collection') {
+    setNativeMenuPhotoIdsOverride([id]);
+    if (action === 'keyword') batchAddKeyword(card);
+    else addToCollection(card);
+  }
 }
 
 // Scroll to and highlight the target photo

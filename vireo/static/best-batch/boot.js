@@ -7,7 +7,7 @@ import { byId, state } from './state.js';
 import { analyzeSubjects, changeSubject, startComparison } from './subjects.js';
 import { bindCardClicks } from './render.js';
 import {
-  flagBest, flagBestRejectRest, loadBatch, openReviewBurst,
+  flagBest, flagBestRejectRest, loadBatch, openReviewBurst, reflectSavedFlag,
 } from './actions.js';
 
 /** @param {string} id @param {() => unknown} action */
@@ -33,5 +33,9 @@ byId('requestedSpecies').addEventListener('input', function() {
   byId('comparisonStatus').textContent = 'Species changed. Compare subjects to refresh the ranking.';
 });
 bindCardClicks();
+document.addEventListener('lightbox:flagchanged', event => {
+  const {photoId, flag} = /** @type {CustomEvent<{photoId: number, flag?: string}>} */ (event).detail;
+  if (flag) reflectSavedFlag(photoId, flag);
+});
 
 loadBatch();

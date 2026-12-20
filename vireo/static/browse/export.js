@@ -74,10 +74,8 @@ export function openExportModal(/** @type {number[] | undefined} */ photoIds = u
   updateExportPreview();
 }
 
-// The shared lightbox only offers photo export when its host page exposes
-// this capability. Other pages use openExportModal for unrelated exports
-// (for example Life List data), so the context menu must not key off that
-// generic function name.
+// The shared menu uses this hook for photo export. The generic
+// openExportModal can mean something else, such as exporting Life List data.
 export function openPhotoExportModal(/** @type {number[]} */ photoIds) {
   if (/** @type {HTMLElement} */ (document.getElementById('lightboxOverlay')).classList.contains('active')) {
     closeLightbox();

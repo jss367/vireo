@@ -4,6 +4,7 @@
 
 import { renderAll } from './render.js';
 import { rapid } from './state.js';
+import { syncProvisionalFlag } from './shared.js';
 import { resetRapidZoom } from './zoom.js';
 
 export function currentPhoto() {
@@ -24,6 +25,7 @@ export function setZone(id, zone) {
   rapid.rejects.delete(id);
   if (zone === 'pick') rapid.picks.add(id);
   else if (zone === 'reject') rapid.rejects.add(id);
+  syncProvisionalFlag(id, zone);
 }
 
 /** @param {RapidZone} zone */

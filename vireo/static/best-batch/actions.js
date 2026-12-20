@@ -82,6 +82,21 @@ function errorMessage(error, fallback) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+// Explicit decisions from a card or the lightbox must also leave the
+// automatic reject set, just like the toolbar's Flag Inspected Photo.
+/** @param {number} photoId @param {string} flag */
+export function reflectSavedFlag(photoId, flag) {
+  const current = state.bestBatchData;
+  const card = current?.cards?.find(c => c.id === photoId);
+  if (!current || !card) return;
+  card.flag = flag;
+  card.label = flag === 'flagged' ? 'KEEP' : flag === 'rejected' ? 'REJECT' : 'REVIEW';
+  card.role = flag === 'flagged' ? 'kept' : flag === 'rejected' ? 'reject' : 'review';
+  current.suggested_reject_ids = (current.suggested_reject_ids || []).filter(id => id !== photoId);
+  if (current.best_photo_id === photoId && flag !== 'flagged') current.best_photo_id = null;
+  renderBatch(current);
+}
+
 export async function flagBest() {
   var data = state.bestBatchData;
   if (!data || !state.inspectedId) return;
@@ -92,15 +107,7 @@ export async function flagBest() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({photo_ids: [photoId], flag: 'flagged'}),
     });
-    var current = state.bestBatchData;
-    var card = current && (current.cards || []).find(function(c) { return c.id === photoId; });
-    if (current && card) {
-      card.flag = 'flagged';
-      card.label = 'KEEP';
-      card.role = 'kept';
-      current.suggested_reject_ids = (current.suggested_reject_ids || []).filter(function(id) { return id !== photoId; });
-      renderBatch(current);
-    }
+    reflectSavedFlag(photoId, 'flagged');
     showToast('Flagged inspected photo.', 'success');
   } catch (e) {
     showToast(errorMessage(e, 'Could not flag inspected photo.'), 'error');

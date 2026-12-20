@@ -101,7 +101,7 @@ def test_burst_card_right_click_opens_menu(live_server, page):
         "Move to Rejects",
         "Move to Candidates",
         "Open in Lightbox",
-        "Open in Browse Mode",
+        "Open in Browse",
         "Reveal in",
         "Copy Path",
         "Remove from Group",
@@ -176,7 +176,7 @@ def test_burst_native_open_browse_uses_selected_card(live_server, page):
 
 
 def test_burst_menu_has_chip_rows(live_server, page):
-    """Burst menu includes rating chips (0-5) and flag chips (3)."""
+    """Burst menu includes ratings, colors and flags."""
     n = _seed_burst_group(live_server["db"])
     if n < 1:
         pytest.skip("could not seed burst group")
@@ -191,8 +191,8 @@ def test_burst_menu_has_chip_rows(live_server, page):
 
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
-    # 6 rating chips + 3 flag chips = 9.
-    assert menu.locator(".vireo-ctx-chip").count() >= 9
+    # Six ratings, six color controls and three flag controls.
+    expect(menu.locator(".vireo-ctx-chip")).to_have_count(15)
 
 
 def test_burst_move_to_picks_updates_state(live_server, page):

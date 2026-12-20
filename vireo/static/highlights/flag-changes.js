@@ -112,7 +112,7 @@ function refetchBurstRows(rows) {
  * @param {HighlightsFlagChange} detail
  */
 function handleHighlightPickChange(detail) {
-  var prev = detail.previousFlag || 'none';
+  var prev = detail.previousFlag || findHighlightPhoto(detail.photoId)?.flag || 'none';
   var next = detail.flag || 'none';
   if (prev === next) return;
   if (prev !== 'flagged' && next !== 'flagged') return;

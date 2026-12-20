@@ -3,7 +3,7 @@
 
 import { switchCollection } from './collections.js';
 import { renderAll } from './controls.js';
-import { _clearPredictionRepresentativeStateIfIneligible, reviewErrorMessage } from './photo-actions.js';
+import { _clearPredictionRepresentativeStateIfIneligible, reviewErrorMessage, setReviewFlag } from './photo-actions.js';
 import { rqActiveCoverage, rqBindCoverage, rqPrepareCoverage } from './queue-coverage.js';
 import { rqClearCrop, rqLoadCrop, rqPlaceCenter, rqRenderSubjects } from './queue-focus.js';
 import {
@@ -141,7 +141,7 @@ function rqMove(offset) {
 /** @param {string} flag */
 async function rqSetFlag(flag) {
   var photo = reviewQueue.current;
-  if (!photo || reviewQueue.busy || state.predictionsReloading) return;
+  if (!photo || reviewQueue.busy || state.predictionsReloading) return false;
   var sequence = reviewQueue.sequence;
   var session = reviewQueue.session, key = reviewQueue.key;
   reviewQueue.busy = true; rqRenderProgress();
@@ -151,7 +151,7 @@ async function rqSetFlag(flag) {
     if (!confirmed || confirmed.ok !== true) throw new Error('The server did not confirm the flag change. Refresh before trying again.');
     delete session.items[String(photo.id)]?.pendingFlag;
     if (key) rqWrite(key, session);
-    if (sequence !== reviewQueue.sequence) return;
+    if (sequence !== reviewQueue.sequence) return true;
     if (reviewQueue.linkedPhoto?.photo_id === photo.id) reviewQueue.linkedPhoto.flag = flag;
     photo.flag = flag; photo.flag_note = null;
     var photoId = photo.id;
@@ -159,6 +159,7 @@ async function rqSetFlag(flag) {
     rqItem(photo.id).inspected = true;
     rqShowFlag(); rqSave();
     if (_clearPredictionRepresentativeStateIfIneligible(photo.id, flag)) renderAll();
+    return true;
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'workspace_busy' &&
         (flag === 'flagged' || flag === 'rejected' || flag === 'none')) {
@@ -167,11 +168,34 @@ async function rqSetFlag(flag) {
       item.pendingFlag = flag;
       if (key) rqWrite(key, session);
     }
-    if (sequence !== reviewQueue.sequence) return;
+    if (sequence !== reviewQueue.sequence) return false;
     rqElement('rqFlag').textContent = reviewErrorMessage(error, 'Flag was not saved. Refresh the catalog and retry.');
     // Keep unsaved intent separate from the catalog; refresh before another explicit write.
     reviewQueue.current = null;
+    return false;
   } finally { reviewQueue.busy = false; rqRenderProgress(); }
+}
+
+// A lightbox opened from the queue must use the same concurrency check as
+// the queue buttons, even after a failed save invalidates the current flag.
+/** @param {number} id @param {string} flag */
+export function flagReviewPhoto(id, flag) {
+  if (reviewQueue.enabled && reviewQueue.session.photoId === id) {
+    return reviewQueue.current?.id === id ? rqSetFlag(flag) : Promise.resolve(false);
+  }
+  return setReviewFlag(id, flag);
+}
+
+// Preserve the queue's observed workspace and flag on right-click as well.
+/** @param {number} id @param {Element} target @returns {PhotoMenuOptions | undefined} */
+export function queuePhotoMenuOptions(id, target) {
+  if (!target.matches('#rqFull, #rqCrop')) return;
+  return {
+    readOnlyHint: () => reviewQueue.current?.id !== id || reviewQueue.busy ? 'Wait for the current catalog flag' : undefined,
+    flag: flag => {
+      if (reviewQueue.current?.id === id) return rqSetFlag(flag);
+    },
+  };
 }
 
 export function bindReviewQueue() {

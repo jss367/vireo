@@ -217,7 +217,7 @@ export function renderCard(p, idx) {
     + (idx === 0 ? ' best-card' : '')
     + (p.flag === 'flagged' && speciesIsSubject(p) ? ' pick-flag-card' : '')
     + (p.flag === 'flagged' && !speciesIsSubject(p) ? ' other-pick-card' : '')
-    + '" data-photo-id="' + p.id + '" title="' + escapeAttr(title) + '">'
+    + '" data-photo-lightbox data-photo-id="' + p.id + '" title="' + escapeAttr(title) + '">'
     + ribbon
     + flagBadge
     + order

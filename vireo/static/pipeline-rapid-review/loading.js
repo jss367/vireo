@@ -3,7 +3,7 @@
 // ES module.
 
 import { renderApplyState } from './apply-diff.js';
-import { undoLast } from './decisions.js';
+import { clearCurrent, decideCurrent, selectPhoto, undoLast } from './decisions.js';
 import { rebuildFilteredSessions } from './queue-filters.js';
 import {
   findInitialSession, findSessionIndexByKey, findSessionIndexByKeyIn, hasStagedChanges,
@@ -11,7 +11,7 @@ import {
 } from './queue.js';
 import { renderAll, renderBurstList } from './render.js';
 import { buildSessions } from './sessions.js';
-import { registerPageHooks, safeFetch, showToast } from './shared.js';
+import { clearProvisionalFlags, registerPageHooks, safeFetch, showToast } from './shared.js';
 import { rapidKeywordStateFor } from './species-keywords.js';
 import { joinSpecies, parseSpeciesList } from './species-list.js';
 import { QUEUE_FILTERS, rapid } from './state.js';
@@ -74,6 +74,19 @@ export async function refreshRapidReviewFromServer() {
 
 export function registerRapidHistoryHooks() {
   registerPageHooks({
+    getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && (rapid.applying || hasStagedChanges())
+      ? 'Apply or discard your decisions before leaving Rapid Review' : null,
+    getLightboxOpenOptions: id => ({
+      readOnly: rapid.applying || !rapid.seeded || !rapid.items.some(photo => photo.id === id),
+      readOnlyMessage: 'Only photos in the active, loaded burst can be changed here',
+    }),
+    setFlagFor: async (id, flag) => {
+      if (rapid.applying || !rapid.seeded || !rapid.items.some(photo => photo.id === id)) return false;
+      selectPhoto(id);
+      if (flag === 'none') clearCurrent();
+      else decideCurrent(flag === 'flagged' ? 'pick' : 'reject');
+      return {provisional: true};
+    },
     localHistoryStatus: function(operation) {
       if (!rapid.history.length) return null;
       return {
@@ -134,6 +147,7 @@ export async function initRapidReview() {
 
 export function showEmptyQueue() {
   rapid.sessionIndex = -1;
+  clearProvisionalFlags(rapid.items.map(photo => photo.id));
   rapid.items = [];
   rapid.picks = new Set();
   rapid.rejects = new Set();
@@ -185,6 +199,7 @@ export async function openSession(index) {
   if (index < 0 || index >= rapid.sessions.length) return;
   rapid.sessionIndex = index;
   var session = /** @type {RapidSession} */ (rapid.sessions[index]);
+  clearProvisionalFlags(rapid.items.map(photo => photo.id));
   rapid.items = /** @type {RapidPhoto[]} */ (session.ids.map(function(id) { return rapid.photoMap[id]; }).filter(Boolean));
   rapid.picks = new Set();
   rapid.rejects = new Set();

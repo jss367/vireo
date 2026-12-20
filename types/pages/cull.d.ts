@@ -76,6 +76,7 @@ interface CullData {
 interface CullGroupRef {speciesIdx: number | null; groupIdx: number | null;}
 interface CullDecision {action: CullAction; source: string; suggested: CullAction;}
 interface CullCompareController {
+  refreshMetadata(id: number): Promise<void>;
   open(ids: number[]): Promise<void> | undefined;
   close(event?: Event): void; isOpen(): boolean; resetViews(): void;
 }

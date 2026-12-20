@@ -55,6 +55,19 @@ def test_photo_editor_right_click_opens_useful_menu(live_server, page):
     )
 
 
+def test_editor_protects_unsaved_edits_from_same_window_menu_navigation(live_server, page):
+    _open_editor(live_server, page)
+    page.evaluate("() => { window.isTauri = () => true; pageModules.crop.rotateRecipe(90); }")
+    page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
+    menu = page.locator(".vireo-ctx-menu")
+    expect(menu.get_by_text("Edit Photo", exact=True)).to_have_count(0)
+    for name in ("Open in Browse", "Add Keyword…", "Add to Collection…"):
+        item = menu.get_by_text(name, exact=True)
+        expect(item).to_have_attribute("aria-disabled", "true")
+        expect(item).to_have_attribute("title", re.compile("Save or revert"))
+    expect(menu.get_by_text("Export…", exact=True)).to_have_attribute("aria-disabled", "false")
+
+
 def test_photo_editor_context_transform_updates_recipe(live_server, page):
     _open_editor(live_server, page)
 

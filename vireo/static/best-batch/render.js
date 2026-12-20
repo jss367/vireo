@@ -36,6 +36,7 @@ function showInspectImage(card) {
   state.inspectImgFallback = fallback;
   img.addEventListener('error', fallback);
   img.src = '/photos/' + card.id + '/preview?size=1920&view=source';
+  img.dataset.photoId = String(card.id);
   img.alt = card.filename || '';
 }
 
