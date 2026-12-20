@@ -478,7 +478,7 @@ def test_quick_upload_uses_real_link_when_tauri_bridge_is_missing(live_server, p
 
 
 def test_delegated_handler_covers_unannotated_external_links(live_server, page):
-    page.goto(f"{live_server['url']}/settings?category=integrations")
+    page.goto(f"{live_server['url']}/settings?category=editing")
     original_url = page.url
     _mock_tauri(page)
 

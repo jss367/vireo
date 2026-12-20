@@ -13,7 +13,7 @@ and the browser loads every other file through `boot.js`'s imports.
 
 The shared pending-transfer panel above the storage totals shows local
 originals awaiting NAS transfer in the active workspace. Its catalog size
-estimates are separate from measured storage totals and safe-cache cleanup.
+estimates are separate from measured storage totals and reviewed cleanup.
 
 | File | Responsibility |
 | --- | --- |
@@ -22,7 +22,9 @@ estimates are separate from measured storage totals and safe-cache cleanup.
 | `format.js` | `storageEscapeHtml`, `storageEscapeAttr`, `storageFormatBytes` |
 | `config.js` | Loading the cache settings and their debounced autosave (everything except the working-copy quota) |
 | `working-copy-limit.js` | The quota's explicit Apply flow: measuring usage, the reduction confirmation dialog, and committing (a server-side 409 reroutes into the dialog) |
-| `panel.js` | `loadStoragePanel`: totals, free space, locations, the working-copy status, the category cards and the auxiliary breakdown; Refresh, Clear safe caches, Open folder |
+| `panel.js` | `loadStoragePanel`: totals, free space, locations, the working-copy status, the category cards and the auxiliary breakdown; Refresh, Open folder |
+| `drives.js` | Drive breakdown with expandable groups, paths and management links |
+| `actions.js` | Review and clear browsing caches, show backup status, preview and apply storage policies |
 | `masks.js` | The Masks card and its Manage dialog |
 | `files-modal.js` | The Manage dialog for thumbnails, previews and label embeddings |
 | `caches.js` | Preview, detection and embedding cache status and clears, and the embedding matrix |

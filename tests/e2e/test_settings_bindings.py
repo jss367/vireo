@@ -176,7 +176,7 @@ def test_pipeline_model_delete_asks_about_the_named_model(live_server, page):
 def test_saved_scan_folder_remove_button_removes_that_folder(live_server, page):
     url = live_server["url"]
     assert page.request.post(url + "/api/config", data={"scan_roots": ["/photos/first", "/photos/second"]}).ok
-    _open_settings(live_server, page, "storage")
+    _open_settings(live_server, page, "files")
     rows = page.locator("#scanRootsContent > div")
     expect(rows).to_have_count(2)
     rows.filter(has_text="/photos/second").get_by_title("Remove").click()

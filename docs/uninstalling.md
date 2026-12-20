@@ -11,7 +11,7 @@ catalog and your photo library.
    and sync metadata you want to keep. Close other Vireo windows and any
    separately started Vireo servers.
 2. Choose **Vireo → Uninstall Vireo…** on macOS or **File → Uninstall Vireo…**
-   on Windows and Linux. You can also open **Settings → Storage & Maintenance
+   on Windows and Linux. You can also open **Settings → Storage & Backups
    → Uninstall Vireo…** in the installed desktop app.
 3. Review the sizes. Vireo preselects downloaded models, thumbnails, previews,
    label embeddings, and logs. It leaves shared Hugging Face downloads unchecked

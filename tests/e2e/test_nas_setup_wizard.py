@@ -70,7 +70,7 @@ def nas_env(live_server, tmp_path, monkeypatch):
 
 
 def _walk_to_ssh_step(page, live_server):
-    page.goto(f"{live_server['url']}/settings?category=storage")
+    page.goto(f"{live_server['url']}/settings?category=files")
     page.get_by_role("button", name="Set up from mounted volume…").click()
     page.locator("#nwTitle").wait_for(state="visible")
     # Step 1: the seeded mount is preselected.

@@ -67,7 +67,7 @@ function harness() {
     _cancelQueuedSaves: async () => {}, _saveStatusMark() {}, _nextSaveGen: () => 1,
     settingsErrorMessage: error => error.message, saveConfig() {},
   });
-  const functions = new Set(['setSettingsScope', 'refreshAllSettingsValues', 'renderAllSettings', 'renderSettingRow', 'renderSettingWidget',
+  const functions = new Set(['filterControl', 'updateVisibleSettings', 'setSettingsScope', 'refreshAllSettingsValues', 'renderAllSettings', 'renderSettingRow', 'renderSettingWidget',
     '_settingControlSelector', 'rerenderSettingRow', 'cssEscape', 'scheduleSchemaSave', '_settingsScopeBaseFor', 'saveSchemaSetting', 'resetSchemaSetting',
     'showSettingSaveWarning', 'setRowStatus', 'formatSettingValue', 'reportSettingsImportRefused', 'importSettingsFile',
     'settingWarningToken', 'settingWarningOwnsStatus', 'settingRowStatus', 'claimSettingSave', 'reportSettingsImported', 'rememberSettingSaveWarning', 'restoreSettingSaveWarning', 'settingSaveRefreshFailed']);
