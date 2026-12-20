@@ -71,8 +71,9 @@ Insects, fish and other animals that are not land vertebrates are not kept by
 this check in either mode. The detector is trained on land vertebrates, and
 the rule was measured for them only.
 
-A region examined in Tree of Life mode by an older version of Vireo, which
-could keep nothing there, counts as not checked, and the next run examines it.
+Vireo retries a check on the next run if either score is missing or nonfinite.
+This includes earlier Tree of Life checks that had no score for a competing
+label. Regions already kept by a classifier or a reviewer stay kept.
 
 ## Faint animal regions
 
