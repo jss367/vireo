@@ -1406,6 +1406,78 @@
   ],
   [
    "table",
+   "library_views",
+   "library_views",
+   "CREATE TABLE library_views (\n        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, definition TEXT NOT NULL,\n        revision INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, updated REAL NOT NULL,\n        deleted REAL, pin_order INTEGER, group_name TEXT, snapshot INTEGER NOT NULL DEFAULT 0\n    )"
+  ],
+  [
+   "table",
+   "library_snapshot_members",
+   "library_snapshot_members",
+   "CREATE TABLE library_snapshot_members (\n        view_id INTEGER NOT NULL REFERENCES library_views(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        PRIMARY KEY(view_id, photo_id)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_snapshot_members_1",
+   "library_snapshot_members",
+   null
+  ],
+  [
+   "table",
+   "library_manifests",
+   "library_manifests",
+   "CREATE TABLE library_manifests (\n        token TEXT PRIMARY KEY, created REAL NOT NULL, owner INTEGER,\n        definition TEXT NOT NULL, settings TEXT NOT NULL, digest TEXT NOT NULL,\n        action TEXT NOT NULL, consumed REAL, preflight TEXT\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_manifests_1",
+   "library_manifests",
+   null
+  ],
+  [
+   "table",
+   "library_targets",
+   "library_targets",
+   "CREATE TABLE library_targets (\n        token TEXT NOT NULL REFERENCES library_manifests(token) ON DELETE CASCADE,\n        position INTEGER NOT NULL, photo_id INTEGER NOT NULL, state TEXT NOT NULL,\n        PRIMARY KEY(token, position), UNIQUE(token, photo_id)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_targets_1",
+   "library_targets",
+   null
+  ],
+  [
+   "index",
+   "sqlite_autoindex_library_targets_2",
+   "library_targets",
+   null
+  ],
+  [
+   "index",
+   "library_snapshot_photo",
+   "library_snapshot_members",
+   "CREATE INDEX library_snapshot_photo ON library_snapshot_members(photo_id)"
+  ],
+  [
+   "index",
+   "library_target_photo",
+   "library_targets",
+   "CREATE INDEX library_target_photo ON library_targets(photo_id)"
+  ],
+  [
+   "trigger",
+   "invalidate_library_folder",
+   "folders",
+   "CREATE TRIGGER invalidate_library_folder BEFORE DELETE ON folders\n        BEGIN\n          UPDATE library_views SET definition=json_set(definition, '$.choices.folders.id', NULL),\n              revision=revision+1 WHERE json_extract(definition, '$.choices.folders.id')=OLD.id;\n        END"
+  ],
+  [
+   "trigger",
+   "invalidate_library_target",
+   "photos",
+   "CREATE TRIGGER invalidate_library_target BEFORE DELETE ON photos\n        BEGIN\n          UPDATE library_targets SET state='removed' WHERE photo_id=OLD.id;\n        END"
+  ],
+  [
+   "table",
    "location_picks",
    "location_picks",
    "CREATE TABLE location_picks (\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        displaced_prediction_id INTEGER NOT NULL REFERENCES predictions(id) ON DELETE CASCADE,\n        cell TEXT NOT NULL,\n        taxon_group TEXT NOT NULL,\n        min_score REAL NOT NULL,\n        decided_at TEXT NOT NULL,\n        PRIMARY KEY (workspace_id, detection_id)\n    ) WITHOUT ROWID"

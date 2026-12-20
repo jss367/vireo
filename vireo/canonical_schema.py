@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 72
+SCHEMA_VERSION = 73
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -219,6 +219,43 @@ def create_detection_evidence_reviews(conn):
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         PRIMARY KEY (detection_id, workspace_id)
     )""")
+
+
+def create_library_views(conn):
+    """Saved views are catalog objects, independent of workspace lifetimes."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_views (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, definition TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL, updated REAL NOT NULL,
+        deleted REAL, pin_order INTEGER, group_name TEXT, snapshot INTEGER NOT NULL DEFAULT 0
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_snapshot_members (
+        view_id INTEGER NOT NULL REFERENCES library_views(id) ON DELETE CASCADE,
+        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        PRIMARY KEY(view_id, photo_id)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_manifests (
+        token TEXT PRIMARY KEY, created REAL NOT NULL, owner INTEGER,
+        definition TEXT NOT NULL, settings TEXT NOT NULL, digest TEXT NOT NULL,
+        action TEXT NOT NULL, consumed REAL, preflight TEXT
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS library_targets (
+        token TEXT NOT NULL REFERENCES library_manifests(token) ON DELETE CASCADE,
+        position INTEGER NOT NULL, photo_id INTEGER NOT NULL, state TEXT NOT NULL,
+        PRIMARY KEY(token, position), UNIQUE(token, photo_id)
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS library_snapshot_photo ON library_snapshot_members(photo_id)""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS library_target_photo ON library_targets(photo_id)""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS invalidate_library_folder BEFORE DELETE ON folders
+        BEGIN
+          UPDATE library_views SET definition=json_set(definition, '$.choices.folders.id', NULL),
+              revision=revision+1 WHERE json_extract(definition, '$.choices.folders.id')=OLD.id;
+        END""")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS invalidate_library_target BEFORE DELETE ON photos
+        BEGIN
+          UPDATE library_targets SET state='removed' WHERE photo_id=OLD.id;
+        END""")
+    conn.execute("""INSERT OR IGNORE INTO db_meta(key, value)
+                    VALUES ('library_id', lower(hex(randomblob(16))))""")
 
 
 def create_subject_observations(conn):
@@ -2073,6 +2110,7 @@ class CanonicalSchema:
         from photo_visibility_schema import create_photo_visibility_schema
 
         create_photo_visibility_schema(self.conn)
+        create_library_views(self.conn)
         # After the tables its triggers watch, and before the stored ranking,
         # which watches it.
         create_location_picks(self.conn)

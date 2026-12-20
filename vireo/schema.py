@@ -37,6 +37,7 @@ from canonical_schema import (
     create_highlight_ranking_triggers,
     create_highlight_rankings,
     create_identity_alternatives,
+    create_library_views,
     create_location_checklists,
     create_location_picks,
     create_photo_versions,
@@ -1081,6 +1082,7 @@ MIGRATIONS = (
     Migration(70, "partial_scan", _add_partial_scan),
     Migration(71, "archive_plans", create_archive_plans),
     Migration(72, "subject_observations", create_subject_observations),
+    Migration(73, "library_views", create_library_views),
 )
 
 

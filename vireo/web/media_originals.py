@@ -1023,7 +1023,8 @@ class _ExtractedOriginal:
 class OriginalRoutes:
     """Per-app dependencies for this group of media views."""
 
-    def __init__(self, get_db: GetDb, config: AppConfig) -> None:
+    def __init__(self, get_db: GetDb, config: AppConfig, *, library: bool = False) -> None:
+        self._library = library
         self._get_db = get_db
         self._config = config
 
@@ -1035,7 +1036,9 @@ class OriginalRoutes:
 
         # verify_workspace: mirrors serve_thumbnail — full-res bytes must not
         # leak across workspaces.
-        photo = db.photos.get(photo_id, verify_workspace=True)
+        if self._library and not db.library.contains(photo_id):
+            return "Not found", 404
+        photo = db.photos.get(photo_id, verify_workspace=not self._library)
         if not photo:
             return "Not found", 404
 

@@ -776,6 +776,11 @@ class FolderRepository:
         )
 
         self._transfer_workspace_links(source_folder_id, target_folder_id)
+        self.conn.execute("""
+            UPDATE library_views
+            SET definition=json_set(definition, '$.choices.folders.id', ?), revision=revision+1
+            WHERE json_extract(definition, '$.choices.folders.id')=?
+        """, (target_folder_id, source_folder_id))
 
         # Remove source folder
         self.conn.execute(

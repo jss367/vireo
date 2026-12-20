@@ -13,6 +13,7 @@ from config import config_value, read_raw_config_file, settings_write_lock
 from db import Database
 from flask import Blueprint, jsonify, request
 from highlights_payload import HighlightsQuery, build_highlights_payload, build_life_list_payload
+from services import library_actions
 from services.photo_versions import export_version_options
 from web.background_jobs import make_background_job
 
@@ -314,6 +315,14 @@ def create_export_blueprint(
         and the photos that would not be written.
         """
         body = request.get_json(silent=True) or {}
+        if "library_manifest" in body:
+            try:
+                library_actions.bind(get_db(), body, "export", start=False)
+            except ValueError as exc:
+                return json_error(str(exc), 409)
+        return _preview_export(body)
+
+    def _preview_export(body: JsonDict) -> ResponseReturnValue:
         raw_ids = body.get("photo_ids", [])
         destination = body.get("destination", "")
         export_to_subfolder = body.get("export_to_subfolder", False)
@@ -394,6 +403,12 @@ def create_export_blueprint(
             )
         except ExportPreflightError as exc:
             return json_error(str(exc), status=409)
+        if "library_manifest" in body:
+            files = _preflight_listing(db, preview, hidden, metadata["requested_fields"], version_options)["files"]
+            try:
+                library_actions.approve_export(db, body, files)
+            except ValueError as exc:
+                return json_error(str(exc), 409)
         listing = (_preflight_listing(db, preview, hidden, metadata["requested_fields"], version_options)
                    if list_files else {})
         return jsonify(_preflight_summary(db, preview, metadata, listing))
@@ -403,6 +418,14 @@ def create_export_blueprint(
     def api_job_export(ctx: JobLaunch) -> ResponseReturnValue:
         """Export selected photos to a destination directory."""
         body = request.get_json(silent=True) or {}
+        if "library_manifest" in body:
+            try:
+                library_actions.bind(get_db(), body, "export", start=True)
+            except ValueError as exc:
+                return json_error(str(exc), 409)
+        return _enqueue_export(ctx, body)
+
+    def _enqueue_export(ctx: JobLaunch, body: JsonDict) -> ResponseReturnValue:
         raw_ids = body.get("photo_ids", [])
         destination = body.get("destination", "")
         export_to_subfolder = body.get("export_to_subfolder", False)
@@ -486,20 +509,29 @@ def create_export_blueprint(
             },
         )
 
-        return ctx.start(
-            "export", work, pausable=True,
-            config={
-                "photo_ids": photo_ids,
-                "destination": destination,
-                "destination_mode": "custom" if destination else "original",
-                "export_to_subfolder": export_to_subfolder,
-                "subfolder_name": subfolder_name,
-                "naming_template": naming_template,
-                "format": output_format,
-                "metadata_fields": metadata_fields,
-                "reveal_after_export": reveal_after_export,
-            },
-        )
+        return _start_photo_export(ctx, work, body, {
+            "photo_ids": photo_ids,
+            "destination": destination,
+            "destination_mode": "custom" if destination else "original",
+            "export_to_subfolder": export_to_subfolder,
+            "subfolder_name": subfolder_name,
+            "naming_template": naming_template,
+            "format": output_format,
+            "metadata_fields": metadata_fields,
+            "reveal_after_export": reveal_after_export,
+        })
+
+    def _start_photo_export(
+        ctx: JobLaunch, work: Callable[..., JsonDict], body: JsonDict, config_snapshot: JsonDict,
+    ) -> ResponseReturnValue:
+        if "library_manifest" in body:
+            work = library_actions.guard_job(get_db(), db_path, body["library_manifest"], "export", work)
+        try:
+            return ctx.start("export", work, pausable=True, config=config_snapshot)
+        except Exception:
+            if "library_manifest" in body:
+                library_actions.release(db_path, body["library_manifest"])
+            raise
 
     def _publish_site_bool(body: JsonDict, key: str, default: bool) -> tuple[bool, str | None]:
         """``(value, None)``, or ``(False, message)`` for a non-boolean."""

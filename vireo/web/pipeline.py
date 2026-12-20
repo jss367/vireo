@@ -35,7 +35,7 @@ from pipeline_results import (
 )
 from retained_regions import clears_floor
 from runtime_warnings import build_cpu_runtime_warning, runtime_warning_work_units
-from services import detection_store, location_picks, process_runs, saved_processes, subject_masks
+from services import detection_store, library_actions, location_picks, process_runs, saved_processes, subject_masks
 from services.local_folder import (
     local_copy_scan_conflict,
     stage_pending_source_paths,
@@ -289,9 +289,17 @@ def create_pipeline_blueprint(
         Body mirrors a subset of the /api/jobs/pipeline body so the page
         can pass through the same selections the user is staging.
         """
-        from pipeline_plan import compute_plan
 
         body = request.get_json(silent=True) or {}
+        if "library_manifest" in body:
+            try:
+                library_actions.bind(get_db(), body, "process", start=False)
+            except ValueError as exc:
+                return json_error(str(exc), 409)
+        return _plan_request(body)
+
+    def _plan_request(body: JsonDict) -> ResponseReturnValue:
+        from pipeline_plan import compute_plan
         # source_paths bounds the request. A Z8 SD card can hold ~5k RAWs;
         # 50k is a generous ceiling that keeps the JSON body well under
         # Flask's defaults while covering realistic multi-card imports.
@@ -492,9 +500,17 @@ def create_pipeline_blueprint(
         Import is the sole catalog-admission boundary; this route accepts only
         existing workspace photos through folder or collection scope.
         """
-        from pipeline_job import PipelineParams, run_pipeline_job
 
         body = request.get_json(silent=True) or {}
+        if "library_manifest" in body:
+            try:
+                library_actions.bind(get_db(), body, "process", start=True)
+            except ValueError as exc:
+                return json_error(str(exc), 409)
+        return _enqueue_pipeline(body)
+
+    def _enqueue_pipeline(body: JsonDict) -> ResponseReturnValue:
+        from pipeline_job import PipelineParams, run_pipeline_job
 
         # Reject the previous strategy-name shape ({"strategy": "quick_look"},
         # "identify", "full", "cull_ready"). That vocabulary was replaced by
@@ -571,12 +587,17 @@ def create_pipeline_blueprint(
                 )
                 if conflict:
                     return json_error(conflict, 409)
-            job_id = runner.enqueue_pipeline(
-                work,
-                config=job_config,
-                workspace_id=active_ws,
-                runtime_warning=runtime_warning,
-            )
+            kwargs: JsonDict = dict(config=job_config, workspace_id=active_ws, runtime_warning=runtime_warning)
+            if "library_manifest" in body:
+                token = body["library_manifest"]
+                work = library_actions.guard_job(db, db_path, token, "process", work)
+                kwargs["on_never_started"] = lambda: library_actions.release(db_path, token)
+            try:
+                job_id = runner.enqueue_pipeline(work, **kwargs)
+            except Exception:
+                if "on_never_started" in kwargs:
+                    kwargs["on_never_started"]()
+                raise
         result: JsonDict = {"job_id": job_id, "workspace_id": active_ws}
         if model_warning:
             result["model_warning"] = model_warning

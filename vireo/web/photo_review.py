@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
+from services.library_actions import apply_batch
 from services.photo_review import (
     FLAG_REASON_MAX_CHARS,
     FLAG_SOURCE_MAX_CHARS,
@@ -126,6 +127,16 @@ def create_photo_review_blueprint(
             suggest_edits(db, [photo_id], PICK_SUGGESTION_REASON)
         return jsonify({"ok": True})
 
+    def library_batch(body: JsonDict, action: str) -> ResponseReturnValue:
+        db = get_db()
+        try:
+            ids = apply_batch(db, body, action)
+        except ValueError as exc:
+            return json_error(str(exc), 409)
+        if body.get("flag") == "flagged" and suggest_edits is not None:
+            suggest_edits(db, ids, PICK_SUGGESTION_REASON)
+        return jsonify(ok=True, updated=len(ids))
+
     @blueprint.post("/api/batch/rating")
     def set_ratings() -> ResponseReturnValue:
         body = request.get_json(silent=True)
@@ -140,6 +151,8 @@ def create_photo_review_blueprint(
             or rating > 5
         ):
             return json_error("rating must be an integer 0-5")
+        if "library_manifest" in body:
+            return library_batch(body, "rating")
         if not photo_ids:
             return json_error("photo_ids required")
         if not isinstance(photo_ids, list) or any(not _valid_photo_id(pid) for pid in photo_ids):
@@ -160,6 +173,8 @@ def create_photo_review_blueprint(
         flag = body.get("flag")
         if flag not in VALID_FLAGS:
             return json_error("flag must be 'none', 'flagged', or 'rejected'")
+        if "library_manifest" in body:
+            return library_batch(body, "flag")
         if not photo_ids:
             return json_error("photo_ids required")
         if not isinstance(photo_ids, list) or any(

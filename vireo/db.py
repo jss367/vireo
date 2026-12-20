@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from repositories.keyword_taxa import KeywordTaxonRepository
     from repositories.keyword_tree import KeywordTreeRepository
     from repositories.keywords import KeywordRepository
+    from repositories.library_views import LibraryRepository
     from repositories.local_folders import LocalFolderRepository
     from repositories.local_workspaces import LocalWorkspaceRepository
     from repositories.location_checklists import LocationChecklistRepository
@@ -3308,6 +3309,12 @@ class Database:
         )
 
     # -- Collections --
+
+    @property
+    def library(self) -> LibraryRepository:
+        from repositories.library_views import LibraryRepository
+
+        return LibraryRepository(self.conn)
 
     @property
     def collections(self) -> CollectionRepository:

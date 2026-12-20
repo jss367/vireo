@@ -217,7 +217,6 @@ class VisualScope:
         returning ``ok`` with ids that ``locations.get_geolocated_photos`` will
         silently intersect down to zero.
         """
-        import numpy as np
         from models import get_active_model
         base = {"prompt": visual["prompt"], "strength": visual["strength"]}
         active = get_active_model()
@@ -239,10 +238,18 @@ class VisualScope:
             photo_ids=candidates,
             include_offline_folders=include_offline_folders,
         )
+        return self.score(visual, active, emb_pairs, len(candidates))
+
+    def score(
+        self, visual: VisualClause, active: JsonDict, emb_pairs: Sequence[Any], candidate_count: int,
+    ) -> tuple[JsonDict, list[int] | None, dict[int, float] | None]:
+        import numpy as np
+        model_name = active["name"]
+        base = {"prompt": visual["prompt"], "strength": visual["strength"], "model": model_name}
         if not emb_pairs:
             return (
                 {**base, "status": "no_embeddings",
-                 "candidates": len(candidates), "indexed": 0},
+                 "candidates": candidate_count, "indexed": 0},
                 None, None,
             )
         cache_key = (model_name, visual["prompt"])
@@ -279,7 +286,7 @@ class VisualScope:
             ordered_ids.append(pid)
             sims_by_pid[pid] = round(float(sims[i]), 4)
         info = {**base, "status": "ok", "matched": len(ordered_ids),
-                "candidates": len(candidates), "indexed": len(emb_pairs)}
+                "candidates": candidate_count, "indexed": len(emb_pairs)}
         return info, ordered_ids, sims_by_pid
 
     def apply_to_rules(

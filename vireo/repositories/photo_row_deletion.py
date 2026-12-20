@@ -103,6 +103,10 @@ class PhotoRowDeletion:
         remap_photo_identities(self.conn, mapping)
         for losing, survivor in mapping.items():
             if survivor is not None and survivor != losing:
+                self.conn.execute("""
+                    INSERT OR IGNORE INTO library_snapshot_members(view_id, photo_id)
+                    SELECT view_id, ? FROM library_snapshot_members WHERE photo_id=?
+                """, (survivor, losing))
                 _remap_observations(self.conn, losing, survivor)
                 self.conn.execute('UPDATE assignment_reviews SET photo_id=? WHERE photo_id=?', (survivor, losing))
                 self.conn.execute("UPDATE edit_history_items SET photo_id=? WHERE photo_id=? AND edit_id IN "

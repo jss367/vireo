@@ -642,6 +642,9 @@ class CollectionRepository:
         # move still participates in /api/photos/query, saved collections,
         # select-all, and site export even though its new folder is not linked
         # to the workspace.
+        return self._scope_rules(root, folder_join, condition, params)
+
+    def _scope_rules(self, root, folder_join, condition, params):
         if _names_photos_by_id(root):
             # A static collection is a list of photo ids. Joining the
             # visibility view would build every photo the workspace can see
@@ -1787,7 +1790,7 @@ class CollectionRepository:
 
     def navigation_counts(self, section, scope):
         # Physical storage remains navigable when a drive is disconnected.
-        offline = section == "folders"
+        offline = section == "folders" or getattr(scope, "include_offline", False)
         folders, joins, where, params = self.build_query_from_rules(
             [] if scope.rules is None else scope.rules, include_offline_folders=offline,
         )
@@ -2242,6 +2245,15 @@ def remap_collection_photo_ids(conn, mapping):
                 (json.dumps(rules), row["id"]),
             )
             rewritten += 1
+    # Workspace collections copied into a live view may include manual lists.
+    # Reuse the same rewrite before SQLite can reuse a deleted photo id.
+    for row in conn.execute("SELECT id, definition FROM library_views").fetchall():
+        data = json.loads(row["definition"])
+        if rewrite(data):
+            conn.execute(
+                "UPDATE library_views SET definition=?, revision=revision+1 WHERE id=?",
+                (json.dumps(data, sort_keys=True, separators=(",", ":")), row["id"]),
+            )
     return rewritten
 
 
@@ -2852,6 +2864,9 @@ class _RuleQueryBuilder:
         )
         parts.append(species_sql)
         params.extend(species_params)
+        if self._repo.workspace_id is None:
+            condition = "(" + " OR ".join(parts) + ")"
+            return (f"NOT {condition}" if op == "not_contains" else condition), params
         prediction_sql, prediction_params = self._prediction_exists(
             values_contain(prediction_search_values("pred")
                            + [prediction_review_status('prv')]),
@@ -2870,7 +2885,8 @@ class _RuleQueryBuilder:
         return (f"NOT {condition}" if op == "not_contains" else condition), params
 
     def _navigation_rule(self, field, op, value, rule):
-        if type(rule.get("workspace_id")) is not int or rule["workspace_id"] != self._repo.workspace_id:
+        if ("workspace_id" not in rule or type(rule["workspace_id"]) is not type(self._repo.workspace_id)
+                or rule["workspace_id"] != self._repo.workspace_id):
             raise ValueError("Selection belongs to a different workspace")
         condition = {"species_branch": species_condition, "place_branch": place_condition,
                      "capture_period": date_condition, "direct_folder": folder_condition}[field]
