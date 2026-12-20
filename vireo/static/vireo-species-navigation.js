@@ -37,7 +37,10 @@
   function restore() {
     if (history.state && typeof history.state === 'object' && key in history.state) return history.state[key];
     const params = new URLSearchParams(location.search);
-    if (['photo_id', 'collection_id', 'folder_id'].some(name => params.has(name))) return null;
+    // An explicit deep link names its own scope; it wins over the saved species.
+    if (['photo_id', 'collection_id', 'folder_id', 'filters', 'keyword', 'keyword_identity',
+      'keyword_label', 'rating_min', 'flag', 'color_label', 'date_from', 'date_to',
+      'location_status', 'missing_gps'].some(name => params.has(name))) return null;
     try { return JSON.parse(sessionStorage.getItem(key) || 'null'); }
     catch { return null; }
   }

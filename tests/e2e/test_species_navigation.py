@@ -42,6 +42,20 @@ def test_species_round_trip(live_server, page):
     assert not errors
 
 
+def test_filter_deep_link_replaces_saved_species(live_server, page):
+    url = live_server["url"]
+    ids = live_server["data"]["photos"]
+    page.goto(f"{url}/browse")
+    grid = page.locator("#grid .grid-card")
+    expect(grid).to_have_count(5)
+    page.locator("#speciesRows .species-target", has_text="American Robin").click()
+    expect(grid).to_have_attribute("data-id", str(ids[3]))
+    page.goto(f"{url}/browse?rating_min=4")
+    expect(grid).to_have_count(1)
+    expect(grid).to_have_attribute("data-id", str(ids[0]))
+    expect(page.locator("#speciesView")).to_be_hidden()
+
+
 def test_tree_search_and_intersection(live_server, page):
     db = live_server["db"]
     ids = live_server["data"]["photos"]
