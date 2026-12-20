@@ -17,7 +17,7 @@ import {
   syncCaptureTimeFieldState, updateCaptureTimePreview,
 } from './batch-actions.js';
 import { openSelectedInBurstReview } from './batch-bar.js';
-import { calendarChangeYear, clearCalendarSelection, toggleTimelineMode } from './calendar.js';
+import { calendarChangeYear, toggleTimelineMode } from './calendar.js';
 import {
   addRuleGroup, addRuleRow, commitRuleOnEnter, hideCollectionModal, removeRule, saveCollection,
   showCollectionModal, updateRule,
@@ -69,13 +69,12 @@ function detailPhoto() {
 const HANDLERS = {
   // Filter-bar row and view controls
   toggleBrowseStacks: function() { toggleBrowseStacks(); },
-  onSortChanged: function() { onSortChanged(); },
+  onSortChanged: function(event, element) { onSortChanged(element.id === 'groupBy'); },
   updateThumbSize: function(event, element) { updateThumbSize(inputValue(element)); },
   toggleDetectionBoxes: function() { toggleDetectionBoxes(); },
   toggleTimelineMode: function() { toggleTimelineMode(); },
   toggleOfflineCollectionPhotos: function() { toggleOfflineCollectionPhotos(); },
   calendarChangeYear: function(event, element) { calendarChangeYear(Number(arg(element))); },
-  clearCalendarSelection: function() { clearCalendarSelection(); },
   loadPreviousPhotos: function() { loadPreviousPhotos(); },
   // Sidebar (the trees and the collection list are rendered markup)
   toggleTree: function(event, element) { toggleTree(event, element); },

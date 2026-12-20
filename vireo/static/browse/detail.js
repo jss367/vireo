@@ -176,8 +176,11 @@ function renderDetail(/** @type {BrowsePhoto} */ photo) {
   renderDetailXmp(photo);
   /** @type {HTMLElement} */ (document.getElementById('detailSummary')).innerHTML = detailSummaryHtml(photo);
 
-  // Path
-  /** @type {HTMLElement} */ (document.getElementById('detailPath')).textContent = photo.filename;
+  // The physical catalog path is independent of assigned place tags.
+  const folder = state.browseFolderRows.find(row => row.id === photo.folder_id)?.path;
+  const separator = folder?.includes('\\') && !folder.includes('/') ? '\\' : '/';
+  const path = folder ? folder.replace(/[\\/]$/, '') + separator + photo.filename : photo.filename;
+  /** @type {HTMLElement} */ (document.getElementById('detailPath')).textContent = path;
 
   // Clear search and render metadata groups
   var searchInput = /** @type {HTMLInputElement} */ (document.getElementById('metadataSearch'));

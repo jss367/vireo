@@ -3,6 +3,7 @@
 import json
 from collections import Counter, defaultdict
 
+from services.navigation import compact
 from services.service_types import JsonDict
 
 _RANKS = {"class", "order", "family", "genus", "species"}
@@ -33,27 +34,6 @@ def _node(row: JsonDict, parent: str | None) -> JsonDict:
                 aliases=aliases, parent=parent, count=row["total"], op=op)
 
 
-def _compact(nodes: dict[str, JsonDict], children: dict[str | None, list[str]]) -> None:
-    """Keep hidden parents selectable by identity through search and lineage."""
-    def visit(key: str, visible_parent: str | None, at_root: bool) -> int:
-        node = nodes[key]
-        branches = children[key]
-        visible = len(branches) != 1
-        if (at_root and branches
-                and not any(nodes[k]["op"] == "only" for k in branches)):
-            # When the whole view is one family/genus, start at its choices.
-            visible = False
-        node["visible"] = visible
-        node["tree_parent"] = visible_parent
-        next_parent = key if visible else visible_parent
-        skip_root = at_root and len(branches) == 1
-        node["leaves"] = sum(visit(k, next_parent, skip_root) for k in branches) or 1
-        return node["leaves"]
-
-    for root in children[None]:
-        visit(root, None, len(children[None]) == 1)
-
-
 def species_navigation(rows: list[JsonDict]) -> JsonDict:
     by_id = {row["taxon_id"]: row for row in rows if row["taxon_id"] is not None}
     nodes = {}
@@ -82,5 +62,5 @@ def species_navigation(rows: list[JsonDict]) -> JsonDict:
         if n["op"] != "only" and labels[n["label"].casefold()] > 1:
             unique = names[n["label"].casefold(), n["scientific"]] == 1
             n["label"] += " · " + (n["scientific"] if unique and n["scientific"] else n["id"])
-    _compact(nodes, children)
+    compact(nodes, children, skip_shared_root=True)
     return {"nodes": list(nodes.values()), "total": total}

@@ -51,6 +51,11 @@ function matchesRule(clip, rule) {
     const match = Array.isArray(value) ? value.includes(clip.flag) : value === clip.flag;
     return op === 'not_in' || op === 'is not' ? !match : match;
   }
+  if (field === 'capture_period') {
+    // Dates navigation picks a year, month or day id, or 'none' for no capture time.
+    if (op === 'unassigned') return !clip.captured;
+    return !!clip.captured && clip.captured.replace(' ', 'T').startsWith(String(value));
+  }
   const [low, high] = Array.isArray(value) ? value : [value];
   if (field === 'timestamp') {
     if (!clip.captured) return false;
@@ -87,7 +92,8 @@ function supported(rule) {
     (rule.field === 'has_species' && op === 'is') ||
     (rule.field === 'flag' && ['is', 'is not', 'in', 'not_in'].includes(op)) ||
     (rule.field === 'rating' && ['>=', '<=', 'is', 'is not', 'between'].includes(op)) ||
-    (rule.field === 'timestamp' && ['>=', '<=', 'between'].includes(op));
+    (rule.field === 'timestamp' && ['>=', '<=', 'between'].includes(op)) ||
+    (rule.field === 'capture_period' && (op === 'under' || (op === 'unassigned' && rule.value === 'none')));
 }
 
 /** @param {BrowseRuleGroup | null} [group] */
@@ -208,6 +214,7 @@ export function renderVideoCards() {
     library.length ? 'No videos match this view.' : 'Use Manage videos to scan a folder of MP4 or MOV files.';
   ordered = clips;
   const unused = new Set(grid.querySelectorAll('.browse-video-card'));
+  grid.querySelector('.video-group')?.remove();
   placeCards(clips, sort, only, unused);
   unused.forEach(el => el.remove());
 }
@@ -217,6 +224,22 @@ function placeCards(clips, sort, only, unused) {
   if (!clips.length) return;
   const photos = only ? [] : state.photos;
   const cards = grid.querySelectorAll(':scope > .grid-card');
+  // Clips have no photo group. Keep them together before the first
+  // heading so they never appear to share a photo's location or species.
+  if (photos[0]?.browse_group) {
+    const heading = document.createElement('h3');
+    heading.className = 'browse-group video-group';
+    heading.textContent = 'Videos';
+    const chunk = document.createDocumentFragment();
+    chunk.append(heading);
+    for (const clip of clips) {
+      const card = videoCard(clip);
+      unused.delete(card);
+      chunk.append(card);
+    }
+    grid.prepend(chunk);
+    return;
+  }
   const mixedSort = ['date', 'date_desc', 'name', 'name_desc', 'rating'].includes(sort);
   // For photo-only quality scores, put clips together after the last photo.
   let index = mixedSort ? 0 : photos.length;

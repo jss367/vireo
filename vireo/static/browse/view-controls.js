@@ -31,18 +31,16 @@ export function hasActiveBrowseFilter() {
    Everything else a filter change does still applies: the calendar heatmap
    and collection scope follow the same rules for a sort as for any other
    non-collection filter change (onBrowseFilterChange in loading.js). */
-export function onSortChanged() {
+export function onSortChanged(grouping = false) {
   if (state.timelineMode) loadCalendarData();
   if (!state.dashboardCollectionScope) state.activeCollectionId = null;
   // A batch selection that is not a single stack has no one card to keep the
-  // user with, but they still have a place in the grid: hold it without
-  // turning it into a selection. With nothing selected at all there is
-  // nothing to hold onto and a re-sort deliberately starts at the top —
-  // position N in the old order says nothing about the new one.
+  // user with. Keep the current viewport for a batch or when regrouping.
+  // A new sort with no selection deliberately starts at the top.
   reloadBrowseResults({
     preserveAnchor: true,
     focusAnchor: true,
-    preserveViewport: selection.batchIds.size > 0,
+    preserveViewport: grouping || selection.batchIds.size > 0,
   });
 }
 

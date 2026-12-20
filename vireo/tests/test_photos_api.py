@@ -14234,6 +14234,28 @@ def test_api_photos_query_focus_inside_visual_results(app_and_db, monkeypatch):
     assert missed["focus_page"] == 1
 
 
+@pytest.mark.parametrize("stacks", [False, True])
+def test_grouped_visual_search_pages_only_the_matched_photos(app_and_db, monkeypatch, stacks):
+    app, db = app_and_db
+    photos = _seed_embeddings(db)
+    _stub_clip(monkeypatch)
+    client = app.test_client()
+    # Put the second match in the earlier group.
+    with db.conn:
+        db.conn.execute("UPDATE photos SET timestamp = '2001-01-01' WHERE id = ?", (photos["bird2.jpg"],))
+    body = {
+        "rules": [], "group_by": "day", "per_page": 1, "stacks": stacks,
+        "visual": {"prompt": "a bird", "strength": "balanced"},
+    }
+    first = client.post("/api/photos/query", json=body).get_json()
+    assert first["photos"][0]["browse_group"] == "2001-01-01"
+    selected = client.post("/api/photos/query", json={**body, "ids_only": True}).get_json()
+    assert selected["ids"] == [photos["bird2.jpg"], photos["bird1.jpg"]]
+    focus = client.post("/api/photos/query", json={**body, "focus_photo_id": photos["bird1.jpg"]}).get_json()
+    assert focus["focus_index"] == 1
+    assert focus["photos"][0]["id"] == photos["bird1.jpg"]
+
+
 def test_api_photos_query_focus_on_visual_stack_member(app_and_db, monkeypatch):
     """Stacked visual results page items too, so a hidden member resolves to
     the item holding it."""

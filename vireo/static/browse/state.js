@@ -151,8 +151,6 @@ export const state = {
   browseScopeGen: 0,
   timelineMode: false,
   calendarYear: new Date().getFullYear(),
-  /** @type {string | null} */
-  selectedDay: null,
   /** @type {BrowseCalendar | null} */
   calendarData: null,
   /** @type {BrowseKeywordOption[] | null} */

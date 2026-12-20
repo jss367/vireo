@@ -128,6 +128,7 @@ function bindHighlightsControls() {
   }
   year.addEventListener('change', function() {
     VireoViewPreferences.write('vireo.highlights.year', year.value);
+    if (speciesNavigation.selection()?.dates) return speciesNavigation.setDate(null);
     resetExpansionAndReload();
   });
   highlightsEl('confirmationFilter').addEventListener('change', resetExpansionAndReload);
@@ -143,8 +144,14 @@ function bindHighlightsControls() {
   window.addEventListener('devmodechange', updateAdvancedHighlightsOptions);
   // Reset per-row expand state when the user picks a different folder
   // so the new folder's rows don't inherit the previous folder's state.
+  highlightsEl('clearFolder').addEventListener('click', () => {
+    const picker = /** @type {HTMLSelectElement} */ (highlightsEl('folderSelect'));
+    picker.selectedIndex = 0;
+    picker.dispatchEvent(new Event('change'));
+  });
   highlightsEl('folderSelect').addEventListener('change', function(event) {
     VireoViewPreferences.write('vireo.highlights.folder', controlValue(event));
+    speciesNavigation.folderChanged(false);
     resetExpansionAndReload();
   });
 }

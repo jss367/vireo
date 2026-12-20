@@ -115,6 +115,8 @@ export function buildBrowseIdsRequest() {
     // projection so Best Batch, burst-review, and export preview start
     // from the visible first card even when a stack's quality-ranked
     // cover isn't the earliest member under the selected sort.
+    const group = /** @type {HTMLSelectElement | null} */ (document.getElementById('groupBy'))?.value;
+    if (group && ['day', 'place', 'species', 'folder'].includes(group)) idsBody.group_by = group;
     if (browseStacksEnabled()) idsBody.stacks = true;
     var idsVisual = VireoFilter && VireoFilter.getVisual ? VireoFilter.getVisual() : null;
     if (idsVisual) idsBody.visual = idsVisual;

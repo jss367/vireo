@@ -2075,7 +2075,10 @@ class _PhotosQuery:
             return json_error("stacks must be a boolean", 400)
         self.page = page
         self.per_page = min(per_page, MAX_PER_PAGE)
-        self.sort = sort
+        self.group = payload.get("group_by", "")
+        if self.group not in ("", "day", "place", "folder", "species"):
+            return json_error("Unknown photo grouping", 400)
+        self.sort = f"{self.group}:{sort}" if self.group else sort
         self.stacks = stacks
         return None
 
@@ -2180,9 +2183,16 @@ class _PhotosQuery:
         ordered_ids, folder_statuses, availability = self._visual_availability(
             ordered_ids,
         )
-        if self.payload.get("ids_only"):
-            return self._visual_ids_response(ordered_ids, visual_info)
         stack_items = self._visual_stack_items(ordered_ids, folder_statuses)
+        labels = {}
+        if self.group:
+            labels = self.db.collections.group_labels(self.group, ordered_ids)
+            if stack_items is not None:
+                stack_items.sort(key=lambda item: labels[item["cover_id"]])
+            else:
+                ordered_ids.sort(key=lambda pid: labels[pid])
+        if self.payload.get("ids_only"):
+            return self._visual_ids_response(ordered_ids, visual_info, stack_items)
         logical_ids = (
             [item["cover_id"] for item in stack_items]
             if stack_items is not None else ordered_ids
@@ -2193,6 +2203,9 @@ class _PhotosQuery:
         photo_dicts = self._visual_page_photos(
             logical_ids, stack_items, sims_by_pid, folder_statuses,
         )
+        if labels:
+            for photo in photo_dicts:
+                photo["browse_group"] = labels[photo["id"]]
         response = {
             "photos": photo_dicts,
             "total": len(logical_ids),
@@ -2235,19 +2248,16 @@ class _PhotosQuery:
             }
         return ordered_ids, folder_statuses, availability
 
-    def _visual_ids_response(self, ordered_ids: list[int], visual_info: JsonDict) -> Response:
-        db = self.db
-        if self.stacks:
+    def _visual_ids_response(
+        self, ordered_ids: list[int], visual_info: JsonDict, stack_items: list[JsonDict] | None,
+    ) -> Response:
+        if stack_items is not None:
             # Same cover-first flattening the paginated visual
             # branch below applies, so Select-all-matching
             # inserts each stack's visible cover ahead of its
             # hidden members and Best Batch, burst-review,
             # and export preview start from the visible first
             # card rather than a hidden burst frame.
-            stack_items = db.collections.collapse_browse_stack_photo_ids(
-                ordered_ids,
-                stack_config=workspace_config.browse_stack_settings(db, cfg.load()),
-            )
             stacked_ids = []
             seen_ids = set()
             for item in stack_items:

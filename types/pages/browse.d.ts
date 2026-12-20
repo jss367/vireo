@@ -1,5 +1,6 @@
 // Browse's catalog, selection and asynchronous page-state contracts.
 interface BrowsePhoto {
+  browse_group?: string;
   virtual_copy_count?: number;
   id: number; filename: string; rating: number | null;
   flag?: 'none' | 'flagged' | 'rejected' | null;
@@ -176,7 +177,7 @@ declare function _reconcileMissingFoldersInitSnapshot(ids: number[], snapshot: n
 interface Window {markMissingFoldersReconciliationPending?: () => void; vireoLocalFolders?: {load(): Promise<unknown>; stage(id: number): Promise<boolean>;
   statusFor(id: number): BrowseLocalFolder | null; busy(): boolean;
   blockingJobFor(id: number): BrowseLocalBlocker | null; blockingMessage(job: BrowseLocalBlocker): string}}
-interface BrowseQueryBody {rules: BrowseRuleGroup | BrowseRule[]; sort: string; page?: number; per_page?: number; stacks?: boolean; ids_only?: boolean; include_availability?: boolean; include_offline?: boolean; visual?: BrowseVisual; folder_id?: number; collection_id?: number; focus_photo_id?: number; focus_photo_ids?: number[]}
+interface BrowseQueryBody {group_by?: string; rules: BrowseRuleGroup | BrowseRule[]; sort: string; page?: number; per_page?: number; stacks?: boolean; ids_only?: boolean; include_availability?: boolean; include_offline?: boolean; visual?: BrowseVisual; folder_id?: number; collection_id?: number; focus_photo_id?: number; focus_photo_ids?: number[]}
 interface BrowseIdsResponse {photo_ids?: number[]; ids?: number[]}
 interface BrowsePage {visual?: unknown; focus_index?: number; focus_page?: number}
 

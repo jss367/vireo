@@ -72,7 +72,8 @@ function page(){
   const no=()=>{
   };
   const c=vm.createContext({
-    speciesNavigation:{mount:no,rule:()=>null,refresh:no},MUTATION_KEYWORD:'keyword',
+    countNotice:{hidden:true},subtree:{checked:true}, folderMode:{value:'compact'},openFolders:new Set(),folderCounts:null,
+    speciesNavigation:{mount:no,rule:()=>null,rules:()=>[],refresh:no,setWorkspace:no,folderChanged:no,selection:()=>null},MUTATION_KEYWORD:'keyword',
     document:{
       getElementById:get,querySelectorAll:sel=>{
         const key=sel.split(' ')[0].slice(1);
@@ -101,7 +102,7 @@ function page(){
   c.state=c;
   installBrowseOwners(c);
   functions(c,'sidebar-collections.js',['collectionCountMarkup','captureDateLabel','renderCollectionList','filterByCollection','refreshActiveCollectionAfterMembershipChange','highlightedCollectionId','syncSidebarHighlights']);
-  functions(c,'sidebar-folders.js',['filterByFolder','folderParentLabels','folderArchiveStatusMarkup','renderFolderTree']);
+  functions(c,'sidebar-folders.js',['filterByFolder','folderParentLabels','folderArchiveStatusMarkup','folderLayout','renderFolderTree']);
   functions(c,'sidebar-keywords.js',['filterByKeyword','renderKeywordTree']);
   functions(c,'loading.js',['buildBrowsePageRequest','browseFilterReloadOptions','onBrowseFilterChange','settleSidebarScopeForReload']);
   const boot=source('boot.js');

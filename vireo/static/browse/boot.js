@@ -58,7 +58,7 @@ import {
   filterByCollection, loadCollectionCounts, loadCollections, renderCollectionList,
   syncSidebarHighlights,
 } from './sidebar-collections.js';
-import { renderFolderTree } from './sidebar-folders.js';
+import { bindFolderPresentation, renderFolderTree } from './sidebar-folders.js';
 import { renderKeywordTree } from './sidebar-keywords.js';
 import { browseStacksEnabled } from './stacks.js';
 import { updateFilterSummary, updateThumbSize } from './view-controls.js';
@@ -132,6 +132,7 @@ bindPhotoPins();
 bindBrowseHistogram();
 VireoViewPreferences.restoreAll(/** @type {HTMLElement | null} */ (document.querySelector('.browse-view-controls')));
 updateThumbSize(/** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value);
+bindFolderPresentation();
 bootstrapBrowse();
 loadBrowseVideos();
 
@@ -345,8 +346,7 @@ function paintBootstrapGrid(/** @type {any} */ data, /** @type {() => boolean} *
 // async; when it comes up with active filters the unfiltered first
 // paint above is stale, so reload through the rules path.
 function speciesContext() {
-  const rule = speciesNavigation.rule();
-  return rule ? [rule] : [];
+  return speciesNavigation.rules();
 }
 
 function browseSpeciesScope() {
@@ -362,16 +362,20 @@ function browseSpeciesScope() {
   }
   const filters = rules?.rules.length ? rules : null;
   const description = filters ? VireoFilter.describeRule(filters).slice(0, 120) : '';
-  const label = [folder?.name, collection && collection.name, description,
+  const label = [folder?.name || folder?.path, collection && collection.name, description,
     visual ? 'Visual search' : ''].filter(Boolean).join(' · ');
   return {...browseFilterScope(), rules: filters, visual, label, description};
 }
 
 function mountSpeciesNavigation() {
-  speciesNavigation.mount(browseSpeciesScope, () => {
+  speciesNavigation.mount(browseSpeciesScope, axis => {
+    if (axis === 'dates') {
+      const date = speciesNavigation.selection()?.dates?.id;
+      if (date && date !== 'none') state.calendarYear = Number(date.slice(0, 4));
+    }
     VireoFilter.refresh();
     if (state.timelineMode) loadCalendarData();
-    resetAndLoad({preserveCollection: true, preserveAnchor: true, focusAnchor: true});
+    resetAndLoad({preserveCollection: true, preserveAnchor: true, focusAnchor: true, preserveViewport: true});
     loadSummary();
   });
 }
@@ -543,6 +547,7 @@ function renderInitSidebars(/** @type {any} */ data) {
   // targets the same workspace even on the deep-link entry point.
   if (data.active_workspace_id != null) {
     state.browseWorkspaceId = Number(data.active_workspace_id);
+    speciesNavigation.setWorkspace(state.browseWorkspaceId, data.active_workspace_name || '');
   }
   state.archiveVersion = data.archive_version || 0;
   renderFolderTree(data.folders || []);

@@ -47,9 +47,9 @@ export function highlightSpeciesScope() {
 export function selectedScope() {
   const picker = pickerScope();
   const {rules, visual} = speciesNavigation.selection()?.base || {};
-  const species = speciesNavigation.rule();
+  const choices = speciesNavigation.rules();
   const filters = rules ? [rules] : [];
-  if (species) filters.push({mode: 'all', rules: [species]});
+  if (choices.length) filters.push({mode: 'all', rules: choices});
   return {...picker, rules: filters.length ? filters : undefined, visual: visual || undefined};
 }
 
@@ -58,7 +58,8 @@ export function selectedScopeName(scope = selectedScope()) {
   var name = scope.collection_id ? 'collection' : scope.folder_id ? 'folder' : '';
   var place = name ? 'this ' + name : '';
   const period = scope.year ? (place ? place + ' in ' : '') + scope.year : place;
-  return [period, speciesNavigation.selection()?.choice?.label].filter(Boolean).join(' · ');
+  const view = speciesNavigation.selection();
+  return [period, view?.places?.label, view?.dates?.label, view?.choice?.label].filter(Boolean).join(' · ');
 }
 
 // What a "make top highlight" click just claimed: how many other highlights

@@ -262,6 +262,13 @@ body.sidebar-resizing {
   cursor: pointer;
   text-align: center;
 }
+.folder-options { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0; }
+.folder-options select { font-size:12px; padding:4px; background:var(--bg-input); color:var(--text-primary);
+  border-radius:4px; border:1px solid var(--border-secondary); }
+.folder-options label { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--text-secondary); }
+#folderCountNotice { margin: 6px 0; font-size: 12px; color: var(--text-secondary); }
+#retryFolderCounts { border: 0; background: transparent; color: var(--accent); cursor: pointer; }
+.folder-offline { font-size:11px; color:var(--warning); margin-right:4px; }
 .tree-children { display: none; }
 .tree-children.open { display: block; }
 
@@ -278,7 +285,8 @@ body.sidebar-resizing {
 /* ---------- Filter Bar ---------- */
 .browse-filter-shell { display: block; }
 .browse-filter-shell .vf-bar { width: 100%; }
-.browse-view-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.browse-filter-shell .vf-secondary { column-gap: 8px; }
+.browse-view-controls { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; min-width: 0; }
 .filter-bar.browse-filter-shell { display: block; padding: 8px 20px; }
 @media (max-height: 740px) and (min-width: 760px) {
   .browse-filter-shell .vf-shortcuts { flex-wrap: nowrap; overflow-x: auto; padding: 4px; }
@@ -289,6 +297,7 @@ body.sidebar-resizing {
 .browse-view-controls .filter-summary { white-space: nowrap; }
 .browse-view-controls input[type=text] { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-secondary); border-radius: 4px; padding: 5px 10px; font-size: 12px; flex: 1; min-width: 200px; }
 .browse-view-controls select { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-secondary); border-radius: 4px; padding: 5px 8px; font-size: 12px; }
+.browse-view-controls :is(#groupBy, #sortSelect) { field-sizing: content; font-size: 12px; padding: 5px 6px; }
 .browse-stack-toggle {
   display: inline-flex;
   align-items: center;
@@ -405,6 +414,8 @@ body.sidebar-resizing {
 }
 
 /* ---------- Photo Grid ---------- */
+.browse-group { grid-column: 1 / -1; margin: 8px 0 0; padding: 6px 0; font-size: 14px;
+  font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; border-bottom: 1px solid var(--border-primary); }
 .grid-container {
   flex: 1;
   overflow-y: auto;
@@ -1680,27 +1691,6 @@ body.sidebar-resizing {
   display: none;
 }
 
-.calendar-selection {
-  display: none;
-  padding: 6px 20px;
-  font-size: 12px;
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border-bottom: 1px solid var(--border-secondary);
-  align-items: center;
-  gap: 8px;
-}
-.calendar-selection.active { display: flex; }
-.calendar-selection .clear-btn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 14px;
-  padding: 0 4px;
-}
-.calendar-selection .clear-btn:hover { color: var(--accent); }
-
 /* ---------- Empty / Loading ---------- */
 .empty-state {
   text-align: center;
@@ -1885,6 +1875,17 @@ body.sidebar-resizing {
     </div>
     <div class="sidebar-section">
       <div class="sidebar-title">Folders</div>
+      <div class="folder-options">
+        <select id="folderMode" aria-label="Folder display">
+          <option value="compact">Compact tree</option>
+          <option value="full">Full paths</option>
+          <option value="list">List</option>
+        </select>
+        <label><input id="folderSubtree" type="checkbox" checked> Include subfolders</label>
+      </div>
+      <div id="folderCountNotice" role="status" hidden>
+        Folder counts unavailable. <button type="button" id="retryFolderCounts">Retry</button>
+      </div>
       <div id="folderTree"></div>
     </div>
     <div class="sidebar-section">
@@ -1925,6 +1926,13 @@ body.sidebar-resizing {
              one line with the filter bar's chip row. Keep option labels about as
              long as "Capture date (oldest)": a much longer one widens the select,
              pushes the chip row onto its own line, and costs the grid ~32px. -->
+        <select id="groupBy" aria-label="Group photos by" title="Group photos by" data-browse-on="change:onSortChanged">
+          <option value="">Group by…</option>
+          <option value="day">Capture day</option>
+          <option value="place">Place</option>
+          <option value="species">Species</option>
+          <option value="folder">Folder</option>
+        </select>
         <select data-browse-on="change:onSortChanged" id="sortSelect" title="Sort order"
                 data-view-preference="vireo.browse.sort">
           <option value="date">Capture date (oldest)</option>
@@ -1977,10 +1985,6 @@ body.sidebar-resizing {
       </div>
       <div class="calendar-months" id="calMonthLabels"></div>
       <div class="calendar-grid" id="calGrid"></div>
-    </div>
-    <div class="calendar-selection" id="calSelection">
-      <span id="calSelectionText"></span>
-      <button data-browse-on="click:clearCalendarSelection" class="clear-btn" title="Clear selection">&times;</button>
     </div>
     <div class="day-tooltip" id="dayTooltip"></div>
 
