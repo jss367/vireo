@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.leaflet_stub import stub_leaflet
-from e2e.module_pages import install_page_module_exposure
+from e2e.module_pages import expose_page_modules, install_page_module_exposure
 
 _PNG_1X1 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
@@ -421,6 +421,60 @@ def test_browse_selection_opens_burst_review(live_server, page):
     expect(page.locator("#grmCount")).to_contain_text("unsorted")
 
 
+def _wait_for_browse_burst(page):
+    page.locator("#grmOverlay.open").wait_for()
+    # Browse navigates via a button, bypassing the page.goto fixture hook.
+    expose_page_modules(page, "pipeline-review")
+    page.wait_for_function("() => pageModules.groupSession.grmState.seeded")
+
+
+def test_browse_burst_stages_individual_votes_and_applies_the_whole_set(live_server, page):
+    _serve_group_review_photos_as_one_pixel(page)
+    page.goto(f"{live_server['url']}/browse")
+    photos = page.locator(".grid-card")
+    for index in range(3):
+        photos.nth(index).click(modifiers=["Meta"])
+    page.locator("#burstReviewBtn").click()
+    _wait_for_browse_burst(page)
+
+    cards = page.locator("#grmCandidates .grm-card")
+    order = cards.evaluate_all("cards => cards.map(card => Number(card.dataset.photoId))")
+    assert len(order) == 3
+
+    def flags():
+        db = live_server["db"]
+        return [db.conn.execute("SELECT flag FROM photos WHERE id = ?", (pid,)).fetchone()[0]
+                for pid in order]
+
+    saved = flags()
+    # A tile's button affects only that photo even with a multi-selection.
+    cards.nth(1).locator(".grm-card-img-box").click(modifiers=["Meta"])
+    cards.first.locator('[data-vote="keep"]').click()
+    expect(cards.first).to_have_attribute("data-flag", "keep")
+    expect(cards.nth(1)).to_have_attribute("data-flag", "")
+    cards.nth(1).locator('[data-vote="reject"]').click()
+    cards.last.locator('[data-vote="keep"]').click()
+    expect(page.locator("#grmCount")).to_have_text("2 picks, 1 rejects, 0 unsorted")
+    assert cards.evaluate_all("cards => cards.map(card => Number(card.dataset.photoId))") == order
+
+    page.locator("#grmShortlist").click()
+    visible = page.locator(".grm-card:visible")
+    expect(visible).to_have_count(2)
+    expect(cards.nth(1)).to_be_hidden()
+    visible.last.locator('[data-vote="reject"]').click()
+    expect(visible).to_have_count(2)
+    visible.last.locator('[data-vote="clear"]').click()
+    expect(visible.last).to_have_attribute("data-flag", "")
+    expect(page.locator("#grmCount")).to_have_text("1 picks, 1 rejects, 1 unsorted")
+    assert flags() == saved
+
+    # An out-of-view reject still belongs to the same pending change set.
+    page.locator("#grmConfirmSpeciesChk").uncheck()
+    page.locator("#grmApplyBtn").click()
+    expect(page.locator("#grmOverlay")).to_be_hidden()
+    assert flags() == ["flagged", "rejected", "none"]
+
+
 def test_browse_selection_review_marks_the_active_photos_eye(live_server, page):
     """The eye marker follows the active photo within a selected review set."""
     _serve_group_review_photos_as_one_pixel(page)
@@ -450,7 +504,7 @@ def test_browse_selection_review_marks_the_active_photos_eye(live_server, page):
     # The overlay opens before /group/state finishes seeding its selection.
     # Wait before clearing it, or a late seed can reselect the first photo
     # and turn the click below into a deselection (leaving the loupe empty).
-    page.wait_for_function("() => window.pageModules?.groupSession?.grmState?.seeded")
+    _wait_for_browse_burst(page)
     page.evaluate(
         """() => {
           pageModules.groupSession.grmState.selected = null;
@@ -461,6 +515,9 @@ def test_browse_selection_review_marks_the_active_photos_eye(live_server, page):
         }"""
     )
 
+    # Compare the markers in the full-frame inspector before aligning eyes.
+    expect(page.locator("#grmEyeAlignBtn")).to_have_attribute("aria-pressed", "true")
+    page.locator("#grmFitFrames").click()
     first = page.locator(
         f'#grmOverlay .grm-card[data-photo-id="{photo_ids[0]}"]'
     )
@@ -531,7 +588,7 @@ def test_browse_selection_review_centers_every_card_on_its_eye(live_server, page
         "() => document.querySelector('#grmOverlay.open')",
         timeout=5000,
     )
-    page.wait_for_function("() => window.pageModules?.groupSession?.grmState?.seeded")
+    _wait_for_browse_burst(page)
     page.evaluate(
         """() => {
           pageModules.groupSession.grmState.selected = null;
@@ -543,6 +600,10 @@ def test_browse_selection_review_centers_every_card_on_its_eye(live_server, page
     )
 
     button = page.locator("#grmEyeAlignBtn")
+    expect(button).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".grm-fallback:visible")).to_have_count(1)
+    page.locator("#grmFitFrames").click()
+    expect(page.locator(".grm-fallback:visible")).to_have_count(0)
     expect(button).to_have_text("Center on eyes \u00b7 2 of 3")
     expect(button).to_be_enabled()
 
@@ -565,11 +626,10 @@ def test_browse_selection_review_centers_every_card_on_its_eye(live_server, page
               const card = document.querySelector(
                 `#grmOverlay .grm-card[data-photo-id="${pid}"]`);
               const img = card.querySelector('img');
-              const m = img.style.transform.match(
-                /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/);
+              const m = new DOMMatrix(getComputedStyle(img).transform);
               const photo = pageModules.groupSession.grmState.items.find(item => item.id === pid);
               return {
-                tx: parseFloat(m[1]), ty: parseFloat(m[2]), s: parseFloat(m[3]),
+                tx: m.e, ty: m.f, s: m.a,
                 w: parseFloat(card.dataset.natW), h: parseFloat(card.dataset.natH),
                 eyeX: photo.eye_x, eyeY: photo.eye_y,
                 cardW: pageModules.groupViewport.GRM_CARD_W, cardH: pageModules.groupViewport.GRM_CARD_H,
@@ -587,28 +647,20 @@ def test_browse_selection_review_centers_every_card_on_its_eye(live_server, page
             g["cardH"] / 2, abs=0.5
         )
 
-    # No detected eye: the card keeps the ordinary centred view.
+    # A frame without a detection fits entirely inside its tile.
     g = card_geometry(photo_ids[2])
+    assert g["s"] == pytest.approx(min(g["cardW"] / g["w"], g["cardH"] / g["h"]))
     assert g["tx"] == pytest.approx((g["cardW"] - g["w"] * g["s"]) / 2, abs=0.5)
     assert g["ty"] == pytest.approx((g["cardH"] - g["h"] * g["s"]) / 2, abs=0.5)
 
-    # The active photo's eye marker lands on the pinned centre crosshair.
-    marker = page.locator("#grmSelectedEyeCrosshair")
-    expect(marker).to_be_visible()
-    loupe = page.evaluate(
-        """() => {
-          const box = document.getElementById('grmLoupeImg');
-          const marker = document.getElementById('grmSelectedEyeCrosshair');
-          return {
-            w: box.clientWidth, h: box.clientHeight,
-            left: parseFloat(marker.style.left), top: parseFloat(marker.style.top),
-          };
-        }"""
-    )
-    assert loupe["left"] == pytest.approx(loupe["w"] / 2, abs=1)
-    assert loupe["top"] == pytest.approx(loupe["h"] / 2, abs=1)
+    # The inspector outlines the portion of the source shown in the tile.
+    expect(page.locator("#grmCropRegion")).to_be_visible()
+    page.locator(f'.grm-card[data-photo-id="{photo_ids[2]}"]').click()
+    expect(page.locator("#grmCropRegion")).to_be_hidden()
+    page.locator(f'.grm-card[data-photo-id="{photo_ids[0]}"]').click()
+    expect(page.locator("#grmCropRegion")).to_be_visible()
 
-    # Clicking the preview releases the pin and the eye centring with it.
+    # Clicking the preview releases the pin and eye alignment with it.
     page.locator("#grmLoupeImg").click()
     expect(button).to_have_text("Center on eyes \u00b7 2 of 3")
     expect(button).to_have_attribute("aria-pressed", "false")

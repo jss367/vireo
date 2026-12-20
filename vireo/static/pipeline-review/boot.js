@@ -11,6 +11,7 @@ import { batchSetFlag, setPipelineReviewFlag } from './flags.js';
 import {
   bindGroupReviewKeyboard, grmApply, grmOnSpeciesInput, grmOnToggleChange, grmRemoveFromGroup,
 } from './group-changes.js';
+import { bindBurstComparison } from './group-comparison.js';
 import { grmLoupeImgLoaded, grmSetLoupeZoom, grmSetResolution } from './group-resolution.js';
 import { closeGroupReview, grmNativeMenuSelection } from './group-session.js';
 import {
@@ -164,6 +165,7 @@ bindPipelineReviewSpeciesDropdown();
 registerPipelineReviewHistoryHooks();
 restoreGroupReviewThumbSize();
 bindGroupReviewResize();
+bindBurstComparison();
 // The document keydown listeners are added in this order, after the navbar's:
 // Group Review's, then the keyword and collection dialogs'.
 bindGroupReviewKeyboard();

@@ -1,6 +1,7 @@
 // Group Review cards, subject selection, and loupe selection.
 // ES module.
 
+import { comparisonItems, syncBurstComparison } from './group-comparison.js';
 import {
   grmComputeDiff, grmResolveChecks, grmSpeciesMemberItems, grmUpdateApplyLabel,
 } from './group-changes.js';
@@ -11,7 +12,7 @@ import {
   grmRefreshResetAllVisibility, _grmUpdateIndicator, grmUpdateSelectedEyeCrosshair,
 } from './group-viewport.js';
 import { buildPipelineMetadataHtml } from './metadata.js';
-import { escapeHtml } from './shared.js';
+import { escapeAttr, escapeHtml } from './shared.js';
 import { currentReviewResults, requireReviewValue } from './state.js';
 
 /** @param {number} photoId @param {string} species */
@@ -130,8 +131,18 @@ export function grmSelectSubject(photoId, detectionId) {
   grmRefreshSelectedLoupe();
 }
 
+/** @param {number} number */
+function decisionButtons(number) {
+  return '<div class="grm-votes">' +
+    '<button type="button" data-vote="keep" title="Keep (P)" aria-label="Keep frame ' + number + '"><b>✓</b> <span>Keep</span></button>' +
+    '<button type="button" data-vote="clear" title="Clear flag (Space)" aria-label="Clear flag on frame ' + number + '">—</button>' +
+    '<button type="button" data-vote="reject" title="Reject (X)" aria-label="Reject frame ' + number + '"><b>×</b> <span>Reject</span></button>' +
+    '</div>';
+}
+
 export function renderGroupModal() {
-  var items = grmState.items.filter(function(p) { return !grmState.removed.has(p.id); });
+  const items = _grmVisibleItems();
+  const numbers = new Map(grmState.items.map((photo, index) => [photo.id, index + 1]));
   // Per-card badges are keyed off the *visible* items — a removed frame has
   // no card to decorate, so its keyword state can't drive per-card markers
   // without confusing the user. The header summary, in contrast, must count
@@ -141,6 +152,7 @@ export function renderGroupModal() {
   var summaryStats = grmKeywordStats(_grmKeywordSummaryMembers());
 
   /** @param {ReviewPhoto} p */ function renderCard(p) {
+    const number = requireReviewValue(numbers.get(p.id));
     var isSelected = grmState.selectedIds && grmState.selectedIds.has(p.id);
     var cls = 'grm-card' + (isSelected ? ' selected' : '');
     var qScore = p.quality_composite != null ? Math.round(p.quality_composite * 100) : '-';
@@ -169,10 +181,12 @@ export function renderGroupModal() {
     var scoresHtml = 'Q: <span class="score-val">' + qScore + '</span> S: <span class="score-val">' + sharp + '</span>';
     if (boxSharp != null) scoresHtml += ' Box: <span class="score-val">' + boxSharp + '</span>';
     return '<div class="' + cls + '" data-photo-id="' + p.id + '"' +
+        ' data-number="' + number + '"' +
         ' data-nat-w="' + nat.w + '" data-nat-h="' + nat.h + '">' +
       '<div class="grm-card-img-box">' +
-        '<img src="' + grmPhotoUrl(p.id) + '" style="' + imgStyle + '"' +
+        '<img alt="' + escapeAttr(p.filename || '') + '" src="' + grmPhotoUrl(p.id) + '" style="' + imgStyle + '"' +
           ' loading="lazy" draggable="false">' +
+        '<span class="grm-card-data"></span><span class="grm-fallback">No usable eye · full frame</span>' +
         flagHtml +
         kwHtml +
         subjectHtml +
@@ -182,16 +196,12 @@ export function renderGroupModal() {
         '<div class="grm-card-species">' + escapeHtml(p.filename || '') + '</div>' +
         '<div class="grm-card-scores">' + scoresHtml + '</div>' +
       '</div>' +
+      decisionButtons(number) +
     '</div>';
   }
 
-  var pickItems = items.filter(function(p) { return grmState.picks.has(p.id); });
-  var candidateItems = items.filter(function(p) { return !grmState.picks.has(p.id) && !grmState.rejects.has(p.id); });
-  var rejectItems = items.filter(function(p) { return grmState.rejects.has(p.id); });
-
-  /** @type {HTMLElement} */ (document.getElementById('grmPicks')).innerHTML = pickItems.map(renderCard).join('') || '<span style="font-size:12px;color:var(--text-ghost);">Press ↑ to add picks</span>';
-  /** @type {HTMLElement} */ (document.getElementById('grmCandidates')).innerHTML = candidateItems.map(renderCard).join('') || '<span style="font-size:12px;color:var(--text-ghost);">All sorted</span>';
-  /** @type {HTMLElement} */ (document.getElementById('grmRejects')).innerHTML = rejectItems.map(renderCard).join('') || '<span style="font-size:12px;color:var(--text-ghost);">Press ↓ to reject</span>';
+  /** @type {HTMLElement} */ (document.getElementById('grmCandidates')).innerHTML = items.map(renderCard).join('');
+  syncBurstComparison();
 
   // Species input — pre-fill from the encounter on the *initial* render only.
   // Once the user has typed in (or cleared) the field, honor that: repopulating
@@ -214,12 +224,9 @@ export function renderGroupModal() {
     }
   }
 
-  /** @type {HTMLElement} */ (document.getElementById('grmCount')).textContent = pickItems.length + ' picks, ' + rejectItems.length + ' rejects, ' + candidateItems.length + ' unsorted';
   grmUpdateKeywordSummary(summaryStats);
 
-  // Re-apply offset indicators and the per-card transforms (cover-fit always
-  // needs an explicit transform now that <img>s are laid out at natural
-  // source-pixel size). innerHTML wipes inline styles on every re-render.
+  // Restore pan indicators and source-pixel transforms after replacing the cards.
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card')).forEach(function(card) {
     _grmUpdateIndicator(card);
   });
@@ -252,7 +259,7 @@ export function _grmEnsureSelectedIds() {
 /** @param {number} anchorId @param {number} photoId */
 function _grmSelectRange(anchorId, photoId) {
   var selectedIds = _grmEnsureSelectedIds();
-  var items = _grmVisibleItems();
+  var items = comparisonItems();
   var a = items.findIndex(function(p) { return p.id === anchorId; });
   var b = items.findIndex(function(p) { return p.id === photoId; });
   if (a < 0 || b < 0) {
@@ -286,7 +293,7 @@ export function grmSelect(photoId, mode) {
     _grmSelectRange(grmState.selectionAnchor, photoId);
     grmState.selected = photoId ?? null;
   } else {
-    if (grmState.selected === photoId && selectedIds.size === 1 && selectedIds.has(photoId)) {
+    if (mode !== 'focus' && grmState.selected === photoId && selectedIds.size === 1 && selectedIds.has(photoId)) {
       selectedIds.clear();
       grmState.selected = null;
       grmState.selectionAnchor = null;
@@ -320,7 +327,7 @@ export function grmRefreshSelectedLoupe() {
     if (photo) {
       var sharp = photo.subject_tenengrad != null ? Math.round(photo.subject_tenengrad) : '?';
       var boxSharp = photo.box_sharpness != null ? ' - box sharpness: ' + Math.round(photo.box_sharpness) : '';
-      loupeInfo.textContent = (photo.filename || '') + ' - sharpness: ' + sharp + boxSharp + ' - move cursor to compare';
+      loupeInfo.textContent = (photo.filename || '') + ' · sharpness: ' + sharp + boxSharp;
       detailEl.innerHTML = buildPipelineMetadataHtml(photo);
     }
     grmUpdateResLabel();

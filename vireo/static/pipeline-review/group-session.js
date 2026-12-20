@@ -1,15 +1,16 @@
 // Group Review session state, opening, seeding, closing, and detaching.
 // ES module.
 
+import { resetBurstComparison, syncBurstComparison } from './group-comparison.js';
 import { grmUpdateApplyLabel } from './group-changes.js';
 import {
   grmKeywordStats, _grmKeywordSummaryMembers, grmRefreshSelectedLoupe, grmUpdateKeywordSummary,
-  _grmVisibleItems, renderGroupModal,
+  renderGroupModal,
 } from './group-render.js';
 import { grmResolutionIdx, grmSetLoupeZoom, grmUpdateResLabel } from './group-resolution.js';
 import {
   GRM_CARD_W, grmCancelHoverFrame, grmLoupeMouseMove, grmLoupeMouseUp, grmRefreshResetAllVisibility,
-  _grmSetCrosshairLocked, grmSetThumbSize, grmView,
+  _grmSetCrosshairLocked, grmSetThumbSize, grmToggleEyeAlign, grmView,
 } from './group-viewport.js';
 import { pipelineReviewLightboxOptions } from './lightbox-integration.js';
 import { renderResults } from './results.js';
@@ -356,7 +357,7 @@ export function openGroupReview(encIdx, burstIdx, selectPhotoId) {
   grmView.suppressNextClick = false;
   grmView.suppressLoupeClick = false;
   grmRefreshResetAllVisibility();
-
+  resetBurstComparison();
   var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
   overlay.inert = false;
   overlay.classList.add('open');
@@ -402,9 +403,9 @@ export function openGroupReview(encIdx, burstIdx, selectPhotoId) {
   grmSetLoupeZoom(100);
   grmUpdateResLabel();
 
-  // Render an empty modal first so it appears responsive while we fetch DB
-  // state. The seed pass below populates picks/rejects and re-renders.
+  // Display frames while the library flags load.
   renderGroupModal();
+  if (items.length > 1) grmToggleEyeAlign();
   grmRefreshSelectedLoupe();
 
   safeFetch('/api/pipeline/group/state', {
@@ -526,63 +527,15 @@ function grmSeedFromDbState(dbPhotos, items, selectPhotoId) {
 }
 
 export function grmSyncSelectionClasses() {
-  var selectedIds = grmState && grmState.selectedIds ? grmState.selectedIds : new Set();
-  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card[data-photo-id]')).forEach(function(card) {
-    var id = card.getAttribute('data-photo-id') || '';
-    card.classList.toggle(
-      'selected',
-      selectedIds.has(parseInt(String(id), 10)) || selectedIds.has(id)
-    );
-  });
-}
-
-/** @param {string} text */
-function grmZonePlaceholder(text) {
-  var span = document.createElement('span');
-  span.style.cssText = 'font-size:12px;color:var(--text-ghost);';
-  span.textContent = text;
-  return span;
+  syncBurstComparison();
 }
 
 export function grmSyncZoneCards() {
   if (!grmState) return;
-  /** @type {{picks: string[]; candidates: string[]; rejects: string[]}} */ var zones = { picks: [], candidates: [], rejects: [] };
-  /** @type {Record<string,boolean>} */ var visible = {};
-  _grmVisibleItems().forEach(function(p) {
-    var id = String(p.id);
-    visible[id] = true;
-    if (grmState.picks.has(p.id)) zones.picks.push(id);
-    else if (grmState.rejects.has(p.id)) zones.rejects.push(id);
-    else zones.candidates.push(id);
+  // Keep every remaining frame in place, including its loaded preview and pan.
+  document.querySelectorAll('#grmOverlay .grm-card[data-photo-id]').forEach(card => {
+    if (grmState.removed.has(Number(card.getAttribute('data-photo-id')))) card.remove();
   });
-
-  /** @type {Record<string,HTMLElement>} */ var cardById = {};
-  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card[data-photo-id]')).forEach(function(card) {
-    var id = card.getAttribute('data-photo-id') || '';
-    if (visible[id]) cardById[id] = card;
-    else card.remove();
-  });
-
-  function syncStrip(/** @type {string} */ stripId, /** @type {string[]} */ ids, /** @type {string} */ emptyText) {
-    var strip = /** @type {HTMLElement} */ (document.getElementById(stripId));
-    if (!strip) return;
-    Array.from(strip.children).forEach(function(child) {
-      if (!child.classList || !child.classList.contains('grm-card')) child.remove();
-    });
-    ids.forEach(function(id) {
-      var card = cardById[id];
-      if (card) strip.appendChild(card);
-    });
-    if (!ids.length) strip.appendChild(grmZonePlaceholder(emptyText));
-  }
-
-  syncStrip('grmPicks', zones.picks, 'Press ↑ to add picks');
-  syncStrip('grmCandidates', zones.candidates, 'All sorted');
-  syncStrip('grmRejects', zones.rejects, 'Press ↓ to reject');
-
-  /** @type {HTMLElement} */ (document.getElementById('grmCount')).textContent =
-    zones.picks.length + ' picks, ' + zones.rejects.length + ' rejects, ' +
-    zones.candidates.length + ' unsorted';
   // A lightbox flag action stages the same pending zone state. Keep its
   // provisional display synchronized when a later P/X/Space/context-menu
   // move changes that state before Apply.

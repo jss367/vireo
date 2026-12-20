@@ -1,6 +1,7 @@
 // Group Review thumbnail sizing, transforms, pan, and loupe interaction.
 // ES module.
 
+import { focusBurstFrame, inComparisonGrid } from './group-comparison.js';
 import {
   _grmEnsureSelectedIds, grmRefreshSelectedLoupe, grmSelect, _grmVisibleItems, renderGroupModal,
 } from './group-render.js';
@@ -16,10 +17,23 @@ import { requireReviewValue } from './state.js';
  * Mouse wheel is a fine-tune multiplier on top.
  */
 
-// Card thumbnails default to 180px wide × 120px tall (3:2). These give
-// the cover-fit ratio when deriving a 1:1 scale.
+// Pair and single views fill the available space without changing grid density.
+/** @type {{width: number, height: number} | null} */
+let comparisonSize = null;
+
+/** @param {{width: number, height: number} | null} size */
+export function grmSetComparisonSize(size) {
+  if (comparisonSize?.width === size?.width && comparisonSize?.height === size?.height) return false;
+  comparisonSize = size;
+  const strip = /** @type {HTMLElement} */ (document.getElementById('grmCandidates'));
+  strip.style.setProperty('--grm-card-w', size ? size.width + 'px' : '');
+  strip.style.setProperty('--grm-card-h', size ? size.height + 'px' : '');
+  return true;
+}
+
 export var GRM_CARD_W = 180;
 export var GRM_CARD_H = 120;
+let autoGrid = true;
 var GRM_THUMB_STORAGE_KEY = 'vireo.burstReviewThumbSize';
 
 // The zoom, pan and drag state of the open Group Review. group-session.js
@@ -54,7 +68,10 @@ export var grmView = {
 function _grmInitialThumbSize() {
   try {
     var stored = parseInt(window.localStorage.getItem(GRM_THUMB_STORAGE_KEY) || '', 10);
-    if (stored) return Math.max(100, Math.min(320, stored));
+    if (stored) {
+      autoGrid = false;
+      return Math.max(100, Math.min(480, stored));
+    }
   } catch(e) {}
   return 180;
 }
@@ -63,7 +80,7 @@ function _grmInitialThumbSize() {
 export function grmSetThumbSize(value, persist) {
   var size = Number(value);
   if (!size) size = 180;
-  size = Math.max(100, Math.min(320, size));
+  size = Math.max(100, Math.min(480, size));
   GRM_CARD_W = size;
   GRM_CARD_H = Math.round(size * 2 / 3);
   var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
@@ -76,9 +93,39 @@ export function grmSetThumbSize(value, persist) {
   var label = /** @type {HTMLElement} */ (document.getElementById('grmThumbSizeVal'));
   if (label) label.textContent = GRM_CARD_W + 'px';
   if (persist !== false) {
+    autoGrid = false;
     try { window.localStorage.setItem(GRM_THUMB_STORAGE_KEY, String(GRM_CARD_W)); } catch(e) {}
   }
+  document.getElementById('grmAutoSize')?.setAttribute('aria-pressed', String(autoGrid));
   grmApplyCardTransforms();
+}
+
+export function grmUseAutoSize() {
+  autoGrid = true;
+  try { window.localStorage.removeItem(GRM_THUMB_STORAGE_KEY); } catch(e) {}
+  document.getElementById('grmAutoSize')?.setAttribute('aria-pressed', 'true');
+}
+
+/** @param {HTMLElement} scroll @param {number} count */
+export function grmFitGrid(scroll, count) {
+  if (!autoGrid || !count) return;
+  // Find the largest 3:2 image that fits all rows. Reserve space for borders,
+  // metadata, votes, gaps and outer padding. Very large sets scroll vertically.
+  const width = scroll.clientWidth - 14;
+  const height = scroll.clientHeight - 14;
+  const maxColumns = Math.min(count, Math.max(1, Math.floor(width / 114)));
+  let size = 100;
+  for (let columns = 1; columns <= maxColumns; columns++) {
+    const rows = Math.ceil(count / columns);
+    const available = height / rows;
+    const regular = (available - 66) * 1.5;
+    // Compact cards drop the 20px metadata line to keep votes visible.
+    const compact = Math.min(128, (available - 46) * 1.5);
+    const tile = Math.min(width / columns - 14, Math.max(regular, compact));
+    size = Math.max(size, Math.floor(tile));
+  }
+  size = Math.min(480, size);
+  if (size !== GRM_CARD_W) grmSetThumbSize(size, false);
 }
 
 // Compute the served image's natural dimensions for the current resolution
@@ -108,19 +155,17 @@ export function grmNaturalDims(photo) {
 }
 
 // Cover-fit scale for one card: the smallest scale at which the image still
-// covers the current thumbnail viewport. Matches the prior "no-zoom" visible state.
+// covers the current thumbnail viewport.
 /** @param {HTMLElement} card */
 function grmCardCoverFit(card) {
   var W = parseFloat(card.dataset.natW || '') || GRM_CARD_W;
   var H = parseFloat(card.dataset.natH || '') || GRM_CARD_H;
-  return Math.max(GRM_CARD_W / W, GRM_CARD_H / H);
+  return Math.max((comparisonSize?.width ?? GRM_CARD_W) / W, (comparisonSize?.height ?? GRM_CARD_H) / H);
 }
 
 /** @param {HTMLElement} card */
 function _grmCardDisplayedScale(card) {
-  var coverFit = grmCardCoverFit(card);
-  var hovering = grmView.lastHoverX != null;
-  return hovering ? Math.max(coverFit, grmView.zoomMultiplier) : coverFit;
+  return _grmComputeCardTransform(card).scale;
 }
 
 // Effective max for `grmView.zoomMultiplier`. Since the <img> is laid out at
@@ -139,7 +184,7 @@ function grmMaxZoomMultiplier() {
 // dead no-op. A high-resolution photo can have a very small coverFit,
 // well below the legacy 0.33 floor.
 function grmMinZoomMultiplier() {
-  var cards = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card'));
+  var cards = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card:not([hidden])'));
   var minCover = Infinity;
   for (var i = 0; i < cards.length; i++) {
     var cf = grmCardCoverFit(requireReviewValue(cards[i]));
@@ -154,24 +199,18 @@ function grmMinZoomMultiplier() {
 function _grmComputeCardTransform(card) {
   var W = parseFloat(card.dataset.natW || '') || GRM_CARD_W;
   var H = parseFloat(card.dataset.natH || '') || GRM_CARD_H;
-  var coverFit = Math.max(GRM_CARD_W / W, GRM_CARD_H / H);
-  var hovering = grmView.lastHoverX != null;
-  // The <img> is laid out at natural source-pixel size, so transform `scale`
-  // IS the source-to-CSS pixel ratio. Cover-fit when not hovering; multiplier
-  // (1 = true 1:1) when hovering, floored at coverFit so a sub-1 multiplier
-  // never reveals card background.
-  var s = coverFit;
-  if (hovering) {
-    s = Math.max(coverFit, grmView.zoomMultiplier);
-  }
-  // Hover-anchor: cursor at fractional position f of the loupe maps to the
-  // same fractional position in the source image. Place pixel (f*W, f*H) of
-  // the image at card pixel (f*180, f*120). Default (no hover) = centre.
+  const width = comparisonSize?.width ?? GRM_CARD_W;
+  const height = comparisonSize?.height ?? GRM_CARD_H;
+  // An unaligned center crop can look like a failed shot. Show the entire
+  // frame when there is no reliable eye position for this photo.
+  const fallback = grmView.eyeAlign && !_grmPhotoEye(_grmPhotoById(Number(card.dataset.photoId)));
+  const hovering = grmView.lastHoverX != null && !fallback;
+  const s = hovering ? Math.max(grmCardCoverFit(card), grmView.zoomMultiplier) : Math.min(width / W, height / H);
   var hx = hovering ? (requireReviewValue(grmView.lastHoverX) / 100) : 0.5;
   var hy = hovering ? (requireReviewValue(grmView.lastHoverY) / 100) : 0.5;
-  var baseTx = hx * (GRM_CARD_W - W * s);
-  var baseTy = hy * (GRM_CARD_H - H * s);
-  var off = _grmCardOffset(card, W, H);
+  var baseTx = hx * (width - W * s);
+  var baseTy = hy * (height - H * s);
+  var off = fallback ? { tx: 0, ty: 0 } : _grmCardOffset(card, W, H);
   // User pan offsets are stored in pre-scale (image-coordinate) CSS pixels,
   // so they translate by `off * s` in card-coordinate pixels after the scale.
   var tx = baseTx + off.tx * s;
@@ -233,25 +272,28 @@ function _grmCardOffset(card, W, H) {
 
 export function grmApplyCardTransforms() {
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card')).forEach(function(card) {
-    var img = /** @type {HTMLImageElement} */ (card.querySelector('img'));
-    if (!img) return;
-    var t = _grmComputeCardTransform(card);
-    img.style.transform = t.transform;
-    var box = img.parentElement;
-    if (box) box.classList.toggle('zoomed', t.zoomed);
+    applyImageTransform(card);
   });
   grmUpdateSelectedEyeCrosshair();
   grmRefreshEyeAlignButton();
 }
 
 /** @param {HTMLElement} card */
-function _grmApplyCardTransform(card) {
+function applyImageTransform(card) {
   var img = /** @type {HTMLImageElement} */ (card.querySelector('img'));
   if (!img) return;
   var t = _grmComputeCardTransform(card);
   img.style.transform = t.transform;
   var box = img.parentElement;
-  if (box) box.classList.toggle('zoomed', t.zoomed);
+  if (box) {
+    box.classList.toggle('zoomed', t.zoomed);
+    box.classList.toggle('no-eye', grmView.eyeAlign && !t.zoomed);
+  }
+}
+
+/** @param {HTMLElement} card */
+function _grmApplyCardTransform(card) {
+  applyImageTransform(card);
   if (grmState && String(card.dataset.photoId) === String(grmState.selected)) {
     grmUpdateSelectedEyeCrosshair();
   }
@@ -288,6 +330,7 @@ function grmPositionCrosshair(x, y) {
 export function grmHideSelectedEyeCrosshair() {
   var marker = /** @type {HTMLElement} */ (document.getElementById('grmSelectedEyeCrosshair'));
   if (marker) marker.style.display = 'none';
+  document.getElementById('grmCropRegion')?.setAttribute('hidden', '');
 }
 
 export function grmUpdateSelectedEyeCrosshair() {
@@ -296,29 +339,13 @@ export function grmUpdateSelectedEyeCrosshair() {
   var img = /** @type {HTMLImageElement} */ (document.getElementById('grmLoupePhoto'));
   if (!marker || !box || !img || !grmState || !grmState.selected) return;
 
-  var photo = grmState.items.find(function(item) {
-    return item.id === grmState.selected;
-  });
-  if (photo && _lbRecipeHasGeometricEdit(photo.edit_recipe)) {
-    grmHideSelectedEyeCrosshair();
-    return;
-  }
-  var eyeX = photo && Number(photo.eye_x);
-  var eyeY = photo && Number(photo.eye_y);
-  if (!photo || photo.eye_x == null || photo.eye_y == null ||
-      !Number.isFinite(eyeX) || !Number.isFinite(eyeY) ||
-      requireReviewValue(eyeX) < 0 || requireReviewValue(eyeX) > 1 || requireReviewValue(eyeY) < 0 || requireReviewValue(eyeY) > 1 ||
-      !img.complete || !img.naturalWidth || !img.naturalHeight) {
+  const eye = _grmPhotoEye(_grmPhotoById(grmState.selected));
+  if (!eye || !img.complete || !img.naturalWidth || !img.naturalHeight) {
     grmHideSelectedEyeCrosshair();
     return;
   }
 
-  // The loupe image uses object-fit: contain. Place the detected-eye marker
-  // inside the actual rendered photo, not in the surrounding letterbox. The
-  // marker is then moved through the same zoom transform as the image (while
-  // keeping its stroke a constant screen size). Include the selected photo's
-  // comparison-strip pan so blue shows where that eye will land after the
-  // adjustment while the yellow alignment target stays fixed.
+  // Project source coordinates through the inspector's contain fit and zoom.
   var boxW = box.clientWidth;
   var boxH = box.clientHeight;
   if (!boxW || !boxH) {
@@ -331,32 +358,34 @@ export function grmUpdateSelectedEyeCrosshair() {
   );
   var renderedW = img.naturalWidth * containScale;
   var renderedH = img.naturalHeight * containScale;
-  var unzoomedX = (boxW - renderedW) / 2 + requireReviewValue(eyeX) * renderedW;
-  var unzoomedY = (boxH - renderedH) / 2 + requireReviewValue(eyeY) * renderedH;
+  var unzoomedX = (boxW - renderedW) / 2 + eye.x * renderedW;
+  var unzoomedY = (boxH - renderedH) / 2 + eye.y * renderedH;
   var originX = ((grmView.lastHoverX == null ? 50 : grmView.lastHoverX) / 100) * boxW;
   var originY = ((grmView.lastHoverY == null ? 50 : grmView.lastHoverY) / 100) * boxH;
-  var card = document.querySelector(
+  const card = /** @type {HTMLElement | null} */ (document.querySelector(
     '#grmOverlay .grm-card[data-photo-id="' + grmState.selected + '"]'
-  );
-  var offset = grmView.offsets[String(grmState.selected)] ||
-    grmView.offsets[grmState.selected] || { tx: 0, ty: 0 };
-  var cardScale = card ? _grmCardDisplayedScale(/** @type {HTMLElement} */ (card)) : 0;
-  // "Center on eyes" pans by a fraction of the image, so carry it into the
-  // loupe as that same fraction of the rendered photo: the marker then lands
-  // on the pinned centre crosshair, where every card's eye now sits.
-  var eyeAlign = { tx: 0, ty: 0 };
-  if (grmView.eyeAlign && _grmPhotoEye(photo)) {
-    eyeAlign = { tx: (0.5 - requireReviewValue(eyeX)) * renderedW, ty: (0.5 - requireReviewValue(eyeY)) * renderedH };
+  ));
+  const crop = document.getElementById('grmCropRegion');
+  const zoom = grmView.loupeZoomLevel;
+  if (crop) {
+    crop.hidden = !grmView.eyeAlign || !card;
+    if (grmView.eyeAlign && card) {
+      const region = grmVisibleRegionForCard(card);
+      const x = (boxW - renderedW) / 2 + region.x / region.source_w * renderedW;
+      const y = (boxH - renderedH) / 2 + region.y / region.source_h * renderedH;
+      crop.style.left = originX + (x - originX) * zoom + 'px';
+      crop.style.top = originY + (y - originY) * zoom + 'px';
+      crop.style.width = region.w / region.source_w * renderedW * zoom + 'px';
+      crop.style.height = region.h / region.source_h * renderedH * zoom + 'px';
+    }
   }
-  marker.style.left = (
-    originX + (unzoomedX + eyeAlign.tx - originX) * grmView.loupeZoomLevel +
-    offset.tx * cardScale
-  ) + 'px';
-  marker.style.top = (
-    originY + (unzoomedY + eyeAlign.ty - originY) * grmView.loupeZoomLevel +
-    offset.ty * cardScale
-  ) + 'px';
-  marker.style.display = 'block';
+  // During manual alignment the marker follows the pan. In eye mode the
+  // rectangle shows the precise crop instead.
+  const offset = grmView.offsets[grmState.selected] || { tx: 0, ty: 0 };
+  const scale = card && !grmView.eyeAlign ? _grmCardDisplayedScale(card) : 0;
+  marker.style.left = originX + (unzoomedX - originX) * zoom + offset.tx * scale + 'px';
+  marker.style.top = originY + (unzoomedY - originY) * zoom + offset.ty * scale + 'px';
+  marker.style.display = grmView.eyeAlign ? 'none' : 'block';
 }
 
 /** @param {MouseEvent} e */
@@ -423,7 +452,7 @@ function _grmSelectedOffsetTargets() {
     if (seen[Number(key)]) return null;
     seen[Number(key)] = true;
     var targetCard = /** @type {HTMLElement | null} */ (document.querySelector('#grmOverlay .grm-card[data-photo-id="' + key + '"]'));
-    if (!targetCard) return null;
+    if (!targetCard || targetCard.hidden || targetCard.querySelector('.no-eye')) return null;
     var cur = grmView.offsets[key] || grmView.offsets[pid] || { tx: 0, ty: 0 };
     return { card: targetCard, photoId: key, origTx: cur.tx, origTy: cur.ty };
   }).filter((target) => target !== null);
@@ -493,17 +522,20 @@ export function grmLoupeMouseUp() {
 /** @param {WheelEvent} e */
 export function grmLoupeZoom(e) {
   e.preventDefault();
-  // Multiplier is the source-to-CSS pixel ratio: 1 = true 1:1, DPR = 1:1
-  // source-to-DEVICE on Retina (the pixel-peep target). Floor at the
-  // smallest visible coverFit so wheel-down can always return every card
-  // to cover-fit even for high-resolution photos.
-  var max = grmMaxZoomMultiplier();
-  var min = grmMinZoomMultiplier();
-  if (e.deltaY < 0) {
-    grmView.zoomMultiplier = Math.min(max, grmView.zoomMultiplier * 1.25);
-  } else {
-    grmView.zoomMultiplier = Math.max(min, grmView.zoomMultiplier / 1.25);
-  }
+  adjustZoom(e.deltaY < 0 ? 'in' : 'out');
+}
+
+/** @param {string} direction */
+export function grmZoomFrames(direction) {
+  if (!grmView.loupeLocked) pinCenter();
+  adjustZoom(direction);
+}
+
+/** @param {string} direction */
+function adjustZoom(direction) {
+  const factor = direction === 'in' ? 1.25 : 0.8;
+  grmView.zoomMultiplier = direction === 'reset' ? 1
+    : Math.min(grmMaxZoomMultiplier(), Math.max(grmMinZoomMultiplier(), grmView.zoomMultiplier * factor));
   grmApplyLoupeZoom();
   grmApplyCardTransforms();
 }
@@ -515,7 +547,7 @@ export function grmLoupeReset() {
   grmCancelHoverFrame();
   grmView.lastHoverX = null;
   grmView.lastHoverY = null;
-  // Re-apply transforms in their default (non-hovered, cover-fit, centred)
+  // Re-apply transforms in their default (non-hovered, fitted, centered)
   // state. We can't just clear `style.transform` because the natural-size
   // <img> needs a scale-down transform at all times to fit the thumbnail box.
   grmApplyCardTransforms();
@@ -528,20 +560,21 @@ export function grmCardMouseDown(e, card) {
   if (e.button !== 0) return;
   var photoId = requireReviewValue(card).dataset.photoId || '';
   var selectedIds = _grmEnsureSelectedIds();
-  var numericPhotoId = parseInt(String(photoId), 10);
-  var targetIds = selectedIds.has(numericPhotoId) || selectedIds.has(Number(photoId))
-    ? Array.from(selectedIds)
-    : [photoId];
-  var targets = targetIds.map(function(pid) {
-    var targetCard = /** @type {HTMLElement | null} */ (document.querySelector('#grmOverlay .grm-card[data-photo-id="' + pid + '"]'));
-    if (!targetCard) return null;
-    var cur = grmView.offsets[pid] || { tx: 0, ty: 0 };
-    return { card: targetCard, photoId: String(pid), origTx: cur.tx, origTy: cur.ty };
-  }).filter((target) => target !== null);
-  if (!targets.length) {
-    var cur = grmView.offsets[photoId] || { tx: 0, ty: 0 };
-    targets = [{ card: card, photoId: String(photoId), origTx: cur.tx, origTy: cur.ty }];
-  }
+  // Find all pan targets in one pass even for a large burst. A frame
+  // without an eye stays fitted until the user leaves eye alignment.
+  const panSelection = selectedIds.has(Number(photoId));
+  const candidates = e.altKey || panSelection
+    ? Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card:not([hidden])')))
+    : [card];
+  const targets = candidates.filter(el => {
+    const id = Number(el.dataset.photoId);
+    return (e.altKey || el === card || selectedIds.has(id)) && !el.querySelector('.no-eye');
+  }).map(el => {
+    const id = el.dataset.photoId || '';
+    const offset = grmView.offsets[id] || { tx: 0, ty: 0 };
+    return { card: el, photoId: id, origTx: offset.tx, origTy: offset.ty };
+  });
+  if (!targets.length) return;
   grmView.dragging = {
     card: card,
     photoId: photoId,
@@ -610,6 +643,7 @@ export function grmCardClick(e, photoId) {
     grmView.suppressNextClick = false;
     return;
   }
+  if (!inComparisonGrid()) return focusBurstFrame(photoId);
   var mode = e && (e.metaKey || e.ctrlKey) ? 'toggle' : (e && e.shiftKey ? 'range' : 'single');
   grmSelect(photoId, mode);
 }
@@ -627,11 +661,9 @@ export function grmCardDblClick(e, card) {
 
 export function grmResetAllOffsets() {
   grmView.offsets = {};
-  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card')).forEach(function(card) {
-    _grmUpdateIndicator(card);
-    _grmApplyCardTransform(card);
-  });
+  document.querySelectorAll('#grmOverlay .has-offset').forEach(card => card.classList.remove('has-offset'));
   grmRefreshResetAllVisibility();
+  grmApplyCardTransforms();
 }
 
 function grmEyeAlignCounts() {
@@ -643,30 +675,35 @@ function grmEyeAlignCounts() {
 export function grmToggleEyeAlign() {
   if (!grmState) return;
   if (grmView.eyeAlign) {
-    grmStopEyeAlign();
+    grmFitFrames();
     return;
   }
   if (!grmEyeAlignCounts().withEye) return;
-  grmCancelHoverFrame();
   grmView.eyeAlign = true;
+  pinCenter();
+  grmApplyLoupeZoom();
+  grmApplyCardTransforms();
+}
+
+function pinCenter() {
+  grmCancelHoverFrame();
   grmView.loupeLocked = true;
   grmView.lastHoverX = 50;
   grmView.lastHoverY = 50;
   grmPositionCrosshair(50, 50);
   _grmSetCrosshairLocked(true);
-  grmApplyLoupeZoom();
-  grmApplyCardTransforms();
 }
 
-function grmStopEyeAlign() {
-  if (!grmView.eyeAlign) return;
+export function grmFitFrames() {
+  grmCancelHoverFrame();
+  grmView.zoomMultiplier = 1;
   grmView.eyeAlign = false;
   grmView.loupeLocked = false;
   grmView.lastHoverX = null;
   grmView.lastHoverY = null;
   _grmSetCrosshairLocked(false);
   grmApplyLoupeZoom();
-  grmApplyCardTransforms();
+  grmResetAllOffsets();
 }
 
 /** @param {boolean} locked */
@@ -681,6 +718,11 @@ export function _grmSetCrosshairLocked(locked) {
 function grmRefreshEyeAlignButton() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('grmEyeAlignBtn'));
   if (!btn) return;
+  const fit = grmView.lastHoverX == null;
+  document.getElementById('grmFitFrames')?.setAttribute('aria-pressed', String(fit));
+  const zoom = document.querySelector('#grmToolbar [data-zoom="reset"]');
+  const label = fit ? 'Fit' : Math.round(grmView.zoomMultiplier * 100) + '%';
+  if (zoom && zoom.textContent !== label) zoom.textContent = label;
   var counts = grmEyeAlignCounts();
   var missing = counts.total - counts.withEye;
   var text;
@@ -688,12 +730,12 @@ function grmRefreshEyeAlignButton() {
   if (grmView.eyeAlign) {
     text = 'Centered on eyes \u00b7 ' + counts.withEye + ' of ' + counts.total;
     title = 'Each photo with a detected eye is zoomed on it. ' +
-      (missing ? missing + ' without a usable eye position stay where they were. ' : '') +
+      (missing ? missing + ' without a usable eye position show the entire frame. ' : '') +
       'Click here or on the preview to release.';
   } else if (counts.withEye) {
     text = 'Center on eyes \u00b7 ' + counts.withEye + ' of ' + counts.total;
     title = 'Zoom every photo on its detected eye.' +
-      (missing ? ' ' + missing + ' have no usable eye position (none detected, or a rotate/crop edit) and will stay where they are.' : '');
+      (missing ? ' ' + missing + ' have no usable eye position (none detected, or a rotate/crop edit) and will show the entire frame.' : '');
   } else {
     text = 'Center on eyes \u00b7 no eyes detected';
     title = 'None of these photos has a detected eye position. Eye positions come from ' +
@@ -702,7 +744,7 @@ function grmRefreshEyeAlignButton() {
   if (btn.textContent !== text) btn.textContent = text;
   if (btn.title !== title) btn.title = title;
   btn.disabled = !grmView.eyeAlign && !counts.withEye;
-  btn.classList.toggle('active', grmView.eyeAlign);
+  document.getElementById('grmLoupeImg')?.classList.toggle('eye-aligned', grmView.eyeAlign);
   btn.setAttribute('aria-pressed', grmView.eyeAlign ? 'true' : 'false');
 }
 
@@ -714,8 +756,8 @@ function grmVisibleRegionForCard(card) {
   var H = t.h || (parseFloat(card.dataset.natH || '') || GRM_CARD_H);
   var left = -t.tx / scale;
   var top = -t.ty / scale;
-  var right = left + (GRM_CARD_W / scale);
-  var bottom = top + (GRM_CARD_H / scale);
+  var right = left + ((comparisonSize?.width ?? GRM_CARD_W) / scale);
+  var bottom = top + ((comparisonSize?.height ?? GRM_CARD_H) / scale);
   var x = Math.max(0, left);
   var y = Math.max(0, top);
   right = Math.min(W, right);
@@ -734,7 +776,7 @@ function grmVisibleRegionForCard(card) {
 }
 
 export async function grmCalculateBoxSharpness() {
-  var cards = Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card[data-photo-id]')));
+  var cards = Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#grmOverlay .grm-card[data-photo-id]:not([hidden])')));
   if (!cards.length) return;
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('grmBoxSharpnessBtn'));
   if (btn) {
@@ -751,7 +793,7 @@ export async function grmCalculateBoxSharpness() {
     (data.results || []).forEach(function(r) { byPhoto[r.photo_id] = r; });
     grmState.items.forEach(function(photo) {
       var r = byPhoto[photo.id];
-      photo.box_sharpness = (r && r.sharpness != null) ? r.sharpness : null;
+      if (r) photo.box_sharpness = r.sharpness ?? null;
     });
     renderGroupModal();
     grmRefreshSelectedLoupe();

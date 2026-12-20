@@ -12,6 +12,7 @@
     "../vireo/static/pipeline-review/events.js",
     "../vireo/static/pipeline-review/flags.js",
     "../vireo/static/pipeline-review/group-changes.js",
+    "../vireo/static/pipeline-review/group-comparison.js",
     "../vireo/static/pipeline-review/group-render.js",
     "../vireo/static/pipeline-review/group-resolution.js",
     "../vireo/static/pipeline-review/group-session.js",
