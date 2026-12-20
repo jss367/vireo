@@ -31,7 +31,7 @@ const selected = new Set(/** @type {number[]} */ ([]));
 /** @type {Map<string, () => void>} */ const reloadAxes = new Map();
 function workspace() {
   sessionStorage.removeItem('vireo.library.active');
-  location.assign('/browse');
+  location.assign(tool === 'highlights' ? '/highlights' : '/browse');
 }
 el('leaveLibrary').addEventListener('click', workspace);
 function sessionKey() { return 'vireo.library.' + catalog.catalog; }

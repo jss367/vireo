@@ -50,6 +50,22 @@ def test_library_view_across_tools(live_server, page):
     expect(cards).to_have_count(0)
 
 
+def test_highlights_stays_open_when_entering_and_leaving_library(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(5000)
+    page.goto(url + "/highlights")
+    page.get_by_role("link", name="Entire library").click()
+    expect(page.locator("#toolSummary")).to_contain_text("confirmed")
+    page.locator("#leaveLibrary").click()
+    expect(page).to_have_url(url + "/highlights")
+    page.locator("#saveLibraryView").click()
+    expect(page.locator("#viewDialog")).to_be_visible()
+    expect(page.locator("#toolSummary")).to_contain_text("workspace preferences")
+    page.keyboard.press("Escape")
+    page.locator("#leaveLibrary").click()
+    expect(page).to_have_url(url + "/highlights")
+
+
 def test_save_current_workspace_view(live_server, page):
     page.set_default_timeout(4000)
     page.goto(live_server["url"] + "/browse")
