@@ -20,7 +20,9 @@ filmstrip, layouts, and eye transforms in `../burst-review/`. Identify keeps
 prediction evidence and the observed-status check on its own page. The
 combined action flags photos, decides predictions and tags picks. Turning
 off the prediction checkbox sends `flags_only` so statuses and tags stay
-unchanged. Removing a prediction from the group is a separate explicit edit.
+unchanged. Clearing a frame's flag sends it in `clears`, which removes a
+saved flag; frames left untouched keep theirs. Removing a prediction from
+the group is a separate explicit edit.
 
 | File | Responsibility |
 | --- | --- |

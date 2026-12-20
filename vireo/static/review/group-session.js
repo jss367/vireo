@@ -11,7 +11,7 @@ import { resetIdentifyComparison } from './comparison.js';
 import { safeFetch, showToast } from './shared.js';
 
 /* ==================== Group Review Modal ==================== */
-/** @type {ReviewGroupState} */ export var grmState = { groupId: null, model: null, items: [], picks: new Set(), rejects: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
+/** @type {ReviewGroupState} */ export var grmState = { groupId: null, model: null, items: [], picks: new Set(), rejects: new Set(), cleared: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
 
 /**
  * The Group Review selection the shared navbar's native menu acts on while
@@ -28,7 +28,7 @@ export function grmNativeMenuSelection() {
 
 /** @param {string} groupId @param {string} model */ export function openGroupReview(groupId, model) {
   if (grmState.applying) return;
-  grmState = { groupId: groupId, model: model, items: [], picks: new Set(), rejects: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
+  grmState = { groupId: groupId, model: model, items: [], picks: new Set(), rejects: new Set(), cleared: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
   const field = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
   field.value = '';
   field.disabled = false;
@@ -75,7 +75,7 @@ function groupDecisions() {
   const species = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
   const predictions = /** @type {HTMLInputElement} */ (document.getElementById('grmPredictions'));
   return JSON.stringify([predictions.checked, species.value.trim(), [...grmState.picks].sort(),
-    [...grmState.rejects].sort(), [...grmState.removed].sort()]);
+    [...grmState.rejects].sort(), [...grmState.cleared].sort(), [...grmState.removed].sort()]);
 }
 
 export function groupHasPendingDecisions() {
