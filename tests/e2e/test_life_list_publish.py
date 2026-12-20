@@ -70,6 +70,22 @@ def test_publish_site_requires_some_content(live_server, page):
     expect(page.locator("#publishSubmitBtn")).to_be_disabled()
 
 
+def test_publish_shows_job_error_without_result(live_server, page, tmp_path, monkeypatch):
+    import site_publish
+
+    def fail_publish(**kwargs):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(site_publish, "publish_site", fail_publish)
+    page.goto(f"{live_server['url']}/life-list")
+    page.get_by_role("button", name="Publish Website").click()
+    page.locator("#publishDest").fill(str(tmp_path / "site"))
+    page.locator("#publishSubmitBtn").click()
+
+    expect(page.locator("#publishStatus")).to_have_text("Publishing failed: No space left on device")
+    expect(page.locator("#publishDone")).to_be_hidden()
+
+
 def test_publish_website_end_to_end(live_server, page, tmp_path):
     """Publish for real, follow the job in the dialog, then open the site."""
     opened = []

@@ -126,15 +126,18 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders, ind
         out_path = Path(destination) / rel_path
         out_path.parent.mkdir(parents=True, exist_ok=True)
         img.save(out_path, "JPEG", quality=int(options.get("quality", 88)))
-        fields = {"image": rel_path, "image_width": img.width, "image_height": img.height}
+        image_width, image_height = img.size
         img.thumbnail((THUMB_LONG_EDGE, THUMB_LONG_EDGE))
         thumb_path = Path(destination) / thumb_rel
         thumb_path.parent.mkdir(parents=True, exist_ok=True)
         img.save(thumb_path, "JPEG", quality=THUMB_QUALITY)
-        fields.update({"thumb": thumb_rel, "thumb_width": img.width, "thumb_height": img.height})
+        thumb_width, thumb_height = img.size
     finally:
         img.close()
-    return fields, None
+    return {
+        "image": rel_path, "image_width": image_width, "image_height": image_height,
+        "thumb": thumb_rel, "thumb_width": thumb_width, "thumb_height": thumb_height,
+    }, None
 
 
 def _write_json(path, payload):

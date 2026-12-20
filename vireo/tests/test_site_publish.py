@@ -322,6 +322,31 @@ def test_publish_site_job_rejects_relative_destination(app_and_db):
     assert resp.status_code == 400
 
 
+def test_publish_float_image_records_both_jpeg_sizes(tmp_path, monkeypatch):
+    import numpy as np
+    import site_publish
+    from float_image import FloatImage
+
+    app, db, _meta = _seed_publish_app(tmp_path, monkeypatch)
+
+    def load_render(*args, **kwargs):
+        return FloatImage(np.full((720, 960, 3), 0.5, dtype=np.float32), encoding="srgb")
+
+    monkeypatch.setattr(site_publish, "load_export_image", load_render)
+    client = app.test_client()
+    dest = tmp_path / "published"
+    response = client.post("/api/jobs/publish-site", json={"destination": str(dest)})
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["status"] == "completed", job["errors"]
+    life = json.loads((dest / "data/life-list.json").read_text())
+    best = life["species"][0]["best"]
+    for key, expected in (("image", (960, 720)), ("thumb", (640, 480))):
+        with Image.open(dest / best[key]) as jpeg:
+            assert jpeg.size == expected
+            assert jpeg.size == (best[f"{key}_width"], best[f"{key}_height"])
+    db.close()
+
+
 @pytest.mark.parametrize("source", ["original", "default_developed", "custom_developed"])
 @pytest.mark.parametrize("cropped", [False, True])
 def test_publish_renders_saved_edits_and_developed_images(tmp_path, monkeypatch, source, cropped):

@@ -286,7 +286,7 @@ export function publishOutcome(done) {
   // A publish replaces the folder's files only at the very end, so a result
   // without data files means nothing in the folder changed.
   if (!(result.data_files || []).length) {
-    var reason = errors[0] || done.error || 'nothing was written';
+    var reason = errors[0] || done.errors?.[0] || done.error || 'nothing was written';
     return {message: 'Publishing failed: ' + reason, kind: 'error', hasSite: false};
   }
   var message = 'Published ' + photos
