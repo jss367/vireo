@@ -177,3 +177,12 @@ def test_cancel_uses_selected_job_and_never_substitutes(live_server, page):
     _command(page, "tools_cancel_job")
     expect(page.locator(DIALOG)).to_have_count(0)
     assert canceled == ["selected/cancel"]
+
+
+def test_add_folders_in_place_opens_import_source_picker(live_server, page):
+    page.goto(live_server["url"] + "/workspace")
+    _command(page, "tools_scan_library")
+    expect(page.locator("#modeInPlace")).to_be_checked()
+    expect(page.locator("#modeCopy")).not_to_be_checked()
+    expect(page.locator("#folderBrowserTitle")).to_have_text("Select Source Folders")
+    expect(page.locator("#folderBrowserTitle")).to_be_visible()

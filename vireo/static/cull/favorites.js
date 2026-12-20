@@ -15,7 +15,7 @@ import { renderCulling } from './render.js';
 import { getGroupingConfig, getScoringConfig } from './settings.js';
 import {
   createBrowseCompare, escapeAttr, escapeHtml, historyBusy, openLightbox, safeFetch, showDeleteDialog,
-  showToast, thumbnailUrl,
+  showToast, thumbnailUrl, VireoTextSearch,
 } from './shared.js';
 import { state } from './state.js';
 
@@ -121,7 +121,7 @@ export function renderCullSpeciesOptions() {
   });
   qualifyCullSpeciesNames(displayNames);
   state.cullSelectedSpecies.forEach(function(name, key) { state.cullSelectedSpecies.set(key, displayNames.get(key) || name); });
-  var search = /** @type {HTMLInputElement} */ (document.getElementById('cullSpeciesSearch')).value.toLocaleLowerCase();
+  var search = /** @type {HTMLInputElement} */ (document.getElementById('cullSpeciesSearch')).value;
   var list = /** @type {HTMLElement} */ (document.getElementById('cullSpeciesOptions'));
   list.replaceChildren();
   var sort = /** @type {HTMLSelectElement} */ (document.getElementById('cullSpeciesSort')).value;
@@ -131,7 +131,7 @@ export function renderCullSpeciesOptions() {
   }).forEach(function(entry) {
     var key = entry[0];
     var name = displayNames.get(key) || key;
-    if (search && name.toLocaleLowerCase().indexOf(search) === -1) return;
+    if (search && !VireoTextSearch.matchesFields(name, search)) return;
     var label = document.createElement('label');
     var checkbox = document.createElement('input');
     checkbox.type = 'checkbox';

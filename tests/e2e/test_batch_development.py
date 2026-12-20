@@ -204,3 +204,19 @@ def test_batch_adjustments_work_when_optional_presets_fail(live_server, page, ba
     expect(dialog.get_by_role('button', name='Paste settings…')).to_be_enabled()
     for pid in batch_photos:
         assert live_server['db'].get_photo_edit_recipe(pid)['adjustments']['exposure'] == .7
+
+
+@pytest.mark.parametrize("entry", ["More", "right-click"])
+def test_menu_edits_both_selected_photos(live_server, page, batch_photos, entry):
+    page.goto(live_server["url"] + "/browse")
+    for pid in batch_photos:
+        card = page.locator(f'.grid-card[data-id="{pid}"]')
+        card.click(modifiers=["Meta"])
+    if entry == "More":
+        page.locator("#batchMoreBtn").click()
+    else:
+        card.click(button="right")
+    page.get_by_role("menuitem", name="Edit Selected Photos…", exact=True).click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_label("Adjustment", exact=True)).to_be_enabled()
+    expect(dialog.get_by_text("Current values differ.", exact=False)).to_be_visible()

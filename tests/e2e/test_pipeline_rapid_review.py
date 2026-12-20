@@ -646,7 +646,7 @@ def test_rapid_review_rendered_rows_thumbnails_and_buttons_respond_to_clicks(liv
     expect(page.locator("#burstTitle")).to_have_text("Encounter 1, Burst 2")
     expect(page.locator("#filename")).to_have_text("c.jpg")
 
-    page.get_by_role("button", name="Classic", exact=True).click()
+    page.get_by_role("button", name="Process Review", exact=True).click()
     page.wait_for_url("**/pipeline/review?enc=0&burst=1")
 
 

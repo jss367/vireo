@@ -91,6 +91,7 @@ interface Window {
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   showToast?(message: string, kind?: string): void;
   Vireo: VireoPageHookRegistry & VireoInPageDialogs;
+  VireoTextSearch: {matchesFields(field: string, query: string): boolean};
   VireoPipelineConfig: {embeddingDistancePercentToThreshold(value: number): number; buildSliderDefaults(config?: unknown): {scoring: Record<string, number>; grouping: Record<string, number>}};
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;

@@ -18,6 +18,7 @@ export function setStatus(message) {
   ['flagBtn', 'rejectBtn', 'reviewBtn', 'analyzeSubjectsBtn', 'wholeBurstBtn'].forEach(function(id) {
     /** @type {HTMLButtonElement} */ (byId(id)).disabled = true;
   });
+  byId('bestSubtitle').textContent = 'Rank similar frames and inspect focus before choosing a keeper.';
   status.textContent = message;
   status.style.display = '';
   content.style.display = 'none';

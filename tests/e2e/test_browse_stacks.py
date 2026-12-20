@@ -287,22 +287,11 @@ def test_browse_stacks_collapse_expand_and_select(live_server, page):
     )
     expect(page.locator("#flagMixed")).to_be_hidden()
 
-    # These are deliberate photographer decisions. Replaying them through the
-    # legacy bulk action may refresh presentation, but cannot manufacture new
-    # decisions from a provisional rank.
-    assert page.request.post(
-        f"{live_server['url']}/api/batch/flag",
-        data={"photo_ids": burst_ids[1:], "flag": "rejected"},
-    ).ok
-
+    # An explicit rejection can change which member represents the stack.
     page.evaluate(
         """ids => {
           browseState.photos.find(function(photo) { return photo.browse_stack; })._similarity = 0.95;
-          browseState.bestBatchData = {
-            best_photo_id: ids[0],
-            suggested_reject_ids: ids.slice(1),
-          };
-          return pageModules.bestBatch.applyBestBatchPickAndReject();
+          return pageModules.batchActions.batchSetFlag('rejected', ids.slice(1));
         }""",
         burst_ids,
     )

@@ -547,8 +547,7 @@ async function nativeMenuReviewOrToolCommand(command) {
       else navigateToPage('/pipeline');
       break;
     case 'tools_scan_library':
-      navigateToPage('/workspace');
-      nativeMenuInfo('Choose a folder or workspace root to scan.');
+      navigateToPage('/import?mode=in_place&pick=source');
       break;
     case 'tools_rescan':
       if (typeof openRescanModal === 'function') openRescanModal();
@@ -767,10 +766,7 @@ export async function openInEditor(photoIds, editorIndex) {
   }
 }
 
-// Build the "Open in Editor" entries for a context menu. With 0 or 1 editors
-// configured, this is a single "Open in Editor" item (backend picks default).
-// With 2+, it returns one "Open in <name>" item per editor so the user picks
-// inline without a nested submenu.
+// Name the configured editor when known. Otherwise the system chooses one.
 /** @type {NavbarApi['buildOpenInEditorMenuItems']} */
 export function buildOpenInEditorMenuItems(photoIds) {
   var editors = getExternalEditorsSync();
@@ -786,7 +782,7 @@ export function buildOpenInEditorMenuItems(photoIds) {
     });
   }
   return [{
-    label: 'Open in Editor',
+    label: editors[0]?.name && editors[0].name !== 'Editor' ? 'Open in ' + editors[0].name : 'Open in external editor',
     disabled: !!disabledHint,
     disabledHint: disabledHint || undefined,
     onClick: function() { openInEditor(photoIds); },
@@ -1304,11 +1300,11 @@ function refreshHistoryControls() {
 window.addEventListener('focus', refreshHistoryControls);
 export function vireoHistoryBusy() { return historyBusy; }
 
-/** @param {VireoHistoryOperation} operation @param {HTMLButtonElement} [btn] */
-async function changeHistory(operation, btn) {
+/** @param {VireoHistoryOperation} operation @param {HTMLButtonElement} [btn] @param {number} [editId] */
+async function changeHistory(operation, btn, editId) {
   if (historyBusy || historyPendingWrites) return false;
   var changeLocalHistory = Vireo.pageHook('changeLocalHistory');
-  if (changeLocalHistory) {
+  if (changeLocalHistory && editId == null) {
     var localResult = changeLocalHistory(operation);
     if (localResult !== null) return localResult;
   }
@@ -1319,7 +1315,10 @@ async function changeHistory(operation, btn) {
   if (btn) btn.disabled = true;
   renderHistoryControls();
   try {
-    /** @type {NavHistoryChange} */ var data = await safeFetch('/api/' + operation, {method: 'POST'});
+    /** @type {NavHistoryChange} */ var data = await safeFetch('/api/' + operation, {
+      method: 'POST',
+      ...(editId == null ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({edit_id: editId})}),
+    });
     if (!data || !data.ok) return false;
     _lbRefreshEditRecipeCache(data.edit_recipes);
     // Invalidate older in-flight lightbox flag reads before refreshing it.
@@ -1380,6 +1379,8 @@ async function refreshHistoryLightbox() {
 
 /** @param {HTMLButtonElement} [btn] */
 export function doUndo(btn) { return changeHistory('undo', btn); }
+/** @param {number} editId */
+export function undoIdentification(editId) { return changeHistory('undo', undefined, editId); }
 /** @param {HTMLButtonElement} [btn] */
 export function doRedo(btn) { return changeHistory('redo', btn); }
 
@@ -1414,7 +1415,7 @@ function _bumpHistoryBadge() {
   var url = input instanceof Request ? input.url : String(input);
   var method = (opts && opts.method) || (input instanceof Request ? input.method : 'GET');
   var mutation = /^(POST|PUT|PATCH|DELETE)$/i.test(method);
-  var historyWrite = mutation && /\/(rating|flag|color_label|keywords|edit-recipe|batch\/|predictions\/|culling\/|misses\/reject|highlights\/(confirm|relabel)|species\/label-cluster|encounters\/species|sync\/discard|pipeline\/(detach-|group\/apply|save-cache)|photos\/\d+\/(wildlife_excluded|location)|detections\/\d+\/subject-verdict)/.test(url);
+  var historyWrite = mutation && /\/(rating|flag|color_label|keywords|edit-recipe|batch\/|predictions\/|culling\/|misses\/reject|highlights\/(confirm|relabel)|species\/label-cluster|encounters\/species|sync\/discard|pipeline\/(detach-|group\/apply|save-cache)|photos\/\d+\/(wildlife_excluded|location|subject-identifications)|detections\/\d+\/subject-verdict)/.test(url);
   if (historyWrite && historyBusy) {
     /** @type {Error & {code?: string}} */ var error = new Error('Undo or redo is still finishing — try again in a moment');
     error.code = 'history_busy';

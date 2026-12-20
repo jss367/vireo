@@ -314,6 +314,10 @@ def photo_species_memberships(
     return memberships
 
 
+#: A top guess just below the slider can clear it with a negligible
+#: alternative. Only offer a pair when the runner-up has support of its own.
+_MIN_RUNNER_UP_CONFIDENCE = 0.10
+
 #: Slack for comparing a sum of two confidences with a threshold. Far below
 #: the 0.05 steps the confidence slider moves in.
 _CONFIDENCE_SUM_TOLERANCE = 1e-9
@@ -327,9 +331,8 @@ def undecided_pair(subjects, canonicalize_species=None, confidence_threshold=0.0
     it must be a region that may open a bucket (not a whole-frame guess or a
     background-like region, whose percentages are not evidence of an
     animal), the classifier that made its top guess must have stored a
-    second one, and the two together must reach ``confidence_threshold``.
-    The classifier is then as sure of "one of these two" as the page asks it
-    to be of a single species.
+    second one scoring at least ``_MIN_RUNNER_UP_CONFIDENCE``, and the two
+    together must reach ``confidence_threshold``.
 
     Returns ``((top, confidence), (second, confidence))`` under the species'
     bucket names, top guess first.
@@ -349,6 +352,8 @@ def undecided_pair(subjects, canonicalize_species=None, confidence_threshold=0.0
     second, confidence = leading.get("runner_up_species"), leading.get("confidence")
     second_confidence = leading.get("runner_up_confidence")
     if not second or confidence is None or second_confidence is None:
+        return None
+    if second_confidence < _MIN_RUNNER_UP_CONFIDENCE:
         return None
     top, second = canonical(leading["species"]), canonical(second)
     if species_match_key(top) == species_match_key(second):

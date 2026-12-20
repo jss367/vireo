@@ -19,6 +19,7 @@ def click_more_menu_item(page, label):
     right-click on a card).
     """
     page.locator("#batchMoreBtn").click()
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Local files", exact=True).click()
     item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text=label)
     expect(item).to_be_visible()
     item.click()
@@ -169,7 +170,7 @@ def test_single_click_reveals_batch_bar(live_server, page):
     # reachable for a single-photo selection.
     page.locator("#batchMoreBtn").click()
     expect(page.locator(".vireo-ctx-menu").get_by_text(
-        "Develop", exact=True
+        "Develop in darktable…", exact=True
     )).to_be_visible()
     page.keyboard.press("Escape")
 

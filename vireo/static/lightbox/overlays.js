@@ -86,6 +86,7 @@ export function _lbSourceOverlaysAvailable() {
 export function _lbApplyBoxesVisibility() {
   const container = document.getElementById('lightboxDetections');
   var available = _lbSourceOverlaysAvailable();
+  document.getElementById('lightboxPins')?.classList.toggle('unavailable', !available);
   if (container) container.style.display = (lbOverlays.boxesVisible && available) ? '' : 'none';
   var input = /** @type {HTMLInputElement | null} */ (document.getElementById('lightboxToggleBoxes'));
   if (input) {

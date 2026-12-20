@@ -165,14 +165,6 @@ export function updateCompareButton(/** @type {number[]} */ ids) {
   btn.disabled = !canCompare;
 }
 
-export function updateBestBatchButton(/** @type {number[]} */ ids) {
-  var btn = /** @type {HTMLButtonElement | null} */ (document.getElementById('bestBatchBtn'));
-  if (!btn) return;
-  var canFind = ids.length >= 1;
-  btn.style.display = canFind ? '' : 'none';
-  btn.disabled = !canFind;
-}
-
 export function updateBurstReviewButton(/** @type {number[]} */ ids) {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('burstReviewBtn'));
   if (!btn) return;

@@ -217,7 +217,9 @@ export function buildPhotoMenu(photoIds, options = {}) {
   if (options.here !== 'lightbox') {
     add('Open in Lightbox', single || options.lightboxHint, overlay(options.lightbox || action(pid => viewPhoto(pid, options.filename))));
   }
-  if (options.here !== 'editor' && !options.hasToolbarActions) {
+  if (ids.length > 1 && options.editBatch) {
+    add('Edit Selected Photos…', readOnly || options.editHint, action(options.editBatch, true));
+  } else if (options.here !== 'editor' && !options.hasToolbarActions) {
     add('Edit Photo', readOnly || single || options.editHint || navigation, action(options.edit || (pid => editPhoto(pid, options)), true));
   }
   add('Find Similar', single, overlay(options.similar || action(findSimilar)));

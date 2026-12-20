@@ -94,14 +94,15 @@ def test_browse_slim_batch_bar_and_unified_menu(app_and_db):
     for removed in ('id="resolveGpsSelectedBtn"', 'id="bestBatchBtn"',
                     'id="prepareFullResolutionBtn"', 'id="developBtn"'):
         assert removed not in html
+    assert 'id="bestBatchModal"' not in html
     # The five former bar-only actions now exist as menu items
-    for label in ("label: 'Review on Map'", "label: 'Develop'",
+    for label in ("label: 'Review on Map'", "label: 'Develop in darktable…'",
                   "add('Send to iNaturalist'", "label: 'Make Offline'",
                   "add('Export…"):
         assert label in html
     # Purple joins the menu's color chip row
     assert "colorChip('purple'" in html
-    # Kept on the bar: Compare, Review Burst, Export, Delete
+    # Kept on the bar: Compare frames, Review as a burst, Export, Delete
     for kept in ('id="compareBtn"', 'id="burstReviewBtn"',
                  'data-browse-on="click:openExportModal"', 'data-browse-on="click:batchDelete"'):
         assert kept in html
@@ -16873,6 +16874,8 @@ def test_native_import_commands_route_to_import_page():
     assert "FILE_IMPORT_LIGHTROOM => Some(\"import_lightroom\")" not in menu
     assert "case 'import_photos':\n        navigateToPage('/import');" in navbar
     assert '"Import Lightroom Catalog..."' in menu
+    assert 'ids::TOOLS_SCAN_LIBRARY, "Add Folders in Place..."' in menu
+    assert "navigateToPage('/import?mode=in_place&pick=source');" in navbar
     # Import Folder... must stay a distinct action from Import Photos...:
     # it deep-links into Copy-to-archive with the source picker open.
     assert (

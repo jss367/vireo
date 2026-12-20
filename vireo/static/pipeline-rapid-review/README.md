@@ -156,7 +156,7 @@ changing this code:
   `openToken` or session index is stale, so a slow keyword lookup cannot
   overwrite a newer burst's snapshot.
 - Reselecting the current burst does nothing. Queue changes, burst
-  navigation, Classic, Escape and in-app navigation use the same Apply,
+  navigation, Process Review, Escape and in-app navigation use the same Apply,
   Discard or Stay prompt. They wait for a successful Apply before leaving
   and refuse to switch during a save. Apply stays on the current burst if
   saving fails and keeps a species edit made while leaving. Apply & Next

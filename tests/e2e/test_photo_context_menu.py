@@ -24,6 +24,17 @@ def _menu(page, locator):
     locator.first.evaluate("""el => el.dispatchEvent(new MouseEvent("contextmenu", {
         button: 2, clientX: 100, clientY: 100, bubbles: true, cancelable: true
     }))""")
+    return _visible_menu(page)
+
+
+def _photo_menu(page, photo):
+    # Highlights can redraw the cards when edit suggestions arrive. Let
+    # Playwright resolve the current image again if the old one detaches.
+    photo.first.click(button="right")
+    return _visible_menu(page)
+
+
+def _visible_menu(page):
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
     return menu
@@ -73,13 +84,13 @@ def test_photo_and_lightbox_actions_without_local_writers(live_server, page, pat
             _seed_hawks(db, data)
         page.goto(f"{url}/{path}")
     photo = page.locator(selector.format(id=pid))
-    menu = _menu(page, photo)
+    menu = _photo_menu(page, photo)
     _assert_shared(menu)
     with page.expect_response("**/api/batch/color_label") as color:
         menu.locator('[data-color="red"]').click()
     assert color.value.request.post_data_json == {"photo_ids": [pid], "color": "red"}
     assert color.value.json() == {"ok": True, "updated": 1}
-    _menu(page, photo).get_by_text("Open in Lightbox", exact=True).click()
+    _photo_menu(page, photo).get_by_text("Open in Lightbox", exact=True).click()
     img = page.locator("#lightboxImg")
     expect(img).to_be_visible()
     menu = _menu(page, img)

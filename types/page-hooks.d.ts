@@ -66,6 +66,8 @@ interface VireoPageHooks {
   revealReviewPhoto?(photoId: number): unknown;
   copyPhotoPaths?(photoIds: number[]): unknown;
   openBrowseCompare?(): unknown;
+  openBestBatchForIds?(ids: number[]): void;
+  openSelectedInBurstReview?(): void;
   /** Open the page's Add Keyword / Add to Collection dialog for the native menu's photos. */
   batchAddKeyword?(): unknown;
   addToCollection?(): unknown;
