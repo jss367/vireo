@@ -11,7 +11,7 @@ export const MAX_WORKING_COPY_QUOTA_MB = 1048576;
 
 export async function loadStorageConfig() {
   try {
-    var cfg = /** @type {StorageConfigValues} */ (await safeFetch('/api/config', {}, { toast: false }));
+    var cfg = /** @type {StorageConfigValues & Partial<RetainedStoragePolicy>} */ (await safeFetch('/api/config', {}, { toast: false }));
     var ts = String(cfg.thumbnail_size != null ? cfg.thumbnail_size : 400);
     /** @type {HTMLInputElement} */ (document.getElementById('cfgThumbSize')).value = ts;
     /** @type {HTMLElement} */ (document.getElementById('cfgThumbSizeVal')).textContent = ts + 'px';
@@ -28,7 +28,8 @@ export async function loadStorageConfig() {
     /** @type {HTMLInputElement} */ (document.getElementById('cfgWorkingCopyCacheMaxGb')).value =
       String(state.committedWorkingCopyQuotaMb / 1024);
     updateWorkingCopyLimitState();
-  } catch(e) {}
+    return cfg;
+  } catch(e) { return null; }
 }
 
 export function readWorkingCopyQuotaMb() {

@@ -301,6 +301,7 @@ POST         /api/card-cleanup/scan
 POST         /api/card-cleanup/verify
 POST         /api/catalog-backups
 POST         /api/catalog-backups/<name>/restore
+POST         /api/catalog-backups/secondary
 POST         /api/collections
 POST         /api/collections/<int:collection_id>/add-photos
 POST         /api/collections/<int:collection_id>/duplicate
@@ -503,6 +504,7 @@ POST         /api/storage/masks/delete-variant
 POST         /api/storage/open-folder
 POST         /api/storage/retained/clear
 POST         /api/storage/retention
+POST         /api/storage/review-cleanup
 POST         /api/sync/discard
 POST         /api/sync/location-writes
 POST         /api/system/install-exiftool

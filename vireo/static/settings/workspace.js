@@ -78,11 +78,12 @@ export async function loadWsOverrides() {
   var ctrl = /** @type {HTMLElement} */ (document.getElementById('wsOverrideCtrl_' + key));
   if (!checkbox || !input || !ctrl) return;
   ctrl.style.display = checkbox.checked ? 'flex' : 'none';
-  if (checkbox.checked && !input.value) {
-    if (key === 'classification_threshold') input.value = String(40);
-    else if (key === 'grouping_window_seconds') input.value = String(10);
-    else if (key === 'similarity_threshold') input.value = String(85);
-    else if (key === 'detector_confidence') input.value = String(20);
+  if (checkbox.checked) {
+    const values = state.allSettings.values;
+    const current = values?.global[key] ?? values?.default[key];
+    if (typeof current === 'number') {
+      input.value = String(key === 'grouping_window_seconds' ? current : Math.round(current*100));
+    }
     updateWsLabel(key);
   }
   saveWsConfig();

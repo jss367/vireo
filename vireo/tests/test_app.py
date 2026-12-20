@@ -907,7 +907,8 @@ def test_storage_page_has_health_cleanup_and_location_controls(app_and_db):
     html = _page_with_scripts(client, '/storage')
     for marker in (
         'storageFreeSize', 'storageReclaimableSize', 'clearSafeCaches',
-        'openStorageFolder', 'refreshStoragePage', 'Safe to clear',
+        'openStorageFolder', 'refreshStoragePage', 'Requires source',
+        'Review cleanup', 'cleanupChoices', 'driveUsage', 'policyChoice',
         'Download again', 'cannot currently be reclaimed separately',
         'loadMasksCard(s && s.masks)', 'cfgWorkingCopyCacheMaxGb',
         "{name: 'Working Copies'", 'Oldest files are removed first',

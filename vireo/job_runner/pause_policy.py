@@ -16,6 +16,7 @@ PAUSABLE_JOBS = frozenset({
     "thumbnail-camera-rendering", "preview-cache-maintenance", "catalog-backups",
     "label-list-species-ids", "exif_search_backfill", "retained-cache-maintenance",
     "retained-cache-cleanup", "video-analysis", "video-scan", "subject-search",
+    "browsing-cache-review", "browsing-cache-cleanup",
     "analyze-subjects", "analysis-retry", "edit-suggestions", "video-frame",
     "card-cleanup-scan",
     "card-cleanup-verify", "card-cleanup-delete", "send-to-nas", "move-folder",

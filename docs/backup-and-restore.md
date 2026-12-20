@@ -74,9 +74,9 @@ settings, the masks, and the workspace results.
 ## Daily and on-demand catalog backups
 
 While Vireo is running, it backs up the catalog about once a day. Open
-**Settings → Storage & Maintenance → Catalog backups** to see the dates,
+**Settings → Storage & Backups → Catalog backups** to see the dates,
 sizes, and location of available copies. Choose **Back up now** to make one
-before a large import or edit. **Daily catalog backups kept** sets the total
+before a large import or edit. **Daily and manual copies to keep** sets the total
 number of daily and manual copies to keep (default 3, maximum 30). Set it to
 0 to turn off daily backups. **Back up now** still keeps the newest copy.
 
@@ -85,6 +85,35 @@ copy of the database, matching workspace results, and available edit-mask
 snapshots referenced by the catalog. Photos, global settings, and Process
 subject masks still need a separate backup. A disk failure can take both the
 catalog and these local copies.
+
+## Keep a verified second copy
+
+In **Settings → Storage & Backups → Verified second copy**, select an
+existing folder on another drive or a mounted network share. Choose
+**Set destination**, then **Back up now** to start immediately. Vireo
+creates a dedicated folder there. Check the displayed path and the date of
+the last verified copy. A warning appears if you chose the same volume as
+the catalog. Two volumes can still share one physical drive.
+
+Each daily or manual backup finishes locally first. Vireo then copies its
+files to a temporary folder at the destination, compares each file byte
+for byte with the local backup and publishes the complete folder. This
+includes private catalog metadata. Choose a destination you trust.
+
+When the destination is unavailable, the local backup remains usable.
+While open, Vireo retries the newest available rotating backup hourly.
+If several backups were made while disconnected, earlier copies can
+expire locally before reaching the second drive. The local retention
+limit applies only to the local copies. **Stop copying** keeps existing
+copies and disables future transfers. Check free space on the second drive
+and remove older copies there yourself when appropriate.
+
+To recover a secondary copy, quit Vireo and copy its entire dated folder
+into the local `backups` directory beside the catalog. Keep any existing
+folder with the same name intact by giving the incoming folder a unique
+name. Reopen Vireo and follow the restore steps below. Avoid any folder
+whose name starts with `.partial-`. These copies contain the same files
+as the local backups. Continue backing up photos and other work separately.
 
 ## Snapshots before a catalog upgrade
 
@@ -99,7 +128,7 @@ The startup message names the files and explains the failure. Free the
 requested space on the catalog drive or fix the folder’s write permissions,
 then relaunch Vireo.
 
-To keep upgrade snapshots on another disk, set **Catalog backup folder** to
+To keep upgrade snapshots on another disk, set **Pre-upgrade snapshot folder** to
 an existing folder on an external drive or network share. After startup,
 Vireo verifies each copy before removing the local file. If the destination
 is unavailable, snapshots wait beside the catalog. The daily and manual
@@ -199,7 +228,7 @@ you use **Report issue** to open GitHub.
 
 ## Restore a daily or manual backup in Vireo
 
-1. Open **Settings → Storage & Maintenance → Catalog backups**. Find the last
+1. Open **Settings → Storage & Backups → Catalog backups**. Find the last
    copy made before the change you want to undo and click **Restore…**.
 2. Check the date and click **Prepare restore**. Vireo copies and checks the
    backup while you work. Wait for **Restore waiting**. You can still choose

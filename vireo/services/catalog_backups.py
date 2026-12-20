@@ -39,6 +39,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from canonical_schema import SCHEMA_VERSION
@@ -47,6 +48,7 @@ from file_replace import replace_file
 from job_contract import progress_event
 from job_runner.lineage import JobLineage
 from schema import OLDEST_UPGRADABLE_VERSION
+from services import secondary_backup
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -455,6 +457,21 @@ def _restorable(version: object) -> tuple[bool, str | None]:
     if version < OLDEST_UPGRADABLE_VERSION:
         return False, "This backup is older than this version of Vireo can upgrade."
     return True, None
+
+
+def _check_secondary_contents(staging: Path) -> None:
+    """Check the copied bundle against the inventory saved at backup time."""
+    manifest = _read_json(str(staging / MANIFEST))
+    if not manifest or not _file_size(str(staging / BACKUP_DB)):
+        raise BackupError("The backup is incomplete.")
+    if "result_files" in manifest and len(result_files(str(staging))) != manifest["result_files"]:
+        raise BackupError("The backup is missing workspace results.")
+    masks = staging / EDIT_MASKS_SUBDIR
+    if "edit_masks" in manifest:
+        entries = masks.iterdir() if masks.is_dir() else ()
+        count = sum(1 for item in entries if _SNAPSHOT_FILE_RE.fullmatch(item.name) and item.is_file())
+        if count != manifest["edit_masks"]:
+            raise BackupError("The backup is missing edit masks.")
 
 
 def list_backups(db_path: str) -> list[JsonDict]:
@@ -916,6 +933,52 @@ class CatalogBackups:
         if self._timer is not None:
             self._timer.cancel()
 
+    @property
+    def _secondary_path(self) -> str:
+        return os.path.join(backups_dir(self.db_path), "secondary.json")
+
+    def configure_secondary(self, folder: str) -> JsonDict:
+        if not _LOCK.acquire(blocking=False):
+            raise BackupBusy("Wait for the current backup or restore to finish.")
+        try:
+            root = Path(backups_dir(self.db_path))
+            root.mkdir(parents=True, exist_ok=True)
+            state = secondary_backup.configure(root, folder)
+            _write_json(self._secondary_path, state)
+            return state
+        finally:
+            _LOCK.release()
+
+    def _copy_latest(self, hooks: BackupHooks) -> str:
+        """A copy failure does not invalidate the completed local backup."""
+        if not _LOCK.acquire(blocking=False):
+            return "Secondary copy deferred while the catalog is busy."
+        try:
+            state = _read_json(self._secondary_path)
+            if not state or not state.get("directory"):
+                return ""
+            latest = next((b for b in list_backups(self.db_path) if b.get("kind") in ROTATING_KINDS), None)
+            if not latest or latest["name"] == state.get("verified"):
+                return ""
+            hooks.progress("Copying and verifying the secondary backup", 0, 0)
+            source = Path(backups_dir(self.db_path)) / latest["name"]
+            try:
+                _require_free_space(state["directory"], latest["bytes"], "the secondary backup")
+                state.update(secondary_backup.publish(
+                    source, Path(state["directory"]), hooks.cancelled, _check_secondary_contents,
+                ))
+                message = "Secondary copy verified."
+            except (OSError, ValueError, BackupError) as exc:
+                state["error"] = str(exc)
+                message = "Secondary copy failed. Check the folder in Catalog backups. Vireo will retry."
+            _write_json(self._secondary_path, state)
+            return message
+        except OSError:
+            log.exception("Could not save secondary backup status")
+            return "Could not record the secondary copy. Check Catalog backups."
+        finally:
+            _LOCK.release()
+
     def _check(self) -> None:
         if self._stopped.is_set():
             return
@@ -925,6 +988,8 @@ class CatalogBackups:
                     "Daily catalog backup, so a bug or a mistake can be undone "
                     "by restoring yesterday's catalog"
                 ))
+            elif os.path.isfile(self._secondary_path):
+                self._copy_latest(BackupHooks(cancelled=self._stopped.is_set, progress=lambda *_args: None))
         except (RuntimeError, OSError):
             log.exception("Could not start the daily catalog backup")
         self.schedule(CHECK_INTERVAL_SECONDS)
@@ -940,10 +1005,16 @@ class CatalogBackups:
     def start_backup(self, *, kind: str, lineage: JobLineage | None = None) -> tuple[str, bool]:
         """Start a backup job, or join the one running; return (id, joined)."""
         def work(job: JobDict) -> JsonDict:
-            return create_backup(
-                self.db_path, kind=kind, keep=keep_setting(), hooks=self._hooks(job),
+            hooks = self._hooks(job)
+            result = create_backup(
+                self.db_path, kind=kind, keep=keep_setting(), hooks=hooks,
                 media_dir=self.media_dir,
             )
+
+            message = self._copy_latest(hooks)
+            if message:
+                result["summary"] += ". " + message
+            return result
 
         job_id, joined, _snapshot = self._get_runner().start_singleton(
             BACKUP_JOB, work, singleton_key=BACKUP_JOB, workspace_id=None,
@@ -968,4 +1039,5 @@ class CatalogBackups:
         return None
 
     def status(self) -> JsonDict:
-        return {**status(self.db_path, keep_setting()), "active_job": self.active_job()}
+        return {**status(self.db_path, keep_setting()), "active_job": self.active_job(),
+                "secondary": _read_json(self._secondary_path) or {}}

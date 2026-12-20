@@ -71,8 +71,8 @@ SCHEMA = {
     },
     "catalog_backup_dir": {
         "type": "path", "category": "Paths", "scope": "global",
-        "label": "Catalog backup folder",
-        "desc": "Before an update changes the catalog's structure, Vireo saves a copy of the catalog and keeps the copies from the last three such updates. "
+        "label": "Pre-upgrade snapshot folder",
+        "desc": "Daily and manual backups stay beside the catalog. Before an update changes the catalog's structure, Vireo saves a copy of the catalog and keeps the copies from the last three such updates. "
                 "Empty keeps them next to the catalog. Choose a folder on an external drive or NAS to move them there after Vireo starts; "
                 "while that folder is disconnected, new copies wait next to the catalog and move when it is back.",
     },

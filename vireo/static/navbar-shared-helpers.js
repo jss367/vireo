@@ -2041,6 +2041,8 @@ export function formatJobType(type) {
   if (type === 'thumbnail-camera-rendering') return 'Re-render dark thumbnails';
   if (type === 'preview-cache-maintenance') return 'Preview cache maintenance';
   if (type === 'catalog-backups') return 'Move catalog backups';
+  if (type === 'browsing-cache-review') return 'Review browsing caches';
+  if (type === 'browsing-cache-cleanup') return 'Clear reviewed browsing caches';
   if (type === 'retained-cache-cleanup') return 'Generated file and history cleanup';
   if (type === 'retained-cache-maintenance') return 'Storage retention maintenance';
   if (type === 'catalog-backup') return 'Catalog backup';

@@ -1,3 +1,4 @@
+import { loadCatalogBackups } from './catalog-backups.js';
 // Curated form loading and saving, secret-field tracking, and pipeline defaults.
 // ES module.
 
@@ -50,6 +51,8 @@ function populateConfigForm(cfg) {
     /** @type {HTMLInputElement} */ (document.getElementById('cfgGoogleMapsPreferEnglish')).checked = cfg.google_maps_prefer_english !== false;
     /** @type {HTMLSelectElement} */ (document.getElementById('cfgKeywordCase')).value = String(cfg.keyword_case || 'auto');
     /** @type {HTMLInputElement} */ (document.getElementById('cfgMaxEditHistory')).value = String(cfg.max_edit_history != null ? cfg.max_edit_history : 1000);
+    /** @type {HTMLInputElement} */ (document.getElementById('cfgBackupKeep')).value = String(cfg.catalog_backup_keep ?? 3);
+    /** @type {HTMLInputElement} */ (document.getElementById('cfgUpgradeFolder')).value = cfg.catalog_backup_dir || '';
     // Load editor list. Synthesize from the legacy single string if the user
     // hasn't migrated yet — saving from the new UI completes the migration.
     // Defend against malformed entries (non-string path/name from hand-edited
@@ -320,6 +323,8 @@ function readConfigForm() {
       keyword_case: keywordCase,
       ...display,
       max_edit_history: maxEditHistory,
+      catalog_backup_keep: /** @type {HTMLInputElement} */ (document.getElementById('cfgBackupKeep')).valueAsNumber,
+      catalog_backup_dir: /** @type {HTMLInputElement} */ (document.getElementById('cfgUpgradeFolder')).value.trim(),
       google_maps_prefer_english: /** @type {HTMLInputElement} */ (document.getElementById('cfgGoogleMapsPreferEnglish')).checked,
       external_editors: collectExternalEditors(),
       remote_targets: collectRemoteTargets(),
@@ -431,6 +436,7 @@ async function _postConfigSnapshot(gen) {
     }
     _rememberSavedSecrets(secrets);
     commitSettingsChanges('config', changed);
+    if ('catalog_backup_keep' in changed) loadCatalogBackups();
     applyDisplayConfig(form);
     _saveStatusMark('config', 'ok', gen);
     loadPreviewCacheStatus();

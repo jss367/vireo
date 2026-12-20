@@ -32,6 +32,7 @@ async function main() {
     setNumberedNavigationMode() {},
     setTimeFormat: value => ctx.window.VireoTime.setFormat(value),
     loadPreviewCacheStatus() {},
+    loadCatalogBackups() {},
     invalidateEditorsCache() {},
     safeFetch: async (url, opts) => { posts.push(JSON.parse(opts.body)); return {ok: true}; },
     _saveStatusMark() {},

@@ -146,7 +146,7 @@ def create_storage_blueprint(
         return {**cfg.load(), "THUMB_CACHE_DIR": config["THUMB_CACHE_DIR"],
                 "COMPUTATION_CACHE_DIR": config["COMPUTATION_CACHE_DIR"]}
 
-    def retained_progress(ctx: JobLaunch, job: JobDict) -> Callable[[int, int, str], None]:
+    def retained_progress(ctx: JobLaunch, job: JobDict, phase: str = "Checking retained generated files") -> Callable[[int, int, str], None]:
         last = 0.0
 
         def progress(current: int, total: int, path: str) -> None:
@@ -157,7 +157,7 @@ def create_storage_blueprint(
             last = now
             ctx.runner.push_event(job["id"], "progress", {
                 "current": current, "total": total,
-                "current_file": os.path.basename(path), "phase": "Checking retained generated files",
+                "current_file": os.path.basename(path), "phase": phase,
             })
         return progress
 
@@ -336,15 +336,15 @@ def create_storage_blueprint(
                 return False
 
         named_storage = [
-            (db_path, db_size),
-            (thumb["path"], thumb["size"]),
-            (preview["path"], preview["size"]),
-            (working["path"], working["size"]),
-            (EMB_CACHE_DIR, emb["size"]),
-            (DEFAULT_MODELS_DIR, models_size),
-            (os.path.join(storage_root, "offline"), offline_size),
-            (masks["path"], masks_size),
-            (hf_cache, hf_size),
+            ("Database", db_path, db_size),
+            ("Thumbnails", thumb["path"], thumb["size"]),
+            ("Previews", preview["path"], preview["size"]),
+            ("Working Copies", working["path"], working["size"]),
+            ("Label Embeddings", EMB_CACHE_DIR, emb["size"]),
+            ("Models", DEFAULT_MODELS_DIR, models_size),
+            ("Offline Originals", os.path.join(storage_root, "offline"), offline_size),
+            ("Subject masks", masks["path"], masks_size),
+            ("Hugging Face Cache", hf_cache, hf_size),
         ]
         auxiliary_paths = owned_auxiliary_paths(
             db_path, config["THUMB_CACHE_DIR"], config, db,
@@ -370,7 +370,7 @@ def create_storage_blueprint(
             except OSError:
                 continue
             accounted = sum(
-                named_size for named_path, named_size in named_storage
+                named_size for _name, named_path, named_size in named_storage
                 if _is_within(named_path, path)
             )
             remaining = max(0, size - accounted)
@@ -378,11 +378,11 @@ def create_storage_blueprint(
                 other_entries.append({"path": path, "size": remaining})
         other_categories = group_auxiliary_storage(other_entries, os.path.abspath(db_path))
         other_size = sum(category["size"] for category in other_categories)
-        total = sum(size for _path, size in named_storage) + other_size
+        total = sum(size for _name, _path, size in named_storage) + other_size
         reclaimable = thumb["size"] + preview["size"] + emb["size"]
 
         def _volume_for_path(path: str) -> JsonDict:
-            usage_path = os.path.abspath(path)
+            usage_path = os.path.realpath(path)
             while not os.path.exists(usage_path):
                 parent = os.path.dirname(usage_path)
                 if parent == usage_path:
@@ -444,6 +444,16 @@ def create_storage_blueprint(
                 volumes_by_mount[mount] = dict(volume)
                 volumes_by_mount[mount]["location_ids"] = []
             volumes_by_mount[mount]["location_ids"].append(location["id"])
+
+        inventory = list(named_storage)
+        inventory.extend((category["name"], item["path"], item["size"])
+                         for category in other_categories for item in category["entries"])
+        for name, path, size in inventory:
+            if not size:
+                continue
+            volume = _volume_for_path(path)
+            drive = volumes_by_mount.setdefault(volume["mount_path"], {**volume, "location_ids": []})
+            drive.setdefault("items", []).append({"name": name, "path": path, "size": size})
 
         return {
             "total": total,
@@ -659,6 +669,34 @@ def create_storage_blueprint(
         """Clear a specific cache."""
         body = request.get_json(silent=True) or {}
         return _clear_storage_cache(body.get("type", ""))
+
+    @blueprint.route("/api/storage/review-cleanup", methods=["POST"])
+    @background_job
+    def api_review_cleanup(ctx: JobLaunch) -> ResponseReturnValue:
+        from classifier import CACHE_DIR
+        from services.browsing_cleanup import PATTERNS, review
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected cleanup options.")
+        selection = body.get("selection")
+        if selection is not None and (
+            not isinstance(selection, dict) or not selection or body.get("confirm") is not True
+            or any(k not in PATTERNS or not isinstance(v, str) for k, v in selection.items())
+        ):
+            return json_error("Confirm the reviewed cache categories.")
+        settings = _retained_config()
+
+        def work(job: JobDict) -> JsonDict:
+            try:
+                with ctx.thread_db() as db:
+                    return review(db, settings, CACHE_DIR, selection, lambda: ctx.checkpoint(job),
+                                  retained_progress(ctx, job, "Checking browsing caches"), lambda: ctx.check_cancelled(job))
+            finally:
+                if selection:
+                    overview.invalidate()
+
+        return ctx.start("browsing-cache-cleanup" if selection else "browsing-cache-review", work)
 
     @blueprint.route("/api/storage/clear-safe", methods=["POST"])
     def api_storage_clear_safe() -> ResponseReturnValue:

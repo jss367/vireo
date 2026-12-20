@@ -23,6 +23,12 @@ var ALL_SETTINGS_SCOPE = 'global';  // 'global' | 'workspace'
 
 /** @param {string} scope */ export function setSettingsScope(scope) {
   if (scope !== 'global' && scope !== 'workspace') return;
+  if (scope === 'global' && filterControl().value === 'overrides') {
+    filterControl().value = 'all';
+    const url = new URL(location.href);
+    url.searchParams.delete('filter');
+    history.replaceState(null,'',url);
+  }
   if (ALL_SETTINGS_SCOPE === scope) return;
   ALL_SETTINGS_SCOPE = scope;
   document.querySelectorAll(/** @type {'div'} */ ('.scope-tab')).forEach(function(b) {
@@ -30,6 +36,37 @@ var ALL_SETTINGS_SCOPE = 'global';  // 'global' | 'workspace'
   });
   renderAllSettings(/** @type {HTMLElement} */ (document.getElementById('allSettingsCategories')));
 
+}
+
+function filterControl() {
+  return /** @type {HTMLSelectElement} */ (document.getElementById('settingFilter'));
+}
+
+/** @param {string} mode */
+export function filterSettings(mode) {
+  filterControl().value = ['changed','overrides'].includes(mode) ? mode : 'all';
+  if (mode === 'overrides') setSettingsScope('workspace');
+  updateVisibleSettings();
+}
+
+function updateVisibleSettings() {
+  const values = state.allSettings.values;
+  if (!values) return;
+  const filter = filterControl().value;
+  let count = 0;
+  for (const group of document.querySelectorAll('#allSettingsCategories .setting-category')) {
+    let visible = false;
+    for (const row of group.querySelectorAll('[data-key]')) {
+      const key = row.getAttribute('data-key') || '';
+      const show = filter === 'all' || Object.hasOwn(values.workspace,key) ||
+        (filter === 'changed' && Object.hasOwn(values.global,key));
+      row.toggleAttribute('hidden',!show);
+      if (show) { visible = true; count++; }
+    }
+    group.toggleAttribute('hidden',!visible);
+  }
+  const label = document.getElementById('filterCount');
+  if (label) label.textContent = count ? count+' settings' : 'No settings match this filter.';
 }
 
 export async function loadAllSettings() {
@@ -98,6 +135,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
     parts.push('</div>');
   });
   container.innerHTML = parts.join('');
+  updateVisibleSettings();
 }
 
 /** @param {Element|null} el */ function _settingControlSelector(el) {
@@ -127,6 +165,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
   var fresh = tmp.firstElementChild;
   if (!fresh) return;
   row.replaceWith(fresh);
+  updateVisibleSettings();
   if (focusSelector) {
     var target = fresh.querySelector(focusSelector);
     if (target instanceof HTMLElement) {
@@ -204,6 +243,7 @@ async function refreshAllSettingsValues(response, revision = state.allSettings.c
   }
 
   var meta = escapeHtml(key);
+  if (!workspaceTab && hasWs) meta += ' · '+escapeHtml(state.workspaceName)+' uses '+escapeHtml(formatSettingValue(values.workspace[key],spec,true));
   if (workspaceTab && hasWs) {
     var inheritedVal = hasGlobal ? values['global'][key] : defaultVal;
     var inheritLabel = hasGlobal ? 'inherits global' : 'inherits default';
