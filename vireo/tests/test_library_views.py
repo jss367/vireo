@@ -251,6 +251,31 @@ def test_equipment_import_and_trip_rows_are_reusable_predicates(shared):
             assert {r["id"] for r in data["photos"]} == {1, 2}
 
 
+def test_whole_library_matches_filtered_query_with_ties_and_overlapping_grants(shared):
+    client, db, _, photo, sibling = shared
+    with db.transaction():
+        second = db.create_workspace("Overlapping folder")
+        db.conn.execute(
+            "INSERT INTO workspace_folders(workspace_id,folder_id) SELECT ?,folder_id FROM photos WHERE id=1",
+            (second,),
+        )
+        db.conn.execute("UPDATE photos SET timestamp=CASE WHEN id=2 THEN NULL ELSE '2026-02-04T01:00:00' END")
+        db.conn.executemany(
+            "INSERT INTO photo_embeddings(photo_id,model,variant,embedding) VALUES (?,'sample',?,X'00')",
+            [(1, ""), (1, "crop"), (photo, ""), (sibling, "")],
+        )
+    all_photos = db.library.relation(None, [])
+    rules = [{"field": "photo_ids", "value": [1, 2, 3, photo, sibling]}]
+    reference = db.library.relation(None, rules)
+    counts = db.library.totals(all_photos, "sample")
+    assert counts == db.library.totals(reference, "sample") == {"total": 4, "available": 3, "indexed": 2}
+    pages = [post(client, view=view(), sort="date_desc", page=i, size=2)["photos"] for i in (1, 2, 3)]
+    expected = post(client, view=view(rules=rules), sort="date_desc")["photos"]
+    assert pages[0] + pages[1] == expected
+    assert expected[-1]["id"] == 2
+    assert pages[2] == []
+
+
 def test_library_query_uses_membership_indexes(shared):
     _, db, _, _, _ = shared
     rel = db.library.relation(None, [])

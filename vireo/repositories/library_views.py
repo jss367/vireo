@@ -4,6 +4,7 @@ from typing import NamedTuple
 
 from repositories.collections import CollectionRepository
 from repositories.keyword_identity_sql import identity_sql
+from repositories.photo_sql import PHOTO_DATE_DESC_ORDER
 
 # These are exactly the two arms of photo_workspace_visibility. Using indexed
 # IN sets avoids building that view's large (photo, folder, workspace) union.
@@ -15,6 +16,7 @@ _ONLINE = "f.status IN ('ok','partial')"
 class Relation(NamedTuple):
     sql: str
     params: list
+    entire_library: bool = False
 
 
 class _EntireLibrary(CollectionRepository):
@@ -52,7 +54,11 @@ class LibraryRepository:
         compiler = self.source(workspace)
         joins, extra, where, params = compiler.build_query_from_rules(rules, include_offline_folders=True)
         where, params = compiler._append_folder_restriction(folder, where, params)
-        return Relation(f"SELECT p.id FROM photos p {joins} {extra} {where}", params)
+        return Relation(
+            f"SELECT p.id FROM photos p {joins} {extra} {where}",
+            params,
+            entire_library=workspace is None and not rules and folder is None,
+        )
 
     def contains(self, photo_id):
         return bool(
@@ -62,7 +68,36 @@ class LibraryRepository:
             ).fetchone()
         )
 
+    def _library_totals(self, model):
+        # Count linked folders through the covering folder_id index. The second
+        # arm adds only individual grants outside those folders, once per photo.
+        return dict(
+            self.conn.execute(
+                f"""
+                WITH linked AS (
+                    SELECT DISTINCT folder_id FROM workspace_folders WHERE folder_id IS NOT NULL
+                ), granted AS (
+                    SELECT f.status, (SELECT count(*) FROM photos p WHERE p.folder_id=f.id) AS n
+                    FROM folders f JOIN linked l ON f.id=l.folder_id
+                    UNION ALL
+                    SELECT f.status, 1 FROM photos p JOIN folders f ON f.id=p.folder_id
+                    WHERE p.id IN (SELECT photo_id FROM workspace_photos)
+                    AND f.id NOT IN (SELECT folder_id FROM linked)
+                )
+                SELECT coalesce(sum(n), 0) AS total,
+                       coalesce(sum(n) FILTER (WHERE {_ONLINE}), 0) AS available,
+                       (SELECT count(*) FROM photo_embeddings e
+                        JOIN photos p ON p.id=e.photo_id JOIN folders f ON f.id=p.folder_id
+                        WHERE e.model=? AND e.variant='' AND {_VISIBLE} IS TRUE) AS indexed
+                FROM granted f
+                """,
+                (model,),
+            ).fetchone()
+        )
+
     def totals(self, rel, model):
+        if rel.entire_library:
+            return self._library_totals(model)
         return dict(
             self.conn.execute(
                 f"""
@@ -139,6 +174,21 @@ class LibraryRepository:
         )
         return {**dict(row), "tags": [dict(t) for t in tags]}
 
+    def _latest(self, page, size):
+        # SQLite sorts NULLs last for DESC already. Walking the timestamp
+        # index lets LIMIT stop after the last tie on this page, instead of
+        # sorting every visible photo. Keep the shared filename/id tie breaks.
+        order = PHOTO_DATE_DESC_ORDER.removeprefix("p.timestamp IS NULL, ")
+        return self.conn.execute(
+            f"""
+            SELECT p.id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status
+            FROM photos p INDEXED BY idx_photos_timestamp JOIN folders f ON f.id=p.folder_id
+            WHERE {_VISIBLE}
+            ORDER BY {order} LIMIT ? OFFSET ?
+            """,
+            (size, (page - 1) * size),
+        ).fetchall()
+
     def page(self, workspace, rules, folder, sort, page, size, stacks, anchor=None):
         repo = self.source(workspace)
         read = repo.query_browse_stacks if stacks else repo.query_photos
@@ -148,7 +198,10 @@ class LibraryRepository:
             hit = locate(rules, [anchor], sort=sort, **args)
             if hit is not None:
                 page = hit[1] // size + 1
-        rows = read(rules, page=page, per_page=size, sort=sort, **args)
+        if workspace is None and not rules and folder is None and sort == "date_desc" and not stacks:
+            rows = self._latest(page, size)
+        else:
+            rows = read(rules, page=page, per_page=size, sort=sort, **args)
         result = []
         for row in rows:
             item = dict(row)
