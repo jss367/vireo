@@ -137,6 +137,29 @@ def test_last_tag_removed_keeps_empty_view_until_replaced(live_server, page):
     expect(page.locator("#speciesView")).to_be_hidden()
 
 
+def test_history_change_refetches_species_facet(live_server, page):
+    db = live_server["db"]
+    page.goto(live_server["url"] + "/browse")
+    grid = page.locator("#grid .grid-card")
+    expect(grid).to_have_count(5)
+    hawk = page.locator("#speciesRows .species-target", has_text="Red-tailed Hawk")
+    expect(hawk).to_have_count(1)
+    removed = db.conn.execute(
+        "SELECT photo_id, keyword_id FROM photo_keywords WHERE keyword_id IN "
+        "(SELECT id FROM keywords WHERE name = 'Red-tailed Hawk')").fetchall()
+    db.conn.execute("DELETE FROM photo_keywords WHERE keyword_id IN "
+                    "(SELECT id FROM keywords WHERE name = 'Red-tailed Hawk')")
+    db.commit()
+    page.evaluate("pageModules.sidebarCollections.refreshActiveCollectionAfterMembershipChange(['keyword'])")
+    expect(hawk).to_have_count(0)
+    # Undo restores the tag without changing the scope; the facet must refetch.
+    db.conn.executemany("INSERT INTO photo_keywords (photo_id, keyword_id) VALUES (?, ?)",
+                        [tuple(row) for row in removed])
+    db.commit()
+    page.evaluate("pageModules.predictionPanels.afterHistoryChange()")
+    expect(hawk).to_have_count(1)
+
+
 def test_folder_and_year_follow_the_species_in_both_directions(live_server, page):
     db = live_server["db"]
     ids = live_server["data"]["photos"]
