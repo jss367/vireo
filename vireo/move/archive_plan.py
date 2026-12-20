@@ -10,6 +10,28 @@ from capture_time import _capture_datetime
 from file_identity import catalog_folder_aliases, catalog_folder_path
 from move.archive_files import Inventory, guard_root, safe_directory, signature, validate_name
 from move.dates import _photo_capture_datetime
+from services.local_folder import local_root_for_folder
+from services.local_workspace import folder_has_local_workspace
+
+LOCAL_DESTINATION = "Choose a destination outside a local working copy."
+
+
+def local_copy_active(db, fid):
+    return fid is not None and (local_root_for_folder(db, fid) is not None
+                                or folder_has_local_workspace(db, fid)[0])
+
+
+def check_destination(db, directory):
+    """Refuse directories inside a managed local copy, even ones not cataloged yet.
+
+    Discarding a local copy removes its whole directory tree, so files
+    archived into a new subfolder there would lose their only copy.
+    """
+    fid = db.folders.id_by_path(directory)
+    if fid is None:
+        fid = db.folders.nearest_ancestor_id(directory)
+    if local_copy_active(db, fid):
+        raise ValueError(LOCAL_DESTINATION)
 
 
 def ids(values):
@@ -133,6 +155,7 @@ class Planner:
         if directory not in self.destinations:
             self.inventory.validate_dir(directory)
             target = catalog_folder_path(self.db, directory, aliases=self.aliases)
+            check_destination(self.db, target)
             fid = self.db.folders.id_by_path(target)
             self.check_folder(fid)
             self.linked[target] = {row[0] for row in self.db.workspace_folders.direct_workspaces_for_folder(fid)} if fid else set()

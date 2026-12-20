@@ -4,11 +4,17 @@ import os
 from contextlib import ExitStack
 
 from move.archive_files import guard_root, safe_directory, signature
-from move.archive_plan import Planner, locations, scope, target_folder
+from move.archive_plan import (
+    Planner,
+    check_destination,
+    local_copy_active,
+    locations,
+    scope,
+    target_folder,
+)
 from move.transfer import _copy_and_verify
 from pipeline_locks import release_archive_destination, try_reserve_archive_destination
-from services.local_folder import local_root_for_folder
-from services.local_workspace import folder_has_local_workspace, stage_boundary_lock
+from services.local_workspace import stage_boundary_lock
 
 
 def check_files(record, evidence=None):
@@ -46,10 +52,9 @@ def copy_group(record):
 def update_catalog(db, row, record, plan, evidence):
     parent = os.path.dirname(record["target"])
     with stage_boundary_lock():
-        for fid in (row["folder_id"], db.folders.id_by_path(parent)):
-            if fid is not None and (local_root_for_folder(db, fid) is not None
-                                    or folder_has_local_workspace(db, fid)[0]):
-                raise ValueError("A local copy is active. Sync it before moving photos.")
+        if local_copy_active(db, row["folder_id"]):
+            raise ValueError("A local copy is active. Sync it before moving photos.")
+        check_destination(db, parent)
         with db.transaction():
             db.moves_merge.insert_folder_if_absent(
                 parent, os.path.basename(parent), db.folders.nearest_ancestor_id(parent))

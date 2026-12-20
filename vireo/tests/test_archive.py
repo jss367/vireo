@@ -257,6 +257,38 @@ def test_archive_does_not_expand_access_through_an_existing_destination(archive)
     assert (src / "bird.NEF").exists()
 
 
+def _local_copy_at(db, dest, monkeypatch):
+    """Treat ``dest`` as the root of an active Work Locally copy."""
+    import move.archive_plan as archive_plan
+
+    dest.mkdir(parents=True, exist_ok=True)
+    local = workspace_folders.add_folder(db, str(dest), name=dest.name)
+    db.commit()
+    monkeypatch.setattr(archive_plan, "local_root_for_folder",
+                        lambda _db, fid: fid if fid == local else None)
+
+
+def test_archive_refuses_new_folders_inside_a_local_copy(archive, monkeypatch):
+    client, db, src, dest, pid = archive
+    _local_copy_at(db, dest, monkeypatch)
+    review = plan(client, dest)
+    assert review["rows"][0]["status"] == "review"
+    assert "local working copy" in review["rows"][0]["detail"]
+    assert (src / "bird.NEF").is_file()
+    assert list(dest.iterdir()) == []
+
+
+def test_archive_run_refuses_a_destination_that_became_a_local_copy(archive, monkeypatch):
+    client, db, src, dest, pid = archive
+    dest.mkdir()
+    review = plan(client, dest)
+    assert review["plan"]["summary"]["counts"] == {"ready": 1}
+    _local_copy_at(db, dest, monkeypatch)
+    apply(client, review, success=False)
+    assert (src / "bird.NEF").read_bytes() == b"raw"
+    assert list(dest.iterdir()) == []
+
+
 def test_archive_collection_and_saved_plan_comparison_are_workspace_scoped(archive):
     client, db, src, dest, pid = archive
     cid = db.collections.add("Cataloged", '[{"field":"all"}]')
