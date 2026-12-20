@@ -668,6 +668,63 @@ def test_pages_menu_exposes_destinations(live_server, page):
     expect(page).to_have_url(f"{url}/duplicates")
 
 
+def test_pages_menu_order_and_indicators(live_server, page):
+    page.goto(f"{live_server['url']}/review")
+    page.get_by_test_id("nav-review").wait_for()
+    page.locator("#navOverflowBtn").click()
+    menu = page.locator("#navOverflowMenu")
+    rows = menu.get_by_role("button")
+    labels = rows.evaluate_all("rows => rows.map(row => row.firstChild.textContent)")
+    assert labels == sorted(labels, key=str.casefold)
+    current = menu.locator('[aria-current="page"]')
+    expect(current).to_have_accessible_name("Review")
+    expect(current.locator(".nav-page-pin")).to_be_visible()
+    expect(menu.get_by_role("button", name="Audit").locator(".nav-page-pin")).to_have_count(0)
+    longest = menu.get_by_role("button", name="Review Photo Locations")
+    assert longest.evaluate("""row => {
+        const range = document.createRange();
+        range.selectNodeContents(row.firstChild);
+        return range.getClientRects().length === 1 && row.scrollWidth <= row.clientWidth;
+    }""")
+
+
+def test_pages_menu_search_and_keyboard(live_server, page):
+    url = live_server["url"]
+    page.goto(f"{url}/browse")
+    toggle = page.locator("#navOverflowBtn")
+    toggle.click()
+    search = page.get_by_role("searchbox", name="Search pages")
+    expect(search).to_be_focused()
+    menu = page.locator("#navOverflowMenu")
+    search.fill("zzzzzzzz")
+    expect(menu.get_by_role("status")).to_have_text("No pages found")
+    search.press("Enter")
+    expect(search).to_be_focused()
+    search.fill("gps")
+    expect(menu.get_by_role("button").first).to_have_accessible_name("Review Photo Locations")
+    search.press("Escape")
+    expect(toggle).to_be_focused()
+    toggle.click()
+    expect(search).to_have_value("")
+    search.press("ArrowDown")
+    expect(menu.get_by_role("button", name="Audit")).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(menu.get_by_role("button", name="Browse")).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Enter")
+    expect(page).to_have_url(f"{url}/audit")
+
+
+def test_pages_menu_enter_opens_first_search_result(live_server, page):
+    url = live_server["url"]
+    page.goto(f"{url}/browse")
+    page.locator("#navOverflowBtn").click()
+    search = page.get_by_role("searchbox", name="Search pages")
+    search.fill("dup")
+    search.press("Enter")
+    expect(page).to_have_url(f"{url}/duplicates")
+
+
 def test_palette_seeded_from_fallback_when_tabs_api_fails(live_server, page):
     """If /api/workspace/tabs fails on initial load, the command palette must
     still open with navigable rows seeded from NAV_ALL_PAGES/NAV_DEFAULT_TABS."""

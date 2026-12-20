@@ -1,3 +1,4 @@
+import { createPageSearch } from './navbar-page-search.js';
 import { closeCommandPalette, revealCommandPalette } from './navbar-command-palette-open.js';
 import {
   NAV_ALL_PAGES, NAV_DEFAULT_TABS, _navTabs, vireoResolveNavigationHref,
@@ -9,24 +10,9 @@ import {
 // actual state on success.
 let allPages = (NAV_ALL_PAGES || []).slice();
 let pinnedSet = new Set(NAV_DEFAULT_TABS || []);
-/** @type {Fuse<NavPage> | null} */ let fuse = null;
+let searchPages = createPageSearch(allPages);
 /** @type {NavPage[]} */ let results = [];
 let selectedIndex = 0;
-
-function rebuildFuse() {
-  if (window.Fuse) {
-    fuse = new Fuse(allPages, {
-      keys: [
-        {name: 'label',    weight: 0.6},
-        {name: 'keywords', weight: 0.3},
-        {name: 'id',       weight: 0.1},
-      ],
-      threshold: 0.4,
-      ignoreLocation: true,
-    });
-  }
-}
-rebuildFuse();
 
 function refreshFromTabsState() {
   return fetch('/api/workspace/tabs').then(r => r.json()).then((/** @type {NavTabState} */ state) => {
@@ -36,7 +22,7 @@ function refreshFromTabsState() {
     if (Array.isArray(state.tabs)) {
       pinnedSet = new Set(state.tabs);
     }
-    rebuildFuse();
+    searchPages = createPageSearch(allPages);
   });
 }
 
@@ -72,22 +58,7 @@ function render(query) {
   if (!query) {
     results = defaultSorted();
   } else {
-    const options = VireoTextSearch.readOptions('cmdPalette');
-    if ((options.matchCase || options.wholeWord) && window.VireoTextSearch) {
-      results = allPages.filter(p =>
-        VireoTextSearch.matchesFields(
-          [p.label, p.id, p.keywords || ''],
-          query,
-          options
-        )
-      );
-    } else if (fuse) {
-      results = fuse.search(query).map(r => r.item);
-    } else {
-      results = allPages.filter(p =>
-        VireoTextSearch.matchesFields([p.label, p.id, p.keywords || ''], query)
-      );
-    }
+    results = searchPages(query, VireoTextSearch.readOptions('cmdPalette'));
   }
   if (selectedIndex >= results.length) selectedIndex = 0;
   const cur = currentNavId();
