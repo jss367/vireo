@@ -429,7 +429,7 @@ class _RowLike:
     ``FolderRepository.get`` returns a real ``sqlite3.Row``, so test
     mocks that return plain ``dict`` instances hide a production-only
     ``AttributeError`` on ``.get()``. Using this fake in every
-    ``_still_owns`` test shape makes the mocks fail the same way the
+    ``_thumbnail_owner`` test shape makes the mocks fail the same way the
     real DB would if the production code ever reaches for ``.get``.
     """
 
@@ -623,9 +623,9 @@ def test_thumbnail_discards_cache_when_ownership_changes_during_generate(tmp_pat
     assert thumbs.generated == 0 and thumbs.skipped == 0 and thumbs.failed == 0
 
 
-def test_thumbnail_still_owns_works_with_real_sqlite_row_folders(tmp_path):
+def test_thumbnail_owner_works_with_real_sqlite_row_folders(tmp_path):
     """``FolderRepository.get`` returns a real ``sqlite3.Row``, not a dict.
-    ``_still_owns`` must use subscript access rather than ``dict.get``
+    ``_thumbnail_owner`` must use subscript access rather than ``dict.get``
     — reaching for ``folder.get("path")`` would raise AttributeError
     on every live thumbnail and fail the entire scanned queue. Drive
     the guard with an on-disk SQLite database so the row behaves like
@@ -723,7 +723,7 @@ def test_thumbnail_accepts_queued_companion_path_when_canonical_raw_is_missing(t
     """``_canonical_photo_path`` keeps the companion JPEG path (rather
     than rewriting to the owner's canonical RAW path) when the RAW is
     not on disk, so ``_ThumbPass`` can still generate a thumbnail from
-    the available file. ``_still_owns`` must therefore accept EITHER
+    the available file. ``_thumbnail_owner`` must therefore accept EITHER
     the owner's canonical path OR the owner's ``companion_path`` as a
     valid queued path — a strict owner-filename check would silently
     discard every missing-RAW/companion-present pair, exactly the
@@ -871,3 +871,79 @@ def test_scanned_raw_thumbnail_renders_available_companion(
         finally:
             if raw.exists():
                 raw.chmod(0o600)
+
+
+@pytest.mark.parametrize("collection", [False, True])
+@pytest.mark.parametrize("cached", [False, True])
+def test_thumbnail_fills_missing_scene_hash_for_raw(tmp_path, monkeypatch, collection, cached):
+    import imagehash
+    import thumbnails
+    from pipeline import load_photo_features
+
+    image = Image.linear_gradient("L").convert("RGB")
+    with Database(str(tmp_path / "test.db")) as db:
+        folder = workspace_folders.add_folder(db, str(tmp_path), name="photos")
+        pid = photo_ingest.add_photo(db, folder, "bird.NEF", ".nef", 100, 1.0)
+        db.commit()
+        path = str(tmp_path / "bird.NEF")
+        cache = tmp_path / f"{pid}.jpg"
+        if cached:
+            image.save(cache, comment=thumbnails.CAMERA_STAMP)
+        reads = []
+
+        def render(source, **kwargs):
+            reads.append(source)
+            return image
+
+        monkeypatch.setattr(thumbnails, "load_image", render)
+        thumbs = _make_thumb_pass(tmp_path)
+        thumbs.thread_db = db
+        thumbs.generate_thumbnail = thumbnails.generate_thumbnail
+        thumbs.is_stand_in_thumbnail = thumbnails.is_stand_in_thumbnail
+        photo = media._ThumbPhoto(pid, path, already_exists=cached)
+        if collection:
+            assert thumbs._thumbnail_collection_photo(photo, db.photos.get(pid), {}, str(tmp_path))
+        else:
+            assert thumbs._thumbnail_scanned_photo(photo)
+        thumbs._flush_thumb_paths()
+        assert reads == ([] if cached else [path])
+        with Image.open(cache) as jpeg:
+            expected = str(imagehash.phash(jpeg))
+        assert load_photo_features(db, photo_ids=[pid])[0]["phash"] == expected
+
+
+def test_thumbnail_hash_respects_edit_source_and_existing_evidence(tmp_path, monkeypatch):
+    import thumbnails
+
+    with Database(str(tmp_path / "test.db")) as db:
+        folder = workspace_folders.add_folder(db, str(tmp_path), name="photos")
+        thumbs = _make_thumb_pass(tmp_path)
+        thumbs.thread_db = db
+        ids = {}
+        for case in ("edited", "cached", "replaced", "stand-in", "corrupt", "blank"):
+            pid = photo_ingest.add_photo(db, folder, case + ".NEF", ".nef", 100, 1.0)
+            ids[case] = pid
+            cache = tmp_path / f"{pid}.jpg"
+            stamp = thumbnails.STAND_IN_STAMP if case == "stand-in" else thumbnails.CAMERA_STAMP
+            image = Image.new("L", (100, 100)) if case == "blank" else Image.linear_gradient("L")
+            image.save(cache, comment=stamp)
+            if case == "corrupt":
+                cache.write_bytes(b"broken")
+            thumb = media._ThumbPhoto(pid, case, recipe={"crop": {}} if case == "edited" else None)
+            thumbs._tally(thumb, str(cache), db.photos.get(pid))
+        db.conn.execute("UPDATE photos SET file_mtime=2 WHERE id=?", (ids["replaced"],))
+        db.conn.execute("UPDATE photos SET phash='existing' WHERE id=?", (ids["cached"],))
+        db.commit()
+        original = thumbnails.thumbnail_scene_hash
+
+        def checked(path):
+            assert int(Path(path).stem) not in (ids["edited"], ids["cached"])
+            assert not db.conn.in_transaction
+            return original(path)
+
+        monkeypatch.setattr(thumbnails, "thumbnail_scene_hash", checked)
+        thumbs._flush_thumb_paths()
+        assert dict(db.conn.execute("SELECT id, phash FROM photos WHERE phash IS NOT NULL")) == {
+            ids["cached"]: "existing",
+        }
+        assert thumbs.failed == 0

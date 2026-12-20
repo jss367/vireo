@@ -6896,12 +6896,13 @@ def test_rescan_invalidates_caches_when_file_truncated_to_zero(tmp_path):
     )
 
     new_hash = db.conn.execute(
-        "SELECT file_hash, file_size FROM photos WHERE id = ?", (photo_id,)
+        "SELECT file_hash, file_size, phash FROM photos WHERE id = ?", (photo_id,)
     ).fetchone()
     assert new_hash["file_hash"] is None, (
         "sanity: zero-byte file must not carry an empty-SHA duplicate identity"
     )
     assert new_hash["file_size"] == 0
+    assert new_hash["phash"] is None
 
     assert not os.path.exists(thumb_path), (
         "Invalidation must fire on the truncate-to-zero transition; "
@@ -9149,3 +9150,28 @@ def test_unchanged_companion_recovers_embedded_keywords_without_churn(
     assert cat.db.photo_keywords.get_for_photo(cat.raw_id) == []
     assert cat.merges == []
     assert cat.jpeg_variant.exists() and cat.display.exists()
+
+
+def test_rescan_retires_thumbnail_hash_only_when_raw_bytes_change(tmp_path):
+    from db import Database
+    from scanner import scan
+
+    root = tmp_path / "photos"
+    root.mkdir()
+    raw = root / "bird.NEF"
+    raw.write_bytes(b"raw frame without a PIL decoder")
+    with Database(str(tmp_path / "test.db")) as db:
+        scan(str(root), db)
+        pid = db.photos.list_page(per_page=1)[0]["id"]
+        db.conn.execute("UPDATE photos SET phash='0123456789abcdef' WHERE id=?", (pid,))
+        db.commit()
+
+        def rescan():
+            db.conn.execute("UPDATE photos SET file_mtime=0 WHERE id=?", (pid,))
+            db.commit()
+            scan(str(root), db, options=ScanOptions(incremental=True))
+            return db.conn.execute("SELECT phash FROM photos WHERE id=?", (pid,)).fetchone()[0]
+
+        assert rescan() == "0123456789abcdef"
+        raw.write_bytes(b"different raw frame")
+        assert rescan() is None

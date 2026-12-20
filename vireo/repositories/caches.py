@@ -364,6 +364,32 @@ class CachesRepository:
             (photo_id, folder_id, filename),
         ).fetchone() is not None
 
+    def missing_scene_hashes(self, photo_ids: Sequence[int]) -> set[int]:
+        """Photos still missing a full-frame hash in one thumbnail batch."""
+        if not photo_ids:
+            return set()
+        placeholders = ",".join("?" * len(photo_ids))
+        return {
+            row[0] for row in self.conn.execute(
+                f"SELECT id FROM photos WHERE id IN ({placeholders}) AND phash IS NULL",
+                photo_ids,
+            )
+        }
+
+    def fill_scene_hashes(
+        self, rows: Iterable[tuple[str, int, int, str, int, float]],
+    ) -> None:
+        """Only fill a gap if the same source still owns the thumbnail.
+
+        The scanner can replace a file or reuse a deleted companion's id
+        while the batch is being rendered. A scan or Cull hash takes priority.
+        """
+        self.conn.executemany(
+            """UPDATE photos SET phash=? WHERE id=? AND folder_id=? AND filename=?
+                 AND file_size IS ? AND file_mtime IS ? AND phash IS NULL""",
+            rows,
+        )
+
     def set_thumbnail_paths(self, pairs: Iterable[tuple[str, int]]) -> None:
         """Set ``thumb_path`` for ``(thumb_path, photo_id)`` pairs; the caller
         commits (the pipeline's thumbnail stage batches them, and the

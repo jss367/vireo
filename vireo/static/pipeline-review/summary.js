@@ -49,6 +49,10 @@ function traceThresholdsHtml(thr) {
   }
   if (typeof thr.flip_continuity_max_gap === 'number' && thr.flip_continuity_max_gap > 0) {
     thrParts.push('species_flip_kept_within=' + thr.flip_continuity_max_gap + 's');
+    if (typeof thr.confirmed_flip_max_gap === 'number' && typeof thr.confirmed_flip_hash_distance === 'number') {
+      thrParts.push('matching confirmed species within ' + thr.confirmed_flip_max_gap +
+        's and at most ' + thr.confirmed_flip_hash_distance + ' hash bits apart');
+    }
   }
   if (typeof thr.weak_detection_confidence === 'number') {
     thrParts.push('weak_detection=' + thr.weak_detection_confidence.toFixed(2));
