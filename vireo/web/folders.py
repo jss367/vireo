@@ -207,10 +207,9 @@ def create_folders_blueprint(
     def api_folder_get(folder_id: int) -> ResponseReturnValue:
         """Return a single folder's id, name, and path.
 
-        Powers the folder-tree context menu's "Copy Path" action. A lean
-        response on purpose: callers that want the richer tree data already
-        have /api/folders for that. Scoped to the active workspace so
-        absolute paths from folders hidden in this workspace don't leak.
+        Copy Path needs only these fields. The partial badge requests
+        scan_details=1 to check the current status and read any recorded
+        interruption or related job in the active workspace.
         """
         db = get_db()
         folder = db.folders.get(folder_id)
@@ -218,11 +217,19 @@ def create_folders_blueprint(
             return json_error("folder not found", 404)
         if folder_id not in db.workspace_folders.visible_ids(db.active_workspace_id, [folder_id]):
             return json_error("folder not found", 404)
-        return jsonify({
-            "id": folder["id"],
-            "name": folder["name"],
-            "path": folder["path"],
-        })
+        data = {"id": folder["id"], "name": folder["name"], "path": folder["path"]}
+        if request.args.get("scan_details") == "1":
+            data["status"] = folder["status"]
+            if folder["status"] == "partial":
+                details = db.folders.partial_scan(folder_id)
+                if details:
+                    data["partial_scan"] = details
+                else:
+                    # A matching job is context, not proof it set this flag.
+                    job = db.job_history.last_folder_scan(db.require_workspace_id(), folder["path"])
+                    if job and job["status"] in ("failed", "cancelled"):
+                        data["last_scan"] = dict(job)
+        return jsonify(data)
 
     @blueprint.route("/api/folders/<int:folder_id>/bursts", methods=["GET"])
     def api_folder_bursts(folder_id: int) -> ResponseReturnValue:

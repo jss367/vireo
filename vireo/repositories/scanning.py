@@ -158,6 +158,7 @@ class ScanningRepository:
     def set_folder_status(
         self, new_status: str, *, paths: Collection[str] | None = None,
         folder_ids: Collection[int] | None = None, only_from_partial: bool = False,
+        partial_scan: str | None = None,
     ) -> None:
         """Stamp the folders at ``paths`` and with ``folder_ids`` with ``new_status``.
 
@@ -168,16 +169,16 @@ class ScanningRepository:
         if paths:
             path_placeholders = ",".join("?" * len(paths))
             self.conn.execute(
-                f"UPDATE folders SET status = ? "
+                f"UPDATE folders SET status = ?, partial_scan = ? "
                 f"WHERE path IN ({path_placeholders}){guard}",
-                (new_status, *paths),
+                (new_status, partial_scan, *paths),
             )
         if folder_ids:
             id_placeholders = ",".join("?" * len(folder_ids))
             self.conn.execute(
-                f"UPDATE folders SET status = ? "
+                f"UPDATE folders SET status = ?, partial_scan = ? "
                 f"WHERE id IN ({id_placeholders}){guard}",
-                (new_status, *folder_ids),
+                (new_status, partial_scan, *folder_ids),
             )
 
     # -- collection edits on this connection ---------------------------------

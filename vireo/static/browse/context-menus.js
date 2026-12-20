@@ -3,11 +3,11 @@
 import { selection } from './selection-state.js';
 import { _noteColorLabelEdits, state } from './state.js';
 import {
-  buildPhotoMenu, VireoFilter, VireoReleaseOriginals, buildOpenInEditorMenuItems,
+  buildPhotoMenu, VireoFilter, VireoReleaseOriginals, VireoTime, buildOpenInEditorMenuItems,
   buildSpeciesHighlightMenuItems, buildSpeciesRepresentativeMenuItems, closeContextMenu, coerceSelectionOnContext,
   confirmInPage, editNav, openLightbox, localFolders, openContextMenu, openPanoramaModal, pendingArchives, promptInPage,
   revealLabel,
-  safeFetch, setNativeMenuPhotoIdsOverride, showPendingArchiveForFolder, showRevealFeedback, showToast,
+  safeEventSource, safeFetch, setNativeMenuPhotoIdsOverride, showPendingArchiveForFolder, showRevealFeedback, showToast,
 } from './shared.js';
 import {
   _clearRepresentativeStateIfIneligible, addToCollection, batchAddKeyword, batchDelete,
@@ -628,7 +628,50 @@ export function openPendingArchiveMenu(event, button) {
   item.focus();
 }
 
+/** @param {string | undefined} stamp */
+function scanTime(stamp) {
+  if (!stamp || !Number.isFinite(Date.parse(stamp))) return '';
+  return ' on ' + VireoTime.dateTime(new Date(stamp), {dateStyle: 'medium', timeStyle: 'short'});
+}
+
+/** @param {number} fid */
+export async function showPartialScan(fid) {
+  const workspaceId = state.browseWorkspaceId;
+  try {
+    const folder = await safeFetch('/api/folders/' + fid + '?scan_details=1', {}, {toast: false});
+    if (workspaceId == null || state.browseWorkspaceId !== workspaceId) return;
+    if (folder.status !== 'partial') {
+      showToast('This folder is no longer marked as partially scanned.', 'info');
+      await loadFolders({workspaceId});
+      return;
+    }
+    const scan = folder.partial_scan;
+    const last = folder.last_scan;
+    const details = [];
+    let message = 'No reason is available for this interruption.';
+    if (scan) {
+      message = 'The scan stopped' + scanTime(scan.stopped_at) + '.';
+      details.push(scan.reason);
+    } else if (last) {
+      const outcome = last.status === 'cancelled' ? 'was canceled' : 'failed';
+      message += '\n\nThe last job to scan this folder alone ' + outcome + scanTime(last.finished_at) + '.';
+      if (last.error) details.push(last.error);
+    }
+    const confirmed = await confirmInPage({
+      title: 'Incomplete scan of “' + (folder.name || folder.path) + '”',
+      message: message + '\n\nSome photos may be missing from Browse. A rescan checks this folder and its subfolders for new or changed photos.',
+      details: [...details, folder.path],
+      confirmLabel: 'Rescan folder',
+      cancelLabel: 'Close',
+    });
+    if (confirmed && state.browseWorkspaceId === workspaceId) await rescanFolder(fid);
+  } catch (err) {
+    showToast(err instanceof Error ? err.message : 'Could not load scan details.', 'error');
+  }
+}
+
 async function rescanFolder(/** @type {number} */ fid) {
+  const workspaceId = state.browseWorkspaceId;
   showToast('Starting folder rescan...', 'info');
   try {
     var data = await safeFetch('/api/folders/' + fid + '/rescan', {
@@ -638,6 +681,13 @@ async function rescanFolder(/** @type {number} */ fid) {
     }, { toast: false });
     var suffix = data && data.job_id ? ' (' + data.job_id + ')' : '';
     showToast('Folder rescan queued' + suffix + '.', 'success');
+    if (data.job_id) {
+      safeEventSource('/api/jobs/' + data.job_id + '/stream', {
+        onComplete: function() {
+          if (workspaceId != null && workspaceId === state.browseWorkspaceId) loadFolders({workspaceId});
+        },
+      });
+    }
   } catch (err) {
     console.error('rescanFolder failed', err);
     showToast((err instanceof Error ? err.message : '') || 'Could not start folder rescan.', 'error');

@@ -16,6 +16,8 @@ Menu items:
 subtrees are intentionally deferred — workspace roots are the removable unit.
 """
 
+import json
+
 from playwright.sync_api import expect
 from services import workspace_folders
 
@@ -937,6 +939,53 @@ def test_folder_tree_filter_by_folder_fires_filter(live_server, page):
     page.wait_for_function(
         f"browseState.activeFolderId === {fid}", timeout=3000
     )
+
+
+def test_partial_scan_badge_shows_cause_and_rescans_without_filtering(live_server, page, tmp_path):
+    db = live_server["db"]
+    root = tmp_path / "2026"
+    root.mkdir()
+    fid = workspace_folders.add_folder(db, str(root), name="2026")
+    db.scanning.set_folder_status("partial", folder_ids=[fid], partial_scan=json.dumps({
+        "workspace_id": db.active_workspace_id,
+        "reason": "Could not read <photo.jpg>",
+        "stopped_at": "2026-05-04T12:00:00+00:00",
+    }))
+    db.commit()
+    selected = live_server["data"]["folders"][0]
+    page.goto(f"{live_server['url']}/browse?folder_id={selected}")
+    badge = page.get_by_role("button", name="Partial scan of 2026")
+    badge.click()
+    dialog = page.get_by_role("dialog", name="Incomplete scan of “2026”")
+    expect(dialog).to_contain_text("Could not read <photo.jpg>")
+    expect(dialog).to_contain_text(str(root))
+    expect(dialog).to_contain_text("The scan stopped on")
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_have_count(0)
+    assert page.evaluate("browseState.activeFolderId") == selected
+    badge.press("Enter")
+    with page.expect_response(lambda r: r.url.endswith(f"/api/folders/{fid}/rescan")) as response:
+        dialog.get_by_role("button", name="Rescan folder").click()
+    assert response.value.ok
+    assert response.value.request.post_data_json == {"incremental": True}
+    expect(badge).to_have_count(0, timeout=15000)
+    assert db.folders.get(fid)["status"] == "ok"
+    assert page.evaluate("browseState.activeFolderId") == selected
+
+
+def test_partial_scan_badge_without_a_recorded_cause(live_server, page):
+    db = live_server["db"]
+    fid = live_server["data"]["folders"][0]
+    db.scanning.set_folder_status("partial", folder_ids=[fid])
+    db.commit()
+    page.goto(f"{live_server['url']}/browse")
+    page.locator(".folder-status-partial").press("Space")
+    dialog = page.get_by_role("dialog", name="Incomplete scan of “park”")
+    expect(dialog).to_contain_text("No reason is available")
+    expect(dialog.get_by_role("button", name="Rescan folder")).to_be_enabled()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    assert db.folders.get(fid)["status"] == "partial"
 
 
 def test_folder_tree_rescan_fires_endpoint(live_server, page):

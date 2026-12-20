@@ -7,11 +7,13 @@ stamps apply to.
 
 from __future__ import annotations
 
+import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from image_loader import is_excluded_scan_path
+from image_loader import ScanCancelled, is_excluded_scan_path
 from scanner.file_source import current_source
 from services import workspace_folders
 
@@ -149,7 +151,9 @@ class _ScanFolders:
             return spelled[0] if spelled else folder_str
         return self.catalog_folder_path(db, folder_str, aliases=self.folder_aliases)
 
-    def update_folder_status(self, new_status: str, only_from_partial: bool) -> None:
+    def update_folder_status(
+        self, new_status: str, only_from_partial: bool, *, error: BaseException | None = None,
+    ) -> None:
         """Stamp folders in the scan scope with ``new_status``.
 
         Applies to every folder matched by ``scoped_paths`` (outer roots)
@@ -161,9 +165,24 @@ class _ScanFolders:
         db = self.db
         scoped_paths = self.scoped_paths
         touched_folder_ids = self.touched_folder_ids
+        partial_scan = None
+        if error is not None:
+            if isinstance(error, ScanCancelled):
+                reason = "The scan was canceled."
+            elif isinstance(error, (KeyboardInterrupt, SystemExit)):
+                reason = "The scan was interrupted."
+            else:
+                reason = str(error).strip() or type(error).__name__
+            # The error can name a file outside a shared subfolder. Keep its
+            # details in the workspace that ran the scan.
+            partial_scan = json.dumps({
+                "workspace_id": db.active_workspace_id,
+                "stopped_at": datetime.now(UTC).isoformat(),
+                "reason": reason[:1000],
+            })
         db.scanning.set_folder_status(
             new_status, paths=scoped_paths, folder_ids=touched_folder_ids,
-            only_from_partial=only_from_partial,
+            only_from_partial=only_from_partial, partial_scan=partial_scan,
         )
         db.commit_with_retry()
 

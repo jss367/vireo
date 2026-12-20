@@ -6123,12 +6123,18 @@ def test_successful_scan_clears_partial_flag(tmp_path):
     ).fetchone()
     assert row["status"] == "partial"
 
+    fid = real_conn.execute("SELECT id FROM folders WHERE path = ?", (root,)).fetchone()["id"]
+    details = db.folders.partial_scan(fid)
+    assert details["reason"] == "disk I/O error"
+    assert details["stopped_at"].endswith("+00:00")
+
     # Second scan: succeed and clear the flag.
     db.conn = real_conn
     scanner_mod.scan(root, db)
     row = db.conn.execute(
         "SELECT status FROM folders WHERE path = ?", (root,)
     ).fetchone()
+    assert db.conn.execute("SELECT partial_scan FROM folders WHERE id = ?", (fid,)).fetchone()[0] is None
     assert row["status"] == "ok", (
         f"successful rescan should flip partial → ok, got {row['status']!r}"
     )
@@ -8705,6 +8711,8 @@ def test_scan_counts_are_readable_even_when_the_scan_raises(tmp_path):
             counts=counts,
         )
 
+    fid = db.conn.execute("SELECT id FROM folders WHERE path = ?", (root,)).fetchone()["id"]
+    assert db.folders.partial_scan(fid)["reason"] == "The scan was canceled."
     assert counts["discovered"] == 6, counts
     assert counts["indexed"] == state["committed"], counts
     assert counts["indexed"] >= 2, counts

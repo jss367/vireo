@@ -891,6 +891,13 @@ def _add_detector_run_blank_frame(conn):
         conn.execute("ALTER TABLE detector_runs ADD COLUMN blank_frame INTEGER")
 
 
+def _add_partial_scan(conn: sqlite3.Connection) -> None:
+    """Leave existing partial folders without a cause until another interruption."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(folders)")}
+    if columns and "partial_scan" not in columns:
+        conn.execute("ALTER TABLE folders ADD COLUMN partial_scan TEXT")
+
+
 def _add_segmentation_miss(conn: sqlite3.Connection) -> None:
     """Record completed segmentation without disturbing any stored masks."""
     columns = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
@@ -1069,6 +1076,7 @@ MIGRATIONS = (
     Migration(67, "location_picks", _add_location_picks),
     Migration(68, "faint_region_evidence", _add_faint_region_evidence),
     Migration(69, "segmentation_miss", _add_segmentation_miss),
+    Migration(70, "partial_scan", _add_partial_scan),
 )
 
 
