@@ -1067,8 +1067,9 @@ def _publish_site(result: dict, config: dict) -> tuple[str, list[str]]:
     if pages:
         summary += f" and {_n(len(pages), 'page')}"
     summary += " published"
-    if result.get("destination"):
-        summary += f" to {result['destination']}"
+    target = result.get("index_file") or result.get("destination")
+    if target:
+        summary += f" to {target}"
     if isinstance(errors, list) and errors:
         summary += f", {_n(len(errors), 'error')}"
     return summary, _error_details(result)

@@ -98,8 +98,8 @@ def test_known_shapes_from_history():
             "0 of 1 photo published, 1 error",
         ("publish-site", '{"destination": "/Volumes/Lexar/Pictures", "data_files": ["a"], "exported_images": 5656, "errors": ["x: missing"]}'):
             "5,656 images published to /Volumes/Lexar/Pictures, 1 error",
-        ("publish-site", '{"destination": "/sites/birds", "data_files": ["a"], "pages": ["index.html", "life-list.html", "assets/site.css"], "exported_images": 12, "errors": []}'):
-            "12 images and 2 pages published to /sites/birds",
+        ("publish-site", '{"destination": "/sites/birds", "index_file": "/sites/birds/index.html", "data_files": ["a"], "pages": ["index.html", "life-list.html", "assets/site.css"], "exported_images": 12, "errors": []}'):
+            "12 images and 2 pages published to /sites/birds/index.html",
         ("publish-site", '{"destination": "/sites/birds", "data_files": [], "pages": [], "exported_images": 0, "errors": ["index.html was not made by Vireo"]}'):
             "Nothing published, 1 error",
     }

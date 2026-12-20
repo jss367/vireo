@@ -290,9 +290,10 @@ export function publishOutcome(done) {
     var prefix = total && !exported ? 'Published ' + photos + '. The folder was left unchanged. ' : 'Publishing failed: ';
     return {message: prefix + reason, kind: 'error', hasSite: false};
   }
+  var target = result.index_file || result.destination;
   var message = 'Published ' + photos
     + (pageCount ? ' and ' + pluralizePublishCount(pageCount, 'page', 'pages') : '')
-    + (result.destination ? ' to ' + result.destination : '') + '.';
+    + (target ? ' to ' + target : '') + '.';
   if (errors.length) {
     message += ' ' + pluralizePublishCount(errors.length, 'photo', 'photos') + ' could not be published: ' + errors[0];
   }
