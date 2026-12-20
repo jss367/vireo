@@ -271,6 +271,43 @@ def test_publish_site_job_can_include_locations(tmp_path, monkeypatch):
     db.close()
 
 
+def test_publish_unedited_raw_uses_camera_render_for_photo_and_thumbnail(tmp_path, monkeypatch):
+    import image_loader
+
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    raw = meta["photos_dir"] / "cardinal.NEF"
+    raw.touch()
+    working = meta["vireo_dir"] / "working"
+    working.mkdir(exist_ok=True)
+    Image.new("RGB", (1200, 800), (40, 40, 40)).save(working / "dark.jpg")
+    db.conn.execute(
+        """UPDATE photos SET filename='cardinal.NEF', extension='.nef',
+           working_copy_path='working/dark.jpg' WHERE id=?""", (meta["p1"],),
+    )
+    db.conn.commit()
+
+    def decode_raw(path, max_size, raw_decode):
+        assert path == raw
+        assert raw_decode == image_loader.RAW_DECODE_CAMERA_RENDERED
+        return Image.new("RGB", (1200, 800), (160, 160, 160))
+
+    monkeypatch.setattr(image_loader, "_load_raw", decode_raw)
+    dest = tmp_path / "published"
+    client = app.test_client()
+    response = client.post("/api/jobs/publish-site", json={
+        "destination": str(dest), "max_size": 900,
+    })
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["result"]["errors"] == []
+    life = json.loads((dest / "data/life-list.json").read_text())
+    best = next(e["best"] for e in life["species"] if e["best"]["id"] == meta["p1"])
+    for key, width in (("image", 900), ("thumb", 640)):
+        with Image.open(dest / best[key]) as jpeg:
+            assert jpeg.width == width
+            assert jpeg.getpixel((0, 0))[0] == pytest.approx(160, abs=1)
+    db.close()
+
+
 def test_publish_site_uses_developed_render_when_max_exceeds_original(tmp_path, monkeypatch):
     app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
     client = app.test_client()

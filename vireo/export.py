@@ -17,7 +17,7 @@ from edit_recipe import recipe_to_json
 from export_metadata import export_metadata_args as _export_metadata_args
 from export_metadata import timestamp_parts
 from image_edits import apply_recipe_to_loaded_image
-from image_loader import RAW_DECODE_LINEAR, RAW_EXTENSIONS, load_image
+from image_loader import RAW_DECODE_CAMERA_RENDERED, RAW_DECODE_LINEAR, RAW_EXTENSIONS, load_image
 from proc import no_window_kwargs
 from render_source import (
     companion_image_can_replace_raw_result,
@@ -591,8 +591,7 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
     """
     pid = photo["id"]
     # A TIFF requested from a RAW should retain sensor precision even when no
-    # edits are saved. The sentinel also prevents selecting a JPEG working copy
-    # solely because it has enough pixels for a resized TIFF export.
+    # edits are saved. Use the same linear decode as an edited RAW.
     if (
         not recipe and output_ext in ("tif", "tiff")
         and os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
@@ -600,8 +599,6 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
         recipe = {"version": 1}
     if developed_index is None:
         developed_index = _DevelopedDirIndex()
-    # Prefer developed pixels, then a sufficient working copy, then the
-    # original. Full-resolution exports do not use capped working copies.
     folder_path = folders.get(photo["folder_id"], "")
     load_max_size = (
         None if recipe and recipe.get("crop") else (max_size or None)
@@ -611,14 +608,10 @@ def load_export_image(photo, vireo_dir, folders, *, recipe=None, exif_data=None,
         path, *, _recipe=recipe, _load_max_size=load_max_size,
     ):
         is_raw = os.path.splitext(path)[1].lower() in RAW_EXTENSIONS
-        raw_decode = (
-            RAW_DECODE_LINEAR if _recipe and is_raw else None
-        )
-        load_kwargs = {"raw_decode": raw_decode} if raw_decode else {}
-        return (
-            load_image(path, max_size=_load_max_size, **load_kwargs),
-            is_raw,
-        )
+        if not is_raw:
+            return load_image(path, max_size=_load_max_size), False
+        raw_decode = RAW_DECODE_LINEAR if _recipe else RAW_DECODE_CAMERA_RENDERED
+        return load_image(path, max_size=_load_max_size, raw_decode=raw_decode), True
 
     source_path, pinned_img, pinned_source_is_raw, pinned_decode_attempted = (
         _select_pinned_export_source(
@@ -1989,19 +1982,13 @@ def _working_copy_can_satisfy_export(
         return False
     if max_size > wc_max:
         return False
-    # For RAW primaries with an edit recipe, the working copy is unreliable
-    # while the RAW source is available: libraries built before the
-    # highlight-preserving RAW decode landed carry working copies derived
-    # from clipped sources (camera JPEG or the JPEG-first RAW path), and
-    # EDIT_MATH_VERSION purges previews/thumbnails but not working copies.
-    # Reusing such a copy would silently apply the recipe to clipped bytes.
-    # If the RAW source is offline/missing, though, the working copy is the
-    # only local fallback for resized exports.
+    # RAW working copies preserve highlights for editing and can look much
+    # darker than the camera rendering. Older copies may have clipped highlights
+    # instead. Use the original for both display and edits when it is online.
     if (
-        recipe
-        and os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
+        os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
         and folder_path
-        and os.path.exists(os.path.join(folder_path, photo["filename"]))
+        and os.path.isfile(os.path.join(folder_path, photo["filename"]))
     ):
         return False
     wc_rel = photo["working_copy_path"]
@@ -2126,13 +2113,8 @@ def _fallback_source_after_wc_eviction(
 def _resolve_source(photo, vireo_dir, folders, use_working_copy=False):
     """Return the best available source path for a photo.
 
-    When use_working_copy is True (resize is requested), prefers the working
-    copy so RAW files are served from a pre-decoded JPEG (faster).  When
-    use_working_copy is False (full-resolution export), always uses the
-    original file to avoid silently downscaling via a capped working copy.
-
-    photo is a sqlite3.Row (supports [] but not .get()), so we use
-    bracket access with a guard for the optional working_copy_path field.
+    Only use a working copy approved for this export, and fall back to
+    the original if that copy has since been evicted.
     """
     if use_working_copy:
         wc_path = photo["working_copy_path"]
