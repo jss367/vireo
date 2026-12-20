@@ -1,6 +1,7 @@
 // The card-scoped archive verification and the hash-failed callout.
 // ES module.
 
+import { jobLink } from './shared.js';
 import { cardCleanupWatchJob } from './jobs.js';
 import { cardCleanupLoadManifest } from './manifest.js';
 import { CARD_CLEANUP_HASH_FAILED_REASON, CARD_CLEANUP_VERIFY_REASON, cardCleanupErrorText, cardCleanupFileCount, cardCleanupSetBusy, cardCleanupSetError, state } from './state.js';
@@ -109,6 +110,7 @@ export async function cardCleanupStartVerification() {
   resultEl.style.display = 'none';
   resultEl.textContent = '';
   cardCleanupSetError('');
+  const started = Date.now();
   let resp;
   try {
     resp = await fetch('/api/card-cleanup/verify', {
@@ -116,9 +118,11 @@ export async function cardCleanupStartVerification() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({scan_job_id: state.scanJobId}),
     });
+    if (resp.status >= 500 || resp.status === 408) throw new Error('HTTP ' + resp.status);
   } catch (e) {
+    jobLink('cleanupJobLink', 'card-cleanup-verify', null, started);
     cardCleanupSetError(
-      'The verify request never got a response, so we cannot tell whether ' +
+      'Verification could not be confirmed. We cannot tell whether ' +
       'the server queued it. Check the Jobs page for a card-cleanup-verify ' +
       'job, then reload this page. (' + cardCleanupErrorText(e) + ')');
     return;
@@ -138,7 +142,9 @@ export async function cardCleanupStartVerification() {
   let data;
   try {
     data = await resp.json();
+    if (!data?.job_id) throw new Error('Missing verification receipt.');
   } catch (e) {
+    jobLink('cleanupJobLink', 'card-cleanup-verify', null, started);
     cardCleanupSetError(
       'The verify request returned OK but its response could not be read, ' +
       'so verification may already be running. Check the Jobs page for a ' +

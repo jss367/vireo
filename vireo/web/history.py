@@ -180,6 +180,10 @@ def create_history_blueprint(
             "entry_id": result["id"],
             "flags_changed": _history_flags_changed(db, result),
         }
+        if result["action_type"] == "rating":
+            ids = db.edit_history.item_photo_ids(result["id"], distinct=True)
+            rows = db.photos.flags_ratings_and_eyes(ids)
+            response["ratings"] = {str(pid): row["rating"] or 0 for pid, row in rows.items()}
         if edit_recipe_updates is not None:
             response["action_type"] = "edit_recipe"
             response["edit_recipes"] = edit_recipe_updates

@@ -51,6 +51,7 @@ interface JobsRecoveryOptions {
   resume_allowed?: boolean; direct_to_nas_allowed?: boolean; error?: string; retryable?: boolean; taken_over_by_job_id?: string;
 }
 interface JobsRow {
+  outside_filters?: boolean;
   id: string; type: string; status: string; config?: JobsConfig; result?: JobsResult | null;
   started_at: string; finished_at?: string; duration?: number | null; workspace_id?: number | null;
   steps?: JobsStep[]; tree?: JobsStep[]; progress?: JobsProgress; errors?: string[]; error?: string;

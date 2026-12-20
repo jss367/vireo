@@ -230,6 +230,8 @@ def test_import_chain_survives_a_long_review(app_and_db):
     linked = client.get(url + f"&include_job_id={imported}").get_json()
     assert linked[:-1] == recent and linked[-1]["id"] == imported
     assert client.get(f"/api/jobs/history?origin=system&include_job_id={imported}").get_json() == []
+    pinned = client.get(f"/api/jobs/history?origin=system&include_job_id={imported}&pin_selection=1").get_json()
+    assert [(row["id"], row["outside_filters"]) for row in pinned] == [(imported, True)]
     assert client.get("/api/jobs/review-0").status_code == 404
     response = client.get("/api/jobs/history?limit=300&origin=user")
     assert response.headers["X-Vireo-History-Has-More"] == "0"
@@ -256,6 +258,7 @@ def test_historical_detail_limits_lookup_to_visible_terminal_rows(app_and_db):
     for job_id in ("other-workspace", "unfinished", "unknown"):
         assert client.get(f"/api/jobs/{job_id}").status_code == 404
         assert client.get(f"/api/jobs/history?include_job_id={job_id}").get_json() == []
+        assert client.get(f"/api/jobs/history?include_job_id={job_id}&pin_selection=1").get_json() == []
 
 
 def test_historical_detail_recovers_legacy_error_details(app_and_db):

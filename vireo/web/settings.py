@@ -941,7 +941,10 @@ def create_settings_blueprint(
             if current.get("inat_token") != previous.get("inat_token"):
                 advance_inat_token_generation()
             warning = _settings_post_save_side_effects(current, previous)
-        return jsonify(_with_warning({"ok": True}, warning))
+        response: JsonDict = {"ok": True}
+        if "keyboard_shortcuts" in body:
+            response["keyboard_shortcuts"] = current["keyboard_shortcuts"]
+        return jsonify(_with_warning(response, warning))
 
     @blueprint.route("/api/settings/schema")
     def api_settings_schema() -> ResponseReturnValue:

@@ -22,3 +22,5 @@ export function pickDirectory(title) {
 export function isTauri() {
   return typeof window.isTauri === 'function' && window.isTauri();
 }
+
+export const jobLink = window.vireoJobLink;

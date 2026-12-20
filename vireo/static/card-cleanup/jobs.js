@@ -2,6 +2,7 @@
 // and finishing a job when it completes.
 // ES module.
 
+import { jobLink } from './shared.js';
 import { cardCleanupRenderDeleteResult, cardCleanupResetPreview } from './delete.js';
 import { cardCleanupLoadManifest } from './manifest.js';
 import { cardCleanupErrorText, cardCleanupSetBusy, cardCleanupSetError, state } from './state.js';
@@ -19,6 +20,8 @@ export async function cardCleanupStartScan() {
   cardCleanupResetPreview();
   /** @type {HTMLElement} */ (document.getElementById('card-cleanup-result')).style.display = 'none';
   cardCleanupSetBusy(true);
+  const started = Date.now();
+  jobLink('cleanupJobLink', 'card-cleanup-scan');
   try {
     const resp = await fetch('/api/card-cleanup/scan', {
       method: 'POST',
@@ -29,9 +32,11 @@ export async function cardCleanupStartScan() {
     // The 400s here are written for the user (archive overlap, unreadable
     // path) — show the server's own words rather than a generic failure.
     if (!resp.ok) throw new Error(data.error || 'scan failed to start');
+    if (!data?.job_id) throw new Error('Scan status unknown. Check Jobs before trying again.');
     state.scanJobId = data.job_id;
     cardCleanupWatchJob(data.job_id, 'scan', 'Starting scan…');
   } catch (e) {
+    jobLink('cleanupJobLink', 'card-cleanup-scan', null, started);
     cardCleanupSetBusy(false);
     cardCleanupSetError(cardCleanupErrorText(e));
   }
@@ -39,6 +44,7 @@ export async function cardCleanupStartScan() {
 
 /** @param {string} jobId @param {string} kind @param {string} startingPhase */
 export function cardCleanupWatchJob(jobId, kind, startingPhase) {
+  jobLink('cleanupJobLink', 'card-cleanup-' + kind, jobId);
   state.jobId = jobId;
   state.finishedJobId = null;
   /** @type {HTMLElement} */ (document.getElementById('card-cleanup-progress')).style.display = '';

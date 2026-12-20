@@ -35,3 +35,5 @@ export function isTauri() {
 export function pickFile(options) {
   return window.pickFile(options);
 }
+
+export const jobLink = window.vireoJobLink;

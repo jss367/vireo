@@ -2376,9 +2376,12 @@ def create_imports_blueprint(
                 pause_callback=lambda: ctx.checkpoint(job),
             )
 
-        return ctx.start(
-            "import", work, pausable=True, config={"catalogs": catalogs, "strategy": strategy},
-        )
+        job_config = {"catalogs": catalogs, "strategy": strategy}
+        # Correlate a lost launch reply without guessing by catalog or time.
+        launch_id = body.get("launch_id")
+        if isinstance(launch_id, str) and 0 < len(launch_id) <= 64:
+            job_config["launch_id"] = launch_id
+        return ctx.start("import", work, pausable=True, config=job_config)
 
     @blueprint.route("/api/import/orphaned-staging", methods=["GET"])
     def api_import_orphaned_staging() -> ResponseReturnValue:

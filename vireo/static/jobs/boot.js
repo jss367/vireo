@@ -4,7 +4,7 @@
 import { isLiveStatus } from './format.js';
 import { jobsElement, state } from './state.js';
 import { bindDetailPaneActions } from './actions.js';
-import { applyFilters, applyOriginFilter, bindJobListClicks } from './list.js';
+import { applyFilters, applyJobSearch, applyOriginFilter, bindJobListClicks } from './list.js';
 import { fetchHistory, fetchJobs, resolvePendingLinkedJob, retryJobsPolling } from './polling.js';
 import { bindSourceCleanupConfirm } from './source-cleanup.js';
 
@@ -30,7 +30,10 @@ const linkedJobId = new URLSearchParams(window.location.search).get('job');
 if (linkedJobId) {
   // Notifications can link to a system job, outside the default history filter.
   jobsElement('filterOrigin', HTMLSelectElement).value = '';
+  jobsElement('includeRoutine', HTMLInputElement).checked = true;
   state.pendingLinkedJobId = linkedJobId;
+} else {
+  applyJobSearch();
 }
 let lastPoll = 0;
 function refreshVisibleJobs() {

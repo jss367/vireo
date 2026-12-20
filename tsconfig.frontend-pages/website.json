@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/job-links.d.ts",
     "../types/pages/website.d.ts",
     "../vireo/static/website/boot.js",
     "../vireo/static/website/publish.js",
