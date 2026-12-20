@@ -141,7 +141,7 @@ def test_reopened_location_review_keeps_its_own_selection(live_server, page):
         with page.expect_request("**/api/location-review/preview") as preview:
             menu = _menu(page, cards.nth(start))
             menu.get_by_role("menuitem", name="Locations", exact=True).click()
-            menu.get_by_text("Review on Map", exact=True).click()
+            menu.get_by_text("Name locations from GPS", exact=True).click()
         assert preview.value.post_data_json["photo_ids"] == ids
         return page.url, ids
 

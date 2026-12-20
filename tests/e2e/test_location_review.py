@@ -1970,11 +1970,11 @@ def test_browse_review_on_map_opens_the_selected_photos(live_server, page):
         photo_id,
     )
 
-    # Review on Map moved off the slimmed batch bar into the unified More
+    # Name locations from GPS moved off the slimmed batch bar into the unified More
     # menu (same builder as right-click on a card).
     page.locator("#batchMoreBtn").click()
     page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
-    item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Review on Map")
+    item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Name locations from GPS")
     expect(item).to_be_visible()
     item.click()
 
@@ -2222,7 +2222,7 @@ def test_browse_opens_time_review_for_selected_photos(live_server, page):
     page.locator(f'.grid-card[data-id="{photo_ids[1]}"]').click(modifiers=["Meta"])
     page.locator(f'.grid-card[data-id="{photo_ids[1]}"]').click(button="right")
     page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
-    page.get_by_text("Add Locations by Capture Time", exact=True).click()
+    page.get_by_text("Group missing GPS by time", exact=True).click()
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     expect(page.locator("#locationReviewCollection")).to_have_value("__selection__")
     params = parse_qs(urlparse(page.url).query)
@@ -2430,11 +2430,11 @@ def test_location_review_can_use_a_collection_when_storage_is_full(live_server, 
     }""")
     menu = page.locator(".vireo-ctx-menu")
     menu.get_by_role("menuitem", name="Locations", exact=True).click()
-    menu.get_by_text("Review on Map", exact=True).click()
+    menu.get_by_text("Name locations from GPS", exact=True).click()
     expect(page.locator("#toastContainer")).to_contain_text("Review Photo Locations under Photos")
     page.locator(f'.tree-item[data-collection-id="{cid}"]').click(button="right")
-    expect(menu.get_by_text("Add Locations by Capture Time")).to_be_visible()
-    menu.get_by_text("Review Photo Locations", exact=True).click()
+    expect(menu.get_by_text("Group missing GPS by time")).to_be_visible()
+    menu.get_by_text("Name locations from GPS", exact=True).click()
     page.wait_for_url(f"**/locations/review?collection_id={cid}")
     expect(page.locator("#locationReviewCollection")).to_have_value(str(cid))
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
@@ -2453,6 +2453,6 @@ def test_location_review_omits_unusable_collections(live_server, page):
         row.click(button="right")
         menu = page.locator(".vireo-ctx-menu")
         expect(menu.get_by_text("Edit Rules", exact=True)).to_be_visible()
-        expect(menu.get_by_text("Review Photo Locations", exact=True)).to_have_count(0)
-        expect(menu.get_by_text("Add Locations by Capture Time")).to_have_count(0)
+        expect(menu.get_by_text("Name locations from GPS", exact=True)).to_have_count(0)
+        expect(menu.get_by_text("Group missing GPS by time")).to_have_count(0)
         page.keyboard.press("Escape")

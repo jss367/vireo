@@ -207,6 +207,7 @@
       "POST /api/selection/keyword-suggestions",
       "POST /api/selection/prediction-suggestions",
       "POST /api/selection/wildlife-state",
+      "POST /api/storage/release-preview",
       "POST /api/system/mcp-check",
       "POST /api/v1/photos/analysis-readiness",
       "POST /api/v1/photos/burst-evidence",

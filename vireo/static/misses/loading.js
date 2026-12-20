@@ -11,6 +11,7 @@ import { previewMisses, setMissTuningDisabled } from './tuning.js';
 import { render } from './render.js';
 
 /** @param {MissPayload} data */ export function applyMissesPayload(data) {
+  state.coverage = data.coverage || null;
   state.activeMissFloor = (data.config && data.config.detector_confidence != null)
     ? Number(data.config.detector_confidence)
     : null;
@@ -65,7 +66,7 @@ export async function loadMisses() {
     return;
   }
   var requestedFilters = missFilterPayload();
-  var body = addFilterPayloadToBody({}, requestedFilters);
+  var body = addFilterPayloadToBody({include_coverage: true}, requestedFilters);
   if (since) body.since = since;
   var r = await fetch('/api/misses', {
     method: 'POST',

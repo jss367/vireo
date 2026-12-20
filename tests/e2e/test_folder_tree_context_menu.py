@@ -8,7 +8,7 @@ Menu items:
 - Show Associated Workspaces…
 - separator
 - Work Locally…
-- Move…
+- Move folder on disk…
 - Rescan this Folder
 - Remove from This Workspace… (workspace roots only)
 
@@ -41,7 +41,7 @@ def test_folder_tree_right_click_opens_menu(live_server, page):
         "Copy Path",
         "Show Associated Workspaces…",
         "Work Locally…",
-        "Move…",
+        "Move folder on disk…",
         "Rescan this Folder",
         "Remove from This Workspace…",
     ]:
@@ -266,7 +266,7 @@ def test_folder_tree_does_not_offer_remove_for_inherited_descendant(
 
 
 def test_folder_tree_move_opens_move_page_with_source_selected(live_server, page):
-    """Move… opens Quick Move with the right-clicked folder as its source."""
+    """Move folder on disk… opens Quick Move with the right-clicked folder as its source."""
     live_server["db"].folders.update_counts()
     url = live_server["url"]
     page.goto(f"{url}/browse")
@@ -276,7 +276,7 @@ def test_folder_tree_move_opens_move_page_with_source_selected(live_server, page
     fid = item.get_attribute("data-folder-id")
 
     item.click(button="right")
-    page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Move…").click()
+    page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Move folder on disk…").click()
 
     page.wait_for_url(f"**/move?folder_id={fid}")
     expect(page.locator("#quickFolderSelect")).to_have_value(fid)
@@ -327,6 +327,12 @@ def test_folder_tree_work_locally_copies_selected_root(live_server, page, tmp_pa
         "SELECT path FROM folders WHERE id=?", (folder_id,)
     ).fetchone()["path"]
     assert catalog_path == str(local_root)
+    item.click(button="right")
+    menu = page.locator(".vireo-ctx-menu")
+    expect(menu.get_by_text("Work Locally…", exact=True)).to_have_count(0)
+    menu.get_by_text("Manage local copy…", exact=True).click()
+    expect(page).to_have_url(live_server["url"] + "/workspace#work-locally")
+    expect(page.locator("#wsFoldersContent")).to_contain_text("Sync Back")
 
 
 def test_folder_tree_marks_parent_when_only_descendant_is_local(
@@ -372,6 +378,11 @@ def test_folder_tree_marks_parent_when_only_descendant_is_local(
     child_row = page.locator(f'.tree-item[data-folder-id="{child_id}"]')
     expect(child_row).to_be_visible()
     expect(child_row.locator(".folder-local-status")).to_have_text("LOCAL")
+    for row in (parent, child_row):
+        row.click(button="right")
+        expect(page.locator(".vireo-ctx-menu").get_by_text("Manage local copy…", exact=True)).to_be_visible()
+        expect(page.locator(".vireo-ctx-menu").get_by_text("Move folder on disk…", exact=True)).to_be_visible()
+        page.keyboard.press("Escape")
 
 
 def test_folder_tree_updates_local_operation_and_recovery_badges(live_server, page):
@@ -404,6 +415,9 @@ def test_folder_tree_updates_local_operation_and_recovery_badges(live_server, pa
     badge = item.locator(".folder-local-status")
     expect(badge).to_have_text("COPYING")
     expect(badge).to_have_attribute("aria-label", "Copying locally")
+    item.click(button="right")
+    expect(page.locator(".vireo-ctx-menu").get_by_text("View local copy job…", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
 
     publish({
         "legacy_workspace_session": False,
@@ -416,6 +430,8 @@ def test_folder_tree_updates_local_operation_and_recovery_badges(live_server, pa
     })
     expect(badge).to_have_text("LOCAL ISSUE")
     expect(badge).to_have_attribute("aria-label", "Local sync needs attention")
+    item.click(button="right")
+    expect(page.locator(".vireo-ctx-menu").get_by_text("Manage local copy…", exact=True)).to_be_visible()
 
 
 def test_folder_tree_job_targeting_covering_root_updates_visible_badge(
@@ -1154,3 +1170,29 @@ def test_folder_tree_right_click_does_not_trigger_filter(live_server, page):
 
     # activeFolderId should not have been mutated by the right-click itself.
     assert page.evaluate("browseState.activeFolderId") in (None, 0)
+
+
+def test_workspace_move_explains_membership_before_confirmation(live_server, page):
+    page.goto(live_server["url"] + "/workspace")
+    page.locator(".folder-move-cb").first.check()
+    bar = page.locator("#moveFoldersBar")
+    expect(bar).to_contain_text("Files stay on disk in the same place")
+    expect(bar).to_contain_text("Other workspaces keep their access")
+    bar.get_by_role("button", name="Move to another workspace…").click()
+    expect(page.locator("#moveFoldersModal")).to_contain_text("Files stay in place")
+    page.locator("#moveFoldersCancelBtn").click()
+
+
+def test_remote_folder_reports_blocking_job(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    page.wait_for_function("window.vireoLocalFolderData?.folders?.length")
+    fid = page.evaluate("""() => {
+        const data = window.vireoLocalFolderData;
+        const id = data.folders[0].requested_folder_id;
+        data.folder_blocking_jobs = {[id]: {type: 'import', status: 'running'}};
+        return id;
+    }""")
+    page.locator(f'.tree-item[data-folder-id="{fid}"]').click(button="right")
+    action = page.locator(".vireo-ctx-menu").get_by_text("Work Locally…", exact=True)
+    expect(action).to_have_attribute("aria-disabled", "true")
+    assert "is running" in action.get_attribute("title")

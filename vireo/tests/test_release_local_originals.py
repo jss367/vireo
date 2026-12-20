@@ -202,7 +202,7 @@ def test_release_cancel_keeps_unprocessed_copies(client_with_photo, monkeypatch)
 
     def cancel_after_first(job_id, event_type, data):
         push(job_id, event_type, data)
-        if event_type == "progress" and data.get("phase") == "Releasing local originals":
+        if event_type == "progress" and data.get("phase") == "Releasing cached originals":
             app._job_runner.cancel_job(job_id)
 
     monkeypatch.setattr(app._job_runner, "push_event", cancel_after_first)
@@ -417,7 +417,7 @@ def test_release_cancellation_after_cap_still_publishes_errors_total(
         push(job_id, event_type, data)
         if (
             event_type == "progress"
-            and data.get("phase") == "Releasing local originals"
+            and data.get("phase") == "Releasing cached originals"
             and (data.get("current") or 0) >= cancel_at
         ):
             app._job_runner.cancel_job(job_id)
@@ -452,3 +452,24 @@ def test_release_folder_includes_cached_descendants_only(client_with_photo):
     assert job["result"]["released"] == 2
     assert job["result"]["total"] == 2
     assert source.is_file() and image.is_file()
+
+
+def test_release_preview_estimates_cached_files_without_releasing_them(client_with_photo):
+    app, db, pid = client_with_photo
+    base, source, entry = cache_fixture(client_with_photo, sidecars=True)
+    fid = db.photos.get(pid)["folder_id"]
+    other = photo_ingest.add_photo(db, fid, "remote.jpg", ".jpg", file_size=100, file_mtime=1.0)
+    db.commit()
+    client = app.test_client()
+    path = "/api/storage/release-preview"
+    for scope in ({"photo_ids": [pid, pid, other]}, {"folder_id": fid}, {"all_cached": True}):
+        result = client.post(path, json=scope)
+        assert result.status_code == 200
+        assert result.get_json() == {
+            "cached": 1, "bytes": entry["bytes"], "not_cached": int("photo_ids" in scope),
+        }
+    assert client.post(path, json={"photo_ids": [other]}).get_json()["cached"] == 0
+    assert client.post(path, json={"folder_id": -1}).status_code == 403
+    assert client.post(path, json={"photo_ids": [pid], "all_cached": True}).status_code == 400
+    assert source.exists()
+    assert (base / entry["original_path"]).exists()

@@ -238,6 +238,10 @@ def test_species_chart_points_to_the_next_step(live_server, page):
     chart = page.locator("#speciesChart")
     expect(chart.locator('a[href="/import"]')).to_be_visible()
     expect(chart.locator('a[href="/workspace"]')).to_be_visible()
+    grid = page.locator("#attentionGrid")
+    expect(grid.locator('a[href="/import"]')).to_be_visible()
+    expect(grid.locator(".attention-card.ok")).to_have_count(1)
+    expect(grid.locator(".attention-card.ok")).to_contain_text("Metadata sync")
     stats["total_photos"] = 12
     page.reload()
     expect(chart.locator('a[href="/pipeline?dashboard_stage=classify"]')).to_be_visible()
@@ -247,3 +251,14 @@ def test_species_chart_points_to_the_next_step(live_server, page):
     stats["prediction_status"] = [{"status": "rejected", "count": 12}]
     page.reload()
     expect(chart).to_have_text("No species keywords yet.")
+
+
+def test_empty_scope_preserves_metadata_health_without_success_checks(live_server, page):
+    page.goto(live_server["url"] + "/dashboard?date_from=2099-01-01")
+    grid = page.locator("#attentionGrid")
+    expect(grid).to_contain_text("No photos match this scope")
+    expect(grid).to_contain_text("Metadata sync")
+    expect(grid).not_to_contain_text("Every photo")
+    grid.get_by_role("button", name="Reset scope").click()
+    expect(page.locator("#photoCount")).to_have_text("5")
+    expect(grid).to_contain_text("Classification")

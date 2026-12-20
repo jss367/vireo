@@ -828,3 +828,22 @@ def test_api_misses_rejects_visual_collection(client, db_with_misses):
         content_type="application/json",
     )
     assert r_prev.status_code == 400
+
+
+def test_miss_coverage_uses_visible_non_rejected_photos_and_the_run_window(client, db_with_misses):
+    _, db, ids = db_with_misses
+    db.conn.execute("UPDATE photos SET flag='rejected' WHERE id=?", (ids["oof"],))
+    db.conn.execute("UPDATE photos SET miss_computed_at=NULL, miss_clipped=0 WHERE id=?", (ids["clipped"],))
+    db.commit()
+
+    def coverage(**scope):
+        return client.post("/api/misses", json={"include_coverage": True, **scope}).get_json()["coverage"]
+
+    assert coverage() == {"total": 2, "checked": 1, "empty_workspace": False}
+    assert coverage(since="2026-04-20") == {"total": 1, "checked": 1, "empty_workspace": False}
+    assert coverage(rules=[{"field": "photo_ids", "value": [ids["oof"]]}]) == {
+        "total": 0, "checked": 0, "empty_workspace": False,
+    }
+    assert coverage(rules=[{"field": "photo_ids", "value": [ids["clipped"]]}]) == {
+        "total": 1, "checked": 0, "empty_workspace": False,
+    }

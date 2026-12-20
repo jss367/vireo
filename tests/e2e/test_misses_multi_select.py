@@ -1166,3 +1166,41 @@ def test_remove_all_miss_categories_keeps_menu_targets_across_reload(live_server
     expect(page.locator("#toastContainer")).to_contain_text("Removed 1 photo from all miss categories")
     photo = db.photos.get(pid)
     assert not photo["miss_clipped"] and not photo["miss_oof"]
+
+
+def test_misses_distinguishes_no_analysis_partial_complete_and_filtered(live_server, page):
+    db = live_server["db"]
+    page.goto(live_server["url"] + "/misses")
+    empty = page.locator(".misses-empty-page")
+    expect(empty).to_contain_text("0 of 5 photos checked")
+    expect(empty).to_contain_text("has not run")
+    expect(empty.get_by_role("link", name="Open Process")).to_be_visible()
+    db.conn.execute("UPDATE photos SET miss_computed_at='2026-04-22' WHERE id=?",
+                    (live_server["data"]["photos"][0],))
+    db.commit()
+    page.reload()
+    expect(empty).to_contain_text("1 of 5 photos checked")
+    expect(empty).to_contain_text("incomplete")
+    db.conn.execute("UPDATE photos SET miss_computed_at='2026-04-22'")
+    db.commit()
+    page.reload()
+    expect(empty).to_contain_text("5 of 5 photos checked. No misses found.")
+    expect(empty.get_by_role("link", name="Open Process")).to_have_count(0)
+    page.evaluate("VireoFilter.addRule('rating', '>=', 5)")
+    expect(empty).to_contain_text("No eligible photos match")
+    empty.get_by_role("button", name="Clear filters").click()
+    expect(empty).to_contain_text("5 of 5 photos checked. No misses found.")
+    page.goto(live_server["url"] + "/misses?since=2099-01-01")
+    expect(empty).to_contain_text("No eligible photos were checked during this run")
+
+
+def test_misses_offers_import_only_in_an_empty_workspace(live_server, page):
+    db = live_server["db"]
+    workspace_id = db.create_workspace("Empty")
+    db.commit()
+    assert page.request.post(f"{live_server['url']}/api/workspaces/{workspace_id}/activate").ok
+    page.goto(live_server["url"] + "/misses")
+    empty = page.locator(".misses-empty-page")
+    expect(empty).to_contain_text("No photos in this workspace")
+    expect(empty.get_by_role("link", name="Import photos")).to_have_attribute("href", "/import")
+    expect(empty).not_to_contain_text("No misses found")

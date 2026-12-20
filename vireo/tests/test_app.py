@@ -96,8 +96,8 @@ def test_browse_slim_batch_bar_and_unified_menu(app_and_db):
         assert removed not in html
     assert 'id="bestBatchModal"' not in html
     # The five former bar-only actions now exist as menu items
-    for label in ("label: 'Review on Map'", "label: 'Develop in darktable…'",
-                  "add('Send to iNaturalist'", "label: 'Make Offline'",
+    for label in ("label: 'Name locations from GPS'", "label: 'Develop in darktable…'",
+                  "add('Send to iNaturalist'", "label: 'Cache originals for offline use'",
                   "add(options.exportLabel || 'Export…'"):
         assert label in html
     # Purple joins the menu's color chip row
@@ -172,7 +172,7 @@ def test_shared_context_menu_scrolls_within_viewport(app_and_db):
     """The unified action menu can exceed the viewport height at Tauri's
     supported 600px minimum. Without a max-height + overflow-y fallback,
     openContextMenu's position clamp can only pin the top edge, leaving
-    lower entries (Prepare Full Resolution, Export, Delete) off-screen and
+    lower entries (Prepare full-resolution previews and originals, Export, Delete) off-screen and
     unclickable after their batch-bar shortcuts were removed."""
     app, _ = app_and_db
     client = app.test_client()
@@ -566,7 +566,7 @@ def test_original_route_uses_offline_cache_despite_recent_raw_failure_marker(
 
 
 def test_offline_cache_rerun_preserves_cache_when_source_missing(client_with_photo):
-    """Re-running Make Offline with the source unavailable keeps the cached copy."""
+    """Re-running Cache originals for offline use with the source unavailable keeps the cached copy."""
     app, db, pid = client_with_photo
     client = app.test_client()
 

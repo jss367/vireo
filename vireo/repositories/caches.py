@@ -277,6 +277,21 @@ class CachesRepository:
             ids.extend(row["photo_id"] for row in self.conn.execute(query, params))
         return sorted(set(ids))
 
+    def offline_original_estimate(self, photo_ids: Sequence[int]) -> tuple[int, int]:
+        """Count cached originals and recorded bytes without touching source storage."""
+        from sql_chunks import chunked
+
+        count = size = 0
+        for chunk in chunked(photo_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            row = self.conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM offline_originals "
+                f"WHERE status='cached' AND photo_id IN ({placeholders})", chunk,
+            ).fetchone()
+            count += row[0]
+            size += row[1]
+        return count, size
+
     def offline_original_delete(self, photo_id: int) -> None:
         self.execute_with_retry(
             self.conn,

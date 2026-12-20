@@ -775,6 +775,25 @@ class DetectionsRepository:
             where = f"p.{col}=1"
         return where
 
+    def miss_coverage(
+        self, workspace_id: int, since: str | None, scope_clause: str, scope_params: Sequence[Any],
+    ) -> dict[str, int | bool]:
+        """Count eligible photos once, including those with no miss flags.
+
+        A pipeline deep link only covers photos checked during that run.
+        An empty result may still have rejected or out-of-scope photos.
+        """
+        window = " AND p.miss_computed_at >= ?" if since else ""
+        row = self.conn.execute(
+            "SELECT COUNT(*), COUNT(p.miss_computed_at), "
+            "EXISTS(SELECT 1 FROM photo_workspace_visibility WHERE workspace_id = ?) "
+            "FROM photos p JOIN photo_workspace_visibility wf ON wf.photo_id = p.id "
+            "WHERE wf.workspace_id = ? AND (p.flag IS NULL OR p.flag != 'rejected') "
+            f"{window} {scope_clause}",
+            (workspace_id, workspace_id, *((since,) if since else ()), *scope_params),
+        ).fetchone()
+        return {"total": row[0], "checked": row[1], "empty_workspace": not row[2]}
+
     def list_miss_photos(
         self,
         workspace_id: int,

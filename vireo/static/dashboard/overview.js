@@ -25,7 +25,7 @@ export async function loadStats() {
     state.dashboardStats = data;
     renderOverview(data);
     fullRendered = true;
-    renderAttention(data.attention || {});
+    renderAttention(data.attention || {}, data.total_photos || 0);
     renderSpecies(data);
     renderMonths(data.photos_by_month || []);
     renderRatings(data.rating_distribution || []);
@@ -91,17 +91,30 @@ export function attentionCard(label, count, detail, actionLabel, action, options
   return html + '</div>';
 }
 
-/** @param {DashboardAttention} attention */
-export function renderAttention(attention) {
+/** @param {DashboardAttention} attention @param {number} total */
+export function renderAttention(attention, total) {
+  var metadata = attentionCard('Metadata sync', attention.pending_sync || 0,
+    'Pending metadata changes waiting to be written to XMP.', 'Sync workspace',
+    'sync', {done: 'XMP metadata is up to date.', disabledReason: dashboardScopeIsActive()
+      ? 'Metadata sync runs workspace-wide. Reset the Dashboard scope to sync safely from this card.' : ''});
+  var grid = /** @type {HTMLElement} */ (document.getElementById('attentionGrid'));
+  if (!total) {
+    var scoped = dashboardScopeIsActive();
+    grid.innerHTML = '<div class="attention-card"><div class="attention-label">Photos</div>' +
+      '<div class="attention-count">0</div><div class="attention-detail">' +
+      (scoped ? 'No photos match this scope.' : 'Import photos to check classification, locations and previews.') +
+      '</div>' + (scoped
+        ? '<button class="attention-action" type="button" data-attention-action="reset">Reset scope →</button>'
+        : '<a class="attention-action" href="/import">Import photos →</a>') +
+      '</div>' + metadata;
+    return;
+  }
   var previewDetail = attention.preview_enabled === false
     ? 'Preview generation is disabled in Settings.'
     : 'Accessible photos without a ' + (attention.preview_size || 1920) + 'px preview.';
   var previewDone = attention.preview_enabled === false
     ? 'Preview generation is disabled.' : 'Preview cache covers this scope.';
   var processBlocked = processScopeBlockedReason();
-  var syncBlocked = dashboardScopeIsActive()
-    ? 'Metadata sync runs workspace-wide. Reset the Dashboard scope to sync safely from this card.'
-    : '';
   var duplicatesBlocked = dashboardScopeIsActive()
     ? 'Duplicate review is workspace-wide. Reset the Dashboard scope to review the same groups counted here.'
     : '';
@@ -114,12 +127,10 @@ export function renderAttention(attention) {
     'browse-unlocated', {done: 'Every photo has a map location.'});
   html += attentionCard('Previews', attention.missing_previews || 0,
     previewDetail, 'Open Process', 'process-previews', {done: previewDone, disabledReason: processBlocked});
-  html += attentionCard('Metadata sync', attention.pending_sync || 0,
-    'Pending metadata changes waiting to be written to XMP.', 'Sync workspace',
-    'sync', {done: 'XMP metadata is up to date.', disabledReason: syncBlocked});
+  html += metadata;
   html += attentionCard('Duplicate groups', attention.duplicate_groups || 0,
     'Possible duplicate groups still needing a decision.', 'Review duplicates',
     'duplicates',
     {done: 'No unresolved duplicate groups.', disabledReason: duplicatesBlocked});
-  /** @type {HTMLElement} */ (document.getElementById('attentionGrid')).innerHTML = html;
+  grid.innerHTML = html;
 }

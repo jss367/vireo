@@ -123,7 +123,8 @@ export async function loadWsFolders() {
       html += folderRowHtml(ws, f);
     });
     html += '<div id="moveFoldersBar" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border-primary);">';
-    html += '<button type="button" id="moveSelectedFoldersBtn" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;font-weight:500;">Move Selected to...</button>';
+    html += '<button type="button" id="moveSelectedFoldersBtn" style="background:var(--accent);color:var(--accent-text);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;font-weight:500;">Move to another workspace…</button>';
+    html += '<span style="margin-left:8px;font-size:12px;">Files stay on disk in the same place. Other workspaces keep their access.</span>';
     html += '</div>';
     container.innerHTML = html;
   } catch(e) {}

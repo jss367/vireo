@@ -4,7 +4,6 @@ import { safeFetch, showToast } from '../navbar-shared-helpers.js';
 import { _lbGuardReadOnly, _lbPhotoDataByPhoto, vireoLightboxSession } from './state.js';
 import { lbState } from './shared-state.js';
 import { SubjectInspector } from './inspector.js';
-import { bindSpeciesSearch } from './inspector-view.js';
 import { updateLightboxTags } from './open-detail.js';
 
 /** @template [T={ok: boolean}] @param {string} url @param {object} body @returns {Promise<T>} */

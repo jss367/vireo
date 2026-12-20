@@ -134,10 +134,10 @@ def test_missing_archive_source_focuses_details_instead_of_removal(
     expect(item).to_contain_text("KEPT LOCALLY")
     if entry == "folder-menu":
         item.click(button="right")
-        page.locator(".vireo-ctx-menu").get_by_text("Send to NAS…", exact=True).click()
+        page.locator(".vireo-ctx-menu").get_by_text("View NAS transfer…", exact=True).click()
     else:
         item.get_by_role("button", name="NAS transfer options:").press("Enter")
-        page.get_by_role("menuitem", name="Send to NAS…").press("Enter")
+        page.get_by_role("menuitem", name="View NAS transfer…").press("Enter")
 
     banner = page.locator("#pendingArchives")
     expect(banner.get_by_role("button", name="Send to NAS", exact=True)).to_be_disabled()
@@ -238,3 +238,24 @@ def test_banner_says_which_edits_this_sync_will_not_write(live_server, page, tmp
         "1 more photo has changes queued in another workspace"
     )
     expect(banner).to_contain_text("switch to that workspace and sync there first")
+
+
+@pytest.mark.parametrize("state", ["waiting", "sending", "failed"])
+def test_transfer_actions_match_between_badge_and_row(live_server, page, state):
+    folder_id = live_server["data"]["folders"][0]
+    item = {"id": 1, "state": state, "folder_ids": [folder_id], "destination": "/archive"}
+    page.goto(live_server["url"] + "/browse")
+    page.wait_for_function("Array.isArray(window.vireoPendingArchives)")
+    page.evaluate("""item => {
+        window.vireoPendingArchives = [item];
+        window.dispatchEvent(new CustomEvent('vireo:pending-archives-changed', {detail: {items: [item]}}));
+    }""", item)
+    row = page.locator(f'.tree-item[data-folder-id="{folder_id}"]')
+    badge = row.get_by_role("button", name="NAS transfer options:")
+    for target, button in [(badge, "left"), (row, "right")]:
+        target.click(button=button)
+        menu = page.locator(".vireo-ctx-menu")
+        expect(menu.get_by_text("View NAS transfer…", exact=True)).to_be_visible()
+        expect(menu.get_by_text("Send to NAS…", exact=True)).to_have_count(0)
+        expect(menu.get_by_text("Work Locally…", exact=True)).to_have_count(0)
+        page.keyboard.press("Escape")

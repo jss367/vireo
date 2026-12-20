@@ -56,6 +56,14 @@ def list_misses(
     return repo.attach_miss_detections(photos, min_conf)
 
 
+def miss_coverage(
+    db: Database, since: str | None, photo_ids: Iterable[int] | None,
+) -> dict[str, int | bool]:
+    """Report analysis progress within the same scope as the Misses list."""
+    clause, params = stage_counts.staged_scope_clause(db, photo_ids)
+    return db.detections.miss_coverage(db.require_workspace_id(), since, clause, params)
+
+
 def clear_miss_flag(db: Database, photo_id: int, category: str) -> None:
     """Set the given miss column to 0 on the given photo.
 
