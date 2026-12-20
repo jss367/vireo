@@ -1801,6 +1801,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 /* Shared right-click context menu */
 .vireo-ctx-menu {
   position: fixed; z-index: 99999;
+  box-sizing: border-box;
   background: var(--bg-secondary);
   border: 1px solid var(--border-secondary);
   border-radius: 6px; padding: 4px 0;
@@ -1817,6 +1818,12 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   display: flex; align-items: center; gap: 8px;
   padding: 6px 12px; cursor: pointer;
 }
+.vireo-ctx-section [aria-expanded]::after {
+  content: ''; margin-left: auto;
+  border: 4px solid transparent; border-left-color: currentColor;
+}
+.vireo-ctx-section [aria-expanded="true"]::after { transform: rotate(90deg); }
+.vireo-ctx-section [role="group"] { padding-left: 12px; }
 .vireo-ctx-item:hover:not(.vireo-ctx-disabled) {
   background: var(--bg-tertiary);
 }
@@ -2020,6 +2027,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 }
 .cmd-palette-result.selected { background: var(--bg-tertiary, rgba(255,255,255,0.08)); }
 .cmd-palette-result.is-current { color: var(--accent); }
+.cmd-palette-detail { color: var(--text-muted); font-size: 12px; }
 .cmd-palette-result-pinned {
   color: var(--text-muted); font-size: 11px; margin-left: auto;
 }

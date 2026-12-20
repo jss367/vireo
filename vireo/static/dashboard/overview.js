@@ -26,7 +26,7 @@ export async function loadStats() {
     renderOverview(data);
     fullRendered = true;
     renderAttention(data.attention || {});
-    renderSpecies(data.top_keywords || []);
+    renderSpecies(data);
     renderMonths(data.photos_by_month || []);
     renderRatings(data.rating_distribution || []);
     renderFlags(data.flag_distribution || []);

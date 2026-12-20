@@ -195,3 +195,18 @@ test('one render shares the filtered rows and each status view keeps its own car
   assert.equal(ctx.reviewCardCounts().pending, 2);
   assert.equal(ctx.reviewCardMembers(ctx.state.predictions[0]).length, 1);
 });
+
+test('empty Review distinguishes missing analysis, filters, and finished decisions', () => {
+  const {ctx, elements} = harness(0);
+  ctx.VireoFilter = {hasFilters: () => false, getVisual: () => null};
+  ctx.renderGrid();
+  assert.match(elements.empty.innerHTML, /href="\/import"/);
+  assert.match(elements.empty.innerHTML, /href="\/pipeline\?dashboard_stage=classify"/);
+  ctx.state.currentCollection = '123';
+  ctx.renderGrid();
+  assert.match(elements.empty.textContent, /another collection/);
+  ctx.state.predictions = [{...row(1), status: 'accepted'}];
+  ctx.state.currentTab = 'pending';
+  ctx.renderGrid();
+  assert.match(elements.empty.textContent, /No pending species predictions/);
+});

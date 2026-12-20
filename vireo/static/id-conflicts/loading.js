@@ -242,7 +242,7 @@ export async function loadComparison() {
     state.compareRows = [];
     ['summaryGrid', 'sortRow', 'excludeRow', 'filterRow', 'pagerRow', 'batchRow']
       .forEach(function(id) { /** @type {HTMLElement} */ (document.getElementById(id)).style.display = 'none'; });
-    content.innerHTML = '<div class="compare-empty">Select a collection to compare keywords and predictions.</div>';
+    content.innerHTML = '<div class="compare-empty">Select a collection to compare species predictions with keywords.</div>';
     return;
   }
 

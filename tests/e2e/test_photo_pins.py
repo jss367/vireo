@@ -87,6 +87,7 @@ def test_choose_batch_targets_and_copy_camera_point_offline(live_server, page):
     for pid in [a, b, c, d]:
         page.locator(f'.grid-card[data-id="{pid}"]').click(modifiers=["Meta"])
     page.locator(f'.grid-card[data-id="{a}"]').click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
     page.locator(".vireo-ctx-menu").get_by_text("Set map pin…", exact=True).click()
     expect(page.locator("#pinMapNote")).to_contain_text("Map unavailable")
     expect(page.locator("#pinCount")).to_have_text("1 of 4 selected")

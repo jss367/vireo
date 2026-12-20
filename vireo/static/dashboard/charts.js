@@ -4,13 +4,27 @@
 
 import { escapeHtml, safeFetch } from './shared.js';
 import { drillAttrs } from './drill.js';
+import { dashboardScopeIsActive } from './scope.js';
 
-/** @param {DashboardKeyword[]} keywords */
-export function renderSpecies(keywords) {
+/** @param {number} total */
+function classificationHint(total) {
+  if (dashboardScopeIsActive()) {
+    return total ? 'See Classification under Needs Attention for this scope.' : 'No photos match this scope.';
+  }
+  return total ? 'Run classification in <a href="/pipeline?dashboard_stage=classify">Process</a>.'
+    : '<a href="/import">Import photos</a> or manage folders in <a href="/workspace">Workspace</a>.';
+}
+
+/** @param {DashboardStats} data */
+export function renderSpecies(data) {
+  const keywords = data.top_keywords || [];
   var species = keywords.filter(function(k) { return k.is_species; });
   var container = /** @type {HTMLElement} */ (document.getElementById('speciesChart'));
   if (species.length === 0) {
-    container.innerHTML = '<span style="color:var(--text-ghost);font-size:13px;">No species classified yet. Run classification on the Classify page.</span>';
+    const pending = data.prediction_status?.some(row => row.status === 'pending' && row.count > 0);
+    const next = !data.classified_count ? classificationHint(data.total_photos || 0)
+      : pending && !dashboardScopeIsActive() ? 'Confirm suggested species in <a href="/review">Review</a>.' : '';
+    container.innerHTML = '<span style="color:var(--text-ghost);font-size:13px;">No species keywords yet. ' + next + '</span>';
   } else {
     var max = /** @type {DashboardKeyword} */ (species[0]).photo_count;
     var html = '';
@@ -163,7 +177,7 @@ export function renderClassification(predStatus, classified, total) {
     (unclassified > 0 ? ' <span style="color:var(--warning);">(' + unclassified.toLocaleString() + ' unclassified)</span>' : '') +
   '</div>';
   if (predStatus.length === 0 && classified === 0) {
-    html += '<span style="color:var(--text-ghost);font-size:13px;">No predictions yet. Run classification first.</span>';
+    html += '<span style="color:var(--text-ghost);font-size:13px;">No predictions yet. ' + classificationHint(total) + '</span>';
     container.innerHTML = html;
     return;
   }

@@ -33,6 +33,7 @@ interface PhotoMenuOptions {
   browse?: () => unknown;
   lightbox?: () => unknown;
   edit?: () => unknown;
+  editBatch?: () => unknown;
   editList?: () => number[];
   similar?: () => unknown;
   reveal?: () => unknown;

@@ -1133,145 +1133,6 @@ body.sidebar-resizing {
 .capture-time-before { color: var(--text-muted); }
 .capture-time-after { color: var(--accent); }
 
-.best-batch-modal {
-  width: min(1120px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  display: flex;
-  flex-direction: column;
-}
-.best-batch-head {
-  display: grid;
-  grid-template-columns: minmax(260px, 360px) 1fr;
-  gap: 16px;
-  min-height: 240px;
-}
-.best-batch-pick {
-  position: relative;
-  background: var(--bg-primary);
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.best-batch-pick img {
-  width: 100%;
-  aspect-ratio: 3/2;
-  object-fit: cover;
-  display: block;
-  background: var(--bg-tertiary);
-}
-.best-batch-pick-meta {
-  padding: 10px 12px;
-}
-.best-batch-eyebrow {
-  font-size: 10px;
-  color: var(--accent);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  margin-bottom: 4px;
-}
-.best-batch-title {
-  color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.best-batch-score {
-  margin-top: 6px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-.best-batch-summary {
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.45;
-}
-.best-batch-reasons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-.best-batch-reason {
-  border: 1px solid var(--border-primary);
-  border-radius: 999px;
-  padding: 4px 8px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  background: var(--bg-tertiary);
-}
-.best-batch-list {
-  margin-top: 16px;
-  overflow: auto;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-  padding-right: 4px;
-}
-.best-batch-card {
-  border: 1px solid var(--border-primary);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--bg-primary);
-}
-.best-batch-card.best { border-color: var(--accent); }
-.best-batch-card.reject { opacity: 0.72; }
-.best-batch-card img {
-  width: 100%;
-  aspect-ratio: 3/2;
-  object-fit: cover;
-  display: block;
-}
-.best-batch-card-body {
-  padding: 7px 8px;
-  min-height: 88px;
-}
-.best-batch-card-name {
-  font-size: 11px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.best-batch-card-line {
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-.best-batch-role {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.best-batch-role.best { color: var(--accent); }
-.best-batch-role.alternate { color: var(--warning); }
-.best-batch-role.reject { color: var(--danger); }
-.best-batch-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 8px;
-  margin-top: 14px;
-}
-.best-batch-empty {
-  padding: 28px;
-  text-align: center;
-  color: var(--text-dim);
-}
-@media (max-width: 760px) {
-  .best-batch-head {
-    grid-template-columns: 1fr;
-    min-height: 0;
-  }
-  .best-batch-actions {
-    flex-wrap: wrap;
-    justify-content: stretch;
-  }
-  .best-batch-actions .modal-btn {
-    flex: 1 1 150px;
-  }
-}
-
 .detail-close {
   float: right;
   background: none;
@@ -2130,8 +1991,8 @@ body.sidebar-resizing {
       <button data-browse-on="click:batchAddKeyword" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">+ Keyword</button>
       <button data-browse-on="click:addToCollection" style="background:var(--bg-tertiary);color:var(--info);border:none;border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">+ Collection</button>
       <span style="width:1px;height:20px;background:var(--border-primary);"></span>
-      <button data-browse-on="click:openBrowseCompare" id="compareBtn" title="Compare two selected photos side by side" style="display:none;background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Compare</button>
-      <button data-browse-on="click:openSelectedInBurstReview" id="burstReviewBtn" title="Open selected photos in burst review" style="display:none;background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Review Burst</button>
+      <button data-browse-on="click:openBrowseCompare" id="compareBtn" title="Compare two selected photos side by side" style="display:none;background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Compare frames</button>
+      <button data-browse-on="click:openSelectedInBurstReview" id="burstReviewBtn" title="Open selected photos in burst review" style="display:none;background:var(--bg-tertiary);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Review as a burst</button>
       <span style="width:1px;height:20px;background:var(--border-primary);"></span>
       <button data-browse-on="click:openExportModal" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;">Export</button>
       <button data-browse-on="click:batchDelete" style="background:var(--danger);color:white;border:none;border-radius:3px;padding:4px 8px;font-size:12px;cursor:pointer;" title="Delete selected photos">Delete</button>
@@ -2562,20 +2423,6 @@ body.sidebar-resizing {
     <div class="modal-actions">
       <button data-browse-on="click:confirmBatchCollection" class="modal-btn modal-btn-primary">Add</button>
       <button data-browse-on="click:hideBatchCollectionModal" class="modal-btn modal-btn-cancel">Cancel</button>
-    </div>
-  </div>
-</div>
-
-<!-- Best Batch Modal -->
-<div class="modal-overlay" id="bestBatchModal">
-  <div class="modal best-batch-modal">
-    <h3>Best Batch</h3>
-    <div id="bestBatchContent" class="best-batch-empty">Loading batch...</div>
-    <div class="best-batch-actions">
-      <button data-browse-on="click:hideBestBatch" class="modal-btn modal-btn-cancel">Close</button>
-      <button data-browse-on="click:openBestBatchInReview" class="modal-btn" id="bestBatchReviewBtn" style="background:var(--bg-tertiary);color:var(--text-secondary);">Review Burst</button>
-      <button data-browse-on="click:applyBestBatchPickOnly" class="modal-btn modal-btn-primary" id="bestBatchFlagBtn">Flag Best</button>
-      <button data-browse-on="click:applyBestBatchPickAndReject" class="modal-btn" id="bestBatchRejectBtn" style="background:var(--danger);color:white;">Flag Best + Reject Rest</button>
     </div>
   </div>
 </div>
