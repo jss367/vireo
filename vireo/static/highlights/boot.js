@@ -115,7 +115,7 @@ function bindHighlightsControls() {
     debounceLoad();
   });
   highlightsEl('confidenceSlider').addEventListener('input', function(event) {
-    highlightsEl('confidenceValue').textContent = (Number(controlValue(event)) / 100).toFixed(2);
+    highlightsEl('confidenceValue').textContent = controlValue(event) + '%';
     debounceLoad();
   });
   highlightsEl('highlightSearch').addEventListener('input', function() { debounceLoad(); });

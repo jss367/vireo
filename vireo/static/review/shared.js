@@ -76,6 +76,8 @@ export function matchesShortcut(event, shortcut) {
   return window.matchesShortcut(event, shortcut);
 }
 
+export const reviewShortcutDefaults = window.vireoShortcutDefaults('review');
+
 /** A shortcut as the navbar prints it on a key cap. @param {string} shortcut */
 export function formatShortcut(shortcut) {
   return window.formatShortcut(shortcut);

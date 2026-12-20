@@ -159,12 +159,13 @@ test('asciiCaseFoldKey lowercases ASCII letters only', () => {
   assert.equal(asciiCaseFoldKey(42), '42');
 });
 
-test('formatPredictionConfidence rounds to a percentage', () => {
+test('formatPredictionConfidence rounds to a two-decimal percentage', () => {
   const {formatPredictionConfidence} = load({'prediction-panels.js': ['formatPredictionConfidence']});
   assert.equal(formatPredictionConfidence(null), 'confidence unknown');
   assert.equal(formatPredictionConfidence(undefined), 'confidence unknown');
   assert.equal(formatPredictionConfidence(0), '0%');
-  assert.equal(formatPredictionConfidence(0.876), '88%');
+  assert.equal(formatPredictionConfidence(0.876), '87.60%');
+  assert.equal(formatPredictionConfidence(0.99), '99%');
   assert.equal(formatPredictionConfidence(1), '100%');
 });
 

@@ -7,6 +7,8 @@ displayed photo, regardless of whether the host page defines `setFlagFor`
 """
 import time
 
+from playwright.sync_api import expect
+
 
 def _open_lightbox_on_browse(page, url):
     page.goto(f"{url}/browse")
@@ -49,6 +51,10 @@ def test_lightbox_x_rejects_photo(live_server, page):
     _open_lightbox_on_browse(page, url)
     pid = _current_lightbox_id(page)
 
+    expect(page.locator("#lightboxFlagScope")).to_have_text("Flags save immediately")
+    expect(page.locator("#lightboxRejectBtn")).to_have_attribute(
+        "title", "Reject photo immediately (X). Click again to clear saved flag (U)."
+    )
     page.keyboard.press("x")
 
     flag = _wait_for_flag(db, pid, "rejected")

@@ -515,8 +515,9 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
     // -- Tools menu --
     let tools_menu = SubmenuBuilder::new(app, "Tools")
         .item(
+            // Return belongs to Apply in the active review queue.
             &MenuItemBuilder::with_id(ids::TOOLS_RUN_PIPELINE, "Run Process")
-                .accelerator("CmdOrCtrl+Return")
+                .accelerator("CmdOrCtrl+Shift+P")
                 .build(app)?,
         )
         .separator()

@@ -234,7 +234,7 @@ var CARD_FIELD_OPTIONS = [
   { id: 'capture_date', label: 'Capture date & time', desc: 'Date and time photo was taken (to the minute)' },
   { id: 'extension', label: 'Extension', desc: 'File type (JPG, RAW, etc.)' },
   { id: 'quality_score', label: 'Quality score', desc: 'Pipeline quality score' },
-  { id: 'prediction_confidence', label: 'Prediction confidence', desc: 'Score of the strongest current species prediction' },
+  { id: 'prediction_confidence', label: 'Relative species score', desc: 'Highest score among current, unrejected species predictions' },
 ];
 
 // A change to one of these checkboxes saves through the container's delegated

@@ -10,7 +10,7 @@ import { moveSpeciesHighlight, otherTaggedSpecies, photoSpeciesName, removeSpeci
 import { state } from './state.js';
 import { openSuggestion, suggestionBadge, suggestionCardImage } from './suggestions.js';
 
-// The card's identification chip. "ID 88%" is only shown for a prediction
+// The card's identification chip. "Relative score 88%" is only shown for a prediction
 // from a detected region the classifier scored as a subject; a whole-frame
 // guess or a region that scored like background says so instead, because
 // the percentage there is the softmax's share for the label nearest to
@@ -33,7 +33,7 @@ export function predictionChip(p) {
   if (p.background_like) {
     return '<span class="card-chip conf" title="' + escapeAttr('This region matched background about as well as any species; top label at ' + pct) + '">Background-like region</span>';
   }
-  return '<span class="card-chip conf">ID ' + pct + '</span>';
+  return '<span class="card-chip conf" title="Relative species score">Relative score ' + pct + '</span>';
 }
 
 // Why a guess names no species row at any confidence, for a region that is
@@ -49,8 +49,8 @@ var SET_ASIDE_CHIPS = {
     why: 'The photo\'s main region has no guess, and this second region spans the frame, as trunks and foreground do.',
   },
   no_confidence: {
-    label: 'No confidence stored',
-    why: 'This guess has no confidence stored, so Vireo cannot compare it with the Auto-ID confidence.',
+    label: 'No score stored',
+    why: 'This guess has no relative species score to compare with the minimum.',
   },
 };
 

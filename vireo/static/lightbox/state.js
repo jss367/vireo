@@ -1,3 +1,6 @@
+import { navbarState } from '../navbar-state.js';
+import { photoFlagTitles, photoKey } from '../shortcuts/labels.js';
+import { formatShortcut } from './keyboard.js';
 import { lbState } from './shared-state.js';
 import { VireoLightboxSession } from './session.js';
 import { VireoLightboxViewport } from './viewport.js';
@@ -127,10 +130,29 @@ export function _lbGuardReadOnly() {
   return true;
 }
 
+function lightboxFlagTitles() {
+  const id = vireoLightboxSession.requestedPhotoId();
+  const staged = !!id && !!Vireo.pageHook('stagesPhotoFlags')?.(id);
+  const cue = document.getElementById('lightboxFlagScope');
+  if (cue) {
+    cue.hidden = lbState.readOnly;
+    cue.textContent = staged ? 'Flags pending until Apply' : 'Flags save immediately';
+  }
+  const labels = photoFlagTitles(staged);
+  /** @param {string} action */
+  function hint(action) {
+    const key = photoKey(navbarState.shortcuts?.browse, action);
+    return key ? ' (' + formatShortcut(key) + ')' : '';
+  }
+  const clear = '. Click again to ' + labels.clear.toLowerCase() + hint('unflag') + '.';
+  return {pick: labels.pick + hint('flag') + clear, reject: labels.reject + hint('reject') + clear};
+}
+
 export function _lbApplyReadOnlyState() {
+  const flags = lightboxFlagTitles();
   /** @type {[string, string][]} */ var controls = [
-    ['lightboxFlagBtn', 'Pick photo (P). Click again to clear.'],
-    ['lightboxRejectBtn', 'Reject photo (x)'],
+    ['lightboxFlagBtn', flags.pick],
+    ['lightboxRejectBtn', flags.reject],
     ['lightboxKeyword', 'Add a keyword'],
     ['lightboxKeywordSave', 'Add a keyword'],
   ];

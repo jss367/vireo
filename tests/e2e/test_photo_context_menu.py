@@ -163,7 +163,7 @@ def test_cull_reject_stays_pending_and_blocks_desktop_navigation(live_server, pa
     _open_cull(page, live_server, _results())
     page.evaluate("window.isTauri = () => true")
     card = page.locator('.cull-card[data-photo-id="2"]')
-    _menu(page, card).get_by_role("menuitem", name="Reject", exact=True).click()
+    _menu(page, card).get_by_role("menuitem", name="Stage photo rejection", exact=True).click()
     expect(card.locator(".cull-keeper")).to_contain_text("Will be rejected")
     menu = _menu(page, card)
     for label in ("Open in Browse", "Edit Photo", "Export…"):
@@ -181,7 +181,9 @@ def test_rapid_review_stages_the_clicked_frame(live_server, page, saved_pipeline
     page.keyboard.press("Escape")
     frame = page.locator("#grmCandidates .grm-card").last
     pid = int(frame.get_attribute("data-photo-id"))
-    _menu(page, frame).get_by_role("menuitem", name="Reject", exact=True).click()
+    menu = _menu(page, frame)
+    expect(menu.get_by_role("menuitem", name="Clear staged decision", exact=True)).to_be_visible()
+    menu.get_by_role("menuitem", name="Stage photo rejection", exact=True).click()
     expect(frame).to_have_attribute("data-flag", "reject")
     expect(page.locator("#applyBtn")).to_be_enabled()
     assert live_server["db"].photos.get(pid)["flag"] == "none"
@@ -203,7 +205,7 @@ def test_best_batch_rank_and_inspection_share_actions(live_server, page):
         _assert_shared(_menu(page, page.locator(selector)))
         page.keyboard.press("Escape")
     card = page.locator(f'#rankList .rank-card[data-photo-id="{ids[1]}"]')
-    _menu(page, card).get_by_role("menuitem", name="Flag as pick").click()
+    _menu(page, card).get_by_role("menuitem", name="Save photo as pick").click()
     expect(card.locator(".role")).to_have_text("#2 Kept by you")
     expect(page.locator("#inspectName")).to_have_text("frame1.jpg")
     assert live_server["db"].photos.get(ids[1])["flag"] == "flagged"
@@ -289,7 +291,7 @@ def test_queue_menu_preserves_a_flag_changed_elsewhere(live_server, page, tmp_pa
     db.photo_review.set_flag(pids[0], "rejected")
     db.commit()
     with page.expect_response(f"**/api/photos/{pids[0]}/flag") as write:
-        menu.get_by_role("menuitem", name="Clear flag").click()
+        menu.get_by_role("menuitem", name="Clear saved flag").click()
     assert write.value.status == 409
     assert write.value.request.post_data_json["observed_flag"] == "flagged"
     assert db.photos.get(pids[0])["flag"] == "rejected"
@@ -302,7 +304,7 @@ def test_highlights_card_undo_restores_previous_pick(live_server, page):
     db.commit()
     page.goto(f"{live_server['url']}/highlights")
     card = page.locator(f'.highlights-card[data-photo-id="{pid}"]')
-    _menu(page, card).get_by_role("menuitem", name="Reject", exact=True).click()
+    _menu(page, card).get_by_role("menuitem", name="Reject photo immediately", exact=True).click()
     expect(page.locator("#highlightUndoBtn")).to_be_visible()
     assert db.photos.get(pid)["flag"] == "rejected"
     with page.expect_response(f"**/api/photos/{pid}/flag"):

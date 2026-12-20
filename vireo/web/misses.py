@@ -391,6 +391,8 @@ def create_misses_blueprint(
         _attach_miss_edit_recipes(db, grouped)
         grouped["config"] = values
         grouped["preview"] = True
+        if not pipeline["miss_enabled"]:
+            grouped["skipped"] = "disabled"
         if visual_info is not None:
             grouped["visual"] = visual_info
         return jsonify(grouped)
@@ -428,7 +430,9 @@ def create_misses_blueprint(
         _attach_miss_edit_recipes(db, grouped)
         grouped["config"] = values
         grouped["updated"] = updated
-        if body.get("include_coverage") is True:
+        if not pipeline["miss_enabled"]:
+            grouped["skipped"] = "disabled"
+        elif body.get("include_coverage") is True:
             grouped["coverage"] = miss_flags.miss_coverage(db, since, photo_ids)
         grouped["saved_defaults"] = body.get("save_defaults") is True
         if visual_info is not None:

@@ -181,7 +181,7 @@ FILTER_FIELDS = {
     # ``EXISTS`` predicate is already satisfied by the visible top row and
     # cannot change from ``true`` to ``false`` (or the reverse) when a
     # runner-up joins.
-    "prediction_confidence": _field("Prediction confidence", "Quality & AI",
+    "prediction_confidence": _field("Relative species score (0–1)", "Quality & AI",
                                     "number", [">=", "<=", ">", "<", "between"],
                                     pages=["review"],
                                     changed_by=[MUTATION_PREDICTION]),

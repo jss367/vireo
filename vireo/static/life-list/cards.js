@@ -37,7 +37,7 @@ export const LIFE_LIST_PAGE_SIZE = 100;
   var badges = '';
   if (best && (best.is_species_representative || best.flag === 'flagged')) {
     badges = '<div class="lifelist-badges">'
-      + (best.is_species_representative ? '<div class="lifelist-ribbon">Top highlight</div>' : '')
+      + (best.is_species_representative ? '<div class="lifelist-ribbon">Best of all time</div>' : '')
       + (best.flag === 'flagged' ? '<div class="lifelist-pick-badge" title="Flagged as Pick">Pick</div>' : '')
       + '</div>';
   }

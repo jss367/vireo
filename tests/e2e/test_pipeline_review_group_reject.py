@@ -703,9 +703,9 @@ def test_photo_context_menu_exposes_review_and_organization_actions(
     ):
         assert label in menu_text
     expect(menu.locator('.vireo-ctx-chip[title="Rate 4"]')).to_have_count(1)
-    expect(menu.locator('.vireo-ctx-chip[title="Flag as pick"]')).to_have_count(1)
-    expect(menu.locator('.vireo-ctx-chip[title="Reject"]')).to_have_count(1)
-    expect(menu.locator('.vireo-ctx-chip[title="Clear flag"]')).to_have_count(1)
+    expect(menu.locator('.vireo-ctx-chip[title="Save photo as pick"]')).to_have_count(1)
+    expect(menu.locator('.vireo-ctx-chip[title="Reject photo immediately"]')).to_have_count(1)
+    expect(menu.locator('.vireo-ctx-chip[title="Clear saved flag"]')).to_have_count(1)
 
 
 def test_lightbox_navigation_follows_visible_filtered_cards(live_server, page):
@@ -1536,6 +1536,8 @@ def test_lightbox_flag_over_group_review_updates_pending_zones(live_server, page
         re.compile(r"\bactive\b")
     )
 
+    expect(page.locator("#lightboxFlagScope")).to_have_text("Flags pending until Apply")
+    expect(page.locator("#lightboxRejectBtn")).to_have_attribute("title", re.compile("Stage photo rejection .*clear staged decision"))
     # Simulate the lightbox flag action for the visible burst photo. The write
     # must land in the burst's pending zones — not the database — so a later
     # Apply from Group Review reflects it instead of clobbering it.
@@ -2041,7 +2043,7 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
         expect(item).to_have_class(re.compile(r"\bvireo-ctx-disabled\b"))
         expect(item).to_have_attribute("title", "Switch Scope to All reviewed photos to make changes")
     assert "Add to Highlights" not in menu.inner_text()
-    assert "Best of" not in menu.inner_text()
+    assert "Make best of" not in menu.inner_text()
     page.keyboard.press("Escape")
 
     original_url = page.url

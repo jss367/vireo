@@ -55,6 +55,7 @@ interface VireoPageHooks {
    * Flag one photo through the page's model. Resolves false when the write
    * failed, or {provisional: true} when the page staged it without saving.
    */
+  stagesPhotoFlags?(photoId: number): boolean;
   setFlagFor?(photoId: number, flag: VireoHookFlag): Promise<unknown>;
   setReviewFlag?(photoId: number, flag: VireoHookFlag): Promise<unknown>;
   setColorLabelFor?(photoId: number, color: string | null): unknown;

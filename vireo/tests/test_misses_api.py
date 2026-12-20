@@ -847,3 +847,15 @@ def test_miss_coverage_uses_visible_non_rejected_photos_and_the_run_window(clien
     assert coverage(rules=[{"field": "photo_ids", "value": [ids["clipped"]]}]) == {
         "total": 1, "checked": 0, "empty_workspace": False,
     }
+
+
+@pytest.mark.parametrize("action", ["preview", "recompute"])
+def test_disabled_miss_tuning_does_not_report_old_coverage(client, db_with_misses, action):
+    _, db, ids = db_with_misses
+    response = client.post(f"/api/misses/{action}", json={"miss_enabled": False, "include_coverage": True})
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["skipped"] == "disabled"
+    assert "coverage" not in data
+    assert db.photos.get(ids["clipped"])["miss_clipped"] == 1
+    assert client.get("/api/misses").get_json()["clipped"][0]["id"] == ids["clipped"]

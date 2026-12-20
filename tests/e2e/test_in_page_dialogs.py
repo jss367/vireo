@@ -209,7 +209,7 @@ def test_alert_is_shown_until_closed_and_waits_for_an_open_dialog(live_server, p
 
 def test_a_photo_of_two_species_asks_which_one_to_highlight(live_server, page):
     """The chooser is a prompt; a native one returns null in the desktop app,
-    which left "Make Top Highlight…" doing nothing."""
+    which left "Make best of all time…" doing nothing."""
     page.add_init_script(DESKTOP_NATIVE_DIALOGS)
     page.goto(f"{live_server['url']}/browse")
     card = page.locator(".grid-card").first
@@ -230,7 +230,7 @@ def test_a_photo_of_two_species_asks_which_one_to_highlight(live_server, page):
     page.evaluate(
         "id => buildSpeciesRepresentativeMenuItems([id], {showFetchFallback: true})[0].onClick()", photo_id
     )
-    expect(page.locator(f"{DIALOG} h3")).to_have_text("Make this the top highlight of which species?")
+    expect(page.locator(f"{DIALOG} h3")).to_have_text("Make this the best of all time for which species?")
     expect(page.locator(f"{INPUT} option")).to_have_text(["Mallard", "Wood Duck"])
     assert saved == []
     page.locator(INPUT).select_option("Wood Duck")

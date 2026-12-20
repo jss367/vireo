@@ -222,7 +222,8 @@
       "getLightboxOpenOptions",
       "localHistoryStatus",
       "navigateFromPage",
-      "setFlagFor"
+      "setFlagFor",
+      "stagesPhotoFlags"
     ],
     "sharedWrites": [
       "_vireoShortcuts"
@@ -256,7 +257,8 @@
       "revealPhoto",
       "setFlagFor",
       "setRatingFor",
-      "setWildlifeExcludedFor"
+      "setWildlifeExcludedFor",
+      "stagesPhotoFlags"
     ],
     "sharedWrites": [
       "_vireoNativeMenuPhotoIdsOverride"

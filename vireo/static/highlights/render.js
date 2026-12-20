@@ -9,7 +9,7 @@ import { applyUndecidedStatsFromPage, otherSections, sectionKey, setBucketRowPar
 import { attachCardClicks, attachHighlightOrderButtons, collapsedRowPhotos, renderCard, speciesIsSubject } from './cards.js';
 import { updateHighlightsLightboxControls } from './lightbox.js';
 import { isHighlightsAdvancedMode, sortedBuckets } from './loading.js';
-import { formatPercent, formatScore, highlightsScopeParams } from './scope.js';
+import { bestPhotoLabel, formatPercent, formatScore, highlightsScopeParams } from './scope.js';
 import { bucketPhotoIds, confirmPhotoIds, ensureFullBucketLoaded, labelPhotoIds, showSpeciesModal, unidPhotoIds } from './species.js';
 import { state } from './state.js';
 import { attachSuggestionBadges, syncSuggestionReview } from './suggestion-review.js';
@@ -130,7 +130,7 @@ export function bucketDecision(bucket) {
   var kind = decision.kind;
   var text = '';
   if (kind === 'highlight') {
-    text = 'First photo: the top highlight here'
+    text = bestPhotoLabel()
       + (decision.source ? ', chosen by ' + decision.source : '');
   } else if (kind === 'tie') {
     text = 'First photo: the newest of ' + decision.tied_photo_ids.length
@@ -164,7 +164,7 @@ export function renderBucket(bucket) {
   var meta = bucket.photo_count + ' photo' + (bucket.photo_count === 1 ? '' : 's');
   if (bucket.highlight_count) meta += ' · ' + bucket.highlight_count + ' highlighted';
   if (isHighlightsAdvancedMode()) meta += ' · best ' + formatScore(bucket.best_score);
-  if (!bucket.is_accepted && bucket.avg_confidence != null) meta += ' · ID ' + formatPercent(bucket.avg_confidence);
+  if (!bucket.is_accepted && bucket.avg_confidence != null) meta += ' · Average relative species score ' + formatPercent(bucket.avg_confidence);
   // A whole-frame guess has no detected animal behind it, so it is counted
   // apart from the photos whose score the ID percentage averages.
   if (!bucket.is_accepted && bucket.whole_frame_count && bucket.certainty !== 'whole_frame') {
@@ -237,21 +237,21 @@ function undecidedHeading(section) {
     // right, so the line reports the score and does not call it certainty.
     return {
       title: 'Can\'t decide: ' + section.options.join(' or '),
-      meta: count + ' · the two guesses add up to ' + formatPercent(section.avg_confidence)
-        + ' confidence' + (section.photo_count === 1 ? '' : ' on average'),
+      meta: count + ' · the two relative scores add up to ' + formatPercent(section.avg_confidence)
+        + (section.photo_count === 1 ? '' : ' on average'),
     };
   }
   if (section.kind === 'set_aside') {
-    // Lowering Auto-ID confidence never names these, so the line must not
+    // Lowering the minimum relative species score never names these, so the line must not
     // read as if it would.
     return {
       title: 'Guesses Vireo set aside',
       meta: count + ' · each guess comes from the whole frame or from a region Vireo does not treat as '
-        + 'the photo\'s subject, so no Auto-ID confidence gives it a species row. Each card says which.',
+        + 'the photo\'s subject, so lowering the minimum score cannot give it a species row. Each card says which.',
     };
   }
   return {
-    title: 'Low-confidence guesses',
+    title: 'Guesses below the minimum score',
     meta: count + ' · the guess for each is under '
       + formatPercent(/** @type {HighlightsData} */ (state.currentData).meta.confidence_threshold),
   };

@@ -7,7 +7,7 @@ import { bindAnalysisRetryControls } from './analysis-retry.js';
 import { bindPipelineReviewContextMenu } from './context-menu.js';
 import { bindCollectionCoverage } from './coverage.js';
 import { bindPipelineReviewPhotoEvents } from './events.js';
-import { batchSetFlag, setPipelineReviewFlag } from './flags.js';
+import { batchSetFlag, setPipelineReviewFlag, stagesPhotoFlags } from './flags.js';
 import {
   bindGroupReviewKeyboard, grmApply, grmOnSpeciesInput, grmOnToggleChange, grmRemoveFromGroup,
 } from './group-changes.js';
@@ -151,6 +151,7 @@ registerPageHooks({
   batchSetRating: batchSetRating,
   batchSetFlag: batchSetFlag,
   setRatingFor: setRatingFor,
+  stagesPhotoFlags: stagesPhotoFlags,
   setFlagFor: setPipelineReviewFlag,
   revealPhoto: revealPhoto,
   copyPhotoPaths: copyPhotoPaths,

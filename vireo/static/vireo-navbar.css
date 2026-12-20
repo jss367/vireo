@@ -717,6 +717,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   overflow-wrap: anywhere;
 }
 .lb-more-menu > .vireo-ctx-item:last-child:not(.vireo-ctx-disabled) { color: #ffb4ae; }
+#lightboxFlagScope { color: var(--lb-muted); font-size: 11px; line-height: 1.2; max-width: 12ch; }
 .lightbox-flag-status { font-size: 12px; color: var(--lb-muted); margin: 0 7px; white-space: nowrap; }
 .lightbox-flag-status.flagged { color: var(--lb-gold); }
 .lightbox-flag-status.rejected { color: #ffb4ae; }

@@ -144,7 +144,7 @@ function handleBrowseSelectionKey(/** @type {KeyboardEvent} */ e, /** @type {Non
   var useBatch = selection.batchIds.size >= 1;
   var hasActive = useBatch || selection.focusedPhotoId;
 
-  if (matchesShortcut(e, shortcuts.compare || 'c')) {
+  if (matchesShortcut(e, shortcuts.compare)) {
     var compareIds = getActiveSelection();
     if (compareIds.length >= 2) {
       e.preventDefault();

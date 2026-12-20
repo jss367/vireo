@@ -102,7 +102,7 @@ def test_browse_slim_batch_bar_and_unified_menu(app_and_db):
         assert label in html
     # Purple joins the menu's color chip row
     assert "colorChip('purple'" in html
-    # Kept on the bar: Compare frames, Review as a burst, Export, Delete
+    # Kept on the bar: Compare in pairs, Review as a burst, Export, Delete
     for kept in ('id="compareBtn"', 'id="burstReviewBtn"',
                  'data-browse-on="click:openExportModal"', 'data-browse-on="click:batchDelete"'):
         assert kept in html
@@ -11345,7 +11345,7 @@ def test_highlights_page_renders_after_redesign(app_and_db):
     client = app.test_client()
     resp = client.get("/highlights")
     assert resp.status_code == 200
-    assert b"Auto-ID confidence" in resp.data
+    assert b"Min relative species score" in resp.data
     assert b"Per row" in resp.data
 
 

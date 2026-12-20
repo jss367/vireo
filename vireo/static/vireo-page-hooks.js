@@ -53,6 +53,7 @@
     'batchSetFlag',
     'setRatingFor',
     'setReviewRating',
+    'stagesPhotoFlags',
     'setFlagFor',
     'setReviewFlag',
     'setColorLabelFor',

@@ -44,6 +44,7 @@ def test_right_click_photo_opens_menu(live_server, page):
     # Rating chips row present. 6 rating chips (0..5) + 5 color chips +
     # 3 flag chips = 14 chips total; assert the count is clearly > 5 per plan.
     assert menu.locator(".vireo-ctx-chip").count() > 5
+    expect(menu.get_by_text("Rank related frames", exact=True)).to_be_visible()
     # Key actions present.
     expect(menu.locator(".vireo-ctx-item", has_text="Reveal in")).to_be_visible()
     expect(menu.locator(".vireo-ctx-item", has_text="Copy Path")).to_be_visible()
@@ -51,7 +52,7 @@ def test_right_click_photo_opens_menu(live_server, page):
     expect(menu.get_by_text("Show on map", exact=True)).to_have_count(1)
     expect(menu.get_by_text("Copy edit settings", exact=True)).to_be_visible()
     for label in (
-        "Paste edit settings", "Compare frames", "Review as a burst", "Composite images",
+        "Paste edit settings", "Compare in pairs", "Review as a burst", "Composite images",
         "Filter to This Burst", "Filter to This Duplicate Group",
     ):
         expect(menu.get_by_text(label, exact=True)).to_have_count(0)
@@ -346,7 +347,7 @@ def test_view_on_map_with_several_selected_photos_maps_just_those(live_server, p
 
     for label in ("Edit Photo", "Create Virtual Copy", "View Versions", "Find Similar"):
         expect(menu.get_by_text(label, exact=True)).to_have_count(0)
-    for label in ("Compare frames", "Review as a burst", "Composite images"):
+    for label in ("Rank these photos", "Compare in pairs", "Review as a burst", "Composite images"):
         expect(menu.get_by_text(label, exact=True)).to_be_visible()
     expect(menu.locator(".vireo-ctx-disabled")).to_have_count(0)
 

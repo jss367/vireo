@@ -43,7 +43,7 @@ def mount_review(live_server, page, surface="grid"):
 
 def action_chip(page, target, field):
     _dispatch_contextmenu(target)
-    title = "Rate 3" if field == "rating" else "Reject"
+    title = "Rate 3" if field == "rating" else "Reject photo immediately"
     return page.locator(f'.vireo-ctx-chip[title="{title}"]')
 
 

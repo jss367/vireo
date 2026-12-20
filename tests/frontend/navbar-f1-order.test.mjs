@@ -70,6 +70,7 @@ function harness({sheet = false, lightbox = false} = {}) {
   ctx.window = ctx;
   for (const src of schedule) {
     if (src === '/static/navbar-boot.js') {
+      vm.runInContext(moduleAsScript(read('vireo/static/shortcuts/labels.js')), ctx);
       vm.runInContext(functionSource('vireo/static/navbar-command-palette-open.js', 'bindCommandPaletteKeys')
         + '\n' + functionSource('vireo/static/navbar-tab-reorder-hotkeys.js', 'bindShortcutsSheetKeys')
         + '\n' + moduleAsScript(read('vireo/static/lightbox/keyboard.js')), ctx);
@@ -116,4 +117,14 @@ test('lightbox flag remapped to F1 runs exactly once without Help', () => {
   assert.equal(result.help, false);
   assert.equal(result.stopped, true);
   assert.equal(result.pageCalls, 0);
+});
+
+test('Run Process uses the same reserved accelerator in the desktop menu and recorder', () => {
+  const rust = read('src-tauri/src/menu.rs');
+  const key = rust.match(/ids::TOOLS_RUN_PIPELINE,\s*"[^"]+"\)\s*\.accelerator\("([^"]+)"\)/)?.[1];
+  assert.ok(key);
+  const labels = moduleAsScript(read('vireo/static/shortcuts/labels.js'));
+  const [reserved, {apply, applyNext}] = vm.runInNewContext(labels + '\n;[RUN_PROCESS_KEY, defaultsFor("pipeline_rapid_review")]');
+  assert.equal(key.replace('CmdOrCtrl', 'Ctrl').toLowerCase(), reserved);
+  assert.ok(![apply, applyNext].includes(reserved));
 });

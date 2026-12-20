@@ -433,7 +433,8 @@ def test_rapid_review_apply_button_summarizes_pending_writes(live_server, page):
     )
 
 
-def test_apply_shortcut_requires_modifier(live_server, page):
+@pytest.mark.parametrize("shortcut", ["Meta+Enter", "Control+Enter", "Control+NumpadEnter"])
+def test_apply_shortcut_requires_modifier(live_server, page, shortcut):
     saves = []
     _mock_pipeline_rapid_review(page, save_payloads=saves)
     _goto_rapid_review(page, live_server)
@@ -443,7 +444,7 @@ def test_apply_shortcut_requires_modifier(live_server, page):
     expect(page.locator('#pickCount')).to_have_text('1')
     assert saves == []
     with page.expect_request('**/api/pipeline/save-cache'):
-        page.keyboard.press('Meta+Enter')
+        page.keyboard.press(shortcut)
 
 
 def test_rapid_review_species_edit_refreshes_existing_keyword_state(live_server, page):

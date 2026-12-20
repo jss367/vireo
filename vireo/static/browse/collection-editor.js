@@ -94,7 +94,7 @@ var NUMERIC_OPS = ['is', 'is not', '>=', '<=', '>', '<', 'between'];
   location_keyword_missing: 'GPS Without Location Keyword',
   inat_submitted: 'iNaturalist Submitted',
   is_duplicate: 'Duplicate',
-  prediction_confidence: 'Prediction Confidence',
+  prediction_confidence: 'Relative species score (0–1)',
   classifier_model: 'Classifier Model',
   prediction_status: 'Prediction Status',
   needs_review: 'Needs Review',

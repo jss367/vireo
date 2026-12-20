@@ -23,7 +23,7 @@ export async function loadBatch(wholeBurst = false) {
   var ids = state.photoIds.length ? state.photoIds : selectedIdsFromStorage();
   var seedId = seedIdFromRequest(ids);
   if (!seedId) {
-    setStatus('In Browse, select one or more photos and choose Rank this batch from the right-click menu.');
+    setStatus('In Browse, right-click one photo and choose Rank related frames, or select several and choose Rank these photos.');
     return;
   }
   if (ids.length >= 2 && ids.indexOf(seedId) === -1) {

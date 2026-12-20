@@ -1,3 +1,4 @@
+import { photoKey } from '../shortcuts/labels.js';
 import { doRedo, doUndo } from '../navbar-shared-helpers.js';
 import { navbarState } from '../navbar-state.js';
 import { lbState } from './shared-state.js';
@@ -86,17 +87,13 @@ function handleViewToggleKey(e, editable) {
     consumeKey(e);
     return true;
   }
-  var boxesKey = (navbarState.shortcuts && navbarState.shortcuts.browse && navbarState.shortcuts.browse.toggle_boxes) || 'b';
+  var boxesKey = photoKey(navbarState.shortcuts?.browse, 'toggle_boxes');
   if (matchesShortcut(e, boxesKey)) {
     toggleLightboxBoxes();
     consumeKey(e);
     return true;
   }
-  // Presence check: `''` means the migration blanked this to avoid stealing
-  // an existing user binding on 'h'. Only fall back to the 'h' default when
-  // the key is genuinely absent from config (shortcuts not yet loaded).
-  var browseSc = navbarState.shortcuts && navbarState.shortcuts.browse;
-  var uiKey = browseSc && 'toggle_ui' in browseSc ? browseSc.toggle_ui : 'h';
+  var uiKey = photoKey(navbarState.shortcuts?.browse, 'toggle_ui');
   if (matchesShortcut(e, uiKey)) {
     toggleLightboxChrome();
     consumeKey(e);
@@ -107,7 +104,7 @@ function handleViewToggleKey(e, editable) {
 
 /** @param {KeyboardEvent} e @param {boolean} editable */
 function handleZoomToggleKey(e, editable) {
-  var zoomKey = (navbarState.shortcuts && navbarState.shortcuts.browse) ? navbarState.shortcuts.browse.zoom : 'z';
+  var zoomKey = photoKey(navbarState.shortcuts?.browse, 'zoom');
   if (editable || !matchesShortcut(e, zoomKey)) return false;
   // Zoom toggle — simulate a click in the center
   var wrap = document.getElementById('lightboxWrap'); if (!wrap) return true;
@@ -129,9 +126,9 @@ function handleZoomToggleKey(e, editable) {
 /** @param {KeyboardEvent} e @param {boolean} editable */
 function handleFlagKey(e, editable) {
   if (editable) return false;
-  var flagKey = navbarState.shortcuts?.browse?.flag ?? 'p';
-  var rejectKey = navbarState.shortcuts?.browse?.reject ?? 'x';
-  var unflagKey = navbarState.shortcuts?.browse?.unflag ?? 'u';
+  var flagKey = photoKey(navbarState.shortcuts?.browse, 'flag');
+  var rejectKey = photoKey(navbarState.shortcuts?.browse, 'reject');
+  var unflagKey = photoKey(navbarState.shortcuts?.browse, 'unflag');
   /** @type {LightboxFlag | null} */ var lbFlag = null;
   if (matchesShortcut(e, flagKey)) lbFlag = 'flagged';
   else if (matchesShortcut(e, rejectKey)) lbFlag = 'rejected';
@@ -170,12 +167,12 @@ function onLightboxKeydown(e) {
   var editable = _lbKeyTargetEditable(e.target);
   if (!editable && location.pathname === '/browse') {
     const browse = navbarState.shortcuts?.browse;
-    if (matchesShortcut(e, browse?.undo ?? 'ctrl+z')) {
+    if (matchesShortcut(e, photoKey(browse, 'undo'))) {
       consumeKey(e);
       doUndo();
       return;
     }
-    if (matchesShortcut(e, browse?.redo ?? 'ctrl+shift+z')) {
+    if (matchesShortcut(e, photoKey(browse, 'redo'))) {
       consumeKey(e);
       doRedo();
       return;
@@ -193,7 +190,7 @@ function onLightboxKeydown(e) {
       handleZoomToggleKey(e, editable) || handleFlagKey(e, editable)) return;
   if (!editable && !matchesShortcut(e, '0')) {
     for (let value = 0; value <= 5; value++) {
-      const binding = navbarState.shortcuts?.browse?.['rate_' + value] ?? String(value);
+      const binding = photoKey(navbarState.shortcuts?.browse, 'rate_' + value);
       if (matchesShortcut(e, binding)) {
         consumeKey(e);
         applyLightboxRating(value);

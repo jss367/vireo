@@ -145,3 +145,14 @@ def test_history_refreshes_decisions_on_the_inspected_frame(live_server, page):
     expect(page.locator("#inspectRole")).to_have_text("#2 Kept by you")
     expect(page.locator("#inspectName")).to_have_text("frame2.jpg")
     expect(page.locator("#rejectBtn")).to_be_disabled()
+
+
+def test_rank_large_selection_sends_all_members(live_server, page):
+    ids = list(range(1, 502))
+    page.goto(f"{live_server['url']}/browse")
+    page.route("**/api/photos/best-batch", lambda route: route.fulfill(json={
+        "photo_ids": ids, "count": len(ids), "cards": [],
+    }))
+    with page.expect_request("**/api/photos/best-batch") as request:
+        page.evaluate("ids => Vireo.pageHook('openBestBatchForIds')(ids)", ids)
+    assert request.value.post_data_json["photo_ids"] == ids

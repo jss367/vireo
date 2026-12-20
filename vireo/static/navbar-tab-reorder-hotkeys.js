@@ -1,4 +1,4 @@
-import {effectiveRapidBindings, SHORTCUT_DEFAULTS, SHORTCUT_LABELS} from './shortcuts/labels.js';
+import {defaultsFor, effectiveRapidBindings, photoKey, reservedPageKey, RAPID_SHARED, RUN_PROCESS_KEY, SHORTCUT_DEFAULTS, SHORTCUT_LABELS} from './shortcuts/labels.js';
 import { navbarState } from './navbar-state.js';
 import { vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
 import { NAV_ALL_PAGES, _navTabs, navigateToPage } from './navbar-tabs.js';
@@ -148,49 +148,6 @@ const NAV_DEFAULTS = Object.fromEntries(
 // The strip also imports this module. Read its registry after both have loaded.
 function shortcutPages() {
   return NAV_ALL_PAGES.filter(page => Object.hasOwn(NAV_DEFAULTS, page.id));
-}
-
-/** @param {string | undefined} keyStr */
-function isBareShortcut(keyStr) {
-  if (!keyStr) return false;
-  var sc = parseShortcut(keyStr);
-  return !sc.ctrl && !sc.meta && !sc.shift && !sc.alt;
-}
-
-/** @param {string | undefined} keyStr @param {Record<string,Record<string,string>>} shortcuts */
-function isBarePageShortcut(keyStr, shortcuts) {
-  if (!isBareShortcut(keyStr)) return false;
-  var key = parseShortcut(keyStr || '').key;
-
-  // Bare navigation shortcuts are intentionally limited to unused letters.
-  // Non-letter keys retain their browser or page behavior unless combined
-  // with a modifier.
-  if (!/^[a-z]$/.test(key)) return true;
-
-  // Keep default and fixed page-local letters available in their owning views.
-  var reservedDefaults = [
-    'a', 'b', 'c', 'e', 'f', 'g', 'h', 'j', 'k', 'p', 's', 'u', 'x', 'z'
-  ];
-  if (reservedDefaults.indexOf(key) !== -1) {
-    return true;
-  }
-
-  // Reserve bare keys that are assigned to configurable page actions. Bare
-  // letters unused by a page action remain available for navigation.
-  for (var ctx in shortcuts) {
-    if (ctx === 'navigation') continue;
-    var pageShortcuts = shortcuts[ctx] || {};
-    for (var action in pageShortcuts) {
-      var shortcut = pageShortcuts[action];
-      if (isBareShortcut(shortcut) && parseShortcut(shortcut || '').key === key) return true;
-    }
-  }
-  return false;
-}
-
-/** @param {string | undefined} keyStr @param {Record<string,Record<string,string>>} shortcuts */
-function navigationShortcutOrEmpty(keyStr, shortcuts) {
-  return isBarePageShortcut(keyStr, shortcuts) ? '' : (keyStr || '');
 }
 
 // Replace the leading label text node of a dynamic .nav-tab anchor
@@ -389,7 +346,7 @@ function applyBindings(shortcuts) {
     for (key in shortcuts.navigation) navShortcuts[key] = shortcuts.navigation[key] || '';
   }
   for (key in navShortcuts) {
-    navShortcuts[key] = navigationShortcutOrEmpty(navShortcuts[key], shortcuts);
+    navShortcuts[key] = reservedPageKey(navShortcuts[key], shortcuts) ? '' : navShortcuts[key] || '';
   }
   // Store for other scripts to access
   navbarState.shortcuts = navbarState.shortcuts || shortcuts;
@@ -406,6 +363,7 @@ function applyBindings(shortcuts) {
 /** @type {Record<string,Record<string,string>>} */ var SC_LABELS = {
   global: {
     _title: 'Global',
+    run_process: 'Run Process (desktop)',
     open_shortcuts: 'Open keyboard shortcuts',
     command_palette: 'Open command palette',
     next_tab: 'Next tab',
@@ -417,14 +375,10 @@ function applyBindings(shortcuts) {
   review: SHORTCUT_LABELS.review || {},
   pipeline_rapid_review: SHORTCUT_LABELS.pipeline_rapid_review || {},
   browse: {
+    ...SHORTCUT_LABELS.browse,
     _title: 'Browse',
     open: 'Open focused photo',
-    rate_0: 'Clear rating', rate_1: 'Rate 1', rate_2: 'Rate 2',
-    rate_3: 'Rate 3', rate_4: 'Rate 4', rate_5: 'Rate 5',
-    flag: 'Flag', reject: 'Reject', unflag: 'Unflag',
-    undo: 'Undo', redo: 'Redo', select_all: 'Select all', compare: 'Compare',
-    zoom: 'Toggle zoom',
-    toggle_boxes: 'Toggle detection boxes',
+    flag: 'Save pick', reject: 'Save rejection', unflag: 'Clear saved flag',
   },
   misses: {
     _title: 'Possible misses',
@@ -461,6 +415,7 @@ function applyBindings(shortcuts) {
 
 /** @type {NavShortcutDefaults} */ var SC_DEFAULTS = {
   global: {
+    run_process: RUN_PROCESS_KEY,
     open_shortcuts: '?',
     command_palette: 'ctrl+k',
     next_tab: 'ctrl+tab',
@@ -469,40 +424,23 @@ function applyBindings(shortcuts) {
     help: 'f1',
   },
   navigation: NAV_DEFAULTS,
-  review: {accept: 'a', reject: 'x', skip_pending: 's'},
-  browse: {
-    open: 'enter',
-    rate_0: '0', rate_1: '1', rate_2: '2', rate_3: '3',
-    rate_4: '4', rate_5: '5',
-    flag: 'p', reject: 'x', unflag: 'u',
-    undo: 'ctrl+z', redo: 'ctrl+shift+z', select_all: 'ctrl+a', compare: 'c', zoom: 'z',
-    toggle_boxes: 'b',
-    toggle_ui: 'h',
-  },
+  review: defaultsFor('review'),
+  browse: {open: 'enter'},
   misses: {
     next: 'arrowright',
     previous: 'arrowleft',
     extend_next: 'shift+j',
     extend_previous: 'shift+k',
-    flag: 'p',
-    reject: 'x',
-    unflag: 'u',
     open: 'enter',
     clear_selection: 'escape',
   },
   lightbox: {
     next: 'arrowright',
     previous: 'arrowleft',
-    flag: 'p',
-    reject: 'x',
-    unflag: 'u',
-    zoom: 'z',
     zoom_in: '+',
     zoom_out: '-',
     fit: '0',
     details: 'i',
-    toggle_boxes: 'b',
-    toggle_ui: 'h',
     fullscreen: 'f',
     close_return: 'g',
   },
@@ -510,38 +448,21 @@ function applyBindings(shortcuts) {
 
 /** @param {Record<string,Record<string,string>>} shortcuts @param {string} ctx @param {string} action */
 function sheetShortcutValue(shortcuts, ctx, action) {
-  // Misses and Lightbox intentionally reuse configurable Browse bindings
-  // for photo flag actions. Show the effective key and contextual label
-  // here without making those fixed page behaviors editable separately.
   if (ctx === 'pipeline_rapid_review') return effectiveRapidBindings(shortcuts)[action];
-  if (ctx === 'misses') {
-    var browse = (shortcuts && shortcuts.browse) || {};
-    var browseDefaults = SC_DEFAULTS.browse || {};
-    if (action === 'flag') return browse.flag ?? browseDefaults.flag ?? SC_DEFAULTS.misses.flag;
-    if (action === 'reject') return browse.reject ?? browseDefaults.reject ?? SC_DEFAULTS.misses.reject;
-    if (action === 'unflag') return browse.unflag ?? browseDefaults.unflag ?? SC_DEFAULTS.misses.unflag;
+  if (ctx === 'browse' && action !== 'open') return photoKey(shortcuts.browse, action);
+  if (ctx === 'global' || ctx === 'browse') return SC_DEFAULTS[ctx]?.[action] ?? '';
+  if (ctx === 'misses' || ctx === 'lightbox') {
+    return SC_DEFAULTS[ctx]?.[action] ?? photoKey(shortcuts.browse, action);
   }
-  if (ctx === 'lightbox') {
-    var browse2 = (shortcuts && shortcuts.browse) || {};
-    var browseDefaults2 = SC_DEFAULTS.browse || {};
-    if (action.startsWith('rate_')) return browse2[action] ?? browseDefaults2[action] ?? '';
-    if (action === 'flag') return browse2.flag ?? browseDefaults2.flag ?? SC_DEFAULTS.lightbox.flag;
-    if (action === 'reject') return browse2.reject ?? browseDefaults2.reject ?? SC_DEFAULTS.lightbox.reject;
-    if (action === 'unflag') return browse2.unflag ?? browseDefaults2.unflag ?? SC_DEFAULTS.lightbox.unflag;
-    if (action === 'zoom') return browse2.zoom ?? browseDefaults2.zoom ?? SC_DEFAULTS.lightbox.zoom;
-    if (action === 'toggle_boxes') return browse2.toggle_boxes || browseDefaults2.toggle_boxes || SC_DEFAULTS.lightbox.toggle_boxes;
-    if (action === 'toggle_ui') {
-      // Presence-checked so an explicit '' (migrated on install to resolve
-      // a pre-existing 'h' binding conflict) reads as Unassigned instead
-      // of silently falling through to the 'h' default.
-      if ('toggle_ui' in browse2) return browse2.toggle_ui;
-      if ('toggle_ui' in browseDefaults2) return browseDefaults2.toggle_ui;
-      return SC_DEFAULTS.lightbox.toggle_ui;
-    }
-  }
-  var values = (shortcuts && shortcuts[ctx]) || {};
-  var defaults = SC_DEFAULTS[ctx] || {};
-  return values[action] ?? defaults[action] ?? '';
+  return shortcuts[ctx]?.[action] ?? SC_DEFAULTS[ctx]?.[action] ?? '';
+}
+
+/** @param {Record<string,Record<string,string>>} shortcuts @param {string} ctx @param {string} action */
+function shortcutSource(shortcuts, ctx, action) {
+  if (ctx === 'pipeline_rapid_review' && action in RAPID_SHARED && !(action in (shortcuts[ctx] || {}))) return 'Photo shortcut';
+  if (ctx === 'lightbox' || ctx === 'misses') return action in (SC_DEFAULTS[ctx] || {}) ? 'Fixed' : 'Photo shortcut';
+  if (ctx === 'global' || (ctx === 'browse' && action === 'open')) return 'Fixed';
+  return '';
 }
 
 function renderSheet() {
@@ -554,9 +475,11 @@ function renderSheet() {
     for (var action in labels) {
       if (action === '_title') continue;
       var key = sheetShortcutValue(shortcuts, ctx, action);
+      var source = shortcutSource(shortcuts, ctx, action);
       html += '<div class="sc-row">' +
-        '<span class="sc-key">' + formatShortcut(key || '') + '</span>' +
+        '<span class="sc-key">' + escapeHtml(formatShortcut(key || '')) + '</span>' +
         '<span class="sc-label">' + labels[action] + '</span>' +
+        (source ? '<small style="color:var(--text-muted)">' + source + '</small>' : '') +
         '</div>';
     }
   }

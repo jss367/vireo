@@ -117,7 +117,7 @@ export function renderBatch(data) {
   var expand = /** @type {HTMLButtonElement} */ (byId('wholeBurstBtn'));
   expand.hidden = state.burstPhotoCount <= data.count;
   expand.disabled = state.analyzing;
-  var count = expand.hidden ? data.count + ' photos' : data.count + ' of ' + state.burstPhotoCount + ' burst frames';
+  var count = expand.hidden ? data.count + ' photos' : 'Sample of ' + data.count + ' of ' + state.burstPhotoCount + ' burst frames';
   byId('bestSubtitle').textContent =
     count + (data.comparison ? ' · Comparing ' + (data.comparison.requested_species || 'chosen subjects') + ' · ' + cards.filter(function(c) { return c.rank != null; }).length + ' ranked' : '') + (data.sequence_range ? ' · #' + data.sequence_range[0] + '-' + data.sequence_range[1] : '');
 
