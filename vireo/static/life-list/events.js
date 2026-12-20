@@ -7,13 +7,6 @@
 import { explorerDownloadTaxonomy, loadExplorer } from './explorer.js';
 import { closeExportModal, downloadLifeListExport, openExportModal, updateExportControls } from './export.js';
 import { debounceRender } from './filters.js';
-import {
-  browsePublishDest, closePublishModal, openPublishModal, openPublishedSite, previewCover, publishSettingsChanged,
-  revealPublishedSite, startPublishSite,
-} from './publish.js';
-import {
-  browseSiteExportDest, closeSiteExportModal, openSiteExportModal, startSiteExport,
-} from './site-export.js';
 import { llSwitchTab } from './tabs.js';
 import { VireoTextSearch } from './shared.js';
 
@@ -28,24 +21,11 @@ var LIFE_HANDLERS = {
   toggleMatchCase: function() { VireoTextSearch.toggle('lifeSpecies', 'match_case', debounceRender); },
   toggleWholeWord: function() { VireoTextSearch.toggle('lifeSpecies', 'whole_word', debounceRender); },
   openExportModal: function() { openExportModal(); },
-  openPublishModal: function() { openPublishModal(); },
-  openSiteExportModal: function() { openSiteExportModal(); },
   // A click on the overlay itself, not the dialog inside it, closes it.
   exportBackdrop: function(event, el) { if (event.target === el) closeExportModal(); },
-  siteExportBackdrop: function(event, el) { if (event.target === el) closeSiteExportModal(); },
   updateExportControls: function() { updateExportControls(); },
   downloadLifeListExport: function() { downloadLifeListExport(); },
   closeExportModal: function() { closeExportModal(); },
-  browsePublishDest: function() { return browsePublishDest(); },
-  previewCover: function() { previewCover(); },
-  publishSettingsChanged: function() { publishSettingsChanged(); },
-  startPublishSite: function() { return startPublishSite(); },
-  closePublishModal: function() { closePublishModal(); },
-  openPublishedSite: function() { return openPublishedSite(); },
-  revealPublishedSite: function() { return revealPublishedSite(); },
-  browseSiteExportDest: function() { return browseSiteExportDest(); },
-  startSiteExport: function() { return startSiteExport(); },
-  closeSiteExportModal: function() { closeSiteExportModal(); },
 };
 
 export function bindLifeListMarkup() {

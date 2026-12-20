@@ -1,6 +1,5 @@
 // The Life List page's boundary with the shared navbar, the lightbox and the
-// shared classic scripts (vireo-utils.js, vireo-folder-browser.js,
-// tauri-bridge.js). Page modules import these names from here instead of
+// shared classic scripts (vireo-utils.js). Page modules import these names from here instead of
 // reaching for globals, so this file is the one list of what the page uses
 // from shared code.
 //
@@ -51,29 +50,6 @@ export function openLightbox(id, filename, photos) {
 /** The photo the shared lightbox is showing or loading. */
 export function lightboxRequestedPhotoId() {
   return window.vireoLightboxSession.requestedPhotoId();
-}
-
-/** The desktop app's native folder picker (tauri-bridge.js), where there is one. */
-export function hasPickDirectory() {
-  return typeof window.pickDirectory === 'function';
-}
-
-/** @param {string} title @param {{defaultPath?: string}} options */
-export function pickDirectory(title, options) {
-  return /** @type {NonNullable<Window['pickDirectory']>} */ (window.pickDirectory)(title, options);
-}
-
-/** Whether the page runs in the desktop app (tauri-bridge.js). */
-export function isTauriApp() {
-  return typeof window.isTauri === 'function' && window.isTauri();
-}
-
-/**
- * The shared folder browser (vireo-folder-browser.js).
- * @param {ConstructorParameters<typeof VireoFolderBrowser>[0]} options
- */
-export function createFolderBrowser(options) {
-  return new window.VireoFolderBrowser(options);
 }
 
 /**

@@ -23,7 +23,7 @@ import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
 export var NAV_DEFAULT_TABS = [
   'import', 'browse', 'pipeline', 'pipeline_review',
   'review', 'cull', 'jobs',
-  'highlights', 'misses', 'storage', 'settings'
+  'highlights', 'misses', 'website', 'storage', 'settings'
 ];
 export var NAV_ALL_PAGES = [
   {id: 'import',          label: 'Import',          href: '/import',
@@ -38,6 +38,8 @@ export var NAV_ALL_PAGES = [
   {id: 'misses',          label: 'Misses',          href: '/misses'},
   {id: 'highlights',      label: 'Highlights',      href: '/highlights'},
   {id: 'life_list',       label: 'Life List',       href: '/life-list'},
+  {id: 'website',         label: 'Website',         href: '/website',
+   keywords: 'publish export site photos'},
   {id: 'inaturalist',    label: 'iNaturalist',    href: '/inaturalist'},
   {id: 'browse',          label: 'Browse',          href: '/browse'},
   {id: 'edit',            label: 'Edit',            href: '/edit'},

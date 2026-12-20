@@ -295,6 +295,12 @@
     "pageHooks": [],
     "sharedWrites": []
   },
+  "website": {
+    "route": "/website",
+    "template": "website.html",
+    "pageHooks": [],
+    "sharedWrites": []
+  },
   "workspace": {
     "route": "/workspace",
     "template": "workspace.html",
