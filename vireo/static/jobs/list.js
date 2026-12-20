@@ -124,7 +124,12 @@ export function updateList() {
   html = '';
   var filtered = filteredHistory();
   const selected = findJob(state.selectedJobId, [state.activeJobs, state.historyJobs]);
-  jobsElement('jobsExcluded', HTMLElement).hidden = !selected || running.includes(selected) || filtered.includes(selected);
+  // Compare by ID: a just-finished job can appear as separate objects in the
+  // active and history snapshots.
+  const selectedId = state.selectedJobId;
+  /** @param {JobsRow} j */
+  const isSelected = function(j) { return j.id === selectedId; };
+  jobsElement('jobsExcluded', HTMLElement).hidden = !selected || running.some(isSelected) || filtered.some(isSelected);
   if (state.jobsPollState.history.error && !state.jobsPollState.history.loaded) {
     // Never an empty History section that reads as "no jobs have run".
     html += '<div style="padding:12px 16px;color:var(--text-ghost);font-size:13px;">Job history could not be loaded.</div>';

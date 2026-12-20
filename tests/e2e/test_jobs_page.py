@@ -102,6 +102,20 @@ def test_active_jobs_follow_origin_filter(live_server, page):
     expect(badge).to_have_text("1")
 
 
+def test_finished_selected_job_in_both_snapshots_is_not_reported_excluded(live_server, page):
+    # /api/jobs keeps recently finished jobs, so the same job arrives as two
+    # separate objects: a terminal one in "active" and a row in history.
+    job = dict(_move_folder_job(live_server, {}), id="just-done", status="completed",
+               origin="user", finished_at="2026-08-16T21:40:00", duration=307)
+    page.route("**/api/jobs", lambda route: route.fulfill(json={"active": [dict(job)]}))
+    page.route("**/api/jobs/history?*", lambda route: route.fulfill(json=[dict(job)]))
+    page.goto(f"{live_server['url']}/jobs?job=just-done")
+    row = page.locator('[data-job-source="history"][data-job-id="just-done"]')
+    expect(row).to_be_visible()
+    expect(row).to_have_class(re.compile(r"\bselected\b"))
+    expect(page.locator("#jobsExcluded")).to_be_hidden()
+
+
 @pytest.mark.parametrize("result", [
     {"error": "Not enough free space on this computer for temporary processing. Free up space or import fewer photos."},
     {"error": "Temporary storage is unavailable", "import_not_started": True, "ok": False},
