@@ -72,7 +72,15 @@ export function nextUnmarkedFrame() {
   const items = comparisonItems();
   const index = items.findIndex(p => p.id === currentPhoto()?.id);
   const ordered = items.slice(index + 1).concat(items.slice(0, index));
-  return ordered.find(p => !rapid.reviewed.has(p.id));
+  return ordered.find(p => !rapid.reviewed.has(p.id) || isPendingLater(p));
+}
+
+// In For later, a saved "later" frame stays reviewed (its confirmation is
+// real) but is still waiting for a decision until this session touches it.
+/** @param {RapidPhoto} p */
+function isPendingLater(p) {
+  return rapid.queue.filter === 'later' && !rapid.touched.has(p.id) &&
+    zoneFor(p.id) === 'review' && p.flag_confirmation_status === 'confirmed';
 }
 
 function advanceToNext() {

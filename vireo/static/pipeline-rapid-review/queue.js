@@ -118,7 +118,9 @@ export function bindQueuePromptChoices() {
     const link = event.target.closest('.review-navigation a, .misses-queue, a.nav-tab');
     if (!(link instanceof HTMLAnchorElement) || !(rapid.applying || hasStagedChanges())) return;
     event.preventDefault();
-    if (await canLeaveBurst()) window.location.href = link.href;
+    const href = link.href;
+    // leaveReview sets the leaving latch, so beforeunload does not ask again.
+    await leaveReview(() => window.location.assign(href));
   }, true);
   /** @type {HTMLElement} */ (document.getElementById('queuePrompt')).addEventListener('click', function(e) {
     var btn = /** @type {HTMLElement} */ (e.target).closest('[data-queue-choice]');
