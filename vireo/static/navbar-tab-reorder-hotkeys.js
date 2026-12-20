@@ -127,8 +127,10 @@ function init() {
   });
 
   document.addEventListener('pointercancel', finishDrag);
-  s.addEventListener('click', function(e) {
-    if (!suppressClick) return;
+  // Capture on window, so the drag's click is consumed before any document
+  // capture listener (e.g. Rapid Review's departure guard) sees it.
+  window.addEventListener('click', function(e) {
+    if (!suppressClick || !(e.target instanceof Node) || !s.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
   }, true);
@@ -425,7 +427,7 @@ function applyBindings(shortcuts) {
     toggle_boxes: 'Toggle detection boxes',
   },
   misses: {
-    _title: 'Misses',
+    _title: 'Possible misses',
     next: 'Next miss',
     previous: 'Previous miss',
     extend_next: 'Extend selection to next miss',

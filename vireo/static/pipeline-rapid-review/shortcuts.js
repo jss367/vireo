@@ -64,7 +64,7 @@ export async function loadRapidShortcuts() {
     if (!key) continue;
     registerScopedShortcut(RAPID_SCOPE, {
       key, name: action, description: SHORTCUT_LABELS.pipeline_rapid_review?.[action] || action,
-      category: 'Rapid Review', action: () => handleRapidShortcutAction(action),
+      category: 'Review queues', action: () => handleRapidShortcutAction(action),
     });
   }
   document.querySelectorAll('[data-rapid-key]').forEach(el => {

@@ -13,7 +13,7 @@ import {
 } from './tuning.js';
 import { afterHistoryChange, loadMisses } from './loading.js';
 import {
-  getActiveSelection, openBrowseShortcutPhoto, openSelectionInBrowse,
+  compareSelectedMisses, getActiveSelection, openBrowseShortcutPhoto, openSelectionInBrowse,
 } from './photo-open.js';
 import { bulkUnflagSelection } from './flagging.js';
 import { clearSelection } from './selection.js';
@@ -42,6 +42,7 @@ function onButtonClick(id, action) {
 
 // The page's toolbar and panel controls.
 function bindMissPageButtons() {
+  onButtonClick('missesSelectionCompareBtn', compareSelectedMisses);
   onButtonClick('missesSelectionBrowseBtn', openSelectionInBrowse);
   onButtonClick('missesSelectionUnflagBtn', () => bulkUnflagSelection());
   onButtonClick('missesSelectionDeleteBtn', deleteSelectedMisses);
@@ -67,8 +68,8 @@ VireoFilter.init({
   page: 'misses',
   root: /** @type {HTMLElement} */ (document.getElementById('vireoFilterBar')),
   scopeLabel: missSince
-    ? 'Misses · Current pipeline run'
-    : 'Misses · Detected misses',
+    ? 'Possible misses · Current pipeline run'
+    : 'Review · Possible misses',
   excludedValues: { flag: ['rejected'] },
   onChange: applyMissFilters,
 }).then(function() {

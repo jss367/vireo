@@ -131,7 +131,7 @@ SCHEMA = {
         "category": "Behavior", "scope": "global",
         "label": "Numbered navigation shortcuts",
         "desc": "Cmd/Ctrl+1–9 follows the current pinned tab order or always opens "
-                "Import, Browse, Process, Process Review, Review, Cull, Jobs, Highlights, and Misses.",
+                "Import, Browse, Process, Review, Identify, By species, Jobs, Highlights, and Possible misses.",
     },
     "move_keep_visible_in_other_workspaces": {
         "type": "bool", "category": "Behavior", "scope": "global",

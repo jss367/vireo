@@ -24960,7 +24960,7 @@ def test_undo_redo_report_a_failed_pipeline_cache_refresh(app_and_db, monkeypatc
     assert body["undone"]
     assert body["pipeline_cache_stale"] is True
     assert body["warning"].startswith("Undo saved, but Vireo could not update")
-    assert "Process Review" in body["warning"]
+    assert "saved Review results" in body["warning"]
     assert "old species" in body["warning"]
     for pid in burst_ids:
         assert _species_names(db, pid) == ["Green-winged Teal"]

@@ -60,7 +60,7 @@ export function renderAll() {
 
 export function renderCurrent() {
   var session = rapid.sessions[rapid.sessionIndex];
-  /** @type {HTMLElement} */ (document.getElementById('burstTitle')).textContent = session ? session.title : 'Rapid Review';
+  /** @type {HTMLElement} */ (document.getElementById('burstTitle')).textContent = session ? session.title : 'Review queues';
   var subtitle = /** @type {HTMLElement} */ (document.getElementById('burstSubtitle'));
   if (rapid.loadError) {
     subtitle.innerHTML = 'Failed to load burst state. <button type="button" class="rapid-inline-btn" data-rapid-retry>Retry</button>';

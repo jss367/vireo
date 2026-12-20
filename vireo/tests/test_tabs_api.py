@@ -151,3 +151,23 @@ def test_get_tabs_endpoint_new_shape(app_and_db):
     assert ids == expected_ids
     sample = next(p for p in body["all_pages"] if p["id"] == "duplicates")
     assert sample == {"id": "duplicates", "label": "Duplicates", "href": "/duplicates"}
+
+
+def test_only_unchanged_legacy_tabs_adopt_grouped_review_navigation(app_and_db):
+    import json
+
+    from db import DEFAULT_TABS
+
+    app, db = app_and_db
+    old_default = [
+        "import", "browse", "pipeline", "pipeline_review", "review", "cull",
+        "jobs", "highlights", "misses", "website", "storage", "settings",
+    ]
+    for tabs, expected in [(old_default, DEFAULT_TABS), (old_default[::-1], old_default[::-1])]:
+        db.conn.execute(
+            "UPDATE workspaces SET tabs = ? WHERE id = ?",
+            (json.dumps(tabs), db._active_workspace_id),
+        )
+        db.conn.commit()
+        body = app.test_client().get("/api/workspace/tabs").get_json()
+        assert body["tabs"] == expected

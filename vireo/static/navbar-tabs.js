@@ -32,8 +32,8 @@ export function navigateToPage(path) {
 //   - vireo/db.py:DEFAULT_TABS      (default pinned-tabs list)
 export var NAV_DEFAULT_TABS = [
   'import', 'browse', 'pipeline', 'pipeline_review',
-  'review', 'cull', 'jobs',
-  'highlights', 'misses', 'website', 'storage', 'settings'
+  'review', 'jobs',
+  'highlights', 'website', 'storage', 'settings'
 ];
 export var NAV_ALL_PAGES = [
   {id: 'import',          label: 'Import',          href: '/import',
@@ -41,11 +41,16 @@ export var NAV_ALL_PAGES = [
   {id: 'pipeline',        label: 'Process',         href: '/pipeline',
    keywords: 'process classify detect group stages'},
   {id: 'jobs',            label: 'Jobs',            href: '/jobs'},
-  {id: 'pipeline_review', label: 'Process Review',  href: '/pipeline/review'},
-  {id: 'pipeline_rapid_review', label: 'Rapid Review', href: '/pipeline/rapid-review'},
-  {id: 'review',          label: 'Review',          href: '/review'},
-  {id: 'cull',            label: 'Cull',            href: '/cull'},
-  {id: 'misses',          label: 'Misses',          href: '/misses'},
+  {id: 'pipeline_review', label: 'Review', href: '/pipeline/review',
+   keywords: 'process review by encounter bursts'},
+  {id: 'pipeline_rapid_review', label: 'Review queues', href: '/pipeline/rapid-review',
+   keywords: 'rapid review bursts unreviewed picks later'},
+  {id: 'review', label: 'Identify', href: '/review',
+   keywords: 'review predictions species classify'},
+  {id: 'cull', label: 'By species', href: '/cull',
+   keywords: 'cull review compare favorites keepers'},
+  {id: 'misses', label: 'Possible misses', href: '/misses',
+   keywords: 'misses detection review queue'},
   {id: 'highlights',      label: 'Highlights',      href: '/highlights'},
   {id: 'life_list',       label: 'Life List',       href: '/life-list'},
   {id: 'website',         label: 'Website',         href: '/website',
@@ -97,7 +102,7 @@ function postJSON(url, body) {
   }).then(r => r.json());
 }
 
-function currentNavId() {
+function currentPageId() {
   const p = window.location.pathname;
   if (p.startsWith('/pipeline/rapid-review')) return 'pipeline_rapid_review';
   if (p.startsWith('/pipeline/review')) return 'pipeline_review';
@@ -105,6 +110,34 @@ function currentNavId() {
   if (p === '/' || p.startsWith('/browse')) return 'browse';
   const seg = (p.split('/')[1] || '').replace(/-/g, '_');
   return seg;
+}
+
+// A pinned view keeps its own tab. Otherwise its section owns the strip,
+// while Pages and the secondary navigation still identify the actual view.
+function currentNavId() {
+  const id = currentPageId();
+  if (TABS.includes(id)) return id;
+  if (id === 'id_conflicts' && TABS.includes('review')) return 'review';
+  if (['pipeline_rapid_review', 'cull', 'misses', 'best_batch'].includes(id)
+      && TABS.includes('pipeline_review')) return 'pipeline_review';
+  return id;
+}
+
+function syncReviewNavigation() {
+  const nav = document.querySelector('.review-navigation');
+  if (!nav) return;
+  const id = currentPageId();
+  const active = id === 'misses' ? 'pipeline_rapid_review' : id;
+  for (const link of nav.querySelectorAll('a')) {
+    if (link.getAttribute('href') === pageById[active]?.href) {
+      link.setAttribute('aria-current', active === id ? 'page' : 'location');
+    }
+  }
+  const pin = nav.querySelector('button');
+  if (!pin) return;
+  pin.hidden = currentNavId() === id || !pageById[id];
+  pin.title = 'Pin ' + (pageById[id]?.label || '') + ' as a separate tab';
+  pin.onclick = () => pinTab(id);
 }
 
 /** @param {NavPage} page @param {{ephemeral?: boolean} | undefined} [opts] */
@@ -237,6 +270,7 @@ function renderStrip(nextScrollKey = scrollKey) {
     scrollKey = nextScrollKey;
     scrollLeft = scrollKey ? Number(sessionStorage.getItem(scrollKey)) || 0 : 0;
   }
+  syncReviewNavigation();
   strip.textContent = '';
   TABS.forEach(id => {
     const page = pageById[id];
@@ -282,7 +316,7 @@ function renderPageResults() {
     pageResults.appendChild(empty);
     return;
   }
-  const cur = currentNavId();
+  const cur = currentPageId();
   pages.forEach(page => {
     const item = document.createElement('button');
     item.type = 'button';

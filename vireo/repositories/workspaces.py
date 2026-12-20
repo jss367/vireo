@@ -336,7 +336,12 @@ class WorkspaceRepository:
             value = json.loads(row["tabs"]) if isinstance(row["tabs"], str) else row["tabs"]
         except (json.JSONDecodeError, TypeError):
             return list(self.default_tabs)
-        if not isinstance(value, list):
+        # Older workspaces stored a copy of the defaults on creation. Keep
+        # every customized layout, including individual pins for review views.
+        if not isinstance(value, list) or value == [
+            "import", "browse", "pipeline", "pipeline_review", "review", "cull",
+            "jobs", "highlights", "misses", "website", "storage", "settings",
+        ]:
             return list(self.default_tabs)
         result = []
         seen = set()

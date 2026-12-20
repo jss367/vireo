@@ -111,6 +111,17 @@ export function isQueuePromptOpen() {
 }
 
 export function bindQueuePromptChoices() {
+  document.addEventListener('click', async event => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.button !== 0) return;
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest('.nav-tab-close, .nav-tab-pin')) return;
+    const link = event.target.closest('.review-navigation a, .misses-queue, a.nav-tab');
+    if (!(link instanceof HTMLAnchorElement) || !(rapid.applying || hasStagedChanges())) return;
+    event.preventDefault();
+    const href = link.href;
+    // leaveReview sets the leaving latch, so beforeunload does not ask again.
+    await leaveReview(() => window.location.assign(href));
+  }, true);
   /** @type {HTMLElement} */ (document.getElementById('queuePrompt')).addEventListener('click', function(e) {
     var btn = /** @type {HTMLElement} */ (e.target).closest('[data-queue-choice]');
     if (!btn || !rapid.queuePromptResolve) return;

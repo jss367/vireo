@@ -21,11 +21,11 @@ import { resetRapidZoom } from './zoom.js';
 // (vireo-page-hooks.js) before and after it changes the catalog history.
 function rapidBeforeHistoryChange() {
   if (rapid.loadError) {
-    showToast('Rapid Review could not load. Use Retry before undoing or redoing saved edits.', 'error');
+    showToast('Review queues could not load. Use Retry before undoing or redoing saved edits.', 'error');
     return false;
   }
   if (rapid.applying || (rapid.sessionIndex >= 0 && !rapid.seeded)) {
-    showToast('Wait for Rapid Review to finish loading or saving.', 'info');
+    showToast('Wait for Review queues to finish loading or saving.', 'info');
     return false;
   }
   if (hasStagedChanges() || isQueuePromptOpen()) {
@@ -76,7 +76,7 @@ export function registerRapidHistoryHooks() {
   registerPageHooks({
     navigateFromPage: leaveReview,
     getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && (rapid.applying || hasStagedChanges())
-      ? 'Apply or discard your decisions before leaving Rapid Review' : null,
+      ? 'Apply or discard your decisions before leaving Review queues' : null,
     getLightboxOpenOptions: id => ({
       readOnly: rapid.applying || !rapid.seeded || !rapid.items.some(photo => photo.id === id),
       readOnlyMessage: 'Only photos in the active, loaded burst can be changed here',
@@ -111,7 +111,7 @@ export async function retryRapidReview() {
     if (rapid.historyRefreshFailed) await refreshRapidReviewFromServer();
     else await openSession(rapid.sessionIndex);
   } catch (error) {
-    showToast('Rapid Review could not refresh. Use Retry to try again.', 'error');
+    showToast('Review queues could not refresh. Use Retry to try again.', 'error');
   }
 }
 
@@ -242,10 +242,14 @@ export async function openSession(index) {
       p.label = confirmedPick ? 'KEEP' : confirmed && flag === 'rejected' ? 'REJECT' : 'REVIEW';
       rapid.initialFlags[p.id] = flag;
       rapid.initialSpeciesKeywords[p.id] = rapidKeywordStateFor(st, sessionSpeciesList);
-      if (confirmed && (confirmedPick || flag === 'rejected')) rapid.reviewed.add(p.id);
+      if (confirmed) rapid.reviewed.add(p.id);
       if (confirmedPick) rapid.picks.add(p.id);
       else if (confirmed && flag === 'rejected') rapid.rejects.add(p.id);
     });
+    if (rapid.queue.filter === 'later') {
+      const pending = rapid.items.findIndex(p => p.flag === 'none' && p.flag_confirmation_status === 'confirmed');
+      if (pending >= 0) rapid.currentIndex = pending;
+    }
     rapid.seeded = true;
     renderBurstList();
     renderAll();

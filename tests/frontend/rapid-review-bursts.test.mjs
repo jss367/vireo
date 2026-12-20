@@ -68,6 +68,26 @@ test('legacy bursts inherit encounter species while object overrides preserve th
   assert.deepEqual(plain(c.burstIds(null)), []);
 });
 
+test('For later advances through every pending deferred frame in a burst', () => {
+  const {context: c} = page();
+  const items = [1, 2, 3].map(id => ({id, flag: 'none', flag_confirmation_status: 'confirmed', label: 'REVIEW'}));
+  c.comparisonItems = () => c.rapid.items;
+  c.rapid.items = items;
+  c.rapid.queue.filter = 'later';
+  c.rapid.reviewed = new Set([1, 2, 3]);
+  c.rapid.touched = new Set();
+  c.rapid.currentIndex = 0;
+  assert.equal(c.nextUnmarkedFrame().id, 2);
+  c.rapid.touched.add(2);
+  assert.equal(c.nextUnmarkedFrame().id, 3);
+  c.rapid.touched.add(3);
+  assert.equal(c.nextUnmarkedFrame(), undefined);
+  // Other queues still treat saved confirmations as reviewed.
+  c.rapid.queue.filter = 'all';
+  c.rapid.touched = new Set();
+  assert.equal(c.nextUnmarkedFrame(), undefined);
+});
+
 for (const [name, burst] of [
   ['legacy', [1, 2]],
   ['object', {photo_ids: [1, 2]}],

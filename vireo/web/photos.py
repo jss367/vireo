@@ -1754,7 +1754,7 @@ def create_photos_blueprint(
         except ValueError as exc:
             return json_error(str(exc))
         if not subject_verdicts.refresh_pipeline_cache(db, db_path, [photo_id]):
-            result["warning"] = "Subject saved, but Process Review could not be refreshed. Reload it before comparing photos."
+            result["warning"] = "Subject saved, but Review could not be refreshed. Reload it before comparing photos."
         return jsonify({**payload(db, photo_id), **result})
 
     @blueprint.route("/api/photos/<int:photo_id>/subjects/reviewer-box", methods=["PUT"])
@@ -1801,7 +1801,7 @@ def create_photos_blueprint(
         ):
             response["pipeline_cache_stale"] = True
             response["warning"] = (
-                "Saved, but Vireo could not update Process Review's saved results "
+                "Saved, but Vireo could not update the saved Review results "
                 "to match, so they may still list this region's species."
             )
         return jsonify(response)

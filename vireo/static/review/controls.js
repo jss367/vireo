@@ -65,7 +65,7 @@ function renderStats() {
   if (state.mode !== 'review') return;
   // The tabs carry every count; the heading and the window title name the
   // one that says how much is left to do.
-  var title = 'Review Predictions (' + (reviewCardCounts().pending || 0) + ' pending cards)';
+  var title = 'Identify species (' + (reviewCardCounts().pending || 0) + ' pending cards)';
   /** @type {HTMLElement} */ (document.getElementById('title')).textContent = title;
   document.title = 'Vireo - ' + title;
 }

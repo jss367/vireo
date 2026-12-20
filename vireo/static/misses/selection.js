@@ -48,6 +48,8 @@ export function updateSelectionBar() {
   if (unflagBtn) unflagBtn.disabled = state.previewActive;
   var browseBtn = /** @type {HTMLButtonElement} */ (document.getElementById('missesSelectionBrowseBtn'));
   if (browseBtn) browseBtn.disabled = n !== 1;
+  const compare = document.getElementById('missesSelectionCompareBtn');
+  if (compare instanceof HTMLButtonElement) compare.disabled = n < 2;
 }
 
 /** @param {MissCategory} cat @param {number} fromIdx @param {number} toIdx */ function selectRangeWithinCategory(cat, fromIdx, toIdx) {

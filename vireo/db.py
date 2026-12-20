@@ -338,7 +338,7 @@ ALL_NAV_IDS = frozenset({
 
 DEFAULT_TABS = [
     "import", "browse", "pipeline", "pipeline_review",
-    "review", "cull", "jobs", "highlights", "misses", "website", "storage", "settings",
+    "review", "jobs", "highlights", "website", "storage", "settings",
 ]
 
 # Retired nav id -> current nav id. Applied when reading a workspace's saved

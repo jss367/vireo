@@ -6,7 +6,7 @@
 <link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
-<title>Vireo - Misses</title>
+<title>Vireo - Possible misses</title>
 <style>
   body {
     height: 100vh;
@@ -30,6 +30,7 @@
   }
 
   .misses-selection-bar {
+    flex-wrap: wrap;
     display: none;
     align-items: center;
     gap: 8px;
@@ -389,8 +390,10 @@
 <body>
 
 {% include '_navbar.html' %}
+{% include '_review_navigation.html' %}
 
 <div class="misses-scroll" id="missesScroll" tabindex="0">
+  <h2>Possible misses</h2>
   <p class="misses-intro">
     Vireo flagged these photos as possible misses. Rejecting a category marks
     every photo in it as rejected and keeps the files on disk.
@@ -400,6 +403,9 @@
 
   <div class="misses-selection-bar" id="missesSelectionBar">
     <span class="misses-selection-count" id="missesSelectionCount">0 selected</span>
+    <button class="misses-selection-btn" id="missesSelectionCompareBtn" type="button">
+      Compare selected
+    </button>
     <button class="misses-selection-btn" id="missesSelectionBrowseBtn" type="button">
       Open in Browse
     </button>

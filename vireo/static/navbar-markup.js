@@ -8,7 +8,7 @@
 // lists against each other too).
 
 import { closeCommandPalette } from './navbar-command-palette-open.js';
-import { closeReportModal, downloadDiagnostics, openReportModal, resetReportPreview, reviewReport } from './navbar-report-context-menu.js';
+import { closeReportModal, downloadDiagnostics, openPhotoDestination, openReportModal, resetReportPreview, reviewReport } from './navbar-report-context-menu.js';
 import { toggleOverflowMenu } from './navbar-tabs.js';
 import { closeShortcutsSheet } from './navbar-tab-reorder-hotkeys.js';
 import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
@@ -177,6 +177,17 @@ const HANDLERS = {
 
 /** Attach every data-navbar-on handler under root (the document by default). */
 export function bindNavbarMarkup(/** @type {ParentNode} */ root = document) {
+  // The desktop shell blocks internal target=_blank windows. Use the same
+  // in-place navigation guard as Open in Browse so pending edits survive.
+  root.querySelectorAll('a[data-photo-destination]').forEach(link => {
+    if (!(link instanceof HTMLAnchorElement)) return;
+    link.addEventListener('click', event => {
+      if (typeof isTauri !== 'function' || !isTauri()) return;
+      event.preventDefault();
+      const seed = Number(new URL(link.href).searchParams.get('photo_id'));
+      if (seed > 0) openPhotoDestination(seed, link.href);
+    });
+  });
   root.querySelectorAll('[data-navbar-on]').forEach(function(element) {
     var spec = element.getAttribute('data-navbar-on') || '';
     spec.split(/\s+/).filter(Boolean).forEach(function(pair) {

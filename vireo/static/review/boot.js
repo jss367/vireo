@@ -85,7 +85,7 @@ function bindReviewMarkup() {
     (el.dataset.reviewOn || '').split(/\s+/).filter(Boolean).forEach(function(spec) {
       var parts = spec.split(':');
       var found = REVIEW_HANDLERS[parts[1] || ''];
-      if (!found) throw new Error('Unknown Review handler: ' + spec);
+      if (!found) throw new Error('Unknown Identify handler: ' + spec);
       var handler = found;
       el.addEventListener(parts[0] || '', function(event) { handler(event, el); });
     });
@@ -151,7 +151,7 @@ async function initializeReviewPage() {
   await VireoFilter.init({
     page: 'review',
     root: /** @type {HTMLElement} */ (document.getElementById('vireoFilterBar')),
-    scopeLabel: 'Review · Predictions',
+    scopeLabel: 'Identify · Predictions',
     onChange: loadPredictions,
     // Review keeps its collection scope outside the filter tree and passes
     // it separately as ``collection_id`` on /api/predictions. The Misses
@@ -171,7 +171,7 @@ async function initializeReviewPage() {
       };
     },
   }).catch(function(error) {
-    throw new Error('Could not restore Review filters: ' + reviewErrorMessage(error, 'Reload to retry.'));
+    throw new Error('Could not restore Identify filters: ' + reviewErrorMessage(error, 'Reload to retry.'));
   });
   rqRestoreFilters();
   await switchCollection(state.currentCollection);
@@ -179,7 +179,7 @@ async function initializeReviewPage() {
   bindReviewToolReorder();
 }
 initializeReviewPage().catch(function(error) {
-  var message = 'Could not initialize Review: ' + reviewErrorMessage(error, 'Reload to retry.');
+  var message = 'Could not initialize Identify: ' + reviewErrorMessage(error, 'Reload to retry.');
   showToast(message, 'error');
   reviewLoadStatus().fail(message, {
     retry: function() { window.location.reload(); },

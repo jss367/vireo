@@ -8,9 +8,9 @@ export const SHORTCUT_LABELS = {
     _title: 'Navigation',
     import: 'Go to Import',
     pipeline: 'Go to Process',
-    pipeline_review: 'Go to Process Review',
-    review: 'Go to Review',
-    cull: 'Go to Cull',
+    pipeline_review: 'Go to Review',
+    review: 'Go to Identify',
+    cull: 'Go to Review by species',
     browse: 'Go to Browse',
     map: 'Go to Map',
     dashboard: 'Go to Dashboard',
@@ -24,23 +24,23 @@ export const SHORTCUT_LABELS = {
     lightroom: 'Go to Lightroom',
   },
   review: {
-    _title: 'Review',
+    _title: 'Identify',
     accept: 'Accept prediction',
     reject: 'Reject prediction',
     skip_pending: 'Skip for now (keep pending)',
   },
   pipeline_rapid_review: {
-    _title: 'Rapid Review',
+    _title: 'Review queues',
     pick: 'Pick photo',
     reject: 'Reject photo',
     forward: 'Next photo', previous: 'Previous photo',
-    leave: 'Leave for review and advance', undo: 'Undo last decision',
+    leave: 'Set aside for later and advance', undo: 'Undo last decision',
     clear: 'Clear to review',
     apply: 'Apply staged changes',
     applyNext: 'Apply and open the next burst',
     previousBurst: 'Previous burst', nextBurst: 'Next burst',
     grid: 'Show grid', pair: 'Compare two frames', single: 'Show one frame', eyes: 'Toggle eye alignment',
-    exit: 'Return to Process Review',
+    exit: 'Return to encounters',
     zoom: 'Toggle zoom',
   },
   browse: {
@@ -51,14 +51,14 @@ export const SHORTCUT_LABELS = {
     rate_3: 'Rate 3',
     rate_4: 'Rate 4',
     rate_5: 'Rate 5',
-    flag: 'Pick photo (Browse, Lightbox, Misses, Rapid Review)',
-    reject: 'Reject photo (Browse, Lightbox, Misses, Rapid Review)',
-    unflag: 'Clear flag (Browse, Lightbox, Misses, Rapid Review)',
+    flag: 'Pick photo (Browse, Lightbox, Possible misses, Review queues)',
+    reject: 'Reject photo (Browse, Lightbox, Possible misses, Review queues)',
+    unflag: 'Clear flag (Browse, Lightbox, Possible misses, Review queues)',
     undo: 'Undo last action',
     redo: 'Redo last undo',
     select_all: 'Select all photos',
     compare: 'Compare selected photos',
-    zoom: 'Toggle zoom (Lightbox, Rapid Review)',
+    zoom: 'Toggle zoom (Lightbox, Review queues)',
     toggle_boxes: 'Toggle detection boxes (lightbox)',
     toggle_ui: 'Toggle UI controls (lightbox)',
     color_red: 'Color label: Red',
@@ -97,7 +97,7 @@ export function defaultsFor(ctx) {
   return /** @type {Record<string, string>} */ (JSON.parse(JSON.stringify(SHORTCUT_DEFAULTS[ctx] || {})));
 }
 
-/** Rapid Review inherits these photo actions unless a legacy customization overrides one.
+/** Review queues inherits these photo actions unless a legacy customization overrides one.
  * @type {Record<string,string>} */
 export const RAPID_SHARED = {pick: 'flag', reject: 'reject', clear: 'unflag', zoom: 'zoom'};
 

@@ -414,16 +414,16 @@ def test_shortcuts_sheet_lists_misses_and_shared_hotkeys(live_server, page):
         }
     """)
 
-    assert {"Global", "Misses", "Lightbox"}.issubset(groups.keys())
-    assert {"key": "→", "label": "Next miss"} in groups["Misses"]
-    assert {"key": "←", "label": "Previous miss"} in groups["Misses"]
-    assert {"key": "Shift+J", "label": "Extend selection to next miss"} in groups["Misses"]
-    assert {"key": "Shift+K", "label": "Extend selection to previous miss"} in groups["Misses"]
-    assert {"key": "Alt+P", "label": "Flag focused or selected photo"} in groups["Misses"]
-    assert {"key": "Alt+X", "label": "Reject focused or selected photo"} in groups["Misses"]
-    assert {"key": "Alt+U", "label": "Clear photo flag"} in groups["Misses"]
-    assert {"key": "Enter", "label": "Open focused photo"} in groups["Misses"]
-    assert {"key": "Escape", "label": "Clear selection"} in groups["Misses"]
+    assert {"Global", "Identify", "Review queues", "Possible misses", "Lightbox"}.issubset(groups.keys())
+    assert {"key": "→", "label": "Next miss"} in groups["Possible misses"]
+    assert {"key": "←", "label": "Previous miss"} in groups["Possible misses"]
+    assert {"key": "Shift+J", "label": "Extend selection to next miss"} in groups["Possible misses"]
+    assert {"key": "Shift+K", "label": "Extend selection to previous miss"} in groups["Possible misses"]
+    assert {"key": "Alt+P", "label": "Flag focused or selected photo"} in groups["Possible misses"]
+    assert {"key": "Alt+X", "label": "Reject focused or selected photo"} in groups["Possible misses"]
+    assert {"key": "Alt+U", "label": "Clear photo flag"} in groups["Possible misses"]
+    assert {"key": "Enter", "label": "Open focused photo"} in groups["Possible misses"]
+    assert {"key": "Escape", "label": "Clear selection"} in groups["Possible misses"]
     assert {"key": "?", "label": "Open keyboard shortcuts"} in groups["Global"]
     assert {"key": "Alt+U", "label": "Clear pick/reject flag"} in groups["Lightbox"]
     assert {"key": "H", "label": "Toggle photo-only view"} in groups["Lightbox"]

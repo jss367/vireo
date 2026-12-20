@@ -1,0 +1,34 @@
+:root { --review-nav-height: 40px; }
+.review-navigation {
+  display: flex;
+  align-items: stretch;
+  height: var(--review-nav-height);
+  flex: none;
+  gap: clamp(12px, 2vw, 28px);
+  padding: 0 clamp(10px, 2vw, 24px);
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-primary);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.review-navigation a, .review-navigation button {
+  display: flex;
+  align-items: center;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  text-decoration: none;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.review-navigation button { margin-left: auto; font-size: 12px; }
+.review-navigation button[hidden] { display: none; }
+.review-navigation :is(a, button):hover { color: var(--text-primary); }
+.review-navigation a[aria-current] { color: var(--accent); border-bottom-color: currentColor; }
+.review-navigation :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 440px) {
+  .review-navigation a { font-size: 12px; }
+}

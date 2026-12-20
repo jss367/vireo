@@ -1,3 +1,8 @@
+import { bindRanking } from './ranking.js';
+
+/** @type {ReturnType<typeof bindRanking> | undefined} */
+let ranking;
+
 // One comparison surface per page. The host owns selection, staged decisions,
 // and image transforms. Navigation and filtering never change save membership.
 /** @typedef {{id:number, filename?:string}} BurstFrame */
@@ -42,6 +47,7 @@ function burstElement(id) {
 }
 
 export function resetBurstComparison(keepLayout = false) {
+  ranking?.close();
   if (!keepLayout) layout = 'grid';
   shortlist = null;
   reference = null;
@@ -209,6 +215,7 @@ export function syncBurstComparison() {
     shortlist = null;
     items = all;
   }
+  ranking?.sync(items.map(p => p.id), host.busy(), current);
   if (!host.selected() || (items.length < 2 && layout === 'pair')) layout = 'grid';
   if (layout === 'pair' && !items.some(p => p.id === reference && p.id !== host.selected())) {
     reference = items.find(p => p.id !== host.selected())?.id ?? null;
@@ -250,6 +257,9 @@ export function showBurstInspector(visible) {
 /** @param {BurstHost} adapter */
 export function bindBurstComparison(adapter) {
   host = adapter;
+  ranking = bindRanking(() => comparisonItems().map(p => p.id), id => {
+    if (!host.busy() && comparisonItems().some(p => p.id === id)) focusBurstFrame(id);
+  });
   burstElement('grmThumbSizeSlider').addEventListener('input', event => {
     if (event.target instanceof HTMLInputElement) host.tileSize(event.target.valueAsNumber);
   });

@@ -13,6 +13,7 @@
     "../vireo/static/pipeline-review/flags.js",
     "../vireo/static/pipeline-review/group-changes.js",
     "../vireo/static/burst-review/comparison.js",
+    "../vireo/static/burst-review/ranking.js",
     "../vireo/static/burst-review/frames.js",
     "../vireo/static/pipeline-review/group-comparison.js",
     "../vireo/static/pipeline-review/group-render.js",

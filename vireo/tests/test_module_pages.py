@@ -31,7 +31,9 @@ PAGES = sorted(module_pages().items())
 PAGE_IDS = [page for page, _ in PAGES]
 BURST_PAGES = {"pipeline-review", "pipeline-rapid-review", "review", "cull"}
 PREVIEW_PAGES = {"pipeline-rapid-review", "cull"}
-BURST_MODULES = {"../burst-review/comparison.js", "../burst-review/frames.js"}
+BURST_MODULES = {
+    "../burst-review/comparison.js", "../burst-review/frames.js", "../burst-review/ranking.js",
+}
 PREVIEW_MODULE = "../burst-review/previews.js"
 
 
