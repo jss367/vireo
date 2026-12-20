@@ -70,6 +70,7 @@ from web.inat import InatTokenGeneration, create_inat_blueprint
 from web.job_launchers import create_job_launchers_blueprint
 from web.jobs import create_jobs_blueprint
 from web.keywords import create_keywords_blueprint
+from web.library_views import create_library_blueprint
 from web.life_list import create_life_list_blueprint
 from web.local_folder import create_local_folder_blueprint
 from web.local_workspace import create_local_workspace_blueprint
@@ -1094,6 +1095,7 @@ def _register_core_blueprints(app, w):
     """
     _get_db, db_path, missing_originals = w.get_db, w.db_path, w.missing_originals
     app.register_blueprint(create_pages_blueprint(_get_db))
+    app.register_blueprint(create_library_blueprint(_get_db, app.config, w.visual_scope))
     app.register_blueprint(create_highlights_blueprint(
         _get_db, json_error, w.visual_scope, app._highlight_rankings,
         suggest_edits=w.suggestion_jobs.start_for_new_choice,

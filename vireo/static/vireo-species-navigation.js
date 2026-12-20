@@ -71,6 +71,7 @@
   /** @param {number} id @param {string} name */
   function setWorkspace(id, name) {
     source = {workspace_id: id, workspace: name};
+    element('saveLibraryView').toggleAttribute('disabled', !id);
   }
 
   /** @param {NavigationAxis | 'folders'} [skip] @returns {SpeciesRule[]} */
@@ -508,7 +509,14 @@
     for (const section of sections) section.bind();
     // The grid can paint while the filter registry is loading. Wait to
     // accept clicks until every section can read the restored scope.
+    const tool = isBrowse ? '' : '&tool=highlights';
+    element('openLibrary').setAttribute('href', '/library?source=library' + tool);
     element('browseAxes').inert = false;
+    element('saveLibraryView').addEventListener('click', () => {
+      if (!source.workspace_id) return;
+      sessionStorage.setItem('vireo.library.transfer', JSON.stringify({...source, ...active, base: scope()}));
+      location.assign('/library?source=workspace&save=1' + tool);
+    });
     window.addEventListener('popstate', event => {
       if (event.state && typeof event.state === 'object' && key in event.state) location.reload();
     });

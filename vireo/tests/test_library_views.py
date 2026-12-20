@@ -1,0 +1,439 @@
+"""The catalog is a union of grants, never all photos in every referenced folder."""
+
+import pytest
+from services import photo_ingest, workspace_folders
+
+
+def view(**kw):
+    return {"version": 1, "source": {"kind": "library"}, **kw}
+
+
+@pytest.fixture
+def shared(app_and_db):
+    app, db = app_and_db
+    owner = db.require_workspace_id()
+    folder = workspace_folders.add_folder(db, "/extras", name="Extras", link_to_workspace=False)
+    photo, sibling = [
+        photo_ingest.add_photo(
+            db,
+            folder_id=folder,
+            filename=name,
+            extension=".jpg",
+            file_size=1,
+            file_mtime=1,
+            timestamp="2026-02-04T01:00:00",
+        )
+        for name in ("remote.jpg", "hidden.jpg")
+    ]
+    with db.transaction():
+        for i in range(3):
+            ws = db.create_workspace(f"Other {i}")
+            db.photo_visibility.grant(ws, [1, photo])
+        db.conn.execute("UPDATE folders SET status='missing' WHERE id=?", (folder,))
+    return app.test_client(), db, owner, photo, sibling
+
+
+def post(client, **opts):
+    result = client.post("/api/library/resolve", json=opts)
+    assert result.status_code == 200, result.get_json()
+    return result.get_json()
+
+
+def test_library_and_workspace_are_distinct(shared):
+    client, db, owner, photo, sibling = shared
+    data = post(client, view=view())
+    assert {p["id"] for p in data["photos"]} == {1, 2, 3, photo}
+    assert (data["total"], data["available"], data["offline"]) == (4, 3, 1)
+    assert post(client, view=view(), photo_id=photo)["status"] == "missing"
+    restricted = view(source={"kind": "workspace", "id": owner})
+    assert post(client, view=restricted)["total"] == 3
+    assert client.get(f"/api/photos/{photo}").status_code == 404
+    assert client.post("/api/library/resolve", json=dict(view=restricted, photo_id=photo)).status_code == 400
+    catalog = db.library.catalog()
+    assert client.get(f"/api/library/media/{catalog}/{sibling}/thumbnail").status_code == 404
+    assert client.get(f"/api/library/media/{catalog}/{sibling}/original").status_code == 404
+    assert db.require_workspace_id() == owner
+    narrowed = view(choices={"dates": {"op": "under", "id": "2026"}})
+    assert post(client, view=narrowed, stacks=True)["photos"][0]["id"] == photo
+    assert post(client, view=view(rules=[{"field": "metadata", "op": "contains", "value": "remote"}]))["total"] == 1
+    for section in ("species", "dates", "places", "folders"):
+        data = client.post("/api/library/navigation", json=dict(view=narrowed, section=section)).get_json()
+        if section == "folders":
+            assert sum(f["total"] for f in data["folders"]) == 1, data
+        else:
+            assert data["total"] == (4 if section == "dates" else 1)
+
+
+def test_saved_views_revisions_and_snapshot(shared):
+    client, db, _, photo, _ = shared
+    catalog = client.get("/api/library/views").get_json()["catalog"]
+
+    def edit(action, **kw):
+        return client.post("/api/library/views", json=dict(action=action, catalog=catalog, **kw))
+
+    created = edit("create", view=view(), name="All trips").get_json()
+    ref = {"saved_id": created["id"], "revision": 1}
+    fixed = edit("snapshot", **ref, name="Fixed").get_json()
+    assert edit("pin", **ref).status_code == 200
+    assert edit("rename", name="Stale", **ref).status_code == 400
+    ref["revision"] = 2
+    assert edit("duplicate", **ref, name="Copy").status_code == 200
+    db.conn.execute("DELETE FROM workspace_photos WHERE photo_id=?", (photo,))
+    db.commit()
+    assert post(client, **ref)["total"] == 3
+    photo_ingest.add_photo(db, folder_id=1, filename="new.jpg", extension=".jpg", file_size=10, file_mtime=2)
+    db.commit()
+    assert post(client, **ref)["total"] == 4
+    assert post(client, saved_id=fixed["id"])["total"] == 3
+    assert edit("delete", **ref).status_code == 200
+    assert client.post("/api/library/resolve", json=dict(saved_id=ref["saved_id"])).status_code == 400
+    assert edit("restore", saved_id=ref["saved_id"], revision=3).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {},
+        view(source={"kind": "all"}),
+        view(version=42),
+        view(rules=[{"field": "prediction_status", "value": "accepted"}]),
+        view(choices={"dates": {"id": "2025-02-29", "op": "under"}}),
+    ],
+)
+def test_bad_views_do_not_widen(app_and_db, raw):
+    client = app_and_db[0].test_client()
+    assert client.post("/api/library/resolve", json={"view": raw}).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "tool", ["map", "dashboard", "keywords", "life-list", "highlights", "compare", "review", "cull"]
+)
+def test_each_tool_keeps_the_view(shared, tool):
+    client, db, _, photo, _ = shared
+    db.conn.execute("UPDATE photos SET latitude=1, longitude=2")
+    db.commit()
+    data = post(client, view=view(choices={"dates": {"op": "under", "id": "2026"}}), tool=tool)
+    assert data["total"] == 1
+    if tool == "map":
+        assert [p["id"] for p in data["points"]] == [photo]
+    if tool == "dashboard":
+        assert [r["year"] for r in data["years"]] == ["2026"]
+    if tool in ("review", "cull"):
+        assert [p["id"] for p in data["photos"]] == [photo]
+
+
+def test_freeze_and_check_action_targets(shared):
+    from services import library_actions
+
+    client, db, owner, _, _ = shared
+    data = client.post("/api/library/preview", json={"view": view(), "action": "process"}).get_json()
+    assert data["count"] == 3 and data["offline"] == 1 and data["owner"] == owner
+    token = data["token"]
+    photo_ingest.add_photo(db, folder_id=1, filename="later.jpg", extension=".jpg", file_size=9, file_mtime=1)
+    db.commit()
+    assert sorted(library_actions.verify(db, token, "process")[1]) == [1, 2, 3]
+    assert client.post("/api/jobs/pipeline", json={"library_manifest": token, "photo_ids": [1]}).status_code == 409
+    db.conn.execute("UPDATE photos SET file_size = 678 WHERE id=2")
+    db.commit()
+    with pytest.raises(ValueError, match="changed"):
+        library_actions.verify(db, token, "process", worker=True)
+
+
+def test_working_set_never_grants_siblings(shared):
+    client, db, owner, photo, sibling = shared
+    selected = [1, photo]
+    resp = client.post("/api/library/preview", json=dict(action="working-set", view=view(), selection=selected))
+    result = client.post(
+        "/api/library/working-set", json=dict(token=resp.get_json()["token"], name="Study", action="working-set")
+    )
+    ws = result.get_json()["workspace"]
+    assert db.require_workspace_id() == owner
+    matches = post(client, view=view(source=dict(kind="workspace", id=ws)))
+    assert sorted(p["id"] for p in matches["photos"]) == selected
+    assert sibling not in db.library.identities(db.library.relation(ws, []))
+    assert (
+        client.post(
+            "/api/library/preview", json=dict(action="working-set", view=view(), selection=[sibling])
+        ).status_code
+        == 400
+    )
+
+
+def test_real_export_preflight_is_required_and_bound_to_settings(app_and_db, tmp_path):
+    from PIL import Image
+    from wait import wait_for_job_via_client
+
+    app, db = app_and_db
+    client = app.test_client()
+    Image.new("RGB", (100, 100), "blue").save(tmp_path / "bird1.jpg")
+    db.conn.execute("UPDATE folders SET path=? WHERE id=1", (str(tmp_path),))
+    db.commit()
+    data = client.post("/api/library/preview", json=dict(view=view(), selection=[1, 1], action="export")).get_json()
+    assert data["count"] == 1
+    body = {
+        "library_manifest": data["token"],
+        "destination": str(tmp_path / "out"),
+        "metadata_fields": ["location"],
+    }
+    assert client.post("/api/jobs/export", json=body).status_code == 409
+    response = client.post("/api/jobs/export/preflight", json=body)
+    assert response.status_code == 200, response.get_json()
+    assert client.post("/api/jobs/export", json={**body, "quality": 42}).status_code == 409
+    job = client.post("/api/jobs/export", json=body)
+    assert job.status_code == 200, job.get_json()
+    result = wait_for_job_via_client(client, job.get_json()["job_id"])
+    assert (tmp_path / "out" / "bird1.jpg").exists(), result
+    assert client.post("/api/jobs/export", json=body).status_code == 409
+
+
+def test_process_manifest_through_queue(app_and_db, monkeypatch):
+    import pipeline_job
+    from wait import wait_for_job_via_client
+
+    app, db = app_and_db
+    client = app.test_client()
+    started = []
+
+    def fake(job, runner, path, owner, params, **kwargs):
+        from db import Database
+
+        with Database(path) as worker:
+            worker.set_active_workspace(owner)
+            started.append((owner, sorted(worker.collections.get_photo_ids(params.collection_id))))
+        return {"ok": True}
+
+    monkeypatch.setattr(pipeline_job, "run_pipeline_job", fake)
+    data = client.post("/api/library/preview", json=dict(view=view(), action="process")).get_json()
+    body = {"library_manifest": data["token"]}
+    processes = client.get("/api/processes").get_json()
+    if processes:
+        body["process_id"] = processes[0]["id"]
+    result = client.post("/api/pipeline/plan", json={**body, "describe_run": True})
+    assert result.status_code == 200, result.get_json()
+    photo_ingest.add_photo(db, folder_id=1, filename="new.jpg", extension=".jpg", file_size=10, file_mtime=2)
+    db.commit()
+    job = client.post("/api/jobs/pipeline", json={**body, "expected_run": result.get_json()["run"]})
+    assert job.status_code == 200, job.get_json()
+    finished = wait_for_job_via_client(client, job.get_json()["job_id"])
+    assert finished["status"] == "completed", finished["errors"]
+    assert started == [(db.require_workspace_id(), [1, 2, 3])], finished
+
+
+@pytest.mark.parametrize("action,value", [("rating", 1), ("flag", "rejected")])
+def test_exact_batch_change_with_undo_and_stale_rejection(shared, action, value):
+    client, db, _, _, _ = shared
+    path = f"/api/batch/{action}"
+    body = dict(view=view(), selection=[1, 1, 2], action=action)
+    before = [r[action] for r in post(client, view=view())["photos"]]
+    first, second = [client.post("/api/library/preview", json=body).get_json()["token"] for _ in range(2)]
+    result = client.post(path, json={action: value, "library_manifest": first})
+    assert result.get_json()["updated"] == 2
+    assert client.post(path, json={action: value, "library_manifest": second}).status_code == 409
+    assert client.post(path, json={action: value, "library_manifest": first}).status_code == 409
+    assert client.post("/api/undo").status_code == 200
+    assert [r[action] for r in post(client, view=view())["photos"]] == before
+
+
+def test_equipment_import_and_trip_rows_are_reusable_predicates(shared):
+    client, db, _, _, _ = shared
+    db.conn.execute("UPDATE photos SET camera_make='Example',camera_model='A',lens='Prime' WHERE id IN (1,2)")
+    db.conn.execute("UPDATE photos SET timestamp='2024-01-16T11:00:00' WHERE id=2")
+    db.collections.add_import("January", [1, 2])
+    db.commit()
+    for section in ("cameras", "lenses", "imports", "trips"):
+        request = dict(view=view(), section=section)
+        rows = client.post("/api/library/navigation", json=request).get_json()["nodes"]
+        assert rows, section
+        for row in rows:
+            assert row["count"] == 2
+            chosen = view(choices={section: {"id": row["id"], "op": row["op"]}})
+            data = post(client, view=chosen)
+            assert {r["id"] for r in data["photos"]} == {1, 2}
+
+
+def test_whole_library_matches_filtered_query_with_ties_and_overlapping_grants(shared):
+    client, db, _, photo, sibling = shared
+    with db.transaction():
+        second = db.create_workspace("Overlapping folder")
+        db.conn.execute(
+            "INSERT INTO workspace_folders(workspace_id,folder_id) SELECT ?,folder_id FROM photos WHERE id=1",
+            (second,),
+        )
+        db.conn.execute("UPDATE photos SET timestamp=CASE WHEN id=2 THEN NULL ELSE '2026-02-04T01:00:00' END")
+        db.conn.executemany(
+            "INSERT INTO photo_embeddings(photo_id,model,variant,embedding) VALUES (?,'sample',?,X'00')",
+            [(1, ""), (1, "crop"), (photo, ""), (sibling, "")],
+        )
+    all_photos = db.library.relation(None, [])
+    rules = [{"field": "photo_ids", "value": [1, 2, 3, photo, sibling]}]
+    reference = db.library.relation(None, rules)
+    counts = db.library.totals(all_photos, "sample")
+    assert counts == db.library.totals(reference, "sample") == {"total": 4, "available": 3, "indexed": 2}
+    pages = [post(client, view=view(), sort="date_desc", page=i, size=2)["photos"] for i in (1, 2, 3)]
+    expected = post(client, view=view(rules=rules), sort="date_desc")["photos"]
+    assert pages[0] + pages[1] == expected
+    assert expected[-1]["id"] == 2
+    assert pages[2] == []
+
+
+def test_library_query_uses_membership_indexes(shared):
+    _, db, _, _, _ = shared
+    rel = db.library.relation(None, [])
+    details = [r["detail"] for r in db.conn.execute("EXPLAIN QUERY PLAN " + rel.sql, rel.params)]
+    assert not any("photo_workspace_visibility" in text for text in details)
+    assert any("workspace_photos" in text for text in details)
+    assert any("workspace_folders" in text for text in details)
+
+
+def test_upgrade_and_reopen_keeps_workspace_and_catalog(tmp_path):
+    import sqlite3
+
+    import schema
+    from db import Database
+
+    path = str(tmp_path / "upgrade.db")
+    with Database(path) as db:
+        owner = db.ensure_default_workspace()
+        db.commit()
+    with sqlite3.connect(path) as conn:
+        for trigger in ("invalidate_library_folder", "invalidate_library_target"):
+            conn.execute(f"DROP TRIGGER {trigger}")
+        for table in ("library_targets", "library_manifests", "library_snapshot_members", "library_views"):
+            conn.execute(f"DROP TABLE {table}")
+        conn.execute("DELETE FROM db_meta WHERE key='library_id'")
+        conn.execute("PRAGMA user_version=72")
+    schema.ensure_schema(path)
+    with Database(path, initialize_schema=False) as upgraded:
+        key = upgraded.library.catalog()
+        assert len(key) == 32
+        assert upgraded.workspaces.get(owner)
+        assert upgraded.library.list_saved() == []
+    schema.ensure_schema(path)
+    with Database(path, initialize_schema=False) as reopened:
+        assert reopened.library.catalog() == key
+
+
+def test_saved_manual_ids_and_snapshots_follow_photo_merges(app_and_db):
+    from repositories.photo_row_deletion import photo_row_deletion
+
+    app, db = app_and_db
+    client = app.test_client()
+    duplicate = photo_ingest.add_photo(
+        db, folder_id=1, filename="duplicate.jpg", extension=".jpg", file_size=10, file_mtime=2
+    )
+    db.commit()
+    body = dict(
+        view=view(rules=[{"field": "photo_ids", "value": [duplicate]}]), name="Keep", catalog=db.library.catalog()
+    )
+    ids = [
+        client.post("/api/library/views", json=dict(body, action=action)).get_json()["id"]
+        for action in ("create", "snapshot")
+    ]
+    with db.transaction():
+        with photo_row_deletion(db.conn) as rows:
+            rows.delete({duplicate: 1})
+    for view_id in ids:
+        assert [r["id"] for r in post(client, saved_id=view_id)["photos"]] == [1]
+
+
+def test_view_comparison_includes_differences_and_group_organization(shared):
+    client, db, owner, remote, _ = shared
+    selection = view(rules=[{"field": "photo_ids", "value": [1, remote]}])
+    data = post(client, view=selection, tool="compare", against=owner)
+    assert {(row["category"], row["id"]) for row in data["examples"]} == {
+        ("added", remote),
+        ("unchanged", 1),
+        ("excluded", 2),
+        ("excluded", 3),
+    }
+    catalog = db.library.catalog()
+    saved = client.post(
+        "/api/library/views", json=dict(action="create", catalog=catalog, view=selection, name="Shared")
+    ).get_json()
+    result = client.post(
+        "/api/library/views",
+        json=dict(action="group", catalog=catalog, name="Trips", revision=1, saved_id=saved["id"]),
+    )
+    assert result.status_code == 200
+    assert db.library.list_saved()[0]["group_name"] == "Trips"
+    with db.transaction():
+        db.workspaces.delete(db.workspaces.id_for_name("Other 1"))
+    assert post(client, saved_id=saved["id"])["total"] == 2
+
+
+def test_local_transition_and_changed_settings_block_actions(shared):
+    client, db, owner, _, _ = shared
+    data = dict(view=view(), selection=[1], action="rating")
+    token = client.post("/api/library/preview", json=data).get_json()["token"]
+    with db.transaction():
+        db.conn.execute(
+            "UPDATE workspaces SET config_overrides=? WHERE id=?", ('{"similarity_threshold":0.2}', owner)
+        )
+    response = client.post("/api/batch/rating", json=dict(library_manifest=token, rating=2))
+    assert response.status_code == 409
+    with db.transaction():
+        db.conn.execute(
+            """INSERT INTO pending_archives(id,workspace_id,destination,staging_destination,target_json)
+                        VALUES ('move',?,'/safe','/photos/2024','{}')""",
+            (owner,),
+        )
+    blocked = client.post("/api/library/preview", json=data).get_json()
+    assert blocked["blocked"] and "token" not in blocked
+
+
+def test_queued_cancel_releases_manifest_without_running(app_and_db, monkeypatch):
+    app, db = app_and_db
+    client = app.test_client()
+    from jobs import JobRunner
+
+    pending = {}
+
+    def enqueue(self, work, **kwargs):
+        pending.update(kwargs)
+        return "pending"
+
+    monkeypatch.setattr(JobRunner, "enqueue_pipeline", enqueue)
+    token = client.post("/api/library/preview", json=dict(view=view(), action="process")).get_json()["token"]
+    body = {"library_manifest": token}
+    plan = client.post("/api/pipeline/plan", json={**body, "describe_run": True}).get_json()
+    job = client.post("/api/jobs/pipeline", json={**body, "expected_run": plan["run"]})
+    assert job.status_code == 200, job.get_json()
+    assert db.library.manifest(token)[0]["consumed"]
+    pending["on_never_started"]()
+    with pytest.raises(ValueError, match="expired"):
+        db.library.manifest(token)
+
+
+def test_named_workspace_highlights_uses_only_scoped_contenders(shared):
+    client, db, owner, _, _ = shared
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET quality_score=0.9")
+        db.conn.execute("UPDATE keywords SET type='taxonomy',is_species=1")
+    data = post(
+        client,
+        view=view(source={"kind": "workspace", "id": owner}, rules=[{"field": "photo_ids", "value": [1]}]),
+        tool="highlights",
+    )
+    assert data["eligible"] == 1
+    assert [group["contenders"] for group in data["groups"]] == [[1]]
+    assert data["groups"][0]["label"] == "Cardinal"
+    assert db.workspaces.most_recently_opened_id() == owner
+
+
+@pytest.mark.parametrize("stacked", [False, True])
+def test_show_in_folder_finds_the_page_under_current_sort(shared, stacked):
+    client, _, _, remote, _ = shared
+    detail = post(client, view=view(), photo_id=1)
+    folder = view(choices={"folders": {"id": detail["folder_id"], "op": "exact"}})
+    page = post(client, view=folder, size=1, sort="name", group="folder", anchor=3, stacks=stacked)
+    assert page["page"] == 2
+    assert [row["id"] for row in page["photos"]] == [3]
+    assert page["photos"][0]["browse_group"]
+    assert post(client, view=folder, size=1, sort="name", anchor=remote)["page"] == 1
+
+
+def test_folder_tree_includes_visible_empty_ancestors(shared):
+    client, _, _, _, _ = shared
+    filtered = view(rules=[{"field": "photo_ids", "value": [2]}])
+    rows = client.post("/api/library/navigation", json=dict(view=filtered, section="folders")).get_json()["folders"]
+    assert [(row["total"], row["subtree"]) for row in rows] == [(0, 1), (1, 1)]

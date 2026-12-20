@@ -36,6 +36,7 @@ _STATIC_DIR = os.path.join(
 
 _TEMPLATES = {
     "/browse": "browse.html",
+    "/library": "library.html",
     "/best-batch": "best_batch.html",
     "/review": "review.html",
     "/edit": "photo_editor.html",

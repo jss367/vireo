@@ -35,7 +35,8 @@ SNAPSHOT_PATH = os.path.join(
 # ``species_identity_repair`` after the schema is created, not by the schema.
 # The EXIF search text stamp digests the SQLite version along with the
 # trigger definitions, so its value differs between builds.
-_ENVIRONMENT_META_PREFIXES = ("species_identity_repair:", "exif_search_text_definition")
+# The library id is generated once per catalog and tested across reopen.
+_ENVIRONMENT_META_PREFIXES = ("library_id", "species_identity_repair:", "exif_search_text_definition")
 
 
 def _sqlite_master(path):

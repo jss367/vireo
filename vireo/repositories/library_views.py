@@ -1,0 +1,579 @@
+"""Read scopes for library views. A membership is a semi-join, never a count of grants."""
+
+from typing import NamedTuple
+
+from repositories.collections import CollectionRepository
+from repositories.keyword_identity_sql import identity_sql
+from repositories.photo_sql import PHOTO_DATE_DESC_ORDER
+
+# These are exactly the two arms of photo_workspace_visibility. Using indexed
+# IN sets avoids building that view's large (photo, folder, workspace) union.
+_VISIBLE = """(p.folder_id IN (SELECT folder_id FROM workspace_folders)
+              OR p.id IN (SELECT photo_id FROM workspace_photos))"""
+_ONLINE = "f.status IN ('ok','partial')"
+
+
+class Relation(NamedTuple):
+    sql: str
+    params: list
+    entire_library: bool = False
+
+
+class _EntireLibrary(CollectionRepository):
+    def __init__(self, conn):
+        super().__init__(conn, lambda: None)
+
+    def _scope_rules(self, root, folder_join, condition, params):
+        where = _VISIBLE + (f" AND ({condition})" if condition else "")
+        return folder_join, "", "WHERE " + where, params
+
+    def get_folder_subtree_ids(self, folder_id):
+        return [
+            row[0]
+            for row in self.conn.execute(
+                """
+            WITH RECURSIVE tree(id) AS (
+              SELECT folder_id FROM workspace_visible_folders WHERE folder_id = ?
+              UNION SELECT f.id FROM folders f JOIN tree ON f.parent_id = tree.id
+            ) SELECT id FROM tree""",
+                (folder_id,),
+            )
+        ]
+
+
+class LibraryRepository:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def source(self, workspace):
+        if workspace is None:
+            return _EntireLibrary(self.conn)
+        return CollectionRepository(self.conn, lambda: workspace)
+
+    def relation(self, workspace, rules, folder=None):
+        compiler = self.source(workspace)
+        joins, extra, where, params = compiler.build_query_from_rules(rules, include_offline_folders=True)
+        where, params = compiler._append_folder_restriction(folder, where, params)
+        return Relation(
+            f"SELECT p.id FROM photos p {joins} {extra} {where}",
+            params,
+            entire_library=workspace is None and not rules and folder is None,
+        )
+
+    def contains(self, photo_id):
+        return bool(
+            self.conn.execute(
+                f"SELECT 1 FROM photos p WHERE p.id = ? AND {_VISIBLE}",
+                (photo_id,),
+            ).fetchone()
+        )
+
+    def _library_totals(self, model):
+        # Count linked folders through the covering folder_id index. The second
+        # arm adds only individual grants outside those folders, once per photo.
+        return dict(
+            self.conn.execute(
+                f"""
+                WITH linked AS (
+                    SELECT DISTINCT folder_id FROM workspace_folders WHERE folder_id IS NOT NULL
+                ), granted AS (
+                    SELECT f.status, (SELECT count(*) FROM photos p WHERE p.folder_id=f.id) AS n
+                    FROM folders f JOIN linked l ON f.id=l.folder_id
+                    UNION ALL
+                    SELECT f.status, 1 FROM photos p JOIN folders f ON f.id=p.folder_id
+                    WHERE p.id IN (SELECT photo_id FROM workspace_photos)
+                    AND f.id NOT IN (SELECT folder_id FROM linked)
+                )
+                SELECT coalesce(sum(n), 0) AS total,
+                       coalesce(sum(n) FILTER (WHERE {_ONLINE}), 0) AS available,
+                       (SELECT count(*) FROM photo_embeddings e
+                        JOIN photos p ON p.id=e.photo_id JOIN folders f ON f.id=p.folder_id
+                        WHERE e.model=? AND e.variant='' AND {_VISIBLE} IS TRUE) AS indexed
+                FROM granted f
+                """,
+                (model,),
+            ).fetchone()
+        )
+
+    def totals(self, rel, model):
+        if rel.entire_library:
+            return self._library_totals(model)
+        return dict(
+            self.conn.execute(
+                f"""
+            SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE {_ONLINE}) AS available,
+                   COUNT(*) FILTER (WHERE EXISTS (
+                       SELECT 1 FROM photo_embeddings e
+                       WHERE e.photo_id = p.id AND e.model = ? AND e.variant = ''
+                   )) AS indexed
+            FROM ({rel.sql}) s JOIN photos p ON p.id = s.id JOIN folders f ON f.id = p.folder_id
+        """,
+                [model, *rel.params],
+            ).fetchone()
+        )
+
+    def embeddings(self, rel, model):
+        return self.conn.execute(
+            f"""
+            SELECT e.photo_id, e.embedding FROM ({rel.sql}) s
+            JOIN photo_embeddings e ON e.photo_id = s.id WHERE e.model = ? AND e.variant = ''
+        """,
+            [*rel.params, model],
+        ).fetchall()
+
+    def folders(self, rel, workspace):
+        visible = "WHERE workspace_id = ?" if workspace is not None else ""
+        rows = [
+            dict(r)
+            for r in self.conn.execute(
+                f"""
+            WITH RECURSIVE direct AS (
+                SELECT p.folder_id AS id, count(*) AS total, max(p.timestamp) AS latest
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id GROUP BY p.folder_id
+            ), ancestors(id) AS (
+                SELECT id FROM direct UNION
+                SELECT f.parent_id FROM folders f JOIN ancestors a ON a.id=f.id WHERE f.parent_id IS NOT NULL
+            )
+            SELECT f.id, f.name, f.path, f.parent_id, f.status, coalesce(d.total, 0) AS total, d.latest
+            FROM ancestors a JOIN folders f ON a.id=f.id LEFT JOIN direct d ON d.id=a.id
+            WHERE f.id IN (SELECT folder_id FROM workspace_visible_folders {visible})
+            ORDER BY f.path COLLATE NOCASE
+        """,
+                [*rel.params, *([workspace] if workspace is not None else [])],
+            )
+        ]
+
+        by_id = {row["id"]: row for row in rows}
+        for row in rows:
+            parent = row
+            seen = set()
+            while parent and parent["id"] not in seen:
+                seen.add(parent["id"])
+                parent["subtree"] = parent.get("subtree", 0) + row["total"]
+                parent = by_id.get(parent["parent_id"])
+        return rows
+
+    def details(self, rel, photo_id):
+        row = self.conn.execute(
+            f"""
+            SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, p.camera_model,
+                   p.lens, f.path, f.status FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
+            JOIN folders f ON f.id = p.folder_id WHERE s.id = ?
+        """,
+            [*rel.params, photo_id],
+        ).fetchone()
+        if not row:
+            raise ValueError("Photo is no longer in this view")
+        tags = self.conn.execute(
+            f"""
+            SELECT k.name, k.type, {identity_sql()} AS identity
+            FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id
+            WHERE pk.photo_id = ? ORDER BY k.name
+        """,
+            (photo_id,),
+        )
+        return {**dict(row), "tags": [dict(t) for t in tags]}
+
+    def _latest(self, page, size):
+        # SQLite sorts NULLs last for DESC already. Walking the timestamp
+        # index lets LIMIT stop after the last tie on this page, instead of
+        # sorting every visible photo. Keep the shared filename/id tie breaks.
+        order = PHOTO_DATE_DESC_ORDER.removeprefix("p.timestamp IS NULL, ")
+        return self.conn.execute(
+            f"""
+            SELECT p.id, p.filename, p.timestamp, p.rating, p.flag, f.status AS folder_status
+            FROM photos p INDEXED BY idx_photos_timestamp JOIN folders f ON f.id=p.folder_id
+            WHERE {_VISIBLE}
+            ORDER BY {order} LIMIT ? OFFSET ?
+            """,
+            (size, (page - 1) * size),
+        ).fetchall()
+
+    def page(self, workspace, rules, folder, sort, page, size, stacks, anchor=None):
+        repo = self.source(workspace)
+        read = repo.query_browse_stacks if stacks else repo.query_photos
+        args = dict(folder_id=folder, include_offline_folders=True)
+        if anchor is not None:
+            locate = repo.query_browse_stack_position_first if stacks else repo.query_photo_position_first
+            hit = locate(rules, [anchor], sort=sort, **args)
+            if hit is not None:
+                page = hit[1] // size + 1
+        if workspace is None and not rules and folder is None and sort == "date_desc" and not stacks:
+            rows = self._latest(page, size)
+        else:
+            rows = read(rules, page=page, per_page=size, sort=sort, **args)
+        result = []
+        for row in rows:
+            item = dict(row)
+            members = item.get("_browse_stack_member_ids")
+            result.append(
+                {
+                    **{
+                        key: item.get(key)
+                        for key in (
+                            "id",
+                            "filename",
+                            "timestamp",
+                            "rating",
+                            "flag",
+                            "folder_status",
+                            "browse_group",
+                        )
+                    },
+                    "members": [int(v) for v in members.split(",")] if members else [],
+                }
+            )
+        total = repo.browse_stack_totals(rules, **args)["total"] if stacks else None
+        return {"photos": result, "card_total": total, "page": page}
+
+    def identities(self, rel):
+        return [
+            r[0]
+            for r in self.conn.execute(
+                f"""
+            SELECT p.id FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
+            ORDER BY p.timestamp, p.id""",
+                rel.params,
+            )
+        ]
+
+    def equipment(self, rel, section):
+        columns = (
+            "p.lens AS model, NULL AS maker"
+            if section == "lenses"
+            else "p.camera_model AS model, p.camera_make AS maker"
+        )
+        return self.conn.execute(
+            f"""
+            SELECT {columns}, count(*) AS total
+            FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
+            GROUP BY maker COLLATE NOCASE, model COLLATE NOCASE
+            HAVING trim(model) != '' OR trim(maker) != ''
+        """,
+            rel.params,
+        ).fetchall()
+
+    def imports(self, workspace, rel=None, key=None):
+        # Import provenance is reliable only on a recorded, still-static import.
+        # Never infer a shoot or import from filesystem modification dates.
+        join = f"JOIN ({rel.sql}) s ON s.id=member.value" if rel is not None else ""
+        args = list(rel.params) if rel is not None else []
+        if workspace is not None:
+            args.append(workspace)
+        sql = f"""
+            WITH members AS (
+                SELECT c.id, c.name, c.import_recorded_at AS stamp, w.name AS workspace, member.value AS photo
+                FROM collections c JOIN workspaces w ON w.id=c.workspace_id
+                JOIN json_each(CASE WHEN json_valid(c.rules) THEN c.rules END,'$[0].value') member
+                JOIN photo_workspace_visibility v ON v.workspace_id=w.id AND v.photo_id=member.value
+                {join}
+                WHERE c.import_recorded_at IS NOT NULL AND c.visual_json IS NULL
+                  AND CASE WHEN json_valid(c.rules) THEN json_array_length(c.rules)=1
+                      AND json_extract(c.rules,'$[0].field')='photo_ids'
+                      AND json_type(c.rules,'$[0].value')='array' END
+                  {"AND c.workspace_id=?" if workspace is not None else ""}
+            )
+        """
+        if key is not None:
+            ident, stamp = key
+            if ident is None:
+                return self.conn.execute(
+                    sql + "SELECT DISTINCT photo FROM members WHERE substr(stamp,1,?)=?",
+                    [*args, len(stamp), stamp],
+                ).fetchall()
+            return self.conn.execute(
+                sql + "SELECT DISTINCT photo FROM members WHERE id=? AND stamp=?", [*args, ident, stamp]
+            ).fetchall()
+        return self.conn.execute(
+            sql
+            + """
+            SELECT id, name, stamp, workspace, count(DISTINCT photo) AS total FROM members GROUP BY id
+            UNION ALL
+            SELECT NULL, NULL, substr(stamp,1,7), NULL, count(DISTINCT photo) FROM members GROUP BY substr(stamp,1,7)
+            UNION ALL
+            SELECT NULL, NULL, substr(stamp,1,4), NULL, count(DISTINCT photo) FROM members GROUP BY substr(stamp,1,4)
+            ORDER BY stamp DESC
+            """,
+            args,
+        ).fetchall()
+
+    def days(self, rel):
+        return self.conn.execute(
+            f"""
+            SELECT date(substr(p.timestamp,1,10)) AS day, count(*) AS total
+            FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
+            WHERE day IS NOT NULL GROUP BY day ORDER BY day
+        """,
+            rel.params,
+        ).fetchall()
+
+    def catalog(self):
+        return self.conn.execute("SELECT value FROM db_meta WHERE key = 'library_id'").fetchone()[0]
+
+    def saved(self, view_id):
+        row = self.conn.execute("SELECT * FROM library_views WHERE id = ?", (view_id,)).fetchone()
+        if not row:
+            raise ValueError("Unknown saved view")
+        return dict(row)
+
+    def list_saved(self):
+        return [
+            dict(row)
+            for row in self.conn.execute("""
+            SELECT id, name, revision, pin_order, deleted, snapshot, group_name,
+                   json_extract(definition, '$.source.id') AS workspace
+            FROM library_views ORDER BY deleted IS NOT NULL, pin_order IS NULL, pin_order,
+            group_name COLLATE NOCASE, name COLLATE NOCASE, id
+        """)
+        ]
+
+    def create(self, name, definition, now, snapshot=None):
+        result = self.conn.execute(
+            """
+            INSERT INTO library_views(name, definition, created, updated, snapshot)
+            VALUES (?, ?, ?, ?, ?)""",
+            (name, definition, now, now, int(snapshot is not None)),
+        )
+        view_id = result.lastrowid
+        if snapshot is not None:
+            self.conn.execute(
+                f"""
+                INSERT INTO library_snapshot_members(view_id, photo_id)
+                SELECT ?, id FROM ({snapshot.sql})""",
+                [view_id, *snapshot.params],
+            )
+        return self.saved(view_id)
+
+    def update(self, row, revision, now):
+        cur = self.conn.execute(
+            """
+            UPDATE library_views SET name=?, definition=?, pin_order=?, group_name=?, deleted=?, updated=?,
+                revision=revision+1 WHERE id=? AND revision=?""",
+            (
+                row["name"],
+                row["definition"],
+                row["pin_order"],
+                row["group_name"],
+                row["deleted"],
+                now,
+                row["id"],
+                revision,
+            ),
+        )
+        if cur.rowcount != 1:
+            raise ValueError("This view changed. Refresh before editing.")
+        return self.saved(row["id"])
+
+    def snapshot_ids(self, view_id):
+        return [
+            r[0]
+            for r in self.conn.execute(
+                "SELECT photo_id FROM library_snapshot_members WHERE view_id = ?", (view_id,)
+            )
+        ]
+
+    def next_pin(self):
+        return self.conn.execute("SELECT coalesce(max(pin_order), 0) + 1 FROM library_views").fetchone()[0]
+
+    def summary_groups(self, rel, tool, limit, offset, term):
+        # A photograph carrying two aliases of one taxon gets one opportunity
+        # in its bucket. Evidence is restricted before ranking.
+        where = ""
+        if tool in ("highlights", "life-list"):
+            where = "AND (k.type = 'taxonomy' OR k.is_species = 1)"
+        if tool == "life-list":
+            where += " AND t.rank = 'species'"
+        rows = self.conn.execute(
+            f"""
+            WITH members AS (
+                SELECT DISTINCT s.id, {identity_sql()} AS identity,
+                    coalesce(t.common_name, t.name, k.name) AS label,
+                    p.rating, p.quality_score, p.timestamp, f.status
+                FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
+                JOIN folders f ON f.id = p.folder_id
+                JOIN photo_keywords pk ON pk.photo_id = s.id JOIN keywords k ON k.id = pk.keyword_id
+                LEFT JOIN taxa t ON t.id = CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
+                    ELSE (SELECT id FROM taxa WHERE inat_id = k.source_taxon_id) END
+                WHERE 1 {where}
+            ), ranked AS (
+                SELECT *, row_number() OVER (PARTITION BY identity
+                    ORDER BY rating DESC, quality_score DESC, timestamp DESC, id) AS pos
+                FROM members
+            )
+            SELECT identity, min(label) AS label, count(DISTINCT id) AS total,
+                min(timestamp) AS first_seen, max(timestamp) AS last_seen,
+                max(id) FILTER (WHERE pos=1) AS id, max(status) FILTER (WHERE pos=1) AS folder_status,
+                count(*) OVER () AS groups_total
+            FROM ranked GROUP BY identity HAVING instr(lower(min(label)), lower(?))
+            ORDER BY label COLLATE NOCASE, identity LIMIT ? OFFSET ?
+        """,
+            [*rel.params, term, limit, offset],
+        ).fetchall()
+        return {"groups": [dict(r) for r in rows], "card_total": rows[0]["groups_total"] if rows else 0}
+
+    def dashboard(self, rel):
+        rows = self.conn.execute(
+            f"""
+            SELECT CASE WHEN date(substr(p.timestamp,1,10), '+0 days')=substr(p.timestamp,1,10)
+                THEN substr(p.timestamp,1,4) ELSE 'Unknown' END AS year,
+                count(*) AS total, count(*) FILTER (WHERE {_ONLINE}) AS available,
+                count(*) FILTER (WHERE p.flag='flagged') AS picks,
+                count(*) FILTER (WHERE p.rating>=4) AS rated,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k
+                    ON pk.keyword_id=k.id WHERE pk.photo_id=p.id AND k.type='location')) AS places,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k
+                    ON pk.keyword_id=k.id JOIN taxa t ON t.id=CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
+                          ELSE (SELECT id FROM taxa WHERE inat_id=k.source_taxon_id) END
+                    WHERE pk.photo_id=p.id AND t.rank='species'
+                    AND (k.type='taxonomy' OR k.is_species=1))) AS identified
+            FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
+            GROUP BY year ORDER BY year DESC
+        """,
+            rel.params,
+        )
+        return {"years": [dict(row) for row in rows]}
+
+    def points(self, rel, limit=5000):
+        rows = self.conn.execute(
+            f"""
+            WITH points AS (
+              SELECT p.id, p.filename, CASE WHEN g.photo_id IS NOT NULL THEN g.latitude
+                          WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL THEN p.latitude ELSE k.latitude END AS lat,
+                     CASE WHEN g.photo_id IS NOT NULL THEN g.longitude
+                          WHEN p.latitude IS NOT NULL AND p.longitude IS NOT NULL THEN p.longitude ELSE k.longitude END AS lng
+              FROM ({rel.sql}) s JOIN photos p ON p.id=s.id
+              LEFT JOIN reviewed_gps g ON g.photo_id=p.id
+              LEFT JOIN keywords k ON k.id=(
+                  SELECT place.id FROM photo_keywords pk JOIN keywords place ON place.id=pk.keyword_id
+                  WHERE pk.photo_id=p.id AND place.type='location' AND place.latitude IS NOT NULL
+                    AND place.longitude IS NOT NULL
+                  ORDER BY place.parent_id IS NULL, place.id DESC LIMIT 1)
+            )
+            SELECT *, count(*) OVER () AS located FROM points WHERE lat BETWEEN -90 AND 90
+            AND lng BETWEEN -180 AND 180 ORDER BY id LIMIT ?
+        """,
+            [*rel.params, limit],
+        ).fetchall()
+        return {"points": [dict(r) for r in rows], "located": rows[0]["located"] if rows else 0, "limit": limit}
+
+    def examples(self, rel, workspace):
+        rows = self.conn.execute(
+            f"""
+            WITH chosen AS ({rel.sql}), original AS (
+                SELECT photo_id AS id FROM photo_workspace_visibility WHERE workspace_id=?
+            ), combined AS (
+                SELECT id FROM chosen UNION SELECT id FROM original
+            ), compared AS (
+                SELECT p.id, p.filename, date(substr(p.timestamp,1,10)) AS day,
+                    CASE WHEN a.id IS NULL THEN 'added' WHEN b.id IS NULL THEN 'excluded'
+                         ELSE 'unchanged' END AS category
+                FROM combined c JOIN photos p ON p.id=c.id
+                LEFT JOIN original a ON a.id=c.id LEFT JOIN chosen b ON b.id=c.id
+            ), buckets AS (
+                SELECT id, filename, category FROM compared UNION ALL
+                SELECT id, filename, 'undated' FROM compared WHERE day IS NULL
+            ), ranked AS (
+                SELECT *, row_number() OVER (PARTITION BY category ORDER BY id) AS position,
+                    count(*) OVER (PARTITION BY category) AS total FROM buckets
+            )
+            SELECT * FROM ranked WHERE position<=4 ORDER BY category, position
+        """,
+            [*rel.params, workspace],
+        )
+        return {"examples": [dict(row) for row in rows]}
+
+    def compare(self, rel):
+        rows = self.conn.execute(
+            f"""
+            WITH scope AS ({rel.sql})
+            SELECT w.id, w.name, count(s.id) AS matches, count(v.photo_id) AS size
+            FROM workspaces w LEFT JOIN photo_workspace_visibility v ON v.workspace_id=w.id
+            LEFT JOIN scope s ON s.id=v.photo_id GROUP BY w.id ORDER BY matches DESC, w.name
+        """,
+            rel.params,
+        )
+        return {"workspaces": [dict(row) for row in rows]}
+
+    def targets(self, rel):
+        return [
+            dict(r)
+            for r in self.conn.execute(
+                f"""
+            SELECT p.id, p.filename, p.folder_id, p.file_size, p.file_mtime, p.file_hash,
+                p.companion_path, p.working_copy_path, p.rating, p.flag, f.path, f.status,
+                edit.recipe_json, l.state AS local_state,
+                EXISTS(SELECT 1 FROM pending_archives a WHERE
+                    f.path = a.staging_destination OR
+                    substr(f.path,1,length(a.staging_destination)+1) = a.staging_destination || '/') AS staged
+            FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
+            LEFT JOIN photo_edit_recipes edit ON edit.photo_id=p.id
+            LEFT JOIN local_folder_mappings lm ON lm.folder_id=f.id
+            LEFT JOIN local_folders l ON l.root_folder_id=lm.root_folder_id
+            ORDER BY p.timestamp, p.id
+        """,
+                rel.params,
+            )
+        ]
+
+    def owners(self, rel):
+        return [
+            dict(r)
+            for r in self.conn.execute(
+                f"""
+            WITH targets AS ({rel.sql})
+            SELECT w.id,w.name,count(*) AS total FROM targets s
+            JOIN photo_workspace_visibility v ON v.photo_id=s.id JOIN workspaces w ON v.workspace_id=w.id
+            GROUP BY w.id HAVING count(*)=(SELECT count(*) FROM targets)
+            ORDER BY w.name COLLATE NOCASE
+        """,
+                rel.params,
+            )
+        ]
+
+    def save_manifest(self, header, rows):
+        self.conn.execute(
+            "DELETE FROM library_manifests WHERE created < ? AND consumed IS NULL", (header["created"] - 86400,)
+        )
+        self.conn.execute(
+            """
+            INSERT INTO library_manifests(token,created,owner,definition,settings,digest,action)
+            VALUES (:token,:created,:owner,:definition,:settings,:digest,:action)
+        """,
+            header,
+        )
+        self.conn.executemany(
+            """
+            INSERT INTO library_targets(token,position,photo_id,state) VALUES (?,?,?,?)
+        """,
+            ((header["token"], index, pid, state) for index, (pid, state) in enumerate(rows)),
+        )
+
+    def manifest(self, token):
+        h = self.conn.execute("SELECT * FROM library_manifests WHERE token=?", (token,)).fetchone()
+        if not h:
+            raise ValueError("Preview expired. Preview the view again.")
+        rows = self.conn.execute(
+            """
+            SELECT photo_id,state FROM library_targets WHERE token=? ORDER BY position
+        """,
+            (token,),
+        )
+        return dict(h), {r[0]: r[1] for r in rows}
+
+    def consume(self, token, now):
+        cur = self.conn.execute(
+            """
+            UPDATE library_manifests SET consumed=? WHERE token=? AND consumed IS NULL
+        """,
+            (now, token),
+        )
+        if not cur.rowcount:
+            raise ValueError("This preview has already been used")
+
+    def finish_manifest(self, token):
+        self.conn.execute("DELETE FROM library_manifests WHERE token=?", (token,))
+
+    def set_preflight(self, token, payload):
+        self.conn.execute(
+            "UPDATE library_manifests SET preflight=? WHERE token=? AND consumed IS NULL", (payload, token)
+        )

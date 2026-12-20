@@ -1,0 +1,154 @@
+"""Versioned, immutable description of a photo set. No session or database state."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Any
+
+AXES = {"species": "species_branch", "places": "place_branch", "dates": "capture_period"}
+EXTRA_AXES = {"cameras", "lenses", "imports", "trips"}
+GLOBAL_FIELDS = frozenset(
+    [
+        "rating",
+        "flag",
+        "timestamp",
+        "extension",
+        "metadata",
+        "keyword",
+        "keyword_identity",
+        "species",
+        "species_branch",
+        "place_branch",
+        "capture_period",
+        "direct_folder",
+        "photo_ids",
+        "has_gps",
+        "has_reviewed_gps",
+        "has_location_keyword",
+        "has_species",
+        "has_edits",
+        "has_jpeg_companion",
+        "camera_make",
+        "camera_model",
+        "lens",
+        "filename",
+        "quality_score",
+        "sharpness",
+        "iso",
+        "focal_length",
+        "aperture",
+        "has_visual_index",
+    ]
+)
+
+
+def positive(value: object) -> int:
+    if type(value) is not int or not 0 < value < 2**63:
+        raise ValueError("Expected a positive identifier")
+    return value
+
+
+def canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def digest(value: object) -> str:
+    return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+
+def _validate(node: Any, workspace: int | None, depth: int = 0) -> None:
+    if depth > 12 or not isinstance(node, dict):
+        raise ValueError("Invalid filter")
+    if "rules" in node:
+        if (
+            "field" in node
+            or not isinstance(node["rules"], list)
+            or node.get("mode", "all") not in ("all", "any", "none")
+        ):
+            raise ValueError("Invalid filter group")
+        for child in node["rules"]:
+            _validate(child, workspace, depth + 1)
+        return
+    field = node.get("field")
+    if not isinstance(field, str):
+        raise ValueError("Missing filter field")
+    if workspace is None and field not in GLOBAL_FIELDS:
+        raise ValueError(f"Choose a workspace for the {field} filter")
+    if field in (*AXES.values(), "direct_folder"):
+        if node.get("workspace_id", workspace) != workspace:
+            raise ValueError("This filter belongs to another source")
+        node["workspace_id"] = workspace
+    if field == "photo_ids":
+        if not isinstance(node.get("value"), list):
+            raise ValueError("Invalid photo list")
+        for pid in node["value"]:
+            positive(pid)
+
+
+@dataclass(frozen=True)
+class LibraryView:
+    workspace: int | None
+    definition: str
+
+    @property
+    def data(self) -> dict[str, Any]:
+        return json.loads(self.definition)
+
+    @classmethod
+    def parse(cls, raw: Any) -> LibraryView:
+        if not isinstance(raw, dict) or type(raw.get("version")) is not int or raw["version"] != 1:
+            raise ValueError("Unsupported view version")
+        if raw.keys() - {"source", "version", "rules", "choices", "visual", "catalog"}:
+            raise ValueError("Unrecognized view constraints")
+        text = canonical(raw)
+        if len(text) > 512_000:
+            raise ValueError("This view is too large")
+        value = json.loads(text)
+        source = value.get("source")
+        workspace = None
+        if source != {"kind": "library"}:
+            if not isinstance(source, dict) or set(source) != {"kind", "id"} or source["kind"] != "workspace":
+                raise ValueError("Choose a library or workspace source")
+            workspace = positive(source["id"])
+        rules = value.get("rules", [])
+        _validate({"rules": rules} if isinstance(rules, list) else rules, workspace)
+        choices = value.get("choices", {})
+        if not isinstance(choices, dict) or choices.keys() - {*AXES, *EXTRA_AXES, "folders"}:
+            raise ValueError("Unknown navigation section")
+        for axis, choice in choices.items():
+            if not isinstance(choice, dict) or set(choice) != {"id", "op"}:
+                raise ValueError("Invalid navigation choice")
+            if axis == "folders":
+                if choice["id"] is None:
+                    raise ValueError("The saved folder was removed. Choose a new folder.")
+                positive(choice["id"])
+                if choice["op"] not in ("exact", "under"):
+                    raise ValueError("Unknown folder operation")
+            elif not isinstance(choice["id"], str) or not isinstance(choice["op"], str):
+                raise ValueError("Invalid navigation identity")
+        return cls(workspace, canonical(value))
+
+    def rules(self, skip: str = "") -> list[dict[str, Any]]:
+        data = self.data
+        base = data.get("rules", [])
+        rules = base if isinstance(base, list) else [base]
+        for axis, item in data.get("choices", {}).items():
+            if axis == skip or axis in EXTRA_AXES:
+                continue
+            if axis == "folders" and item["op"] == "under":
+                continue
+            rules.append(
+                dict(
+                    field=AXES.get(axis, "direct_folder"),
+                    op=item["op"],
+                    value=item["id"],
+                    workspace_id=self.workspace,
+                )
+            )
+        return rules
+
+    def folder(self, skip: str = "") -> int | None:
+        folder = self.data.get("choices", {}).get("folders")
+        return folder["id"] if folder and folder["op"] == "under" and skip != "folders" else None

@@ -37,3 +37,9 @@
 #navigationChoices { display: flex; gap: 6px; flex-wrap: wrap; }
 #navigationChoices > span { display: inline-flex; align-items: center; flex-wrap: wrap; }
 #speciesView #navigationChoices button { font-size: 12px; }
+
+.library-links { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 10px; }
+.library-links a, .library-links button { font:500 12px inherit; background:none; color:var(--accent);
+  text-decoration:none; border:0; padding:2px 0; cursor:pointer; font-size:12px; }
+.library-links a:hover, .library-links button:hover { text-decoration:underline; }
+.highlights-controls .library-links { margin:0; }

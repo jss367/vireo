@@ -1,0 +1,102 @@
+"""Internal photo views. Ordinary workspace routes retain their existing authority."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from flask import Blueprint, jsonify, request
+from library_view import positive
+from services import library_actions
+from services.library_views import ResolvedView, edit_saved
+from web.media_originals import OriginalRoutes
+from web.media_thumbnails import _serve_photo_thumbnail
+
+if TYPE_CHECKING:
+    from flask.typing import ResponseReturnValue
+    from services.service_types import JsonDict
+    from services.visual_scope import VisualScope
+    from web.web_types import AppConfig, GetDb
+
+
+def _body() -> JsonDict:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise ValueError("Expected a view definition")
+    return data
+
+
+def create_library_blueprint(get_db: GetDb, config: AppConfig, visual: VisualScope) -> Blueprint:
+    bp = Blueprint("library", __name__)
+    originals = OriginalRoutes(get_db, config, library=True)
+
+    @bp.errorhandler(ValueError)
+    def invalid(exc: ValueError) -> ResponseReturnValue:
+        return jsonify(error=str(exc)), 400
+
+    @bp.get("/api/library/views")
+    def library_catalog() -> ResponseReturnValue:
+        db = get_db()
+        return jsonify(
+            catalog=db.library.catalog(),
+            active=db.require_workspace_id(),
+            workspaces=[{"id": r["id"], "name": r["name"]} for r in db.workspaces.list_all()],
+            saved=db.library.list_saved(),
+        )
+
+    @bp.post("/api/library/views")
+    def save_view() -> ResponseReturnValue:
+        db = get_db()
+        with db.transaction(immediate=True):
+            row = edit_saved(db, _body(), visual)
+        return jsonify(id=row["id"], revision=row["revision"])
+
+    @bp.post("/api/library/resolve")
+    def resolve_view() -> ResponseReturnValue:
+        db = get_db()
+        body = _body()
+        with db.transaction():
+            db.hold_read_snapshot()
+            resolved = ResolvedView(db, body, visual)
+            if "photo_id" in body:
+                pid = positive(body["photo_id"])
+                detail = db.library.details(resolved.rel, pid)
+                detail["versions"] = [{"id": v["id"], "name": v.get("name")} for v in db.photo_versions.list(pid)]
+                return jsonify(detail)
+            result = resolved.summary()
+            if not body.get("preview"):
+                result.update(resolved.page(body))
+            return jsonify(result)
+
+    @bp.post("/api/library/navigation")
+    def navigate() -> ResponseReturnValue:
+        db = get_db()
+        body = _body()
+        section = body.get("section")
+        if not isinstance(section, str):
+            raise ValueError("Choose a section")
+        with db.transaction():
+            db.hold_read_snapshot()
+            return jsonify(ResolvedView(db, body, visual, section).navigation(section))
+
+    @bp.get("/api/library/media/<catalog>/<int:photo_id>/<kind>")
+    def media(catalog: str, photo_id: int, kind: str) -> ResponseReturnValue:
+        db = get_db()
+        if catalog != db.library.catalog() or not db.library.contains(positive(photo_id)):
+            return "", 404
+        if kind == "original":
+            return originals.serve_original_photo(photo_id)
+        if kind == "thumbnail":
+            photo = db.photos.get(photo_id)
+            if photo:
+                return _serve_photo_thumbnail(get_db, config, db, photo_id, photo, f"{photo_id}.jpg")
+        return "", 404
+
+    @bp.post("/api/library/preview")
+    def preview_targets() -> ResponseReturnValue:
+        return jsonify(library_actions.preview(get_db(), _body(), visual))
+
+    @bp.post("/api/library/working-set")
+    def create_set() -> ResponseReturnValue:
+        return jsonify(library_actions.materialize(get_db(), _body()))
+
+    return bp

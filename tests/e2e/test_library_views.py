@@ -1,0 +1,160 @@
+"""Saved views follow one browser tab and never change workspace membership."""
+
+import pytest
+from playwright.sync_api import expect
+
+
+def test_library_view_across_tools(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(4000)
+    page.goto(url + "/browse")
+    page.get_by_role("link", name="Entire library").click()
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.select_option('select[aria-label="Dates display"]', "list")
+    page.locator('#viewAxes [data-row="2024-03-10"]').click()
+    expect(cards).to_have_count(3)
+    page.locator("#saveView").click()
+    page.get_by_label("View name").fill("March trip")
+    page.get_by_text("Save new live view").click()
+    expect(page.locator("#viewName")).to_contain_text("March trip")
+    link = page.url
+    assert "?view=" in link
+    page.locator("#viewTools").get_by_text("Dashboard").click()
+    expect(page.locator("#viewResults tbody tr td").nth(1)).to_have_text("3")
+    page.go_back()
+    expect(cards).to_have_count(3)
+    page.go_forward()
+    expect(page.locator("#viewResults tbody tr td").nth(1)).to_have_text("3")
+    page.goto(url + "/highlights")
+    expect(page.locator("#toolSummary")).to_contain_text("confirmed")
+    expect(page.locator("#coverage")).to_contain_text("3 photos")
+    page.reload()
+    expect(page.locator("#coverage")).to_contain_text("3 photos")
+    page.goto(link)
+    expect(cards).to_have_count(3)
+    cards.first.locator("button").first.click()
+    expect(page.locator("#dialogBody")).to_contain_text("Folder")
+    page.keyboard.press("Escape")
+    cards.first.locator("input").check()
+    page.locator("#actionMenu").click()
+    page.locator("#dialogBody").get_by_text("Workspace collection").click()
+    expect(page.locator("#dialogBody")).to_contain_text("1 photo ·")
+    page.get_by_label("Collection name").fill("My frames")
+    page.locator("#dialogBody").get_by_text("Create collection").click()
+    page.locator("#dialogBody").get_by_text("Open collection in Browse").click()
+    expect(page.locator("#grid .grid-card")).to_have_count(1)
+    page.goto(url + "/library?view=987654")
+    expect(page.locator("#viewError")).to_be_visible()
+    expect(cards).to_have_count(0)
+
+
+def test_highlights_stays_open_when_entering_and_leaving_library(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(5000)
+    page.goto(url + "/highlights")
+    page.get_by_role("link", name="Entire library").click()
+    expect(page.locator("#toolSummary")).to_contain_text("confirmed")
+    page.locator("#leaveLibrary").click()
+    expect(page).to_have_url(url + "/highlights")
+    page.locator("#saveLibraryView").click()
+    expect(page.locator("#viewDialog")).to_be_visible()
+    expect(page.locator("#toolSummary")).to_contain_text("workspace preferences")
+    page.keyboard.press("Escape")
+    page.locator("#leaveLibrary").click()
+    expect(page).to_have_url(url + "/highlights")
+
+
+def test_save_current_workspace_view(live_server, page):
+    page.set_default_timeout(4000)
+    page.goto(live_server["url"] + "/browse")
+    page.locator("#datesNavigation summary").click()
+    page.locator("#datesList").click()
+    page.locator("#datesRows .species-target").last.click()
+    expect(page.locator("#grid .grid-card")).to_have_count(3)
+    page.locator("#saveLibraryView").click()
+    expect(page.locator("#dialogBody")).to_contain_text("3 photos")
+    page.get_by_label("View name").fill("Current trip")
+    page.get_by_text("Save snapshot").click()
+    expect(page.locator("#viewName")).to_contain_text("Current trip")
+    page.get_by_label("Manage Current trip").click()
+    page.locator("#dialogBody").get_by_text("Pin", exact=True).click()
+    expect(page.locator("#savedViews")).to_contain_text("★ Current trip")
+    page.locator("#leaveLibrary").click()
+    expect(page.locator("#grid .grid-card")).to_have_count(3)
+
+
+def test_trip_tree_refinements_and_comparison(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"]
+    db.conn.execute("UPDATE photos SET rating=0")
+    db.conn.execute("UPDATE photos SET rating=5 WHERE id=?", (ids[0],))
+    db.conn.execute("UPDATE keywords SET is_species=1 WHERE name IN ('Red-tailed Hawk', 'American Robin')")
+    db.conn.execute("INSERT INTO keywords (id,name,type,place_id) VALUES (501,'Brazil','location','br')")
+    db.conn.executemany("INSERT INTO photo_keywords (photo_id,keyword_id) VALUES (?,501)", [(ids[0],), (ids[3],)])
+    db.commit()
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library?source=library")
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    page.locator("#viewAxes summary", has_text="Places").click()
+    page.locator('#viewAxes [data-row="place:br"]').press("Enter")
+    expect(cards).to_have_count(2)
+    page.locator("#viewTools").get_by_text("Highlights").click()
+    expect(cards).to_have_count(2)
+    expect(page.locator("#coverage")).to_contain_text("2 photos")
+    page.locator("#viewFilter").select_option(label="Five stars")
+    expect(cards).to_have_count(1)
+    expect(page.locator("#refinements")).to_contain_text("Five stars")
+    page.locator("#viewTools").get_by_text("Compare workspaces").click()
+    page.locator("#viewResults tbody button").first.click()
+    expect(page.locator("#dialogBody")).to_contain_text("Left out · 4")
+    page.keyboard.press("Escape")
+    page.locator("#viewTools").get_by_text("Browse").click()
+    expect(cards.first).to_contain_text("hawk1.jpg")
+    page.get_by_text("Five stars ×").click()
+    expect(cards).to_have_count(2)
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.select_option('select[aria-label="Dates display"]', "list")
+    days = page.locator('#viewAxes [data-row^="2024-"]')
+    expect(days).to_have_count(2)
+    days.first.press("ArrowDown")
+    expect(days.last).to_be_focused()
+    days.last.press("Enter")
+    expect(cards).to_have_count(1)
+    page.locator("#viewGroup").select_option("folder")
+    expect(page.locator("#viewResults h3")).to_be_visible()
+    expect(cards).to_have_count(1)
+
+
+def test_stale_saved_view_is_closed_until_refresh(live_server, page):
+    url, db = live_server["url"], live_server["db"]
+    page.set_default_timeout(5000)
+    page.goto(url + "/library?source=library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#saveView").click()
+    page.get_by_label("View name").fill("Watch")
+    page.get_by_text("Save new live view").click()
+    expect(page.locator("#viewName")).to_contain_text("Watch")
+    with db.transaction():
+        db.conn.execute("UPDATE library_views SET name='Renamed', revision=revision+1")
+    page.locator("#viewTools").get_by_text("Dashboard").click()
+    expect(page.locator("#viewError")).to_contain_text("changed")
+    expect(page.locator("#actionMenu")).to_have_attribute("inert", "")
+    page.locator("#refreshView").click()
+    expect(page.locator("#viewName")).to_contain_text("Renamed")
+    expect(page.locator("#viewResults tbody td").nth(1)).to_have_text("5")
+
+
+@pytest.mark.parametrize("tool,picker", [("Cull", "#cullCollection"), ("Review", "#collectionFilter")])
+def test_open_fixed_selection_in_native_tool(live_server, page, tool, picker):
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library?source=library&tool=" + tool.lower())
+    page.locator(".lv-card input").first.check()
+    page.locator("#toolSummary").get_by_text("Prepare collection").click()
+    page.get_by_label("Collection name").fill("Frames to check")
+    page.locator("#dialogBody").get_by_text("Create collection").click()
+    page.locator("#dialogBody").get_by_text("Open collection in " + tool).click()
+    expect(page.locator(picker + " option:checked")).to_have_text("Frames to check")
+    assert "?collection_id=" in page.url

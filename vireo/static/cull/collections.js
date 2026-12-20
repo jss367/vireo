@@ -7,6 +7,11 @@ import { safeFetch, VireoPipelineConfig } from './shared.js';
 import { state } from './state.js';
 
 export async function loadCollections() {
+  const requested = new URLSearchParams(location.search).get('collection_id');
+  if (requested) {
+    if (!/^[1-9][0-9]*$/.test(requested)) throw new Error('Invalid culling collection');
+    state.selectedCollectionId = Number(requested);
+  }
   try {
     var options = /** @type {{collections: {id: number, name: string, degraded: boolean, has_visual: boolean}[]}} */ (
       await safeFetch('/api/dashboard/options', {}, { toast: false }));
@@ -35,6 +40,10 @@ export async function loadCollections() {
       }
       sel.appendChild(opt);
     });
+    if (requested) {
+      sel.value = requested;
+      if (sel.value !== requested) sel.add(new Option('Collection unavailable', requested, true, true));
+    }
     sel.addEventListener('change', onCullCollectionChange);
   } catch(e) {}
 }
