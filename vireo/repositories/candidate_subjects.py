@@ -35,6 +35,7 @@ No method here commits: the caller owns the transaction.
 from __future__ import annotations
 
 import sqlite3
+import sys
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -75,11 +76,16 @@ def _decided_sql(alias: str) -> str:
 
     A check decides when it kept the region, or when it compared the best
     species with a score that stands against it: the best background prompt,
-    or in Tree of Life mode the best label of another kind. A row with
-    neither had nothing to compare with and could keep nothing, so it reads
-    as not examined and the next run asks again.
+    or in Tree of Life mode the best label of another kind. SQLite stores
+    NaN as NULL and preserves infinities. Both scores must be finite for a
+    refusal to count, so incomplete checks are retried.
     """
-    return f"({alias}.promoted = 1 OR {alias}.background_score IS NOT NULL)"
+    limit = sys.float_info.max
+    return (
+        f"({alias}.promoted = 1 OR ("
+        f"{alias}.max_match_score BETWEEN -{limit} AND {limit} AND "
+        f"{alias}.background_score BETWEEN -{limit} AND {limit}))"
+    )
 
 
 DECIDED_SQL = _decided_sql("sc")

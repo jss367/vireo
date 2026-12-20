@@ -31,6 +31,7 @@ whether a classifier looked at them or none could.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -239,6 +240,12 @@ def _verdict(preds: Sequence[Prediction], model_type: str) -> tuple[dict[str, An
         # recorded in its place.
         stats["background_score"] = top.get("other_score")
         stats["background_prompt"] = top.get("other_label")
+    # Infinity can clear both thresholds. SQLite also turns NaN into
+    # NULL, losing the distinction between a failed check and a refusal.
+    rival = stats["background_score"]
+    if rival is None or not math.isfinite(rival) or not math.isfinite(stats["max_match_score"]):
+        return None, False
+    if "land_vertebrate" in top:
         kept = background_match.is_recognized_in_tree_of_life(
             top["land_vertebrate"], stats["max_match_score"],
             stats["background_score"], stats["score_kind"],
@@ -247,8 +254,6 @@ def _verdict(preds: Sequence[Prediction], model_type: str) -> tuple[dict[str, An
         kept = background_match.is_recognized_animal(
             stats["max_match_score"], stats["background_score"], stats["score_kind"],
         )
-    if stats["background_score"] is None:
-        return None, False
     return stats, kept
 
 

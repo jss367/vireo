@@ -909,7 +909,11 @@ def test_tree_of_life_with_nothing_but_land_vertebrates_decides_nothing(db):
     assert db.candidate_subjects.evidence([region]) == {}
 
 
-def test_a_check_that_compared_the_species_with_nothing_is_asked_again(db):
+@pytest.mark.parametrize(("match", "rival"), [
+    (0.62, None), (None, 0.41), (float("nan"), 0.41),
+    (float("-inf"), 0.41), (0.62, float("inf")),
+])
+def test_a_check_without_two_finite_scores_is_asked_again(db, match, rival):
     duck = _photo(db, "duck.jpg")
     (region,) = _detect(db, duck, [_region("person", 0.44)])
     with db.transaction():
@@ -917,7 +921,7 @@ def test_a_check_that_compared_the_species_with_nothing_is_asked_again(db):
             region,
             {"detector_category": "person", "classifier_model": "BioCLIP",
              "labels_fingerprint": "tol", "top_species": "Wood Duck",
-             "max_match_score": 0.62},
+             "max_match_score": match, "background_score": rival},
             promoted=False,
         )
 
@@ -932,3 +936,26 @@ def test_a_check_that_compared_the_species_with_nothing_is_asked_again(db):
 
     assert outcome.kept_photo_ids == {duck["id"]}
     assert _category(db, region) == "animal"
+
+
+@pytest.mark.parametrize(("match", "rival"), [
+    (float("inf"), 0.3), (0.62, float("-inf")), (float("nan"), 0.3), (0.62, float("nan")),
+])
+@pytest.mark.parametrize("tree", [True, False])
+def test_invalid_scores_neither_keep_nor_settle_a_candidate(db, match, rival, tree):
+    duck = _photo(db, "duck.jpg")
+    (region,) = _detect(db, duck, [_region("vehicle", 0.44)])
+    clf = _clf({duck["id"]: (match, rival)})
+    if tree:
+        clf.in_tree_of_life_mode = True
+        clf.tree_of_life_check.return_value.classify_batch_with_embedding.return_value = [([{
+            "species": "Wood Duck", "score": 0.9, "raw_score": match,
+            "land_vertebrate": True, "other_score": rival, "other_label": "Cattail",
+        }], None)]
+    outcome = examine_candidates(
+        db, [duck], _model(clf), min_conf=FLOOR,
+        prepare_crop=lambda photo, region: _crop(photo["id"]),
+    )
+    assert (outcome.examined, outcome.unread) == (0, 1)
+    assert _category(db, region) == "vehicle"
+    assert db.candidate_subjects.evidence([region]) == {}
