@@ -3,6 +3,7 @@
 // keeps the old inline script's two DOMContentLoaded handlers in order: the
 // initial fetches, then the destination-input and folder-browser listeners.
 
+import { bindArchive } from './archive.js';
 import { bindMoveMarkup, bindMoveRenderedMarkup } from './events.js';
 import { browseTo } from './folder-browser.js';
 import { loadFolders } from './folders.js';
@@ -13,6 +14,7 @@ import { loadRecentDestinations } from './recent-destinations.js';
 import { loadRemoteTargets } from './remote-targets.js';
 import { loadRules } from './rules.js';
 
+bindArchive();
 bindMoveMarkup();
 bindMoveRenderedMarkup();
 

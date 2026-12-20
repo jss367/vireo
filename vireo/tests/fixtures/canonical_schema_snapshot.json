@@ -1232,6 +1232,36 @@
   ],
   [
    "table",
+   "archive_plans",
+   "archive_plans",
+   "CREATE TABLE archive_plans (\n        id TEXT PRIMARY KEY,\n        workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        created REAL NOT NULL, options TEXT NOT NULL, summary TEXT NOT NULL,\n        state TEXT NOT NULL, parent TEXT, job_id TEXT\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_archive_plans_1",
+   "archive_plans",
+   null
+  ],
+  [
+   "table",
+   "archive_items",
+   "archive_items",
+   "CREATE TABLE archive_items (\n        plan TEXT NOT NULL REFERENCES archive_plans(id) ON DELETE CASCADE,\n        photo INTEGER NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL,\n        status TEXT NOT NULL, record TEXT NOT NULL, completed TEXT,\n        PRIMARY KEY (plan, photo)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_archive_items_1",
+   "archive_items",
+   null
+  ],
+  [
+   "index",
+   "archive_plan_status",
+   "archive_items",
+   "CREATE INDEX archive_plan_status\n                    ON archive_items(plan, status, photo)"
+  ],
+  [
+   "table",
    "videos",
    "videos",
    "CREATE TABLE videos (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        path TEXT NOT NULL,\n        digest TEXT NOT NULL,\n        size INTEGER NOT NULL,\n        modified_ns INTEGER NOT NULL,\n        metadata TEXT NOT NULL,\n        review TEXT NOT NULL,\n        analysis TEXT,\n        UNIQUE(workspace_id, path)\n    )"

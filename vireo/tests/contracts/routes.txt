@@ -1,3 +1,4 @@
+DELETE       /api/archive/plans/<pid>
 DELETE       /api/catalog-backups/pending-restore
 DELETE       /api/collections/<int:collection_id>
 DELETE       /api/edit-presets/<int:preset_id>
@@ -22,6 +23,8 @@ DELETE       /api/workspaces/<int:ws_id>/folders/<int:folder_id>
 DELETE,GET,PUT /api/photos/<int:photo_id>/versions/<version_id>
 DELETE,POST  /api/system/claude-desktop
 GET          /
+GET          /api/archive/plans
+GET          /api/archive/plans/<pid>
 GET          /api/audit/camera-clocks
 GET          /api/audit/drift
 GET          /api/audit/gps-jumps
@@ -274,6 +277,8 @@ GET,PUT      /api/editor/crop-ratio
 PATCH        /api/settings/global
 PATCH        /api/settings/workspace
 PATCH,POST   /api/species-highlights/order
+POST         /api/archive/analyze
+POST         /api/archive/run
 POST         /api/audit/accept-hash
 POST         /api/audit/delete-sidecars
 POST         /api/audit/gps-jumps

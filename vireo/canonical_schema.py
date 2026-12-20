@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 70
+SCHEMA_VERSION = 71
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -427,6 +427,24 @@ def create_reviewed_gps(conn):
         photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
         latitude REAL NOT NULL, longitude REAL NOT NULL, evidence TEXT NOT NULL
     )""")
+
+
+def create_archive_plans(conn):
+    """Keep receipts in the same transaction and backup as the photo paths."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS archive_plans (
+        id TEXT PRIMARY KEY,
+        workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        created REAL NOT NULL, options TEXT NOT NULL, summary TEXT NOT NULL,
+        state TEXT NOT NULL, parent TEXT, job_id TEXT
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS archive_items (
+        plan TEXT NOT NULL REFERENCES archive_plans(id) ON DELETE CASCADE,
+        photo INTEGER NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL,
+        status TEXT NOT NULL, record TEXT NOT NULL, completed TEXT,
+        PRIMARY KEY (plan, photo)
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS archive_plan_status
+                    ON archive_items(plan, status, photo)""")
 
 
 def create_analysis_moves(conn):
@@ -896,6 +914,7 @@ def create_auxiliary_schema_objects(conn):
     create_reviewed_gps(conn)
     create_set_aside_analysis(conn)
     create_analysis_moves(conn)
+    create_archive_plans(conn)
     create_videos(conn)
     create_video_sightings(conn)
     create_edit_suggestions(conn)

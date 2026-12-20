@@ -111,7 +111,7 @@
       "folder",
       "destination"
     ],
-    "answer": "Use the Move page to relocate photos to a different folder. Select photos and choose a destination. Vireo moves the actual files on disk and updates its database."
+    "answer": "Open Organize and choose Quick Move for a folder or Photo Move for individual photos. Use Archive to compare folder layouts, inspect files and review conflicts before moving originals. Vireo updates its catalog. Other apps may need to reconnect to moved files."
   },
   {
     "question": "What is the Process page?",

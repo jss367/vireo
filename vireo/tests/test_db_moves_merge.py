@@ -1903,7 +1903,7 @@ def test_date_move_subtree_photos_registers_functions_first(db):
         [("VIREO_TEST_DESCENDS", 1, descends)],
     )
     assert [r["id"] for r in rows] == [p_root, p_child]
-    assert rows[0].keys() == ["id", "filename", "exif_data", "timestamp", "file_mtime"]
+    assert rows[0].keys() == ["id", "filename", "exif_data", "timestamp", "file_mtime", "source_path"]
     assert rows[0]["timestamp"] == "2026-01-02T03:04:05"
     assert "/elsewhere" in seen
     assert [r["id"] for r in db.moves_merge.date_move_subtree_photos(
