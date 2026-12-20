@@ -58,7 +58,7 @@ export function renderCollectionList(/** @type {BrowseCollection[]} */ collectio
     // Suppress location review on unavailable collections because the review
     // page resolves the same collection rules when it builds its queue.
     var resolveBtn = (c.name === 'GPS Without Location Keyword' && canReviewCollectionLocations(c))
-      ? '<button class="collection-resolve-btn" type="button" title="Review photo locations on a map" data-collection-id="' + c.id + '" data-browse-on="click:reviewCollectionLocations">Review on Map</button>'
+      ? '<button class="collection-resolve-btn" type="button" title="Name locations from GPS" data-collection-id="' + c.id + '" data-browse-on="click:reviewCollectionLocations">Name locations from GPS</button>'
       : '';
     var itemClass = 'tree-item' + (unavailable ? ' unavailable' : '') +
       (c.id === highlightedCollectionId() ? ' active' : '');

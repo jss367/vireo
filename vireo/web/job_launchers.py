@@ -1131,42 +1131,58 @@ def create_job_launchers_blueprint(
             config={"photo_ids": photo_ids},
         )
 
-    @blueprint.route("/api/jobs/release-local-originals", methods=["POST"])
-    @background_job
-    def api_job_release_local_originals(ctx: JobLaunch) -> ResponseReturnValue:
-        """Release selected, folder-scoped, or all managed offline originals."""
-        body = request.get_json(silent=True)
+    def release_targets(
+        db: Database, workspace_id: int | None, body: object,
+    ) -> tuple[list[int], ResponseReturnValue | None]:
+        """Validate the same scope for estimates and the subsequent release."""
         if not isinstance(body, dict):
-            return json_error("request body must be a JSON object")
+            return [], json_error("request body must be a JSON object")
         scopes = [key for key in ("photo_ids", "folder_id", "all_cached") if key in body]
         if len(scopes) != 1:
-            return json_error("provide exactly one of photo_ids, folder_id, or all_cached")
-        db = get_db()
+            return [], json_error("provide exactly one of photo_ids, folder_id, or all_cached")
         all_cached = scopes[0] == "all_cached"
         if all_cached:
             if body["all_cached"] is not True:
-                return json_error("all_cached must be true")
+                return [], json_error("all_cached must be true")
             # Storage reports catalog-wide usage, across every workspace.
             photo_ids = db.caches.offline_original_ids()
         elif scopes[0] == "folder_id":
             folder_id = body["folder_id"]
             if isinstance(folder_id, bool) or not isinstance(folder_id, int):
-                return json_error("folder_id must be an integer")
+                return [], json_error("folder_id must be an integer")
             visible_folders = {folder["id"] for folder in db.folders.tree()}
-            if ctx.workspace_id is None or folder_id not in visible_folders:
-                return json_error("folder does not belong to the active workspace", 403)
+            if workspace_id is None or folder_id not in visible_folders:
+                return [], json_error("folder does not belong to the active workspace", 403)
             photo_ids = db.caches.offline_original_ids(
-                workspace_id=ctx.workspace_id,
+                workspace_id=workspace_id,
                 folder_ids=db.folders.subtree_ids(folder_id),
             )
         else:
-            if ctx.workspace_id is None:
-                return json_error("no active workspace", 403)
-            photo_ids, error = parse_selection_photo_ids(
-                db, body, json_error=json_error, limit=None,
-            )
-            if error is not None:
-                return error
+            if workspace_id is None:
+                return [], json_error("no active workspace", 403)
+            return parse_selection_photo_ids(db, body, json_error=json_error, limit=None)
+        return photo_ids, None
+
+    @blueprint.route("/api/storage/release-preview", methods=["POST"])
+    def api_release_preview() -> ResponseReturnValue:
+        """Estimate from the catalog only. The job must still verify each source."""
+        db = get_db()
+        ids, error = release_targets(db, db.active_workspace_id, request.get_json(silent=True))
+        if error is not None:
+            return error
+        count, size = db.caches.offline_original_estimate(ids)
+        return jsonify({"cached": count, "bytes": size, "not_cached": len(ids) - count})
+
+    @blueprint.route("/api/jobs/release-local-originals", methods=["POST"])
+    @background_job
+    def api_job_release_local_originals(ctx: JobLaunch) -> ResponseReturnValue:
+        """Release selected, folder-scoped, or all managed offline originals."""
+        body = request.get_json(silent=True)
+        db = get_db()
+        photo_ids, error = release_targets(db, ctx.workspace_id, body)
+        if error is not None:
+            return error
+        all_cached = isinstance(body, dict) and body.get("all_cached") is True
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         selected_photos = db.photos.get_by_ids(photo_ids)
 
@@ -1194,7 +1210,7 @@ def create_job_launchers_blueprint(
                     _record_release_outcome(job, result, filename, outcome)
                     ctx.runner.push_event(job["id"], "progress", {
                         "current": result["processed"], "total": result["total"],
-                        "current_file": filename, "phase": "Releasing local originals",
+                        "current_file": filename, "phase": "Releasing cached originals",
                     })
                 return result
             finally:

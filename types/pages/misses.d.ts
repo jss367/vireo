@@ -3,13 +3,14 @@ type MissCategory = 'no_subject' | 'clipped' | 'oof';
 interface MissPhoto {id:number;filename?:string;burst_id?:string|number;detection_box?:string|MissBox|null;detector_confidence_threshold?:number;subject_size?:number;subject_tenengrad?:number;bg_tenengrad?:number;detection_conf?:number;raw_detection_conf?:number;is_species_representative?:boolean;life_list?:{species:string;is_current_photo?:boolean;is_species_representative?:boolean}[];companion_path?:string}
 interface MissBox {x:number;y:number;w:number;h:number}
 interface MissConfig {detector_confidence?:number;miss_det_confidence?:number;miss_classifier_override_conf?:number;miss_bbox_area_min?:number;miss_oof_ratio?:number}
-interface MissPayload {no_subject?:MissPhoto[];clipped?:MissPhoto[];oof?:MissPhoto[];config?:MissConfig;visual?:unknown;saved_defaults?:boolean;updated?:number}
+interface MissCoverage {total:number; checked:number; empty_workspace:boolean}
+interface MissPayload {coverage?:MissCoverage;no_subject?:MissPhoto[];clipped?:MissPhoto[];oof?:MissPhoto[];config?:MissConfig;visual?:unknown;saved_defaults?:boolean;updated?:number}
 interface MissRule {field?:string;op?:string;value?:unknown;mode?:string;rules?:MissRule[]}
 interface MissRuleRoot {mode:string;rules:MissRule[]}
 interface MissFilters {rules:MissRuleRoot|MissRule[];visual:unknown}
-interface MissBody extends MissConfig {rules?:MissRuleRoot|MissRule[];visual?:unknown;since?:string;save_defaults?:boolean;category?:MissCategory}
+interface MissBody extends MissConfig {include_coverage?:boolean;rules?:MissRuleRoot|MissRule[];visual?:unknown;since?:string;save_defaults?:boolean;category?:MissCategory}
 interface MissMenuItem {heading?:string;label?:string;onClick?:()=>unknown;separator?:boolean;disabled?:boolean}
-interface MissFilterController {getRules():MissFilters['rules'];getUserRules():MissFilters['rules'];getVisual():unknown;setResultTotal(total:number):void;setVisualInfo(info:unknown):void;loadExpression(rules:MissRuleRoot,visual:unknown,options:{reason:string}):void;init(options:{page:string;root:HTMLElement|null;scopeLabel:string;excludedValues:{flag:string[]};onChange:()=>void}):Promise<void>}
+interface MissFilterController {clearAll():void;getRules():MissFilters['rules'];getUserRules():MissFilters['rules'];getVisual():unknown;setResultTotal(total:number):void;setVisualInfo(info:unknown):void;loadExpression(rules:MissRuleRoot,visual:unknown,options:{reason:string}):void;init(options:{page:string;root:HTMLElement|null;scopeLabel:string;excludedValues:{flag:string[]};onChange:()=>void}):Promise<void>}
 declare const VireoFilter:MissFilterController;
 declare function escapeHtml(value:unknown):string;
 declare function escapeAttr(value:unknown):string;

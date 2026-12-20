@@ -461,9 +461,9 @@ def _prepare_full_resolution(result: dict, config: dict) -> tuple[str, list[str]
 
 
 def _release_local_originals(result: dict, config: dict) -> tuple[str, list[str]]:
-    summary = f"{_n(_int(result, 'released'), 'local original')} released"
+    summary = f"{_n(_int(result, 'released'), 'cached original')} released"
     summary += f", {_human_bytes(result.get('bytes', 0))} reclaimed"
-    for key, label in (("kept", "kept"), ("not_cached", "already released"), ("failed", "failed")):
+    for key, label in (("kept", "kept"), ("not_cached", "not cached"), ("failed", "failed")):
         if _int(result, key):
             summary += f", {_int(result, key):,} {label}"
     remaining = _int(result, "total") - _int(result, "processed")

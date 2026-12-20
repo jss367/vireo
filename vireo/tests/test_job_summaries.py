@@ -690,8 +690,8 @@ def test_release_originals_summary_explains_retained_and_unchecked_photos():
         "kept_reasons": ["bird.NEF: Source original has changed since it was cached"],
     })
     assert out["summary"] == (
-        "12 local originals released, 2.0 GB reclaimed, 2 kept, "
-        "1 already released, 2 not checked"
+        "12 cached originals released, 2.0 GB reclaimed, 2 kept, "
+        "1 not cached, 2 not checked"
     )
     assert out["details"] == ["bird.NEF: Source original has changed since it was cached"]
 

@@ -141,6 +141,7 @@ def test_import_failure_before_copy_offers_retry(live_server, page, result):
     button = page.get_by_role("button", name="Retry import", exact=True)
     expect(button).to_be_visible()
     expect(page.locator("#jobDetailPane")).to_contain_text(result["error"])
+    expect(page.locator("#jobDetailPane").get_by_role("link", name="View recent logs")).to_have_attribute("href", "/logs")
     expect(page.locator("#jobDetailPane")).not_to_contain_text("Retry 0 failed")
     button.click()
     expect(button).to_have_text("Retry import")

@@ -1,6 +1,8 @@
 /* Shared by Browse and Storage: managed originals are shared across workspaces. */
 window.VireoReleaseOriginals = (function() {
   var running = false;
+  var confirming = false;
+  var storageLabel = 'Release cached originals across all workspaces…';
 
   /** @param {boolean} value @param {{current: number, total: number}} [progress] */
   function setRunning(value, progress) {
@@ -10,23 +12,47 @@ window.VireoReleaseOriginals = (function() {
     button.disabled = value;
     button.textContent = progress
       ? 'Checking ' + progress.current + '/' + progress.total
-      : value ? 'Releasing…' : 'Release local originals…';
+      : value ? 'Releasing…' : storageLabel;
+  }
+
+  /** @param {ReleaseScope} scope @param {string} description */
+  async function confirmRelease(scope, description) {
+    /** @type {{cached: number, bytes: number, not_cached: number}} */
+    var estimate = await safeFetch('/api/storage/release-preview', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(scope),
+    }, {toast: false});
+    if (!estimate.cached) {
+      showToast('No cached originals to release for ' + description + '.', 'info');
+      return false;
+    }
+    var summary = estimate.cached.toLocaleString() +
+      (estimate.cached === 1 ? ' cached original' : ' cached originals') +
+      ' to check, up to ' + formatBytes(estimate.bytes) + ' estimated.';
+    if (estimate.not_cached) summary += ' ' + estimate.not_cached.toLocaleString() + ' without a cached original.';
+    return Vireo.confirm({
+      title: 'Release cached originals for ' + description + '?',
+      message: summary + '\n\n' +
+        'Vireo will keep copies if the source is unavailable or the source image changed. ' +
+        'Other cached originals and their cached sidecars will be removed.\n\n' +
+        'Source photos, edits, ratings, thumbnails, processing results and Work Locally folders stay intact. ' +
+        'All workspaces share this cache. Full-resolution access will use source storage again.',
+      confirmLabel: 'Release cached originals',
+      danger: true,
+    });
   }
 
   /** @param {ReleaseScope} scope @param {string} description */
   async function release(scope, description) {
-    if (running) return;
-    if (!(await Vireo.confirm({
-      title: 'Release local originals for ' + description + '?',
-      message:
-        'Vireo will remove cached originals and their cached sidecars only when the source files are available. ' +
-        'Changed source images will be kept for review.\n\n' +
-        'Your source photos, edits, ratings, thumbnails, and processing results will stay intact. ' +
-        'Local copies are shared across workspaces; full-resolution access will use source storage again.',
-      confirmLabel: 'Release local originals',
-      danger: true,
-    }))) return;
-    if (running) return;
+    if (running || confirming) return;
+    confirming = true;
+    try {
+      if (!(await confirmRelease(scope, description))) return;
+    } catch (error) {
+      showToast('Could not check cached originals. ' + (error instanceof Error ? error.message : String(error)), 'error');
+      return;
+    } finally {
+      confirming = false;
+    }
     setRunning(true);
     try {
       /** @type {{job_id: string}} */
@@ -34,7 +60,7 @@ window.VireoReleaseOriginals = (function() {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(scope),
       });
-      showToast('Checking source files and releasing local originals…', 'info');
+      showToast('Checking source files and releasing cached originals…', 'info');
       safeEventSource('/api/jobs/' + data.job_id + '/stream', {
         /** @param {{current: number, total: number}} progress */
         onProgress: function(progress) { setRunning(true, progress); },
@@ -43,13 +69,15 @@ window.VireoReleaseOriginals = (function() {
           setRunning(false);
           var result = done.result;
           if (!result) {
-            showToast('Local originals could not be released. See Jobs for details.', 'error');
+            showToast('Cached originals could not be released. See Jobs for details.', 'error');
             return;
           }
-          var summary = (result.released || 0).toLocaleString() + ' local originals released, ' +
+          var released = result.released || 0;
+          var summary = released.toLocaleString() +
+            (released === 1 ? ' cached original released, ' : ' cached originals released, ') +
             formatBytes(result.bytes || 0) + ' reclaimed';
           if (result.kept) summary += ', ' + result.kept.toLocaleString() + ' kept';
-          if (result.not_cached) summary += ', ' + result.not_cached.toLocaleString() + ' already released';
+          if (result.not_cached) summary += ', ' + result.not_cached.toLocaleString() + ' not cached';
           if (result.failed) summary += ', ' + result.failed.toLocaleString() + ' failed';
           var remaining = result.total - result.processed;
           if (remaining > 0) summary += ', ' + remaining.toLocaleString() + ' not checked';
@@ -65,7 +93,7 @@ window.VireoReleaseOriginals = (function() {
         },
         onError: function() {
           setRunning(false);
-          showToast('Connection lost while releasing local originals. Check Jobs for the result.', 'error');
+          showToast('Connection lost while releasing cached originals. Check Jobs for the result.', 'error');
         },
       });
     } catch (error) {
@@ -77,8 +105,8 @@ window.VireoReleaseOriginals = (function() {
   function storageButton() {
     return '<button id="releaseLocalOriginalsBtn" class="btn-manage" ' +
       (running ? 'disabled ' : '') +
-      'onclick="VireoReleaseOriginals.release({all_cached: true}, \'all cached photos across every workspace\')">Release local originals…</button>';
+      'onclick="VireoReleaseOriginals.release({all_cached: true}, \'all cached photos across every workspace\')">' + storageLabel + '</button>';
   }
 
-  return {release: release, storageButton: storageButton, isRunning: function() { return running; }};
+  return {release: release, storageButton: storageButton, isRunning: function() { return running || confirming; }};
 })();

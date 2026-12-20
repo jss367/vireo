@@ -23,6 +23,7 @@ export const MISS_TUNING_CONTROL_IDS = [
 
 /**
  * @typedef {object} MissPageState
+ * @property {MissCoverage | null} coverage
  * @property {Record<MissCategory,MissPhoto[]>} missesData
  * @property {MissConfig | null} missConfig
  * @property {number | null} activeMissFloor The detector floor the currently
@@ -58,6 +59,7 @@ export const MISS_TUNING_CONTROL_IDS = [
 
 /** @type {MissPageState} */
 export const state = {
+  coverage: null,
   missesData: { no_subject: [], clipped: [], oof: [] },
   missConfig: null,
   activeMissFloor: null,

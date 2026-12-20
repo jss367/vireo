@@ -45,6 +45,8 @@ def test_move_folder_button_shows_preflight_progress(live_server, page):
     expect(page.locator("#confirmModal")).to_have_class(re.compile(r"\bopen\b"))
     message = page.locator("#confirmMessage")
     expect(message.locator(".confirm-lead")).to_have_text("Confirm moving 3 photos:")
+    expect(message).to_contain_text("Subfolders and companion files move too")
+    expect(message).to_contain_text("Other workspaces that share these folders will use the new paths")
     labels = message.locator(".confirm-route-label")
     paths = message.locator(".confirm-route-path")
     expect(labels).to_have_text(["From", "To"])
