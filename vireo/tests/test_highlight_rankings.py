@@ -205,6 +205,8 @@ def test_rewriting_a_photo_with_the_same_values_marks_nothing(ranked_db):
     "DELETE FROM detections WHERE photo_id = :photo",
     "UPDATE detections SET subject_verdict = 'not_animal' WHERE photo_id = :photo",
     "UPDATE detections SET detector_confidence = 0.01 WHERE photo_id = :photo",
+    "INSERT INTO subject_candidates (detection_id, classifier_model, labels_fingerprint, detector_category, promoted) "
+    "SELECT id, 'BioCLIP', 'fp', 'vehicle', 1 FROM detections WHERE photo_id = :photo",
     "INSERT INTO prediction_review (prediction_id, workspace_id, status) "
     "SELECT pr.id, :ws, 'rejected' FROM predictions pr JOIN detections d ON d.id = pr.detection_id "
     "WHERE d.photo_id = :photo",

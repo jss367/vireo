@@ -522,6 +522,8 @@ HIGHLIGHT_RANKING_INPUTS = (
      " WHERE pr.id = {row}.prediction_id)"),
     ("classifier_match_scores", None, "photo", _DETECTION_PHOTO),
     ("subject_focus", None, "photo", _DETECTION_PHOTO),
+    ("subject_candidates", ("detection_id", "classifier_model", "detector_category", "promoted"),
+     "photo", _DETECTION_PHOTO),
     ("photo_subject_choices", None, "photo", "{row}.photo_id"),
     ("photo_subject_state", ("photo_id", "detection_id"), "photo", "{row}.photo_id"),
     ("photo_masks", None, "photo", "{row}.photo_id"),

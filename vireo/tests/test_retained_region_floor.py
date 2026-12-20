@@ -36,6 +36,8 @@ NOT_A_FLOOR = {
             "limits the strongest unretained candidate to the measured iNat21 band",
     },
     "repositories/subject_order.py": {
+        "detector_confidence >= {CONFIDENT_DETECTION}":
+            "weighs direct animal evidence against a larger recovered box while retaining both",
         "detector_confidence < {CONFIDENT_DETECTION}":
             "orders a photo's regions by the detector's own evidence",
     },
