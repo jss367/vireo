@@ -13,7 +13,7 @@ import {
 } from './config.js';
 import {
   browseForDarktable, browseForDngConverter, browseForOutputDir, browseForWeights,
-  setupSettingsNativeFilePickers,
+  setupSettingsNativeFilePickers, setupUpdateChannel,
 } from './desktop.js';
 import { bindSettingsRenderedMarkup } from './events.js';
 import { addExternalEditor } from './external-editors.js';
@@ -189,5 +189,6 @@ loadTaxonGroups();
 loadObservationFilters();
 
 setupSettingsNativeFilePickers();
+setupUpdateChannel();
 
 setupUninstall();

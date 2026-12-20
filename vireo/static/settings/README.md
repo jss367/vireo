@@ -33,7 +33,7 @@ general; this file covers what is specific to Settings.
 | `labels.js` | Species lists, taxonomy, place search, and embedding precomputation |
 | `maintenance.js` | Cache management, scan roots, and keyword cleanup |
 | `catalog-backups.js` | Catalog backup list, Back up now, and preparing or cancelling a restore |
-| `desktop.js` | Native file pickers |
+| `desktop.js` | Desktop update channel and native file pickers |
 | `all-settings.js` | Schema-driven settings, scope selection, resets, and settings import |
 | `events.js` | The delegated listeners for markup the page renders after load |
 | `boot.js` | The entry module: the page hook, the `data-settings-on` handler table, the initial requests, one-time setup, and the storage-wizard deep link |
