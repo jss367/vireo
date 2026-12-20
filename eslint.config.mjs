@@ -156,7 +156,8 @@ const classicScriptGlobals = {
     [SYNC + 'preview-render.js']: ['_syncChangePresentation', '_syncChangeStyle', 'renderSyncPreview'],
     [SYNC + 'preview-actions.js']: ['_syncRefreshPreviewAfterDiscard'],
     'vireo-utils.js': ['escapeHtml'],
-    'navbar-globals.js': ['closeLightbox', 'openLightbox', 'safeFetch', 'vireoLightboxSession'],
+    'navbar-globals.js': ['closeLightbox', 'openLightbox', 'vireoLightboxSession'],
+    'vireo-api.js': ['safeFetch'],
   },
   [SYNC + 'preview-actions.js']: {
     [SYNC + 'state.js']: ['_syncPreviewComplete', '_syncPreviewData'],
@@ -167,7 +168,7 @@ const classicScriptGlobals = {
     [SYNC + 'lightbox-panel.js']: ['_syncDestroyLightboxPanel'],
     'vireo-utils.js': ['Vireo'],
     'keymap.js': ['Keymap'],
-    'navbar-globals.js': ['safeFetch'],
+    'vireo-api.js': ['safeFetch'],
   },
   [SYNC + 'preview-load.js']: {
     [SYNC + 'status.js']: ['_syncShowActiveJob', 'checkPendingSync'],
@@ -175,7 +176,7 @@ const classicScriptGlobals = {
     [SYNC + 'preview-actions.js']: ['closeSyncPreview'],
     'vireo-utils.js': ['VireoViewPreferences'],
     'keymap.js': ['Keymap'],
-    'navbar-globals.js': ['safeFetch'],
+    'vireo-api.js': ['safeFetch'],
   },
   [SYNC + 'preview-render.js']: {
     [SYNC + 'state.js']: [
@@ -189,36 +190,39 @@ const classicScriptGlobals = {
   [SYNC + 'run.js']: {
     [SYNC + 'state.js']: ['_syncActiveJob'],
     [SYNC + 'status.js']: ['_syncProgressText', '_syncShowActiveJob', 'checkPendingSync'],
-    'navbar-globals.js': ['safeEventSource', 'safeFetch', 'showToast'],
+    'navbar-globals.js': ['safeEventSource', 'showToast'],
+    'vireo-api.js': ['safeFetch'],
   },
   [SYNC + 'status.js']: {
     [SYNC + 'state.js']: ['_syncModalOpen'],
     [SYNC + 'preview-load.js']: ['_syncSetPreviewActionsEnabled', '_syncStartPreviewLoad', '_syncStopPreviewLoad'],
-    'navbar-globals.js': ['safeFetch'],
+    'vireo-api.js': ['safeFetch'],
   },
   'tauri-bridge.js': {'navbar-globals.js': ['showToast']},
-  'vireo-batch-edits.js': {'navbar-globals.js': ['safeFetch']},
-  'vireo-export-collisions.js': {'vireo-page-hooks.js': ['Vireo'], 'navbar-globals.js': ['safeFetch']},
+  'vireo-batch-edits.js': {'vireo-api.js': ['safeFetch']},
+  'vireo-export-collisions.js': {'vireo-page-hooks.js': ['Vireo'], 'vireo-api.js': ['safeFetch']},
   'vireo-export-job.js': {'navbar-globals.js': ['safeEventSource', 'showToast']},
   'vireo-export-presets.js': {
     'vireo-utils.js': ['VireoViewPreferences'],
     'vireo-page-hooks.js': ['Vireo'],
-    'navbar-globals.js': ['safeFetch', 'showToast'],
+    'navbar-globals.js': ['showToast'],
+    'vireo-api.js': ['safeFetch'],
   },
   'vireo-filter.js': {'vireo-utils.js': ['escapeHtml']},
   'vireo-folder-browser.js': {'vireo-utils.js': ['escapeHtml']},
-  'vireo-panorama.js': {'navbar-globals.js': ['safeEventSource', 'safeFetch', 'showToast']},
+  'vireo-panorama.js': {'navbar-globals.js': ['safeEventSource', 'showToast'], 'vireo-api.js': ['safeFetch']},
   'vireo-pending-archives.js': {'vireo-utils.js': ['Vireo', 'VireoViewPreferences']},
   'vireo-release-originals.js': {
     'vireo-utils.js': ['Vireo', 'formatBytes'],
     'vireo-page-hooks.js': ['Vireo'],
-    'navbar-globals.js': ['safeEventSource', 'safeFetch', 'showToast'],
+    'navbar-globals.js': ['safeEventSource', 'showToast'],
+    'vireo-api.js': ['safeFetch'],
   },
   'vireo-rsync-help.js': {'tauri-bridge.js': ['isTauri']},
   // A Node test loads this file with require(), so it also fills in
   // CommonJS's module.exports when there is one.
   'vireo-search.js': {node: ['module']},
-  'vireo-utils.js': {'navbar-globals.js': ['safeFetch']},
+  'vireo-utils.js': {'vireo-api.js': ['safeFetch']},
   'vireo-work-locally.js': {
     'vireo-api.js': ['Vireo'],
     'vireo-utils.js': ['Vireo', 'escapeAttr', 'escapeHtml', 'formatBytes'],

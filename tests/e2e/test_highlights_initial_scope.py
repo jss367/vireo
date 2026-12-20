@@ -146,6 +146,16 @@ def test_initial_load_matches_default_workspace_scope(live_server, page):
     )
 
 
+def test_highlights_loads_without_navbar_module(live_server, browser):
+    _seed_quality_scores_and_species(live_server["db"], live_server["data"])
+    # Use a fresh context so the page fixture cannot publish the navbar globals.
+    with browser.new_context() as context:
+        page = context.new_page()
+        page.route("**/static/navbar-boot.js", lambda route: route.abort())
+        page.goto(f"{live_server['url']}/highlights")
+        expect(page.locator(".bucket-title", has_text="Red-tailed Hawk")).to_be_visible()
+
+
 def test_highlights_ranks_species_by_rich_subject_score(live_server, page):
     """Best image should use persisted subject quality, not only legacy score.
 

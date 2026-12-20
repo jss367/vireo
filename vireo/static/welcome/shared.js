@@ -1,14 +1,10 @@
-// The welcome page's boundary with shared code. The setup page loads no
-// navbar (only vireo-api.js, vireo-utils.js and the page-find panel), so the
-// navbar's safeFetch and safeEventSource never exist here: these are the
-// standalone versions the inline script defined as fallbacks, and the page
-// uses nothing else from shared code. Page modules import them from here.
+// Setup handles request errors and progress streams within the page.
 // ES module.
 
 /**
  * Fetch JSON, throwing the server's message on a non-2xx response.
  *
- * Unlike the navbar's, it never toasts: this page shows errors itself.
+ * The setup page displays request errors inline.
  *
  * @param {string} url @param {RequestInit=} opts
  * @returns {Promise<any>}

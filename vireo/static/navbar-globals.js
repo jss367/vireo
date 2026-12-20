@@ -51,7 +51,7 @@ import {
   buildOpenInEditorMenuItems, developPhotos, doRedo, doUndo, formatDuration, formatJobType,
   getThemeList, handleNativeMenuCommand, invalidateEditorsCache, isAdvancedMode,
   nativeMenuActivePhotoIds, openExternalLink, preferredScrollBehavior, renderHistoryControls,
-  safeEventSource, safeFetch, setTheme, showRevealFeedback, showToast, vireoHistoryBusy,
+  safeEventSource, setTheme, showRevealFeedback, showToast, vireoHistoryBusy,
 } from './navbar-shared-helpers.js';
 import {
   _reconcileMissingFoldersInitSnapshot, markMissingFoldersReconciliationPending, missingFolders,
@@ -59,7 +59,6 @@ import {
 
 /* ---------- Helpers every page uses ---------- */
 Object.assign(window, {
-  safeFetch: safeFetch,
   requestRemoval: requestRemoval,
   safeEventSource: safeEventSource,
   showToast: showToast,
