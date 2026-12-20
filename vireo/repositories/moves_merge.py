@@ -950,7 +950,7 @@ class MovesMergeRepository:
         for name, narg, func in sql_functions:
             self.conn.create_function(name, narg, func)
         return self.conn.execute(
-            f"""SELECT p.id, p.filename, p.exif_data, p.timestamp, p.file_mtime
+            f"""SELECT p.id, p.filename, p.exif_data, p.timestamp, p.file_mtime, f.path AS source_path
            FROM photos p
            JOIN folders f ON f.id = p.folder_id
            WHERE f.id = ?

@@ -73,6 +73,7 @@
   "gap": {
     "description": "Reversible catalog/configuration changes currently have no complete history.",
     "routes": [
+      "DELETE /api/archive/plans/<pid>",
       "DELETE /api/collections/<int:collection_id>",
       "DELETE /api/edit-presets/<int:preset_id>",
       "DELETE /api/export/presets/<name>",
@@ -222,6 +223,8 @@
       "DELETE /api/labels",
       "DELETE /api/models/<path:model_id>",
       "DELETE /api/system/claude-desktop",
+      "POST /api/archive/analyze",
+      "POST /api/archive/run",
       "POST /api/audit/delete-sidecars",
       "POST /api/audit/import-untracked",
       "POST /api/audit/remove-orphans",

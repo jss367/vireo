@@ -28,6 +28,7 @@ from canonical_schema import (
     SET_ASIDE_MASK_COLUMNS,
     SET_ASIDE_TABLES,
     create_analysis_moves,
+    create_archive_plans,
     create_assignment_reviews,
     create_current_flag_attribution,
     create_detection_evidence_reviews,
@@ -1078,7 +1079,8 @@ MIGRATIONS = (
     Migration(68, "faint_region_evidence", _add_faint_region_evidence),
     Migration(69, "segmentation_miss", _add_segmentation_miss),
     Migration(70, "partial_scan", _add_partial_scan),
-    Migration(71, "subject_observations", create_subject_observations),
+    Migration(71, "archive_plans", create_archive_plans),
+    Migration(72, "subject_observations", create_subject_observations),
 )
 
 

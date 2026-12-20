@@ -1,0 +1,86 @@
+<div class="tab-panel" id="tab-archive">
+  <section class="move-section" aria-labelledby="archiveTitle">
+    <div class="archive-line">
+      <div>
+        <h3 id="archiveTitle">Organize an archive</h3>
+        <p class="desc">Compare folder layouts on a local or mounted drive. Analysis leaves your files in place.</p>
+      </div>
+      <select id="archiveHistory" class="move-control" aria-label="Saved plans">
+        <option value="">Saved plans</option>
+      </select>
+    </div>
+    <fieldset id="archiveForm">
+      <div class="archive-grid">
+        <div>
+          <label class="field-label" for="archiveScope">Photos to analyze</label>
+          <select id="archiveScope" class="move-control">
+            <option value="folders">Selected folders and subfolders</option>
+            <option value="workspace">Current workspace</option>
+            <option value="collection">Collection in this workspace</option>
+            <option value="selection">Selection from Photo Move</option>
+            <option value="catalog">Entire catalog across all workspaces</option>
+          </select>
+          <div id="archiveFolders" class="archive-choices" role="group" aria-label="Source folders"></div>
+          <select id="archiveCollection" aria-label="Collection" class="move-control" hidden></select>
+          <p class="field-hint" id="archiveScopeHint"></p>
+        </div>
+        <div>
+          <label class="field-label" for="archiveDest">Destination parent folder</label>
+          <div class="move-control-row">
+            <input id="archiveDest" type="text" placeholder="Choose a folder on this computer or a mounted drive">
+            <button type="button" class="btn btn-secondary" data-move-on="click:openBrowser" data-move-arg="archiveDest">Browse</button>
+          </div>
+          <label class="field-label" for="archiveLayout">Folder layout</label>
+          <select id="archiveLayout" class="move-control">
+            <option value="%Y/%Y-%m-%d">Year / Date</option>
+            <option value="%Y/%m/%d">Year / Month / Day</option>
+            <option value="%Y-%m-%d">Date</option>
+            <option value="{country}/%Y/%Y-%m-%d">Country / Year / Date</option>
+            <option value="%Y/{country}/%Y-%m-%d">Year / Country / Date</option>
+            <option value="{continent}/{country}/%Y-%m-%d">Continent / Country / Date</option>
+            <option value="%Y/%Y-%m-%d {place}">Year / Date and location</option>
+            <option value="custom">Custom…</option>
+          </select>
+          <div id="archiveCustomBox" hidden>
+            <input id="archiveCustom" class="move-control" aria-label="Custom layout" value="%Y/%Y-%m-%d">
+            <p class="field-hint">Use %Y, %m, %d, {type}, {place}, {country}, {continent} and / between folders.</p>
+          </div>
+          <div id="archiveGeo" hidden>
+            <label class="field-label" for="archiveCountry">Location keyword hierarchy</label>
+            <select id="archiveCountry" class="move-control">
+              <option value="1">Country first</option>
+              <option value="2">Continent first, country second</option>
+            </select>
+            <p class="field-hint">Check your hierarchy. Vireo uses the selected keyword levels and the most specific place, without looking up GPS coordinates.</p>
+          </div>
+          <p class="field-hint" id="archiveExample"></p>
+        </div>
+      </div>
+      <div class="archive-checks">
+        <label><input type="checkbox" id="archiveRename"> Add a numbered suffix to conflicts, including companions</label>
+        <label><input type="checkbox" id="archiveModified"> Use modification dates when capture dates are missing</label>
+      </div>
+      <div class="archive-line">
+        <span class="field-hint">Moves preserve access in other workspaces. Unresolved files stay at their source.</span>
+        <button id="archiveAnalyze" class="btn btn-primary" type="button">Analyze archive</button>
+      </div>
+    </fieldset>
+    <p id="archiveStatus" role="status" aria-live="polite"></p>
+  </section>
+  <section id="archiveReview" class="move-section" aria-label="Review archive plan" hidden>
+    <div id="archiveSummary"></div>
+    <div class="archive-line archive-tools">
+      <input class="move-control" id="archiveSearch" type="search" aria-label="Search paths" placeholder="Search source or destination">
+      <select class="move-control" id="archiveFilter" aria-label="File status"></select>
+    </div>
+    <div id="archiveDirectory"></div>
+    <div id="archiveRows"></div>
+    <div class="archive-line archive-pages">
+      <button class="btn btn-secondary btn-small" id="archivePrev">Previous</button>
+      <span id="archiveRange"></span>
+      <button class="btn btn-secondary btn-small" id="archiveNext">Next</button>
+    </div>
+    <p class="desc">Vireo updates its own catalog. Back up your originals and catalog first. Lightroom and other apps may need to reconnect to moved files.</p>
+    <div id="archiveActions" class="archive-line"></div>
+  </section>
+</div>

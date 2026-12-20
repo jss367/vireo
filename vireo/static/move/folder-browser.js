@@ -132,6 +132,9 @@ export function selectBrowserFolder() {
   if (!state.browserTargetInput || !state.browserPath) return;
   var selectedPath = state.browserPath;
   /** @type {HTMLInputElement} */ (document.getElementById(state.browserTargetInput)).value = selectedPath;
+  if (state.browserTargetInput === 'archiveDest') {
+    document.getElementById('archiveDest')?.dispatchEvent(new Event('input', { bubbles: true }));
+  }
   closeBrowser();
   rememberRecentDestination(selectedPath);
   // Trigger any button state updates

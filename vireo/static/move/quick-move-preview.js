@@ -93,6 +93,9 @@ export function setQuickDateSummary(folder, data) {
   meta.textContent = data.photo_count.toLocaleString() + ' photos across ' +
     data.destination_count.toLocaleString() + ' folder' +
     (data.destination_count !== 1 ? 's' : '') +
+    (data.already_in_place ? ' · ' + data.already_in_place.toLocaleString() +
+      ' already in place · ' + ((data.photo_count || 0) - data.already_in_place).toLocaleString() +
+      ' would change folders' : '') +
     ' · Companion files move with their photos';
   summary.appendChild(meta);
   summary.style.display = 'block';

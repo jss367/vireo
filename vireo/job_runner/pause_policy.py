@@ -8,7 +8,7 @@ PAUSABLE_JOBS = frozenset({
     "hdr", "focus-stack", "pipeline", "scan", "thumbnails", "duplicate-scan", "verify-hashes",
     "capture-time", "verify-models", "sharpness", "cull", "regroup",
     "precompute-embeddings", "fetch-labels", "metadata-repair", "previews",
-    "ingest", "move-photos", "offline-cache", "release-local-originals",
+    "ingest", "archive-analysis", "move-photos", "offline-cache", "release-local-originals",
     "prepare-full-resolution", "classify", "develop", "extract-masks",
     "inat-export", "export", "publish-site", "export-site", "import",
     "import-full", "import-in-place", "staging-verify", "staging-delete",
