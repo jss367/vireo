@@ -72,7 +72,7 @@ function page(){
   const no=()=>{
   };
   const c=vm.createContext({
-    subtree:{checked:true}, folderMode:{value:'compact'},openFolders:new Set(),folderCounts:null,
+    countNotice:{hidden:true},subtree:{checked:true}, folderMode:{value:'compact'},openFolders:new Set(),folderCounts:null,
     speciesNavigation:{mount:no,rule:()=>null,rules:()=>[],refresh:no,setWorkspace:no,folderChanged:no,selection:()=>null},MUTATION_KEYWORD:'keyword',
     document:{
       getElementById:get,querySelectorAll:sel=>{

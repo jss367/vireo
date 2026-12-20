@@ -204,6 +204,7 @@ const subtree = /** @type {HTMLInputElement} */ (document.getElementById('folder
 let folderCounts = null;
 let countRequest = '';
 let countGeneration = 0;
+const countNotice = /** @type {HTMLElement} */ (document.getElementById('folderCountNotice'));
 /** @typedef {{body: string; filtered: boolean; force: boolean}} FolderScope */
 /** @type {FolderScope | null} */
 let folderScope = null;
@@ -221,7 +222,8 @@ async function loadFolderCounts({body, filtered, force}) {
   // The initial tree already has direct workspace counts. Only List needs
   // last-capture dates, so skip the catalog scan for an unfiltered tree.
   if (!filtered && folderMode.value !== 'list') {
-    if (countRequest) {
+    if (countRequest || !countNotice.hidden) {
+      countNotice.hidden = true;
       countGeneration++;
       countRequest = '';
       folderCounts = null;
@@ -237,11 +239,14 @@ async function loadFolderCounts({body, filtered, force}) {
     const result = await safeFetch('/api/browse/navigation/folders', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body,
     }, {toast: false});
-    if (seq !== countGeneration || result.workspace_id !== state.browseWorkspaceId) return;
+    if (seq !== countGeneration) return;
+    if (result.workspace_id !== state.browseWorkspaceId) throw new Error('Workspace changed');
+    countNotice.hidden = true;
     folderCounts = new Map(result.folders.map(row => [row.id, row]));
     redrawFolders();
   } catch {
     if (seq !== countGeneration) return;
+    countNotice.hidden = false;
     countRequest = '';
     folderCounts = null;
     redrawFolders();
@@ -249,6 +254,9 @@ async function loadFolderCounts({body, filtered, force}) {
 }
 
 export function bindFolderPresentation() {
+  document.getElementById('retryFolderCounts')?.addEventListener('click', () => {
+    if (folderScope) loadFolderCounts({...folderScope, force: true});
+  });
   folderMode.value = VireoViewPreferences.read('vireo.folders.mode') || 'compact';
   if (!folderMode.value) folderMode.value = 'compact';
   subtree.checked = !speciesNavigation.selection()?.direct;
@@ -383,7 +391,7 @@ export function renderFolderTree(
         '" aria-label="' + (open ? 'Collapse ' : 'Expand ') + escapeAttr(f.name || f.path) + '" data-browse-on="click:toggleTree">' +
         (open ? '&#9660;' : '&#9654;') + '</span>' : '<span class="tree-indent"></span>';
       const parentLabel = layout.pathLabel(f, parentId) || parentLabels.get(f.id);
-      const count = layout.includeChildren ? rolledUp[f.id] : layout.direct(f);
+      const count = countNotice.hidden ? (layout.includeChildren ? rolledUp[f.id] : layout.direct(f)) : '—';
       const meaning = layout.includeChildren ? 'Including subfolders' : 'In this folder only';
       var activeClass = state.activeFolderId === f.id ? ' active' : '';
       var partialBadge = f.status === 'partial'

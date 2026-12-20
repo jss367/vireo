@@ -506,6 +506,9 @@
     element('clearSpecies').addEventListener('click', () => select('species', null));
     element('revealSpecies').addEventListener('click', () => sections[0]?.showSelected());
     for (const section of sections) section.bind();
+    // The grid can paint while the filter registry is loading. Wait to
+    // accept clicks until every section can read the restored scope.
+    element('browseAxes').inert = false;
     window.addEventListener('popstate', event => {
       if (event.state && typeof event.state === 'object' && key in event.state) location.reload();
     });

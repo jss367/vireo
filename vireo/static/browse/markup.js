@@ -69,7 +69,7 @@ function detailPhoto() {
 const HANDLERS = {
   // Filter-bar row and view controls
   toggleBrowseStacks: function() { toggleBrowseStacks(); },
-  onSortChanged: function() { onSortChanged(); },
+  onSortChanged: function(event, element) { onSortChanged(element.id === 'groupBy'); },
   updateThumbSize: function(event, element) { updateThumbSize(inputValue(element)); },
   toggleDetectionBoxes: function() { toggleDetectionBoxes(); },
   toggleTimelineMode: function() { toggleTimelineMode(); },

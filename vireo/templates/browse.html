@@ -266,6 +266,8 @@ body.sidebar-resizing {
 .folder-options select { font-size:12px; padding:4px; background:var(--bg-input); color:var(--text-primary);
   border-radius:4px; border:1px solid var(--border-secondary); }
 .folder-options label { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--text-secondary); }
+#folderCountNotice { margin: 6px 0; font-size: 12px; color: var(--text-secondary); }
+#retryFolderCounts { border: 0; background: transparent; color: var(--accent); cursor: pointer; }
 .folder-offline { font-size:11px; color:var(--warning); margin-right:4px; }
 .tree-children { display: none; }
 .tree-children.open { display: block; }
@@ -1880,6 +1882,9 @@ body.sidebar-resizing {
           <option value="list">List</option>
         </select>
         <label><input id="folderSubtree" type="checkbox" checked> Include subfolders</label>
+      </div>
+      <div id="folderCountNotice" role="status" hidden>
+        Folder counts unavailable. <button type="button" id="retryFolderCounts">Retry</button>
       </div>
       <div id="folderTree"></div>
     </div>

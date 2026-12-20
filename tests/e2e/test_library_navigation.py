@@ -91,6 +91,15 @@ def test_continued_group_has_one_heading(live_server, page):
     grid.last.scroll_into_view_if_needed()
     expect(grid).to_have_count(60)
     expect(page.locator("#grid .browse-group")).to_have_text(["2024-03-10", "2024-06-15"])
+    grid.nth(25).evaluate("card => card.scrollIntoView({block: 'center'})")
+    anchor = page.evaluate("pageModules.anchors.captureBrowseViewportAnchor()")
+    page.select_option("#groupBy", "folder")
+    expect(page.locator("#grid .browse-group").first).to_have_text("/photos/park")
+    page.wait_for_function("""anchor => {
+      const card = pageModules.grid.getGridCard(anchor.photoId);
+      const box = document.querySelector('#gridContainer').getBoundingClientRect();
+      return card && Math.abs(card.getBoundingClientRect().top - box.top - anchor.topOffset) < 4;
+    }""", arg=anchor)
 
 
 def test_folder_paths_and_direct_membership(live_server, page):
@@ -126,3 +135,18 @@ def test_folder_paths_and_direct_membership(live_server, page):
     expect(grid).to_have_attribute("data-id", str(bird))
     expect(page.locator("#folderSubtree")).not_to_be_checked()
     expect(page.locator("#folderMode")).to_have_value("list")
+
+
+def test_folder_count_retry_keeps_the_filtered_view(live_server, page):
+    page.route("**/api/browse/navigation/folders", lambda route: route.abort(), times=1)
+    page.goto(live_server["url"] + "/browse")
+    page.locator("#datesNavigation summary").click()
+    page.locator("#datesList").click()
+    page.locator('#datesRows [data-identity="2024-03-10"]').click()
+    expect(page.locator("#grid .grid-card")).to_have_count(3)
+    expect(page.locator("#folderCountNotice")).to_be_visible()
+    expect(page.locator("#folderTree .count").first).to_have_text("—")
+    page.locator("#retryFolderCounts").click()
+    expect(page.locator("#folderCountNotice")).to_be_hidden()
+    expect(page.locator("#folderTree .count")).to_have_text(["3", "0"])
+    expect(page.locator("#grid .grid-card")).to_have_count(3)
