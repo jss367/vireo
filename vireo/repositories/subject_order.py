@@ -2,6 +2,7 @@
 
 from background_match import BACKGROUND_MARGIN, CONFIDENT_DETECTION
 from focus_point import FocusMatch
+from repositories.candidate_subjects import REVIEWER_CHECK
 from repositories.retained_regions import retained_region_sql
 from species_memberships import FRAME_SPANNING_EXTENT
 
@@ -24,6 +25,41 @@ def chosen_subject_sql(alias="detections"):
                               WHERE photo_id = {alias}.photo_id), 0)"""
 
 
+def _tight_animal_sql(alias: str, classifier_confidence: str) -> str:
+    """A broad person/vehicle crop can classify as the animal inside it.
+
+    The AF point landing on the surrounding structure is weak evidence
+    for masking the entire structure. Prefer a confident direct detection
+    when at least half of it lies inside a much larger automatic promotion.
+    Require proximity to focus or classifier support as well: a distant
+    speck inside a container may just be a hole in its side.
+    """
+    area = f"({alias}.box_w * {alias}.box_h)"
+    overlap = " * ".join(
+        f"MAX(0, MIN(wide.box_{start} + wide.box_{extent}, "
+        f"{alias}.box_{start} + {alias}.box_{extent}) - MAX(wide.box_{start}, {alias}.box_{start}))"
+        for start, extent in (("x", "w"), ("y", "h"))
+    )
+    return f"""CASE WHEN {alias}.detector_model = 'megadetector-v6'
+                  AND {alias}.category = 'animal' AND {alias}.kept_subject = 0
+                  AND {alias}.subject_verdict IS NULL
+                  AND {alias}.detector_confidence >= {CONFIDENT_DETECTION}
+        THEN EXISTS (
+            SELECT 1 FROM detections wide
+            JOIN subject_focus wf ON wf.detection_id = wide.id
+            JOIN subject_candidates sc ON sc.detection_id = wide.id
+            WHERE wide.photo_id = {alias}.photo_id AND wide.kept_subject = 1
+              AND wf.af = {FocusMatch.CENTER} AND sc.promoted = 1
+              AND sc.detector_category IN ('person', 'vehicle')
+              AND sc.classifier_model != '{REVIEWER_CHECK}'
+              AND wide.box_w * wide.box_h >= MAX(0.25, 3 * {area})
+              AND {overlap} >= 0.5 * {area}
+              AND (EXISTS (SELECT 1 FROM subject_focus sf
+                           WHERE sf.detection_id = {alias}.id AND sf.af >= {FocusMatch.NEAR})
+                   OR {classifier_confidence} >= 0.5)
+        ) ELSE 0 END"""
+
+
 def primary_terms(alias="detections"):
     """Shared ordering for readers that choose one detection per photo."""
     background_like = _newest_match_run(
@@ -37,6 +73,8 @@ def primary_terms(alias="detections"):
         f"ELSE {_OTHER_SCORE_RANK} END + cms.max_match_score",
     )
 
+    classifier_confidence = f"(SELECT MAX(confidence) FROM predictions WHERE detection_id={alias}.id)"
+
     def focus_term(column):
         return f"COALESCE((SELECT {column} FROM subject_focus WHERE detection_id={alias}.id), 0)"
 
@@ -44,6 +82,7 @@ def primary_terms(alias="detections"):
         ("Animal region", f"CASE WHEN {alias}.category = 'animal' AND {alias}.detector_model != 'full-image' "
          "THEN 1 ELSE 0 END", "DESC"),
         ("Your choice", chosen_subject_sql(alias), "DESC"),
+        ("Tighter animal detection inside a broad autofocus region", _tight_animal_sql(alias, classifier_confidence), "DESC"),
         ("Contains the camera AF point", f"({focus_term('af')} = {FocusMatch.CENTER})", "DESC"),
         ("Overlaps the camera AF area", f"({focus_term('af')} = {FocusMatch.AREA})", "DESC"),
         ("Region fits within the frame", f"MAX({alias}.box_w, {alias}.box_h) >= {FRAME_SPANNING_EXTENT}", "ASC"),
@@ -54,7 +93,7 @@ def primary_terms(alias="detections"):
         ("Overlaps the previous burst subject", focus_term("continuity"), "DESC"),
         ("Species-label match", match_rank, "DESC"),
         ("Detector confidence", f"{alias}.detector_confidence", "DESC"),
-        ("Classifier confidence", f"(SELECT MAX(confidence) FROM predictions WHERE detection_id={alias}.id)", "DESC"),
+        ("Classifier confidence", classifier_confidence, "DESC"),
         ("Stable region order", f"{alias}.id", "ASC"),
     ]
 

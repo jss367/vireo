@@ -564,10 +564,12 @@ def crop_subject(image, mask, margin=0.15):
     pad_w = int(box_w * margin)
 
     h, w = mask.shape
+    # PIL excludes the stop pixel. Include the last mask pixel even when
+    # padding rounds to zero, preserving padded crops and their cached hashes.
     crop_y1 = max(0, y_min - pad_h)
-    crop_y2 = min(h, y_max + pad_h)
+    crop_y2 = min(h, y_max + max(1, pad_h))
     crop_x1 = max(0, x_min - pad_w)
-    crop_x2 = min(w, x_max + pad_w)
+    crop_x2 = min(w, x_max + max(1, pad_w))
 
     return image.crop((crop_x1, crop_y1, crop_x2, crop_y2))
 

@@ -180,6 +180,18 @@ def test_crop_subject_basic(tmp_path):
     assert ch < 200
 
 
+def test_crop_subject_includes_last_pixel_even_for_thin_masks():
+    from masking import crop_subject
+
+    image = Image.fromarray(np.arange(30, dtype=np.uint8).reshape(5, 6))
+    for x, y in [(5, 4), (5, 1), (1, 4), (1, 1)]:
+        mask = np.zeros((5, 6), dtype=bool)
+        mask[y:, x:] = True
+        crop = crop_subject(image, mask, margin=0)
+        assert crop.size == (6 - x, 5 - y)
+        assert crop.getpixel((crop.width - 1, crop.height - 1)) == 29
+
+
 def test_crop_subject_empty_mask():
     """crop_subject returns None for an empty mask."""
     from masking import crop_subject

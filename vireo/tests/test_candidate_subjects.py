@@ -959,3 +959,86 @@ def test_invalid_scores_neither_keep_nor_settle_a_candidate(db, match, rival, tr
     assert (outcome.examined, outcome.unread) == (0, 1)
     assert _category(db, region) == "vehicle"
     assert db.candidate_subjects.evidence([region]) == {}
+
+
+def test_promoted_person_is_scored_on_the_first_pass(db, tmp_path):
+    from PIL import Image
+
+    Image.new("RGB", (80, 60), "gray").save(tmp_path / "bird.jpg")
+    photo = _photo(db, "bird.jpg")
+    (bird,) = _detect(db, photo, [_region("person", .8)])
+    _keep(db, photo, bird)
+    score = db.subjects.analysis(bird)["quality_score"]
+    assert score > 0
+    assert db.photos.get(photo["id"])["quality_score"] == score
+
+
+def test_cancel_after_promotion_skips_analysis_and_stops_the_pass(db, monkeypatch):
+    photos = [_photo(db, name) for name in ("one.jpg", "two.jpg")]
+    for photo in photos:
+        _detect(db, photo, [_region("vehicle", .7)])
+    analyze = MagicMock()
+    monkeypatch.setattr("subjects.analyze_photo", analyze)
+    outcome = examine_candidates(
+        db, photos, _model(_clf({p["id"]: (.55, .20) for p in photos})), min_conf=FLOOR,
+        prepare_crop=lambda photo, region: _crop(photo["id"]),
+        should_stop=lambda: bool(db.candidate_subjects.kept_regions([p["id"] for p in photos])),
+    )
+    assert outcome.examined == len(outcome.kept_photo_ids) == 1
+    analyze.assert_not_called()
+
+
+def _focused_vehicle(db, animal_box, confidence=.85, vehicle_box=None, *, reviewer=False):
+    photo = _photo(db, "perch.jpg")
+    pid = photo["id"]
+    db.conn.execute("""UPDATE photos SET exif_data='{"MakerNotes":{"AFImageWidth":100,"AFImageHeight":100,
+        "AFAreaXPosition":50,"AFAreaYPosition":50}}' WHERE id=?""", (pid,))
+    animal, vehicle = _detect(db, photo, [
+        _region("animal", confidence, animal_box),
+        _region("vehicle", .94, vehicle_box or {"x": .2, "y": .2, "w": .7, "h": .6}),
+    ])
+    if reviewer:
+        with db.transaction():
+            db.candidate_subjects.keep_by_reviewer(vehicle)
+    else:
+        _keep(db, photo, vehicle)
+    return pid, animal, vehicle
+
+
+def test_tight_bird_at_boat_edge_beats_promoted_boat_unless_chosen(db):
+    from subjects import select_primary
+
+    # The boat covers just over half the bird and contains the AF point.
+    pid, bird, boat = _focused_vehicle(db, {"x": .42, "y": .71, "w": .06, "h": .16})
+    assert db.detections.get(pid, FLOOR)[0]["id"] == boat
+    db.predictions.add(bird, "Gull", .89, "iNat21")
+    db.commit()
+    assert db.detections.get(pid, FLOOR)[0]["id"] == bird
+    assert db.detections.get_for_photos([pid], FLOOR)[pid][0]["id"] == bird
+    assert db.subjects.primary_reason(bird, boat).startswith("Tighter animal")
+    select_primary(db, pid, boat)
+    assert db.detections.get(pid, FLOOR)[0]["id"] == boat
+    select_primary(db, pid, None)
+    assert db.subjects.primary_state(pid)["detection_id"] == bird
+    assert db.detections.get(pid, .9)[0]["id"] == boat
+
+
+@pytest.mark.parametrize(("animal", "confidence", "expected"), [
+    ({"x": .55, "y": .45, "w": .06, "h": .10}, .9, "animal"),
+    ({"x": .55, "y": .45, "w": .06, "h": .10}, .3, "vehicle"),
+    ({"x": .01, "y": .47, "w": .10, "h": .10}, .9, "vehicle"),
+    ({"x": .21, "y": .21, "w": .04, "h": .04}, .6, "vehicle"),
+])
+def test_only_supported_animal_boxes_inside_the_promotion_get_preference(db, animal, confidence, expected):
+    pid, bird, vehicle = _focused_vehicle(db, animal, confidence)
+    assert db.detections.get(pid, FLOOR)[0]["id"] == (bird if expected == "animal" else vehicle)
+
+
+@pytest.mark.parametrize("reviewer", [True, False])
+def test_compact_or_manually_kept_autofocus_subject_has_no_penalty(db, reviewer):
+    bird_box = {"x": .55, "y": .45, "w": .06, "h": .10}
+    pid, _, vehicle = _focused_vehicle(
+        db, bird_box, reviewer=reviewer,
+        vehicle_box=None if reviewer else {"x": .4, "y": .4, "w": .25, "h": .2},
+    )
+    assert db.detections.get(pid, FLOOR)[0]["id"] == vehicle
