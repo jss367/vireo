@@ -5,7 +5,7 @@ interface WorkspaceExportPreview {
   photo_count: number; album_count: number; gps_count: number; estimated_jpeg_bytes: number; unknown_dimensions: number;
 }
 interface WebsitePublishPreflight {preparation?:{without_edits:number;unresolved:number;candidates:number};gps_count:number;mapped_photos?:number;covers?:(WebsitePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
-interface WebsitePreparation {edits:string[];compared:number;eyes:number;inspected:number;unmeasured:number;automatic_edits:number;automatic_crops:number;changed:string[];review:string[]}
+interface WebsitePreparation {edits:string[];compared:number;eyes:number;inspected:number;unmeasured:number;measurement_note?:string;automatic_edits:number;automatic_crops:number;changed:string[];review:string[]}
 interface WebsitePublishResult {preparation?:WebsitePreparation;destination?:string;data_files?:string[];photo_count?:number;exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
 interface WebsitePublishDone {status:string;errors?:string[];error?:string|null;result?:WebsitePublishResult|null}
 interface WebsitePublishProgress {phase?:string;current?:number;total?:number}

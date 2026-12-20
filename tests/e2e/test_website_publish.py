@@ -248,3 +248,22 @@ def test_publish_site_offers_folder_browser(live_server, page):
     expect(page.locator("#folderBrowser")).not_to_have_class(
         "folder-browser-overlay open"
     )
+
+
+def test_preparation_explains_failed_measurements_before_replacing_a_site(live_server, page, tmp_path, monkeypatch):
+    import publication
+
+    _write_publish_sources(live_server, tmp_path)
+    monkeypatch.setattr(publication.detection_store, "get_detections_for_photos", lambda *args: {})
+    monkeypatch.setattr(publication.detection_store, "get_detections", lambda *args, **kwargs: [])
+    monkeypatch.setattr(publication.detector, "MEGADETECTOR_ONNX_PATH", __file__)
+    monkeypatch.setattr(publication.detector, "preview_animals", lambda *args: [])
+    monkeypatch.setattr(publication.detector, "retry_preview_animals", lambda *args, **kwargs: [])
+    destination = tmp_path / "site"
+    page.goto(f"{live_server['url']}/website")
+    page.locator("#publishDest").fill(str(destination))
+    page.locator("#publishSubmitBtn").click()
+    status = page.locator("#publishStatus")
+    expect(status).to_contain_text("Measured 0 of 2 on a second look")
+    expect(status).to_contain_text("Could not locate the animal reliably (2)")
+    assert not (destination / "index.html").exists()

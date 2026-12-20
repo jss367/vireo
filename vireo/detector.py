@@ -12,6 +12,7 @@ from app_paths import default_path
 from blank_frame import BlankFrameDetections, is_blank_frame
 from clipped_subjects import (
     SEED_CONFIDENCE,
+    SUPPORT_IOU,
     Extent,
     Seed,
     cut_sides,
@@ -570,8 +571,7 @@ def _infer_array(session, input_name, image_array, confidence_threshold):
 def preview_animals(image, min_confidence):
     """One local pass on an upright preview. Never downloads or caches detections.
 
-    A publication comparison can include thousands of unprocessed originals.
-    Leave the full tiled retries and classifier evidence to Process.
+    The publication path only needs the more expensive retry on a miss.
     """
     if not os.path.isfile(MEGADETECTOR_ONNX_PATH):
         return []
@@ -592,6 +592,7 @@ class _RetryEvidence:
         self.seeds = []
         self.extents = []
         self._windows = 0
+        self.bounds = {}
 
     def add_full_frame(self, detections):
         """Record the whole-frame pass, whose boxes no crop edge can cut."""
@@ -601,6 +602,7 @@ class _RetryEvidence:
     def add_window(self, proposals, window, width, height, *, accept=None, seeds=True):
         """Sort one crop's proposals and return its uncut, accepted boxes."""
         self._windows += 1
+        self.bounds[self._windows] = window
         interior = []
         for proposal in proposals:
             mapped = _map_box(proposal, window, width, height)
@@ -663,6 +665,104 @@ def _clipped_subjects(session, input_name, image, evidence):
         )
         evidence.add_window(proposals, window, width, height, seeds=False)
     return whole_subjects(evidence.seeds, evidence.extents)
+
+
+def _retry_detections(session, input_name, tiled_array, *, tiles, focus):
+    """Recheck one rendition and keep the independent views behind merged boxes."""
+    detections = _infer_array(
+        session, input_name, tiled_array, RAW_CONF_FLOOR,
+    )
+    evidence = _RetryEvidence()
+    evidence.add_full_frame(detections)
+    tiled = _tiled_fallback(session, input_name, tiled_array, evidence) if tiles else []
+    if focus is not None:
+        for fraction in FOCUS_CROP_FRACTIONS:
+            tiled.extend(_focus_crop(session, input_name, tiled_array, focus, fraction, evidence))
+        if not any(d["category"] == "animal" and d["confidence"] >= TILED_FALLBACK_TRIGGER_CONFIDENCE
+                   and focus.match(d["box"]) >= FocusMatch.AREA for d in detections + tiled):
+            tiled.extend(_focus_crop(session, input_name, tiled_array, focus, FOCUS_SHADOW_CROP_FRACTION,
+                                     evidence, lift_shadows=True))
+    tiled.extend(_clipped_subjects(session, input_name, tiled_array, evidence))
+    if tiled:
+        detections = _merge_detections(detections, tiled)
+    return detections, evidence
+
+
+def _distant_preview_animal(session, name, image, minimum, checkpoint):
+    """Look for distant animals without shrinking each tile to the model input.
+
+    Only after a miss on the normal grid, scan at most 5 x 5 input-sized
+    squares on the 2560px rendition. A tight crop centered on the strongest
+    proposal must independently find the same animal. Both must be strong.
+    """
+    h, w = image.shape[:2]
+    if min(w, h) < INPUT_SIZE or max(w, h) <= 2 * INPUT_SIZE:
+        return []
+    threshold = max(minimum, TILED_FALLBACK_TRIGGER_CONFIDENCE)
+
+    def scan(x, y, size):
+        checkpoint()
+        window = x, y, x + size, y + size
+        proposals = _infer_array(session, name, image[y:y+size, x:x+size], threshold)
+        for proposal in proposals:
+            if proposal["category"] == "animal":
+                mapped = _map_tile_detection(proposal, window, w, h)
+                if mapped:
+                    yield mapped
+
+    def starts(length):
+        # At least 20% overlap for subjects straddling a seam.
+        last = length - INPUT_SIZE
+        steps = int(np.ceil(last / (.8 * INPUT_SIZE)))
+        return np.linspace(0, last, steps + 1, dtype=int).tolist()
+
+    proposals = (d for x in starts(w) for y in starts(h) for d in scan(x, y, INPUT_SIZE))
+    best = max(proposals, key=lambda d: d["confidence"], default=None)
+    if best:
+        box = best["box"]
+        side = INPUT_SIZE // 2
+        x = min(w - side, max(0, round((box["x"] + box["w"] / 2) * w - side / 2)))
+        y = min(h - side, max(0, round((box["y"] + box["h"] / 2) * h - side / 2)))
+        if any(_box_iou(best, other) >= SUPPORT_IOU for other in scan(x, y, side)):
+            return [{**best, "views": 2, "distant": True}]
+    return []
+
+
+def reliable_preview_animal(detection):
+    """A strong view or matching animal regions from two distinct views."""
+    return detection["confidence"] >= TILED_FALLBACK_TRIGGER_CONFIDENCE or detection["views"] >= 2
+
+
+def retry_preview_animals(image, min_confidence, *, focus=None, checkpoint=lambda: None):
+    """Retry an inconclusive publication preview without writing detector results.
+
+    Count distinct views that agree on each animal before deduplication. A
+    proposal cut by a tile edge cannot corroborate the whole animal.
+    """
+    from retained_regions import clears_floor
+
+    if not os.path.isfile(MEGADETECTOR_ONNX_PATH) or is_blank_frame(image):
+        return []
+    session = _get_session()
+    name = session.get_inputs()[0].name
+    pixels = np.asarray(image.convert("RGB"))
+    detections, evidence = _retry_detections(session, name, pixels, tiles=True, focus=focus)
+
+    def eligible(d):
+        return d["category"] == "animal" and clears_floor(d, min_confidence)
+
+    views = [e for e in evidence.extents if eligible(e.detection)]
+    animals = []
+    for detection in filter(eligible, detections):
+        # A focus crop can coincide with a tile. Repeating the exact same
+        # view adds no evidence. None represents the uncropped frame.
+        support = {evidence.bounds.get(e.window) for e in views if _box_iou(detection, e.detection) >= SUPPORT_IOU}
+        animals.append({**detection, "views": len(support)})
+    # A lone weak hit on a branch must not hide a distant bird.
+    if not any(map(reliable_preview_animal, animals)):
+        distant = _distant_preview_animal(session, name, pixels, min_confidence, checkpoint)
+        animals.extend(distant)
+    return sorted(animals, key=lambda d: -d["confidence"])
 
 
 def _load_frame(image_path, max_size):
@@ -765,22 +865,9 @@ def detect_animals(image_path, *, focus=None):
             # have different crops or aspect ratios, so their normalized boxes
             # are not safely mergeable. Re-run the full frame from the exact
             # array used for tiling and discard the preview-rendition boxes.
-            detections = _infer_array(
-                session, input_name, tiled_array, RAW_CONF_FLOOR,
+            detections, _ = _retry_detections(
+                session, input_name, tiled_array, tiles=weak_frame, focus=focus if focus_retry else None,
             )
-            evidence = _RetryEvidence()
-            evidence.add_full_frame(detections)
-            tiled = _tiled_fallback(session, input_name, tiled_array, evidence) if weak_frame else []
-            if focus_retry:
-                for fraction in FOCUS_CROP_FRACTIONS:
-                    tiled.extend(_focus_crop(session, input_name, tiled_array, focus, fraction, evidence))
-                if not any(d["category"] == "animal" and d["confidence"] >= TILED_FALLBACK_TRIGGER_CONFIDENCE
-                           and focus.match(d["box"]) >= FocusMatch.AREA for d in detections + tiled):
-                    tiled.extend(_focus_crop(session, input_name, tiled_array, focus, FOCUS_SHADOW_CROP_FRACTION,
-                                             evidence, lift_shadows=True))
-            tiled.extend(_clipped_subjects(session, input_name, tiled_array, evidence))
-            if tiled:
-                detections = _merge_detections(detections, tiled)
         for detection in detections:
             detection["frame_id"] = frame_id
         return detections

@@ -86,12 +86,14 @@ function prepareBest(entry, login, scope) {
           finish();
           if (!active()) return;
           const result = done.result;
+          const prep = result?.preparation;
+          const note = prep ? prep.compared.toLocaleString() + ' candidates checked'
+            + (prep.measurement_note ? ' · ' + prep.measurement_note : '') : '';
           if (done.status !== 'completed' || !result?.photo_id || !result.publication_token) {
-            report(done.error || result?.errors?.[0] || 'No photo prepared. Pick a view to send.');
+            const message = done.error || result?.errors?.[0] || 'No photo prepared. Pick a view to send.';
+            report(note ? message + ' ' + note : message);
             return;
           }
-          const prep = result.preparation;
-          const note = prep ? prep.compared + ' candidates checked · ' + prep.unmeasured + ' could not be measured' : '';
           submitToInat(result.photo_id, {login, name: entry.scientific_name, id: entry.inat_id,
             preparation: result.publication_token, note});
         },

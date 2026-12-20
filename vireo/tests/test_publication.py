@@ -168,3 +168,106 @@ def test_projected_mask_meters_the_dark_bird_instead_of_bright_sand():
         box = projected(BOX, recipe)
         assert measure(photo, box).median > 200
         assert measure(photo, box, foreground=region).median == 20
+
+
+def _unprocessed(monkeypatch):
+    run = _fake_run(monkeypatch)
+    run.db.subjects = SimpleNamespace(focus_point=Mock(return_value="AF"))
+    monkeypatch.setattr(publication.detection_store, "get_detections_for_photos", lambda *args: {})
+    monkeypatch.setattr(publication.detection_store, "get_detections", Mock(return_value=[]))
+    monkeypatch.setattr(publication.detector, "MEGADETECTOR_ONNX_PATH", __file__)
+    monkeypatch.setattr(publication.detector, "preview_animals", Mock(return_value=[]))
+    monkeypatch.setattr(publication.detector, "retry_preview_animals", Mock(return_value=[]))
+    monkeypatch.setattr(publication, "load_image", Mock(side_effect=lambda *a, **kw: Image.new("RGB", (100, 60))))
+    return run
+
+
+@pytest.mark.parametrize(("confidence", "views", "expected"), [
+    (.7, 1, "crop"), (.32, 2, "measure"), (.32, 1, "skip"),
+])
+def test_second_look_only_once_and_weak_agreement_never_authorizes_crop(monkeypatch, confidence, views, expected):
+    run = _unprocessed(monkeypatch)
+    run.identification = True
+    retry = publication.detector.retry_preview_animals
+    retry.return_value = [{"box": BOX, "confidence": confidence, "views": views}]
+    meter = Mock(return_value=Appearance(.82, 500, 0, 1))
+    monkeypatch.setattr(publication, "measure", meter)
+    photos = _entry(9)["photos"]
+    candidates = run._candidates(photos, False)
+    assert candidates == run._candidates(photos, False)
+    assert [call.kwargs["max_size"] for call in publication.load_image.call_args_list] == [960, 2560]
+    run.db.subjects.focus_point.assert_called_once_with(9)
+    assert retry.call_count == 1 and retry.call_args.kwargs["focus"] == "AF"
+    prep = run.summary([])
+    assert prep["retried"] == 1 and prep["recovered"] == len(candidates)
+    if expected == "skip":
+        assert not candidates and not meter.called
+        assert prep["unmeasured"] == 1
+        assert prep["unmeasured_reasons"] == {"Could not locate the animal reliably": 1}
+    else:
+        assert candidates[0].priority == .82 and candidates[0].box == BOX
+        assert candidates[0].detected == (expected == "crop")
+        assert meter.call_args.kwargs["identification"] is True
+        assert not prep["unmeasured"] and not prep["unmeasured_reasons"]
+        assert "Measured 1 of 1" in prep["measurement_note"]
+
+
+def test_preparation_never_retries_strong_saved_or_rejected_subjects(monkeypatch):
+    run = _unprocessed(monkeypatch)
+    row = run.db.photos.review_rows([1, 2, 3, 4])
+    publication.detector.preview_animals.return_value = [{"box": BOX, "confidence": .8}]
+    assert run._sample(row[1], [BOX])
+    assert run._sample(row[2], [])
+    publication.detection_store.get_detections.return_value = [{"subject_verdict": "not_animal"}]
+    assert run._sample(row[3], []) is None
+    publication.detection_store.get_detections.assert_called_with(run.db, 3, min_conf=0, include_rejected=True)
+    publication.detection_store.get_detections.return_value = []
+    monkeypatch.setattr(publication.detector, "MEGADETECTOR_ONNX_PATH", __file__ + ".missing")
+    assert run._sample(row[4], []) is None
+    assert publication.detector.preview_animals.call_count == 1
+    publication.detector.retry_preview_animals.assert_not_called()
+    assert run.summary([])["unmeasured_reasons"] == {
+        "No eligible saved animal region": 1, "Animal detector not installed": 1,
+    }
+
+
+def test_second_look_honors_workspace_floor_and_ambiguous_framing(monkeypatch):
+    run = _unprocessed(monkeypatch)
+    run.floor = .65
+    retry = publication.detector.retry_preview_animals
+    retry.return_value = [{"box": BOX, "confidence": .88}, {"box": {**BOX, "x": .1}, "confidence": .78}]
+    _, box, crop = run._sample(run.db.photos.review_rows([1])[1], [])
+    assert not crop and box == BOX
+    assert publication.detector.preview_animals.call_args.args[1] == .65
+    assert retry.call_args.args[1] == .65
+
+
+def test_second_look_propagates_cancellation_and_explains_failures(monkeypatch):
+    run = _unprocessed(monkeypatch)
+    rows = run.db.photos.review_rows([1, 2, 3])
+    run.checkpoint = Mock(side_effect=InterruptedError("stop"))
+    with pytest.raises(InterruptedError):
+        run._sample(rows[1], [])
+    publication.detector.retry_preview_animals.assert_not_called()
+    run.checkpoint = Mock()
+    retry = publication.detector.retry_preview_animals
+    retry.side_effect = publication.ResourceWaitCancelled("stop")
+    with pytest.raises(publication.ResourceWaitCancelled):
+        run._sample(rows[1], [])
+    assert 1 not in run.samples
+    retry.side_effect = RuntimeError("model unavailable")
+    assert run._sample(rows[2], []) is None
+    publication.load_image.side_effect = OSError("unreadable")
+    assert run._sample(rows[3], []) is None
+    assert run.summary([])["unmeasured_reasons"] == {
+        "Animal detection failed": 1, "Could not read or measure the original": 1,
+    }
+
+
+def test_distant_bird_can_compete_but_cannot_trigger_a_crop(monkeypatch):
+    run = _unprocessed(monkeypatch)
+    publication.detector.retry_preview_animals.return_value = [
+        {"box": BOX, "confidence": .9, "views": 2, "distant": True},
+    ]
+    [bird] = run._candidates(_entry(1)["photos"], False)
+    assert bird.box == BOX and not bird.detected

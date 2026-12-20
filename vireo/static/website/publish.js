@@ -283,7 +283,7 @@ function showPreparation(prep) {
   const status = /** @type {HTMLElement} */ (document.getElementById('publishStatus'));
   const line = document.createElement('div');
   line.textContent = prep.compared.toLocaleString() + ' candidates checked · ' + prep.inspected.toLocaleString()
-    + ' original checks · ' + prep.unmeasured.toLocaleString() + ' could not be measured · '
+    + ' original checks · ' + (prep.measurement_note ? prep.measurement_note + ' · ' : '')
     + (prep.eyes ? prep.eyes + ' eye focus checks · ' : '')
     + prep.automatic_edits + ' automatic edits prepared, including ' + prep.automatic_crops + ' crops.';
   status.append(line);

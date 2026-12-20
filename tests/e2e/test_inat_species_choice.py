@@ -231,7 +231,9 @@ def test_inat_species_preparation_reviews_the_actual_winner_before_upload(live_s
         "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
     }))
     page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "choose"}))
-    result = {"photo_id": 2, "publication_token": "choice", "preparation": {"compared": 50, "unmeasured": 2}}
+    prep = {"compared": 50, "unmeasured": 2,
+            "measurement_note": "Measured 3 of 5 on a second look · 2 could not be measured · Animal detection failed (2)"}
+    result = {"photo_id": 2, "publication_token": "choice", "preparation": prep}
     page.goto(f"{live_server['url']}/inaturalist")
     page.evaluate("""result => {window.safeEventSource = (url, callbacks) =>
         callbacks.onComplete({status:'completed', result})}""", result)
@@ -253,6 +255,7 @@ def test_inat_species_preparation_reviews_the_actual_winner_before_upload(live_s
     assert request.value.headers["x-vireo-publication"] == "choice"
     expect(page.locator("#inatModal")).to_contain_text("winner.jpg")
     expect(page.locator("#inatModal")).to_contain_text("50 candidates checked")
+    expect(page.locator("#inatModal")).to_contain_text(prep["measurement_note"])
     expect(page.locator("#inatTaxon0")).to_have_value("Haemorhous mexicanus")
     choice = page.get_by_label("Use automatic edit")
     expect(choice).to_be_checked()

@@ -11,20 +11,25 @@ import json
 import logging
 import os
 import secrets
+from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass
 
 import detector
-from config import config_value
+from config import DEFAULTS, config_value
 from edit_suggestion_rules import describe_adjustments
 from export import _DevelopedDirIndex, _find_developed_output, load_export_image
 from image_loader import RAW_DECODE_ALIGNED, load_image
 from itsdangerous import BadData, URLSafeTimedSerializer
+from PIL import Image
 from publication_quality import Appearance, measure, native_focus, projected, projected_mask
+from resource_ledger import ResourceWaitCancelled
 from services import detection_store, edit_suggestions
 from services.subject_masks import load_active_mask
 
 log = logging.getLogger(__name__)
+_PROBE_SIZE = 960
+_NO_SUBJECT = "Could not locate the animal reliably"
 _PREVIEWS = URLSafeTimedSerializer(secrets.token_bytes(32), salt="publication-preview")
 _STALE = "This photo or its edits changed. Prepare it again before publishing."
 
@@ -87,22 +92,32 @@ def _animals(regions):
             if r["category"] == "animal" and r["detector_model"] != "full-image"]
 
 
-def _probe(row, boxes, *, detect, floor, identification):
-    """Measure unscored frames individually, including ones beyond any UI page."""
-    if not boxes and (not detect or not os.path.isfile(detector.MEGADETECTOR_ONNX_PATH)):
-        return None
+def _probe(row, boxes, *, floor, identification, retry=None):
+    """Meter the subject on the same rendition that supplied its coordinates."""
     path = os.path.join(row["folder_path"], row["filename"])
-    image = load_image(path, max_size=960, raw_decode=RAW_DECODE_ALIGNED)
+    size = detector.TILED_SOURCE_MAX_SIZE if retry else _PROBE_SIZE
+    image = load_image(path, max_size=size, raw_decode=RAW_DECODE_ALIGNED)
     if image is None:
         raise OSError("Original unavailable")
     with image:
-        if detect:
-            found = detector.preview_animals(image, max(.5, floor))
+        can_crop = False
+        strong = detector.TILED_FALLBACK_TRIGGER_CONFIDENCE
+        if retry:
+            # Two independent views can locate a small subject for comparison.
+            # A single strong, unambiguous subject is still required for framing.
+            found = retry(image)
+            boxes = [r["box"] for r in found if detector.reliable_preview_animal(r)]
+            can_crop = len(found) == 1 and found[0]["confidence"] >= strong and not found[0].get("distant")
+        elif not boxes:
+            found = detector.preview_animals(image, max(strong, floor))
             boxes = [r["box"] for r in sorted(found, key=lambda r: -r["confidence"])]
+            can_crop = len(boxes) == 1
         if not boxes:
             return None
+        if retry:
+            image.thumbnail((_PROBE_SIZE, _PROBE_SIZE), Image.Resampling.LANCZOS)
         result = measure(image, boxes[0], identification=identification)
-        return result.score, boxes[0], detect and len(boxes) == 1
+        return result.score, boxes[0], can_crop
 
 
 def _shortlist(candidates, limit):
@@ -160,25 +175,55 @@ class Publication:
         self.samples = {}
         self.versions = {}
         self.revisions = {}
-        self.checked = self.probed = self.unavailable = 0
+        self.checked = self.probed = self.retried = self.recovered = 0
+        self.unmeasured = Counter()
         self.review = []
         self.changed = []
 
+    @property
+    def unavailable(self):
+        return self.unmeasured.total()
+
+    def _retry(self, pid, image):
+        # A lower browsing threshold alone cannot qualify a weak automatic
+        # choice. A stricter workspace threshold still applies to both views.
+        minimum = max(self.floor, DEFAULTS["detector_confidence"])
+        return detector.retry_preview_animals(image, minimum, focus=self.db.subjects.focus_point(pid),
+                                              checkpoint=self.checkpoint)
+
     def _sample(self, row, boxes):
         pid = row["id"]
-        if pid not in self.samples:
-            self.probed += 1
-            # A rejected region must never come back through a fresh detection.
-            detect = not boxes and not detection_store.get_detections(
-                self.db, pid, min_conf=0, include_rejected=True)
+        if pid in self.samples:
+            return self.samples[pid]
+        self.probed += 1
+        sample = None
+        # A rejected region must never come back through a fresh detection.
+        if not boxes and detection_store.get_detections(self.db, pid, min_conf=0, include_rejected=True):
+            reason = "No eligible saved animal region"
+        elif not boxes and not os.path.isfile(detector.MEGADETECTOR_ONNX_PATH):
+            reason = "Animal detector not installed"
+        else:
+            reason = _NO_SUBJECT
             try:
-                sample = _probe(row, boxes, detect=detect, floor=self.floor, identification=self.identification)
+                sample = _probe(row, boxes, floor=self.floor, identification=self.identification)
+                if sample is None and not boxes:
+                    self.checkpoint()
+                    self.retried += 1
+                    sample = _probe(row, boxes, floor=self.floor, identification=self.identification,
+                                    retry=lambda image: self._retry(pid, image))
+                    if sample is not None:
+                        self.recovered += 1
+            except (ResourceWaitCancelled, InterruptedError):
+                raise
             except (OSError, ValueError):
-                sample = None
-            self.samples[pid] = sample
-            if sample is None:
-                self.unavailable += 1
-        return self.samples[pid]
+                reason = "Could not read or measure the original"
+            except RuntimeError:
+                log.warning("Detection failed for photo %d", pid, exc_info=True)
+                reason = "Animal detection failed"
+        self.samples[pid] = sample
+        if sample is None:
+            self.unmeasured[reason] += 1
+        return sample
 
     def _candidates(self, photos, chosen):
         ids = [p["id"] for p in photos]
@@ -377,6 +422,16 @@ class Publication:
     def overrides(self, ids):
         return {pid: self.versions[pid].recipe for pid in ids if self.versions[pid].automatic}
 
+    def _measurement_note(self):
+        """Describe incomplete comparisons in the private preparation result."""
+        parts = []
+        if self.retried:
+            parts.append(f"Measured {self.recovered:,} of {self.retried:,} on a second look")
+        if self.unavailable:
+            parts.append(f"{self.unavailable:,} could not be measured")
+            parts.extend(f"{reason} ({count:,})" for reason, count in self.unmeasured.most_common())
+        return " · ".join(parts)
+
     def summary(self, ids):
         edits = self.overrides(ids)
         details = []
@@ -389,6 +444,8 @@ class Publication:
                 steps.append("Sharpened")
             details.append(f"{self.filenames[pid]} — {' · '.join(steps)}")
         return {"edits": details, "compared": self.checked, "inspected": self.probed, "eyes": self.eyes, "unmeasured": self.unavailable,
+                "measurement_note": self._measurement_note(),
+                "retried": self.retried, "recovered": self.recovered, "unmeasured_reasons": dict(self.unmeasured),
                 "automatic_edits": len(edits), "automatic_crops": sum(bool(r.get("crop")) for r in edits.values()),
                 "changed": self.changed, "review": self.review}
 
