@@ -407,7 +407,7 @@ function cullComparePhotos() {
   return sg ? cullGroupsForSpecies(sg).flatMap(function(g) { return g.photos; }).filter(function(p) { return !p.favorite; }) : [];
 }
 
-async function renderCullComparison() {
+export async function renderCullComparison() {
   var seq = ++state.cullComparisonSeq;
   const shown = state.cullCompareState;
   const compare = state.browseCompare;

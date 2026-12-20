@@ -141,3 +141,39 @@ def test_group_review_footer_and_loupe_controls(live_server, page):
     assert body["rejects"] == split["rejects"]
     assert body["removed"] == []
     expect(overlay).not_to_have_class(is_open)
+
+
+def test_identify_burst_keeps_frame_order_and_can_save_only_flags(live_server, page):
+    db = live_server["db"]
+    assert _seed_burst_group(db) == 3
+    db.conn.execute("UPDATE photos SET eye_x = .4, eye_y = .5")
+    db.conn.commit()
+    page.goto(f"{live_server['url']}/review")
+    _open_burst_modal(page)
+    cards = page.locator("#grmCandidates .grm-card")
+    expect(cards).to_have_count(3)
+    expect(page.locator("#grmEyeAlignBtn")).to_have_attribute("aria-pressed", "true")
+    ids = cards.evaluate_all("cards => cards.map(c => Number(c.dataset.photoId))")
+    cards.nth(1).locator('[data-vote="keep"]').focus()
+    page.keyboard.press("Space")
+    expect(cards.first).to_have_attribute("data-flag", "keep")
+    expect(cards.nth(1)).to_have_attribute("data-flag", "keep")
+    page.locator("#grmShortlist").click()
+    expect(page.locator("#grmCandidates .grm-card:visible")).to_have_count(2)
+    page.keyboard.press("c")
+    expect(page.locator("#grmOverlay")).to_have_attribute("data-layout", "pair")
+    cards.first.locator('[data-vote="reject"]').click()
+    expect(cards.first).to_have_attribute("data-flag", "reject")
+    page.locator("#grmShortlist").click()
+    assert cards.evaluate_all("cards => cards.map(c => Number(c.dataset.photoId))") == ids
+    page.locator("#grmPredictions").uncheck()
+    expect(page.locator("#grmSpecies")).to_be_disabled()
+    with page.expect_response("**/api/predictions/group/apply") as applied:
+        page.locator("#grmApplyBtn").click()
+    assert applied.value.ok
+    body = applied.value.request.post_data_json
+    assert body["flags_only"] and not body["species"]
+    assert body["picks"] == [ids[1]]
+    assert sorted(body["rejects"]) == sorted([ids[0], ids[2]])
+    expect(page.locator("#grmOverlay")).not_to_be_visible()
+    assert all(row["status"] == "pending" for row in db.predictions.get_group("grp-test-1"))

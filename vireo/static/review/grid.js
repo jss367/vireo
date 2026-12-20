@@ -269,12 +269,13 @@ export function bindReviewGridMore() {
  * and then reload after the per-photo detail response. */
 export function reviewGridPhotoList() {
   /** @type {Set<number>} */ var seen = new Set();
-  /** @type {{id:number;filename:string;edit_recipe?:ReviewRecipe;render_key?:string}[]} */ var photoList = [];
+  /** @type {{id:number;filename:string;flag?:string;edit_recipe?:ReviewRecipe;render_key?:string}[]} */ var photoList = [];
   reviewGridItems.forEach(function(p) {
     if (seen.has(p.photo_id)) return;
     seen.add(p.photo_id);
-    /** @type {{id:number;filename:string;edit_recipe?:ReviewRecipe;render_key?:string}} */
+    /** @type {{id:number;filename:string;flag?:string;edit_recipe?:ReviewRecipe;render_key?:string}} */
     var entry = {id: p.photo_id, filename: p.filename || ''};
+    if (p.flag !== undefined) entry.flag = p.flag;
     if (Object.prototype.hasOwnProperty.call(p, 'edit_recipe')) entry.edit_recipe = p.edit_recipe;
     if (Object.prototype.hasOwnProperty.call(p, 'render_key')) entry.render_key = p.render_key;
     photoList.push(entry);

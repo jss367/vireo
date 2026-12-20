@@ -1896,7 +1896,7 @@ def create_predictions_blueprint(
 
     def _write_group_flags_and_species(
         db: Database, actionable_picks: list[int], actionable_rejects: list[int],
-        species: str, description: str,
+        species: str, description: str, actionable_clears: list[int] | None = None,
     ) -> tuple[int | None, str, list[int], ErrorResponse | None]:
         """Group apply's flag and species-keyword writes, under its lock.
 
@@ -1945,6 +1945,11 @@ def create_predictions_blueprint(
             for pid in actionable_rejects:
                 db.photo_review.set_flag(pid, "rejected")
 
+            # Explicit "Clear flag" choices remove the saved flag; untouched
+            # candidates are never listed here and keep theirs.
+            for pid in actionable_clears or []:
+                db.photo_review.set_flag(pid, "none")
+
             # Republish current attribution for every explicit zone decision.
             # The flag UPDATE trigger wiped prior attribution; without this,
             # Cull would show these photographer picks/rejects as unverified.
@@ -1956,6 +1961,10 @@ def create_predictions_blueprint(
                 db.photo_review.set_current_flag_note(
                     actionable_rejects, "rejected", description,
                 )
+            if actionable_clears:
+                db.photo_review.set_current_flag_note(
+                    actionable_clears, "none", description,
+                )
         except ValueError as e:
             # ``prediction_decisions.under_prediction_decision_lock``'s
             # finally will roll back the still-open transaction; returning
@@ -1965,7 +1974,7 @@ def create_predictions_blueprint(
 
     def _record_group_flag_history(
         db: Database, actionable_picks: list[int], actionable_rejects: list[int],
-        old_flags: dict[int, str], desc: str,
+        old_flags: dict[int, str], desc: str, actionable_clears: list[int] | None = None,
     ) -> int | None:
         """Queue group apply's flag sidecar changes and record their undo entry.
 
@@ -1981,6 +1990,9 @@ def create_predictions_blueprint(
         for pid in actionable_rejects:
             if pid in old_flags:
                 flag_items.append({'photo_id': pid, 'old_value': old_flags[pid], 'new_value': 'rejected'})
+        for pid in actionable_clears or []:
+            if pid in old_flags:
+                flag_items.append({'photo_id': pid, 'old_value': old_flags[pid], 'new_value': 'none'})
         if not flag_items:
             return None
         for item in flag_items:
@@ -2065,38 +2077,49 @@ def create_predictions_blueprint(
             )
 
     def _normalize_group_apply_zones(
-        picks: object, rejects: object,
-    ) -> tuple[list[int], list[int], ErrorResponse | None]:
-        """Validate shape, dedup, and reject overlap for picks/rejects.
+        picks: object, rejects: object, clears: object,
+    ) -> tuple[list[int], list[int], list[int], ErrorResponse | None]:
+        """Validate shape, dedup, and reject overlap for picks/rejects/clears.
 
-        Returns ``(picks, rejects, err_response)``. Validates shape BEFORE
+        ``clears`` names photos whose flag the photographer explicitly
+        cleared in the burst, as opposed to candidates left untouched.
+
+        Returns ``(picks, rejects, clears, err_response)``. Validates shape BEFORE
         dedup: ``dict.fromkeys`` treats ``1`` and ``"1"`` as distinct keys
         even though SQLite's INTEGER affinity resolves both to the same
         row, so a mixed payload would survive dedup and still collide on
         ``(edit_id, photo_id)`` in flag_attribution_history. Same bar as
         /api/culling/apply.
         """
-        for name, value in (("picks", picks), ("rejects", rejects)):
+        for name, value in (("picks", picks), ("rejects", rejects), ("clears", clears)):
             if not isinstance(value, list):
-                return [], [], json_error(f"{name} must be a list")
+                return [], [], [], json_error(f"{name} must be a list")
             if any(
                 isinstance(pid, bool) or not isinstance(pid, int) or not 0 < pid < 2**63
                 for pid in value
             ):
-                return [], [], json_error(f"{name} must contain valid integer photo ids")
+                return [], [], [], json_error(f"{name} must contain valid integer photo ids")
         picks = list(dict.fromkeys(cast("list[int]", picks)))
         rejects = list(dict.fromkeys(cast("list[int]", rejects)))
+        clears = list(dict.fromkeys(cast("list[int]", clears)))
         overlap = set(picks) & set(rejects)
         if overlap:
             pid = next(iter(sorted(overlap)))
-            return [], [], json_error(
+            return [], [], [], json_error(
                 f"Photo {pid} listed in both picks and rejects", 400,
             )
-        return picks, rejects, None
+        overlap = (set(picks) | set(rejects)) & set(clears)
+        if overlap:
+            pid = next(iter(sorted(overlap)))
+            return [], [], [], json_error(
+                f"Photo {pid} listed in both clears and picks or rejects", 400,
+            )
+        return picks, rejects, clears, None
 
     def _apply_prediction_group_decisions(
         db: Database, picks: list[int], rejects: list[int], removed: list[int],
-        species: str, observed: dict[int, str],
+        species: str, observed: dict[int, str], *, flags_only: bool = False,
+        clears: list[int] | None = None,
     ) -> ResponseReturnValue:
         """Everything that runs under the prediction-decision lock, in one txn.
 
@@ -2113,17 +2136,28 @@ def create_predictions_blueprint(
         stale_photos = _stale_group_apply_photos(db, observed)
         actionable_picks = [pid for pid in picks if pid not in stale_photos]
         actionable_rejects = [pid for pid in rejects if pid not in stale_photos]
-        target_ids = _group_pick_prediction_ids(db, actionable_picks, observed)
-        db.predictions.require_identifiable_subjects([
-            pred_id for ids in target_ids.values() for pred_id in ids
-        ])
+        actionable_clears = [pid for pid in (clears or []) if pid not in stale_photos]
+        if flags_only:
+            # Flags-only saves accept no species and leave prediction rows
+            # untouched, so a deferred subject assessment does not block them.
+            species = ""
+        else:
+            target_ids = _group_pick_prediction_ids(db, actionable_picks, observed)
+            db.predictions.require_identifiable_subjects([
+                pred_id for ids in target_ids.values() for pred_id in ids
+            ])
 
-        all_flag_pids = actionable_picks + actionable_rejects
         old_flags = {}
-        for pid in all_flag_pids:
+        for pid in actionable_picks + actionable_rejects + actionable_clears:
             old = db.photos.get(pid)
             if old:
                 old_flags[pid] = old["flag"] or "none"
+        # An explicit clear only writes where a saved flag exists; clearing an
+        # already-unflagged photo changes nothing and records no history.
+        actionable_clears = [
+            pid for pid in actionable_clears if old_flags.get(pid, "none") != "none"
+        ]
+        all_flag_pids = actionable_picks + actionable_rejects + actionable_clears
 
         # Capture attribution BEFORE the flag UPDATEs so Undo can restore the
         # exact prior note (or lack of one). The invalidation trigger fires on
@@ -2135,14 +2169,18 @@ def create_predictions_blueprint(
             f"Group prediction: flagged {len(actionable_picks)}, "
             f"rejected {len(actionable_rejects)}"
         )
+        if actionable_clears:
+            flag_desc += f", cleared {len(actionable_clears)}"
         kid, local_species, added_picks, err = _write_group_flags_and_species(
             db, actionable_picks, actionable_rejects, species, flag_desc,
+            actionable_clears,
         )
         if err is not None:
             return err
 
         flag_edit_id = _record_group_flag_history(
             db, actionable_picks, actionable_rejects, old_flags, flag_desc,
+            actionable_clears,
         )
         if flag_edit_id is not None and all_flag_pids:
             db.photo_review.record_flag_attribution_history(
@@ -2150,12 +2188,12 @@ def create_predictions_blueprint(
                 db.photo_review.flag_attributions(all_flag_pids),
             )
 
-        _record_group_pick_accepts(
-            db, actionable_picks, observed, kid, local_species, added_picks,
-        )
-
-        for pid in actionable_rejects:
-            review_decisions.update_predictions_status_by_photo(db, pid, 'rejected')
+        if not flags_only:
+            _record_group_pick_accepts(
+                db, actionable_picks, observed, kid, local_species, added_picks,
+            )
+            for pid in actionable_rejects:
+                review_decisions.update_predictions_status_by_photo(db, pid, 'rejected')
 
         # Ungrouping is not a decision — it changes which rows the burst modal
         # shows together, not what any of them means — so it is not gated on
@@ -2175,22 +2213,29 @@ def create_predictions_blueprint(
         rejects = body.get("rejects", [])  # list of photo_ids
         removed = body.get("removed", [])  # list of prediction_ids to ungroup
         species = body.get("species", "")
+        flags_only = body.get("flags_only", False)
+        if not isinstance(flags_only, bool):
+            return json_error("flags_only must be a boolean", 400)
         observed, observed_err = _parse_observed_statuses(body)
         if observed_err is not None:
             return observed_err
 
-        picks, rejects, zones_err = _normalize_group_apply_zones(picks, rejects)
+        clears = body.get("clears", [])  # list of photo_ids whose flag was cleared
+        picks, rejects, clears, zones_err = _normalize_group_apply_zones(
+            picks, rejects, clears,
+        )
         if zones_err is not None:
             return zones_err
 
-        for pid in picks + rejects:
+        for pid in picks + rejects + clears:
             if not db.workspace_folders.photo_in_workspace(pid, db.require_workspace_id()):
                 return json_error(f"Photo {pid} is not in the active workspace", 403)
 
         return prediction_decisions.under_prediction_decision_lock(
             db,
             lambda: _apply_prediction_group_decisions(
-                db, picks, rejects, removed, species, observed,
+                db, picks, rejects, removed, species, observed, flags_only=flags_only,
+                clears=clears,
             ),
             json_error=json_error,
         )

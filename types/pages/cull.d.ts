@@ -5,6 +5,7 @@ interface CullSpecies {key: string; name: string;}
 type CullIdentityIndex = Record<string, {key: string; display_name: string}>;
 interface CullSubject {detection_id?: number; is_primary?: boolean; predictions?: CullPrediction[];}
 interface CullSourcePhoto {
+  eye_x?: number | null; eye_y?: number | null;
   id: number; filename: string; timestamp?: string | null;
   confirmed_species?: string | string[]; confirmed_species_list?: string[];
   confirmed_species_identities?: CullSpecies[]; species_top5?: CullPrediction[]; subjects?: CullSubject[];

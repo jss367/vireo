@@ -65,6 +65,10 @@ function comparisonIsReference(id) {
   return layout === 'pair' && reference === id;
 }
 
+export function pairReference() {
+  return layout === 'pair' ? reference : null;
+}
+
 function swapReference() {
   reference = host.selected();
   referenceOnLeft = !referenceOnLeft;
@@ -89,15 +93,15 @@ export function stepBurstFrame(delta) {
   }
 }
 
-/** @param {BurstLayout} next */
-export function showBurstLayout(next) {
+/** @param {BurstLayout} next @param {number|null} [pinId] */
+export function showBurstLayout(next, pinId) {
   const items = comparisonItems();
   if (!items.length || (next === 'pair' && items.length < 2)) return;
   const active = items.find(p => p.id === host.selected()) || items[0];
   if (!active) return;
   if (next === 'pair' && layout !== 'pair') {
     const others = items.filter(p => p !== active);
-    const pin = others.find(p => host.isSelected(p.id))
+    const pin = others.find(p => p.id === pinId) || others.find(p => host.isSelected(p.id))
       || others.find(p => host.picks().has(p.id)) || others[0];
     reference = pin?.id ?? null;
     referenceOnLeft = true;

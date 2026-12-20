@@ -16,7 +16,7 @@ import { thumbnailUrl, vireoPreviewUrl } from './shared.js';
 export var grmView = {
   // Multiplier above each card's cover-fit scale. 1 = cover-fit (no zoom);
   // values past 1 zoom in towards CSS 1:1 and beyond to device 1:1 on Retina.
-  zoomLevel: 1,
+  zoomLevel: 1, alignEyes: false, linkedZoom: 0,
   loupeLocked: false,
   // Per-photo pan offsets, in pre-scale CSS pixels (i.e. image-coordinate
   // pixels). Because we apply `translate(tx, ty) scale(s)` with offsets baked
@@ -63,17 +63,17 @@ export var grmResolutionIdx = 1;
 function _grmInitialThumbSize() {
   try {
     var stored = parseInt(window.localStorage.getItem(GRM_THUMB_STORAGE_KEY) || '', 10);
-    if (stored) return Math.max(100, Math.min(320, stored));
+    if (stored) return Math.max(100, Math.min(480, stored));
   } catch(e) {}
   return 180;
 }
 
-/** @param {number|string} value @param {boolean=} persist */ export function grmSetThumbSize(value, persist) {
+/** @param {number|string} value @param {boolean=} persist @param {number=} height */ export function grmSetThumbSize(value, persist, height) {
   var size = parseInt(String(value), 10);
   if (!size) size = 180;
-  size = Math.max(100, Math.min(320, size));
+  if (!height) size = Math.max(100, Math.min(480, size));
   GRM_CARD_W = size;
-  GRM_CARD_H = Math.round(size * 2 / 3);
+  GRM_CARD_H = height ?? Math.round(size * 2 / 3);
   var overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
   if (overlay) {
     overlay.style.setProperty('--grm-card-w', GRM_CARD_W + 'px');
