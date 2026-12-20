@@ -1930,3 +1930,131 @@ def test_replacement_preview_includes_unselected_group_members_and_refuses_stale
     response = client.post(f"/api/predictions/{pred_a}/replace-keywords", json={"preview": preview})
     assert response.status_code == 409
     assert db.predictions.current_status(pred_b) == "pending"
+
+
+def _decision_rows(db):
+    """All persistent parts of a decision, including history-independent timestamps."""
+    return {
+        table: [tuple(row) for row in db.conn.execute(f"SELECT * FROM {table} ORDER BY 1,2")]
+        for table in (
+            "photo_keywords", "prediction_review", "species_representatives", "photo_preferences",
+            "species_choices", "species_choice_losers", "species_choice_winners", "current_flag_attribution",
+        )
+    }
+
+
+def test_replace_round_trips_group_species_provenance_curation_and_reviews(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    (a, b), (first, second) = _burst_pair(db, "replace", "Scrub Jay")
+    c = db.photos.list_page()[2]["id"]
+    jay = db.keywords.add("Blue Jay", is_species=True)
+    for pid in (c, b, a):
+        keyword_tagging.tag_photo(db, pid, jay)
+        db.set_species_representative("Blue Jay", pid)
+    db.conn.execute(
+        "UPDATE photo_keywords SET source='xmp', species_provenance=? WHERE photo_id=? AND keyword_id=?",
+        (json.dumps({"source": "original", "evidence": [1, 2]}), a, jay),
+    )
+    keyword_tagging.tag_photo(db, a, db.keywords.add("Green Jay", is_species=True))
+    db.species_choices.record("Blue Jay", a, [b, c], source="review", reason="Sharp eye")
+    detection = db.predictions.get_decision_row(first)["detection_id"]
+    db.predictions.add(detection, "Green Jay", 0.4, "test-model", category="new")
+    rival = db.conn.execute(
+        "SELECT id FROM predictions WHERE detection_id=? AND species='Green Jay'", (detection,),
+    ).fetchone()[0]
+    review_decisions.update_prediction_status(db, rival, "alternative")
+    db.commit()
+    assert client.post("/api/batch/rating", json={"photo_ids": [a], "rating": 4}).status_code == 200
+    before = _decision_rows(db)
+    assert client.post(f"/api/predictions/{first}/replace-keywords").status_code == 200
+    after = _decision_rows(db)
+    assert [db.predictions.get_decision_row(p)["status"] for p in (first, second, rival)] == [
+        "accepted", "accepted", "rejected",
+    ]
+    assert [(x.better, x.worse) for x in db.species_choices.comparisons("Scrub Jay")] == [(a, b)]
+    assert db.conn.execute("SELECT species FROM photo_preferences WHERE photo_id=?", (a,)).fetchone()[0] == "Scrub Jay"
+    assert client.get("/api/undo/status").json["count"] == 2
+    for _ in range(2):
+        # Simulate a completed sidecar sync on each side of the cursor.
+        db.conn.execute("DELETE FROM pending_changes")
+        db.commit()
+        assert client.post("/api/undo").status_code == 200
+        assert _decision_rows(db) == before
+        assert db.photos.get(a)["rating"] == 4
+        assert {tuple(r) for r in db.conn.execute(
+            "SELECT change_type,value FROM pending_changes WHERE photo_id=?", (a,),
+        )} == {("keyword_add", "Blue Jay"), ("keyword_add", "Green Jay"), ("keyword_remove", "Scrub Jay")}
+        db.conn.execute("DELETE FROM pending_changes")
+        db.commit()
+        assert client.post("/api/redo").status_code == 200
+        assert _decision_rows(db) == after
+        assert {tuple(r) for r in db.conn.execute(
+            "SELECT change_type,value FROM pending_changes WHERE photo_id=?", (a,),
+        )} == {("keyword_remove", "Blue Jay"), ("keyword_remove", "Green Jay"), ("keyword_add", "Scrub Jay")}
+
+
+def test_group_apply_one_step_includes_reject_clear_ungroup_and_attribution(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    (picked, a), (rejected, b) = _seed_burst_group(db)
+    d = db.photos.list_page()[2]["id"]
+    detection = _make_detection(db, d)
+    db.predictions.add(detection, "Azure Jay", 0.9, "test-model", group_id="gbaseline")
+    removed = db.conn.execute("SELECT id FROM predictions WHERE detection_id=?", (detection,)).fetchone()[0]
+    db.photo_review.set_flag(a, "rejected")
+    db.photo_review.set_current_flag_note([a], "rejected", "Former decision", source="helper", reason="Blur")
+    db.photo_review.set_flag(d, "flagged")
+    db.commit()
+    before = _decision_rows(db)
+    assert client.post("/api/predictions/group/apply", json={
+        "picks": [a], "rejects": [b], "clears": [d], "removed": [removed], "species": "Azure Jay",
+        "observed": {str(picked): "pending", str(rejected): "pending"},
+    }).status_code == 200
+    after = _decision_rows(db)
+    assert client.get("/api/undo/status").json["count"] == 1
+    assert db.predictions.get_decision_row(rejected)["status"] == "rejected"
+    assert db.predictions.get_decision_row(removed)["group_id"] is None
+    for _ in range(2):
+        assert client.post("/api/undo").json["flags_changed"] is True
+        assert _decision_rows(db) == before
+        assert [db.photos.get(pid)["flag"] for pid in (a, b, d)] == ["rejected", "none", "flagged"]
+        assert client.post("/api/redo").json["flags_changed"] is True
+        assert _decision_rows(db) == after
+        assert [db.photos.get(pid)["flag"] for pid in (a, b, d)] == ["flagged", "rejected", "none"]
+
+
+def test_remove_only_group_apply_and_empty_clear_preserve_redo(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    (pred, pid), _ = _seed_burst_group(db)
+    url = "/api/predictions/group/apply"
+    assert client.post(url, json={"removed": [True]}).status_code == 400
+    assert client.post(url, json={"removed": [pred], "flags_only": True}).status_code == 200
+    assert db.predictions.get_decision_row(pred)["group_id"] is None
+    assert client.post("/api/undo").json["flags_changed"] is False
+    assert db.predictions.get_decision_row(pred)["group_id"] == "gbaseline"
+    assert client.post(url, json={"clears": [pid]}).status_code == 200
+    assert client.post("/api/redo").json["flags_changed"] is False
+    assert db.predictions.get_decision_row(pred)["group_id"] is None
+
+
+def test_group_undo_retires_reused_prediction_without_changing_other_members(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    (_, a), (pred, b) = _seed_burst_group(db)
+    assert client.post("/api/predictions/group/apply", json={
+        "picks": [a], "rejects": [b], "species": "Azure Jay",
+    }).status_code == 200
+    # Even a byte-for-byte identical replacement must not inherit this decision.
+    row = db.conn.execute("SELECT * FROM predictions WHERE id=?", (pred,)).fetchone()
+    review = db.conn.execute("SELECT * FROM prediction_review WHERE prediction_id=?", (pred,)).fetchone()
+    db.conn.execute("DELETE FROM predictions WHERE id=?", (pred,))
+    for table, data in [("predictions", row), ("prediction_review", review)]:
+        db.conn.execute(f"INSERT INTO {table} VALUES ({','.join('?' for _ in data)})", tuple(data))
+    db.commit()
+    after = _decision_rows(db)
+    assert client.post("/api/undo").status_code == 409
+    assert _decision_rows(db) == after
+    assert db.photos.get(a)["flag"] == "flagged"
+    assert client.get("/api/undo/status").json["available"] is False

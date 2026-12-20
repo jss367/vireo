@@ -47,3 +47,8 @@ export function formatCaptureDateTime(timestamp) {
 export function confirmReplacement(options) {
   return window.Vireo.confirm(options);
 }
+
+/** @param {VireoPageHooks} hooks */
+export function registerPageHooks(hooks) {
+  window.Vireo.registerPageHooks(hooks);
+}

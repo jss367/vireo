@@ -17872,9 +17872,8 @@ def test_batch_accept_rejects_replace_species_flag(app_and_db):
     tagged photo, but the batch endpoint records one ``prediction_accept``
     edit whose ``old_value`` only names the prediction id — no room for the
     removed keyword names. Undo would then restore prediction status but
-    leave the replaced species permanently gone. The single-photo
-    ``/replace-keywords`` route sidesteps this by recording
-    ``prediction_replace_species`` (explicitly non-undoable). The batch
+    leave the replaced species permanently gone. Only the dedicated
+    replacement route captures the removed tags and curation. The batch
     endpoint must refuse the flag rather than silently accept a lossy
     operation.
     """

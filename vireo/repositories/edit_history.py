@@ -30,6 +30,7 @@ import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from repositories.decision_history import DecisionHistoryRepository
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.species_choices import SpeciesChoiceRepository
 
@@ -93,6 +94,18 @@ class EditHistoryRepository:
     def workspace_id(self) -> int:
         """The active workspace id, resolved at each read (raises if none)."""
         return self.workspace_id_fn()
+
+    @property
+    def decisions(self) -> DecisionHistoryRepository:
+        return DecisionHistoryRepository(self.conn, self.workspace_id)
+
+    def retire_decision(self, entry_id: int) -> None:
+        """Keep the audit row and take a superseded gesture off both cursors."""
+        self.conn.execute(
+            "UPDATE edit_history SET action_type='decision_superseded', "
+            "description='Superseded: ' || description WHERE id=? AND workspace_id=?",
+            (entry_id, self.workspace_id),
+        )
 
     def photo_location_state(self, photo_id: int) -> str:
         """Capture all assigned places and their provenance, plus GPS review."""
@@ -161,7 +174,7 @@ class EditHistoryRepository:
         self.conn.execute(
             "DELETE FROM edit_history WHERE workspace_id = ? AND undone = 1 "
             "AND action_type NOT IN ('identity_alternatives_superseded', 'assignment_review_superseded', "
-            "'subject_identification_superseded')",
+            "'subject_identification_superseded', 'decision_superseded')",
             (ws,),
         )
         cur = self.conn.execute(

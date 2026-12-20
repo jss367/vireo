@@ -443,3 +443,78 @@ def test_reviewer_box_save_preserves_recipe_and_records_undo(app_and_db):
     assert client.post('/api/redo').status_code == 200
     assert client.get(f'/api/photos/{pid}/subjects').json['subjects'][0]['box_x'] == .6
     assert db.get_photo_edit_recipe(pid)['adjustments']['exposure'] == .5
+
+
+@pytest.mark.parametrize("action", ["group", "replacement", "highlight"])
+def test_decision_history_failure_rolls_back_entire_gesture(app_and_db, monkeypatch, action):
+    from db import Database
+
+    app, db = app_and_db
+    client = app.test_client()
+    pid = db.photos.list_page()[0]["id"]
+    pred, sibling, _ = _predictions(db, pid, group="burst")
+    original = db.keywords.add("Robin", is_species=True)
+    keyword_tagging.tag_photo(db, pid, original)
+    db.commit()
+    routes = {
+        "group": ("/api/predictions/group/apply", {"picks": [pid], "species": "Bald Eagle", "removed": [pred]}),
+        "replacement": (f"/api/predictions/{pred}/replace-keywords", {}),
+        "highlight": ("/api/species-highlights", {"species": "Robin", "photo_id": pid}),
+    }
+    before = db.edit_history.prediction_status_state([pred, sibling])
+    linked = db.species_provenance.state(pid, original)
+    attempts = []
+
+    def fail(self, kind, *args, **kwargs):
+        attempts.append(kind)
+        raise RuntimeError("history failed")
+
+    monkeypatch.setattr(Database, "record_edit", fail)
+    url, payload = routes[action]
+    assert client.post(url, json=payload).status_code == 500
+    assert len(attempts) == 1
+    assert db.edit_history.prediction_status_state([pred, sibling]) == before
+    assert db.predictions.get_decision_row(pred)["group_id"] == "burst"
+    assert db.species_provenance.state(pid, original) == linked
+    assert db.photos.get(pid)["flag"] == "none"
+    assert not db.photo_review.flag_attributions([pid])
+    assert not db.species_choices.notes()
+    assert not db.species_curation.get_highlights("Robin")
+    assert not db.edit_history.list_recent()
+    assert not db.pending_changes.list_all()
+
+
+def test_group_undo_preserves_a_newer_confirmation_on_an_unchanged_flag(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    pid = db.photos.list_page()[0]["id"]
+    assert client.post("/api/predictions/group/apply", json={"picks": [pid], "flags_only": True}).status_code == 200
+    with db.transaction(immediate=True):
+        db.photo_review.set_current_flag_note([pid], "flagged", "Later decision", source="review", reason="In focus")
+    assert client.post("/api/undo").status_code == 409
+    assert db.photos.get(pid)["flag"] == "flagged"
+    assert db.photo_review.flag_attributions([pid])[pid]["description"] == "Later decision"
+
+
+def test_status_only_replacement_keeps_existing_tag_and_unrelated_later_keywords(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    pid = db.photos.list_page()[0]["id"]
+    pred, sibling, other = _predictions(db, pid)
+    kid = db.keywords.add("Bald Eagle", is_species=True)
+    keyword_tagging.tag_photo(db, pid, kid, source="accept")
+    db.commit()
+    prior = db.species_provenance.state(pid, kid)
+    assert client.post(f"/api/predictions/{pred}/replace-keywords").status_code == 200
+    with db.transaction():
+        added = db.keywords.add("Water")
+        keyword_tagging.tag_photo(db, pid, added)
+    assert client.post("/api/undo").status_code == 200
+    assert [db.predictions.get_decision_row(p)["status"] for p in (pred, sibling, other)] == [
+        "pending", "alternative", "pending",
+    ]
+    assert db.species_provenance.state(pid, kid) == prior
+    assert client.post("/api/redo").status_code == 200
+    assert db.predictions.get_decision_row(pred)["status"] == "accepted"
+    assert db.species_provenance.state(pid, kid) == prior
+    assert db.species_provenance.state(pid, added) is not None

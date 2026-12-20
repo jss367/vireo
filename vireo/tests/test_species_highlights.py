@@ -835,3 +835,73 @@ def test_relabel_onto_existing_highlights_keeps_both_orders_for_undo(trips):
     assert undo_last_edit(db)
     assert ranked_in_scope(db, source) == [first, second]
     assert ranked_in_scope(db, target) == [second, first]
+
+
+def _highlight_rows(db):
+    return {
+        table: [tuple(row) for row in db.conn.execute(f"SELECT * FROM {table} ORDER BY 1,2")]
+        for table in (
+            "species_representatives", "photo_preferences", "species_choices",
+            "species_choice_losers", "species_choice_winners",
+        )
+    }
+
+
+def test_highlight_history_round_trips_the_order_and_comparison_graph(trips):
+    app, db, folders, photos = trips
+    client = app.test_client()
+    species = {"species": "Bald Eagle"}
+    best = {**species, "purpose": "species_representative"}
+    first = {"folder_id": folders["first"]}
+    actions = [
+        lambda: _add(client, photos["a1"], **first),
+        lambda: _add(client, photos["a2"], **first),
+        lambda: _add(client, photos["b1"], folder_id=folders["second"]),
+        lambda: client.post("/api/photo-preferences", json={
+            **species, "purpose": "highlights", "photo_id": photos["a3"], **first,
+        }),
+        lambda: _move(client, photos["a2"], "up", **first),
+        lambda: client.post("/api/photo-preferences", json={
+            **best, "photo_id": photos["a3"], "year": 2024, "reason": "Sharpest eye", "source": "review",
+        }),
+        lambda: client.post("/api/species-best/choose", json={
+            **species, "photo_id": photos["a1"], "over": [photos["a3"], photos["b1"]],
+        }),
+        lambda: client.delete("/api/species-highlights", json={**species, "photo_id": photos["a3"]}),
+        lambda: client.delete("/api/photo-preferences", json={
+            **species, "purpose": "highlights", "photo_id": photos["a2"],
+        }),
+        lambda: client.delete("/api/photo-preferences", json=best),
+    ]
+    states = [_highlight_rows(db)]
+    for index, action in enumerate(actions):
+        response = action()
+        assert response.status_code == 200, response.get_json()
+        assert client.get("/api/undo/status").json["count"] == index + 1
+        states.append(_highlight_rows(db))
+        assert states[-1] != states[-2]
+    _settle_jobs(app)
+    for expected in reversed(states[:-1]):
+        assert client.post("/api/undo").status_code == 200
+        assert _highlight_rows(db) == expected
+    for expected in states[1:]:
+        assert client.post("/api/redo").status_code == 200
+        assert _highlight_rows(db) == expected
+
+
+def test_highlight_no_op_preserves_redo_and_intervening_choice_wins(trips):
+    app, db, _, photos = trips
+    client = app.test_client()
+    assert _add(client, photos["a1"]).status_code == 200
+    assert _add(client, photos["a2"]).status_code == 200
+    assert client.post("/api/undo").status_code == 200
+    assert _add(client, photos["a1"]).get_json()["added"] is False
+    assert client.post("/api/redo").status_code == 200
+    _settle_jobs(app)
+    # A choice from another workspace shares this species' global order.
+    db.species_choices.record("Bald Eagle", photos["b1"], [photos["a2"]])
+    db.commit()
+    after = _highlight_rows(db)
+    assert client.post("/api/undo").status_code == 409
+    assert _highlight_rows(db) == after
+    assert db.edit_history.list_recent()[0]["action_type"] == "decision_superseded"

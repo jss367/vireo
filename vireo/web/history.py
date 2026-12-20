@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from flask import Blueprint, g, jsonify, request
 from jobs import WorkspaceBusyError
-from services import prediction_decisions, subject_selections, subject_verdicts
+from services import decision_history, prediction_decisions, subject_selections, subject_verdicts
 from services.edit_history import redo_last_undo, undo_last_edit
 from services.render_cache import queue_edit_recipe_sync
 
@@ -114,13 +114,17 @@ def create_history_blueprint(
                 # only the photo edit was reversed.
                 return True
             action = (payload.get("photo_edit") or {}).get("action_type")
-        if action not in ("species_replace", "keyword_add", "prediction_accept", "identity_alternatives", "assignment_review", "subject_identification",
+        if action not in (decision_history.REPLACE, decision_history.GROUP,
+                          "species_replace", "keyword_add", "prediction_accept", "identity_alternatives", "assignment_review", "subject_identification",
                           subject_verdicts.ACTION_TYPE, subject_selections.ACTION_TYPE):
             return True
-        photo_ids = [
-            pid for pid in db.edit_history.item_photo_ids(entry["id"], distinct=True)
-            if pid is not None
-        ]
+        if action in (decision_history.REPLACE, decision_history.GROUP):
+            photo_ids = entry["species_photo_ids"]
+        else:
+            photo_ids = [
+                pid for pid in db.edit_history.item_photo_ids(entry["id"], distinct=True)
+                if pid is not None
+            ]
         if not photo_ids:
             return True
         if action in (subject_verdicts.ACTION_TYPE, subject_selections.ACTION_TYPE):
@@ -128,7 +132,10 @@ def create_history_blueprint(
             # cached evidence (not its confirmed species) is what to redo.
             return subject_verdicts.refresh_pipeline_cache(db, db_path, photo_ids)
         try:
-            if saved_before_grouping or action in ("identity_alternatives", "assignment_review", "subject_identification"):
+            if saved_before_grouping or action in (
+                decision_history.REPLACE, decision_history.GROUP,
+                "identity_alternatives", "assignment_review", "subject_identification",
+            ):
                 from services.identity_alternatives import refresh_species_caches
                 return not refresh_species_caches(db, os.path.dirname(db_path), photo_ids)
             with db.transaction(join=True):
@@ -205,6 +212,8 @@ def create_history_blueprint(
             if payload.get("flag_items"):
                 return True
             action = (payload.get("photo_edit") or {}).get("action_type")
+        if action == decision_history.GROUP:
+            return entry["flags_changed"]
         if action != "flag":
             return False
         return db.edit_history.has_changed_items(entry["id"])
@@ -251,7 +260,7 @@ def create_history_blueprint(
                     return json_error("This edit is no longer the latest undoable edit", 409)
             try:
                 entry = undo_last_edit(db, cache_restore=cache_restore, check_action=_check_transfer_action)
-            except (GroupingHistoryStale, IdentityHistoryStale) as exc:
+            except (GroupingHistoryStale, IdentityHistoryStale, decision_history.Superseded) as exc:
                 # The stale entry was retired: that retirement commits with
                 # the decision, and the caller reports the 409 afterwards.
                 stale.append(exc)
@@ -270,7 +279,7 @@ def create_history_blueprint(
                 early = prediction_decisions.under_prediction_decision_lock(
                     db, _apply, json_error=json_error,
                 )
-        except (GroupingHistoryConflict, IdentityHistoryConflict) as exc:
+        except (GroupingHistoryConflict, IdentityHistoryConflict, decision_history.Conflict) as exc:
             return json_error(str(exc), 409)
         if early is not None:
             return early
@@ -322,7 +331,7 @@ def create_history_blueprint(
         def _apply() -> ErrorResponse | None:
             try:
                 entry = redo_last_undo(db, cache_restore=cache_restore, check_action=_check_transfer_action)
-            except (GroupingHistoryStale, IdentityHistoryStale) as exc:
+            except (GroupingHistoryStale, IdentityHistoryStale, decision_history.Superseded) as exc:
                 # Retired with the decision; reported after it, as in undo.
                 stale.append(exc)
                 return None
@@ -339,7 +348,7 @@ def create_history_blueprint(
                 early = prediction_decisions.under_prediction_decision_lock(
                     db, _apply, json_error=json_error,
                 )
-        except (GroupingHistoryConflict, IdentityHistoryConflict) as exc:
+        except (GroupingHistoryConflict, IdentityHistoryConflict, decision_history.Conflict) as exc:
             return json_error(str(exc), 409)
         if early is not None:
             return early

@@ -6,12 +6,12 @@ import { state } from './state.js';
 import { goToPage, scheduleSearch, setPerPage } from './controls.js';
 import { batchAction } from './decisions.js';
 import { bindCompareRenderedMarkup } from './events.js';
-import { loadCollections, loadComparison, reloadRows, setVisibleModels } from './loading.js';
+import { fetchRows, loadCollections, loadComparison, reloadRows, setVisibleModels } from './loading.js';
 import { setSort } from './render.js';
 import {
   previewConflictThreshold, setConflictThreshold, updateConflictThresholdControl,
 } from './threshold.js';
-import { VireoTextSearch } from './shared.js';
+import { registerPageHooks, VireoTextSearch } from './shared.js';
 
 /**
  * The template's controls name their handlers in
@@ -51,6 +51,18 @@ function bindCompareMarkup() {
     });
   });
 }
+
+registerPageHooks({
+  async afterHistoryChange() {
+    // The old comparison token describes the rows before Undo. Rebuild the
+    // comparison with the same filters and page after any queued refresh.
+    await state.decisionRefreshQueue;
+    state.compareToken = null;
+    state.selectedRows.clear();
+    state.loadingSeq++;
+    await fetchRows({afterDecision: true});
+  },
+});
 
 bindCompareMarkup();
 bindCompareRenderedMarkup();

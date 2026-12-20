@@ -143,14 +143,15 @@ async function previewReplacement(ids) {
   try {
     /** @type {ReplacementPreviews} */
     const previews = await jsonFetch('/api/predictions/replacement-preview?' + params);
-    const undo = await jsonFetch('/api/undo/status');
     const details = Object.values(previews).flatMap(plan => plan.photos.map(photo =>
       photo.filename + ' (#' + photo.id + ') · ' + (photo.before.join(', ') || 'No species') + ' → ' + plan.species));
-    if (!details.length || typeof undo.available !== 'boolean') throw new Error('Missing replacement details.');
-    const next = undo.available ? 'Undo will still target “' + undo.description + '”.' : 'There is no earlier edit to undo.';
+    if (!details.length) throw new Error('Missing replacement details.');
+    const undoHint = Object.keys(previews).length > 1
+      ? 'Undo restores one replacement at a time, including its grouped photos.'
+      : 'Undo restores the previous species, prediction decisions, and highlights together.';
     const accepted = await confirmReplacement({
       title: 'Replace species on ' + details.length + (details.length === 1 ? ' photo?' : ' photos?'),
-      message: 'This replacement cannot be undone. ' + next + '\n\n' +
+      message: undoHint + '\n\n' +
         'Current species → proposed identification, including grouped photos. Species supported by other subjects stay. ' +
         'This can also change other prediction decisions and move curated choices.',
       details, danger: true, confirmLabel: 'Replace species',
