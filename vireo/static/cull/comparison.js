@@ -15,6 +15,8 @@ let frames = [];
 let selected = null;
 /** @type {number | null} */
 let favorite = null;
+/** @type {number | null} */
+let inspectedReference = null;
 /** @type {((id:number) => void) | null} */
 let inspect = null;
 const picks = new Set();
@@ -46,7 +48,9 @@ function updatePins() {
 
 /** @param {number} id */
 function select(id) {
-  if (id !== selected) inspect?.(id);
+  const reference = pairReference();
+  if (id !== selected || reference !== inspectedReference) inspect?.(id);
+  inspectedReference = reference;
   selected = id;
   updatePins();
 }
@@ -67,7 +71,7 @@ function decide(id, vote) {
 export function showCullBurst(photos, id, reference, display) {
   frames = photos;
   selected = id;
-  favorite = reference;
+  favorite = inspectedReference = reference;
   inspect = display;
   updatePins();
   if (reference && frames.length > 1) showBurstLayout('pair', reference);

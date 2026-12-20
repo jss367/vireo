@@ -484,6 +484,24 @@ def test_inspect_pair_sequence_manual_center_and_flip(live_server, page):
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '8')
 
 
+def test_cull_focus_crops_follow_the_swapped_pair_reference(live_server, page):
+    _open(page, live_server)
+    _card(page, 2).get_by_role('button', name='Select reference:', exact=False).click()
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    page.get_by_role('button', name='Inspect pair').click()
+    panes = page.locator('#cullInspectPair article')
+    page.locator('#grmFilmstrip [data-frame="2"]').click()
+    expect(panes.first).to_contain_text('heron-8.jpg')
+    expect(panes.last).to_contain_text('heron-2.jpg')
+    page.locator('#grmFilmstrip [data-frame="7"]').click()
+    expect(panes.first).to_contain_text('heron-8.jpg')
+    expect(panes.last).to_contain_text('heron-7.jpg')
+    page.locator('#cullFilm button').last.click()
+    expect(panes.first).to_contain_text('heron-8.jpg')
+    expect(panes.last).to_contain_text('heron-9.jpg')
+    expect(page.locator('#grmFilmstrip .reference')).to_have_attribute('data-frame', '8')
+
+
 def test_view_species_header_and_inspect_burst_run_from_card_data(live_server, page):
     """Rendered cards and species headers carry data attributes, not inline
     handlers: View opens the lightbox on the card's scene group, the header

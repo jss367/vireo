@@ -5,7 +5,7 @@
 import { bindCullBurst, chooseNeighbor, clearCullBurst, showCullBurst } from './comparison.js';
 import { renderCullComparison } from './favorites.js';
 import { cullAllDisplayPhotos } from './keepers.js';
-import { popEsc, pushEsc } from './shared.js';
+import { pairReference, popEsc, pushEsc } from './shared.js';
 import { state } from './state.js';
 
 const cullInspection = /** @type {HTMLDialogElement} */ (document.getElementById('cullInspection'));
@@ -212,10 +212,7 @@ export function openCullInspection(id, reference) {
     thumb.alt = '';
     button.value = String(frame.id);
     button.append(thumb, frame.filename);
-    button.addEventListener('click', () => {
-      chooseNeighbor(frame.id);
-      display(frame, neighbor(frame));
-    });
+    button.addEventListener('click', () => chooseNeighbor(frame.id));
     film.append(button);
   }
   if (!cullInspection.open) {
@@ -227,7 +224,10 @@ export function openCullInspection(id, reference) {
   const candidates = pinned ? [pinned, ...frames.filter(p => p.id !== pinned.id)] : frames;
   showCullBurst(candidates, id, pinned?.id ?? null, selectedId => {
     const frame = photos.get(selectedId);
-    if (frame) display(frame, pinned && frame !== pinned ? pinned : frame === pinned ? current : neighbor(frame));
+    if (!frame) return;
+    const activeReference = pairReference();
+    const ref = activeReference == null ? pinned : photos.get(activeReference);
+    display(frame, ref === frame ? current : ref || neighbor(frame));
   });
   display(current, pinned || alternatives[0] || neighbor(current));
 }
