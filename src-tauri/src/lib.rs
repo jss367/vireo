@@ -8,6 +8,7 @@ mod recovery;
 mod sidecar;
 mod tray;
 mod uninstall;
+mod update_channel;
 mod updater;
 use sidecar::{SidecarStartError, SidecarState};
 use tauri::webview::{DownloadEvent, NewWindowResponse};
@@ -440,6 +441,8 @@ pub fn run() {
             open_external_url,
             update_status,
             restart_to_update,
+            update_channel::update_channel,
+            updater::set_update_channel,
             updater::respond_update_restart,
         ])
         .build(tauri::generate_context!())

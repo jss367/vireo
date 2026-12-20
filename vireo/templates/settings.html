@@ -161,6 +161,18 @@
                data-settings-on="change:saveConfig" style="accent-color:var(--accent);">
       </div>
     </div>
+    <div id="updateChannelRow" class="setting-row" style="display:none;">
+      <div class="setting-label">
+        <label for="updateChannel">Update channel</label>
+        <small id="updateChannelHelp">Stable receives tested releases. Beta gets early access. Alpha gets new builds immediately and may have serious bugs. Switching channels never downgrades Vireo.</small>
+        <small id="updateChannelStatus" role="status"></small>
+      </div>
+      <select id="updateChannel" aria-describedby="updateChannelHelp" data-search-terms="software releases updates" disabled>
+        <option value="stable">Stable (recommended)</option>
+        <option value="beta">Beta</option>
+        <option value="alpha">Alpha</option>
+      </select>
+    </div>
   </div>
 
   <div class="section">

@@ -1,0 +1,76 @@
+name: Release channels
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+      require_stable_approval:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Apply a release decision or run the hourly check now"
+        type: choice
+        required: true
+        options:
+          - tick
+          - block
+          - unblock
+          - withdraw
+          - require-approval
+          - approve
+          - promote-beta
+          - promote-stable
+          - pause
+          - resume
+      tag:
+        description: "Release tag, e.g. v0.84.0 (leave empty for tick, pause or resume)"
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+# Keep all pending decisions, including vetoes queued behind a publication.
+concurrency:
+  group: release-channels
+  queue: max
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Open channel history or initialize from the current Stable release
+        run: |
+          CHANNEL_DIR="$RUNNER_TEMP/release-channels"
+          echo "CHANNEL_DIR=$CHANNEL_DIR" >> "$GITHUB_ENV"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          refs=$(git ls-remote origin refs/heads/release-channels)
+          if [[ -n "$refs" ]]; then
+            git fetch --depth=1 origin refs/heads/release-channels
+            git worktree add --detach "$CHANNEL_DIR" FETCH_HEAD
+            test -s "$CHANNEL_DIR/state.json"
+          else
+            git worktree add --orphan -b release-channels "$CHANNEL_DIR"
+          fi
+
+      - name: Apply decision and synchronize GitHub and the website
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ inputs.release_tag && 'publish' || inputs.action || 'tick' }}
+          TAG: ${{ inputs.release_tag || inputs.tag }}
+          REQUIRE_APPROVAL: ${{ inputs.require_stable_approval || false }}
+          ALPHA_HOURS: ${{ vars.ALPHA_HOURS || '24' }}
+          BETA_HOURS: ${{ vars.BETA_HOURS || '72' }}
+        run: python3 scripts/release_channels.py

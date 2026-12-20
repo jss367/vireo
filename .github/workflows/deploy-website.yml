@@ -34,6 +34,23 @@ jobs:
         working-directory: website
         run: npm ci
 
+      # Read all three manifests from one commit on every deploy, including
+      # unrelated website edits. Only the Stable installers appear on /download.
+      - name: Include published updates and Stable download links
+        run: |
+          refs=$(git ls-remote origin refs/heads/release-channels)
+          if [[ -n "$refs" ]]; then
+            git fetch --depth=1 origin refs/heads/release-channels
+            mkdir -p website/public/updates
+            for file in alpha beta stable channels; do
+              git show "FETCH_HEAD:$file.json" > "website/public/updates/$file.json"
+            done
+            version=$(jq -er .version website/public/updates/stable.json)
+            # The footer also reads the root package version. This checkout
+            # exists only for the Pages build and is never pushed.
+            python3 scripts/sync_version.py "$version" --include-website
+          fi
+
       - name: Build
         working-directory: website
         env:

@@ -1340,3 +1340,31 @@ def test_add_to_claude_desktop_button_reports_the_settings_file(live_server, pag
     expect(add).to_be_hidden()
     expect(remove).to_be_visible()
     assert calls == ["GET", "POST"]
+
+
+def test_desktop_update_channel(live_server, page):
+    page.goto(live_server["url"] + "/settings")
+    channel = page.get_by_label("Update channel", exact=True)
+    expect(page.locator("#cfgOpenInBrowser")).to_be_visible()
+    expect(channel).to_be_hidden()
+    page.add_init_script("""
+        window.__TAURI_INTERNALS__ = {async invoke(command, args) {
+          if (command === 'update_channel') return localStorage.getItem('channel') || 'stable';
+          if (command === 'set_update_channel') {
+            if (args.channel === 'alpha') throw new Error('Check in progress');
+            localStorage.setItem('channel', args.channel);
+          }
+          return null;
+        }};
+    """)
+    page.reload()
+    expect(channel).to_be_enabled()
+    expect(channel).to_have_value("stable")
+    channel.select_option("beta")
+    expect(page.locator("#updateChannelStatus")).to_contain_text("Saved")
+    page.reload()
+    expect(channel).to_have_value("beta")
+    channel.select_option("alpha")
+    expect(page.locator("#updateChannelStatus")).to_contain_text("Check in progress")
+    expect(channel).to_have_value("beta")
+    expect(channel).to_be_enabled()
