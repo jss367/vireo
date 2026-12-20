@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { fetchRows, jsonFetch, loadComparison } from './loading.js';
 import { renderCompare } from './render.js';
-import { groupedDecisionTracker, showToast } from './shared.js';
+import { confirmReplacement, groupedDecisionTracker, showToast } from './shared.js';
 
 /** @param {number} photoId @param {boolean} checked */
 export function toggleRow(photoId, checked) {
@@ -133,14 +133,51 @@ export function refreshDecisionPhotos(photoIds, scope) {
   return refresh;
 }
 
+// Use the server's actual acceptance scope. A grouped decision can affect
+// photos outside the selection, even outside the current comparison page.
+/** @param {number[]} ids @returns {Promise<ReplacementPreviews | null>} */
+async function previewReplacement(ids) {
+  if (!ids.length) return null;
+  const params = new URLSearchParams();
+  ids.forEach(id => params.append('prediction_id', String(id)));
+  try {
+    /** @type {ReplacementPreviews} */
+    const previews = await jsonFetch('/api/predictions/replacement-preview?' + params);
+    const undo = await jsonFetch('/api/undo/status');
+    const details = Object.values(previews).flatMap(plan => plan.photos.map(photo =>
+      photo.filename + ' (#' + photo.id + ') · ' + (photo.before.join(', ') || 'No species') + ' → ' + plan.species));
+    if (!details.length || typeof undo.available !== 'boolean') throw new Error('Missing replacement details.');
+    const next = undo.available ? 'Undo will still target “' + undo.description + '”.' : 'There is no earlier edit to undo.';
+    const accepted = await confirmReplacement({
+      title: 'Replace species on ' + details.length + (details.length === 1 ? ' photo?' : ' photos?'),
+      message: 'This replacement cannot be undone. ' + next + '\n\n' +
+        'Current species → proposed identification, including grouped photos. Species supported by other subjects stay. ' +
+        'This can also change other prediction decisions and move curated choices.',
+      details, danger: true, confirmLabel: 'Replace species',
+    });
+    return accepted ? previews : null;
+  } catch (error) {
+    showToast('Could not preview the replacement. ' + (error instanceof Error ? error.message : ''), 'error');
+    return null;
+  }
+}
+
+/** @param {ReplacementPreview | undefined} preview @returns {RequestInit} */
+function decisionRequest(preview) {
+  if (!preview) return {method: 'POST'};
+  return {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({preview})};
+}
+
 /** @param {number} predId @param {string} action */
 export async function predictionAction(predId, action) {
   var decisionScope = currentComparisonScope();
   var url = '/api/predictions/' + predId + '/' + endpointForAction(action);
   var entryPhotoIds = comparePhotoIdsForPredictions([predId]);
+  const preview = action === 'replace' ? (await previewReplacement([predId]))?.[predId] : undefined;
+  if (action === 'replace' && (!preview || !comparisonScopeIsCurrent(decisionScope))) return;
   var data;
   try {
-    data = await jsonFetch(url, { method: 'POST' });
+    data = await jsonFetch(url, decisionRequest(preview));
   } catch (caught) {
     var e = /** @type {CompareRequestError | null} */ (caught);
     // The decision endpoints now answer 409 when the row was already settled
@@ -217,6 +254,9 @@ export async function batchAction(action) {
   var decisionScope = currentComparisonScope();
   var ids = Array.from(state.selectedRows);
   var photos = /** @type {ComparePhoto[]} */ (ids.map(loadedPhoto).filter(Boolean));
+  const previews = action === 'replace' ? await previewReplacement(
+    photos.flatMap(photo => photo.best_prediction_id ? [photo.best_prediction_id] : [])) : null;
+  if (action === 'replace' && (!previews || !comparisonScopeIsCurrent(decisionScope))) return;
   var attempted = 0;
   /** @type {string[]} */
   var refused = [];
@@ -238,10 +278,13 @@ export async function batchAction(action) {
     // Applied, not skipped: it counts in the denominator and against no
     // failure bucket, because the server told us it wrote this row.
     if (decidedByThisBatch.alreadyDecided(predId)) continue;
+    // The preview deduplicates grouped rows. If their first request failed,
+    // never fall through to an unconfirmed replacement on another member.
+    if (previews && !previews[predId]) { refused.push('Group replacement was not confirmed.'); continue; }
     try {
       var decision = await jsonFetch(
         '/api/predictions/' + predId + '/' + endpointForAction(action),
-        { method: 'POST' });
+        decisionRequest(previews?.[predId]));
       decidedByThisBatch.record(decision);
       refreshPhotoIds = refreshPhotoIds.concat(decision.photo_ids || []);
     } catch (caught) {

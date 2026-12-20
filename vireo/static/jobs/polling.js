@@ -300,6 +300,7 @@ function historyChanged(data) {
   var url = '/api/jobs/history?limit=' + state.historyLimit + (origin ? '&origin=' + encodeURIComponent(origin) : '');
   const include = state.pendingLinkedJobId || state.selectedJobId;
   if (include) url += '&include_job_id=' + encodeURIComponent(include);
+  if (include) url += '&pin_selection=1';
   if (!includeRoutineHistory()) url += '&hide_routine=1';
   if (!background || !state.jobsPollState.history.pending) refreshQueued = false;
   return fetchJobsSnapshot('history', url, validateJobRows, function(data) {

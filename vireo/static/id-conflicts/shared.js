@@ -42,3 +42,8 @@ export function thumbnailUrl(photo) {
 export function formatCaptureDateTime(timestamp) {
   return window.VireoTime.captureDateTime(timestamp);
 }
+
+/** @param {VireoConfirmOptions} options */
+export function confirmReplacement(options) {
+  return window.Vireo.confirm(options);
+}

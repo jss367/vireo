@@ -89,12 +89,31 @@ def test_active_jobs_follow_origin_filter(live_server, page):
     page.goto(f"{live_server['url']}/jobs?job=automatic")
     expect(page.locator('[data-job-id="automatic"]')).to_have_class(re.compile(r"\bselected\b"))
     origin.select_option("user")
-    expect(cards).to_have_count(2)
+    expect(rows).to_have_count(2)
+    expect(cards).to_have_count(1)
+    expect(page.locator("#jobsExcluded")).to_be_visible()
+    page.get_by_role("button", name="Show selected job").click()
+    expect(page.locator("#jobsExcluded")).to_be_hidden()
+    expect(rows).to_have_count(3)
     origin.select_option("system")
     expect(rows).to_have_count(1)
     expect(page.locator('[data-job-id="automatic"]')).to_be_visible()
     expect(cards).to_have_count(1)
     expect(badge).to_have_text("1")
+
+
+def test_finished_selected_job_in_both_snapshots_is_not_reported_excluded(live_server, page):
+    # /api/jobs keeps recently finished jobs, so the same job arrives as two
+    # separate objects: a terminal one in "active" and a row in history.
+    job = dict(_move_folder_job(live_server, {}), id="just-done", status="completed",
+               origin="user", finished_at="2026-08-16T21:40:00", duration=307)
+    page.route("**/api/jobs", lambda route: route.fulfill(json={"active": [dict(job)]}))
+    page.route("**/api/jobs/history?*", lambda route: route.fulfill(json=[dict(job)]))
+    page.goto(f"{live_server['url']}/jobs?job=just-done")
+    row = page.locator('[data-job-source="history"][data-job-id="just-done"]')
+    expect(row).to_be_visible()
+    expect(row).to_have_class(re.compile(r"\bselected\b"))
+    expect(page.locator("#jobsExcluded")).to_be_hidden()
 
 
 @pytest.mark.parametrize("result", [
@@ -1054,3 +1073,52 @@ def test_jobs_retry_when_only_video_failed(live_server, page):
     with page.expect_request("**/api/jobs/import-photos") as request:
         page.get_by_role("button", name="Retry 1 failed file", exact=True).click()
     assert request.value.post_data_json["include_videos"] is True
+
+
+def test_job_type_and_history_outcomes(live_server, page):
+    root = dict(_move_folder_job(live_server, {}), id="move", origin="user")
+    queued = dict(root, id="queued", type="pipeline", status="queued")
+    history = [
+        dict(root, id="partial", status="completed", coverage_incomplete=True),
+        dict(root, id="completed", status="completed"),
+        dict(root, id="cancelled", status="cancelled"),
+        dict(root, id="interrupted", status="failed", result={"interrupted": True}),
+        dict(root, id="failed", status="failed"),
+    ]
+    page.route("**/api/jobs", lambda route: route.fulfill(json={"active": [root, queued]}))
+    page.route("**/api/jobs/history?*", lambda route: route.fulfill(json=history))
+    page.goto(f"{live_server['url']}/jobs")
+    expect(page.locator("#runningBadge")).to_have_text("2")
+    page.select_option("#filterType", "move-folder")
+    expect(page.locator("#runningBadge")).to_have_text("1")
+    expect(page.locator("#jobDetailPane .job-card")).to_have_count(1)
+    for job in history:
+        page.select_option("#filterStatus", job["id"])
+        expect(page.locator('[data-job-source="history"]')).to_have_attribute("data-job-id", job["id"])
+        expect(page.locator('[data-job-source="active"]')).to_have_attribute("data-job-id", "move")
+    page.locator('[data-job-id="failed"]').click()
+    page.select_option("#filterStatus", "partial")
+    expect(page.locator("#jobsExcluded")).to_be_visible()
+    page.locator("[data-reveal-job]").click()
+    expect(page.locator('.selected[data-job-id="failed"]')).to_be_visible()
+
+
+def test_recent_jobs_link_limits_active_and_history_by_workspace_time_and_type(live_server, page):
+    job = dict(_move_folder_job(live_server, {}), type="card-cleanup-delete",
+               started_at=page.evaluate("new Date().toISOString()"))
+    active = [dict(job, id="right"), dict(job, id="other-workspace", workspace_id=999),
+              dict(job, id="other", type="card-cleanup-scan")]
+    finished = dict(job, status="completed")
+    history = [dict(finished, id="new"), dict(finished, id="old", started_at="2010-01-01T00:00:00")]
+    page.route("**/api/jobs", lambda route: route.fulfill(json={
+        "active": active, "active_workspace_id": job["workspace_id"],
+    }))
+    page.route("**/api/jobs/history?*", lambda route: route.fulfill(json=history))
+    since = page.evaluate("Date.now() - 60000")
+    page.goto(f"{live_server['url']}/jobs?type=card-cleanup-delete&since={since}")
+    expect(page.locator("#runningBadge")).to_have_text("1")
+    expect(page.locator('[data-job-source="active"]')).to_have_attribute("data-job-id", "right")
+    expect(page.locator('[data-job-source="history"]')).to_have_attribute("data-job-id", "new")
+    page.click("#jobsSince")
+    expect(page.locator("#runningBadge")).to_have_text("2")
+    expect(page.locator('[data-job-source="history"]')).to_have_count(2)

@@ -1970,6 +1970,28 @@ class KeywordProvenanceRepository:
             replace_species,
         )
 
+    def prediction_acceptance_plan(self, prediction_id, limited_photo_ids=None, limited_pred_ids=None):
+        """Resolve the proposed species and burst members without making a decision."""
+        ws = self.workspace_id
+        pred = _fetch_entry_prediction(self.conn, ws, prediction_id)
+        if not pred:
+            return None
+        from species_identity import SpeciesResolver
+        identity = SpeciesResolver(db=TaxonCatalog(self.conn)).consensus(pred)
+        has_explicit_evidence, source_taxon_id = _explicit_source_taxon(
+            pred, identity,
+        )
+
+        species = _species_label_to_accept(
+            pred, identity, has_explicit_evidence, source_taxon_id,
+        )
+        targets = _acceptance_targets(
+            self.conn, ws, pred, prediction_id,
+            limited_photo_ids, limited_pred_ids,
+            DECIDED_PREDICTION_STATUSES,
+        )
+        return species, identity, source_taxon_id, targets
+
     def accept_prediction(
         self,
         prediction_id,
@@ -2018,23 +2040,10 @@ class KeywordProvenanceRepository:
         limited_photo_ids = _int_id_set(photo_ids)
         limited_pred_ids = _int_id_set(prediction_ids)
         replace_taxonomy = _replacement_taxonomy(replace_species, species_taxonomy)
-        pred = _fetch_entry_prediction(self.conn, ws, prediction_id)
-        if not pred:
+        plan = self.prediction_acceptance_plan(prediction_id, limited_photo_ids, limited_pred_ids)
+        if plan is None:
             return None
-        from species_identity import SpeciesResolver
-        identity = SpeciesResolver(db=TaxonCatalog(self.conn)).consensus(pred)
-        has_explicit_evidence, source_taxon_id = _explicit_source_taxon(
-            pred, identity,
-        )
-
-        species = _species_label_to_accept(
-            pred, identity, has_explicit_evidence, source_taxon_id,
-        )
-        targets = _acceptance_targets(
-            self.conn, ws, pred, prediction_id,
-            limited_photo_ids, limited_pred_ids,
-            DECIDED_PREDICTION_STATUSES,
-        )
+        species, identity, source_taxon_id, targets = plan
         if not targets:
             return _out_of_scope_result(self.conn, species, identity)
 

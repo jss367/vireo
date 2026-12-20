@@ -108,3 +108,5 @@ export function clearProvisionalFlags(ids) {
 export function syncProvisionalFlag(id, zone) {
   window.setLightboxProvisionalFlag(id, zone === 'pick' ? 'flagged' : zone === 'reject' ? 'rejected' : 'none');
 }
+
+export const reviewReadiness = window.VireoReviewReadiness;

@@ -97,12 +97,19 @@ export function copyMetadata(photo) {
 // Refresh the label in place so a rating never resets the cleanup selection.
 /** @param {DocumentEventMap['photo:metadatachanged']} event */
 function reflectRating({detail}) {
-  if (detail.field !== 'rating' || !state.lastScanResult) return;
-  const ids = new Set(detail.photoIds);
+  if (detail.field === 'rating') {
+    refreshRatings(Object.fromEntries(detail.photoIds.map(id => [id, Number(detail.value)])));
+  }
+}
+
+/** @param {Record<string, number>} ratings */
+function refreshRatings(ratings) {
+  if (!state.lastScanResult) return;
   /** @param {DuplicatePhoto} photo */
   function update(photo) {
-    if (!ids.has(photo.id)) return;
-    photo.rating = Number(detail.value);
+    const rating = ratings[photo.id];
+    if (rating === undefined) return;
+    photo.rating = rating;
     document.querySelectorAll('.dup-card[data-photo-id="' + photo.id + '"] .meta').forEach(el => {
       el.textContent = copyMetadata(photo);
     });
@@ -119,6 +126,10 @@ function reflectRating({detail}) {
 export function bindDuplicateCardContextMenu() {
   document.addEventListener('contextmenu', onDuplicateCardContextMenu);
   document.addEventListener('photo:metadatachanged', reflectRating);
+  document.addEventListener('vireo:edit-history-changed', event => {
+    const {result} = /** @type {CustomEvent<{result: {ratings?: Record<string, number>}}>} */ (event).detail;
+    if (result.ratings) refreshRatings(result.ratings);
+  });
 }
 
 /** @param {MouseEvent} e */

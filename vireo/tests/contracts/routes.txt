@@ -154,6 +154,7 @@ GET          /api/places/reverse-geocode
 GET          /api/predictions
 GET          /api/predictions/compare
 GET          /api/predictions/group/<group_id>
+GET          /api/predictions/replacement-preview
 GET          /api/preview-cache
 GET          /api/processes
 GET          /api/redo/status

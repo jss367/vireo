@@ -205,7 +205,16 @@ def test_duplicate_outside_workspace_only_allows_scoped_reveal(live_server, page
     expect(menu.get_by_text("Open in Browse")).to_have_attribute("aria-disabled", "false")
     _assert_shared(menu)
     menu.get_by_role("menuitem", name="Rate 3").click()
-    expect(page.locator(f'.dup-card[data-photo-id="{winners[0]}"] .meta')).to_contain_text("3★")
+    meta = page.locator(f'.dup-card[data-photo-id="{winners[0]}"] .meta')
+    expect(meta).to_contain_text("3★")
+    selected = page.locator(".group-check").first
+    selected.check()
+    page.evaluate("doUndo()")
+    expect(meta).not_to_contain_text("3★")
+    expect(selected).to_be_checked()
+    page.evaluate("doRedo()")
+    expect(meta).to_contain_text("3★")
+    expect(selected).to_be_checked()
 
 
 def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_server, page):
