@@ -528,6 +528,9 @@ def test_subject_analysis_compatibility_keeps_library_unchanged(library, has_sub
             conn.executescript("""
                 CREATE TABLE detection_subjects(detection_id INTEGER, crop TEXT,
                     quality_score REAL, exposure_ev REAL);
+                CREATE TABLE subject_candidates(detection_id INTEGER, classifier_model TEXT,
+                    detector_category TEXT, promoted INTEGER);
+                INSERT INTO subject_candidates VALUES(100, 'reviewer', 'person', 1);
                 CREATE TABLE photo_subject_choices(photo_id INTEGER, detection_id INTEGER);
                 INSERT INTO detections VALUES(100, 1, 'megadetector-v6', 'runtime',
                     .6, .1, .2, .2, .7, 'animal', NULL);
@@ -537,6 +540,7 @@ def test_subject_analysis_compatibility_keeps_library_unchanged(library, has_sub
     before = library.read_bytes()
     conn = open_library(library)
     try:
+        assert conn.execute("SELECT COUNT(*) FROM subject_candidates").fetchone()[0] == int(has_subject_tables)
         reader = FeatureReader(conn, 1)
         features = load_photo_features(reader, photo_ids=[1], effective_config={})
         subject = features[0]["subjects"][0]
