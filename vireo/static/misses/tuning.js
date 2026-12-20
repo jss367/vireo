@@ -30,7 +30,7 @@ export function invalidateMissPreview() {
   }
 }
 
-/** @param {MissBody} body @param {keyof MissConfig} key @param {string} id @param {number} scale */ function addChangedSliderValue(body, key, id, scale) {
+/** @param {MissBody} body @param {Exclude<keyof MissConfig, 'miss_enabled'>} key @param {string} id @param {number} scale */ function addChangedSliderValue(body, key, id, scale) {
   var raw = parseInt(/** @type {HTMLInputElement} */ (document.getElementById(id)).value, 10);
   var baseline = null;
   if (state.missConfig && state.missConfig[key] != null) {
@@ -93,6 +93,17 @@ export function installMissSliderHandlers() {
   });
 }
 
+// Keep the saved list available even if detection was switched off in
+// another window between loading the page and previewing or recomputing.
+function disableMissTuning() {
+  state.missConfig = {...state.missConfig, miss_enabled: false};
+  state.missConfigLoaded = false;
+  state.previewActive = false;
+  state.previewPayload = null;
+  setMissTuningDisabled(true);
+  setMissTuningStatus('Miss detection is disabled. Showing saved results.');
+}
+
 export async function loadMissConfig() {
   state.missConfigLoaded = false;
   setMissTuningDisabled(true);
@@ -102,6 +113,7 @@ export async function loadMissConfig() {
     state.missConfig = await r.json();
     state.originalMissConfig = Object.assign({}, state.missConfig);
     if (state.missConfig) setMissSliders(state.missConfig);
+    if (state.missConfig?.miss_enabled === false) return disableMissTuning();
     state.missConfigLoaded = true;
     // Keep the tuning group frozen when a fail-closed scope is in effect;
     // loadMisses() will re-enable it once a user-supplied replacement
@@ -150,6 +162,11 @@ export async function previewMisses() {
     if (!r.ok) throw new Error('http ' + r.status);
     var data = await r.json();
     if (requestId !== state.previewRequestId) return;
+    if (data.skipped === 'disabled') {
+      disableMissTuning();
+      await loadMisses();
+      return;
+    }
     state.appliedMissFilters = cloneMissFilterPayload(requestedFilters);
     state.previewActive = true;
     state.previewPayload = data;
@@ -188,6 +205,11 @@ export async function recomputeMisses() {
     });
     if (!r.ok) throw new Error('http ' + r.status);
     var data = await r.json();
+    if (data.skipped === 'disabled') {
+      disableMissTuning();
+      await loadMisses();
+      return;
+    }
     if (requestId !== state.missLoadRequestId) {
       if (data.config && data.saved_defaults) {
         state.missConfig = data.config;

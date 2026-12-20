@@ -1204,3 +1204,38 @@ def test_misses_offers_import_only_in_an_empty_workspace(live_server, page):
     expect(empty).to_contain_text("No photos in this workspace")
     expect(empty.get_by_role("link", name="Import photos")).to_have_attribute("href", "/import")
     expect(empty).not_to_contain_text("No misses found")
+
+
+def test_paused_filter_does_not_explain_all_rejected_photos(live_server, page):
+    db = live_server["db"]
+    db.conn.execute("UPDATE photos SET flag='rejected'")
+    db.commit()
+    page.goto(live_server["url"] + "/misses")
+    empty = page.locator(".misses-empty-page")
+    expect(empty).to_contain_text("excludes rejected photos")
+    page.evaluate("VireoFilter.addRule('rating', '>=', 5)")
+    expect(empty).to_contain_text("Clear filters")
+    page.locator(".vf-mute").click()
+    expect(empty).to_contain_text("excludes rejected photos")
+    expect(empty).not_to_contain_text("Clear filters")
+
+
+def test_recompute_after_disabling_detection_preserves_saved_misses(live_server, page):
+    db = live_server["db"]
+    _seed_misses(db, live_server["data"]["photos"])
+    page.goto(live_server["url"] + "/misses")
+    cards = page.locator("[data-testid^='miss-card-no_subject-']")
+    expect(cards).to_have_count(5)
+    db.workspaces.update(db.require_workspace_id(), config_overrides={"pipeline": {"miss_enabled": False}})
+    db.commit()
+    page.locator("#missesTuning summary").click()
+    page.locator("#missRecomputeBtn").click()
+    expect(page.locator("#missTuningStatus")).to_contain_text("disabled")
+    expect(page.locator("#missRecomputeBtn")).to_be_disabled()
+    expect(cards).to_have_count(5)
+    expect(page.locator("#toastContainer")).not_to_contain_text("Recomputed misses")
+    db.conn.execute("UPDATE photos SET miss_no_subject=0")
+    db.commit()
+    page.reload()
+    expect(page.locator(".misses-empty-page")).to_contain_text("Miss detection is disabled")
+    expect(page.locator(".misses-empty-page")).not_to_contain_text("No misses found")

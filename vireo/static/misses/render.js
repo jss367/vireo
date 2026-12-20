@@ -15,12 +15,15 @@ function missStatus() {
   if (!coverage) return 'No misses to show.';
   if (coverage.empty_workspace) return 'No photos in this workspace. <a href="/import">Import photos</a>.';
   if (!coverage.total) {
-    var rules = VireoFilter.getUserRules();
+    var rules = state.appliedMissFilters.rules;
     if ((Array.isArray(rules) ? rules : rules.rules).length || state.appliedMissFilters.visual) {
       return 'No eligible photos match these filters. <button type="button" id="missClearFilters">Clear filters</button>';
     }
     return getSinceParam() ? 'No eligible photos were checked during this run.'
       : 'No photos to check. Misses excludes rejected photos.';
+  }
+  if (state.missConfig?.miss_enabled === false) {
+    return 'Miss detection is disabled. No saved misses match this view.';
   }
   var count = coverage.checked.toLocaleString() + ' of ' + coverage.total.toLocaleString() +
     (coverage.total === 1 ? ' photo checked.' : ' photos checked.');
@@ -42,7 +45,7 @@ export function render() {
     return;
   }
 
-  var html = state.coverage && state.coverage.checked < state.coverage.total
+  var html = state.missConfig?.miss_enabled !== false && state.coverage && state.coverage.checked < state.coverage.total
     ? '<div class="misses-hint">' + missStatus() + '</div>' : '';
   CATEGORY_ORDER.forEach(function(cat) {
     html += renderSection(cat, state.missesData[cat]);
