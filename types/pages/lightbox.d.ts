@@ -319,7 +319,12 @@ interface InatSpeciesOption {
   /** The sentence for a species a nearby-species list chose over a higher-scored guess, else null. */
   location_pick?: string | null;
 }
-interface InatPreparedPhoto {
+interface PublicationPreview {
+  publication_token?:string;
+  publication_recipe?:LightboxRecipe|null;
+  publication_warning?:string;
+}
+interface InatPreparedPhoto extends PublicationPreview {
   error?: string; mode?: string; scientific_name?: string; species?: string;
   species_options?: InatSpeciesOption[];
   /** Why the prefilled species is not the highest-scored guess, when a nearby-species list chose it. */
@@ -328,8 +333,8 @@ interface InatPreparedPhoto {
   filename: string; edit_recipe?: LightboxRecipe | null; already_submitted?: boolean;
   existing_observation_url?: string; upload_url?: string;
 }
-interface InatQueueItem {
-  comparison?: {login: string; name: string; id: number; additionalPhotoIds?: number[]};
+interface InatQueueItem extends PublicationPreview {
+  comparison?: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string};
   photo_id: number; taxon_name: string; observed_on: string; species_options?: InatSpeciesOption[];
   location_pick?: string | null;
   latitude: number | string; longitude: number | string;

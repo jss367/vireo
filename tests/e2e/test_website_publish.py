@@ -28,10 +28,13 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     page.route("**/api/jobs/publish-site/preflight", preflight)
     page.set_viewport_size({"width": 1600, "height": 900})
     page.goto(f"{live_server['url']}/life-list")
-    page.get_by_test_id("nav-website").click()
+    # Activate the link itself, even when the tab strip is still resizing
+    # and the close control briefly occupies the click target.
+    page.get_by_test_id("nav-website").press("Enter")
     expect(page.get_by_role("heading", name="Website", exact=True)).to_be_visible()
 
     expect(page.locator("#publishLifeList")).to_be_checked()
+    expect(page.locator("#publishPrepare")).to_be_checked()
     expect(page.locator("#publishLifeListPhotos")).to_have_value("1")
     expect(page.locator("#publishHighlights")).not_to_be_checked()
     expect(page.locator("#publishHighlightPhotos")).to_be_disabled()
@@ -39,6 +42,7 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
         "Will publish 2 Life List species · 2 unique photos · 4 pages · 3 data files."
     )
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
+    assert requests[-1]["auto_prepare"] is True
     assert requests[-1]["photos_per_species"] == 1
     assert requests[-1]["include_highlights"] is False
 
@@ -88,6 +92,7 @@ def test_publish_shows_job_error_without_result(live_server, page, tmp_path, mon
 
     monkeypatch.setattr(site_publish, "publish_site", fail_publish)
     page.goto(f"{live_server['url']}/website")
+    page.locator("#publishPrepare").uncheck()
     page.locator("#publishDest").fill(str(tmp_path / "site"))
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     page.locator("#publishSubmitBtn").click()
@@ -105,7 +110,7 @@ def _write_publish_sources(live_server, tmp_path):
         db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(source), folder_id))
         for row in db.conn.execute("SELECT filename FROM photos WHERE folder_id=?", (folder_id,)):
             paths[row["filename"]] = source / row["filename"]
-            Image.new("RGB", (300, 200), "green").save(paths[row["filename"]])
+            Image.effect_noise((300, 200), 40).convert("RGB").save(paths[row["filename"]])
     db.conn.commit()
     return paths
 
@@ -115,6 +120,7 @@ def test_publish_reports_skipped_photos_and_keeps_previous_site(live_server, pag
     sources["hawk1.jpg"].unlink()
     destination = tmp_path / "site"
     page.goto(f"{live_server['url']}/website")
+    page.locator("#publishPrepare").uncheck()
     page.locator("#publishDest").fill(str(destination))
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
     page.locator("#publishSubmitBtn").click()
@@ -154,6 +160,7 @@ def test_publish_website_end_to_end(live_server, page, tmp_path):
 
     expect(page.locator("#publishStatus")).to_contain_text("Published", timeout=60_000)
     expect(page.locator("#publishStatus")).to_contain_text(str(destination / "index.html"))
+    expect(page.locator("#publishStatus")).to_contain_text("candidates checked")
     expect(page.locator("#publishDone")).to_be_visible()
     with page.expect_request("**/published-site"):
         page.get_by_role("button", name="Open website").click()

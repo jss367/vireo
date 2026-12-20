@@ -274,6 +274,7 @@
       "POST /api/jobs/pipeline",
       "POST /api/jobs/precompute-embeddings",
       "POST /api/jobs/prepare-full-resolution",
+      "POST /api/jobs/prepare-inat",
       "POST /api/jobs/previews",
       "POST /api/jobs/publish-site",
       "POST /api/jobs/regroup",

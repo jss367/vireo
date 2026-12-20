@@ -18,9 +18,28 @@ from web.background_jobs import make_background_job
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
+    from publication import Publication
     from services.service_types import JobDict, JsonDict, JsonError
     from web.background_jobs import JobLaunch
     from web.web_types import AppConfig, GetDb, GetRunner, ResolveVisual
+
+
+def _prepare_publication(
+    ctx: JobLaunch, job: JobDict, db: Database, media_dir: str, options: JsonDict,
+    life_list: JsonDict, highlights: JsonDict,
+) -> Publication:
+    from publication import Publication, prepare_site
+
+    def comparing(current: int, filename: str) -> None:
+        progress = {"current": current, "total": 0, "current_file": filename,
+                    "phase": "Comparing publication candidates"}
+        job["progress"].update(progress)
+        ctx.runner.push_event(job["id"], "progress", progress)
+
+    run = Publication(db, media_dir, db.effective_config(), progress=comparing,
+                      checkpoint=lambda: ctx.checkpoint(job))
+    prepare_site(run, life_list, highlights, options)
+    return run
 
 
 def _photo_export_work(
@@ -518,6 +537,9 @@ def create_export_blueprint(
         photos_per_species = max(1, min(photos_per_species, 100))
         limit_per_bucket = max(1, min(limit_per_bucket, 100))
 
+        auto_prepare, error = _publish_site_bool(body, "auto_prepare", False)
+        if error:
+            return {}, error
         include_life_list, error = _publish_site_bool(
             body, "include_life_list", True,
         )
@@ -572,6 +594,7 @@ def create_export_blueprint(
 
         return {
             "destination": destination,
+            "auto_prepare": auto_prepare,
             "include_life_list": include_life_list,
             "photos_per_species": photos_per_species,
             "include_highlights": include_highlights,
@@ -610,11 +633,11 @@ def create_export_blueprint(
             "scope": "workspace",
         }
 
-    def _build_publish_site_payloads(db: Database, options: JsonDict) -> tuple[JsonDict, JsonDict]:
+    def _build_publish_site_payloads(db: Database, options: JsonDict, *, full: bool = False) -> tuple[JsonDict, JsonDict]:
         if options["include_life_list"]:
             life_list = build_life_list_payload(
                 db,
-                photos_per_species=options["photos_per_species"],
+                photos_per_species=None if full else options["photos_per_species"],
                 include_lineage=True,
             )
         else:
@@ -626,7 +649,7 @@ def create_export_blueprint(
                 scope="workspace",
                 min_quality=0.0,
                 limit_per_bucket=options["limit_per_bucket"],
-            ))
+            ), all_candidates=full)
         else:
             highlights = _empty_published_highlights(
                 options["limit_per_bucket"],
@@ -675,7 +698,14 @@ def create_export_blueprint(
         photo_ids = _publish_site_photo_ids(life_list, highlights)
         available = map_points(db, photo_ids)
         points = available if options["include_map"] else {}
-        extra = {}
+        extra: JsonDict = {}
+        if options["auto_prepare"]:
+            entries = life_list["species"]
+            extra["preparation"] = {
+                "without_edits": len(photo_ids) - len(db.edits.get_photo_recipes(photo_ids)),
+                "unresolved": sum((e.get("best_decision") or {}).get("kind") in ("tie", "unanalyzed") for e in entries),
+                "candidates": sum(e["photo_count"] for e in entries),
+            }
         if options["include_map"]:
             extra["mapped_photos"] = len(points)
         if options["include_pages"] and request.get_json().get("cover_choices") is True:
@@ -707,13 +737,6 @@ def create_export_blueprint(
             return json_error(error)
 
         destination = options["destination"]
-        photos_per_species = options["photos_per_species"]
-        limit_per_bucket = options["limit_per_bucket"]
-        max_size = options["max_size"]
-        quality = options["quality"]
-        include_locations = options["include_locations"]
-
-        import config as cfg
         db = get_db()
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         effective_cfg = db.get_effective_config(cfg.load())
@@ -727,10 +750,17 @@ def create_export_blueprint(
             job["_start_time"] = time.time()
 
             life_list, highlights = _build_publish_site_payloads(
-                thread_db, options,
+                thread_db, options, full=options["auto_prepare"],
             )
+            run = None
+            if options["auto_prepare"]:
+                run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights)
             photo_ids = _publish_site_photo_ids(life_list, highlights)
-            job["progress"]["total"] = len(photo_ids)
+            if run and (not photo_ids or (options["cover_id"] and options["cover_id"] not in photo_ids)):
+                reason = ("The selected cover is unavailable." if photo_ids else
+                          "No photos ready. Review the selection in Highlights.")
+                return {"ok": False, "preparation": run.summary(photo_ids), "errors": [reason]}
+            job["progress"].update(total=len(photo_ids), current=0, phase="Publishing website")
 
             def progress_cb(current: int, total: int, filename: str) -> None:
                 job["progress"]["current"] = current
@@ -746,6 +776,11 @@ def create_export_blueprint(
                     "phase": "Publishing website",
                 })
 
+            def commit() -> bool:
+                if run:
+                    run.validate(photo_ids)
+                return ctx.runner.begin_uncancellable(job["id"])
+
             result = publish_site(
                 db=thread_db,
                 vireo_dir=vireo_dir,
@@ -753,22 +788,17 @@ def create_export_blueprint(
                 life_list=life_list,
                 highlights=highlights,
                 options={
-                    "max_size": max_size,
-                    "quality": quality,
-                    "working_copy_max_size": wc_max_size,
-                    "developed_dir": developed_dir,
-                    "include_locations": include_locations,
-                    "include_pages": options["include_pages"],
-                    "site_title": options["site_title"],
-                    "cover_id": options["cover_id"],
-                    "include_map": options["include_map"],
+                    **options, "working_copy_max_size": wc_max_size, "developed_dir": developed_dir,
+                    "recipe_overrides": run.overrides(photo_ids) if run else {},
                 },
                 progress_cb=progress_cb,
                 cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
-                begin_commit=lambda: ctx.runner.begin_uncancellable(job["id"]),
+                begin_commit=commit,
             )
             # A committed site can have skipped photos. Keep their errors in
             # job history without reporting the entire publish as failed.
+            if run:
+                result["preparation"] = run.summary(photo_ids)
             result["ok"] = bool(result["data_files"])
             # The runner deduplicates identical messages from same-named files.
             result["errors_total"] = len(result["errors"])
@@ -778,18 +808,7 @@ def create_export_blueprint(
             "publish-site",
             work,
             pausable=True,
-            config={
-                "destination": destination,
-                "include_life_list": options["include_life_list"],
-                "photos_per_species": photos_per_species,
-                "include_highlights": options["include_highlights"],
-                "limit_per_bucket": limit_per_bucket,
-                "max_size": max_size,
-                "quality": quality,
-                "include_locations": include_locations,
-                "include_pages": options["include_pages"],
-                "site_title": options["site_title"],
-            },
+            config=options,
         )
 
     @blueprint.route("/api/jobs/<job_id>/published-site", methods=["POST"])

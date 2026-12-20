@@ -956,12 +956,19 @@ def test_api_inat_never_offers_a_neighbours_guessed_binomial(app_and_db):
     assert submit.call_args.kwargs["taxon_name"] == "Northern Cardinal"
 
 
-@pytest.mark.parametrize("batch,include", [(False, False), (False, True), (True, False)])
-def test_inat_attachments_do_not_leak_source_locations(app_and_db, tmp_path, batch, include):
-    """Inspect the actual multipart files locally, including an additional view."""
+@pytest.mark.parametrize("batch,include,prepared", [
+    (False, False, False), (False, True, False), (True, False, False), (False, False, True), (True, False, True),
+])
+def test_inat_attachments_do_not_leak_source_locations(app_and_db, tmp_path, batch, include, prepared):
+    """Inspect the actual multipart files locally, including an additional view.
+
+    A publication token routes the primary photo through the prepared renderer,
+    which must strip the source's metadata just like the plain copy.
+    """
     import io
 
     import config as cfg
+    import publication
 
     app, db, pid = app_and_db
     cfg.save({"inat_token": "fake"})
@@ -996,6 +1003,9 @@ def test_inat_attachments_do_not_leak_source_locations(app_and_db, tmp_path, bat
     data = {"photo_id": pid, "latitude": 0 if include else None, "longitude": 12 if include else None}
     if not batch:
         data["additional_photo_ids"] = [other]
+    if prepared:
+        data["publication_token"] = publication._PREVIEWS.dumps(
+            {"revision": publication._revision(db, pid), "override": None})
     with patch("inat.requests.post", side_effect=capture):
         client = app.test_client()
         result = (client.post("/api/inat/submit-batch", json={"submissions": [data]})

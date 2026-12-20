@@ -92,6 +92,17 @@
     </fieldset>
 
     <label class="publish-option">
+      <input id="publishPrepare" type="checkbox" checked data-site-on="change:publishSettingsChanged"
+             aria-describedby="publishPrepareHint">
+      <span>Automatically choose and edit photos for this website</span>
+    </label>
+    <p id="publishPrepareHint" class="modal-hint">
+      Compare finalists, adjust tone and detail, and crop when there’s room. Keep saved edits,
+      chosen Highlights and your cover. Skip unresolved choices and list them for review.
+      Checking unprocessed originals can take time and uses the installed animal detector when needed.
+      Your catalog stays unchanged.
+    </p>
+    <label class="publish-option">
       <input id="publishLocations" type="checkbox" data-site-on="change:publishSettingsChanged">
       <span>Include place keywords in the published data.</span>
     </label>

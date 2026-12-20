@@ -290,6 +290,18 @@ def _build_explorer_rank(db: Database, rank: str, root_id: int | None = None) ->
     }
 
 
+def trip_scope(db: Database) -> JsonDict | None:
+    if request.args.get("trip") != "1":
+        return None
+    folder = request.args.get("folder_id", type=int)
+    return {
+        "folder_ids": db.folders.subtree_ids(folder) if folder else None,
+        "date_from": request.args.get("date_from"),
+        "date_to": request.args.get("date_to"),
+        "location_id": request.args.get("location_id", type=int),
+    }
+
+
 def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
     """Build the life-list blueprint.
 
@@ -298,17 +310,6 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
     website publishing builds the same payload.
     """
     blueprint = Blueprint("life_list", __name__)
-
-    def trip_scope(db: Database) -> JsonDict | None:
-        if request.args.get("trip") != "1":
-            return None
-        folder = request.args.get("folder_id", type=int)
-        return {
-            "folder_ids": db.folders.subtree_ids(folder) if folder else None,
-            "date_from": request.args.get("date_from"),
-            "date_to": request.args.get("date_to"),
-            "location_id": request.args.get("location_id", type=int),
-        }
 
     @blueprint.route("/api/life-list")
     def api_life_list() -> ResponseReturnValue:

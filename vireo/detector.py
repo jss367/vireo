@@ -567,6 +567,19 @@ def _infer_array(session, input_name, image_array, confidence_threshold):
     return _postprocess(outputs, preprocess_info, confidence_threshold)
 
 
+def preview_animals(image, min_confidence):
+    """One local pass on an upright preview. Never downloads or caches detections.
+
+    A publication comparison can include thousands of unprocessed originals.
+    Leave the full tiled retries and classifier evidence to Process.
+    """
+    if not os.path.isfile(MEGADETECTOR_ONNX_PATH):
+        return []
+    session = _get_session()
+    boxes = _infer_array(session, session.get_inputs()[0].name, np.asarray(image.convert("RGB")), min_confidence)
+    return [box for box in boxes if box["category"] == "animal"]
+
+
 class _RetryEvidence:
     """What the retry windows of one photo saw, for ``clipped_subjects``.
 
