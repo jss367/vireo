@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { clipDuration, setGridVideos } from './media-grid.js';
-import { safeFetch } from './shared.js';
+import { safeFetch, VireoTextSearch } from './shared.js';
 
 /** @typedef {{id: number, name: string, path: string, version: string, duration?: number, captured?: string, location?: string, width?: number, height?: number, codec?: string, fps?: number, flag: string, rating: number, keywords: string[], sightings?: Sighting[], warning?: string}} Clip */
 const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('videoLibrary'));
@@ -27,6 +27,7 @@ let session = 0;
 let startAt = 0;
 /** @typedef {{id: number, species: string, seconds: number}} Sighting */
 const speciesInput = field('sightingSpecies');
+const offerSpecies = VireoTextSearch.bindSpeciesSuggestions(speciesInput);
 const sightingPanel = element('videoSightings');
 
 /** @param {Clip} clip @param {string} action */
@@ -36,10 +37,12 @@ function url(clip, action) {
 
 /** @param {Clip} clip */
 function matches(clip) {
-  const query = field('videoSearch').value.toLowerCase();
+  const query = field('videoSearch').value.trim();
   const flag = field('videoFilter').value;
   if (flag === 'stars' ? clip.rating < 4 : flag && clip.flag !== flag) return false;
-  if (![clip.path, clip.captured, ...clip.keywords, ...(clip.sightings || []).map(s => s.species)].join(' ').toLowerCase().includes(query)) return false;
+  if (query && !VireoTextSearch.matchesFields(
+    [clip.path, clip.captured, ...clip.keywords, ...(clip.sightings || []).map(s => s.species)], query,
+  )) return false;
   switch (field('videoFormat').value) {
     case '4k': return Math.max(clip.width || 0, clip.height || 0) >= 3840;
     case 'fast': return (clip.fps || 0) >= 50;
@@ -348,28 +351,7 @@ element('videoAnalyze').addEventListener('click', async () => {
   }
 });
 
-/** @param {string[]} names */
-function offerSpecies(names) {
-  element('sightingChoices').replaceChildren(...names.map(name => new Option(name, name)));
-}
-
 speciesInput.addEventListener('focus', () => player.pause());
-let lookupTimer = 0;
-speciesInput.addEventListener('input', () => {
-  clearTimeout(lookupTimer);
-  const query = speciesInput.value.trim();
-  const token = session;
-  offerSpecies([]);
-  if (query.length < 2) return;
-  lookupTimer = setTimeout(async () => {
-    try {
-      const names = await safeFetch('/api/species/search?q=' + encodeURIComponent(query), {}, {toast: false});
-      if (token === session && speciesInput.value.trim() === query) offerSpecies(names);
-    } catch {
-      // Manual confirmation is still available without autocomplete.
-    }
-  }, 200);
-});
 
 /** @param {Clip} clip */
 function renderSightings(clip) {

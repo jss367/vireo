@@ -45,6 +45,12 @@ interface BrowseSearchLane {key: string | null; seq: number}
 interface BrowsePrediction {id: number; photo_id: number; species: string; status: string; confidence?: number; model?: string; detection_id?: number; consensus_species?: string; species_key?: string; consensus_species_key?: string; alternatives?: unknown[]; effective_category?: string; category?: string; existing_species?: string[]}
 interface BrowsePredictionGroup {species: string; status: string; decided: boolean; ids: number[]; models: Record<string, boolean>; ambiguous: BrowsePrediction[]; confidence: number | null; count: number; unlisted: BrowseMatchRun[]; detections: Record<string, boolean>; unlistedDetections: Record<string, boolean>}
 interface BrowseConfig {keyboard_shortcuts?: Record<string, Record<string, string>>; google_maps_api_key?: string; google_maps_prefer_english?: boolean; photos_per_page?: number; browse_thumb_default?: number; browse_card_fields?: string[]}
+interface Window {
+  VireoTextSearch: {
+    matchesFields(fields: unknown, query: string): boolean;
+    bindSpeciesSuggestions(input: HTMLInputElement, remote?: boolean): (names: string[]) => void;
+  };
+}
 interface Window {GOOGLE_MAPS_API_KEY: string; GOOGLE_MAPS_PREFER_ENGLISH: boolean; _vireoShortcuts?: Record<string, Record<string, string>>; _cfgPromise?: Promise<BrowseConfig | null>}
 declare function showToast(message: string, type?: string): void;
 declare function escapeHtml(value: string | number): string;

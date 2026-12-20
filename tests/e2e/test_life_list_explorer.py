@@ -223,6 +223,14 @@ def test_late_genus_species_response_does_not_replace_another_genus(live_server,
     expect(page.locator(".ll-sp", has_text="Archilochus colubris")).to_have_count(0)
 
 
+def test_species_rank_search_matches_separate_words(live_server, page):
+    _open_hummingbird_family(live_server, page)
+    page.locator(".ll-sumchip[data-rank='species']").click()
+    page.locator("#rankSearch").fill("HUMMINGBIRD ruby")
+    expect(page.locator("#rankGrid .ll-sp")).to_have_count(1)
+    expect(page.locator("#rankGrid .ll-sp")).to_contain_text("Archilochus colubris")
+
+
 def test_rank_view_over_pending_genus_returns_to_that_genus(live_server, page):
     _open_hummingbird_family(live_server, page)
     # Load one genus fully so a leaf payload is cached.

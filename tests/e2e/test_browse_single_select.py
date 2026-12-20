@@ -1539,6 +1539,23 @@ def test_clear_button_closes_detail_panel(live_server, page):
     )
 
 
+def test_metadata_search_matches_words_within_one_row(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][0]
+    metadata = {"EXIF": {"Model": "Nikon D850", "Lens": "Nikon 500mm"}}
+    db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (json.dumps(metadata), pid))
+    db.commit()
+    page.goto(f"{live_server['url']}/browse")
+    page.locator(f'.grid-card[data-id="{pid}"]').click()
+    search = page.locator("#metadataSearch")
+    search.fill("D850 exif model")
+    rows = page.locator("#metadataGroups .meta-tag-row:visible")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("Nikon D850")
+    search.fill("lens D850")
+    expect(rows).to_have_count(0)
+
+
 def test_add_keyword_input_suggests_existing_keyword(live_server, page):
     """Typing in the add-keyword field should offer matching existing keywords."""
     db = live_server["db"]
@@ -1558,6 +1575,8 @@ def test_add_keyword_input_suggests_existing_keyword(live_server, page):
         "#addKeywordSuggestions .keyword-suggestion-option",
         has_text="Alan's Hummingbird",
     )
+    expect(suggestion).to_be_visible()
+    keyword_input.fill("hummingbird alan")
     expect(suggestion).to_be_visible()
 
     with page.expect_response(

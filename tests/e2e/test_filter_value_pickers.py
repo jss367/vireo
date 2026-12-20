@@ -50,6 +50,21 @@ def test_multi_value_picker_search_selection_and_exclusion(live_server, page, fi
     expect(picker).to_have_count(0)
 
 
+@pytest.mark.parametrize("field", ["species", "keyword"])
+def test_species_choices_match_separate_words(live_server, page, field):
+    _open_browse(page, live_server)
+    picker = _add_picker(page, field)
+    search = picker.get_by_role("searchbox")
+    hawk = picker.get_by_role("checkbox", name="Red-tailed Hawk", exact=True)
+    search.fill("robin red")
+    expect(hawk).to_have_count(0)
+    search.fill("hawk RED")
+    expect(hawk).to_be_visible()
+    expect(picker.get_by_role("checkbox", name="American Robin", exact=True)).to_have_count(0)
+    hawk.check()
+    _wait_total(page, 1)
+
+
 def test_classifier_picker_uses_models_in_predictions(live_server, page):
     page.goto(live_server['url'] + '/review')
     page.wait_for_function('VireoFilter.isReady()')
@@ -70,7 +85,7 @@ def test_folder_picker_hierarchy_search_and_subtree(live_server, page):
     expect(picker.get_by_role('radio', name='nest', exact=True)).to_be_visible()
     picker.get_by_role('button', name='Collapse park', exact=True).click()
     expect(picker.get_by_role('radio', name='nest', exact=True)).to_have_count(0)
-    picker.get_by_role('searchbox').fill('nest')
+    picker.get_by_role('searchbox').fill('NEST photos')
     expect(picker.get_by_role('radio', name='nest', exact=True)).to_be_visible()
     picker.get_by_role('radio', name='/photos/park', exact=True).check()
     _wait_total(page, 4)

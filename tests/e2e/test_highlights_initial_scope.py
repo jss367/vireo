@@ -81,6 +81,26 @@ def _wait_for_flag(db, photo_id, expected, timeout=3.0):
     return flag
 
 
+def test_species_filter_and_correction_match_separate_words(live_server, page):
+    db = live_server["db"]
+    _seed_quality_scores_and_species(db, live_server["data"])
+    name = "Black-crowned Night Heron"
+    kid = db.keywords.add(name, is_species=True)
+    keyword_tagging.tag_photo(db, live_server["data"]["photos"][4], kid)
+    db.commit()
+    _goto_highlights(page, live_server["url"])
+    robin = page.locator(".bucket-title", has_text="American Robin")
+    expect(robin).to_be_visible()
+    page.locator("#speciesSearch").fill("hawk red")
+    expect(robin).to_have_count(0)
+    page.locator('[data-action="change-bucket"][data-species="Red-tailed Hawk"]').click()
+    field = page.locator("#speciesModalInput")
+    field.fill("black heron")
+    page.get_by_role("option", name=name, exact=True).click()
+    expect(field).to_have_value(name)
+    expect(page.locator("#speciesModalSubmit")).to_be_visible()
+
+
 def test_initial_load_matches_default_workspace_scope(live_server, page):
     """First fetch must use workspace scope, matching the default selection.
 

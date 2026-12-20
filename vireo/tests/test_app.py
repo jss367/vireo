@@ -3951,6 +3951,26 @@ def test_encounter_species_replacement_queues_stored_case_previous_name(app_and_
     assert ("keyword_add", "Blue Jay") in values
 
 
+def test_species_search_separate_words(app_and_db, monkeypatch):
+    app, db = app_and_db
+    client = app.test_client()
+    monkeypatch.setattr("labels.get_active_labels", lambda: [])
+    heron = "Black-crowned Night Heron"
+    for name in (heron, "Yellow-crowned Night Heron", "Blackbird"):
+        db.keywords.add(name, is_species=True)
+    db.commit()
+
+    def search(q, **options):
+        return client.get("/api/species/search", query_string={"q": q, **options}).get_json()
+
+    assert search("black heron") == [heron]
+    assert search("HERON   black", whole_word=1) == [heron]
+    assert search("her black") == [heron]
+    assert search("her black", whole_word=1) == []
+    assert search("heron Black", match_case=1) == []
+    assert search("Heron Black", match_case=1) == [heron]
+
+
 def test_species_search(app_and_db):
     """GET /api/species/search returns matching species from keywords."""
     app, db = app_and_db

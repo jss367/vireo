@@ -89,7 +89,11 @@ test('cardExtensionLabel names both files of a RAW+JPEG pair', () => {
 });
 
 test('keywordMatchScore ranks exact, prefix, word-prefix, then substring', () => {
-  const {keywordMatchScore} = load({'keyword-autocomplete.js': ['keywordMatchScore']});
+  const context = {window: {}, document: {addEventListener() {}, querySelectorAll() { return []; }}, Element: class {}};
+  vm.runInNewContext(fs.readFileSync('vireo/static/vireo-utils.js', 'utf8'), context);
+  const {keywordMatchScore} = load({'keyword-autocomplete.js': ['keywordMatchScore']}, {
+    VireoTextSearch: context.VireoTextSearch,
+  });
   assert.equal(keywordMatchScore('hawk', 'hawk'), 0);
   assert.equal(keywordMatchScore('hawk owl', 'hawk'), 1);
   assert.equal(keywordMatchScore('red-tailed hawk', 'hawk'), 2);
@@ -97,6 +101,11 @@ test('keywordMatchScore ranks exact, prefix, word-prefix, then substring', () =>
   assert.equal(keywordMatchScore('places/yosemite', 'yose'), 2);
   assert.equal(keywordMatchScore('nighthawk', 'hawk'), 3 + 5 / 1000);
   assert.equal(keywordMatchScore('sparrow', 'hawk'), 99);
+  const name = 'black-crowned night heron';
+  assert(keywordMatchScore(name, 'black heron') < 99);
+  assert(keywordMatchScore(name, 'heron black') < 99);
+  assert(keywordMatchScore('little black heron', 'black heron') < keywordMatchScore(name, 'black heron'));
+  assert.equal(keywordMatchScore(name, 'heron yellow'), 99);
   // An earlier substring match outranks a later one.
   assert(keywordMatchScore('xhawk', 'hawk') < keywordMatchScore('nighthawk', 'hawk'));
   const ranked = ['nighthawk', 'red-tailed hawk', 'hawk owl', 'hawk', 'sparrow']

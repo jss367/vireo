@@ -49,28 +49,6 @@ async function refreshPage(photoId) {
   }
 }
 
-/** @param {HTMLInputElement} input @param {HTMLDataListElement} options @param {string[]} suggestions */
-function bindSpeciesSearch(input, options, suggestions) {
-  let timer = 0;
-  /** @param {string[]} names */
-  function offer(names) {
-    options.replaceChildren(...Array.from(new Set(names), name => new Option(name, name)));
-  }
-  offer(suggestions);
-  input.oninput = () => {
-    clearTimeout(timer);
-    const query = input.value.trim();
-    if (query.length < 2) return offer(suggestions);
-    timer = window.setTimeout(async () => {
-      if (!input.isConnected) return;
-      try {
-        /** @type {string[]} */ const names = await safeFetch('/api/species/search?q=' + encodeURIComponent(query), {}, {toast: false});
-        if (input.isConnected && input.value.trim() === query) offer([...suggestions, ...names]);
-      } catch { /* The user can still type a species. */ }
-    }, 180);
-  };
-}
-
 /** @param {NavReviewPrediction} row @param {NavSpeciesAssignment} tag */
 function matchesTag(row, tag) {
   const key = row.consensus_species_key;
@@ -273,18 +251,18 @@ export class LightboxIdentification {
 
   /** @param {NavSubjectData} data @param {ReturnType<typeof identification>} state */
   openForm(data, state) {
-    this.form.innerHTML = '<input aria-label="Species name" list="lightboxSpeciesOptions" placeholder="Species name" autocomplete="off">' +
-      '<datalist id="lightboxSpeciesOptions"></datalist><button type="button" data-save>Save</button>' +
+    this.form.innerHTML = '<div class="vireo-species-field"><input id="lightboxSpeciesInput" aria-label="Species name" placeholder="Species name" autocomplete="off"></div>' +
+      '<button type="button" data-save>Save</button>' +
       '<button type="button" data-unknown>Mark unknown</button><button type="button" data-cancel>Cancel</button><small></small>';
     const input = /** @type {HTMLInputElement} */ (this.form.querySelector('input'));
-    const options = /** @type {HTMLDataListElement} */ (this.form.querySelector('datalist'));
     const unknown = /** @type {HTMLButtonElement} */ (this.form.querySelector('[data-unknown]'));
     const save = /** @type {HTMLButtonElement} */ (this.form.querySelector('[data-save]'));
     const hint = /** @type {HTMLElement} */ (this.form.querySelector('small'));
     hint.textContent = (state.previous ? 'Replace “' + state.previous.species + '”' : 'Add a species tag') + ' on this photo only.' +
       (state.assessment ? ' “Mark unknown” defers identification and leaves tags unchanged.' : '');
     input.value = state.previous?.species || '';
-    bindSpeciesSearch(input, options, state.predictions.map(p => p.species));
+    const offerSpecies = VireoTextSearch.bindSpeciesSuggestions(input);
+    offerSpecies(state.predictions.map(p => p.species));
     unknown.hidden = !state.assessment;
     unknown.onclick = () => this.assess(data, state);
     save.onclick = () => {
