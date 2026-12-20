@@ -190,8 +190,10 @@
     };
   }
 
-  Vireo.api = Object.assign(Vireo.api || {}, {
+  var api = Vireo.api = Object.assign(Vireo.api || {}, {
     searchLaneHeaders: searchLaneHeaders, fetch: browserFetch, json: json, nativeFetch: nativeFetch,
   });
+  // Page requests can start even if the deferred navbar module fails to load.
+  global.safeFetch = (input, init, options) => api.json(input, init, options);
   global.fetch = browserFetch;
 })(window);

@@ -12,7 +12,7 @@ the conventions). It has no navbar: it loads `vireo-api.js`,
 | File | Responsibility |
 | --- | --- |
 | `state.js` | `MODEL_ID`, the `state` object (model and classification readiness, the chosen region, the search debounce) and `byId` |
-| `shared.js` | The page's own `safeFetch` and `safeEventSource`: without a navbar those globals never exist, so these standalone versions (the old inline fallbacks) are all it uses |
+| `shared.js` | Setup-specific JSON requests and progress streams |
 | `system-check.js` | The advisory ExifTool check |
 | `model-step.js` | Step 1: Get Started downloads the model, then finishes setup or moves to step 2; `finishSetup` |
 | `labels-step.js` | Step 2: region search, wildlife groups, the species-list job, and embedding warm-up |

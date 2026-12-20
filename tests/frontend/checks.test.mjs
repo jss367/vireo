@@ -37,7 +37,7 @@ async function ruleIds(code, file) {
 
 test('a classic script reads only the globals declared for it', async () => {
   // run.js is given checkPendingSync (status.js) and safeFetch
-  // (navbar-globals.js), but not renderSyncPreview or a misspelling.
+  // (vireo-api.js), but not renderSyncPreview or a misspelling.
   assert.deepEqual(await ruleIds('checkPendingSync(); safeFetch("/api/sync/status");', 'sync-panel/run.js'), []);
   assert.deepEqual(await ruleIds('renderSyncPreview();', 'sync-panel/run.js'), ['no-undef']);
   assert.deepEqual(await ruleIds('checkPendingSynk();', 'sync-panel/run.js'), ['no-undef']);
