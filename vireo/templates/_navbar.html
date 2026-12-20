@@ -347,10 +347,18 @@
       <img id="lightboxImg" src="" alt="" tabindex="0" aria-haspopup="menu" aria-label="Photo preview. Press Shift+F10 for photo actions.">
       <img id="lightboxMaskOverlay" class="lb-mask-overlay" src="" alt="">
       <div id="lightboxDetections" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;"></div>
+      <div id="lightboxPins" role="group" aria-label="Subjects in photo"></div>
       <div id="lightboxEye" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:none;"></div>
     </div>
   </div>
   <aside id="lightboxSidebar" aria-label="Photo details" data-navbar-on="click:stopPropagation mousedown:stopPropagation">
+    <div id="lightboxModes" role="group" aria-label="Inspector view">
+      <button id="lightboxPhotoMode" type="button" aria-pressed="true">Photo</button>
+      <button id="lightboxIdentify" type="button" aria-pressed="false" aria-controls="lightboxInspector">
+        <svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Identify
+      </button>
+    </div>
+    <section id="lightboxInspector" aria-label="Identify subjects" hidden></section>
     <details id="lightboxSubjects" class="lb-subject-panel" open hidden>
       <summary><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Subject</summary>
       <div id="lightboxIdentity">
@@ -422,7 +430,7 @@
         <button id="lightboxRejectBtn" aria-pressed="false" title="Reject photo (X)" data-navbar-on="click:lightboxReject"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19L19 5"/></svg>Reject</button>
         <div id="lightboxRating" role="group" aria-label="Star rating"></div>
       </div>
-      <button id="lightboxShowSpecies" title="Review subject" aria-controls="lightboxSubjects">
+      <button id="lightboxShowSpecies" title="Identify subjects" aria-controls="lightboxInspector">
         <svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><span><small id="lightboxSpeciesStatus"></small><span id="lightboxSpeciesLabel">Subject</span></span>
       </button>
       <div class="lb-tools">
