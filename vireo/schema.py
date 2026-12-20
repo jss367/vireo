@@ -46,6 +46,7 @@ from canonical_schema import (
     create_subject_candidates,
     create_subject_focus,
     create_subject_mask_reviews,
+    create_subject_observations,
     create_subject_ranking_analysis,
     create_video_sightings,
     create_videos,
@@ -1077,6 +1078,7 @@ MIGRATIONS = (
     Migration(68, "faint_region_evidence", _add_faint_region_evidence),
     Migration(69, "segmentation_miss", _add_segmentation_miss),
     Migration(70, "partial_scan", _add_partial_scan),
+    Migration(71, "subject_observations", create_subject_observations),
 )
 
 

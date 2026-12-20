@@ -160,7 +160,8 @@ class EditHistoryRepository:
         # Clear redo stack — new edit invalidates undone entries
         self.conn.execute(
             "DELETE FROM edit_history WHERE workspace_id = ? AND undone = 1 "
-            "AND action_type NOT IN ('identity_alternatives_superseded', 'assignment_review_superseded')",
+            "AND action_type NOT IN ('identity_alternatives_superseded', 'assignment_review_superseded', "
+            "'subject_identification_superseded')",
             (ws,),
         )
         cur = self.conn.execute(
@@ -317,7 +318,7 @@ class EditHistoryRepository:
         self.conn.execute(
             "UPDATE edit_history SET action_type=action_type || '_superseded', "
             "description='Superseded identification: ' || description "
-            "WHERE id=? AND action_type IN ('identity_alternatives', 'assignment_review')", (entry_id,),
+            "WHERE id=? AND action_type IN ('identity_alternatives', 'assignment_review', 'subject_identification')", (entry_id,),
         )
 
     def retire_stale_grouping_entry(self, entry_id: int) -> None:

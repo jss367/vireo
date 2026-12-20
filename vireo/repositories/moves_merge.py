@@ -106,7 +106,7 @@ class MovesMergeRepository:
                         losing_id, match_key):
                     source = keyword_source_max(
                         self.photo_keyword_source(losing_id, kw_id))
-                    KeywordProvenanceRepository(self.conn).tag(surviving_id, kw_id, source=source)
+                    KeywordProvenanceRepository(self.conn).tag(surviving_id, kw_id, source=source, carrying=True)
                     SpeciesProvenanceRepository(self.conn).carry(losing_id, surviving_id, keyword_id=kw_id)
             elif newest_loser["change_type"] == "keyword_remove":
                 for kw_id in self.photo_keyword_ids_matching(

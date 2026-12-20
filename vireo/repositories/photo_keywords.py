@@ -47,6 +47,7 @@ from typing import Any
 
 from repositories import chunks as default_chunks
 from repositories.keywords import KEYWORD_TYPES
+from repositories.subject_observations import protect_confirmations
 
 
 class PhotoKeywordRepository:
@@ -228,6 +229,7 @@ class PhotoKeywordRepository:
 
     def untag(self, photo_id: int, keyword_id: int) -> None:
         """Remove a keyword association from a photo (no commit)."""
+        protect_confirmations(self.conn, keyword_id, photo_id)
         self.conn.execute(
             "DELETE FROM photo_keywords WHERE photo_id = ? AND keyword_id = ?",
             (photo_id, keyword_id),
