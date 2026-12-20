@@ -5,7 +5,8 @@ interface RetainedStoragePolicy {retained_cache_max_mb:number;retained_cache_max
 interface RetainedStorageResponse {maintenance?:{status:string;finished_at?:string;started_at:string;summary?:string};caches:Array<{name:string;size:number;count:number;errors:string[];path:string;type:string;clearable:boolean;has_other_files:boolean;files:Array<{name:string;size:number}>;truncated?:boolean}>;grouping_history:{bytes:number;count:number;redo_bytes:number;entries:Array<{workspace:string;description:string;bytes:number;undone:boolean}>;truncated?:boolean};policy:RetainedStoragePolicy}
 
 // /api/storage
-interface StorageVolume {name?:string;free?:number|null;capacity?:number|null}
+interface DriveItem {name:string; path:string; size:number}
+interface StorageVolume {mount_path?:string; items?:DriveItem[];name?:string;free?:number|null;capacity?:number|null}
 interface StorageLocation {id:string;path?:string;labels?:string[];volume?:StorageVolume}
 interface StorageCount {size:number;count:number}
 interface StorageWorkingCopies {size:number;count:number;quota_bytes:number}

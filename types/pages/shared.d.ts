@@ -52,6 +52,7 @@ interface WorkspaceSummary {id: number; name: string; pinned_at?: string | null;
 interface WorkspaceSwitcherOptions {
   window?: Window & typeof globalThis;
   fetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
+  guardNavigation?(navigate: () => Promise<void>): Promise<void>;
   navigate(path: string): void;
   clearWorkspaceCursors(): void;
 }
@@ -190,7 +191,7 @@ interface Window {VireoBrowseCompare: {
 
 interface FindTextRun {text: string; parts: {node: Text; start: number; end: number}[];}
 interface FindTextSegment {start: number; end: number; group: Element[];}
-interface Window {handleNativeMenuCommand(command: string): unknown;}
+interface Window {handleNativeMenuCommand(command: string, route?: string): unknown;}
 
 interface PanoramaDone {
   result?: {path: string; width: number; height: number}; status?: string; errors?: string[];

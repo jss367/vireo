@@ -8,7 +8,7 @@ import { loadCollectionChoices, parseSource } from './source.js';
 import { state } from './state.js';
 
 export async function initialize() {
-  state.source = parseSource();
+  state.source = await parseSource();
   var sourceParams = new URLSearchParams(window.location.search);
   if (state.mode !== 'coordinates' && !state.source && !sourceParams.has('source') && !sourceParams.has('collection_id')) {
     state.source = {scope: 'all'};
@@ -50,7 +50,9 @@ export async function initialize() {
     /** @type {HTMLElement} */ (document.getElementById('locationReviewProgressFill')).style.width = '0';
     showEmpty(
       'Choose a collection',
-      'Select a collection or All available photos above. To add locations to photos without GPS, choose Missing GPS · group by time.'
+      sourceParams.get('source') === 'selection'
+        ? 'This selection has expired or is unavailable in this workspace. Return to Browse to select the photos again.'
+        : 'Select a collection or All available photos above. To add locations to photos without GPS, choose Missing GPS · group by time.'
     );
     return;
   }
@@ -70,6 +72,7 @@ export async function initialize() {
 }
 
 export async function refreshLocationReview() {
+  if (!state.source) return;
   try {
     /** @type {LocationPreview} */ var preview = await safeFetch('/api/location-review/preview', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.assign({}, state.source, {mode: state.mode, gap_minutes: state.gapMinutes, minimum_distance_m: state.minimumDistance, include_reviewed: state.includeKept}))

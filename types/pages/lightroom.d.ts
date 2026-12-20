@@ -12,7 +12,9 @@ interface LightroomJobComplete {
   result?: {imported?: number; skipped?: number; failed?: number};
   errors?: string[];
 }
+interface LightroomJobReceipt {id: string; type: string; config?: {launch_id?: string}}
 interface LightroomJobCallbacks {
+  quietError?: boolean;
   onProgress?(progress: {current: number; total: number}): void;
   onComplete?(result: LightroomJobComplete): void;
   onError?(): void;

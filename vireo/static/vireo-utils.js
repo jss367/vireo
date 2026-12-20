@@ -908,3 +908,56 @@ window.loadingPhotos = (function() {
   }
   return {clear, show, load};
 })();
+
+// Results and readiness are separate reads. Only ask for prerequisites
+// when the results endpoint positively reports there is no saved analysis.
+window.VireoReviewReadiness = {
+  readOptions() {
+    return {signal: AbortSignal.timeout?.(60000)};
+  },
+  async missing() {
+    /** @type {{review_readiness?: {state: string}}} */
+    const data = await safeFetch('/api/pipeline/page-init?include=readiness', this.readOptions(), {toast: false});
+    if (!data?.review_readiness) throw new Error('Workspace readiness is unavailable.');
+    return data.review_readiness;
+  },
+  show(host, readiness, error) {
+    const state = readiness?.state;
+    host.setAttribute('role', 'status');
+    if (state === 'empty' || state === 'insufficient' || state === 'computable' || state === 'ready') {
+      const link = document.createElement('a');
+      let message;
+      if (state === 'empty') {
+        message = 'No photos in this workspace.';
+        link.href = '/import';
+        link.textContent = 'Import photos';
+      } else if (state === 'insufficient') {
+        message = 'Run mask extraction before computing review results.';
+        link.href = '/pipeline';
+        link.textContent = 'Open Process';
+      } else {
+        message = 'Your photos are ready for grouping.';
+        link.href = '/pipeline/review';
+        link.textContent = 'Open Process Review';
+      }
+      host.replaceChildren(message + ' ', link);
+      return;
+    }
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => window.location.reload());
+    host.replaceChildren('Could not load review results. ' + (error instanceof Error ? error.message + ' ' : ''), retry);
+  },
+};
+
+// A missing launch receipt is ambiguous. Never guess a job id from the
+// latest job of the same type. Allow a minute for clock skew and rounding.
+window.vireoJobLink = function(elementId, type, jobId, since) {
+  const link = /** @type {HTMLAnchorElement | null} */ (document.getElementById(elementId));
+  if (!link) return;
+  link.hidden = !jobId && !since;
+  link.href = jobId ? '/jobs?job=' + encodeURIComponent(String(jobId)) :
+    '/jobs?type=' + encodeURIComponent(type) + '&since=' + ((since || Date.now()) - 60000);
+  link.textContent = jobId ? 'Open this job' : 'Check recent jobs';
+};

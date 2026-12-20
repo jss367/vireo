@@ -56,6 +56,7 @@
       "POST /api/v1/encounters/species/bulk",
       "POST /api/v1/photos/<int:photo_id>/flag",
       "PUT /api/photos/<int:photo_id>/edit-recipe",
+      "PUT /api/photos/<int:photo_id>/subject-identifications",
       "PUT /api/photos/<int:photo_id>/versions/<version_id>"
     ]
   },
@@ -72,6 +73,7 @@
   "gap": {
     "description": "Reversible catalog/configuration changes currently have no complete history.",
     "routes": [
+      "DELETE /api/archive/plans/<pid>",
       "DELETE /api/collections/<int:collection_id>",
       "DELETE /api/edit-presets/<int:preset_id>",
       "DELETE /api/export/presets/<name>",
@@ -221,6 +223,8 @@
       "DELETE /api/labels",
       "DELETE /api/models/<path:model_id>",
       "DELETE /api/system/claude-desktop",
+      "POST /api/archive/analyze",
+      "POST /api/archive/run",
       "POST /api/audit/delete-sidecars",
       "POST /api/audit/import-untracked",
       "POST /api/audit/remove-orphans",
@@ -230,6 +234,7 @@
       "POST /api/card-cleanup/delete",
       "POST /api/catalog-backups",
       "POST /api/catalog-backups/<name>/restore",
+      "POST /api/catalog-backups/secondary",
       "POST /api/computation-cache/import",
       "POST /api/duplicates/delete-loser-files",
       "POST /api/duplicates/scan",
@@ -299,6 +304,7 @@
       "POST /api/storage/masks/delete-variant",
       "POST /api/storage/retained/clear",
       "POST /api/storage/retention",
+      "POST /api/storage/review-cleanup",
       "POST /api/system/claude-desktop",
       "POST /api/system/install-exiftool",
       "POST /api/thumbnail-cache/recheck",

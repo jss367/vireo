@@ -2,8 +2,9 @@
 // binds the template's controls and the delegated listeners on rendered
 // markup, and loads the page.
 
+import { setupStorageActions } from './actions.js';
 import { clearEmbeddingCache, clearPreviewCache, recheckThumbnails } from './caches.js';
-import { loadStorageConfig, saveStorageConfig, updateWorkingCopyLimitState } from './config.js';
+import { saveStorageConfig, updateWorkingCopyLimitState } from './config.js';
 import {
   closeStorageModal, deleteAllFiles, deleteSelectedFiles, openStorageModal, selectAllFiles,
   updateSelectedInfo,
@@ -12,7 +13,7 @@ import { closeHfCacheModal, openHfCacheModal, removeInstalledHfCache, removeUnus
 import { closeMasksModal, deleteInactiveMasks, deleteStaleMasks, openMasksModal } from './masks.js';
 import { renderStorageCards } from './overview.js';
 import {
-  cleanupStorage, clearSafeCaches, loadStoragePanel, openStorageFolder, refreshStoragePage, storageEl,
+  cleanupStorage, loadStoragePanel, openStorageFolder, refreshStoragePage, storageEl,
 } from './panel.js';
 import { saveRetainedStoragePolicy } from './retained.js';
 import {
@@ -33,7 +34,6 @@ registerPageHooks({loadStoragePanel: loadStoragePanel});
  */
 const STORAGE_HANDLERS = {
   refreshStoragePage: function() { return refreshStoragePage(); },
-  clearSafeCaches: function() { return clearSafeCaches(); },
   renderStorageCards: function() { renderStorageCards(); },
   /** @param {Event} _event @param {HTMLElement} el */
   thumbSizeInput: function(_event, el) {
@@ -159,5 +159,5 @@ function bindStorageRenderedMarkup() {
 
 bindStorageMarkup();
 bindStorageRenderedMarkup();
+setupStorageActions();
 document.addEventListener('DOMContentLoaded', function() { refreshStoragePage(true); });
-document.addEventListener('DOMContentLoaded', function() { loadStorageConfig(); });

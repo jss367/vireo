@@ -69,3 +69,8 @@ export function isAdvancedMode() {
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
 }
+
+/** @param {VireoConfirmOptions} options */
+export function confirmAction(options) {
+  return window.Vireo.confirm(options);
+}

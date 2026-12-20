@@ -117,6 +117,7 @@ export function rapidApplyButtonText(prefix, diff) {
 export function renderApplyState() {
   renderHistoryControls();
   var disabled = !rapid.seeded || rapid.applying || rapid.sessionIndex < 0;
+  /** @type {HTMLInputElement} */ (document.getElementById('speciesInput')).disabled = rapid.applying;
   /** @type {HTMLButtonElement} */ (document.getElementById('undoBtn')).disabled = disabled || rapid.history.length === 0;
   /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll('.decision-btn')).forEach(function(btn) {
     btn.disabled = disabled || !currentPhoto();

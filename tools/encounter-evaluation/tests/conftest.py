@@ -12,6 +12,7 @@ def library(tmp_path):
     """A real small SQLite library; no application initialization or ML models."""
     import sqlite3
 
+    from canonical_schema import create_subject_candidates
     from repositories.pipeline_features import PIPELINE_PHOTO_COLS
 
     path = tmp_path / "library.db"
@@ -43,6 +44,7 @@ def library(tmp_path):
     INSERT INTO keywords VALUES(1,'Spotted Redshank',1,1,'taxonomy');
     INSERT INTO keywords VALUES(2,'Glossy Ibis',2,1,'taxonomy');
     """)
+    create_subject_candidates(conn)
     for i in range(1, 13):
         species = "Spotted Redshank" if i < 7 else "Glossy Ibis"
         conn.execute("INSERT INTO photos(id,folder_id,filename,timestamp) VALUES(?,1,?,?)",

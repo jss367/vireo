@@ -5,6 +5,7 @@
     "../vireo/static/burst-review/frames.js",
     "../vireo/static/burst-review/previews.js",
     "../vireo/static/cull/comparison.js",
+    "../types/review-readiness.d.ts",
     "../types/in-page-dialogs.d.ts",
     "../types/dialogs.d.ts",
     "../types/pages/cull.d.ts",

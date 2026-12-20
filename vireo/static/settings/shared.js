@@ -161,3 +161,15 @@ export function applyUninstall(selected, stamp) {
   if (!window.__TAURI_INTERNALS__) throw new Error('Open the Vireo desktop app to uninstall.');
   return window.__TAURI_INTERNALS__.invoke('apply_uninstall', {selected, stamp});
 }
+
+/** @returns {Promise<string>} */
+export async function readUpdateChannel() {
+  if (!window.__TAURI_INTERNALS__) throw new Error('Open the Vireo desktop app.');
+  return window.__TAURI_INTERNALS__.invoke('update_channel');
+}
+
+/** @param {string} channel */
+export async function saveUpdateChannel(channel) {
+  if (!window.__TAURI_INTERNALS__) throw new Error('Open the Vireo desktop app.');
+  return window.__TAURI_INTERNALS__.invoke('set_update_channel', {channel});
+}

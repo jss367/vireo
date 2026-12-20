@@ -245,7 +245,7 @@ def test_remote_target_folder_browse_saves_and_cancel_preserves(live_server, pag
          "local_archive_root": str(tmp_path)},
     ]
     page.request.post(live_server["url"] + "/api/config", data={"remote_targets": targets})
-    page.goto(live_server["url"] + "/settings?category=storage")
+    page.goto(live_server["url"] + "/settings?category=files")
     _wait_for_settings_idle(page)
     for label, folder in (("Local mount path", mount),
                           ("Local archive root (chained moves)", archive)):
@@ -269,7 +269,7 @@ def test_remote_target_folder_browse_saves_and_cancel_preserves(live_server, pag
 
 
 def test_remote_target_native_picker_cancel_and_selection(live_server, page):
-    page.goto(live_server["url"] + "/settings?category=storage")
+    page.goto(live_server["url"] + "/settings?category=files")
     _wait_for_settings_idle(page)
     import_page_modules(page, "settings", ["state", "remote-targets"])
     page.evaluate("""() => {
@@ -296,7 +296,7 @@ def test_remote_target_rsync_hint_copies_install_command(live_server, page):
         "ok": False, "message": "Install GNU rsync with Homebrew: brew install rsync.",
         "rsync_install_commands": ["brew install rsync"],
     }))
-    page.goto(live_server["url"] + "/settings?category=storage")
+    page.goto(live_server["url"] + "/settings?category=files")
     _wait_for_settings_idle(page)
     import_page_modules(page, "settings", ["state", "remote-targets"])
     page.evaluate("""() => {
@@ -1029,9 +1029,9 @@ def test_category_search_navigation_and_workspace_link(live_server, page):
     _wait_for_settings_idle(page)
     expect(page.locator("#cfgBrowseThumbDefault")).to_be_in_viewport()
     search = page.get_by_role("searchbox", name="Search settings")
-    search.fill("Storage & Maintenance")
+    search.fill("Storage & Backups")
     search.press("Enter")
-    expect(page.get_by_role("heading", name="Storage & Maintenance")).to_be_focused()
+    expect(page.get_by_role("heading", name="Storage & Backups")).to_be_focused()
     search.fill("thumbnail")
     result = page.locator("#settingsResults button").filter(has_text="Default browse thumbnail")
     expect(result).to_have_count(1)
@@ -1305,9 +1305,10 @@ def test_uninstall_desktop_choices_and_refusal(live_server, page):
 
 def test_no_desktop_cleanup_in_browser(live_server, page):
     page.goto(live_server["url"] + "/settings?category=storage&uninstall=1")
-    expect(page.locator("#cleanKeywords")).to_be_visible()
     expect(page.locator("#openUninstall")).to_be_hidden()
     expect(page.locator("#uninstallDialog")).to_be_hidden()
+    page.goto(live_server["url"] + "/settings#cleanKeywords")
+    expect(page.locator("#cleanKeywords")).to_be_visible()
 
 
 def test_add_to_claude_desktop_button_reports_the_settings_file(live_server, page):
@@ -1340,3 +1341,31 @@ def test_add_to_claude_desktop_button_reports_the_settings_file(live_server, pag
     expect(add).to_be_hidden()
     expect(remove).to_be_visible()
     assert calls == ["GET", "POST"]
+
+
+def test_desktop_update_channel(live_server, page):
+    page.goto(live_server["url"] + "/settings")
+    channel = page.get_by_label("Update channel", exact=True)
+    expect(page.locator("#cfgOpenInBrowser")).to_be_visible()
+    expect(channel).to_be_hidden()
+    page.add_init_script("""
+        window.__TAURI_INTERNALS__ = {async invoke(command, args) {
+          if (command === 'update_channel') return localStorage.getItem('channel') || 'stable';
+          if (command === 'set_update_channel') {
+            if (args.channel === 'alpha') throw new Error('Check in progress');
+            localStorage.setItem('channel', args.channel);
+          }
+          return null;
+        }};
+    """)
+    page.reload()
+    expect(channel).to_be_enabled()
+    expect(channel).to_have_value("stable")
+    channel.select_option("beta")
+    expect(page.locator("#updateChannelStatus")).to_contain_text("Saved")
+    page.reload()
+    expect(channel).to_have_value("beta")
+    channel.select_option("alpha")
+    expect(page.locator("#updateChannelStatus")).to_contain_text("Check in progress")
+    expect(channel).to_have_value("beta")
+    expect(channel).to_be_enabled()

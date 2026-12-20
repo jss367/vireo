@@ -6,7 +6,7 @@ import { byId } from './state.js';
 import { isTauri } from './shared.js';
 import { addCatalog, bindCatalogList, browseForCatalog, lrShowPhase } from './catalogs.js';
 import { previewImport } from './preview.js';
-import { executeLrImport, lrReset } from './import-job.js';
+import { checkImport, executeLrImport, lrReset } from './import-job.js';
 
 /** @param {string} id @param {() => unknown} action */
 function onClick(id, action) {
@@ -28,6 +28,8 @@ onClick('lrImportBtn', executeLrImport);
 
 /* ---------- Phase 3: Progress ---------- */
 onClick('lrDoneBtn', lrReset);
+onClick('lrReturn', () => lrShowPhase(2));
+onClick('lrCheck', checkImport);
 
 /* ---------- Native file picker ---------- */
 if (isTauri()) {

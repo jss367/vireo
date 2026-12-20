@@ -79,6 +79,8 @@ interface SettingsConfig {
   write_assigned_location_to_xmp?: boolean;
   write_location_keywords_to_xmp?: boolean;
   max_edit_history?: number;
+  catalog_backup_keep?:number;
+  catalog_backup_dir?:string;
   grouping_history_max_mb?: number;
   retained_cache_max_mb?: number;
   retained_cache_max_age_days?: number;

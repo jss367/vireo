@@ -20,7 +20,6 @@
 .settings-panes details > summary { cursor: pointer; color: var(--accent); margin: 12px 0; }
 .override-links { display: grid; gap: 4px; font-size: 12px; }
 .override-links a, #settingsSaveIssues a { color: var(--accent); }
-.setting-row:not(:focus-within):not(:target) .override-links .inherited { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 #settingsSaveIssues:not(:empty) { flex-basis: 100%; color: var(--warning); font-size: 13px; }
 #settingsSaveIssues a { margin-left: 8px; }
 @media(max-width: 720px) {
@@ -53,3 +52,18 @@ button.collapsible-header { width: 100%; font: inherit; font-weight: 600; backgr
 #uninstallDialog .review, #uninstallStatus[data-error] { color: var(--warning); }
 #uninstallDialog footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 #uninstallDialog button:disabled { opacity: .5; cursor: default; }
+
+.setting-filters,.settings-tools,.backup-controls {display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:12px 0; font-size:13px}
+.settings-tools a,.backup-coverage a {font-size:13px; color:var(--accent)}
+.settings-divider {border-top:1px solid var(--border-secondary); margin:8px}
+#catalogBackupsSection p,.backup-coverage {font-size:13px; color:var(--text-secondary); line-height:1.6}
+#catalogBackupsSection .section-title {margin-top:20px}
+#catalogBackupsSection .section-title:first-child {margin-top:0}
+#catalogBackupsSection input,#settingFilter {padding:7px 10px; border:1px solid var(--border-secondary); border-radius:5px; background:var(--bg-input); color:var(--text-primary); min-width:0}
+#secondaryFolder {flex:1; min-width:min(100%,210px)}
+#catalogBackupsSection .backup-warning {color:var(--warning)}
+#filterCount,.override-links {color:var(--text-dim); font-size:12px}
+#allSettingsCategories [hidden] {display:none!important}
+.settings-panes .setting-row:has(.override-links) {flex-wrap:wrap;row-gap:5px}
+.override-links {flex-basis:100%}
+.settings-categories {max-height:calc(100vh - 160px); overflow:auto}

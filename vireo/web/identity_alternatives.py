@@ -8,8 +8,9 @@ import sqlite3
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
+from repositories.subject_observations import SubjectKeywordConflict
 from services import identity_alternatives as identities
-from services import prediction_decisions
+from services import prediction_decisions, subject_identifications
 from web.request_args import MAX_SELECTION_PHOTOS
 
 if TYPE_CHECKING:
@@ -81,7 +82,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
         try:
             failed = identities.refresh_species_caches(db, os.path.dirname(db_path), ids)
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
-            log.exception('Failed to refresh Process Review after an unresolved identity edit')
+            log.exception('Failed to refresh Process Review after an identification edit')
             failed = [db.require_workspace_id()]
         if failed:
             response.update(pipeline_cache_stale=True, warning='Species edit saved, but Process Review could not refresh. Recompute Process results before reviewing species.')
@@ -102,5 +103,38 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
     @blueprint.route('/api/identity-alternatives/resolve', methods=['POST'])
     def api_resolve_identity_alternatives() -> ResponseReturnValue:
         return _locked_write(True)
+
+    @blueprint.app_errorhandler(SubjectKeywordConflict)
+    def subject_keyword_conflict(error: SubjectKeywordConflict) -> ErrorResponse:
+        return json_error(str(error), 409)
+
+    @blueprint.route('/api/photos/<int:photo_id>/subject-identifications', methods=['GET', 'PUT'])
+    def api_subject_identifications(photo_id: int) -> ResponseReturnValue:
+        db = get_db()
+        if not 0 < photo_id < 2**63:
+            return json_error("Invalid photo ID")
+        if request.method != "PUT":
+            with db.transaction():
+                db.hold_read_snapshot()
+                try:
+                    rows = subject_identifications.subjects(db, photo_id)
+                except subject_identifications.PhotoUnavailable as exc:
+                    return json_error(str(exc), 404)
+                return jsonify(workspace_id=db.require_workspace_id(), photo_id=photo_id, subjects=rows)
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected a JSON object")
+        try:
+            result = subject_identifications.decide(db, photo_id, body)
+        except identities.IdentityHistoryConflict as exc:
+            return json_error(str(exc), 409)
+        except subject_identifications.PhotoUnavailable as exc:
+            return json_error(str(exc), 404)
+        except ValueError as exc:
+            return json_error(str(exc))
+        if result["changed"]:
+            _refresh_species(db, [photo_id], result)
+        return jsonify(result)
 
     return blueprint

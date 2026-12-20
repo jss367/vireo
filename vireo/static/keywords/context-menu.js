@@ -1,11 +1,10 @@
 // The right-click menu for keyword rows and identity groups.
 
 import { state, TYPES } from './state.js';
-import { deleteSelectedKeywords } from './bulk.js';
+import { applyKeywordType, deleteSelectedKeywords } from './bulk.js';
 import { openMergeDialog } from './merge-dialog.js';
 import { renameKeyword } from './rename.js';
 import { render } from './render.js';
-import { updateType } from './type-dropdown.js';
 import { coerceSelectionOnContext, openContextMenu, promptInPage } from './shared.js';
 
 // -- Right-click context menu on keyword rows --
@@ -20,7 +19,7 @@ import { coerceSelectionOnContext, openContextMenu, promptInPage } from './share
       label: t,
       title: 'Set type to ' + t,
       onClick: function() {
-        kwIds.forEach(function(id) { updateType(id, t); });
+        applyKeywordType(kwIds, t);
       },
     };
   };

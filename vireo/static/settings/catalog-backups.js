@@ -1,7 +1,7 @@
 // Catalog backup list, Back up now, and preparing or cancelling a restore.
 // ES module.
 
-import { escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, safeFetch } from './shared.js';
+import { confirmInPage, pickDirectory, escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, safeFetch } from './shared.js';
 
 /* ---------- Catalog backups ---------- */
 // The backup list, Back up now, and Restore. Restore runs a job that copies
@@ -15,6 +15,7 @@ import { escapeAttr, escapeHtml, estimateSuffix, formatBytes, safeEventSource, s
  * @typedef {{backup:string, backup_created_at?:string|null, finished_at?:string|null, ok:boolean,
  *   error?:string|null, before_restore?:string|null}} CatalogLastRestore
  * @typedef {{directory:string, keep:number, daily_enabled:boolean, backups:CatalogBackup[],
+ *   secondary?:{directory?:string,same_device?:boolean,verified_at?:string,error?:string},
  *   total_bytes:number, free_bytes:number|null, last_backup_at:string|null, next_due_at:string|null,
  *   pending_restore:CatalogPendingRestore|null, last_restore:CatalogLastRestore|null,
  *   active_job:{id:string, type:string, config:{backup?:string}}|null}} CatalogBackupStatus
@@ -82,6 +83,7 @@ function renderCatalogBackups() {
   }
   if (state.free_bytes != null) parts.push(formatBytes(state.free_bytes) + ' free on that disk.');
   summary.textContent = parts.join(' ');
+  renderSecondary(state.secondary || {});
   renderCatalogRestoreNotices();
   renderCatalogBackupList();
 }
@@ -242,7 +244,49 @@ async function cancelCatalogRestore() {
   loadCatalogBackups();
 }
 
+/** @param {NonNullable<CatalogBackupStatus['secondary']>} status */
+function renderSecondary(status) {
+  const note = document.getElementById('secondaryStatus');
+  if (!note) return;
+  document.getElementById('stopSecondary')?.toggleAttribute('hidden',!status.directory);
+  const parts = [status.directory || 'Secondary copying is off.'];
+  if (status.directory) {
+    if (status.same_device) parts.push('This folder was on the catalog volume when selected. Choose another drive for protection against disk failure.');
+    parts.push(status.verified_at ? 'Last verified copy '+catalogBackupDate(status.verified_at)+'.' :
+      'No verified copy yet. Choose Back up now to start.');
+    if (status.error) parts.push('Last attempt failed. '+status.error+' Vireo retries the latest available backup hourly while open.');
+  }
+  note.textContent = parts.join(' ');
+  note.classList.toggle('backup-warning',!!status.error || !!status.same_device);
+}
+
+async function configureSecondary(stop = false) {
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('secondaryFolder'));
+  const directory = stop ? '' : input.value.trim();
+  if (!stop && !directory) { input.focus(); return; }
+  if (!await confirmInPage({
+    title:stop ? 'Stop secondary copies?' : 'Copy catalog backups to this folder?',
+    message:stop ? 'Existing copies stay on disk.' :
+      directory+' — Vireo will create a dedicated folder here and copy catalog data, including private photo metadata. Earlier copies stay in their original folder.',
+    confirmLabel:stop ? 'Stop copying' : 'Set destination',
+  })) return;
+  try {
+    await safeFetch('/api/catalog-backups/secondary',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({directory,confirm:true})});
+    input.value = '';
+    await loadCatalogBackups();
+  } catch (error) {
+    setCatalogBackupAction(error instanceof Error ? error.message : 'Could not change the backup destination.', 'var(--danger)');
+  }
+}
+
 export function setupCatalogBackups() {
+  document.getElementById('saveSecondary')?.addEventListener('click',()=>configureSecondary());
+  document.getElementById('stopSecondary')?.addEventListener('click',()=>configureSecondary(true));
+  document.getElementById('browseSecondary')?.addEventListener('click',async ()=>{
+    const folder = await pickDirectory('Choose a secondary backup folder');
+    if (folder) /** @type {HTMLInputElement} */ (document.getElementById('secondaryFolder')).value = String(folder);
+  });
   var section = document.getElementById('catalogBackupsSection');
   if (!section) return;
   var backupNow = /** @type {HTMLElement} */ (document.getElementById('catalogBackupNowBtn'));

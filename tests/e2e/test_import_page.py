@@ -2088,6 +2088,7 @@ def test_direct_retry_label_resets_for_next_import_result(live_server, page):
     page.evaluate("job => { window.EventSource = class { addEventListener() {} close() {} }; importState.lastFinishedImportJob = job; pageModules.results.renderResult(job.result, job.status); }", job)
     page.locator("#btnRetryImportDirectToNas").click()
     expect(page.locator("#resultCard")).to_be_hidden()
+    expect(page.locator("#importJobLink")).to_have_attribute("href", "/jobs?job=direct-retry")
     page.evaluate("job => { importState.activeJobId = null; importState.importStartPending = false; importState.lastFinishedImportJob = job; pageModules.results.renderResult(job.result, job.status); }", job)
     expect(page.locator("#btnRetryImportDirectToNas")).to_have_text("Retry directly to NAS")
     expect(page.locator("#btnRetryImportDirectToNas")).to_be_enabled()
@@ -5479,6 +5480,7 @@ def test_start_is_disabled_while_an_import_is_running(live_server, page):
     # activeJobId, so waiting on it means the assertions below observe the
     # job-id state rather than the still-true pending flag.
     expect(page.locator("#progressCard")).to_be_visible()
+    expect(page.locator("#importJobLink")).to_have_attribute("href", "/jobs?job=gate-test")
     expect(page.locator("#btnStart")).to_have_text("Importing…")
     expect(page.locator("#btnStart")).to_be_disabled()
 
@@ -5699,6 +5701,7 @@ def test_start_re_opens_when_the_import_fails_to_start(live_server, page):
 
     page.evaluate(
         "() => window.__rejectStart(new Error('archive is offline'))")
+    assert page.locator("#importJobLink").get_attribute("href").startswith("/jobs?type=import-in-place&since=")
     expect(page.locator("#btnStart")).to_have_text("Start import")
     expect(page.locator("#btnStart")).to_be_enabled()
 
@@ -6498,3 +6501,16 @@ def test_import_retry_when_only_video_failed(live_server, page):
     with page.expect_request("**/api/jobs/import-photos") as request:
         page.locator("#btnRetryImport").click()
     assert request.value.post_data_json["include_videos"] is True
+
+
+def test_copy_import_lost_receipt_searches_the_recorded_job_type(live_server, page):
+    page.route("**/api/jobs/import-photos", lambda route: route.abort())
+    page.goto(f"{live_server['url']}/import")
+    _suppress_auto_preview(page)
+    page.locator("#modeCopy").check()
+    page.locator("#sourceInput").fill("/tmp/card-a")
+    page.locator("#btnAddSource").click()
+    page.locator("#destInput").fill("/archive")
+    page.locator("#btnStart").click()
+    expect(page.locator("#importJobLink")).to_have_attribute("href", re.compile(r"^/jobs\?type=import&since=\d+$"))
+    expect(page.locator("#importError")).to_contain_text("Import status unknown")

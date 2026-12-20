@@ -27,7 +27,7 @@ and the browser loads every other file through `boot.js`'s imports.
 | `merge-fields.js` | `renderMergeFields` and `wireMergeFields` for the record to keep, the delegated chip and radio handlers, and `syncCoordinateInputs` |
 | `merge-summary.js` | `renderMergeSummary`: what the merge will do, in prose |
 | `merge-dialog.js` | `scheduleMergePreview`, `refreshMergePreview`, `openMergeDialog`, and the dialog's target, cancel, close and confirm handlers |
-| `type-dropdown.js` | Inline type change: the badge-click dropdown, `closeDropdown`, and `updateType` |
+| `type-dropdown.js` | Inline type change: the badge-click dropdown and `closeDropdown` |
 | `rename.js` | Inline rename: the double-click editor and `renameKeyword` |
 | `bulk.js` | Bulk apply type and `deleteSelectedKeywords` |
 | `context-menu.js` | `buildKeywordContextMenu` and the identity-group menu |

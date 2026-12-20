@@ -33,3 +33,8 @@ call these globals.
   Discard, so a partial load never offers actions on a truncated queue.
 - `_syncPreviewLoadToken` and the abort controller drop responses from a
   superseded load.
+
+The desktop Write XMP Metadata command uses `runVisibleSync()` while
+Review Changes is open. It waits for a complete preview and requires
+checked change IDs. Outside Review Changes, the command asks for
+confirmation before syncing the whole workspace.

@@ -379,7 +379,7 @@ def open_library(path):
         "photo_subject_choices": ("photo_id", "detection_id"),
         "photo_subject_state": ("photo_id", "detection_id", "min_conf", "detector_model", "refresh_pending"),
         "subject_focus": ("detection_id", "af", "sharp", "continuity"),
-        "subject_candidates": ("detection_id", "classifier_model", "detector_category", "promoted"),
+        "subject_candidates": ("detection_id", "promoted", "detector_category", "classifier_model"),
         "workspace_photos": ("workspace_id", "photo_id"),
         "classifier_match_scores": ("rowid", "detection_id", "score_kind", "max_match_score",
                                     "background_score", "run_at"),

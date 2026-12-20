@@ -62,6 +62,9 @@
     border: 1px solid var(--border-secondary);
     background: var(--bg-input); color: var(--text-primary);
   }
+  #kwTypeResult:not(:empty) {
+    margin: 8px 0; color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere;
+  }
   .kw-bulk-btn {
     padding: 4px 12px; border-radius: 4px; font-size: 12px; cursor: pointer;
     border: 1px solid var(--accent); background: var(--accent);
@@ -223,6 +226,7 @@
 
   <div class="section">
     <div class="section-title">Keywords Management</div>
+    <a href="/settings#cleanKeywords">Clean up duplicate keywords</a>
 
     <!-- Toolbar -->
     <div class="kw-toolbar">
@@ -256,6 +260,7 @@
     </div>
 
     <!-- Bulk action bar -->
+    <div id="kwTypeResult" role="status"></div>
     <div class="kw-bulk-bar" id="kwBulkBar">
       <span id="kwBulkCount">0 selected</span>
       <select id="kwBulkType">

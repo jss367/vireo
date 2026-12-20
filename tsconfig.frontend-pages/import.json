@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/job-links.d.ts",
     "../types/pages/import.d.ts",
     "../types/in-page-dialogs.d.ts",
     "../vireo/static/import/after-import.js",

@@ -646,6 +646,50 @@ def create_predictions_blueprint(
             db, _decide_mark_prediction_reviewed, json_error=json_error, prediction_ids=[pred_id],
         )
 
+    def _replacement_preview(db: Database, pred_id: int) -> JsonDict | None:
+        """Report the current species and proposed ID, including off-page burst members."""
+        plan = db.keyword_provenance.prediction_acceptance_plan(pred_id)
+        if plan is None:
+            return None
+        species, _, _, targets = plan
+        photo_ids = sorted({photo_id for photo_id, _ in targets})
+        photos = db.photos.get_by_ids(photo_ids)
+        before: dict[int, list[str]] = {pid: [] for pid in photo_ids}
+        for row in db.photo_species.attached_species_rows(photo_ids):
+            before[row["photo_id"]].append(row["name"])
+        return {
+            "species": species,
+            "prediction_ids": sorted(pid for _, pid in targets),
+            "photos": [
+                {"id": pid, "filename": photos[pid]["filename"], "before": before[pid]}
+                for pid in photo_ids
+            ],
+        }
+
+    @blueprint.get("/api/predictions/replacement-preview")
+    def api_replacement_preview() -> ResponseReturnValue:
+        pred_ids, error = _compare_photo_ids("prediction_id")
+        if error:
+            return error
+        if not pred_ids or len(pred_ids) > _COMPARE_MAX_PER_PAGE:
+            return json_error("Select one page of predictions to preview.")
+        db = get_db()
+        if prediction_decisions.out_of_workspace_prediction_ids(db, pred_ids):
+            return json_error("Prediction outside this workspace.", 404)
+        previews: dict[str, JsonDict] = {}
+        covered: set[int] = set()
+        for pred_id in pred_ids:
+            if pred_id in covered:
+                continue
+            if _prediction_status(db, pred_id) in _DECIDED_PREDICTION_STATUSES:
+                return json_error("Prediction already decided. Refresh ID Conflicts.", 409)
+            preview = _replacement_preview(db, pred_id)
+            if not preview or not preview["photos"]:
+                return json_error("Prediction unavailable. Refresh ID Conflicts.", 409)
+            previews[str(pred_id)] = preview
+            covered.update(preview["prediction_ids"])
+        return jsonify(previews)
+
     @blueprint.route("/api/predictions/<int:pred_id>/replace-keywords", methods=["POST"])
     def api_replace_species_keywords_with_prediction(pred_id: int) -> ResponseReturnValue:
         """Accept a prediction and replace existing species keywords atomically.
@@ -665,6 +709,9 @@ def create_predictions_blueprint(
                     f"prediction already {current_status}; cannot accept",
                     409,
                 )
+            body = request.get_json(silent=True) or {}
+            if isinstance(body, dict) and "preview" in body and body["preview"] != _replacement_preview(db, pred_id):
+                return json_error("Species or burst members changed. Review the replacement again.", 409)
             # accept_prediction(replace_species=True) strips existing
             # species/taxonomy keywords from *every* photo it tags (the whole
             # group, not just this photo) inside one transaction, so grouped

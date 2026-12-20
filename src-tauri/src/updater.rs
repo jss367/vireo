@@ -8,9 +8,10 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
 };
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::Update;
 
 use crate::sidecar::SidecarState;
+use crate::update_channel::{self, Channel};
 
 const CHECK_TEXT: &str = "Check for Updates...";
 const RESTART_TEXT: &str = "Restart to Update";
@@ -91,6 +92,18 @@ impl<T> UpdateState<T> {
         }
     }
 
+    fn change_channel(&mut self, save: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        if self.running {
+            return Err(
+                "An update check or installation is in progress. Try again shortly.".into(),
+            );
+        }
+        save()?;
+        self.stop_waiting();
+        self.pending = None;
+        Ok(())
+    }
+
     fn begin(&mut self, user_initiated: bool) -> bool {
         if self.running {
             self.user_visible |= user_initiated;
@@ -149,6 +162,16 @@ static STATE: Mutex<UpdateState<PendingUpdate>> = Mutex::new(UpdateState::new())
 
 fn state() -> std::sync::MutexGuard<'static, UpdateState<PendingUpdate>> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[tauri::command]
+pub fn set_update_channel(app: AppHandle, channel: Channel) -> Result<(), String> {
+    state().change_channel(|| channel.save(&app))?;
+    publish_stopped_waiting(&app);
+    if !cfg!(debug_assertions) {
+        spawn_update_check(&app, false);
+    }
+    Ok(())
 }
 
 /// The version of the downloaded update waiting for a restart, if any. The
@@ -279,7 +302,7 @@ pub fn spawn_update_check(app: &AppHandle, user_initiated: bool) {
                 handle
                     .dialog()
                     .message(format!(
-                        "You're running the latest version of Vireo (v{}).",
+                        "No newer version is available on your update channel. You’re running Vireo v{}.",
                         env!("CARGO_PKG_VERSION")
                     ))
                     .title("Up to Date")
@@ -314,7 +337,7 @@ async fn prompt_off_async(app: &AppHandle, decide: impl FnOnce(&AppHandle) + Sen
 async fn download_update(
     app: &AppHandle,
 ) -> Result<Option<PendingUpdate>, Box<dyn std::error::Error>> {
-    let updater = app.updater()?;
+    let updater = update_channel::updater(app, Duration::from_secs(30))?;
     let update = match updater.check().await {
         Ok(u) => u,
         // A missing platform key in the manifest means the release pipeline
@@ -428,6 +451,11 @@ fn decide_restart(
     ask_when_idle: bool,
     was_waiting: bool,
 ) -> Result<(), String> {
+    let pending = if ask_when_idle {
+        pending
+    } else {
+        confirm_offered(app, pending)?
+    };
     let version = pending.update.version.clone();
     let readiness = fetch_readiness(app);
     if let Err(error) = &readiness {
@@ -577,6 +605,7 @@ impl Asked {
 /// name, ask again naming it, rather than install for a state the user never
 /// saw. Each further check waits on another answer, so this ends.
 fn install_confirmed(app: &AppHandle, pending: PendingUpdate, asked: &Asked) -> Result<(), String> {
+    let pending = confirm_offered(app, pending)?;
     let readiness = fetch_readiness(app);
     let shared = crate::sidecar::other_gui_clients_attached();
     if asked.missed(&readiness, shared) {
@@ -660,6 +689,35 @@ pub fn restart_to_update(app: &AppHandle) -> Result<(), String> {
     result
 }
 
+/// A deferred download can outlive a withdrawal or a channel change in
+/// another window. Check again on every install path, including quit.
+fn still_offered(app: &AppHandle, pending: &PendingUpdate) -> Result<bool, String> {
+    let updater =
+        update_channel::updater(app, Duration::from_secs(4)).map_err(|e| e.to_string())?;
+    let current = tauri::async_runtime::block_on(updater.check()).map_err(|e| e.to_string())?;
+    Ok(current.is_some_and(|u| {
+        u.version == pending.update.version && u.signature == pending.update.signature
+    }))
+}
+
+// Do network I/O before the final job and window checks, so a job started
+// during the request still gets a chance to prevent a restart.
+fn confirm_offered(app: &AppHandle, pending: PendingUpdate) -> Result<PendingUpdate, String> {
+    match still_offered(app, &pending) {
+        Ok(true) => Ok(pending),
+        Ok(false) => {
+            publish_stopped_waiting(app);
+            Err("This update is no longer offered. Check for updates again.".into())
+        }
+        Err(error) => {
+            keep_ready(app, pending);
+            Err(format!(
+                "Could not confirm the update is still available. {error}"
+            ))
+        }
+    }
+}
+
 /// Install a downloaded update and restart. On failure the update stays ready
 /// so the user can try again, and the error is returned for the caller to show.
 fn install(app: &AppHandle, pending: PendingUpdate) -> Result<(), String> {
@@ -684,8 +742,7 @@ fn install(app: &AppHandle, pending: PendingUpdate) -> Result<(), String> {
     }
 }
 
-/// Install a downloaded update while Vireo quits, so a ready update never
-/// waits past the session: the next launch runs the new version. Runs after
+/// Install a downloaded update on quit if the channel still offers it. Runs after
 /// the backend has stopped, since installation replaces its files.
 ///
 /// Not on Windows, where installing runs the installer, which shows its own
@@ -706,6 +763,10 @@ pub fn install_pending_on_exit(app: &AppHandle) {
     let Some(pending) = pending else {
         return;
     };
+    if !matches!(still_offered(app, &pending), Ok(true)) {
+        log::warn!("Skipping update on quit because availability could not be confirmed");
+        return;
+    }
     log::info!("Installing update v{} on quit", pending.update.version);
     match pending.update.install(&pending.bytes) {
         Ok(()) => {
@@ -977,6 +1038,15 @@ fn run_countdown(app: &AppHandle, generation: u64, jobs_checked: bool) -> Countd
     let Some(pending) = pending else {
         state().finish();
         return CountdownOutcome::Stopped;
+    };
+
+    let pending = match confirm_offered(app, pending) {
+        Ok(pending) => pending,
+        Err(error) => {
+            state().finish();
+            show_install_error(app, &error);
+            return CountdownOutcome::Stopped;
+        }
     };
 
     // Everything the last step depends on is read now, after the countdown:
@@ -1398,6 +1468,21 @@ mod tests {
             name: name.into(),
             status: status.into(),
         }
+    }
+
+    #[test]
+    fn changing_channels_cancels_only_after_a_successful_save() {
+        let mut state = UpdateState::new();
+        let waiter = state.wait_for_jobs(7, "Import".into());
+        assert!(state.change_channel(|| Err("disk full".into())).is_err());
+        assert!(state.is_waiter(waiter));
+        state.change_channel(|| Ok(())).unwrap();
+        assert!(!state.is_waiter(waiter));
+        assert!(state.pending.is_none());
+        assert!(state.begin(false));
+        assert!(state
+            .change_channel(|| panic!("check in progress"))
+            .is_err());
     }
 
     #[test]

@@ -1,6 +1,6 @@
-# Move page JavaScript
+# Organize page JavaScript
 
-`vireo/templates/move.html` (Move Photos, at `/move`) is a **module page**
+`vireo/templates/move.html` (Organize, at `/move`) is a **module page**
 (`frontend-module-pages.json`; see `vireo/static/misses/README.md` for the
 pattern). After the shared `vireo-rsync-help.js`, the template loads one entry
 module:
@@ -9,10 +9,12 @@ module:
 <script type="module" src="/static/move/boot.js"></script>
 ```
 
-and the browser loads every other file through `boot.js`'s imports.
+and the browser loads every other file through `boot.js`'s imports. See [Organize a photo archive](../../../docs/organize-archive.md) for the review and recovery workflow.
 
 | File | Responsibility |
 | --- | --- |
+| `archive.js` | Archive source and layout selection, saved plans, exclusions, confirmations, job progress and recovery |
+| `archive-review.js` | Archive comparisons, folder tree and paginated file changes |
 | `state.js` | Page state: the `state` object (`allFolders`, the photo grid list and selection, the folder browser's target input and path, recent destinations, `confirmCallback`, `editingRuleId`, `quickMoveBusy`, the remote targets, the preflight sequence and timer, the keep-visible request and readiness, and `rulesList`) |
 | `shared.js` | The boundary with shared code: `safeFetch` (typed per endpoint in `types/pages/move.d.ts`), `showToast`, `escapeHtml` / `escapeAttr`, `rsyncInstallHint` (`vireo-rsync-help.js`), and the thumbnail URL |
 | `remote-targets.js` | Remote (SSH) move targets: `loadRemoteTargets()`, `quickRemoteTargetId()`, and the destination-mode select |

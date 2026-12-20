@@ -26,6 +26,7 @@ def test_site_export_dialog_starts_complete_export(live_server, page, tmp_path):
     page.locator('#siteExportLocations').check()
     page.locator('#siteExportSubmit').click()
     expect(modal).not_to_be_visible()
+    expect(page.locator("#siteExportJobLink")).to_have_attribute("href", "/jobs?job=site-export-test")
     assert requests == [{'destination': destination, 'include_locations': True}]
 
 

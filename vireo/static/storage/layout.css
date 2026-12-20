@@ -1,0 +1,43 @@
+.content h1 { font-size:22px; margin:0 12px 0 0 }
+.content a { color:var(--accent); font-size:13px; font-weight:500; text-decoration:none }
+.content a:hover { text-decoration:underline }
+#driveUsage h2 { margin:24px 0 10px; font-size:15px; display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between }
+#driveUsage h2 span { color:var(--text-secondary); font-weight:400; font-size:13px }
+.drive-bar { height:12px; display:flex; gap:2px; border-radius:5px; overflow:hidden; margin-bottom:10px }
+.drive-color-0 { background:var(--accent) }
+.drive-color-1 { background:#9b86dc }
+.drive-color-2 { background:#478cda }
+.drive-color-3 { background:#ce8c38 }
+.drive-color-4 { background:#389e80 }
+.drive-color-5 { background:var(--text-ghost) }
+#driveUsage summary i { display:inline-block; width:10px; height:10px; border-radius:3px; margin:0 9px }
+#driveUsage summary strong { float:right; font-weight:550; font-variant-numeric:tabular-nums }
+#driveUsage code { display:block; overflow-wrap:anywhere; font-size:12px; padding-bottom:7px }
+#driveUsage details,.storage-paths { border-bottom:1px solid var(--border-primary); font-size:13px }
+#driveUsage summary,.storage-paths summary { padding:10px 0; cursor:pointer }
+.storage-actions[hidden] { display:none }
+.content .storage-actions { gap:15px; margin-top:14px }
+.content p,.health-detail { color:var(--text-secondary); font-size:13px; line-height:1.5 }
+.content select { background:var(--bg-input); padding:6px; color:var(--text-primary); border-radius:5px; border:1px solid var(--border-secondary) }
+.content .btn-secondary,.content .btn-manage { color:var(--text-secondary); border-color:var(--border-secondary); text-decoration:none }
+#clearSafeCachesBtn,#applyCleanup:enabled { color:var(--accent-text); background:var(--accent); border-color:transparent; font-weight:600 }
+#cleanupReview { padding:16px; border:1px solid var(--border-secondary); border-radius:8px; margin-top:14px }
+#cleanupReview label { font-size:13px }
+#cleanupChoices label { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid var(--border-primary) }
+#cleanupChoices small { flex-basis:100%; overflow-wrap:anywhere; color:var(--text-dim) }
+#storageGrid { display:block }
+#storageGrid .stat-card { display:flex; text-align:left; align-items:center; gap:12px; background:none; border-bottom:1px solid var(--border-primary); padding:9px 0; border-radius:0; flex-wrap:wrap }
+#storageGrid .stat-number { font-size:13px; width:80px; color:var(--text-primary); text-align:right }
+#storageGrid .stat-label { font-size:13px; color:var(--text-secondary); margin:0 }
+#storageGrid .stat-kind { margin:0; font-size:11px }
+#storageGrid .btn-manage { margin:0 0 0 auto }
+#storageGrid .stat-note { max-width:35%; margin:0 }
+.content button:disabled { opacity:.55; cursor:default }
+.content [id] { scroll-margin-top:72px }
+@media(max-width:680px){
+  .setting-row {flex-wrap:wrap}
+  #storageGrid .stat-number {text-align:left;width:auto}
+  #storageGrid .stat-note {max-width:100%}
+  .content .section {padding:14px}
+  .content .setting-control {max-width:100%}
+}

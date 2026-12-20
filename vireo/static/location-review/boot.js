@@ -187,6 +187,15 @@ document.querySelectorAll(/** @type {'button'} */ ('[data-suggestion-mode]')).fo
 
 initialize();
 
+// A restored page can outlive its workspace or its saved selection. Reopen
+// the URL through the same checks as a fresh visit before enabling edits.
+window.addEventListener('pageshow', event => {
+  if (event.persisted && new URLSearchParams(location.search).get('source') === 'selection') {
+    document.body.inert = true;
+    location.reload();
+  }
+});
+
 // The navbar's undo/redo transport (vireo-page-hooks.js). Keep a partly
 // completed assignment intact until it is retried or abandoned.
 registerPageHooks({

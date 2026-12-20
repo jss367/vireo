@@ -11,6 +11,14 @@
   body { padding-bottom: 36px; }
   .content { max-width: 800px; }
 
+  #shortcutSave {
+    position: sticky; top: 0; z-index: 1; background: var(--bg-secondary);
+    font-size: 13px; color: var(--text-secondary); line-height: 2;
+  }
+  #shortcutSave button {
+    padding: 3px 8px; border-radius: 4px; border: 1px solid var(--border-secondary);
+    color: var(--accent); background: var(--bg-tertiary); cursor: pointer;
+  }
   .shortcut-context-title {
     font-size: 13px; font-weight: 600; color: var(--text-secondary);
     margin: 16px 0 8px 0; padding-bottom: 6px;
@@ -57,6 +65,11 @@
   <div class="section">
     <div class="section-title">Keyboard Shortcuts</div>
     <p style="font-size:12px;color:var(--text-dim);margin-bottom:10px;">Click a key to change it. Press <kbd style="background:var(--bg-tertiary);border:1px solid var(--border-secondary);border-radius:3px;padding:1px 5px;font-size:11px;">?</kbd> on any page for a quick reference.</p>
+    <div id="shortcutSave" role="status">
+      <span id="shortcutSaveMessage"></span>
+      <button type="button" id="shortcutRetry" hidden>Retry</button>
+      <button type="button" id="shortcutRestore" hidden>Restore last saved</button>
+    </div>
     <div id="shortcutsEditor">
       <span style="color:var(--text-ghost);font-size:13px;">Loading...</span>
     </div>

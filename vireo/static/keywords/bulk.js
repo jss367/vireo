@@ -5,16 +5,28 @@ import { loadKeywords } from './loading.js';
 import { keywordErrorMessage } from './merge-helpers.js';
 import { confirmInPage, showToast } from './shared.js';
 
-// -- Bulk apply type --
-export function bindKeywordBulkApply() {
-  /** @type {HTMLButtonElement} */ (document.getElementById('kwBulkApply')).addEventListener('click', async function() {
-    const newType = /** @type {HTMLSelectElement} */ (document.getElementById('kwBulkType')).value;
-    if (!newType) return;
-    const ids = Array.from(state.selectedIds);
-    if (!ids.length) return;
+let savingType = false;
 
-    let failed = 0;
-    let firstError = '';
+export function bindKeywordBulkApply() {
+  document.getElementById('kwBulkApply')?.addEventListener('click', () => {
+    const newType = /** @type {HTMLSelectElement} */ (document.getElementById('kwBulkType')).value;
+    applyKeywordType(Array.from(state.selectedIds), newType);
+  });
+}
+
+// A retype can merge away an id. Refresh identities once after all writes,
+// and retry only the failed ids, even if the selection changes afterwards.
+/** @param {number[]} ids @param {string} newType */
+export async function applyKeywordType(ids, newType) {
+  if (!ids.length || !newType || savingType) return;
+  savingType = true;
+  const result = /** @type {HTMLElement} */ (document.getElementById('kwTypeResult'));
+  const apply = /** @type {HTMLButtonElement} */ (document.getElementById('kwBulkApply'));
+  apply.disabled = true;
+  result.textContent = 'Changing keyword types…';
+  /** @type {Map<number, string>} */ const failures = new Map();
+  let merged = 0;
+  try {
     for (const id of ids) {
       try {
         const resp = await fetch('/api/keywords/' + id, {
@@ -22,29 +34,33 @@ export function bindKeywordBulkApply() {
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({type: newType})
         });
-        /** @type {KeywordMutation} */ const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
-        if (data && data.merged) {
-          // Row was merged into a normalized-equal peer -- can't update in
-          // place, will refetch after the loop rather than 100+ round trips.
-          continue;
-        }
+        /** @type {KeywordMutation} */ const data = await resp.json();
+        if (!resp.ok || data.error) throw new Error(data.error || ('HTTP ' + resp.status));
+        if (data.merged) merged++;
+      } catch (e) {
         const kw = state.allKeywords.find(k => k.id === id);
-        if (kw) kw.type = newType;
-      } catch(e) {
-        console.error('Failed to update', id, e);
-        failed++;
-        if (!firstError) firstError = keywordErrorMessage(e) || 'request failed';
+        failures.set(id, (kw?.name || 'Keyword ' + id) + ': ' + keywordErrorMessage(e));
       }
     }
     state.selectedIds.clear();
+    failures.forEach((_, id) => state.selectedIds.add(id));
     /** @type {HTMLSelectElement} */ (document.getElementById('kwBulkType')).value = '';
     await loadKeywords();
-    if (failed) {
-      showToast('Could not change the type of ' + failed + ' of ' + ids.length +
-        ' keyword(s): ' + firstError, 'error');
+    result.textContent = (ids.length - merged - failures.size) + ' changed, ' + merged +
+      ' merged, ' + failures.size + ' failed. ';
+    if (failures.size) {
+      result.append(Array.from(failures.values()).join(' · ') + ' ');
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'kw-bulk-btn';
+      retry.textContent = 'Retry failed changes';
+      retry.addEventListener('click', () => applyKeywordType(Array.from(failures.keys()), newType));
+      result.append(retry);
     }
-  });
+  } finally {
+    apply.disabled = false;
+    savingType = false;
+  }
 }
 
 // -- Bulk delete --

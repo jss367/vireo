@@ -51,6 +51,7 @@ interface JobsRecoveryOptions {
   resume_allowed?: boolean; direct_to_nas_allowed?: boolean; error?: string; retryable?: boolean; taken_over_by_job_id?: string;
 }
 interface JobsRow {
+  outside_filters?: boolean;
   id: string; type: string; status: string; config?: JobsConfig; result?: JobsResult | null;
   started_at: string; finished_at?: string; duration?: number | null; workspace_id?: number | null;
   steps?: JobsStep[]; tree?: JobsStep[]; progress?: JobsProgress; errors?: string[]; error?: string;
@@ -70,7 +71,7 @@ interface JobsTakeover {tagsApplied:boolean;chained:boolean;by:string|null;bySta
 interface JobsSourceCleanup {checking?:boolean;state?:string;file_count?:number;xmp_count?:number;message?:string;error?:string|null;files?:{name:string;size:number}[];review_token?:string;confirmed?:boolean;busy?:boolean;directories?:string[];trashed?:number;failures?:{path:string;error:string}[]}
 // The shared globals the page's shared.js reads.
 interface Window {
-  Vireo: {pollWhileVisible: VisiblePoll};
+  Vireo: VireoPageHookRegistry & {pollWhileVisible: VisiblePoll};
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;
   timeAgo(iso: string | null | undefined): string;

@@ -40,7 +40,7 @@ interface CompareRowsOptions {
 interface CompareScope {collectionId: string; loadingSeq: number}
 // The shared globals the page's shared.js reads.
 interface Window {
-  Vireo: VireoPageHookRegistry & {predictions: {groupedDecisionTracker(): {
+  Vireo: VireoPageHookRegistry & VireoInPageDialogs & {predictions: {groupedDecisionTracker(): {
     alreadyDecided(predictionId: number): boolean; record(decision: unknown): void;
   }}};
   VireoTextSearch: {
@@ -55,3 +55,10 @@ interface Window {
   openLightbox(id: number, filename: string, photos: {id: number; filename: string}[]): void;
   vireoThumbnailUrl?(photo: ComparePhoto): string;
 }
+
+interface ReplacementPreview {
+  species: string;
+  prediction_ids: number[];
+  photos: {id: number; filename: string; before: string[]}[];
+}
+type ReplacementPreviews = Record<string, ReplacementPreview>;

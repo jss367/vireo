@@ -14,7 +14,7 @@ import { importLocationChoices } from './locations.js';
 import { newImagesImportBody } from './new-images.js';
 import { renderResult } from './results.js';
 import { importCheckedCount, importGridCards, importSelectableCardPaths } from './selection.js';
-import { canRetryImportDirectToNas, directNasImportRetryBody, phaseEstimate, preferredScrollBehavior } from './shared.js';
+import { jobLink, canRetryImportDirectToNas, directNasImportRetryBody, phaseEstimate, preferredScrollBehavior } from './shared.js';
 import { state } from './state.js';
 
 /** @param {HTMLElement} el @param {Record<string,ImportFolderCounts>} folders */
@@ -136,6 +136,11 @@ export async function startImport() {
       body.checked_count = importCheckedCount();
     }
   }
+  return launchImport(body, copyMode);
+}
+
+/** @param {ImportRequest} body @param {boolean} copyMode */
+async function launchImport(body, copyMode) {
   // For new-workspace imports where the user hasn't touched the After
   // Import dropdown, the visible selection was prefilled from the
   // currently-active workspace's default — posting it would make the
@@ -159,14 +164,20 @@ export async function startImport() {
   body.defer_nas_transfer = deferNasTransferRequest();
   state.importStartPending = true;
   updateStartGate();
+  const started = Date.now();
+  const type = copyMode ? 'import' : 'import-in-place';
+  let refused = false;
+  jobLink('importJobLink', type);
   try {
     const resp = await fetch(copyMode ? '/api/jobs/import-photos' : '/api/jobs/import-in-place', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    /** @type {{job_id: number; error?: string; workspace?: {id: number; name: string}}} */ const data = await resp.json();
+    refused = !resp.ok && resp.status < 500 && resp.status !== 408;
+    /** @type {{job_id: string; error?: string; workspace?: {id: number; name: string}}} */ const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'import failed to start');
+    if (!data?.job_id) throw new Error('Missing job id.');
     if (data.workspace && data.workspace.name) {
       const activeName = /** @type {HTMLElement} */ (document.getElementById('activeWorkspaceName'));
       if (activeName) activeName.textContent = '(' + data.workspace.name + ')';
@@ -179,15 +190,18 @@ export async function startImport() {
     watchJob(data.job_id);
   } catch (e) {
     state.importStartPending = false;
-    showError(String(e instanceof Error ? e.message : e), /** @type {HTMLButtonElement} */ (document.getElementById('btnStart')));
+    if (!refused) jobLink('importJobLink', type, state.activeJobId, started);
+    const message = e instanceof Error ? e.message : String(e);
+    showError((refused ? '' : 'Import status unknown. Check Jobs before trying again. ') + message, /** @type {HTMLButtonElement} */ (document.getElementById('btnStart')));
     updateStartGate();
   }
 }
 
-/** @param {number} jobId */
+/** @param {string} jobId */
 export function watchJob(jobId) {
+  jobLink('importJobLink', '', jobId);
   if (state.es) { state.es?.close(); state.es = null; }
-  state.es = new EventSource('/api/jobs/' + jobId + '/stream');
+  state.es = new EventSource('/api/jobs/' + encodeURIComponent(jobId) + '/stream');
   state.es.addEventListener('progress', (evt) => {
     try { renderProgress(JSON.parse(evt.data)); } catch (e) { /* ignore */ }
   });
@@ -234,25 +248,34 @@ function renderProgress(data) {
   }
 }
 
-/** @param {number} jobId */
+/** @param {string} jobId */
 export async function finishJob(jobId) {
   /** @type {ImportJob | null} */ let job = null;
   for (let i = 0; i < 30; i++) {
-    const resp = await fetch('/api/jobs/' + jobId);
-    if (resp.ok) {
+    try {
+      const resp = await fetch('/api/jobs/' + encodeURIComponent(jobId));
+      if (!resp.ok) throw new Error('Job status unavailable.');
       job = /** @type {ImportJob} */ (await resp.json());
       if (['queued', 'running', 'pausing', 'paused'].includes(job.status)) i = -1;
       if (['completed', 'failed', 'cancelled', 'expired'].includes(job.status)) break;
+    } catch {
+      job = null;
+      if (i === 0) showError('Import status unavailable. Retrying… You can also open this job in Jobs.');
     }
     await new Promise(r => setTimeout(r, 1000));
   }
+  if (!job || !['completed', 'failed', 'cancelled', 'expired'].includes(job.status)) {
+    showError('Could not confirm whether the import finished. Open this job before trying again.');
+    return;
+  }
+  showError('');
   // The job is over, so drop the id the gate reads as "Importing…". Nothing
   // else consumes activeJobId once watchJob() has its stream, and leaving it
   // set would keep Start disabled for the rest of the page's life.
   state.activeJobId = null;
   state.importStartPending = false;
   updateStartGate();
-  if (!job || !job.result) {
+  if (!job.result) {
     showError('Import ended but its result could not be loaded — check the Jobs page.');
     return;
   }
@@ -427,6 +450,8 @@ export async function retryFailedImport(directToNas) {
   state.importStartPending = true;
   updateStartGate();
   let directAllowed = !directToNas;
+  const started = Date.now();
+  let uncertain = false;
   try {
     if (directToNas) {
       const optionsResponse = await fetch('/api/import/' + encodeURIComponent(body.parent_import_job_id || '') + '/recovery-options', {cache: 'no-store'});
@@ -434,13 +459,18 @@ export async function retryFailedImport(directToNas) {
       directAllowed = optionsResponse.ok && options.direct_to_nas_allowed === true;
       if (!directAllowed) throw new Error(options.error || 'Direct-to-NAS recovery is no longer available for this import. Continue from Jobs.');
     }
+    uncertain = true;
     const resp = await fetch('/api/jobs/import-photos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    /** @type {{job_id: number; error?: string; workspace?: {id: number; name: string}}} */ const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || 'retry failed to start');
+    /** @type {{job_id: string; error?: string; workspace?: {id: number; name: string}}} */ const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      uncertain = resp.status >= 500 || resp.status === 408;
+      throw new Error(data.error || 'retry failed to start');
+    }
+    if (!data?.job_id) throw new Error('Missing job id.');
     state.activeJobId = data.job_id;
     /** @type {HTMLElement} */ (document.getElementById('progressCard')).style.display = '';
     /** @type {HTMLElement} */ (document.getElementById('resultCard')).style.display = 'none';
@@ -454,10 +484,12 @@ export async function retryFailedImport(directToNas) {
     button.disabled = false;
     otherButton.disabled = false;
     button.textContent = originalLabel;
+    if (uncertain) jobLink('importJobLink', 'import', state.activeJobId, started);
     if (directToNas && !directAllowed) {
       button.style.display = 'none';
       /** @type {HTMLElement} */ (document.getElementById('retryImportDirectHint')).style.display = 'none';
     }
-    hint.textContent = String(e instanceof Error ? e.message : e);
+    hint.textContent = (uncertain ? 'Retry status unknown. Check Jobs before trying again. ' : '') +
+      String(e instanceof Error ? e.message : e);
   }
 }

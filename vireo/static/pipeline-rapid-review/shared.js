@@ -122,3 +122,5 @@ export function syncProvisionalFlag(id, zone) {
 export function hasGeometricEdit(recipe) {
   return window._lbRecipeHasGeometricEdit(recipe);
 }
+
+export const reviewReadiness = window.VireoReviewReadiness;

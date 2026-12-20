@@ -49,6 +49,7 @@ from keyword_normalization import normalize_keyword_display
 from repositories import chunks
 from repositories.identity_alternatives import retarget_candidate_names
 from repositories.species_curation import SpeciesCurationRepository
+from repositories.subject_observations import protect_confirmations
 
 
 class KeywordTreeRepository:
@@ -494,6 +495,7 @@ class KeywordTreeRepository:
         Its children become root keywords and its photo associations are
         removed.
         """
+        protect_confirmations(self.conn, keyword_id)
         self.conn.execute("UPDATE keywords SET parent_id = NULL WHERE parent_id = ?", (keyword_id,))
         self.conn.execute("DELETE FROM photo_keywords WHERE keyword_id = ?", (keyword_id,))
         self.conn.execute("DELETE FROM keywords WHERE id = ?", (keyword_id,))

@@ -279,3 +279,43 @@ def test_move_folder_preserves_untouched_name_with_surrounding_spaces(
         "Folder will be renamed"
     )
     expect(page.locator("#quickMoveBtn")).to_be_enabled()
+
+
+def test_archive_reviews_changes_compares_and_reverses(live_server, page, tmp_path):
+    db = live_server["db"]
+    src = tmp_path / "camera"
+    src.mkdir()
+    dest = tmp_path / "originals"
+    folder = workspace_folders.add_folder(db, str(src), name=src.name)
+    (src / "bird.jpg").write_bytes(b"photo")
+    (src / "bird.xmp").write_bytes(b"sidecar")
+    photo_ingest.add_photo(db, folder_id=folder, filename="bird.jpg", extension=".jpg",
+                           file_size=5, file_mtime=1, timestamp="2026-05-12T10:00:00")
+    db.commit()
+    page.goto(live_server["url"] + "/move")
+    page.get_by_role("button", name="Archive", exact=True).click()
+    page.locator("#archiveFolders label").filter(has_text=str(src)).click()
+    page.locator("#archiveDest").fill(str(dest))
+    page.locator("#archiveAnalyze").click()
+    expect(page.locator("#archiveRows")).to_contain_text("bird.xmp", timeout=15000)
+    assert not dest.exists()
+    page.locator("#archiveLayout").select_option("%Y-%m-%d")
+    expect(page.locator("#archiveReview")).to_be_hidden()
+    page.locator("#archiveAnalyze").click()
+    page.locator("#archiveComparison select").select_option(index=1)
+    expect(page.locator("#archiveComparison")).to_contain_text("Ready to move")
+    expect(page.locator(".archive-alternative")).to_contain_text(str(dest / "2026/2026-05-12/bird.jpg"))
+    page.locator("#archiveRows input[data-skip]").check()
+    expect(page.locator("#archiveActions .btn-primary")).to_have_count(0)
+    page.get_by_role("button", name="Clear exclusions").click()
+    page.locator("#archiveActions .btn-primary").click()
+    expect(page.locator("#confirmMessage")).to_contain_text("1 ready")
+    page.locator("#confirmOkBtn").click()
+    expect(page.locator("#archiveActions")).to_contain_text("Preview reverse", timeout=15000)
+    assert (dest / "2026-05-12/bird.xmp").read_bytes() == b"sidecar"
+    page.get_by_role("button", name="Preview reverse move").click()
+    expect(page.locator("#archiveSummary")).to_contain_text("original paths", timeout=15000)
+    page.locator("#archiveActions .btn-primary").click()
+    page.locator("#confirmOkBtn").click()
+    expect(page.locator("#archiveStatus")).to_contain_text("photo moved.", timeout=15000)
+    assert (src / "bird.jpg").read_bytes() == b"photo"

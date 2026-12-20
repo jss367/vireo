@@ -6,7 +6,8 @@
 <link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
-<title>Vireo - Move</title>
+<title>Vireo - Organize</title>
+<link rel="stylesheet" href="/static/move/archive.css">
 <style>
 body { padding-bottom: 48px; }
 .content { max-width: 1120px; margin: 0 auto; padding: 32px 24px; }
@@ -725,15 +726,18 @@ body { padding-bottom: 48px; }
 
 <div class="content">
   <div class="page-header">
-    <h2 class="page-title">Move Photos</h2>
-    <p class="page-subtitle">Reorganize folders and photos without losing edits, metadata, or library links.</p>
+    <h2 class="page-title">Organize</h2>
+    <p class="page-subtitle">Move photos, compare folder layouts, and review changes to your originals.</p>
   </div>
 
   <div class="move-tabs">
     <button class="move-tab active" data-move-on="click:switchTab" data-move-arg="quick">Quick Move</button>
+    <button class="move-tab" data-move-on="click:switchTab" data-move-arg="archive">Archive</button>
     <button class="move-tab" data-move-on="click:switchTab" data-move-arg="photo">Photo Move</button>
     <button class="move-tab" data-move-on="click:switchTab" data-move-arg="rules">Rules</button>
   </div>
+
+  {% include '_archive.html' %}
 
   <!-- Quick Move Tab -->
   <div class="tab-panel active" id="tab-quick">
@@ -747,7 +751,7 @@ body { padding-bottom: 48px; }
         </div>
         <div>
           <h3>Move a folder or organize its photos</h3>
-          <p>Keep everything together, or split photos into capture-date folders. Companion files stay with their photos.</p>
+          <p>Keep the entire folder together, or split cataloged photos by date with paired files and XMP sidecars.</p>
         </div>
       </div>
 
@@ -824,7 +828,7 @@ body { padding-bottom: 48px; }
                   </select>
                   <input class="move-control" type="text" id="quickFolderTemplate" aria-label="Custom date folder format" placeholder="Enter a strftime format" data-move-on="input:updateQuickMoveBtn" style="display:none;margin-top:8px;">
                   <div class="field-hint" id="quickDateSampleHint"></div>
-                  <div class="field-hint">Photos can land in different folders when their capture dates differ. Photos without a capture date go to <code>unsorted</code>.</div>
+                  <div class="field-hint">Photos can land in different folders when their capture dates differ. Missing capture dates use the file modification date, then <code>unsorted</code> if neither is available. Use Archive to review exceptions first.</div>
                 </div>
                 <div class="field-error" id="quickFolderNameError" role="status"></div>
               </div>

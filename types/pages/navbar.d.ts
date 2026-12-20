@@ -101,6 +101,7 @@ interface NavJob {
   parent_job_id?: string | null;
   reason?: string | null;
   counts_for_badge?: boolean;
+  cancellable?: boolean;
   workspace_id?: number | null;
   workspace_name?: string;
   started_at?: string;
@@ -119,6 +120,7 @@ interface NavJobsPayload {
   active?: NavJob[];
   jobs?: NavJob[];
   active_workspace_id?: number | null;
+  workspace_names?: Record<number, string>;
   runtime_warning?: NavRuntimeWarning | null;
 }
 interface NavRuntimeWarning {
@@ -287,7 +289,7 @@ interface NavbarApi {
   openInBrowse?: (photoId: number) => unknown;
   invalidateEditorsCache(): void;
   buildOpenInEditorMenuItems(photoIds: number[]): NavMenuItem[];
-  handleNativeMenuCommand(command: string): Promise<void>;
+  handleNativeMenuCommand(command: string, route?: string): Promise<void>;
   toggleBottomPanel(): void;
   switchBpTab(tab: string): void;
   formatJobType(type?: string): string;

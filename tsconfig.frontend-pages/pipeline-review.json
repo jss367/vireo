@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/review-readiness.d.ts",
     "../types/pages/pipeline-review.d.ts",
     "../types/page-hooks.d.ts",
     "../vireo/static/pipeline-review/action-markup.js",

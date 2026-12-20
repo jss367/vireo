@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 from services.catalog_backups import BackupBusy, list_backups
 
 if TYPE_CHECKING:
@@ -36,6 +36,18 @@ def create_catalog_backups_blueprint(
     @blueprint.route("/api/catalog-backups")
     def api_catalog_backups() -> ResponseReturnValue:
         return jsonify(catalog_backups.status())
+
+    @blueprint.route("/api/catalog-backups/secondary", methods=["POST"])
+    def api_secondary_backup() -> ResponseReturnValue:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or not isinstance(body.get("directory"), str) or body.get("confirm") is not True:
+            return json_error("Confirm the secondary backup destination.", 400)
+        try:
+            return jsonify(catalog_backups.configure_secondary(body["directory"].strip()))
+        except BackupBusy as exc:
+            return json_error(str(exc), 409)
+        except (OSError, ValueError) as exc:
+            return json_error(str(exc), 400)
 
     @blueprint.route("/api/catalog-backups", methods=["POST"])
     def api_catalog_backup_now() -> ResponseReturnValue:

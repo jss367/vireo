@@ -1082,6 +1082,60 @@
   ],
   [
    "table",
+   "subject_observations",
+   "subject_observations",
+   "CREATE TABLE subject_observations (\n        id TEXT PRIMARY KEY NOT NULL,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        original_detection_id INTEGER NOT NULL,\n        frame_id TEXT NOT NULL,\n        box TEXT NOT NULL,\n        created_at TEXT NOT NULL DEFAULT (datetime('now')),\n        change_token TEXT NOT NULL,\n        UNIQUE(photo_id, frame_id, box),\n        UNIQUE(photo_id, id)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_subject_observations_1",
+   "subject_observations",
+   null
+  ],
+  [
+   "index",
+   "sqlite_autoindex_subject_observations_2",
+   "subject_observations",
+   null
+  ],
+  [
+   "index",
+   "sqlite_autoindex_subject_observations_3",
+   "subject_observations",
+   null
+  ],
+  [
+   "table",
+   "subject_identifications",
+   "subject_identifications",
+   "CREATE TABLE subject_identifications (\n        observation_id TEXT PRIMARY KEY NOT NULL,\n        photo_id INTEGER NOT NULL,\n        status TEXT NOT NULL CHECK(status IN ('confirmed', 'tentative', 'unknown', 'unreviewed')),\n        keyword_id INTEGER,\n        revision TEXT NOT NULL,\n        details TEXT NOT NULL,\n        CHECK ((status = 'confirmed') = (keyword_id IS NOT NULL)),\n        FOREIGN KEY (photo_id, observation_id) REFERENCES subject_observations(photo_id, id)\n            ON DELETE CASCADE ON UPDATE CASCADE,\n        FOREIGN KEY (photo_id, keyword_id) REFERENCES photo_keywords(photo_id, keyword_id)\n            DEFERRABLE INITIALLY DEFERRED\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_subject_identifications_1",
+   "subject_identifications",
+   null
+  ],
+  [
+   "index",
+   "idx_subject_identifications_keyword",
+   "subject_identifications",
+   "CREATE INDEX idx_subject_identifications_keyword\n        ON subject_identifications(keyword_id, photo_id)"
+  ],
+  [
+   "table",
+   "subject_keyword_projections",
+   "subject_keyword_projections",
+   "CREATE TABLE subject_keyword_projections (\n        photo_id INTEGER NOT NULL,\n        keyword_id INTEGER NOT NULL,\n        PRIMARY KEY (photo_id, keyword_id),\n        FOREIGN KEY (photo_id, keyword_id) REFERENCES photo_keywords(photo_id, keyword_id)\n            ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_subject_keyword_projections_1",
+   "subject_keyword_projections",
+   null
+  ],
+  [
+   "table",
    "detection_evidence_reviews",
    "detection_evidence_reviews",
    "CREATE TABLE detection_evidence_reviews (\n        detection_id INTEGER NOT NULL REFERENCES detections(id) ON DELETE CASCADE,\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        decision TEXT NOT NULL CHECK(decision IN ('unreviewed', 'not_enough_evidence', 'invalid_subject', 'subject_valid')),\n        revision INTEGER NOT NULL DEFAULT 1,\n        updated_at TEXT NOT NULL DEFAULT (datetime('now')),\n        PRIMARY KEY (detection_id, workspace_id)\n    )"
@@ -1229,6 +1283,36 @@
    "analysis_moves",
    "analysis_moves",
    "CREATE TABLE analysis_moves (\n        photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,\n        destination TEXT NOT NULL,\n        attempt TEXT NOT NULL,\n        confirmed INTEGER NOT NULL DEFAULT 0,\n        ancestors TEXT NOT NULL,\n        pin TEXT,\n        sha256 TEXT,\n        byte_count INTEGER NOT NULL,\n        CHECK ((pin IS NULL) != (sha256 IS NULL))\n    )"
+  ],
+  [
+   "table",
+   "archive_plans",
+   "archive_plans",
+   "CREATE TABLE archive_plans (\n        id TEXT PRIMARY KEY,\n        workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        created REAL NOT NULL, options TEXT NOT NULL, summary TEXT NOT NULL,\n        state TEXT NOT NULL, parent TEXT, job_id TEXT\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_archive_plans_1",
+   "archive_plans",
+   null
+  ],
+  [
+   "table",
+   "archive_items",
+   "archive_items",
+   "CREATE TABLE archive_items (\n        plan TEXT NOT NULL REFERENCES archive_plans(id) ON DELETE CASCADE,\n        photo INTEGER NOT NULL, source TEXT NOT NULL, target TEXT NOT NULL,\n        status TEXT NOT NULL, record TEXT NOT NULL, completed TEXT,\n        PRIMARY KEY (plan, photo)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_archive_items_1",
+   "archive_items",
+   null
+  ],
+  [
+   "index",
+   "archive_plan_status",
+   "archive_items",
+   "CREATE INDEX archive_plan_status\n                    ON archive_items(plan, status, photo)"
   ],
   [
    "table",
