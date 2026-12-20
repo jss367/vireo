@@ -296,6 +296,62 @@ def _proposal(
     return recipe, framing, notes
 
 
+def publication_recipe(
+    db: Database, photo: Row, folder: Row, media_dir: str, *, detected_box: rules.Box | None = None,
+) -> JsonDict | None:
+    """Try a reversible output-only version. Never accept, discard or store a proposal.
+
+    Reuse a current tone fit. Recheck framing even for an open suggestion
+    because automatic publication needs more clearance than interactive review.
+    """
+    import numpy as np
+    from edit_recipe import normalize_recipe
+    from quality import mask_bbox_fractions
+
+    pid = photo["id"]
+    row = db.edit_suggestions.get(pid)
+    if db.edit_suggestions.photos_with_recipe_row([pid]) or (row and row["status"] in ("accepted", "dismissed")):
+        return None
+    gathered = _gather(db, pid)
+    if gathered is None:
+        gathered = _Gathered(rules.Evidence(), False)
+    if detected_box and not gathered.evidence.regions:
+        # A local pass on an unprocessed frame supplies geometry, never an ID.
+        region = {"id": -1, **{"box_" + k: v for k, v in detected_box.items()}}
+        gathered = _Gathered(rules.Evidence(regions=(region,)), False)
+    plan = rules.decide_subject(gathered.evidence)
+    edit = EditSource(db, pid, photo, folder, media_dir, {}, {}, PREVIEW_LONG_EDGE, True, analysis=True)
+    if row and row["fingerprint"] == fingerprints(db, [pid]).get(pid):
+        if row["status"] == "none":
+            return None
+        fit = json.loads(row["adjustments"])
+    else:
+        img = edit.load_source()
+        if img is None:
+            raise OSError("Could not decode the photo for Auto Tone")
+        with closing(img):
+            fit, _, _ = _proposal(db, photo, gathered, edit, img)
+    from render_source import recipe_source_dimensions
+
+    dims = recipe_source_dimensions(photo, photo["exif_data"])
+    bounds = None
+    if plan.single and gathered.mask_usable:
+        mask = load_active_mask(db, pid)
+        if mask is not None:
+            with closing(mask):
+                bounds = mask_bbox_fractions(np.asarray(mask) > 127)
+    framing = None
+    if all(dims) and len(db.photo_species.get_species_for_photos([pid]).get(pid, [])) <= 1:
+        framing, _ = rules.propose_crop(plan, gathered.evidence.regions, dims, bounds, publication=True)
+    adjustments = dict((fit or {}).get("adjustments", {}))
+    if plan.single and not adjustments.get("noise_reduction"):
+        adjustments["sharpen"] = 18
+    recipe: JsonDict = {"adjustments": adjustments}
+    if framing:
+        recipe["crop"] = framing["crop"]
+    return normalize_recipe(recipe)
+
+
 def _still_needed(db: Database, photo_id: int, fingerprint: str | None, media_dir: str) -> bool:
     """Whether the photo should get a new suggestion: visible, not rejected,
     unedited, undecided, and without a current one."""

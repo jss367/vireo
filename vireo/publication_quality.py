@@ -1,0 +1,123 @@
+"""Compare the subject as it appears in a publication-sized render.
+
+These are relative photographic preferences. They never confirm an ID,
+mark a keeper, or become Process measurements.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from quality import compute_exposure_stats, compute_subject_detail
+
+FULL = dict(x=0., y=0., w=1., h=1.)
+
+
+@dataclass(frozen=True)
+class Appearance:
+    score: float
+    detail: float
+    clipping: float
+    visible: float
+    median: float = 119
+    frame_clipping: float = 0.
+
+    @property
+    def usable(self):
+        # Refuse obvious blank frames, clipped silhouettes and slivers.
+        return self.score >= .32 and self.detail >= 40 and self.clipping < .65 and self.visible >= .85
+
+
+def projected(box, recipe):
+    """Map the original subject into a crop. Do not guess through geometry edits."""
+    recipe = recipe or {}
+    if not box or any(recipe.get(key) for key in ("rotation", "flip", "straighten")):
+        return FULL
+    crop = recipe.get("crop") or FULL
+    return {axis: (box[axis] - crop[axis]) / crop[span] if axis != span else box[span] / crop[span]
+            for axis, span in (("x", "w"), ("y", "h"), ("w", "w"), ("h", "h"))}
+
+
+def projected_mask(mask, recipe, size):
+    """Meter the same foreground in the uncropped and cropped renderings."""
+    if mask is None:
+        return None
+    recipe = recipe or {}
+    if any(recipe.get(k) for k in ("rotation", "flip", "straighten")):
+        return None
+    crop = recipe.get("crop") or FULL
+    x, y, w, h = (crop[k] for k in "xywh")
+    rect = (x * mask.width, y * mask.height, (x + w) * mask.width, (y + h) * mask.height)
+    with mask.crop(rect) as portion, portion.resize(size) as resized:
+        region = np.asarray(resized) > 127
+    return region if region.any() else None
+
+
+def measure(image, box, *, identification=False, foreground=None):
+    """Compare detail at a common subject scale, clipped tones, size and surroundings."""
+    width, height = image.size
+    x, y, w, h = (box[k] for k in "xywh")
+    if not all(math.isfinite(v) for v in (x, y, w, h)) or min(w, h) <= 0:
+        return Appearance(0, 0, 1, 0)
+    left, top = max(0., x), max(0., y)
+    right, bottom = min(1., x + w), min(1., y + h)
+    if right <= left or bottom <= top:
+        return Appearance(0, 0, 1, 0)
+    visible = (right - left) * (bottom - top) / (w * h)
+    region = np.zeros((height, width), dtype=bool)
+    region[int(top * height):math.ceil(bottom * height), int(left * width):math.ceil(right * width)] = True
+    if foreground is not None:
+        region = foreground
+    with image.convert("RGB") as rgb:
+        exposure = compute_exposure_stats(rgb, region)
+        detail = compute_subject_detail(rgb, region)["subject_detail"]
+        with rgb.convert("L") as gray:
+            pixels = np.asarray(gray, dtype=np.float32)
+    clipping = exposure["subject_clip_high"] + exposure["subject_clip_low"]
+    light = math.exp(-abs(exposure["subject_y_median"] - 119) / 105 - 4 * clipping)
+    # Background edges (blades of grass, twigs) compete with the subject.
+    edges = np.abs(np.diff(pixels, axis=1))
+    background = edges[~region[:, 1:]]
+    separation = 1 / (1 + float(background.mean()) / 7) if background.size else .5
+    size = min(1., math.sqrt(w * h) / .43)
+    focus = detail / (detail + 9000)
+    if identification:
+        score = .46 * focus + .26 * size + .25 * light + .03 * separation
+    else:
+        score = .36 * focus + .22 * size + .24 * light + .18 * separation
+    # Hitting a frame edge often means a clipped wing or tail.
+    if box != FULL and min(x, y, 1 - x - w, 1 - y - h) < .01:
+        score *= .78
+    frame_clipping = float(np.mean((pixels < 5) | (pixels > 250)))
+    return Appearance(float(score * min(1., visible)), float(detail), clipping, visible,
+                      exposure["subject_y_median"], frame_clipping)
+
+
+def native_focus(image, box, taxon_class, settings):
+    """Revisit fine detail on the original. Trust eyes only when detection is enabled."""
+    import keypoints
+    from config import config_value
+    from quality import compute_eye_tenengrad
+
+    x, y, w, h = (box[k] for k in "xywh")
+    iw, ih = image.size
+    bbox = round(x * iw), round(y * ih), round((x + w) * iw), round((y + h) * ih)
+    if min(bbox[2] - bbox[0], bbox[3] - bbox[1]) < 32:
+        return 0., False
+    model = {"Aves": "superanimal-bird", "Mammalia": "superanimal-quadruped"}.get(taxon_class)
+    if model and settings.get("eye_detect_enabled") and keypoints.weights_status(model) == "ready":
+        gate = config_value(settings, "eye_detection_conf_gate", section="pipeline")
+        fraction = config_value(settings, "eye_window_k", section="pipeline")
+        eyes = [compute_eye_tenengrad(image, (p["x"], p["y"]), bbox, k=fraction)
+                for p in keypoints.detect_keypoints(image, bbox, model)
+                if p["name"] in ("left_eye", "right_eye") and math.isfinite(p["conf"]) and p["conf"] >= gate
+                and bbox[0] <= p["x"] < bbox[2] and bbox[1] <= p["y"] < bbox[3]]
+        if eyes:
+            return max(eyes), True
+    # Ignore edges just outside the animal, where sharp foliage can win.
+    mask = np.zeros((100, 100), dtype=bool)
+    mask[12:88, 12:88] = True
+    with image.crop(bbox) as subject:
+        return compute_subject_detail(subject, mask)["subject_detail"], False

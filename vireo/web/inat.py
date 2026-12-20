@@ -232,6 +232,7 @@ def _inat_export_work(
         export_inat_photo,
         reveal_inat_exports,
     )
+    from publication import resolve_preview
 
     def work(job: JobDict) -> JsonDict:
         thread_db = ctx.thread_db()
@@ -273,6 +274,7 @@ def _inat_export_work(
                         quality=quality,
                         working_copy_max_size=wc_max_size,
                         developed_dir=developed_dir,
+                        recipe_override=resolve_preview(thread_db, photo_id, item.get("publication_token")),
                     )
                     exported.append({
                         "photo_id": photo_id,
@@ -577,6 +579,66 @@ def create_inat_blueprint(
         except inat.InatApiError as exc:
             return json_error(str(exc), 502)
 
+    @blueprint.post("/api/jobs/prepare-inat")
+    @background_job
+    def api_prepare_inat(ctx: JobLaunch) -> ResponseReturnValue:
+        """Rank one trip list entry before opening the observation dialog. No upload."""
+        from highlights_payload import build_life_list_payload
+        from publication import Publication
+        from web.life_list import trip_scope
+
+        data = request.get_json(silent=True) or {}
+        trip = trip_scope(get_db())
+        if (trip is None or not isinstance(data, dict) or not isinstance(data.get("species"), str)
+                or not data["species"].strip() or type(data.get("taxon_id")) is not int
+                or type(data.get("photo_id")) is not int):
+            return json_error("Select a species and a photo from the trip list.")
+        media_dir = media_root(config["THUMB_CACHE_DIR"])
+
+        def work(job: JobDict) -> JsonDict:
+            with contextlib.closing(ctx.thread_db()) as db:
+                entries = build_life_list_payload(
+                    db, photos_per_species=None, species_filter=data["species"], taxon_id=data["taxon_id"], trip=trip,
+                )["species"]
+                if len(entries) != 1 or not any(p["id"] == data["photo_id"] for p in entries[0]["photos"]):
+                    return {"ok": False, "errors": ["The trip list changed. Refresh it and try again."]}
+                entry = entries[0]
+
+                def progress(n: int, filename: str) -> None:
+                    job["progress"].update(current=n, total=len(entry["photos"]), current_file=filename,
+                                           phase="Comparing photos for iNaturalist")
+                    ctx.runner.push_event(job["id"], "progress", job["progress"].copy())
+
+                run = Publication(db, media_dir, db.effective_config(), identification=True,
+                                  checkpoint=lambda: ctx.checkpoint(job), progress=progress)
+                selection = run.choose(entry)
+                if not selection:
+                    return {"ok": False, "errors": run.review}
+                pid = selection[0]["id"]
+                return {"ok": True, "photo_id": pid, "publication_token": run.preview(pid),
+                        "preparation": run.summary([pid])}
+
+        return ctx.start("prepare-inat", work, pausable=True)
+
+    def prepare_edit(db: Database, pid: int) -> JsonDict:
+        from publication import Publication, resolve_preview
+
+        token = request.headers.get("X-Vireo-Publication")
+        if not token:
+            return {}
+        if token == "auto":
+            if db.get_photo_edit_recipe(pid):
+                return {}
+            run = Publication(db, media_root(config["THUMB_CACHE_DIR"]), db.effective_config(), identification=True)
+            try:
+                version = run.explicit(pid)
+            except (OSError, ValueError):
+                return {"publication_warning": "Could not compare edits. Check the original before sending."}
+            if not version or not version.automatic:
+                return {"publication_warning": run.review[0]} if run.review else {}
+            token = run.preview(pid)
+        return {"publication_token": token, "publication_recipe": resolve_preview(db, pid, token)}
+
     @blueprint.route("/api/inat/prepare/<int:photo_id>")
     def api_inat_prepare(photo_id: int) -> ResponseReturnValue:
         """Prepare iNaturalist submission data for a photo."""
@@ -620,8 +682,13 @@ def create_inat_blueprint(
 
         user_cfg = cfg.load()
         mode = "direct" if user_cfg.get("inat_token") else "quick"
+        try:
+            prepared = prepare_edit(db, photo_id)
+        except ValueError as exc:
+            return json_error(str(exc), 409)
 
         return jsonify({
+            **prepared,
             "species": species,
             "scientific_name": scientific,
             "confidence": pred["confidence"] if pred else 0,
@@ -933,8 +1000,28 @@ def create_inat_blueprint(
             )
         )
 
+    def prepared_upload(
+        db: Database, photo: Row, token: Any, files: contextlib.ExitStack,
+    ) -> str:
+        """Use the comparison renderer. Keep a private JPEG only through this upload."""
+        from export import load_export_image
+        from publication import resolve_preview
+
+        pid = photo["id"]
+        recipe = resolve_preview(db, pid, token) or db.get_photo_edit_recipe(pid)
+        settings = db.effective_config()
+        directory = files.enter_context(tempfile.TemporaryDirectory(prefix="vireo-inat-"))
+        path = os.path.join(directory, f"{pid}.jpg")
+        image = load_export_image(
+            photo, media_root(config["THUMB_CACHE_DIR"]), {photo["folder_id"]: photo["folder_path"]},
+            recipe=recipe, exif_data=photo["exif_data"], developed_dir=settings.get("darktable_output_dir") or "",
+        )
+        with contextlib.closing(image):
+            image.save(path, format="JPEG", quality=config_value(settings, "working_copy_quality"))
+        return path
+
     def prepare_views(
-        db: Database, photo: Row, extra_ids: Any,
+        db: Database, photo: Row, extra_ids: Any, token: Any, files: contextlib.ExitStack,
     ) -> tuple[list[tuple[int, str]], ResponseReturnValue | None]:
         """Resolve every selected view before creating the remote observation."""
         if (not isinstance(extra_ids, list) or len(extra_ids) > 19
@@ -949,6 +1036,14 @@ def create_inat_blueprint(
             views.append(extra)
         uploads = []
         for view in views:
+            if view is photo and token is not None:
+                try:
+                    uploads.append((view["id"], prepared_upload(db, view, token, files)))
+                except ValueError as exc:
+                    return [], json_error(str(exc), 409)
+                except OSError as exc:
+                    return [], json_error(str(exc), 500)
+                continue
             source = os.path.join(view["folder_path"], view["filename"])
             if not os.path.isfile(source) and not _offline_original_has_render_source(db, view):
                 return [], json_error("Photo file not found on disk", 404)
@@ -962,6 +1057,10 @@ def create_inat_blueprint(
     @guarded_reader("inat-uploads")
     def api_inat_submit() -> ResponseReturnValue:
         """Submit a single observation to iNaturalist."""
+        with contextlib.ExitStack() as files:
+            return submit_one(files)
+
+    def submit_one(files: contextlib.ExitStack) -> ResponseReturnValue:
         import config as cfg
         import inat
 
@@ -992,7 +1091,7 @@ def create_inat_blueprint(
                 f"Photo {photo_id} does not belong to the active workspace", 403,
             )
 
-        uploads, error = prepare_views(db, photo, data.get("additional_photo_ids", []))
+        uploads, error = prepare_views(db, photo, data.get("additional_photo_ids", []), data.get("publication_token"), files)
         if error:
             return error
 
@@ -1061,7 +1160,9 @@ def create_inat_blueprint(
                 db.inat.record_submission(pid, obs_id, obs_url)
         return jsonify({"observation_id": obs_id, "observation_url": obs_url})
 
-    def _submit_batch_item(db: Database, inat: ModuleType, token: str, min_conf: float, sub: JsonDict) -> JsonDict:
+    def _submit_batch_item(
+        db: Database, inat: ModuleType, token: str, min_conf: float, sub: JsonDict, files: contextlib.ExitStack,
+    ) -> JsonDict:
         """Submit one batch entry; the entry's result row."""
         # The entry's raw value: the photo lookup below rejects any non-id.
         photo_id: Any = sub.get("photo_id")
@@ -1087,11 +1188,15 @@ def create_inat_blueprint(
         if not os.path.isfile(photo_path):
             return {"photo_id": photo_id, "error": "Photo file not found on disk"}
 
-        upload_path, upload_error = _inat_upload_photo_path(
-            db, photo, photo_path,
-        )
-        if upload_error:
-            return {"photo_id": photo_id, "error": upload_error}
+        if sub.get("publication_token") is not None:
+            try:
+                upload_path = prepared_upload(db, photo, sub["publication_token"], files)
+            except (OSError, ValueError) as exc:
+                return {"photo_id": photo_id, "error": str(exc)}
+        else:
+            upload_path, upload_error = _inat_upload_photo_path(db, photo, photo_path)
+            if upload_error:
+                return {"photo_id": photo_id, "error": upload_error}
 
         # Current-fingerprint + workspace-scoped top prediction,
         # respecting the active detector_confidence floor — avoids
@@ -1157,10 +1262,10 @@ def create_inat_blueprint(
         # the whole batch — read-time thresholding means below-threshold
         # detections should never seed an iNat submission.
         min_conf = config_value(db.get_effective_config(user_cfg), "detector_confidence")
-        results = [
-            _submit_batch_item(db, inat, token, min_conf, sub)
-            for sub in submissions
-        ]
+        results = []
+        for sub in submissions:
+            with contextlib.ExitStack() as files:
+                results.append(_submit_batch_item(db, inat, token, min_conf, sub, files))
 
         return jsonify({"results": results})
 

@@ -195,6 +195,7 @@ def export_inat_photo(
     quality: int = 92,
     working_copy_max_size: int = 4096,
     developed_dir: str = "",
+    recipe_override: dict | None = None,
 ) -> str:
     """Render one photo, add selected metadata, and return its final path."""
     photo = db.photos.get(photo_id, verify_workspace=True)
@@ -216,6 +217,7 @@ def export_inat_photo(
                 "quality": quality,
                 "working_copy_max_size": working_copy_max_size,
                 "developed_dir": developed_dir,
+                "recipe_overrides": {photo_id: recipe_override} if recipe_override else {},
                 "collect_files": True,
             },
         )

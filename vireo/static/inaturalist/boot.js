@@ -15,6 +15,7 @@ const storageKey = 'vireo.inaturalist.observer';
 /** @type {Observer | undefined} */ let snapshot;
 /** @type {QueueEntry[] | undefined} */ let entries;
 let generation = 0;
+let preparation = 0;
 let pendingLogin = '';
 
 /** @param {string} id */
@@ -60,6 +61,49 @@ function saveSnapshot() {
   try { localStorage.setItem(storageKey, JSON.stringify(snapshot)); } catch { /* Session still works. */ }
 }
 
+/** @param {QueueEntry} entry @param {string} login @param {URLSearchParams} scope */
+function prepareBest(entry, login, scope) {
+  const label = 'Prepare best photo';
+  const prepare = button(label, async () => {
+    const current = ++preparation;
+    const active = () => current === preparation && prepare.isConnected && String(scope) === String(tripParams());
+    function finish(message = '') {
+      prepare.disabled = false;
+      prepare.textContent = label;
+      if (message && active()) report(message);
+    }
+    prepare.disabled = true;
+    prepare.textContent = 'Comparing…';
+    try {
+      /** @type {{job_id:string}} */
+      const job = await safeFetch('/api/jobs/prepare-inat?' + scope, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({species: entry.species, taxon_id: entry.taxon_id, photo_id: entry.best.id}),
+      });
+      window.safeEventSource('/api/jobs/' + encodeURIComponent(job.job_id) + '/stream', {
+        onProgress: p => { prepare.textContent = 'Comparing ' + p.current + ' of ' + p.total + '…'; },
+        onComplete: done => {
+          finish();
+          if (!active()) return;
+          const result = done.result;
+          if (done.status !== 'completed' || !result?.photo_id || !result.publication_token) {
+            report(done.error || result?.errors?.[0] || 'No photo prepared. Pick a view to send.');
+            return;
+          }
+          const prep = result.preparation;
+          const note = prep ? prep.compared + ' candidates checked · ' + prep.unmeasured + ' could not be measured' : '';
+          submitToInat(result.photo_id, {login, name: entry.scientific_name, id: entry.inat_id,
+            preparation: result.publication_token, note});
+        },
+        quietError: true,
+        onError: () => finish('Lost contact with the preparation job. Check Jobs for details.'),
+      });
+    } catch (error) { finish(error instanceof Error ? error.message : String(error)); }
+  });
+  prepare.title = 'Compare photos of this species within the current filters and review the result before sending.';
+  return prepare;
+}
+
 /** @param {QueueEntry} entry @param {string} login */
 function candidate(entry, login) {
   const row = document.createElement('article');
@@ -78,9 +122,12 @@ function candidate(entry, login) {
   preview.setAttribute('aria-label', 'Preview ' + entry.species);
   preview.append(image);
   /** @param {number[]} ids */
-  const send = ids => submitToInat(ids[0] ?? entry.best.id, {
-    login, name: entry.scientific_name, id: entry.inat_id, additionalPhotoIds: ids.slice(1),
-  });
+  const send = ids => {
+    preparation++;
+    return submitToInat(ids[0] ?? entry.best.id, {
+      login, name: entry.scientific_name, id: entry.inat_id, additionalPhotoIds: ids.slice(1),
+    });
+  };
   preview.addEventListener('contextmenu', event => showPhotoMenu(event, photos[index] || entry.best,
     photos, entry.inat_id ? send : undefined));
   const info = document.createElement('div');
@@ -137,7 +184,9 @@ function candidate(entry, login) {
       : 'No linked taxon';
     row.append(matchControls(entry.species, () => photos[index] || entry.best, () => load(false), report));
   } else {
-    row.append(button('Send to iNaturalist', () => send([(photos[index] || entry.best).id])));
+    if (entry.photo_count > 1) row.append(prepareBest(entry, login, scope));
+    row.append(button(entry.photo_count > 1 ? 'Send this photo' : 'Send to iNaturalist',
+      () => send([(photos[index] || entry.best).id])));
     if (entry.photo_count > 1) row.append(contactSheet(photos, more,
       () => photos.length < entry.photo_count, send, report));
   }

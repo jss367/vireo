@@ -11,6 +11,7 @@ var _inatSubmitting = false;  // true while inatDoSubmit's loop is running
 var _inatCancelled = false;   // set by closeInatModal to stop the loop gracefully
 /** @type {InatPreparationFailure[]} */ var _inatQuickFailures = [];
 var _inatModalGeneration = 0;
+let preparationRequest = 0;
 /** @type {EventSource | null} */ export var _inatExportStream = null;
 
 function _closeInatExportStream() {
@@ -44,6 +45,9 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
     geoprivacy: 'open',
     filename: data.filename,
     edit_recipe: data.edit_recipe,
+    publication_recipe: data.publication_recipe,
+    publication_token: data.publication_token,
+    publication_warning: data.publication_warning,
     already_submitted: data.already_submitted,
     existing_url: data.existing_observation_url,
     upload_url: data.upload_url,
@@ -243,11 +247,46 @@ function copyInatQuickUploadUrl(/** @type {number} */ idx) {
   return copyExternalUrl(_inatQuickUploadUrl(idx));
 }
 
+/** @param {InatQueueItem} item @param {number} idx */
+function publicationPreview(item, idx) {
+  const note = item.publication_warning || item.comparison?.note;
+  const summary = note ? '<div class="inat-card-status">' + escapeHtml(note) + '</div>' : '';
+  if (!item.publication_recipe) return summary;
+  const params = new URLSearchParams({size: '720', apply_crop: '1', recipe: JSON.stringify(item.publication_recipe)});
+  const url = '/photos/' + item.photo_id + '/edit-preview?' + params;
+  return summary + '<label><input type="checkbox" checked data-publication id="inatAuto' + idx +
+    '"> Use automatic edit for this photo</label>' +
+    '<img style="width:100%;max-height:270px;object-fit:contain" src="' + escapeAttr(url) +
+    '" alt="Automatic edit preview">';
+}
+
+/** @param {HTMLElement} cards */
+function bindPublicationPreviews(cards) {
+  cards.querySelectorAll('input[data-publication]').forEach(input => {
+    const choice = /** @type {HTMLInputElement} */ (input);
+    const image = /** @type {HTMLImageElement} */ (choice.parentElement?.nextElementSibling);
+    const edited = image.src;
+    choice.addEventListener('change', () => {
+      image.src = choice.checked ? edited : edited.split('?')[0] + '?size=720&recipe=%7B%7D';
+      image.alt = choice.checked ? 'Automatic edit preview' : 'Original photo';
+    });
+  });
+}
+
+/** @param {InatQueueItem} item @param {number} idx */
+function previewToken(item, idx) {
+  const choice = /** @type {HTMLInputElement | null} */ (document.getElementById('inatAuto' + idx));
+  return choice && !choice.checked ? undefined : item.publication_token;
+}
+
 /** @param {number} photoId @param {InatQueueItem['comparison']} [comparison] */
 export async function submitToInat(photoId, comparison) {
   if (_lbGuardReadOnly()) return false;
+  const current = ++preparationRequest;
   try {
-    var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId, {}, { toast: false }));
+    var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId,
+      {headers: {'X-Vireo-Publication': comparison?.preparation || 'auto'}}, { toast: false }));
+    if (current !== preparationRequest) return;
     if (data.error) { showToast(data.error, 'error'); return; }
 
     const item = _inatQueueItem(photoId, data);
@@ -270,25 +309,29 @@ export async function submitToInat(photoId, comparison) {
 
 export async function submitToInatBatch(/** @type {number[]} */ photoIds) {
   if (_lbGuardReadOnly()) return false;
-  // Prepare all photos
-  inatQueue = [];
+  const current = ++preparationRequest;
+  /** @type {InatQueueItem[]} */ const direct = [];
   /** @type {InatQueueItem[]} */ var quickQueue = [];
   /** @type {InatPreparationFailure[]} */ var failures = [];
   for (var i = 0; i < photoIds.length; i++) {
     const photoId = photoIds[i]; if (photoId == null) continue;
     try {
-      var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId, {}, { toast: false }));
+      var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId,
+        {headers: {'X-Vireo-Publication': 'auto'}}, { toast: false }));
+      if (current !== preparationRequest) return;
       if (data.error) {
         failures.push({photo_id: photoId, error: data.error});
         continue;
       }
       var item = _inatQueueItem(photoId, data);
       if (data.mode === 'quick') quickQueue.push(item);
-      else inatQueue.push(item);
+      else direct.push(item);
     } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
       failures.push({photo_id: photoId, error: failure.message || 'Could not prepare iNaturalist upload'});
     }
   }
+  if (current !== preparationRequest) return;
+  inatQueue = direct;
   if (quickQueue.length) {
     await openInatQuickModal(quickQueue, failures);
     return;
@@ -360,7 +403,7 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
       '<div style="font-size:13px;line-height:1.5;color:var(--text-secondary);">' +
         'Choose which details Vireo should add to the exported JPEG and upload link.' +
       '</div>' +
-      _inatQuickOptions(items[0], 0) +
+      publicationPreview(items[0], 0) + _inatQuickOptions(items[0], 0) +
       '<div style="margin-top:12px;">' +
         '<a class="modal-btn modal-btn-primary" href="' + escapeAttr(items[0].upload_url || 'https://www.inaturalist.org/observations/upload') + '" target="_blank" rel="noopener" data-inat-upload="0" style="display:inline-block;text-decoration:none;">Open Upload Page</a>' +
         '<button type="button" class="modal-btn" data-inat-copy-url="0" style="margin-left:8px;">Copy URL</button>' +
@@ -380,7 +423,7 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
             '<button type="button" data-inat-copy-url="' + idx + '" style="border:0;background:none;color:var(--text-secondary);font-size:12px;cursor:pointer;padding:0;">Copy URL</button>' +
           '</span>' +
         '</div>' +
-        _inatQuickOptions(item, idx) +
+        publicationPreview(item, idx) + _inatQuickOptions(item, idx) +
         _inatAlreadySubmittedWarning(item) +
       '</div>';
     });
@@ -412,6 +455,7 @@ function _inatRenderQuickCards(html) {
   var cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.innerHTML = html;
   bindExternalLinks(cards);
+  bindPublicationPreviews(cards);
   _inatBindSpeciesChoices(cards, _inatQuickSpeciesChanged);
   cards.querySelectorAll('[data-inat-upload]').forEach(function(link) {
     var idx = Number(link.getAttribute('data-inat-upload'));
@@ -471,6 +515,7 @@ function _inatQuickExportSubmissions() {
     var description = /** @type {HTMLTextAreaElement} */ (document.getElementById('inatQuickDescription' + idx));
     return {
       photo_id: item.photo_id,
+      publication_token: previewToken(item, idx),
       taxon_name: item.taxon_name || '',
       observed_on: item.observed_on || '',
       latitude: item.latitude,
@@ -489,6 +534,10 @@ function _inatApplyQuickChoicesToQueue() {
   choices.forEach(function(choice, idx) {
     var item = inatQueue[idx];
     if (!item) return;
+    if (!choice.publication_token) {
+      item.publication_token = undefined;
+      item.publication_recipe = undefined;
+    }
     if (!choice.include_taxon) item.taxon_name = '';
     if (!choice.include_date) item.observed_on = '';
     if (!choice.include_location) {
@@ -661,7 +710,7 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
           warn +
         '</div>' +
       '</div>' +
-      _inatSpeciesChoiceHtml(item, idx) +
+      publicationPreview(item, idx) + _inatSpeciesChoiceHtml(item, idx) +
       _inatLocationPickHtml(item, idx) +
       '<div class="inat-card-fields">' +
         '<div><label>Species / Taxon</label><input id="inatTaxon' + idx + '" value="' + escapeAttr(item.taxon_name) + '"></div>' +
@@ -683,11 +732,13 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
   var cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.innerHTML = html;
   bindExternalLinks(cards);
+  bindPublicationPreviews(cards);
   _inatBindSpeciesChoices(cards, _inatDirectSpeciesChanged);
   /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.add('open');
 }
 
 export function closeInatModal() {
+  preparationRequest++;
   _inatModalGeneration++;
   _closeInatExportStream();
   if (_inatEscToken) { Keymap.popEsc(_inatEscToken); _inatEscToken = null; }
@@ -712,6 +763,7 @@ function readInatSubmission(item, i) {
   const lng = field('inatLng').trim();
   return {
     photo_id: item.photo_id,
+    publication_token: previewToken(item, i),
     taxon_name: taxon,
     taxon_id: item.comparison?.name === taxon ? item.comparison.id : undefined,
     expected_login: item.comparison?.login,

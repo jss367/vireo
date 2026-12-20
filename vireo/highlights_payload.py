@@ -1651,7 +1651,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     }
 
 
-def build_highlights_payload(db, query=None, *, split_unidentified=False):
+def build_highlights_payload(db, query=None, *, split_unidentified=False, all_candidates=False):
     """The first page of every section.
 
     ``split_unidentified`` is the Highlights page's shape
@@ -1666,7 +1666,8 @@ def build_highlights_payload(db, query=None, *, split_unidentified=False):
     unidentified = ranked["unidentified"]
     species_rows = len(ranked["buckets"])
     sections, photos = _limit_highlight_buckets(
-        db, [*ranked["buckets"], *ranked.get("undecided", [])], unidentified["photos"], limit,
+        db, [*ranked["buckets"], *ranked.get("undecided", [])], unidentified["photos"],
+        None if all_candidates else limit,
     )
     payload = {
         **ranked, "meta": {**ranked["meta"], "limit_per_bucket": limit},
@@ -1966,6 +1967,7 @@ def _compact_life_list_photo(photo):
             photo.get("is_species_representative")
         ),
         "is_life_list_photo": bool(photo.get("is_species_representative")),
+        **({"empty_subject_mask": True} if photo.get("empty_subject_mask") else {}),
         "is_highlighted": bool(photo.get("is_highlighted")),
         "highlight_rank": photo.get("highlight_rank"),
     }

@@ -1,0 +1,430 @@
+"""Choose photographs and render output-only edits for a publication.
+
+The candidate list is supplied by the destination, so a trip, workspace or
+explicit selection cannot expand during ranking. Never change catalog decisions.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import secrets
+from contextlib import ExitStack
+from dataclasses import dataclass
+
+import detector
+from config import config_value
+from edit_suggestion_rules import describe_adjustments
+from export import _DevelopedDirIndex, _find_developed_output, load_export_image
+from image_loader import RAW_DECODE_ALIGNED, load_image
+from itsdangerous import BadData, URLSafeTimedSerializer
+from publication_quality import Appearance, measure, native_focus, projected, projected_mask
+from services import detection_store, edit_suggestions
+from services.subject_masks import load_active_mask
+
+log = logging.getLogger(__name__)
+_PREVIEWS = URLSafeTimedSerializer(secrets.token_bytes(32), salt="publication-preview")
+_STALE = "This photo or its edits changed. Prepare it again before publishing."
+
+
+def _revision(db, pid):
+    """Bind the displayed render to the original, workspace and editing decisions."""
+    row = db.photos.review_rows([pid]).get(pid)
+    if not row or row["flag"] == "rejected":
+        raise ValueError(_STALE)
+    try:
+        stat = os.stat(os.path.join(row["folder_path"], row["filename"]))
+        source = stat.st_size, stat.st_mtime_ns
+    except OSError:
+        source = None
+    proposal = db.edit_suggestions.get(pid) or {}
+    state = (db.require_workspace_id(), pid, source, row["timestamp"], row["flag"],
+             edit_suggestions.fingerprints(db, [pid]).get(pid), db.get_photo_edit_recipe(pid),
+             proposal.get("revision"), proposal.get("status"))
+    return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+
+
+def resolve_preview(db, pid, token):
+    """Only accept an override Vireo actually previewed for this photo."""
+    if token is None:
+        return None
+    if not isinstance(token, str):
+        raise ValueError(_STALE)
+    try:
+        preview = _PREVIEWS.loads(token, max_age=6 * 3600)
+    except BadData as exc:
+        raise ValueError(_STALE) from exc
+    if preview["revision"] != _revision(db, pid):
+        raise ValueError(_STALE)
+    return preview["override"]
+
+
+@dataclass
+class Candidate:
+    photo: dict
+    priority: float
+    box: dict | None
+    detected: bool = False
+    score: float = 0
+    source: str | None = None
+
+    @property
+    def pid(self):
+        return self.photo["id"]
+
+
+@dataclass
+class Version:
+    appearance: Appearance
+    recipe: dict | None
+    automatic: bool
+
+
+def _animals(regions):
+    return [{key: r[key] for key in "xywh"} for r in regions
+            if r["category"] == "animal" and r["detector_model"] != "full-image"]
+
+
+def _probe(row, boxes, *, detect, floor, identification):
+    """Measure unscored frames individually, including ones beyond any UI page."""
+    if not boxes and (not detect or not os.path.isfile(detector.MEGADETECTOR_ONNX_PATH)):
+        return None
+    path = os.path.join(row["folder_path"], row["filename"])
+    image = load_image(path, max_size=960, raw_decode=RAW_DECODE_ALIGNED)
+    if image is None:
+        raise OSError("Original unavailable")
+    with image:
+        if detect:
+            found = detector.preview_animals(image, max(.5, floor))
+            boxes = [r["box"] for r in sorted(found, key=lambda r: -r["confidence"])]
+        if not boxes:
+            return None
+        result = measure(image, boxes[0], identification=identification)
+        return result.score, boxes[0], detect and len(boxes) == 1
+
+
+def _shortlist(candidates, limit):
+    """Include the leader, edited challengers and different moments before near duplicates."""
+    ordered = sorted(candidates, key=lambda c: -c.priority)
+    moments = {}
+    for candidate in ordered:
+        time = candidate.photo.get("timestamp")
+        moments.setdefault(time[:19] if time else candidate.pid, candidate)
+    edited = [c for c in ordered if c.photo.get("edit_recipe")]
+    pool = [*ordered[:2], *edited[:2], *moments.values(), *ordered]
+    unique = {}
+    for candidate in pool:
+        unique.setdefault(candidate.pid, candidate)
+        if len(unique) >= max(6, 2 * limit):
+            break
+    return list(unique.values())
+
+
+def _tiers(photos, decision, cover):
+    """Honor a chosen cover and settled highlights. Compare only peers within a tier."""
+    pinned = [p for p in photos if p["id"] == cover]
+    if pinned:
+        yield pinned, True
+    remaining = [p for p in photos if p["id"] != cover]
+    tied = set((decision or {}).get("tied_photo_ids", []))
+    if tied:
+        yield [p for p in remaining if p["id"] in tied], False
+    for photo in remaining:
+        if photo.get("is_highlighted") and photo["id"] not in tied:
+            yield [photo], True
+    others = [p for p in remaining if not p.get("is_highlighted") and p["id"] not in tied]
+    for picked in (True, False):
+        group = [p for p in others if (p.get("flag") == "flagged") == picked]
+        if group:
+            yield group, picked
+
+
+class Publication:
+    """One cancellable run. Retain recipes and measurements, never decoded images."""
+
+    def __init__(self, db, media_dir, settings, *, identification=False, checkpoint=lambda: None, progress=None):
+        self.db = db
+        self.media_dir = media_dir
+        self.identification = identification
+        self.pipeline = settings.get("pipeline", {})
+        self.eyes = 0
+        self.floor = config_value(settings, "detector_confidence")
+        self.developed = settings.get("darktable_output_dir") or ""
+        self.wc_max = config_value(settings, "working_copy_max_size")
+        self.index = _DevelopedDirIndex()
+        self.checkpoint = checkpoint
+        self.progress = progress
+        self.filenames = {}
+        self.samples = {}
+        self.versions = {}
+        self.revisions = {}
+        self.checked = self.probed = self.unavailable = 0
+        self.review = []
+        self.changed = []
+
+    def _sample(self, row, boxes):
+        pid = row["id"]
+        if pid not in self.samples:
+            self.probed += 1
+            # A rejected region must never come back through a fresh detection.
+            detect = not boxes and not self.db.detections.get(pid, 0, None, include_rejected=True)
+            try:
+                sample = _probe(row, boxes, detect=detect, floor=self.floor, identification=self.identification)
+            except (OSError, ValueError):
+                sample = None
+            self.samples[pid] = sample
+            if sample is None:
+                self.unavailable += 1
+        return self.samples[pid]
+
+    def _candidates(self, photos, chosen):
+        ids = [p["id"] for p in photos]
+        rows = self.db.photos.review_rows(ids)
+        regions = detection_store.get_detections_for_photos(self.db, ids, self.floor)
+        result = []
+        for photo in photos:
+            self.checkpoint()
+            self.checked += 1
+            if self.progress and (self.checked == 1 or self.checked % 10 == 0):
+                self.progress(self.checked, photo["filename"])
+            pid = photo["id"]
+            row = rows.get(pid)
+            if not row or row["flag"] == "rejected":
+                continue
+            if not chosen and (photo.get("species_presence", "subject") != "subject"
+                               or photo.get("scored_on_other_subject") or photo.get("scored_region_is_background")
+                               or photo.get("empty_subject_mask")):
+                continue
+            boxes = _animals(regions.get(pid, ()))
+            box = boxes[0] if boxes else None
+            score = photo.get("highlight_score") or row["quality_score"] or 0.
+            detected = False
+            fixed = chosen and len(photos) == 1
+            if row["quality_score"] is None and (not fixed or not (boxes or photo.get("edit_recipe"))):
+                sample = self._sample(row, boxes)
+                if sample:
+                    score, box, detected = sample
+                elif not (chosen or photo.get("edit_recipe")):
+                    continue
+            source = os.path.join(row["folder_path"], row["filename"]) if detected or len(boxes) == 1 else None
+            result.append(Candidate(photo, score, box, detected, source=source))
+        return result
+
+    def _measure(self, photo, folder, box, recipe, mask=None):
+        self.checkpoint()
+        with load_export_image(
+            photo, self.media_dir, {folder["id"]: folder["path"]}, recipe=recipe, exif_data=photo["exif_data"],
+            max_size=1024, wc_max=self.wc_max, developed_dir=self.developed, developed_index=self.index,
+        ) as image:
+            return measure(image, projected(box, recipe), identification=self.identification,
+                           foreground=projected_mask(mask, recipe, image.size))
+
+    def _version(self, candidate):
+        pid = candidate.pid
+        if pid in self.versions:
+            return self.versions[pid]
+        photo = self.db.photos.get(pid, verify_workspace=True)
+        if not photo or photo["flag"] == "rejected":
+            return None
+        self.filenames[pid] = photo["filename"]
+        self.revisions[pid] = _revision(self.db, pid)
+        folder = self.db.folders.get(photo["folder_id"])
+        saved = self.db.get_photo_edit_recipe(pid)
+        with ExitStack() as stack:
+            mask = None
+            if candidate.box and not candidate.detected:
+                owner = self.db.masks_features.active_prompt_detection(pid)
+                if owner and all(abs(owner["box_" + k] - candidate.box[k]) < 1e-5 for k in "xywh"):
+                    mask = load_active_mask(self.db, pid)
+                    if mask is not None:
+                        stack.callback(mask.close)
+            best = self._best_render(candidate, photo, folder, saved, mask)
+        self.versions[pid] = best
+        return best
+
+    def _best_render(self, candidate, photo, folder, saved, mask):
+        pid = candidate.pid
+        original = self._measure(photo, folder, candidate.box, saved, mask)
+        best = Version(original, saved, False)
+        if not saved and not _find_developed_output(photo["filename"], folder["path"], self.developed, self.index):
+            try:
+                recipe = edit_suggestions.publication_recipe(
+                    self.db, photo, folder, self.media_dir,
+                    detected_box=candidate.box if candidate.detected else None,
+                )
+                if recipe:
+                    best = self._compare_edits(photo, folder, candidate.box, best, recipe, mask)
+            except (OSError, ValueError) as exc:
+                log.warning("Could not prepare an edit for photo %d: %s", pid, exc)
+                self.review.append(f"{photo['filename']} — automatic edit unavailable")
+        return best
+
+    def _compare_edits(self, photo, folder, box, original, recipe, mask=None):
+        """Compare actual renderings and veto lost subject area or new clipping."""
+        best = original
+        variants = [recipe]
+        if recipe.get("crop") and recipe.get("adjustments"):
+            variants.append({k: v for k, v in recipe.items() if k != "crop"})
+            variants.append({k: v for k, v in recipe.items() if k != "adjustments"})
+        if mask is not None and original.appearance.median < 48:
+            # A dark animal can be a small fraction of an otherwise bright
+            # frame. Try opening the shadows without the fit's black point.
+            detail = {k: v for k, v in recipe.get("adjustments", {}).items()
+                      if k in ("noise_reduction", "denoise_mode", "sharpen")}
+            variants.append({**recipe, "adjustments": {**detail, "exposure": .35, "shadows": 55, "highlights": -25}})
+        for variant in variants:
+            appearance = self._measure(photo, folder, box, variant, mask)
+            if (appearance.visible >= .995 and appearance.clipping <= original.appearance.clipping + .01
+                    and appearance.frame_clipping <= original.appearance.frame_clipping + .02
+                    and appearance.score > best.appearance.score):
+                best = Version(appearance, variant, True)
+        return best
+
+    def _focus(self, candidate, taxon_class):
+        if not candidate.source or not candidate.box:
+            return None
+        self.checkpoint()
+        try:
+            image = load_image(candidate.source, max_size=None, raw_decode=RAW_DECODE_ALIGNED)
+            if image is None:
+                return None
+            with image:
+                detail, eye = native_focus(image, candidate.box, taxon_class, self.pipeline)
+                self.eyes += int(eye)
+                return detail / (detail + 12000)
+        except (OSError, ValueError):
+            return None
+
+    def _rank(self, photos, limit, chosen, taxon_class):
+        candidates = self._candidates(photos, chosen)
+        ready = []
+        finalists = _shortlist(candidates, limit)
+        compared = {c.pid for c in finalists}
+        fallback = sorted((c for c in candidates if c.pid not in compared), key=lambda c: -c.priority)
+        for candidate in [*finalists, *fallback]:
+            if candidate.pid not in compared and len(ready) >= limit:
+                break
+            try:
+                version = self._version(candidate)
+            except (OSError, ValueError) as exc:
+                self.review.append(f"{candidate.photo['filename']} — {exc}")
+                continue
+            if version is None:
+                continue
+            if not version.appearance.usable:
+                if chosen:
+                    self.review.append(f"{candidate.photo['filename']} — selected photo failed the quality check")
+                continue
+            # Favor finished pixels while retaining the catalog's eye focus,
+            # noise and rating evidence. An edit by itself is not a quality vote.
+            candidate.score = .75 * version.appearance.score + .25 * candidate.priority
+            if len(candidates) > 1:
+                focus = self._focus(candidate, taxon_class)
+                if focus is not None:
+                    candidate.score = .78 * candidate.score + .22 * focus
+            ready.append(candidate)
+        ready.sort(key=lambda c: -c.score)
+        if len(ready) > limit and abs(ready[limit-1].score - ready[limit].score) < .0001:
+            self.review.append(f"{ready[limit-1].photo['filename']} — indistinguishable finalists")
+            end = limit - 1
+            while end and abs(ready[end - 1].score - ready[end].score) < .0001:
+                end -= 1
+            return ready[:end], True
+        return ready[:limit], False
+
+    def choose(self, entry, limit=1, cover=None):
+        """Return the prepared selection in order, or hold the entry for review."""
+        selected = []
+        photos = entry["photos"]
+        for tier, chosen in _tiers(photos, entry.get("best_decision"), cover):
+            taxon_class = (entry.get("taxonomic_class") or {}).get("name")
+            ranked, tied = self._rank(tier, limit - len(selected), chosen, taxon_class)
+            selected.extend(c.photo for c in ranked)
+            if tied or len(selected) == limit or (chosen and not ranked):
+                break
+        if cover and len(selected) > 1 and selected[0]["id"] == cover and photos[0]["id"] != cover:
+            selected.append(selected.pop(0))
+        name = entry.get("species") or "Unidentified"
+        if not selected:
+            self.review.append(f"{name} — no clear, usable choice. Review in Highlights or run Process.")
+        elif selected[0]["id"] != photos[0]["id"]:
+            self.changed.append(f"{name} — {photos[0]['filename']} → {selected[0]['filename']}")
+        return selected
+
+    def explicit(self, pid):
+        """Prepare a specific observation without substituting a different encounter."""
+        photo = self.db.photos.review_rows([pid]).get(pid)
+        if not photo:
+            return None
+        photo["edit_recipe"] = self.db.get_photo_edit_recipe(pid)
+        candidates = self._candidates([photo], True)
+        return self._version(candidates[0]) if candidates else None
+
+    def preview(self, pid):
+        version = self.versions[pid]
+        return _PREVIEWS.dumps({"revision": self.revisions[pid],
+                                "override": version.recipe if version.automatic else None})
+
+    def validate(self, ids):
+        for pid in ids:
+            self.checkpoint()
+            if self.revisions[pid] != _revision(self.db, pid):
+                raise ValueError(_STALE)
+
+    def overrides(self, ids):
+        return {pid: self.versions[pid].recipe for pid in ids if self.versions[pid].automatic}
+
+    def summary(self, ids):
+        edits = self.overrides(ids)
+        details = []
+        for pid, recipe in sorted(edits.items()):
+            steps = ["Cropped"] if recipe.get("crop") else []
+            adjustments = recipe.get("adjustments", {})
+            if tone := describe_adjustments(adjustments):
+                steps.append(tone)
+            if adjustments.get("sharpen"):
+                steps.append("Sharpened")
+            details.append(f"{self.filenames[pid]} — {' · '.join(steps)}")
+        return {"edits": details, "compared": self.checked, "inspected": self.probed, "eyes": self.eyes, "unmeasured": self.unavailable,
+                "automatic_edits": len(edits), "automatic_crops": sum(bool(r.get("crop")) for r in edits.values()),
+                "changed": self.changed, "review": self.review}
+
+
+def prepare_site(run, life_list, highlights, options):
+    """Reduce the full ranked lists to the requested sizes before staging.
+
+    Keep private review notes and recipe overrides out of the public data.
+    An entry with no usable photo has no public page in automatic mode.
+    """
+    limit = options["photos_per_species"]
+    per_bucket = options["limit_per_bucket"]
+    cover = options.get("cover_id")
+    entries = life_list["species"]
+    buckets = highlights["buckets"]
+    other = highlights["unidentified"]
+    groups = [(e, limit, True) for e in entries] + [(b, per_bucket, False) for b in [*buckets, other]]
+    for entry, count, life in groups:
+        photos = entry["photos"]
+        if not photos:
+            continue
+        selected = run.choose(entry, count, cover if cover in {p["id"] for p in photos[:count]} else None)
+        entry.update(photos=selected, loaded_count=len(selected), has_more=len(photos) > len(selected))
+        if not selected:
+            continue
+        best = selected[0]
+        if life:
+            entry["best"] = best
+        if best["id"] != photos[0]["id"] or (entry.get("best_decision") or {}).get("kind") in ("tie", "unanalyzed"):
+            entry["best_decision"] = {"kind": "publication", "photo_id": best["id"]}
+            if life:
+                entry["best_source"] = "publication"
+            else:
+                entry.update(best_timestamp=best["timestamp"], best_quality=best["quality_score"],
+                             best_score=best["highlight_score"])
+    life_list["species"] = [e for e in entries if e["photos"]]
+    life_list["meta"].update(photos_per_species=limit, species_count=len(life_list["species"]),
+                             photo_count=len({p["id"] for e in life_list["species"] for p in e["photos"]}))
+    highlights["buckets"] = [b for b in buckets if b["photos"]]
+    highlights["meta"]["limit_per_bucket"] = per_bucket

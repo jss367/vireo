@@ -11,6 +11,7 @@ import {
   var locations = /** @type {HTMLInputElement} */ (document.getElementById('publishLocations'));
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
   return {
+    auto_prepare: /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked,
     include_map: pages && /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).checked,
     cover_id: pages && cover.value ? Number(cover.value) : null,
     include_life_list: /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked,
@@ -74,7 +75,17 @@ function updateCovers(photos) {
     : 'no map (no coordinates available)');
   if (options.include_pages) parts.push(pluralizePublishCount(data.page_count || 0, 'page', 'pages'));
   parts.push(pluralizePublishCount(data.data_file_count, 'data file', 'data files'));
-  /** @type {HTMLElement} */ (document.getElementById('publishPreflight')).textContent = 'Will publish ' + parts.join(' · ') + '.';
+  const summary = /** @type {HTMLElement} */ (document.getElementById('publishPreflight'));
+  const prep = data.preparation;
+  summary.textContent = (prep ? 'Before automatic preparation · ' : 'Will publish ') + parts.join(' · ') + '.';
+  if (prep) {
+    const note = document.createElement('div');
+    note.textContent = pluralizePublishCount(prep.without_edits, 'photo', 'photos') + ' without saved edits. '
+      + (options.include_life_list ? prep.candidates.toLocaleString() + ' Life List candidates. '
+        + prep.unresolved.toLocaleString() + ' species tied or missing a quality score. ' : '')
+      + 'Photos and counts can change during preparation.';
+    summary.append(note);
+  }
 }
 
 export async function refreshPublishPreflight() {
@@ -109,6 +120,8 @@ export function publishSettingsChanged() {
   var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
   /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).disabled = !pages;
   /** @type {HTMLSelectElement} */ (document.getElementById('publishCover')).disabled = !pages;
+  const auto = /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked;
+  /** @type {HTMLElement} */ (document.getElementById('publishPrepareHint')).hidden = !auto;
   previewCover();
   var includeLifeList = /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked;
   var includeHighlights = /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked;
@@ -242,6 +255,34 @@ function showRemainingPublishErrors(errors) {
   document.getElementById('publishStatus')?.append(details);
 }
 
+/** @param {WebsitePreparation} prep */
+function showPreparation(prep) {
+  const status = /** @type {HTMLElement} */ (document.getElementById('publishStatus'));
+  const line = document.createElement('div');
+  line.textContent = prep.compared.toLocaleString() + ' candidates checked · ' + prep.inspected.toLocaleString()
+    + ' original checks · ' + prep.unmeasured.toLocaleString() + ' could not be measured · '
+    + (prep.eyes ? prep.eyes + ' eye focus checks · ' : '')
+    + prep.automatic_edits + ' automatic edits prepared, including ' + prep.automatic_crops + ' crops.';
+  status.append(line);
+  /** @param {string} label @param {string[]} items */
+  function explain(label, items) {
+    if (!items.length) return;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = label + ' (' + items.length + ')';
+    details.append(summary);
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.textContent = item;
+      details.append(row);
+    }
+    status.append(details);
+  }
+  explain('Review before republishing', prep.review);
+  explain('Changed selections', prep.changed);
+  explain('Automatic edits', prep.edits);
+}
+
 /** @param {{id:string, done:boolean}} job */
 function followPublishJob(job) {
   if (!hasEventSource()) {
@@ -251,7 +292,11 @@ function followPublishJob(job) {
   safeEventSource('/api/jobs/' + encodeURIComponent(job.id) + '/stream', {
     onProgress: function(raw) {
       var progress = /** @type {WebsitePublishProgress} */ (raw);
-      if (state.publishJob !== job || !progress.total) return;
+      if (state.publishJob !== job) return;
+      if (!progress.total) {
+        if (progress.phase) setPublishStatus(progress.phase + ' · ' + (progress.current || 0).toLocaleString() + ' checked…');
+        return;
+      }
       setPublishStatus('Publishing photo ' + (progress.current || 0).toLocaleString() + ' of '
         + progress.total.toLocaleString() + '…');
     },
@@ -262,6 +307,7 @@ function followPublishJob(job) {
       var outcome = publishOutcome(done);
       setPublishStatus(outcome.message, outcome.hasSite);
       if (done.status !== 'cancelled') showRemainingPublishErrors(done.result?.errors || []);
+      if (done.status !== 'cancelled' && done.result?.preparation) showPreparation(done.result.preparation);
       showToast(outcome.message, outcome.kind);
     },
     quietError: true,
@@ -307,7 +353,9 @@ export function publishOutcome(done) {
   if (errors.length) {
     message += ' ' + pluralizePublishCount(errors.length, 'photo', 'photos') + ' could not be published: ' + errors[0];
   }
-  return {message: message, kind: errors.length ? 'warning' : 'success', hasSite: hasSite};
+  const review = result.preparation?.review?.length;
+  if (review) message += ' Review ' + pluralizePublishCount(review, 'issue', 'issues') + ' below.';
+  return {message: message, kind: errors.length || review ? 'warning' : 'success', hasSite: hasSite};
 }
 
 /** @param {'open'|'reveal'} action */
