@@ -1083,7 +1083,7 @@ input[type="range"]::-moz-range-thumb {
   display: none;
   position: fixed;
   top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.8);
+  background: var(--bg-primary);
   z-index: 500;
   flex-direction: column;
   --grm-card-w: 180px;
@@ -1112,21 +1112,6 @@ input[type="range"]::-moz-range-thumb {
   font-size: 20px; cursor: pointer;
 }
 
-.grm-zone {
-  padding: 10px 20px;
-  min-height: 80px;
-  border-bottom: 1px solid var(--border-primary);
-  flex-shrink: 0;
-}
-.grm-zone-label {
-  font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em;
-  margin-bottom: 6px; font-weight: 600;
-}
-.grm-picks .grm-zone-label { color: var(--accent); }
-.grm-candidates { flex: 0 0 auto; overflow: visible; }
-.grm-candidates .grm-zone-label { color: var(--text-dim); }
-.grm-rejects .grm-zone-label { color: var(--danger); }
-
 .grm-strip {
   display: flex;
   gap: 10px;
@@ -1138,7 +1123,7 @@ input[type="range"]::-moz-range-thumb {
 
 .grm-card {
   flex-shrink: 0;
-  width: var(--grm-card-w);
+  width: calc(var(--grm-card-w) + 4px);
   background: var(--bg-tertiary);
   border-radius: 6px;
   overflow: hidden;
@@ -1254,7 +1239,7 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 999px;
   background: rgba(18, 25, 38, 0.88);
   border: 1px solid var(--accent);
-  color: var(--text-primary);
+  color: white;
   font-size: 10px;
   font-weight: 700;
   pointer-events: none;
@@ -1434,8 +1419,8 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
 }
 .grm-loupe {
-  width: 45%;
-  min-width: 300px;
+  width: clamp(300px, 27vw, 480px);
+  min-width: 0;
   background: var(--bg-primary);
   border-left: 1px solid var(--border-primary);
   display: flex;
@@ -1464,26 +1449,6 @@ input[type="range"]::-moz-range-thumb {
   color: var(--text-dim);
   border-top: 1px solid var(--border-primary);
   text-align: center;
-}
-.grm-eye-align-btn {
-  margin: 6px 12px 0;
-  background: var(--bg-tertiary);
-  color: var(--text-muted);
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 4px 10px;
-  font-size: 11px;
-  cursor: pointer;
-  align-self: center;
-}
-.grm-eye-align-btn:hover:not(:disabled) { color: var(--text-primary); }
-.grm-eye-align-btn.active {
-  color: #ffb432;
-  border-color: rgba(255, 180, 50, 0.7);
-}
-.grm-eye-align-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 .grm-region-sharpness-btn {
   margin: 6px 12px 0;
@@ -1591,6 +1556,7 @@ input[type="range"]::-moz-range-thumb {
 #analysisRetryDialog li { padding: 12px 0; border-bottom: 1px solid var(--border-primary); }
 #analysisRetryDialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 </style>
+<link rel="stylesheet" href="/static/pipeline-review/burst.css">
 </head>
 <body>
 {% include '_navbar.html' %}
@@ -1992,24 +1958,41 @@ input[type="range"]::-moz-range-thumb {
 <div class="grm-overlay" id="grmOverlay">
   <div class="grm-header">
     <h3 id="grmTitle">Review Burst Group</h3>
-    <span id="grmCount" style="font-size:12px;color:var(--text-dim);"></span>
+    <span id="grmCount" role="status" style="font-size:12px;color:var(--text-dim);"></span>
+    <span id="grmShortlistInfo" hidden>Comparing picks · Apply includes all frames</span>
     <span class="grm-keyword-summary" id="grmSpeciesKeywordSummary"></span>
-    <button class="grm-close" data-pipeline-review-on="click:closeGroupReview">&times;</button>
+    <button class="grm-close" aria-label="Close burst review" data-pipeline-review-on="click:closeGroupReview">&times;</button>
+  </div>
+  <div class="grm-toolbar" id="grmToolbar">
+    <div class="grm-options" role="group" aria-label="Comparison layout">
+      <button type="button" data-layout="grid" aria-pressed="true" title="All frames (G)">Grid</button>
+      <button type="button" data-layout="pair" aria-pressed="false" title="Compare two frames (C)">Pair</button>
+      <button type="button" data-layout="single" aria-pressed="false" title="One frame (V)">Single</button>
+    </div>
+    <button type="button" id="grmShortlist" disabled>Compare picks</button>
+    <div class="grm-options" role="group" aria-label="Crop all frames">
+      <button type="button" id="grmFitFrames" aria-pressed="true">Full frames</button>
+      <button type="button" id="grmEyeAlignBtn" aria-pressed="false" data-pipeline-review-on="click:grmToggleEyeAlign">Center on eyes</button>
+    </div>
+    <div class="grm-options" role="group" aria-label="Linked zoom">
+      <button type="button" data-zoom="out" aria-label="Zoom out on all frames">−</button>
+      <button type="button" data-zoom="reset" title="Reset linked zoom to one pixel per preview pixel">100%</button>
+      <button type="button" data-zoom="in" aria-label="Zoom in on all frames">+</button>
+    </div>
+    <div class="grm-thumb-control" title="Thumbnail size">
+      <label for="grmThumbSizeSlider">Tile size</label>
+      <input type="range" id="grmThumbSizeSlider" min="100" max="480" step="1" value="180" data-pipeline-review-on="input:grmSetThumbSize">
+      <span id="grmThumbSizeVal">180px</span>
+      <button type="button" id="grmAutoSize" title="Fit as many frames as possible" aria-pressed="true">Auto</button>
+    </div>
+    <button type="button" id="grmExpand" aria-pressed="false">Hide inspector</button>
   </div>
   <div class="grm-body">
     <div class="grm-strips">
-      <div class="grm-zone grm-picks">
-        <div class="grm-zone-label">PICKS ↑</div>
-        <div class="grm-strip" id="grmPicks"></div>
+      <div class="grm-scroll" id="grmScroll">
+        <div class="grm-strip" id="grmCandidates" aria-label="Burst frames"></div>
       </div>
-      <div class="grm-zone grm-candidates">
-        <div class="grm-zone-label">CANDIDATES ↑↓</div>
-        <div class="grm-strip" id="grmCandidates"></div>
-      </div>
-      <div class="grm-zone grm-rejects">
-        <div class="grm-zone-label">REJECTS ↓</div>
-        <div class="grm-strip" id="grmRejects"></div>
-      </div>
+      <div id="grmFilmstrip" aria-label="Select a frame" hidden></div>
     </div>
     <div class="grm-loupe" id="grmLoupe">
       <div class="grm-loupe-img" id="grmLoupeImg" data-pipeline-review-on="mousedown:grmLoupeMouseDown mousemove:grmLoupeMove mouseleave:grmLoupeReset click:grmLoupeToggleLock wheel:grmLoupeZoom">
@@ -2017,37 +2000,33 @@ input[type="range"]::-moz-range-thumb {
         <div class="grm-loupe-crosshair-h" id="grmCrosshairH"></div>
         <div class="grm-loupe-crosshair-v" id="grmCrosshairV"></div>
         <div class="grm-loupe-eye-layer" id="grmSelectedEyeLayer" aria-hidden="true">
+          <div id="grmCropRegion" hidden></div>
           <div class="grm-loupe-eye-crosshair" id="grmSelectedEyeCrosshair"></div>
         </div>
       </div>
       <div class="grm-loupe-info" id="grmLoupeInfo">Select a photo to preview. Hover to compare sharpness across all frames.</div>
       <button type="button" class="grm-reset-offsets-btn" id="grmResetAllOffsets" data-pipeline-review-on="click:grmResetAllOffsets">Reset pan offsets</button>
-      <button type="button" class="grm-eye-align-btn" id="grmEyeAlignBtn" aria-pressed="false" data-pipeline-review-on="click:grmToggleEyeAlign">Center on eyes</button>
+
       <button type="button" class="grm-region-sharpness-btn" id="grmBoxSharpnessBtn" data-pipeline-review-on="click:grmCalculateBoxSharpness">Score box sharpness</button>
       <button type="button" class="filter-btn" id="grmAnalysisRetryAction">Retry analysis for selected photos…</button>
+      <div class="grm-loupe-zoom-control" title="Right preview zoom">
+        <label for="grmLoupeZoomSlider">Preview zoom</label>
+        <input type="range" id="grmLoupeZoomSlider" min="100" max="500" step="25" value="100" data-pipeline-review-on="input:grmSetLoupeZoom">
+        <span id="grmLoupeZoomVal">1×</span>
+      </div>
       <div class="grm-loupe-detail" id="grmLoupeDetail"></div>
     </div>
   </div>
   <div class="grm-footer">
-    <label style="font-size:12px;color:var(--text-muted);">Species:</label>
-    <input type="text" id="grmSpecies" data-pipeline-review-on="input:grmOnSpeciesInput" style="background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:13px;width:200px;">
-    <button id="grmRemoveBtn" data-pipeline-review-on="click:grmRemoveFromGroup" style="background:var(--bg-tertiary);color:var(--text-muted);border:none;border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">Remove from group</button>
-    <div class="grm-thumb-control" title="Thumbnail size">
-      <label for="grmThumbSizeSlider">Thumbs</label>
-      <input type="range" id="grmThumbSizeSlider" min="100" max="320" step="20" value="180" data-pipeline-review-on="input:grmSetThumbSize">
-      <span id="grmThumbSizeVal">180px</span>
-    </div>
     <div class="grm-res-control" title="Image resolution — higher = slower but better for pixel-peeping">
       <label style="font-size:12px;color:var(--text-muted);">Res:</label>
       <input type="range" id="grmResSlider" min="0" max="3" step="1" value="1" data-pipeline-review-on="input:grmSetResolution">
       <span id="grmResLabel" style="font-size:11px;color:var(--text-dim);min-width:140px;">2560 · preview</span>
     </div>
-    <div class="grm-loupe-zoom-control" title="Right preview zoom">
-      <label for="grmLoupeZoomSlider">Right:</label>
-      <input type="range" id="grmLoupeZoomSlider" min="100" max="500" step="25" value="100" data-pipeline-review-on="input:grmSetLoupeZoom">
-      <span id="grmLoupeZoomVal">1×</span>
-    </div>
-    <div class="grm-commit-group" style="margin-left:auto;display:flex;align-items:center;gap:14px;">
+    <label style="font-size:12px;color:var(--text-muted);">Species:</label>
+    <input type="text" id="grmSpecies" data-pipeline-review-on="input:grmOnSpeciesInput" style="background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 10px;font-size:13px;width:200px;">
+    <button id="grmRemoveBtn" data-pipeline-review-on="click:grmRemoveFromGroup" style="background:var(--bg-tertiary);color:var(--text-muted);border:none;border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">Remove from group</button>
+    <div class="grm-commit-group" style="margin-left:auto;display:flex;align-items:center;">
       <label class="grm-commit-toggle">
         <input type="checkbox" id="grmConfirmSpeciesChk" data-pipeline-review-on="change:grmOnToggleChange" data-pipeline-review-arg="species">
         <span>Confirm species</span>
@@ -2066,18 +2045,20 @@ input[type="range"]::-moz-range-thumb {
   <div class="grm-keys-bar">
     <span class="grm-key"><kbd>P</kbd> pick</span>
     <span class="grm-key"><kbd>X</kbd> reject</span>
-    <span class="grm-key"><kbd>↑↓</kbd> move zone</span>
+    <span class="grm-key"><kbd>↑↓</kbd> change decision</span>
     <span class="grm-key" id="grmKeyNav"><kbd>←→</kbd> navigate</span>
-    <span class="grm-key"><kbd>Space</kbd> unsort</span>
+    <span class="grm-key"><kbd>Space</kbd> clear flag</span>
     <span class="grm-key" id="grmKeyRemove"><kbd>Del</kbd> remove</span>
-    <span class="grm-key"><kbd>Z</kbd> right 1:1</span>
+    <span class="grm-key"><kbd>E</kbd> eyes</span>
+    <span class="grm-key"><kbd>Z</kbd> inspector 1:1</span>
     <span class="grm-mouse-help" tabindex="0" aria-label="Mouse controls">
       <span class="grm-mouse-help-icon">?</span> mouse
       <span class="grm-mouse-pop">
         <strong>Mouse</strong>
         Click the preview to lock/unlock zoom<br>
         Drag the preview to nudge selected thumbnails<br>
-        Drag a thumbnail to pan it<br>
+        Drag a frame to pan the selection<br>
+        Alt-drag to pan all visible frames<br>
         Double-click a thumbnail to reset pan
       </span>
     </span>

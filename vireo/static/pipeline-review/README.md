@@ -40,7 +40,8 @@ fix in one does not reach the other.
 | `species-preview.js` | Live photo/species matrix, subject outlines, frame selection, explicit add/replace and transition split |
 | `group-session.js` | Group Review state (`grmState`), opening, seeding, closing, and detaching |
 | `group-render.js` | Group Review cards, subject selection, and loupe selection |
-| `group-changes.js` | Staged decisions, zone moves, keyboard actions, and apply |
+| `group-comparison.js` | Shared Browse and Process Review burst grid, pair and single views, filmstrip, and per-frame controls |
+| `group-changes.js` | Staged decisions, keyboard actions, and apply |
 | `group-resolution.js` | Image resolution and loupe zoom levels |
 | `group-viewport.js` | Group Review view state (`grmView`), thumbnail sizes, transforms, pan, and loupe interaction |
 | `metadata.js` | Species predictions, consensus, and photo metadata |
@@ -50,6 +51,20 @@ fix in one does not reach the other.
 | `lightbox-integration.js` | Page-specific options and guards for the shared lightbox |
 | `events.js` | Photo deletion and life-list change reconciliation |
 | `boot.js` | The entry module: the template's `data-pipeline-review-on` bindings, the rendered-markup listeners, the page hooks, every other listener, and page startup |
+
+## Comparing a burst
+
+Browse selections and Process Review bursts open the same Group Review dialog.
+The grid keeps the original frame order. Eye alignment starts automatically
+for groups with a usable detection. Frames without one show the full photo.
+The inspector outlines the crop in the active frame. Pair keeps one reference
+while the arrow keys step through the other frames. Grid, Pair, and Single
+share pan, zoom, and pending decisions.
+
+Compare picks freezes the set of visible picks so that changing a decision
+does not remove its frame. Only navigation and display use this subset.
+Applying flags and confirming species use the full session and the existing
+membership rules.
 
 ## State
 

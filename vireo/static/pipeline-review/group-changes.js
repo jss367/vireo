@@ -1,12 +1,14 @@
 // Group Review staged decisions, zone moves, keyboard actions, and apply.
 // ES module.
 
+import { showBurstLayout, stepBurstFrame } from './group-comparison.js';
+import { grmToggleEyeAlign } from './group-viewport.js';
 import {
   confirmedReviewLabel, pipelineReviewGroupFlagInFlightPhotoIds, updatePipelineReviewPhotoFlag,
   waitForPipelineReviewDirectFlagWrites,
 } from './flags.js';
 import {
-  grmHasSpeciesKeyword, grmKeywordStats, _grmKeywordSummaryMembers, grmRefreshSelectedLoupe, grmSelect,
+  grmHasSpeciesKeyword, grmKeywordStats, _grmKeywordSummaryMembers, grmRefreshSelectedLoupe,
   grmUpdateKeywordSummary, _grmVisibleItems, renderGroupModal,
 } from './group-render.js';
 import { grmToggleLoupeOneToOne } from './group-resolution.js';
@@ -688,18 +690,14 @@ export function bindGroupReviewKeyboard() {
       if (e.key === 'Escape') { closeGroupReview(); e.preventDefault(); return; }
       if (e.key === 'ArrowUp') { grmMoveUp(); e.preventDefault(); return; }
       if (e.key === 'ArrowDown') { grmMoveDown(); e.preventDefault(); return; }
-      if (e.key === 'ArrowLeft') {
-        var items = grmState.items.filter(function(p) { return !grmState.removed.has(p.id); });
-        var idx = items.findIndex(function(p) { return p.id === grmState.selected; });
-        if (idx > 0) grmSelect(requireReviewValue(items[idx - 1]).id);
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        stepBurstFrame(e.key === 'ArrowLeft' ? -1 : 1);
         e.preventDefault(); return;
       }
-      if (e.key === 'ArrowRight') {
-        items = grmState.items.filter(function(p) { return !grmState.removed.has(p.id); });
-        idx = items.findIndex(function(p) { return p.id === grmState.selected; });
-        if (idx < items.length - 1) grmSelect(requireReviewValue(items[idx + 1]).id);
-        e.preventDefault(); return;
-      }
+      if (pipelineReviewBareKey(e, 'g')) { showBurstLayout('grid'); e.preventDefault(); return; }
+      if (pipelineReviewBareKey(e, 'c')) { showBurstLayout('pair'); e.preventDefault(); return; }
+      if (pipelineReviewBareKey(e, 'v')) { showBurstLayout('single'); e.preventDefault(); return; }
+      if (pipelineReviewBareKey(e, 'e')) { grmToggleEyeAlign(); e.preventDefault(); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (grmState.allowRemove !== false) grmRemoveFromGroup();
         e.preventDefault(); return;

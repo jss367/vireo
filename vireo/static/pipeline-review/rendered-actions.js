@@ -4,6 +4,7 @@
 // inline handlers, so one listener on each container survives every re-render.
 // ES module.
 
+import { stageFrameDecision } from './group-comparison.js';
 import { actionNumber, actionText } from './action-markup.js';
 import { openAnalysisRetry } from './analysis-retry.js';
 import { toggleBurstRejected, toggleEncounterRejected } from './flags.js';
@@ -21,9 +22,6 @@ import { setFocusedEncounter } from './summary.js';
 import { toggleEncounter } from './view-controls.js';
 
 /** @typedef {(event: Event, el: Element) => unknown} RenderedAction */
-
-/** The Group Review strips whose cards this file handles. */
-var GROUP_STRIP_IDS = ['grmPicks', 'grmCandidates', 'grmRejects'];
 
 /** @param {Element} el @param {keyof ReviewActionArgs} key */
 function requiredNumber(el, key) {
@@ -129,14 +127,20 @@ function groupCardOf(event) {
 function bindGroupStrip(strip) {
   strip.addEventListener('mousedown', function(event) {
     var card = groupCardOf(event);
+    if (event.target instanceof Element && event.target.closest('button')) return;
     if (card) grmCardMouseDown(event, card);
   });
   strip.addEventListener('click', function(event) {
     var card = groupCardOf(event);
-    if (card) grmCardClick(event, parseInt(card.dataset.photoId || '', 10));
+    if (!card) return;
+    const button = event.target instanceof Element && event.target.closest('button');
+    const id = Number(card.dataset.photoId);
+    if (button && button.dataset.vote) stageFrameDecision(id, button.dataset.vote);
+    else grmCardClick(event, id);
   });
   strip.addEventListener('dblclick', function(event) {
     var card = groupCardOf(event);
+    if (event.target instanceof Element && event.target.closest('button')) return;
     if (card) grmCardDblClick(event, card);
   });
   // `load` does not bubble, so the strip hears its cards' images while the
@@ -153,7 +157,5 @@ export function bindPipelineReviewRenderedMarkup() {
   ['readinessActions', 'inspectPanel', 'algorithmTrace', 'pipelineCollectionList', 'grmLoupeDetail'].forEach(function(id) {
     bindRenderedActions(id, 'click', CLICK_ACTIONS);
   });
-  GROUP_STRIP_IDS.forEach(function(id) {
-    bindGroupStrip(/** @type {HTMLElement} */ (document.getElementById(id)));
-  });
+  bindGroupStrip(/** @type {HTMLElement} */ (document.getElementById('grmCandidates')));
 }

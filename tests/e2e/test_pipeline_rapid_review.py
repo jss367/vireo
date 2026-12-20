@@ -806,8 +806,8 @@ def test_classic_pipeline_review_opens_requested_burst_from_url(live_server, pag
 
     expect(page.locator("#grmOverlay")).to_have_class(re.compile(r"\bopen\b"))
     expect(page.locator("#grmOverlay .grm-card[data-photo-id]")).to_have_count(3)
-    expect(page.locator("#grmPicks .grm-card[data-photo-id]")).to_have_count(0)
-    expect(page.locator("#grmRejects .grm-card[data-photo-id]")).to_have_count(0)
+    expect(page.locator('.grm-card[data-flag="keep"]')).to_have_count(0)
+    expect(page.locator('.grm-card[data-flag="reject"]')).to_have_count(0)
     expect(page.locator("#grmCandidates .grm-card[data-photo-id]")).to_have_count(3)
     expect(page.locator("#grmCount")).to_have_text("0 picks, 0 rejects, 3 unsorted")
 
