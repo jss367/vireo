@@ -146,11 +146,17 @@ function _inatDirectSpeciesChanged(idx, taxon) {
   if (input) input.value = taxon;
 }
 
+/** @param {{latitude: string|number|null, longitude: string|number|null}} location */
+function usableInatCoordinates({latitude, longitude}) {
+  return latitude != null && longitude != null && String(latitude).trim() !== '' && String(longitude).trim() !== '' &&
+    Math.abs(Number(latitude)) <= 90 && Math.abs(Number(longitude)) <= 180;
+}
+
 /** The quick dialog's "Include with this photo" choices. @param {InatQueueItem} item @param {number} idx */
 function _inatQuickOptions(item, idx) {
   var hasTaxon = !!item.taxon_name;
   var hasDate = !!item.observed_on;
-  var hasLocation = item.latitude !== '' && item.longitude !== '';
+  var hasLocation = usableInatCoordinates(item);
   var taxonText = hasTaxon ? item.taxon_name : 'No detected taxon';
   var dateText = hasDate ? item.observed_on : 'No observation date';
   var locationText = hasLocation
@@ -199,7 +205,7 @@ function _inatQuickUploadUrl(/** @type {number} */ idx) {
   if (date && date.checked && item.observed_on) {
     params.push('observed_on=' + encodeURIComponent(item.observed_on));
   }
-  if (location && location.checked && item.latitude !== '' && item.longitude !== '') {
+  if (location && location.checked && usableInatCoordinates(item)) {
     params.push('lat=' + encodeURIComponent(String(item.latitude)));
     params.push('lng=' + encodeURIComponent(String(item.longitude)));
   }
@@ -428,16 +434,15 @@ function bindInatLocationSummary(cards, quick) {
     let open = 0;
     let incomplete = false;
     inatQueue.forEach((item, idx) => {
-      if (item.latitude !== '' && item.longitude !== '') available++;
+      if (usableInatCoordinates(item)) available++;
       if (quick) {
         if (/** @type {HTMLInputElement} */ (document.getElementById('inatIncludeLocation' + idx)).checked) included++;
       } else {
         const observation = readInatSubmission(item, idx);
-        if ((observation.latitude === null) !== (observation.longitude === null)) incomplete = true;
-        if (observation.latitude !== null && observation.longitude !== null) {
+        if (usableInatCoordinates(observation)) {
           included++;
           if (observation.geoprivacy === 'open') open++;
-        }
+        } else if (observation.latitude !== null || observation.longitude !== null) incomplete = true;
       }
     });
     omit.disabled = !included && !incomplete;
@@ -448,7 +453,7 @@ function bindInatLocationSummary(cards, quick) {
       ? 'Full coordinates included for ' + included + '. Anyone with the JPEGs or upload links can read them. Opening a link shares its details with iNaturalist.'
       : 'iNaturalist receives full coordinates for ' + included + (included === 1 ? ' observation. ' : ' observations. ') + open +
         ' set to Open. Obscured and Private limit public display but still send coordinates.') +
-      (incomplete ? ' Enter both coordinates or clear both.' : '');
+      (incomplete ? ' Enter a valid latitude and longitude or clear both.' : '');
   }
   omit.addEventListener('click', () => {
     cards.querySelectorAll(/** @type {'input'} */ ('input[id^="inatIncludeLocation"]')).forEach(box => { box.checked = false; });
@@ -772,8 +777,8 @@ function readInatSubmission(item, i) {
     expected_login: item.comparison?.login,
     additional_photo_ids: item.comparison?.additionalPhotoIds,
     observed_on: field('inatDate'),
-    latitude: lat === '' ? null : parseFloat(lat),
-    longitude: lng === '' ? null : parseFloat(lng),
+    latitude: lat === '' ? null : Number(lat),
+    longitude: lng === '' ? null : Number(lng),
     description: field('inatDesc').trim(),
     geoprivacy: field('inatGeo'),
   };
@@ -781,9 +786,16 @@ function readInatSubmission(item, i) {
 
 export async function inatDoSubmit() {
   if (_lbGuardReadOnly()) return false;
+  const submissions = inatQueue.map(readInatSubmission);
+  if (submissions.some(s => (s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s))) {
+    showToast('Enter a valid latitude and longitude or clear both before sending.', 'error');
+    return false;
+  }
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
   btn.disabled = true;
   btn.textContent = 'Submitting...';
+  document.querySelectorAll(/** @type {'input'} */ ('#inatCards input, #inatCards select, #inatCards textarea, #inatCards button'))
+    .forEach(control => { control.disabled = true; });
 
   var progress = /** @type {HTMLElement} */ (document.getElementById('inatProgress'));
   var fill = /** @type {HTMLElement} */ (document.getElementById('inatProgressFill'));
@@ -803,7 +815,7 @@ export async function inatDoSubmit() {
     if (_inatCancelled || generation !== _inatModalGeneration) break;
     var item = queue[i]; if (!item) continue;
     var statusEl = /** @type {HTMLElement} */ (document.getElementById('inatStatus' + i));
-    const submission = readInatSubmission(item, i);
+    const submission = submissions[i]; if (!submission) continue;
     statusEl.className = 'inat-card-status';
     statusEl.textContent = 'Submitting...';
 

@@ -4,12 +4,13 @@
 import { state, CATEGORY_ORDER, CATEGORY_LABELS } from './state.js';
 import { buildPhotoMenu, hasContextMenu, openContextMenu, speciesMenuItems } from './shared.js';
 import { openMiss, openPhotoInBrowse } from './photo-open.js';
-import { bulkFlagSelection, bulkUnflagSelection, flagFocusedMiss, unflagMiss } from './flagging.js';
+import { bulkFlagSelection, bulkUnflagSelection, flagFocusedMiss, missMemberships, unflagMiss } from './flagging.js';
 import { clearSelection, setSelected } from './selection.js';
 import { setFocused } from './keyboard.js';
 
 /** @param {number} photoId @param {MissCategory} cat @param {number} idx */ function buildMissContextMenu(photoId, cat, idx) {
   const ids = Array.from(state.selection);
+  const memberships = missMemberships(ids);
   const single = ids.length === 1;
   const items = buildPhotoMenu(ids, {
     browse: () => openPhotoInBrowse(photoId),
@@ -23,7 +24,7 @@ import { setFocused } from './keyboard.js';
     {label: 'Remove this photo from ' + CATEGORY_LABELS[cat], ...guard,
       onClick: () => unflagMiss(cat, photoId)},
     {label: 'Remove ' + (single ? 'photo' : 'selection') + ' from all miss categories', ...guard,
-      onClick: () => bulkUnflagSelection(ids)});
+      onClick: () => bulkUnflagSelection(memberships)});
   return [{heading: ids.length.toLocaleString() + (single ? ' photo' : ' photos selected')}, ...items];
 }
 

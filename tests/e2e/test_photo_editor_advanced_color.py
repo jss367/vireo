@@ -84,6 +84,7 @@ def test_photo_editor_export_saves_current_edits_and_exports_current_photo(
     expect(page.locator("#exportBtn")).to_have_text("Save and export…")
     page.locator("#exportBtn").click()
     page.locator("#vireoConfirmDialog [data-vireo-confirm=cancel]").click()
+    expect(page.locator("#exportBtn")).to_be_focused()
     expect(page.locator("#saveBtn")).to_be_enabled()
     expect(page.locator("#exportOverlay")).to_be_hidden()
 

@@ -66,6 +66,7 @@ export async function openExportModal() {
   // The worker renders the persisted recipe, including for a virtual copy.
   if (isEditorDirty()) {
     exportBtn.disabled = true;
+    let proceed = false;
     try {
       if (!await confirmInPage({
         title: 'Save edits before exporting?',
@@ -75,8 +76,10 @@ export async function openExportModal() {
       if (state.loadSeq !== loadSeq || state.versionId !== versionId) return;
       if (isEditorDirty() && !await saveRecipe('Saved before export')) return;
       if (state.loadSeq !== loadSeq || state.versionId !== versionId || isEditorDirty()) return;
+      proceed = true;
     } finally {
       exportBtn.disabled = !state.photoId || state.loading;
+      if (!proceed && !exportBtn.disabled && state.loadSeq === loadSeq) exportBtn.focus();
     }
   }
 

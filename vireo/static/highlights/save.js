@@ -37,9 +37,10 @@ export function refreshSaveTarget() {
 }
 
 export async function showSaveModal() {
+  const scopeName = state.currentScopeName;
   const ids = state.currentData ? Array.from(new Set(collectVisiblePhotoIds())) : [];
   try { state.existingCollections = await safeFetch('/api/collections'); } catch { return; }
-  /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value = 'Highlights - ' + state.currentScopeName;
+  /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value = 'Highlights - ' + scopeName;
   visibleSnapshot = ids;
   const scope = /** @type {HTMLElement} */ (document.getElementById('saveScope'));
   scope.textContent = ids.length

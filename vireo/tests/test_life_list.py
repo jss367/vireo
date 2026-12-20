@@ -1301,6 +1301,15 @@ def test_life_list_export_matching_only(life_app, fmt):
         assert data["species"][0]["number"] == entry["number"]
 
 
+def test_matching_species_and_workspace_preview_during_transfer(life_app):
+    app, db, _ = life_app
+    client = app.test_client()
+    entry = client.get("/api/life-list").get_json()["species"][0]
+    with app._job_runner.workspace_mutation(db._active_workspace_id, exclusive=True, label="send"):
+        assert client.post("/api/life-list/export", json={"entries": [entry]}).status_code == 200
+        assert client.post("/api/jobs/export-site/preflight").status_code == 200
+
+
 def test_life_list_export_never_falls_back_to_all_for_bad_scope(life_app):
     client = life_app[0].test_client()
     for body in [{}, {"entries": []}, {"entries": [None]}, {"entries": [{"species": "Unknown"}]}]:

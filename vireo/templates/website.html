@@ -45,7 +45,7 @@
 <main class="website">
   <header>
     <h1>Website</h1>
-    <button class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export all workspace photos and data</button>
+    <button class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export all workspace photos and metadata</button>
   </header>
   <a id="siteExportJobLink" hidden></a>
   <section aria-label="Publish website">
@@ -135,9 +135,9 @@
 
 <div class="modal-overlay" id="siteExportModal" data-site-on="click:siteExportBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="siteExportTitle">
-    <h3 id="siteExportTitle">Export all workspace photos and data</h3>
+    <h3 id="siteExportTitle">Export all workspace photos and metadata</h3>
     <p class="modal-hint">Export every photo in the active workspace, including unclassified and unpublished photos, with saved edits as full-resolution JPEGs.</p>
-    <p class="modal-hint">A new folder contains shared photos, album manifests for saved collections, photo metadata, the complete life list, and a README explaining the layout. Photos in multiple albums are saved once. Original RAW files are not included.</p>
+    <p class="modal-hint">A new folder contains shared photos, album manifests for saved collections, photo metadata, the complete life list, and a README explaining the layout. Photos in multiple albums are saved once. Original RAW files are excluded. Album rules are included only with location data. This export cannot restore a workspace. Use a catalog backup for that.</p>
     <label class="modal-label" for="siteExportDest">Destination folder</label>
     <div class="publish-path-row">
       <input id="siteExportDest" class="modal-input" type="text" placeholder="/path/to/exports">
@@ -152,7 +152,7 @@
     <div id="siteExportStatus" class="publish-status" role="status"></div>
     <a id="siteExportCheckJob" hidden></a>
     <div class="modal-actions">
-      <button id="siteExportSubmit" disabled class="modal-btn modal-btn-primary" data-site-on="click:startSiteExport">Export all workspace photos and data</button>
+      <button id="siteExportSubmit" disabled class="modal-btn modal-btn-primary" data-site-on="click:startSiteExport">Export all workspace photos and metadata</button>
       <button class="modal-btn modal-btn-cancel" data-site-on="click:closeSiteExportModal">Cancel</button>
     </div>
   </div>

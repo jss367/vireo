@@ -1134,3 +1134,18 @@ def test_miss_menu_respects_selected_photos_and_separate_categories(live_server,
     page.keyboard.press("Escape")
     page.evaluate("handleNativeMenuCommand('photo_delete')")
     expect(page.locator("#deleteModal")).to_be_visible()
+
+
+def test_remove_all_miss_categories_keeps_menu_targets_across_reload(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][0]
+    _seed_misses(db, [pid], "clipped")
+    _seed_misses(db, [pid], "oof")
+    page.goto(live_server["url"] + "/misses")
+    _expose_miss_modules(page)
+    page.get_by_test_id(f"miss-card-clipped-{pid}").click(button="right")
+    page.evaluate("missState.missesData = {no_subject: [], clipped: [], oof: []}")
+    page.get_by_text("Remove photo from all miss categories", exact=True).click()
+    expect(page.locator("#toastContainer")).to_contain_text("Removed 1 photo from all miss categories")
+    photo = db.photos.get(pid)
+    assert not photo["miss_clipped"] and not photo["miss_oof"]

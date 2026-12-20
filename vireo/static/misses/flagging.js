@@ -144,27 +144,25 @@ export function refreshAppliedFlagFilter() {
   refreshAppliedFlagFilter();
 }
 
-/* Bulk unflag-as-miss across the selection. Each photo can be flagged in
- * multiple miss categories at once, so we hit /api/misses/<id>/unflag per
- * photo for every category it belongs to — same primitive the per-card X
- * button uses. The selection is cleared before refetch so stale ids don't
- * linger if loadMisses takes a moment. */
-export async function bulkUnflagSelection(ids = Array.from(state.selection)) {
-  if (!ids.length) return;
+/** Capture the visible memberships along with the selected IDs. A reload
+ * between opening a menu and choosing a command can replace the grid.
+ * @param {number[]} ids */
+export function missMemberships(ids) {
+  const selected = new Set(ids);
+  return CATEGORY_ORDER.flatMap(cat => (state.missesData[cat] || [])
+    .filter(photo => selected.has(photo.id)).map(photo => ({id: photo.id, cat})));
+}
+
+export async function bulkUnflagSelection(pairs = missMemberships(Array.from(state.selection))) {
+  if (!pairs.length) {
+    showToast('No miss categories to remove. Refresh the selection.', 'warning');
+    return;
+  }
   if (state.previewActive) {
     showToast('Save or reset the preview before removing miss categories', 'error');
     return;
   }
-  const selected = new Set(ids);
-  // Build the (id, category) work list from the current in-memory data so
-  // we don't need an extra round-trip to discover which categories each
-  // photo lives in.
-  /** @type {{id:number;cat:MissCategory}[]} */ var pairs = [];
-  CATEGORY_ORDER.forEach(function(cat) {
-    (state.missesData[cat] || []).forEach(function(p) {
-      if (selected.has(p.id)) pairs.push({ id: p.id, cat: cat });
-    });
-  });
+  const ids = Array.from(new Set(pairs.map(pair => pair.id)));
   var failures = 0;
   await Promise.all(pairs.map(function(pair) {
     return fetch('/api/misses/' + pair.id + '/unflag', {

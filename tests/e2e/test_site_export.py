@@ -14,7 +14,7 @@ def test_site_export_dialog_starts_complete_export(live_server, page, tmp_path):
 
     page.route('**/api/jobs/export-site', start)
     page.goto(f"{live_server['url']}/website")
-    page.get_by_role('button', name='Export all workspace photos and data', exact=True).click()
+    page.get_by_role('button', name='Export all workspace photos and metadata', exact=True).click()
     modal = page.locator('#siteExportModal')
     expect(modal).to_be_visible()
     expect(modal).to_contain_text('Photos in multiple albums are saved once')
@@ -40,7 +40,7 @@ def test_site_export_start_failure_can_be_retried(live_server, page, tmp_path):
         status=400, content_type='application/json', body='{"error":"Destination unavailable"}',
     ))
     page.goto(f"{live_server['url']}/website")
-    page.get_by_role('button', name='Export all workspace photos and data', exact=True).click()
+    page.get_by_role('button', name='Export all workspace photos and metadata', exact=True).click()
     page.locator('#siteExportDest').fill(str(tmp_path / 'export'))
     page.locator('#siteExportSubmit').click()
     expect(page.locator('#siteExportStatus')).to_contain_text('Could not start site export')

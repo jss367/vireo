@@ -195,3 +195,18 @@ def test_rejecting_a_photo_refetches_a_burst_row_it_is_not_loaded_in(live_server
 
     expect(lead.locator(".card-chip.burst")).to_have_count(0, timeout=5000)
     expect(coopers_row.locator(".bucket-meta")).to_contain_text("2 photos")
+
+
+def test_save_name_and_photos_come_from_the_same_scope(live_server, page):
+    _seed_hawk_burst(live_server["db"], live_server["data"])
+    _goto_highlights(page, live_server["url"])
+    expect(_hawk_row(page).locator(".highlights-card")).to_have_count(2)
+    page.evaluate("""async () => {
+        const {state} = await import('/static/highlights/state.js');
+        const {showSaveModal} = await import('/static/highlights/save.js');
+        state.currentScopeName = "Original";
+        const opening = showSaveModal();
+        state.currentScopeName = "New";
+        await opening;
+    }""")
+    expect(page.locator("#saveNameInput")).to_have_value("Highlights - Original")
