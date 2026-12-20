@@ -10,7 +10,7 @@ template loads one entry module after the shared navbar scripts:
 ```
 
 and the browser loads every other file through `boot.js`'s imports. Each file
-imports what it uses from its siblings (`import { rapid } from './state.js'`)
+imports page code from its siblings (`import { rapid } from './state.js'`)
 and exports what they use. See `vireo/static/misses/README.md` for the module
 page rules.
 
@@ -29,8 +29,10 @@ one-burst-at-a-time view that `openClassic()` hands back to it.
 | `queue-filters.js` | The queue predicates (`needsSpecies`, `cullingState`, `unreviewed`, `reviewPicks`, `hasMixedSpecies`), `sessionReasonChips()`, `rebuildFilteredSessions()` |
 | `queue.js` | Session lookup by key and raw index, the `?enc=&burst=` deep link, `hasStagedChanges()`, the queue controls, the staged-decisions prompt (`bindQueuePromptChoices`), `changeQueue()` |
 | `loading.js` | The undo/redo hooks (`registerRapidHistoryHooks`), `initRapidReview()`, `showEmptyQueue()`, `openSession()`, `retryRapidReview()` |
-| `render.js` | The burst sidebar, `renderAll()`, the current photo and its metrics, the filmstrip, and the lanes |
-| `events.js` | The delegated click listeners for rendered markup: burst rows, the Retry button, and the filmstrip and lane thumbnails |
+| `render.js` | The burst sidebar, `renderAll()`, the current photo, and review progress |
+| `comparison.js` | The Rapid Review adapter for `../burst-review/`, preview tiles, eye crops, panning, and the inspector outline |
+| `workspace.css` | Layout of the queue, comparison area, inspector, and footer |
+| `events.js` | Delegated clicks on burst rows and Retry |
 | `zoom.js` | 1:1 zoom: layout, toggle, and pointer drag panning of the stage |
 | `decisions.js` | `currentPhoto()`, zones, pick/reject/review, clear, undo, `advanceToNext()`, `selectPhoto()` |
 | `species-keywords.js` | The seeded per-frame keyword snapshot and its debounced refetch as the species field changes |
@@ -98,11 +100,12 @@ queue, loading, apply) are safe. Boot then, in order:
 5. loads the shortcuts and then the results (`initRapidReview` runs even when
    the shortcuts fail to load), and binds the stage's pointer listeners.
 
-`render.js` builds the burst rows, the Retry button and the thumbnails as HTML
-strings with data attributes (`data-rapid-session`, `data-rapid-retry`,
-`data-rapid-photo`), not inline handlers. `events.js` listens for clicks on
-their containers (`#burstList`, `#burstSubtitle`, `#filmstrip` and the three
-lanes), which survive every re-render.
+`events.js` delegates queue and Retry clicks to the burst list and subtitle.
+The page's `shared.js` re-exports the shared burst modules used by Process
+Review and Rapid Review. The comparison toolbar, filmstrip, and tile markup
+keep a stable frame order. Votes on tiles stay on the clicked frame. Decision
+keys advance to the next unmarked frame in the current comparison. Compare
+picks freezes the visible subset while Apply still covers the full burst.
 
 ## Tests
 
@@ -139,9 +142,10 @@ changing this code:
   that reads it for the buttons.
 - `applyCurrent()` snapshots the session, items, picks and rejects before its
   first `await`, and reads the already-confirmed species from `rapid.results`
-  so species edits that regroup bursts cannot change the target mid-save.
-  The species POST is gated on an actual set change or
-  frames missing a keyword: a no-op `keyword_add` would be undoable and undo
+  before any server response can rebuild the queue, so species edits that
+  regroup bursts cannot change the target mid-save. Turning off Confirm
+  species restricts Apply to flags. The species POST requires a set change or
+  frames missing a keyword because a no-op `keyword_add` would be undoable and undo
   would strip the existing keywords.
 - Species requests go to `/api/encounters/species` one at a time, unpaired
   removes first, then replacements, then adds; each response's `encounters`
@@ -151,12 +155,14 @@ changing this code:
 - `rapidRefreshSpeciesKeywordState()` ignores a response whose refetch token,
   `openToken` or session index is stale, so a slow keyword lookup cannot
   overwrite a newer burst's snapshot.
-- Reselecting the current burst does nothing. Queue changes, other sidebar
-  rows, Process Review, All bursts, Escape and in-app navigation use the same
-  Apply, Discard or Stay prompt. They wait for a successful Apply before
-  leaving and refuse to switch during a save. Back, reload and close use
-  the browser's unsaved-work warning. `beforeHistoryChange` refuses undo
-  and redo while loading, applying, staged or prompting.
+- Reselecting the current burst does nothing. Queue changes, burst
+  navigation, Process Review, Escape and in-app navigation use the same Apply,
+  Discard or Stay prompt. They wait for a successful Apply before leaving
+  and refuse to switch during a save. Apply stays on the current burst if
+  saving fails and keeps a species edit made while leaving. Apply & Next
+  follows photo IDs through queue changes and stops at the end. Back, reload
+  and close use the browser's unsaved-work warning. `beforeHistoryChange`
+  refuses undo and redo while loading, applying, staged or prompting.
 - The scoped shortcuts yield to overlays, suppress decisions during the queue prompt, and the dispatcher
   ignores `INPUT`, `SELECT`, `TEXTAREA` and contenteditable targets (the
   `#queueFilter` select needs its arrows and Enter).

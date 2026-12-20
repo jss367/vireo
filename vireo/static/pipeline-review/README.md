@@ -40,7 +40,7 @@ fix in one does not reach the other.
 | `species-preview.js` | Live photo/species matrix, subject outlines, frame selection, explicit add/replace and transition split |
 | `group-session.js` | Group Review state (`grmState`), opening, seeding, closing, and detaching |
 | `group-render.js` | Group Review cards, subject selection, and loupe selection |
-| `group-comparison.js` | Shared Browse and Process Review burst grid, pair and single views, filmstrip, and per-frame controls |
+| `group-comparison.js` | Connects Browse and Process Review to the grid, Pair, Single, and filmstrip controls in `../burst-review/` through `shared.js` |
 | `group-changes.js` | Staged decisions, keyboard actions, and apply |
 | `group-resolution.js` | Image resolution and loupe zoom levels |
 | `group-viewport.js` | Group Review view state (`grmView`), thumbnail sizes, transforms, pan, and loupe interaction |

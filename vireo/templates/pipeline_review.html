@@ -1112,43 +1112,6 @@ input[type="range"]::-moz-range-thumb {
   font-size: 20px; cursor: pointer;
 }
 
-.grm-strip {
-  display: flex;
-  gap: 10px;
-  padding: 4px 0;
-  min-height: 60px;
-  flex-wrap: wrap;
-  align-items: flex-start;
-}
-
-.grm-card {
-  flex-shrink: 0;
-  width: calc(var(--grm-card-w) + 4px);
-  background: var(--bg-tertiary);
-  border-radius: 6px;
-  overflow: hidden;
-  cursor: grab;
-  border: 2px solid transparent;
-  transition: border-color 0.15s;
-  position: relative;
-}
-.grm-card:hover { border-color: var(--text-ghost); }
-.grm-card.selected { border-color: var(--accent); }
-.grm-card.dragging { cursor: grabbing; }
-.grm-card.dragging img { pointer-events: none; }
-.grm-card.has-offset::after {
-  content: '';
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
-  pointer-events: none;
-  z-index: 3;
-}
 .grm-reset-offsets-btn {
   display: none;
   margin: 6px 12px 0;
@@ -1163,25 +1126,6 @@ input[type="range"]::-moz-range-thumb {
 }
 .grm-reset-offsets-btn.visible { display: inline-block; }
 .grm-reset-offsets-btn:hover { color: var(--text-primary); }
-/* Card image is laid out at its natural source-pixel size and then scaled
- * down via CSS transform into the thumbnail viewport. Laying out at natural
- * size forces the browser to rasterize the layer at full source resolution,
- * so detail survives the transform — instead of being bilinearly upsampled
- * from a tiny pre-scale bitmap (the WKWebView burst-loupe quality bug). */
-.grm-card-img-box {
-  width: var(--grm-card-w);
-  height: var(--grm-card-h);
-  position: relative;
-  overflow: hidden;
-}
-.grm-card-img-box img {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: block;
-  transform-origin: 0 0;
-  /* Inline style.width / style.height set per-card in JS to natural size. */
-}
 .grm-card-kw-dot,
 .grm-card-needs-tag {
   position: absolute;
@@ -1210,14 +1154,6 @@ input[type="range"]::-moz-range-thumb {
   padding: 2px 6px;
   border-radius: 3px;
 }
-.grm-card-info {
-  padding: 6px 8px;
-  font-size: 11px;
-  line-height: 1.5;
-}
-.grm-card-species { color: var(--text-primary); font-weight: 600; }
-.grm-card-scores { color: var(--text-dim); }
-.grm-card-scores .score-val { color: var(--text-secondary); }
 .grm-card-representative {
   position: absolute;
   bottom: 4px;
@@ -1389,34 +1325,11 @@ input[type="range"]::-moz-range-thumb {
   font-size: 12px;
   color: var(--text-muted);
 }
-.grm-thumb-control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.grm-thumb-control input[type="range"] {
-  width: 110px;
-  accent-color: var(--accent);
-}
-.grm-thumb-control label,
-.grm-thumb-control span {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 /* Loupe mode — split layout with preview on right */
 .grm-body {
   display: flex;
   flex: 1;
   overflow: hidden;
-}
-.grm-strips {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  min-width: 0;
 }
 .grm-loupe {
   width: clamp(300px, 27vw, 480px);
@@ -1556,7 +1469,7 @@ input[type="range"]::-moz-range-thumb {
 #analysisRetryDialog li { padding: 12px 0; border-bottom: 1px solid var(--border-primary); }
 #analysisRetryDialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 </style>
-<link rel="stylesheet" href="/static/pipeline-review/burst.css">
+<link rel="stylesheet" href="/static/burst-review/burst.css">
 </head>
 <body>
 {% include '_navbar.html' %}
@@ -1964,37 +1877,9 @@ input[type="range"]::-moz-range-thumb {
     <span class="grm-keyword-summary" id="grmSpeciesKeywordSummary"></span>
     <button class="grm-close" aria-label="Close burst review" data-pipeline-review-on="click:closeGroupReview">&times;</button>
   </div>
-  <div class="grm-toolbar" id="grmToolbar">
-    <div class="grm-options" role="group" aria-label="Comparison layout">
-      <button type="button" data-layout="grid" aria-pressed="true" title="All frames (G)">Grid</button>
-      <button type="button" data-layout="pair" aria-pressed="false" title="Compare two frames (C)">Pair</button>
-      <button type="button" data-layout="single" aria-pressed="false" title="One frame (V)">Single</button>
-    </div>
-    <button type="button" id="grmShortlist" disabled>Compare picks</button>
-    <div class="grm-options" role="group" aria-label="Crop all frames">
-      <button type="button" id="grmFitFrames" aria-pressed="true">Full frames</button>
-      <button type="button" id="grmEyeAlignBtn" aria-pressed="false" data-pipeline-review-on="click:grmToggleEyeAlign">Center on eyes</button>
-    </div>
-    <div class="grm-options" role="group" aria-label="Linked zoom">
-      <button type="button" data-zoom="out" aria-label="Zoom out on all frames">−</button>
-      <button type="button" data-zoom="reset" title="Reset linked zoom to one pixel per preview pixel">100%</button>
-      <button type="button" data-zoom="in" aria-label="Zoom in on all frames">+</button>
-    </div>
-    <div class="grm-thumb-control" title="Thumbnail size">
-      <label for="grmThumbSizeSlider">Tile size</label>
-      <input type="range" id="grmThumbSizeSlider" min="100" max="480" step="1" value="180" data-pipeline-review-on="input:grmSetThumbSize">
-      <span id="grmThumbSizeVal">180px</span>
-      <button type="button" id="grmAutoSize" title="Fit as many frames as possible" aria-pressed="true">Auto</button>
-    </div>
-    <button type="button" id="grmExpand" aria-pressed="false">Hide inspector</button>
-  </div>
+  {% include "_burst_toolbar.html" %}
   <div class="grm-body">
-    <div class="grm-strips">
-      <div class="grm-scroll" id="grmScroll">
-        <div class="grm-strip" id="grmCandidates" aria-label="Burst frames"></div>
-      </div>
-      <div id="grmFilmstrip" aria-label="Select a frame" hidden></div>
-    </div>
+  {% include "_burst_frames.html" %}
     <div class="grm-loupe" id="grmLoupe">
       <div class="grm-loupe-img" id="grmLoupeImg" data-pipeline-review-on="mousedown:grmLoupeMouseDown mousemove:grmLoupeMove mouseleave:grmLoupeReset click:grmLoupeToggleLock wheel:grmLoupeZoom">
         <img id="grmLoupePhoto" alt="" data-pipeline-review-on="load:grmLoupeImgLoaded" draggable="false">

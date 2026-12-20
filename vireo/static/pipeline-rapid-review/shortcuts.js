@@ -2,11 +2,13 @@
 // decision actions, and the key caps the buttons show.
 // ES module.
 
+import { toggleEyes } from './comparison.js';
 import { applyCurrent } from './apply.js';
 import { clearCurrent, decideCurrent, moveRapidPhoto, undoLast } from './decisions.js';
-import { isQueuePromptOpen, leaveReview } from './queue.js';
+import { isQueuePromptOpen, requestClassic, stepBurst, toggleSidebar } from './queue.js';
 import {
   formatShortcut, loadShortcutLabels, publishKeyboardShortcuts, registerScopedShortcut, safeFetch,
+  showBurstInspector, showBurstLayout,
 } from './shared.js';
 import { rapid } from './state.js';
 import { toggleRapidZoom } from './zoom.js';
@@ -31,8 +33,23 @@ function handleRapidShortcutAction(action) {
       undoLast();
       break;
     case 'apply': applyCurrent(false); break;
-    case 'exit': leaveReview(() => window.location.assign('/pipeline/review')); break;
-    case 'zoom': toggleRapidZoom(); break;
+    case 'exit':
+      if (document.getElementById('rapidSidebar')?.classList.contains('expanded')) toggleSidebar(false);
+      else requestClassic(true);
+      break;
+    case 'nextBurst': stepBurst(1); break;
+    case 'previousBurst': stepBurst(-1); break;
+    case 'applyNext': applyCurrent(true); break;
+    case 'grid': case 'pair': case 'single':
+      if (rapid.seeded && !rapid.applying) showBurstLayout(action);
+      break;
+    case 'eyes':
+      if (rapid.seeded && !rapid.applying) toggleEyes();
+      break;
+    case 'zoom':
+      if (document.getElementById('grmLoupe')?.hidden) showBurstInspector(true);
+      toggleRapidZoom();
+      break;
     default: return false;
   }
   return true;

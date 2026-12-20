@@ -37,6 +37,9 @@ export const SHORTCUT_LABELS = {
     leave: 'Leave for review and advance', undo: 'Undo last decision',
     clear: 'Clear to review',
     apply: 'Apply staged changes',
+    applyNext: 'Apply and open the next burst',
+    previousBurst: 'Previous burst', nextBurst: 'Next burst',
+    grid: 'Show grid', pair: 'Compare two frames', single: 'Show one frame', eyes: 'Toggle eye alignment',
     exit: 'Return to Process Review',
     zoom: 'Toggle zoom',
   },
@@ -76,7 +79,8 @@ export const SHORTCUT_DEFAULTS = {
   review: { accept: 'a', reject: 'x', skip_pending: 's' },
   pipeline_rapid_review: {
     forward: 'arrowright', previous: 'arrowleft', leave: 's', undo: 'ctrl+z',
-    apply: 'ctrl+enter', exit: 'escape',
+    apply: 'ctrl+enter', exit: 'escape', applyNext: 'ctrl+shift+enter',
+    previousBurst: 'arrowup', nextBurst: 'arrowdown', grid: 'g', pair: 'c', single: 'v', eyes: 'e',
   },
   browse: {
     rate_0: '0', rate_1: '1', rate_2: '2', rate_3: '3',

@@ -1,5 +1,5 @@
 // API and state shapes for the Rapid Review page's modules, and the shared globals its shared.js reads.
-interface RapidPhoto {flag_confirmation_status?:string;id:number; filename?:string; flag?:string; label?:string; confirmed_species?:string|null; confirmed_species_list?:string[]; confirmed_species_identities?:{name:string;key:string}[]; quality_composite?:number|null; subject_tenengrad?:number|null;}
+interface RapidPhoto {eye_x?:number|null;eye_y?:number|null;edit_recipe?:unknown;flag_confirmation_status?:string;id:number; filename?:string; flag?:string; label?:string; confirmed_species?:string|null; confirmed_species_list?:string[]; confirmed_species_identities?:{name:string;key:string}[]; quality_composite?:number|null; subject_tenengrad?:number|null;}
 interface RapidOverride {species?:string; species_list?:string[]; confirmed?:boolean;}
 interface RapidObjectBurst {photo_ids:number[]; species_override?:RapidOverride|null;}
 // load_results preserves legacy ID arrays alongside modern burst objects.
@@ -30,6 +30,7 @@ interface RapidSafeFetch {
 // The shared globals the page's shared.js reads, and the page-hook registry
 // from vireo-page-hooks.js (types/page-hooks.d.ts).
 interface Window {
+  _lbRecipeHasGeometricEdit(recipe:unknown):boolean;
   clearLightboxProvisionalFlags(ids: number[]): void;
   setLightboxProvisionalFlag(id: number, flag: string): void;
   renderHistoryControls?():void;

@@ -88,6 +88,7 @@ for (const [name, burst] of [
     c.rapid.keywordStateSpecies = 'Wigeon';
     c.rapid.initialSpeciesKeywords = {1: {wigeon: true}, 2: {wigeon: true}};
     c.document.getElementById('speciesInput').value = 'Wigeon';
+    c.document.getElementById('applySpecies').checked = true;
     c.renderApplyState = () => {};
     c.openSession = () => {};
     c.showEmptyQueue = () => {};

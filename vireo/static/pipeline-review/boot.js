@@ -11,12 +11,12 @@ import { batchSetFlag, setPipelineReviewFlag } from './flags.js';
 import {
   bindGroupReviewKeyboard, grmApply, grmOnSpeciesInput, grmOnToggleChange, grmRemoveFromGroup,
 } from './group-changes.js';
-import { bindBurstComparison } from './group-comparison.js';
+import { bindGroupComparison } from './group-comparison.js';
 import { grmLoupeImgLoaded, grmSetLoupeZoom, grmSetResolution } from './group-resolution.js';
 import { closeGroupReview, grmNativeMenuSelection } from './group-session.js';
 import {
   bindGroupReviewResize, grmCalculateBoxSharpness, grmLoupeMouseDown, grmLoupeMove, grmLoupeReset,
-  grmLoupeToggleLock, grmLoupeZoom, grmResetAllOffsets, grmSetThumbSize, grmToggleEyeAlign,
+  grmLoupeToggleLock, grmLoupeZoom, grmResetAllOffsets,
   restoreGroupReviewThumbSize,
 } from './group-viewport.js';
 import { closeInspect } from './inspection.js';
@@ -114,11 +114,9 @@ var PIPELINE_REVIEW_HANDLERS = {
   grmLoupeZoom: function(event) { grmLoupeZoom(/** @type {WheelEvent} */ (event)); },
   grmLoupeImgLoaded: function() { grmLoupeImgLoaded(); },
   grmResetAllOffsets: function() { grmResetAllOffsets(); },
-  grmToggleEyeAlign: function() { grmToggleEyeAlign(); },
   grmCalculateBoxSharpness: function() { return grmCalculateBoxSharpness(); },
   grmOnSpeciesInput: function() { grmOnSpeciesInput(); },
   grmRemoveFromGroup: function() { grmRemoveFromGroup(); },
-  grmSetThumbSize: function(_event, el) { grmSetThumbSize(valueOf(el)); },
   grmSetResolution: function(_event, el) { grmSetResolution(valueOf(el)); },
   grmSetLoupeZoom: function(_event, el) { grmSetLoupeZoom(valueOf(el)); },
   grmOnToggleChange: function(_event, el) { grmOnToggleChange(argOf(el)); },
@@ -165,7 +163,7 @@ bindPipelineReviewSpeciesDropdown();
 registerPipelineReviewHistoryHooks();
 restoreGroupReviewThumbSize();
 bindGroupReviewResize();
-bindBurstComparison();
+bindGroupComparison();
 // The document keydown listeners are added in this order, after the navbar's:
 // Group Review's, then the keyword and collection dialogs'.
 bindGroupReviewKeyboard();

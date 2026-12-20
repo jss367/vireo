@@ -11,7 +11,7 @@
 .rapid-layout {
   height: calc(100vh - 48px - var(--bottom-offset, 28px));
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: clamp(205px, 18vw, 268px) minmax(0, 1fr);
   overflow: hidden;
 }
 .rapid-sidebar {
@@ -156,7 +156,7 @@
   min-width: 0;
   overflow: hidden;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   background: var(--bg-primary);
 }
 .rapid-topbar {
@@ -215,9 +215,7 @@
 .review-surface {
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 16px;
-  padding: 16px 18px;
+  grid-template-columns: minmax(0, 1fr) auto;
   overflow: hidden;
 }
 .photo-stage {
@@ -281,7 +279,7 @@
   min-width: 0;
   overflow-y: auto;
   border-left: 1px solid var(--border-primary);
-  padding-left: 16px;
+  padding: 12px;
 }
 .filename {
   color: var(--text-primary);
@@ -315,7 +313,7 @@
   font-variant-numeric: tabular-nums;
 }
 .species-field {
-  margin: 12px 0 16px;
+  min-width: 150px; flex: 1; max-width: 360px;
 }
 .species-field label {
   color: var(--text-dim);
@@ -323,7 +321,7 @@
   font-size: 11px;
   margin-bottom: 6px;
 }
-.species-field input {
+.species-field input[type="text"] {
   width: 100%;
   box-sizing: border-box;
   background: var(--bg-input);
@@ -347,9 +345,9 @@
   font-size: 14px;
   font-weight: 700;
 }
-.decision-btn.pick { background: var(--accent); color: var(--accent-text); }
-.decision-btn.review { background: var(--warning); color: #111; }
-.decision-btn.reject { background: var(--danger); color: #fff; }
+.decision-btn.pick { background: #176947; color: white; }
+.decision-btn.review { background: var(--bg-tertiary); color: var(--text-primary); }
+.decision-btn.reject { background: #a23834; color: white; }
 .decision-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -377,113 +375,6 @@
   font-size: 10px;
   margin-top: 5px;
   text-transform: uppercase;
-}
-.bottom-area {
-  min-height: 172px;
-  border-top: 1px solid var(--border-primary);
-  display: grid;
-  grid-template-rows: 86px 1fr;
-  overflow: hidden;
-}
-.filmstrip {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--border-primary);
-}
-.thumb {
-  width: 72px;
-  height: 54px;
-  flex: 0 0 auto;
-  border: 2px solid transparent;
-  border-radius: 6px;
-  background: var(--bg-secondary);
-  padding: 0;
-  cursor: pointer;
-  position: relative;
-  overflow: hidden;
-}
-.thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.thumb.current { border-color: var(--accent); }
-.thumb.reviewed::after {
-  content: "";
-  position: absolute;
-  inset: 4px auto auto 4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--text-secondary);
-}
-.thumb.pick::before,
-.thumb.reject::before,
-.thumb.review::before {
-  content: "";
-  position: absolute;
-  inset: auto 0 0 0;
-  height: 4px;
-}
-.thumb.pick::before { background: var(--accent); }
-.thumb.reject::before { background: var(--danger); }
-.thumb.review::before { background: var(--warning); }
-.thumb.rejected-muted img,
-.mini-thumb.rejected-muted img {
-  opacity: 0.42;
-  filter: grayscale(0.55);
-}
-.lanes {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  padding: 10px 18px 12px;
-  overflow: hidden;
-}
-.lane {
-  min-width: 0;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  gap: 8px;
-}
-.lane-title {
-  color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 750;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.lane-strip {
-  min-width: 0;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-}
-.mini-thumb {
-  width: 46px;
-  height: 34px;
-  flex: 0 0 auto;
-  border-radius: 4px;
-  border: 1px solid var(--border-primary);
-  overflow: hidden;
-  background: var(--bg-secondary);
-  padding: 0;
-  cursor: pointer;
-}
-.mini-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.empty-state {
-  padding: 40px;
-  color: var(--text-muted);
-  font-size: 14px;
 }
 .queue-prompt {
   position: fixed;
@@ -524,22 +415,19 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-@media (max-width: 920px) {
-  .rapid-layout { grid-template-columns: 1fr; }
-  .rapid-sidebar { display: none; }
-  .review-surface { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
-  .side-panel { border-left: none; border-top: 1px solid var(--border-primary); padding: 12px 0 0; }
-}
 </style>
+<link rel="stylesheet" href="/static/burst-review/burst.css">
+<link rel="stylesheet" href="/static/pipeline-rapid-review/workspace.css">
 </head>
 <body>
 {% include '_navbar.html' %}
 
 <div class="rapid-layout">
-  <aside class="rapid-sidebar">
+  <aside class="rapid-sidebar" id="rapidSidebar">
     <div class="rapid-title">
       <h1>Rapid Review</h1>
       <a href="/pipeline/review">All bursts</a>
+      <button type="button" class="rapid-btn compact-queue" data-rapid-on="click:toggleSidebar">Close</button>
     </div>
     <div class="rapid-filter-bar">
       <label for="queueFilter">Queue</label>
@@ -561,12 +449,14 @@
         </label>
       </div>
       <div class="queue-count" id="queueCount">0 bursts</div>
+      <progress id="queueProgress" aria-label="Position in queue" value="0" max="1"></progress>
     </div>
     <div class="burst-list" id="burstList"></div>
   </aside>
 
-  <main class="rapid-main">
+  <main class="rapid-main" id="grmOverlay">
     <div class="rapid-topbar">
+      <button type="button" id="queueToggle" class="rapid-btn compact-queue" aria-controls="rapidSidebar" aria-expanded="false" data-rapid-on="click:toggleSidebar">Queue</button>
       <div class="burst-heading">
         <h2 id="burstTitle">Loading...</h2>
         <div id="burstSubtitle"></div>
@@ -574,18 +464,20 @@
       <div class="top-actions">
         <button class="rapid-btn" id="undoBtn" data-rapid-on="click:undoLast" title="Undo last decision">Undo <kbd data-rapid-key="undo"></kbd></button>
         <button class="rapid-btn" data-rapid-on="click:openClassic" title="Open this burst in Process Review">Process Review</button>
-        <button class="rapid-btn primary" id="applyBtn" data-rapid-on="click:apply" title="Apply pick/reject flag changes and species keywords">Apply flags/species</button>
-        <button class="rapid-btn primary" id="applyNextBtn" data-rapid-on="click:applyAndNext" title="Apply pick/reject flag changes and species keywords, then open the next burst">Apply flags/species & Next</button>
       </div>
     </div>
 
+    {% include "_burst_toolbar.html" %}
     <section class="review-surface" id="reviewSurface">
-      <div class="photo-stage" id="photoStage" data-rapid-on="click:toggleZoom">
-        <img id="currentPhoto" alt="" draggable="false" data-rapid-on="load:imageLoaded">
-        <div class="status-pill review" id="statusPill">Review</div>
-        <div class="stage-empty" id="stageEmpty" style="display:none;">No active photo</div>
-      </div>
-      <aside class="side-panel">
+      {% include "_burst_frames.html" %}
+      <aside class="side-panel" id="grmLoupe">
+        <div class="photo-stage" id="photoStage" data-rapid-on="click:toggleZoom">
+          <img id="currentPhoto" alt="" draggable="false" data-rapid-on="load:imageLoaded">
+          <div id="grmCropRegion" hidden></div>
+          <div class="status-pill review" id="statusPill">Review</div>
+          <div class="stage-empty" id="stageEmpty" style="display:none;">No active photo</div>
+        </div>
+
         <div class="filename" id="filename">-</div>
         <div class="metric-grid">
           <div class="metric">
@@ -597,7 +489,7 @@
             <div class="metric-value" id="metricSharpness">-</div>
           </div>
           <div class="metric">
-            <div class="metric-label">AI Label</div>
+            <div class="metric-label">Saved label</div>
             <div class="metric-value" id="metricLabel">-</div>
           </div>
           <div class="metric">
@@ -605,48 +497,57 @@
             <div class="metric-value" id="metricReviewed">0/0</div>
           </div>
         </div>
-        <div class="species-field">
-          <label for="speciesInput">Species keywords (comma-separated for two subjects)</label>
-          <input id="speciesInput" type="text" placeholder="Green-winged Teal, American Wigeon" data-rapid-on="input:speciesInput">
+        <button class="rapid-btn" id="resetPan" data-rapid-on="click:resetPan" hidden>Reset pan</button>
+        <div class="progress-block">
+          <div class="progress-stat"><strong id="pickCount">0</strong><span>Picks</span></div>
+          <div class="progress-stat"><strong id="reviewCount">0</strong><span>Review</span></div>
+          <div class="progress-stat"><strong id="rejectCount">0</strong><span>Rejects</span></div>
         </div>
         <div class="decision-grid">
           <button class="decision-btn pick" data-rapid-on="click:pick" title="Pick and advance">Pick <kbd data-rapid-key="pick"></kbd></button>
           <button class="decision-btn review" data-rapid-on="click:leaveForReview" title="Leave for review and advance">Leave for review <kbd data-rapid-key="leave"></kbd></button>
           <button class="decision-btn reject" data-rapid-on="click:reject" title="Reject and advance">Reject <kbd data-rapid-key="reject"></kbd></button>
         </div>
-        <div class="queue-count">Apply staged changes <kbd data-rapid-key="apply"></kbd></div>
-        <div class="progress-block">
-          <div class="progress-stat"><strong id="pickCount">0</strong><span>Picks</span></div>
-          <div class="progress-stat"><strong id="reviewCount">0</strong><span>Review</span></div>
-          <div class="progress-stat"><strong id="rejectCount">0</strong><span>Rejects</span></div>
-        </div>
+        <p class="rapid-hint">Click the preview for the original at 1:1. Drag a tile to pan or Alt-drag to pan all visible frames.</p>
       </aside>
     </section>
-
-    <section class="bottom-area">
-      <div class="filmstrip" id="filmstrip"></div>
-      <div class="lanes">
-        <div class="lane">
-          <div class="lane-title">Picks</div>
-          <div class="lane-strip" id="pickLane"></div>
+    <footer class="rapid-footer">
+      <div class="burst-progress">
+        <span id="grmCount" role="status"></span>
+        <progress id="frameProgress" aria-label="Reviewed frames in this burst" max="1" value="0"></progress>
+        <span id="grmShortlistInfo" hidden>Comparing picks · Apply includes all frames</span>
+        <button type="button" id="nextUnmarked" disabled class="rapid-inline-btn" data-rapid-on="click:nextUnmarked">Next unmarked</button>
+      </div>
+      <div class="apply-row">
+        <div class="species-field">
+          <label><input type="checkbox" id="applySpecies" checked data-rapid-on="change:toggleSpecies"> Confirm species</label>
+          <input id="speciesInput" type="text" aria-label="Species keywords, separated by commas" placeholder="Species, separated by commas" data-rapid-on="input:speciesInput">
         </div>
-        <div class="lane">
-          <div class="lane-title">Review</div>
-          <div class="lane-strip" id="reviewLane"></div>
-        </div>
-        <div class="lane">
-          <div class="lane-title">Rejects</div>
-          <div class="lane-strip" id="rejectLane"></div>
+        <div class="burst-actions">
+          <button class="rapid-btn" id="prevBurst" data-rapid-on="click:previousBurst">← Previous</button>
+          <button class="rapid-btn" id="nextBurst" data-rapid-on="click:nextBurst">Skip →</button>
+          <button class="rapid-btn" id="applyBtn" data-rapid-on="click:apply" title="Apply pick/reject flag changes and species keywords">Apply flags/species</button>
+          <button class="rapid-btn primary" id="applyNextBtn" data-rapid-on="click:applyAndNext" title="Apply pick/reject flag changes and species keywords, then open the next burst">Apply flags/species & Next</button>
         </div>
       </div>
-    </section>
+      <div class="rapid-keys">
+        <span><kbd data-rapid-key="previous"></kbd> <kbd data-rapid-key="forward"></kbd> Frame</span>
+        <span><kbd data-rapid-key="previousBurst"></kbd> <kbd data-rapid-key="nextBurst"></kbd> Burst</span>
+        <span><kbd data-rapid-key="grid"></kbd> Grid</span>
+        <span><kbd data-rapid-key="pair"></kbd> Pair</span>
+        <span><kbd data-rapid-key="single"></kbd> Single</span>
+        <span><kbd data-rapid-key="eyes"></kbd> Eyes</span>
+        <span><kbd data-rapid-key="apply"></kbd> Apply</span>
+        <span><kbd data-rapid-key="applyNext"></kbd> Apply &amp; next</span>
+      </div>
+    </footer>
   </main>
 </div>
 
 <div class="queue-prompt" id="queuePrompt" hidden>
   <div class="queue-prompt-card" role="dialog" aria-modal="true" aria-labelledby="queuePromptTitle">
     <div class="queue-prompt-title" id="queuePromptTitle">Staged decisions</div>
-    <div class="queue-prompt-text">Apply or discard your decisions before leaving this burst.</div>
+    <div class="queue-prompt-text">Apply or discard your staged decisions before leaving this burst.</div>
     <div class="queue-prompt-actions">
       <button class="rapid-btn" type="button" data-queue-choice="stay">Stay</button>
       <button class="rapid-btn" type="button" data-queue-choice="discard">Discard</button>

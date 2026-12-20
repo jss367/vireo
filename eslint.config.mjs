@@ -298,5 +298,6 @@ export default [
     files: [navbarBridge],
     rules: {'no-restricted-syntax': ['error', ...inlineMarkupRestrictions]},
   },
+  ...modulePageConfig('burst-review', {pageHooks: [], sharedWrites: []}),
   ...Object.entries(modulePages).flatMap(([page, contract]) => modulePageConfig(page, contract)),
 ];

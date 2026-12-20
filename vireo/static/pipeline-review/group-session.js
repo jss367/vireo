@@ -1,7 +1,6 @@
 // Group Review session state, opening, seeding, closing, and detaching.
 // ES module.
 
-import { resetBurstComparison, syncBurstComparison } from './group-comparison.js';
 import { grmUpdateApplyLabel } from './group-changes.js';
 import {
   grmKeywordStats, _grmKeywordSummaryMembers, grmRefreshSelectedLoupe, grmUpdateKeywordSummary,
@@ -19,8 +18,9 @@ import {
   refreshLatestScopeSnapshotIfCurrent,
 } from './scope.js';
 import {
-  canSetLightboxReadOnly, canShowProvisionalFlags, clearLightboxProvisionalFlags, lightboxRequestedPhotoId, safeFetch,
-  setLightboxProvisionalFlag, setLightboxReadOnlyMode, showToast,
+  canSetLightboxReadOnly, canShowProvisionalFlags, clearLightboxProvisionalFlags,
+  lightboxRequestedPhotoId, resetBurstComparison, safeFetch, setLightboxProvisionalFlag,
+  setLightboxReadOnlyMode, showToast, syncBurstComparison,
 } from './shared.js';
 import { currentReviewResults, requireReviewValue, state } from './state.js';
 import { updateSummaryBar } from './summary.js';

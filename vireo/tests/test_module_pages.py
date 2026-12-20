@@ -29,6 +29,8 @@ STATIC = Path(__file__).resolve().parents[1] / "static"
 
 PAGES = sorted(module_pages().items())
 PAGE_IDS = [page for page, _ in PAGES]
+BURST_PAGES = {"pipeline-review", "pipeline-rapid-review"}
+BURST_MODULES = {"../burst-review/comparison.js", "../burst-review/frames.js"}
 
 
 def test_module_page_list_is_not_empty():
@@ -89,6 +91,8 @@ def test_every_page_module_is_reached_from_boot(page, contract):
     imports (a file nothing imports never runs), and nothing imports boot.js."""
     directory = (STATIC / page).resolve()
     on_disk = sorted(p.resolve() for p in directory.glob("*.js"))
+    if page in BURST_PAGES:
+        on_disk = sorted([*on_disk, *(STATIC / "burst-review").glob("*.js")])
     reached = module_graph(directory / "boot.js")
     assert sorted(reached) == on_disk, (
         "unreached: " + str(sorted(p.name for p in set(on_disk) - set(reached)))
@@ -97,15 +101,27 @@ def test_every_page_module_is_reached_from_boot(page, contract):
 
 
 @pytest.mark.parametrize("page, contract", PAGES, ids=PAGE_IDS)
-def test_page_modules_import_only_sibling_files(page, contract):
-    """Relative ``./name.js`` imports within the page directory: shared code
-    is reached through the page's shared.js, not imported from elsewhere."""
+def test_page_modules_import_only_siblings_except_at_shared_boundary(page, contract):
+    """Only the two review adapters can import the shared comparison library.
+    Other page modules still use sibling imports exclusively."""
     directory = STATIC / page
     for path in sorted(directory.glob("*.js")):
         for specifier in module_imports(path):
+            if page in BURST_PAGES and path.name == "shared.js" and specifier in BURST_MODULES:
+                assert (directory / specifier).is_file()
+                continue
             assert re.fullmatch(r"\./[\w.-]+\.js", specifier), (path.name, specifier)
             assert (directory / specifier).is_file(), (path.name, specifier)
             assert specifier != "./boot.js", f"{path.name} imports the entry module"
+
+
+def test_burst_comparison_library_has_no_page_dependencies():
+    directory = STATIC / "burst-review"
+    assert {"../burst-review/" + p.name for p in directory.glob("*.js")} == BURST_MODULES
+    for path in directory.glob("*.js"):
+        for specifier in module_imports(path):
+            assert re.fullmatch(r"\./[\w.-]+\.js", specifier), (path.name, specifier)
+            assert (directory / specifier).is_file()
 
 
 @pytest.mark.parametrize("page, contract", PAGES, ids=PAGE_IDS)

@@ -1,7 +1,6 @@
 // Group Review staged decisions, zone moves, keyboard actions, and apply.
 // ES module.
 
-import { showBurstLayout, stepBurstFrame } from './group-comparison.js';
 import { grmToggleEyeAlign } from './group-viewport.js';
 import {
   confirmedReviewLabel, pipelineReviewGroupFlagInFlightPhotoIds, updatePipelineReviewPhotoFlag,
@@ -19,7 +18,7 @@ import { renderResults } from './results.js';
 import {
   isScopedReviewView, notifyReadOnlyScopedView, refreshLatestScopeSnapshotIfCurrent, scopedViewEditHint,
 } from './scope.js';
-import { safeFetch, showToast } from './shared.js';
+import { safeFetch, showBurstLayout, showToast, stepBurstFrame } from './shared.js';
 import { applySpeciesResponse, encounterStructureSignature } from './species-editor.js';
 import { reviewEncounterSpecies } from './species-preview.js';
 import { currentReviewResults, requireReviewValue } from './state.js';

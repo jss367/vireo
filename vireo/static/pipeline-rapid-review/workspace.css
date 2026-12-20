@@ -1,0 +1,66 @@
+.rapid-layout { position: relative; }
+.rapid-sidebar { display: flex; flex-direction: column; }
+.rapid-sidebar .burst-list { overflow-y: auto; min-height: 0; }
+.rapid-sidebar .rapid-filter-bar { margin-bottom: 8px; }
+.rapid-topbar { gap: 8px; padding: 9px 14px; }
+.burst-heading { flex: 1; }
+.burst-row.active { border-color: var(--accent); }
+.rapid-sidebar[inert] { opacity: .7; }
+.rapid-main .grm-toolbar { padding: 7px 12px; gap: 6px; }
+.rapid-main .grm-thumb-control input { width: clamp(60px, 6vw, 104px); }
+.rapid-main .grm-card { user-select: none; }
+.rapid-main .grm-strip:empty::before { content: attr(data-empty); margin: 40px auto; }
+.rapid-main .grm-card img { max-width: none; max-height: none; }
+.rapid-main .grm-card[data-reviewed="true"][data-flag=""] .grm-card-data::after { content: ' · Later'; }
+.rapid-main .grm-votes button:disabled { cursor: default; opacity: .55; }
+.rapid-main .side-panel { width: clamp(224px, 20vw, 330px); padding: 12px; background: var(--bg-secondary); }
+.rapid-main .photo-stage { aspect-ratio: 3 / 2; margin-bottom: 12px; }
+.photo-stage.zoomed #grmCropRegion, .photo-stage.zoomed .status-pill { display: none; }
+.photo-stage .status-pill { color: white; font-size: 10px; left: 5px; top: 5px; padding: 3px 6px; }
+.photo-stage .status-pill.pick { background: #176947; }
+.photo-stage .status-pill.reject { background: #a23834; }
+.rapid-hint { font-size: 12px; line-height: 1.5; margin: 8px 0; color: var(--text-dim); }
+.progress-block { margin: 10px 0; }
+.rapid-footer { padding: 9px 14px; border-top: 1px solid var(--border-primary); }
+.burst-progress, .apply-row, .burst-actions, .rapid-keys { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.burst-progress { font-size: 12px; color: var(--text-secondary); padding-bottom: 8px; }
+.burst-progress button { margin-left: auto; color: var(--text-primary); }
+.burst-progress button:disabled { color: var(--text-dim); cursor: default; }
+.rapid-layout progress { height: 5px; accent-color: var(--accent); width: 100%; }
+.burst-progress progress { flex: 1; max-width: 240px; }
+.burst-actions { margin-left: auto; justify-content: flex-end; }
+.rapid-footer .rapid-btn { font-size: 12px; padding: 8px 10px; }
+.species-field label { display: flex; align-items: center; gap: 5px; color: var(--text-secondary); }
+.species-field input { accent-color: var(--accent); }
+.species-field input:disabled { opacity: .6; }
+@media (max-height: 850px) {
+  .rapid-main .metric-grid { gap: 4px; margin-bottom: 8px; }
+  .rapid-main .metric { padding: 5px 7px; }
+  .rapid-main .metric-value { font-size: 13px; }
+  .rapid-main .progress-block { margin: 8px 0; }
+  .rapid-main .progress-stat { padding: 4px; }
+  .rapid-main .decision-grid { gap: 5px; margin-bottom: 8px; }
+  .rapid-main .decision-btn { font-size: 12px; padding: 8px; }
+}
+.rapid-keys { gap: 6px 16px; margin-top: 10px; font-size: 11px; color: var(--text-dim); }
+.rapid-keys kbd, .decision-btn kbd { font: inherit; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; }
+.rapid-keys kbd:empty, .decision-btn kbd:empty, .compact-queue { display: none; }
+@media (max-width: 1120px) {
+  .rapid-layout { grid-template-columns: minmax(0, 1fr); }
+  .rapid-sidebar { display: none; }
+  .rapid-sidebar.expanded { display: flex; position: absolute; z-index: 8; inset: 0 auto 0 0; width: min(320px, 94%); box-shadow: 6px 0 40px #0004; }
+  .compact-queue { display: inline-block; }
+  .rapid-keys { display: none; }
+}
+@media (max-width: 750px) {
+  .rapid-main .side-panel { width: min(280px, 85%); position: absolute; inset: 0 0 0 auto; z-index: 4; }
+  .review-surface { position: relative; }
+  .rapid-main .grm-toolbar { gap: 4px; padding: 6px; }
+  .rapid-main .grm-toolbar button { padding: 5px; }
+  .rapid-main .grm-thumb-control input { width: 60px; }
+  .rapid-topbar, .rapid-footer { padding: 6px; }
+  .burst-heading h2 { font-size: 13px; }
+  .rapid-main .rapid-btn { padding: 6px; font-size: 11px; }
+  .rapid-footer { overflow: auto; max-height: 30vh; }
+  .burst-actions { gap: 4px; }
+}
