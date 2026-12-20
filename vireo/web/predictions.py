@@ -2113,12 +2113,15 @@ def create_predictions_blueprint(
         stale_photos = _stale_group_apply_photos(db, observed)
         actionable_picks = [pid for pid in picks if pid not in stale_photos]
         actionable_rejects = [pid for pid in rejects if pid not in stale_photos]
-        target_ids = _group_pick_prediction_ids(db, actionable_picks, observed)
-        db.predictions.require_identifiable_subjects([
-            pred_id for ids in target_ids.values() for pred_id in ids
-        ])
         if flags_only:
+            # Flags-only saves accept no species and leave prediction rows
+            # untouched, so a deferred subject assessment does not block them.
             species = ""
+        else:
+            target_ids = _group_pick_prediction_ids(db, actionable_picks, observed)
+            db.predictions.require_identifiable_subjects([
+                pred_id for ids in target_ids.values() for pred_id in ids
+            ])
 
         all_flag_pids = actionable_picks + actionable_rejects
         old_flags = {}
