@@ -51,6 +51,11 @@ function matchesRule(clip, rule) {
     const match = Array.isArray(value) ? value.includes(clip.flag) : value === clip.flag;
     return op === 'not_in' || op === 'is not' ? !match : match;
   }
+  if (field === 'capture_period') {
+    // Dates navigation picks a year, month or day id, or 'none' for no capture time.
+    if (op === 'unassigned') return !clip.captured;
+    return !!clip.captured && clip.captured.replace(' ', 'T').startsWith(String(value));
+  }
   const [low, high] = Array.isArray(value) ? value : [value];
   if (field === 'timestamp') {
     if (!clip.captured) return false;
@@ -87,7 +92,8 @@ function supported(rule) {
     (rule.field === 'has_species' && op === 'is') ||
     (rule.field === 'flag' && ['is', 'is not', 'in', 'not_in'].includes(op)) ||
     (rule.field === 'rating' && ['>=', '<=', 'is', 'is not', 'between'].includes(op)) ||
-    (rule.field === 'timestamp' && ['>=', '<=', 'between'].includes(op));
+    (rule.field === 'timestamp' && ['>=', '<=', 'between'].includes(op)) ||
+    (rule.field === 'capture_period' && (op === 'under' || (op === 'unassigned' && rule.value === 'none')));
 }
 
 /** @param {BrowseRuleGroup | null} [group] */

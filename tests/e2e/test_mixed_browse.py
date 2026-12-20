@@ -178,6 +178,24 @@ def test_video_only_matches_and_multi_flag_filter(live_server, page):
     expect(page.locator("#emptyState")).to_be_visible()
 
 
+def test_dates_selection_filters_clips_by_capture_day(live_server, page):
+    clips = [{"id": i, "path": f"/photos/park/{i}.mov", "name": f"{i}.mov", "flag": "none",
+              "version": "abc", "rating": 0, "keywords": [], "warning": "No preview",
+              **({"captured": captured} if captured else {})}
+             for i, captured in enumerate(("2024-03-10T08:00:00Z", "2024-04-01T08:00:00Z", None), 1)]
+    page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
+    page.goto(live_server["url"] + "/browse")
+    videos = page.locator("#grid > .browse-video-card")
+    expect(videos).to_have_count(3)
+    page.locator("#datesNavigation summary").click()
+    page.locator("#datesList").click()
+    page.locator('#datesRows [data-identity="2024-03-10"]').click()
+    expect(page.locator("#grid > .grid-card")).to_have_count(3)
+    expect(videos).to_have_count(1)
+    expect(videos).to_contain_text("1.mov")
+    expect(page.locator("#browseVideoCount")).not_to_have_text("Photo-only filter")
+
+
 def test_native_review_navigation_skips_hidden_photos_in_videos_mode(live_server, page):
     clips = [{"id": 1, "path": "/photos/park/1.mov", "name": "1.mov", "flag": "none",
               "version": "abc", "rating": 0, "keywords": [], "warning": "No preview"}]
