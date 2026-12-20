@@ -303,7 +303,8 @@ export function batchSetFlag(flag) {
 
 /** @param {number} photoId */
 export function stagesPhotoFlags(photoId) {
-  return !!document.querySelector('#grmOverlay.open') && !!grmState.items?.some(photo => photo.id === photoId);
+  var overlay = /** @type {HTMLElement | null} */ (document.getElementById('grmOverlay'));
+  return !!overlay && overlay.classList.contains('open') && !!grmState.items?.some(photo => photo.id === photoId);
 }
 
 /** @param {number} photoId @param {string} flag */
