@@ -138,7 +138,8 @@ def execute(db, store, plan, guard, progress, job_id, invalidate):
         if not try_reserve_archive_destination(destination):
             raise ValueError("Another job is using this destination.")
         stack.callback(release_archive_destination, destination)
-        store.claim(pid, job_id)
+        with db.transaction():
+            store.claim(pid, job_id)
         result = "interrupted"
         try:
             rows = verify_plan(db, plan, records, guard, progress)
@@ -146,7 +147,8 @@ def execute(db, store, plan, guard, progress, job_id, invalidate):
             result = "finished"
             return {"ok": True, "moved": moved, "plan_id": pid}
         finally:
-            store.finish(pid, result)
+            with db.transaction():
+                store.finish(pid, result)
             with db.transaction():
                 db.folders.update_counts()
             db.invalidate_new_images_cache_for_workspace(db.require_workspace_id())

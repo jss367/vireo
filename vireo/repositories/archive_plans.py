@@ -7,19 +7,19 @@ import time
 
 
 class Journal:
-    def __init__(self, conn, workspace, transaction):
-        self.transaction = transaction
+    """Plan reads and writes. Callers own the transaction around each write."""
+
+    def __init__(self, conn, workspace):
         self.conn = conn
         self.workspace = workspace
 
     def save(self, options, records, summary, parent=None):
         pid = secrets.token_hex(16)
-        with self.transaction():
-            self.conn.execute("INSERT INTO archive_plans VALUES (?,?,?,?,?,'review',?,NULL)", (
-                pid, self.workspace, time.time(), json.dumps(options), json.dumps(summary), parent))
-            self.conn.executemany("INSERT INTO archive_items VALUES (?,?,?,?,?,?,NULL)", (
-                (pid, r["id"], r["source"], r["target"], r["status"], json.dumps(r))
-                for r in records))
+        self.conn.execute("INSERT INTO archive_plans VALUES (?,?,?,?,?,'review',?,NULL)", (
+            pid, self.workspace, time.time(), json.dumps(options), json.dumps(summary), parent))
+        self.conn.executemany("INSERT INTO archive_items VALUES (?,?,?,?,?,?,NULL)", (
+            (pid, r["id"], r["source"], r["target"], r["status"], json.dumps(r))
+            for r in records))
         return pid
 
     def get(self, pid):
@@ -81,26 +81,23 @@ class Journal:
             yield record
 
     def claim(self, pid, job_id):
-        with self.transaction():
-            changed = self.conn.execute(
-                "UPDATE archive_plans SET state='running',job_id=? WHERE workspace=? AND id=? AND state='review'",
-                (job_id, self.workspace, pid))
-            if not changed.rowcount:
-                raise ValueError("Plan already used. Create a new review to continue.")
+        changed = self.conn.execute(
+            "UPDATE archive_plans SET state='running',job_id=? WHERE workspace=? AND id=? AND state='review'",
+            (job_id, self.workspace, pid))
+        if not changed.rowcount:
+            raise ValueError("Plan already used. Create a new review to continue.")
 
     def completed(self, pid, photo, evidence):
         self.conn.execute("UPDATE archive_items SET status='moved',completed=? WHERE plan=? AND photo=?",
                           (json.dumps(evidence), pid, photo))
 
     def finish(self, pid, state):
-        with self.transaction():
-            self.conn.execute("UPDATE archive_plans SET state=? WHERE workspace=? AND id=?", (state, self.workspace, pid))
+        self.conn.execute("UPDATE archive_plans SET state=? WHERE workspace=? AND id=?", (state, self.workspace, pid))
 
     def discard(self, pid):
-        with self.transaction():
-            removed = self.conn.execute(
-                "DELETE FROM archive_plans WHERE workspace=? AND id=? AND state='review'", (self.workspace, pid))
-            if removed.rowcount:
-                self.conn.execute("DELETE FROM archive_items WHERE plan=?", (pid,))
-            else:
-                raise ValueError("Only unused plans can be discarded.")
+        removed = self.conn.execute(
+            "DELETE FROM archive_plans WHERE workspace=? AND id=? AND state='review'", (self.workspace, pid))
+        if removed.rowcount:
+            self.conn.execute("DELETE FROM archive_items WHERE plan=?", (pid,))
+        else:
+            raise ValueError("Only unused plans can be discarded.")

@@ -276,4 +276,5 @@ def build(db, store, options, guard, progress, *, parent=None, reverse=False, ex
     action = "reverse" if reverse else "resume" if parent else "organize"
     if exclude or (parent and not reverse and options["action"] == "reverse"):
         action = options["action"]
-    return store.save({**options, "action": action}, records, summary, parent)
+    with db.transaction():
+        return store.save({**options, "action": action}, records, summary, parent)

@@ -298,7 +298,8 @@ def test_archive_collection_and_saved_plan_comparison_are_workspace_scoped(archi
     original = db.require_workspace_id()
     other = db.create_workspace("Private")
     db.set_active_workspace(other)
-    other_plan = db.archive_plans.save({}, [], {"folders": {}}, None)
+    with db.transaction():
+        other_plan = db.archive_plans.save({}, [], {"folders": {}}, None)
     db.set_active_workspace(original)
     url = "/api/archive/plans/" + review["plan"]["id"]
     assert client.get(url).status_code == 200

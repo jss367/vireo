@@ -1363,7 +1363,7 @@ class Database:
     @property
     def archive_plans(self) -> Journal:
         from repositories.archive_plans import Journal
-        return Journal(self.conn, self.require_workspace_id(), self.transaction)
+        return Journal(self.conn, self.require_workspace_id())
 
     @property
     def archive(self) -> ArchiveRepository:

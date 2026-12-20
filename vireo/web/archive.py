@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from web.web_types import GetDb, GetRunner, GuardMoveFolder
 
 
-def _progress(ctx: JobLaunch, job: JobDict):
+def _progress(ctx: JobLaunch, job: JobDict) -> Callable[[int, int, str], None]:
     def progress(current: int, total: int, phase: str) -> None:
         ctx.checkpoint(job)
         job["progress"].update(current=current, total=total, phase=phase)
@@ -76,9 +76,11 @@ def create_archive_blueprint(
 
     @bp.delete("/plans/<pid>")
     def discard(pid: str) -> ResponseReturnValue:
-        store = get_db().archive_plans
+        db = get_db()
+        store = db.archive_plans
         try:
-            store.discard(pid)
+            with db.transaction():
+                store.discard(pid)
         except ValueError as exc:
             return json_error(str(exc), 409)
         return jsonify(ok=True)
