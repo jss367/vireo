@@ -131,6 +131,21 @@ def test_later_manual_tag_is_independent_and_generic_removal_is_guarded(scene):
     assert tags(db) == {SPECIES}
 
 
+def test_replacing_photo_keywords_cannot_remove_a_subject_confirmation(scene):
+    client, db = scene
+    decide(scene, 0)
+    before = read(client)
+    db.predictions.add(before[0]["detection_id"], OTHER, .9, "bioclip")
+    pid = db.predictions.get_rows(photo_ids=[3])[0]["id"]
+    db.commit()
+    response = client.post(f"/api/predictions/{pid}/replace-keywords")
+    assert response.status_code == 409
+    assert "confirmed on a subject" in response.get_json()["error"]
+    assert tags(db) == {SPECIES}
+    assert read(client) == before
+    assert db.predictions.get_review_status(pid, db.require_workspace_id()) == "pending"
+
+
 def test_reruns_reconnect_only_exact_unambiguous_verified_regions(scene):
     client, db = scene
     oid = decide(scene, 0)["observation_id"]

@@ -2429,6 +2429,7 @@ def _strip_replaced_species(
     )
     old_species = [row["name"] for row in to_remove]
     for row in to_remove:
+        protect_confirmations(conn, row["id"], photo_id)
         conn.execute(
             """DELETE FROM photo_keywords
                WHERE photo_id = ? AND keyword_id = ?""",
