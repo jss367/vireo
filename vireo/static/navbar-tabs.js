@@ -1,3 +1,4 @@
+import { createPageSearch } from './navbar-page-search.js';
 import { vireoSyncNumberedNavigation } from './navbar-command-palette-open.js';
 import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
 
@@ -239,7 +240,7 @@ function renderStrip(nextScrollKey = scrollKey) {
   strip.scrollLeft = scrollLeft;
   watchStripOverflow();
   applyActiveClass();
-  rebuildPagesMenu();
+  if (OVERMENU() && !OVERMENU().hidden) rebuildPagesMenu();
   if (vireoSyncNumberedNavigation) vireoSyncNumberedNavigation();
   // Re-apply hotkey hints (underline + (key) suffix) — tabs are
   // built async, so the initial DOM-ready call doesn't see them.
@@ -248,23 +249,67 @@ function renderStrip(nextScrollKey = scrollKey) {
   }
 }
 
+const pageSearch = /** @type {HTMLInputElement} */ (document.getElementById('navPageSearch'));
+const pageResults = document.getElementById('navPageResults');
+/** @type {ReturnType<typeof createPageSearch>} */ let searchPages;
+
 function rebuildPagesMenu() {
-  const menu = OVERMENU();
-  if (!menu) return;
-  menu.textContent = '';
+  searchPages = createPageSearch(ALL_PAGES);
+  renderPageResults();
+}
+
+function renderPageResults() {
+  if (!pageResults) return;
+  pageResults.replaceChildren();
+  pageResults.scrollTop = 0;
+  const query = pageSearch.value.trim();
+  const pages = query ? searchPages(query)
+    : ALL_PAGES.slice().sort((a, b) => a.label.localeCompare(b.label, 'en'));
+  if (!pages.length) {
+    const empty = document.createElement('div');
+    empty.setAttribute('role', 'status');
+    empty.textContent = 'No pages found';
+    pageResults.appendChild(empty);
+    return;
+  }
   const cur = currentNavId();
-  ALL_PAGES.forEach(page => {
+  pages.forEach(page => {
     const item = document.createElement('button');
     item.type = 'button';
     item.className = 'nav-overflow-item';
     if (page.id === cur) item.setAttribute('aria-current', 'page');
-    item.appendChild(document.createTextNode(page.label));
+    item.textContent = page.label;
+    if (TABS.includes(page.id)) {
+      const pin = document.createElement('span');
+      pin.className = 'nav-page-pin';
+      pin.title = 'Pinned tab';
+      pin.setAttribute('aria-hidden', 'true');
+      pin.textContent = '📌';
+      item.setAttribute('aria-description', 'Pinned tab');
+      item.appendChild(pin);
+    }
     item.addEventListener('click', () => {
       window.location.href = vireoResolveNavigationHref(page.href);
     });
-    menu.appendChild(item);
+    pageResults.appendChild(item);
   });
 }
+
+pageSearch?.addEventListener('input', renderPageResults);
+OVERMENU()?.addEventListener('keydown', event => {
+  if (!pageResults || event.isComposing) return;
+  const rows = Array.from(pageResults.querySelectorAll('button'));
+  if (event.key === 'Enter' && event.target === pageSearch) {
+    event.preventDefault();
+    rows[0]?.click();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const controls = [pageSearch, ...rows];
+    const index = controls.findIndex(control => control === event.target);
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    controls[(index + step + controls.length) % controls.length]?.focus();
+  }
+});
 
 /** @type {NavbarApi['toggleOverflowMenu']} */ export function toggleOverflowMenu(ev) {
   if (ev) ev.stopPropagation();
@@ -273,6 +318,11 @@ function rebuildPagesMenu() {
   if (!menu || !btn) return;
   menu.hidden = !menu.hidden;
   btn.setAttribute('aria-expanded', String(!menu.hidden));
+  if (!menu.hidden) {
+    pageSearch.value = '';
+    rebuildPagesMenu();
+    pageSearch.focus();
+  }
 }
 
 document.addEventListener('click', event => {
