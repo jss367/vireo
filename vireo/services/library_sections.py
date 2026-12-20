@@ -27,8 +27,15 @@ def extra_rules(db: Database, view: LibraryView, skip: str) -> list[JsonDict]:
         if axis == "imports":
             if len(values) != 2 or not isinstance(values[1], str):
                 raise ValueError("Invalid import")
-            rows = db.library.imports(view.workspace, key=(positive(values[0]), values[1]))
-            if not rows:
+            ident, stamp = values
+            if ident is None:
+                if len(stamp) not in (4, 7):
+                    raise ValueError("Invalid import period")
+                date.fromisoformat(stamp + ("-01" if len(stamp) == 7 else "-01-01"))
+            else:
+                positive(ident)
+            rows = db.library.imports(view.workspace, key=(ident, stamp))
+            if not rows and ident is not None:
                 raise ValueError("This recorded import is unavailable")
             rules.append({"field": "photo_ids", "value": [r[0] for r in rows]})
         elif axis == "trips":
@@ -74,17 +81,24 @@ def section_nodes(db: Database, workspace: int | None, rel: Relation, section: s
     if section in ("cameras", "lenses"):
         return _equipment(db, rel, section)
     if section == "imports":
-        return [
-            dict(
-                id=canonical([r["id"], r["stamp"]]),
-                label=r["name"],
-                visible=True,
-                op="exact",
-                context=f"{r['stamp']} · {r['workspace']}",
-                count=r["total"],
-            )
-            for r in db.library.imports(workspace, rel=rel)
-        ]
+        nodes: dict[str, JsonDict] = {}
+        children = defaultdict(list)
+        for row in db.library.imports(workspace, rel=rel):
+            stamp = row["stamp"]
+            key = canonical([row["id"], stamp])
+            parent = None
+            context = ""
+            label = stamp
+            if row["id"] is not None:
+                context = f"{stamp} · {row['workspace']}"
+                label = row["name"]
+                parent = canonical([None, stamp[:7]])
+            elif len(stamp) == 7:
+                parent = canonical([None, stamp[:4]])
+            children[parent].append(key)
+            nodes[key] = dict(id=key, label=label, op="exact", context=context, parent=parent, count=row["total"])
+        compact(nodes, children)
+        return list(nodes.values())
     # Suggestions never create a collection. Choosing one saves the displayed
     # bounds so that importing a later shoot cannot shift a named trip.
     spans: list[JsonDict] = []

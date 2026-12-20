@@ -56,6 +56,8 @@
 .lv-large { width:100%; height:56vh; object-fit:contain; background:#111; }
 #library table { width:100%; text-align:left; border-collapse:collapse; }
 #library :is(td,th) { padding:9px; border-bottom:1px solid var(--border-secondary); }
+#library .lv-contender { width:46%; }
+#library .lv-contender img { width:100%; aspect-ratio:1.5; object-fit:contain; }
 #library .lv-example { width:22%; aspect-ratio:1.3; object-fit:contain; background:#111; }
 #library .lv-map { height:52vh; width:100%; margin:10px 0; z-index:0; }
 #library .lv-cluster { background:var(--accent); color:var(--bg-primary); border:2px solid white; border-radius:50%; text-align:center; line-height:28px; font-weight:bold; }

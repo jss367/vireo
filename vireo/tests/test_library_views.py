@@ -377,3 +377,38 @@ def test_queued_cancel_releases_manifest_without_running(app_and_db, monkeypatch
     pending["on_never_started"]()
     with pytest.raises(ValueError, match="expired"):
         db.library.manifest(token)
+
+
+def test_named_workspace_highlights_uses_only_scoped_contenders(shared):
+    client, db, owner, _, _ = shared
+    with db.transaction():
+        db.conn.execute("UPDATE photos SET quality_score=0.9")
+        db.conn.execute("UPDATE keywords SET type='taxonomy',is_species=1")
+    data = post(
+        client,
+        view=view(source={"kind": "workspace", "id": owner}, rules=[{"field": "photo_ids", "value": [1]}]),
+        tool="highlights",
+    )
+    assert data["eligible"] == 1
+    assert [group["contenders"] for group in data["groups"]] == [[1]]
+    assert data["groups"][0]["label"] == "Cardinal"
+    assert db.workspaces.most_recently_opened_id() == owner
+
+
+@pytest.mark.parametrize("stacked", [False, True])
+def test_show_in_folder_finds_the_page_under_current_sort(shared, stacked):
+    client, _, _, remote, _ = shared
+    detail = post(client, view=view(), photo_id=1)
+    folder = view(choices={"folders": {"id": detail["folder_id"], "op": "exact"}})
+    page = post(client, view=folder, size=1, sort="name", group="folder", anchor=3, stacks=stacked)
+    assert page["page"] == 2
+    assert [row["id"] for row in page["photos"]] == [3]
+    assert page["photos"][0]["browse_group"]
+    assert post(client, view=folder, size=1, sort="name", anchor=remote)["page"] == 1
+
+
+def test_folder_tree_includes_visible_empty_ancestors(shared):
+    client, _, _, _, _ = shared
+    filtered = view(rules=[{"field": "photo_ids", "value": [2]}])
+    rows = client.post("/api/library/navigation", json=dict(view=filtered, section="folders")).get_json()["folders"]
+    assert [(row["total"], row["subtree"]) for row in rows] == [(0, 1), (1, 1)]

@@ -1,5 +1,9 @@
+import {mapView} from './map.js';
+import {drawRows,moveFocus,folders} from './tree.js';
+import {el,input,node,button,select,entry,dialog,modal,results,errorBox,source,failure,panel,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
 import {request} from './shared.js';
+import {initFilters,describe} from './filters.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number, op: string}} Choice */
 /** @typedef {{version: number, catalog:string, source:Data, rules?:Data|Data[], visual?:Data, choices:Record<string, Choice>}} View */
@@ -13,7 +17,6 @@ const query = url.searchParams;
 let tool = query.get('tool') || 'browse';
 if (!tools.has(tool)) tool = 'browse';
 let generation = 0;
-let dialogGeneration = 0;
 let page = 1;
 let ready = false;
 let savedCopy = '';
@@ -26,60 +29,6 @@ const selected = new Set(/** @type {number[]} */ ([]));
 /** @type {Scope} */ let scope;
 /** @type {Map<string, string>} */ const labels = new Map();
 /** @type {Map<string, () => void>} */ const reloadAxes = new Map();
-/** @param {string} id */
-function el(id) { return /** @type {HTMLElement} */ (document.getElementById(id)); }
-/** @param {string} id */
-function input(id) { return /** @type {HTMLInputElement} */ (el(id)); }
-/** @template {keyof HTMLElementTagNameMap} T @param {T} tag @param {string} [text] */
-function node(tag, text = '', cls = '') {
-  const n = document.createElement(tag);
-  n.textContent = text;
-  if (cls) n.className = cls;
-  return n;
-}
-/** @param {string} text @param {() => unknown} run */
-function button(text, run, cls = '') {
-  const b = node('button', text, cls);
-  b.type = 'button';
-  b.addEventListener('click', () => Promise.resolve().then(run).catch(failure));
-  return b;
-}
-/** @param {string} name @param {string[][]} options */
-function select(name, options) {
-  const field = node('select');
-  field.setAttribute('aria-label', name);
-  for (const [key, label] of options) field.add(new Option(label, key));
-  return field;
-}
-/** @param {string} placeholder @param {string} [value] */
-function entry(placeholder, value = '') {
-  const field = node('input');
-  field.placeholder = placeholder;
-  field.setAttribute('aria-label', placeholder);
-  field.value = value;
-  return field;
-}
-const dialog = /** @type {HTMLDialogElement} */ (el('viewDialog'));
-const modal = el('dialogBody');
-const results = el('viewResults');
-const errorBox = el('viewError');
-const source = /** @type {HTMLSelectElement} */ (el('viewSource'));
-/** @param {unknown} error */
-function failure(error) {
-  if (error instanceof Error && error.name === 'AbortError') return;
-  const box = dialog.open ? el('dialogError') : errorBox;
-  box.hidden = false;
-  box.textContent = error instanceof Error ? error.message : String(error);
-}
-/** @param {string} title */
-function panel(title) {
-  modal.replaceChildren(node('h2', title));
-  el('dialogError').replaceChildren();
-  if (!dialog.open) dialog.showModal();
-  return ++dialogGeneration;
-}
-dialog.addEventListener('close', () => { dialogGeneration++; });
-el('closeViewDialog').addEventListener('click', () => dialog.close());
 function workspace() {
   sessionStorage.removeItem('vireo.library.active');
   location.assign('/browse');
@@ -195,7 +144,16 @@ function chips() {
     const title = labels.get(axis) || String(choice.id);
     bar.append(button(axis + ' · ' + title + ' ×', () => choose(axis, null)));
   }
-  if (scope.view.rules) bar.append(button('Filters ×', () => { delete scope.view.rules; change(); }));
+  const rules = scope.view.rules;
+  if (rules) {
+    const fields = Array.isArray(rules) ? rules : [rules];
+    fields.forEach((rule,index)=>bar.append(button(describe(rule) + ' ×',()=>{
+      fields.splice(index,1);
+      if (fields.length) scope.view.rules = fields;
+      else delete scope.view.rules;
+      change();
+    })));
+  }
   if (scope.view.visual) bar.append(button('Visual · ' + scope.view.visual.prompt + ' ×', () => {
     delete scope.view.visual; change();
   }));
@@ -220,6 +178,11 @@ function refine(rule) {
   const base = scope.view.rules;
   scope.view.rules = [...(Array.isArray(base) ? base : base ? [base] : []), rule];
 }
+initFilters(/** @type {HTMLSelectElement} */(el('viewFilter')),rule=>{
+  if (!ready) return;
+  refine(rule);
+  change();
+});
 for (const key of ['viewSort','viewGroup','viewStacks']) {
   const field = input(key);
   const saved = localStorage.getItem('vireo.library.' + key);
@@ -227,94 +190,14 @@ for (const key of ['viewSort','viewGroup','viewStacks']) {
   else if (saved) field.value = saved;
   field.addEventListener('change', () => {
     localStorage.setItem('vireo.library.' + key, key === 'viewStacks' ? String(field.checked) : field.value);
+    const anchor = results.querySelector('.lv-card:focus-within') || [...results.querySelectorAll('.lv-card')].find(
+      n=>n.getBoundingClientRect().bottom>el('viewTools').getBoundingClientRect().bottom);
     page = 1;
     remember();
-    load();
+    load(anchor instanceof HTMLElement ? Number(anchor.dataset.photo) : 0);
   });
 }
 
-
-/** @param {string} axis @param {Data[]} rows @param {Set<string>} opened @param {string} keyName
- * @param {HTMLInputElement} find @param {HTMLSelectElement} mode @param {HTMLElement} list @param {HTMLInputElement} direct */
-function drawRows(axis,rows,opened,keyName,find,mode,list,direct) {
-  const term = find.value.toLocaleLowerCase().trim();
-  const tree = mode.value === 'tree' && !term;
-  const selected = scope.view.choices[axis];
-  const visible = new Map(/** @type {[any, Data[]][]} */ ([]));
-  const focus = document.activeElement;
-  const id = focus instanceof HTMLElement && list.contains(focus) ? focus.dataset.row : null;
-  const top = list.scrollTop;
-  list.replaceChildren();
-  for (const r of rows) {
-    if (tree && !r.visible) continue;
-    if (!tree && !term && axis !== 'places' && r.leaves > 1) continue;
-    if (term && ![r.id,r.label,r.scientific,r.context,...(r.aliases || [])].some(
-      word => String(word || '').toLocaleLowerCase().includes(term))) continue;
-    const parent = tree ? r.tree_parent : null;
-    const group = visible.get(parent) || [];
-    group.push(r);
-    visible.set(parent, group);
-  }
-  /** @param {Data} r @param {number} depth */
-  function draw(r, depth) {
-    const row = node('div', '', 'lv-row');
-    row.style.paddingLeft = Math.min(5,depth) * 11 + 'px';
-    const key = String(r.id);
-    const children = visible.get(r.id);
-    const open = opened.has(key);
-    if (children) {
-      const toggle = button(open ? '▾' : '▸', () => {
-        if (open) opened.delete(key);
-        else opened.add(key);
-        localStorage.setItem(keyName,JSON.stringify([...opened].slice(-150)));
-        drawRows(axis,rows,opened,keyName,find,mode,list,direct);
-      });
-      toggle.dataset.row = 'expand-' + key;
-      toggle.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + r.label);
-      toggle.setAttribute('aria-expanded', String(open));
-      row.append(toggle);
-    }
-    const value = r.op === 'only' ? key.replace(/:only$/, '') : r.id;
-    const pick = button(r.label, () => choose(axis, {id:value, op:axis === 'folders' && direct.checked ? 'exact' : r.op},
-      r.op === 'only' ? r.context + ' · ' + r.label : r.label), 'lv-grow');
-    pick.dataset.row = key;
-    if (r.context || r.scientific) pick.append(node('small', r.context || r.scientific));
-    pick.setAttribute('aria-pressed', String(selected?.id === value && (axis === 'folders' || selected?.op === r.op)));
-    const count = axis === 'folders' && direct.checked ? r.direct : r.count;
-    pick.setAttribute('aria-label',[r.label,r.context,count + ' photos'].filter(Boolean).join(' · '));
-    row.append(pick, node('small', String(count)));
-    list.append(row);
-    if (children && open) for (const child of children) draw(child, depth+1);
-  }
-  for (const row of visible.get(null) || []) draw(row, 0);
-  if (!list.childElementCount) list.textContent = 'No matches';
-  list.scrollTop = top;
-  if (id) /** @type {HTMLButtonElement|null} */ (list.querySelector('button[data-row="' + CSS.escape(id) + '"]'))?.focus({preventScroll:true});
-}
-
-/** @param {KeyboardEvent} event */
-function moveFocus(event) {
-  const target = event.target;
-  const list = event.currentTarget;
-  if (!(target instanceof HTMLButtonElement) || !(list instanceof HTMLElement)) return;
-  const row = target.parentElement;
-  if (!row) return;
-  const toggle = row.querySelector('button[aria-expanded]');
-  const open = toggle?.getAttribute('aria-expanded') === 'true';
-  if ((event.key === 'ArrowRight' && !open || event.key === 'ArrowLeft' && open) && toggle instanceof HTMLButtonElement) {
-    event.preventDefault();
-    toggle.click();
-    return;
-  }
-  const rows = [...list.querySelectorAll('.lv-row')];
-  const index = rows.indexOf(row);
-  const next = {ArrowUp:index-1, ArrowDown:index+1, Home:0, End:rows.length-1};
-  if (Object.hasOwn(next,event.key)) {
-    event.preventDefault();
-    const field = rows[next[/** @type {keyof typeof next} */(event.key)]]?.querySelector('.lv-grow');
-    if (field instanceof HTMLButtonElement) field.focus();
-  }
-}
 
 /** @param {string} axis */
 function section(axis) {
@@ -324,8 +207,9 @@ function section(axis) {
   const find = entry('Find ' + axis);
   find.type = 'search';
   const mode = select(title + ' display', [['tree','Tree'], ['list','List']]);
-  mode.hidden = ['lenses','imports','trips'].includes(axis);
-  mode.value = localStorage.getItem('vireo.' + axis + '.mode') || (axis === 'cameras' ? 'list' : 'tree');
+  if (axis === 'folders') mode.add(new Option('Full paths','full'));
+  mode.hidden = ['lenses','trips'].includes(axis);
+  mode.value = localStorage.getItem('vireo.' + axis + '.mode') || (['cameras','imports'].includes(axis) ? 'list' : 'tree');
   if (!mode.value) mode.value = 'tree';
   const list = node('div', '', 'lv-list');
   const direct = node('input');
@@ -342,22 +226,23 @@ function section(axis) {
   let opened = new Set(/** @type {string[]} */ ([]));
   const expandKey = () => sessionKey() + '.' + (scope.view.source.id || 'all') + '.' + axis;
   list.addEventListener('keydown',moveFocus);
-  const render = () => drawRows(axis,rows,opened,expandKey(),find,mode,list,direct);
+  const render = () => {
+    if (!ready || !details.open) return;
+    drawRows(axis,rows,opened,expandKey(),find,mode,list,direct,scope.view.choices[axis],choose);
+  };
   const refresh = async () => {
     const choice = scope.view.choices[axis];
     if (!details.open && !choice) return;
     const mine = ++seq;
     const gen = generation;
-    list.textContent = 'Loading…';
+    list.inert = true;
+    list.setAttribute('aria-busy','true');
     try {
       const data = await request('library/navigation', {...scope,section:axis}, cancel.signal);
       if (gen !== generation || mine !== seq) return;
       if (axis === 'folders') {
         direct.checked = choice?.op === 'exact';
-        rows = data.folders.map(/** @param {Data} f */ f => ({
-          id:f.id,label:(f.name || f.path.split('/').pop()) + (f.status === 'missing' ? ' · Offline' : ''),
-          context:f.path, direct:f.total, count:f.subtree, tree_parent:f.parent_id, visible:true, op:'under',
-        }));
+        rows = folders(data.folders);
       } else rows = data.nodes;
       const byId = new Map(rows.map(r => [r.id, r]));
       for (const row of rows) {
@@ -384,9 +269,19 @@ function section(axis) {
       render();
     } catch (error) {
       if (gen === generation && mine === seq) list.replaceChildren(node('p',String(error)),button('Retry',refresh));
+    } finally {
+      if (mine === seq) {
+        list.inert = false;
+        list.removeAttribute('aria-busy');
+      }
     }
   };
   reloadAxes.set(axis,refresh);
+  details.addEventListener('keydown',event=>{
+    if (event.key !== 'Escape') return;
+    details.open = false;
+    details.querySelector('summary')?.focus();
+  });
   details.addEventListener('toggle', () => { if (ready && details.open) refresh(); });
   find.addEventListener('input', render);
   direct.addEventListener('change', () => {
@@ -466,7 +361,10 @@ function saveView() {
   if (!result.saved?.snapshot) actions.append(button('Save new live view', () => edit('create',null,text.value),'lv-primary'));
   actions.append(button('Save snapshot', () => edit('snapshot',null,text.value)));
   if (result.saved && !result.saved.snapshot) actions.append(button('Update ' + result.saved.name, () => edit('update',null)));
-  modal.append(node('p',result.source + ' · ' + result.total + ' photos · ' + result.offline + ' offline'),text,
+  const constraints = Array.from(el('refinements').querySelectorAll('button'))
+    .map(b=>b.textContent || '').filter(s=>s.endsWith(' ×')).map(s=>s.slice(0,-2));
+  modal.append(node('p',result.source + ' · ' + result.total + ' photos · ' + result.offline + ' offline'),
+    node('p',constraints.join(' · ')),text,
     node('p','Live views include future matches. Snapshots retain just the photos matching now.'),actions);
   text.focus();
 }
@@ -499,6 +397,28 @@ async function detail(id) {
   modal.replaceChildren(node('h2',data.filename), image, buttons,
     node('p',[data.status === 'missing' ? 'Offline' : '', data.timestamp,data.camera_model,data.lens].filter(Boolean).join(' · ')),
     node('p','Folder · ' + data.path), node('p','Tags · ' + (data.tags.map(/** @param {Data} t */ t=>t.name).join(', ') || 'None')));
+  const narrow = node('div','','lv-tools');
+  narrow.append(button('Show in folder',()=>{
+    scope = {view:fresh(scope.view.source.id)};
+    labels.clear();
+    scope.view.choices.folders = {id:data.folder_id,op:'exact'};
+    labels.set('folders',data.path);
+    selected.clear();
+    tool = 'browse';
+    page = 1;
+    remember(true);
+    load(id);
+  }));
+  const day = data.timestamp?.slice(0,10);
+  if (day) narrow.append(button('Narrow to ' + day,()=>{
+    refine({field:'capture_period',op:'under',value:day});
+    tool = 'browse'; change();
+  }));
+  for (const tag of data.tags) narrow.append(button('Narrow to ' + tag.name,()=>{
+    refine({field:'keyword_identity',op:'equals',value:tag.identity});
+    tool = 'browse'; change();
+  }));
+  modal.append(narrow);
   if (data.status !== 'missing') {
     const versions = select('Version', [['','Current edit'], ...data.versions.map(/** @param {Data} v */ v=>[v.id,v.name])]);
     modal.append(versions, button('Export this photo…', () => previewAction('export',[id],versions.value)));
@@ -507,6 +427,7 @@ async function detail(id) {
 /** @param {Data} row */
 function card(row) {
   const div = node('article','','lv-card');
+  div.dataset.photo = String(row.id);
   const open = button('', () => detail(row.id));
   const img = node('img');
   img.loading = 'lazy';
@@ -518,7 +439,21 @@ function card(row) {
     row.members?.length > 1 ? row.members.length + ' in stack' : ''].filter(Boolean);
   open.append(img,node('strong',row.filename || row.label),node('small',info.join(' · ')));
   div.append(open);
-  if (row.identity) {
+  if (row.contenders) {
+    div.append(button((row.confirmed ? 'Confirmed' : 'Suggested') + ' · Top ' + row.contenders.length,()=>{
+      panel(row.label);
+      const strip = node('div','','lv-tools');
+      for (const id of row.contenders) {
+        const open = button('',()=>detail(id),'lv-contender');
+        const image = node('img');
+        image.alt = 'Open photo ' + id;
+        image.src = media(id);
+        open.append(image);
+        strip.append(open);
+      }
+      modal.append(strip);
+    }));
+  } else if (row.identity) {
     div.append(button('View photos', () => {
       if (tool === 'keywords') refine({field:'keyword_identity', op:'equals', value:row.identity});
       else refine({field:'species_branch',op:'exact',value:row.identity,workspace_id:scope.view.source.id || null});
@@ -556,46 +491,6 @@ function table(headings,rows) {
     for (const value of values) line.insertCell().append(value instanceof HTMLElement ? value : String(value));
   }
   results.append(t);
-}
-async function mapView() {
-  const {points,located,limit} = result;
-  el('toolSummary').textContent = located + ' with coordinates · ' + points.length + ' shown · limit ' + limit;
-  if (!located) return;
-  const map = node('div','','lv-map');
-  const fallback = node('div');
-  for (const point of points) fallback.append(button(point.filename + ' · ' + point.lat + ', ' + point.lng,()=>detail(point.id)));
-  results.append(map,fallback);
-  const gen = generation;
-  try {
-    if (!document.getElementById('library-map-styles')) {
-      const css = node('link');
-      css.id = 'library-map-styles';
-      css.rel = 'stylesheet';
-      css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      document.head.append(css);
-    }
-    for (const path of ['leaflet@1.9.4/dist/leaflet','leaflet.markercluster@1.5.3/dist/leaflet.markercluster']) {
-      if (document.getElementById(path)) continue;
-      await new Promise((resolve,reject) => {
-        const js = node('script');
-        js.id = path;
-        js.src = 'https://unpkg.com/' + path + '.js';
-        js.addEventListener('load', resolve);
-        js.addEventListener('error', () => { js.remove(); reject(new Error('Map offline')); }, {once:true});
-        document.head.append(js);
-      });
-    }
-    if (gen !== generation) return;
-    const L = /** @type {any} */ (window).L;
-    const layer = L.map(map);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(layer);
-    const group = L.markerClusterGroup({iconCreateFunction:/** @param {any} cluster */ cluster =>
-      L.divIcon({className:'lv-cluster',html:String(cluster.getChildCount()),iconSize:[32,32]})});
-    for (const p of points) group.addLayer(L.marker([p.lat,p.lng]).on('click',()=>detail(p.id).catch(failure)));
-    layer.addLayer(group);
-    layer.fitBounds(group.getBounds(),{maxZoom:12});
-    fallback.hidden = true;
-  } catch { map.replaceWith(node('p','The map is unavailable. Photos with coordinates are listed below.')); }
 }
 /** @param {Data} row */
 async function compareWorkspace(row) {
@@ -641,8 +536,10 @@ function render() {
       /** @param {Data} w */ w => [button(w.name,()=>compareWorkspace(w)),w.matches,result.total-w.matches,w.size-w.matches,w.size]));
     return;
   }
-  if (tool === 'map') return mapView();
-  if (tool === 'highlights') status.textContent = total + ' confirmed tag groups · highest rating, then quality within this view';
+  if (tool === 'map') return mapView(result,detail,cancel.signal);
+  if (tool === 'highlights') status.textContent = result.eligible == null ?
+    total + ' confirmed tag groups · highest rating, then quality within this view' :
+    total + ' groups · ' + result.eligible + ' eligible photos · ranked using workspace preferences';
   if (tool === 'keywords') status.textContent = total + ' tags used in this view';
   if (tool === 'life-list') status.textContent = total + ' species confirmed at species rank in this view';
   if (tool === 'cull' || tool === 'review') {
@@ -671,7 +568,7 @@ function render() {
     if (page<pages) pager.append(button('Next page',()=>jump(page+1)));
   }
 }
-async function load() {
+async function load(anchor=0) {
   const gen = ++generation;
   cancel.abort();
   cancel = new AbortController();
@@ -686,13 +583,14 @@ async function load() {
   el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = true;
   toolbar();
   try {
-    const data = await request('library/resolve', {...scope, tool, size, page,
+    const data = await request('library/resolve', {...scope, tool, size, page, ...(anchor ? {anchor} : {}),
       group:input('viewGroup').value, sort:input('viewSort').value, stacks:input('viewStacks').checked}, cancel.signal);
     if (gen !== generation) return;
     if (scope.collection_id) {
       scope = {view:data.view};
       remember();
     }
+    if (data.page && data.page !== page) { page = data.page; remember(); }
     result = data;
     el('viewName').textContent = [data.saved?.name, data.source].filter(Boolean).join(' · ');
     const index = data.coverage ? data.coverage.indexed + ' of ' + data.coverage.candidates + ' indexed'
@@ -704,6 +602,14 @@ async function load() {
     results.inert = false;
     results.setAttribute('aria-busy','false');
     el('actionMenu').inert = el('saveView').inert = el('viewAxes').inert = false;
+    if (anchor && data.photos) {
+      const target = data.photos.find(/** @param {Data} p */ p => p.id === anchor || p.members.includes(anchor));
+      const card = target && results.querySelector('[data-photo="' + target.id + '"]');
+      if (card) {
+        card.scrollIntoView({block:'nearest'});
+        card.querySelector('button')?.focus({preventScroll:true});
+      }
+    }
     if (pendingSave) { pendingSave = false; saveView(); }
   } catch (error) {
     if (gen !== generation) return;
@@ -746,6 +652,7 @@ async function previewAction(action,ids=[...selected],version='') {
     } else {
       modal.append(button('Switch to ' + owner.name + ' and preview again',async () => {
         await request('workspaces/' + owner.id + '/activate',{});
+        el('wsCurrentName').textContent = owner.name;
         if (seq === dialogGeneration) await previewAction(action,ids,version);
       }));
     }
@@ -842,7 +749,9 @@ async function reviewJob(action,body) {
     await request('jobs/' + (process ? 'pipeline' : 'export'),body);
     if (seq !== dialogGeneration) return;
     panel('Job submitted');
-    modal.append(node('p','Follow progress in Jobs.'));
+    const link = node('a','Follow progress in Jobs');
+    link.href = '/jobs';
+    modal.append(link);
   },'lv-primary');
   modal.append(launch);
 }

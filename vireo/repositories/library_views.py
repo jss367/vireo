@@ -86,17 +86,25 @@ class LibraryRepository:
             [*rel.params, model],
         ).fetchall()
 
-    def folders(self, rel):
+    def folders(self, rel, workspace):
+        visible = "WHERE workspace_id = ?" if workspace is not None else ""
         rows = [
             dict(r)
             for r in self.conn.execute(
                 f"""
-            SELECT f.id, f.name, f.path, f.parent_id, f.status, count(*) AS total,
-                   max(p.timestamp) AS latest
-            FROM ({rel.sql}) s JOIN photos p ON p.id = s.id JOIN folders f ON f.id = p.folder_id
-            GROUP BY f.id ORDER BY f.path COLLATE NOCASE
+            WITH RECURSIVE direct AS (
+                SELECT p.folder_id AS id, count(*) AS total, max(p.timestamp) AS latest
+                FROM ({rel.sql}) s JOIN photos p ON p.id=s.id GROUP BY p.folder_id
+            ), ancestors(id) AS (
+                SELECT id FROM direct UNION
+                SELECT f.parent_id FROM folders f JOIN ancestors a ON a.id=f.id WHERE f.parent_id IS NOT NULL
+            )
+            SELECT f.id, f.name, f.path, f.parent_id, f.status, coalesce(d.total, 0) AS total, d.latest
+            FROM ancestors a JOIN folders f ON a.id=f.id LEFT JOIN direct d ON d.id=a.id
+            WHERE f.id IN (SELECT folder_id FROM workspace_visible_folders {visible})
+            ORDER BY f.path COLLATE NOCASE
         """,
-                rel.params,
+                [*rel.params, *([workspace] if workspace is not None else [])],
             )
         ]
 
@@ -113,7 +121,7 @@ class LibraryRepository:
     def details(self, rel, photo_id):
         row = self.conn.execute(
             f"""
-            SELECT p.id, p.filename, p.timestamp, p.rating, p.flag, p.camera_model,
+            SELECT p.id, p.folder_id, p.filename, p.timestamp, p.rating, p.flag, p.camera_model,
                    p.lens, f.path, f.status FROM ({rel.sql}) s JOIN photos p ON p.id = s.id
             JOIN folders f ON f.id = p.folder_id WHERE s.id = ?
         """,
@@ -131,10 +139,15 @@ class LibraryRepository:
         )
         return {**dict(row), "tags": [dict(t) for t in tags]}
 
-    def page(self, workspace, rules, folder, sort, page, size, stacks):
+    def page(self, workspace, rules, folder, sort, page, size, stacks, anchor=None):
         repo = self.source(workspace)
         read = repo.query_browse_stacks if stacks else repo.query_photos
         args = dict(folder_id=folder, include_offline_folders=True)
+        if anchor is not None:
+            locate = repo.query_browse_stack_position_first if stacks else repo.query_photo_position_first
+            hit = locate(rules, [anchor], sort=sort, **args)
+            if hit is not None:
+                page = hit[1] // size + 1
         rows = read(rules, page=page, per_page=size, sort=sort, **args)
         result = []
         for row in rows:
@@ -158,7 +171,7 @@ class LibraryRepository:
                 }
             )
         total = repo.browse_stack_totals(rules, **args)["total"] if stacks else None
-        return {"photos": result, "card_total": total}
+        return {"photos": result, "card_total": total, "page": page}
 
     def identities(self, rel):
         return [
@@ -190,33 +203,44 @@ class LibraryRepository:
     def imports(self, workspace, rel=None, key=None):
         # Import provenance is reliable only on a recorded, still-static import.
         # Never infer a shoot or import from filesystem modification dates.
-        group = """SELECT c.id, c.name, c.import_recorded_at AS stamp, w.name AS workspace,
-                           count(DISTINCT member.value) AS total"""
-        match = ""
-        args = []
-        if rel is not None:
-            match = f"JOIN ({rel.sql}) s ON s.id=member.value"
-            args.extend(rel.params)
-        if key is not None:
-            group = "SELECT DISTINCT member.value"
-            match = "AND c.id=? AND c.import_recorded_at=?"
-            args.extend(key)
+        join = f"JOIN ({rel.sql}) s ON s.id=member.value" if rel is not None else ""
+        args = list(rel.params) if rel is not None else []
         if workspace is not None:
             args.append(workspace)
+        sql = f"""
+            WITH members AS (
+                SELECT c.id, c.name, c.import_recorded_at AS stamp, w.name AS workspace, member.value AS photo
+                FROM collections c JOIN workspaces w ON w.id=c.workspace_id
+                JOIN json_each(CASE WHEN json_valid(c.rules) THEN c.rules END,'$[0].value') member
+                JOIN photo_workspace_visibility v ON v.workspace_id=w.id AND v.photo_id=member.value
+                {join}
+                WHERE c.import_recorded_at IS NOT NULL AND c.visual_json IS NULL
+                  AND CASE WHEN json_valid(c.rules) THEN json_array_length(c.rules)=1
+                      AND json_extract(c.rules,'$[0].field')='photo_ids'
+                      AND json_type(c.rules,'$[0].value')='array' END
+                  {"AND c.workspace_id=?" if workspace is not None else ""}
+            )
+        """
+        if key is not None:
+            ident, stamp = key
+            if ident is None:
+                return self.conn.execute(
+                    sql + "SELECT DISTINCT photo FROM members WHERE substr(stamp,1,?)=?",
+                    [*args, len(stamp), stamp],
+                ).fetchall()
+            return self.conn.execute(
+                sql + "SELECT DISTINCT photo FROM members WHERE id=? AND stamp=?", [*args, ident, stamp]
+            ).fetchall()
         return self.conn.execute(
-            f"""
-            {group} FROM collections c JOIN workspaces w ON w.id=c.workspace_id
-            JOIN json_each(CASE WHEN json_valid(c.rules) THEN c.rules END,'$[0].value') member
-            JOIN photo_workspace_visibility v ON v.workspace_id=w.id AND v.photo_id=member.value
-            {match if rel is not None else ""}
-            WHERE c.import_recorded_at IS NOT NULL AND c.visual_json IS NULL
-              AND CASE WHEN json_valid(c.rules) THEN json_array_length(c.rules)=1
-                  AND json_extract(c.rules,'$[0].field')='photo_ids'
-                  AND json_type(c.rules,'$[0].value')='array' END
-              {match if key is not None else ""}
-              {"AND c.workspace_id=?" if workspace is not None else ""}
-              {"GROUP BY c.id ORDER BY stamp DESC" if rel is not None else ""}
-        """,
+            sql
+            + """
+            SELECT id, name, stamp, workspace, count(DISTINCT photo) AS total FROM members GROUP BY id
+            UNION ALL
+            SELECT NULL, NULL, substr(stamp,1,7), NULL, count(DISTINCT photo) FROM members GROUP BY substr(stamp,1,7)
+            UNION ALL
+            SELECT NULL, NULL, substr(stamp,1,4), NULL, count(DISTINCT photo) FROM members GROUP BY substr(stamp,1,4)
+            ORDER BY stamp DESC
+            """,
             args,
         ).fetchall()
 
@@ -337,14 +361,17 @@ class LibraryRepository:
     def dashboard(self, rel):
         rows = self.conn.execute(
             f"""
-            SELECT coalesce(nullif(substr(p.timestamp, 1, 4),''), 'Unknown') AS year,
+            SELECT CASE WHEN date(substr(p.timestamp,1,10), '+0 days')=substr(p.timestamp,1,10)
+                THEN substr(p.timestamp,1,4) ELSE 'Unknown' END AS year,
                 count(*) AS total, count(*) FILTER (WHERE {_ONLINE}) AS available,
                 count(*) FILTER (WHERE p.flag='flagged') AS picks,
                 count(*) FILTER (WHERE p.rating>=4) AS rated,
                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k
                     ON pk.keyword_id=k.id WHERE pk.photo_id=p.id AND k.type='location')) AS places,
                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM photo_keywords pk JOIN keywords k
-                    ON pk.keyword_id=k.id WHERE pk.photo_id=p.id
+                    ON pk.keyword_id=k.id JOIN taxa t ON t.id=CASE WHEN k.source_taxon_id IS NULL THEN k.taxon_id
+                          ELSE (SELECT id FROM taxa WHERE inat_id=k.source_taxon_id) END
+                    WHERE pk.photo_id=p.id AND t.rank='species'
                     AND (k.type='taxonomy' OR k.is_species=1))) AS identified
             FROM ({rel.sql}) s JOIN photos p ON p.id=s.id JOIN folders f ON f.id=p.folder_id
             GROUP BY year ORDER BY year DESC

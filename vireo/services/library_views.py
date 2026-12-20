@@ -149,6 +149,8 @@ class ResolvedView:
                     raise ValueError("Workspace unavailable")
                 return repo.examples(self.rel, workspace)
             return repo.compare(self.rel)
+        if tool == "highlights" and self.ws is not None:
+            return self.workspace_highlights(size, (page - 1) * size)
         if tool in ("life-list", "highlights", "keywords"):
             return repo.summary_groups(self.rel, tool, size, (page - 1) * size, str(body.get("term", ""))[:120])
         if tool not in ("browse", "review", "cull", "process", "export"):
@@ -161,13 +163,47 @@ class ResolvedView:
             page,
             size,
             body.get("stacks") is True,
+            positive(body["anchor"]) if "anchor" in body else None,
         )
+
+    def workspace_highlights(self, size: int, offset: int) -> JsonDict:
+        """Use the existing scorer, comparisons and subject policy only in their named workspace."""
+        from highlights_payload import HighlightsQuery, ranked_highlights
+
+        query = HighlightsQuery(
+            scope="folder" if self.folder else "workspace",
+            folder_id=self.folder,
+            rules=self.rules or None,
+        )
+        # This changes only this request connection's query context. No
+        # activation, stored preference or other window changes with it.
+        active = self.db.active_workspace_id
+        try:
+            self.db.set_active_workspace(self.ws)
+            ranking = ranked_highlights(self.db, query, include_score_parts=False)
+        finally:
+            self.db.set_active_workspace(active)
+        sections = [bucket for bucket in ranking["buckets"] if bucket["photos"]]
+        groups = []
+        for bucket in sections[offset : offset + size]:
+            top = bucket["photos"][0]
+            groups.append(
+                dict(
+                    id=top["id"],
+                    label=bucket["species"],
+                    total=bucket["photo_count"],
+                    timestamp=top.get("timestamp"),
+                    confirmed=bucket["is_accepted"],
+                    contenders=[p["id"] for p in bucket["photos"][:8]],
+                )
+            )
+        return dict(groups=groups, card_total=len(sections), eligible=ranking["meta"]["eligible"])
 
     def navigation(self, section: str) -> JsonDict:
         if section in EXTRA_AXES:
             return {"nodes": section_nodes(self.db, self.ws, self.rel, section)}
         if section == "folders":
-            return {"folders": self.db.library.folders(self.rel)}
+            return {"folders": self.db.library.folders(self.rel, self.ws)}
         if section not in AXES:
             raise ValueError("Unknown section")
         rows = self.db.library.source(self.ws).navigation_counts(

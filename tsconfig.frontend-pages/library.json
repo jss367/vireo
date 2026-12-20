@@ -1,4 +1,12 @@
 {
   "extends": "../tsconfig.frontend.base.json",
-  "files": ["../vireo/static/library/boot.js", "../vireo/static/library/shared.js", "../vireo/static/vireo-library-links.js"]
+  "files": [
+    "../vireo/static/library/boot.js",
+    "../vireo/static/library/controls.js",
+    "../vireo/static/library/filters.js",
+    "../vireo/static/library/map.js",
+    "../vireo/static/library/shared.js",
+    "../vireo/static/library/tree.js",
+    "../vireo/static/vireo-library-links.js"
+  ]
 }
