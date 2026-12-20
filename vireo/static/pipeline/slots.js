@@ -8,7 +8,7 @@ import { state } from './state.js';
 // Server-side queue (Step 4 of pipeline-concurrency) lets a click
 // while another run is active land on the queue instead of failing.
 // We poll /api/pipeline/slots to (1) flip the Start button label to
-// "Queue Pipeline" when no slot is free, and (2) show a small
+// "Queue Process" when no slot is free, and (2) show a small
 // "N running . M queued" status line linking to /jobs.
 var _slotInfo = { active: 0, queued: 0, slot_cap: 1 };
 /** @type {ReturnType<typeof setTimeout> | null} */ var _slotPollTimer = null;
@@ -23,7 +23,7 @@ function _applySlotInfo(info) {
     var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
     if (btn) {
       var queueing = _slotInfo.active >= _slotInfo.slot_cap;
-      btn.textContent = queueing ? 'Queue Pipeline' : 'Start Pipeline';
+      btn.textContent = queueing ? 'Queue Process' : 'Start Process';
     }
   }
   // Status line: hidden when there's nothing to report.

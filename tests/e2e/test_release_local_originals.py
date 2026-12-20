@@ -53,6 +53,7 @@ def test_browse_releases_originals_from_context_menu(live_server, page, cached_p
     page.goto(f"{live_server['url']}/browse")
     if scope == "selection":
         page.locator(f'.grid-card[data-id="{cached_photo["id"]}"]').click(button="right")
+        page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Local files", exact=True).click()
     else:
         page.locator(f'.tree-item[data-folder-id="{cached_photo["folder_id"]}"]').click(button="right")
     item = page.locator(".vireo-ctx-menu").get_by_text("Release Local Originals…", exact=True)

@@ -5,6 +5,8 @@ interface NavPage {
   label: string;
   href: string;
   keywords?: string;
+  aliases?: string[];
+  description?: string;
 }
 interface NavTabState {
   workspace_id: number | null;
@@ -52,6 +54,7 @@ interface NavMenuItem {
   disabled?: boolean;
   disabledHint?: string | null;
   onClick?: () => unknown;
+  children?: NavMenuItem[];
   chips?: NavMenuItem[];
   active?: boolean;
   color?: string | null;
@@ -285,7 +288,7 @@ interface NavbarApi {
   closeShortcutsSheet(): void;
   vireoEditNav: NavEditorNavigation;
   vireoWorkspaceSwitcher: WorkspaceSwitcher;
-  openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void}): HTMLElement;
+  openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
   openInBrowse?: (photoId: number) => unknown;
   invalidateEditorsCache(): void;
   buildOpenInEditorMenuItems(photoIds: number[]): NavMenuItem[];
@@ -327,7 +330,7 @@ declare function formatShortcut(value: string): string;
 declare function parseShortcut(value: string): KeymapModifiers;
 declare function isAdvancedMode(): boolean;
 declare function closeContextMenu(): void;
-declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void}): HTMLElement;
+declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
 declare function openHelpModal(): void;
 declare function openShortcutsSheet(): void;
 declare function closeShortcutsSheet(): void;

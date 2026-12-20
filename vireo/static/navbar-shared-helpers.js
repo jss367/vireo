@@ -547,8 +547,7 @@ async function nativeMenuReviewOrToolCommand(command) {
       else navigateToPage('/pipeline');
       break;
     case 'tools_scan_library':
-      navigateToPage('/workspace');
-      nativeMenuInfo('Choose a folder or workspace root to scan.');
+      navigateToPage('/import?mode=in_place&pick=source');
       break;
     case 'tools_rescan':
       if (typeof openRescanModal === 'function') openRescanModal();
@@ -767,10 +766,7 @@ export async function openInEditor(photoIds, editorIndex) {
   }
 }
 
-// Build the "Open in Editor" entries for a context menu. With 0 or 1 editors
-// configured, this is a single "Open in Editor" item (backend picks default).
-// With 2+, it returns one "Open in <name>" item per editor so the user picks
-// inline without a nested submenu.
+// Name the configured editor when known. Otherwise the system chooses one.
 /** @type {NavbarApi['buildOpenInEditorMenuItems']} */
 export function buildOpenInEditorMenuItems(photoIds) {
   var editors = getExternalEditorsSync();
@@ -786,7 +782,7 @@ export function buildOpenInEditorMenuItems(photoIds) {
     });
   }
   return [{
-    label: 'Open in Editor',
+    label: editors[0]?.name && editors[0].name !== 'Editor' ? 'Open in ' + editors[0].name : 'Open in external editor',
     disabled: !!disabledHint,
     disabledHint: disabledHint || undefined,
     onClick: function() { openInEditor(photoIds); },

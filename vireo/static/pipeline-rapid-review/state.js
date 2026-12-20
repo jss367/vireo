@@ -46,5 +46,5 @@ export var QUEUE_FILTERS = {
   'needs-culling': { label: 'Needs culling', empty: 'No bursts need culling review.' },
   'unreviewed': { label: 'Unreviewed', empty: 'No unreviewed bursts.' },
   'review-picks': { label: 'Review picks', empty: 'No reviewed picks yet.' },
-  'all': { label: 'All', empty: 'No cached pipeline bursts.' },
+  'all': { label: 'All', empty: 'No bursts to review. Group photos in Process Review to stage picks and rejects here.' },
 };

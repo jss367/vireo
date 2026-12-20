@@ -184,8 +184,8 @@ export async function copyDevelopmentSettingsFromPhoto(/** @type {number} */ pho
   }
 }
 
-export async function openBatchDevelopmentEditor() {
-  try { await VireoBatchEdits.open(getActiveSelection().slice()); }
+export async function openBatchDevelopmentEditor(/** @type {number[]} */ ids = getActiveSelection()) {
+  try { await VireoBatchEdits.open(ids.slice()); }
   catch (error) { showToast((error instanceof Error && error.message) || 'Could not open batch editor', 'error'); }
 }
 

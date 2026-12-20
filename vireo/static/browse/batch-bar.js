@@ -3,7 +3,7 @@
 import { showToast } from './shared.js';
 import { updateSelectionPanel } from './selection-panel.js';
 import {
-  getActiveSelection, updateBestBatchButton, updateBurstReviewButton, updateCompareButton,
+  getActiveSelection, updateBurstReviewButton, updateCompareButton,
 } from './selection.js';
 import { browseSelectionStackNote } from './stacks.js';
 
@@ -195,7 +195,6 @@ export function updateBatchBar() {
     bar.style.display = 'none';
   }
   updateCompareButton(ids);
-  updateBestBatchButton(ids);
   updateBurstReviewButton(ids);
   updateSelectionPanel(ids);
 }
