@@ -21,7 +21,10 @@ The viewport controller owns zoom, pan, saved views and interaction lifecycle.
 | `viewport-interaction.js` | What a new photo inherits, the wheel, drag and resize listeners, and close |
 | `state.js` | Controller wiring (`vireoLightboxSession`, `vireoLightboxViewport`, `lbViewportHost`), shared render/edit caches, and read-only guards |
 | `curation.js` | Species representatives and highlights |
-| `edits.js` | Render URLs, RAW/JPEG source selection, edit recipes, adjustment previews and saves |
+| `edits.js` | Render URLs, RAW/JPEG source selection, saved edit recipes, and render refreshes |
+| `details.js` | Persistent sidebar and section visibility, camera, location, keyword entry, analysis and eye inspection |
+| `identification.js` | Subject suggestions, evidence, confirmed species and corrections |
+| `ratings.js` | Visible star rating, pending writes and confirmed per-photo values |
 | `flags.js` | Confirmed, pending, and provisional review flags |
 | `overlays.js` | View-menu preferences (`lbOverlays`), detections, eye markers, and masks |
 | `crop.js` | Crop-editor interaction and saves |
@@ -33,6 +36,16 @@ The viewport controller owns zoom, pan, saved views and interaction lifecycle.
 | `inat.js` | iNaturalist upload/export queues and modal lifecycle |
 | `keyboard.js` | Lightbox keyboard handling (`bindLightboxKeyboard()`) and the shortcut helpers |
 | `source-loading.js` | Image-load status (`lbDetailStatus`), source selection and source-tier presentation |
+
+## Viewing photos
+
+The same controls open from every page. **Details** (I) toggles the sidebar
+and **H** hides the interface. The sidebar and each disclosure remember their
+state in local storage. On narrow displays the sidebar sits below the image.
+The photo viewport owns the remaining space, including the detection overlays.
+**Eye** uses the existing eye tracking and actual-size zoom. **Edit** takes
+the current image and navigation order to the full editor. **More** shares
+the photo context menu, including export, sharing and deletion.
 
 ## State
 
@@ -118,7 +131,7 @@ global by name. The hooks it uses:
 
 | Hook | Used by |
 | --- | --- |
-| `setRatingFor` / `setReviewRating` | The context menu's rating chips |
+| `setRatingFor` / `setReviewRating` | Stars, keyboard shortcuts, native menu commands and context menu ratings |
 | `setFlagFor` / `setReviewFlag` | `_lbApplyFlag` (flag buttons, keys, context menu); without one it POSTs the shared flag endpoint |
 | `handleMissesLightboxFlagShortcut` | The flag keys and buttons on Misses, which keep unflag-as-miss local |
 | `setColorLabelFor`, `copyPhotoPaths`, `revealPhoto` / `revealReviewPhoto` | Local handling for the shared commands, with API fallbacks |

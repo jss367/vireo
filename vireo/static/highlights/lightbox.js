@@ -84,7 +84,7 @@ export async function undoLastHighlightReject() {
 }
 
 export function ensureHighlightsLightboxPanel() {
-  var actions = /** @type {HTMLElement} */ (document.getElementById('lightboxActions'));
+  var actions = /** @type {HTMLElement} */ (document.getElementById('lightboxCuration'));
   if (!actions) return null;
   var panel = /** @type {HTMLElement} */ (document.getElementById('highlightLightboxPanel'));
   if (!panel) {

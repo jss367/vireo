@@ -4,6 +4,7 @@
  * for one open (`open`); a callback from an earlier open checks its token
  * before it touches the page.
  */
+import { renderLightboxRating } from './ratings.js';
 import { lbState } from './shared-state.js';
 import {
   _lbPhotoDataByPhoto, _lbSetPhotoTransitionPending, vireoLightboxSession, vireoLightboxViewport,
@@ -37,6 +38,8 @@ export function _lbRenderKeywords(/** @type {{name: string}[] | undefined} */ ke
     shown[key] = true;
     return true;
   }) : [];
+  const count = document.getElementById('lightboxKeywordCount');
+  if (count) count.textContent = String(entries.length);
   if (!entries.length) {
     var empty = document.createElement('span');
     empty.className = 'lightbox-keywords-empty';
@@ -112,11 +115,12 @@ export function refreshLightboxCounter() {
 // paint. Internal navigation state still advances immediately, so rapid
 // arrow presses continue to target the right photo.
 export function commitVisiblePhotoIdentity(/** @type {LightboxOpenContext} */ open) {
-  open.label.textContent = open.filename || open.listed?.filename || '';
+  open.label.textContent = open.filename || open.listed?.filename || open.detail?.filename || '';
   _lbRenderKeywords(
     open.detail && open.detail.keywords || open.listed && open.listed.keywords || []
   );
   _lbRenderExposure(open.detail || _lbPhotoDataByPhoto[String(open.photoId)]);
+  renderLightboxRating(open.photoId, open.detail ? open.detail.rating : open.listed?.rating);
   _lbSetFlagStatus(_lbDisplayedFlagFor(open.photoId));
   if (!renderCounter(open.photoId)) return;
   if (!open.identityCommitted) {

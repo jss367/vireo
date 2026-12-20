@@ -3,7 +3,7 @@ import { VireoLightboxSession } from './session.js';
 import { VireoLightboxViewport } from './viewport.js';
 import { _lbSrcRank } from './viewport-zoom.js';
 import {
-  _lbAdjustmentSourceHint, _lbRememberEditRecipe, _vireoPairKnownByPhoto, _vireoPairSource,
+  _lbRememberEditRecipe, _vireoPairKnownByPhoto, _vireoPairSource,
   vireoRememberPhotoRenderKey,
 } from './edits.js';
 import {
@@ -28,6 +28,7 @@ import { showToast } from '../navbar-shared-helpers.js';
       recipe: lbState.currentEditRecipe, originalUnavailable: lbState.originalUnavailable,
       currentSrcKey: lbState.currentSrcKey, desiredSrcKey: lbState.desiredSrcKey,
       transitionPending: lbState.visualTransitionPending, trackEyeEnabled: lbOverlays.trackEyeEnabled,
+      photoOnly: !lbOverlays.chromeVisible,
       pairKnown: !!_vireoPairKnownByPhoto[String(id)], pairSource: _vireoPairSource(id)
     };
   },
@@ -90,7 +91,7 @@ export function replaceLightboxControllers(controllers) {
 /** @type {Record<string, LightboxRecipe>} */ export var _lbEditRecipeByPhoto = {};
 // The recipe exactly as the server sent it, kept alongside the clipped
 // ``_lbEditRecipeByPhoto`` view above. ``_lbCloneEditRecipe`` only models the
-// fields the lightbox itself can edit, so it drops sections such as ``local``;
+// fields used for layout and overlays, so it drops sections such as ``local``;
 // a cache fingerprint computed from the clipped copy cannot tell two different
 // local-adjustment recipes apart. Fingerprints read this map instead.
 /** @type {Record<string, LightboxRecipe | null>} */ export var _lbRawEditRecipeByPhoto = {};
@@ -128,11 +129,10 @@ export function _lbGuardReadOnly() {
 
 export function _lbApplyReadOnlyState() {
   /** @type {[string, string][]} */ var controls = [
-    ['lightboxFlagBtn', 'Flag photo (p)'],
+    ['lightboxFlagBtn', 'Pick photo (P). Click again to clear.'],
     ['lightboxRejectBtn', 'Reject photo (x)'],
-    ['lightboxInat', 'Submit to iNaturalist'],
-    ['lightboxAdjustBtn', 'Quick non-destructive adjustments'],
-    ['lightboxDeleteBtn', 'Delete photo'],
+    ['lightboxKeyword', 'Add a keyword'],
+    ['lightboxKeywordSave', 'Add a keyword'],
   ];
   controls.forEach(function(entry) {
     var button = /** @type {HTMLButtonElement | null} */ (document.getElementById(entry[0]));
@@ -140,17 +140,6 @@ export function _lbApplyReadOnlyState() {
     button.disabled = lbState.readOnly;
     button.title = lbState.readOnly ? lbState.readOnlyMessage : entry[1];
   });
-  var adjustmentHint = _lbAdjustmentSourceHint();
-  var adjustmentButton = /** @type {HTMLButtonElement | null} */ (document.getElementById('lightboxAdjustBtn'));
-  if (adjustmentButton && adjustmentHint && !lbState.readOnly) {
-    adjustmentButton.disabled = true;
-    adjustmentButton.title = adjustmentHint;
-  }
-  var panel = document.getElementById('lightboxAdjustPanel');
-  if ((lbState.readOnly || adjustmentHint) && panel) {
-    panel.classList.remove('open');
-    if (adjustmentButton) adjustmentButton.setAttribute('aria-expanded', 'false');
-  }
   var editButton = /** @type {HTMLButtonElement | null} */ (document.getElementById('lightboxEditPhoto'));
   if (editButton) {
     var editHint = lbState.readOnly
@@ -165,10 +154,11 @@ export function _lbApplyReadOnlyState() {
   lbState.readOnly = !!readOnly;
   lbState.readOnlyMessage = message || 'This lightbox is read-only';
   _lbApplyReadOnlyState();
+  document.dispatchEvent(new Event('lightbox:readonlychanged'));
 }
 
 /** @param {boolean} pending */ export function _lbSetPhotoTransitionPending(pending) {
-  ['lightboxActions', 'lightboxAdjustPanel', 'syncLightboxPanel'].forEach(function(id) {
+  ['lightboxActions', 'lightboxSidebar', 'lightboxInspection', 'syncLightboxPanel'].forEach(function(id) {
     var controls = document.getElementById(id);
     if (!controls) return;
     controls.classList.toggle('lb-photo-transition-pending', !!pending);

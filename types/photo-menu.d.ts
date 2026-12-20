@@ -16,6 +16,8 @@ type PhotoDialog = 'keyword' | 'collection' | 'export';
 
 interface PhotoMenuOptions {
   here?: 'browse' | 'lightbox' | 'editor';
+  /** The lightbox toolbar already offers rating, flag and Edit. */
+  hasToolbarActions?: boolean;
   filename?: string;
   closePreview?: () => void;
   readOnlyHint?: string | (() => string | undefined);

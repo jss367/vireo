@@ -15,10 +15,10 @@ import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
 import { lbState } from './lightbox/shared-state.js';
 import { vireoLightboxSession, vireoLightboxViewport } from './lightbox/state.js';
 import {
-  onLightboxAdjustmentInput, resetLightboxAdjustments, toggleLightboxAdjustPanel, vireoTogglePairSource,
+  vireoTogglePairSource,
 } from './lightbox/edits.js';
 import {
-  _lbOnMaskVariantChange, lightboxSetFlagAction, toggleLightboxBoxes, toggleLightboxChrome,
+  _lbOnMaskVariantChange, lbOverlays, lightboxSetFlagAction, toggleLightboxBoxes, toggleLightboxChrome,
   toggleLightboxEye, toggleLightboxInfo, toggleLightboxMasks, toggleLightboxTrackEye,
   toggleLightboxViewMenu,
 } from './lightbox/overlays.js';
@@ -27,7 +27,7 @@ import {
   closeLightbox, setLightboxZoomFromSlider, setLightboxZoomToFit, setLightboxZoomToOneToOne,
   stepLightboxZoom, toggleLightboxZoom, toggleLightboxZoomPopover,
 } from './lightbox/controls.js';
-import { confirmDelete, hideDeleteModal, lightboxDelete } from './lightbox/delete.js';
+import { confirmDelete, hideDeleteModal } from './lightbox/delete.js';
 import { closeInatModal, inatDoSubmit } from './lightbox/inat.js';
 import { closePipeline } from './navbar-pipeline-inspector.js';
 import { closeSimilar } from './navbar-similar-photos.js';
@@ -130,7 +130,9 @@ const HANDLERS = {
   // handled this click (the latch the viewport's handledClick sets).
   lightboxImageClick: function(event) {
     event.stopPropagation();
-    if (!lbState.visualTransitionPending && Math.abs(vireoLightboxViewport.zoom() - 1.0) < 0.001 && !lbState.zoomHandled) {
+    if (!lbOverlays.chromeVisible) {
+      toggleLightboxChrome();
+    } else if (!lbState.visualTransitionPending && Math.abs(vireoLightboxViewport.zoom() - 1.0) < 0.001 && !lbState.zoomHandled) {
       toggleLightboxZoom(/** @type {MouseEvent} */ (event));
     }
     lbState.zoomHandled = false;
@@ -150,8 +152,6 @@ const HANDLERS = {
   toggleLightboxViewMenu: function(event) { event.stopPropagation(); toggleLightboxViewMenu(); },
   lightboxFlag: function(event) { event.stopPropagation(); lightboxSetFlagAction('flagged'); },
   lightboxReject: function(event) { event.stopPropagation(); lightboxSetFlagAction('rejected'); },
-  toggleLightboxAdjustPanel: function(event) { event.stopPropagation(); toggleLightboxAdjustPanel(); },
-  lightboxDelete: function() { lightboxDelete(); },
   toggleLightboxBoxes: function() { toggleLightboxBoxes(); },
   toggleLightboxMasks: function() { toggleLightboxMasks(); },
   changeLightboxMaskVariant: function(event) { event.stopPropagation(); _lbOnMaskVariantChange(); },
@@ -159,8 +159,6 @@ const HANDLERS = {
   toggleLightboxTrackEye: function() { toggleLightboxTrackEye(); },
   toggleLightboxInfo: function() { toggleLightboxInfo(); },
   toggleLightboxChrome: function() { toggleLightboxChrome(); },
-  resetLightboxAdjustments: function() { resetLightboxAdjustments(); },
-  lightboxAdjustmentInput: function() { onLightboxAdjustmentInput(/** @type {HTMLInputElement} */ (this)); },
   hideDeleteModal: function() { hideDeleteModal(); },
   confirmDelete: function() { confirmDelete(); },
   inatDoSubmit: function() { inatDoSubmit(); },

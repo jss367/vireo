@@ -45,6 +45,8 @@ export function updateZoomControl(/** @type {LightboxViewportContext} */ vp) {
   var zoomIn = /** @type {HTMLButtonElement | null} */ (vp.document.getElementById('lightboxZoomIn'));
   var text = zoomDisplayText(vp);
 
+  vp.document.getElementById('lightboxFit')?.setAttribute('aria-pressed', String(vp.zoom <= 1.001 && !vp.pendingOneToOne));
+  vp.document.getElementById('lightboxNative')?.setAttribute('aria-pressed', String(text === '100%' || vp.pendingOneToOne));
   if (badge) {
     badge.textContent = text;
     badge.title = 'Zoom: ' + text + '. Open zoom controls';

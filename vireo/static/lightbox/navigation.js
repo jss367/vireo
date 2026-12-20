@@ -6,12 +6,11 @@ import {
   _lbSetPhotoTransitionPending, vireoLightboxSession, vireoLightboxViewport,
 } from './state.js';
 import {
-  _lbApplyEditButtonState, _lbClearAdjustmentPreview, _lbEditVersionByPhoto,
-  _lbFlushPendingAdjustmentSave, _lbMarkEditRecipeWrite, _lbReloadCurrentRenderAfterEdit,
-  _lbRememberEditRecipe, _lbRenderAdjustmentControls, _lbSetAdjustmentControlsDisabled,
-  _lbSetAdjustmentStatus, _vireoBumpRenderVersion, _vireoRenderedImageSource,
-  _vireoSetRenderedImageSource, vireoCacheBustedPhotoUrl, vireoRefreshPhotoRenders,
-  vireoRememberPhotoPair, vireoRememberPhotoRenderKey, vireoUpdatePairSourceControls,
+  _lbApplyEditButtonState, _lbEditVersionByPhoto, _lbMarkEditRecipeWrite,
+  _lbReloadCurrentRenderAfterEdit, _lbRememberEditRecipe, _vireoBumpRenderVersion,
+  _vireoRenderedImageSource, _vireoSetRenderedImageSource, vireoCacheBustedPhotoUrl,
+  vireoRefreshPhotoRenders, vireoRememberPhotoPair, vireoRememberPhotoRenderKey,
+  vireoUpdatePairSourceControls,
 } from './edits.js';
 import {
   _lbDisplayedFlagFor, _lbForgetConfirmedFlag, _lbRememberConfirmedFlag, _lbSetFlagStatus,
@@ -22,7 +21,6 @@ import {
   _lbMetadataOrientation,
 } from './overlays.js';
 import { beginLightboxInteraction, closeLightbox } from './controls.js';
-import { submitToInat } from './inat.js';
 import { matchesShortcut } from './keyboard.js';
 import { loadPhotoDetail } from './open-detail.js';
 import {
@@ -106,7 +104,6 @@ function beginOpen(/** @type {number} */ photoId, /** @type {LightboxOpenOptions
   // that decodes in 100ms still announce Loading and then Full detail.
   _lbResetDetailStatus();
   _lbSetPreviewLoading(false);
-  _lbFlushPendingAdjustmentSave();
   lbState.readOnly = nextReadOnly;
   lbState.readOnlyMessage = nextReadOnlyMessage || 'This lightbox is read-only';
   _lbApplyReadOnlyState();
@@ -219,27 +216,7 @@ function chooseInitialSource(/** @type {LightboxOpenContext} */ open, /** @type 
   vireoLightboxViewport.updateControls();
 }
 
-// Forget the outgoing photo's source availability and recipe. The adjustment
-// controls stay disabled until this photo's own recipe arrives.
-function resetEditState() {
-  lbState.originalUnavailable = false;
-  lbState.fullUsesOriginal = null;
-  lbState.editRecipe = null;
-  lbState.editRecipeLoaded = false;
-  lbState.adjustmentSource = null;
-  if (lbState.adjustSaveTimer) {
-    clearTimeout(lbState.adjustSaveTimer);
-    lbState.adjustSaveTimer = null;
-  }
-  lbState.adjustSeq += 1;
-  _lbClearAdjustmentPreview();
-  _lbRenderAdjustmentControls();
-  _lbSetAdjustmentControlsDisabled(true);
-  _lbSetAdjustmentStatus('');
-}
-
-function bindPhotoButtons(/** @type {number} */ photoId, /** @type {HTMLElement} */ inatBtn) {
-  inatBtn.onclick = function() { submitToInat(photoId); };
+function bindEditButton(/** @type {number} */ photoId) {
   var editPhotoBtn = document.getElementById('lightboxEditPhoto');
   if (!editPhotoBtn) return;
   editPhotoBtn.onclick = function(e) {
@@ -288,9 +265,8 @@ export function openLightbox(/** @type {number} */ photoId, /** @type {string | 
   var overlay = document.getElementById('lightboxOverlay');
   var img = /** @type {HTMLImageElement | null} */ (document.getElementById('lightboxImg'));
   var label = document.getElementById('lightboxFilename');
-  var inatBtn = document.getElementById('lightboxInat');
   var wrap = document.getElementById('lightboxWrap');
-  if (!overlay || !img || !label || !inatBtn || !wrap) return;
+  if (!overlay || !img || !label || !wrap) return;
 
   /** @type {LightboxOpenContext} */ var open = {
     photoId: photoId, filename: filename, token: begun.token, listed: listed, img: img, label: label,
@@ -302,7 +278,8 @@ export function openLightbox(/** @type {number} */ photoId, /** @type {string | 
   };
   clearOutgoingPhoto(wrap, begun.transitionZoom);
   chooseInitialSource(open, begun.restoreWantsOneToOne);
-  resetEditState();
+  lbState.originalUnavailable = false;
+  lbState.fullUsesOriginal = null;
   vireoLightboxSession.cancelSwap();
   lbState.desiredSrcKey = null;
   if (!lbState.visualTransitionPending) {
@@ -310,7 +287,7 @@ export function openLightbox(/** @type {number} */ photoId, /** @type {string | 
   }
   loadPhotoDetail(open);
   startInitialImage(open);
-  bindPhotoButtons(photoId, inatBtn);
+  bindEditButton(photoId);
   showLightbox(overlay, photoId);
 }
 

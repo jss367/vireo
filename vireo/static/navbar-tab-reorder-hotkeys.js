@@ -434,12 +434,15 @@ fetch('/api/config')
     flag: 'Flag current photo',
     reject: 'Reject current photo',
     unflag: 'Clear pick/reject flag',
+    rate_1: 'Rate 1 star', rate_2: 'Rate 2 stars', rate_3: 'Rate 3 stars',
+    rate_4: 'Rate 4 stars', rate_5: 'Rate 5 stars',
     zoom: 'Toggle 1:1 zoom',
     zoom_in: 'Zoom in',
     zoom_out: 'Zoom out',
     fit: 'Fit to screen',
+    details: 'Toggle photo details',
     toggle_boxes: 'Toggle detection boxes',
-    toggle_ui: 'Toggle UI controls',
+    toggle_ui: 'Toggle photo-only view',
     fullscreen: 'Enter fullscreen',
     close_return: 'Close and return',
   },
@@ -491,6 +494,7 @@ fetch('/api/config')
     zoom_in: '+',
     zoom_out: '-',
     fit: '0',
+    details: 'i',
     toggle_boxes: 'b',
     toggle_ui: 'h',
     fullscreen: 'f',
@@ -514,6 +518,7 @@ function sheetShortcutValue(shortcuts, ctx, action) {
   if (ctx === 'lightbox') {
     var browse2 = (shortcuts && shortcuts.browse) || {};
     var browseDefaults2 = SC_DEFAULTS.browse || {};
+    if (action.startsWith('rate_')) return browse2[action] ?? browseDefaults2[action] ?? '';
     if (action === 'flag') return browse2.flag ?? browseDefaults2.flag ?? SC_DEFAULTS.lightbox.flag;
     if (action === 'reject') return browse2.reject ?? browseDefaults2.reject ?? SC_DEFAULTS.lightbox.reject;
     if (action === 'unflag') return browse2.unflag ?? browseDefaults2.unflag ?? SC_DEFAULTS.lightbox.unflag;

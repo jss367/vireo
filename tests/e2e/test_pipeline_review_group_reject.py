@@ -100,6 +100,15 @@ def _flags(db, photo_ids):
     return [row["flag"] for row in rows]
 
 
+def _expect_lightbox_actions(page, *, read_only):
+    page.locator("#lightboxMore").click()
+    for name in ("Send to iNaturalist", "Delete photo…"):
+        expect(page.get_by_role("menuitem", name=name)).to_have_attribute(
+            "aria-disabled", str(read_only).lower()
+        )
+    page.keyboard.press("Escape")
+
+
 def test_reject_burst_and_undo_restores_prior_flags(live_server, page):
     db = live_server["db"]
     photo_ids = live_server["data"]["photos"][:4]
@@ -1452,7 +1461,7 @@ def test_similar_result_lightbox_preserves_scoped_read_only_mode(live_server, pa
     assert page.evaluate("vireoLightboxSession.requestedPhotoId()") == result_id
     assert page.evaluate("_lightboxPhotoList.map(photo => photo.id)") == [result_id]
     assert page.evaluate("_lbReadOnly") is True
-    expect(page.locator("#lightboxDeleteBtn")).to_be_disabled()
+    _expect_lightbox_actions(page, read_only=True)
 
     page.evaluate(
         "closeLightbox(); pipelineReviewState.reviewScopeMode = 'cache'; pageModules.groupSession.openGroupReview(0, 0)"
@@ -1471,7 +1480,7 @@ def test_similar_result_lightbox_preserves_scoped_read_only_mode(live_server, pa
     assert page.evaluate("_lbReadOnlyMessage") == (
         "Group Review is applying changes. Wait for it to finish."
     )
-    expect(page.locator("#lightboxDeleteBtn")).to_be_disabled()
+    _expect_lightbox_actions(page, read_only=True)
 
     native_write_state = page.evaluate(
         """async () => {
@@ -1501,7 +1510,7 @@ def test_similar_result_lightbox_preserves_scoped_read_only_mode(live_server, pa
 
     page.evaluate("pageModules.groupSession.grmSetApplying(false)")
     assert page.evaluate("_lbReadOnly") is False
-    expect(page.locator("#lightboxDeleteBtn")).to_be_enabled()
+    _expect_lightbox_actions(page, read_only=False)
     expect(page.locator("#lightboxEditPhoto")).to_be_enabled()
 
 
@@ -2111,17 +2120,16 @@ def test_read_only_scope_disables_lightbox_and_native_mutations(live_server, pag
         re.compile(r"\bactive\b")
     )
 
+    _expect_lightbox_actions(page, read_only=True)
     for selector in (
-        "#lightboxInat",
-        "#lightboxAdjustBtn",
-        "#lightboxDeleteBtn",
+        "#lightboxKeyword",
+        "#lightboxKeywordSave",
         "#lightboxEditPhoto",
     ):
         expect(page.locator(selector)).to_be_disabled()
 
     state = page.evaluate(
         """async () => {
-          const adjustment = document.getElementById('lbAdjExposure');
           return {
             readOnly: _lbReadOnly,
             deleteResult: lightboxDelete(),
@@ -2129,12 +2137,10 @@ def test_read_only_scope_disables_lightbox_and_native_mutations(live_server, pag
             nativeWildlifeResult: await nativeMenuSetWildlifeExcluded(true),
             inatResult: await submitToInat(vireoLightboxSession.requestedPhotoId()),
             inatSubmitResult: await inatDoSubmit(),
-            adjustmentResult: onLightboxAdjustmentInput(adjustment),
             cropResult: await openCropEditor(),
             editResult: document.getElementById('lightboxEditPhoto').onclick(),
             deleteOpen: document.getElementById('deleteModal').classList.contains('open'),
             inatOpen: document.getElementById('inatModal').classList.contains('open'),
-            adjustmentTimer: _lbAdjustSaveTimer,
           };
         }"""
     )
@@ -2145,12 +2151,10 @@ def test_read_only_scope_disables_lightbox_and_native_mutations(live_server, pag
         "nativeWildlifeResult": False,
         "inatResult": False,
         "inatSubmitResult": False,
-        "adjustmentResult": False,
         "cropResult": False,
         "editResult": False,
         "deleteOpen": False,
         "inatOpen": False,
-        "adjustmentTimer": None,
     }
     after_wildlife = db.conn.execute(
         "SELECT wildlife_excluded FROM photos WHERE id = ?", (photo_id,)
@@ -2653,7 +2657,7 @@ def test_apply_time_lightbox_read_only_refreshes_over_full_apply_lifecycle(
     assert page.evaluate("_lbReadOnlyMessage") == (
         "Group Review is applying changes. Wait for it to finish."
     )
-    expect(page.locator("#lightboxDeleteBtn")).to_be_disabled()
+    _expect_lightbox_actions(page, read_only=True)
 
     try:
         page.evaluate("window.__releaseReadOnlyLifecycleApply()")
@@ -2663,8 +2667,8 @@ def test_apply_time_lightbox_read_only_refreshes_over_full_apply_lifecycle(
         # must have refreshed its read-only state so arrow-navigation doesn't
         # keep carrying the apply-time snapshot forward.
         assert page.evaluate("_lbReadOnly") is False
-        expect(page.locator("#lightboxDeleteBtn")).to_be_enabled()
-        expect(page.locator("#lightboxAdjustBtn")).to_be_enabled()
+        _expect_lightbox_actions(page, read_only=False)
+        expect(page.locator("#lightboxEditPhoto")).to_be_enabled()
     finally:
         page.evaluate(
             "() => { window.safeFetch = window.__originalSafeFetchForReadOnlyLifecycle; }"

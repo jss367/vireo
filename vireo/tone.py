@@ -34,8 +34,7 @@ curve's shoulder compresses it. Rendered buffers stay float
 through geometry, tone, presence, and detail; encoding is the quantization
 boundary. JPEGs and offline working
 copies retain the legacy sRGB input path and cannot recover information
-already lost before loading. The WebGL shader implements that legacy path
-only; RAW adjustments use the server renderer.
+already lost before loading.
 
 Shadows/Highlights
 ------------------
@@ -45,12 +44,6 @@ fast guided filter whose blur scales with the frame, see :class:`RangeBase`).
 A whole dark region lifts by the same gain, so its texture keeps its contrast
 the way it does under Exposure, while strong edges keep each side's own
 brightness and no halo forms across them.
-
-Live preview
-------------
-The default scalar path maps onto the legacy GLSL preview, which has no
-Shadows/Highlights: those edits use server previews because the neighborhood
-base cannot run in the single-pass shader. Whites/Blacks remain point curves.
 """
 
 from __future__ import annotations
@@ -60,8 +53,6 @@ from dataclasses import dataclass, fields
 from typing import Any
 
 import numpy as np
-
-# --- constants (keep in sync with the live-preview shader) ---------------------
 
 # Linear value at which the highlight shoulder begins. Below the knee the
 # pipeline is identity (no tone change); above it, values are compressed toward

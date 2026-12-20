@@ -1,11 +1,13 @@
 /* Browse: opening the shared lightbox from the grid and reconciling its events. ES module (see
    browse/README.md). */
+import { _refreshBrowseKeywordState } from './batch-actions.js';
+import { invalidateKeywordAutocompleteCache } from './keyword-autocomplete.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
 import {
   lightboxNav, lightboxPhotoList, lightboxSession, matchesShortcut, openLightbox,
-  refreshLightboxCounter, requestLightboxFullscreen,
+  refreshLightboxCounter, requestLightboxFullscreen, showToast,
 } from './shared.js';
 import { updateBatchBar } from './batch-bar.js';
 import { _shortcuts } from './config.js';
@@ -321,6 +323,13 @@ function continueBrowseLightboxAcrossBoundary(/** @type {number} */ delta, /** @
     lightboxNav(delta);
   });
 }
+
+document.addEventListener('lightbox:keywordadded', event => {
+  const {photoId} = /** @type {CustomEvent<{photoId: number}>} */ (event).detail;
+  invalidateKeywordAutocompleteCache();
+  _refreshBrowseKeywordState([photoId]).then(refreshBrowseSidebarCounts)
+    .catch(() => showToast('Keyword saved. Reload Browse to see the change.', 'warning'));
+});
 
 document.addEventListener('lightbox:photochanged', function(event) {
   // Before the window check below: this has to happen for every photo the

@@ -63,14 +63,6 @@ export const lbState = {
   /** @type {boolean | null} */
   sessionFullUsesOriginal: null,
   editRecipeWriteSeq: 0,
-  /** @type {LightboxRecipe | null} */
-  editRecipe: null,
-  editRecipeLoaded: false,
-  /** @type {LightboxAdjustmentSource | null} */
-  adjustmentSource: null,
-  /** @type {number | null} */
-  adjustSaveTimer: null,
-  adjustSeq: 0,
   /** @type {string | null} */
   desiredSrcKey: null,
   // This photo's first bitmap has not decoded yet.

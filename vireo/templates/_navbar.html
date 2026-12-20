@@ -303,9 +303,22 @@
 
 <!-- Lightbox -->
 <div class="lightbox-overlay" id="lightboxOverlay" data-navbar-on="click:closeLightbox">
-  <span class="lightbox-close" data-navbar-on="click:closeLightbox">&times;</span>
-  <div id="lightboxPrev" class="lightbox-nav" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);font-size:36px;color:rgba(255,255,255,0.5);cursor:pointer;padding:16px;user-select:none;z-index:10001;" title="Previous (←)" data-navbar-on="click:lightboxPrevious">&#9664;</div>
-  <div id="lightboxNext" class="lightbox-nav" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:36px;color:rgba(255,255,255,0.5);cursor:pointer;padding:16px;user-select:none;z-index:10001;" title="Next (→)" data-navbar-on="click:lightboxNext">&#9654;</div>
+  <div class="lightbox-topline" data-navbar-on="click:stopPropagation">
+    <button class="lightbox-close" aria-label="Close lightbox" title="Close lightbox (Esc)" data-navbar-on="click:closeLightbox"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19L19 5"/></svg></button>
+    <button id="lightboxPrev" class="lightbox-nav" aria-label="Previous photo" title="Previous (←)" data-navbar-on="click:lightboxPrevious"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <span class="lightbox-counter" id="lightboxCounter" style="display:none;"></span>
+    <button id="lightboxNext" class="lightbox-nav" aria-label="Next photo" title="Next (→)" data-navbar-on="click:lightboxNext"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <span id="lightboxFilename" class="lightbox-filename" title="Select and copy filename"></span>
+    <span class="lightbox-flag-status" id="lightboxFlagStatus" aria-live="polite"></span>
+    <div id="lightboxInspection" class="lb-tools">
+      <button id="lightboxFit" title="Fit photo (0)" data-navbar-on="click:setLightboxZoomToFit">Fit</button>
+      <button id="lightboxNative" title="Actual size" data-navbar-on="click:setLightboxZoomToOneToOne">1:1</button>
+      <button id="lightboxInspectEye" title="Inspect eye at actual size"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Eye</button>
+    </div>
+    <button id="lightboxViewBtn" aria-expanded="false" aria-controls="lightboxViewPanel" data-navbar-on="click:toggleLightboxViewMenu">View ▾</button>
+    <button id="lightboxPhotoOnly" title="Photo only" aria-label="Photo only" data-navbar-on="click:toggleLightboxChrome"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5"/></svg></button>
+    <button id="lightboxDetailsBtn" title="Toggle photo details" aria-label="Toggle photo details" aria-controls="lightboxSidebar" aria-expanded="true"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.8h16q1.5 0 1.5 1.5v13.4q0 1.5-1.5 1.5H4q-1.5 0-1.5-1.5V5.3q0-1.5 1.5-1.5ZM14.5 4v16"/></svg><span>Details</span></button>
+  </div>
   <div class="lightbox-img-wrap" id="lightboxWrap" data-navbar-on="click:lightboxImageClick">
     <div class="lightbox-zoom-control" id="lightboxZoomControl" data-navbar-on="click:stopPropagation">
       <div id="lightboxPreviewStatus" class="lightbox-detail-status" role="status" aria-live="polite" style="display:none;">
@@ -329,74 +342,90 @@
     </div>
     <div class="lightbox-transform" id="lightboxTransform">
       <img id="lightboxImg" src="" alt="" tabindex="0" aria-haspopup="menu" aria-label="Photo preview. Press Shift+F10 for photo actions.">
-      <canvas id="lightboxToneCanvas" class="lb-tone-canvas" aria-hidden="true"></canvas>
-      <img id="lightboxAdjustmentImage" class="lb-tone-canvas" alt="" aria-hidden="true">
       <img id="lightboxMaskOverlay" class="lb-mask-overlay" src="" alt="">
       <div id="lightboxDetections" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;"></div>
       <div id="lightboxEye" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;display:none;"></div>
     </div>
   </div>
-  <div class="lightbox-topline">
-    <div class="lightbox-counter" id="lightboxCounter" style="display:none;"></div>
-    <div class="lightbox-flag-status" id="lightboxFlagStatus" aria-live="polite"></div>
-  </div>
-  <details id="lightboxSubjects" class="lb-subject-panel" hidden data-navbar-on="click:stopPropagation mousedown:stopPropagation keydown:stopPropagation">
-    <summary id="lightboxSubjectSummary">Subjects</summary>
-    <div id="lightboxSubjectList" class="lb-subject-list" aria-label="Choose primary subject"></div>
-    <div id="lightboxSubjectRejected" class="lb-subject-rejected" aria-label="Rejected regions"></div>
-    <div id="lightboxSubjectUnkept" class="lb-subject-unkept" aria-label="Person and vehicle regions"></div>
-    <div id="lightboxSubjectDetails"></div>
-    <label><input id="lightboxSubjectCorrected" type="checkbox" checked> Preview suggested exposure</label>
-    <div class="lb-subject-controls">
-      <button id="lightboxSubjectDraw" type="button">Draw subject box</button>
-      <button id="lightboxSubjectBurst" type="button" title="Look for the primary subject in nearby photos. Review each match before saving.">Find in burst</button>
-      <button id="lightboxSubjectSearch" type="button" title="Check nearby frames and search this original with SAM 2 and BioCLIP. Review each suggestion before saving.">Find overlooked animals</button>
-      <button id="lightboxSubjectRetry" type="button">Retry subject mask and quality</button>
-      <button id="lightboxSubjectAnalyze" type="button">Analyze subjects</button>
-      <button id="lightboxSubjectUseCrop" type="button">Use crop</button>
-      <button id="lightboxSubjectUseExposure" type="button">Use exposure</button>
-      <button id="lightboxSubjectAutomatic" type="button">Choose automatically</button>
-    </div>
-    <p id="lightboxSubjectStatus" role="status"></p>
-  </details>
-  <div class="lightbox-bottom-bar">
-    <div class="lightbox-info">
-      <div class="lightbox-info-row">
-        <div class="lightbox-filename" id="lightboxFilename"
-             title="Select and copy filename" data-navbar-on="mousedown:stopPropagation click:stopPropagation"></div>
-        <div class="lightbox-exposure" id="lightboxExposure"
-             aria-label="Exposure" data-navbar-on="mousedown:stopPropagation click:stopPropagation"></div>
+  <aside id="lightboxSidebar" aria-label="Photo details" data-navbar-on="click:stopPropagation mousedown:stopPropagation">
+    <details id="lightboxSubjects" class="lb-subject-panel" open hidden>
+      <summary><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Subject</summary>
+      <div id="lightboxIdentity">
+        <div class="lb-identity-row">
+          <img id="lightboxSubjectThumb" alt="">
+          <div><strong id="lightboxSpeciesName"></strong><div id="lightboxPrediction"></div></div>
+        </div>
+        <div id="lightboxIdentityActions">
+          <button id="lightboxConfirmSpecies">Confirm</button>
+          <button id="lightboxChangeSpecies">Change</button>
+        </div>
+        <div id="lightboxSpeciesForm" hidden></div>
       </div>
-      <div class="lightbox-keywords" id="lightboxKeywords"
-           aria-label="Keywords" data-navbar-on="click:stopPropagation"></div>
-    </div>
+      <div class="lb-subject-inspection">
+        <label><input type="checkbox" id="lightboxSubjectBoxes" data-navbar-on="change:toggleLightboxBoxes"> Show boxes</label>
+        <button id="lightboxSubjectEye"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Inspect eye</button>
+      </div>
+      <details id="lightboxSubjectTools">
+        <summary>Manage <span id="lightboxSubjectSummary">Subjects</span></summary>
+        <div id="lightboxSubjectList" class="lb-subject-list" aria-label="Choose primary subject"></div>
+        <div id="lightboxSubjectRejected" class="lb-subject-rejected" aria-label="Rejected regions"></div>
+        <div id="lightboxSubjectUnkept" class="lb-subject-unkept" aria-label="Person and vehicle regions"></div>
+        <div id="lightboxSubjectDetails"></div>
+        <label><input id="lightboxSubjectCorrected" type="checkbox" checked> Preview suggested exposure</label>
+        <div class="lb-subject-controls">
+          <button id="lightboxSubjectDraw" type="button">Draw subject box</button>
+          <button id="lightboxSubjectBurst" type="button" title="Look for the primary subject in nearby photos. Review each match before saving.">Find in burst</button>
+          <button id="lightboxSubjectSearch" type="button" title="Check nearby frames and search this original with SAM 2 and BioCLIP. Review each suggestion before saving.">Find overlooked animals</button>
+          <button id="lightboxSubjectRetry" type="button">Retry subject mask and quality</button>
+          <button id="lightboxSubjectAnalyze" type="button">Analyze subjects</button>
+          <button id="lightboxSubjectUseCrop" type="button">Use crop</button>
+          <button id="lightboxSubjectUseExposure" type="button">Use exposure</button>
+          <button id="lightboxSubjectAutomatic" type="button">Choose automatically</button>
+        </div>
+        <p id="lightboxSubjectStatus" role="status"></p>
+      </details>
+    </details>
+    <details id="lightboxCamera" open>
+      <summary><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 2-2ZM16 13.2a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/></svg>Camera</summary>
+      <div id="lightboxCameraName"></div>
+      <div id="lightboxExposure" aria-label="Exposure"></div>
+      <div id="lightboxLens"></div>
+      <button id="lightboxSourceControl" style="display:none;" title="Switch between the developed JPEG and RAW source" data-navbar-on="click:toggleLightboxPairSource">Viewing JPEG · Show RAW</button>
+    </details>
+    <details id="lightboxLocation">
+      <summary><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>Location <small id="lightboxLocationSummary"></small></summary>
+      <div id="lightboxPlace"></div>
+      <div id="lightboxCoordinates"></div>
+    </details>
+    <details id="lightboxKeywordSection">
+      <summary><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h9l10 10-9 9L3 12ZM8.5 7.5a1 1 0 1 1-2 0 1 1 0 1 1 2 0"/></svg>Keywords <small id="lightboxKeywordCount"></small></summary>
+      <div class="lightbox-keywords" id="lightboxKeywords" aria-label="Keywords"></div>
+      <form id="lightboxAddKeyword">
+        <input type="text" id="lightboxKeyword" placeholder="Add a keyword" aria-label="Add a keyword" required>
+        <button id="lightboxKeywordSave">Add</button>
+      </form>
+    </details>
+    <details id="lightboxAnalysis">
+      <summary><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m5 10V4m6 15v-7m5 7V6"/></svg>Analysis <small id="lightboxQuality"></small></summary>
+      <div id="lightboxMeasurements"></div>
+      <label><input type="checkbox" id="lightboxAnalysisEye" data-navbar-on="change:toggleLightboxEye"> Show eye marker</label>
+    </details>
+    <div id="lightboxCuration"></div>
+  </aside>
+  <div class="lightbox-bottom-bar" data-navbar-on="click:stopPropagation">
     <div id="lightboxActions" class="lightbox-actions">
-    <button class="lb-action-btn" id="lightboxSourceControl" style="display:none;" title="Switch between the developed JPEG and RAW source" data-navbar-on="click:toggleLightboxPairSource">
-      Viewing JPEG · Show RAW
-    </button>
-    <button class="lb-action-btn" id="lightboxViewBtn" aria-haspopup="true" aria-expanded="false" title="Overlay and interface visibility options" data-navbar-on="click:toggleLightboxViewMenu">
-      View &#9662;
-    </button>
-    <span class="lb-action-sep" aria-hidden="true"></span>
-    <button class="lb-action-btn" id="lightboxFlagBtn" aria-pressed="false" title="Flag photo (p)" data-navbar-on="click:lightboxFlag">
-      Flag
-    </button>
-    <button class="lb-action-btn" id="lightboxRejectBtn" aria-pressed="false" title="Reject photo (x)" data-navbar-on="click:lightboxReject">
-      Reject
-    </button>
-    <span class="lb-action-sep" aria-hidden="true"></span>
-    <button class="lb-action-btn" id="lightboxInat">
-      iNaturalist
-    </button>
-    <span class="lb-action-sep" aria-hidden="true"></span>
-    <button class="lb-action-btn" id="lightboxAdjustBtn" aria-expanded="false" title="Quick non-destructive adjustments" data-navbar-on="click:toggleLightboxAdjustPanel">
-      Quick Adjust
-    </button>
-    <button class="lb-action-btn lb-action-accent" id="lightboxEditPhoto">
-      Edit Photo
-    </button>
-    <span class="lb-action-gap" aria-hidden="true"></span>
-    <button class="lb-action-btn lb-action-danger" id="lightboxDeleteBtn" title="Delete photo" data-navbar-on="click:lightboxDelete">Delete</button>
+      <div class="lb-tools">
+        <button id="lightboxFlagBtn" aria-pressed="false" title="Pick photo (P)" data-navbar-on="click:lightboxFlag"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4Q8 1 12 4T20 4V14Q16 17 12 14T5 14"/></svg>Pick</button>
+        <button id="lightboxRejectBtn" aria-pressed="false" title="Reject photo (X)" data-navbar-on="click:lightboxReject"><svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19L19 5"/></svg>Reject</button>
+        <div id="lightboxRating" role="group" aria-label="Star rating"></div>
+      </div>
+      <button id="lightboxShowSpecies" title="Review subject" aria-controls="lightboxSubjects">
+        <svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5M16 4h5v5M3 15v5h5M16 20h5v-5M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg><span><small id="lightboxSpeciesStatus"></small><span id="lightboxSpeciesLabel">Subject</span></span>
+      </button>
+      <div class="lb-tools">
+        <button id="lightboxEditPhoto">Edit <svg class="lb-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L18 6M6 6h12v12"/></svg></button>
+        <button id="lightboxMore" aria-haspopup="menu" aria-expanded="false">More ▾</button>
+      </div>
     </div>
   </div>
   <div class="lightbox-view-panel" id="lightboxViewPanel" data-navbar-on="click:stopPropagation">
@@ -435,63 +464,7 @@
       <span class="lb-view-note">h restores</span>
     </label>
   </div>
-  <div class="lightbox-adjust-panel" id="lightboxAdjustPanel" data-navbar-on="click:stopPropagation">
-    <div class="lb-adjust-header">
-      <span>Adjustments</span>
-      <button class="lb-adjust-reset" type="button" data-navbar-on="click:resetLightboxAdjustments">Reset</button>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjExposure">Exposure</label>
-      <input id="lbAdjExposure" data-adjustment="exposure" type="range" min="-5" max="5" step="0.1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjExposureValue">0.0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjHighlights">Highlights</label>
-      <input id="lbAdjHighlights" data-adjustment="highlights" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjHighlightsValue">0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjShadows">Shadows</label>
-      <input id="lbAdjShadows" data-adjustment="shadows" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjShadowsValue">0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjWhites">Whites</label>
-      <input id="lbAdjWhites" data-adjustment="whites" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjWhitesValue">0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjBlacks">Blacks</label>
-      <input id="lbAdjBlacks" data-adjustment="blacks" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjBlacksValue">0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjContrast">Contrast</label>
-      <input id="lbAdjContrast" data-adjustment="contrast" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjContrastValue">0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjTemperature">Temp</label>
-      <input id="lbAdjTemperature" data-adjustment="temperature" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjTemperatureValue">0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjTint">Tint</label>
-      <input id="lbAdjTint" data-adjustment="tint" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjTintValue">0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjVibrance">Vibrance</label>
-      <input id="lbAdjVibrance" data-adjustment="vibrance" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjVibranceValue">0</span>
-    </div>
-    <div class="lb-adjust-row">
-      <label for="lbAdjSaturation">Saturation</label>
-      <input id="lbAdjSaturation" data-adjustment="saturation" type="range" min="-100" max="100" step="1" value="0" data-navbar-on="input:lightboxAdjustmentInput">
-      <span class="lb-adjust-value" id="lbAdjSaturationValue">0</span>
-    </div>
-    <div class="lb-adjust-status" id="lightboxAdjustStatus"></div>
-  </div>
+
 </div>
 
 <!-- Delete confirmation modal -->
@@ -648,14 +621,6 @@
 <script src="/static/vendor/fuse.min.js"></script>
 
 <style>
-.lb-subject-panel {
-  position: fixed; left: 18px; top: 64px; z-index: 10002;
-  pointer-events: auto; cursor: default;
-  width: min(340px, calc(100vw - 36px)); max-height: calc(100% - 180px);
-  overflow: auto; padding: 12px; border-radius: 10px;
-  color: #eee; background: rgba(12, 20, 26, .95); border: 1px solid #53606b;
-  font-size: 12px; text-align: left;
-}
 .lb-subject-box-dialog { margin: auto; padding: 18px; max-width: min(94vw, 1200px); max-height: 94vh; background: #222; color: #eee; border: 1px solid #777; border-radius: 8px; }
 .lb-subject-box-dialog::backdrop { background: #000b; }
 .lb-subject-box-dialog canvas { display: block; max-width: 100%; max-height: 65vh; width: auto; height: auto; cursor: crosshair; touch-action: none; }

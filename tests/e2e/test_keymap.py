@@ -387,6 +387,7 @@ def test_shortcuts_sheet_lists_misses_and_shared_hotkeys(live_server, page):
         window._vireoShortcuts.browse.flag = 'alt+p';
         window._vireoShortcuts.browse.reject = 'alt+x';
         window._vireoShortcuts.browse.unflag = 'alt+u';
+        window._vireoShortcuts.browse.rate_4 = 'alt+4';
     """)
     page.keyboard.press("?")
     page.wait_for_function(
@@ -425,7 +426,10 @@ def test_shortcuts_sheet_lists_misses_and_shared_hotkeys(live_server, page):
     assert {"key": "Escape", "label": "Clear selection"} in groups["Misses"]
     assert {"key": "?", "label": "Open keyboard shortcuts"} in groups["Global"]
     assert {"key": "Alt+U", "label": "Clear pick/reject flag"} in groups["Lightbox"]
-    assert {"key": "H", "label": "Toggle UI controls"} in groups["Lightbox"]
+    assert {"key": "H", "label": "Toggle photo-only view"} in groups["Lightbox"]
+    assert {"key": "I", "label": "Toggle photo details"} in groups["Lightbox"]
+    assert {"key": "Alt+4", "label": "Rate 4 stars"} in groups["Lightbox"]
+    assert {"key": "0", "label": "Fit to screen"} in groups["Lightbox"]
 
 
 def test_question_mark_opens_shortcuts_sheet_over_lightbox(live_server, page):

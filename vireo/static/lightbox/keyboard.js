@@ -2,10 +2,12 @@ import { doRedo, doUndo } from '../navbar-shared-helpers.js';
 import { navbarState } from '../navbar-state.js';
 import { lbState } from './shared-state.js';
 import { vireoLightboxSession, vireoLightboxViewport } from './state.js';
+import { applyLightboxRating } from './ratings.js';
+import { toggleLightboxDetails } from './details.js';
 import { _lbApplyFlag } from './flags.js';
 import { toggleLightboxBoxes, toggleLightboxChrome } from './overlays.js';
 import {
-  exitLightboxFullscreen, lightboxKeyMatchesConfiguredBrowseShortcut, lightboxNav,
+  lightboxKeyMatchesConfiguredBrowseShortcut, lightboxNav,
   requestLightboxFullscreen,
 } from './navigation.js';
 import { closeLightbox, toggleLightboxZoom } from './controls.js';
@@ -20,7 +22,7 @@ import { closeLightbox, toggleLightboxZoom } from './controls.js';
 // deliberately NOT editable: the View menu's toggles keep focus after a
 // click, and they consume no text or arrow keys, so hotkeys (b, h, arrows)
 // must keep working while one is focused. Text inputs, selects, and range
-// sliders (the Adjust panel) genuinely consume keys, so they stay guarded.
+// sliders like the zoom control consume keys, so they stay guarded.
 /** @param {EventTarget | null} t */ function _lbKeyTargetEditable(t) {
   if (!(t instanceof HTMLElement)) return false;
   if (t instanceof HTMLInputElement) return !(t.type === 'checkbox' || t.type === 'radio');
@@ -69,7 +71,6 @@ function handleFullscreenKey(e, editable) {
     return true;
   }
   if (e.key.toLowerCase() === 'g') {
-    exitLightboxFullscreen();
     closeLightbox();
     consumeKey(e);
     return true;
@@ -80,6 +81,11 @@ function handleFullscreenKey(e, editable) {
 /** @param {KeyboardEvent} e @param {boolean} editable */
 function handleViewToggleKey(e, editable) {
   if (editable) return false;
+  if (matchesShortcut(e, 'i') && !lightboxKeyMatchesConfiguredBrowseShortcut(e)) {
+    toggleLightboxDetails();
+    consumeKey(e);
+    return true;
+  }
   var boxesKey = (navbarState.shortcuts && navbarState.shortcuts.browse && navbarState.shortcuts.browse.toggle_boxes) || 'b';
   if (matchesShortcut(e, boxesKey)) {
     toggleLightboxBoxes();
@@ -185,6 +191,16 @@ function onLightboxKeydown(e) {
   }
   if (handleFullscreenKey(e, editable) || handleViewToggleKey(e, editable) ||
       handleZoomToggleKey(e, editable) || handleFlagKey(e, editable)) return;
+  if (!editable && !matchesShortcut(e, '0')) {
+    for (let value = 0; value <= 5; value++) {
+      const binding = navbarState.shortcuts?.browse?.['rate_' + value] ?? String(value);
+      if (matchesShortcut(e, binding)) {
+        consumeKey(e);
+        applyLightboxRating(value);
+        return;
+      }
+    }
+  }
   handleZoomStepKey(e, editable);
 }
 

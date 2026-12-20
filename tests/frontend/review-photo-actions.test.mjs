@@ -26,6 +26,7 @@ function harness() {
     ]}, {photo_id: 2, is_species_representative: true}]},
     nativeMenuPhotoIdsForWrite: () => [1],
     nativeMenuLightboxOpen: () => false,
+    applyLightboxRating: value => ctx.Vireo.pageHook('setReviewRating')(1, value),
     nativeMenuInfo: message => toasts.push({message, type: 'info'}),
   });
   ctx.window = ctx;
@@ -238,6 +239,7 @@ function lightboxHookHarness() {
     document: {getElementById: () => null, dispatchEvent: noop},
     CustomEvent: class {},
     // controls.js's imports from the other lightbox modules.
+    applyLightboxRating: value => ctx.ratePhotos([photo.displayed], value),
     lbState: {readOnly: false, readOnlyMessage: 'Read only', currentWildlifeExcluded: false},
     lbOverlays: {boxesVisible: false, masksVisible: false, eyeVisible: false,
       trackEyeEnabled: false, infoVisible: false, chromeVisible: false},

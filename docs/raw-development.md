@@ -49,15 +49,12 @@ verification, and the temporary build's removal plan.
    TIFF exports request this path even without a saved edit recipe.
 
 The editor, edited thumbnails, saved previews, original-size edited views,
-exports, and external-editor handoffs use the same renderer. RAW lightbox
-adjustments use server previews because the JPEG-based browser shader cannot
-reproduce adjustments to retained RAW highlight data. Display previews are
-still JPEGs, but they are encoded after applying the requested recipe.
-Shadows/Highlights also use server previews for JPEG sources, since their
-neighborhood base cannot be reproduced by the single-pass browser shader.
-The base is built once per frame on a coarse grid and sampled by each pixel's
-position, so row tiles of a full-resolution export need no overlap and match a
-whole-frame render exactly.
+exports, and external-editor handoffs use the same renderer. The lightbox
+displays saved edits. The server encodes JPEG previews after applying the
+recipe so RAW adjustments can use the retained highlight data.
+The Shadows/Highlights base is built once per frame on a coarse grid and
+sampled by each pixel's position, so row tiles of a full-resolution export
+need no overlap and match a whole-frame render exactly.
 
 Sized decoded RAW buffers share a 128 MiB memory cache keyed by source path,
 modification time, file size, and requested size. Full-resolution originals and

@@ -73,53 +73,33 @@ def test_failed_native_write_releases_history_guard(live_server, page):
     assert live_server['db'].photos.get(photo_id)['flag'] == 'none'
 
 
-def test_first_lightbox_adjustment_enables_undo(live_server, page):
+def test_undo_redo_refreshes_the_open_lightbox_recipe(live_server, page):
     page.goto(live_server['url'] + '/browse')
     expect(page.locator('#historyUndoBtn')).to_be_disabled()
     page.locator('.grid-card').first.dblclick()
-    page.locator('#lightboxAdjustBtn').click()
-    exposure = page.locator('#lbAdjExposure')
-    expect(exposure).to_be_enabled()
-    exposure.fill('1')
-    exposure.dispatch_event('input')
+    page.wait_for_function('() => _lbPhotoDataByPhoto[vireoLightboxSession.requestedPhotoId()]')
+    photo_id = page.evaluate('vireoLightboxSession.requestedPhotoId()')
+    # A recipe write through the shared transport should be undoable without
+    # leaving the lightbox, and both directions should refresh the render.
+    page.evaluate("""async id => {
+      const saved = await safeFetch('/api/photos/' + id + '/edit-recipe', {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({recipe: {adjustments: {exposure: 1}}})
+      });
+      vireoRefreshEditRecipeCache({[id]: saved.recipe});
+    }""", photo_id)
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
-    page.evaluate('doUndo()')
-    expect(exposure).to_have_value('0')
+    assert page.evaluate('_lbCurrentEditRecipe.adjustments.exposure') == 1
+    image = page.locator('#lightboxImg')
+    expect(image).to_have_attribute('src', re.compile(r'[?&]er='))
+    assert page.evaluate('doUndo()')
     expect(page.locator('#historyRedoBtn')).to_be_enabled()
-    page.evaluate('doRedo()')
-    expect(exposure).to_have_value('1')
-
-
-def test_slider_moved_before_a_late_photo_detail_is_kept(live_server, page):
-    """Browse and the lightbox each request the photo; the first enables the sliders."""
-    page.goto(live_server['url'] + '/browse')
-    seen = []
-    held = []
-
-    def hold_all_but_the_first(route):
-        seen.append(route)
-        if len(seen) == 1 or held is None:
-            route.continue_()
-        else:
-            held.append(route)
-
-    page.route(re.compile(r'/api/photos/\d+$'), hold_all_but_the_first)
-    page.locator('.grid-card').first.dblclick()
-    page.locator('#lightboxAdjustBtn').click()
-    exposure = page.locator('#lbAdjExposure')
-    expect(exposure).to_be_enabled()
-    deadline = time.monotonic() + 5
-    while not held and time.monotonic() < deadline:
-        page.wait_for_timeout(50)
-    assert held, 'only one request for the photo detail was made'
-    exposure.fill('1')
-    exposure.dispatch_event('input')
-    late, held = held, None
-    for route in late:
-        with page.expect_response(route.request.url):
-            route.continue_()
-    expect(page.locator('#historyUndoBtn')).to_be_enabled()
-    expect(exposure).to_have_value('1')
+    assert page.evaluate('_lbCurrentEditRecipe') is None
+    expect(image).not_to_have_attribute('src', re.compile(r'[?&]er='))
+    assert page.evaluate('doRedo()')
+    assert page.evaluate('_lbCurrentEditRecipe.adjustments.exposure') == 1
+    expect(image).to_have_attribute('src', re.compile(r'[?&]er='))
+    assert live_server['db'].get_photo_edit_recipe(photo_id)['adjustments']['exposure'] == 1
 
 
 def test_pending_cache_save_blocks_undo(live_server, page):

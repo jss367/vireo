@@ -50,6 +50,8 @@ import './navbar-command-palette.js';
 import './navbar-lightbox-subjects.js';
 import { bindCommandPaletteKeys } from './navbar-command-palette-open.js';
 import { bindShortcutsSheetKeys } from './navbar-tab-reorder-hotkeys.js';
+import { bindLightboxDetails } from './lightbox/details.js';
+import { bindLightboxRatings } from './lightbox/ratings.js';
 import { bindLightboxKeyboard } from './lightbox/keyboard.js';
 import { bindNavbarMarkup } from './navbar-markup.js';
 import './navbar-globals.js';
@@ -57,6 +59,8 @@ import './navbar-globals.js';
 // The markup's handlers were inline attributes, attached before any script
 // listener, so bind them first.
 bindNavbarMarkup();
+bindLightboxDetails();
+bindLightboxRatings();
 // Modules evaluate in dependency order, not the order the classic scripts
 // loaded in. Listeners that share an event with another module's, where one
 // may stop the event reaching the next, are attached here in the classic order.

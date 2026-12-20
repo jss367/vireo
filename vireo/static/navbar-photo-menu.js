@@ -21,17 +21,18 @@ async function saveMetadata(ids, field, value) {
     });
     if (!result.ok || result.updated !== ids.length) {
       showToast('The server did not confirm the ' + label.toLowerCase() + ' for every photo.', 'warning');
-      return;
+      return false;
     }
     document.dispatchEvent(new CustomEvent('photo:metadatachanged', {
       detail: {photoIds: ids, field, value},
     }));
     showToast(label + ' updated', 'success');
-  } catch { /* safeFetch reports the failure. */ }
+    return true;
+  } catch { return false; /* safeFetch reports the failure. */ }
 }
 
 /** @param {number[]} ids @param {number} value */
-function rate(ids, value) {
+export function ratePhotos(ids, value) {
   const hook = Vireo.pageHook('setRatingFor') || Vireo.pageHook('setReviewRating');
   return hook && ids.length === 1 && ids[0] ? hook(ids[0], value) : saveMetadata(ids, 'rating', value);
 }
@@ -165,12 +166,14 @@ function chipRows(options, action, reason) {
       ids.forEach(id => _lbApplyFlag(id, value));
     }, true)};
   }
+  const colors = {chips: [colorChip(null, 'No color'), colorChip('red', 'Red'), colorChip('yellow', 'Yellow'),
+    colorChip('green', 'Green'), colorChip('blue', 'Blue'), colorChip('purple', 'Purple')]};
+  if (options.hasToolbarActions) return [colors];
   return [
     {chips: [0, 1, 2, 3, 4, 5].map(n => ({...guard, label: n ? String(n) : '☆',
       title: n ? 'Rate ' + n : 'No rating',
-      onClick: action((_, photos) => options.rate ? options.rate(n) : rate(photos, n), true)}))},
-    {chips: [colorChip(null, 'No color'), colorChip('red', 'Red'), colorChip('yellow', 'Yellow'),
-      colorChip('green', 'Green'), colorChip('blue', 'Blue'), colorChip('purple', 'Purple')]},
+      onClick: action((_, photos) => options.rate ? options.rate(n) : ratePhotos(photos, n), true)}))},
+    colors,
     {chips: [flagChip('flagged', '⚑', 'Flag as pick'), flagChip('rejected', '✕', 'Reject'),
       flagChip('none', '○', 'Clear flag')]},
   ];
@@ -214,7 +217,7 @@ export function buildPhotoMenu(photoIds, options = {}) {
   if (options.here !== 'lightbox') {
     add('Open in Lightbox', single || options.lightboxHint, overlay(options.lightbox || action(pid => viewPhoto(pid, options.filename))));
   }
-  if (options.here !== 'editor') {
+  if (options.here !== 'editor' && !options.hasToolbarActions) {
     add('Edit Photo', readOnly || single || options.editHint || navigation, action(options.edit || (pid => editPhoto(pid, options)), true));
   }
   add('Find Similar', single, overlay(options.similar || action(findSimilar)));

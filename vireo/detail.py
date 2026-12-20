@@ -1,17 +1,10 @@
 """Neighborhood detail pass (noise reduction + sharpening) for edit recipes.
 
-This is the spatial counterpart to :mod:`tone`: where the tone pipeline is
-strictly per-pixel (and therefore scale-invariant and shader-transcribable),
-these ops read pixel neighborhoods and are **not** scale-invariant. The
-contract, from the detail-pass design doc: a recipe's detail settings describe
-the effect on the full-resolution render, spatial parameters are authored in
-native photo pixels, and callers rendering at a reduced size pass ``scale``
-(output pixels per native pixel) so kernels shrink proportionally. The pass
-runs last, in display space, after geometry, tone, and the final resize.
-
-Because the ops are neighborhood reads, they cannot join the lightbox WebGL
-live preview (per-pixel shader); the editor page judges them through exact
-server renders instead.
+Noise reduction and sharpening read pixel neighborhoods, so the effect
+depends on image scale. A recipe's detail settings describe the effect at
+full resolution in native photo pixels. Callers rendering at a reduced size
+pass ``scale`` (output pixels per native pixel) so kernels shrink proportionally.
+The pass runs last, in display space, after geometry, tone, and the final resize.
 
 Ordering inside the pass follows RAW-editor convention: noise reduction first
 (luminance bilateral plus mild chroma smoothing), then luminance-only unsharp

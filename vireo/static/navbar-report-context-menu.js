@@ -276,7 +276,10 @@ function _renderItem(item){
   items.forEach(it => menu.appendChild(_renderItem(it)));
   // Only descendants of a native modal can receive clicks while it is open.
   const dialog = event.target instanceof Element ? event.target.closest('dialog[open]') : null;
-  (dialog || document.body).appendChild(menu);
+  // A fullscreen lightbox covers siblings of the fullscreen element.
+  const fullscreen = document.fullscreenElement || document.webkitFullscreenElement;
+  (dialog || fullscreen || document.body).appendChild(menu);
+  menu.addEventListener('click', event => event.stopPropagation());
   dialog?.addEventListener('cancel', cancelDialogMenu);
   dialog?.addEventListener('close', closeContextMenu);
   // Clamp to viewport.
@@ -296,6 +299,7 @@ function _renderItem(item){
   // context menu (the user dismissed the menu, not the underlying surface).
   _ctxEscToken = Keymap.pushEsc(function() { closeContextMenu(); });
   window.addEventListener('blur', closeContextMenu);
+  return menu;
 }
 
 /** @param {Set<number>} selectionSet @param {number | null} clickedId @returns {number[]} */

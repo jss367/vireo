@@ -35,17 +35,12 @@ STATIC = Path(__file__).resolve().parents[2] / "vireo" / "static"
 # Old global name -> (module, state object, field) for state that moved onto an
 # exported object, so tests can still read and assign it by that name.
 STATE_FIELDS = {
-    "_lbAdjustSaveTimer": ("lightbox/shared-state.js", "lbState", "adjustSaveTimer"),
-    "_lbAdjustSeq": ("lightbox/shared-state.js", "lbState", "adjustSeq"),
-    "_lbAdjustmentSource": ("lightbox/shared-state.js", "lbState", "adjustmentSource"),
     "_lbCurrentEditRecipe": ("lightbox/shared-state.js", "lbState", "currentEditRecipe"),
     "_lbCurrentSrcKey": ("lightbox/shared-state.js", "lbState", "currentSrcKey"),
     "_lbCurrentWildlifeExcluded": ("lightbox/shared-state.js", "lbState", "currentWildlifeExcluded"),
     "_lbDeferredOverlayApply": ("lightbox/shared-state.js", "lbState", "deferredOverlayApply"),
     "_lbDesiredSrcKey": ("lightbox/shared-state.js", "lbState", "desiredSrcKey"),
     "_lbDetailStatusHold": ("lightbox/shared-state.js", "lbState", "detailStatusHold"),
-    "_lbEditRecipe": ("lightbox/shared-state.js", "lbState", "editRecipe"),
-    "_lbEditRecipeLoaded": ("lightbox/shared-state.js", "lbState", "editRecipeLoaded"),
     "_lbEditRecipeWriteSeq": ("lightbox/shared-state.js", "lbState", "editRecipeWriteSeq"),
     "_lbEscToken": ("lightbox/shared-state.js", "lbState", "escToken"),
     "_lbFlagEditSeq": ("lightbox/shared-state.js", "lbState", "flagEditSeq"),
