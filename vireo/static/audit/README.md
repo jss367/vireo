@@ -32,3 +32,16 @@ rows carry `data-finding` and `data-fix` indexes into `state.clockData`, so the
 photo ids a fix rewrites never pass through markup. The summary chips
 carry `data-tab`. The page registers no page hooks and writes no `window`
 globals.
+
+## Bulk keyword repairs
+
+The Drift table requests `GET /api/audit/drift?review=1` to get the rows
+and a `review_token` for the workspace and its differences. The ordinary
+drift endpoint still returns an array for the workspace switcher.
+`POST /api/audit/resolve-all` requires that token and a direction. A stale
+review returns HTTP 409 and the page scans again. Each repair rechecks
+its row inside the history transaction so a later change stops the run
+without losing completed repairs.
+
+Using XMP updates the catalog immediately. Using the catalog queues
+sidecar changes for the next metadata sync.

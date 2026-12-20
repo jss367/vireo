@@ -7,18 +7,33 @@ import { state } from './state.js';
 
 export function returnToBrowse() { window.location.href = state.returnUrl || '/browse'; }
 
-export function parseSource() {
+/** @type {string|null} */
+let selectionKey = null;
+
+export async function parseSource() {
   var params = new URLSearchParams(window.location.search);
+  if (params.get('source') === 'selection' && (params.has('collection_id') || params.has('scope'))) return null;
   var collectionId = parseInt(params.get('collection_id') || '', 10);
-  if (!isNaN(collectionId)) return { collection_id: collectionId };
+  if (!isNaN(collectionId)) {
+    try { state.returnUrl = sessionStorage.getItem('vireoLocationReviewReturn') || '/browse'; } catch {}
+    return { collection_id: collectionId };
+  }
   if (params.get('scope') === 'all') return {scope: 'all'};
   if (params.get('source') !== 'selection') return null;
+  const token = params.get('selection');
+  if (!token || !/^[a-zA-Z0-9-]+$/.test(token)) return null;
   try {
-    var stored = JSON.parse(sessionStorage.getItem('vireoLocationReviewSource') || 'null');
-    if (stored && Array.isArray(stored.photo_ids) && stored.photo_ids.length) {
-      return { photo_ids: stored.photo_ids };
+    /** @type {{id: number}} */
+    const workspace = await safeFetch('/api/workspaces/active?include_folders=0', {}, {toast: false});
+    selectionKey = 'vireoLocationReview:' + workspace.id + ':' + token;
+    const stored = JSON.parse(sessionStorage.getItem(selectionKey) || 'null');
+    if (stored && Array.isArray(stored.photo_ids) && stored.photo_ids.length && stored.photo_ids.every(Number.isSafeInteger)) {
+      if (stored.returnUrl) state.returnUrl = stored.returnUrl;
+      return {photo_ids: stored.photo_ids};
     }
-  } catch (e) {}
+  } catch {
+    // An unavailable workspace or blocked storage must never widen the review.
+  }
   return null;
 }
 
@@ -82,7 +97,10 @@ export async function loadCollectionChoices() {
   }
   var params = new URLSearchParams();
   if (source && source.collection_id != null) params.set('collection_id', String(source.collection_id));
-  else if (source && source.photo_ids) params.set('source', 'selection');
+  else if (source && source.photo_ids) {
+    params.set('source', 'selection');
+    params.set('selection', new URLSearchParams(location.search).get('selection') || '');
+  }
   else params.set('scope', 'all');
   if (/** @type {HTMLSelectElement} */ (document.getElementById('locationReviewMode')).value === 'time') {
     params.set('mode', 'time');
@@ -104,12 +122,13 @@ export async function loadCollectionChoices() {
   state.source.photo_ids = state.source.photo_ids.filter(function(id) {
     return id !== photoId;
   });
-  try {
-    sessionStorage.setItem(
-      'vireoLocationReviewSource',
-      JSON.stringify({photo_ids: state.source.photo_ids.slice()})
-    );
-  } catch (e) {}
+  if (selectionKey) {
+    try {
+      sessionStorage.setItem(selectionKey, JSON.stringify({photo_ids: state.source.photo_ids, returnUrl: state.returnUrl}));
+    } catch {
+      showToast('Could not update the saved selection. Start a new review from Browse before reloading.', 'warning');
+    }
+  }
   var selectionOption = document.querySelector(
     '#locationReviewCollection option[value="__selection__"]'
   );

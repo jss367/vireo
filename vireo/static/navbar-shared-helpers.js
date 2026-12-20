@@ -1,6 +1,6 @@
 import { navbarState } from './navbar-state.js';
 import { lbState } from './lightbox/shared-state.js';
-import { vireoResolveNavigationHref } from './navbar-tabs.js';
+import { navigateToPage } from './navbar-tabs.js';
 import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
 import { _lbPhotoDataByPhoto, vireoLightboxSession } from './lightbox/state.js';
 import { _lbRenderLifeListPanel } from './lightbox/curation.js';
@@ -103,17 +103,29 @@ export function showRevealFeedback(data) {
   else console.info(msg);
 }
 
-/** @param {string} path */
-function nativeMenuRoute(path) {
-  window.location.href = vireoResolveNavigationHref(path);
-}
-
 function nativeMenuLightboxOpen() {
   var overlay = /** @type {HTMLElement} */ (document.getElementById('lightboxOverlay'));
   return !!(overlay && overlay.classList.contains('active'));
 }
 
+function syncReviewOpen() {
+  return !!document.getElementById('syncPreviewOverlay')?.getClientRects().length;
+}
+
+// Compare has no focused pane. Its pane menus carry explicit IDs, while
+// the grid selection behind it can contain additional, invisible frames.
+function photoCommandBlocked() {
+  if (window.VireoDialog?.hasActive() || document.querySelector(
+    'dialog[open], .help-overlay.active, .report-overlay.active, .shortcuts-overlay.open, ' +
+    '#commandPalette:not([hidden]), .folder-browser-overlay.open, #queuePrompt:not([hidden]), ' +
+    '.browse-compare-overlay.active, .similar-overlay.active, .modal-overlay.open, .inspect-overlay.open, .pipeline-overlay.active'
+  )) return true;
+  // A photo can be opened above the pending changes list.
+  return !nativeMenuLightboxOpen() && syncReviewOpen();
+}
+
 export function nativeMenuActivePhotoIds() {
+  if (photoCommandBlocked()) return [];
   if (nativeMenuLightboxOpen()) {
     // Navigation advances the internal id before the incoming bitmap is
     // visible. Do not let native Photo menu commands target that hidden photo.
@@ -128,8 +140,7 @@ export function nativeMenuActivePhotoIds() {
   var groupModalSelection = Vireo.pageHook('getGroupModalSelection');
   var groupOverlay = document.getElementById('grmOverlay');
   if (groupModalSelection && groupOverlay && groupOverlay.classList.contains('open')) {
-    var groupIds = groupModalSelection();
-    if (groupIds.length) return groupIds;
+    return groupModalSelection();
   }
   var getActiveSelection = Vireo.pageHook('getActiveSelection');
   if (getActiveSelection) {
@@ -197,7 +208,7 @@ export function nativeMenuOpenBrowse() {
     nativeMenuError(disabledHint);
     return false;
   }
-  nativeMenuRoute('/browse?photo_id=' + encodeURIComponent(ids[0]));
+  navigateToPage('/browse?photo_id=' + encodeURIComponent(ids[0]));
   return true;
 }
 
@@ -335,46 +346,46 @@ function isWaitingJob(job) {
 }
 
 async function nativeMenuCancelCurrentJob() {
-  /** @type {NavJob[] | NavJobsPayload} */ var jobs = await safeFetch('/api/jobs', {}, {toast: false});
-  var list = Array.isArray(jobs) ? jobs : (jobs.active || jobs.jobs || []);
-  // Queued pipelines are cancellable too (runner.cancel_job handles
-  // the queued path atomically), so the native menu's "cancel current
-  // job" should be able to reach them — otherwise a waiting pipeline
-  // is stuck if the user closes the pipeline page.
-  //
-  // /api/jobs lists every workspace's jobs, oldest first. "Current" means the
-  // active workspace's (workspace-agnostic jobs count, as in the bottom
-  // panel), and the job actually doing work beats one that is paused or
-  // waiting; ties go to the most recently started.
-  var wsId = (jobs && !Array.isArray(jobs)) ? jobs.active_workspace_id : null;
-  var attention = list.filter(isAttentionJob);
-  var inWorkspace = attention.filter(function(j) {
-    return wsId == null || j.workspace_id == null || j.workspace_id === wsId;
-  });
-  if (!inWorkspace.length) {
-    var elsewhere = attention.length;
-    nativeMenuInfo(elsewhere
-      ? 'No active job in this workspace (' + elsewhere + ' in other workspaces; cancel from the Jobs panel)'
-      : 'No active job to cancel');
+  const selection = Vireo.pageHook('getSelectedJobId');
+  const selected = selection?.();
+  /** @type {NavJob[] | NavJobsPayload} */ const jobs = await safeFetch('/api/jobs', {}, {toast: false});
+  const list = Array.isArray(jobs) ? jobs : (jobs.active || jobs.jobs || []);
+  const ws = Array.isArray(jobs) ? null : jobs.active_workspace_id;
+  const eligible = list.filter(job => isLiveJob(job) && job.cancellable !== false &&
+    (ws == null || job.workspace_id == null || job.workspace_id === ws) &&
+    (selected ? job.id === selected : countsForBadge(job)));
+  if (!eligible.length) {
+    nativeMenuInfo(selected ? 'The selected job cannot be canceled.' : 'No job can be canceled in this workspace.');
     return;
   }
-  /** @param {NavJob} j */
-  function rank(j) {
-    if (j.status === 'running' || j.status === 'pausing') return 0;
-    if (j.status === 'paused') return 1;
-    return 2;
-  }
-  inWorkspace.sort(function(a, b) {
-    var r = rank(a) - rank(b);
-    if (r) return r;
-    var sa = a.started_at || '', sb = b.started_at || '';
-    return sa < sb ? 1 : sa > sb ? -1 : 0;
+
+  const names = Array.isArray(jobs) ? {} : jobs.workspace_names;
+  const labels = eligible.map(job => {
+    const workspace = job.workspace_name || (job.workspace_id == null
+      ? 'Workspace independent' : names?.[job.workspace_id] || 'Workspace ' + job.workspace_id);
+    const source = job.config?.source_path || job.progress?.current_file;
+    return [formatJobType(job.type), workspace, source, job.started_at, job.id].filter(Boolean).join(' · ');
   });
-  var target = inWorkspace[0];
-  if (!target) return;
-  var name = formatJobType ? formatJobType(target.type) : (target.type || 'job');
-  await safeFetch('/api/jobs/' + target.id + '/cancel', {method: 'POST'});
-  nativeMenuInfo('Cancel requested: ' + name);
+  let index = 0;
+  if (eligible.length > 1) {
+    const choice = await Vireo.prompt({
+      title: 'Which job do you want to cancel?', label: 'Running or queued jobs',
+      choices: labels, confirmLabel: 'Choose job',
+    });
+    if (!choice) return;
+    index = labels.indexOf(choice);
+  }
+  const target = eligible[index];
+  if (!target || !(await Vireo.confirm({
+    title: 'Cancel ' + formatJobType(target.type) + '?', message: labels[index],
+    confirmLabel: 'Cancel job', cancelLabel: 'Keep running', danger: true,
+  }))) return;
+  if (selection?.() !== selected) {
+    nativeMenuInfo('The selected job changed. Check the selection and try again.');
+    return;
+  }
+  await safeFetch('/api/jobs/' + encodeURIComponent(target.id) + '/cancel', {method: 'POST'});
+  nativeMenuInfo('Cancel requested: ' + formatJobType(target.type));
 }
 
 async function nativeMenuCopyDiagnostics() {
@@ -437,7 +448,7 @@ async function nativeMenuPhotoCommand(command) {
       break;
     }
     case 'photo_compare':
-      var openBrowseCompare = Vireo.pageHook('openBrowseCompare');
+      var openBrowseCompare = !nativeMenuLightboxOpen() && Vireo.pageHook('openBrowseCompare');
       if (openBrowseCompare) openBrowseCompare();
       else nativeMenuError('Compare Selected is available from Browse after selecting photos.');
       break;
@@ -478,6 +489,7 @@ async function nativeMenuPhotoCommand(command) {
       }
       break;
     case 'photo_delete':
+      if (!nativeMenuRequirePhotos('Delete')) break;
       var batchDelete = Vireo.pageHook('batchDelete');
       if (nativeMenuLightboxOpen() && typeof lightboxDelete === 'function') {
         lightboxDelete();
@@ -514,7 +526,7 @@ async function nativeMenuReviewOrToolCommand(command) {
     case 'review_accept_all':
       var acceptAllPending = Vireo.pageHook('acceptAllPending');
       if (acceptAllPending) await acceptAllPending();
-      else nativeMenuRoute('/review');
+      else navigateToPage('/review');
       break;
     case 'review_previous':
     case 'review_next':
@@ -532,26 +544,36 @@ async function nativeMenuReviewOrToolCommand(command) {
     case 'tools_run_pipeline':
       var startPipeline = Vireo.pageHook('startPipeline');
       if (startPipeline) await startPipeline();
-      else nativeMenuRoute('/pipeline');
+      else navigateToPage('/pipeline');
       break;
     case 'tools_scan_library':
-      nativeMenuRoute('/workspace');
+      navigateToPage('/workspace');
       nativeMenuInfo('Choose a folder or workspace root to scan.');
       break;
     case 'tools_rescan':
       if (typeof openRescanModal === 'function') openRescanModal();
-      else nativeMenuRoute('/workspace');
+      else navigateToPage('/workspace');
       break;
     case 'tools_find_duplicates':
       var startScan = Vireo.pageHook('startScan');
       if (startScan) await startScan();
-      else nativeMenuRoute('/duplicates');
+      else navigateToPage('/duplicates');
       break;
     case 'tools_build_previews':
       await nativeMenuJob('/api/jobs/previews', {}, 'Preview job started');
       break;
     case 'tools_sync_metadata':
       var runSync = Vireo.pageHook('runSync');
+      if (syncReviewOpen()) {
+        if (runSync) await runSync();
+        else nativeMenuError('Use the checked changes in Review Changes.');
+        break;
+      }
+      if (!await Vireo.confirm({
+        title: 'Write all pending metadata in this workspace?',
+        message: 'This sync includes every pending change. Open Review Changes to choose a subset.',
+        confirmLabel: 'Sync all to XMP',
+      })) break;
       if (runSync) await runSync();
       else await nativeMenuJob('/api/jobs/sync', {}, 'Metadata sync started');
       break;
@@ -575,35 +597,56 @@ async function nativeMenuReviewOrToolCommand(command) {
   return true;
 }
 
-/** @type {NavbarApi['handleNativeMenuCommand']} */ export async function handleNativeMenuCommand(command) {
+/** @type {NavbarApi['handleNativeMenuCommand']} */ export async function handleNativeMenuCommand(command, route) {
   try {
+    const decision = command.startsWith('review_accept') || command === 'review_reject';
+    const photo = command.startsWith('photo_') || command === 'export_selected' ||
+      command === 'review_mark_wildlife' || command === 'review_exclude_wildlife';
+    if ((photo || decision) && photoCommandBlocked()) {
+      nativeMenuError('Close the current dialog or use its photo controls first.');
+      return;
+    }
+    if (decision && (nativeMenuLightboxOpen() || document.querySelector('.grm-overlay.open'))) {
+      nativeMenuError('Return to the prediction grid to decide a prediction.');
+      return;
+    }
     switch (command) {
+      case 'navigate':
+        if (route) await navigateToPage(route);
+        break;
       case 'find':
         window.VireoPageFind?.open();
         break;
       case 'new_workspace':
         if (vireoWorkspaceSwitcher) vireoWorkspaceSwitcher.showCreate();
-        else nativeMenuRoute('/workspace');
+        else navigateToPage('/workspace');
         break;
       case 'open_workspace':
         if (vireoWorkspaceSwitcher) vireoWorkspaceSwitcher.toggle();
-        else nativeMenuRoute('/workspace');
+        else navigateToPage('/workspace');
         break;
       case 'import_photos':
-        nativeMenuRoute('/import');
+        navigateToPage('/import');
         break;
       case 'import_folder':
         // Unlike import_photos (which lands on the Import page default),
         // Import Folder... deep-links into Copy-to-archive with the source
         // folder picker open — the two File-menu commands must stay
         // distinct actions.
-        nativeMenuRoute('/import?mode=copy&pick=source');
+        navigateToPage('/import?mode=copy&pick=source');
         break;
-      case 'export_selected':
-        var openExportModal = Vireo.pageHook('openExportModal');
-        if (openExportModal) openExportModal();
-        else nativeMenuError('Export is available from Browse after selecting photos.');
+      case 'export_selected': {
+        const exportPhotos = Vireo.pageHook('openPhotoExportModal');
+        if (exportPhotos) {
+          const ids = nativeMenuRequirePhotos('Export');
+          if (ids) await exportPhotos(ids);
+        } else if (!nativeMenuLightboxOpen() && /^\/edit(?:\/|$)/.test(location.pathname)) {
+          // The editor owns its recipe and virtual copy. Other pages may
+          // use openExportModal for a report unrelated to the current photo.
+          await Vireo.pageHook('openExportModal')?.();
+        } else nativeMenuError('Export is available from Browse after selecting photos.');
         break;
+      }
       case 'photo_rate_0': await nativeMenuSetRating(0); break;
       case 'photo_rate_1': await nativeMenuSetRating(1); break;
       case 'photo_rate_2': await nativeMenuSetRating(2); break;

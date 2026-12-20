@@ -40,8 +40,11 @@ runs the selected process in the archive instead of staging.
 | `boot.js` | The entry module: binding the list, filter and detail-pane listeners, the first fetches, and the pollers |
 
 Page state is the one `state` object in `state.js`; files write its fields,
-since a module cannot reassign another module's binding. The page registers
-no page hooks and writes no `window` globals.
+since a module cannot reassign another module's binding. The `getSelectedJobId`
+page hook lets the desktop cancel command check the selected job or pending
+deep link against the current list. A completed or unavailable selection
+never authorizes cancellation of a different job. This page writes no
+`window` globals.
 
 The other files only declare functions and initialize passive state. Boot
 calls `bindJobListClicks()` (`list.js`), `bindSourceCleanupConfirm()`

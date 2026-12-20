@@ -70,7 +70,7 @@ interface JobsTakeover {tagsApplied:boolean;chained:boolean;by:string|null;bySta
 interface JobsSourceCleanup {checking?:boolean;state?:string;file_count?:number;xmp_count?:number;message?:string;error?:string|null;files?:{name:string;size:number}[];review_token?:string;confirmed?:boolean;busy?:boolean;directories?:string[];trashed?:number;failures?:{path:string;error:string}[]}
 // The shared globals the page's shared.js reads.
 interface Window {
-  Vireo: {pollWhileVisible: VisiblePoll};
+  Vireo: VireoPageHookRegistry & {pollWhileVisible: VisiblePoll};
   escapeHtml(value: unknown): string;
   escapeAttr(value: unknown): string;
   timeAgo(iso: string | null | undefined): string;

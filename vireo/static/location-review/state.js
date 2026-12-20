@@ -12,7 +12,7 @@
   photoPage: 0,
   thumbnailGroup: null,
   savedLocations: [],
-  returnUrl: sessionStorage.getItem('vireoLocationReviewReturn') || '/browse',
+  returnUrl: '/browse',
   collections: [],
   groups: [],
   currentIndex: 0,

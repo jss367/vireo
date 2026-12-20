@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/in-page-dialogs.d.ts",
     "../types/pages/audit.d.ts",
     "../vireo/static/audit/boot.js",
     "../vireo/static/audit/clocks.js",

@@ -8,7 +8,7 @@ import { applyCurrent, openClassic } from './apply.js';
 import { decideCurrent, undoLast } from './decisions.js';
 import { bindRapidRenderedMarkup } from './events.js';
 import { initRapidReview, registerRapidHistoryHooks } from './loading.js';
-import { bindQueuePromptChoices, changeQueue } from './queue.js';
+import { bindQueuePromptChoices, bindReviewNavigation, changeQueue } from './queue.js';
 import { setKeymapScope } from './shared.js';
 import { RAPID_SCOPE, loadRapidShortcuts } from './shortcuts.js';
 import { rapidOnSpeciesInput } from './species-keywords.js';
@@ -63,6 +63,7 @@ setKeymapScope(RAPID_SCOPE);
 bindRapidMarkup();
 bindRapidRenderedMarkup();
 bindQueuePromptChoices();
+bindReviewNavigation();
 registerRapidHistoryHooks();
 
 loadRapidShortcuts().catch(error => {

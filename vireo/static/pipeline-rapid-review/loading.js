@@ -7,7 +7,7 @@ import { clearCurrent, decideCurrent, selectPhoto, undoLast } from './decisions.
 import { rebuildFilteredSessions } from './queue-filters.js';
 import {
   findInitialSession, findSessionIndexByKey, findSessionIndexByKeyIn, hasStagedChanges,
-  isQueuePromptOpen, renderQueueControls, requestedSessionKey,
+  isQueuePromptOpen, leaveReview, renderQueueControls, requestedSessionKey,
 } from './queue.js';
 import { renderAll, renderBurstList } from './render.js';
 import { buildSessions } from './sessions.js';
@@ -74,6 +74,7 @@ export async function refreshRapidReviewFromServer() {
 
 export function registerRapidHistoryHooks() {
   registerPageHooks({
+    navigateFromPage: leaveReview,
     getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && (rapid.applying || hasStagedChanges())
       ? 'Apply or discard your decisions before leaving Rapid Review' : null,
     getLightboxOpenOptions: id => ({

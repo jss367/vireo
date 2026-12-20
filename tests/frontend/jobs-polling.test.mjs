@@ -291,7 +291,7 @@ test('Jobs startup leaves hidden tabs idle and slows polling after live jobs fin
   const context = vm.createContext({
     state, document, window, Date: {now: () => now}, URLSearchParams,
     HTMLButtonElement: class {}, HTMLSelectElement: class {}, HTMLInputElement: class {},
-    jobsElement: () => ({addEventListener() {}}), bindJobListClicks() {}, bindSourceCleanupConfirm() {},
+    registerPageHooks() {}, jobsElement: () => ({addEventListener() {}}), bindJobListClicks() {}, bindSourceCleanupConfirm() {},
     bindDetailPaneActions() {}, retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {},
     fetchJobs: () => calls.push('active'), fetchHistory: () => calls.push('history'),
     resolvePendingLinkedJob() {}, isLiveStatus: status => status === 'running',

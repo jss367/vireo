@@ -44,6 +44,7 @@
     'getPhotos',
     'getDetailPhotoId',
     'getPredictions',
+    'getSelectedJobId',
     // Native menu photo commands.
     'openBrowseShortcutPhoto',
     'openPipelineLightbox',
@@ -83,6 +84,8 @@
     'getLightboxListPosition',
     'loadHighlights',
     'updateHighlightsLightboxControls',
+    // In-app navigation with staged work.
+    'navigateFromPage',
     // Undo/redo transport.
     'beforeHistoryChange',
     'afterHistoryChange',

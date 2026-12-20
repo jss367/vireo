@@ -175,10 +175,11 @@ def test_bulk_repair_keeps_history_for_completed_photos_on_later_failure(app_and
             raise RuntimeError('second repair failed')
         return original(db, pid, direction)
 
-    monkeypatch.setattr(audit, 'check_drift', lambda db: [{'photo_id': pid, 'resolutions': ['use_db', 'use_xmp']} for pid in pids])
+    monkeypatch.setattr(audit, 'check_drift', lambda db: [audit.drift_for_photo(db, pid) for pid in pids])
     monkeypatch.setattr(audit, 'resolve_drift', resolve)
     client = app.test_client()
-    assert client.post('/api/audit/resolve-all', json={'direction': 'use_db'}).status_code == 500
+    token = client.get("/api/audit/drift?review=1").json["review_token"]
+    assert client.post('/api/audit/resolve-all', json={"review_token": token, 'direction': 'use_db'}).status_code == 500
     entry = _entry(client, 'audit_resolve')
     assert json.loads(entry['new_value'])['photo_id'] == pids[0]
     assert len(client.get('/api/edit-history').json) == 1
@@ -217,9 +218,10 @@ def test_bulk_repair_records_each_changed_photo(app_and_db, tmp_path, monkeypatc
     db.commit()
     # The untagged third photo has no catalog keywords to queue with use_db.
     pids = [photo['id'] for photo in photos[:2]]
-    monkeypatch.setattr(audit, 'check_drift', lambda db: [{'photo_id': pid, 'resolutions': ['use_db', 'use_xmp']} for pid in pids])
+    monkeypatch.setattr(audit, 'check_drift', lambda db: [audit.drift_for_photo(db, pid) for pid in pids])
     client = app.test_client()
-    response = client.post('/api/audit/resolve-all', json={'direction': direction})
+    token = client.get("/api/audit/drift?review=1").json["review_token"]
+    response = client.post('/api/audit/resolve-all', json={"review_token": token, 'direction': direction})
     assert response.status_code == 200, response.json
     entries = client.get('/api/edit-history').json
     assert len(entries) == 2
@@ -306,7 +308,8 @@ def test_bulk_repair_skips_corrupt_sidecars_and_records_only_completed_repairs(a
     first_pid, second_pid = (photo['id'] for photo in photos[:2])
     first_keywords = db.photo_keywords.get_for_photo(first_pid)
     client = app.test_client()
-    response = client.post('/api/audit/resolve-all', json={'direction': 'use_xmp'})
+    token = client.get("/api/audit/drift?review=1").json["review_token"]
+    response = client.post('/api/audit/resolve-all', json={"review_token": token, 'direction': 'use_xmp'})
     assert response.status_code == 200, response.json
     assert response.json['resolved'] == 1
     assert response.json['skipped'] == 1
@@ -323,3 +326,50 @@ def test_bulk_repair_skips_corrupt_sidecars_and_records_only_completed_repairs(a
     assert len(entries) == 2
     assert json.loads(entries[0]['new_value']) == {'photo_id': first_pid, 'direction': 'use_db'}
     assert 'Queued catalog keywords' in entries[0]['description']
+
+
+def test_bulk_repair_requires_the_reviewed_differences(app_and_db, monkeypatch):
+    import audit
+
+    app, db = app_and_db
+    client = app.test_client()
+    first, second = db.photos.list_page()[:2]
+    rows = [{"photo_id": first["id"], "db_value": ["Hawk"], "resolutions": ["use_db"]}]
+    monkeypatch.setattr(audit, "check_drift", lambda db: rows)
+    calls = []
+    monkeypatch.setattr(audit, "resolve_drift", lambda db, pid, direction: calls.append(pid))
+    url = "/api/audit/resolve-all"
+    body = {"direction": "use_db"}
+    assert client.post(url, json=body).status_code == 409
+    body["review_token"] = client.get("/api/audit/drift?review=1").json["review_token"]
+    rows[0]["db_value"] = ["Robin"]
+    assert client.post(url, json=body).status_code == 409
+    rows[0].update(photo_id=second["id"], db_value=["Hawk"])
+    assert client.post(url, json=body).status_code == 409
+    assert calls == []
+
+
+def test_bulk_repair_stops_if_a_sidecar_changes_during_the_run(app_and_db, tmp_path, monkeypatch):
+    import audit
+    from xmp import write_sidecar
+
+    app, db = app_and_db
+    pid, photo = _photo(db, tmp_path)
+    sidecar = str(photo.with_suffix(".xmp"))
+    write_sidecar(sidecar, flat_keywords={"Heron"}, hierarchical_keywords=set())
+    client = app.test_client()
+    token = client.get("/api/audit/drift?review=1").json["review_token"]
+    scan = audit.check_drift
+
+    def change_after_scan(db):
+        rows = scan(db)
+        write_sidecar(sidecar, flat_keywords={"Gadwall"}, hierarchical_keywords=set())
+        return rows
+
+    monkeypatch.setattr(audit, "check_drift", change_after_scan)
+    before = db.photo_keywords.get_for_photo(pid)
+    response = client.post("/api/audit/resolve-all", json={"review_token": token, "direction": "use_xmp"})
+    assert response.status_code == 409
+    assert "0 photos" in response.json["error"]
+    assert db.photo_keywords.get_for_photo(pid) == before
+    assert not db.edit_history.list_recent()

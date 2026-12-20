@@ -1,6 +1,7 @@
 // Page startup: the module the template loads. Binds the list, filter and
 // detail-pane listeners, then runs the first fetches and the pollers.
 
+import { registerPageHooks } from './shared.js';
 import { isLiveStatus } from './format.js';
 import { jobsElement, state } from './state.js';
 import { bindDetailPaneActions } from './actions.js';
@@ -10,6 +11,9 @@ import { bindSourceCleanupConfirm } from './source-cleanup.js';
 
 // Preserve the old inline script's order: list clicks, the cleanup checkbox,
 // detail pane clicks, then the initial fetches and pollers.
+registerPageHooks({
+  getSelectedJobId: () => state.selectedJobId || state.pendingLinkedJobId,
+});
 bindJobListClicks();
 bindSourceCleanupConfirm();
 bindDetailPaneActions();

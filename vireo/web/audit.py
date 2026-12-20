@@ -11,6 +11,8 @@ scope a run that is then recorded as a clean workspace-wide check.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 from typing import TYPE_CHECKING
@@ -24,13 +26,13 @@ from services.local_folder import (
     stage_boundary_lock,
     stage_pending_source_paths,
 )
-from services.maintenance_history import remove_orphans_with_history, resolve_drift_with_history
+from services.maintenance_history import DriftChangedError, remove_orphans_with_history, resolve_drift_with_history
 from services.offline_removal import OfflineRemoval
 
 if TYPE_CHECKING:
     from db import Database
     from flask.typing import ResponseReturnValue
-    from services.service_types import JsonError
+    from services.service_types import JsonDict, JsonError
     from services.trash import TrashService
     from web.web_types import AppConfig, CleanupCachedFiles, GetDb, GetRunner, InvalidateMissingOriginals
 
@@ -38,6 +40,12 @@ log = logging.getLogger(__name__)
 
 # The Drift tab's bulk buttons, by the direction each one posts.
 _RESOLVE_ALL_BUTTONS = {"use_xmp": "Sync All from XMP", "use_db": "Sync All to XMP"}
+
+
+def _drift_token(db: Database, drifts: list[JsonDict]) -> str:
+    """Identify the reviewed workspace, photos, differences and allowed repairs."""
+    snapshot = [db.active_workspace_id, sorted(drifts, key=lambda row: row["photo_id"])]
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
 
 
 def _resolve_all_skipped_warning(direction: str, skipped: int) -> str:
@@ -135,6 +143,8 @@ def create_audit_blueprint(
         drifts = check_drift(db)
         with db.transaction():
             db.audit.record_run("drift", len(drifts))
+        if request.args.get("review") == "1":
+            return jsonify(rows=drifts, review_token=_drift_token(db, drifts))
         return jsonify(drifts)
 
     @blueprint.route("/api/audit/orphans")
@@ -312,19 +322,31 @@ def create_audit_blueprint(
     @blueprint.route("/api/audit/resolve-all", methods=["POST"])
     def api_audit_resolve_all() -> ResponseReturnValue:
         db = get_db()
-        body = request.get_json(silent=True) or {}
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("request body must be a JSON object")
         direction = body.get("direction")
         if direction not in ("use_db", "use_xmp"):
             return json_error("direction must be 'use_db' or 'use_xmp'")
         from audit import check_drift
 
+        token = body.get("review_token")
+        if not token:
+            return json_error("Check for drift and review the differences before resolving them.", 409)
         drifts = check_drift(db)
+        if token != _drift_token(db, drifts):
+            return json_error("The differences changed. Review the new scan before resolving them.", 409)
         resolved = skipped = 0
-        for d in drifts:
-            if direction in d["resolutions"] and resolve_drift_with_history(db, d["photo_id"], direction):
-                resolved += 1
-            else:
-                skipped += 1
+        try:
+            for d in drifts:
+                if direction in d["resolutions"] and resolve_drift_with_history(db, d["photo_id"], direction, reviewed=d):
+                    resolved += 1
+                else:
+                    skipped += 1
+        except DriftChangedError:
+            effect = "queued for sync" if direction == "use_db" else "updated in the catalog"
+            count = f"{resolved} photo was" if resolved == 1 else f"{resolved} photos were"
+            return json_error(f"Repair stopped because a difference changed. {count} {effect}. Review the new scan.", 409)
         response = {"ok": True, "resolved": resolved}
         if skipped:
             response["skipped"] = skipped

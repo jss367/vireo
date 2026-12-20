@@ -8,7 +8,7 @@
 import { loadCollectionFilter, switchCollection } from './collections.js';
 import { bindBurstGroupContextMenu, bindReviewCardContextMenu } from './context-menu.js';
 import { changeSort, setMinConfidence, switchModel, updateThumbSize } from './controls.js';
-import { acceptAllPending, acceptPrediction, rejectPrediction } from './decisions.js';
+import { acceptAllPending, acceptPrediction, rejectPrediction, visiblePendingCards } from './decisions.js';
 import { applyReviewQueryParams } from './deep-links.js';
 import {
   _syncReviewDetectionBoxesBtn, bindReviewDetectionBoxRenderSync, toggleReviewDetectionBoxes,
@@ -99,13 +99,17 @@ registerPageHooks({
   getPhotoMenuOptions: queuePhotoMenuOptions,
   getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && groupHasPendingDecisions()
     ? 'Apply or close Group Review before leaving this page' : null,
-  getPredictions: function() { return state.predictions; },
+  getPredictions: function() {
+    return state.mode === 'review' && !state.predictionsReloading ? visiblePendingCards() : [];
+  },
   setReviewRating: setReviewRating,
   setReviewFlag: flagReviewPhoto,
   revealReviewPhoto: revealReviewPhoto,
   acceptPrediction: acceptPrediction,
   rejectPrediction: rejectPrediction,
-  acceptAllPending: acceptAllPending,
+  acceptAllPending: function() {
+    if (state.mode === 'review') return acceptAllPending();
+  },
 });
 
 // The sort select and the photo size slider also get a view-preference

@@ -1,7 +1,7 @@
 import {effectiveRapidBindings, SHORTCUT_LABELS} from './shortcuts/labels.js';
 import { navbarState } from './navbar-state.js';
 import { vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
-import { _navTabs, vireoResolveNavigationHref } from './navbar-tabs.js';
+import { _navTabs, navigateToPage } from './navbar-tabs.js';
 import { formatShortcut, parseShortcut } from './lightbox/keyboard.js';
 
 /* ---------- Pointer drag-reorder over the unified strip ---------- */
@@ -330,7 +330,7 @@ function setupNavKeydown(navShortcuts) {
         }
         // Don't navigate if we're already on this page.
         if (window.location.pathname === route) return false;
-        window.location.href = vireoResolveNavigationHref(route || '/browse');
+        navigateToPage(route || '/browse');
       }
     });
   });
