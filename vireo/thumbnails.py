@@ -73,6 +73,28 @@ def is_stand_in_stamp(stamp):
     )
 
 
+def thumbnail_scene_hash(thumb_path):
+    """Compute the scanner's full-frame pHash without reopening a RAW.
+
+    A working-copy substitute can be replaced on the next pass. An
+    edited thumbnail can represent just a crop. Neither should become
+    permanent evidence about the original frame.
+    """
+    import imagehash
+    from blank_frame import is_blank_frame
+
+    try:
+        with Image.open(thumb_path) as image:
+            stamp = image.info.get("comment")
+            if stamp not in (None, CAMERA_STAMP) or is_blank_frame(image):
+                return None
+            return str(imagehash.phash(image))
+    except (OSError, ValueError, Image.DecompressionBombError):
+        # A missing or unreadable cache file leaves grouping unchanged.
+        log.debug("Cannot hash thumbnail %s", thumb_path, exc_info=True)
+        return None
+
+
 def is_stand_in_thumbnail(thumb_path):
     """Whether the thumbnail was rendered from a working copy standing in."""
     return is_stand_in_stamp(thumbnail_stamp(thumb_path))

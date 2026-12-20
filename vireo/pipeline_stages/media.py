@@ -175,6 +175,7 @@ class _ThumbPass:
         self.failed = 0
         self.failed_photos = []
         self.pending_thumb_paths = []
+        self.scene_sources: dict[int, tuple[PhotoRecord, str]] = {}
 
     def setup(self) -> None:
         from thumbnails import (
@@ -220,7 +221,22 @@ class _ThumbPass:
 
     def _flush_thumb_paths(self) -> None:
         if self.pending_thumb_paths:
+            from thumbnails import thumbnail_scene_hash
+
+            # Do all JPEG reads before taking the catalog write lock.
+            hashes = []
+            for pid in self.thread_db.caches.missing_scene_hashes(list(self.scene_sources)):
+                owner, path = self.scene_sources[pid]
+                value = thumbnail_scene_hash(path)
+                if value is not None:
+                    hashes.append((
+                        value, pid, owner["folder_id"], owner["filename"],
+                        owner["file_size"], owner["file_mtime"],
+                    ))
             self.thread_db.caches.set_thumbnail_paths(self.pending_thumb_paths)
+            if hashes:
+                self.thread_db.caches.fill_scene_hashes(hashes)
+            self.scene_sources.clear()
             self.thread_db.commit_with_retry()
             self.pending_thumb_paths.clear()
 
@@ -282,8 +298,8 @@ class _ThumbPass:
             scan_total = run.stages["scan"].get("count", 0)
             self._report_progress(thumb.photo_path, scan_total)
 
-    def _still_owns(self, photo_id: int, canonical_path: str) -> bool:
-        """True if the catalog's current row at ``photo_id`` names
+    def _thumbnail_owner(self, photo_id: int, canonical_path: str) -> PhotoRecord | None:
+        """Return the row at ``photo_id`` if it names
         ``canonical_path`` as either its own file or its companion.
 
         SQLite reuses the row ids of deleted photos. A JPEG photo can be
@@ -310,15 +326,15 @@ class _ThumbPass:
         photos = self.thread_db.photos.get_by_ids([photo_id])
         photo = photos.get(photo_id)
         if photo is None:
-            return False
+            return None
         try:
             folder_id = photo["folder_id"]
             filename = photo["filename"]
         except (KeyError, IndexError):
-            return False
+            return None
         folder = self.thread_db.folders.get(folder_id)
         if folder is None:
-            return False
+            return None
         # ``FolderRepository.get`` returns a ``sqlite3.Row`` whose
         # columns are the SELECT list; use subscript access (``Row``
         # supports ``__getitem__`` but not ``dict.get``). A missing or
@@ -328,9 +344,9 @@ class _ThumbPass:
         try:
             folder_path = folder["path"]
         except (KeyError, IndexError):
-            return False
+            return None
         if not folder_path:
-            return False
+            return None
         expected = {os.path.normpath(os.path.join(folder_path, filename))}
         # ``companion_path`` is stored as the companion's bare filename
         # (``_pair_raw_jpeg_companions`` writes ``companion["filename"]``
@@ -344,7 +360,7 @@ class _ThumbPass:
             expected.add(
                 os.path.normpath(os.path.join(folder_path, companion_path))
             )
-        return os.path.normpath(canonical_path) in expected
+        return photo if os.path.normpath(canonical_path) in expected else None
 
     def _thumbnail_scanned_photo(self, thumb: _ThumbPhoto) -> bool:
         """Thumbnail one photo taken from the scan queue.
@@ -371,7 +387,8 @@ class _ThumbPass:
         # deleted companion's pixels to the new photo and cause the
         # new row's own queue entry to skip on a pre-populated cache
         # file.
-        if not self._still_owns(thumb.photo_id, canonical_path):
+        owner = self._thumbnail_owner(thumb.photo_id, canonical_path)
+        if owner is None:
             return False
         thumb_path = os.path.join(self.cache_dir, f"{thumb.photo_id}.jpg")
         thumb.already_exists = self._already_cached(thumb_path)
@@ -422,12 +439,12 @@ class _ThumbPass:
         # source.
         if (
             result_path is not None
-            and not self._still_owns(thumb.photo_id, canonical_path)
+            and self._thumbnail_owner(thumb.photo_id, canonical_path) is None
         ):
             with contextlib.suppress(OSError):
                 os.remove(result_path)
             return False
-        self._tally(thumb, result_path)
+        self._tally(thumb, result_path, owner)
         return True
 
     # -- collection replay -------------------------------------------
@@ -495,7 +512,7 @@ class _ThumbPass:
                 thumb, fallback_photo, folder_path,
             )
         result_path = self._retry_with_working_copy(thumb, result_path)
-        self._tally(thumb, result_path)
+        self._tally(thumb, result_path, photo)
         return True
 
     def _already_cached(self, thumb_path: str) -> bool:
@@ -613,19 +630,21 @@ class _ThumbPass:
             )
         return result_path
 
-    def _tally(self, thumb: _ThumbPhoto, result_path: str | None) -> None:
+    def _tally(self, thumb: _ThumbPhoto, result_path: str | None, owner: PhotoRecord) -> None:
         if result_path is None:
             self.failed += 1
             self._record_failure(
                 thumb.photo_id, thumb.photo_path,
                 "No acceptable thumbnail render source",
             )
-        elif thumb.already_exists:
-            self.skipped += 1
-            self.pending_thumb_paths.append((f"{thumb.photo_id}.jpg", thumb.photo_id))
         else:
-            self.generated += 1
+            if thumb.already_exists:
+                self.skipped += 1
+            else:
+                self.generated += 1
             self.pending_thumb_paths.append((f"{thumb.photo_id}.jpg", thumb.photo_id))
+            if not thumb.recipe:
+                self.scene_sources[thumb.photo_id] = (owner, result_path)
         if len(self.pending_thumb_paths) >= _THUMB_PATH_BATCH:
             self._flush_thumb_paths()
 

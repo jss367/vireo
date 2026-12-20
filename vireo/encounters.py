@@ -52,6 +52,10 @@ DEFAULTS = {
     "flip_continuity_max_gap": 0.5,  # seconds
     "flip_continuity_min_iou": 0.5,
     "flip_continuity_min_similarity": 0.8,
+    # With one matching confirmed identity and nearly identical frames,
+    # tolerate a brief pause or a weak box corroborated by its neighbors.
+    "confirmed_flip_max_gap": 1.0,
+    "confirmed_flip_hash_distance": 4,
     # Close neighbors can corroborate a missing detection with image evidence.
     "undetected_max_gap": 2.0,
     "undetected_global_similarity": 0.85,
@@ -314,20 +318,59 @@ def _box_iou(box_a, box_b):
     return inter / (aw * ah + bw * bh - inter)
 
 
-def _same_subject_flip(photo_a, photo_b, cfg):
-    """True when a species disagreement is one subject seen in consecutive frames.
+def _hash_distance(a, b, key):
+    hashes = (a.get(key), b.get(key))
+    if all(isinstance(h, str) and len(h) == 16 for h in hashes):
+        try:
+            return (int(hashes[0], 16) ^ int(hashes[1], 16)).bit_count()
+        except ValueError:
+            pass
+    return None
 
-    Requires both frames to have a detected subject, the configured short gap,
-    heavily overlapping primary boxes, and no contrary embedding evidence. Any
-    missing box or timestamp keeps the species cut.
+
+def _single_confirmation(photo):
+    entries = photo.get("confirmed_species_identities") or []
+    return entries[0].get("key") if len(entries) == 1 else None
+
+
+def _different_confirmations(a, b):
+    left, right = _single_confirmation(a), _single_confirmation(b)
+    return bool(left and right and left != right)
+
+
+def _confirmed_visual_pair(a, b, dt, cfg):
+    """A near-identical scene and one shared confirmation support a weak box.
+
+    A scene hash alone cannot distinguish two animals on the same perch.
+    Keep the ordinary overlap, model agreement and embedding vetoes too.
+    """
+    if dt > cfg["confirmed_flip_max_gap"]:
+        return False
+    if a.get("folder_id") is None or a["folder_id"] != b.get("folder_id"):
+        return False
+    if not all(p.get("subject_present") or p.get("subject_uncertain") for p in (a, b)):
+        return False
+    if not (a.get("subject_present") or b.get("subject_present")):
+        return False
+    identity = _single_confirmation(a)
+    if not identity or identity != _single_confirmation(b):
+        return False
+    distance = _hash_distance(a, b, "phash")
+    return distance is not None and distance <= cfg["confirmed_flip_hash_distance"]
+
+
+def _same_subject_flip(photo_a, photo_b, cfg):
+    """Whether one subject explains a disagreement between successive frames.
+
+    A confirmed visual pair can bridge a longer pause or a weak detection.
+    Missing timestamps or boxes always keep the species cut.
     """
     max_gap = cfg["flip_continuity_max_gap"]
-    if not max_gap or max_gap <= 0:
-        return False
-    if not (photo_a.get("subject_present") and photo_b.get("subject_present")):
+    if not max_gap or max_gap <= 0 or _different_confirmations(photo_a, photo_b):
         return False
     dt = _time_delta_seconds(_parse_timestamp(photo_a.get("timestamp")), _parse_timestamp(photo_b.get("timestamp")))
-    if dt > max_gap:
+    both_detected = photo_a.get("subject_present") and photo_b.get("subject_present")
+    if (not both_detected or dt > max_gap) and not _confirmed_visual_pair(photo_a, photo_b, dt, cfg):
         return False
     if _box_iou(photo_a.get("detection_box"), photo_b.get("detection_box")) < cfg["flip_continuity_min_iou"]:
         return False
@@ -725,18 +768,14 @@ def _undetected_visual_neighbor(a, b, dt, cfg):
 
 
 def _visual_neighbor(a, b, dt, cfg):
-    if dt > cfg["undetected_max_gap"]:
+    if dt > cfg["undetected_max_gap"] or _different_confirmations(a, b):
         return False
     ga, gb = a.get("dino_global_embedding"), b.get("dino_global_embedding")
     if ga is not None and gb is not None and ga.shape == gb.shape:
         return sim_embedding(ga, gb) >= cfg["undetected_global_similarity"]
     for key in ("phash", "phash_crop"):
-        hashes = (a.get(key), b.get(key))
-        if all(isinstance(h, str) and len(h) == 16 for h in hashes):
-            try:
-                distance = (int(hashes[0], 16) ^ int(hashes[1], 16)).bit_count()
-            except ValueError:
-                continue
+        distance = _hash_distance(a, b, key)
+        if distance is not None:
             return distance <= cfg["undetected_hash_distance"]
     return False
 
@@ -875,6 +914,8 @@ def _cut_trace_entry(i, photo_a, photo_b, score, dt, decision, species_conflict,
             "species_hard_cut_confidence": cfg["species_hard_cut_confidence"],
             "species_hard_cut_margin": cfg["species_hard_cut_margin"],
             "flip_continuity_max_gap": cfg["flip_continuity_max_gap"],
+            "confirmed_flip_max_gap": cfg["confirmed_flip_max_gap"],
+            "confirmed_flip_hash_distance": cfg["confirmed_flip_hash_distance"],
             "weak_detection_confidence": cfg["weak_detection_confidence"],
         },
     }

@@ -18,8 +18,10 @@ when all of these hold:
   model. Every photo in the evaluation below was classified by BioCLIP-2.5
   alone, so this condition changes none of its results.
 
-Two animals cannot trade places in the same box within half a second, so such
-a change is the classifier disagreeing with itself. Every grouping pass uses
+A change this fast in the same part of the picture often means the classifier
+disagrees with itself. Different single-species confirmations veto this
+exception. Matching confirmations and thumbnail evidence can also support
+a short pause or weak detection, as described below. Every grouping pass uses
 the same test: pass 1 keeps the pair whatever its score, so the species
 mismatch in that score cannot add up to a soft cut, and pass 2 and the singleton bridge no
 longer refuse a merge because of it. The encounter label is still the
@@ -39,9 +41,10 @@ named the wet bird Palm Tanager, Golden-chevroned Tanager or Olive-green
 Tanager in alternating frames 0.05 seconds apart, each at 0.80 or higher, and
 each change cut the sequence. The isolated-flip repair in
 `encounter_continuity.py` covers one odd frame between two anchors at 0.95 or
-higher, and these flips alternate. The other 12 cuts were missed detections,
-which this rule does not address (see "Still open" below). With the rule, the
-sequence is 14 encounters.
+higher, and these flips alternate. With the original rule, the
+sequence still had 14 encounters. Most remaining cuts involved missed
+detections. The thumbnail evaluation below separates those from two
+further classifier disagreements.
 
 ## Evaluation (December 9, 2026)
 
@@ -105,15 +108,42 @@ treating the rule as validated, run it on the established library's training
 and development days through `continuity_followup`, and look at every pair it
 keeps there.
 
-## Still open: missed detections
+## Using thumbnails when the detector misses a frame
 
-The remaining cuts in the December 8 sequence come from frames where the
-detector's best box on the wet bird scored 0.02 to 0.06, under the 0.2 floor.
-`_visual_neighbor` would keep such a frame with its neighbors, but it needs a
-scene embedding or a perceptual hash on both frames, and a missed frame has
-neither. NEF files give no hash at scan time, and Identify birds computes no
-embeddings. A follow-up should store a perceptual hash of each photo's
-thumbnail when the thumbnail stage makes or finds it, so the existing rule has
-evidence to use. That change could not be evaluated here: the cached
-thumbnails had been evicted, and the development and test originals were on a
-network share that was not answering.
+Identify birds can group a frame with a missed detection by comparing the
+scene in adjacent photos. The scanner often cannot compute a perceptual
+hash directly from a RAW file, and Identify birds skips scene embeddings.
+
+Process now fills missing full-frame perceptual hashes from generated or
+cached thumbnails, including on collection runs. It skips edited, blank and
+stand-in thumbnails, preserves existing hashes, and reads no additional RAW
+pixels. The next Process run supplies the missing evidence. Regroup alone
+can use hashes already in the catalog. The existing visual neighbor test
+prefers scene embeddings and otherwise allows up to 19 differing bits in
+the 64-bit hash within two seconds by default. Different single-species
+confirmations veto a visual match.
+
+When a classifier changes its prediction, two photos with exactly one
+matching confirmed species can also stay together across a pause of up to
+one second (`confirmed_flip_max_gap`) or a weak detection supported by its
+neighbors. Both frames must be in the same folder, at least one must have
+a strong detection, and the full-frame hashes must differ in at most four
+bits (`confirmed_flip_hash_distance`). The box overlap, embedding and
+multiple-model checks above still apply. Disabling flip continuity also
+disables this exception. Neither rule changes a photo's identification.
+
+### Replay on December 19, 2026
+
+Replaying the 140 photos from the minute containing the Palm Tanager burst
+on a catalog copy produced 14 encounters before adding thumbnail hashes.
+With 400-pixel thumbnails and the confirmations withheld from grouping,
+three encounters remained. The two remaining boundaries were a 0.75-second
+pause and a frame with a weak detection. Both pairs had overlapping boxes,
+one matching confirmed identity and two differing hash bits. Including
+the saved confirmations produced one encounter.
+
+Three pairs with different confirmed species from the same workspace stayed
+separate. All were more than two seconds apart. Synthetic tests cover faster
+switches, conflicting identifications and missing evidence. This replay
+checks a known case. It cannot estimate how often the rule joins different
+animals in a new library.

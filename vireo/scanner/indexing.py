@@ -571,6 +571,11 @@ class _FileIndexer:
         if item.phash is not None:
             updates.append("phash=?")
             update_params.append(item.phash)
+        elif row_already_existed and (
+            file_size == 0 or (file_hash is not None and file_hash != prev_file_hash)
+        ):
+            # The replacement RAW needs its own scene hash from the next thumbnail.
+            updates.append("phash=NULL")
         if meta.burst_id is not None:
             updates.append("burst_id=?")
             update_params.append(meta.burst_id)

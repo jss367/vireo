@@ -1734,3 +1734,56 @@ def test_cut_trace_distinguishes_scored_pair_from_species_evidence():
     conflict = boundary['species_conflict']
     assert (conflict['photo_a_id'], conflict['photo_a_species']) == (1, 'Robin')
     assert (conflict['photo_b_id'], conflict['photo_b_species']) == (4, 'Mallard')
+
+
+def _confirmed_pair(gap=0.75):
+    photos = _flip_pair(gap=gap)
+    for i, photo in enumerate(photos):
+        photo.update(
+            confirmed_species_identities=[{"key": "taxon:1", "name": "Palm Tanager"}],
+            folder_id=15, phash=("abcd12345678abcd", "abcd12345678abcc")[i],
+            dino_subject_embedding=None, dino_global_embedding=None,
+        )
+    return photos
+
+
+def test_near_identical_confirmed_frames_survive_pause_or_weak_box():
+    from encounters import segment_encounters
+
+    weak = _confirmed_pair(gap=0.05)
+    weak[1].update(subject_present=False, subject_uncertain=True)
+    for photos in (_confirmed_pair(), weak):
+        result = segment_encounters(photos, emit_trace=True)
+        assert [enc["photo_count"] for enc in result] == [2]
+        assert result[0]["trace"][0]["decision"] == "kept_species_flip"
+        assert photos[1]["species_top5"][0][0] == "Golden-chevroned Tanager"
+
+
+def test_confirmed_visual_pair_needs_independent_support():
+    from encounters import segment_encounters
+
+    for changes in (
+        {"confirmed_species_identities": [{"key": "taxon:2", "name": "Palm Tanager"}]},
+        {"confirmed_species_identities": []},
+        {"confirmed_species_identities": [{"key": "taxon:1"}, {"key": "taxon:2"}]},
+        {"phash": None}, {"phash": "abcd123456780000"}, {"folder_id": 16},
+        {"detection_box": None}, {"subject_present": False},
+        {"top_species_by_model": {"first": "Golden-chevroned Tanager", "second": "Golden-chevroned Tanager"}},
+    ):
+        photos = _confirmed_pair()
+        photos[1].update(changes)
+        assert len(segment_encounters(photos)) == 2, changes
+    assert len(segment_encounters(_confirmed_pair(gap=1.1))) == 2
+    assert len(segment_encounters(_confirmed_pair(), config={"flip_continuity_max_gap": 0})) == 2
+
+
+def test_identical_scene_does_not_overrule_different_confirmed_birds():
+    from encounters import segment_encounters
+
+    photos = _confirmed_pair(gap=0.05)
+    photos[1].update(phash=photos[0]["phash"], confirmed_species_identities=[{"key": "taxon:2"}])
+    assert len(segment_encounters(photos)) == 2
+    photos[1].update(subject_present=False, subject_absent=True, detection_box=None, species_top5=[])
+    assert len(segment_encounters(photos)) == 2
+    photos[1]["confirmed_species_identities"] = []
+    assert len(segment_encounters(photos)) == 1
