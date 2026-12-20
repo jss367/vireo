@@ -59,7 +59,7 @@ def test_library_and_workspace_are_distinct(shared):
     for section in ("species", "dates", "places", "folders"):
         data = client.post("/api/library/navigation", json=dict(view=narrowed, section=section)).get_json()
         if section == "folders":
-            assert sum(f["total"] for f in data["folders"]) == 1
+            assert sum(f["total"] for f in data["folders"]) == 1, data
         else:
             assert data["total"] == (4 if section == "dates" else 1)
 

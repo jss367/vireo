@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from typing import TYPE_CHECKING
 
 import config as cfg
@@ -524,14 +525,14 @@ def create_export_blueprint(
     def _start_photo_export(
         ctx: JobLaunch, work: Callable[..., JsonDict], body: JsonDict, config_snapshot: JsonDict,
     ) -> ResponseReturnValue:
-        if "library_manifest" in body:
-            work = library_actions.guard_job(get_db(), db_path, body["library_manifest"], "export", work)
-        try:
-            return ctx.start("export", work, pausable=True, config=config_snapshot)
-        except Exception:
+        with ExitStack() as cleanup:
             if "library_manifest" in body:
-                library_actions.release(db_path, body["library_manifest"])
-            raise
+                token = body["library_manifest"]
+                work = library_actions.guard_job(get_db(), db_path, token, "export", work)
+                cleanup.callback(library_actions.release, db_path, token)
+            result = ctx.start("export", work, pausable=True, config=config_snapshot)
+            cleanup.pop_all()
+            return result
 
     def _publish_site_bool(body: JsonDict, key: str, default: bool) -> tuple[bool, str | None]:
         """``(value, None)``, or ``(False, message)`` for a non-boolean."""

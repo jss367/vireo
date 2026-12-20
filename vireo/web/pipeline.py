@@ -592,12 +592,11 @@ def create_pipeline_blueprint(
                 token = body["library_manifest"]
                 work = library_actions.guard_job(db, db_path, token, "process", work)
                 kwargs["on_never_started"] = lambda: library_actions.release(db_path, token)
-            try:
-                job_id = runner.enqueue_pipeline(work, **kwargs)
-            except Exception:
+            with contextlib.ExitStack() as cleanup:
                 if "on_never_started" in kwargs:
-                    kwargs["on_never_started"]()
-                raise
+                    cleanup.callback(kwargs["on_never_started"])
+                job_id = runner.enqueue_pipeline(work, **kwargs)
+                cleanup.pop_all()
         result: JsonDict = {"job_id": job_id, "workspace_id": active_ws}
         if model_warning:
             result["model_warning"] = model_warning

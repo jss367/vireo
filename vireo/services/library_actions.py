@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -231,7 +232,7 @@ def release(path: str, token: str) -> None:
     try:
         with Database(path, initialize_schema=False) as db, db.transaction():
             db.library.finish_manifest(token)
-    except Exception:
+    except (sqlite3.Error, OSError):
         logging.getLogger(__name__).exception("Could not release a canceled library preview")
 
 

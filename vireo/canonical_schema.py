@@ -245,16 +245,22 @@ def create_library_views(conn):
     )""")
     conn.execute("""CREATE INDEX IF NOT EXISTS library_snapshot_photo ON library_snapshot_members(photo_id)""")
     conn.execute("""CREATE INDEX IF NOT EXISTS library_target_photo ON library_targets(photo_id)""")
-    conn.execute("""CREATE TRIGGER IF NOT EXISTS invalidate_library_folder BEFORE DELETE ON folders
+    # Some migrations also run on partial catalogs. Install dependent
+    # triggers only once their target tables exist.
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "folders" in tables:
+        conn.execute("""CREATE TRIGGER IF NOT EXISTS invalidate_library_folder BEFORE DELETE ON folders
         BEGIN
           UPDATE library_views SET definition=json_set(definition, '$.choices.folders.id', NULL),
               revision=revision+1 WHERE json_extract(definition, '$.choices.folders.id')=OLD.id;
         END""")
-    conn.execute("""CREATE TRIGGER IF NOT EXISTS invalidate_library_target BEFORE DELETE ON photos
+    if "photos" in tables:
+        conn.execute("""CREATE TRIGGER IF NOT EXISTS invalidate_library_target BEFORE DELETE ON photos
         BEGIN
           UPDATE library_targets SET state='removed' WHERE photo_id=OLD.id;
         END""")
-    conn.execute("""INSERT OR IGNORE INTO db_meta(key, value)
+    if "db_meta" in tables:
+        conn.execute("""INSERT OR IGNORE INTO db_meta(key, value)
                     VALUES ('library_id', lower(hex(randomblob(16))))""")
 
 

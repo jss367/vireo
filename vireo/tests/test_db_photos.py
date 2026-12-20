@@ -1208,6 +1208,7 @@ def test_delete_photos_sql_order(db, lib, monkeypatch, tmp_path):
         "                          AND json_extract(new_state, '$.keeper_deleted_at') IS NULL",
         f"DELETE FROM photos WHERE id IN ({a})",
         "SELECT id, rules FROM collections",
+        "SELECT id, definition FROM library_views",
         f"SELECT filename FROM photos WHERE folder_id = {root}",
         "SELECT id, filename, last_move_source_folder_path FROM photos "
         f"WHERE last_move_source_folder_path IN ('{tmp_path / 'lib'}')",
