@@ -8,7 +8,7 @@ import { safeFetch, showToast } from '../navbar-shared-helpers.js';
 // just on the /life-list page. Each eligible species gets its own row; the
 // button reflects real state.
 function _lbEnsureLifeListPanel() {
-  var actions = document.getElementById('lightboxActions');
+  var actions = document.getElementById('lightboxCuration');
   if (!actions) return null;
   var panel = document.getElementById('lifeListLightboxPanel');
   if (!panel) {
@@ -27,10 +27,6 @@ export function _lbRenderLifeListPanel(/** @type {number} */ photoId) {
   var entries = (data && data.life_list) || [];
   if (!entries.length) {
     panel.innerHTML = '';
-    // Keep an invisible, fixed-size placeholder in the wrapping action row.
-    // Otherwise navigating to an ineligible photo (or rejecting the current
-    // one) changes the bottom bar's height and makes a fit-to-window image
-    // visibly resize after its pixels have already loaded.
     panel.style.visibility = 'hidden';
     panel.setAttribute('aria-hidden', 'true');
     return;
@@ -299,6 +295,11 @@ async function chooseSpeciesHighlightForPhoto(/** @type {number} */ photoId) {
     onClick: function() { chooseSpeciesHighlightForPhoto(photoId); },
   }];
 }
+
+document.addEventListener('lightbox:readonlychanged', () => {
+  const photoId = vireoLightboxSession.displayedPhotoId();
+  if (photoId != null) _lbRenderLifeListPanel(photoId);
+});
 
 document.addEventListener('lightbox:photochanged', function(event) {
   var detail = /** @type {CustomEvent<{photoId: number}>} */ (event).detail; var pid = detail ? detail.photoId : null;

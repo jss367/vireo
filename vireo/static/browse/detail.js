@@ -90,6 +90,13 @@ export async function loadDetail(/** @type {number} */ id) {
   } catch(e) {}
 }
 
+// Closing the lightbox on the same photo keeps any unsaved location draft.
+// Repaint only the tags that changed while Browse was behind the lightbox.
+document.addEventListener('lightbox:tagschanged', event => {
+  const {photo} = /** @type {CustomEvent<{photo: BrowsePhoto}>} */ (event).detail;
+  if (state.detailPhotoId === photo.id && selection.batchIds.size <= 1) renderDetailKeywords(photo);
+});
+
 function renderDetailKeywords(/** @type {BrowsePhoto} */ photo) {
   // Keywords
   var kwTypeIcons = /** @type {Record<string, string>} */ ({general:'●', taxonomy:'🌿', individual:'👤', location:'📍', genre:'🎭'});

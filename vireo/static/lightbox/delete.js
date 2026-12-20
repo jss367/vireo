@@ -492,7 +492,7 @@ export function lightboxDelete() {
       // Re-evaluate the owning page's read-only decision for the next photo,
       // mirroring lightboxNav. The deleted photo was editable (_lbReadOnly ===
       // false), so without this hook openLightbox would inherit that and leave
-      // Delete, Adjust, and Crop enabled when the next photo is out of scope
+      // Delete and Edit enabled when the next photo is out of scope
       // (Find Similar lists mix in-scope and out-of-scope results).
       /** @type {LightboxOpenOptions} */ var navOptions = {};
       var getLightboxOpenOptions = Vireo.pageHook('getLightboxOpenOptions');
@@ -512,4 +512,5 @@ export function lightboxDelete() {
       }));
     } catch (_) {}
   });
+  return true;
 }

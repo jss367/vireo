@@ -1,6 +1,6 @@
 import { lbState } from './shared-state.js';
 import { _lbGuardReadOnly, vireoLightboxSession } from './state.js';
-import { _lbFlushPendingAdjustmentSave, _lbWaitForAdjustmentSaveIdle } from './edits.js';
+import { _lbEditRecipeWriteSeqFor, _lbHeldEditRecipe } from './edits.js';
 import { _lbRefreshEditRecipeCache, openLightbox } from './navigation.js';
 import { safeFetch, showToast } from '../navbar-shared-helpers.js';
 
@@ -232,12 +232,13 @@ export async function openCropEditor() {
   if (saveBtn) saveBtn.disabled = false;
   _cropSetStatus('Loading recipe...');
   try {
-    _lbFlushPendingAdjustmentSave();
-    await _lbWaitForAdjustmentSaveIdle(requestedPhotoId);
-    if (vireoLightboxSession.requestedPhotoId() !== requestedPhotoId || !_cropIsActiveSession(requestedPhotoId, session)) return;
+    var recipeWrite = _lbEditRecipeWriteSeqFor(requestedPhotoId);
     var data = await /** @type {Promise<{recipe?: LightboxRecipe | null}>} */ (safeFetch('/api/photos/' + requestedPhotoId + '/edit-recipe', {}, { toast: false }));
     if (vireoLightboxSession.requestedPhotoId() !== requestedPhotoId || !_cropIsActiveSession(requestedPhotoId, session)) return;
-    _cropRecipe = _cropCloneRecipe(lbState.editRecipeLoaded ? lbState.editRecipe : (data.recipe || {}));
+    // Preserve a newer write that landed while the recipe was loading.
+    _cropRecipe = _lbEditRecipeWriteSeqFor(requestedPhotoId) === recipeWrite
+      ? _cropCloneRecipe(data.recipe)
+      : _lbHeldEditRecipe(requestedPhotoId) || {};
     _cropDefaultCrop(_cropRecipe);
     _cropSyncControls();
     var modal = document.getElementById('cropEditorModal');

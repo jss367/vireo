@@ -67,11 +67,16 @@ function _refreshInspectorAfterSinglePhotoEdit(/** @type {number} */ photoId, /*
 
 export async function setRatingFor(/** @type {number} */ photoId, /** @type {number} */ rating) {
   try {
-    await safeFetch('/api/batch/rating', {
+    /** @type {{ok: boolean, updated: number}} */
+    const result = await safeFetch('/api/batch/rating', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({photo_ids: [photoId], rating: rating}),
     });
-  } catch(e) { return; }
+    if (!result?.ok || result.updated !== 1) {
+      showToast('The server did not confirm the rating for this photo.', 'warning');
+      return false;
+    }
+  } catch(e) { return false; }
   var p = findBrowsePhoto(photoId);
   if (p) p.rating = rating;
   browseCompare.refreshMetadata(photoId);
@@ -81,6 +86,7 @@ export async function setRatingFor(/** @type {number} */ photoId, /** @type {num
   scheduleCollectionCountsRefresh();
   _refreshInspectorAfterSinglePhotoEdit(photoId, function() { loadDetail(photoId); });
   refreshPendingSyncBanner();
+  return true;
 }
 
 export async function setFlagFor(/** @type {number} */ photoId, /** @type {BrowsePhoto['flag']} */ flag) {

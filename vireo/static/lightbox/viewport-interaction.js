@@ -184,7 +184,8 @@ function onMouseMove(/** @type {LightboxViewportContext} */ vp, /** @type {Mouse
 function onMouseUp(/** @type {LightboxViewportContext} */ vp) {
   if (!vp.active || !vp.dragging) return;
   vp.dragging = false;
-  if (!vp.didDrag && vp.zoom > 1.001) {
+  // A click in photo-only mode restores the controls at the current zoom.
+  if (!vp.didDrag && vp.zoom > 1.001 && !vp.options.photo().photoOnly) {
     cancelRestore(vp);
     setZoom(vp, 1, null, null);
     vp.options.handledClick();

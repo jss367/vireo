@@ -32,7 +32,7 @@ def _person_only_photo(db, tmp_path):
 def _open_subjects(page, photo):
     page.evaluate("pid => openLightbox(pid, 'toucan.jpg')", photo)
     expect(page.locator("#lightboxSubjects")).to_be_visible()
-    if not page.locator("#lightboxSubjects").evaluate("el => el.open"):
+    if not page.locator("#lightboxSubjectTools").evaluate("el => el.open"):
         page.locator("#lightboxSubjectSummary").click()
 
 

@@ -3,6 +3,7 @@
  * before or after the photo's first image, and after the user has already
  * edited or flagged it, so each step applies only what is still current.
  */
+import { renderLightboxRating } from './ratings.js';
 import { lbState } from './shared-state.js';
 import {
   _lbEditRecipeByPhoto, _lbPhotoDataByPhoto, _lbRawEditRecipeByPhoto, vireoLightboxSession,
@@ -10,9 +11,8 @@ import {
 } from './state.js';
 import { _lbRenderLifeListPanel } from './curation.js';
 import {
-  _lbCloneRecipe, _lbEditRecipeWriteSeqFor, _lbHeldEditRecipe, _lbRecipeHasEdits,
-  _lbReloadCurrentRenderAfterEdit, _lbRememberEditRecipe, _lbRenderAdjustmentControls,
-  _lbSetAdjustmentControlsDisabled, _lbSetAdjustmentStatus, _vireoBumpRenderVersion,
+  _lbEditRecipeWriteSeqFor, _lbHeldEditRecipe, _lbRecipeHasEdits,
+  _lbReloadCurrentRenderAfterEdit, _lbRememberEditRecipe, _vireoBumpRenderVersion,
   _vireoEditRecipeCacheKey, _vireoPairKnownByPhoto, _vireoPairSourceImageLoaded,
   vireoRefreshPhotoRenders, vireoRememberPhotoPair, vireoRememberPhotoRenderKey,
   vireoUpdatePairSourceControls,
@@ -24,6 +24,29 @@ import {
   _lbRenderEyeCrosshair, _lbResetMaskOverlay, _lbSourceOverlaysAvailable,
 } from './overlays.js';
 import { _lbRenderExposure, _lbRenderKeywords } from './open-image.js';
+
+// A keyword can also be a species or a location. Refresh their dependent
+// fields together, without overwriting an independent rating, flag or edit.
+function tagFields(/** @type {NavPhoto} */ photo) {
+  return {
+    keywords: photo.keywords, life_list: photo.life_list, highlight_list: photo.highlight_list,
+    species: photo.species, species_assignments: photo.species_assignments,
+    location: photo.location, location_status: photo.location_status,
+    manual_position: photo.manual_position, gpx_position: photo.gpx_position,
+  };
+}
+
+export function updateLightboxTags(/** @type {NavPhoto} */ photo) {
+  const photoId = photo.id;
+  if (vireoLightboxSession.displayedPhotoId() !== photoId || vireoLightboxSession.requestedPhotoId() !== photoId) return;
+  const cached = _lbPhotoDataByPhoto[photoId] ?? photo;
+  Object.assign(cached, tagFields(photo));
+  _lbPhotoDataByPhoto[photoId] = cached;
+  _lbRenderKeywords(photo.keywords);
+  _lbRenderLifeListPanel(photoId);
+  document.dispatchEvent(new CustomEvent('lightbox:detailloaded', {detail: {photoId}}));
+  document.dispatchEvent(new CustomEvent('lightbox:tagschanged', {detail: {photo}}));
+}
 
 // Learn whether the photo has a developed companion. A pair first learned here
 // changes which source the displayed image came from, so its renders refresh.
@@ -61,14 +84,8 @@ function heldRecipeKey(/** @type {number} */ photoId) {
   return _vireoEditRecipeCacheKey(recipeBefore);
 }
 
-// ``keepSliderInput`` leaves the adjustment controls and the recipe their next
-// save starts from alone. The sliders are enabled by whichever source supplies
-// the recipe first (the photo list, or the page's own request for the photo),
-// which can be before this response arrives, and a slider moved since then is
-// newer than the response. Replacing it would snap the slider back and save
-// the old value.
-function rememberDetailRecipe(/** @type {number} */ photoId, /** @type {LightboxPhoto} */ data, /** @type {string} */ recipeKeyBefore, /** @type {boolean} */ keepSliderInput) {
-  _lbRememberEditRecipe(photoId, data.edit_recipe, keepSliderInput);
+function rememberDetailRecipe(/** @type {number} */ photoId, /** @type {LightboxPhoto} */ data, /** @type {string} */ recipeKeyBefore) {
+  _lbRememberEditRecipe(photoId, data.edit_recipe);
   if (typeof vireoRememberPhotoRenderKey === 'function') {
     vireoRememberPhotoRenderKey(photoId, data.render_key);
   }
@@ -148,29 +165,23 @@ function applyPhotoDetail(/** @type {LightboxOpenContext} */ open, /** @type {Li
   if (!adoptDetailPair(open, data)) return;
   var editRecipeFresh = _lbEditRecipeWriteSeqFor(photoId) === seqs.recipeWrite;
   var recipeKeyBefore = heldRecipeKey(photoId);
-  // The recipe was written while this request was in flight, so what the
-  // lightbox holds is newer than what the response carries. Keep it whole:
-  // the adjustment controls below start their next save from it.
+  // A write during the request supersedes the response. Keep every section
+  // of that newer recipe, including masked adjustments from the editor.
   if (!editRecipeFresh) data.edit_recipe = _lbHeldEditRecipe(photoId);
   _lbPhotoDataByPhoto[String(photoId)] = data;
   open.detail = data;
+  document.dispatchEvent(new CustomEvent('lightbox:detailloaded', {detail: {photoId}}));
   if (open.identityCommitted) {
+    if (!open.label.textContent && data.filename) open.label.textContent = data.filename;
     _lbRenderKeywords(data.keywords);
     _lbRenderExposure(data);
+    renderLightboxRating(photoId, data.rating);
   }
   _lbRenderLifeListPanel(photoId);
-  var slidersMoved = seqs.adjust !== lbState.adjustSeq;
-  if (editRecipeFresh) rememberDetailRecipe(photoId, data, recipeKeyBefore, slidersMoved);
+  if (editRecipeFresh) rememberDetailRecipe(photoId, data, recipeKeyBefore);
   _lbApplyMaskVisibility();
   applyDetailGeometry(photoId, data);
   lbState.currentWildlifeExcluded = !!data.wildlife_excluded;
-  if (seqs.adjust === lbState.adjustSeq) {
-    lbState.editRecipe = _lbCloneRecipe(data.edit_recipe || {});
-    lbState.editRecipeLoaded = true;
-    _lbRenderAdjustmentControls();
-    _lbSetAdjustmentControlsDisabled(false);
-    _lbSetAdjustmentStatus('');
-  }
   _lbRecordFetchedFlag(photoId, data.flag, seqs.flag);
   applyDetailViewport(photoId, data);
   applyDetailOverlays(photoId, data);
@@ -178,22 +189,26 @@ function applyPhotoDetail(/** @type {LightboxOpenContext} */ open, /** @type {Li
 
 // Fetch the photo's detail (async, non-blocking for image display). The
 // sequence numbers captured here let the response tell whether the user
-// flagged the photo, wrote its recipe or moved its sliders while it was in
-// flight; what they changed is newer than what the response carries.
+// flagged the photo or wrote its recipe while the request was in flight.
 export function loadPhotoDetail(/** @type {LightboxOpenContext} */ open) {
   /** @type {LightboxDetailSeqs} */ var seqs = {
     flag: lbState.flagEditSeq,
     recipeWrite: _lbEditRecipeWriteSeqFor(open.photoId),
-    adjust: lbState.adjustSeq,
   };
+  const initialKeywords = _lbPhotoDataByPhoto[open.photoId]?.keywords;
   fetch('/api/photos/' + open.photoId)
     .then(function(r) { return r.ok ? r.json() : null; })
-    .then(function(/** @type {LightboxPhoto} */ data) {
-      if (!data || !vireoLightboxSession.isCurrent(open.token)) return;
-      applyPhotoDetail(open, data, seqs);
-    })
-    .catch(function() {
+    .catch(() => null)
+    .then(function(/** @type {LightboxPhoto | null} */ data) {
       if (!vireoLightboxSession.isCurrent(open.token)) return;
-      _lbSetAdjustmentStatus('Could not load recipe', true);
+      if (!data) {
+        // The image remains usable even when identification cannot load.
+        document.dispatchEvent(new Event('lightbox:detailfailed'));
+        return;
+      }
+      // A tag save and its refresh can finish before this first request.
+      const cached = _lbPhotoDataByPhoto[open.photoId];
+      if (cached && cached.keywords !== initialKeywords) Object.assign(data, tagFields(cached));
+      applyPhotoDetail(open, data, seqs);
     });
 }

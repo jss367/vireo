@@ -4,6 +4,7 @@ import { vireoResolveNavigationHref } from './navbar-tabs.js';
 import { vireoWorkspaceSwitcher } from './navbar-workspace-switcher-init.js';
 import { _lbPhotoDataByPhoto, vireoLightboxSession } from './lightbox/state.js';
 import { _lbRenderLifeListPanel } from './lightbox/curation.js';
+import { applyLightboxRating, recordLightboxRating } from './lightbox/ratings.js';
 import { _lbApplyFlag, _lbRecordFlag } from './lightbox/flags.js';
 import { _lbRefreshEditRecipeCache, lightboxNav, openLightbox } from './lightbox/navigation.js';
 import { _lbRenderKeywords } from './lightbox/open-image.js';
@@ -222,19 +223,12 @@ function nativeMenuCloseLightboxForModal() {
 export async function nativeMenuSetRating(rating) {
   var ids = nativeMenuPhotoIdsForWrite();
   if (!ids) return;
-  var setRatingFor = Vireo.pageHook('setRatingFor');
+  if (ids.length === 1 && nativeMenuLightboxOpen()) {
+    await applyLightboxRating(rating);
+    return;
+  }
   var setReviewRating = Vireo.pageHook('setReviewRating');
   var batchSetRating = Vireo.pageHook('batchSetRating');
-  if (ids.length === 1 && nativeMenuLightboxOpen()) {
-    if (setRatingFor) {
-      await setRatingFor(ids[0], rating);
-      return;
-    }
-    if (setReviewRating) {
-      await setReviewRating(ids[0], rating);
-      return;
-    }
-  }
   if (batchSetRating) {
     await batchSetRating(rating);
     return;
@@ -1332,6 +1326,8 @@ async function refreshHistoryLightbox() {
     if (!vireoLightboxSession.isCurrent(openToken)) return;
     _lbPhotoDataByPhoto[photoId] = photo;
     _lbRecordFlag(photoId, photo.flag);
+    recordLightboxRating(photoId, photo.rating ?? 0);
+    document.dispatchEvent(new CustomEvent('lightbox:detailloaded', {detail: {photoId}}));
     _lbRenderKeywords(photo.keywords);
     _lbRenderLifeListPanel(photoId);
   } catch (e) {

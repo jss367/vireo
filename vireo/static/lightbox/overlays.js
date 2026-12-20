@@ -1,3 +1,4 @@
+import { closeContextMenu } from '../navbar-report-context-menu.js';
 import { lbState } from './shared-state.js';
 import {
   _lbEditRecipeByPhoto, _lbPhotoDataByPhoto, vireoLightboxSession, vireoLightboxViewport,
@@ -8,7 +9,7 @@ import {
 } from './edits.js';
 import { _lbApplyFlag, _lbDisplayedFlagFor, _lbNormalizeFlag } from './flags.js';
 
-function _lbStoredBool(/** @type {string} */ key, /** @type {boolean} */ fallback) {
+export function _lbStoredBool(/** @type {string} */ key, /** @type {boolean} */ fallback) {
   try {
     var value = localStorage.getItem(key);
     if (value === '0') return false;
@@ -17,7 +18,7 @@ function _lbStoredBool(/** @type {string} */ key, /** @type {boolean} */ fallbac
   return fallback;
 }
 
-function _lbPersistBool(/** @type {string} */ key, /** @type {boolean} */ value) {
+export function _lbPersistBool(/** @type {string} */ key, /** @type {boolean} */ value) {
   try { localStorage.setItem(key, value ? '1' : '0'); } catch (e) {}
 }
 
@@ -91,6 +92,8 @@ export function _lbApplyBoxesVisibility() {
     input.disabled = !available;
     input.checked = lbOverlays.boxesVisible;
   }
+  const sidebar = /** @type {HTMLInputElement | null} */ (document.getElementById('lightboxSubjectBoxes'));
+  if (sidebar) { sidebar.disabled = !available; sidebar.checked = lbOverlays.boxesVisible; }
   var note = document.getElementById('lightboxBoxesNote');
   if (note) note.textContent = available ? '' : 'unavailable for edited photos';
 }
@@ -122,26 +125,41 @@ export function _lbApplyChromeVisibility() {
   if (input) input.checked = lbOverlays.chromeVisible;
 }
 
+// Both the sidebar and photo-only mode change the fit scale. Keep the same
+// image point centered and keep actual size at 1:1 across the layout change.
+export function resizeLightboxLayout(/** @type {() => void} */ change) {
+  const viewport = vireoLightboxViewport;
+  const view = !lbState.visualTransitionPending && !viewport.pendingOneToOne()
+    ? viewport.currentView() : null;
+  change();
+  if (view) {
+    viewport.recomputeNativeZoom();
+    viewport.applyView(view);
+  }
+}
+
 export function toggleLightboxChrome() {
   lbOverlays.chromeVisible = !lbOverlays.chromeVisible;
-  if (!lbOverlays.chromeVisible) vireoLightboxViewport.setPopoverOpen(false);
+  if (!lbOverlays.chromeVisible) {
+    closeContextMenu();
+    toggleLightboxViewMenu(false);
+    vireoLightboxViewport.setPopoverOpen(false);
+  }
   _lbPersistBool('vireo.lb.chromeVisible', lbOverlays.chromeVisible);
-  _lbApplyChromeVisibility();
+  resizeLightboxLayout(_lbApplyChromeVisibility);
 }
 
 function _lbPositionViewPanel() {
   var panel = document.getElementById('lightboxViewPanel');
   var btn = document.getElementById('lightboxViewBtn');
   if (!panel || !btn || !panel.classList.contains('open')) return;
-  // The actions wrap and conditionally gain controls as photos change. Keep
-  // the panel attached to its button even when that happens while it is open.
+  // Keep the panel attached to View when the toolbar changes size.
   var gutter = 8;
   var btnRect = btn.getBoundingClientRect();
   var maxLeft = Math.max(gutter, window.innerWidth - panel.offsetWidth - gutter);
-  var desiredBottom = window.innerHeight - btnRect.top + gutter;
-  var maxBottom = Math.max(gutter, window.innerHeight - panel.offsetHeight - gutter);
+  var desiredBottom = window.innerHeight - btnRect.bottom - panel.offsetHeight - gutter;
   panel.style.left = Math.max(gutter, Math.min(btnRect.left, maxLeft)) + 'px';
-  panel.style.bottom = Math.max(gutter, Math.min(desiredBottom, maxBottom)) + 'px';
+  panel.style.bottom = Math.max(gutter, desiredBottom) + 'px';
 }
 
 /** @type {number | null} */ var _lbViewPanelPositionFrame = null;
@@ -172,7 +190,7 @@ export function toggleLightboxViewMenu(/** @type {boolean | undefined} */ force 
   _lbPositionViewPanel();
 }
 
-var actions = document.getElementById('lightboxActions');
+var actions = document.querySelector('.lightbox-topline');
 var viewBtn = document.getElementById('lightboxViewBtn');
 window.addEventListener('resize', _lbScheduleViewPanelPosition);
 document.addEventListener('fullscreenchange', _lbScheduleViewPanelPosition);
@@ -216,6 +234,8 @@ export function _lbApplyEyeVisibility() {
     input.disabled = !available;
     input.checked = lbOverlays.eyeVisible;
   }
+  const sidebar = /** @type {HTMLInputElement | null} */ (document.getElementById('lightboxAnalysisEye'));
+  if (sidebar) { sidebar.disabled = !available; sidebar.checked = lbOverlays.eyeVisible; }
   var note = document.getElementById('lightboxEyeNote');
   if (note) note.textContent = available ? '' : 'unavailable for edited photos';
 }
@@ -257,6 +277,13 @@ export function _lbApplyTrackEyeState() {
   );
   var hasEye = !!_lbPhotoEyePoint(vireoLightboxSession.requestedPhotoId(), photo);
   var available = hasEye && _lbSourceOverlaysAvailable();
+  for (const id of ['lightboxInspectEye', 'lightboxSubjectEye']) {
+    const button = /** @type {HTMLButtonElement | null} */ (document.getElementById(id));
+    if (!button) continue;
+    button.disabled = !available;
+    button.title = available ? 'Center on the eye at actual size and follow it between photos'
+      : 'No eye position available for this view';
+  }
   input.checked = lbOverlays.trackEyeEnabled;
   var note = document.getElementById('lightboxTrackEyeNote');
   if (note) {
@@ -315,6 +342,7 @@ export function _lbRenderEyeCrosshair(/** @type {LightboxPhoto | null | undefine
   if (!container) return;
   container.innerHTML = '';
   if (!photo || photo.eye_x == null || photo.eye_y == null) {
+    _lbApplyTrackEyeState();
     container.style.display = 'none';
     return;
   }

@@ -1,12 +1,13 @@
 /* Per-detection suggestions are previews. Only explicit Use actions edit a photo. */
+import { LightboxIdentification } from './lightbox/identification.js';
 import { searchSubjects } from './lightbox/subject-search.js';
 import { openSubjectBox } from './lightbox/subject-box.js';
 import { lbState } from './lightbox/shared-state.js';
 import { _lbGuardReadOnly, _lbPhotoDataByPhoto, vireoLightboxSession } from './lightbox/state.js';
 import {
-  _lbEditWritePending, _lbFlushPendingAdjustmentSave, _lbMarkEditRecipeWrite,
+  _lbEditWritePending, _lbMarkEditRecipeWrite,
   _lbReloadCurrentRenderAfterEdit, _lbRememberEditRecipe, _lbSetEditBusy,
-  _lbTransformBoxByRecipe, _lbWaitForAdjustmentSaveIdle, _vireoBumpRenderVersion,
+  _lbTransformBoxByRecipe, _vireoBumpRenderVersion,
   vireoRefreshPhotoRenders,
 } from './lightbox/edits.js';
 import {
@@ -21,6 +22,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
   let busy = false;
   const panel = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjects'));
   if (!panel) return;
+  const tools = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectTools'));
   const list = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectList'));
   const rejectedList = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectRejected'));
   const unkeptList = /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectUnkept'));
@@ -35,6 +37,11 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
   const drawButton = /** @type {HTMLButtonElement} */ (document.getElementById('lightboxSubjectDraw'));
   const retryButton = /** @type {HTMLButtonElement} */ (document.getElementById('lightboxSubjectRetry'));
   const exposureButton = /** @type {HTMLButtonElement} */ (document.getElementById('lightboxSubjectUseExposure'));
+
+  const identity = new LightboxIdentification(value => {
+    busy = value;
+    if (data) render();
+  }, load);
 
   function primary() { return data && data.subjects.find(s => s.is_primary); }
   /** @param {NavSubject} subject @param {boolean} correction */
@@ -201,9 +208,10 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     /** @type {HTMLElement} */ (document.getElementById('lightboxSubjectSummary')).textContent = 'Subjects (' + data.subjects.length + ')'
       + (data.rejected.length ? ' · ' + data.rejected.length + ' rejected' : '')
       + (data.person_vehicle_regions?.length ? ' · ' + data.person_vehicle_regions.length + ' person/vehicle' : '');
+    const subject = primary();
+    identity.render(data, busy, subject ? previewUrl(subject, false) : '');
     drawButton.disabled = searchButton.disabled = busy || readOnly;
-    burstButton.disabled = busy || readOnly || !primary();
-    retryButton.disabled = busy || readOnly || !primary();
+    burstButton.disabled = retryButton.disabled = busy || readOnly || !subject;
     if (data.rejected.length) {
       const heading = document.createElement('p');
       heading.className = 'lb-subject-rejected-heading';
@@ -220,7 +228,6 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     data.subjects.slice().sort((a, b) => a.box_x - b.box_x || a.box_y - b.box_y || a.id - b.id).forEach((subject, index) => {
       list.append(subjectCard(subject, index, readOnly, readOnlyTitle));
     });
-    const subject = primary();
     if (!subject) {
       renderWithoutPrimary();
       return;
@@ -278,20 +285,23 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
         : ' Analyze to see crop and exposure suggestions.');
   }
   /** @param {number} photoId */
-  async function load(photoId) {
+  async function load(photoId, invalidateDetail = false) {
     const seq = ++generation;
     data = null;
+    identity.reset(invalidateDetail);
     panel.hidden = true;
     try {
       /** @type {NavSubjectData} */ const result = await safeFetch('/api/photos/' + photoId + '/subjects', {}, {toast: false});
       if (seq !== generation || vireoLightboxSession.requestedPhotoId() !== photoId) return;
       data = result;
+      tools.hidden = false;
       render();
-    } catch (error) {
+    } catch {
       if (seq !== generation || vireoLightboxSession.requestedPhotoId() !== photoId) return;
+      // The previous photo's subject tools must stay out of this frame.
+      tools.hidden = true;
       panel.hidden = false;
-      list.replaceChildren(); details.replaceChildren();
-      status.textContent = 'Could not load subjects: ' + (error instanceof Error ? error.message : String(error));
+      identity.name.textContent = 'Could not load subjects';
     }
   }
   /** @param {number | null} detectionId */
@@ -398,9 +408,6 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
     _lbSetEditBusy(true);
     render();
     try {
-      _lbFlushPendingAdjustmentSave();
-      await _lbWaitForAdjustmentSaveIdle(photoId);
-      if (vireoLightboxSession.requestedPhotoId() !== photoId || generation !== seq) return;
       // Fetch the latest recipe so another editor's changes aren't replaced
       // by the lightbox's initially loaded snapshot.
       /** @type {{recipe?: NavRecipe | null}} */ const current = await safeFetch('/api/photos/' + photoId + '/edit-recipe', {}, {toast: false});
@@ -535,6 +542,18 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
   corrected.onchange = render;
   cropButton.onclick = () => useSuggestion('crop');
   exposureButton.onclick = () => useSuggestion('exposure');
-  document.addEventListener('lightbox:subjectreset', () => { generation++; data = null; panel.hidden = true; });
+  function reset() {
+    generation++;
+    data = null;
+    panel.hidden = true;
+    identity.reset();
+  }
+  document.addEventListener('lightbox:subjectreset', reset);
+  document.addEventListener('lightbox:closed', reset);
+  document.addEventListener('lightbox:readonlychanged', () => { if (data) render(); });
+  document.addEventListener('vireo:edit-history-changed', event => {
+    // Undo and redo fetch new details independently of the subject request.
+    if (data && !busy && /** @type {CustomEvent} */ (event).detail?.operation) load(data.photo_id, true);
+  });
   document.addEventListener('lightbox:photochanged', event => load(/** @type {CustomEvent<{photoId: number}>} */ (event).detail.photoId));
 })();

@@ -23,6 +23,8 @@ interface NavPhoto extends LightboxPhoto {
   timestamp?: string;
   path?: string;
   eye_tenengrad?: number | null;
+  review_workspace_id?: number;
+  species_assignments?: NavSpeciesAssignment[];
 }
 type NavRecipe = LightboxRecipe;
 interface NavRecipeClipboard {
@@ -166,6 +168,30 @@ interface NavLightboxToken {
   readonly photoId: number | null;
   readonly generation: number;
 }
+interface NavSubjectPrediction {
+  id: number;
+  detection_id: number;
+  species: string;
+  confidence: number;
+  location_pick?: string;
+}
+interface NavReviewPrediction extends NavSubjectPrediction {
+  status: string;
+  consensus_species: string;
+  species_key: string;
+  consensus_species_key: string;
+  evidence: {subject: {decision: string; revision: number}};
+}
+interface NavSpeciesAssignment {
+  species: string;
+  display_name?: string;
+  source_taxon_id?: number | null;
+  scientific_name?: string | null;
+  detection_id?: number | null;
+  method: string;
+  review_version: string;
+  review?: {resolution?: object | null} | null;
+}
 interface NavSubject {
   revision?: string;
   box_w: number;
@@ -182,7 +208,7 @@ interface NavSubject {
   box_y: number;
   subject_verdict?: 'not_animal' | null;
   /** Highest score first, unless a location pick leads: its entry carries the server's sentence. */
-  predictions: {species: string; confidence: number; location_pick?: string}[];
+  predictions: NavSubjectPrediction[];
   analysis?: {source_key?: string; crop: NavBox; quality_score: number; exposure_ev: number;} | null;
 }
 /** A retained region the detector labeled person or vehicle and nothing kept: not a subject. */
@@ -213,7 +239,7 @@ interface NavSubjectData {
   selection_explanation: string;
   workspace_id: number;
   warning?: string;
-  full_image_predictions?: {species: string; confidence: number}[];
+  full_image_predictions?: NavSubjectPrediction[];
   primary_detection_id?: number | null;
   photo_id: number;
   subjects: NavSubject[];
@@ -257,7 +283,7 @@ interface NavbarApi {
   closeShortcutsSheet(): void;
   vireoEditNav: NavEditorNavigation;
   vireoWorkspaceSwitcher: WorkspaceSwitcher;
-  openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void}): void;
+  openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void}): HTMLElement;
   openInBrowse?: (photoId: number) => unknown;
   invalidateEditorsCache(): void;
   buildOpenInEditorMenuItems(photoIds: number[]): NavMenuItem[];
@@ -299,7 +325,7 @@ declare function formatShortcut(value: string): string;
 declare function parseShortcut(value: string): KeymapModifiers;
 declare function isAdvancedMode(): boolean;
 declare function closeContextMenu(): void;
-declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void}): void;
+declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void}): HTMLElement;
 declare function openHelpModal(): void;
 declare function openShortcutsSheet(): void;
 declare function closeShortcutsSheet(): void;
@@ -316,8 +342,6 @@ declare var _lbEditWritePending: boolean;
 declare var _lbFlagEditSeq: number;
 declare function _lbApplyFlag(photoId: number, flag: string): void;
 declare function _lbGuardReadOnly(): boolean;
-declare function _lbFlushPendingAdjustmentSave(): Promise<void>;
-declare function _lbWaitForAdjustmentSaveIdle(photoId?: number): Promise<void>;
 declare function _lbMarkEditRecipeWrite(photoId: number): number;
 declare function _lbRememberEditRecipe(photoId: number, recipe: NavRecipe | null | undefined): void;
 declare function _lbRefreshEditRecipeCache(updates?: Record<string, NavRecipe | null>): void;

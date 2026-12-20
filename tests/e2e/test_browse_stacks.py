@@ -744,7 +744,8 @@ def test_deleting_a_selected_stacks_cover_drops_its_orphaned_frames(
     page.keyboard.press("e")
     expect(page.locator("#lightboxFilename")).to_have_text("hawk2.jpg")
 
-    page.locator("#lightboxDeleteBtn").click()
+    page.locator("#lightboxMore").click()
+    page.get_by_role("menuitem", name="Delete photo…").click()
     expect(page.locator("#deleteModal")).to_have_class("modal-overlay open")
     page.locator("#deleteConfirmBtn").click()
     # Another top-level photo survives, so the lightbox reopens on it rather
@@ -790,12 +791,8 @@ def test_native_menu_delete_of_a_cover_drops_its_orphaned_frames(
     # Straight to the function, the way the native menu command does it.
     page.evaluate("() => lightboxDelete()")
     expect(page.locator("#deleteModal")).to_have_class("modal-overlay open")
-    # Confirmed through the handler rather than the button: the delete modal
-    # renders under the still-open lightbox overlay, so on this path the
-    # button cannot be clicked at all. That is a separate, pre-existing
-    # desktop problem — the Delete *button* only works because its click
-    # bubbles to the overlay and closes the lightbox on the way.
-    page.evaluate("() => confirmDelete()")
+    # The confirmation must be clickable above the still-open lightbox.
+    page.locator("#deleteConfirmBtn").click()
     expect(page.locator("#lightboxFilename")).to_have_text("robin1.jpg")
     page.keyboard.press("Escape")
     page.wait_for_timeout(400)
@@ -830,8 +827,10 @@ def test_cancelled_delete_does_not_leave_a_stack_gesture_armed(
     cover.dblclick()
     expect(page.locator("#lightboxFilename")).to_have_text("hawk2.jpg")
 
-    page.locator("#lightboxDeleteBtn").click()
+    page.locator("#lightboxMore").click()
+    page.get_by_role("menuitem", name="Delete photo…").click()
     expect(page.locator("#deleteModal")).to_have_class("modal-overlay open")
+    expect(page.locator("#lightboxOverlay")).to_be_hidden()
     page.locator("#deleteModal button", has_text="Cancel").click()
     expect(page.locator("#deleteModal")).not_to_have_class("modal-overlay open")
 
@@ -1278,7 +1277,8 @@ def test_deleting_a_stacks_cover_in_the_lightbox_drops_its_dangling_members(
     cover.dblclick()
     expect(page.locator("#lightboxFilename")).to_have_text("hawk2.jpg")
 
-    page.locator("#lightboxDeleteBtn").click()
+    page.locator("#lightboxMore").click()
+    page.get_by_role("menuitem", name="Delete photo…").click()
     expect(page.locator("#deleteModal")).to_have_class("modal-overlay open")
     page.locator("#deleteConfirmBtn").click()
     expect(page.locator("#deleteModal")).not_to_have_class("modal-overlay open")
@@ -1324,7 +1324,8 @@ def test_deleting_a_stacks_cover_in_the_lightbox_keeps_the_stack_in_the_total(
     cover.dblclick()
     expect(page.locator("#lightboxFilename")).to_have_text("hawk2.jpg")
     expect(page.locator("#lightboxCounter")).to_have_text(re.compile(r"^\d+ / 3$"))
-    page.locator("#lightboxDeleteBtn").click()
+    page.locator("#lightboxMore").click()
+    page.get_by_role("menuitem", name="Delete photo…").click()
     page.locator("#deleteConfirmBtn").click()
     expect(page.locator("#lightboxFilename")).to_have_text("robin1.jpg")
 

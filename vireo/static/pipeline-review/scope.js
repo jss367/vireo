@@ -205,8 +205,7 @@ export function photoIdsInReviewScope(photoIds) {
 // scope, rebuild the inspector so its encounter filmstrip drops thumbnails
 // for photos that just left. The lightbox gets its read-only state refreshed
 // against its current photo so a photo that just left scope stops accepting
-// destructive controls (lightboxDelete and adjustments guard on _lbReadOnly
-// only).
+// destructive actions such as lightboxDelete that rely on _lbReadOnly.
 function reconcileReviewScopeTargets() {
   filterPipelineReviewContextSelectionToScope();
   refreshPipelineReviewLightboxReadOnlyState();

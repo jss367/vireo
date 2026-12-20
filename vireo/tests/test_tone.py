@@ -281,6 +281,26 @@ def test_color_grading_tints_tonal_ranges_differently():
     assert out[0, 1, 0] > out[0, 1, 2]
 
 
+def test_saved_srgb_recipe_preserves_combined_tone_response():
+    """Reference pixels from the original lightbox preview math.
+
+    Check the combined response in dark colors, midtones, and compressed
+    highlights so changes in the order of operations are visible.
+    """
+    rgb = np.array([[
+        [0.01, 0.02, 0.04], [0.1, 0.2, 0.3], [0.85, 0.66, 0.56], [0.98, 0.95, 0.91],
+    ]], dtype=np.float32)
+    recipe = ToneAdjustments(
+        exposure=3, white_balance={"temperature": -40, "tint": 25},
+        whites=20, blacks=-25, contrast=-20, vibrance=35, saturation=35,
+    )
+    expected = np.array([[
+        [0.12626, 0.18316, 0.27448], [0.24195, 0.54601, 0.91269],
+        [0.89975, 0.89691, 0.89500], [0.89898, 0.89892, 0.89907],
+    ]])
+    np.testing.assert_allclose(apply_adjustments(rgb, recipe), expected, atol=2e-4)
+
+
 def test_advanced_color_runs_with_local_tone_branch():
     rgb = np.array([[[0.2, 0.3, 0.8], [0.2, 0.3, 0.8]]], dtype=np.float32)
     weight = np.array([[1.0, 0.0]], dtype=np.float32)

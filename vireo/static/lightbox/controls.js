@@ -1,18 +1,19 @@
 import { lbState } from './shared-state.js';
 import { buildPhotoMenu } from '../navbar-photo-menu.js';
-import { openContextMenu } from '../navbar-report-context-menu.js';
+import { closeContextMenu, openContextMenu } from '../navbar-report-context-menu.js';
 import {
   _lbApplyReadOnlyState, _lbPhotoDataByPhoto, _lbSetPhotoTransitionPending,
   vireoLightboxSession, vireoLightboxViewport,
 } from './state.js';
 import { buildSpeciesHighlightMenuItems, buildSpeciesRepresentativeMenuItems } from './curation.js';
-import { _lbClearAdjustmentPreview, _lbFlushPendingAdjustmentSave } from './edits.js';
 import { _lbSetFlagStatus } from './flags.js';
+import { exitLightboxFullscreen } from './navigation.js';
+import { applyLightboxRating } from './ratings.js';
 import {
   _lbResetMaskOverlay, lbOverlays, toggleLightboxBoxes, toggleLightboxChrome, toggleLightboxEye,
   toggleLightboxInfo, toggleLightboxMasks, toggleLightboxTrackEye, toggleLightboxViewMenu,
 } from './overlays.js';
-import { lightboxToggleWildlifeExcluded } from './delete.js';
+import { lightboxDelete, lightboxToggleWildlifeExcluded } from './delete.js';
 import { _lbResetDetailStatus } from './source-loading.js';
 import { findSimilar } from '../navbar-similar-photos.js';
 import { openPipeline } from '../navbar-pipeline-inspector.js';
@@ -32,12 +33,18 @@ export function beginLightboxInteraction() {
   Keymap.lockBodyScroll();
 }
 
+// Sibling dialogs cannot appear above a fullscreen lightbox.
+function leaveFullscreenForDialog() {
+  const fullscreen = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fullscreen?.id === 'lightboxOverlay') exitLightboxFullscreen();
+}
+
 export function closeLightbox(/** @type {Event | undefined} */ e = undefined) {
   if (e && e.target instanceof Element && e.target.tagName === 'IMG') return;
+  leaveFullscreenForDialog();
   var ownedFocus = document.getElementById('lightboxOverlay')?.contains(document.activeElement);
   var returnFocus = lbState.returnFocus;
   lbState.returnFocus = null;
-  _lbFlushPendingAdjustmentSave();
   if (vireoLightboxSession.requestedPhotoId() != null) vireoLightboxViewport.save(vireoLightboxSession.requestedPhotoId());
   var wasOpen = !!lbState.escToken;
   if (wasOpen) { Keymap.popEsc(lbState.escToken); lbState.escToken = null; }
@@ -51,11 +58,6 @@ export function closeLightbox(/** @type {Event | undefined} */ e = undefined) {
   lbState.desiredSrcKey = null;
   lbState.initialDecodePending = false;
   _lbResetDetailStatus();
-  _lbClearAdjustmentPreview();
-  var adjustPanel = document.getElementById('lightboxAdjustPanel');
-  if (adjustPanel) adjustPanel.classList.remove('open');
-  var adjustBtn = document.getElementById('lightboxAdjustBtn');
-  if (adjustBtn) adjustBtn.setAttribute('aria-expanded', 'false');
   toggleLightboxViewMenu(false);
   vireoLightboxViewport.applyTransform();
   document.getElementById('lightboxOverlay')?.classList.remove('active');
@@ -83,12 +85,14 @@ export function closeLightbox(/** @type {Event | undefined} */ e = undefined) {
 
 // The menu can outlive a navigation. Resolve the displayed photo again at
 // activation, before an action closes the lightbox and clears the session.
-export function buildLightboxContextMenu(/** @type {number} */ pid) {
+export function buildLightboxContextMenu(/** @type {number} */ pid, compact = false) {
   const readOnlyHint = lbState.readOnly ? lbState.readOnlyMessage : undefined;
   const edit = /** @type {HTMLButtonElement | null} */ (document.getElementById('lightboxEditPhoto'));
   /** @type {LightboxMenuItem[]} */
   const items = buildPhotoMenu([pid], {
-    here: 'lightbox',
+    here: 'lightbox', hasToolbarActions: compact,
+    closePreview: () => leaveFullscreenForDialog(),
+    rate: value => applyLightboxRating(value),
     readOnlyHint: () => lbState.readOnly ? lbState.readOnlyMessage : undefined,
     currentId: () => vireoLightboxSession.displayedPhotoId() ?? vireoLightboxSession.requestedPhotoId(),
     editHint: edit?.disabled ? edit.title : undefined,
@@ -100,8 +104,12 @@ export function buildLightboxContextMenu(/** @type {number} */ pid) {
     buildOpenInEditorMenuItems([pid]),
     speciesMenuItems(pid),
     [{separator: true}],
-    viewToggleMenuItems(readOnlyHint || null),
-    [{separator: true}, {label: 'Close Lightbox', onClick: () => closeLightbox()}]
+    compact ? [] : viewToggleMenuItems(readOnlyHint || null).concat([{separator: true}]),
+    [{label: 'Delete photo…', disabled: !!readOnlyHint, disabledHint: readOnlyHint, onClick: () => {
+      // Browse holds a stack selection across the dialog only on confirmation.
+      if (lightboxDelete()) closeLightbox();
+    }}],
+    compact ? [] : [{label: 'Close Lightbox', onClick: () => closeLightbox()}]
   );
 }
 
@@ -187,3 +195,32 @@ function openLightboxKeyboardMenu(e) {
     openContextMenu(e, buildLightboxContextMenu(pid));
   });
 })();
+
+// Use the same keyboard navigation, dismissal and focus return as right-click.
+export function showLightboxMore(/** @type {MouseEvent} */ event) {
+  const id = vireoLightboxSession.displayedPhotoId();
+  const button = document.getElementById('lightboxMore');
+  if (!button || id == null || lbState.visualTransitionPending) return;
+  button.focus();
+  const rect = button.getBoundingClientRect();
+  const lifetime = new AbortController();
+  const menu = openContextMenu(event, buildLightboxContextMenu(id, true), {
+    onDismiss: () => {
+      lifetime.abort();
+      button.setAttribute('aria-expanded', 'false');
+    },
+  });
+  // Keep the trigger exposed, with Delete clear of the opening click.
+  menu.classList.add('lb-more-menu');
+  menu.style.inset = 'auto ' + (window.innerWidth - rect.right) + 'px ' +
+    (window.innerHeight - rect.top + 6) + 'px auto';
+  menu.style.maxHeight = Math.max(0, rect.top - 12) + 'px';
+  button.setAttribute('aria-expanded', 'true');
+  // Some actions (external editors and species) capture the opening photo.
+  const options = {signal: lifetime.signal};
+  for (const name of ['lightbox:subjectreset', 'lightbox:readonlychanged', 'lightbox:closed']) {
+    document.addEventListener(name, closeContextMenu, options);
+  }
+  window.addEventListener('resize', closeContextMenu, options);
+  /** @type {HTMLElement | null} */ (menu.querySelector('[role="menuitem"]:not([aria-disabled="true"])'))?.focus();
+}

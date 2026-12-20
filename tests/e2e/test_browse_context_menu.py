@@ -65,10 +65,18 @@ def test_right_click_photo_opens_menu(live_server, page):
     }""")
 
 
-def test_browse_labels_lightbox_adjustments_as_quick_adjust(live_server, page):
+def test_lightbox_edit_opens_the_selected_photo_in_the_editor(live_server, page):
     page.goto(f"{live_server['url']}/browse")
+    card = page.locator(".grid-card").first
+    photo_id = card.get_attribute("data-id")
+    card.dblclick()
 
-    expect(page.locator("#lightboxAdjustBtn")).to_have_text("Quick Adjust")
+    expect(page.locator("#lightboxAdjustBtn, #lightboxAdjustPanel")).to_have_count(0)
+    expect(page.locator("#lightboxToneCanvas, #lightboxAdjustmentImage")).to_have_count(0)
+    edit = page.locator("#lightboxEditPhoto")
+    expect(edit).to_have_text("Edit")
+    edit.click()
+    expect(page).to_have_url(f"{live_server['url']}/edit/{photo_id}")
 
 
 def test_right_click_copies_and_pastes_development_settings(

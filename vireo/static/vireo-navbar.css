@@ -444,18 +444,21 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   z-index: 9999;
   /* Opaque: the page behind must not show through around a photo being judged. */
   background: #0b0b0b;
-  grid-template-rows: minmax(0, 1fr) auto;
-  align-items: stretch;
-  justify-items: center;
-  gap: 12px;
-  padding: 4vh 24px 16px;
-  box-sizing: border-box;
-  cursor: zoom-out;
+  --lb-gold: #f1d17c;
+  --lb-muted: #bac0c4;
+  --lb-line: rgba(255,255,255,.13);
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  color: #f0f1f2;
+  color-scheme: dark;
+  font-size: 13px;
+  line-height: 1.4;
 }
 .lightbox-overlay.active { display: grid; }
 .lightbox-img-wrap {
-  width: min(95vw, 100%);
-  height: 100%;
+  grid-area: 2 / 1;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
   position: relative;
 }
@@ -493,7 +496,6 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   position: absolute;
   top: 8px;
   left: 8px;
-  /* The open popover must receive clicks above the subject panel. */
   z-index: 10003;
   display: flex;
   flex-direction: column;
@@ -503,7 +505,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 }
 .lightbox-zoom-badge {
   background: rgba(0,0,0,0.6);
-  color: var(--text-primary);
+  color: #f0f1f2;
   border: 1px solid rgba(255,255,255,0.24);
   padding: 3px 9px;
   border-radius: 4px;
@@ -523,7 +525,7 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   align-items: center;
   gap: 6px;
   background: rgba(0,0,0,0.6);
-  color: var(--text-primary);
+  color: #f0f1f2;
   border: 1px solid rgba(255,255,255,0.24);
   padding: 3px 9px;
   border-radius: 4px;
@@ -620,268 +622,212 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 .lb-zoom-max-label {
   right: 0;
 }
-/* The line above the photo: its place in the list, its filename and its flag.
-   Centered with insets rather than a transform, so the flag keeps its own
-   place in the overlay's stacking order. */
-.lightbox-topline {
-  position: absolute;
-  top: 16px;
-  left: 80px;
-  right: 80px;
+/* Toolbars span the photo and sidebar. Conditional actions never resize the image. */
+.lightbox-topline, .lightbox-bottom-bar {
+  grid-column: 1 / -1;
   display: flex;
+  align-items: center;
+  gap: 4px;
+  background: #141619;
+  padding: 6px 14px;
+  min-width: 0;
+}
+.lightbox-topline { grid-row: 1; min-height: 36px; font-size: 13px; }
+.lightbox-bottom-bar { grid-row: 3; min-height: 42px; margin-top: 1px; }
+.lightbox-actions, .lb-tools, #lightboxRating {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.lightbox-actions { width: 100%; min-width: 0; justify-content: space-between; }
+.lightbox-overlay .lb-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lightbox-topline button, .lightbox-actions button, #lightboxSidebar button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 9px;
+  display: inline-flex;
+  gap: 6px;
   justify-content: center;
   align-items: center;
-  gap: 8px;
-  pointer-events: none;
+  cursor: pointer;
 }
-.lightbox-counter {
-  min-width: 0;
+.lightbox-topline button, .lightbox-actions button { white-space: nowrap; }
+.lightbox-topline button:hover, .lightbox-actions button:hover, #lightboxSidebar button:hover {
+  background: rgba(255,255,255,.09);
+}
+.lightbox-overlay :is(button, summary, input):focus-visible { outline: 2px solid var(--lb-gold); outline-offset: 1px; }
+.lightbox-overlay button:disabled { opacity: .42; cursor: default; }
+.lightbox-overlay [hidden] { display: none !important; }
+.lightbox-overlay button:is([aria-pressed=true], [aria-expanded=true]) {
+  color: var(--lb-gold);
+  background: rgba(245,205,103,.1);
+}
+#lightboxRejectBtn[aria-pressed=true] { color: #ffb4ae; background: rgba(249,102,92,.13); }
+.lightbox-counter, .lightbox-filename, #lightboxSpeciesLabel, #lightboxSidebar small {
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  color: rgba(255,255,255,0.6);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  background: rgba(0,0,0,0.5);
-  padding: 3px 10px;
-  border-radius: 4px;
-  pointer-events: auto;
 }
-.lightbox-flag-status {
-  position: relative;
-  flex: none;
-  display: none;
-  align-items: center;
-  gap: 6px;
-  background: rgba(0,0,0,0.7);
-  border: 1px solid var(--text-faint);
-  color: var(--text-secondary);
-  padding: 2px 10px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: 10001;
-}
-.lightbox-flag-status.visible { display: inline-flex; }
-.lightbox-flag-status.flagged {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.lightbox-flag-status.rejected {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-.lightbox-flag-status.pending {
-  border-color: var(--text-faint);
-  color: var(--text-secondary);
-}
-.lightbox-close {
-  position: absolute;
-  top: 16px;
-  right: 24px;
-  font-size: 28px;
-  color: var(--text-primary);
-  cursor: pointer;
-  opacity: 0.7;
-  z-index: 10000;
-}
-.lightbox-close:hover { opacity: 1; }
-.lightbox-overlay.lb-hide-chrome .lightbox-close,
-.lightbox-overlay.lb-hide-chrome .lightbox-nav,
-.lightbox-overlay.lb-hide-chrome .lightbox-actions,
-.lightbox-overlay.lb-hide-chrome .lightbox-adjust-panel,
-.lightbox-overlay.lb-hide-chrome .lightbox-view-panel,
-.lightbox-overlay.lb-hide-chrome .lightbox-zoom-control {
-  display: none !important;
-}
-.lightbox-overlay.lb-hide-info .lightbox-info,
-.lightbox-overlay.lb-hide-info #lightboxCounter,
-.lightbox-overlay.lb-hide-info .lightbox-zoom-control {
-  display: none !important;
-}
-.lightbox-bottom-bar {
-  position: relative;
-  width: 100%;
-  z-index: 10000;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  pointer-events: none;
-}
-.lightbox-actions {
-  display: flex;
-  flex: 1 1 520px;
+.lightbox-counter { font-variant-numeric: tabular-nums; min-width: 0; }
+.lightbox-filename {
   min-width: 0;
-  justify-content: flex-end;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 8px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  pointer-events: auto;
+  max-width: 35vw;
+  margin-left: 8px;
+  color: var(--lb-muted);
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
 }
-.lightbox-actions.lb-photo-transition-pending,
-.lightbox-adjust-panel.lb-photo-transition-pending {
-  opacity: 0.55;
+#lightboxInspection { margin-left: auto; }
+#lightboxRating, #lightboxInspection {
+  border-left: 1px solid var(--lb-line);
+  padding-left: 9px;
 }
-.lifelist-lb-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: stretch;
-  width: 260px;
-  min-width: 260px;
-  height: 44px;
+#lightboxRating { margin-left: 7px; gap: 0; }
+#lightboxRating button { font-size: 21px; width: 24px; padding: 0; color: #81868c; }
+#lightboxRating button.lit { color: var(--lb-gold); background: none; }
+#lightboxRating button:hover { color: white; }
+#lightboxShowSpecies { min-width: 0; max-width: 32%; text-align: left; padding-block: 2px; }
+#lightboxShowSpecies > span { min-width: 0; display: grid; }
+#lightboxShowSpecies .lb-icon { color: var(--lb-gold); }
+#lightboxSpeciesStatus { color: var(--lb-muted); font-size: 11px; }
+#lightboxMore { border-color: var(--lb-line); }
+.vireo-ctx-menu.lb-more-menu {
+  --bg-secondary: #222529;
+  --bg-tertiary: #363a3f;
+  --border-secondary: rgba(255,255,255,.15);
+  --text-primary: #f0f1f2;
+  --text-faint: #92979c;
+  --accent: #f1d17c;
+  color-scheme: dark;
   box-sizing: border-box;
-  overflow-y: auto;
-  padding: 4px 8px;
-  border-radius: 4px;
-  background: rgba(12,14,16,0.88);
-  border: 1px solid rgba(255,255,255,0.42);
-  color: #f4f7f8;
-  font-size: 12px;
-  font-weight: 650;
-  text-shadow: 0 1px 1px rgba(0,0,0,0.75);
+  max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
 }
-.lifelist-lb-row { display:flex; flex:0 0 auto; align-items:center; gap:8px; justify-content:space-between; }
-.lifelist-lb-row .lifelist-lb-species { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:180px; }
-.lifelist-lb-panel button { min-height:24px; border:1px solid rgba(255,255,255,0.42); background:rgba(255,255,255,0.12); color:#fff; border-radius:4px; padding:4px 9px; cursor:pointer; font-size:12px; font-weight:650; }
-.lifelist-lb-panel button:hover { background:rgba(255,255,255,0.2); border-color:rgba(255,255,255,0.72); }
-.lifelist-lb-panel button:disabled { cursor:default; }
-.lifelist-lb-panel button.primary { border-color:rgba(255,224,102,0.84); color:#ffe066; background:rgba(255,224,102,0.10); }
-.lightbox-adjust-panel {
-  display: none;
-  position: absolute;
-  right: 24px;
-  top: 64px;
-  width: min(320px, calc(100vw - 48px));
-  max-height: calc(100vh - 112px);
+.lb-more-menu > .vireo-ctx-item:last-child:not(.vireo-ctx-disabled) { color: #ffb4ae; }
+.lightbox-flag-status { font-size: 12px; color: var(--lb-muted); margin: 0 7px; white-space: nowrap; }
+.lightbox-flag-status.flagged { color: var(--lb-gold); }
+.lightbox-flag-status.rejected { color: #ffb4ae; }
+.lightbox-overlay.lb-hide-chrome :is(.lightbox-topline, .lightbox-bottom-bar, #lightboxSidebar, .lightbox-view-panel, .lightbox-zoom-control),
+.lightbox-overlay.lb-hide-info :is(.lightbox-filename, #lightboxCounter, .lightbox-zoom-control) { display: none; }
+.lightbox-overlay.lb-hide-chrome :is(#lightboxDetections, #lightboxEye, #lightboxMaskOverlay) { visibility: hidden; }
+.lightbox-overlay .lb-photo-transition-pending { opacity: .55; }
+
+/* Details is a separate grid track so zoom, pan and overlays share the
+   same usable rectangle at every window size. */
+#lightboxSidebar {
+  grid-area: 2 / 2;
+  width: clamp(260px, 24vw, 334px);
+  min-height: 0;
   overflow-y: auto;
-  padding: 12px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  cursor: default;
-  z-index: 10001;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 16px 14px;
+  box-sizing: border-box;
+  background: #1c1e21;
+  border-left: 1px solid var(--lb-line);
+  color: #dbdddf;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
-.lightbox-adjust-panel.open { display: block; }
-.lb-adjust-header {
+#lightboxSidebar > details { border-bottom: 1px solid var(--lb-line); }
+#lightboxSidebar > details[open] { padding-bottom: 14px; }
+#lightboxSidebar summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-  color: #f4f7f8;
-  font-size: 12px;
-  font-weight: 700;
-}
-.lb-adjust-reset {
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(12, 14, 16, 0.72);
-  color: #f4f7f8;
-  border-radius: 4px;
-  padding: 4px 8px;
-  font-size: 11px;
+  gap: 9px;
+  color: #f1f2f3;
   cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 13px 1px;
+  list-style: none;
 }
-.lb-adjust-reset:hover { border-color: rgba(255, 255, 255, 0.72); }
-.lb-adjust-row {
-  display: grid;
-  grid-template-columns: 86px 1fr 44px;
+#lightboxSidebar summary::-webkit-details-marker { display: none; }
+#lightboxSidebar summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--lb-muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  margin: 0 3px 0 auto;
+  flex: none;
+}
+#lightboxSidebar details[open] > summary::after { transform: rotate(135deg); }
+#lightboxSidebar summary:has(small)::after { margin-left: 0; }
+#lightboxSidebar small { font-size: 12px; color: var(--lb-muted); font-weight: normal; margin-left: auto; }
+#lightboxSidebar summary svg { color: var(--lb-muted); }
+#lightboxSidebar button { border-color: var(--lb-line); font-size: 12px; }
+#lightboxSidebar label { display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px; }
+#lightboxSidebar input[type=checkbox] { accent-color: var(--lb-gold); margin: 0; }
+.lb-identity-row, .lb-subject-inspection, #lightboxIdentityActions, #lightboxAddKeyword, #lightboxSpeciesForm {
+  display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 30px;
 }
-.lb-adjust-row label {
-  color: rgba(244, 247, 248, 0.78);
-  font-size: 12px;
-}
-.lb-adjust-row input[type="range"] {
+#lightboxSubjectThumb { width: 52px; height: 52px; border-radius: 7px; object-fit: cover; }
+#lightboxSpeciesName { font-size: 15px; color: white; }
+#lightboxPrediction, #lightboxLens, #lightboxCoordinates { color: var(--lb-muted); font-size: 12px; margin-top: 3px; }
+#lightboxIdentityActions, #lightboxSpeciesForm, #lightboxAddKeyword { margin-top: 10px; }
+#lightboxIdentityActions button { flex: 1; }
+#lightboxSidebar #lightboxConfirmSpecies:enabled { background: var(--lb-gold); color: #201b11; font-weight: 600; }
+#lightboxSpeciesForm { flex-wrap: wrap; }
+#lightboxSpeciesForm small { white-space: normal; margin-left: 0; }
+#lightboxSidebar input:not([type=checkbox]) {
+  min-width: 0;
+  flex: 1 1 auto;
+  font: inherit;
   width: 100%;
-  accent-color: var(--accent);
+  color: white;
+  padding: 6px 8px;
+  background: #111315;
+  border: 1px solid var(--lb-line);
+  border-radius: 5px;
 }
-.lb-adjust-value {
-  color: rgba(244, 247, 248, 0.72);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+.lb-subject-inspection { margin-top: 12px; justify-content: space-between; }
+#lightboxSidebar #lightboxSubjectEye { border: none; padding: 3px; }
+#lightboxSidebar #lightboxSubjectTools > summary { padding: 10px 1px 0; gap: 4px; font-size: 12px; color: var(--lb-muted); font-weight: normal; }
+#lightboxSidebar #lightboxSubjectTools .lb-subject-card { display: block; padding: 4px; }
+#lightboxSidebar .lb-subject-card[aria-pressed=true] { border-color: var(--lb-gold); }
+#lightboxExposure { margin-top: 5px; font-variant-numeric: tabular-nums; }
+#lightboxSourceControl, #lightboxCuration:not(:empty) { margin-top: 10px; }
+.lightbox-keywords, .lifelist-lb-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lightbox-keywords-label, .lifelist-lb-panel:empty { display: none; }
+.lightbox-keyword { padding: 3px 7px; border-radius: 5px; font-size: 12px; background: rgba(255,255,255,.09); }
+.lifelist-lb-row { margin-bottom: 7px; justify-content: space-between; }
+#lightboxCuration button.primary { color: var(--lb-gold); }
+@media (max-width: 900px) {
+  .lightbox-topline, .lightbox-bottom-bar { padding-inline: 7px; gap: 2px; }
+  .lightbox-topline button, .lightbox-actions button { padding-inline: 6px; gap: 4px; }
+  .lightbox-flag-status { position: absolute; width: 1px; height: 1px; overflow: hidden; }
 }
-.lb-adjust-status {
-  min-height: 16px;
-  margin-top: 8px;
-  color: rgba(244, 247, 248, 0.58);
-  font-size: 11px;
+@media (max-width: 680px) {
+  .lightbox-filename, #lightboxDetailsBtn span, #lightboxShowSpecies, #lightboxEditPhoto svg { display: none; }
+  .lightbox-topline, .lightbox-actions { font-size: 12px; gap: 1px; }
+  .lightbox-topline button, .lightbox-actions button { padding-inline: 4px; }
+  #lightboxRating, #lightboxInspection { padding-left: 2px; border: 0; }
+  #lightboxRating { margin-left: 0; }
+  #lightboxRating button { width: 17px; font-size: 17px; }
+  .lightbox-overlay { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  #lightboxSidebar { grid-area: 3 / 1; width: 100%; max-height: 40vh; border-left: none; border-top: 1px solid var(--lb-line); }
+  .lightbox-bottom-bar { grid-row: 4; }
 }
-.lb-adjust-status.error { color: #ff9c90; }
-.lb-action-btn {
-  min-height: 32px;
-  padding: 6px 13px;
-  border: 1px solid rgba(255, 255, 255, 0.42);
-  border-radius: 4px;
-  background: rgba(12, 14, 16, 0.88);
-  color: #f4f7f8;
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.1;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.75);
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 4px rgba(0, 0, 0, 0.35);
-}
-.lb-action-btn:hover {
-  background: rgba(35, 39, 43, 0.94);
-  border-color: rgba(255, 255, 255, 0.72);
-}
-.lb-action-btn:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 2px;
-}
-.lb-action-btn:disabled {
-  color: rgba(244, 247, 248, 0.48);
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(12, 14, 16, 0.52);
-  cursor: default;
-  text-shadow: none;
-}
-.lb-action-btn[aria-pressed="true"],
-.lb-action-btn[aria-expanded="true"] {
-  color: #ffe066;
-  border-color: rgba(255, 224, 102, 0.84);
-  background: rgba(92, 76, 12, 0.82);
-}
-.lb-action-accent {
-  color: #ffe066;
-  border-color: rgba(255, 224, 102, 0.84);
-}
-.lb-action-sep {
-  width: 1px;
-  align-self: stretch;
-  margin: 2px 1px;
-  background: rgba(255, 255, 255, 0.24);
-}
-.lb-action-gap {
-  width: 10px;
-}
-.lb-action-danger {
-  color: #fff;
-  background: #c63f33;
-  border-color: #f07c70;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
-}
-.lb-action-danger:hover {
-  background: #d64a3d;
-  border-color: #ffb1a8;
+@media (max-width: 390px) {
+  #lightboxFlagBtn svg, #lightboxRejectBtn svg, #lightboxInspectEye svg { display: none; }
+  .lightbox-topline button, .lightbox-actions button { padding-inline: 3px; }
 }
 .lb-detection-box {
   position: absolute;
@@ -905,20 +851,6 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   display: none;
 }
 .lb-mask-overlay.show { display: block; }
-/* GPU adjustment preview (Tier 3). Sits over #lightboxImg inside
-   .lightbox-transform so it inherits the same zoom + pan transform and
-   overlays the exact same pixels. Shown only while previewing slider edits. */
-.lb-tone-canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 4px;
-  pointer-events: none;
-  display: none;
-}
-.lb-tone-canvas.show { display: block; }
 .lightbox-view-panel {
   display: none;
   position: absolute;
@@ -1226,107 +1158,6 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   white-space: nowrap;
   line-height: 1.4;
 }
-.lightbox-filename {
-  flex: 0 1 min(35vw, 420px);
-  max-width: min(35vw, 420px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-  font-size: 13px;
-  background: rgba(0,0,0,0.6);
-  padding: 4px 12px;
-  border-radius: 4px;
-  cursor: text;
-  user-select: text;
-  -webkit-user-select: text;
-  pointer-events: auto;
-}
-.lightbox-info {
-  flex: 0 1 min(35vw, 420px);
-  min-width: 0;
-  max-width: min(35vw, 420px);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-}
-/* Filename and exposure share a line; a filename too long for that takes the
-   line and the exposure wraps under it. */
-.lightbox-info-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  max-width: 100%;
-  min-width: 0;
-}
-.lightbox-info .lightbox-filename {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.lightbox-exposure {
-  flex: none;
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  background: rgba(0,0,0,0.6);
-  padding: 4px 12px;
-  border-radius: 4px;
-  cursor: text;
-  user-select: text;
-  -webkit-user-select: text;
-  pointer-events: auto;
-}
-.lightbox-exposure:empty { display: none; }
-.lightbox-keywords {
-  display: flex;
-  max-width: 100%;
-  height: 72px;
-  box-sizing: border-box;
-  overflow-y: auto;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  padding: 5px 7px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.6);
-  color: rgba(244, 247, 248, 0.58);
-  font-size: 11px;
-  line-height: 1.2;
-  cursor: default;
-  pointer-events: auto;
-}
-.lightbox-keywords-label {
-  padding: 2px 1px;
-  color: rgba(244, 247, 248, 0.55);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.lightbox-keyword {
-  max-width: 220px;
-  overflow: hidden;
-  padding: 2px 6px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(244, 247, 248, 0.88);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.lightbox-keywords-empty {
-  padding: 2px 1px;
-  font-style: italic;
-}
-
 /* ---------- Pipeline Inspector ---------- */
 .pipeline-overlay {
   display: none;
@@ -1541,6 +1372,8 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   align-items: center;
 }
 .modal-overlay.open { display: flex; }
+/* Both dialogs can open over the active photo without closing it. */
+#deleteModal, #inatModal { z-index: 10004; }
 .modal {
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);

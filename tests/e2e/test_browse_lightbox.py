@@ -69,6 +69,7 @@ def test_browse_lightbox_arrows_navigate(live_server, page):
     expect(counter).to_contain_text("1 /")
     expect(counter).not_to_contain_text(first_filename)
 
+    page.locator("#lightboxKeywordSection > summary").click()
     keywords = page.locator("#lightboxKeywords")
     expect(keywords).to_be_visible()
     expect(keywords).to_contain_text("Keywords")
@@ -146,7 +147,7 @@ def test_browse_lightbox_counter_counts_the_whole_result(live_server, page):
 
 
 def test_browse_lightbox_shows_exposure_and_keeps_labels_apart(live_server, page):
-    """The photo's exposure sits beside its filename, a keyword name shows
+    """The sidebar shows the photo's exposure, a keyword name shows
     once, the backdrop hides the page, and the flag label is clear of the
     action bar."""
     db = live_server["db"]
@@ -1248,7 +1249,8 @@ def test_browse_lightbox_same_photo_reopen_does_not_lock_controls(live_server, p
             return {
                 pending: window._lbVisualTransitionPending,
                 actionsInert: document.getElementById('lightboxActions').inert,
-                adjustInert: document.getElementById('lightboxAdjustPanel').inert,
+                sidebarInert: document.getElementById('lightboxSidebar').inert,
+                inspectionInert: document.getElementById('lightboxInspection').inert,
             };
         }"""
     )
@@ -1256,7 +1258,8 @@ def test_browse_lightbox_same_photo_reopen_does_not_lock_controls(live_server, p
     assert state == {
         "pending": False,
         "actionsInert": False,
-        "adjustInert": False,
+        "sidebarInert": False,
+        "inspectionInert": False,
     }
 
 
@@ -1518,8 +1521,8 @@ def test_browse_lightbox_filename_can_be_selected_without_resetting_zoom(
     ) == "text"
     assert page.evaluate(
         """() => (
-            Number(getComputedStyle(document.getElementById('lightboxFlagStatus')).zIndex) >
-            Number(getComputedStyle(document.querySelector('.lightbox-bottom-bar')).zIndex)
+            document.getElementById('lightboxFlagStatus').getBoundingClientRect().bottom <=
+            document.querySelector('.lightbox-bottom-bar').getBoundingClientRect().top
         )"""
     ) is True
 
@@ -1876,9 +1879,6 @@ def test_browse_lightbox_reserves_space_for_bottom_controls(live_server, page):
         "**/photos/*/full*",
         lambda route: route.fulfill(body=svg, content_type="image/svg+xml"),
     )
-    # At this width the action row wraps below the filename and keywords,
-    # so hiding the controls frees their whole row. Wider, the actions sit
-    # beside the info block and the bar keeps its height.
     page.set_viewport_size({"width": 800, "height": 800})
     page.goto(f"{live_server['url']}/browse")
     page.locator(".grid-card").first.dblclick()
@@ -2008,7 +2008,7 @@ def test_browse_lightbox_conditional_controls_keep_fitted_photo_size_stable(
     assert abs(after["fitScale"] - before["fitScale"]) < 0.001
 
 
-def test_browse_lightbox_view_menu_tracks_wrapping_action_bar(live_server, page):
+def test_browse_lightbox_view_menu_tracks_toolbar(live_server, page):
     """An open View menu stays anchored through viewport and control changes."""
     page.set_viewport_size({"width": 1000, "height": 700})
     page.goto(f"{live_server['url']}/browse")
@@ -2026,7 +2026,7 @@ def test_browse_lightbox_view_menu_tracks_wrapping_action_bar(live_server, page)
             gutter,
             Math.min(b.left, Math.max(gutter, innerWidth - p.width - gutter)),
         );
-        const expectedTop = Math.max(gutter, b.top - p.height - gutter);
+        const expectedTop = Math.min(innerHeight - p.height - gutter, b.bottom + gutter);
         return panel.classList.contains('open')
             && Math.abs(p.left - expectedLeft) < 2
             && Math.abs(p.top - expectedTop) < 2
@@ -2034,12 +2034,11 @@ def test_browse_lightbox_view_menu_tracks_wrapping_action_bar(live_server, page)
     }"""
     page.wait_for_function(panel_tracks_button)
 
-    # Narrowing the viewport wraps the action bar and moves the View button.
+    # Narrowing the viewport condenses the toolbar and moves the View button.
     page.set_viewport_size({"width": 640, "height": 700})
     page.wait_for_function(panel_tracks_button)
 
-    # Conditional controls and their labels can also move the anchor without
-    # a window resize (for example, paired sources or Life List actions).
+    # A change to the sidebar source label must leave this menu anchored.
     page.evaluate(
         """() => {
             const source = document.getElementById('lightboxSourceControl');
@@ -3401,7 +3400,6 @@ def test_browse_lightbox_holds_off_center_transform_until_next_photo_is_ready(
             document.addEventListener('lightbox:photochanged', event => {
                 window.__photoChangedDuringNavigation.push(event.detail.photoId);
             });
-            document.getElementById('lightboxAdjustPanel').classList.add('open');
             const externalPanel = document.createElement('div');
             externalPanel.id = 'syncLightboxPanel';
             document.getElementById('lightboxOverlay').appendChild(externalPanel);
@@ -3455,7 +3453,8 @@ def test_browse_lightbox_holds_off_center_transform_until_next_photo_is_ready(
     )
     expect(page.locator("#lightboxCounter")).to_contain_text("1 /")
     expect(page.locator("#lightboxActions")).to_have_attribute("inert", "")
-    expect(page.locator("#lightboxAdjustPanel")).to_have_attribute("inert", "")
+    expect(page.locator("#lightboxSidebar")).to_have_attribute("inert", "")
+    expect(page.locator("#lightboxInspection")).to_have_attribute("inert", "")
     expect(page.locator("#syncLightboxPanel")).to_have_attribute("inert", "")
     assert page.evaluate("window.__photoChangedDuringNavigation") == []
 
@@ -3528,7 +3527,8 @@ def test_browse_lightbox_holds_off_center_transform_until_next_photo_is_ready(
         "!document.getElementById('lightboxActions').inert"
     )
     assert page.evaluate(
-        "!document.getElementById('lightboxAdjustPanel').inert"
+        "!document.getElementById('lightboxSidebar').inert && "
+        "!document.getElementById('lightboxInspection').inert"
     )
     assert page.evaluate(
         "!document.getElementById('syncLightboxPanel') || "

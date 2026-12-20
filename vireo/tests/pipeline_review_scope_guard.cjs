@@ -319,7 +319,7 @@ async function membershipRefreshReconcilesTheOpenLightbox() {
   // A photo rated in the lightbox can leave a smart collection; the lightbox
   // itself keeps the (now hidden) photo on screen. reconcileReviewScopeTargets
   // must refresh _lbReadOnly against the current lightbox photo so shared
-  // actions that guard only on it (lightboxDelete, adjustments) stop writing.
+  // actions such as lightboxDelete stop writing.
   const {ctx, element, lightboxReadOnlyCalls, lightboxSession} = makePage();
   run(ctx, `state.reviewScopeMode = 'collection'; state.reviewScopeCollectionId = 'c1';
             state.reviewScopePhotoIds = new Set([${IN_SCOPE}, ${HIDDEN}]);`);

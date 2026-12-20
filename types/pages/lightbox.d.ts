@@ -121,7 +121,7 @@ interface LightboxViewportPhoto {
   width: number | null; height: number | null; orientation: unknown;
   recipe: LightboxRecipe | null; originalUnavailable: boolean;
   currentSrcKey: string | null; desiredSrcKey: string | null;
-  transitionPending: boolean; trackEyeEnabled: boolean;
+  transitionPending: boolean; trackEyeEnabled: boolean; photoOnly: boolean;
   pairKnown: boolean; pairSource: string | null;
 }
 interface LightboxViewportOptions {
@@ -164,7 +164,7 @@ interface LightboxOpenContext {
   readonly onAbandon: () => void;
 }
 /** Edit sequence numbers captured when a photo's detail request starts. */
-interface LightboxDetailSeqs { flag: number; recipeWrite: number; adjust: number }
+interface LightboxDetailSeqs { flag: number; recipeWrite: number }
 interface LightboxViewportMetrics { w: number; h: number; wrapW: number; wrapH: number; scale: number }
 /** One viewport controller's state. viewport.js creates it and never hands it out; the viewport-*.js functions take it as their first argument. */
 interface LightboxViewportContext {
@@ -245,6 +245,15 @@ interface LightboxApi { VireoLightboxViewport: { create(options: LightboxViewpor
 
 type LightboxFlag = 'none' | 'flagged' | 'rejected';
 interface LightboxPhoto {
+  rating?: number | null;
+  camera_model?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  location_status?: string;
+  location?: {name: string; parent_chain?: {name: string}[]; latitude?: number | null; longitude?: number | null} | null;
+  manual_position?: {latitude: number; longitude: number};
+  gpx_position?: {latitude: number; longitude: number};
+  quality_score?: number | null;
   flag?: LightboxFlag;
   photo_id?: number;
   extension?: string;
@@ -268,8 +277,6 @@ interface LightboxAdjustments {
   vibrance?: number; saturation?: number;
   white_balance?: {temperature?: number; tint?: number};
 }
-type LightboxAdjustmentValues = Required<Omit<LightboxAdjustments, 'white_balance'>>;
-interface LightboxAdjustmentSource {url: string; image: HTMLImageElement; ready: Promise<boolean>}
 interface LightboxCropDrag {handle: string; startX: number; startY: number; startCrop: LightboxCrop; imgW: number; imgH: number}
 interface LightboxApi {
   vireoPhotoIsRawJpegPair(photo: LightboxPhoto | null | undefined): boolean;
