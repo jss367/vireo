@@ -159,10 +159,10 @@ def test_rapid_review_stages_the_clicked_frame(live_server, page, saved_pipeline
     expect(page.locator("#statusPill")).to_be_visible()
     _assert_shared(_menu(page, page.locator("#currentPhoto")))
     page.keyboard.press("Escape")
-    frame = page.locator("#filmstrip [data-rapid-photo]").last
-    pid = int(frame.get_attribute("data-rapid-photo"))
+    frame = page.locator("#grmCandidates .grm-card").last
+    pid = int(frame.get_attribute("data-photo-id"))
     _menu(page, frame).get_by_role("menuitem", name="Reject", exact=True).click()
-    expect(frame).to_have_class(re.compile("reject"))
+    expect(frame).to_have_attribute("data-flag", "reject")
     expect(page.locator("#applyBtn")).to_be_enabled()
     assert live_server["db"].photos.get(pid)["flag"] == "none"
 

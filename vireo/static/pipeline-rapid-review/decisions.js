@@ -4,7 +4,7 @@
 
 import { renderAll } from './render.js';
 import { rapid } from './state.js';
-import { syncProvisionalFlag } from './shared.js';
+import { comparisonItems, focusBurstFrame, stepBurstFrame, syncProvisionalFlag } from './shared.js';
 import { resetRapidZoom } from './zoom.js';
 
 export function currentPhoto() {
@@ -28,65 +28,63 @@ export function setZone(id, zone) {
   syncProvisionalFlag(id, zone);
 }
 
-/** @param {RapidZone} zone */
-export function decideCurrent(zone) {
-  var p = currentPhoto();
-  // Block until DB seed lands. Otherwise the seed loop in openSession() can
-  // ADD a flag for a photo the user already rejected via hotkey, leaving it
-  // in both picks and rejects — apply then 500s with "appears in more than
-  // one zone".
-  if (!p || rapid.applying || !rapid.seeded) return;
-  var id = p.id;
-  var entry = {
-    id: id,
-    prevZone: zoneFor(id),
-    prevReviewed: rapid.reviewed.has(id),
-    prevTouched: rapid.touched.has(id),
-    prevIndex: rapid.currentIndex,
-  };
-  rapid.history.push(entry);
+/** @param {number} id @param {RapidZone} zone @param {boolean} advance @param {boolean} reviewed */
+function recordDecision(id, zone, advance, reviewed) {
+  const index = rapid.items.findIndex(p => p.id === id);
+  if (index < 0 || rapid.applying || !rapid.seeded) return;
+  rapid.history.push({
+    id, prevZone: zoneFor(id), prevReviewed: rapid.reviewed.has(id),
+    prevTouched: rapid.touched.has(id), prevIndex: rapid.currentIndex,
+  });
+  rapid.currentIndex = index;
   setZone(id, zone);
-  rapid.reviewed.add(id);
+  if (reviewed) rapid.reviewed.add(id);
+  else rapid.reviewed.delete(id);
   rapid.touched.add(id);
-  advanceToNext();
+  if (advance && advanceToNext()) return;
   resetRapidZoom();
   renderAll();
+  if (advance) revealCurrent();
+}
+
+/** @param {RapidZone} zone */
+export function decideCurrent(zone) {
+  const photo = currentPhoto();
+  if (photo) recordDecision(photo.id, zone, true, true);
+}
+
+/** @param {number} id @param {string} action */
+export function decideFrame(id, action) {
+  const zone = action === 'keep' ? 'pick' : action === 'reject' ? 'reject' : 'review';
+  recordDecision(id, zone, false, action !== 'clear');
 }
 
 export function clearCurrent() {
-  var p = currentPhoto();
-  if (!p || rapid.applying || !rapid.seeded) return;
-  var id = p.id;
-  rapid.history.push({
-    id: id,
-    prevZone: zoneFor(id),
-    prevReviewed: rapid.reviewed.has(id),
-    prevTouched: rapid.touched.has(id),
-    prevIndex: rapid.currentIndex,
-  });
-  setZone(id, 'review');
-  rapid.touched.add(id);
-  renderAll();
+  const photo = currentPhoto();
+  if (photo) decideFrame(photo.id, 'clear');
+}
+
+function revealCurrent() {
+  document.querySelector('#grmCandidates .current')?.scrollIntoView({block: 'nearest'});
+}
+
+export function nextUnmarkedFrame() {
+  const items = comparisonItems();
+  const index = items.findIndex(p => p.id === currentPhoto()?.id);
+  const ordered = items.slice(index + 1).concat(items.slice(0, index));
+  return ordered.find(p => !rapid.reviewed.has(p.id));
 }
 
 function advanceToNext() {
-  if (!rapid.items.length) {
-    rapid.currentIndex = -1;
-    return;
-  }
-  for (var i = rapid.currentIndex + 1; i < rapid.items.length; i++) {
-    if (!rapid.reviewed.has(/** @type {RapidPhoto} */ (rapid.items[i]).id)) {
-      rapid.currentIndex = i;
-      return;
-    }
-  }
-  for (var j = 0; j < rapid.currentIndex; j++) {
-    if (!rapid.reviewed.has(/** @type {RapidPhoto} */ (rapid.items[j]).id)) {
-      rapid.currentIndex = j;
-      return;
-    }
-  }
-  rapid.currentIndex = -1;
+  const target = nextUnmarkedFrame();
+  if (!target) return false;
+  focusBurstFrame(target.id);
+  return true;
+}
+
+export function nextUnmarked() {
+  if (!rapid.seeded || rapid.applying) return;
+  advanceToNext();
 }
 
 export function undoLast() {
@@ -100,14 +98,13 @@ export function undoLast() {
   rapid.currentIndex = entry.prevIndex;
   resetRapidZoom();
   renderAll();
+  revealCurrent();
 }
 
 /** @param {number} delta */
 export function moveRapidPhoto(delta) {
   if (!rapid.seeded || rapid.applying) return;
-  const index = rapid.currentIndex < 0 && delta < 0 ? rapid.items.length - 1 : rapid.currentIndex + delta;
-  const photo = rapid.items[index];
-  if (photo) selectPhoto(photo.id);
+  stepBurstFrame(delta);
 }
 
 /** @param {number} id */

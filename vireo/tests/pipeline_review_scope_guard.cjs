@@ -18,6 +18,7 @@ const assert = require('node:assert/strict');
 
 function moduleAsScript(source) {
   return source
+    .replace(/^export \{[^}]*\} from '[^']+';\n/gm, '')
     .replace(/^import\s[^;]*?\sfrom\s+'[^']+';\n/gm, '')
     .replace(/(^|\*\/ )export (?=(?:async\s+)?function|const |let |var |class )/gm, '$1');
 }

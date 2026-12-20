@@ -12,6 +12,15 @@
 // they are bound once.
 // ES module.
 
+// The burst comparison modules are shared by both review pages.
+export {
+  bindBurstComparison, comparisonItems, focusBurstFrame, inComparisonGrid, resetBurstComparison,
+  showBurstLayout, stageFrameDecision, stepBurstFrame, syncBurstComparison,
+} from '../burst-review/comparison.js';
+export {
+  decisionButtons, frameTransform, gridWidth, usableEye,
+} from '../burst-review/frames.js';
+
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const VireoTextSearch = window.VireoTextSearch;

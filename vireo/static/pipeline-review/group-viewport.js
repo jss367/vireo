@@ -1,13 +1,15 @@
 // Group Review thumbnail sizing, transforms, pan, and loupe interaction.
 // ES module.
 
-import { focusBurstFrame, inComparisonGrid } from './group-comparison.js';
 import {
   _grmEnsureSelectedIds, grmRefreshSelectedLoupe, grmSelect, _grmVisibleItems, renderGroupModal,
 } from './group-render.js';
 import { GRM_RES_STOPS, grmApplyLoupeZoom, grmResolutionIdx } from './group-resolution.js';
 import { grmState } from './group-session.js';
-import { _lbRecipeHasGeometricEdit, safeFetch } from './shared.js';
+import {
+  _lbRecipeHasGeometricEdit, focusBurstFrame, frameTransform, gridWidth, inComparisonGrid, safeFetch,
+  usableEye,
+} from './shared.js';
 import { requireReviewValue } from './state.js';
 
 /* --- Loupe zoom/pan ---
@@ -109,22 +111,7 @@ export function grmUseAutoSize() {
 /** @param {HTMLElement} scroll @param {number} count */
 export function grmFitGrid(scroll, count) {
   if (!autoGrid || !count) return;
-  // Find the largest 3:2 image that fits all rows. Reserve space for borders,
-  // metadata, votes, gaps and outer padding. Very large sets scroll vertically.
-  const width = scroll.clientWidth - 14;
-  const height = scroll.clientHeight - 14;
-  const maxColumns = Math.min(count, Math.max(1, Math.floor(width / 114)));
-  let size = 100;
-  for (let columns = 1; columns <= maxColumns; columns++) {
-    const rows = Math.ceil(count / columns);
-    const available = height / rows;
-    const regular = (available - 66) * 1.5;
-    // Compact cards drop the 20px metadata line to keep votes visible.
-    const compact = Math.min(128, (available - 46) * 1.5);
-    const tile = Math.min(width / columns - 14, Math.max(regular, compact));
-    size = Math.max(size, Math.floor(tile));
-  }
-  size = Math.min(480, size);
+  const size = gridWidth(scroll, count);
   if (size !== GRM_CARD_W) grmSetThumbSize(size, false);
 }
 
@@ -201,29 +188,11 @@ function _grmComputeCardTransform(card) {
   var H = parseFloat(card.dataset.natH || '') || GRM_CARD_H;
   const width = comparisonSize?.width ?? GRM_CARD_W;
   const height = comparisonSize?.height ?? GRM_CARD_H;
-  // An unaligned center crop can look like a failed shot. Show the entire
-  // frame when there is no reliable eye position for this photo.
-  const fallback = grmView.eyeAlign && !_grmPhotoEye(_grmPhotoById(Number(card.dataset.photoId)));
-  const hovering = grmView.lastHoverX != null && !fallback;
-  const s = hovering ? Math.max(grmCardCoverFit(card), grmView.zoomMultiplier) : Math.min(width / W, height / H);
-  var hx = hovering ? (requireReviewValue(grmView.lastHoverX) / 100) : 0.5;
-  var hy = hovering ? (requireReviewValue(grmView.lastHoverY) / 100) : 0.5;
-  var baseTx = hx * (width - W * s);
-  var baseTy = hy * (height - H * s);
-  var off = fallback ? { tx: 0, ty: 0 } : _grmCardOffset(card, W, H);
-  // User pan offsets are stored in pre-scale (image-coordinate) CSS pixels,
-  // so they translate by `off * s` in card-coordinate pixels after the scale.
-  var tx = baseTx + off.tx * s;
-  var ty = baseTy + off.ty * s;
-  return {
-    transform: 'translate(' + tx + 'px, ' + ty + 'px) scale(' + s + ')',
-    scale: s,
-    tx: tx,
-    ty: ty,
-    w: W,
-    h: H,
-    zoomed: hovering,
+  const eye = grmView.eyeAlign ? _grmPhotoEye(_grmPhotoById(Number(card.dataset.photoId))) : null;
+  const anchor = grmView.lastHoverX == null ? null : {
+    x: grmView.lastHoverX / 100, y: (grmView.lastHoverY ?? 50) / 100, zoom: grmView.zoomMultiplier,
   };
+  return frameTransform(W, H, width, height, eye, grmView.offsets[card.dataset.photoId || ''], anchor, grmView.eyeAlign);
 }
 
 // The photo's detected eye as 0-1 fractions of the displayed image, or null
@@ -232,12 +201,7 @@ function _grmComputeCardTransform(card) {
 // the same rule that hides the loupe's eye marker.
 /** @param {ReviewPhoto | null | undefined} photo */
 function _grmPhotoEye(photo) {
-  if (!photo || photo.eye_x == null || photo.eye_y == null) return null;
-  if (_lbRecipeHasGeometricEdit(photo.edit_recipe)) return null;
-  var x = Number(photo.eye_x);
-  var y = Number(photo.eye_y);
-  if (!isFinite(x) || !isFinite(y) || x < 0 || x > 1 || y < 0 || y > 1) return null;
-  return { x: x, y: y };
+  return usableEye(photo, _lbRecipeHasGeometricEdit);
 }
 
 /** @param {number | null} photoId */
@@ -250,24 +214,6 @@ function _grmPhotoById(photoId) {
     _grmEyePhotoIndex = { items: items, size: items.length, byId: byId };
   }
   return _grmEyePhotoIndex.byId[Number(photoId)] || null;
-}
-
-// Pan (pre-scale image pixels) that puts the card's eye at the hover anchor
-// when the anchor is the card centre. Zero outside "Center on eyes" mode or
-// for a photo with no usable eye.
-/** @param {number | null} photoId @param {number} W @param {number} H */
-function _grmEyeAlignOffset(photoId, W, H) {
-  if (!grmView.eyeAlign) return { tx: 0, ty: 0 };
-  var eye = _grmPhotoEye(_grmPhotoById(photoId));
-  if (!eye) return { tx: 0, ty: 0 };
-  return { tx: (0.5 - eye.x) * W, ty: (0.5 - eye.y) * H };
-}
-
-/** @param {HTMLElement} card @param {number} W @param {number} H */
-function _grmCardOffset(card, W, H) {
-  var manual = grmView.offsets[(card.dataset.photoId || '')] || { tx: 0, ty: 0 };
-  var eye = _grmEyeAlignOffset(Number(card.dataset.photoId), W, H);
-  return { tx: manual.tx + eye.tx, ty: manual.ty + eye.ty };
 }
 
 export function grmApplyCardTransforms() {

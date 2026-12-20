@@ -146,6 +146,169 @@ def _goto_rapid_review(page, live_server, query=""):
     import_page_modules(page, "pipeline-rapid-review", ["state", "apply", "loading"])
 
 
+def _two_rapid_bursts(page, **kwargs):
+    photos = [
+        {
+            "id": i,
+            "filename": f"bird{i}.jpg",
+            "label": "REVIEW",
+            "eye_x": None if i == 5 else 0.3 + i * 0.05,
+            "eye_y": 0.4,
+        }
+        for i in range(1, 9)
+    ]
+    results = {
+        "photos": photos,
+        "encounters": [
+            {
+                "photo_ids": list(range(1, 9)),
+                "species": ["Kingfisher"],
+                "bursts": [{"photo_ids": list(range(1, 7))}, {"photo_ids": [7, 8]}],
+            }
+        ],
+        "summary": {"keep_count": 0, "review_count": 8, "reject_count": 0},
+    }
+    _mock_pipeline_rapid_review(
+        page,
+        results=results,
+        preview_body=b'<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="810"/>',
+        preview_content_type="image/svg+xml",
+        **kwargs,
+    )
+
+
+def test_rapid_review_compares_eyes_and_votes_in_place(live_server, page):
+    _two_rapid_bursts(page)
+    page.set_viewport_size({"width": 1440, "height": 910})
+    _goto_rapid_review(page, live_server)
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    cards = page.locator("#grmCandidates .grm-card")
+    expect(cards).to_have_count(6)
+    expect(cards.last).to_be_in_viewport(ratio=1)
+    expect(page.locator("#grmEyeAlignBtn")).to_have_attribute("aria-pressed", "true")
+    expect(cards.nth(4).locator(".grm-fallback")).to_be_visible()
+    expect(page.locator("#grmCropRegion")).to_be_visible()
+    # Both eyes land in the center even though their source positions differ.
+    for index in [0, 2]:
+        img = cards.nth(index).locator("img")
+        expect(img).to_have_attribute("style", re.compile("translate"))
+        offset = img.evaluate("""(img, eye) => {
+            const box = img.parentElement.getBoundingClientRect();
+            const image = img.getBoundingClientRect();
+            return image.left + eye * image.width - (box.left + box.width / 2);
+        }""", 0.3 + (index + 1) * 0.05)
+        assert abs(offset) < 1
+
+    cards.nth(2).get_by_role("button", name="Keep frame 3").click()
+    cards.first.get_by_role("button", name="Reject frame 1").click()
+    expect(cards.nth(2)).to_have_attribute("data-flag", "keep")
+    expect(cards.first).to_have_attribute("data-flag", "reject")
+    expect(page.locator("#filename")).to_have_text("bird1.jpg")
+    expect(page.locator("#frameProgress")).to_have_js_property("value", 2)
+    page.locator("#undoBtn").click()
+    expect(cards.first).to_have_attribute("data-flag", "")
+    page.locator("#nextUnmarked").click()
+    expect(page.locator("#filename")).to_have_text("bird4.jpg")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.keyboard.press("c")
+    shown = page.locator("#grmCandidates .grm-card:visible")
+    expect(shown).to_have_count(2)
+    expect(cards.nth(2)).to_contain_text("Reference")
+    page.keyboard.press("ArrowRight")
+    expect(cards.nth(2)).to_be_visible()
+    expect(cards.nth(4)).to_be_visible()
+    assert shown.first.bounding_box()["y"] == shown.last.bounding_box()["y"]
+    page.keyboard.press("v")
+    expect(shown).to_have_count(1)
+    page.keyboard.press("g")
+    page.keyboard.press("e")
+    expect(shown).to_have_count(6)
+    expect(page.locator("#grmEyeAlignBtn")).to_have_attribute("aria-pressed", "false")
+
+    page.set_viewport_size({"width": 390, "height": 820})
+    expect(page.locator("#grmLoupe")).to_be_hidden()
+    expect(cards.last).to_be_in_viewport(ratio=1)
+    page.locator("#queueToggle").click()
+    expect(page.locator("#rapidSidebar")).to_be_visible()
+    page.get_by_role("button", name="Close", exact=True).click()
+    expect(page.locator("#rapidSidebar")).to_be_hidden()
+
+
+def test_rapid_review_continuous_navigation_and_flags_only_finish(live_server, page):
+    species_posts = []
+    _two_rapid_bursts(page, species_payloads=species_posts)
+    _goto_rapid_review(page, live_server)
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    page.keyboard.press("p")
+    page.keyboard.press("ArrowDown")
+    expect(page.locator('[data-queue-choice="stay"]')).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#queuePrompt")).to_be_hidden()
+    expect(page.locator("#pickCount")).to_have_text("1")
+    page.locator(".burst-row").last.click()
+    page.locator('[data-queue-choice="discard"]').click()
+    expect(page.locator("#filename")).to_have_text("bird7.jpg")
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator("#filename")).to_have_text("bird1.jpg")
+    expect(page.locator("#pickCount")).to_have_text("0")
+    page.locator("#applySpecies").uncheck()
+    page.locator("#applySpecies").blur()
+    page.keyboard.press("c")
+    page.keyboard.press("x")
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    with page.expect_request("**/api/pipeline/group/apply") as request:
+        page.keyboard.press("Control+Shift+Enter")
+    assert request.value.post_data_json == {"picks": [], "rejects": [1], "candidates": []}
+    expect(page.locator("#filename")).to_have_text("bird7.jpg")
+    expect(page.locator("#queueProgress")).to_have_js_property("value", 2)
+    expect(page.locator("#grmOverlay")).to_have_attribute("data-layout", "pair")
+    expect(page.locator("#applyNextBtn")).to_have_text("Finish queue")
+    page.locator("#applyNextBtn").click()
+    expect(page.locator("#burstTitle")).to_have_text("End of queue")
+    expect(page.locator("#grmCandidates .grm-card")).to_have_count(0)
+    expect(page.locator("#applyNextBtn")).to_be_disabled()
+    assert species_posts == []
+
+
+def test_rapid_review_compare_picks_keeps_hidden_decisions_when_saving(live_server, page):
+    _two_rapid_bursts(page)
+    _goto_rapid_review(page, live_server)
+    page.get_by_role("button", name="Keep frame 2").click()
+    page.get_by_role("button", name="Reject frame 3").click()
+    page.get_by_role("button", name="Keep frame 5").click()
+    page.locator("#grmShortlist").click()
+    shown = page.locator("#grmCandidates .grm-card:visible")
+    expect(shown).to_have_count(2)
+    page.get_by_role("button", name="Reject frame 2").click()
+    expect(shown).to_have_count(2)
+    expect(page.locator("#nextUnmarked")).to_be_disabled()
+    expect(page.locator("#grmShortlistInfo")).to_be_visible()
+    with page.expect_request("**/api/pipeline/group/apply") as request:
+        page.locator("#applyNextBtn").click()
+    body = request.value.post_data_json
+    assert body["picks"] == [5]
+    assert sorted(body["rejects"]) == [2, 3]
+    expect(page.locator("#filename")).to_have_text("bird7.jpg")
+    expect(page.locator("#grmShortlistInfo")).to_be_hidden()
+    expect(page.locator("#frameProgress")).to_have_js_property("value", 0)
+
+
+def test_rapid_review_failed_save_keeps_burst_and_staged_flags(live_server, page):
+    _two_rapid_bursts(page)
+    page.route("**/api/pipeline/group/apply", lambda route: route.fulfill(status=500, json={"error": "failed"}))
+    _goto_rapid_review(page, live_server)
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    page.keyboard.press("p")
+    page.locator("#nextBurst").click()
+    with page.expect_response("**/api/pipeline/group/apply"):
+        page.locator('[data-queue-choice="apply"]').click()
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    expect(page.locator("#filename")).to_have_text("bird2.jpg")
+    expect(page.locator("#pickCount")).to_have_text("1")
+    expect(page.locator("#undoBtn")).to_be_enabled()
+
+
 def test_rapid_review_decision_keys_advance_through_queue(live_server, page):
     _mock_pipeline_rapid_review(page)
 
@@ -434,9 +597,7 @@ def test_rapid_review_default_queue_excludes_fully_confirmed_bursts(live_server,
 
 
 def test_rapid_review_rendered_rows_thumbnails_and_buttons_respond_to_clicks(live_server, page):
-    """The sidebar's burst rows and the filmstrip and lane thumbnails are
-    rendered markup handled by delegated listeners; Undo, Multi-photo only and
-    Classic are template controls bound at startup."""
+    """Grid, filmstrip, sidebar, and toolbar share one burst selection."""
     results = {
         "photos": [
             {"id": 1, "filename": "a.jpg", "label": "REVIEW", "flag": "none"},
@@ -460,14 +621,16 @@ def test_rapid_review_rendered_rows_thumbnails_and_buttons_respond_to_clicks(liv
     expect(page.locator("#filename")).to_have_text("a.jpg")
     expect(page.locator(".decision-btn.reject")).to_be_enabled()
 
-    page.locator('#filmstrip .thumb[title="b.jpg"]').click()
+    page.locator('[data-layout="single"]').click()
+    page.locator('#grmFilmstrip button[title="b.jpg"]').click()
     expect(page.locator("#filename")).to_have_text("b.jpg")
 
     page.locator(".decision-btn.reject").click()
     expect(page.locator("#rejectCount")).to_have_text("1")
     expect(page.locator("#filename")).to_have_text("a.jpg")
 
-    page.locator("#rejectLane .mini-thumb").click()
+    page.locator('button[data-layout="grid"]').click()
+    page.locator('.grm-card[data-flag="reject"] .grm-card-img-box').click()
     expect(page.locator("#filename")).to_have_text("b.jpg")
 
     page.locator("#undoBtn").click()
@@ -1360,7 +1523,8 @@ def test_rapid_review_species_replacement_on_confirmed_burst_posts(live_server, 
     assert species_payloads[-1]["species"] == "Different bird"
 
 
-def test_rapid_review_adopts_detach_restructure_without_clobbering_cache(live_server, page):
+@pytest.mark.parametrize("apply_button", ["#applyBtn", "#applyNextBtn"])
+def test_rapid_review_adopts_detach_restructure_without_clobbering_cache(live_server, page, apply_button):
     # Simulate the server auto-detaching the burst on a species mismatch: the
     # /api/encounters/species response returns a RESTRUCTURED encounters payload
     # (one extra encounter, indices shifted). The client must adopt that exact
@@ -1422,7 +1586,11 @@ def test_rapid_review_adopts_detach_restructure_without_clobbering_cache(live_se
     page.locator("#speciesInput").fill("Divergent bird")
 
     with page.expect_response("**/api/pipeline/save-cache"):
-        page.locator("#applyBtn").click()
+        page.locator(apply_button).click()
+
+    # The only remaining burst now occupies the original raw index.
+    expect(page.locator("#filename")).to_have_text("b.jpg")
+    expect(page.locator("#queueCount")).to_contain_text("Needs species: 1 of 2 bursts")
 
     assert save_payloads, "expected save-cache to fire"
     saved = save_payloads[-1]

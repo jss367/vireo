@@ -1,3 +1,91 @@
+.grm-strip {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0;
+  min-height: 60px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.grm-card {
+  flex-shrink: 0;
+  width: calc(var(--grm-card-w) + 4px);
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: grab;
+  border: 2px solid transparent;
+  transition: border-color 0.15s;
+  position: relative;
+}
+.grm-card:hover { border-color: var(--text-ghost); }
+.grm-card.selected { border-color: var(--accent); }
+.grm-card.dragging { cursor: grabbing; }
+.grm-card.dragging img { pointer-events: none; }
+.grm-card.has-offset::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: 3;
+}
+/* Card image is laid out at its natural source-pixel size and then scaled
+ * down via CSS transform into the thumbnail viewport. Laying out at natural
+ * size forces the browser to rasterize the layer at full source resolution,
+ * so detail survives the transform — instead of being bilinearly upsampled
+ * from a tiny pre-scale bitmap (the WKWebView burst-loupe quality bug). */
+.grm-card-img-box {
+  width: var(--grm-card-w);
+  height: var(--grm-card-h);
+  position: relative;
+  overflow: hidden;
+}
+.grm-card-img-box img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform-origin: 0 0;
+  /* Inline style.width / style.height set per-card in JS to natural size. */
+}
+.grm-card-info {
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.grm-card-species { color: var(--text-primary); font-weight: 600; }
+.grm-card-scores { color: var(--text-dim); }
+.grm-card-scores .score-val { color: var(--text-secondary); }
+.grm-thumb-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.grm-thumb-control input[type="range"] {
+  width: 110px;
+  accent-color: var(--accent);
+}
+.grm-thumb-control label,
+.grm-thumb-control span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.grm-strips {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-width: 0;
+}
+
 /* One frame order for every decision. The image area keeps its own dimensions
    so that linked inspection and region scoring use the same source pixels. */
 .grm-header, .grm-toolbar, .grm-footer, .grm-commit-group { flex-wrap: wrap; }
@@ -99,8 +187,8 @@
 .grm-card-img-box.no-eye .grm-fallback { display: block; }
 .grm-card-img-box.no-eye { cursor: pointer; }
 .grm-strip:empty::before { content: "No frames left in this group"; color: var(--text-muted); font-size: 13px; }
-.grm-overlay [hidden] { display: none !important; }
-#grmOverlay:not([data-layout="grid"]) .grm-strip { justify-content: center; }
+#grmOverlay [hidden] { display: none !important; }
+#grmOverlay:not([data-layout="grid"]) .grm-strip { flex-wrap: nowrap; justify-content: center; }
 #grmFilmstrip { display: flex; overflow-x: auto; gap: 6px; padding: 8px 12px; flex: none; }
 #grmFilmstrip button {
   position: relative;
