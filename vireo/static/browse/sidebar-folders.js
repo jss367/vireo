@@ -2,7 +2,7 @@
    browse/README.md). */
 import { state } from './state.js';
 import {
-  VireoFilter, escapeAttr, escapeHtml, localFolderData, pendingArchives, safeFetch,
+  VireoFilter, VireoViewPreferences, speciesNavigation, escapeAttr, escapeHtml, localFolderData, pendingArchives, safeFetch,
 } from './shared.js';
 import { loadCalendarData } from './calendar.js';
 import { loadSummary } from './detail.js';
@@ -89,7 +89,11 @@ function applyFolderSnapshot(/** @type {BrowseLoadState<BrowseFolder[]>} */ snap
       expanded.add(moved.get(id) || id);
     });
   }
+  folderCounts = null;
+  countRequest = '';
+  countGeneration++;
   renderFolderTree(rows, expanded);
+  speciesNavigation.refresh(true);
   if (reload) {
     reloadBrowseResults({
       preserveCollection: true, preserveAnchor: true, focusAnchor: true, preserveViewport: true,
@@ -193,6 +197,139 @@ function folderParentLabels(/** @type {BrowseFolder[]} */ siblings) {
   return labels;
 }
 
+/** @typedef {{id: number, total: number, latest: string | null}} FolderCount */
+const folderMode = /** @type {HTMLSelectElement} */ (document.getElementById('folderMode'));
+const subtree = /** @type {HTMLInputElement} */ (document.getElementById('folderSubtree'));
+/** @type {Map<number, FolderCount> | null} */
+let folderCounts = null;
+let countRequest = '';
+let countGeneration = 0;
+/** @typedef {{body: string; filtered: boolean; force: boolean}} FolderScope */
+/** @type {FolderScope | null} */
+let folderScope = null;
+const openFolders = new Set(/** @type {number[]} */ ([]));
+
+function redrawFolders() {
+  const focused = document.activeElement?.closest('#folderTree [data-folder-id]')?.getAttribute('data-folder-id');
+  renderFolderTree(state.browseFolderRows.filter(f => !f.__synthetic_missing_local), openFolders);
+  const target = focused && document.querySelector('#folderTree [data-folder-id="' + focused + '"]');
+  if (target instanceof HTMLElement) target.focus({preventScroll: true});
+}
+
+/** @param {FolderScope} detail */
+async function loadFolderCounts({body, filtered, force}) {
+  // The initial tree already has direct workspace counts. Only List needs
+  // last-capture dates, so skip the catalog scan for an unfiltered tree.
+  if (!filtered && folderMode.value !== 'list') {
+    if (countRequest) {
+      countGeneration++;
+      countRequest = '';
+      folderCounts = null;
+      redrawFolders();
+    }
+    return;
+  }
+  if (!force && countRequest === body) return;
+  const seq = ++countGeneration;
+  countRequest = body;
+  try {
+    /** @type {{workspace_id: number; folders: FolderCount[]}} */
+    const result = await safeFetch('/api/browse/navigation/folders', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body,
+    }, {toast: false});
+    if (seq !== countGeneration || result.workspace_id !== state.browseWorkspaceId) return;
+    folderCounts = new Map(result.folders.map(row => [row.id, row]));
+    redrawFolders();
+  } catch {
+    if (seq !== countGeneration) return;
+    countRequest = '';
+    folderCounts = null;
+    redrawFolders();
+  }
+}
+
+export function bindFolderPresentation() {
+  folderMode.value = VireoViewPreferences.read('vireo.folders.mode') || 'compact';
+  if (!folderMode.value) folderMode.value = 'compact';
+  subtree.checked = !speciesNavigation.selection()?.direct;
+  document.getElementById('clearFolder')?.addEventListener('click', () => {
+    if (state.activeFolderId) filterByFolder(state.activeFolderId);
+  });
+  folderMode.addEventListener('change', () => {
+    VireoViewPreferences.write('vireo.folders.mode', folderMode.value);
+    if (folderScope) loadFolderCounts({...folderScope, force: false});
+    redrawFolders();
+  });
+  subtree.addEventListener('change', () => {
+    if (state.activeFolderId) {
+      speciesNavigation.folderChanged(!subtree.checked);
+      reloadBrowseResults({preserveAnchor: true, focusAnchor: true});
+      loadSummary();
+      if (state.timelineMode) loadCalendarData();
+    }
+    redrawFolders();
+  });
+  document.addEventListener('vireo:folder-scope', event => {
+    const detail = /** @type {CustomEvent} */ (event).detail;
+    folderScope = detail;
+    loadFolderCounts(detail);
+  });
+  document.getElementById('folderTree')?.addEventListener('keydown', event => {
+    if (!(event.target instanceof HTMLElement) || !event.target.matches('.tree-item')) return;
+    const row = event.target;
+    if (event.key === 'Enter' || event.key === ' ') row.click();
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      const visible = Array.from(document.querySelectorAll('#folderTree .tree-item')).filter(el => el.getClientRects().length);
+      const next = visible[visible.indexOf(row) + (event.key === 'ArrowUp' ? -1 : 1)];
+      if (next instanceof HTMLElement) next.focus();
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+      if (row.nextElementSibling?.classList.contains('open') === (event.key === 'ArrowLeft')) {
+        const toggle = row.querySelector('.tree-toggle');
+        if (toggle instanceof HTMLElement) toggle.click();
+      }
+    } else return;
+    event.stopPropagation();
+    event.preventDefault();
+  });
+}
+
+/** @param {BrowseFolder[]} rows @param {Record<string, BrowseFolder[]>} byParent
+ * @param {Record<string, unknown>} archived @param {Set<number>} expanded */
+function folderLayout(rows, byParent, archived, expanded) {
+  const mode = folderMode.value;
+  const list = mode === 'list';
+  for (const id of expanded) openFolders.add(id);
+  const direct = (/** @type {BrowseFolder} */ f) => folderCounts
+    ? folderCounts.get(f.id)?.total || 0 : f.photo_count || 0;
+  const boundary = (/** @type {BrowseFolder} */ f) => f.is_staged || archived[f.id] ||
+    f.__synthetic_missing_local || displayedLocalStatuses[f.id] || (f.status && f.status !== 'ok');
+  const root = list ? rows.filter(f => f.photo_count || boundary(f) || f.id === state.activeFolderId)
+    .sort((a, b) => (folderCounts?.get(b.id)?.latest || '').localeCompare(folderCounts?.get(a.id)?.latest || '') ||
+      a.path.localeCompare(b.path)) : byParent.root || [];
+  /** @param {BrowseFolder} f */
+  function visibleChild(f) {
+    // Never elide a workspace root, a storage boundary, a fork, or a folder
+    // with its own files, even when those files fail the current filters.
+    while (mode === 'compact' && f.parent_id && !f.is_workspace_root && !boundary(f) &&
+        !f.photo_count && f.id !== state.activeFolderId && byParent[f.id]?.length === 1) {
+      const child = byParent[f.id]?.[0];
+      if (!child) break;
+      f = child;
+    }
+    return f;
+  }
+  /** @param {number | string} parent */
+  function children(parent) {
+    return parent === 'root' ? root : list ? [] : (byParent[parent] || []).map(visibleChild);
+  }
+  /** @param {BrowseFolder} f @param {number | string} parent */
+  function pathLabel(f, parent) {
+    if (mode === 'full' || list || (parent !== 'root' && parent !== f.parent_id)) return f.path;
+    return '';
+  }
+  return {children, direct, pathLabel, open: openFolders, includeChildren: subtree.checked};
+}
+
 export function renderFolderTree(
   /** @type {BrowseFolder[]} */ folders,
   /** @type {Set<number>} */ expanded = new Set()
@@ -218,32 +355,36 @@ export function renderFolderTree(
     byParent['root'].push(row);
   });
   state.browseFolderRows = rows;
+  displayedLocalStatuses = statusResult.statuses;
+  var archiveStatuses = pendingArchiveFolderStatuses();
+  const layout = folderLayout(rows, byParent, archiveStatuses, expanded);
 
   // Single post-order pass: each subtree's rollup is computed once and cached.
   // (Per-node recomputation during render would be O(n^2) on deep trees.)
   var rolledUp = /** @type {Record<string, number>} */ ({});
   function computeRollup(/** @type {BrowseFolder} */ f) {
-    var total = f.photo_count || 0;
+    var total = layout.direct(f);
     (byParent[f.id] || []).forEach(function(c) { total += computeRollup(c); });
     rolledUp[f.id] = total;
     return total;
   }
   (byParent['root'] || []).forEach(computeRollup);
-  displayedLocalStatuses = statusResult.statuses;
-  var archiveStatuses = pendingArchiveFolderStatuses();
 
   function buildTree(/** @type {number | string} */ parentId, /** @type {number} */ depth) {
-    var children = byParent[parentId] || [];
+    var children = layout.children(parentId);
     const parentLabels = folderParentLabels(children);
     var html = '';
     children.forEach(function(f) {
-      var hasChildren = byParent[f.id] && (byParent[f.id]?.length || 0) > 0;
+      var hasChildren = layout.children(f.id).length > 0;
       var indent = '';
       for (var i = 0; i < depth; i++) indent += '<span class="tree-indent"></span>';
-      const open = expanded.has(f.id);
-      var toggle = hasChildren ? '<span class="tree-toggle" data-browse-on="click:toggleTree">' +
+      const open = layout.open.has(f.id);
+      var toggle = hasChildren ? '<span class="tree-toggle" role="button" aria-expanded="' + open +
+        '" aria-label="' + (open ? 'Collapse ' : 'Expand ') + escapeAttr(f.name || f.path) + '" data-browse-on="click:toggleTree">' +
         (open ? '&#9660;' : '&#9654;') + '</span>' : '<span class="tree-indent"></span>';
-      const parentLabel = parentLabels.get(f.id);
+      const parentLabel = layout.pathLabel(f, parentId) || parentLabels.get(f.id);
+      const count = layout.includeChildren ? rolledUp[f.id] : layout.direct(f);
+      const meaning = layout.includeChildren ? 'Including subfolders' : 'In this folder only';
       var activeClass = state.activeFolderId === f.id ? ' active' : '';
       var partialBadge = f.status === 'partial'
         ? '<button type="button" class="folder-status-partial" aria-haspopup="dialog" ' +
@@ -251,18 +392,19 @@ export function renderFolderTree(
           'title="View scan details and rescan this folder" data-browse-arg="' + f.id + '" ' +
           'data-browse-on="click:showPartialScan keydown:partialScanKey">partial</button>'
         : '';
-      html += '<div class="tree-item' + activeClass + '" data-browse-on="click:filterByFolder" data-folder-id="' + f.id + '" data-workspace-root="' + (f.is_workspace_root ? '1' : '0') + '">' +
+      html += '<div class="tree-item' + activeClass + '" tabindex="0" data-browse-on="click:filterByFolder" data-folder-id="' + f.id + '" data-workspace-root="' + (f.is_workspace_root ? '1' : '0') + '">' +
         indent + toggle +
         '<span class="folder-label">' +
           '<span class="folder-name"' + (f.path ? ' title="' + escapeAttr(f.path) + '"' : '') + '>' +
-            escapeHtml(f.name || '') + '</span>' +
+            escapeHtml(f.name || f.path.split('/').pop() || f.path) + '</span>' +
           (parentLabel ? '<span class="folder-parent" title="' + escapeAttr(f.path) + '">' +
             escapeHtml(parentLabel) + '</span>' : '') +
         '</span>' +
         '<span class="folder-local-status-slot">' + folderLocalStatusMarkup(displayedLocalStatuses[f.id]) + '</span>' +
         '<span class="folder-archive-status-slot">' + folderArchiveStatusMarkup(archiveStatuses[f.id], f.id, f.is_staged) + '</span>' +
         partialBadge +
-        '<span class="count">' + rolledUp[f.id] + '</span>' +
+        (f.status === 'missing' ? '<span class="folder-offline">Offline</span>' : '') +
+        '<span class="count" title="' + meaning + '">' + count + '</span>' +
       '</div>';
       if (hasChildren) {
         html += '<div class="tree-children' + (open ? ' open' : '') + '">' + buildTree(f.id, depth + 1) + '</div>';
@@ -647,7 +789,14 @@ export function toggleTree(/** @type {Event} */ e, /** @type {HTMLElement} */ el
   var next = /** @type {HTMLElement | null} */ (el.closest('.tree-item'))?.nextElementSibling;
   if (next && next.classList.contains('tree-children')) {
     next.classList.toggle('open');
-    el.innerHTML = next.classList.contains('open') ? '&#9660;' : '&#9654;';
+    const id = Number(el.closest('.tree-item')?.getAttribute('data-folder-id'));
+    if (next.classList.contains('open')) openFolders.add(id);
+    else openFolders.delete(id);
+    const open = next.classList.contains('open');
+    el.setAttribute('aria-expanded', String(open));
+    el.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') +
+      (el.closest('.tree-item')?.querySelector('.folder-name')?.textContent || 'folder'));
+    el.innerHTML = open ? '&#9660;' : '&#9654;';
   }
 }
 
@@ -684,6 +833,7 @@ export function filterByFolder(/** @type {number} */ folderId) {
   // browse init, but filterByFolder's reloadBrowseResults() path
   // bypasses VireoFilter, so clear it explicitly here.
   state.openedCollectionId = null;
+  speciesNavigation.folderChanged(!!state.activeFolderId && !subtree.checked);
   clearOfflineCollectionState();
   syncSidebarHighlights();
   if (hadSidebarKeyword && VireoFilter && VireoFilter.isReady()) {

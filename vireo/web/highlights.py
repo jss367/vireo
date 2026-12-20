@@ -1110,6 +1110,9 @@ def create_highlights_blueprint(
             return json_error(str(exc), 400)
         if request_bool_arg("include_collections"):
             payload["years"] = db.species_curation.capture_years()
+            ws = db.workspaces.get(db.require_workspace_id())
+            if ws:
+                payload["workspace"] = {"id": ws["id"], "name": ws["name"]}
             payload["collections"] = [
                 {"id": row["id"], "name": row["name"],
                  "degraded": collection_rules_state(db, row["rules"])[1]}

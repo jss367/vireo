@@ -47,6 +47,16 @@ from repositories.candidate_subjects import (
 from repositories.effective_config import active_effective_config, subject_types
 from repositories.folder_subtrees import escape_like, folder_subtree_ids, path_for_subtree_match
 from repositories.keyword_identity_sql import identity_sql
+from repositories.navigation import (
+    date_condition,
+    date_counts,
+    folder_condition,
+    folder_counts,
+    group_label,
+    grouped_order,
+    place_condition,
+    place_counts,
+)
 from repositories.photo_sql import (
     LIFE_LIST_ANCESTOR_SUPPRESSION_CLAUSE,
     PHOTO_COLS,
@@ -686,14 +696,16 @@ class CollectionRepository:
         clause sits inside a ``ROW_NUMBER() OVER (ORDER BY ...)`` in the
         select list.
         """
+        label, sort = grouped_order(sort)
+        prefix = f"{label}, " if label else ""
         direction = PREDICTION_CONFIDENCE_SORTS.get(sort)
         if direction is not None:
             order = (
                 f"{TOP_PREDICTION_CONFIDENCE_EXPR} {direction} NULLS LAST, "
                 "p.filename ASC, p.id ASC"
             )
-            return order, self.top_prediction_confidence_params()
-        return PHOTO_SORT_ORDERS.get(sort, PHOTO_DATE_ASC_ORDER), []
+            return prefix + order, self.top_prediction_confidence_params()
+        return prefix + PHOTO_SORT_ORDERS.get(sort, PHOTO_DATE_ASC_ORDER), []
 
     def get_photos(
         self,
@@ -1009,6 +1021,9 @@ class CollectionRepository:
         page = max(1, page)
         offset = (page - 1) * per_page
         pcols = ", ".join(f"p.{c.strip()}" for c in PHOTO_COLS.split(","))
+        label, _ = grouped_order(sort)
+        if label:
+            pcols += f", {label} AS browse_group"
         if include_offline_folders:
             pcols += ", f.status AS folder_status"
         query = f"""
@@ -1168,7 +1183,7 @@ class CollectionRepository:
             offline_expr = "0"
         scoped_extra = ""
         scoped_params = []
-        if sort in PREDICTION_CONFIDENCE_SORTS:
+        if grouped_order(sort)[1] in PREDICTION_CONFIDENCE_SORTS:
             scoped_extra = (
                 f",\n                       {TOP_PREDICTION_CONFIDENCE_EXPR}"
                 " AS _prediction_confidence"
@@ -1243,10 +1258,11 @@ class CollectionRepository:
         """
 
     def _stack_sort_spec(self, sort):
-        return STACK_SORT_SPECS.get(sort, STACK_SORT_SPECS["date"])
+        return STACK_SORT_SPECS.get(grouped_order(sort)[1], STACK_SORT_SPECS["date"])
 
     def _stack_sort_clause(self, sort):
-        return self._stack_sort_spec(sort)["order"]
+        label, _ = grouped_order(sort, "ranked")
+        return (f"{label}, " if label else "") + self._stack_sort_spec(sort)["order"]
 
     def _ranked_stack_query(self, rules, sort="date", collection_id=None,
                             folder_id=None, include_offline_folders=False,
@@ -1328,14 +1344,16 @@ class CollectionRepository:
         lead_confidence = (
             ",\n                   _stack_lead_key"
             " AS _stack_lead_prediction_confidence"
-            if sort in PREDICTION_CONFIDENCE_SORTS else ""
+            if grouped_order(sort)[1] in PREDICTION_CONFIDENCE_SORTS else ""
         )
+        label, _ = grouped_order(sort, "ranked")
+        group_column = f", {label} AS browse_group" if label else ""
         order = self._stack_sort_clause(sort)
         page = max(1, page)
         offset = (page - 1) * per_page
         query = ranked + f"""
             SELECT ranked.*,
-                   _stack_kind AS _browse_stack_kind{lead_confidence}
+                   _stack_kind AS _browse_stack_kind{lead_confidence}{group_column}
             FROM ranked
             WHERE _stack_cover_rank = 1
             ORDER BY {order}
@@ -1731,7 +1749,7 @@ class CollectionRepository:
         # on ``p.id``, which the projection already carries.
         position_cols = (
             "p.id, p.timestamp, p.filename, p.rating, "
-            "p.sharpness, p.quality_score"
+            "p.sharpness, p.quality_score, p.folder_id"
         )
         placeholders = ",".join("?" for _ in ids)
         preference = self._candidate_preference_case("id", ids)
@@ -1758,14 +1776,29 @@ class CollectionRepository:
             return None
         return int(row["id"]), int(row["position"])
 
+    def group_labels(self, group, photo_ids):
+        """Group the already scoped relevance order used by visual queries."""
+        sql = f"""SELECT p.id, {group_label(group)} AS label FROM photos p
+                  WHERE p.id IN (SELECT value FROM json_each(?))"""
+        return dict(self.conn.execute(sql, (json.dumps(photo_ids),)))
+
     def species_navigation(self, scope):
+        return self.navigation_counts("species", scope)
+
+    def navigation_counts(self, section, scope):
+        # Physical storage remains navigable when a drive is disconnected.
+        offline = section == "folders"
         folders, joins, where, params = self.build_query_from_rules(
-            [] if scope.rules is None else scope.rules
+            [] if scope.rules is None else scope.rules, include_offline_folders=offline,
         )
-        where, params = self._append_collection_restriction(scope.collection_id, where, params)
+        where, params = self._append_collection_restriction(
+            scope.collection_id, where, params, include_offline_folders=offline,
+        )
         where, params = self._append_folder_restriction(scope.folder_id, where, params)
         query = f"SELECT DISTINCT p.id FROM photos p {folders} {joins} {where}"
-        return species_counts(self.conn, query, params)
+        aggregate = {"species": species_counts, "dates": date_counts,
+                     "places": place_counts, "folders": folder_counts}[section]
+        return aggregate(self.conn, query, params)
 
     def get_filter_field_values(self, field, rules=None, q=None, limit=20,
                                  folder_id=None, collection_id=None):
@@ -2836,10 +2869,12 @@ class _RuleQueryBuilder:
         condition = "(" + " OR ".join(parts) + ")"
         return (f"NOT {condition}" if op == "not_contains" else condition), params
 
-    def _species_branch_rule(self, field, op, value, rule):
+    def _navigation_rule(self, field, op, value, rule):
         if type(rule.get("workspace_id")) is not int or rule["workspace_id"] != self._repo.workspace_id:
-            raise ValueError("Species selection belongs to a different workspace")
-        return species_condition(op, value)
+            raise ValueError("Selection belongs to a different workspace")
+        condition = {"species_branch": species_condition, "place_branch": place_condition,
+                     "capture_period": date_condition, "direct_folder": folder_condition}[field]
+        return condition(op, value)
 
     def _keyword_identity_rule(self, field, op, value, rule):
         if op != 'equals' or not isinstance(value, str) or not value:
@@ -3535,7 +3570,10 @@ class _RuleQueryBuilder:
 # Every leaf field the rules engine compiles, mapped to its builder.
 _LEAF_RULE_BUILDERS = {
     "metadata": _RuleQueryBuilder._metadata_rule,
-    "species_branch": _RuleQueryBuilder._species_branch_rule,
+    "species_branch": _RuleQueryBuilder._navigation_rule,
+    "place_branch": _RuleQueryBuilder._navigation_rule,
+    "capture_period": _RuleQueryBuilder._navigation_rule,
+    "direct_folder": _RuleQueryBuilder._navigation_rule,
     "keyword_identity": _RuleQueryBuilder._keyword_identity_rule,
     "all": _RuleQueryBuilder._all_rule,
     "photo_ids": _RuleQueryBuilder._photo_ids_rule,

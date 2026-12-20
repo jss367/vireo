@@ -208,6 +208,7 @@ export function renderVideoCards() {
     library.length ? 'No videos match this view.' : 'Use Manage videos to scan a folder of MP4 or MOV files.';
   ordered = clips;
   const unused = new Set(grid.querySelectorAll('.browse-video-card'));
+  grid.querySelector('.video-group')?.remove();
   placeCards(clips, sort, only, unused);
   unused.forEach(el => el.remove());
 }
@@ -217,6 +218,22 @@ function placeCards(clips, sort, only, unused) {
   if (!clips.length) return;
   const photos = only ? [] : state.photos;
   const cards = grid.querySelectorAll(':scope > .grid-card');
+  // Clips have no photo group. Keep them together before the first
+  // heading so they never appear to share a photo's location or species.
+  if (photos[0]?.browse_group) {
+    const heading = document.createElement('h3');
+    heading.className = 'browse-group video-group';
+    heading.textContent = 'Videos';
+    const chunk = document.createDocumentFragment();
+    chunk.append(heading);
+    for (const clip of clips) {
+      const card = videoCard(clip);
+      unused.delete(card);
+      chunk.append(card);
+    }
+    grid.prepend(chunk);
+    return;
+  }
   const mixedSort = ['date', 'date_desc', 'name', 'name_desc', 'rating'].includes(sort);
   // For photo-only quality scores, put clips together after the last photo.
   let index = mixedSort ? 0 : photos.length;

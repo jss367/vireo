@@ -1,14 +1,25 @@
-<details id="speciesNavigation">
-  <summary>Browse by <strong>Species</strong></summary>
-  <div class="species-panel">
-    <div class="species-controls">
-      <input type="search" id="speciesFind" aria-label="Find species or groups" placeholder="Find species…" autocomplete="off">
-      <div role="group" aria-label="Species display">
-        <button type="button" id="speciesTree">Tree</button>
-        <button type="button" id="speciesList">List</button>
+<div class="browse-axes">
+  <span class="axes-heading">Browse by</span>
+  <details class="navigation-section" id="speciesNavigation">
+    <summary><strong>Species</strong></summary>
+  </details>
+  <details class="navigation-section" id="datesNavigation">
+    <summary><strong>Dates</strong></summary>
+  </details>
+  <details class="navigation-section" id="placesNavigation">
+    <summary><strong>Places</strong></summary>
+  </details>
+  <template id="navigationPanel">
+    <div class="species-panel">
+      <div class="species-controls">
+        <input type="search" data-part="Find" autocomplete="off">
+        <div role="group">
+          <button type="button" data-part="Tree">Tree</button>
+          <button type="button" data-part="List">List</button>
+        </div>
       </div>
+      <div class="navigation-status" data-part="Status" role="status"></div>
+      <div class="navigation-rows" data-part="Rows" role="group"></div>
     </div>
-    <div id="speciesStatus" role="status"></div>
-    <div id="speciesRows" aria-label="Species choices" role="group"></div>
-  </div>
-</details>
+  </template>
+</div>

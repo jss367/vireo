@@ -17,7 +17,12 @@ interface SpeciesScope {
   label?: string
 }
 
+type NavigationAxis = 'species' | 'dates' | 'places'
+type NavigationChoice = Pick<SpeciesNode, 'id' | 'label' | 'op'>
+
 interface SpeciesNode {
+  direct?: number
+  context?: string
   id: string
   label: string
   scientific: string | null
@@ -34,7 +39,10 @@ interface SpeciesNode {
 interface SpeciesView {
   workspace_id: number
   workspace: string
-  choice: Pick<SpeciesNode, 'id' | 'label' | 'op'> | null
+  choice: NavigationChoice | null
+  dates?: NavigationChoice | null
+  places?: NavigationChoice | null
+  direct?: boolean
   base: SpeciesScope
 }
 
@@ -50,7 +58,11 @@ interface Window {
     leaveView(): void
     selection(): SpeciesView | null
     rule(): SpeciesRule | null
-    mount(scope: () => SpeciesScope, change: () => void): void
+    rules(skip?: NavigationAxis | 'folders'): SpeciesRule[]
+    folderChanged(direct: boolean): void
+    setDate(day: string | null): void
+    setWorkspace(id: number, name: string): void
+    mount(scope: () => SpeciesScope, change: (axis?: NavigationAxis) => void): void
     refresh(force?: boolean): void
     verify(): Promise<void>
   }

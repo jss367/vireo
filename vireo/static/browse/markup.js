@@ -17,7 +17,7 @@ import {
   syncCaptureTimeFieldState, updateCaptureTimePreview,
 } from './batch-actions.js';
 import { openSelectedInBurstReview } from './batch-bar.js';
-import { calendarChangeYear, clearCalendarSelection, toggleTimelineMode } from './calendar.js';
+import { calendarChangeYear, toggleTimelineMode } from './calendar.js';
 import {
   addRuleGroup, addRuleRow, commitRuleOnEnter, hideCollectionModal, removeRule, saveCollection,
   showCollectionModal, updateRule,
@@ -75,7 +75,6 @@ const HANDLERS = {
   toggleTimelineMode: function() { toggleTimelineMode(); },
   toggleOfflineCollectionPhotos: function() { toggleOfflineCollectionPhotos(); },
   calendarChangeYear: function(event, element) { calendarChangeYear(Number(arg(element))); },
-  clearCalendarSelection: function() { clearCalendarSelection(); },
   loadPreviousPhotos: function() { loadPreviousPhotos(); },
   // Sidebar (the trees and the collection list are rendered markup)
   toggleTree: function(event, element) { toggleTree(event, element); },

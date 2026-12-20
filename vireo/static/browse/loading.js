@@ -801,6 +801,8 @@ function buildBrowsePageRequest(/** @type {number} */ page, /** @type {number} *
     per_page: requestPerPage,
     stacks: browseStacksEnabled(),
   };
+  const group = /** @type {HTMLSelectElement | null} */ (document.getElementById('groupBy'))?.value;
+  if (group && ['day', 'place', 'species', 'folder'].includes(group)) body.group_by = group;
   if (hasCollectionAvailabilityScope()) {
     body.include_availability = true;
     if (state.showOfflineCollectionPhotos) body.include_offline = true;

@@ -4,7 +4,7 @@ import { renderVideoCards } from './media-grid.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
-import { VireoColorLabels } from './shared.js';
+import { escapeHtml, VireoColorLabels } from './shared.js';
 import {
   applyCardColorLabel, renderCardInfo, renderPhotoCard, renderSpeciesBadges,
 } from './cards.js';
@@ -25,12 +25,19 @@ export function refreshColorLabelControlsIn(/** @type {HTMLElement | null} */ sc
   }
 }
 
+function groupedCard(/** @type {BrowsePhoto} */ photo, /** @type {number} */ index) {
+  const label = photo.browse_group;
+  const heading = label && label !== state.photos[index - 1]?.browse_group
+    ? '<h3 class="browse-group">' + escapeHtml(label) + '</h3>' : '';
+  return heading + renderPhotoCard(photo, index);
+}
+
 export function appendGridPhotos(/** @type {BrowsePhoto[]} */ newPhotos, /** @type {number} */ startIdx) {
   if (!newPhotos.length) return;
   var grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
   var html = '';
   newPhotos.forEach(function(p, /** @type {number} */ offset) {
-    html += renderPhotoCard(p, startIdx + offset);
+    html += groupedCard(p, startIdx + offset);
   });
   var tail = document.getElementById('gridTail');
   if (tail) tail.insertAdjacentHTML('beforebegin', html);
@@ -46,8 +53,14 @@ export function prependGridPhotos(/** @type {BrowsePhoto[]} */ newPhotos) {
   var grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
   var html = '';
   newPhotos.forEach(function(p, /** @type {number} */ idx) {
-    html += renderPhotoCard(p, idx);
+    html += groupedCard(p, idx);
   });
+
+  // The old first page may have started partway through a group.
+  const first = state.photos[newPhotos.length]?.browse_group;
+  if (first && first === newPhotos[newPhotos.length - 1]?.browse_group) {
+    grid.querySelector('.browse-group:not(.video-group)')?.remove();
+  }
 
   // Existing cards keep their DOM nodes (and therefore their already-decoded
   // thumbnails), but their array indices move when a preceding page arrives.
@@ -273,7 +286,7 @@ export function renderGrid(/** @type {{preserveThumbnails?: boolean}} */ options
 
   var html = '';
   state.photos.forEach(function(p, idx) {
-    html += renderPhotoCard(p, idx);
+    html += groupedCard(p, idx);
   });
   grid.innerHTML = html;
   renderVideoCards();

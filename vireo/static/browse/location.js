@@ -2,7 +2,7 @@
    browse/README.md). */
 import { selection } from './selection-state.js';
 import { state } from './state.js';
-import { VireoFilter, escapeHtml, googleMaps, safeFetch, setGoogleMapsCallback } from './shared.js';
+import { VireoFilter, speciesNavigation, escapeHtml, googleMaps, safeFetch, setGoogleMapsCallback } from './shared.js';
 import { confirmBatchKeyword } from './batch-actions.js';
 import { _cfgPromise } from './config.js';
 import { loadDetail, loadSummary } from './detail.js';
@@ -210,6 +210,7 @@ async function _afterLocationMutation(/** @type {number[]} */ photoIds, /** @typ
   // just given a location and repaints A's stale Accept line.
   locationMutationEpoch++;
   if (mutation === MUTATION_KEYWORD) {
+    speciesNavigation.refresh(true);
     invalidateKeywordAutocompleteCache();
     loadKeywords();
     refreshPendingSyncBanner();
@@ -221,9 +222,12 @@ async function _afterLocationMutation(/** @type {number[]} */ photoIds, /** @typ
   }
   // Only refresh filters affected by the edited field. A pin leaves all
   // keywords untouched and a place assignment leaves reviewed GPS untouched.
-  if (VireoFilter && VireoFilter.hasFilters() &&
+  const group = /** @type {HTMLSelectElement} */ (document.getElementById('groupBy')).value;
+  const placeChanged = mutation === MUTATION_KEYWORD &&
+    (speciesNavigation.selection()?.places || group === 'place');
+  if (placeChanged || (VireoFilter && VireoFilter.hasFilters() &&
       (!VireoFilter.dependsOnMutation ||
-       VireoFilter.dependsOnMutation([mutation]))) {
+       VireoFilter.dependsOnMutation([mutation])))) {
     resetAndLoad({ preserveScroll: true });
     return;
   }

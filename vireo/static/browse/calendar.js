@@ -1,13 +1,15 @@
 /* Browse: timeline calendar heatmap. ES module (see
    browse/README.md). */
 import { searchLaneSeq, state } from './state.js';
-import { VireoFilter, safeFetch, searchLaneHeaders } from './shared.js';
+import { VireoFilter, speciesNavigation, safeFetch, searchLaneHeaders } from './shared.js';
 import { getBrowseRules } from './loading.js';
 import { appendVisualScopeParams } from './view-controls.js';
 
 /* ---------- Calendar Heatmap ---------- */
 export function toggleTimelineMode() {
   state.timelineMode = !state.timelineMode;
+  const date = speciesNavigation.selection()?.dates?.id;
+  if (state.timelineMode && date && date !== 'none') state.calendarYear = Number(date.slice(0, 4));
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('calToggle'));
   btn.style.color = state.timelineMode ? 'var(--accent)' : 'var(--text-muted)';
   btn.style.borderColor = state.timelineMode ? 'var(--accent)' : 'var(--border-secondary)';
@@ -18,7 +20,6 @@ export function toggleTimelineMode() {
     loadCalendarData();
   } else {
     container.classList.remove('active');
-    clearCalendarSelection();
   }
 }
 
@@ -32,14 +33,9 @@ function buildCalendarParams() {
   if (state.activeCollectionId && state.dashboardCollectionScope) {
     params.set('collection_id', String(state.activeCollectionId));
   }
-  // Strip any root-level `timestamp` rule from the calendar's own request.
-  // selectCalendarDay adds/replaces exactly such a rule, and the filter
-  // bar's onChange calls loadCalendarData() synchronously — feeding the
-  // just-selected day back into the heatmap zeros out every other day and
-  // makes it impossible to click through to another one. The heatmap is a
-  // date picker: it should always show all days matching the non-date
-  // filters (the visible grid still applies the date rule).
-  var rules = getBrowseRulesWithoutTimestamp();
+  // The heatmap and Dates are two pickers for the same constraint.
+  // Keep user-authored timestamp rules and omit only that constraint.
+  var rules = getBrowseRulesWithoutPeriod();
   if (rules) params.set('rules', JSON.stringify(rules));
   appendVisualScopeParams(params);
   return params;
@@ -95,11 +91,11 @@ export async function loadCalendarData() {
   }
 }
 
-function getBrowseRulesWithoutTimestamp() {
+function getBrowseRulesWithoutPeriod() {
   var rules = getBrowseRules();
   if (!rules || !rules.rules) return rules;
   var kept = rules.rules.filter(function(r) {
-    return !(r && !Array.isArray(r.rules) && r.field === 'timestamp');
+    return !(r && !Array.isArray(r.rules) && r.field === 'capture_period');
   });
   if (!kept.length) return null;
   return { mode: rules.mode || 'all', rules: kept };
@@ -151,6 +147,7 @@ function renderCalendar() {
   var isLeap = (state.calendarData.year % 4 === 0 && (state.calendarData.year % 100 !== 0 || state.calendarData.year % 400 === 0));
   var daysInYear = isLeap ? 366 : 365;
 
+  const selected = speciesNavigation.selection()?.dates?.id;
   for (var i = 0; i < daysInYear; i++) {
     var dt = new Date(state.calendarData.year, 0, 1 + i);
     var dow = dt.getDay();
@@ -163,7 +160,7 @@ function renderCalendar() {
 
     var cell = document.createElement('div');
     cell.className = 'day-cell' + (level ? ' level-' + level : ' empty') +
-        (state.selectedDay === dateStr ? ' selected' : '');
+        (selected === dateStr ? ' selected' : '');
     cell.style.gridRow = String(dow + 1);
     cell.style.gridColumn = String(weekNum + 2);
     cell.dataset.date = dateStr;
@@ -171,11 +168,8 @@ function renderCalendar() {
 
     cell.addEventListener('click', function() {
       var d = this.dataset.date || '';
-      if (state.selectedDay === d) {
-        clearCalendarSelection();
-      } else {
-        selectCalendarDay(d, parseInt(this.dataset.count || '0'));
-      }
+      if (speciesNavigation.selection()?.dates?.id === d) clearCalendarSelection();
+      else selectCalendarDay(d);
     });
 
     cell.addEventListener('mouseenter', function(e) {
@@ -203,70 +197,17 @@ function renderCalendar() {
   }
 }
 
-export function selectCalendarDay(/** @type {string} */ dateStr, /** @type {number} */ count) {
-  // /api/photos/calendar can resolve before VireoFilter.init() has
-  // loaded /api/filters/fields, so a click that lands in that window
-  // would reach addRule -> makeRule with state.fields still null and
-  // throw \u2014 silently swallowing the day pick and leaving the calendar
-  // in a half-selected state (chip up, no filter applied). Bail out
-  // until the filter registry is ready; the click will succeed on the
-  // next attempt once the field payload lands.
-  if (!VireoFilter || !VireoFilter.isReady()) return;
-  state.selectedDay = dateStr;
-  var dateObj = new Date(dateStr + 'T12:00:00');
-  var formatted = dateObj.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-  /** @type {HTMLElement} */ (document.getElementById('calSelectionText')).textContent = formatted + ' \u00b7 ' + count + ' photo' + (count !== 1 ? 's' : '');
-  /** @type {HTMLElement} */ (document.getElementById('calSelection')).classList.add('active');
-
-  // Day selection is a capture-date rule in the filter bar (single-day
-  // between; the backend pads the upper bound to end-of-day).
-  // Clear the collection scope BEFORE addRule() — its onChange fires the
-  // reload synchronously, so mutating scope after would only take effect
-  // for later requests (infinite scroll, select-all, summary, calendar).
-  // Dashboard-scoped collection Browse composes collection + rules and
-  // must keep activeCollectionId.
-  if (!state.dashboardCollectionScope) state.activeCollectionId = null;
-  VireoFilter.addRule('timestamp', 'between', [dateStr, dateStr]);
-  renderCalendar(); // update selected state
+export function selectCalendarDay(/** @type {string} */ dateStr) {
+  if (VireoFilter?.isReady()) speciesNavigation.setDate(dateStr);
 }
 
 export function clearCalendarSelection() {
-  // Only drop collection scope when a day was actually selected — that
-  // scope is what selectCalendarDay cleared, and its removal here pairs
-  // with the removeField('timestamp') reload. Toggling the calendar off
-  // (or clearing selection twice) with no day picked hits this path with
-  // nothing to remove: removeField would return early without firing
-  // onChange, so a silent activeCollectionId=null would leave the grid
-  // showing the collection while infinite-scroll/summary/select-all
-  // silently widened to the whole workspace.
-  //
-  // The removeField('timestamp') is also gated on hadSelection: a user
-  // with a manual capture-date rule from a deep link or the filter
-  // popover (never entered via the calendar) toggling the calendar on
-  // and back off would otherwise silently clear their date filter.
-  var hadSelection = state.selectedDay !== null;
-  state.selectedDay = null;
-  /** @type {HTMLElement} */ (document.getElementById('calSelection')).classList.remove('active');
-  if (hadSelection && !state.dashboardCollectionScope) state.activeCollectionId = null;
-  if (hadSelection && VireoFilter) VireoFilter.removeField('timestamp');
-  if (state.calendarData) renderCalendar();
+  speciesNavigation.setDate(null);
 }
 
 export function calendarChangeYear(/** @type {number} */ delta) {
   if (delta < 0 && state.calendarData && state.calendarYear <= state.calendarData.min_year) return;
   if (delta > 0 && state.calendarData && state.calendarYear >= state.calendarData.max_year) return;
   state.calendarYear += delta;
-  // Same guards as clearCalendarSelection: only touch collection scope
-  // and only removeField('timestamp') when a day was actually picked
-  // (that day-pick is what dropped scope and set the timestamp rule).
-  // Without them, switching year in a collection view before ever
-  // selecting a day silently widens later requests to the workspace,
-  // and stepping through years with a manual timestamp rule active
-  // would silently clear the user's date filter.
-  var hadSelection = state.selectedDay !== null;
-  state.selectedDay = null;
-  /** @type {HTMLElement} */ (document.getElementById('calSelection')).classList.remove('active');
-  if (hadSelection && !state.dashboardCollectionScope) state.activeCollectionId = null;
-  if (hadSelection && VireoFilter) VireoFilter.removeField('timestamp');
   loadCalendarData();
 }

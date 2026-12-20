@@ -2,7 +2,7 @@
 // and the advanced-mode sort options.
 // ES module.
 
-import { VireoLoadingStatus, VireoViewPreferences, isAdvancedMode, safeFetch, showToast } from './shared.js';
+import { speciesNavigation, VireoLoadingStatus, VireoViewPreferences, isAdvancedMode, safeFetch, showToast } from './shared.js';
 import { hideHighlightUndo, updateHighlightsLightboxControls } from './lightbox.js';
 import { otherSections } from './ordering.js';
 import { removeRejectedPhotoFromModel } from './rejects.js';
@@ -162,6 +162,7 @@ export async function loadHighlights(refreshCollections = false) {
     else if (selected && params.has('rules')) year.add(new Option(selected, selected, true, true));
     else if (selected) VireoViewPreferences.write('vireo.highlights.year', '');
   }
+  if (data.workspace) speciesNavigation.setWorkspace(data.workspace.id, data.workspace.name);
   if (data.collections) {
     populateScopePicker(folderSelect, data.folders, data.collections, params.has('rules'));
     if (params.has('rules') && highlightsScopeParams().toString() !== scope) {

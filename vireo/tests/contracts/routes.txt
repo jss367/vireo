@@ -301,6 +301,7 @@ POST         /api/batch/rating
 POST         /api/batch/save-offline
 POST         /api/batch/wildlife-excluded
 POST         /api/browse/mkdir
+POST         /api/browse/navigation/<section>
 POST         /api/browse/photo-counts
 POST         /api/browse/species
 POST         /api/capture-time/preview

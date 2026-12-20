@@ -25,6 +25,7 @@ from filter_fields import SUGGEST_FIELDS, fields_for_api
 from flask import Blueprint, current_app, jsonify, request
 from photo_payload import prepare_browse_photo_dicts
 from services import archive_changes, browse_queries, missing_originals, workspace_config
+from services.navigation import date_navigation, place_navigation
 from services.prediction_ambiguity import ambiguous_prediction_ids
 from services.species_choices import PhotoScope
 from services.species_navigation import species_navigation
@@ -517,6 +518,7 @@ def create_browse_blueprint(
             # workspace switch between render and click cannot redirect
             # the DELETE at another workspace.
             "active_workspace_id": db.require_workspace_id(),
+            "active_workspace_name": (db.workspaces.get(db.require_workspace_id()) or {"name": ""})["name"],
         }
         if stacks:
             response_payload["underlying_total"] = underlying_total
@@ -589,9 +591,12 @@ def create_browse_blueprint(
             "defaults": filter_shortcuts.DEFAULT_SHORTCUTS,
         })
 
-    @blueprint.post("/api/browse/species")
-    def api_species_navigation() -> ResponseReturnValue:
-        """Available species under the other constraints, including visual search."""
+    @blueprint.post("/api/browse/species", defaults={"section": "species"})
+    @blueprint.post("/api/browse/navigation/<section>")
+    def api_species_navigation(section: str) -> ResponseReturnValue:
+        """Available choices under the other constraints, including visual search."""
+        if section not in ("species", "places", "dates", "folders"):
+            return json_error("Unknown navigation section", 404)
         db = get_db()
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
@@ -600,12 +605,15 @@ def create_browse_blueprint(
         if not isinstance(scope, PhotoScope):
             return scope
         try:
-            rows = db.collections.species_navigation(scope)
+            rows = db.collections.navigation_counts(section, scope)
         except ValueError as exc:
             return json_error(str(exc), 400)
         workspace_id = db.require_workspace_id()
         workspace = db.workspaces.get(workspace_id)
-        return jsonify(**species_navigation(rows), workspace_id=workspace_id,
+        if section == "folders":
+            return jsonify(folders=[dict(row) for row in rows], workspace_id=workspace_id)
+        build = {"species": species_navigation, "places": place_navigation, "dates": date_navigation}[section]
+        return jsonify(**build(rows), workspace_id=workspace_id,
                        workspace=workspace["name"] if workspace else "")
 
     @blueprint.route("/api/filters/values")

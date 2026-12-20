@@ -388,7 +388,9 @@ export function refreshActiveCollectionAfterMembershipChange(/** @type {string[]
   // wanted either way.
   var predictionEdit = !mutations ||
     mutations.indexOf(MUTATION_PREDICTION) !== -1;
-  if (predictionEdit && sortSelectRanksOnPredictionConfidence()) {
+  const group = /** @type {HTMLSelectElement | null} */ (document.getElementById('groupBy'))?.value;
+  if ((predictionEdit && sortSelectRanksOnPredictionConfidence()) ||
+      (labelsChanged && (group === 'species' || group === 'place'))) {
     // A batch spanning several cards has no single-photo anchor. Keep its
     // grid window and surviving selection so accepting a species can be
     // followed by another edit on those same photos.
