@@ -245,28 +245,35 @@ def test_burst_loupe_marks_the_newly_selected_photos_eye(
     expect(marker).to_be_hidden()
 
 
-def test_burst_card_box_is_180x120(live_server, page, tmp_path):
-    """The 180x120 viewport stays the visible card box; the natural-size
-    <img> inside is clipped via overflow:hidden on .grm-card-img-box.
-    """
+def test_burst_card_box_tracks_auto_size(live_server, page, tmp_path):
+    """The grid clips natural-size images to 3:2 tiles as the window grows."""
     db = live_server["db"]
     n = _seed_burst_with_real_photos(db, tmp_path)
     if n < 1:
         pytest.skip("could not seed burst group")
     _ensure_photo_files_on_disk(db, tmp_path)
 
-    url = live_server["url"]
-    page.goto(f"{url}/review")
+    page.set_viewport_size({"width": 1280, "height": 720})
+    page.goto(f"{live_server['url']}/review")
     page.wait_for_load_state("networkidle")
     _open_burst_modal(page)
 
-    # The image-box wrapper should be exactly 180x120.
+    expect(page.locator("#grmAutoSize")).to_have_attribute("aria-pressed", "true")
+    slider = page.locator("#grmThumbSizeSlider")
     box = page.locator(".grm-card .grm-card-img-box").first
     expect(box).to_be_visible()
-    bbox = box.bounding_box()
-    assert bbox is not None
-    assert abs(bbox["width"] - 180) < 1, f"box width {bbox['width']} != 180"
-    assert abs(bbox["height"] - 120) < 1, f"box height {bbox['height']} != 120"
+    expect(box).to_have_css("overflow", "hidden")
+
+    def check_tile_size():
+        width = int(slider.input_value())
+        expect(box).to_have_css("width", f"{width}px")
+        expect(box).to_have_css("height", f"{round(width * 2 / 3)}px")
+        return width
+
+    initial = check_tile_size()
+    page.set_viewport_size({"width": 1600, "height": 1000})
+    expect(slider).not_to_have_value(str(initial))
+    assert check_tile_size() > initial
 
 
 def test_burst_modal_thumb_slider_resizes_wrapped_grid(live_server, page, tmp_path):
