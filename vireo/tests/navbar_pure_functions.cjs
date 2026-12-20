@@ -316,6 +316,7 @@ for (const [label, tool] of [['Find Similar', 'similar'], ['Inspect Pipeline', '
     const ctx = load([
       fn(lightboxControls, 'buildLightboxContextMenu'), fn(lightboxControls, 'openTool'),
       fn(lightboxControls, 'leaveFullscreenForDialog'),
+      fn('shortcuts/labels.js', 'photoFlagTitles'),
       ...['buildPhotoMenu', 'photoActions', 'writeHint', 'chipRows'].map(name => fn('navbar-photo-menu.js', name)),
     ], {
       window: {}, lbState: {}, Vireo: {pageHook: () => null}, reveal: () => {},

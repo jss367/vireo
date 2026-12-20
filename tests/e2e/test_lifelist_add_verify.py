@@ -11,6 +11,7 @@ import pytest
 from playwright.sync_api import expect
 from services import keyword_tagging, photo_ingest
 
+from e2e.in_page_dialogs import ACCEPT, INPUT
 from e2e.module_pages import install_page_module_exposure
 
 
@@ -573,5 +574,13 @@ def test_undated_photo_offers_all_time_and_highlight_for_each_species(live_serve
     menu = page.locator(".vireo-ctx-menu")
     for species in ("Red-tailed Hawk", "American Robin"):
         expect(menu.get_by_text(f"Make best of all time — {species}", exact=True)).to_be_visible()
-        expect(menu.get_by_text(f"Add to Highlights — {species}", exact=True)).to_be_visible()
     expect(menu.get_by_text(re.compile(r"Make best of [0-9]"))).to_have_count(0)
+    menu.get_by_text("Add to Highlights…", exact=True).click()
+    chooser = page.locator(INPUT)
+    expect(chooser).to_be_visible()
+    assert sorted(chooser.locator("option").all_text_contents()) == ["American Robin", "Red-tailed Hawk"]
+    chooser.select_option("American Robin")
+    with page.expect_response("**/api/species-highlights") as saved:
+        page.locator(ACCEPT).click()
+    assert saved.value.ok
+    assert saved.value.request.post_data_json == {"species": "American Robin", "photo_id": pid}
