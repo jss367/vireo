@@ -19,7 +19,7 @@ _EXPORT_MODAL = {
 
 EXPECTED_HOOKS = {
     "/browse": {
-        "getActiveSelection", "getSelectedPhotoId", "getPhotos", "getDetailPhotoId",
+        "getPhotoMenuOptions", "getActiveSelection", "getSelectedPhotoId", "getPhotos", "getDetailPhotoId",
         "openBrowseShortcutPhoto", "moveBrowseSelection", "batchSetRating",
         "batchSetFlag", "setRatingFor", "setFlagFor", "setColorLabelFor",
         "setWildlifeExcludedFor", "openExportModal", "openPhotoExportModal",

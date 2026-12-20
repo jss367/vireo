@@ -3,7 +3,7 @@
 // handlers and covers plain thumbnails, including ones rendered after load.
 import { openContextMenu, openInBrowse, openPhotoDestination } from './navbar-report-context-menu.js';
 import { nativeMenuSetPhotoIdsOverride, safeFetch, showRevealFeedback, showToast } from './navbar-shared-helpers.js';
-import { findSimilar } from './navbar-similar-photos.js';
+import { closeSimilar, findSimilar } from './navbar-similar-photos.js';
 import { openLightbox } from './lightbox/navigation.js';
 import { closeLightbox } from './lightbox/controls.js';
 import { _lbApplyFlag } from './lightbox/flags.js';
@@ -23,6 +23,9 @@ async function saveMetadata(ids, field, value) {
       showToast('The server did not confirm the ' + label.toLowerCase() + ' for every photo.', 'warning');
       return;
     }
+    document.dispatchEvent(new CustomEvent('photo:metadatachanged', {
+      detail: {photoIds: ids, field, value},
+    }));
     showToast(label + ' updated', 'success');
   } catch { /* safeFetch reports the failure. */ }
 }
@@ -85,22 +88,27 @@ function editPhoto(id, options) {
   }
 }
 
-/** @param {number} id @param {PhotoDialog} action */
-function openDialog(id, action) {
+/** @param {number[]} ids @param {PhotoDialog} action @param {PhotoMenuOptions} options */
+function openDialog(ids, action, options) {
   if (action === 'export') {
     const open = Vireo.pageHook('openPhotoExportModal');
-    if (open) return open([id]);
+    if (open) {
+      options.closePreview?.();
+      return open(ids);
+    }
   } else {
     const open = Vireo.pageHook(action === 'keyword' ? 'batchAddKeyword' : 'addToCollection');
     if (open) {
+      options.closePreview?.();
       if (document.getElementById('lightboxOverlay')?.classList.contains('active')) closeLightbox();
-      nativeMenuSetPhotoIdsOverride([id]);
+      nativeMenuSetPhotoIdsOverride(ids);
       return open();
     }
   }
   // Browse owns these dialogs on pages without their own implementation.
   // Only open the form. The user still reviews and confirms in Browse.
-  return openInBrowse(id, action);
+  if (ids.length === 1 && ids[0]) return openInBrowse(ids[0], action);
+  showToast('Select a single photo to open this dialog in Browse.', 'warning');
 }
 
 /** @param {number[]} ids @param {PhotoMenuOptions} options */
@@ -178,12 +186,17 @@ export function buildPhotoMenu(photoIds, options = {}) {
   const unavailable = options.unavailableHint;
   const readOnly = unavailable || writeHint(ids, options);
   const navigation = Vireo.pageHook('getLightboxBrowseDisabledHint')?.(id, typeof isTauri === 'function' && isTauri()) || undefined;
-  const dialog = navigation || single;
-  // A native inspection dialog would obscure a second overlay.
+  // A local dialog can handle a selection. A handoff to Browse requires
+  // one photo and permission to leave the current view.
+  /** @param {unknown} local */
+  function dialogHint(local) {
+    return readOnly || (local ? undefined : single || navigation);
+  }
+  // A preview such as Compare would obscure a second overlay.
   /** @param {() => unknown} run */
   function overlay(run) {
     return () => {
-      options.previewDialog?.close();
+      options.closePreview?.();
       return run();
     };
   }
@@ -212,12 +225,12 @@ export function buildPhotoMenu(photoIds, options = {}) {
   else add(revealLabel, single, options.reveal || action(reveal));
   add(ids.length === 1 ? 'Copy Path' : 'Copy Paths', undefined, options.copy || action((_, photos) => copyPaths(photos)));
   items.push({separator: true});
-  add('Add Keyword…', readOnly || (options.keyword ? undefined : Vireo.pageHook('batchAddKeyword') ? single : dialog),
-    action(options.keyword || (pid => openDialog(pid, 'keyword')), true));
-  add('Add to Collection…', readOnly || (options.collection ? undefined : Vireo.pageHook('addToCollection') ? single : dialog),
-    action(options.collection || (pid => openDialog(pid, 'collection')), true));
-  add('Export…', readOnly || options.exportHint || (options.exportPhotos ? undefined : Vireo.pageHook('openPhotoExportModal') ? single : dialog),
-    action(options.exportPhotos || (pid => openDialog(pid, 'export')), true));
+  add('Add Keyword…', dialogHint(options.keyword || Vireo.pageHook('batchAddKeyword')),
+    action(options.keyword || ((_, photos) => openDialog(photos, 'keyword', options)), true));
+  add('Add to Collection…', dialogHint(options.collection || Vireo.pageHook('addToCollection')),
+    action(options.collection || ((_, photos) => openDialog(photos, 'collection', options)), true));
+  add('Export…', options.exportHint || dialogHint(options.exportPhotos || Vireo.pageHook('openPhotoExportModal')),
+    action(options.exportPhotos || ((_, photos) => openDialog(photos, 'export', options)), true));
   add('Send to iNaturalist', readOnly || options.sendHint, overlay(action(options.send || ((pid, photos) =>
     photos.length === 1 ? submitToInat(pid) : submitToInatBatch(photos)), true)));
   return items;
@@ -261,8 +274,14 @@ function onPhotoContextMenu(event) {
   const opener = event.target.closest('[data-photo-lightbox]');
   const lightbox = opener instanceof HTMLElement && Number(opener.dataset.photoId) === target.id
     ? () => opener.click() : undefined;
+  const closePreview = event.target.closest('#similarOverlay') ? closeSimilar : undefined;
   openContextMenu(event, buildPhotoMenu([target.id], {
-    filename: target.filename, lightbox, previewDialog: previewDialog || undefined, ...options,
+    filename: target.filename, lightbox, ...options,
+    closePreview: () => {
+      previewDialog?.close();
+      closePreview?.();
+      options?.closePreview?.();
+    },
   }));
 }
 

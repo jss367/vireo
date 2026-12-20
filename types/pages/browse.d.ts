@@ -143,7 +143,7 @@ interface BrowseEditNavigation {
   setCopiedRecipe(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number}): Promise<void>;
 }
 declare var VireoBatchEdits: {open(ids: number[]): Promise<void>; paste(ids: number[]): Promise<{count: number, skipped: number[]} | null>; resultMessage(data: {count: number, skipped: number[]}): string};
-interface BrowseCompareController {open(ids: number[]): Promise<void> | void; isOpen(): boolean; close(event?: Event): void; step(delta: number): void; resetViews(): void}
+interface BrowseCompareController {refreshMetadata(id: number): Promise<void>; open(ids: number[]): Promise<void> | void; isOpen(): boolean; close(event?: Event): void; step(delta: number): void; resetViews(): void}
 declare var VireoBrowseCompare: {
   create(options: {findPhoto: (id: number) => BrowsePhoto | null; fetch: typeof safeFetch; showToast: typeof showToast}): BrowseCompareController;
   bindControls(document: Document, getCompare: () => BrowseCompareController | null): void;

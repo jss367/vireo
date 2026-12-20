@@ -141,7 +141,10 @@ export function _lbRecordFetchedFlag(/** @type {number} */ photoId, /** @type {u
 export function _lbApplyFlag(/** @type {number | null} */ photoId, /** @type {unknown} */ flag) {
   const normalized = _lbNormalizeFlag(flag);
   if (!normalized || photoId == null) return false;
-  var previousFlag = _lbNormalizeFlag(_lbConfirmedFlagFor(photoId)) || 'none';
+  // A card can be the first action on this photo. Leave the previous flag
+  // unknown so the host can use its own row for Undo.
+  const known = _lbConfirmedFlagFor(photoId);
+  const previousFlag = known === undefined ? undefined : _lbNormalizeFlag(known);
   var seq = lbState.flagEditSeq + 1;
   lbState.flagEditSeq = seq;
   lbState.flagPendingWrites += 1;

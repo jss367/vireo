@@ -106,7 +106,7 @@ export function replaceLightboxControllers(controllers) {
 
 /**
  * Why the open page keeps Edit / Open in Browse disabled for a photo, from
- * its getLightboxBrowseDisabledHint page hook (Pipeline Review), or null.
+ * its getLightboxBrowseDisabledHint page hook, or null.
  * @param {number | null} photoId
  */
 export function _lbPageBrowseDisabledHint(photoId) {

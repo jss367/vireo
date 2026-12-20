@@ -79,6 +79,8 @@ filters.setAttribute('aria-label', 'Edit media filters');
 // before the page starts, as they were globals from the moment the browse
 // scripts parsed.
 registerPageHooks({
+  getPhotoMenuOptions: (_id, target) => target.closest('#browseCompareOverlay')
+    ? {closePreview: () => browseCompare.close()} : undefined,
   getActiveSelection: getActiveSelection,
   getSelectedPhotoId: function() { return selection.focusedPhotoId; },
   getPhotos: function() { return state.photos; },

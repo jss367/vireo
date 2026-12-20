@@ -235,7 +235,8 @@ function lightboxHookHarness() {
       spy('fetch')(url, JSON.parse(opts.body));
       return {ok: true, updated: 1};
     },
-    document: {getElementById: () => null},
+    document: {getElementById: () => null, dispatchEvent: noop},
+    CustomEvent: class {},
     // controls.js's imports from the other lightbox modules.
     lbState: {readOnly: false, readOnlyMessage: 'Read only', currentWildlifeExcluded: false},
     lbOverlays: {boxesVisible: false, masksVisible: false, eyeVisible: false,

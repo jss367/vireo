@@ -176,6 +176,7 @@ interface CompareContext {
   originalProbes: Partial<Record<ComparePane, HTMLImageElement>>;
 }
 interface CompareController {
+  refreshMetadata(id: number): Promise<void>;
   open(ids: number[]): Promise<void> | undefined;
   close(event?: Event): void; isOpen(): boolean;
   step(delta: number): Promise<void> | undefined;

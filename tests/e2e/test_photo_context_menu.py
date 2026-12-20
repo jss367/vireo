@@ -12,6 +12,7 @@ from e2e.test_duplicates_bulk_decide import _seed_scan_with_buckets
 from e2e.test_highlights_best_decision import _seed_hawks
 from e2e.test_misses_multi_select import _seed_misses
 from e2e.test_pipeline_review_group_reject import _write_grouped_pipeline_cache
+from e2e.test_review_queue import open_queue, seed_queue
 
 
 def _serve_photos(page):
@@ -177,10 +178,15 @@ def test_large_group_preview_retains_group_commands(live_server, page):
 
 def test_best_batch_rank_and_inspection_share_actions(live_server, page):
     _serve_photos(page)
-    _open_provisional_batch(live_server, page)
+    ids = _open_provisional_batch(live_server, page)
     for selector in ("#rankList .rank-card img", "#inspectImg"):
         _assert_shared(_menu(page, page.locator(selector)))
         page.keyboard.press("Escape")
+    card = page.locator(f'#rankList .rank-card[data-photo-id="{ids[1]}"]')
+    _menu(page, card).get_by_role("menuitem", name="Flag as pick").click()
+    expect(card.locator(".role")).to_have_text("#2 Kept by you")
+    expect(page.locator("#inspectName")).to_have_text("frame1.jpg")
+    assert live_server["db"].photos.get(ids[1])["flag"] == "flagged"
 
 
 def test_duplicate_outside_workspace_only_allows_scoped_reveal(live_server, page, tmp_path):
@@ -198,6 +204,8 @@ def test_duplicate_outside_workspace_only_allows_scoped_reveal(live_server, page
     menu = _menu(page, page.locator(f'.dup-card[data-photo-id="{winners[0]}"]'))
     expect(menu.get_by_text("Open in Browse")).to_have_attribute("aria-disabled", "false")
     _assert_shared(menu)
+    menu.get_by_role("menuitem", name="Rate 3").click()
+    expect(page.locator(f'.dup-card[data-photo-id="{winners[0]}"] .meta')).to_contain_text("3★")
 
 
 def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_server, page):
@@ -217,7 +225,12 @@ def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_
     with page.expect_response("**/api/batch/rating") as rating:
         menu.get_by_role("menuitem", name="Rate 3").click()
     assert rating.value.request.post_data_json == {"photo_ids": [pid], "rating": 3}
+    expect(page.locator("#browseCompareMetaB")).to_contain_text("3 stars")
     assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == selection
+    _menu(page, right).get_by_text("Add Keyword…", exact=True).click()
+    expect(page.locator("#browseCompareOverlay")).to_be_hidden()
+    expect(page.locator("#batchKeywordModal")).to_be_visible()
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == [pid]
 
 
 def test_cull_inspection_menu_is_clickable_above_the_modal(live_server, page):
@@ -232,3 +245,37 @@ def test_cull_inspection_menu_is_clickable_above_the_modal(live_server, page):
     menu.get_by_text("Open in Lightbox", exact=True).click()
     expect(dialog).to_be_hidden()
     expect(page.locator("#lightboxImg")).to_be_visible()
+
+
+@pytest.mark.parametrize("lightbox", [False, True])
+def test_queue_menu_preserves_a_flag_changed_elsewhere(live_server, page, tmp_path, lightbox):
+    pids, _, collection = seed_queue(live_server, tmp_path)
+    open_queue(page, live_server, collection)
+    menu = _menu(page, page.locator("#rqFull"))
+    if lightbox:
+        menu.get_by_text("Open in Lightbox", exact=True).click()
+        expect(page.locator("#lightboxImg")).to_be_visible()
+        menu = _menu(page, page.locator("#lightboxImg"))
+    db = live_server["db"]
+    db.photo_review.set_flag(pids[0], "rejected")
+    db.commit()
+    with page.expect_response(f"**/api/photos/{pids[0]}/flag") as write:
+        menu.get_by_role("menuitem", name="Clear flag").click()
+    assert write.value.status == 409
+    assert write.value.request.post_data_json["observed_flag"] == "flagged"
+    assert db.photos.get(pids[0])["flag"] == "rejected"
+
+
+def test_highlights_card_undo_restores_previous_pick(live_server, page):
+    db = live_server["db"]
+    pid = _seed_hawks(db, live_server["data"])[0]
+    db.photo_review.set_flag(pid, "flagged")
+    db.commit()
+    page.goto(f"{live_server['url']}/highlights")
+    card = page.locator(f'.highlights-card[data-photo-id="{pid}"]')
+    _menu(page, card).get_by_role("menuitem", name="Reject", exact=True).click()
+    expect(page.locator("#highlightUndoBtn")).to_be_visible()
+    assert db.photos.get(pid)["flag"] == "rejected"
+    with page.expect_response(f"**/api/photos/{pid}/flag"):
+        page.locator("#highlightUndoBtn").click()
+    assert db.photos.get(pid)["flag"] == "flagged"

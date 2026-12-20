@@ -694,6 +694,8 @@ export function toggleReviewScopeRegroup() {
 }
 
 export function registerPipelineReviewScopeHook() {
+  // A shared color-label write can change smart collection membership.
+  document.addEventListener('photo:metadatachanged', refreshLatestScopeSnapshotIfCurrent);
   registerPageHooks({
     getPhotoExternalEditDisabledHint: function() {
       return isScopedReviewView() ? scopedViewEditHint() : null;

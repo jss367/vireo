@@ -1,7 +1,8 @@
 // Camera-exposure candidates never enter exact-byte proposals or cleanup actions.
 
+import { copyMetadata } from './card.js';
 import { duplicatesEl, state } from './state.js';
-import { escapeHtml, formatBytes, revealLabel, thumbnailUrl } from './shared.js';
+import { escapeHtml, revealLabel, thumbnailUrl } from './shared.js';
 import { closeSameShotComparison, reviewControls } from './same-shot-review.js';
 
 /** @param {SameShotGroup} group */
@@ -123,8 +124,7 @@ export function renderSameShotCard(photo, decision) {
     '<div class="same-shot-capture-time">Captured<br><b>' + escapeHtml((photo.timestamp || 'Unknown').replace('T', ' ')) + '</b></div>' +
     '<div class="path">' + escapeHtml(photo.path || '') + '</div>' +
     '<div class="workspaces">' + escapeHtml(workspaces) + '</div>' +
-    '<div class="meta">' + formatBytes(photo.file_size || 0) +
-    (photo.rating ? ' · ' + photo.rating + '★' : '') + '</div>' +
+    '<div class="meta">' + copyMetadata(photo) + '</div>' +
     '<button type="button" class="keep-btn" data-same-shot-reveal="' + photo.id + '">' +
     escapeHtml(revealLabel()) + '</button></div>';
 }

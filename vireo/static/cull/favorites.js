@@ -648,6 +648,16 @@ export function initializeCullFavorites() {
   });
   document.addEventListener('vireo:edit-history-busy', updateCullApplyButton);
   new MutationObserver(updateCullApplyButton).observe(/** @type {HTMLElement} */ (document.getElementById('deleteModal')), {attributes: true, attributeFilter: ['class']});
+  document.addEventListener('photo:metadatachanged', ({detail}) => {
+    if (detail.field !== 'rating') return;
+    for (const id of detail.photoIds) {
+      for (const results of [state.pipelineResults, state.cullSourceResults]) {
+        const photo = results?.photos.find(p => p.id === id);
+        if (photo) photo.rating = Number(detail.value);
+      }
+      controller.refreshMetadata(id);
+    }
+  });
   document.addEventListener('lightbox:flagchanged', function(e) {
     var id = e.detail.photoId;
     [state.pipelineResults, state.cullSourceResults].forEach(function(results) {

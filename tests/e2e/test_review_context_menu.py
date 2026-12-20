@@ -22,8 +22,8 @@ def test_review_card_right_click_opens_menu(live_server, page):
     expect(menu.locator(".vireo-ctx-item", has_text="Reveal in")).to_be_visible()
     expect(menu.locator(".vireo-ctx-item", has_text="Copy Path")).to_be_visible()
 
-    # Rating + flag chip rows present (6 rating + 3 flag = 9 chips).
-    assert menu.locator(".vireo-ctx-chip").count() >= 9
+    # Six ratings, six color controls and three flag controls.
+    expect(menu.locator(".vireo-ctx-chip")).to_have_count(15)
 
 
 def test_review_card_accept_fires_endpoint(live_server, page):

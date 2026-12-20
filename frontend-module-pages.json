@@ -27,6 +27,7 @@
       "getActiveSelection",
       "getDetailPhotoId",
       "getLightboxListPosition",
+      "getPhotoMenuOptions",
       "getPhotos",
       "getSelectedPhotoId",
       "markExportCustom",

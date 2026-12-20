@@ -29,6 +29,7 @@ registerPageHooks({
     const view = card && Number(card.getAttribute('data-photo-id')) === id
       ? card.querySelector('button[data-cull-action="view"]') : null;
     return {
+      closePreview: () => state.browseCompare?.close(),
       readOnlyHint: () => cullOperationPending() || !cullSourcePhoto(id) ? 'Wait for Cull to finish' : undefined,
       lightbox: view instanceof HTMLButtonElement ? () => view.click() : undefined,
       flag: flag => {

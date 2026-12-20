@@ -17,7 +17,7 @@ type PhotoDialog = 'keyword' | 'collection' | 'export';
 interface PhotoMenuOptions {
   here?: 'browse' | 'lightbox' | 'editor';
   filename?: string;
-  previewDialog?: HTMLDialogElement;
+  closePreview?: () => void;
   readOnlyHint?: string | (() => string | undefined);
   unavailableHint?: string;
   editHint?: string;
@@ -43,4 +43,13 @@ interface PhotoMenuOptions {
 
 interface Window {
   buildPhotoMenu(ids: number[], options?: PhotoMenuOptions): PhotoMenuItem[];
+}
+
+// Published only after a shared writer has confirmed the entire batch.
+interface DocumentEventMap {
+  'photo:metadatachanged': CustomEvent<{
+    photoIds: number[];
+    field: 'rating' | 'color_label';
+    value: number | string | null;
+  }>;
 }

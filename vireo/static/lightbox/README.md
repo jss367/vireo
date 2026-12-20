@@ -96,6 +96,16 @@ onto `lbState`, `lbOverlays` and `lbDetailStatus`. A test that replaces
 `replaceLightboxControllers()`; one that stubs a viewport host callback
 replaces it on `lbViewportHost`.
 
+## Photo menus
+
+`../navbar-photo-menu.js` builds the commands shared with photo cards.
+`controls.js` supplies the visible photo ID and adds lightbox tools and
+view controls. The menu resolves page hooks and checks write access
+again when a command runs. Shared rating and color writers emit
+`photo:metadatachanged` only after the server confirms every target.
+See [the page integration guide](../misses/README.md#right-clicking-a-photo)
+for the card markup and extension points.
+
 ## Page hooks
 
 The lightbox is on every page, but some of its actions belong to the page

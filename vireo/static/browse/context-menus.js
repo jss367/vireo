@@ -7,7 +7,7 @@ import {
   buildSpeciesHighlightMenuItems, buildSpeciesRepresentativeMenuItems, closeContextMenu, coerceSelectionOnContext,
   confirmInPage, editNav, openLightbox, localFolders, openContextMenu, openPanoramaModal, pendingArchives, promptInPage,
   revealLabel,
-  safeFetch, showPendingArchiveForFolder, showRevealFeedback, showToast,
+  safeFetch, setNativeMenuPhotoIdsOverride, showPendingArchiveForFolder, showRevealFeedback, showToast,
 } from './shared.js';
 import {
   _clearRepresentativeStateIfIneligible, addToCollection, batchAddKeyword, batchDelete,
@@ -31,7 +31,7 @@ import { resetAndLoad } from './loading.js';
 import { openPhotoPins } from './photo-pins.js';
 import { noteFocusedCardVisibility } from './scroll.js';
 import {
-  _browseDevelopmentPasteInFlight, copyDevelopmentSettingsFromPhoto, findBrowsePhoto,
+  _browseDevelopmentPasteInFlight, browseCompare, copyDevelopmentSettingsFromPhoto, findBrowsePhoto,
   openBrowseCompare, pasteEditSettingsToSelection,
 } from './selection-panel.js';
 import { getActiveSelection, refreshCardSelectionVisuals, selectionIdsKey } from './selection.js';
@@ -74,6 +74,7 @@ export async function setRatingFor(/** @type {number} */ photoId, /** @type {num
   } catch(e) { return; }
   var p = findBrowsePhoto(photoId);
   if (p) p.rating = rating;
+  browseCompare.refreshMetadata(photoId);
   await reconcileBrowseStackCovers([photoId]);
   refreshGridCards([photoId]);
   refreshExpandedBrowseStackMembers([photoId]);
@@ -91,6 +92,7 @@ export async function setFlagFor(/** @type {number} */ photoId, /** @type {Brows
   } catch(e) { return false; }
   var p = findBrowsePhoto(photoId);
   if (p) p.flag = flag;
+  browseCompare.refreshMetadata(photoId);
   _clearRepresentativeStateIfIneligible(photoId, /** @type {BrowsePhoto['flag']} */ flag);
   await reconcileBrowseStackCovers([photoId]);
   refreshGridCards([photoId]);
@@ -307,8 +309,14 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
         if (photo) openLightbox(photo, oneLoaded?.filename || '', browsePhotoNavigationList(photo));
       },
       edit: () => { if (photoIds[0]) openPhotoEditor(photoIds[0]); },
-      keyword: () => batchAddKeyword(opener),
-      collection: () => addToCollection(opener),
+      keyword: () => {
+        setNativeMenuPhotoIdsOverride(photoIds);
+        batchAddKeyword(opener);
+      },
+      collection: () => {
+        setNativeMenuPhotoIdsOverride(photoIds);
+        return addToCollection(opener);
+      },
       exportPhotos: () => openExportModal(photoIds),
     }),
     { separator: true },
@@ -402,9 +410,8 @@ export function openBatchMoreMenu(/** @type {HTMLElement} */ btn) {
 document.addEventListener('contextmenu', function(e) {
   var card = /** @type {HTMLElement | null} */ (e.target instanceof Element ? e.target.closest('.grid-card, .browse-stack-member') : null);
   if (!card || !card.dataset.id) return;
-  // Ignore right-clicks that came from inside the lightbox or a modal; this
-  // handler owns only grid-card context menus. Modal right-clicks are either
-  // handled by their own delegation (lightbox) or fall through to the browser.
+  // Grid cards own selection. The lightbox and other previews use the
+  // shared single-photo menu instead.
   if (/** @type {HTMLElement | null} */ (e.target instanceof Element ? e.target.closest('.vireo-ctx-menu') : null)) return;
   if (card.classList.contains('offline')) return;
   e.preventDefault();

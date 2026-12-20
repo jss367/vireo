@@ -240,6 +240,7 @@ test('context-menu arrows wrap and dismissal restores the keyboard opener', () =
   const menu = {
     querySelectorAll: selector => { assert.match(selector, /aria-disabled/); return items; },
     contains: target => items.includes(target),
+    closest: () => null,
     remove: () => { removed = true; },
   };
   const ctx = load([fn(contextMenu, 'navigateContextMenu'), fn(contextMenu, 'closeContextMenu')], {
@@ -311,7 +312,12 @@ for (const [label, tool] of [['Find Similar', 'similar'], ['Inspect Pipeline', '
     let displayed = 11;
     let requested = 11;
     const calls = [];
-    const ctx = load([fn(lightboxControls, 'photoToolMenuItems')], {
+    const ctx = load([
+      fn(lightboxControls, 'buildLightboxContextMenu'), fn(lightboxControls, 'openTool'),
+      ...['buildPhotoMenu', 'photoActions', 'writeHint', 'chipRows'].map(name => fn('navbar-photo-menu.js', name)),
+    ], {
+      window: {}, lbState: {}, Vireo: {pageHook: () => null}, reveal: () => {},
+      buildOpenInEditorMenuItems: () => [], speciesMenuItems: () => [], viewToggleMenuItems: () => [],
       document: {getElementById: id => ({querySelector: selector => {
         assert.equal(selector, 'button');
         return {focus: () => calls.push(['focus', id])};
@@ -324,7 +330,7 @@ for (const [label, tool] of [['Find Similar', 'similar'], ['Inspect Pipeline', '
       findSimilar: id => calls.push(['similar', id]),
       openPipeline: id => calls.push(['pipeline', id]),
     });
-    const item = ctx.photoToolMenuItems(11).find(entry => entry.label === label);
+    const item = ctx.buildLightboxContextMenu(11).find(entry => entry.label === label);
     assert(item);
     for (const [visible, pending, expected] of [[22, 22, 22], [22, 33, 22], [null, 33, 33]]) {
       displayed = visible;

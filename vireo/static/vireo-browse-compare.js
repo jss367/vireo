@@ -349,6 +349,20 @@
     setBrowseComparePane(compare, 'B', pair[1]);
   }
 
+  // Update a label after a menu write without resetting either pane's zoom.
+  /** @param {CompareContext} compare @param {number} id */
+  async function refreshMetadata(compare, id) {
+    if (!isBrowseCompareOpen(compare)) return;
+    const seq = compare.seq;
+    const photo = await getBrowseComparePhoto(compare, id);
+    if (seq !== compare.seq) return;
+    for (const prefix of ['A', 'B']) {
+      const image = compare.document.getElementById('browseCompareImg' + prefix);
+      const meta = compare.document.getElementById('browseCompareMeta' + prefix);
+      if (meta && Number(image?.dataset.photoId) === id) meta.textContent = browseCompareMeta(photo);
+    }
+  }
+
   /** @param {CompareOptions} options @returns {CompareController} */
   function create(options) {
     var window = options.window || root;
@@ -376,6 +390,7 @@
       isOpen: isBrowseCompareOpen.bind(null, compare),
       step: browseCompareStep.bind(null, compare),
       resetViews: resetBrowseCompareViews.bind(null, compare),
+      refreshMetadata: refreshMetadata.bind(null, compare),
       destroy: function() { closeBrowseCompare(compare); }
     });
   }
