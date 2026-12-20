@@ -309,12 +309,9 @@ def examine_candidates(
     timings: dict[str, float] | None = None,
     faint: bool = False,
 ) -> CandidateOutcome:
-    """Classify each photo's pending candidate region and keep the recognized ones.
+    """Check pending regions and score newly kept subjects at the workspace floor.
 
-    ``photos`` is the scope to look in; only photos with a pending candidate
-    (``db.candidate_subjects.pending``) are read. ``min_conf`` is the
-    workspace's detector confidence floor. ``recheck`` asks again about
-    regions already examined, for a run that re-infers on purpose.
+    Only photos with a candidate are read. Recheck includes previous decisions.
     """
     outcome = CandidateOutcome()
     if (model.model_type == "timm") != faint or not photos:
@@ -331,12 +328,11 @@ def examine_candidates(
     for row in pending:
         if should_stop is not None and should_stop():
             break
-        region = _region(row)
-        img = prepare_crop(by_id[row["photo_id"]], region)
+        photo = by_id[row["photo_id"]]
+        img = prepare_crop(photo, _region(row))
         if img is None:
             outcome.unread += 1
             continue
-        photo = by_id[row["photo_id"]]
         try:
             with measure_seconds(timings, "inference"):
                 if faint:
@@ -362,9 +358,8 @@ def examine_candidates(
             outcome.unread += 1
             continue
         stats, kept = evidence
-        # A faint region's eligibility is rechecked before recording, so its
-        # block takes the writer lock at once; a plain block would begin at
-        # the first write and let a reviewer's change land between the two.
+        # Lock before reading eligibility so a concurrent review cannot
+        # change the result between the recheck and the first write.
         with measure_seconds(timings, "storage"), db.transaction(immediate=faint):
             if faint:
                 # A reviewer can reject this box or add a subject while the
