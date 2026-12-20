@@ -17,9 +17,6 @@ import {
   syncCaptureTimeFieldState, updateCaptureTimePreview,
 } from './batch-actions.js';
 import { openSelectedInBurstReview } from './batch-bar.js';
-import {
-  applyBestBatchPickAndReject, applyBestBatchPickOnly, hideBestBatch, openBestBatchInReview,
-} from './best-batch.js';
 import { calendarChangeYear, clearCalendarSelection, toggleTimelineMode } from './calendar.js';
 import {
   addRuleGroup, addRuleRow, commitRuleOnEnter, hideCollectionModal, removeRule, saveCollection,
@@ -175,11 +172,6 @@ const HANDLERS = {
   removeRule: function(event, element) { removeRule(element.dataset.rulePath || ''); },
   saveCollection: function() { saveCollection(); },
   hideCollectionModal: function() { hideCollectionModal(); },
-  // Best batch
-  openBestBatchInReview: function() { openBestBatchInReview(); },
-  applyBestBatchPickOnly: function() { applyBestBatchPickOnly(); },
-  applyBestBatchPickAndReject: function() { applyBestBatchPickAndReject(); },
-  hideBestBatch: function() { hideBestBatch(); },
   pickBatchCollection: function(event, element) { pickBatchCollection(Number(element.dataset.id)); },
   // Batch keyword and collection dialogs
   confirmBatchKeyword: function() { confirmBatchKeyword(); },

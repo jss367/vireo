@@ -2,7 +2,7 @@
 // adding, removing and reordering highlights.
 // ES module.
 
-import { safeFetch, showToast } from './shared.js';
+import { safeFetch, showToast, VireoTextSearch } from './shared.js';
 import { updateHighlightsLightboxControls } from './lightbox.js';
 import { loadHighlights } from './loading.js';
 import { otherSections } from './ordering.js';
@@ -132,15 +132,10 @@ export async function loadSpeciesSuggestions() {
   try {
     /** @type {{name?: string, type?: string, taxon_name?: string, taxon_common_name?: string}[] | null} */
     var keywords = await safeFetch('/api/keywords/all', {}, { toast: false });
-    var list = /** @type {HTMLElement} */ (document.getElementById('highlightSpeciesList'));
-    list.innerHTML = '';
-    (keywords || []).filter(function(k) {
-      return k && k.name && (k.type === 'taxonomy' || k.taxon_name || k.taxon_common_name);
-    }).forEach(function(k) {
-      var opt = document.createElement('option');
-      opt.value = k.name || '';
-      list.appendChild(opt);
-    });
+    const input = /** @type {HTMLInputElement} */ (document.getElementById('speciesModalInput'));
+    const offerSpecies = VireoTextSearch.bindSpeciesSuggestions(input, false);
+    offerSpecies((keywords || []).filter(k => k.type === 'taxonomy' || k.taxon_name || k.taxon_common_name)
+      .map(k => k.name || '').filter(Boolean));
   } catch (e) {
     state.speciesSuggestionsLoaded = false;
     // Free typing still works if suggestions cannot be loaded.

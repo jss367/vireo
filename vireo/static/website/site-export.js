@@ -1,9 +1,50 @@
-// The Export Entire Site dialog, its folder picker, and the job.
+// The workspace export dialog, its folder picker, and the job.
 
 import { publishFolderBrowser, state } from './state.js';
 import { jobLink, hasPickDirectory, isTauriApp, pickDirectory, safeFetch, showToast } from './shared.js';
 
+/** @type {WorkspaceExportPreview | null} */
+let workspacePreview = null;
+let previewSequence = 0;
+
+export function renderWorkspaceSummary() {
+  const data = workspacePreview;
+  if (!data) return;
+  const destination = /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).value.trim();
+  const include = /** @type {HTMLInputElement} */ (document.getElementById('siteExportLocations')).checked;
+  const mb = data.estimated_jpeg_bytes / 1e6;
+  const size = mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : Math.ceil(mb) + ' MB';
+  const summary = /** @type {HTMLElement} */ (document.getElementById('siteExportSummary'));
+  summary.textContent = data.photo_count + (data.photo_count === 1 ? ' photo' : ' photos') + ' · ' +
+    data.album_count + (data.album_count === 1 ? ' album' : ' albums') + ' · About ' + size + ' of JPEGs' +
+    (data.unknown_dimensions ? ' (assuming 24 MP for ' + data.unknown_dimensions + ' with unknown dimensions)' : '') +
+    '. Destination: ' + (destination || 'Choose a folder') + '. ' +
+    data.gps_count + ' of ' + data.photo_count + ' with GPS. ' +
+    (include ? 'Anyone with the folder can read place keywords, full GPS coordinates and album rules.'
+      : 'Place keywords, GPS and album rules omitted.');
+}
+
+async function previewWorkspace() {
+  const sequence = ++previewSequence;
+  const submit = /** @type {HTMLButtonElement} */ (document.getElementById('siteExportSubmit'));
+  const summary = /** @type {HTMLElement} */ (document.getElementById('siteExportSummary'));
+  workspacePreview = null;
+  submit.disabled = true;
+  summary.textContent = 'Counting workspace photos…';
+  try {
+    /** @type {WorkspaceExportPreview} */
+    const result = await safeFetch('/api/jobs/export-site/preflight', {method: 'POST'});
+    if (sequence !== previewSequence) return;
+    workspacePreview = result;
+    renderWorkspaceSummary();
+    submit.disabled = false;
+  } catch {
+    if (sequence === previewSequence) summary.textContent = 'Could not count workspace photos. Reopen this dialog to try again.';
+  }
+}
+
 export function openSiteExportModal() {
+  void previewWorkspace();
   /** @type {HTMLElement} */ (document.getElementById('siteExportStatus')).textContent = '';
   /** @type {HTMLElement} */ (document.getElementById('siteExportModal')).classList.add('open');
   /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).focus();
@@ -23,6 +64,7 @@ export async function browseSiteExportDest() {
       });
       if (selected) {
         input.value = Array.isArray(selected) ? selected[0] || '' : selected;
+        renderWorkspaceSummary();
         return;
       }
       if (isTauriApp()) return;
@@ -38,7 +80,7 @@ export async function browseSiteExportDest() {
 }
 
 export async function startSiteExport() {
-  if (state.siteExportStarting) return;
+  if (state.siteExportStarting || !workspacePreview) return;
   var status = /** @type {HTMLElement} */ (document.getElementById('siteExportStatus'));
   var destination = /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).value.trim();
   if (!destination) {
@@ -78,6 +120,8 @@ export async function startSiteExport() {
 }
 
 export function bindSiteExportEscape() {
+  document.getElementById('siteExportDest')?.addEventListener('input', renderWorkspaceSummary);
+  document.getElementById('siteExportLocations')?.addEventListener('change', renderWorkspaceSummary);
   document.addEventListener('keydown', function(event) {
     if (event.key === 'Escape' && !/** @type {HTMLElement} */ (document.getElementById('folderBrowser')).classList.contains('open')) {
       closeSiteExportModal();

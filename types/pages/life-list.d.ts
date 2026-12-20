@@ -22,7 +22,7 @@ interface Window {
   safeEventSource?(url:string,callbacks:LifeJobStreamCallbacks):unknown;
   openLightbox?(id:number,filename:string,photos:LifePhoto[]):void;
   VireoViewPreferences:{restoreAll(element:HTMLElement|null):void};
-  VireoTextSearch:{readOptions(prefix:string):{caseSensitive?:boolean;wholeWord?:boolean;regex?:boolean};matchesFields(fields:string[],query:string,options:{caseSensitive?:boolean;wholeWord?:boolean;regex?:boolean}):boolean;toggle(prefix:string,option:string,callback:()=>unknown):void};
+  VireoTextSearch:{readOptions(prefix:string):{caseSensitive?:boolean;wholeWord?:boolean;regex?:boolean};matchesFields(fields:string[],query:string,options?:{caseSensitive?:boolean;wholeWord?:boolean;regex?:boolean}):boolean;toggle(prefix:string,option:string,callback:()=>unknown):void};
   vireoLightboxSession:{requestedPhotoId():number|null};
   Vireo:VireoPageHookRegistry;
 }

@@ -94,14 +94,15 @@ def test_browse_slim_batch_bar_and_unified_menu(app_and_db):
     for removed in ('id="resolveGpsSelectedBtn"', 'id="bestBatchBtn"',
                     'id="prepareFullResolutionBtn"', 'id="developBtn"'):
         assert removed not in html
+    assert 'id="bestBatchModal"' not in html
     # The five former bar-only actions now exist as menu items
-    for label in ("label: 'Review on Map'", "label: 'Develop'",
+    for label in ("label: 'Review on Map'", "label: 'Develop in darktable…'",
                   "add('Send to iNaturalist'", "label: 'Make Offline'",
-                  "add('Export…"):
+                  "add(options.exportLabel || 'Export…'"):
         assert label in html
     # Purple joins the menu's color chip row
     assert "colorChip('purple'" in html
-    # Kept on the bar: Compare, Review Burst, Export, Delete
+    # Kept on the bar: Compare frames, Review as a burst, Export, Delete
     for kept in ('id="compareBtn"', 'id="burstReviewBtn"',
                  'data-browse-on="click:openExportModal"', 'data-browse-on="click:batchDelete"'):
         assert kept in html
@@ -114,14 +115,15 @@ def test_browse_export_offers_embedded_metadata_checkboxes(app_and_db):
     assert "Include metadata in exported files" in html
     for control in (
         'id="exportMetadataSpecies"',
-        'id="exportMetadataCaptureDateTime"',
+        'id="exportMetadataCaptureDate"',
+        'id="exportMetadataCaptureTime"',
         'id="exportMetadataRating"',
         'id="exportMetadataLocation"',
         'id="exportMetadataCamera"',
     ):
         assert control in html
-    assert "Capture date &amp; time" in html
-    assert "fields.push('capture_date', 'capture_time')" in html
+    assert 'value="capture_date"' in html
+    assert 'value="capture_time"' in html
     assert "metadata_fields: selectedExportMetadataFields()," in html
     assert 'id="exportMetadataSummary"' in html
     assert "Unchecked details are left out." in html
@@ -3949,6 +3951,26 @@ def test_encounter_species_replacement_queues_stored_case_previous_name(app_and_
     assert ("keyword_add", "Saffron Finch") not in values
     assert ("keyword_remove", "saffron finch") not in values
     assert ("keyword_add", "Blue Jay") in values
+
+
+def test_species_search_separate_words(app_and_db, monkeypatch):
+    app, db = app_and_db
+    client = app.test_client()
+    monkeypatch.setattr("labels.get_active_labels", lambda: [])
+    heron = "Black-crowned Night Heron"
+    for name in (heron, "Yellow-crowned Night Heron", "Blackbird"):
+        db.keywords.add(name, is_species=True)
+    db.commit()
+
+    def search(q, **options):
+        return client.get("/api/species/search", query_string={"q": q, **options}).get_json()
+
+    assert search("black heron") == [heron]
+    assert search("HERON   black", whole_word=1) == [heron]
+    assert search("her black") == [heron]
+    assert search("her black", whole_word=1) == []
+    assert search("heron Black", match_case=1) == []
+    assert search("Heron Black", match_case=1) == [heron]
 
 
 def test_species_search(app_and_db):
@@ -16873,6 +16895,8 @@ def test_native_import_commands_route_to_import_page():
     assert "FILE_IMPORT_LIGHTROOM => Some(\"import_lightroom\")" not in menu
     assert "case 'import_photos':\n        navigateToPage('/import');" in navbar
     assert '"Import Lightroom Catalog..."' in menu
+    assert 'ids::TOOLS_SCAN_LIBRARY, "Add Folders in Place..."' in menu
+    assert "navigateToPage('/import?mode=in_place&pick=source');" in navbar
     # Import Folder... must stay a distinct action from Import Photos...:
     # it deep-links into Copy-to-archive with the source picker open.
     assert (

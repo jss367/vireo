@@ -5,7 +5,7 @@ const {test} = require('node:test');
 const vm = require('node:vm');
 
 const source = readFileSync('vireo/static/lightbox/subject-box.js', 'utf8')
-  .replace(/^import .*;$/m, '').replace('export function openSubjectBox', 'function openSubjectBox');
+  .replace(/^import .*;$/m, '').replace(/^export /gm, '');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function harness(options = {}) {

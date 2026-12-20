@@ -225,7 +225,7 @@ export async function startPipeline() {
     state.pipelineCancelling = false;
     state.pipelineAbort = false;
     _currentPipelineJobId = null;
-    btn.textContent = 'Start Pipeline';
+    btn.textContent = 'Start Process';
     updateStartButton();
     // Resync the Start/Queue label and "N running . M queued" line
     // right away — the run we just finished freed a slot, but other

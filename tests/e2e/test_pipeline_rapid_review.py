@@ -436,7 +436,7 @@ def test_rapid_review_default_queue_excludes_fully_confirmed_bursts(live_server,
 def test_rapid_review_rendered_rows_thumbnails_and_buttons_respond_to_clicks(live_server, page):
     """The sidebar's burst rows and the filmstrip and lane thumbnails are
     rendered markup handled by delegated listeners; Undo, Multi-photo only and
-    Classic are template controls bound at startup."""
+    Process Review are template controls bound at startup."""
     results = {
         "photos": [
             {"id": 1, "filename": "a.jpg", "label": "REVIEW", "flag": "none"},
@@ -483,7 +483,7 @@ def test_rapid_review_rendered_rows_thumbnails_and_buttons_respond_to_clicks(liv
     expect(page.locator("#burstTitle")).to_have_text("Encounter 1, Burst 2")
     expect(page.locator("#filename")).to_have_text("c.jpg")
 
-    page.get_by_role("button", name="Classic", exact=True).click()
+    page.get_by_role("button", name="Process Review", exact=True).click()
     page.wait_for_url("**/pipeline/review?enc=0&burst=1")
 
 

@@ -1,5 +1,6 @@
 // Website publishing: options, the preflight summary, the folder browser, and the job.
 
+import { renderWorkspaceSummary } from './site-export.js';
 import { publishFolderBrowser, state } from './state.js';
 import {
   createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, photoThumbnailUrl, pickDirectory, safeEventSource,
@@ -48,6 +49,22 @@ function updateCovers(photos) {
   cover.replaceChildren(choices);
   cover.value = photos.some(p => String(p.id) === current) ? current : '';
   previewCover();
+}
+
+let availableGps = 0;
+function renderPublishPrivacy() {
+  const privacy = /** @type {HTMLElement} */ (document.getElementById('publishPrivacy'));
+  if (!state.publishPreflightReady) {
+    privacy.textContent = '';
+    return;
+  }
+  const options = publishRequestOptions();
+  const destination = /** @type {HTMLInputElement} */ (document.getElementById('publishDest')).value.trim();
+  privacy.textContent = 'Website folder: ' + (destination || 'Choose a folder') + '. ' +
+    availableGps + (availableGps === 1 ? ' photo has GPS. ' : ' photos have GPS. ') +
+    (options.include_locations ? 'Includes place keywords. ' : 'Place keywords omitted. ') +
+    (options.include_map && availableGps ? 'Map coordinates rounded to 0.1°. ' : 'GPS omitted. ') +
+    'Anyone with the site files can read this data.';
 }
 
 /** @param {WebsitePublishPreflight} data */ export function renderPublishPreflight(data) {
@@ -109,6 +126,8 @@ export async function refreshPublishPreflight() {
     if (sequence !== state.publishPreflightSequence) return;
     renderPublishPreflight(data);
     state.publishPreflightReady = true;
+    availableGps = data.gps_count ?? 0;
+    renderPublishPrivacy();
     btn.disabled = false;
   } catch (error) {
     if (sequence !== state.publishPreflightSequence) return;
@@ -130,12 +149,14 @@ export function publishSettingsChanged() {
   /** @type {HTMLSelectElement} */ (document.getElementById('publishHighlightPhotos')).disabled = !includeHighlights;
   state.publishPreflightReady = false;
   state.publishPreflightSequence++;
+  renderPublishPrivacy();
   /** @type {HTMLButtonElement} */ (document.getElementById('publishSubmitBtn')).disabled = true;
   clearTimeout(state.publishPreflightTimer ?? undefined);
   state.publishPreflightTimer = setTimeout(refreshPublishPreflight, 250);
 }
 
 export function createPublishFolderBrowser() {
+  document.getElementById('publishDest')?.addEventListener('input', renderPublishPrivacy);
   return createFolderBrowser({
     overlayId: 'folderBrowser',
     defaultMode: 'destination',
@@ -145,7 +166,7 @@ export function createPublishFolderBrowser() {
         multiple: false,
         showCounts: false,
         startPath: function() { return /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).value.trim(); },
-        onSelect: function(path) { /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).value = path; },
+        onSelect: function(path) { /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).value = path; renderWorkspaceSummary(); },
       },
       destination: {
         title: 'Select Website Publish Folder',
@@ -156,6 +177,7 @@ export function createPublishFolderBrowser() {
         },
         onSelect: function(path) {
           /** @type {HTMLInputElement} */ (document.getElementById('publishDest')).value = path;
+          renderPublishPrivacy();
         },
       },
     },
@@ -172,6 +194,7 @@ export async function browsePublishDest() {
       });
       if (selected) {
         destination.value = Array.isArray(selected) ? selected[0] || '' : selected;
+        renderPublishPrivacy();
         return;
       }
       if (isTauriApp()) return;

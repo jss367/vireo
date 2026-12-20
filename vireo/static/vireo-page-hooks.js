@@ -63,6 +63,8 @@
     'revealReviewPhoto',
     'copyPhotoPaths',
     'openBrowseCompare',
+    'openBestBatchForIds',
+    'openSelectedInBurstReview',
     'batchAddKeyword',
     'addToCollection',
     'openCaptureTimeModal',

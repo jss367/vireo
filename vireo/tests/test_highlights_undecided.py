@@ -267,6 +267,23 @@ def test_the_confidence_slider_decides_what_counts_as_a_pair(app_and_db):
     assert data["undecided"] == []
 
 
+@pytest.mark.parametrize("workspace", [False, True])
+def test_species_search_matches_words_in_one_name(app_and_db, workspace):
+    app, db = app_and_db
+    fid = _folder(db)
+    name = "Black-crowned Night Heron"
+    _photo(db, fid, "a.jpg", [(name, 0.9)])
+    _photo(db, fid, "b.jpg", [(name, 0.5), ("Limpkin", 0.3)])
+    _photo(db, fid, "c.jpg", [("Blackbird", 0.5), ("Great Blue Heron", 0.3)])
+    scope = {"scope": "workspace", "view": "cards"} if workspace else {"folder_id": fid}
+    data = app.test_client().get("/api/highlights", query_string={
+        **scope, "species": "heron black", "species_whole_word": 1,
+    }).get_json()
+    assert [b["species"] for b in data["buckets"]] == [name]
+    assert len(data["undecided"]) == 1
+    assert name in data["undecided"][0]["options"]
+
+
 def test_species_filter_keeps_the_pairs_naming_the_species(app_and_db):
     app, db = app_and_db
     fid = _folder(db)

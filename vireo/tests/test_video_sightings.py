@@ -44,6 +44,12 @@ def test_explicit_confirmation_and_encounters(clip_catalog):
     assert payload["meta"]["species_count"] == before["meta"]["species_count"] + 1
     assert payload["meta"]["video_count"] == 1
     entry, = [e for e in payload["species"] if e["species"] == "Osprey"]
+    filtered = client.post("/api/life-list/export", json={
+        "entries": [{"species": entry["species"], "taxon_id": entry["taxon_id"]}],
+    }).get_json()
+    assert filtered["meta"]["video_count"] == 1
+    assert filtered["meta"]["photo_count"] == 0
+    assert [row["species"] for row in filtered["species"]] == ["Osprey"]
     assert entry["best"] is None and not entry["photos"]
     assert entry["first_seen"] == "2020-01-02T00:00:01"
     assert entry["last_seen"] == "2020-01-02T00:08:19"

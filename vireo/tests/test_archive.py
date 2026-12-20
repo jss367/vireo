@@ -40,6 +40,14 @@ def apply(client, review, success=True):
                                   "count": review["plan"]["summary"]["counts"]["ready"]}, success)
 
 
+def test_archive_search_matches_path_words(archive):
+    client, _, _, dest, pid = archive
+    review = plan(client, dest)
+    path = "/api/archive/plans/" + review["plan"]["id"]
+    assert [r["id"] for r in client.get(path, query_string={"search": "NEF 2026-03"}).json["rows"]] == [pid]
+    assert client.get(path, query_string={"search": "bird nonexistent"}).json["rows"] == []
+
+
 def test_archive_review_run_and_reverse(archive):
     client, db, src, dest, pid = archive
     (src / "bird.NEF.xmp").write_bytes(b"darktable")

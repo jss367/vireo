@@ -12,6 +12,7 @@
 // bound once.
 
 export const escapeHtml = window.escapeHtml;
+export const VireoTextSearch = window.VireoTextSearch;
 export const escapeAttr = window.escapeAttr;
 
 /**

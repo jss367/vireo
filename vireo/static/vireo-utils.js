@@ -694,6 +694,118 @@ var VireoTextSearch = (function() {
     });
   }
 
+  /**
+   * Local predictions come first. Append catalog matches without replacing
+   * the option under the pointer or the keyboard's active descendant.
+   * @param {HTMLInputElement} input
+   * @param {HTMLElement} list
+   * @param {string[]} names
+   * @param {(name: string) => void} choose
+   */
+  function appendSpeciesOptions(input, list, names, choose) {
+    if (document.activeElement !== input || !names.length) return;
+    if (names.length === 1 && names[0] === input.value) return;
+    for (const name of names.slice(list.childElementCount, 20)) {
+      const item = document.createElement('div');
+      item.id = list.id + '-' + list.childElementCount;
+      item.setAttribute('role', 'option');
+      item.textContent = name;
+      item.onmousedown = event => event.preventDefault();
+      item.onclick = () => choose(name);
+      list.append(item);
+    }
+    const rect = input.getBoundingClientRect();
+    list.classList.toggle('above', innerHeight - rect.bottom < 200 && rect.top > 200);
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  /**
+   * Native datalists can hide suggestions when the typed words are separated
+   * in the name. Keep the list under our control and leave free typing intact.
+   * @param {HTMLInputElement} input
+   * @param {boolean} [remote] Include matches from active labels and the catalog.
+   */
+  function bindSpeciesSuggestions(input, remote = true) {
+    const list = document.createElement('div');
+    list.id = input.id + 'Choices';
+    list.className = 'vireo-species-choices';
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', 'Species suggestions');
+    input.after(list);
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', list.id);
+    /** @type {string[]} */
+    let local = [];
+    let active = -1;
+    let revision = 0;
+    let timer = 0;
+
+    function close() {
+      revision++;
+      clearTimeout(timer);
+      active = -1;
+      list.hidden = true;
+      list.replaceChildren();
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+    }
+
+    /** @param {string} name */
+    function choose(name) {
+      input.value = name;
+      close();
+    }
+
+    function search() {
+      close();
+      const query = input.value.trim();
+      const names = local.filter(name => matchesFields(name, query));
+      appendSpeciesOptions(input, list, names, choose);
+      if (!remote || query.length < 2) return;
+      const request = revision;
+      timer = window.setTimeout(async () => {
+        if (!input.isConnected) return;
+        try {
+          /** @type {string[]} */
+          const more = await safeFetch('/api/species/search?q=' + encodeURIComponent(query), {}, {toast: false});
+          if (request !== revision || input.value.trim() !== query) return;
+          appendSpeciesOptions(input, list, [...new Set([...names, ...more])], choose);
+        } catch { /* Local suggestions and manual entry remain available. */ }
+      }, 180);
+    }
+
+    input.addEventListener('input', search);
+    input.addEventListener('click', search);
+    input.addEventListener('blur', close);
+    input.addEventListener('keydown', event => {
+      if (event.isComposing) return;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (list.hidden) search();
+        if (list.hidden) return;
+        const count = list.childElementCount;
+        list.children[active]?.setAttribute('aria-selected', 'false');
+        active = event.key === 'ArrowDown' ? (active + 1) % count : (active <= 0 ? count - 1 : active - 1);
+        const option = /** @type {HTMLElement} */ (list.children[active]);
+        option.setAttribute('aria-selected', 'true');
+        input.setAttribute('aria-activedescendant', option.id);
+        option.scrollIntoView({block: 'nearest'});
+      } else if (event.key === 'Enter' && active >= 0) {
+        choose(list.children[active]?.textContent || '');
+      } else if (event.key === 'Escape' && !list.hidden) close();
+      else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+    close();
+    return (/** @type {string[]} */ names) => {
+      local = [...new Set(names)];
+      if (document.activeElement === input) search();
+      else close();
+    };
+  }
+
   /** @param {string} prefix */
   function readOptions(prefix) {
     var matchCase = document.getElementById(prefix + 'MatchCaseBtn');
@@ -738,6 +850,7 @@ var VireoTextSearch = (function() {
     isWordChar: isWordChar,
     tokenMatches: tokenMatches,
     matchesFields: matchesFields,
+    bindSpeciesSuggestions: bindSpeciesSuggestions,
     readOptions: readOptions,
     renderOptions: renderOptions,
     toggle: toggle,

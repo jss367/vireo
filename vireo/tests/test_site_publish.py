@@ -181,6 +181,7 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
         "highlight_buckets": 0,
         "unidentified_photos": 0,
         "image_count": 2,
+        "gps_count": 0,
         "data_file_count": 3,
         # Home, Life List and one page per species.
         "page_count": 4,
@@ -196,6 +197,7 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
         "highlight_buckets": 2,
         "unidentified_photos": 1,
         "image_count": 3,
+        "gps_count": 0,
         "data_file_count": 3,
         # Home, Life List, Highlights and one page per species; the
         # unidentified photo has no species page.
@@ -1148,7 +1150,7 @@ def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
     dest = tmp_path / "site"
     options = {"destination": str(dest), "include_map": True, "include_highlights": True}
     preview = client.post("/api/jobs/publish-site/preflight", json={**options, "cover_choices": True}).get_json()
-    assert preview["mapped_photos"] == 1
+    assert preview["mapped_photos"] == preview["gps_count"] == 1
     assert len(preview["covers"]) == 3
     assert preview["page_count"] == 8
 

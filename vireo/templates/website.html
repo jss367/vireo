@@ -45,7 +45,7 @@
 <main class="website">
   <header>
     <h1>Website</h1>
-    <button class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export Entire Site</button>
+    <button class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export all workspace photos and metadata</button>
   </header>
   <a id="siteExportJobLink" hidden></a>
   <section aria-label="Publish website">
@@ -104,7 +104,7 @@
     </p>
     <label class="publish-option">
       <input id="publishLocations" type="checkbox" data-site-on="change:publishSettingsChanged">
-      <span>Include location keywords in the published life list.</span>
+      <span>Include place keywords in the published data.</span>
     </label>
 
     <label class="publish-option">
@@ -128,6 +128,7 @@
       <option value="">Original size</option>
     </select>
 
+    <p id="publishPrivacy" class="modal-hint" aria-live="polite"></p>
     <div class="publish-preflight" id="publishPreflight" aria-live="polite">
       Calculating what will be published…
     </div>
@@ -145,9 +146,9 @@
 
 <div class="modal-overlay" id="siteExportModal" data-site-on="click:siteExportBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="siteExportTitle">
-    <h3 id="siteExportTitle">Export Entire Site</h3>
+    <h3 id="siteExportTitle">Export all workspace photos and metadata</h3>
     <p class="modal-hint">Export every photo in the active workspace, including unclassified and unpublished photos, with saved edits as full-resolution JPEGs.</p>
-    <p class="modal-hint">A new folder contains shared photos, album manifests for saved collections, photo metadata, the complete life list, and a README explaining the layout. Photos in multiple albums are saved once. Original RAW files are not included.</p>
+    <p class="modal-hint">A new folder contains shared photos, album manifests for saved collections, photo metadata, the complete life list, and a README explaining the layout. Photos in multiple albums are saved once. Original RAW files are excluded. Album rules are included only with location data. This export cannot restore a workspace. Use a catalog backup for that.</p>
     <label class="modal-label" for="siteExportDest">Destination folder</label>
     <div class="publish-path-row">
       <input id="siteExportDest" class="modal-input" type="text" placeholder="/path/to/exports">
@@ -157,11 +158,12 @@
       <input id="siteExportLocations" type="checkbox">
       <span>Include location keywords and GPS coordinates.</span>
     </label>
+    <p id="siteExportSummary" class="publish-preflight" aria-live="polite"></p>
     <p class="modal-hint">Follow progress in Jobs. Unreadable photos or unresolved albums are reported as an incomplete export with details in the export folder.</p>
     <div id="siteExportStatus" class="publish-status" role="status"></div>
     <a id="siteExportCheckJob" hidden></a>
     <div class="modal-actions">
-      <button id="siteExportSubmit" class="modal-btn modal-btn-primary" data-site-on="click:startSiteExport">Export Entire Site</button>
+      <button id="siteExportSubmit" disabled class="modal-btn modal-btn-primary" data-site-on="click:startSiteExport">Export all workspace photos and metadata</button>
       <button class="modal-btn modal-btn-cancel" data-site-on="click:closeSiteExportModal">Cancel</button>
     </div>
   </div>

@@ -6,6 +6,9 @@ import { confirmAction, safeFetch } from './shared.js';
 import { loadHighlights, sortedBuckets } from './loading.js';
 import { state } from './state.js';
 
+/** @type {number[]} */
+let visibleSnapshot = [];
+
 function saveName() {
   return /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value.trim();
 }
@@ -29,12 +32,21 @@ export function refreshSaveTarget() {
   replace.dataset.collectionId = target ? String(target.id) : '';
   replace.textContent = target && !target.can_add_photos ? 'Convert to fixed photos…' : 'Replace…';
   save.textContent = matches.length ? 'Save a copy' : 'Save';
-  save.disabled = !saveName();
+  save.disabled = !saveName() || !visibleSnapshot.length;
+  replace.disabled = !visibleSnapshot.length;
 }
 
 export async function showSaveModal() {
+  const scopeName = state.currentScopeName;
+  const ids = state.currentData ? Array.from(new Set(collectVisiblePhotoIds())) : [];
   try { state.existingCollections = await safeFetch('/api/collections'); } catch { return; }
-  /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value = 'Highlights - ' + state.currentScopeName;
+  /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value = 'Highlights - ' + scopeName;
+  visibleSnapshot = ids;
+  const scope = /** @type {HTMLElement} */ (document.getElementById('saveScope'));
+  scope.textContent = ids.length
+    ? ids.length + (ids.length === 1 ? ' distinct photo. ' : ' distinct photos. ') +
+      'Collapsed rows include only the frames shown. Visible undecided and unidentified photos are included.'
+    : 'No photos are visible. Change the filters to include photos before saving.';
   refreshSaveTarget();
   /** @type {HTMLElement} */ (document.getElementById('saveModal')).classList.add('open');
 }
@@ -67,7 +79,7 @@ export function collectVisiblePhotoIds() {
 export async function doSave(mode) {
   var name = saveName();
   if (!name) return;
-  const photoIds = Array.from(new Set(collectVisiblePhotoIds()));
+  const photoIds = visibleSnapshot;
 
   if (!photoIds.length) return;
   if (mode === 'new') {

@@ -83,11 +83,9 @@ export function toggleLightboxDetails(open) {
 
 function reviewSubject() {
   toggleLightboxDetails(true);
-  const section = /** @type {HTMLDetailsElement | null} */ (document.getElementById('lightboxSubjects'));
-  if (!section) return;
-  section.open = true;
-  section.querySelector('summary')?.focus();
-  section.scrollIntoView({block: 'nearest'});
+  const identify = document.getElementById('lightboxIdentify');
+  identify?.click();
+  identify?.focus();
 }
 
 function bindKeywordEntry() {

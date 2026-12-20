@@ -73,11 +73,18 @@ def test_copy_save_switch_reload_and_export_identity(live_server, page):
     page.reload()
     page.wait_for_function("() => !editorState.loading && !!editorState.versionId")
     assert page.evaluate("() => editorState.recipe.rotation") == 180
+    page.evaluate("() => pageModules.crop.rotateRecipe(90)")
     page.locator("#exportBtn").click()
+    page.get_by_role("button", name="Save and export", exact=True).click()
+    expect(page.locator("#exportOverlay")).to_be_visible()
+    assert live_server["db"].get_photo_edit_recipe(pid)["rotation"] == 90
     request = page.evaluate("() => pageModules.export.buildExportPreflightRequest()")
     assert request["version_id"] == version_id
     assert request["version_revision"]
     page.evaluate("pageModules.export.closeExportModal()")
+    page.reload()
+    page.wait_for_function("() => !editorState.loading && !!editorState.versionId")
+    assert page.evaluate("() => editorState.recipe.rotation") == 270
     page.locator("#editorVersions").scroll_into_view_if_needed()
     page.screenshot(path=str(Path(__file__).resolve().parents[2] / ".context" / "photo-versions.png"))
 

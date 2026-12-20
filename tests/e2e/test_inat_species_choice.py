@@ -289,3 +289,31 @@ def test_quick_dialog_keeps_edit_opt_out_when_switching_to_direct(live_server, p
         page.locator("#inatSubmitBtn").click()
     assert "publication_token" not in submit.value.post_data_json
     assert submit.value.post_data_json["photo_id"] == 1
+
+
+def test_location_summary_distinguishes_obscuring_from_omission(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    summary = page.locator("#inatLocationSummary")
+    expect(summary).to_contain_text("This photo has GPS")
+    page.locator("#inatLat0").fill("12oops")
+    expect(summary).to_contain_text("full coordinates for 0")
+    expect(summary).to_contain_text("Enter a valid latitude")
+    page.locator("#inatLat0").fill("91")
+    expect(summary).to_contain_text("Enter a valid latitude")
+    page.locator("#inatLat0").fill("0")
+    expect(summary).to_contain_text("full coordinates for 1")
+    page.locator("#inatGeo0").select_option("obscured")
+    expect(summary).to_contain_text("0 set to Open")
+    expect(summary).to_contain_text("still send coordinates")
+    page.get_by_role("button", name="Omit all coordinates").click()
+    expect(page.locator("#inatLat0")).to_have_value("")
+    expect(page.locator("#inatLng0")).to_have_value("")
+    expect(summary).to_contain_text("full coordinates for 0")
+
+
+def test_quick_location_omission_updates_summary_and_checkbox(live_server, page):
+    _open(live_server, page, "quick", OPTIONS)
+    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 1")
+    page.get_by_role("button", name="Omit all coordinates").click()
+    expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
+    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 0")

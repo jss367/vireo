@@ -2107,6 +2107,7 @@ def build_life_list_payload(
     *,
     include_videos=False,
     include_lineage=False,
+    selected_entries: set[tuple[str, int | None]] | None = None,
 ):
     rows = db.species_curation.get_life_list_candidates(species=species_filter, trip=trip)
     if include_videos and trip is None:
@@ -2157,8 +2158,9 @@ def build_life_list_payload(
     distinct_video_ids = set()
     for identity, entry in buckets.items():
         photos = entry["photos"]
-        distinct_photo_ids.update(p["id"] for p in photos)
-        distinct_video_ids.update(s["video_id"] for s in entry.get("sightings", []))
+        if selected_entries is None or (entry["species"], entry["taxon_id"]) in selected_entries:
+            distinct_photo_ids.update(p["id"] for p in photos)
+            distinct_video_ids.update(s["video_id"] for s in entry.get("sightings", []))
         species_entries.append(_life_list_species_entry(
             entry["species"], entry, photos, representatives.get(identity, []),
             locations.get(identity, []), photo_offset, photo_limit,
@@ -2166,6 +2168,12 @@ def build_life_list_payload(
         ))
 
     _number_life_list(species_entries, lineages)
+    # Filter after numbering so downloads keep the canonical life-list numbers.
+    if selected_entries is not None:
+        species_entries = [
+            entry for entry in species_entries
+            if (entry["species"], entry["taxon_id"]) in selected_entries
+        ]
     life_list_photos = []
     for entry in species_entries:
         if entry.get("best"):

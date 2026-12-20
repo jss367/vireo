@@ -5,6 +5,8 @@ interface NavPage {
   label: string;
   href: string;
   keywords?: string;
+  aliases?: string[];
+  description?: string;
 }
 interface NavTabState {
   workspace_id: number | null;
@@ -28,6 +30,7 @@ interface NavPhoto extends LightboxPhoto {
 }
 type NavRecipe = LightboxRecipe;
 interface NavRecipeClipboard {
+  unsaved?: boolean;
   recipe: NavRecipe;
   source?: string | null;
   at?: number | string | null;
@@ -37,21 +40,23 @@ interface NavEditorNavigation {
   getLastPhoto(): number | null;
   setList(photos: (NavPhoto | number)[], currentId?: number | null): void;
   getList(): number[] | null;
-  setCopiedRecipe(recipe: NavRecipe | null, meta?: {source?: string; at?: number | string}): Promise<void>;
+  setCopiedRecipe(recipe: NavRecipe | null, meta?: {source?: string; unsaved?: boolean; at?: number | string}): Promise<void>;
   beginCopiedRecipe(): Promise<string>;
   isCopiedRecipeCurrent(token: string): boolean;
-  setCopiedRecipeIfCurrent(recipe: NavRecipe | null, meta: {source?: string; at?: number | string} | null | undefined, token: string): Promise<boolean>;
+  setCopiedRecipeIfCurrent(recipe: NavRecipe | null, meta: {source?: string; unsaved?: boolean; at?: number | string} | null | undefined, token: string): Promise<boolean>;
   cancelCopiedRecipe(token: string): Promise<boolean>;
   getCopiedRecipe(): NavRecipeClipboard | null;
   clearWorkspaceScopedCursors(): void;
 }
 interface NavMenuItem {
+  heading?: string;
   label?: string;
   title?: string;
   separator?: boolean;
   disabled?: boolean;
   disabledHint?: string | null;
   onClick?: () => unknown;
+  children?: NavMenuItem[];
   chips?: NavMenuItem[];
   active?: boolean;
   color?: string | null;
@@ -170,7 +175,32 @@ interface NavLightboxToken {
   readonly photoId: number | null;
   readonly generation: number;
 }
+interface InspectorSubject {
+  detection_id: number | null;
+  observation_id: string | null;
+  frame_id: string | null;
+  box: NavBox;
+  review_version: string;
+  blocked_reason: string | null;
+  status: 'unreviewed' | 'confirmed' | 'tentative' | 'unknown';
+  species: string | null;
+  details: {candidates?: string[]; missing_evidence?: string; provenance?: {reason?: string; reviewer?: string}};
+}
+interface InspectorDecision {
+  status: InspectorSubject['status'];
+  species?: string;
+  candidates?: string[];
+  missing_evidence?: string;
+  reason?: string;
+}
+interface InspectorPacket {
+  photo_id: number;
+  workspace_id: number;
+  subjects: InspectorSubject[];
+}
 interface NavSubjectPrediction {
+  scientific_name?: string | null;
+  classifier_model: string;
   id: number;
   detection_id: number;
   species: string;
@@ -182,7 +212,14 @@ interface NavReviewPrediction extends NavSubjectPrediction {
   consensus_species: string;
   species_key: string;
   consensus_species_key: string;
-  evidence: {subject: {decision: string; revision: number}};
+  evidence: {
+    subject: {decision: string; revision: number};
+    disagreement: boolean;
+    background?: {state: string; explanation: string};
+    geography: {state: string; explanation: string};
+    location_comparison?: {sentence: string};
+    model_candidates: {model: string; species: string; relative_score: number; geography?: {summary?: string}}[];
+  };
 }
 interface NavSpeciesAssignment {
   species: string;
@@ -195,6 +232,7 @@ interface NavSpeciesAssignment {
   review?: {resolution?: object | null} | null;
 }
 interface NavSubject {
+  frame_id?: string | null;
   revision?: string;
   box_w: number;
   box_h: number;
@@ -285,7 +323,7 @@ interface NavbarApi {
   closeShortcutsSheet(): void;
   vireoEditNav: NavEditorNavigation;
   vireoWorkspaceSwitcher: WorkspaceSwitcher;
-  openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void}): HTMLElement;
+  openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
   openInBrowse?: (photoId: number) => unknown;
   invalidateEditorsCache(): void;
   buildOpenInEditorMenuItems(photoIds: number[]): NavMenuItem[];
@@ -315,7 +353,7 @@ declare var Keymap: VireoKeymap;
 declare var VireoWorkspaceSwitcher: Window['VireoWorkspaceSwitcher'];
 declare var vireoWorkspaceSwitcher: WorkspaceSwitcher;
 declare var VireoViewPreferences: {restoreAll(root?: ParentNode): void; set(name: string, value: string | number): void; get(name: string, fallback?: string | number): string | number;};
-declare var VireoTextSearch: {readOptions(namespace: string): TextSearchOptions; matchesFields(fields: unknown, query: string, options?: TextSearchOptions): boolean; toggle(namespace: string, option: string, callback?: (options: TextSearchOptions) => void): void;};
+declare var VireoTextSearch: {bindSpeciesSuggestions(input: HTMLInputElement, remote?: boolean): (names: string[]) => void; readOptions(namespace: string): TextSearchOptions; matchesFields(fields: unknown, query: string, options?: TextSearchOptions): boolean; toggle(namespace: string, option: string, callback?: (options: TextSearchOptions) => void): void;};
 
 declare function escapeHtml(value: unknown): string;
 declare function escapeAttr(value: unknown): string;
@@ -327,7 +365,7 @@ declare function formatShortcut(value: string): string;
 declare function parseShortcut(value: string): KeymapModifiers;
 declare function isAdvancedMode(): boolean;
 declare function closeContextMenu(): void;
-declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void}): HTMLElement;
+declare function openContextMenu(event: MouseEvent, items: NavMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): HTMLElement;
 declare function openHelpModal(): void;
 declare function openShortcutsSheet(): void;
 declare function closeShortcutsSheet(): void;
