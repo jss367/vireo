@@ -9,7 +9,7 @@ interface Window {
   safeEventSource(url:string, callbacks: {
     onProgress(progress:{current:number;total:number}):void;
     onComplete(done:{status:string;error?:string;result?:{photo_id?:number;publication_token?:string;errors?:string[];
-      preparation?:{compared:number;unmeasured:number}}}):void;
+      preparation?:{compared:number;unmeasured:number;measurement_note?:string}}}):void;
     onError():void; quietError:boolean;
   }):unknown;
   submitToInat(id: number, comparison: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string}): Promise<unknown>;

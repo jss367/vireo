@@ -1211,8 +1211,15 @@ def _competing_frames(tmp_path, monkeypatch):
     return app.test_client(), db, pid, taxon, original
 
 
-def test_automatic_site_compares_unscored_original_and_publishes_transient_crop(tmp_path, monkeypatch):
+@pytest.mark.parametrize("retry", [False, True])
+def test_automatic_site_compares_unscored_original_and_publishes_transient_crop(tmp_path, monkeypatch, retry):
+    import detector
+
     client, db, pid, _, source = _competing_frames(tmp_path, monkeypatch)
+    if retry:
+        strong = detector.preview_animals
+        monkeypatch.setattr(detector, "preview_animals", lambda image, floor: [])
+        monkeypatch.setattr(detector, "retry_preview_animals", lambda image, floor, **kwargs: strong(image, floor))
     before = source.read_bytes()
     dest = tmp_path / "site"
     options = {"destination": str(dest), "auto_prepare": True, "max_size": 3600}
@@ -1223,6 +1230,7 @@ def test_automatic_site_compares_unscored_original_and_publishes_transient_crop(
     assert job["status"] == "completed", job
     prep = job["result"]["preparation"]
     assert prep["compared"] == 3 and prep["inspected"] == 1
+    assert prep["retried"] == prep["recovered"] == int(retry)
     assert prep["automatic_crops"] == prep["automatic_edits"] == 1, prep
     assert prep["review"] and prep["changed"]
     life = json.loads((dest / "data" / "life-list.json").read_text())

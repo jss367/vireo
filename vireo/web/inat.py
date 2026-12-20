@@ -636,7 +636,7 @@ def create_inat_blueprint(
                                   checkpoint=lambda: ctx.checkpoint(job), progress=progress)
                 selection = run.choose(entry)
                 if not selection:
-                    return {"ok": False, "errors": run.review}
+                    return {"ok": False, "errors": run.review, "preparation": run.summary([])}
                 pid = selection[0]["id"]
                 return {"ok": True, "photo_id": pid, "publication_token": run.preview(pid),
                         "preparation": run.summary([pid])}

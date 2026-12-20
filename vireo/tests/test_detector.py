@@ -1234,3 +1234,66 @@ def test_a_weak_outline_without_a_confident_view_adds_no_animal(monkeypatch, tmp
 
     assert infer.call_count == 14
     assert max(d["confidence"] for d in detections) == pytest.approx(.12)
+
+
+@pytest.mark.parametrize(("second_category", "second_confidence", "support"), [
+    ("animal", .26, 2), ("animal", .19, 1), ("person", .8, 1),
+])
+def test_preview_retry_counts_distinct_uncut_animal_views(monkeypatch, second_category, second_confidence, support):
+    from unittest.mock import MagicMock
+
+    import detector
+    from PIL import Image
+
+    monkeypatch.setattr(detector, "MEGADETECTOR_ONNX_PATH", __file__)
+    monkeypatch.setattr(detector, "_get_session", MagicMock())
+    distant = MagicMock(return_value=[])
+    monkeypatch.setattr(detector, "_distant_preview_animal", distant)
+    windows = [(200, 0, 800, 600), (200, 0, 800, 600), (200, 200, 800, 800)]
+    monkeypatch.setattr(detector, "_tile_windows", lambda w, h: windows)
+    # Both distinct windows see the same subject at (350, 300) in the original.
+    first = {"category": "animal", "confidence": .38, "box": dict(x=.25, y=.5, w=.2, h=.2)}
+    second = {"category": second_category, "confidence": second_confidence, "box": dict(x=.25, y=1/6, w=.2, h=.2)}
+    seam = {"category": "animal", "confidence": .4, "box": dict(x=0, y=.5, w=.2, h=.2)}
+    passes = iter([[], [first, first, seam], [first], [second]])
+    monkeypatch.setattr(detector, "_infer_array", lambda *args: next(passes))
+    with Image.new("RGB", (1000, 1000)) as image:
+        found = detector.retry_preview_animals(image, .2)
+    assert len(found) == 1
+    assert found[0]["box"] == pytest.approx(dict(x=.35, y=.3, w=.12, h=.12))
+    assert found[0]["views"] == support
+    assert distant.called == (support == 1)
+    assert found[0]["confidence"] == .38
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+def test_distant_subject_requires_a_second_strong_view_in_the_same_place(monkeypatch, confirm):
+    from unittest.mock import Mock
+
+    import detector
+
+    # A subject 32 pixels wide in the first square, centered at (320, 320).
+    calls = []
+
+    def infer(session, name, pixels, threshold):
+        calls.append(pixels.shape[:2])
+        assert threshold == .65
+        if len(calls) == 1:
+            box = dict(x=.475, y=.475, w=.05, h=.05)
+        elif pixels.shape[0] == 320:
+            box = dict(x=.45 if confirm else .1, y=.45, w=.1, h=.1)
+        else:
+            return []
+        return [{"box": box, "confidence": .8, "category": "animal"}]
+
+    monkeypatch.setattr(detector, "_infer_array", infer)
+    checkpoint = Mock()
+    pixels = np.zeros((1707, 2560, 3), dtype=np.uint8)
+    found = detector._distant_preview_animal(None, "input", pixels, .65, checkpoint)
+    assert calls == [(640, 640)] * 20 + [(320, 320)]
+    assert checkpoint.call_count == len(calls)
+    if confirm:
+        assert found[0]["distant"] and found[0]["views"] == 2
+        assert found[0]["box"] == pytest.approx(dict(x=304/2560, y=304/1707, w=32/2560, h=32/1707))
+    else:
+        assert not found
