@@ -2,13 +2,12 @@
 // decision actions, and the key caps the buttons show.
 // ES module.
 
-import { toggleEyes } from './comparison.js';
 import { applyCurrent } from './apply.js';
 import { clearCurrent, decideCurrent, moveRapidPhoto, undoLast } from './decisions.js';
 import { isQueuePromptOpen, requestClassic, stepBurst, toggleSidebar } from './queue.js';
 import {
   formatShortcut, loadShortcutLabels, publishKeyboardShortcuts, registerScopedShortcut, safeFetch,
-  showBurstInspector, showBurstLayout,
+  showBurstInspector, showBurstLayout, toggleEyes,
 } from './shared.js';
 import { rapid } from './state.js';
 import { toggleRapidZoom } from './zoom.js';

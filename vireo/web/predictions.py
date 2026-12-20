@@ -2049,7 +2049,7 @@ def create_predictions_blueprint(
 
     def _apply_prediction_group_decisions(
         db: Database, picks: list[int], rejects: list[int], removed: list[int],
-        species: str, observed: dict[int, str],
+        species: str, observed: dict[int, str], *, flags_only: bool = False,
     ) -> ResponseReturnValue:
         """Everything that runs under the prediction-decision lock, in one txn.
 
@@ -2070,6 +2070,8 @@ def create_predictions_blueprint(
         db.predictions.require_identifiable_subjects([
             pred_id for ids in target_ids.values() for pred_id in ids
         ])
+        if flags_only:
+            species = ""
 
         all_flag_pids = actionable_picks + actionable_rejects
         old_flags = {}
@@ -2103,12 +2105,12 @@ def create_predictions_blueprint(
                 db.photo_review.flag_attributions(all_flag_pids),
             )
 
-        _record_group_pick_accepts(
-            db, actionable_picks, observed, kid, local_species, added_picks,
-        )
-
-        for pid in actionable_rejects:
-            review_decisions.update_predictions_status_by_photo(db, pid, 'rejected')
+        if not flags_only:
+            _record_group_pick_accepts(
+                db, actionable_picks, observed, kid, local_species, added_picks,
+            )
+            for pid in actionable_rejects:
+                review_decisions.update_predictions_status_by_photo(db, pid, 'rejected')
 
         # Ungrouping is not a decision — it changes which rows the burst modal
         # shows together, not what any of them means — so it is not gated on
@@ -2128,6 +2130,9 @@ def create_predictions_blueprint(
         rejects = body.get("rejects", [])  # list of photo_ids
         removed = body.get("removed", [])  # list of prediction_ids to ungroup
         species = body.get("species", "")
+        flags_only = body.get("flags_only", False)
+        if not isinstance(flags_only, bool):
+            return json_error("flags_only must be a boolean", 400)
         observed, observed_err = _parse_observed_statuses(body)
         if observed_err is not None:
             return observed_err
@@ -2143,7 +2148,7 @@ def create_predictions_blueprint(
         return prediction_decisions.under_prediction_decision_lock(
             db,
             lambda: _apply_prediction_group_decisions(
-                db, picks, rejects, removed, species, observed,
+                db, picks, rejects, removed, species, observed, flags_only=flags_only,
             ),
             json_error=json_error,
         )

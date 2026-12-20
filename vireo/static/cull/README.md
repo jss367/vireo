@@ -182,5 +182,8 @@ Compare uses the chosen favorite. Filmstrip buttons compare adjacent frames.
 Click either full frame to place a manual center, or press F to alternate the
 crops at the same point. The yellow rectangle marks the displayed window. A turquoise box outlines the measured eye region when its bounds were recorded.
 Measurements are hidden until requested so the photographer can judge focus
-first. Edge hints refer to the detected animal’s box. The inspector writes no
-flags, subject choices or edits.
+first. Edge hints refer to the detected animal’s box. Grid, Pair and Single use the shared burst workspace. Keep, Reject and
+Clear pin the same photo decisions as the overview, with the favorite or
+pinned reference recorded for a rejection. Release pin restores the previous
+suggestion or saved flag. Only Apply on the overview writes catalog flags.
+Inspecting focus never changes subject choices or edits.

@@ -7,7 +7,8 @@ import {
   grmApplyLoupeZoom, grmView,
 } from './group-resolution.js';
 import { grmState } from './group-session.js';
-import { _lbRecipeHasGeometricEdit } from './shared.js';
+import { predictionEye } from './comparison.js';
+import { _lbRecipeHasGeometricEdit, frameTransform } from './shared.js';
 
 /** @param {MouseEvent} e */ export function grmLoupeToggleLock(e) {
   if (grmView.suppressLoupeClick) {
@@ -110,9 +111,8 @@ export function grmUpdateSelectedEyeCrosshair() {
 }
 
 /** @param {HTMLElement} card */ export function _grmCardDisplayedScale(card) {
-  var coverFit = _grmCardCoverFit(card);
-  var hovering = grmView.loupeHovering || grmView.loupeLocked;
-  return hovering ? Math.max(coverFit, coverFit * grmView.zoomLevel) : coverFit;
+  return _grmComputeCardTransform(card, grmView.loupeLastX, grmView.loupeLastY,
+    grmView.loupeHovering || grmView.loupeLocked).scale;
 }
 
 function _grmSelectedOffsetTargets() {
@@ -202,29 +202,12 @@ export function grmLoupeMouseUp() {
 /** @param {HTMLElement} card @param {number} hoverX @param {number} hoverY @param {boolean} hovering */ export function _grmComputeCardTransform(card, hoverX, hoverY, hovering) {
   var W = parseFloat(card.dataset.natW || '') || GRM_CARD_W;
   var H = parseFloat(card.dataset.natH || '') || GRM_CARD_H;
-  var coverFit = Math.max(GRM_CARD_W / W, GRM_CARD_H / H);
-  var s = coverFit;
-  if (hovering) {
-    s = Math.max(coverFit, coverFit * grmView.zoomLevel);
-  }
-  var hx = hovering ? (hoverX / 100) : 0.5;
-  var hy = hovering ? (hoverY / 100) : 0.5;
-  var baseTx = hx * (GRM_CARD_W - W * s);
-  var baseTy = hy * (GRM_CARD_H - H * s);
-  var off = grmView.offsets[card.dataset.photoId || ''] || { tx: 0, ty: 0 };
-  // Pan offsets are in pre-scale (image-coordinate) CSS pixels; convert to
-  // card-coordinate pixels by multiplying by the displayed scale.
-  var tx = baseTx + off.tx * s;
-  var ty = baseTy + off.ty * s;
-  return {
-    transform: 'translate(' + tx + 'px, ' + ty + 'px) scale(' + s + ')',
-    scale: s,
-    tx: tx,
-    ty: ty,
-    w: W,
-    h: H,
-    zoomed: hovering,
-  };
+  const eye = predictionEye(Number(card.dataset.photoId));
+  const anchor = hovering && (grmView.zoomLevel > 1 || !grmView.linkedZoom)
+    ? {x: hoverX / 100, y: hoverY / 100, zoom: _grmCardCoverFit(card) * grmView.zoomLevel}
+    : grmView.linkedZoom ? {x: .5, y: .5, zoom: grmView.linkedZoom} : null;
+  return frameTransform(W, H, GRM_CARD_W, GRM_CARD_H, eye,
+    grmView.offsets[card.dataset.photoId || ''], anchor, grmView.alignEyes);
 }
 
 /** @param {number} x @param {number} y */ export function _grmApplyAllCardTransforms(x, y) {
@@ -234,6 +217,7 @@ export function grmLoupeMouseUp() {
     if (!img) return;
     var t = _grmComputeCardTransform(card, x, y, hovering);
     img.style.transform = t.transform;
+    img.parentElement?.classList.toggle('no-eye', grmView.alignEyes && !t.zoomed);
     if (hovering) card.classList.add('zoomed');
     else card.classList.remove('zoomed');
   });

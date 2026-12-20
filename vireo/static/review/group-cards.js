@@ -7,7 +7,7 @@ import {
 } from './group-render.js';
 import { GRM_CARD_H, GRM_CARD_W, grmView } from './group-resolution.js';
 import { grmState } from './group-session.js';
-import { safeFetch } from './shared.js';
+import { focusBurstFrame, inComparisonGrid, safeFetch } from './shared.js';
 
 /** @param {MouseEvent} e @param {HTMLDivElement} card */ export function grmCardMouseDown(e, card) {
   if (e.button !== 0) return;
@@ -93,7 +93,8 @@ import { safeFetch } from './shared.js';
     return;
   }
   var mode = e && (e.metaKey || e.ctrlKey) ? 'toggle' : (e && e.shiftKey ? 'range' : 'single');
-  grmSelect(photoId, mode);
+  if (!inComparisonGrid() || mode === 'single') focusBurstFrame(photoId);
+  else grmSelect(photoId, mode);
 }
 
 /** @param {MouseEvent} e @param {HTMLDivElement} card */ export function grmCardDblClick(e, card) {

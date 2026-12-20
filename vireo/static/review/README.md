@@ -15,9 +15,12 @@ and exports what they use. No bundler is involved; the files are served as
 they are.
 
 This is not Pipeline Review. `pipeline_review.html` (`/pipeline/review`) has
-its own scripts in `vireo/static/pipeline-review/`. Both pages have a Group
-Review burst modal with similarly named `grm*` functions, but the two are
-separate implementations: a fix in one does not reach the other.
+its own scripts in `vireo/static/pipeline-review/`. Both pages use the shared burst toolbar,
+filmstrip, layouts, and eye transforms in `../burst-review/`. Identify keeps
+prediction evidence and the observed-status check on its own page. The
+combined action flags photos, decides predictions and tags picks. Turning
+off the prediction checkbox sends `flags_only` so statuses and tags stay
+unchanged. Removing a prediction from the group is a separate explicit edit.
 
 | File | Responsibility |
 | --- | --- |
@@ -36,8 +39,9 @@ separate implementations: a fix in one does not reach the other.
 | `keyboard.js` | The accept, reject, and skip shortcuts for the first visible pending card |
 | `photo-actions.js` | Rating, flag, reveal, copy path, lightbox, and keeping Representative badges current |
 | `context-menu.js` | Right-click menus for review cards and Group Review cards |
+| `comparison.js` | Shared burst adapter, eye alignment and layout sizing |
 | `group-session.js` | `grmState`, opening and closing Group Review, and loading a burst |
-| `group-render.js` | Group Review zones and cards, selection, and the loupe's photo and predictions |
+| `group-render.js` | Ordered prediction frames, selection, and the loupe's photo and predictions |
 | `group-resolution.js` | Group Review view state (`grmView`), thumbnail size, image resolution, and loupe zoom and 1:1 |
 | `group-loupe.js` | Loupe lock, eye crosshair, hover zoom, align drags, card transforms, and strip 1:1 |
 | `group-cards.js` | Card pan drags, selection clicks, offset resets, and box sharpness |

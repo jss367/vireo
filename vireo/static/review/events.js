@@ -9,8 +9,7 @@ import { acceptAlternative, acceptPrediction, rejectPrediction } from './decisio
 import { grmCardClick, grmCardDblClick, grmCardMouseDown } from './group-cards.js';
 import { grmCardImgLoaded } from './group-resolution.js';
 
-/** The Group Review strips whose cards this file handles. */
-var GROUP_STRIP_IDS = ['grmPicks', 'grmCandidates', 'grmRejects'];
+import { stageFrameDecision } from './shared.js';
 
 /** @param {MouseEvent} event */
 function onReviewTabClick(event) {
@@ -47,14 +46,18 @@ function groupCardOf(event) {
 function bindGroupStrip(strip) {
   strip.addEventListener('mousedown', function(event) {
     var card = groupCardOf(event);
+    if (event.target instanceof Element && event.target.closest('button')) return;
     if (card) grmCardMouseDown(event, card);
   });
   strip.addEventListener('click', function(event) {
     var card = groupCardOf(event);
+    const vote = event.target instanceof Element && event.target.closest('button')?.dataset.vote;
+    if (card && vote) return stageFrameDecision(Number(card.dataset.photoId), vote);
     if (card) grmCardClick(event, parseInt(card.dataset.photoId || '', 10));
   });
   strip.addEventListener('dblclick', function(event) {
     var card = groupCardOf(event);
+    if (event.target instanceof Element && event.target.closest('button')) return;
     if (card) grmCardDblClick(event, card);
   });
   // `load` does not bubble, so the strip hears its cards' images while the
@@ -67,7 +70,5 @@ function bindGroupStrip(strip) {
 export function bindReviewRenderedMarkup() {
   /** @type {HTMLElement} */ (document.getElementById('tabs')).addEventListener('click', onReviewTabClick);
   /** @type {HTMLElement} */ (document.getElementById('grid')).addEventListener('click', onReviewDecisionClick);
-  GROUP_STRIP_IDS.forEach(function(id) {
-    bindGroupStrip(/** @type {HTMLElement} */ (document.getElementById(id)));
-  });
+  bindGroupStrip(/** @type {HTMLElement} */ (document.getElementById('grmCandidates')));
 }

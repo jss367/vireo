@@ -11,12 +11,12 @@
 
 // The burst comparison modules are shared by both review pages.
 export {
-  bindBurstComparison, comparisonItems, focusBurstFrame, resetBurstComparison, showBurstInspector,
-  showBurstLayout, stageFrameDecision, stepBurstFrame, syncBurstComparison,
+  focusBurstFrame, resetBurstComparison, showBurstInspector, showBurstLayout, stageFrameDecision,
+  stepBurstFrame, comparisonItems, syncBurstComparison,
 } from '../burst-review/comparison.js';
 export {
-  decisionButtons, frameTransform, gridWidth, usableEye,
-} from '../burst-review/frames.js';
+  bindBurstPreviews, renderBurstPreviews, resetPan, toggleEyes, updateInspectorCrop,
+} from '../burst-review/previews.js';
 
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;

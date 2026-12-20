@@ -1,3 +1,10 @@
+// Shared burst controls, with page-local selection and save semantics.
+export {
+  bindBurstComparison, comparisonItems, focusBurstFrame, inComparisonGrid, resetBurstComparison,
+  showBurstInspector, showBurstLayout, stageFrameDecision, stepBurstFrame, syncBurstComparison,
+} from '../burst-review/comparison.js';
+export { decisionButtons, frameTransform, gridWidth, usableEye } from '../burst-review/frames.js';
+
 // The Review page's boundary with the shared navbar, the lightbox, the filter
 // bar (_filterbar.html), the sync panel (_sync_panel.html) and the classic
 // shared scripts (vireo-utils.js, vireo-predictions.js, tauri-bridge.js,

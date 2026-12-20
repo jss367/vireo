@@ -1860,3 +1860,19 @@ def test_undo_replay_is_one_transaction(app_and_db, monkeypatch):
         raise AssertionError('the injected failure did not fire')
     assert db.predictions.get_review_status(pred_a, ws) == 'accepted'
     assert db.predictions.get_review_status(pred_b, ws) == 'accepted'
+
+
+def test_prediction_group_flags_only_preserves_predictions_and_keywords(app_and_db):
+    app, db = app_and_db
+    photos = _seed_predictions(db)
+    pick, reject = photos[0]['id'], photos[1]['id']
+    before = [(row['id'], row['status']) for row in db.predictions.get_rows()]
+    keywords = [tuple(row) for row in db.conn.execute("SELECT * FROM photo_keywords")]
+    data = {'picks': [pick], 'rejects': [reject], 'species': 'Northern Cardinal', 'flags_only': True}
+    client = app.test_client()
+    assert client.post('/api/predictions/group/apply', json={**data, 'flags_only': 'no'}).status_code == 400
+    assert client.post('/api/predictions/group/apply', json=data).status_code == 200
+    assert db.photos.get(pick)['flag'] == 'flagged'
+    assert db.photos.get(reject)['flag'] == 'rejected'
+    assert [(row['id'], row['status']) for row in db.predictions.get_rows()] == before
+    assert [tuple(row) for row in db.conn.execute("SELECT * FROM photo_keywords")] == keywords

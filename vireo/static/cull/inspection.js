@@ -2,6 +2,9 @@
 // filmstrip. Each inspection owns its requests and object URLs until the
 // pair changes or the dialog closes.
 
+import { bindCullBurst, chooseNeighbor, clearCullBurst, showCullBurst } from './comparison.js';
+import { renderCullComparison } from './favorites.js';
+import { cullAllDisplayPhotos } from './keepers.js';
 import { popEsc, pushEsc } from './shared.js';
 import { state } from './state.js';
 
@@ -39,6 +42,7 @@ function flipCullCrops() {
 
 /** Bind the flip button, the dialog's F key and its cleanup on close. */
 export function bindCullInspection() {
+  bindCullBurst();
   cullFlip.addEventListener('click', flipCullCrops);
   cullInspection.addEventListener('keydown', e => {
     e.stopPropagation();
@@ -48,6 +52,8 @@ export function bindCullInspection() {
     }
   });
   cullInspection.addEventListener('close', () => {
+    clearCullBurst();
+    if (state.cullCompareState && state.cullDirty) renderCullComparison();
     clearCullInspectionPair();
     if (cullInspectEsc !== null) popEsc(cullInspectEsc);
     cullInspectEsc = null;
@@ -178,7 +184,10 @@ export function openCullInspection(id, reference) {
   if (!current) return;
   const encounter = data.encounters.find(e => e.photo_ids.includes(id));
   const burst = encounter?.bursts?.map(b => Array.isArray(b) ? b : b.photo_ids).find(ids => ids.includes(id));
-  const frames = (burst || [id]).flatMap(pid => photos.get(pid) || []);
+  const permitted = new Set(cullAllDisplayPhotos().map(p => p.photo_id));
+  const frames = (burst || [id]).filter(pid => permitted.has(pid)).flatMap(pid => photos.get(pid) || []);
+  if (!frames.length || !permitted.has(id)) return;
+  const pinned = reference && permitted.has(reference) ? photos.get(reference) : undefined;
   const film = /** @type {HTMLElement} */ (document.getElementById('cullFilm'));
   film.replaceChildren();
   /** @param {CullSourcePhoto} selected @param {CullSourcePhoto} [ref] */
@@ -203,7 +212,10 @@ export function openCullInspection(id, reference) {
     thumb.alt = '';
     button.value = String(frame.id);
     button.append(thumb, frame.filename);
-    button.addEventListener('click', () => display(frame, neighbor(frame)));
+    button.addEventListener('click', () => {
+      chooseNeighbor(frame.id);
+      display(frame, neighbor(frame));
+    });
     film.append(button);
   }
   if (!cullInspection.open) {
@@ -212,7 +224,12 @@ export function openCullInspection(id, reference) {
   }
   const alternatives = frames.filter(frame => frame.id !== id && frame.comparable_quality);
   alternatives.sort((a, b) => (b.comparable_quality?.detail ?? 0) - (a.comparable_quality?.detail ?? 0));
-  display(current, (reference && photos.get(reference)) || alternatives[0] || neighbor(current));
+  const candidates = pinned ? [pinned, ...frames.filter(p => p.id !== pinned.id)] : frames;
+  showCullBurst(candidates, id, pinned?.id ?? null, selectedId => {
+    const frame = photos.get(selectedId);
+    if (frame) display(frame, pinned && frame !== pinned ? pinned : frame === pinned ? current : neighbor(frame));
+  });
+  display(current, pinned || alternatives[0] || neighbor(current));
 }
 
 /** @param {CullComparableQuality|null|undefined} a @param {CullComparableQuality|null|undefined} b */

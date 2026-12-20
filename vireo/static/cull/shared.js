@@ -1,3 +1,11 @@
+// Shared burst controls, with page-local selection and save semantics.
+export {
+  focusBurstFrame, pairReference, showBurstLayout, stageFrameDecision, stepBurstFrame,
+} from '../burst-review/comparison.js';
+export {
+  bindBurstPreviews, renderBurstPreviews, resetPan, toggleEyes, updateInspectorCrop,
+} from '../burst-review/previews.js';
+
 // The Cull page's boundary with the shared navbar, the lightbox and the
 // shared classic scripts (vireo-utils.js, vireo-browse-compare.js,
 // vireo-time.js, keymap.js). Page modules import these names from here

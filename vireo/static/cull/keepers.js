@@ -15,7 +15,7 @@ export function cullSourcePhoto(id) {
 }
 
 /** Every photo on screen under every species, so a keeper is found whichever species lists it. */
-function cullAllDisplayPhotos() {
+export function cullAllDisplayPhotos() {
   return (state.cullData ? state.cullData.species_groups : []).flatMap(function(sg) {
     return cullGroupsForSpecies(sg).flatMap(function(g) { return g.photos; });
   });

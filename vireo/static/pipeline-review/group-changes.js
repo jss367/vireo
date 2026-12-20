@@ -701,7 +701,7 @@ export function bindGroupReviewKeyboard() {
         if (grmState.allowRemove !== false) grmRemoveFromGroup();
         e.preventDefault(); return;
       }
-      if (e.key === ' ') { grmMoveCandidate(); e.preventDefault(); return; }
+      if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { grmMoveCandidate(); e.preventDefault(); return; }
       if (e.key && e.key.toLowerCase() === 'z') { grmToggleLoupeOneToOne(); e.preventDefault(); return; }
       if (pipelineReviewBareKey(e, 'p')) { grmMovePick(); e.preventDefault(); return; }
       if (pipelineReviewBareKey(e, 'x')) { grmMoveReject(); e.preventDefault(); return; }
