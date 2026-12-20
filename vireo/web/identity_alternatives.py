@@ -84,7 +84,7 @@ def create_identity_alternatives_blueprint(get_db: GetDb, json_error: JsonError,
             log.exception('Failed to refresh Process Review after an unresolved identity edit')
             failed = [db.require_workspace_id()]
         if failed:
-            response.update(pipeline_cache_stale=True, warning='Species edit saved, but Process Review could not refresh. Recompute Process results before reviewing species.')
+            response.update(pipeline_cache_stale=True, warning='Species edit saved, but Review could not refresh. Recompute Process results before reviewing species.')
 
     def _locked_write(resolve: bool) -> ErrorResponse | Response:
         db = get_db()

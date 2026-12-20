@@ -25,7 +25,7 @@ def page(browser, page):
 
 
 def _open_rapid_review(page, url):
-    """Open Rapid Review and publish its modules to the test as
+    """Open Review queues and publish its modules to the test as
     ``pageModules.<name>`` and its state as ``rapidState``: the page is ES
     modules, so it has no globals to read (see module_pages.py)."""
     page.goto(url)
@@ -3071,7 +3071,7 @@ def test_rapid_review_can_retry_a_failed_history_refresh(live_server, page):
     # The retry control appears before the failed undo finishes refreshing its history status.
     page.wait_for_function('!vireoHistoryBusy()')
     page.evaluate('doRedo()')
-    expect(page.get_by_text('Rapid Review could not load. Use Retry before undoing or redoing saved edits.', exact=True)).to_be_visible()
+    expect(page.get_by_text('Review queues could not load. Use Retry before undoing or redoing saved edits.', exact=True)).to_be_visible()
     assert live_server['db'].photos.get(rejected)['flag'] == 'none'
     page.unroute('**/api/pipeline/results')
     retry.click()
@@ -3222,3 +3222,26 @@ def test_review_apply_preserves_untouched_algorithmic_pick(live_server, page, ra
     assert states[ids[0]]["confirmed_flag"] == "flagged"
     assert states[ids[1]]["flag"] == "flagged"
     assert states[ids[1]].get("confirmed_flag") is None
+
+
+def test_later_queue_reopens_explicit_neutral_decisions_after_reload(live_server, page):
+    ids = live_server["data"]["photos"][:4]
+    _write_grouped_pipeline_cache(live_server, ids)
+    page.set_viewport_size({"width": 1440, "height": 920})
+    _open_rapid_review(page, live_server["url"] + "/pipeline/rapid-review")
+    page.wait_for_function("rapidState.seeded")
+    page.keyboard.press("ArrowRight")
+    selected = page.locator("#filename").inner_text()
+    page.locator('[data-rapid-on="click:leaveForReview"]').click()
+    with page.expect_response("**/api/pipeline/group/apply") as applied:
+        page.locator("#applyBtn").click()
+    assert applied.value.ok
+    page.wait_for_function("rapidState.seeded && !rapidState.applying")
+    _open_rapid_review(page, live_server["url"] + "/pipeline/rapid-review")
+    page.wait_for_function("rapidState.seeded")
+    page.locator("#queueFilter").select_option("later")
+    expect(page.locator(".burst-row")).to_have_count(1)
+    expect(page.locator(".burst-row")).to_contain_text("For later")
+    expect(page.locator("#filename")).to_have_text(selected)
+    expect(page.locator('.grm-card.current[data-reviewed="true"]')).to_have_attribute("data-flag", "")
+    expect(page.locator("#grmCandidates .grm-card")).to_have_count(2)

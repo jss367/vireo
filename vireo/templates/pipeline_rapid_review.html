@@ -6,10 +6,10 @@
 <link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
-<title>Vireo - Rapid Review</title>
+<title>Vireo - Review queues</title>
 <style>
 .rapid-layout {
-  height: calc(100vh - 48px - var(--bottom-offset, 28px));
+  height: calc(100vh - 48px - var(--review-nav-height) - var(--bottom-offset, 28px));
   display: grid;
   grid-template-columns: clamp(205px, 18vw, 268px) minmax(0, 1fr);
   overflow: hidden;
@@ -421,11 +421,12 @@
 </head>
 <body>
 {% include '_navbar.html' %}
+{% include '_review_navigation.html' %}
 
 <div class="rapid-layout">
   <aside class="rapid-sidebar" id="rapidSidebar">
     <div class="rapid-title">
-      <h1>Rapid Review</h1>
+      <h1>Review queues</h1>
       <button type="button" class="rapid-btn compact-queue" data-rapid-on="click:toggleSidebar">Close</button>
     </div>
     <div class="rapid-filter-bar">
@@ -435,6 +436,7 @@
         <option value="needs-culling">Needs culling</option>
         <option value="unreviewed">Unreviewed</option>
         <option value="review-picks">Review picks</option>
+        <option value="later">For later</option>
         <option value="all">All</option>
       </select>
       <div class="queue-toggles">
@@ -447,6 +449,7 @@
           Multi-photo only
         </label>
       </div>
+      <a class="rapid-link misses-queue" href="/misses">Possible misses →</a>
       <div class="queue-count" id="queueCount">0 bursts</div>
       <progress id="queueProgress" aria-label="Position in queue" value="0" max="1"></progress>
     </div>
@@ -462,7 +465,7 @@
       </div>
       <div class="top-actions">
         <button class="rapid-btn" id="undoBtn" data-rapid-on="click:undoLast" title="Undo last decision">Undo <kbd data-rapid-key="undo"></kbd></button>
-        <button class="rapid-btn" data-rapid-on="click:openClassic" title="Open this burst in classic pipeline review">Classic</button>
+        <button class="rapid-btn" data-rapid-on="click:openClassic" title="Find this burst in its encounter">See in encounter</button>
       </div>
     </div>
 
@@ -503,9 +506,9 @@
           <div class="progress-stat"><strong id="rejectCount">0</strong><span>Rejects</span></div>
         </div>
         <div class="decision-grid">
-          <button class="decision-btn pick" data-rapid-on="click:pick" title="Pick and advance">Pick <kbd data-rapid-key="pick"></kbd></button>
-          <button class="decision-btn review" data-rapid-on="click:leaveForReview" title="Leave for review and advance">Leave for review <kbd data-rapid-key="leave"></kbd></button>
-          <button class="decision-btn reject" data-rapid-on="click:reject" title="Reject and advance">Reject <kbd data-rapid-key="reject"></kbd></button>
+          <button disabled class="decision-btn pick" data-rapid-on="click:pick" title="Pick and advance">Pick <kbd data-rapid-key="pick"></kbd></button>
+          <button disabled class="decision-btn review" data-rapid-on="click:leaveForReview" title="Apply to leave this photo unflagged and revisit it later">For later <kbd data-rapid-key="leave"></kbd></button>
+          <button disabled class="decision-btn reject" data-rapid-on="click:reject" title="Reject and advance">Reject <kbd data-rapid-key="reject"></kbd></button>
         </div>
         <p class="rapid-hint">Click the preview for the original at 1:1. Drag a tile to pan or Alt-drag to pan all visible frames.</p>
       </aside>
@@ -525,8 +528,8 @@
         <div class="burst-actions">
           <button class="rapid-btn" id="prevBurst" data-rapid-on="click:previousBurst">← Previous</button>
           <button class="rapid-btn" id="nextBurst" data-rapid-on="click:nextBurst">Skip →</button>
-          <button class="rapid-btn" id="applyBtn" data-rapid-on="click:apply" title="Apply pick/reject flag changes and species keywords">Apply flags/species</button>
-          <button class="rapid-btn primary" id="applyNextBtn" data-rapid-on="click:applyAndNext" title="Apply pick/reject flag changes and species keywords, then open the next burst">Apply flags/species & Next</button>
+          <button class="rapid-btn" id="applyBtn" disabled data-rapid-on="click:apply" title="Apply pick/reject flag changes and species keywords">Apply flags/species</button>
+          <button class="rapid-btn primary" id="applyNextBtn" disabled data-rapid-on="click:applyAndNext" title="Apply pick/reject flag changes and species keywords, then open the next burst">Apply flags/species & Next</button>
         </div>
       </div>
       <div class="rapid-keys">

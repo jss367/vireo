@@ -1,3 +1,4 @@
+.misses-queue { display: block; margin: 10px 0; font-size: 13px; }
 .rapid-layout { position: relative; }
 .rapid-sidebar { display: flex; flex-direction: column; }
 .rapid-sidebar .burst-list { overflow-y: auto; min-height: 0; }

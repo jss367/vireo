@@ -3,7 +3,7 @@
 // ES module.
 
 import { state, CATEGORY_ORDER } from './state.js';
-import { hasLightbox, openLightbox, requestLightboxFullscreen } from './shared.js';
+import { hasLightbox, openLightbox, requestLightboxFullscreen, showToast } from './shared.js';
 import { setFocused } from './keyboard.js';
 
 /* ---------- Open lightbox ---------- */
@@ -37,6 +37,18 @@ export function getActiveSelection() {
   photoId = parseInt(String(photoId), 10);
   if (isNaN(photoId)) return;
   window.location.href = '/browse?photo_id=' + encodeURIComponent(photoId);
+}
+
+export function compareSelectedMisses() {
+  const ids = Array.from(state.selection);
+  if (ids.length < 2) return;
+  try {
+    window.sessionStorage.setItem('vireo.browseBurstReviewIds', JSON.stringify(ids));
+  } catch {
+    showToast('Could not open burst review for this selection.', 'error');
+    return;
+  }
+  window.location.href = '/pipeline/review?browse_burst=1';
 }
 
 export function openSelectionInBrowse() {

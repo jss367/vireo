@@ -188,8 +188,8 @@ def create_history_blueprint(
         if not cache_refreshed:
             response["pipeline_cache_stale"] = True
             response["warning"] = (
-                f"{operation} saved, but Vireo could not update Process "
-                "Review's saved results to match, so they may still list "
+                f"{operation} saved, but Vireo could not update the saved "
+                "Review results to match, so they may still list "
                 "the old species for these photos."
             )
         return response

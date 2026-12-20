@@ -2387,7 +2387,7 @@ def test_pipeline_review_says_when_undo_cannot_update_its_results(
     )
     toast = page.locator('#toastContainer [data-type="warning"] span')
     expect(toast).to_have_text(
-        "Undo saved, but Vireo could not update Process Review's saved "
+        "Undo saved, but Vireo could not update the saved Review "
         "results to match, so they may still list the old species for these photos."
     )
 
@@ -2503,6 +2503,6 @@ def test_undo_elsewhere_warns_when_process_review_results_go_stale(
         "Undone: "
     )
     expect(page.locator('#toastContainer [data-type="warning"] span')).to_have_text(
-        "Undo saved, but Vireo could not update Process Review's saved "
+        "Undo saved, but Vireo could not update the saved Review "
         "results to match, so they may still list the old species for these photos."
     )

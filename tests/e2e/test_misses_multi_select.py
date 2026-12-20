@@ -587,6 +587,23 @@ def test_pick_refreshes_unflagged_miss_filter(live_server, page):
     expect(page.locator("[data-testid^='miss-card-no_subject-']")).to_have_count(4)
 
 
+def test_compare_selected_misses_opens_only_the_chosen_frames(live_server, page):
+    url = live_server["url"]
+    pids = live_server["data"]["photos"]
+    _seed_misses(live_server["db"], pids, "no_subject")
+    page.goto(f"{url}/misses")
+    compare = page.locator("#missesSelectionCompareBtn")
+    _ctrl_click(page, page.locator(f"[data-testid='miss-card-no_subject-{pids[0]}']"))
+    expect(compare).to_be_disabled()
+    _ctrl_click(page, page.locator(f"[data-testid='miss-card-no_subject-{pids[2]}']"))
+    compare.click()
+    cards = page.locator("#grmCandidates .grm-card")
+    expect(cards).to_have_count(2)
+    assert {int(x) for x in cards.evaluate_all("nodes => nodes.map(n => n.dataset.photoId)")} == {pids[0], pids[2]}
+    page.locator("#grmToolbar [data-layout=pair]").click()
+    expect(page.locator("#grmOverlay")).to_have_attribute("data-layout", "pair")
+
+
 def test_ctrl_click_toggles_selection(live_server, page):
     url = live_server["url"]
     db = live_server["db"]

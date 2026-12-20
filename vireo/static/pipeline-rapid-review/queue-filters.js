@@ -58,12 +58,20 @@ function needsCulling(session) {
 }
 
 /** @param {RapidSession} session */
+function forLater(session) {
+  // Leaving a frame for review saves a confirmed neutral flag. An untouched
+  // frame can have the same flag but has no reviewer confirmation.
+  return queueIncludedPhotos(session).some(p =>
+    photoFlag(p) === 'none' && p.flag_confirmation_status === 'confirmed');
+}
+
+/** @param {RapidSession} session */
 function unreviewed(session) {
   var photos = queueIncludedPhotos(session);
   if (!photos.length) return false;
   if (rapid.queue.multiOnly && photos.length < 2) return false;
   return photos.some(function(p) {
-    return photoFlag(p) === 'none' && !photoHasSpecies(p);
+    return photoFlag(p) === 'none' && p.flag_confirmation_status !== 'confirmed' && !photoHasSpecies(p);
   });
 }
 
@@ -83,6 +91,7 @@ function sessionMatchesQueue(session) {
   if (rapid.queue.filter === 'all') return true;
   if (rapid.queue.filter === 'needs-species') return needsSpecies(session);
   if (rapid.queue.filter === 'needs-culling') return needsCulling(session);
+  if (rapid.queue.filter === 'later') return forLater(session);
   if (rapid.queue.filter === 'unreviewed') return unreviewed(session);
   if (rapid.queue.filter === 'review-picks') return reviewPicks(session);
   return true;
@@ -95,6 +104,7 @@ export function sessionReasonChips(session) {
   if (hasMixedSpecies(session)) chips.push('Mixed species');
   var cull = cullingState(session);
   if (cull.needs && cull.reason) chips.push(cull.reason);
+  if (forLater(session)) chips.push('For later');
   if (reviewPicks(session)) chips.push('Already tagged');
   if (sessionPhotos(session).some(function(p) { return photoFlag(p) === 'rejected'; })) chips.push('Rejected');
   if (!chips.length) chips.push('Complete');

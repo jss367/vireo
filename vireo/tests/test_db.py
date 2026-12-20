@@ -22059,7 +22059,7 @@ def test_default_tabs_are_direct_navigation():
     from db import DEFAULT_TABS
     assert DEFAULT_TABS == [
         "import", "browse", "pipeline", "pipeline_review",
-        "review", "cull", "jobs", "highlights", "misses", "website", "storage", "settings",
+        "review", "jobs", "highlights", "website", "storage", "settings",
     ]
 
 

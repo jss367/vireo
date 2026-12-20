@@ -346,18 +346,21 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_PIPELINE_REVIEW, "Process Review")
+            &MenuItemBuilder::with_id(ids::NAV_PIPELINE_REVIEW, "Review")
                 .accelerator("CmdOrCtrl+4")
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id(ids::NAV_PIPELINE_RAPID_REVIEW, "Rapid Review").build(app)?)
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_REVIEW, "Review")
+            &MenuItemBuilder::with_id(ids::NAV_PIPELINE_RAPID_REVIEW, "Review queues")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id(ids::NAV_REVIEW, "Identify")
                 .accelerator("CmdOrCtrl+5")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_CULL, "Cull")
+            &MenuItemBuilder::with_id(ids::NAV_CULL, "Review by species")
                 .accelerator("CmdOrCtrl+6")
                 .build(app)?,
         )
@@ -372,7 +375,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id(ids::NAV_MISSES, "Misses")
+            &MenuItemBuilder::with_id(ids::NAV_MISSES, "Possible misses")
                 .accelerator("CmdOrCtrl+9")
                 .build(app)?,
         )
@@ -490,8 +493,8 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry
         .item(&MenuItemBuilder::with_id(ids::PHOTO_DELETE, "Delete Selected").build(app)?)
         .build()?;
 
-    // -- Review menu --
-    let review_menu = SubmenuBuilder::new(app, "Review")
+    // -- Identify menu --
+    let review_menu = SubmenuBuilder::new(app, "Identify")
         .item(&MenuItemBuilder::with_id(ids::REVIEW_ACCEPT, "Accept Prediction").build(app)?)
         .item(&MenuItemBuilder::with_id(ids::REVIEW_REJECT, "Reject Prediction").build(app)?)
         .item(&MenuItemBuilder::with_id(ids::REVIEW_ACCEPT_ALL, "Accept All Pending").build(app)?)

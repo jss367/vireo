@@ -762,7 +762,7 @@ class _MaskExtractionRun:
         if unreadable:
             job_errors.append(
                 f"{unreadable} of {total} photos could not be read, so "
-                f"they have no mask and Process Review rejects them as "
+                f"they have no mask and Review rejects them as "
                 f"`no_subject_mask`. Reconnect the source and run Extract "
                 f"again."
             )

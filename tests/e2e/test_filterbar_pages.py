@@ -56,7 +56,7 @@ def test_map_page_uses_filter_bar(live_server, page):
 def test_review_page_uses_filter_bar(live_server, page):
     page.goto(live_server["url"] + "/review")
     _wait_bar(page)
-    assert "Review · Predictions" in page.inner_text(".vf-scope-chip")
+    assert "Identify · Predictions" in page.inner_text(".vf-scope-chip")
     page.wait_for_selector(".pred-card, .grid .card, #grid > *", timeout=15000)
     import_page_modules(page, "review", ["state"])
     before = page.evaluate("pageModules.state.state.predictions.length")
@@ -88,7 +88,7 @@ def test_misses_page_uses_filter_bar(live_server, page):
 
     page.goto(live_server["url"] + "/misses")
     _wait_bar(page)
-    assert "Misses · Detected misses" in page.inner_text(".vf-scope-chip")
+    assert "Review · Possible misses" in page.inner_text(".vf-scope-chip")
     assert _total(page) == 5
 
     search = page.locator(".vf-search input")

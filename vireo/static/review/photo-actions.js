@@ -34,7 +34,7 @@ var enqueueReviewPhotoAction = (function() {
         body: JSON.stringify(body),
       }, {toast: false});
       if (!data || data.ok !== true || data.updated !== 1) {
-        throw new Error('The server did not confirm the update. Reload Review before trying again.');
+        throw new Error('The server did not confirm the update. Reload Identify before trying again.');
       }
     } catch (error) {
       // The history transport already explains why undo/redo blocked a write.

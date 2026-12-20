@@ -6,12 +6,12 @@
 <link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
-<title>Vireo - Process Review</title>
+<title>Vireo - Review by encounter</title>
 <style>
 /* Layout: sidebar + main */
 .pipeline-layout {
   display: flex;
-  height: calc(100vh - 48px - var(--bottom-offset, 28px));
+  height: calc(100vh - 48px - var(--review-nav-height) - var(--bottom-offset, 28px));
   overflow: hidden;
 }
 .pipeline-layout.sidebar-collapsed .pipeline-sidebar { display: none; }
@@ -1473,6 +1473,7 @@ input[type="range"]::-moz-range-thumb {
 </head>
 <body>
 {% include '_navbar.html' %}
+{% include '_review_navigation.html' %}
 
 <div class="pipeline-layout sidebar-collapsed" id="pipelineLayout">
   <!-- Sidebar -->
@@ -1667,7 +1668,7 @@ input[type="range"]::-moz-range-thumb {
   <!-- Main area -->
   <div class="pipeline-main" id="mainArea">
     <div class="review-heading">
-      <h1>Process Review</h1>
+      <h1>By encounter</h1>
       <button type="button" class="filter-btn" id="pipelineSidebarToggle"
               data-testid="pipeline-sidebar-toggle" data-pipeline-review-on="click:togglePipelineSidebar"
               aria-controls="pipelineSidebarContent" aria-expanded="false">Adjust thresholds</button>
@@ -1801,7 +1802,7 @@ input[type="range"]::-moz-range-thumb {
           <option value="time_asc">Oldest first</option>
         </select>
       </div>
-      <a class="filter-btn" href="/pipeline/rapid-review" style="text-decoration:none;">Rapid Review</a>
+      <a class="filter-btn" href="/pipeline/rapid-review" style="text-decoration:none;">Review bursts</a>
       <button type="button" class="filter-btn" id="analysisRetryAction">Analysis details / retry…</button>
       <a id="missesReviewBtn" href="/misses" data-testid="pipeline-review-misses"
          style="display:none;margin-left:auto;padding:8px 14px;

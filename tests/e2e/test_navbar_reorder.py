@@ -18,7 +18,7 @@ def _open_browse(page, url):
     tab was before that lands on its close button and never starts.
     """
     page.goto(f"{url}/browse")
-    page.wait_for_selector(".nav-tab[data-nav-id='cull']")
+    page.wait_for_selector(".nav-tab[data-nav-id='review']")
     expect(page.locator("#wsCurrentName")).not_to_have_text("Workspace")
 
 
@@ -29,9 +29,9 @@ def test_drag_reorder_persists_with_real_mouse(live_server, page):
 
     before = _nav_ids(page)
     assert before[0] == "import"
-    assert "cull" in before
+    assert "review" in before
 
-    src = page.query_selector(".nav-tab[data-nav-id='cull']")
+    src = page.query_selector(".nav-tab[data-nav-id='review']")
     dst = page.query_selector(".nav-tab[data-nav-id='import']")
     sb, db = src.bounding_box(), dst.bounding_box()
     page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
@@ -47,11 +47,11 @@ def test_drag_reorder_persists_with_real_mouse(live_server, page):
     page.wait_for_timeout(300)
     assert page.url.endswith("/browse"), "drag release unexpectedly followed the tab link"
     page.reload()
-    page.wait_for_selector(".nav-tab[data-nav-id='cull']")
+    page.wait_for_selector(".nav-tab[data-nav-id='review']")
     after = _nav_ids(page)
 
-    assert after.index("cull") < before.index("cull"), (
-        f"cull did not move earlier: before={before} after={after}"
+    assert after.index("review") < before.index("review"), (
+        f"review did not move earlier: before={before} after={after}"
     )
 
 
@@ -77,7 +77,7 @@ def test_reorder_uses_pointer_release_without_html_drop(live_server, page):
         });
     }""")
 
-    src = page.query_selector(".nav-tab[data-nav-id='cull']")
+    src = page.query_selector(".nav-tab[data-nav-id='review']")
     dst = page.query_selector(".nav-tab[data-nav-id='import']")
     sb, db = src.bounding_box(), dst.bounding_box()
     page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
@@ -96,14 +96,14 @@ def test_reorder_uses_pointer_release_without_html_drop(live_server, page):
         f"reorder should not fire HTML5 drag events, saw {html_drag_count}"
     )
     dom_after = _nav_ids(page)
-    assert dom_after[0] == "cull", (
+    assert dom_after[0] == "review", (
         f"tab did not move on pointer release: {dom_after}"
     )
 
     page.reload()
-    page.wait_for_selector(".nav-tab[data-nav-id='cull']")
+    page.wait_for_selector(".nav-tab[data-nav-id='review']")
     after_reload = _nav_ids(page)
-    assert after_reload[0] == "cull", (
+    assert after_reload[0] == "review", (
         f"reorder did not persist: before={before} after={after_reload}"
     )
 
@@ -114,7 +114,7 @@ def test_aborted_drag_outside_strip_does_not_reorder(live_server, page):
     _open_browse(page, url)
 
     before = _nav_ids(page)
-    src = page.query_selector(".nav-tab[data-nav-id='cull']")
+    src = page.query_selector(".nav-tab[data-nav-id='review']")
     dst = page.query_selector(".nav-tab[data-nav-id='import']")
     sb, db = src.bounding_box(), dst.bounding_box()
     start_x = sb["x"] + sb["width"] / 2
@@ -133,7 +133,7 @@ def test_aborted_drag_outside_strip_does_not_reorder(live_server, page):
     )
 
     page.reload()
-    page.wait_for_selector(".nav-tab[data-nav-id='cull']")
+    page.wait_for_selector(".nav-tab[data-nav-id='review']")
     after_reload = _nav_ids(page)
     assert after_reload == before, (
         f"aborted drag persisted a stale reorder: before={before} after_reload={after_reload}"

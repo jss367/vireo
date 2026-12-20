@@ -58,7 +58,7 @@ function bindRapidMarkup() {
     (el.dataset.rapidOn || '').split(/\s+/).filter(Boolean).forEach(function(spec) {
       var parts = spec.split(':');
       var found = RAPID_HANDLERS[parts[1] || ''];
-      if (!found) throw new Error('Unknown Rapid Review handler: ' + spec);
+      if (!found) throw new Error('Unknown Review queues handler: ' + spec);
       var handler = found;
       el.addEventListener(parts[0] || '', function(event) { handler(event, el); });
     });
@@ -74,7 +74,7 @@ bindQueuePromptChoices();
 registerRapidHistoryHooks();
 
 loadRapidShortcuts().catch(error => {
-  console.warn('Could not load Rapid Review shortcuts.', error);
+  console.warn('Could not load Review queues shortcuts.', error);
 }).then(initRapidReview);
 /** @type {HTMLElement} */ (document.getElementById('photoStage')).addEventListener('pointerdown', rapidZoomPointerDown);
 /** @type {HTMLElement} */ (document.getElementById('photoStage')).addEventListener('pointermove', rapidZoomPointerMove);

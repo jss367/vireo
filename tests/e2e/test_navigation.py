@@ -263,8 +263,8 @@ def test_navbar_renders_default_tabs_dynamically(live_server, page):
     assert "pipeline" in nav_ids
     assert "review" in nav_ids
     assert nav_ids == [
-        "import", "browse", "pipeline", "pipeline_review", "review", "cull",
-        "jobs", "highlights", "misses", "website", "storage", "settings",
+        "import", "browse", "pipeline", "pipeline_review", "review",
+        "jobs", "highlights", "website", "storage", "settings",
     ]
     # No standalone Logs icon (it's now a tab if pinned)
     logs_icons = page.query_selector_all(".nav-icon[href='/logs']")
@@ -287,7 +287,8 @@ def test_pinning_a_tab_via_api_makes_it_appear_in_strip(live_server, page):
 
 def test_unpinning_active_tab_navigates_to_adjacent(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/cull")  # active tab is 'cull'
+    page.goto(f"{url}/cull")
+    page.locator(".review-navigation button").click()
     page.wait_for_selector(".nav-tab[data-nav-id='cull'].active")
     page.click(".nav-tab[data-nav-id='cull'] .nav-tab-close")
     page.wait_for_load_state("networkidle")
@@ -462,25 +463,34 @@ def test_map_tab_can_be_pinned_before_leaflet_cdn_finishes(live_server, page):
         route.abort()
 
 
-def test_rapid_review_ephemeral_tab_pin_button_persists_tab(live_server, page):
-    """Rapid Review can be pinned from its ephemeral tab."""
+def test_review_views_share_tabs_and_can_be_pinned_separately(live_server, page):
     url = live_server["url"]
-    page.goto(f"{url}/pipeline/rapid-review", wait_until="domcontentloaded")
-    page.wait_for_selector(
-        ".nav-tab[data-nav-id='pipeline_rapid_review'].is-ephemeral",
-        timeout=3000,
-    )
-    page.locator(".nav-tab.is-ephemeral").scroll_into_view_if_needed()
-    page.click("[data-testid='nav-tab-pin-pipeline_rapid_review']")
-    page.wait_for_selector(
-        ".nav-tab[data-nav-id='pipeline_rapid_review']:not(.is-ephemeral)",
-        timeout=3000,
-    )
+    page.goto(f"{url}/pipeline/review")
+    nav = page.locator(".review-navigation")
+    review = page.locator(".nav-tab[data-nav-id='pipeline_review'].active")
+    expect(review).to_contain_text("Review")
+    expect(nav.locator("[aria-current=page]")).to_have_text("By encounter")
+    nav.get_by_text("By species").click()
+    expect(nav.locator("[aria-current=page]")).to_have_text("By species")
+    expect(review).to_be_visible()
+    nav.get_by_text("Review queues").click()
+    expect(nav.locator("[aria-current=page]")).to_have_text("Review queues")
+    expect(review).to_be_visible()
+    expect(page.locator(".nav-tab.is-ephemeral")).to_have_count(0)
+    nav.get_by_text("Pin tab").click()
+    pinned = page.locator(".nav-tab[data-nav-id='pipeline_rapid_review'].active")
+    expect(pinned).to_be_visible()
     page.reload()
-    page.wait_for_selector(
-        ".nav-tab[data-nav-id='pipeline_rapid_review']:not(.is-ephemeral)",
-        timeout=3000,
-    )
+    expect(pinned).to_be_visible()
+    expect(nav.get_by_text("Pin tab")).to_be_hidden()
+    page.locator(".misses-queue").click()
+    expect(nav.locator("[aria-current=location]")).to_have_text("Review queues")
+    expect(review).to_be_visible()
+    page.locator(".nav-tab[data-nav-id='review']").click()
+    expect(nav.locator("[aria-current=page]")).to_have_text("Predictions")
+    nav.get_by_text("ID conflicts").click()
+    expect(nav.locator("[aria-current=page]")).to_have_text("ID conflicts")
+    expect(page.locator(".nav-tab.active")).to_contain_text("Identify")
 
 
 def test_pinned_navigation_stays_in_order_across_pages(live_server, page):
@@ -494,7 +504,7 @@ def test_pinned_navigation_stays_in_order_across_pages(live_server, page):
             expect(page.locator('a[href="/classify"]')).to_have_count(0)
         strip = page.locator("#navTabStrip")
         tabs = strip.locator(".nav-tab:not(.is-ephemeral):visible")
-        expect(tabs.filter(has_text="Misses")).to_have_count(1)
+        expect(tabs.filter(has_text="Identify")).to_have_count(1)
         expect(tabs.filter(has_text="Highlights")).to_have_count(1)
         order = tabs.evaluate_all("tabs => tabs.map(tab => tab.dataset.navId)")
         if expected is None:
@@ -677,7 +687,7 @@ def test_pages_menu_order_and_indicators(live_server, page):
     labels = rows.evaluate_all("rows => rows.map(row => row.firstChild.textContent)")
     assert labels == sorted(labels, key=str.casefold)
     current = menu.locator('[aria-current="page"]')
-    expect(current).to_have_accessible_name("Review")
+    expect(current).to_have_accessible_name("Identify")
     expect(current.locator(".nav-page-pin")).to_be_visible()
     expect(menu.get_by_role("button", name="Audit").locator(".nav-page-pin")).to_have_count(0)
     longest = menu.get_by_role("button", name="Review Photo Locations")

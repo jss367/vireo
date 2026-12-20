@@ -169,7 +169,7 @@ def test_busy_workspace_review_choice_survives_reload_until_explicit_save(page, 
 
 def test_invalid_filter_handoff_keeps_review_closed(page, live_server):
     page.goto(live_server['url'] + '/review?filters=invalid')
-    expect(page.locator('#toastContainer')).to_contain_text('Could not initialize Review')
+    expect(page.locator('#toastContainer')).to_contain_text('Could not initialize Identify')
     expect(page.locator('.card')).to_have_count(0)
     expect(page.locator('#rqContent')).to_be_hidden()
 

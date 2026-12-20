@@ -413,7 +413,7 @@ def test_route_reports_a_stale_pipeline_cache_instead_of_failing(app_and_db, mon
     response = client.post(f"/api/detections/{stump}/subject-verdict", json={"verdict": "not_animal"})
     assert response.status_code == 200
     assert response.json["pipeline_cache_stale"] is True
-    assert "Process Review" in response.json["warning"]
+    assert "saved Review results" in response.json["warning"]
     assert db.detections.row(stump)["subject_verdict"] == "not_animal"
 
 

@@ -64,7 +64,7 @@ export function findConflict(ctx, action, keyStr, config = state.currentShortcut
     ctx === 'browse' ? Object.keys(RAPID_SHARED).find(id => RAPID_SHARED[id] === action && !(id in (config?.pipeline_rapid_review || {}))) : null;
   if (rapidAction && config) {
     for (const [other, key] of Object.entries(effectiveRapidBindings(config))) {
-      if (other !== rapidAction && key === keyStr) return 'Rapid Review · ' + SHORTCUT_LABELS.pipeline_rapid_review?.[other];
+      if (other !== rapidAction && key === keyStr) return 'Review queues · ' + SHORTCUT_LABELS.pipeline_rapid_review?.[other];
     }
   }
   return null;

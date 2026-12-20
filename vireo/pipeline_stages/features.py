@@ -1813,7 +1813,7 @@ class _MaskPass:
                 f"of {em_total_candidates} photos unreachable — "
                 f"{'; '.join(self.em_offline_reasons)}. Reconnect the "
                 f"source and run Process again; until then these "
-                f"photos have no mask and Process Review rejects "
+                f"photos have no mask and Review rejects "
                 f"them as `no_subject_mask`."
             )
         secondary: list[str] = []
@@ -1821,7 +1821,7 @@ class _MaskPass:
             secondary.append(
                 f"[extract_masks] {em_other_unreadable} of "
                 f"{em_total_candidates} photos could not be read, "
-                f"so they have no mask and Process Review rejects "
+                f"so they have no mask and Review rejects "
                 f"them as `no_subject_mask`."
             )
         needs_confirmation = self.outcomes.counts.get("reviewer_box_needs_confirmation", 0)

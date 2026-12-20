@@ -2,6 +2,7 @@
   "extends": "../tsconfig.frontend.base.json",
   "files": [
     "../vireo/static/burst-review/comparison.js",
+    "../vireo/static/burst-review/ranking.js",
     "../vireo/static/burst-review/frames.js",
     "../vireo/static/burst-review/previews.js",
     "../types/pages/pipeline-rapid-review.d.ts",

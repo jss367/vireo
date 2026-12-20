@@ -241,3 +241,38 @@
   .grm-thumb-control input[type="range"] { width: 80px; }
   .grm-strip { justify-content: center; }
 }
+
+.grm-ranking {
+  flex: 1 0 100%;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--border-primary);
+  max-height: min(24vh, 190px);
+  overflow: auto;
+}
+.grm-ranking a { color: var(--accent); margin-right: 12px; font-weight: 600; }
+#grmRankRows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+#grmRankRows button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: var(--bg-primary);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  font-weight: 400;
+}
+#grmRankRows strong { color: var(--text-primary); }
+#grmRankRows button[aria-current="true"], #grmRankRows button:hover { border-color: var(--accent); }
+.grm-toolbar button[aria-expanded="true"] { color: var(--text-primary); border-color: var(--accent); }
+@media (max-width: 750px) {
+  .grm-ranking { max-height: 15vh; }
+}

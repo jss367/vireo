@@ -6,7 +6,7 @@
 <link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
-<title>Vireo - ID Conflicts</title>
+<title>Vireo - Identify · ID conflicts</title>
 <style>
 body { padding-bottom: 36px; }
 .content { max-width: 1440px; }
@@ -415,9 +415,10 @@ body { padding-bottom: 36px; }
 <body>
 
 {% include '_navbar.html' %}
+{% include '_identify_navigation.html' %}
 
 <div class="content">
-  <p>Species scores are softmax shares within each model’s candidate list, not calibrated probabilities of correct identification. Scores from different models or label lists are not directly comparable. <a href="/review">Inspect questionable detections in Review</a>.</p>
+  <p>Species scores are softmax shares within each model’s candidate list, not calibrated probabilities of correct identification. Scores from different models or label lists are not directly comparable. <a href="/review">Inspect questionable detections in Identify</a>.</p>
   <div class="compare-toolbar">
     <div class="control">
       <label for="collectionPicker">Collection</label>

@@ -94,6 +94,9 @@ export function focusImageStyle(card) {
 
 /** The photo ids Browse stored for this batch. @returns {number[]} */
 export function selectedIdsFromStorage() {
+  // Explicit review selections open in a separate tab with no shared storage.
+  const photos = new URLSearchParams(window.location.hash.slice(1)).get('photos');
+  if (photos !== null) return photos.split(',').map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
   try {
     var raw = window.sessionStorage.getItem('vireo.bestBatchIds');
     var ids = raw ? JSON.parse(raw) : [];

@@ -20,9 +20,15 @@ import {
 import { bindBrowseCompareControls, registerPageHooks } from './shared.js';
 import { state } from './state.js';
 
+window.addEventListener('beforeunload', event => {
+  if (!state.cullDirty && !cullOperationPending()) return;
+  event.preventDefault();
+  event.returnValue = true;
+});
+
 registerPageHooks({
   getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && (state.cullDirty || cullOperationPending())
-    ? 'Finish applying or clear your decisions before leaving Cull' : null,
+    ? 'Finish applying or clear your decisions before leaving this comparison' : null,
   getPhotoMenuOptions: (id, target) => {
     const card = target.closest('.cull-card');
     if (!card && !target.closest('#cullInspection, #cullRejectedDialog, #browseCompareOverlay')) return;
@@ -30,7 +36,7 @@ registerPageHooks({
       ? card.querySelector('button[data-cull-action="view"]') : null;
     return {
       closePreview: () => state.browseCompare?.close(),
-      readOnlyHint: () => cullOperationPending() || !cullSourcePhoto(id) ? 'Wait for Cull to finish' : undefined,
+      readOnlyHint: () => cullOperationPending() || !cullSourcePhoto(id) ? 'Wait for culling to finish' : undefined,
       lightbox: view instanceof HTMLButtonElement ? () => view.click() : undefined,
       flag: flag => {
         setCullAction(id, flag === 'flagged' ? 'keep' : flag === 'rejected' ? 'reject' : 'review');

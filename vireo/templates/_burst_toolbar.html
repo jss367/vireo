@@ -5,6 +5,7 @@
       <button type="button" data-layout="single" aria-pressed="false" title="One frame (V)">Single</button>
     </div>
     <button type="button" id="grmShortlist" disabled>Compare picks</button>
+    <button type="button" id="grmRank" aria-expanded="false" aria-controls="grmRanking" disabled>Rank frames</button>
     <div class="grm-options" role="group" aria-label="Crop all frames">
       <button type="button" id="grmFitFrames" aria-pressed="true">Full frames</button>
       <button type="button" id="grmEyeAlignBtn" aria-pressed="false">Center on eyes</button>
@@ -21,4 +22,9 @@
       <button type="button" id="grmAutoSize" title="Fit as many frames as possible" aria-pressed="true">Auto</button>
     </div>
     <button type="button" id="grmExpand" aria-pressed="false">Hide inspector</button>
+    <section class="grm-ranking" id="grmRanking" aria-label="Best Batch rankings" hidden>
+      <a id="grmRankSubjects" data-photo-destination target="_blank" rel="noopener" title="Choose subjects in Best Batch">Compare subjects ↗</a>
+      <span id="grmRankStatus" role="status"></span>
+      <div id="grmRankRows"></div>
+    </section>
   </div>

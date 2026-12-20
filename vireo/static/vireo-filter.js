@@ -2631,9 +2631,9 @@
   const HANDOFF_PAGES = /** @type {[string, string, string, string][]} */ ([
     ['browse', '/browse', 'Browse', 'Workspace · All available photos'],
     ['map', '/map', 'Map', 'Adds: plottable locations scope'],
-    ['review', '/review', 'Review', 'Adds: predictions scope'],
+    ['review', '/review', 'Identify', 'Adds: predictions scope'],
     ['duplicates', '/duplicates', 'Duplicates', 'Adds: duplicate groups scope'],
-    ['misses', '/misses', 'Misses', 'Adds: detected misses scope'],
+    ['misses', '/misses', 'Possible misses', 'Adds: detected misses scope'],
   ]);
   const HANDOFF_EXCLUDED_VALUES = /** @type {Record<string, Record<string, FilterScalar[]>>} */ ({
     misses: { flag: ['rejected'] },

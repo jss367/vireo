@@ -646,7 +646,7 @@ def test_rapid_review_rendered_rows_thumbnails_and_buttons_respond_to_clicks(liv
     expect(page.locator("#burstTitle")).to_have_text("Encounter 1, Burst 2")
     expect(page.locator("#filename")).to_have_text("c.jpg")
 
-    page.get_by_role("button", name="Classic", exact=True).click()
+    page.get_by_role("button", name="See in encounter", exact=True).click()
     page.wait_for_url("**/pipeline/review?enc=0&burst=1")
 
 
@@ -2097,3 +2097,86 @@ def test_rapid_review_mixed_burst_edited_baseline_beats_encounter_list(live_serv
     with page.expect_response("**/api/pipeline/save-cache"):
         page.locator("#applyBtn").click()
     assert species_payloads == []
+
+
+def test_compare_shows_ranks_without_changing_votes_or_scope(live_server, page):
+    _two_rapid_bursts(page)
+    requests = []
+
+    def rank(route):
+        requests.append(route.request.post_data_json["photo_ids"])
+        route.fulfill(json={
+            "cards": [
+                {"id": 5, "rank": 1, "filename": "bird5.jpg", "focus_basis": "eye", "focus": 0.82,
+                 "focus_evidence": {"measurement": 251.34, "cohort_size": 2}, "reasons": ["Strong detail"]},
+                {"id": 2, "rank": 2, "filename": "bird2.jpg", "focus": 0.5},
+            ],
+            "keep_review_message": "Provisional rankings",
+        })
+
+    page.route("**/api/photos/best-batch", rank)
+    _goto_rapid_review(page, live_server)
+    page.get_by_role("button", name="Keep frame 2").click()
+    page.get_by_role("button", name="Keep frame 5").click()
+    page.locator("#grmShortlist").click()
+    assert not requests
+    page.locator("#grmRank").click()
+    rows = page.locator("#grmRankRows button")
+    expect(rows).to_have_count(2)
+    assert requests == [[2, 5]]
+    expect(page.locator("#grmRankStatus")).to_contain_text("Provisional rankings")
+    expect(rows.first).to_contain_text("Relative eye focus 82/100")
+    expect(rows.first).to_contain_text("251.34")
+    expect(rows.first).to_contain_text("Strong detail")
+    expect(page.locator("#grmRankSubjects")).to_have_attribute("href", "/best-batch?photo_id=2#photos=2,5")
+    rows.last.click()
+    expect(page.locator("#filename")).to_have_text("bird2.jpg")
+    expect(page.locator("#pickCount")).to_have_text("2")
+    page.locator("#grmShortlist").click()
+    expect(page.locator("#grmRanking")).to_be_hidden()
+    expect(rows).to_have_count(0)
+    expect(page.locator("#grmCandidates .grm-card:visible")).to_have_count(6)
+
+
+def test_review_navigation_prompts_before_leaving_a_staged_burst(live_server, page):
+    _two_rapid_bursts(page)
+    _goto_rapid_review(page, live_server)
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    page.keyboard.press("p")
+    page.locator(".review-navigation a[href='/cull']").click()
+    page.locator('[data-queue-choice="stay"]').click()
+    expect(page.locator("#pickCount")).to_have_text("1")
+    page.locator(".misses-queue").click()
+    page.locator('[data-queue-choice="discard"]').click()
+    expect(page).to_have_url(live_server["url"] + "/misses")
+
+
+def test_rank_detail_uses_the_current_batch_and_protects_desktop_edits(live_server, page):
+    _two_rapid_bursts(page)
+    posted = []
+
+    def batch(route):
+        ids = route.request.post_data_json["photo_ids"]
+        posted.append(ids)
+        cards = [{"id": pid, "filename": f"frame{pid}.jpg", "rank": i, "role": "review"}
+                 for i, pid in enumerate(ids, 1)]
+        route.fulfill(json={"photo_ids": ids, "cards": cards, "count": len(ids), "ranked_candidate_id": ids[0]})
+
+    page.route("**/api/photos/best-batch", batch)
+    _goto_rapid_review(page, live_server)
+    expect(page.locator("#grmRank")).to_be_enabled()
+    page.locator("#grmRank").click()
+    expect(page.locator("#grmRankRows button")).to_have_count(6)
+    page.evaluate("""() => {
+        sessionStorage.setItem('vireo.bestBatchIds', '[1,99]');
+        window.isTauri = () => true;
+    }""")
+    page.get_by_role("button", name="Keep frame 2").click()
+    page.locator("#grmRankSubjects").click()
+    expect(page.get_by_text("Apply or discard your decisions before leaving Review queues")).to_be_visible()
+    expect(page.locator("#pickCount")).to_have_text("1")
+    page.locator(".notification-toast").get_by_role("button", name="Dismiss").click()
+    page.locator("#undoBtn").click()
+    page.locator("#grmRankSubjects").click()
+    expect(page.locator("#bestContent")).to_be_visible()
+    assert posted == [list(range(1, 7))] * 2

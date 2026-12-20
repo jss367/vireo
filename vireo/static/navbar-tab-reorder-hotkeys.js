@@ -397,8 +397,8 @@ fetch('/api/config')
   },
   navigation: {
     _title: 'Navigation',
-    import: 'Import', pipeline: 'Process', pipeline_review: 'Process Review',
-    review: 'Review', cull: 'Cull', browse: 'Browse', map: 'Map',
+    import: 'Import', pipeline: 'Process', pipeline_review: 'Review',
+    review: 'Identify', cull: 'By species', browse: 'Browse', map: 'Map',
     dashboard: 'Dashboard', storage: 'Storage', audit: 'Audit',
     id_conflicts: 'ID Conflicts', workspace: 'Workspace', keywords: 'Keywords',
     shortcuts: 'Shortcuts', settings: 'Settings',
@@ -416,7 +416,7 @@ fetch('/api/config')
     toggle_boxes: 'Toggle detection boxes',
   },
   misses: {
-    _title: 'Misses',
+    _title: 'Possible misses',
     next: 'Next miss',
     previous: 'Previous miss',
     extend_next: 'Extend selection to next miss',

@@ -45,6 +45,7 @@ export var QUEUE_FILTERS = {
   'needs-species': { label: 'Needs species', empty: 'No bursts need species review.' },
   'needs-culling': { label: 'Needs culling', empty: 'No bursts need culling review.' },
   'unreviewed': { label: 'Unreviewed', empty: 'No unreviewed bursts.' },
+  later: { label: 'For later', empty: 'No bursts set aside. Choose For later on a frame and apply your decisions.' },
   'review-picks': { label: 'Review picks', empty: 'No reviewed picks yet.' },
   'all': { label: 'All', empty: 'No cached pipeline bursts.' },
 };
