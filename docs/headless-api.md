@@ -381,9 +381,11 @@ the required retry stages and the last persisted retry failure when available.
 A completed detector run without a qualifying animal remains REVIEW; it does
 not establish a failed detector run.
 
-`POST /api/v1/photos/analysis-retry` accepts the same selection plus optional
-`expected_workspace_id` from the readiness response; a workspace mismatch
-returns 409. It returns `job_id`, exact `photo_ids` and captured `workspace_id`.
+Check larger selections in batches of up to 200 IDs. Send the full selection
+to `POST /api/v1/photos/analysis-retry` as a single cancellable job. The
+optional `expected_workspace_id` from the readiness response guards against
+a workspace switch (409). The response includes `job_id`, exact `photo_ids`
+and captured `workspace_id`.
 The background job runs only required stages on those photos, bypasses incomplete
 analysis caches, and reports per-photo stages, failures and final readiness in
 its result. Existing job progress and cancellation routes apply. This derived

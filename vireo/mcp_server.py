@@ -263,7 +263,7 @@ CONTACT_SHEET_HEADER = "X-Vireo-Contact-Sheet"
 DEFAULT_PAGE_SIZE = 25
 MAX_PAGE_SIZE = 200
 # One ``/api/photos/analysis-readiness`` call takes at most this many ids
-# (``services.analysis_retry.MAX_SELECTED_PHOTOS``; a test keeps them equal).
+# (``services.analysis_retry.MAX_READINESS_IDS``; a test keeps them equal).
 MAX_READINESS_IDS = 200
 READINESS_PATH = "/api/photos/analysis-readiness"
 READINESS_UNCHECKED = "Analysis readiness was not checked."

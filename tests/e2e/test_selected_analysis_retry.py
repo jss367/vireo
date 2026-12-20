@@ -1,4 +1,4 @@
-"""Selected analysis stays bounded, observable, and separate from decisions."""
+"""Selected analysis stays observable and separate from decisions."""
 
 import re
 
@@ -30,12 +30,13 @@ def _open_review(live_server, page):
 
 def _install_retry(live_server, page, ids, *, failed=False, held=False, workspace_mismatch=False,
                    delay_refresh=False, preview_workspace_mismatch=False, deferred_refresh=False, failed_refresh=False):
-    state = {"submitted": [], "polls": 0, "terminal": False, "cancelled": False, "refresh_held": [],
+    state = {"submitted": [], "previews": [], "polls": 0, "terminal": False, "cancelled": False, "refresh_held": [],
              "refreshes": 0, "refresh_failed": failed_refresh}
     workspace_id = live_server["db"].active_workspace_id
 
     def readiness(route):
         selected = route.request.post_data_json["photo_ids"]
+        state["previews"].append(selected)
         photos = [{"photo_id": pid, "filename": f"selected-{pid}.jpg",
                    "status": "complete" if state["terminal"] and not failed else "incomplete",
                    "reasons": ["missing_subject_mask"], "eligible": state["terminal"] and not failed,
@@ -89,6 +90,21 @@ def _install_retry(live_server, page, ids, *, failed=False, held=False, workspac
     # load also makes carries no results and goes to the server untouched.
     page.route(re.compile(r"/api/pipeline/page-init\?include=results$"), refresh)
     return state
+
+
+def test_large_selection_batches_preview_and_refresh_around_one_retry(live_server, page):
+    ids = _open_review(live_server, page)
+    state = _install_retry(live_server, page, ids)
+    selection = list(range(1, 402))
+    batches = [selection[:200], selection[200:400], selection[400:]]
+    page.evaluate("ids => pageModules.analysisRetry.openAnalysisRetry(ids)", selection)
+    expect(page.locator("#analysisRetryPhotos li")).to_have_count(len(selection))
+    assert state["previews"] == batches
+    page.locator("#analysisRetryStart").click()
+    expect(page.locator("#analysisRetryStart")).to_have_text("Refresh saved suggestions")
+    assert [body["photo_ids"] for body in state["submitted"]] == [selection]
+    assert state["previews"] == batches * 2
+    expect(page.locator("#analysisRetryPhotos li")).to_have_count(len(selection))
 
 
 def test_retry_previews_exact_selection_and_refreshes_without_losing_staged_flags(live_server, page):

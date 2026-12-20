@@ -572,8 +572,8 @@ def test_readiness_failure_never_claims_analyzed(mcp, monkeypatch):
 
 
 def test_readiness_is_batched_at_the_endpoints_limit():
-    from services.analysis_retry import MAX_SELECTED_PHOTOS
-    assert mcp_server.MAX_READINESS_IDS == MAX_SELECTED_PHOTOS
+    from services.analysis_retry import MAX_READINESS_IDS
+    assert mcp_server.MAX_READINESS_IDS == MAX_READINESS_IDS
     assert mcp_server.MAX_PAGE_SIZE <= mcp_server.MAX_READINESS_IDS
 
     class Client:
@@ -585,9 +585,9 @@ def test_readiness_is_batched_at_the_endpoints_limit():
                                 "reasons": [], "explanation": "done"}
                                for pid in body["photo_ids"] if pid != 3]}
 
-    ids = list(range(1, 2 * MAX_SELECTED_PHOTOS + 2))
+    ids = list(range(1, 2 * MAX_READINESS_IDS + 2))
     rows = mcp_server.fetch_readiness(Client(), ids + ids[:5] + ["7", None])
-    assert [len(chunk) for chunk in Client.calls] == [MAX_SELECTED_PHOTOS, MAX_SELECTED_PHOTOS, 1]
+    assert [len(chunk) for chunk in Client.calls] == [MAX_READINESS_IDS, MAX_READINESS_IDS, 1]
     assert rows[1]["eligible"] is True and len(rows) == len(ids)
     # A photo the app left out of its answer is not silently analyzed.
     assert "error" in rows[3] and mcp_server.analysis_fields({}, rows[3])["analysis_status"] == "unknown"

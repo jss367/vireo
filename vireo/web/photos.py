@@ -1551,13 +1551,15 @@ def create_photos_blueprint(
 
     @blueprint.route("/api/photos/analysis-readiness", methods=["POST"])
     def api_selected_analysis_readiness() -> ResponseReturnValue:
-        from services.analysis_retry import explain_selected, selected_ids
+        from services.analysis_retry import MAX_READINESS_IDS, explain_selected
         db = get_db()
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             body = {}
+        ids = body.get("photo_ids")
+        if isinstance(ids, list) and len(ids) > MAX_READINESS_IDS:
+            return json_error(too_many_photo_ids(len(ids), MAX_READINESS_IDS), 400)
         try:
-            ids = selected_ids(db, body.get("photo_ids"))
             return jsonify(explain_selected(db, ids, db.get_effective_config(cfg.load())))
         except ValueError as exc:
             return json_error(str(exc), 400)
