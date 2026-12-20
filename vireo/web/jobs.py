@@ -144,11 +144,20 @@ def create_jobs_blueprint(
             more = len(rows) > limit
             rows = rows[:limit]
             # A notification or the current selection can point outside the
-            # latest page. Keep the same workspace, visibility and origin rules.
+            # latest page. The detail pane can keep a selected job across
+            # origin changes. Workspace and visibility rules still apply.
             if include and not any(row["id"] == include for row in rows):
-                rows.extend(runner.get_history(
+                selected = runner.get_history(
                     db, limit=1, origin=origin, job_id=include, hide_routine=hide_routine,
-                ))
+                )
+                if not selected and request.args.get("pin_selection") == "1":
+                    # Keep the detail pane and recovery controls available even
+                    # when the job no longer belongs in the filtered list.
+                    selected = [
+                        {**row, "outside_filters": True}
+                        for row in runner.get_history(db, limit=1, job_id=include)
+                    ]
+                rows.extend(selected)
             response = jsonify(rows)
             response.headers["X-Vireo-History-Has-More"] = "1" if more else "0"
             return response

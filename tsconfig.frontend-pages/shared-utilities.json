@@ -1,6 +1,8 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/job-links.d.ts",
+    "../types/review-readiness.d.ts",
     "../types/pages/shared.d.ts",
     "../types/pages/shared-externals.d.ts",
     "../types/frontend.d.ts",

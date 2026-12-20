@@ -15,7 +15,7 @@ export var WORKSPACE_SCOPE = '__workspace__';
  * @property {boolean} unidentifiedExpanded Whether the unidentified row is expanded.
  * @property {string} currentScopeName The selected scope's name, for the Save default.
  * @property {ReturnType<typeof setTimeout> | null} debounceTimer The pending reload of a typed filter.
- * @property {{id: number, name: string}[]} existingCollections Collections the Save modal checks names against.
+ * @property {{id: number, name: string, rules: string, visual_json: string|null, has_visual: boolean, can_add_photos: boolean}[]} existingCollections Collections the Save modal checks names against.
  * @property {boolean} speciesSuggestionsLoaded Whether the species modal's datalist is filled.
  * @property {number[]} speciesModalPhotoIds The photos the species modal will relabel.
  * @property {number | null} activeLightboxPhotoId The photo the lightbox shows.

@@ -76,3 +76,5 @@ export function canRetryImportDirectToNas(job) {
 export function directNasImportRetryBody(job, body) {
   return window.directNasImportRetryBody(job, body);
 }
+
+export const jobLink = window.vireoJobLink;

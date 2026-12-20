@@ -33,7 +33,11 @@ interface VireoPageHooks {
   getPhotos?(): VireoHookPhoto[];
   /** The photo whose detail panel is showing, whose image the lightbox refreshes after edits. */
   getDetailPhotoId?(): number | null;
-  /** The page's predictions, for the native menu's Accept and Reject. */
+  /** The active page owns navigation when leaving can discard staged changes. */
+  navigateFromPage?(navigate: () => void | Promise<void>): Promise<void>;
+  /** An explicit job selection, including a pending deep link. */
+  getSelectedJobId?(): string | null;
+  /** Eligible predictions in visible order for the native menu. */
   getPredictions?(): {id: number; status: string}[];
 
   // ---- Native menu photo commands ----

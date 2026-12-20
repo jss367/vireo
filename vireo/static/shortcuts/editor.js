@@ -4,7 +4,7 @@
 
 import { state } from './state.js';
 import { RAPID_SHARED, SHORTCUT_DEFAULTS, SHORTCUT_LABELS, defaultsFor, effectiveRapidBindings } from './labels.js';
-import { formatShortcut, parseShortcut, safeFetch } from './shared.js';
+import { escapeHtml, formatShortcut, parseShortcut, safeFetch } from './shared.js';
 
 const RESET_ALL_STYLE = 'background:none;border:1px solid var(--text-ghost);color:var(--text-dim);'
   + 'border-radius:4px;padding:2px 10px;font-size:11px;cursor:pointer;';
@@ -19,21 +19,27 @@ function contextHtml(shortcuts, ctx) {
   for (var action in labels) {
     if (action === '_title') continue;
     const override = ctx === 'pipeline_rapid_review' && action in RAPID_SHARED;
-    if (override && !(action in values)) continue;
+    if (override && !(action in values) && !(action in (confirmed[ctx] || {}))) continue;
     // Presence-checked so an explicit '' (e.g. server-side migration
     // resolved a conflicting default) renders as "Unassigned" instead of
     // silently falling through to the default key. Otherwise the button
     // shows the default keycap but the binding does nothing.
-    var current = (action in values) ? values[action] : (defaults[action] || '');
+    var current = (action in values) ? values[action] : (override ? effectiveRapidBindings(shortcuts)[action] : defaults[action] || '');
     var isDefault = current === defaults[action];
     var conflict = findConflict(ctx, action, current);
     html += '<div class="shortcut-row">';
     html += '<span class="shortcut-action">' + labels[action] + '</span>';
     html += '<button type="button" class="shortcut-key-btn" data-ctx="' + ctx + '" data-action="' + action + '">' +
-      formatShortcut(current) + '</button>';
+      escapeHtml(formatShortcut(current)) + '</button>';
     html += '<span class="shortcut-default-hint">' + (isDefault ? '' : 'default: ' + (override ? 'shared photo shortcut' : formatShortcut(defaults[action]))) + '</span>';
     if (!isDefault) {
       html += '<button type="button" class="shortcut-reset-btn" data-ctx="' + ctx + '" data-action="' + action + '" title="Reset to default">&times;</button>';
+    }
+    const saved = confirmed[ctx]?.[action];
+    if (values[action] !== saved) {
+      const previous = override && saved === undefined ? 'shared photo shortcut' : formatShortcut(saved || '');
+      html += '<span class="shortcut-conflict">' + (saving ? 'Saving…' : 'Unsaved') +
+        ' · Last saved ' + escapeHtml(previous) + '</span>';
     }
     if (conflict) {
       html += '<span class="shortcut-conflict">Conflict: ' + conflict + '</span>';
@@ -143,12 +149,61 @@ export function resetContext(ctx) {
   commitReset(ctx, values, actions);
 }
 
-export function saveShortcuts() {
-  safeFetch('/api/config', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ keyboard_shortcuts: state.currentShortcuts }),
-  }).catch(function() {});
+/** @type {ShortcutConfig} */
+let confirmed = {};
+let saving = false;
+let queued = false;
+
+/** @param {string} message @param {boolean} failed */
+function displaySaveState(message, failed) {
+  const label = document.getElementById('shortcutSaveMessage');
+  if (label) label.textContent = message;
+  for (const id of ['shortcutRetry', 'shortcutRestore']) {
+    const button = document.getElementById(id);
+    if (button) button.hidden = !failed;
+  }
+  // Replacing a focused capture button would lose the next keystroke.
+  if (!state.capturingBtn) renderShortcutsEditor();
+}
+
+export function bindSaveRecovery() {
+  document.getElementById('shortcutRetry')?.addEventListener('click', saveShortcuts);
+  document.getElementById('shortcutRestore')?.addEventListener('click', () => {
+    state.currentShortcuts = structuredClone(confirmed);
+    // Reassert the saved snapshot in case only the previous reply was lost.
+    saveShortcuts();
+  });
+}
+
+// Each POST replaces the entire map. Serialize writes and coalesce any
+// intervening edits into one follow-up with the latest draft.
+export async function saveShortcuts() {
+  if (!state.currentShortcuts) return;
+  if (saving) { queued = true; return; }
+  saving = true;
+  let error;
+  do {
+    queued = false;
+    const snapshot = structuredClone(state.currentShortcuts);
+    displaySaveState('Saving shortcuts…', false);
+    try {
+      /** @type {{ok: boolean, keyboard_shortcuts?: ShortcutConfig}} */
+      const response = await safeFetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({keyboard_shortcuts: snapshot}),
+      }, {toast: false});
+      if (!response?.ok) throw new Error('Save was not confirmed.');
+      confirmed = response.keyboard_shortcuts || snapshot;
+      if (!queued) state.currentShortcuts = structuredClone(confirmed);
+      document.dispatchEvent(new CustomEvent('vireo:shortcuts-saved', {detail: structuredClone(confirmed)}));
+      error = '';
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+  } while (queued);
+  saving = false;
+  displaySaveState(error ? 'Shortcuts not saved. ' + error : 'Shortcuts saved.', !!error);
 }
 
 /** Load the bindings from /api/config and render the editor. */
@@ -172,6 +227,15 @@ export function loadShortcuts() {
         }
       }
     }
+    confirmed = structuredClone(current);
     renderShortcutsEditor();
-  }).catch(function() {});
+  }).catch(function() {
+    const editor = document.getElementById('shortcutsEditor');
+    if (editor) {
+      const retry = document.createElement('button');
+      retry.textContent = 'Retry';
+      retry.addEventListener('click', loadShortcuts);
+      editor.replaceChildren('Could not load shortcuts. ', retry);
+    }
+  });
 }

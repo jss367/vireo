@@ -123,3 +123,25 @@ def test_mask_review_targets_inspected_generation_and_opens_region_editor(live_s
     page.get_by_role("button", name="Refine region and analyze").click()
     expect(page.get_by_role("dialog", name="Select animal region")).to_be_visible()
     expect(page.get_by_role("button", name="Save subject box")).to_be_disabled()
+
+
+def test_history_refreshes_decisions_on_the_inspected_frame(live_server, page):
+    ids = _open_provisional_batch(live_server, page)
+    page.locator(f'#rankList [data-photo-id="{ids[1]}"]').click()
+    page.locator("#flagBtn").click()
+    expect(page.locator("#inspectRole")).to_have_text("#2 Kept by you")
+
+    def refresh(route):
+        assert route.request.post_data_json["photo_ids"] == ids
+        kept = live_server["db"].photos.get(ids[1])["flag"] == "flagged"
+        cards = [{"id": pid, "filename": f"frame{i}.jpg", "rank": i,
+                  "role": "kept" if i == 2 and kept else "review"} for i, pid in enumerate(ids, 1)]
+        route.fulfill(json={"cards": cards, "photo_ids": ids, "count": 2, "best_photo_id": None})
+
+    page.route("**/api/photos/best-batch", refresh)
+    page.evaluate("doUndo()")
+    expect(page.locator("#inspectRole")).to_have_text("#2 Needs review")
+    page.evaluate("doRedo()")
+    expect(page.locator("#inspectRole")).to_have_text("#2 Kept by you")
+    expect(page.locator("#inspectName")).to_have_text("frame2.jpg")
+    expect(page.locator("#rejectBtn")).to_be_disabled()

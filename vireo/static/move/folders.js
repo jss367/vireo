@@ -10,6 +10,9 @@ export function switchTab(name) {
   document.querySelectorAll('.move-tab').forEach(function(t) { t.classList.remove('active'); });
   document.querySelectorAll('.tab-panel').forEach(function(p) { p.classList.remove('active'); });
   /** @type {HTMLElement} */ (document.getElementById('tab-' + name)).classList.add('active');
+  const visibility = document.getElementById('moveVisibilityPanel');
+  if (visibility) visibility.hidden = name === 'archive';
+  if (name === 'archive') document.dispatchEvent(new Event('archive-open'));
   // Highlight the correct tab button
   document.querySelectorAll('.move-tab').forEach(function(t) {
     if (t.textContent.toLowerCase().replace(/\s/g, '').indexOf(name) === 0 ||
@@ -27,6 +30,7 @@ export async function loadFolders() {
     var data = await safeFetch('/api/folders');
     state.allFolders = data || [];
     populateFolderSelects();
+    document.dispatchEvent(new Event('move-folders-loaded'));
   } catch (e) {
     console.error('Failed to load folders:', e);
   }

@@ -87,7 +87,12 @@ class IdentityMergeConflict(ValueError):
 
 def merge_candidate_names(conn: sqlite3.Connection, losing: int, survivor: int) -> list[str]:
     """Include redo-only decisions; read actual links rather than restoring snapshots."""
-    names = set()
+    # Subject confirmations participate in the same association transfer
+    # and sidecar reconciliation as resolved photo-level identities.
+    names = {r[0] for r in conn.execute(
+        'SELECT k.name FROM subject_observations o '
+        'JOIN subject_identifications i ON i.observation_id=o.id '
+        'JOIN keywords k ON k.id=i.keyword_id WHERE o.photo_id IN (?, ?)', (losing, survivor))}
     for row in conn.execute('SELECT candidates FROM photo_identity_alternatives WHERE photo_id IN (?, ?)', (losing, survivor)):
         names.update(json.loads(row['candidates']))
     for row in conn.execute(
@@ -211,6 +216,23 @@ def remap_photo_identities(conn: sqlite3.Connection, mapping: dict[int, int | No
         _remap_identity_history(conn, losing, survivor)
 
 
+def _prepare_subject_keywords(conn: sqlite3.Connection, losing: int, survivor: int) -> None:
+    """Reserve ownership before the two sets of photo keywords converge.
+
+    A projection on either side stays exclusive only if the other side
+    carries no independent assignment. The actual tag travels with the
+    other species links after opposing pending writes are reconciled.
+    """
+    conn.execute("""DELETE FROM subject_keyword_projections WHERE photo_id=? AND keyword_id IN (
+        SELECT pk.keyword_id FROM photo_keywords pk WHERE pk.photo_id=? AND NOT EXISTS (
+            SELECT 1 FROM subject_keyword_projections p
+            WHERE p.photo_id=pk.photo_id AND p.keyword_id=pk.keyword_id))""", (survivor, losing))
+    conn.execute("""INSERT OR IGNORE INTO subject_keyword_projections (photo_id, keyword_id)
+        SELECT ?, p.keyword_id FROM subject_keyword_projections p WHERE p.photo_id=?
+        AND NOT EXISTS (SELECT 1 FROM photo_keywords pk
+                        WHERE pk.photo_id=? AND pk.keyword_id=p.keyword_id)""", (survivor, losing, survivor))
+
+
 def remap_identity_for_photo_merge(
     conn: sqlite3.Connection, losing_id: int, survivor_id: int, KEYWORD_SOURCE_CONFLICT_SQL: str,
     *, after_reconciliation: bool = False,
@@ -223,6 +245,8 @@ def remap_identity_for_photo_merge(
     replacing a confirmation. Candidate confirmations require compatible
     identity evidence; unrelated species stay independent. Caller commits.
     """
+    if not after_reconciliation:
+        _prepare_subject_keywords(conn, losing_id, survivor_id)
     states = {r['photo_id']: dict(r) for r in conn.execute(
         'SELECT * FROM photo_identity_alternatives WHERE photo_id IN (?, ?)',
         (losing_id, survivor_id),

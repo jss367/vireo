@@ -53,7 +53,7 @@ EXPECTED_HOOKS = {
     },
     "/pipeline/rapid-review": _HISTORY | {
         "changeLocalHistory", "localHistoryStatus", "getLightboxBrowseDisabledHint",
-        "getLightboxOpenOptions", "setFlagFor",
+        "getLightboxOpenOptions", "navigateFromPage", "setFlagFor",
     },
     "/cull": _HISTORY | {"getPhotoMenuOptions", "getLightboxBrowseDisabledHint"},
     "/highlights": {"afterHistoryChange", "loadHighlights", "updateHighlightsLightboxControls"},
@@ -61,7 +61,7 @@ EXPECTED_HOOKS = {
     "/duplicates": {"startScan"},
     "/settings": {"verifyAllModels", "openSettingsFind"},
     # Pages the native menu and lightbox act on without page state.
-    "/jobs": set(),
+    "/jobs": {"getSelectedJobId"},
     "/keywords": set(),
     "/move": set(),
     "/import": set(),

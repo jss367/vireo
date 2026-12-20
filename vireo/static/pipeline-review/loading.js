@@ -7,7 +7,7 @@ import { renderResults } from './results.js';
 import {
   applyReviewResults, cloneReviewData, loadReviewScopeOptions, renderDegradedBanner,
 } from './scope.js';
-import { loadingPhotos, safeFetch, showToast } from './shared.js';
+import { loadingPhotos, reviewReadiness, safeFetch, showToast } from './shared.js';
 import { currentReviewResults, requireReviewValue, state } from './state.js';
 import { updateSummaryBar } from './summary.js';
 import { initPipelineSidebarState, restorePipelineReviewViewState } from './view-controls.js';
@@ -42,9 +42,9 @@ function renderEmptyState(readiness) {
   }).join('');
 
   if (requireReviewValue(readiness).state === 'empty') {
-    heading.textContent = 'No photos in this workspace';
-    body.textContent = 'Add folders to this workspace from the Folders page.';
-    actions.innerHTML = '';
+    heading.textContent = 'Get started with Process Review';
+    body.textContent = '';
+    reviewReadiness.show(actions, readiness);
     return;
   }
 
@@ -140,24 +140,26 @@ function loadPipelinePageInit() {
   // photos. Captured so computeReviewNow() can re-render the degraded banner
   // with the current missing-features set after compute completes.
   /** @type {Promise<ReviewReadiness | null>} */
-  var readinessRequest = safeFetch('/api/pipeline/page-init?include=readiness', {}, { toast: false })
+  var readinessRequest = safeFetch('/api/pipeline/page-init?include=readiness', reviewReadiness.readOptions(), { toast: false })
     .then(function(data) {
       state.reviewReadiness = (data && data.review_readiness) || null;
       return state.reviewReadiness;
     });
   // Each branch below reports a failure where it reads the readiness.
   readinessRequest.catch(function() {});
-  safeFetch('/api/pipeline/page-init?include=results', {}, { toast: false })
+  safeFetch('/api/pipeline/page-init?include=results', reviewReadiness.readOptions(), { toast: false })
   .then(function(data) {
     loadingPhotos.clear();
     state.pipelineReviewWorkspaceId = data.workspace_id ?? null;
     // Capture overrides regardless of state so computeReviewNow() can apply
     // the same review_min_confidence logic when the user clicks Compute.
     state.workspaceOverrides = (data && data.workspace_overrides) || null;
-    if (!data || !data.results) {
+    if (!('results' in data)) throw new Error('Invalid results response.');
+    if (!data.results) {
       // The empty state is the readiness counts, so it waits for them.
       return readinessRequest.then(function(readiness) {
-        renderEmptyState(readiness || {state: 'empty', total_photos: 0, with_masks: 0, with_embeddings: 0, with_eye_keypoints: 0, with_predictions: 0});
+        if (!readiness) throw new Error('Workspace readiness is unavailable.');
+        renderEmptyState(readiness);
       });
     }
     readinessRequest.then(function(readiness) {
@@ -188,7 +190,7 @@ function loadPipelinePageInit() {
     var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
     if (empty) {
       empty.style.display = '';
-      empty.textContent = 'Could not load review: ' + (error.message || error) + '. Reload to try again.';
+      reviewReadiness.show(empty, null, error);
     }
     showToast('Could not load review: ' + (error.message || error), 'error');
   });

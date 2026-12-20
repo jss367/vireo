@@ -127,11 +127,15 @@ export function bindQueuePromptChoices() {
   });
 }
 
+// Set while the page navigates away, so no other request can open a burst.
+let leaving = false;
+
 async function canLeaveBurst() {
-  if (rapid.applying || isQueuePromptOpen()) return false;
+  if (leaving || rapid.applying || isQueuePromptOpen()) return false;
   if (!hasStagedChanges()) return true;
   const choice = await promptStagedQueueChange();
-  return choice === 'apply' ? applyCurrent(false) : choice === 'discard';
+  if (choice === 'discard') return true;
+  return choice === 'apply' && await applyCurrent(false, true);
 }
 
 /** @param {Partial<RapidQueue>} patch */
@@ -175,9 +179,49 @@ export function stepBurst(delta) {
 }
 
 /** @param {boolean} [overview] */
-export async function requestClassic(overview = false) {
+export function requestClassic(overview = false) {
   const current = rapid.sessions[rapid.sessionIndex];
+  // Saving can detach the burst, so openClassic finds it again by photo ID.
+  return leaveReview(() => {
+    if (overview || !current) window.location.assign('/pipeline/review');
+    else openClassic(current.ids);
+  });
+}
+
+// A workspace switch changes server state before navigating, so it also
+// waits for permission here, while the old burst can still be saved.
+/** @param {() => void | Promise<void>} navigate */
+export async function leaveReview(navigate) {
   if (!await canLeaveBurst()) return;
-  if (overview || !current) window.location.href = '/pipeline/review';
-  else openClassic(current.ids);
+  leaving = true;
+  const layout = /** @type {HTMLElement} */ (document.querySelector('.rapid-layout'));
+  layout.inert = true;
+  try {
+    await navigate();
+  } finally {
+    // A failed switch or a canceled close must leave the old page usable.
+    setTimeout(() => {
+      leaving = false;
+      layout.inert = false;
+    }, 0);
+  }
+}
+
+export function bindReviewNavigation() {
+  // Let pin, close and drag handlers consume their own clicks first.
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download') ||
+        link.getAttribute('href')?.startsWith('#') || (!rapid.applying && !hasStagedChanges())) return;
+    event.preventDefault();
+    const href = link.href;
+    leaveReview(() => window.location.assign(href));
+  });
+  // Back, reload, tab close and direct location assignments bypass link clicks.
+  window.addEventListener('beforeunload', event => {
+    if (leaving || (!rapid.applying && !hasStagedChanges())) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
 }

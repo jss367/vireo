@@ -109,26 +109,34 @@
   </header>
   <div class="settings-layout">
     <nav class="settings-categories" aria-label="Settings categories">
-      <a href="?category=browsing" data-category-link="browsing">Browsing &amp; Appearance</a>
-      <a href="?category=identification" data-category-link="identification">Identification &amp; Models</a>
+      <a href="?category=browsing" data-category-link="browsing">Appearance &amp; Browsing</a>
+      <a href="?category=files" data-category-link="files">Import &amp; Files</a>
+      <a href="?category=identification" data-category-link="identification">Identification</a>
       <a href="?category=processing" data-category-link="processing">Processing &amp; Culling</a>
+      <a href="?category=editing" data-category-link="editing">Editing</a>
       <a href="?category=integrations" data-category-link="integrations">Integrations</a>
-      <a href="?category=storage" data-category-link="storage">Storage &amp; Maintenance</a>
+      <a href="?category=storage" data-category-link="storage">Storage &amp; Backups</a>
       <a href="?category=advanced" data-category-link="advanced">Advanced</a>
+      <div class="settings-divider"></div>
+      <a href="?category=advanced&amp;filter=changed" data-filter-link="changed">Changed settings</a>
+      <a href="?category=advanced&amp;filter=overrides" data-filter-link="overrides">Workspace overrides</a>
+      <a href="/system-health">System Health ↗</a>
     </nav>
     <label class="settings-mobile">Category
       <select id="settingsCategoryPicker" aria-label="Category">
-        <option value="browsing">Browsing &amp; Appearance</option>
-        <option value="identification">Identification &amp; Models</option>
+        <option value="browsing">Appearance &amp; Browsing</option>
+        <option value="files">Import &amp; Files</option>
+        <option value="identification">Identification</option>
         <option value="processing">Processing &amp; Culling</option>
+        <option value="editing">Editing</option>
         <option value="integrations">Integrations</option>
-        <option value="storage">Storage &amp; Maintenance</option>
+        <option value="storage">Storage &amp; Backups</option>
         <option value="advanced">Advanced</option>
       </select>
     </label>
     <div class="settings-panes">
   <section data-settings-category="browsing">
-    <h2>Browsing & Appearance</h2>
+    <h2>Appearance & Browsing</h2>
   <div class="section">
     <div class="section-title">Display</div>
     <div class="setting-row">
@@ -160,6 +168,18 @@
         <input type="checkbox" id="cfgOpenInBrowser" data-setting-keys="open_in_browser"
                data-settings-on="change:saveConfig" style="accent-color:var(--accent);">
       </div>
+    </div>
+    <div id="updateChannelRow" class="setting-row" style="display:none;">
+      <div class="setting-label">
+        <label for="updateChannel">Update channel</label>
+        <small id="updateChannelHelp">Stable receives tested releases. Beta gets early access. Alpha gets new builds immediately and may have serious bugs. Switching channels never downgrades Vireo.</small>
+        <small id="updateChannelStatus" role="status"></small>
+      </div>
+      <select id="updateChannel" aria-describedby="updateChannelHelp" data-search-terms="software releases updates" disabled>
+        <option value="stable">Stable (recommended)</option>
+        <option value="beta">Beta</option>
+        <option value="alpha">Alpha</option>
+      </select>
     </div>
   </div>
 
@@ -253,8 +273,35 @@
   </div>
 
   </section>
+  <section data-settings-category="files" hidden>
+    <h2>Import &amp; Files</h2>
+    <div class="section"><div class="section-title">Import defaults</div>
+      <p>Choose how to copy photos, name folders and process your next import. Vireo remembers your choices.</p>
+      <a href="/import" data-find-name="Import destination and folder naming" data-search-terms="template archive import defaults">Open Import</a>
+    </div>
+  <div class="section">
+    <div class="section-title">Network destinations (NAS / SSH)</div>
+    <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
+      Destinations for moving folders to a NAS over SSH — far more reliable than an SMB mount over a slow/remote link, with resume and integrity verification. The <b>Remote path</b> is the NAS-side filesystem path rsync writes to (e.g. <code>/volume1/Photography</code>); the <b>Local mount path</b> is where you can read those same files afterward (e.g. <code>/Volumes/Photography</code>) — moved photos are repointed there so they stay in your library. Remote moves need GNU rsync (set its path under “GNU rsync path” in the Paths settings if auto-detect fails). <b>Local archive root</b> is the local folder that mirrors the remote path. Imports under this folder can chain an automatic move to this target after processing. It must be an absolute path outside the local mount path — other values are cleared on save.
+    </p>
+    <div id="cfgRemoteTargetsList" data-setting-keys="remote_targets" style="display:flex;flex-direction:column;gap:10px;margin-bottom:8px;"></div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button type="button" data-settings-on="click:openNasWizard" style="background:var(--accent);color:var(--bg-primary);border:1px solid var(--accent);border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;">Set up from mounted volume…</button>
+      <button type="button" data-settings-on="click:addRemoteTarget" style="background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">+ Add manually</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Saved import folders</div>
+    <p style="font-size:12px;color:var(--text-dim);margin-bottom:10px;">
+      Directories you've scanned before. These appear as suggestions on the Import page.
+    </p>
+    <div id="scanRootsContent"><span style="color:var(--text-ghost);font-size:13px;">Loading...</span></div>
+  </div>
+
+  </section>
   <section data-settings-category="identification" hidden>
-    <h2>Identification & Models</h2>
+    <h2>Identification</h2>
   <div class="section"><div class="section-title">Model status</div>
     <p id="speciesModelStatus">Loading species identification model…</p>
     <div id="pipelineModelStatus"></div>
@@ -1023,6 +1070,23 @@
     </details>
   </div>
 
+  </section>
+  <section data-settings-category="editing" hidden>
+    <h2>Editing</h2>
+<div class="section"><div class="section-title">Edit history</div>
+    <div class="setting-row" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;">
+      <div class="setting-label"><label for="cfgMaxEditHistory">Edit history limit</label>
+        <small>Maximum number of undo-able edits to keep per workspace (default: 1000)</small>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <input type="number" id="cfgMaxEditHistory" data-setting-keys="max_edit_history" min="100" max="10000" step="100" value="1000"
+               style="width:80px;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:4px 8px;font-size:13px;text-align:center;"
+               data-settings-on="change:saveConfig">
+        <span style="font-size:13px;color:var(--text-dim);">entries</span>
+      </div>
+    </div>
+  </div>
+
   <div class="section">
     <div class="section-title">External Editors</div>
     <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
@@ -1104,9 +1168,16 @@
 
   </section>
   <section data-settings-category="storage" hidden>
-    <h2>Storage & Maintenance</h2>
+    <h2 data-search-terms="storage & maintenance">Storage &amp; Backups</h2>
   <div class="section">
     <div class="section-title">Storage</div>
+    <div class="settings-tools">
+      <a href="/storage#storagePolicy" data-find-name="Storage policy" data-search-terms="disk space limits offline space saver">Storage policy</a>
+      <a href="/storage#clearSafeCachesBtn" data-find-name="Free up disk space" data-search-terms="cleanup cache thumbnails previews">Review cleanup</a>
+      <a href="/storage#cfgThumbSize" data-find-name="Saved thumbnail resolution" data-search-terms="thumbnail size detail thumbnails">Saved thumbnail resolution</a>
+      <a href="/storage#recheckThumbnailsBtn" data-find-name="Repair thumbnails" data-search-terms="thumbnail broken missing dark thumbnails">Repair thumbnails</a>
+      <a href="?category=files" data-find-name="Import and network destinations">Import and network destinations</a>
+    </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;">
       <p style="font-size:13px;color:var(--text-dim);margin:0;">
         View disk usage, configure preview caches, and clean up generated files on the dedicated Storage page.
@@ -1118,10 +1189,17 @@
   <div class="section" id="catalogBackupsSection">
     <div class="section-title">Catalog backups</div>
     <p style="font-size:13px;color:var(--text-dim);margin:0 0 10px;line-height:1.5;">
-      Vireo copies the catalog once a day: labels, ratings, flags, edits, keywords, collections and workspaces.
-      Restore a copy to undo a bug or a mistake that changed the catalog. Photo files and these settings are not part of it.
-      To change how many copies are kept, open <a href="?category=advanced#setting-catalog_backup_keep">Daily catalog backups kept</a>.
+      Daily and manual backups include the catalog, workspace results and available edit masks.
+      They stay beside the catalog. A drive failure can take both copies.
     </p>
+    <details class="backup-coverage"><summary>What else needs a separate backup?</summary>
+      <ul>
+        <li>Original photos, sidecars and local imports waiting to transfer</li>
+        <li>Settings, custom models and subject masks from Process</li>
+        <li>Files from external editors and any separate Work Locally folders</li>
+      </ul>
+      <a href="/storage#storageLocations">Review storage locations</a>
+    </details>
     <div id="catalogBackupsRestoreNotice" role="status" style="display:none;"></div>
     <div id="catalogBackupsSummary" style="font-size:12px;color:var(--text-secondary);line-height:1.5;">Loading&hellip;</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0;">
@@ -1129,74 +1207,26 @@
       <span id="catalogBackupAction" role="status" style="font-size:12px;color:var(--text-dim);"></span>
     </div>
     <div id="catalogBackupsList"></div>
-  </div>
-
-  <div class="section">
-    <div class="section-title">Remote targets (NAS / SSH)</div>
-    <p style="font-size:12px;color:var(--text-dim);margin-bottom:12px;">
-      Destinations for moving folders to a NAS over SSH — far more reliable than an SMB mount over a slow/remote link, with resume and integrity verification. The <b>Remote path</b> is the NAS-side filesystem path rsync writes to (e.g. <code>/volume1/Photography</code>); the <b>Local mount path</b> is where you can read those same files afterward (e.g. <code>/Volumes/Photography</code>) — moved photos are repointed there so they stay in your library. Remote moves need GNU rsync (set its path under “GNU rsync path” in the Paths settings if auto-detect fails). <b>Local archive root</b> is the local folder that mirrors the remote path. Imports under this folder can chain an automatic move to this target after processing. It must be an absolute path outside the local mount path — other values are cleared on save.
-    </p>
-    <div id="cfgRemoteTargetsList" data-setting-keys="remote_targets" style="display:flex;flex-direction:column;gap:10px;margin-bottom:8px;"></div>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <button type="button" data-settings-on="click:openNasWizard" style="background:var(--accent);color:var(--bg-primary);border:1px solid var(--accent);border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;font-weight:600;">Set up from mounted volume…</button>
-      <button type="button" data-settings-on="click:addRemoteTarget" style="background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border-secondary);border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">+ Add manually</button>
+    <div class="setting-row">
+      <div class="setting-label"><label for="cfgBackupKeep">Daily and manual copies to keep</label>
+        <small>Keep up to 30. Zero turns off daily backups. Back up now still keeps the latest copy.</small></div>
+      <input id="cfgBackupKeep" type="number" min="0" max="30" step="1" value="3" data-setting-keys="catalog_backup_keep"
+             data-search-terms="retention backups history" data-settings-on="change:saveConfig">
     </div>
-  </div>
-
-  <div class="section">
-    <div class="section-title">Saved Scan Roots</div>
-    <p style="font-size:12px;color:var(--text-dim);margin-bottom:10px;">
-      Directories you've scanned before. These appear as suggestions on the Import page.
-    </p>
-    <div id="scanRootsContent"><span style="color:var(--text-ghost);font-size:13px;">Loading...</span></div>
-  </div>
-
-  <div class="section" id="computationCacheSection">
-    <div class="section-title">Computation Cache <span style="font-size:11px;color:var(--warning);font-weight:normal;">Experimental</span></div>
-    <p style="font-size:13px;color:var(--text-dim);margin:0 0 10px;line-height:1.5;">
-      Share completed animal detection and species-classification work with another Vireo computer.
-      Bundles contain machine results only&mdash;never originals, paths, XMP, or accepted/rejected review decisions.
-    </p>
-    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:12px;color:var(--text-secondary);">
-      <label><input type="checkbox" id="cacheExportDetections" checked> Detection</label>
-      <label><input type="checkbox" id="cacheExportClassifications" checked> Species classification</label>
-      <span id="computationCacheStatus" style="color:var(--text-dim);">Loading&hellip;</span>
+    <div class="section-title" data-search-terms="backup additional external NAS secondary">Verified second copy</div>
+    <p>Choose a folder on another drive or mounted network share. After each daily or manual backup, Vireo checks every file it copies. Older secondary copies stay until you remove them.</p>
+    <p id="secondaryStatus" role="status"></p>
+    <div class="backup-controls">
+      <input id="secondaryFolder" type="text" autocomplete="off" placeholder="Existing destination folder" aria-label="Secondary backup destination">
+      <button id="browseSecondary" class="btn-sm tauri-only" style="display:none">Browse…</button>
+      <button id="saveSecondary" class="btn-sm">Set destination</button>
+      <button id="stopSecondary" class="btn-sm" hidden>Stop copying</button>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <button class="btn-sm" id="computationCacheExportBtn" data-settings-on="click:exportComputationCache" style="margin-left:0;">Export Results&hellip;</button>
-      <button class="btn-sm" id="computationCacheImportBtn" data-settings-on="click:openFilePicker" data-settings-arg="computationCacheImportInput">Import Results&hellip;</button>
-      <input type="file" id="computationCacheImportInput" accept=".vireo-cache,application/zip,application/vnd.vireo.cache+zip" style="display:none;" data-settings-on="change:importComputationCache">
-      <span id="computationCacheAction" style="font-size:12px;color:var(--text-dim);"></span>
-    </div>
-  </div>
-
-<div class="section"><div class="section-title">Edit history</div>
-    <div class="setting-row" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;">
-      <div class="setting-label"><label for="cfgMaxEditHistory">Edit history limit</label>
-        <small>Maximum number of undo-able edits to keep per workspace (default: 1000)</small>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        <input type="number" id="cfgMaxEditHistory" data-setting-keys="max_edit_history" min="100" max="10000" step="100" value="1000"
-               style="width:80px;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:4px 8px;font-size:13px;text-align:center;"
-               data-settings-on="change:saveConfig">
-        <span style="font-size:13px;color:var(--text-dim);">entries</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="section">
-    <div class="section-title">Keyword maintenance</div>
-    <div id="advancedContent">
-      <div class="setting-row" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;">
-        <div class="setting-label">
-          Clean up keywords
-          <small>Merge duplicate keywords that differ only in capitalization (e.g. "House Finch" and "House finch").</small>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <button id="cleanKeywords" data-find-name="Clean up keywords" data-settings-on="click:cleanKeywords" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;">Clean Keywords</button>
-          <span id="cleanKeywordsStatus" style="font-size:12px;color:var(--text-dim);"></span>
-        </div>
-      </div>
+    <div class="setting-row">
+      <div class="setting-label"><label for="cfgUpgradeFolder">Pre-upgrade snapshot folder</label>
+        <small>Only for catalog format upgrades. Vireo keeps the last three versions. Leave blank to keep them beside the catalog.</small></div>
+      <input type="text" autocomplete="off" id="cfgUpgradeFolder" data-setting-keys="catalog_backup_dir"
+             data-search-terms="catalog backup folder migration snapshots" data-settings-on="change:saveConfig" placeholder="Beside the catalog">
     </div>
   </div>
 
@@ -1212,6 +1242,8 @@
   </section>
   <section data-settings-category="advanced" hidden>
     <h2>Advanced</h2>
+    <div class="settings-tools"><a href="/system-health" data-find-name="System Health" data-search-terms="troubleshoot diagnostics">System Health</a>
+      <a href="#computationCacheSection">Transfer analysis</a><a href="#cleanKeywords">Clean up keywords</a></div>
   <div class="section" id="allSettingsSection">
     <div class="section-title" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
       <span>All settings</span>
@@ -1226,6 +1258,11 @@
       <a href="/api/settings/export" class="btn-sm" style="margin-bottom:6px;text-decoration:none;display:inline-block;">Export…</a>
       <button class="btn-sm" data-settings-on="click:openFilePicker" data-settings-arg="settingsImportInput" style="margin-bottom:6px;">Import…</button>
       <input type="file" id="settingsImportInput" accept=".json,application/json" style="display:none;" data-settings-on="change:importSettingsFile">
+    </div>
+    <div class="setting-filters">
+      <label for="settingFilter">Show</label>
+      <select id="settingFilter"><option value="all">All settings</option><option value="changed">Changed settings only</option><option value="overrides">Workspace overrides only</option></select>
+      <span id="filterCount" role="status"></span>
     </div>
     <div style="font-size:11px;color:var(--text-dim);margin-bottom:14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;" id="allSettingsLegend">
       <span style="display:inline-flex;align-items:center;gap:6px;"><span class="provenance-dot dot-default" style="margin-top:0;"></span> default</span>
@@ -1276,6 +1313,41 @@
     <div id="dependencyReadiness" style="display:none;margin-top:10px;">
       <div style="font-size:11px;font-weight:600;color:var(--text-dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px;">Integration readiness</div>
       <div id="dependencyReadinessRows"></div>
+    </div>
+  </div>
+
+  <div class="section" id="computationCacheSection">
+    <div class="section-title">Computation Cache <span style="font-size:11px;color:var(--warning);font-weight:normal;">Experimental</span></div>
+    <p style="font-size:13px;color:var(--text-dim);margin:0 0 10px;line-height:1.5;">
+      Share completed animal detection and species-classification work with another Vireo computer.
+      Bundles contain machine results only&mdash;never originals, paths, XMP, or accepted/rejected review decisions.
+    </p>
+    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:12px;color:var(--text-secondary);">
+      <label><input type="checkbox" id="cacheExportDetections" checked> Detection</label>
+      <label><input type="checkbox" id="cacheExportClassifications" checked> Species classification</label>
+      <span id="computationCacheStatus" style="color:var(--text-dim);">Loading&hellip;</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button class="btn-sm" id="computationCacheExportBtn" data-settings-on="click:exportComputationCache" style="margin-left:0;">Export Results&hellip;</button>
+      <button class="btn-sm" id="computationCacheImportBtn" data-settings-on="click:openFilePicker" data-settings-arg="computationCacheImportInput">Import Results&hellip;</button>
+      <input type="file" id="computationCacheImportInput" accept=".vireo-cache,application/zip,application/vnd.vireo.cache+zip" style="display:none;" data-settings-on="change:importComputationCache">
+      <span id="computationCacheAction" style="font-size:12px;color:var(--text-dim);"></span>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Keyword maintenance</div>
+    <div id="advancedContent">
+      <div class="setting-row" style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;">
+        <div class="setting-label">
+          Clean up keywords
+          <small>Merge duplicate keywords that differ only in capitalization (e.g. "House Finch" and "House finch").</small>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button id="cleanKeywords" data-find-name="Clean up keywords" data-settings-on="click:cleanKeywords" style="background:var(--bg-tertiary);color:var(--text-secondary);border:none;border-radius:4px;padding:6px 14px;font-size:12px;cursor:pointer;">Clean Keywords</button>
+          <span id="cleanKeywordsStatus" style="font-size:12px;color:var(--text-dim);"></span>
+        </div>
+      </div>
     </div>
   </div>
 

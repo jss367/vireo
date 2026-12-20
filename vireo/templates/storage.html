@@ -132,6 +132,7 @@ dialog.modal-overlay::backdrop { background: transparent; }
   border-left: 3px solid var(--accent); border-radius: 4px; padding: 8px 12px;
 }
 </style>
+<link rel="stylesheet" href="/static/storage/layout.css">
 </head>
 <body>
 
@@ -141,7 +142,9 @@ dialog.modal-overlay::backdrop { background: transparent; }
   {% include '_pending_archives.html' %}
   <div class="section">
     <div class="section-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <span>Storage</span>
+      <h1>Storage</h1>
+      <a href="/settings#catalogBackupsSection">Catalog backups</a>
+      <a href="#storagePolicy">Storage policy</a>
       <span id="storageUpdatedAt" style="font-size:11px;font-weight:400;color:var(--text-ghost);">Loading…</span>
       <button id="refreshStorageBtn" class="btn-secondary" style="margin-left:auto;" data-storage-on="click:refreshStoragePage">Refresh</button>
     </div>
@@ -157,20 +160,49 @@ dialog.modal-overlay::backdrop { background: transparent; }
         <div class="health-detail" id="storageVolumeName">Checking storage volumes…</div>
       </div>
       <div class="health-card">
-        <div class="health-label">Safe to reclaim</div>
+        <div class="health-label">Caches to review</div>
         <div class="health-value" id="storageReclaimableSize">-</div>
-        <div class="health-detail">Thumbnails, previews, and label embeddings</div>
-        <button id="clearSafeCachesBtn" class="btn-secondary" style="margin-top:9px;" data-storage-on="click:clearSafeCaches">Clear safe caches</button>
+        <div class="health-detail">Includes offline previews. Check sources before removal.</div>
+        <button id="clearSafeCachesBtn" class="btn-secondary" style="margin-top:9px;" disabled>Review cleanup</button>
       </div>
     </div>
     <div id="storageLowSpaceWarning" class="storage-note storage-warning" style="display:none;"></div>
-    <div id="storageLocations"></div>
-    <div class="storage-legend">
-      <span class="stat-kind safe">Safe to clear</span> regenerates automatically &nbsp;
-      <span class="stat-kind managed">Quota managed</span> removes oldest files over its limit &nbsp;
-      <span class="stat-kind download">Download again</span> can be restored from its source &nbsp;
-      <span class="stat-kind keep">Keep</span> includes important data or settings
+    <section id="cleanupReview" hidden aria-label="Review cleanup">
+      <div class="section-title">Review cleanup across all workspaces</div>
+      <p id="reviewProgress" role="status"></p>
+      <div id="cleanupPlan" hidden>
+        <label>Cleanup options
+          <select id="cleanupMode">
+            <option value="quick">Quick cleanup</option>
+            <option value="more">Free more space</option>
+            <option value="custom">Custom cleanup</option>
+          </select>
+        </label>
+        <div id="cleanupChoices"></div>
+        <p id="cleanupKept"></p>
+        <p>Vireo checks the full original and any companion before removing each image. Unverified files stay. Rebuilding can slow browsing and requires access to the original.</p>
+        <div class="storage-actions">
+          <button class="btn-secondary" id="cancelCleanup">Cancel</button>
+          <button class="btn-secondary" id="applyCleanup" disabled>Clear selected files</button>
+        </div>
+        <div id="extraCleanup" hidden class="storage-actions">
+          <button class="btn-secondary" id="reviewDownloads">Review model downloads separately</button>
+          <a href="#masksCard">Review masks</a><a href="#retainedStorageItems">Review renders and history</a>
+        </div>
+      </div>
+    </section>
+    <div id="driveUsage"></div>
+    <details class="storage-paths" open><summary>Storage locations and folders</summary>
+      <div id="storageLocations"></div>
+    </details>
+    <div class="storage-actions"><a href="/settings?category=files">Import and network destinations</a>
+      <a href="/settings#computationCacheSection">Transfer analysis</a>
+      <a href="/system-health">Check catalog and drive health</a>
+      <a href="/settings#catalogBackupsSection" id="storageBackupStatus">Manage catalog backups</a>
     </div>
+  </div>
+  <div class="section">
+    <div class="section-title">Manage files across all drives</div>
     <div class="storage-sort">
       <label for="storageSort">Sort by</label>
       <select id="storageSort" disabled data-storage-on="change:renderStorageCards">
@@ -184,6 +216,18 @@ dialog.modal-overlay::backdrop { background: transparent; }
     <div id="masksCard" style="margin-top:16px;"></div>
   </div>
 
+  <div class="section" id="storagePolicy">
+    <div class="section-title">Storage policy</div>
+    <div class="storage-actions">
+      <select id="policyChoice" aria-label="Storage policy">
+        <option value="small">Space saver</option><option value="balanced">Balanced</option>
+        <option value="offline">Offline editing</option><option value="custom" selected>Custom</option>
+      </select>
+      <button class="btn-secondary" id="applyPolicy" disabled>Review policy</button>
+      <a href="#retainedPolicyNote">Advanced retention limits</a>
+    </div>
+    <p id="policyImpact" role="status"></p>
+  </div>
   <div class="grid-2col">
     <div class="section">
       <div class="section-title">Preview Cache</div>
@@ -194,9 +238,9 @@ dialog.modal-overlay::backdrop { background: transparent; }
         </div>
       </div>
       <div class="setting-row">
-        <div class="setting-label">Thumbnail size<small>Maximum generated thumbnail dimension.</small></div>
+        <div class="setting-label">Saved thumbnail resolution<small>Maximum generated thumbnail dimension.</small></div>
         <div class="setting-control">
-          <input type="range" id="cfgThumbSize" min="200" max="800" step="50" value="400"
+          <input type="range" aria-label="Saved thumbnail resolution" id="cfgThumbSize" min="200" max="800" step="50" value="400"
                  style="width:130px;accent-color:var(--accent);" data-storage-on="input:thumbSizeInput">
           <span style="font-size:13px;color:var(--text-primary);min-width:42px;" id="cfgThumbSizeVal">400px</span>
         </div>
@@ -220,7 +264,7 @@ dialog.modal-overlay::backdrop { background: transparent; }
       <div class="setting-row" style="align-items:flex-start;">
         <div class="setting-label">Preview cache quota<small>Maximum disk space for generated previews.</small></div>
         <div class="setting-control">
-          <input type="number" id="cfgPreviewCacheMaxMb" min="0" step="128" value="20480"
+          <input type="number" aria-label="Preview cache quota in MB" id="cfgPreviewCacheMaxMb" min="0" step="128" value="20480"
                  style="width:96px;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-secondary);border-radius:4px;padding:4px 8px;font-size:13px;text-align:center;" data-storage-on="change:saveStorageConfig">
           <span style="font-size:13px;color:var(--text-dim);">MB</span>
           <button id="clearPreviewCacheBtn" class="btn-secondary" data-storage-on="click:clearPreviewCache">Clear cache</button>

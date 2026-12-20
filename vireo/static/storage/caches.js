@@ -31,7 +31,7 @@ export async function loadPreviewCacheStatus() {
 export async function clearPreviewCache() {
   if (!(await confirmInPage({
     title: 'Clear all cached preview images?',
-    message: 'They will regenerate on demand from the originals.',
+    message: 'This also clears offline previews. Rebuilding requires access to the originals.',
     confirmLabel: 'Clear previews',
     danger: true,
   }))) return;

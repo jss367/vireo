@@ -1,7 +1,7 @@
 // The job list pane: type filter, list items, and the running badge.
 
 import { jobsElement, state } from './state.js';
-import { renderHistoryOverview, renderMainPane } from './detail.js';
+import { renderMainPane } from './detail.js';
 import { activeProgress, formatElapsed, isLiveStatus, progressPct } from './format.js';
 import { jobCollectionText } from './job-card.js';
 import { findJob, followUpText, groupOperations, isSystemJob, matchesOriginFilter, repeatText } from './lineage.js';
@@ -11,10 +11,11 @@ import { escapeHtml, formatJobType, timeAgo } from './shared.js';
 
 export function populateTypeFilter() {
   var sel = jobsElement('filterType', HTMLSelectElement);
-  /** @type {Record<string,boolean>} */ var types = {};
+  /** @type {Record<string,boolean>} */ var types = Object.create(null);
   state.historyJobs.forEach(function(j) { types[j.type] = true; });
   state.activeJobs.forEach(function(j) { types[j.type] = true; });
   var current = sel.value;
+  if (current) types[current] = true;
   sel.innerHTML = '<option value="">All types</option>';
   Object.keys(types).sort().forEach(function(t) {
     sel.innerHTML += '<option value="' + escapeHtml(t) + '">' + escapeHtml(formatJobType(t)) + '</option>';
@@ -24,7 +25,8 @@ export function populateTypeFilter() {
 // The type and status filters' change handler (bound in boot.js).
 export function applyFilters() {
   updateList();
-  if (state.currentView === 'history') renderHistoryOverview();
+  updateRunningBadge();
+  renderMainPane();
 }
 
 // The "Started by" choice: '', 'user' or 'system'. History is fetched for it.
@@ -40,14 +42,47 @@ export function includeRoutineHistory() {
 export function applyOriginFilter() {
   state.historyLimit = 100;
   state.pendingLinkedJobId = null;
-  var selected = findJob(state.selectedJobId, [state.activeJobs, state.historyJobs]);
-  if (selected && !matchesOriginFilter(selected, selectedOriginFilter())) {
-    showOverview(state.selectedSource || 'active');
-  }
-  updateList();
-  updateRunningBadge();
-  renderMainPane();
+  applyFilters();
   fetchHistory();
+}
+
+// A launch without a receipt links to recent jobs of the same type.
+// The Jobs API already scopes history to the current workspace.
+let since = 0;
+export function applyJobSearch() {
+  const params = new URLSearchParams(window.location.search);
+  const type = params.get('type');
+  if (!type) return;
+  const sel = jobsElement('filterType', HTMLSelectElement);
+  sel.add(new Option(formatJobType(type), type, true, true));
+  jobsElement('filterOrigin', HTMLSelectElement).value = '';
+  since = Number(params.get('since'));
+  if (!Number.isFinite(since) || since <= 0 || since > Date.now()) { since = 0; return; }
+  const clear = jobsElement('jobsSince', HTMLButtonElement);
+  clear.hidden = false;
+  clear.textContent = 'Since ' + new Date(since).toLocaleString() + ' ×';
+  clear.title = 'Remove the launch time and active workspace filters';
+  clear.addEventListener('click', clearJobSearch);
+}
+
+function clearJobSearch() {
+  since = 0;
+  jobsElement('jobsSince', HTMLButtonElement).hidden = true;
+  applyFilters();
+}
+
+/** @param {JobsRow} job */
+function matchesSearch(job) {
+  if (!since) return true;
+  if (state.activeWsId != null && job.workspace_id != null && job.workspace_id !== state.activeWsId) return false;
+  return !(Date.parse(job.started_at) < since);
+}
+
+/** @param {JobsRow} job */
+function outcome(job) {
+  if (job.result?.interrupted) return 'interrupted';
+  if (job.status === 'completed' && job.coverage_incomplete) return 'partial';
+  return job.status;
 }
 
 // The history rows the type, status and origin filters let through. The
@@ -57,9 +92,9 @@ export function filteredHistory() {
   var typeFilter = jobsElement('filterType', HTMLSelectElement).value;
   var statusFilter = jobsElement('filterStatus', HTMLSelectElement).value;
   var originFilter = selectedOriginFilter();
-  var filtered = state.historyJobs;
+  var filtered = state.historyJobs.filter(job => !job.outside_filters && matchesSearch(job));
   if (typeFilter) filtered = filtered.filter(function(j) { return j.type === typeFilter; });
-  if (statusFilter) filtered = filtered.filter(function(j) { return j.status === statusFilter; });
+  if (statusFilter) filtered = filtered.filter(function(j) { return outcome(j) === statusFilter; });
   if (originFilter) filtered = filtered.filter(function(j) { return matchesOriginFilter(j, originFilter); });
   return filtered;
 }
@@ -76,7 +111,7 @@ export function filteredHistory() {
 }
 
 export function updateList() {
-  var container = jobsElement('jobListContent', HTMLElement);
+  var container = jobsElement('historyList', HTMLElement);
   var html = '';
 
   var running = filteredActiveJobs();
@@ -84,13 +119,21 @@ export function updateList() {
     (running.length > 0 ? ' (' + running.length + ')' : '') + '</div>';
   html += renderOperations(running, 'active');
 
+  jobsElement('activeList', HTMLElement).innerHTML = html;
+  jobsElement('historyHeader', HTMLElement).classList.toggle('selected', state.currentView === 'history');
+  html = '';
   var filtered = filteredHistory();
-
-  html += '<div class="jobs-list-divider clickable' + (state.currentView === 'history' ? ' selected' : '') + '" data-view="history">History</div>';
+  const selected = findJob(state.selectedJobId, [state.activeJobs, state.historyJobs]);
+  // Compare by ID: a just-finished job can appear as separate objects in the
+  // active and history snapshots.
+  const selectedId = state.selectedJobId;
+  /** @param {JobsRow} j */
+  const isSelected = function(j) { return j.id === selectedId; };
+  jobsElement('jobsExcluded', HTMLElement).hidden = !selected || running.some(isSelected) || filtered.some(isSelected);
   if (state.jobsPollState.history.error && !state.jobsPollState.history.loaded) {
     // Never an empty History section that reads as "no jobs have run".
     html += '<div style="padding:12px 16px;color:var(--text-ghost);font-size:13px;">Job history could not be loaded.</div>';
-  } else if (filtered.length === 0 && running.length === 0) {
+  } else if (filtered.length === 0) {
     var emptyMessage = 'No jobs match the current history filters.';
     if (!state.jobsPollState.active.loaded || !state.jobsPollState.history.loaded) {
       emptyMessage = state.jobsPollState.active.error || state.jobsPollState.history.error
@@ -169,7 +212,9 @@ export function renderListItem(j, source, options) {
 
 export function filteredActiveJobs() {
   var origin = selectedOriginFilter();
-  return state.activeJobs.filter(job => isLiveStatus(job.status) && matchesOriginFilter(job, origin));
+  const type = jobsElement('filterType', HTMLSelectElement).value;
+  return state.activeJobs.filter(job => isLiveStatus(job.status) && matchesOriginFilter(job, origin)
+    && (!type || job.type === type) && matchesSearch(job));
 }
 
 export function updateRunningBadge() {
@@ -194,6 +239,15 @@ export function bindJobListClicks() {
     if (!(e.target instanceof Element)) return;
     if (e.target.closest('[data-older-jobs]')) {
       state.historyLimit = Math.min(1000, state.historyLimit + 100);
+      fetchHistory();
+      return;
+    }
+    if (e.target.closest('[data-reveal-job]')) {
+      jobsElement('filterType', HTMLSelectElement).value = '';
+      jobsElement('filterStatus', HTMLSelectElement).value = '';
+      jobsElement('filterOrigin', HTMLSelectElement).value = '';
+      jobsElement('includeRoutine', HTMLInputElement).checked = true;
+      clearJobSearch();
       fetchHistory();
       return;
     }

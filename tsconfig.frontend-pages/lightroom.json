@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/job-links.d.ts",
     "../types/pages/lightroom.d.ts",
     "../vireo/static/lightroom/boot.js",
     "../vireo/static/lightroom/catalogs.js",

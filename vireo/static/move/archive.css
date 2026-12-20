@@ -1,0 +1,44 @@
+#tab-archive [hidden] { display: none; }
+#tab-archive { color: var(--text-primary); font-size: 13px; line-height: 1.5; }
+#archiveForm { border: 0; min-width: 0; }
+#tab-archive h3 { margin-bottom: 4px; font-size: 17px; }
+#archiveHistory { width: min(260px, 100%); }
+.archive-line { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.archive-grid { margin-top: 12px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
+.archive-grid .field-label:not(:first-child) { margin-top: 14px; }
+.archive-grid input, .archive-grid select { min-width: 0; }
+.archive-choices { max-height: 174px; overflow: auto; margin-top: 8px; border: 1px solid var(--border-primary); border-radius: 8px; }
+.archive-choices label { display: flex; gap: 8px; align-items: start; padding: 7px 10px; cursor: pointer; overflow-wrap: anywhere; }
+.archive-choices label:hover { background: var(--bg-tertiary); }
+.archive-choices label input { flex: none; margin-top: 3px; }
+#archiveCollection, #archiveCustomBox { margin-top: 8px; }
+#tab-archive .field-hint { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
+.archive-checks { display: flex; gap: 10px 22px; flex-wrap: wrap; margin: 20px 0 14px; padding: 16px 0; border-block: 1px solid var(--border-primary); }
+.archive-checks label { display: flex; gap: 7px; align-items: center; cursor: pointer; }
+#archiveStatus:not(:empty) { margin-top: 14px; color: var(--text-secondary); }
+#archiveSummary, #archiveRows, #archiveDirectory { overflow-wrap: anywhere; }
+.archive-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(108px,1fr)); margin: 16px 0; gap: 8px; }
+.archive-stat { padding: 12px 14px; color: var(--text-muted); border-radius: 8px; background: var(--bg-tertiary); }
+.archive-stat strong { display: block; font-size: 21px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+#tab-archive .archive-ready { color: var(--accent); }
+#tab-archive .archive-warning { color: var(--warning); }
+#tab-archive details { margin-block: 9px; }
+#tab-archive summary { cursor: pointer; color: var(--text-secondary); }
+#tab-archive details details { margin: 4px 0 4px 10px; padding-left: 12px; border-left: 1px solid var(--border-primary); }
+#tab-archive .archive-folder { padding: 4px 10px; color: var(--accent); border: none; cursor: pointer; background: none; text-align: left; }
+.archive-tools { margin-block: 16px; }
+.archive-tools input { flex: 2 1 200px; }
+.archive-tools select { flex: 1 1 156px; }
+.archive-item { border-top: 1px solid var(--border-primary); display: grid; grid-template-columns: 1fr minmax(135px, 26%); gap: 14px; padding: 11px 0; }
+.archive-skip { display: inline-flex; gap: 6px; align-items: center; color: var(--text-secondary); cursor: pointer; font-size: 12px; }
+.archive-item small { color: var(--text-muted); display: block; }
+.archive-item code { font-size: 12px; white-space: normal; }
+.archive-item details { grid-column: 1 / -1; }
+#tab-archive .archive-item details { margin: 0; }
+.archive-pages { margin: 10px 0 20px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+#archiveActions { justify-content: flex-end; }
+@media(max-width: 780px) {
+  .move-tabs { flex-wrap: wrap; }
+  .archive-grid, .archive-item { grid-template-columns: minmax(0,1fr); }
+  #tab-archive .move-section { padding: 16px; }
+}

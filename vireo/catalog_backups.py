@@ -241,15 +241,15 @@ def prune(
 def backup_folder_problem(backup_dir: str) -> str | None:
     """Why ``backup_dir`` cannot take backups right now, or None if it can."""
     if not os.path.isabs(backup_dir):
-        return f"The catalog backup folder {backup_dir!r} is not an absolute path."
+        return f"The pre-upgrade snapshot folder {backup_dir!r} is not an absolute path."
     if not os.path.isdir(backup_dir):
         return (
-            f"The catalog backup folder {backup_dir} is not available. If it is "
+            f"The pre-upgrade snapshot folder {backup_dir} is not available. If it is "
             "on an external drive or NAS, connect it; Vireo does not create the "
             "folder, so it never writes backups onto the startup disk by mistake."
         )
     if not os.access(backup_dir, os.W_OK):
-        return f"Vireo cannot write to the catalog backup folder {backup_dir}."
+        return f"Vireo cannot write to the pre-upgrade snapshot folder {backup_dir}."
     return None
 
 

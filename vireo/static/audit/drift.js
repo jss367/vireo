@@ -4,13 +4,29 @@
 
 import { state } from './state.js';
 import { byId, paintFirst, postAuditAction, showCheckError, showCheckResult } from './helpers.js';
-import { escapeHtml, safeFetch, showToast } from './shared.js';
+import { confirmAction, escapeHtml, safeFetch, showToast } from './shared.js';
 import { loadSummary } from './summary.js';
+
+let reviewedToken = '';
+let repairing = false;
+
+function setBulkControls() {
+  /** @type {[string, string][]} */
+  const actions = [['btnSyncAllFromXmp', 'use_xmp'], ['btnSyncAllToXmp', 'use_db']];
+  for (const [id, direction] of actions) {
+    const button = /** @type {HTMLButtonElement} */ (byId(id));
+    button.disabled = !reviewedToken || repairing || !state.driftData.some(row => row.resolutions?.includes(direction));
+  }
+}
 
 export async function runDriftCheck() {
   var status = byId('driftStatus');
   var btn = /** @type {HTMLButtonElement} */ (byId('btnDrift'));
+  if (btn.disabled || repairing) return;
   btn.disabled = true;
+  reviewedToken = '';
+  setBulkControls();
+  byId('driftContent').replaceChildren();
   status.textContent = 'Scanning all photos for drift between database and XMP files...';
   status.style.color = '';
 
@@ -18,9 +34,13 @@ export async function runDriftCheck() {
   await paintFirst();
 
   try {
-    state.driftData = await safeFetch('/api/audit/drift', {}, { toast: false });
+    /** @type {{rows: AuditDrift[], review_token: string}} */
+    const preview = await safeFetch('/api/audit/drift?review=1', {}, { toast: false });
+    state.driftData = preview.rows;
     byId('driftBadge').textContent = String(state.driftData.length);
     renderDrift();
+    reviewedToken = preview.review_token;
+    setBulkControls();
     showCheckResult(status, state.driftData.length, 'drift(s) found', 'No drift — everything in sync');
   } catch(e) {
     showCheckError(status, e);
@@ -65,17 +85,42 @@ function driftActions(d, unreadable) {
 
 /** @param {number} photoId @param {string} direction */
 async function resolveDrift(photoId, direction) {
+  if (repairing || !reviewedToken) return;
+  repairing = true;
+  setBulkControls();
   await postAuditAction('/api/audit/resolve', {photo_id: photoId, direction: direction});
-  runDriftCheck();
+  repairing = false;
+  await runDriftCheck();
 }
 
 /** @param {string} direction */
 export async function resolveAll(direction) {
+  const token = reviewedToken;
+  if (repairing || !token) return;
+  const rows = state.driftData.filter(row => row.resolutions?.includes(direction));
+  if (!rows.length) return;
+  const skipped = state.driftData.length - rows.length;
+  const toXmp = direction === 'use_db';
+  const count = rows.length + (rows.length === 1 ? ' photo' : ' photos');
+  const confirmed = await confirmAction({
+    title: toXmp ? 'Queue catalog keywords for XMP?' : 'Apply XMP keywords to the catalog?',
+    message: (toXmp ? 'Queue sidecar changes for ' + count + '. Files change on the next metadata sync.'
+      : 'Update catalog keywords immediately from the sidecars for ' + count + '.') +
+      ' ' + skipped + (skipped === 1 ? ' photo' : ' photos') + ' will be skipped. This repair cannot be undone.',
+    details: rows.slice(0, 10).map(row => row.filename).concat(rows.length > 10 ? ['… and ' + (rows.length - 10) + ' more'] : []),
+    confirmLabel: toXmp ? 'Queue changes' : 'Update catalog', danger: true,
+  });
+  if (!confirmed || token !== reviewedToken || repairing) return;
+  repairing = true;
+  setBulkControls();
   byId('driftStatus').textContent = 'Resolving...';
-  var result = await postAuditAction('/api/audit/resolve-all', {direction: direction});
-  // Rows whose sidecar Vireo cannot read are left alone; say so.
-  if (result && result.warning) showToast(result.warning, 'warning');
-  runDriftCheck();
+  const result = await postAuditAction('/api/audit/resolve-all', {direction, review_token: token});
+  if (result) {
+    showToast((toXmp ? 'Queued XMP changes for ' : 'Updated catalog keywords for ') +
+      result.resolved + (result.resolved === 1 ? ' photo.' : ' photos.') + (result.warning ? ' ' + result.warning : ''), result.warning ? 'warning' : 'success');
+  }
+  repairing = false;
+  await runDriftCheck();
 }
 
 /** The rows' Use DB / Use XMP buttons, delegated because the table is re-rendered. */

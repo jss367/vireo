@@ -215,3 +215,12 @@ scope or filter than the controls show. Up and Down also send the neighbor
 the row showed (`highlightNeighborId`), so the row changes by the step the
 user saw. Up on the first highlight sends no neighbor and settles a tie in
 its favor. The toasts say what was claimed.
+
+## Replacing a saved collection
+
+The Save as Collection dialog checks the trimmed name on each edit.
+It offers replacement only for a single matching collection. Conversion
+of a smart or visual collection to a fixed list requires confirmation.
+The update includes the expected ID, name, rules and visual definition.
+The server checks those values under the write lock and refuses a stale
+replacement. Save a copy gives the new collection a separate name.

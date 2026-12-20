@@ -188,6 +188,8 @@ function _grmComputeCardTransform(card) {
   var H = parseFloat(card.dataset.natH || '') || GRM_CARD_H;
   const width = comparisonSize?.width ?? GRM_CARD_W;
   const height = comparisonSize?.height ?? GRM_CARD_H;
+  // An unaligned center crop can look like a failed shot. frameTransform shows
+  // the entire frame when there is no reliable eye position for this photo.
   const eye = grmView.eyeAlign ? _grmPhotoEye(_grmPhotoById(Number(card.dataset.photoId))) : null;
   const anchor = grmView.lastHoverX == null ? null : {
     x: grmView.lastHoverX / 100, y: (grmView.lastHoverY ?? 50) / 100, zoom: grmView.zoomMultiplier,

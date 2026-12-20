@@ -1,11 +1,12 @@
 // The storage overview: totals, free space, locations, the working-copy
-// status, the category cards, Refresh, Clear safe caches and Open folder.
+// status, the category cards, Refresh and Open folder.
 
 import { state } from './state.js';
 import {
   loadDetectionCacheStats, loadEmbeddingCache, loadEmbeddingMatrix, loadPreviewCacheStatus,
 } from './caches.js';
 import { readWorkingCopyQuotaMb, updateWorkingCopyLimitState } from './config.js';
+import { renderDrives } from './drives.js';
 import { storageEscapeAttr, storageEscapeHtml, storageFormatBytes } from './format.js';
 import { hfCacheCardNote } from './hf-cache.js';
 import { loadMasksCard } from './masks.js';
@@ -25,7 +26,7 @@ export function renderStorageVolumes(s) {
   measuredVolumes.sort(function(a, b) { return /** @type {number} */ (a.free) - /** @type {number} */ (b.free); });
   /** @type {Partial<StorageVolume>} */
   var tightest = measuredVolumes[0] || {};
-  storageEl('storageFreeSize').textContent = storageFormatBytes(tightest.free);
+  storageEl('storageFreeSize').textContent = tightest.free == null ? 'Unknown' : storageFormatBytes(tightest.free);
   storageEl('storageVolumeName').textContent = tightest.name
     ? (volumes.length > 1 ? volumes.length + ' volumes · tightest is ' : '') + tightest.name +
       (tightest.capacity != null ? ' · ' + storageFormatBytes(tightest.capacity) + ' capacity' : '')
@@ -56,7 +57,7 @@ export function renderStorageLocations(s) {
         storageEscapeHtml((location.labels || []).join(' · ')) + '</span>' +
       '<code>' + storageEscapeHtml(location.path || '') + '</code>' +
       '<span style="font-size:10px;color:var(--text-ghost);">' +
-        storageEscapeHtml(locationVolume.name || '') + ' · ' + storageFormatBytes(locationVolume.free) + ' free</span>' +
+        storageEscapeHtml(locationVolume.name || '') + ' · ' + (locationVolume.free == null ? 'Unknown' : storageFormatBytes(locationVolume.free)) + ' free</span>' +
       '<button class="btn-secondary" data-storage-location="' + storageEscapeAttr(location.id) + '" style="margin-left:auto;">Open folder</button>' +
       '</div>';
   });
@@ -102,11 +103,11 @@ export function storageCategories(s) {
   /** @type {StorageOverviewCategory[]} */
   var categories = [
     {name: 'Database', size: s.database.size, type: null, kind: 'keep', kindLabel: 'Keep'},
-    {name: 'Thumbnails', size: s.thumbnails.size, count: s.thumbnails.count, type: 'thumbnails', kind: 'safe', kindLabel: 'Safe to clear'},
-    {name: 'Previews', size: s.previews.size, count: s.previews.count, type: 'previews', kind: 'safe', kindLabel: 'Safe to clear'},
+    {name: 'Thumbnails', size: s.thumbnails.size, count: s.thumbnails.count, type: 'thumbnails', kind: 'safe', kindLabel: 'Requires source'},
+    {name: 'Previews', size: s.previews.size, count: s.previews.count, type: 'previews', kind: 'safe', kindLabel: 'Requires source'},
     {name: 'Working Copies', size: s.working_copies.size, count: s.working_copies.count, workingCopyLimit: true, type: null, kind: 'managed', kindLabel: 'Quota managed'},
-    {name: 'Label Embeddings', size: s.embeddings.size, count: s.embeddings.count, type: 'embeddings', kind: 'safe', kindLabel: 'Safe to clear'},
-    {name: 'Models', size: s.models.size, type: null, kind: 'download', kindLabel: 'Download again', settings: true},
+    {name: 'Label Embeddings', size: s.embeddings.size, count: s.embeddings.count, type: 'embeddings', kind: 'safe', kindLabel: 'Recompute'},
+    {name: 'Models', size: s.models.size, type: null, kind: 'download', kindLabel: 'Keep custom weights', settings: true},
     {name: 'Hugging Face Cache', size: s.hf_cache.size, type: null, kind: 'download', kindLabel: 'Download again', hfCache: true, note: hfCacheCardNote(s.hf_cache)},
     {name: 'Offline Originals', size: s.offline_originals.size, count: s.offline_originals.count, release: true, type: null, kind: 'keep', kindLabel: 'Release when done'},
   ];
@@ -200,10 +201,10 @@ export async function loadStoragePanel(allowRecent = false) {
     renderStorageVolumes(s);
     renderStorageLocations(s);
     var clearSafeBtn = /** @type {HTMLButtonElement} */ (storageEl('clearSafeCachesBtn'));
-    clearSafeBtn.disabled = !s.reclaimable;
+    clearSafeBtn.disabled = state.reviewRunning || !s.reclaimable;
     clearSafeBtn.textContent = s.reclaimable
-      ? 'Clear safe caches · ' + storageFormatBytes(s.reclaimable)
-      : 'Safe caches are empty';
+      ? 'Review cleanup' : 'Caches are empty';
+    renderDrives(s.volumes || []);
     syncWorkingCopyStatus(s.working_copies || {count: 0, size: 0, quota_bytes: 0});
     var categories = storageCategories(s);
     renderStorageBreakdown(s.other.categories || []);
@@ -218,6 +219,8 @@ export async function loadStoragePanel(allowRecent = false) {
     updateWorkingCopyLimitState();
     storageEl('storageUpdatedAt').textContent = 'Update failed';
     showStorageLoadError();
+    storageEl('driveUsage').replaceChildren();
+    /** @type {HTMLButtonElement} */ (storageEl('clearSafeCachesBtn')).disabled = true;
   }
   await loadMasksCard(s && s.masks);
 }
@@ -230,26 +233,6 @@ export async function refreshStoragePage(allowRecent = false) {
     loadEmbeddingMatrix(), loadEmbeddingCache(), loadRetainedStorage(allowRecent),
   ]);
   if (btn) btn.disabled = false;
-}
-
-export async function clearSafeCaches() {
-  var size = /** @type {HTMLElement} */ (document.getElementById('storageReclaimableSize')).textContent;
-  if (!(await confirmInPage({
-    title: 'Clear ' + size + ' of thumbnails, previews, and label embeddings?',
-    message: 'They will regenerate as needed.',
-    confirmLabel: 'Clear caches',
-    danger: true,
-  }))) return;
-  var btn = /** @type {HTMLButtonElement} */ (document.getElementById('clearSafeCachesBtn'));
-  btn.disabled = true;
-  btn.textContent = 'Clearing…';
-  try {
-    await safeFetch('/api/storage/clear-safe', {method: 'POST'});
-    showToast('Safe caches cleared', 'success');
-  } catch(e) {
-    showToast('Could not clear all safe caches', 'error');
-  }
-  await refreshStoragePage();
 }
 
 /** @param {string} locationId */

@@ -217,3 +217,5 @@ export function registerPageHooks(hooks) {
 export function buildPhotoMenu(ids, options) {
   return window.buildPhotoMenu(ids, options);
 }
+
+export const reviewReadiness = window.VireoReviewReadiness;

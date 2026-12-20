@@ -713,39 +713,39 @@ export function reviewLocationsForCollection(/** @type {number} */ collectionId,
     );
     return;
   }
-  sessionStorage.setItem('vireoLocationReviewReturn', window.location.href);
-  sessionStorage.setItem('vireoLocationReviewSource', JSON.stringify({collection_id: collectionId}));
+  // Collection membership is resolved from the URL even if storage is full.
+  try { sessionStorage.setItem('vireoLocationReviewReturn', window.location.href); } catch {}
   window.location.href = '/locations/review?collection_id=' + encodeURIComponent(collectionId) + (mode === 'time' ? '&mode=time' : '');
 }
 
 export function reviewLocationsForSelection(/** @type {string} */ mode = '') {
   var ids = getActiveSelection();
   if (!ids.length) return;
-  var payload;
-  try {
-    payload = JSON.stringify({photo_ids: ids});
-  } catch (e) {
-    showToast('Could not open location review for this selection.', 'error');
+  if (state.browseWorkspaceId == null) {
+    showToast('Wait for the workspace to load before starting location review.', 'error');
     return;
   }
+  const token = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+  const prefix = 'vireoLocationReview:';
+  const key = prefix + state.browseWorkspaceId + ':' + token;
   try {
-    sessionStorage.setItem('vireoLocationReviewSource', payload);
-  } catch (e) {
-    // sessionStorage has a per-origin quota (typically ~5MB). Very large
-    // selections (e.g. "Select all matching photos" on a big library) can
-    // exceed it, in which case setItem throws synchronously. Guide the
-    // user to the collection-based flow, which passes an id in the URL
-    // and never touches sessionStorage for the id list.
-    showToast(
-      'Selection is too large to open location review directly (' +
-        ids.length.toLocaleString() +
-        ' photos). Save the selection as a collection first, then use Review on Map from the collection menu.',
-      'error'
-    );
+    // Each history entry owns its selection. Retire older snapshots rather
+    // than let an expired address resolve to the most recent photo IDs.
+    /** @type {string[]} */
+    const snapshots = JSON.parse(sessionStorage.getItem(prefix + 'recent') || '[]');
+    const limit = 12;
+    const recent = [...snapshots, key];
+    sessionStorage.setItem(key, JSON.stringify({photo_ids: ids, returnUrl: window.location.href}));
+    sessionStorage.setItem(prefix + 'recent', JSON.stringify(recent.slice(-limit)));
+    for (const expired of recent.slice(0, -limit)) {
+      if (expired.startsWith(prefix)) sessionStorage.removeItem(expired);
+    }
+  } catch {
+    try { sessionStorage.removeItem(key); } catch {}
+    showToast('Could not store this selection for location review. Save it as a collection, then choose it in Review Photo Locations under Photos.', 'error');
     return;
   }
-  sessionStorage.setItem('vireoLocationReviewReturn', window.location.href);
-  window.location.href = '/locations/review?source=selection' + (mode === 'time' ? '&mode=time' : '');
+  window.location.href = '/locations/review?source=selection&selection=' + token + (mode === 'time' ? '&mode=time' : '');
 }
 
 var captureTimePreviewSeq = 0;

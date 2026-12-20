@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/job-links.d.ts",
     "../types/pages/card-cleanup.d.ts",
     "../vireo/static/card-cleanup/boot.js",
     "../vireo/static/card-cleanup/delete.js",

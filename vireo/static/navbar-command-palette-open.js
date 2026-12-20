@@ -1,4 +1,4 @@
-import { _navTabs, vireoResolveNavigationHref } from './navbar-tabs.js';
+import { _navTabs, navigateToPage } from './navbar-tabs.js';
 import { openCommandPalette, renderCommandPalette } from './navbar-command-palette.js';
 
 // Both the browser handler and the native menu use this ordered destination list.
@@ -65,7 +65,7 @@ export function bindCommandPaletteKeys() {
       const path = paths[e.key.toLowerCase()];
       if (path) {
         e.preventDefault();
-        window.location.href = vireoResolveNavigationHref(path);
+        navigateToPage(path);
         return;
       }
     }
@@ -90,7 +90,7 @@ export function bindCommandPaletteKeys() {
       const target = pages[idx];
       if (target) {
         e.preventDefault();
-        window.location.href = vireoResolveNavigationHref(target.href);
+        navigateToPage(target.href);
       }
     }
     // cmd+W → close current tab (pinned or ephemeral)

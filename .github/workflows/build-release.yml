@@ -10,6 +10,10 @@ on:
         description: "Release tag (e.g. v0.1.0). Leave blank for artifact-only build."
         required: false
         type: string
+      require_stable_approval:
+        description: "Require manual approval before this build can reach Stable."
+        type: boolean
+        default: false
       sign_windows_candidate:
         description: "Sign and verify Windows artifacts without publishing a release."
         required: false
@@ -62,12 +66,13 @@ jobs:
       - name: Sync version from tag
         if: startsWith(github.ref, 'refs/tags/v') || inputs.tag_name != ''
         shell: bash
+        env:
+          TAG: ${{ inputs.tag_name || github.ref_name }}
         run: |
-          if [[ "${{ github.event_name }}" == "push" ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          else
-            TAG="${{ inputs.tag_name }}"
-          fi
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "::error::Expected a release tag like v1.2.3"
+            exit 1
+          }
           python scripts/sync_version.py "$TAG"
 
       - name: Install Rust stable
@@ -772,6 +777,8 @@ jobs:
   # ── Release job ─────────────────────────────────────────
   release:
     name: Publish after photo review
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     environment: photo-review
     needs: [full-e2e, build, request-photo-review]
     runs-on: ubuntu-latest
@@ -806,12 +813,9 @@ jobs:
 
       - name: Determine tag name
         id: tag
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${{ github.event.inputs.tag_name }}" >> "$GITHUB_OUTPUT"
-          fi
+        env:
+          TAG: ${{ inputs.tag_name || github.ref_name }}
+        run: echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Collect release files
         run: |
@@ -862,96 +866,20 @@ jobs:
       - name: Generate update manifest
         run: python3 scripts/generate_update_manifest.py "${{ steps.tag.outputs.tag }}" release-files
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: Vireo ${{ steps.tag.outputs.tag }}
-          draft: false
-          prerelease: false
-          generate_release_notes: true
-          files: release-files/*
+      # Creating a fresh prerelease prevents a retry from replacing files
+      # that have already been offered to a channel.
+      - name: Publish signed prerelease
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # ── Update website download links ───────────────────────
-  # Updates only the platforms that successfully built and produced artifacts.
-  update-website:
-    needs: [build, release]
-    runs-on: ubuntu-latest
-    if: "!cancelled() && needs.release.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag_name != '')"
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-        with:
-          ref: main
-          token: ${{ secrets.WEBSITE_PR_TOKEN }}
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Determine version
-        id: version
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            RAW_VERSION="${GITHUB_REF#refs/tags/}"
-          else
-            RAW_VERSION="${{ github.event.inputs.tag_name }}"
-          fi
-          VERSION="${RAW_VERSION#v}"
-          if [ -z "$VERSION" ]; then
-            echo "::error::Cannot update website download links without a release version"
-            exit 1
-          fi
-          echo "ver=$VERSION" >> "$GITHUB_OUTPUT"
+          test -s release-files/latest.json
+          gh release create "$TAG" release-files/* --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Vireo $TAG" --generate-notes
 
-      - name: Update download links for successful platforms
-        run: |
-          VER="${{ steps.version.outputs.ver }}"
-          # Check which artifacts exist (only uploaded by successful builds)
-          ARTIFACTS=$(gh api repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts --jq '.artifacts[].name' 2>/dev/null || true)
-          echo "Available artifacts: $ARTIFACTS"
-          UPDATED=false
-          for artifact in $ARTIFACTS; do
-            case "$artifact" in
-              vireo-macos-arm64)    python scripts/sync_version.py "$VER" --platform macos-arm64 && UPDATED=true ;;
-              vireo-windows-x86_64) python scripts/sync_version.py "$VER" --platform windows-x86_64 && UPDATED=true ;;
-              vireo-linux-x86_64)   python scripts/sync_version.py "$VER" --platform linux-x86_64 && UPDATED=true ;;
-            esac
-          done
-          if ! $UPDATED; then
-            echo "No successful platform builds — skipping website update"
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Branch protection on `main` requires the `test` check to pass, so we
-      # can't push directly. Open a PR with a PAT (GITHUB_TOKEN-created PRs
-      # don't trigger workflows) and enable auto-merge; deploy-website.yml
-      # fires automatically on the resulting push-to-main.
-      - name: Open website update PR
-        run: |
-          VER="${{ steps.version.outputs.ver }}"
-          BRANCH="website/update-download-links-v${VER}"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add website/src/pages/download.astro
-          if git diff --cached --quiet; then
-            echo "No changes to commit"
-            exit 0
-          fi
-          git checkout -b "$BRANCH"
-          git commit -m "website: update download links for v${VER}"
-          git push -u origin "$BRANCH"
-          PR_URL=$(gh pr create \
-            --base main \
-            --head "$BRANCH" \
-            --title "website: update download links for v${VER}" \
-            --body "Automated update of download links following the v${VER} release. Auto-merges once required checks pass; deploy-website.yml runs on the resulting push to main.")
-          gh pr merge --auto --squash --delete-branch "$PR_URL" \
-            || echo "Auto-merge unavailable — PR left open for manual review: $PR_URL"
-        env:
-          GH_TOKEN: ${{ secrets.WEBSITE_PR_TOKEN }}
+  publish-alpha:
+    needs: release
+    uses: ./.github/workflows/release-channels.yml
+    with:
+      release_tag: ${{ needs.release.outputs.tag }}
+      require_stable_approval: ${{ inputs.require_stable_approval || false }}

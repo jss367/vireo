@@ -46,6 +46,7 @@ from services.visual_scope import (
     VisualScope,
 )
 from web import app_hooks
+from web.archive import create_archive_blueprint
 from web.audit import create_audit_blueprint
 from web.batch import create_batch_blueprint
 from web.browse import create_browse_blueprint
@@ -150,7 +151,8 @@ ALL_PAGES = [
     {"id": "audit",           "label": "Audit",           "href": "/audit"},
     {"id": "card_cleanup",    "label": "Card cleanup",    "href": "/card-cleanup",
      "keywords": "card cleanup free space delete verified memory card format sd"},
-    {"id": "move",            "label": "Move",            "href": "/move"},
+    {"id": "move",            "label": "Organize",        "href": "/move",
+     "keywords": "move photos folders archive organize originals date location rules"},
     {"id": "id_conflicts",    "label": "ID Conflicts",    "href": "/id-conflicts",
      "keywords": "compare conflict prediction model disagreement species keyword classify review"},
     {"id": "settings",        "label": "Settings",        "href": "/settings"},
@@ -1288,6 +1290,10 @@ def _register_file_blueprints(app, w):
         w.trash, folder_moves.guard_error,
     ))
     app.register_blueprint(create_moves_blueprint(_get_db, json_error))
+    app.register_blueprint(create_archive_blueprint(
+        _get_db, lambda: app._job_runner, json_error, db_path,
+        folder_moves.guard_error, missing_originals.invalidate,
+    ))
     app.register_blueprint(
         create_duplicates_blueprint(
             _get_db,

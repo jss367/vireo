@@ -10,7 +10,7 @@ import { onHighlightFlagChanged } from './flag-changes.js';
 import { hideHighlightUndo, undoLastHighlightReject, updateHighlightsLightboxControls } from './lightbox.js';
 import { debounceLoad, highlightsAfterHistoryChange, loadHighlights, updateAdvancedHighlightsOptions } from './loading.js';
 import { render } from './render.js';
-import { closeSaveModal, doSave, showSaveModal } from './save.js';
+import { closeSaveModal, doSave, refreshSaveTarget, showSaveModal } from './save.js';
 import { closeSpeciesModal, submitSpeciesModal } from './species.js';
 import { state } from './state.js';
 import {
@@ -43,6 +43,7 @@ var HIGHLIGHTS_HANDLERS = {
   undoLastHighlightReject: function() { return undoLastHighlightReject(); },
   hideHighlightUndo: function() { hideHighlightUndo(); },
   closeSaveModal: function() { closeSaveModal(); },
+  refreshSaveTarget: refreshSaveTarget,
   saveReplace: function() { return doSave('replace'); },
   saveNew: function() { return doSave('new'); },
   speciesModalBackdrop: function(event, el) { if (event.target === el) closeSpeciesModal(); },

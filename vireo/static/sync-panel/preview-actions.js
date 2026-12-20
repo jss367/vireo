@@ -41,7 +41,7 @@ function runVisibleSync() {
     return;
   }
   closeSyncPreview();
-  runSync(changeIds);
+  return runSync(changeIds);
 }
 
 // Reload the progressive preview after a discard so derived flags (creates_xmp_sidecar,

@@ -9,7 +9,7 @@ import {
   syncCullSourceFlags,
 } from './favorites.js';
 import { renderCulling } from './render.js';
-import { historyBusy, safeFetch } from './shared.js';
+import { historyBusy, reviewReadiness, safeFetch } from './shared.js';
 import { state } from './state.js';
 
 /** @param {CullSourceResults} data @param {string=} statusText @param {boolean=} scoped */
@@ -84,9 +84,10 @@ export async function runCulling() {
 
 /** @param {Promise<void>} defaultsReady */
 export async function loadCullingResults(defaultsReady) {
+  const seq = state.cullAnalysisSeq;
+  const host = /** @type {HTMLElement} */ (document.getElementById('cullContent'));
   try {
-    var seq = state.cullAnalysisSeq;
-    var data = await safeFetch('/api/pipeline/cull-results', {}, { toast: false });
+    var data = await safeFetch('/api/pipeline/cull-results', reviewReadiness.readOptions(), { toast: false });
     // A scoped recompute reads the sliders, including workspace defaults.
     await defaultsReady;
     if (seq !== state.cullAnalysisSeq && (state.pipelineResults || state.cullAnalysisPending || state.cullSourceResults)) return;
@@ -95,10 +96,13 @@ export async function loadCullingResults(defaultsReady) {
       setPipelineResults(data.results);
       if (hasCullFilters()) onCullScopeChange();
     } else {
-      /** @type {HTMLElement} */ (document.getElementById('cullContent')).innerHTML =
-        '<div style="text-align:center;padding:40px;color:var(--text-dim);">No pipeline results. Run Analyze for Culling after extracting pipeline features.</div>';
+      if (!data || !('results' in data)) throw new Error('Invalid results response.');
+      const readiness = await reviewReadiness.missing();
+      if (seq === state.cullAnalysisSeq) reviewReadiness.show(host, readiness);
     }
-  } catch(e) {}
+  } catch (error) {
+    if (seq === state.cullAnalysisSeq) reviewReadiness.show(host, null, error);
+  }
 }
 
 export function rebuildCullDataFromPipeline() {

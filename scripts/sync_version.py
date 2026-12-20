@@ -142,8 +142,7 @@ def main():
     update_toml_file("src-tauri/Cargo.toml", version)
     update_toml_file("pyproject.toml", version)
 
-    # download.astro is updated by the build-release workflow AFTER
-    # artifacts are uploaded, so the website never points to a 404.
+    # Deployment sets the download links from the Stable channel.
     if "--include-website" in sys.argv:
         update_astro_version("website/src/pages/download.astro", version)
 

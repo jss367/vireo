@@ -46,6 +46,7 @@
 .move-cleanup p { margin: 0 0 10px; }
 .move-cleanup ul { max-height: 220px; overflow: auto; padding-left: 22px; overflow-wrap: anywhere; }
 .move-cleanup label { display: block; margin: 12px 0; }
+.jobs-filter-bar[hidden], #jobsSince[hidden] { display: none; }
 .jobs-filter-bar {
   padding: 8px 16px; display: flex; gap: 8px; flex-wrap: wrap;
   border-bottom: 1px solid var(--border-subtle);
@@ -358,17 +359,12 @@
       <select id="filterType">
         <option value="">All types</option>
       </select>
-      <select id="filterStatus">
-        <option value="">All status</option>
-        <option value="completed">Completed</option>
-        <option value="failed">Failed</option>
-      </select>
       <select id="filterOrigin" title="Who started the job">
         <option value="">Anyone</option>
         <option value="user" selected>Started by you</option>
         <option value="system">Started by Vireo</option>
       </select>
-      <label><input type="checkbox" id="includeRoutine"> Include routine maintenance in history</label>
+      <button id="jobsSince" class="btn-retry" type="button" hidden></button>
     </div>
     <!-- Show when Vireo prevents idle sleep while jobs run (issue #1397). -->
     <details class="jobs-awake-note" id="keepingAwakeNote" style="display:none;">
@@ -376,7 +372,25 @@
       <p>Keep your laptop open while jobs run</p>
     </details>
     <div class="jobs-list-content" id="jobListContent">
-      <div style="padding:24px;text-align:center;color:var(--text-ghost);font-size:13px;">Loading...</div>
+      <div id="jobsExcluded" class="jobs-filter-bar" hidden>
+        The selected job is outside these filters.
+        <button type="button" class="btn-retry" data-reveal-job>Show selected job</button>
+      </div>
+      <div id="activeList">Loading…</div>
+      <div class="jobs-list-divider clickable" id="historyHeader" data-view="history">History</div>
+      <div class="jobs-filter-bar">
+        <select id="filterStatus" aria-label="History outcome">
+          <option value="">All outcomes</option>
+          <option value="completed">Completed</option>
+          <option value="partial">Completed with gaps</option>
+          <option value="failed">Failed</option>
+          <option value="interrupted">Interrupted</option>
+          <option value="cancelled">Canceled</option>
+          <option value="expired">Expired</option>
+        </select>
+        <label><input type="checkbox" id="includeRoutine"> Include routine maintenance in history</label>
+      </div>
+      <div id="historyList"></div>
     </div>
   </div>
 

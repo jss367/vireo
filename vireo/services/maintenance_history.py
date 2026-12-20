@@ -17,11 +17,19 @@ if TYPE_CHECKING:
     from services.service_types import JsonDict
 
 
-def resolve_drift_with_history(db: Database, photo_id: int, direction: str) -> bool:
+class DriftChangedError(Exception):
+    """A photo changed between the bulk scan and its turn in the repair."""
+
+
+def resolve_drift_with_history(
+    db: Database, photo_id: int, direction: str, *, reviewed: JsonDict | None = None,
+) -> bool:
     """Audit one completed repair; bulk callers retain earlier successes on failure."""
-    from audit import resolve_drift
+    from audit import drift_for_photo, resolve_drift
 
     with db.transaction(immediate=True):
+        if reviewed is not None and drift_for_photo(db, photo_id) != reviewed:
+            raise DriftChangedError(photo_id)
         before = db.audit.drift_history_state(photo_id)
         photo = db.audit.photo_location(photo_id)
         if photo is None:

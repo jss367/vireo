@@ -3,7 +3,7 @@
 // inline handlers) and loads the bindings.
 // ES module.
 
-import { loadShortcuts, resetContext, resetShortcut } from './editor.js';
+import { bindSaveRecovery, loadShortcuts, resetContext, resetShortcut } from './editor.js';
 import { startCapture } from './capture.js';
 
 /** One delegated click listener: the editor is re-rendered after every change. */
@@ -21,4 +21,5 @@ function bindEditorClicks() {
 }
 
 bindEditorClicks();
+bindSaveRecovery();
 loadShortcuts();

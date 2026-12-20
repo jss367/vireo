@@ -116,8 +116,8 @@ code asks for them with `Vireo.pageHook(name)` instead of looking for a global:
 - `getLightboxBrowseDisabledHint` — protect pending Group Review decisions when leaving the page
 - `getGroupModalSelection` — the native menu's selected photos while Group
   Review is open
-- `getPredictions` — the predictions the native menu's Accept and Reject
-  look up
+- `getPredictions` returns the same eligible cards in visible order as the
+  keyboard, and an empty list during refresh or outside prediction review.
 - `setReviewRating`, `setReviewFlag`, `revealReviewPhoto` — the native menu's
   and the lightbox's rating, flag and reveal commands
 - `acceptPrediction`, `rejectPrediction`, `acceptAllPending` — the native

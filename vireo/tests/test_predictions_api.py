@@ -1876,3 +1876,26 @@ def test_prediction_group_flags_only_preserves_predictions_and_keywords(app_and_
     assert db.photos.get(reject)['flag'] == 'rejected'
     assert [(row['id'], row['status']) for row in db.predictions.get_rows()] == before
     assert [tuple(row) for row in db.conn.execute("SELECT * FROM photo_keywords")] == keywords
+
+
+def test_replacement_preview_includes_unselected_group_members_and_refuses_stale_scope(app_and_db):
+    app, db = app_and_db
+    photos, (pred_a, pred_b) = _burst_pair(db, "preview", "Scrub Jay")
+    for name in ("Blue Jay", "Green Jay"):
+        keyword_tagging.tag_photo(db, photos[1], db.keywords.add(name, is_species=True))
+    db.commit()
+    client = app.test_client()
+    response = client.get(f"/api/predictions/replacement-preview?prediction_id={pred_a}&prediction_id={pred_b}")
+    assert response.status_code == 200
+    assert list(response.json) == [str(pred_a)]
+    preview = response.json[str(pred_a)]
+    assert preview["prediction_ids"] == sorted([pred_a, pred_b])
+    assert preview["species"] == "Scrub Jay"
+    before = {row["id"]: row["before"] for row in preview["photos"]}
+    assert {"Blue Jay", "Green Jay"}.issubset(before[photos[1]])
+    assert db.predictions.current_status(pred_a) == "pending"
+    keyword_tagging.tag_photo(db, photos[1], db.keywords.add("Other Jay", is_species=True))
+    db.commit()
+    response = client.post(f"/api/predictions/{pred_a}/replace-keywords", json={"preview": preview})
+    assert response.status_code == 409
+    assert db.predictions.current_status(pred_b) == "pending"

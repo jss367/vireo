@@ -1,3 +1,4 @@
+DELETE       /api/archive/plans/<pid>
 DELETE       /api/catalog-backups/pending-restore
 DELETE       /api/collections/<int:collection_id>
 DELETE       /api/edit-presets/<int:preset_id>
@@ -22,6 +23,8 @@ DELETE       /api/workspaces/<int:ws_id>/folders/<int:folder_id>
 DELETE,GET,PUT /api/photos/<int:photo_id>/versions/<version_id>
 DELETE,POST  /api/system/claude-desktop
 GET          /
+GET          /api/archive/plans
+GET          /api/archive/plans/<pid>
 GET          /api/audit/camera-clocks
 GET          /api/audit/drift
 GET          /api/audit/gps-jumps
@@ -151,6 +154,7 @@ GET          /api/places/reverse-geocode
 GET          /api/predictions
 GET          /api/predictions/compare
 GET          /api/predictions/group/<group_id>
+GET          /api/predictions/replacement-preview
 GET          /api/preview-cache
 GET          /api/processes
 GET          /api/redo/status
@@ -271,9 +275,12 @@ GET,POST     /api/photos/<int:photo_id>/versions
 GET,POST     /api/photos/geo
 GET,POST     /api/pipeline/config
 GET,PUT      /api/editor/crop-ratio
+GET,PUT      /api/photos/<int:photo_id>/subject-identifications
 PATCH        /api/settings/global
 PATCH        /api/settings/workspace
 PATCH,POST   /api/species-highlights/order
+POST         /api/archive/analyze
+POST         /api/archive/run
 POST         /api/audit/accept-hash
 POST         /api/audit/delete-sidecars
 POST         /api/audit/gps-jumps
@@ -301,6 +308,7 @@ POST         /api/card-cleanup/scan
 POST         /api/card-cleanup/verify
 POST         /api/catalog-backups
 POST         /api/catalog-backups/<name>/restore
+POST         /api/catalog-backups/secondary
 POST         /api/collections
 POST         /api/collections/<int:collection_id>/add-photos
 POST         /api/collections/<int:collection_id>/duplicate
@@ -503,6 +511,7 @@ POST         /api/storage/masks/delete-variant
 POST         /api/storage/open-folder
 POST         /api/storage/retained/clear
 POST         /api/storage/retention
+POST         /api/storage/review-cleanup
 POST         /api/sync/discard
 POST         /api/sync/location-writes
 POST         /api/system/install-exiftool

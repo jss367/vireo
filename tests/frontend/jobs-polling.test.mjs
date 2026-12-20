@@ -289,9 +289,9 @@ test('Jobs startup leaves hidden tabs idle and slows polling after live jobs fin
   const state = {activeJobs: []};
   const window = {location: {search: ''}, Vireo: {pollWhileVisible(fn, interval) { polls.push({fn, interval}); }}};
   const context = vm.createContext({
-    state, document, window, Date: {now: () => now}, URLSearchParams,
+    state, document, window, Date: {now: () => now}, URLSearchParams, applyJobSearch() {},
     HTMLButtonElement: class {}, HTMLSelectElement: class {}, HTMLInputElement: class {},
-    jobsElement: () => ({addEventListener() {}}), bindJobListClicks() {}, bindSourceCleanupConfirm() {},
+    registerPageHooks() {}, jobsElement: () => ({addEventListener() {}}), bindJobListClicks() {}, bindSourceCleanupConfirm() {},
     bindDetailPaneActions() {}, retryJobsPolling() {}, applyFilters() {}, applyOriginFilter() {},
     fetchJobs: () => calls.push('active'), fetchHistory: () => calls.push('history'),
     resolvePendingLinkedJob() {}, isLiveStatus: status => status === 'running',

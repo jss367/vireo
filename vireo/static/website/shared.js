@@ -46,3 +46,5 @@ export function isTauriApp() {
 export function createFolderBrowser(options) {
   return new window.VireoFolderBrowser(options);
 }
+
+export const jobLink = window.vireoJobLink;

@@ -12,17 +12,24 @@ export const STORAGE_MODAL_FILE_LIMIT = 500;
 export const STORAGE_INFO = {
   thumbnails: {
     title: 'Thumbnails',
-    desc: 'Small preview images generated for fast browsing. Deleting these is safe; they regenerate automatically.',
+    desc: 'Small preview images generated for fast browsing. Rebuilding thumbnails may require reconnecting your photo drive.',
   },
   previews: {
     title: 'Previews',
-    desc: 'Larger preview images used for detail views. Deleting these is safe; they regenerate on demand.',
+    desc: 'Larger preview images used for detail views. You may lose offline access until you reconnect your photo drive.',
   },
   embeddings: {
     title: 'Label Embeddings',
     desc: 'Cached text embeddings for species labels used during classification.',
   },
 };
+
+/** @param {string} type */
+function deletionWarning(type) {
+  return type === 'embeddings'
+    ? 'Classification will need to recompute these label embeddings.'
+    : 'This bypasses source checks. Offline photos may lose their only available preview.';
+}
 
 /** @param {string} type */
 export async function openStorageModal(type) {
@@ -130,6 +137,7 @@ export async function deleteSelectedFiles() {
   // The type the question names; the modal's own state is read once.
   var type = state.modalType;
   if (!(await confirmInPage({
+    message: deletionWarning(type),
     title: 'Delete ' + names.length + ' file(s)?', confirmLabel: 'Delete files', danger: true,
   }))) return;
   try {
@@ -152,7 +160,7 @@ export async function deleteAllFiles() {
   var count = summary.count || state.modalFiles.length;
   if (!(await confirmInPage({
     title: 'Delete all ' + count.toLocaleString() + ' ' + info.title.toLowerCase() + '?',
-    message: 'They will regenerate as needed.',
+    message: deletionWarning(type),
     confirmLabel: 'Delete all',
     danger: true,
   }))) return;

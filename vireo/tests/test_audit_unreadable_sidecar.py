@@ -219,7 +219,8 @@ def test_resolve_all_skips_rows_that_do_not_offer_the_direction(app_and_db, tmp_
     unreadable = [d for d in drift if d["direction"] == "sidecar_unreadable"]
     assert [d["filename"] for d in unreadable] == ["bird1.jpg"]
 
-    body = client.post("/api/audit/resolve-all", json={"direction": "use_xmp"}).get_json()
+    token = client.get("/api/audit/drift?review=1").json["review_token"]
+    body = client.post("/api/audit/resolve-all", json={"review_token": token, "direction": "use_xmp"}).get_json()
     missing = [d for d in drift if d.get("xmp_problem") == "missing"]
     assert len(missing) == 1
     assert missing[0]["resolutions"] == ["use_db"]
@@ -230,5 +231,6 @@ def test_resolve_all_skips_rows_that_do_not_offer_the_direction(app_and_db, tmp_
         "sidecars. Their rows on the Drift tab say why."
     )
 
-    body = client.post("/api/audit/resolve-all", json={"direction": "use_db"}).get_json()
+    token = client.get("/api/audit/drift?review=1").json["review_token"]
+    body = client.post("/api/audit/resolve-all", json={"review_token": token, "direction": "use_db"}).get_json()
     assert "skipped" not in body and "warning" not in body

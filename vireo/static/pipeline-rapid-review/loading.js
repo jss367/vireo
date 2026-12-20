@@ -7,11 +7,11 @@ import { decideFrame, undoLast } from './decisions.js';
 import { rebuildFilteredSessions } from './queue-filters.js';
 import {
   findInitialSession, findSessionIndexByKey, findSessionIndexByKeyIn, hasStagedChanges,
-  isQueuePromptOpen, renderQueueControls, requestedSessionKey,
+  isQueuePromptOpen, leaveReview, renderQueueControls, requestedSessionKey,
 } from './queue.js';
 import { renderAll, renderBurstList } from './render.js';
 import { buildSessions } from './sessions.js';
-import { clearProvisionalFlags, registerPageHooks, safeFetch, showToast } from './shared.js';
+import { clearProvisionalFlags, registerPageHooks, reviewReadiness, safeFetch, showToast } from './shared.js';
 import { rapidKeywordStateFor } from './species-keywords.js';
 import { joinSpecies, parseSpeciesList } from './species-list.js';
 import { QUEUE_FILTERS, rapid } from './state.js';
@@ -74,6 +74,7 @@ export async function refreshRapidReviewFromServer() {
 
 export function registerRapidHistoryHooks() {
   registerPageHooks({
+    navigateFromPage: leaveReview,
     getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && (rapid.applying || hasStagedChanges())
       ? 'Apply or discard your decisions before leaving Review queues' : null,
     getLightboxOpenOptions: id => ({
@@ -116,12 +117,24 @@ export async function retryRapidReview() {
 
 export async function initRapidReview() {
   try {
-    rapid.results = await safeFetch('/api/pipeline/results', {}, { toast: false });
+    rapid.results = await safeFetch('/api/pipeline/results', reviewReadiness.readOptions(), {toast: false});
+    if (!rapid.results || !Array.isArray(rapid.results.photos)) throw new Error('Invalid results response.');
   } catch (e) {
-    /** @type {HTMLElement} */ (document.getElementById('burstTitle')).textContent = 'No pipeline results';
-    /** @type {HTMLElement} */ (document.getElementById('burstSubtitle')).innerHTML = '<a class="rapid-link" href="/pipeline">Open Pipeline</a>';
-    /** @type {HTMLElement} */ (document.getElementById('grmCandidates')).dataset.empty = 'Run the pipeline to start reviewing photos.';
     renderApplyState();
+    const layout = /** @type {HTMLElement} */ (document.querySelector('.rapid-layout'));
+    layout.style.display = 'none';
+    const notice = document.createElement('div');
+    notice.className = 'empty-state';
+    layout.before(notice);
+    if (e && typeof e === 'object' && 'status' in e && e.status === 404) {
+      try {
+        reviewReadiness.show(notice, await reviewReadiness.missing());
+      } catch (error) {
+        reviewReadiness.show(notice, null, error);
+      }
+    } else {
+      reviewReadiness.show(notice, null, e);
+    }
     return;
   }
   rapid.photoMap = {};
