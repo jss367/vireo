@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 71
+SCHEMA_VERSION = 72
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -218,6 +218,47 @@ def create_detection_evidence_reviews(conn):
         revision INTEGER NOT NULL DEFAULT 1,
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         PRIMARY KEY (detection_id, workspace_id)
+    )""")
+
+
+def create_subject_observations(conn):
+    """A reviewed region survives retirement of the detector output that suggested it."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS subject_observations (
+        id TEXT PRIMARY KEY NOT NULL,
+        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        original_detection_id INTEGER NOT NULL,
+        frame_id TEXT NOT NULL,
+        box TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        change_token TEXT NOT NULL,
+        UNIQUE(photo_id, frame_id, box),
+        UNIQUE(photo_id, id)
+    )""")
+    # Deferred so a photo deletion can drop its keywords before deleting the
+    # photo. A surviving confirmation must still have its tag at commit.
+    conn.execute("""CREATE TABLE IF NOT EXISTS subject_identifications (
+        observation_id TEXT PRIMARY KEY NOT NULL,
+        photo_id INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('confirmed', 'tentative', 'unknown', 'unreviewed')),
+        keyword_id INTEGER,
+        revision TEXT NOT NULL,
+        details TEXT NOT NULL,
+        CHECK ((status = 'confirmed') = (keyword_id IS NOT NULL)),
+        FOREIGN KEY (photo_id, observation_id) REFERENCES subject_observations(photo_id, id)
+            ON DELETE CASCADE ON UPDATE CASCADE,
+        FOREIGN KEY (photo_id, keyword_id) REFERENCES photo_keywords(photo_id, keyword_id)
+            DEFERRABLE INITIALLY DEFERRED
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS idx_subject_identifications_keyword
+        ON subject_identifications(keyword_id, photo_id)""")
+    # Only rows created solely for subject confirmations have a marker.
+    # A pre-existing or independently authored keyword has no marker.
+    conn.execute("""CREATE TABLE IF NOT EXISTS subject_keyword_projections (
+        photo_id INTEGER NOT NULL,
+        keyword_id INTEGER NOT NULL,
+        PRIMARY KEY (photo_id, keyword_id),
+        FOREIGN KEY (photo_id, keyword_id) REFERENCES photo_keywords(photo_id, keyword_id)
+            ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
     )""")
 
 
@@ -905,6 +946,7 @@ def create_auxiliary_schema_objects(conn):
     create_subject_mask_reviews(conn)
     create_identity_alternatives(conn)
     create_assignment_reviews(conn)
+    create_subject_observations(conn)
     create_detection_evidence_reviews(conn)
     create_same_shot_reviews(conn)
     create_photo_versions(conn)

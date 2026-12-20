@@ -71,6 +71,7 @@ from repositories.prediction_rules import DECIDED_PREDICTION_STATUSES
 from repositories.predictions import PredictionRepository
 from repositories.retained_regions import retained_region_sql
 from repositories.species_curation import SpeciesCurationRepository
+from repositories.subject_observations import protect_confirmations
 from repositories.sync import SyncRepository
 from settings_source import config_value
 
@@ -1123,7 +1124,7 @@ class KeywordProvenanceRepository:
         return active_effective_config(self.conn, self._resolve_workspace_id)
 
     def tag(
-        self, photo_id, keyword_id, *, source, species_provenance=None,
+        self, photo_id, keyword_id, *, source, species_provenance=None, carrying=False,
     ):
         """Associate a keyword with a photo.
 
@@ -1159,6 +1160,13 @@ class KeywordProvenanceRepository:
             "VALUES (?, ?, ?, ?) " + KEYWORD_SOURCE_CONFLICT_SQL,
             (photo_id, keyword_id, source, species_provenance),
         )
+        # An explicit independent tag keeps the species even after the last
+        # subject changes. Reading our own XMP back is not new authorship.
+        if source is not None and not carrying:
+            self.conn.execute(
+                "DELETE FROM subject_keyword_projections WHERE photo_id=? AND keyword_id=?",
+                (photo_id, keyword_id),
+            )
 
     def carry_companion_keywords(self, companion_id, primary_id):
         """Copy a companion row's keyword associations onto its primary.
@@ -1206,6 +1214,7 @@ class KeywordProvenanceRepository:
         Returns the number of keyword rows merged away (>= 1), counting
         recursive child merges. Caller commits.
         """
+        protect_confirmations(self.conn, src_id)
         merged = 1
         self.conn.execute(
             'UPDATE keyword_import_aliases SET keyword_id = ? WHERE keyword_id = ?',
@@ -1253,6 +1262,16 @@ class KeywordProvenanceRepository:
                        AND src_pk.keyword_id = :src_id
                  )""",
             {"dst_id": dst_id, "src_id": src_id},
+        )
+        # Source confirmations were ruled out above. On photos that carried
+        # both tags the source is an independent reason to keep the destination
+        # even after the last subject confirmation is withdrawn.
+        self.conn.execute(
+            """DELETE FROM subject_keyword_projections
+               WHERE keyword_id = ? AND photo_id IN (
+                   SELECT photo_id FROM photo_keywords WHERE keyword_id = ?
+               )""",
+            (dst_id, src_id),
         )
         # Move photo associations (ignore if already exists for dst_id),
         # then drop the leftovers. Non-conflicting rows carry their source
@@ -2429,6 +2448,7 @@ def _strip_replaced_species(
     )
     old_species = [row["name"] for row in to_remove]
     for row in to_remove:
+        protect_confirmations(conn, row["id"], photo_id)
         conn.execute(
             """DELETE FROM photo_keywords
                WHERE photo_id = ? AND keyword_id = ?""",

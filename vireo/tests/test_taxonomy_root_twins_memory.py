@@ -14,6 +14,8 @@ import unittest
 import uuid
 from pathlib import Path
 
+from canonical_schema import create_subject_observations
+from repositories.subject_observations import protect_confirmations
 from unit_of_work import UnitOfWork
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,10 +60,12 @@ def setup():
  CREATE TABLE edit_history_items(id INTEGER PRIMARY KEY,edit_id INTEGER REFERENCES edit_history(id),photo_id INTEGER,new_value TEXT,old_value TEXT,species_provenance TEXT);
  INSERT INTO taxa VALUES(1,101,'Inventus avis','Invented bird','species'),(2,202,'Inventus','Other species','genus');
  """)
+    create_subject_observations(conn)
     from repositories.species_taxon_lookup import lookup_taxon_id, species_preferring_taxon_match
     ns = {
         "__builtins__": {**vars(builtins), "__import__": forbidden},
         "json": json,
+        "protect_confirmations": protect_confirmations,
         "_lookup_species_taxon_id": lookup_taxon_id,
         "_species_taxon_match": species_preferring_taxon_match,
         "uuid": uuid,
@@ -125,6 +129,7 @@ def setup():
     species_prov_ns = {
         "__builtins__": {**vars(builtins), "__import__": forbidden},
         "json": json,
+        "protect_confirmations": protect_confirmations,
         "sqlite3": sqlite3,
     }
     load("repositories/species_provenance.py", species_prov_ns,

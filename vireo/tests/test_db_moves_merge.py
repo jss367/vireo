@@ -589,7 +589,7 @@ def test_carry_keyword_associations_add_and_remove(db, two_photos, monkeypatch):
         untagged.append((a, k)), real_untag(r, *a, **k))[1])
 
     assert db.moves_merge.reconcile_conflicting_keyword_edits(loser, survivor) == 0
-    assert tagged == [((survivor, heron), {"source": "manual"})]
+    assert tagged == [((survivor, heron), {"source": "manual", "carrying": True})]
     assert untagged == [((survivor, egret), {})]
     assert _kw_ids(db, survivor) == [heron]
 

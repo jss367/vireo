@@ -56,6 +56,7 @@
       "POST /api/v1/encounters/species/bulk",
       "POST /api/v1/photos/<int:photo_id>/flag",
       "PUT /api/photos/<int:photo_id>/edit-recipe",
+      "PUT /api/photos/<int:photo_id>/subject-identifications",
       "PUT /api/photos/<int:photo_id>/versions/<version_id>"
     ]
   },

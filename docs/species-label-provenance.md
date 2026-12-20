@@ -45,3 +45,65 @@ API clients read the photo’s `review_workspace_id` and the assignment’s `rev
 `GET /api/species/assignment-conflicts` lists outstanding assignments visible in the active workspace. In photo details, an assignment with a null `review` has no conflict review recorded. A non-null review contains the original evidence, the conflict report, and a `resolution` that stays null until someone resolves it.
 
 MCP clients can use `list_assignment_conflicts`, `get_photo`, and `review_species_assignment` for the same workflow.
+
+## Identifying individual subjects
+
+The catalog can keep a separate identification for each animal in a photo.
+Every workspace containing the photo sees the same decisions. Existing photo
+keywords and unresolved photo identifications stay at photo level. Vireo
+never infers which animal a legacy keyword describes.
+
+### Read a photo
+
+`GET /api/photos/123/subject-identifications` returns `workspace_id`, `photo_id`
+and `subjects`. Each entry includes the original frame identifier, normalized
+box, current detection ID when available, review version, and identification.
+A review creates a permanent observation ID on the first decision.
+The current detection link is computed when reading. Only a single exact
+match on the same frame and box can reconnect. The detection number, primary
+subject, and position in the list can all change.
+
+- A saved observation with `detection_id: null` keeps its decision and original
+  region. Display it separately. Only draw its box on the matching frame.
+- A detection with a `blocked_reason` has ambiguous or unverified geometry.
+  Show the reason and disable saving for that detection.
+- An `unreviewed` region has no current human identification. An `unknown`
+  region means the reviewer examined it and chose to leave it unidentified.
+
+### Save one decision
+
+Send `PUT` to the same URL with the workspace and review version from the read.
+Use one target per request. Use `detection_id` on the first decision, then
+`observation_id` to edit a saved observation. An example request follows.
+
+```json
+{
+  "observed_workspace_id": 1,
+  "detection_id": 501,
+  "review_version": "<value from GET>",
+  "status": "tentative",
+  "candidates": ["European Bee-eater", "Blue-cheeked Bee-eater"],
+  "missing_evidence": "A clear side view",
+  "provenance": {
+    "method": "direct_visual",
+    "reviewer": "Sam",
+    "reason": "The cheek is partly hidden"
+  }
+}
+```
+
+A `confirmed` decision takes one `species` name. A `tentative` decision takes
+one to twenty distinct `candidates` and optional `missing_evidence`. Omit these
+fields for `unknown` or `unreviewed`. Human provenance is optional. The subject
+comes from the request target. Omit detection IDs inside the provenance.
+
+A successful write returns `changed`, `observation_id`, and an `entry_id` for
+a new history step. Read again for the next version. On HTTP 409, reload the
+subject and review the conflict before retrying. Undo and redo check the
+shared decision, including edits made in other workspaces.
+
+Confirming two animals of the same species produces one photo keyword.
+Changing the last confirmation withdraws the keyword only when the subjects
+were its sole source. Change the subject decisions before removing a supported
+species from the photo. Only photo keywords travel through XMP. Back up the
+catalog to preserve regions, review states, evidence and alternatives.

@@ -114,6 +114,7 @@ if TYPE_CHECKING:
     from repositories.species_provenance import SpeciesProvenanceRepository
     from repositories.stats import StatsRepository
     from repositories.storage import StorageRepository
+    from repositories.subject_observations import SubjectObservationsRepository
     from repositories.subjects import SubjectsRepository
     from repositories.sync import SyncRepository
     from repositories.taxa import TaxaRepository
@@ -2071,6 +2072,12 @@ class Database:
         return self._photo_keyword_repository()
 
     @property
+    def subject_observations(self) -> SubjectObservationsRepository:
+        """Catalog-wide human identifications anchored to original photo regions."""
+        from repositories.subject_observations import SubjectObservationsRepository
+        return SubjectObservationsRepository(self.conn)
+
+    @property
     def identity_alternatives(self) -> IdentityAlternativesRepository:
         """Unresolved candidate identities; never confirmed species keywords."""
         from repositories.identity_alternatives import IdentityAlternativesRepository
@@ -2815,7 +2822,7 @@ class Database:
     # Action types that appear in history but cannot be reversed
     _NON_UNDOABLE = (
         'audit_remove_orphans', 'audit_resolve', 'keyword_clean',
-        'identity_alternatives_superseded', 'assignment_review_superseded',
+        'identity_alternatives_superseded', 'assignment_review_superseded', 'subject_identification_superseded',
         'prediction_reject', 'discard',
         # Legacy rows lack the before-state required for a lossless replay.
         # New assignments use photo_location; new reject/review decisions

@@ -275,6 +275,7 @@ GET,POST     /api/photos/<int:photo_id>/versions
 GET,POST     /api/photos/geo
 GET,POST     /api/pipeline/config
 GET,PUT      /api/editor/crop-ratio
+GET,PUT      /api/photos/<int:photo_id>/subject-identifications
 PATCH        /api/settings/global
 PATCH        /api/settings/workspace
 PATCH,POST   /api/species-highlights/order
