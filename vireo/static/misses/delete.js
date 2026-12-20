@@ -2,7 +2,7 @@
 // ES module.
 
 import { state, CATEGORY_ORDER } from './state.js';
-import { confirmInPage, hasDeleteDialog, requestRemoval, showDeleteDialog } from './shared.js';
+import { showToast, confirmInPage, hasDeleteDialog, requestRemoval, showDeleteDialog } from './shared.js';
 import { loadMisses } from './loading.js';
 import { render } from './render.js';
 import { pruneSelectionToVisible } from './photo-open.js';
@@ -29,7 +29,10 @@ function getSelectedPhotoRows() {
 }
 
 export async function deleteSelectedMisses() {
-  if (state.selection.size === 0) return;
+  if (state.selection.size === 0) {
+    showToast('Select photos in Misses before deleting.', 'warning');
+    return;
+  }
   var rows = getSelectedPhotoRows();
   var ids = rows.map(function(p) { return p.id; });
   var companionCount = rows.filter(function(p) { return !!p.companion_path; }).length;
@@ -45,6 +48,7 @@ export async function deleteSelectedMisses() {
     // immediately. clearSelection() would drop everything, including the
     // rows they still need to act on.
     actuallyDeleted.forEach(function(id) { state.selection.delete(id); });
+    state.coverage = null;
     removePhotosFromMissesData(actuallyDeleted);
     render();
     updateSelectionBar();

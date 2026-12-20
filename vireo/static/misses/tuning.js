@@ -174,6 +174,7 @@ export async function recomputeMisses() {
   addFilterPayloadToBody(body, requestedFilters);
   var since = getSinceParam();
   if (since) body.since = since;
+  body.include_coverage = true;
   body.save_defaults = !!/** @type {HTMLInputElement} */ (document.getElementById('missSaveDefaults')).checked;
   if (btn) btn.disabled = true;
   state.previewActive = false;

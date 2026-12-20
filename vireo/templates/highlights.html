@@ -131,6 +131,7 @@
   .save-modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:500; align-items:center; justify-content:center; }
   .save-modal-overlay.open { display:flex; }
   .save-modal { background:var(--bg-primary); border:1px solid var(--border-primary); border-radius:8px; padding:24px; min-width:360px; }
+  #saveScope { max-width:42ch; font-size:13px; color:var(--text-secondary); line-height:1.45; }
   .save-modal h3 { margin:0 0 16px; font-size:16px; color:var(--text-primary); }
   .save-modal input[type=text] { width:100%; padding:8px; font-size:14px; border:1px solid var(--border-secondary); border-radius:4px; box-sizing:border-box; margin-bottom:12px; background:var(--bg-input); color:var(--text-primary); }
   .save-modal-actions { display:flex; gap:8px; justify-content:flex-end; }
@@ -238,7 +239,7 @@
   </div>
   <button type="button" class="save-btn" id="compareFavorites" disabled
           title="Compare tied highlights for each species in this view">Compare favorites</button>
-  <button class="save-btn" id="saveBtn" data-highlights-on="click:showSaveModal">Save as Collection</button>
+  <button class="save-btn" id="saveBtn" data-highlights-on="click:showSaveModal">Save visible photos…</button>
 </div>
 
 <div class="highlights-meta" id="meta"></div>
@@ -284,7 +285,8 @@
 <!-- Save modal -->
 <div class="save-modal-overlay" id="saveModal">
   <div class="save-modal">
-    <h3>Save as Collection</h3>
+    <h3>Save visible photos as a collection</h3>
+    <p id="saveScope"></p>
     <input type="text" id="saveNameInput" data-highlights-on="input:refreshSaveTarget" placeholder="Collection name">
     <div id="saveDuplicateWarning" role="status" style="display:none; color:var(--warning); font-size:13px; margin-bottom:12px;"></div>
     <div class="save-modal-actions">
@@ -300,8 +302,9 @@
   <div class="species-modal">
     <h3 id="speciesModalTitle">Set species</h3>
     <p id="speciesModalSummary"></p>
-    <input type="text" id="speciesModalInput" list="highlightSpeciesList" placeholder="Species name" autocomplete="off">
-    <datalist id="highlightSpeciesList"></datalist>
+    <div class="vireo-species-field">
+      <input type="text" id="speciesModalInput" aria-label="Species name" placeholder="Species name" autocomplete="off">
+    </div>
     <div class="species-modal-actions">
       <button data-highlights-on="click:closeSpeciesModal">Cancel</button>
       <button class="primary" id="speciesModalSubmit" data-highlights-on="click:submitSpeciesModal">Apply</button>

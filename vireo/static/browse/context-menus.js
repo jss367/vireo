@@ -5,13 +5,13 @@ import { _noteColorLabelEdits, state } from './state.js';
 import {
   buildPhotoMenu, VireoFilter, VireoReleaseOriginals, VireoTime, buildOpenInEditorMenuItems,
   buildSpeciesHighlightMenuItems, buildSpeciesRepresentativeMenuItems, closeContextMenu, coerceSelectionOnContext,
-  confirmInPage, editNav, openLightbox, localFolders, openContextMenu, openPanoramaModal, pendingArchives, promptInPage,
+  confirmInPage, developPhotos, editNav, openLightbox, localFolders, openContextMenu, openPanoramaModal, pendingArchives, promptInPage,
   revealLabel,
   safeEventSource, safeFetch, setNativeMenuPhotoIdsOverride, showPendingArchiveForFolder, showRevealFeedback, showToast,
 } from './shared.js';
 import {
   _clearRepresentativeStateIfIneligible, addToCollection, batchAddKeyword, batchDelete,
-  batchSetColorLabel, batchSetFlag, batchSetRating, developSelected,
+  batchSetColorLabel, batchSetFlag, batchSetRating,
   openCaptureTimeModal, reviewLocationsForCollection, reviewLocationsForSelection,
 } from './batch-actions.js';
 import { openSelectedInBurstReview, updateBatchBar } from './batch-bar.js';
@@ -32,13 +32,13 @@ import { openPhotoPins } from './photo-pins.js';
 import { noteFocusedCardVisibility } from './scroll.js';
 import {
   _browseDevelopmentPasteInFlight, browseCompare, copyDevelopmentSettingsFromPhoto, findBrowsePhoto,
-  openBrowseCompare, pasteEditSettingsToSelection,
+  openBatchDevelopmentEditor, openBrowseCompare, pasteEditSettingsToSelection,
 } from './selection-panel.js';
 import { getActiveSelection, refreshCardSelectionVisuals, selectionIdsKey } from './selection.js';
 import {
-  filterByCollection, loadCollectionCounts, loadCollections, scheduleCollectionCountsRefresh,
+  canReviewCollectionLocations, filterByCollection, loadCollectionCounts, loadCollections, scheduleCollectionCountsRefresh,
 } from './sidebar-collections.js';
-import { filterByFolder, loadFolders } from './sidebar-folders.js';
+import { displayedLocalStatus, filterByFolder, loadFolders } from './sidebar-folders.js';
 import { loadKeywords } from './sidebar-keywords.js';
 import {
   browsePhotoNavigationList, browseSelectionIdsForClick, browseStackCoverIdForPhoto,
@@ -269,6 +269,10 @@ function availablePhotoMenuItems(items) {
   /** @type {BrowseMenuItem[]} */ var available = [];
   items.forEach(function(item) {
     if (item.disabled) return;
+    if (item.children) {
+      item.children = availablePhotoMenuItems(item.children);
+      if (!item.children.length) return;
+    }
     if (item.separator && (!available.length || available[available.length - 1]?.separator)) return;
     available.push(item);
   });
@@ -292,12 +296,7 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
   var developmentSourceId = contextPhotoId != null
     ? Number(contextPhotoId)
     : (one ? Number(photoIds[0]) : null);
-  // Only a loaded photo's known status hides "View on Map"; anything else
-  // goes to the map, which explains a photo it cannot place. A right-click on
-  // an expanded stack member finds it through browseStackMembers, not the
-  // top-level photos array, so look it up through findBrowsePhoto.
   var oneLoaded = one ? findBrowsePhoto(Number(photoIds[0])) : null;
-  var noMapLocation = !!oneLoaded && oneLoaded.location_status === 'none';
   var groupCoverId = browseStackCoverIdForPhoto(developmentSourceId);
   var groupPhotoId = groupCoverId == null ? developmentSourceId : groupCoverId; var groupPhoto = groupPhotoId == null ? null : findBrowsePhoto(groupPhotoId);
   var groupStack = groupPhoto && groupPhoto.browse_stack;
@@ -314,6 +313,7 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
         const photo = photoIds[0];
         if (photo) openLightbox(photo, oneLoaded?.filename || '', browsePhotoNavigationList(photo));
       },
+      editBatch: () => openBatchDevelopmentEditor(photoIds),
       edit: () => { if (photoIds[0]) openPhotoEditor(photoIds[0]); },
       keyword: () => {
         setNativeMenuPhotoIdsOverride(photoIds);
@@ -334,63 +334,75 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
       disabled: !groupStack || groupStack.kind !== 'duplicate',
       disabledHint: 'Enable Stacks and choose a duplicate group',
       onClick: function() { if (developmentSourceId != null) filterToBrowseGroup(developmentSourceId); } },
-    { label: 'View on Map', disabled: noMapLocation,
-      disabledHint: 'No map coordinates: no EXIF GPS and no location linked to a place',
-      onClick: function() { viewPhotosOnMap(photoIds); } },
-    { label: 'Set map pin…', onClick: function() { openPhotoPins(photoIds, opener); } },
-    { label: 'Review on Map',
-      onClick: function() { reviewLocationsForSelection(); } },
-    { label: 'Add Locations by Capture Time',
-      onClick: function() { reviewLocationsForSelection('time'); } },
-    { label: 'Compare', disabled: photoIds.length < 2, disabledHint: 'Select at least two photos',
+    { label: 'Compare frames', disabled: photoIds.length < 2, disabledHint: 'Select at least two photos',
       onClick: function() { openBrowseCompare(); } },
-    { label: 'Best Batch',
+    { label: 'Rank this batch',
       onClick: function() { openBestBatchForIds(photoIds, photoIds[0]); } },
-    { label: 'Review Burst', disabled: photoIds.length < 2, disabledHint: 'Select at least two photos',
+    { label: 'Review as a burst', disabled: photoIds.length < 2, disabledHint: 'Select at least two photos',
       onClick: function() { openSelectedInBurstReview(); } },
     { separator: true },
     ...photoVersionMenuItems(photoIds, one, hint),
-    { label: 'Copy Development Settings',
+    ...(developmentSourceId == null ? [{heading: 'Right-click a photo to copy its saved edits.'}] : []),
+    { label: 'Copy edit settings',
       disabled: developmentSourceId == null,
-      disabledHint: 'Right-click a photo to choose the settings to copy',
+      disabledHint: 'Right-click a photo to copy its saved edits',
       onClick: function() { if (developmentSourceId != null) copyDevelopmentSettingsFromPhoto(developmentSourceId); } },
-    { label: 'Paste Development Settings',
+    { label: 'Paste edit settings',
       disabled: _browseDevelopmentPasteInFlight || !(copiedDevelopment && copiedDevelopment.recipe),
       disabledHint: _browseDevelopmentPasteInFlight
-        ? 'A development settings paste is already running'
-        : 'Copy development settings from a photo first',
+        ? 'Already pasting edit settings'
+        : 'Copy edit settings from a photo first',
       onClick: function() { pasteEditSettingsToSelection(); } },
-    { label: 'Develop',
-      onClick: function() { developSelected(); } },
+    { label: 'Develop in darktable…',
+      onClick: function() { developPhotos(photoIds); } },
   ]).concat(buildOpenInEditorMenuItems(photoIds)).concat(buildSpeciesHighlightMenuItems(photoIds, {
     showFetchFallback: true,
   })).concat(buildSpeciesRepresentativeMenuItems(photoIds, {
     getPhoto: function(id) {
       return findBrowsePhoto(id);
     },
-  })).concat(photoOutputMenuItems(photoIds)));
+  })).concat(photoOutputMenuItems(photoIds, opener)));
 }
 
-function photoOutputMenuItems(/** @type {number[]} */ photoIds) {
+/**
+ * @param {number[]} photoIds
+ * @param {HTMLElement | null} opener
+ */
+function photoOutputMenuItems(photoIds, opener) {
+  var selected = photoIds.length.toLocaleString() + (photoIds.length === 1 ? ' selected photo' : ' selected photos');
   return /** @type {BrowseMenuItem[]} */ ([
     { label: 'Adjust Capture Time\u2026', onClick: function() { openCaptureTimeModal(); } },
     { separator: true },
-    { label: 'Make Offline', onClick: function() { makeAvailableOffline(); } },
-    { label: 'Prepare Full Resolution',
-      onClick: function() { prepareFullResolutionSelection(photoIds); } },
-    { label: 'Release Local Originals…', disabled: VireoReleaseOriginals.isRunning(),
-      onClick: function() {
-        VireoReleaseOriginals.release({photo_ids: photoIds}, photoIds.length.toLocaleString() + ' selected photos');
-      } },
-    { label: 'Merge to HDR…', disabled: photoIds.length < 2 || photoIds.length > 12,
-      disabledHint: 'Select 2–12 bracketed exposures',
-      onClick: function() { openPanoramaModal(photoIds, 'hdr'); } },
-    { label: 'Stack Focus…', disabled: photoIds.length < 2 || photoIds.length > 300,
-      disabledHint: 'Select 2–300 frames of one focus bracket',
-      onClick: function() { openPanoramaModal(photoIds, 'stack'); } },
-    { label: 'Create Panorama\u2026', disabled: photoIds.length < 2 || photoIds.length > 12,
-      disabledHint: 'Select 2–12 overlapping photos',
-      onClick: function() { openPanoramaModal(photoIds); } },
+    { label: 'Locations', children: [
+      { label: 'Show on map',
+        onClick: function() { viewPhotosOnMap(photoIds); } },
+      { label: 'Set map pin…', onClick: function() { openPhotoPins(photoIds, opener); } },
+      { label: 'Name locations from GPS',
+        onClick: function() { reviewLocationsForSelection('', photoIds); } },
+      { label: 'Group missing GPS by time',
+        onClick: function() { reviewLocationsForSelection('time', photoIds); } },
+    ] },
+    { label: 'Local storage', children: [
+      { label: 'Cache originals for offline use', onClick: function() { makeAvailableOffline(photoIds); } },
+      { label: 'Prepare full-resolution previews and originals',
+        onClick: function() { prepareFullResolutionSelection(photoIds); } },
+      { separator: true },
+      { label: 'Release cached originals for ' + selected + '…', disabled: VireoReleaseOriginals.isRunning(),
+        onClick: function() {
+          VireoReleaseOriginals.release({photo_ids: photoIds}, selected);
+        } },
+    ] },
+    { label: 'Composite images', children: [
+      { label: 'Merge to HDR…', disabled: photoIds.length < 2 || photoIds.length > 12,
+        disabledHint: 'Select 2–12 bracketed exposures',
+        onClick: function() { openPanoramaModal(photoIds, 'hdr'); } },
+      { label: 'Stack Focus…', disabled: photoIds.length < 2 || photoIds.length > 300,
+        disabledHint: 'Select 2–300 frames of one focus bracket',
+        onClick: function() { openPanoramaModal(photoIds, 'stack'); } },
+      { label: 'Create Panorama\u2026', disabled: photoIds.length < 2 || photoIds.length > 12,
+        disabledHint: 'Select 2–12 overlapping photos',
+        onClick: function() { openPanoramaModal(photoIds); } },
+    ] },
     { separator: true },
     { label: 'Delete', onClick: function() { batchDelete(); } },
   ]);
@@ -408,7 +420,7 @@ export function openBatchMoreMenu(/** @type {HTMLElement} */ btn) {
   if (!ids.length) return;
   var r = btn.getBoundingClientRect();
   openContextMenu({ clientX: r.left, clientY: r.bottom + 4 },
-                  buildPhotoContextMenu(ids, null, btn));
+                  buildPhotoContextMenu(ids, null, btn), {returnFocus: btn});
 }
 
 // Document-level delegation: grids re-render on sort/filter/scroll, so
@@ -483,7 +495,7 @@ document.addEventListener('contextmenu', function(e) {
   // VireoDialog's close path can .focus() it when the dialog is dismissed —
   // without this, the dialog restores focus to document.body because the
   // non-focusable menu item is gone by the time the callback runs.
-  openContextMenu(e, buildPhotoContextMenu(ids, pid, card));
+  openContextMenu(e, buildPhotoContextMenu(ids, pid, card), {returnFocus: card});
 });
 
 /* ---------- Folder tree context menu ---------- */
@@ -585,28 +597,58 @@ function moveFolder(/** @type {number} */ fid) {
   window.location.href = '/move?folder_id=' + encodeURIComponent(fid);
 }
 
-function workLocallyFolder(/** @type {number} */ fid) {
-  var local = localFolders();
-  if (local) {
-    local.stage(fid);
-    return;
+/**
+ * Both entry points open the same transfer controls. A pending import takes
+ * precedence over a working copy, which has a separate sync workflow.
+ * @param {number} fid
+ */
+function archiveFolderAction(fid) {
+  var archive = (pendingArchives() || []).find(function(item) {
+    return (item.folder_ids || []).some(function(id) { return Number(id) === fid; });
+  });
+  return archive && {
+    label: archive.state === 'ready' && archive.source_available !== false && !archive.error ? 'Send to NAS…' : 'View NAS transfer…',
+    onClick: function() { showPendingArchiveForFolder(fid); },
+  };
+}
+
+/** @param {number} fid */
+function localFolderAction(fid) {
+  const local = localFolders();
+  if (state.browseFolderRows.some(folder => folder.id === fid && folder.is_staged)) {
+    return {label: 'View staged imports…', onClick: () => { window.location.href = '/import'; }};
   }
-  window.location.href = '/workspace#work-locally';
+  var item = local?.statusFor(fid);
+  var status = displayedLocalStatus(fid);
+  const jobId = status?.jobId;
+  if (jobId) {
+    return {
+      label: 'View local copy job…',
+      onClick: () => { window.location.href = '/jobs?job=' + encodeURIComponent(jobId); },
+    };
+  }
+  var hasCopy = status || (item && item.state !== 'remote');
+  if (hasCopy || !local || !item || local.busy()) {
+    return {
+      label: hasCopy ? 'Manage local copy…' : 'View local storage in Workspace…',
+      onClick: function() { window.location.href = '/workspace#work-locally'; },
+    };
+  }
+  var blocker = local.blockingJobFor(fid);
+  return {
+    label: 'Work Locally…', disabled: !!blocker,
+    disabledHint: blocker ? local.blockingMessage(blocker) : undefined,
+    onClick: () => local.stage(fid),
+  };
 }
 
 /** @param {Event} event @param {HTMLElement} button */
 export function openPendingArchiveMenu(event, button) {
   event.stopPropagation();
-  var fid = Number(button.dataset.folderId);
-  var archive = (pendingArchives() || []).find(function(item) {
-    return (item.folder_ids || []).some(function(id) { return Number(id) === fid; });
-  });
-  if (!archive) return;
+  var action = archiveFolderAction(Number(button.dataset.folderId));
+  if (!action) return;
   var rect = button.getBoundingClientRect();
-  openContextMenu({clientX: rect.left, clientY: rect.bottom + 4}, [{
-    label: archive.state === 'ready' ? 'Send to NAS…' : 'View NAS transfer…',
-    onClick: function() { showPendingArchiveForFolder(fid); },
-  }], {onDismiss: function() {
+  openContextMenu({clientX: rect.left, clientY: rect.bottom + 4}, [action], {onDismiss: function() {
     button.setAttribute('aria-expanded', 'false');
     if (button.isConnected) button.focus();
   }});
@@ -876,9 +918,6 @@ document.addEventListener('contextmenu', function(e) {
   e.preventDefault();
   var fid = parseInt(ti.dataset.folderId || '', 10);
   if (isNaN(fid)) return;
-  var pendingArchive = (pendingArchives() || []).some(function(item) {
-    return (item.folder_ids || []).some(function(id) { return Number(id) === fid; });
-  });
   var items = [
     { label: 'Filter by this folder', onClick: function() { filterByFolder(fid); } },
     { separator: true },
@@ -886,15 +925,12 @@ document.addEventListener('contextmenu', function(e) {
     { label: 'Copy Path', onClick: function() { copyFolderPath(fid); } },
     { label: 'Show Associated Workspaces…', onClick: function() { showFolderWorkspaces(fid); } },
     { separator: true },
-    { label: pendingArchive ? 'Send to NAS\u2026' : 'Work Locally\u2026', onClick: function() {
-      if (pendingArchive) showPendingArchiveForFolder(fid);
-      else workLocallyFolder(fid);
-    } },
-    { label: 'Release Local Originals…', disabled: VireoReleaseOriginals.isRunning(),
+    archiveFolderAction(fid) || localFolderAction(fid),
+    { label: 'Release cached originals in this folder and subfolders…', disabled: VireoReleaseOriginals.isRunning(),
       onClick: function() {
         VireoReleaseOriginals.release({folder_id: fid}, 'this folder and its subfolders');
       } },
-    { label: 'Move\u2026', onClick: function() { moveFolder(fid); } },
+    { label: 'Move folder on disk…', onClick: function() { moveFolder(fid); } },
     { label: 'Rescan this Folder', onClick: function() { rescanFolder(fid); } },
   ];
   if (ti.dataset.workspaceRoot === '1') {
@@ -994,15 +1030,11 @@ document.addEventListener('contextmenu', function(e) {
   if (!isUnavailable) {
     items.push({ label: 'Filter by this Collection',
       onClick: function() { filterByCollection(cid); } });
-    if (!(state.collectionsById[cid] || {}).has_visual) {
-      items.push({ label: 'Add Locations by Capture Time',
+    if (canReviewCollectionLocations(meta)) {
+      items.push({ label: 'Name locations from GPS',
+        onClick: function() { reviewLocationsForCollection(cid); } });
+      items.push({ label: 'Group missing GPS by time',
         onClick: function() { reviewLocationsForCollection(cid, 'time'); } });
-    }
-    if (name === 'GPS Without Location Keyword') {
-      items.push({
-        label: 'Review Photo Locations',
-        onClick: function() { reviewLocationsForCollection(cid); },
-      });
     }
   }
   // The context menu removes the clicked item before invoking its callback,

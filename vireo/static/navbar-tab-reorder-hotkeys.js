@@ -1,7 +1,7 @@
-import {effectiveRapidBindings, SHORTCUT_LABELS} from './shortcuts/labels.js';
+import {effectiveRapidBindings, SHORTCUT_DEFAULTS, SHORTCUT_LABELS} from './shortcuts/labels.js';
 import { navbarState } from './navbar-state.js';
 import { vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
-import { _navTabs, navigateToPage } from './navbar-tabs.js';
+import { NAV_ALL_PAGES, _navTabs, navigateToPage } from './navbar-tabs.js';
 import { formatShortcut, parseShortcut } from './lightbox/keyboard.js';
 
 /* ---------- Pointer drag-reorder over the unified strip ---------- */
@@ -138,21 +138,15 @@ function init() {
 document.addEventListener('DOMContentLoaded', init);
 
 /* ---------- Navigation Hotkeys ---------- */
-// Map from navigation shortcut key → href path
-/** @type {Record<string,string>} */ var NAV_ROUTES = {
-  pipeline: '/pipeline', lightroom: '/lightroom', pipeline_review: '/pipeline/review',
-  review: '/review', cull: '/cull', browse: '/browse', map: '/map',
-  dashboard: '/dashboard', storage: '/storage', audit: '/audit',
-  id_conflicts: '/id-conflicts', workspace: '/workspace', shortcuts: '/shortcuts',
-  settings: '/settings', keywords: '/keywords'
-};
-
-/** @type {Record<string,string>} */ var NAV_DEFAULTS = {
-  pipeline: '', lightroom: '', pipeline_review: '', review: '',
-  cull: '', browse: '', map: '',
-  dashboard: '', storage: '', audit: '', id_conflicts: '', workspace: '',
-  shortcuts: '', settings: '', keywords: ''
-};
+// Only destinations supported by the shortcut editor get configurable keys.
+// Resolve their URLs from the same registry used by the tab strip.
+const NAV_DEFAULTS = Object.fromEntries(
+  Object.entries(SHORTCUT_DEFAULTS.navigation || {}).map(([id, key]) => [id, key ?? ''])
+);
+// The strip also imports this module. Read its registry after both have loaded.
+function shortcutPages() {
+  return NAV_ALL_PAGES.filter(page => Object.hasOwn(NAV_DEFAULTS, page.id));
+}
 
 /** @param {string | undefined} keyStr */
 function isBareShortcut(keyStr) {
@@ -197,10 +191,6 @@ function navigationShortcutOrEmpty(keyStr, shortcuts) {
   return isBarePageShortcut(keyStr, shortcuts) ? '' : (keyStr || '');
 }
 
-// Build reverse map: href → shortcut action name
-/** @type {Record<string,string>} */ var hrefToAction = {};
-for (var action in NAV_ROUTES) hrefToAction[NAV_ROUTES[action] || ''] = action;
-
 // Replace the leading label text node of a dynamic .nav-tab anchor
 // with a label fragment, preserving sibling elements (badge, close
 // button, etc.). Returns true if a label node was found+replaced.
@@ -223,6 +213,7 @@ function replaceTabLabel(link, fragment) {
 
 /** @param {Record<string,string>} navShortcuts */
 function applyHotkeyHints(navShortcuts) {
+  const hrefToAction = Object.fromEntries(shortcutPages().map(page => [page.href, page.id]));
   var navLinks = /** @type {NodeListOf<HTMLAnchorElement>} */ (document.querySelectorAll('.navbar a[href]:not(.brand):not(.nav-icon):not([data-tab])'));
   for (const link of navLinks) {
     var href = link.getAttribute('href');
@@ -308,6 +299,7 @@ const navBindings = new Map();
 function setupNavKeydown(navShortcuts) {
   if (!window.Keymap || !window.Keymap.register) return;
 
+  const NAV_ROUTES = Object.fromEntries(shortcutPages().map(page => [page.id, page.href]));
   Object.keys(NAV_ROUTES).forEach(function (action) {
     var key = navShortcuts[action];
     const existing = navBindings.get(action);
@@ -318,7 +310,7 @@ function setupNavKeydown(navShortcuts) {
     /** @type {KeymapShortcut} */ const binding = {
       key: key,
       name: action,
-      description: 'Go to ' + action.replace(/_/g, ' '),
+      description: SHORTCUT_LABELS.navigation?.[action] || action,
       category: 'Navigation',
       action: function () {
         // Suppress while any overlay/modal is open — preserves the legacy
@@ -419,14 +411,7 @@ function applyBindings(shortcuts) {
     close_tab: 'Close current tab',
     help: 'Open help',
   },
-  navigation: {
-    _title: 'Navigation',
-    import: 'Import', pipeline: 'Process', pipeline_review: 'Process Review',
-    review: 'Review', cull: 'Cull', browse: 'Browse', map: 'Map',
-    dashboard: 'Dashboard', storage: 'Storage', audit: 'Audit',
-    id_conflicts: 'ID Conflicts', workspace: 'Workspace', keywords: 'Keywords',
-    shortcuts: 'Shortcuts', settings: 'Settings',
-  },
+  navigation: SHORTCUT_LABELS.navigation || {},
   review: SHORTCUT_LABELS.review || {},
   pipeline_rapid_review: SHORTCUT_LABELS.pipeline_rapid_review || {},
   browse: {
@@ -481,12 +466,7 @@ function applyBindings(shortcuts) {
     close_tab: 'ctrl+w',
     help: 'f1',
   },
-  navigation: {
-    import: '', pipeline: '', pipeline_review: '', review: '',
-    cull: '', browse: '', map: '',
-    dashboard: '', storage: '', audit: '', id_conflicts: '', workspace: '',
-    shortcuts: '', settings: '', keywords: '',
-  },
+  navigation: NAV_DEFAULTS,
   review: {accept: 'a', reject: 'x', skip_pending: 's'},
   browse: {
     open: 'enter',

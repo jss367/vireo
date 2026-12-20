@@ -280,6 +280,9 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
     photo_ids = sorted(refs)
     photos_map = db.photos.get_by_ids(photo_ids) if photo_ids else {}
     recipes = db.edits.get_photo_recipes(photo_ids)
+    # An edit saved during a long comparison always takes precedence.
+    for pid, recipe in options.get("recipe_overrides", {}).items():
+        recipes.setdefault(pid, recipe)
     exif_data = _get_photo_exif_data(db, photo_ids)
     folders = {f["id"]: f["path"] for f in db.folders.tree()}
     index = _DevelopedDirIndex()

@@ -229,7 +229,7 @@ export function renderFolderTree(
     return total;
   }
   (byParent['root'] || []).forEach(computeRollup);
-  var localStatuses = statusResult.statuses;
+  displayedLocalStatuses = statusResult.statuses;
   var archiveStatuses = pendingArchiveFolderStatuses();
 
   function buildTree(/** @type {number | string} */ parentId, /** @type {number} */ depth) {
@@ -259,7 +259,7 @@ export function renderFolderTree(
           (parentLabel ? '<span class="folder-parent" title="' + escapeAttr(f.path) + '">' +
             escapeHtml(parentLabel) + '</span>' : '') +
         '</span>' +
-        '<span class="folder-local-status-slot">' + folderLocalStatusMarkup(localStatuses[f.id]) + '</span>' +
+        '<span class="folder-local-status-slot">' + folderLocalStatusMarkup(displayedLocalStatuses[f.id]) + '</span>' +
         '<span class="folder-archive-status-slot">' + folderArchiveStatusMarkup(archiveStatuses[f.id], f.id, f.is_staged) + '</span>' +
         partialBadge +
         '<span class="count">' + rolledUp[f.id] + '</span>' +
@@ -433,6 +433,7 @@ function recordLocalJob(/** @type {BrowseLocalStatusScan} */ scan, /** @type {Br
     targets.forEach(function(target) {
       scan.direct[target.visibleId] = {
         kind: 'updating',
+        jobId: job.id,
         label: jobStatus[0],
         description: jobStatus[1],
         fallback: target.fallback
@@ -476,6 +477,15 @@ function spreadFolderStatuses(/** @type {BrowseLocalStatusScan} */ scan, /** @ty
     }
   });
   return result;
+}
+
+// Include inherited copies and shared roots when choosing the row action.
+/** @type {Record<string, BrowseFolderStatus>} */
+let displayedLocalStatuses = {};
+
+/** @param {number} id */
+export function displayedLocalStatus(id) {
+  return displayedLocalStatuses[id];
 }
 
 function pendingArchiveFolderStatuses() {
@@ -621,10 +631,10 @@ function refreshFolderLocalStatusIndicators() {
     renderFolderTree(realFolders);
     return;
   }
-  var statuses = statusResult.statuses;
+  displayedLocalStatuses = statusResult.statuses;
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#folderTree .tree-item[data-folder-id]')).forEach(function(row) {
     var slot = /** @type {HTMLElement | null} */ (row.querySelector('.folder-local-status-slot'));
-    if (slot) slot.innerHTML = folderLocalStatusMarkup(statuses[Number(row.dataset.folderId)]);
+    if (slot) slot.innerHTML = folderLocalStatusMarkup(displayedLocalStatuses[Number(row.dataset.folderId)]);
   });
 }
 

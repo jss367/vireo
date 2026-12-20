@@ -4,12 +4,15 @@
 // shortcuts and the results.
 // ES module.
 
-import { applyCurrent, openClassic } from './apply.js';
-import { decideCurrent, undoLast } from './decisions.js';
+import { applyCurrent } from './apply.js';
+import { bindRapidComparison } from './comparison.js';
+import { decideCurrent, nextUnmarked, undoLast } from './decisions.js';
 import { bindRapidRenderedMarkup } from './events.js';
 import { initRapidReview, registerRapidHistoryHooks } from './loading.js';
-import { bindQueuePromptChoices, bindReviewNavigation, changeQueue } from './queue.js';
-import { setKeymapScope } from './shared.js';
+import {
+  bindQueuePromptChoices, bindReviewNavigation, changeQueue, requestClassic, stepBurst, toggleSidebar,
+} from './queue.js';
+import { resetPan, setKeymapScope, updateInspectorCrop } from './shared.js';
 import { RAPID_SCOPE, loadRapidShortcuts } from './shortcuts.js';
 import { rapidOnSpeciesInput } from './species-keywords.js';
 import {
@@ -34,11 +37,17 @@ var RAPID_HANDLERS = {
     return changeQueue({ multiOnly: /** @type {HTMLInputElement} */ (el).checked });
   },
   undoLast: function() { undoLast(); },
-  openClassic: function() { openClassic(); },
+  openClassic: () => requestClassic(),
+  previousBurst: () => stepBurst(-1),
+  nextBurst: () => stepBurst(1),
+  nextUnmarked,
+  resetPan,
+  toggleSidebar: () => toggleSidebar(),
+  toggleSpecies: rapidOnSpeciesInput,
   apply: function() { return applyCurrent(false); },
   applyAndNext: function() { return applyCurrent(true); },
   toggleZoom: function(event) { toggleRapidZoom(/** @type {MouseEvent} */ (event)); },
-  imageLoaded: function() { rapidImageLoaded(); },
+  imageLoaded: function() { rapidImageLoaded(); updateInspectorCrop(); },
   speciesInput: function() { rapidOnSpeciesInput(); },
   pick: function() { decideCurrent('pick'); },
   leaveForReview: function() { decideCurrent('review'); },
@@ -60,6 +69,7 @@ function bindRapidMarkup() {
 
 setKeymapScope(RAPID_SCOPE);
 
+bindRapidComparison();
 bindRapidMarkup();
 bindRapidRenderedMarkup();
 bindQueuePromptChoices();

@@ -3,11 +3,12 @@
 
 import { renderAll } from './controls.js';
 import { grmSnapOneToOne } from './group-loupe.js';
-import { _grmVisibleItems, grmRefreshSelectedLoupe, grmSelect, grmSyncZoneCards } from './group-render.js';
+import { _grmVisibleItems, grmRefreshSelectedLoupe, grmSyncZoneCards } from './group-render.js';
 import { grmToggleLoupeOneToOne } from './group-resolution.js';
 import { closeGroupReview, grmState } from './group-session.js';
 import { loadPredictions } from './loading.js';
-import { safeFetch, showToast } from './shared.js';
+import { toggleIdentifyEyes } from './comparison.js';
+import { safeFetch, showBurstLayout, showToast, stepBurstFrame } from './shared.js';
 import { state } from './state.js';
 
 /** @param {number} photoId */ function _grmGetZone(photoId) {
@@ -41,8 +42,10 @@ function grmMoveUp() {
     if (zone === 'rejects') {
       // rejects → candidates
       grmState.rejects.delete(photoId);
+      grmState.cleared.add(photoId);
     } else if (zone === 'candidates') {
       // candidates → picks
+      grmState.cleared.delete(photoId);
       grmState.picks.add(photoId);
     }
     // already in picks — do nothing
@@ -58,8 +61,10 @@ function grmMoveDown() {
     if (zone === 'picks') {
       // picks → candidates
       grmState.picks.delete(photoId);
+      grmState.cleared.add(photoId);
     } else if (zone === 'candidates') {
       // candidates → rejects
+      grmState.cleared.delete(photoId);
       grmState.rejects.add(photoId);
     }
     // already in rejects — do nothing
@@ -72,6 +77,7 @@ export function grmMovePick() {
   if (!ids.length) return;
   ids.forEach(function(photoId) {
     grmState.rejects.delete(photoId);
+    grmState.cleared.delete(photoId);
     grmState.picks.add(photoId);
   });
   grmSyncZoneCards();
@@ -82,17 +88,21 @@ export function grmMoveReject() {
   if (!ids.length) return;
   ids.forEach(function(photoId) {
     grmState.picks.delete(photoId);
+    grmState.cleared.delete(photoId);
     grmState.rejects.add(photoId);
   });
   grmSyncZoneCards();
 }
 
+// An explicit clear is sent as `clears` so Apply removes a saved flag; an
+// untouched candidate is omitted and keeps whatever flag it already has.
 export function grmMoveCandidate() {
   var ids = _grmActionTargetIds();
   if (!ids.length) return;
   ids.forEach(function(photoId) {
     grmState.picks.delete(photoId);
     grmState.rejects.delete(photoId);
+    grmState.cleared.add(photoId);
   });
   grmSyncZoneCards();
 }
@@ -106,10 +116,12 @@ export function grmRemoveFromGroup() {
     if (item) grmState.removed.add(item.id);
     grmState.picks.delete(photoId);
     grmState.rejects.delete(photoId);
+    grmState.cleared.delete(photoId);
   });
-  grmState.selected = null;
+  grmState.selected = _grmVisibleItems()[0]?.photo_id ?? null;
   if (grmState.selectedIds) grmState.selectedIds.clear();
-  grmState.selectionAnchor = null;
+  if (grmState.selected) grmState.selectedIds.add(grmState.selected);
+  grmState.selectionAnchor = grmState.selected;
   grmSyncZoneCards();
   grmRefreshSelectedLoupe();
 }
@@ -120,15 +132,29 @@ export function grmUpdateApplyLabel() {
   var picks = grmState.picks ? grmState.picks.size : 0;
   var rejects = grmState.rejects ? grmState.rejects.size : 0;
   var speciesEl = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
-  var species = speciesEl ? (speciesEl.value || '').trim() : '';
+  var include = /** @type {HTMLInputElement} */ (document.getElementById('grmPredictions'));
+  speciesEl.disabled = !include.checked || !!grmState.applying;
+  include.disabled = !!grmState.applying;
+  btn.disabled = !grmState.items.length || !!grmState.applying;
+  var species = include.checked && speciesEl ? (speciesEl.value || '').trim() : '';
   var parts = [];
   if (picks > 0) parts.push('Flag ' + picks + (species ? ' as ' + species : ''));
   if (rejects > 0) parts.push('Reject ' + rejects);
-  btn.textContent = parts.length ? parts.join(' · ') + ' & Close' : 'Apply & Close';
+  if (grmState.removed.size) parts.push('Ungroup ' + grmState.removed.size);
+  btn.textContent = grmState.applying ? 'Saving…' : parts.length ? parts.join(' · ') + ' & Close' : 'Close';
+  btn.title = include.checked ? 'Flag kept photos and accept their predictions. Reject other marked photos and their predictions.'
+    : 'Apply photo flags without changing predictions or species tags.';
 }
 
 export async function grmApply() {
-  var species = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies')).value.trim();
+  if (grmState.applying || !grmState.items.length) return;
+  const session = grmState;
+  const include = /** @type {HTMLInputElement} */ (document.getElementById('grmPredictions')).checked;
+  const species = include ? /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies')).value.trim() : '';
+  const overlay = /** @type {HTMLElement} */ (document.getElementById('grmOverlay'));
+  overlay.inert = true;
+  grmState.applying = true;
+  grmUpdateApplyLabel();
   try {
     // The statuses this modal displayed when it loaded. The server applies a
     // photo's decision only while its member still holds the status shown
@@ -148,12 +174,15 @@ export async function grmApply() {
       body: JSON.stringify({
         picks: Array.from(grmState.picks),
         rejects: Array.from(grmState.rejects),
+        clears: Array.from(grmState.cleared),
         removed: Array.from(grmState.removed),
         species: species,
         observed: observed,
+        flags_only: !include,
       }),
     });
 
+    if (session !== grmState) return;
     if (applyResp && applyResp.already_decided) {
       // Say what was left undone and reload rather than patching statuses
       // locally: the local patch below assumes every pick/reject landed, and
@@ -177,8 +206,12 @@ export async function grmApply() {
     var model = grmState.model;
     var picks = grmState.picks;
     var rejects = grmState.rejects;
+    var cleared = grmState.cleared;
     /** @param {ReviewPrediction} p */ function applyLocalStatus(p) {
-      if (p.group_id !== groupId || p.model !== model) return;
+      if (picks.has(p.photo_id)) p.flag = 'flagged';
+      if (rejects.has(p.photo_id)) p.flag = 'rejected';
+      if (cleared.has(p.photo_id)) p.flag = 'none';
+      if (!include || p.group_id !== groupId || p.model !== model) return;
       if (picks.has(p.photo_id)) {
         p.status = 'accepted';
       } else if (rejects.has(p.photo_id)) {
@@ -192,6 +225,10 @@ export async function grmApply() {
     renderAll();
   } catch(e) {
     console.error('Apply failed:', e);
+  } finally {
+    overlay.inert = false;
+    session.applying = false;
+    if (session === grmState) grmUpdateApplyLabel();
   }
 }
 
@@ -211,21 +248,22 @@ export function bindBurstGroupKeyboard() {
     // review shortcuts and mutate the selected photo's state.
     if (e.target instanceof Element && e.target.closest(/** @type {'div'} */ ('.grm-mouse-help'))) return;
 
+    if (grmState.applying) return;
+    if (e.key === ' ' && e.target instanceof HTMLButtonElement) return;
     if (e.key === 'Escape') { closeGroupReview(); e.preventDefault(); return; }
     if (e.key === 'ArrowUp') { grmMoveUp(); e.preventDefault(); return; }
     if (e.key === 'ArrowDown') { grmMoveDown(); e.preventDefault(); return; }
-    if (e.key === 'ArrowLeft') {
-      // Select previous card
-      var items = grmState.items.filter(function(it) { return !grmState.removed.has(it.id); });
-      var idx = items.findIndex(function(it) { return it.photo_id === grmState.selected; });
-      if (idx > 0) { var previous = items[idx - 1]; if (previous) grmSelect(previous.photo_id, 'single'); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      stepBurstFrame(e.key === 'ArrowLeft' ? -1 : 1);
       e.preventDefault(); return;
     }
-    if (e.key === 'ArrowRight') {
-      items = grmState.items.filter(function(it) { return !grmState.removed.has(it.id); });
-      idx = items.findIndex(function(it) { return it.photo_id === grmState.selected; });
-      if (idx < items.length - 1) { var next = items[idx + 1]; if (next) grmSelect(next.photo_id, 'single'); }
-      e.preventDefault(); return;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === 'g' || key === 'c' || key === 'v') {
+        showBurstLayout(key === 'g' ? 'grid' : key === 'c' ? 'pair' : 'single');
+        e.preventDefault(); return;
+      }
+      if (key === 'e') { toggleIdentifyEyes(); e.preventDefault(); return; }
     }
     if (e.key === 'Delete' || e.key === 'Backspace') { grmRemoveFromGroup(); e.preventDefault(); return; }
     if (e.key === ' ') { grmMoveCandidate(); e.preventDefault(); return; }

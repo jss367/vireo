@@ -1,0 +1,243 @@
+.grm-strip {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0;
+  min-height: 60px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.grm-card {
+  flex-shrink: 0;
+  width: calc(var(--grm-card-w) + 4px);
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: grab;
+  border: 2px solid transparent;
+  transition: border-color 0.15s;
+  position: relative;
+}
+.grm-card:hover { border-color: var(--text-ghost); }
+.grm-card.selected { border-color: var(--accent); }
+.grm-card.dragging { cursor: grabbing; }
+.grm-card.dragging img { pointer-events: none; }
+.grm-card.has-offset::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: 3;
+}
+/* Card image is laid out at its natural source-pixel size and then scaled
+ * down via CSS transform into the thumbnail viewport. Laying out at natural
+ * size forces the browser to rasterize the layer at full source resolution,
+ * so detail survives the transform — instead of being bilinearly upsampled
+ * from a tiny pre-scale bitmap (the WKWebView burst-loupe quality bug). */
+.grm-card-img-box {
+  width: var(--grm-card-w);
+  height: var(--grm-card-h);
+  position: relative;
+  overflow: hidden;
+}
+.grm-card-img-box img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform-origin: 0 0;
+  /* Inline style.width / style.height set per-card in JS to natural size. */
+}
+.grm-card-info {
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.grm-card-species { color: var(--text-primary); font-weight: 600; }
+.grm-card-scores { color: var(--text-dim); }
+.grm-card-scores .score-val { color: var(--text-secondary); }
+.grm-thumb-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.grm-thumb-control input[type="range"] {
+  width: 110px;
+  accent-color: var(--accent);
+}
+.grm-thumb-control label,
+.grm-thumb-control span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.grm-strips {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+/* One frame order for every decision. The image area keeps its own dimensions
+   so that linked inspection and region scoring use the same source pixels. */
+.grm-header, .grm-toolbar, .grm-footer, .grm-commit-group { flex-wrap: wrap; }
+.grm-header { padding: 10px 16px; }
+#grmShortlistInfo { font-size: 12px; color: var(--text-secondary); }
+.grm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-primary);
+}
+.grm-options {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--bg-primary);
+}
+.grm-toolbar button, .grm-votes button {
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 5px 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+.grm-toolbar > button { border-color: var(--border-secondary); }
+.grm-toolbar button:is(:hover, [aria-pressed="true"]):not(:disabled),
+.grm-votes button:hover:not([aria-pressed="true"]) {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border-color: var(--border-secondary);
+}
+.grm-toolbar button[aria-pressed="true"]:not(:disabled) { border-color: var(--accent); }
+.grm-toolbar button:disabled { opacity: .55; cursor: default; }
+.grm-toolbar [data-zoom="reset"] { min-width: 53px; font-variant-numeric: tabular-nums; }
+#grmExpand { margin-left: auto; }
+.grm-strips { min-height: 0; overflow: hidden; }
+.grm-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.grm-strip { padding: 12px; align-content: flex-start; }
+.grm-card { container-type: inline-size; }
+.grm-card-img-box { background: #151617; }
+.grm-card-info { display: flex; justify-content: space-between; gap: 5px; padding: 3px 7px; height: 20px; white-space: nowrap; }
+.grm-card-scores { flex-shrink: 0; max-width: 100%; }
+.grm-card-species, .grm-card-scores { overflow: hidden; text-overflow: ellipsis; }
+.grm-card-data {
+  font-variant-numeric: tabular-nums;
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 2px 5px;
+  font-size: 11px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: white;
+  background: #171410bb;
+  pointer-events: none;
+}
+.grm-card-img-box:has(.photo-flag-badge) .grm-card-data { left: 30px; }
+.grm-card.current .grm-card-data { color: var(--accent-text); background: var(--accent); }
+.grm-votes { display: grid; grid-template-columns: 1fr auto 1fr; padding: 2px; gap: 2px; }
+.grm-votes button { font-size: 11px; padding: 5px 1px; }
+.grm-votes button:focus-visible, #grmFilmstrip button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.grm-votes b { font-size: 14px; line-height: 1; }
+.grm-votes [data-vote="clear"] { min-width: 26px; }
+.grm-votes [data-vote="keep"] b { color: var(--success, #329b6d); }
+.grm-votes [data-vote="reject"] b { color: var(--danger); }
+.grm-votes [data-vote="keep"][aria-pressed="true"] { background: #176947; }
+.grm-votes [data-vote="reject"][aria-pressed="true"] { background: #a23834; }
+.grm-votes button[aria-pressed="true"],
+.grm-votes button[aria-pressed="true"] b { color: white; }
+.grm-card[data-flag="keep"] { box-shadow: inset 0 -2px #268a60; }
+.grm-card[data-flag="reject"] { box-shadow: inset 0 -2px #bd4841; }
+@container (max-width: 155px) {
+  .grm-votes span, .grm-card-species { display: none; }
+  .grm-card-info { justify-content: center; }
+  .grm-votes { grid-template-columns: repeat(3,1fr); }
+}
+@container (max-width: 128px) {
+  .grm-card-info { display: none; }
+}
+.grm-card .grm-fallback {
+  display: none;
+  position: absolute;
+  inset: auto 0 0;
+  font-size: 10px;
+  padding: 3px;
+  text-align: center;
+  color: white;
+  background: #111b;
+}
+.grm-card-img-box.no-eye .grm-fallback { display: block; }
+.grm-card-img-box.no-eye { cursor: pointer; }
+.grm-strip:empty::before { content: "No frames left in this group"; color: var(--text-muted); font-size: 13px; }
+#grmOverlay [hidden] { display: none !important; }
+#grmOverlay:not([data-layout="grid"]) .grm-strip { flex-wrap: nowrap; justify-content: center; }
+#grmFilmstrip { display: flex; overflow-x: auto; gap: 6px; padding: 8px 12px; flex: none; }
+#grmFilmstrip button {
+  position: relative;
+  padding: 0;
+  background: var(--bg-tertiary);
+  border: 2px solid transparent;
+  border-radius: 5px;
+  overflow: hidden;
+  cursor: pointer;
+  flex: none;
+}
+#grmFilmstrip button[aria-pressed="true"] { border-color: var(--accent); }
+#grmFilmstrip button.reference { border-color: var(--text-secondary); }
+#grmFilmstrip img { display: block; width: 76px; height: 50px; object-fit: contain; }
+#grmFilmstrip span { position: absolute; bottom: 0; left: 0; font-size: 11px; padding: 1px 4px; color: white; background: #111c; }
+#grmFilmstrip [data-flag="keep"] span { background: #176947; }
+#grmFilmstrip [data-flag="reject"] span { background: #a23834; }
+.grm-loupe { overflow-y: auto; }
+.grm-loupe-img.eye-aligned :is(.grm-loupe-crosshair-h, .grm-loupe-crosshair-v) { display: none; }
+#grmCropRegion {
+  position: absolute;
+  border: 1px solid #fff;
+  outline: 1px solid #0008;
+  box-shadow: 0 0 0 2000px #0003;
+  pointer-events: none;
+}
+#grmAnalysisRetryAction { margin: 8px 12px 0; align-self: center; }
+.grm-loupe .grm-loupe-detail { flex: 1 0 auto; overflow: visible; }
+.grm-loupe .grm-loupe-detail > * { font-size: 12px; line-height: 1.45; }
+.grm-loupe > * { flex-shrink: 0; }
+.grm-loupe-zoom-control { padding: 10px 12px; align-self: center; }
+.grm-footer { padding: 10px 16px; }
+.grm-footer .grm-commit-group { gap: 10px; justify-content: flex-end; }
+#grmThumbSizeVal { min-width: 36px; font-variant-numeric: tabular-nums; }
+@media (min-width: 801px) and (max-width: 1600px) {
+  /* Reserve the second row even when the apply summary is short. */
+  .grm-commit-group { flex-basis: 100%; }
+  .grm-footer { gap: 8px; }
+}
+.grm-footer #grmSpecies { max-width: 35vw; }
+.grm-overlay .grm-keys-bar { color: var(--text-dim); }
+@media (max-width: 800px) {
+  .grm-header, .grm-footer, .grm-toolbar { gap: 6px; padding: 7px; }
+  .grm-header .grm-keyword-summary, .grm-keys-bar { display: none; }
+  .grm-body { flex-direction: column; }
+  .grm-loupe { width: 100%; max-height: 32%; }
+  .grm-loupe-img { height: 160px; min-height: 0; }
+  .grm-toolbar button { padding: 5px; }
+  .grm-footer { max-height: 30vh; overflow: auto; }
+  .grm-thumb-control input[type="range"] { width: 80px; }
+  .grm-strip { justify-content: center; }
+}

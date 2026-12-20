@@ -151,6 +151,8 @@ var HSL_COLORS = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 
 export function updateDirtyState() {
   var dirty = recipeKey(state.recipe) !== recipeKey(state.savedRecipe);
   /** @type {HTMLButtonElement} */ (document.getElementById('saveBtn')).disabled = !dirty;
+  const exportBtn = document.getElementById('exportBtn');
+  if (exportBtn) exportBtn.textContent = dirty ? 'Save and export…' : 'Export…';
   if (dirty) setStatus('Unsaved');
   else setStatus('');
   updateRecipeSummary();

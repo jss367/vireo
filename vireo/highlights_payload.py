@@ -1651,7 +1651,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     }
 
 
-def build_highlights_payload(db, query=None, *, split_unidentified=False):
+def build_highlights_payload(db, query=None, *, split_unidentified=False, all_candidates=False):
     """The first page of every section.
 
     ``split_unidentified`` is the Highlights page's shape
@@ -1666,7 +1666,8 @@ def build_highlights_payload(db, query=None, *, split_unidentified=False):
     unidentified = ranked["unidentified"]
     species_rows = len(ranked["buckets"])
     sections, photos = _limit_highlight_buckets(
-        db, [*ranked["buckets"], *ranked.get("undecided", [])], unidentified["photos"], limit,
+        db, [*ranked["buckets"], *ranked.get("undecided", [])], unidentified["photos"],
+        None if all_candidates else limit,
     )
     payload = {
         **ranked, "meta": {**ranked["meta"], "limit_per_bucket": limit},
@@ -1966,6 +1967,7 @@ def _compact_life_list_photo(photo):
             photo.get("is_species_representative")
         ),
         "is_life_list_photo": bool(photo.get("is_species_representative")),
+        **({"empty_subject_mask": True} if photo.get("empty_subject_mask") else {}),
         "is_highlighted": bool(photo.get("is_highlighted")),
         "highlight_rank": photo.get("highlight_rank"),
     }
@@ -2105,6 +2107,7 @@ def build_life_list_payload(
     *,
     include_videos=False,
     include_lineage=False,
+    selected_entries: set[tuple[str, int | None]] | None = None,
 ):
     rows = db.species_curation.get_life_list_candidates(species=species_filter, trip=trip)
     if include_videos and trip is None:
@@ -2155,8 +2158,9 @@ def build_life_list_payload(
     distinct_video_ids = set()
     for identity, entry in buckets.items():
         photos = entry["photos"]
-        distinct_photo_ids.update(p["id"] for p in photos)
-        distinct_video_ids.update(s["video_id"] for s in entry.get("sightings", []))
+        if selected_entries is None or (entry["species"], entry["taxon_id"]) in selected_entries:
+            distinct_photo_ids.update(p["id"] for p in photos)
+            distinct_video_ids.update(s["video_id"] for s in entry.get("sightings", []))
         species_entries.append(_life_list_species_entry(
             entry["species"], entry, photos, representatives.get(identity, []),
             locations.get(identity, []), photo_offset, photo_limit,
@@ -2164,6 +2168,12 @@ def build_life_list_payload(
         ))
 
     _number_life_list(species_entries, lineages)
+    # Filter after numbering so downloads keep the canonical life-list numbers.
+    if selected_entries is not None:
+        species_entries = [
+            entry for entry in species_entries
+            if (entry["species"], entry["taxon_id"]) in selected_entries
+        ]
     life_list_photos = []
     for entry in species_entries:
         if entry.get("best"):

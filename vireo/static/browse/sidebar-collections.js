@@ -10,6 +10,10 @@ import { loadKeywords } from './sidebar-keywords.js';
 import { reloadBrowseResults } from './view-controls.js';
 import { bindBrowseMarkup } from './markup.js';
 
+export function canReviewCollectionLocations(/** @type {BrowseCollection | undefined} */ collection) {
+  return !!collection && !collection.count_error && !collection.has_visual && !collection.visual_json;
+}
+
 function collectionCountMarkup(/** @type {BrowseCollection} */ collection) {
   if (collection.photo_count == null) return '';
   var total = Number(collection.photo_count);
@@ -53,8 +57,8 @@ export function renderCollectionList(/** @type {BrowseCollection[]} */ collectio
     var unavailable = !!c.count_error;
     // Suppress location review on unavailable collections because the review
     // page resolves the same collection rules when it builds its queue.
-    var resolveBtn = (c.name === 'GPS Without Location Keyword' && !unavailable)
-      ? '<button class="collection-resolve-btn" type="button" title="Review photo locations on a map" data-collection-id="' + c.id + '" data-browse-on="click:reviewCollectionLocations">Review on Map</button>'
+    var resolveBtn = (c.name === 'GPS Without Location Keyword' && canReviewCollectionLocations(c))
+      ? '<button class="collection-resolve-btn" type="button" title="Name locations from GPS" data-collection-id="' + c.id + '" data-browse-on="click:reviewCollectionLocations">Name locations from GPS</button>'
       : '';
     var itemClass = 'tree-item' + (unavailable ? ' unavailable' : '') +
       (c.id === highlightedCollectionId() ? ' active' : '');

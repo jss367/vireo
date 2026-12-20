@@ -43,7 +43,11 @@ var enqueueReviewPhotoAction = (function() {
       }
       return false;
     }
-    if (field === 'flag' && _clearPredictionRepresentativeStateIfIneligible(photoId, value)) renderAll();
+    if (field === 'flag') {
+      // The filtered grid references the same rows as allPredictions.
+      for (const row of state.allPredictions) if (row.photo_id === photoId) row.flag = String(value);
+      if (_clearPredictionRepresentativeStateIfIneligible(photoId, value)) renderAll();
+    }
     showToast(field === 'rating' ? 'Rating updated' : 'Flag updated', 'success');
     return true;
   });

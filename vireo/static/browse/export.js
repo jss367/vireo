@@ -61,6 +61,10 @@ export function openExportModal(/** @type {number[] | undefined} */ photoIds = u
   /** @type {HTMLInputElement} */ (document.getElementById('exportTemplate')).value = '{original}';
   /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.export-metadata-option input')).forEach(function(input) {
     input.checked = false;
+    // The shared markup also runs in Edit, where only the preset persists.
+    if (input.dataset.browsePreference) {
+      input.dataset.viewPreference = 'vireo.browse.export.metadata.' + input.dataset.browsePreference;
+    }
   });
   /** @type {HTMLInputElement} */ (document.getElementById('exportDest')).value = '';
   /** @type {HTMLInputElement} */ (document.getElementById('exportSubfolder')).checked = false;
@@ -84,25 +88,8 @@ export function openPhotoExportModal(/** @type {number[]} */ photoIds) {
 }
 
 export function selectedExportMetadataFields() {
-  return Array.from(/** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.export-metadata-option input:checked')))
-    .reduce(function(fields, input) {
-      if (input.value === 'capture_date_time') {
-        // A preset saved in Photo Editor may specify just date or just time.
-        // VireoExportPresets.applySettings stashes that split here so we
-        // honor it instead of quietly promoting the box to "both". Manual
-        // edits clear the stash, at which point the combined box means both.
-        if (input.dataset.presetFields) {
-          input.dataset.presetFields.split(',').forEach(function(/** @type {string} */ field) {
-            if (field) fields.push(field);
-          });
-        } else {
-          fields.push('capture_date', 'capture_time');
-        }
-      } else {
-        fields.push(input.value);
-      }
-      return fields;
-    }, /** @type {string[]} */ ([]));
+  return Array.from(document.querySelectorAll(/** @type {'input'} */ ('#exportOverlay .export-metadata-option input:checked')))
+    .map(function(input) { return input.value; });
 }
 
 export function closeExportModal() {
@@ -451,8 +438,7 @@ export async function startExport() {
   }
 }
 
-export async function makeAvailableOffline() {
-  var activeIds = getActiveSelection();
+export async function makeAvailableOffline(/** @type {number[]} */ activeIds) {
   if (activeIds.length === 0) return;
   try {
     var data = await safeFetch('/api/jobs/offline-cache', {
@@ -485,7 +471,7 @@ function _setPrepareFullResolutionButton(/** @type {boolean} */ running, /** @ty
   } else if (running) {
     btn.textContent = 'Preparing…';
   } else {
-    btn.textContent = 'Prepare Full Resolution';
+    btn.textContent = 'Prepare full-resolution previews and originals';
   }
 }
 

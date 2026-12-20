@@ -9,6 +9,15 @@
 // The escape helpers are pure and loaded first by _navbar.html, so they are
 // bound once.
 
+// The burst comparison modules are shared by both review pages.
+export {
+  focusBurstFrame, resetBurstComparison, showBurstInspector, showBurstLayout, stageFrameDecision,
+  stepBurstFrame, comparisonItems, syncBurstComparison,
+} from '../burst-review/comparison.js';
+export {
+  bindBurstPreviews, renderBurstPreviews, resetPan, toggleEyes, updateInspectorCrop,
+} from '../burst-review/previews.js';
+
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 
@@ -107,6 +116,11 @@ export function clearProvisionalFlags(ids) {
 /** @param {number} id @param {RapidZone} zone */
 export function syncProvisionalFlag(id, zone) {
   window.setLightboxProvisionalFlag(id, zone === 'pick' ? 'flagged' : zone === 'reject' ? 'rejected' : 'none');
+}
+
+/** @param {unknown} recipe */
+export function hasGeometricEdit(recipe) {
+  return window._lbRecipeHasGeometricEdit(recipe);
 }
 
 export const reviewReadiness = window.VireoReviewReadiness;

@@ -2,7 +2,7 @@
 // and Apply & Next button labels, titles and enabled state.
 // ES module.
 
-import { currentPhoto } from './decisions.js';
+import { currentPhoto, nextUnmarkedFrame } from './decisions.js';
 import { renderHistoryControls } from './shared.js';
 import { rapidFrameHasKeyword } from './species-keywords.js';
 import { joinSpecies, parseSpeciesList, sameSpeciesSet, speciesKey } from './species-list.js';
@@ -31,9 +31,15 @@ export function rapidSpeciesSetDiff(targetList, currentList) {
   };
 }
 
-export function rapidComputeApplyDiff() {
+export function speciesToApply() {
+  const include = /** @type {HTMLInputElement} */ (document.getElementById('applySpecies'));
+  if (!include.checked) return [];
   var speciesEl = /** @type {HTMLInputElement} */ (document.getElementById('speciesInput'));
-  var targetList = parseSpeciesList(speciesEl ? speciesEl.value : '');
+  return parseSpeciesList(speciesEl ? speciesEl.value : '');
+}
+
+export function rapidComputeApplyDiff() {
+  var targetList = speciesToApply();
   var species = joinSpecies(targetList);
   var initialList = parseSpeciesList(rapid.initialSpecies || '');
   var setDiff = rapidSpeciesSetDiff(targetList, initialList);
@@ -122,7 +128,21 @@ export function renderApplyState() {
   var waitingForState = !rapid.seeded && rapid.sessionIndex >= 0 && rapid.items && rapid.items.length && !rapid.loadError;
   var stateFailed = !rapid.seeded && rapid.loadError;
   applyBtn.disabled = disabled;
-  applyNextBtn.disabled = disabled || rapid.sessionIndex >= rapid.sessions.length - 1;
+  const last = rapid.sessionIndex === rapid.sessions.length - 1;
+  applyNextBtn.disabled = disabled;
+  /** @type {HTMLButtonElement} */ (document.getElementById('prevBurst')).disabled = rapid.applying || rapid.sessionIndex <= 0;
+  /** @type {HTMLButtonElement} */ (document.getElementById('nextBurst')).disabled = rapid.applying || rapid.sessionIndex < 0 || last;
+  const next = /** @type {HTMLButtonElement} */ (document.getElementById('nextUnmarked'));
+  next.disabled = disabled || !nextUnmarkedFrame();
+  const include = /** @type {HTMLInputElement} */ (document.getElementById('applySpecies'));
+  include.disabled = disabled;
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('speciesInput'));
+  input.disabled = disabled || !include.checked;
+  document.querySelectorAll('#grmCandidates button').forEach(el => {
+    if (el instanceof HTMLButtonElement) el.disabled = disabled;
+  });
+  const queue = document.getElementById('rapidSidebar');
+  if (queue) queue.inert = rapid.applying;
   if (rapid.applying) {
     applyBtn.textContent = 'Applying...';
     applyNextBtn.textContent = 'Applying...';
@@ -149,6 +169,11 @@ export function renderApplyState() {
     applyNextBtn.textContent = rapidApplyButtonText('Apply & Next', diff);
     applyBtn.title = rapidApplyTitle(diff, false);
     applyNextBtn.title = rapidApplyTitle(diff, true);
+  }
+  if (!disabled && last) {
+    const changes = rapidApplyLabelParts(diff).length;
+    applyNextBtn.textContent = changes ? rapidApplyButtonText('Apply & Finish', diff) : 'Finish queue';
+    applyNextBtn.title = changes ? rapidApplyTitle(diff, false) + ' Then finish this queue.' : 'Finish this queue without changing any flags.';
   }
   applyBtn.setAttribute('aria-label', applyBtn.title);
   applyNextBtn.setAttribute('aria-label', applyNextBtn.title);

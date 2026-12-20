@@ -1,17 +1,19 @@
-// Rendering: the burst sidebar, the current photo and its metrics, the
-// filmstrip, and the pick/review/reject lanes.
-// ES module. The burst rows, the Retry button and the thumbnails carry data
-// attributes that events.js handles.
-
+// Queue rows change with the session. Photo decisions update the existing
+// comparison cards and inspector in place, preserving the scroll position.
+import { renderComparison } from './comparison.js';
 import { renderApplyState } from './apply-diff.js';
 import { currentPhoto, zoneFor } from './decisions.js';
 import { photoOriginalUrl, photoPreviewUrl } from './photo-urls.js';
 import { sessionReasonChips } from './queue-filters.js';
 import { renderQueueControls } from './queue.js';
-import { photoFlag } from './sessions.js';
-import { escapeAttr, escapeHtml, thumbnailUrl } from './shared.js';
+import { escapeHtml } from './shared.js';
 import { QUEUE_FILTERS, rapid } from './state.js';
 import { applyRapidZoomLayout, resetRapidZoom } from './zoom.js';
+
+/** @param {string[]} labels */
+function reasonChips(labels) {
+  return labels.map(label => '<span class="reason-chip">' + escapeHtml(label) + '</span>').join('');
+}
 
 export function renderBurstList() {
   renderQueueControls();
@@ -22,9 +24,7 @@ export function renderBurstList() {
   }
   var html = rapid.sessions.map(function(s, idx) {
     var active = idx === rapid.sessionIndex ? ' active' : '';
-    var chips = sessionReasonChips(s).map(function(chip) {
-      return '<span class="reason-chip">' + escapeHtml(chip) + '</span>';
-    }).join('');
+    var chips = reasonChips(sessionReasonChips(s));
     return '<button class="burst-row' + active + '" data-rapid-session="' + idx + '">' +
       '<span class="burst-row-main">' + escapeHtml(s.title) + '</span>' +
       '<span class="burst-row-count">' + s.ids.length + '</span>' +
@@ -32,14 +32,29 @@ export function renderBurstList() {
       '<span class="burst-row-chips">' + chips + '</span>' +
       '</button>';
   }).join('');
-  /** @type {HTMLElement} */ (document.getElementById('burstList')).innerHTML = html;
+  const list = /** @type {HTMLElement} */ (document.getElementById('burstList'));
+  list.innerHTML = html;
+  list.querySelector?.('.active')?.scrollIntoView({block: 'nearest'});
 }
 
 export function renderAll() {
-  renderBurstList();
   renderCurrent();
-  renderFilmstrip();
-  renderLanes();
+  renderComparison();
+  const counts = {pickCount: rapid.picks.size, rejectCount: rapid.rejects.size,
+    reviewCount: rapid.items.length - rapid.picks.size - rapid.rejects.size};
+  for (const [id, value] of Object.entries(counts)) {
+    /** @type {HTMLElement} */ (document.getElementById(id)).textContent = String(value);
+  }
+  const progress = /** @type {HTMLProgressElement} */ (document.getElementById('frameProgress'));
+  progress.max = rapid.items.length || 1;
+  progress.value = rapid.reviewed.size;
+  const active = document.querySelector('.burst-row.active .burst-row-chips');
+  if (active) {
+    const session = rapid.sessions[rapid.sessionIndex];
+    const chips = rapid.history.length ? [rapid.reviewed.size + ' of ' + rapid.items.length + ' reviewed']
+      : session ? sessionReasonChips(session) : [];
+    active.innerHTML = reasonChips(chips);
+  }
   renderApplyState();
 }
 
@@ -90,49 +105,4 @@ export function renderCurrent() {
   /** @type {RapidTextOutput} */ (/** @type {HTMLElement} */ (document.getElementById('metricSharpness'))).textContent = p.subject_tenengrad != null ? Math.round(p.subject_tenengrad) : '-';
   /** @type {HTMLElement} */ (document.getElementById('metricLabel')).textContent = p.label || '-';
   /** @type {HTMLElement} */ (document.getElementById('metricReviewed')).textContent = rapid.reviewed.size + '/' + rapid.items.length;
-}
-
-/** @param {RapidPhoto} p */
-function thumbClass(p) {
-  var classes = ['thumb', zoneFor(p.id)];
-  if (rapid.reviewed.has(p.id)) classes.push('reviewed');
-  if (currentPhoto() && /** @type {RapidPhoto} */ (currentPhoto()).id === p.id) classes.push('current');
-  if (!rapid.queue.includeRejected && photoFlag(p) === 'rejected') classes.push('rejected-muted');
-  return classes.join(' ');
-}
-
-function renderFilmstrip() {
-  var html = rapid.items.map(function(p) {
-    return '<button class="' + thumbClass(p) + '" data-photo-id="' + p.id + '" data-rapid-photo="' + p.id + '" title="' + escapeHtml(p.filename || '') + '">' +
-      '<img src="' + escapeAttr(thumbnailUrl(p)) + '" alt=""></button>';
-  }).join('');
-  /** @type {HTMLElement} */ (document.getElementById('filmstrip')).innerHTML = html;
-}
-
-/** @param {string} id @param {RapidPhoto[]} photos */
-function renderLane(id, photos) {
-  var html = photos.map(function(p) {
-    var muted = (!rapid.queue.includeRejected && photoFlag(p) === 'rejected') ? ' rejected-muted' : '';
-    return '<button class="mini-thumb' + muted + '" data-photo-id="' + p.id + '" data-rapid-photo="' + p.id + '" title="' + escapeHtml(p.filename || '') + '">' +
-      '<img src="' + escapeAttr(thumbnailUrl(p)) + '" alt=""></button>';
-  }).join('');
-  /** @type {HTMLElement} */ (document.getElementById(id)).innerHTML = html;
-}
-
-function renderLanes() {
-  var picks = /** @type {RapidPhoto[]} */ ([]);
-  var reviews = /** @type {RapidPhoto[]} */ ([]);
-  var rejects = /** @type {RapidPhoto[]} */ ([]);
-  rapid.items.forEach(function(p) {
-    var zone = zoneFor(p.id);
-    if (zone === 'pick') picks.push(p);
-    else if (zone === 'reject') rejects.push(p);
-    else reviews.push(p);
-  });
-  renderLane('pickLane', picks);
-  renderLane('reviewLane', reviews);
-  renderLane('rejectLane', rejects);
-  /** @type {RapidTextOutput} */ (/** @type {HTMLElement} */ (document.getElementById('pickCount'))).textContent = picks.length;
-  /** @type {RapidTextOutput} */ (/** @type {HTMLElement} */ (document.getElementById('reviewCount'))).textContent = reviews.length;
-  /** @type {RapidTextOutput} */ (/** @type {HTMLElement} */ (document.getElementById('rejectCount'))).textContent = rejects.length;
 }

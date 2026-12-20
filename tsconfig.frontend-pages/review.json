@@ -1,6 +1,9 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../vireo/static/burst-review/comparison.js",
+    "../vireo/static/burst-review/frames.js",
+    "../vireo/static/review/comparison.js",
     "../types/pages/review.d.ts",
     "../types/page-hooks.d.ts",
     "../types/loading-status.d.ts",

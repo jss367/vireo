@@ -705,3 +705,23 @@ def test_process_plan_counts_only_when_the_run_leaves_the_ranking_alone(owls):
     assert _suggest_edits_plan(db, params, False, ranking_will_change=True) == {
         "state": "will-skip", "summary": "Off: Suggested edits per species is 0 in Settings",
     }
+
+
+def test_publication_reuses_open_tone_but_respects_dismissal_and_saved_edit(pick):
+    from publication import Publication
+
+    app, db, pid = pick
+    directory = _media_dir(app)
+    assert edit_suggestions.prepare_photo(db, pid, directory) == "ready"
+    row = db.edit_suggestions.get(pid)
+    photo = db.photos.get(pid)
+    folder = db.folders.get(photo["folder_id"])
+    recipe = edit_suggestions.publication_recipe(db, photo, folder, directory)
+    assert recipe["adjustments"]["exposure"] == json.loads(row["adjustments"])["adjustments"]["exposure"]
+    assert recipe["crop"]["w"] > json.loads(row["crop"])["w"]
+    assert db.edit_suggestions.get(pid) == row
+    edit_suggestions.discard(db, pid, row["revision"])
+    assert edit_suggestions.publication_recipe(db, photo, folder, directory) is None
+    db.set_photo_edit_recipe(pid, {"rotation": 90})
+    version = Publication(db, directory, db.effective_config()).explicit(pid)
+    assert version.recipe["rotation"] == 90 and not version.automatic

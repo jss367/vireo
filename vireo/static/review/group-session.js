@@ -7,10 +7,11 @@ import { grmRefreshSelectedLoupe, renderGroupModal } from './group-render.js';
 import {
   GRM_CARD_W, grmResolutionIdx, grmSetLoupeZoom, grmSetThumbSize, grmUpdateResLabel, grmView,
 } from './group-resolution.js';
-import { safeFetch } from './shared.js';
+import { resetIdentifyComparison } from './comparison.js';
+import { safeFetch, showToast } from './shared.js';
 
 /* ==================== Group Review Modal ==================== */
-/** @type {ReviewGroupState} */ export var grmState = { groupId: null, model: null, items: [], picks: new Set(), rejects: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
+/** @type {ReviewGroupState} */ export var grmState = { groupId: null, model: null, items: [], picks: new Set(), rejects: new Set(), cleared: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
 
 /**
  * The Group Review selection the shared navbar's native menu acts on while
@@ -26,7 +27,18 @@ export function grmNativeMenuSelection() {
 }
 
 /** @param {string} groupId @param {string} model */ export function openGroupReview(groupId, model) {
-  grmState = { groupId: groupId, model: model, items: [], picks: new Set(), rejects: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
+  if (grmState.applying) return;
+  grmState = { groupId: groupId, model: model, items: [], picks: new Set(), rejects: new Set(), cleared: new Set(), removed: new Set(), selected: null, selectedIds: new Set(), selectionAnchor: null, upgraded: false };
+  const field = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
+  field.value = '';
+  field.disabled = false;
+  /** @type {HTMLInputElement} */ (document.getElementById('grmPredictions')).checked = true;
+  /** @type {HTMLButtonElement} */ (document.getElementById('grmApplyBtn')).disabled = true;
+  /** @type {HTMLElement} */ (document.getElementById('grmCandidates')).replaceChildren();
+  /** @type {HTMLElement} */ (document.getElementById('grmCount')).textContent = 'Loading…';
+  grmRefreshSelectedLoupe();
+  resetIdentifyComparison();
+  initialDecisions = groupDecisions();
   grmView.loupeLocked = false;
   // Reset zoom state so a high zoom from a prior burst doesn't leak in. With
   // the natural-size layout, _grmZoomLevel is now a multiplier above
@@ -61,8 +73,9 @@ export function grmNativeMenuSelection() {
 let initialDecisions = '';
 function groupDecisions() {
   const species = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
-  return JSON.stringify([species.value.trim(), [...grmState.picks].sort(),
-    [...grmState.rejects].sort(), [...grmState.removed].sort()]);
+  const predictions = /** @type {HTMLInputElement} */ (document.getElementById('grmPredictions'));
+  return JSON.stringify([predictions.checked, species.value.trim(), [...grmState.picks].sort(),
+    [...grmState.rejects].sort(), [...grmState.cleared].sort(), [...grmState.removed].sort()]);
 }
 
 export function groupHasPendingDecisions() {
@@ -81,8 +94,13 @@ export function closeGroupReview() {
 }
 
 /** @param {string} groupId */ async function loadGroupData(groupId) {
+  const session = grmState;
   try {
-    grmState.items = await safeFetch('/api/predictions/group/' + encodeURIComponent(groupId), {}, { toast: false });
+    const items = await safeFetch('/api/predictions/group/' + encodeURIComponent(groupId), {}, { toast: false });
+
+    if (session !== grmState || !document.getElementById('grmOverlay')?.classList.contains('open')) return;
+    grmState.items = items;
+    resetIdentifyComparison();
 
     // Auto-pick the AI best (highest quality score)
     /** @type {ReviewPrediction|null} */ var best = grmState.items.reduce(function(best, item) { return !best || (item.quality_score || 0) > (best.quality_score || 0) ? item : best; }, /** @type {ReviewPrediction|null} */ (null));
@@ -111,6 +129,8 @@ export function closeGroupReview() {
     }
     initialDecisions = groupDecisions();
   } catch(e) {
-    console.error('Failed to load group:', e);
+    if (session !== grmState) return;
+    /** @type {HTMLElement} */ (document.getElementById('grmCount')).textContent = 'Could not load burst';
+    showToast('Could not load this burst. Close it and try again.', 'error');
   }
 }

@@ -11,7 +11,7 @@ import {
   _grmAfterLoupeSourceChange, grmLoupePhotoUrl, grmNaturalDims, grmPhotoUrl, grmUpdateResLabel, grmView,
 } from './group-resolution.js';
 import { grmState } from './group-session.js';
-import { escapeHtml } from './shared.js';
+import { comparisonItems, decisionButtons, escapeAttr, escapeHtml, syncBurstComparison } from './shared.js';
 
 export function renderGroupModal() {
   var items = grmState.items.filter(function(it) { return !grmState.removed.has(it.id); });
@@ -23,7 +23,7 @@ export function renderGroupModal() {
     if ((it.quality_score || 0) > bestScore) { bestScore = it.quality_score || 0; bestId = it.photo_id; }
   });
 
-  /** @param {ReviewPrediction} it */ function renderCard(it) {
+  /** @param {ReviewPrediction} it @param {number} index */ function renderCard(it, index) {
     var isBest = it.photo_id === bestId;
     var isSelected = grmState.selectedIds && grmState.selectedIds.has(it.photo_id);
     var cls = 'grm-card' + (isSelected ? ' selected' : '') + (isBest ? ' ai-best' : '');
@@ -37,32 +37,24 @@ export function renderGroupModal() {
     var imgStyle = 'width:' + nat.w + 'px;height:' + nat.h + 'px;';
     var scoresHtml = 'Q: <span class="score-val">' + qScore + '</span> S: <span class="score-val">' + sharp + '</span>';
     if (boxSharp != null) scoresHtml += ' Box: <span class="score-val">' + boxSharp + '</span>';
-    return '<div class="' + cls + '" data-photo-id="' + it.photo_id + '" data-pred-id="' + it.id + '"' +
+    return '<div class="' + cls + '" data-photo-id="' + it.photo_id + '" data-number="' + (index + 1) + '" data-pred-id="' + it.id + '"' +
       ' data-nat-w="' + nat.w + '" data-nat-h="' + nat.h + '">' +
       '<div class="grm-card-img-box">' +
-      '<img src="' + src + '" style="' + imgStyle + '" loading="lazy" draggable="false">' +
-      '</div>' +
-      '<div class="grm-card-info">' +
-        '<div class="grm-card-species">' + escapeHtml(it.species || '') + ' <span style="font-weight:400;color:var(--text-dim,#888);">' + confPct + '% relative · ' + escapeHtml(it.model || grmState.model || '') + '</span></div>' +
+      '<img alt="' + escapeAttr(it.filename) + '" src="' + src + '" style="' + imgStyle + '" loading="lazy" draggable="false">' +
+      '<span class="grm-card-data"></span><span class="grm-fallback">No usable eye · full frame</span></div>' +
+      '<div class="grm-card-info" title="' + escapeAttr(it.filename + ' · ' + it.species + ' · ' + confPct + '% relative · ' + (it.model || '') + ' · Quality ' + qScore + ' · Sharpness ' + sharp) + '">' +
+        '<div class="grm-card-species">' + (isBest ? '★ ' : '') + escapeHtml(it.species || '') + ' <span style="font-weight:400;color:var(--text-dim,#888);">' + confPct + '% relative · ' + escapeHtml(it.model || grmState.model || '') + '</span></div>' +
         '<div class="grm-card-scores">' + scoresHtml + '</div>' +
-        (isBest ? '<div class="grm-card-ai">AI BEST</div>' : '') +
-      '</div>' +
+      '</div>' + decisionButtons(index + 1) +
     '</div>';
   }
 
-  // Picks
-  var pickItems = items.filter(function(it) { return grmState.picks.has(it.photo_id); });
-  var candidateItems = items.filter(function(it) { return !grmState.picks.has(it.photo_id) && !grmState.rejects.has(it.photo_id); });
-  var rejectItems = items.filter(function(it) { return grmState.rejects.has(it.photo_id); });
-
-  /** @type {HTMLElement} */ (document.getElementById('grmPicks')).innerHTML = pickItems.map(renderCard).join('') || '<span style="font-size:12px;color:var(--text-ghost,#555);">Drag or press ↑ to add picks</span>';
-  /** @type {HTMLElement} */ (document.getElementById('grmCandidates')).innerHTML = candidateItems.map(renderCard).join('') || '<span style="font-size:12px;color:var(--text-ghost,#555);">All sorted</span>';
-  /** @type {HTMLElement} */ (document.getElementById('grmRejects')).innerHTML = rejectItems.map(renderCard).join('') || '<span style="font-size:12px;color:var(--text-ghost,#555);">Drag or press ↓ to reject</span>';
+  /** @type {HTMLElement} */ (document.getElementById('grmCandidates')).innerHTML = items.map(renderCard).join('');
 
   // Species input — prefill with the group consensus. Matches the backend
   // consensus_prediction algorithm: pick the species with the highest sum of
   // per-frame confidence (== count × avg_confidence), tie-broken by vote count.
-  if (!/** @type {HTMLInputElement} */ (document.getElementById('grmSpecies')).value && items.length > 0) {
+  if (!grmState.initialized && items.length > 0) {
     /** @type {Record<string,{count:number;confSum:number}>} */ var votes = {};
     items.forEach(function(it) {
       if (!it.species) return;
@@ -80,11 +72,11 @@ export function renderGroupModal() {
         consensus = sp;
       }
     });
+    grmState.initialized = true;
     /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies')).value = consensus;
   }
 
-  /** @type {HTMLElement} */ (document.getElementById('grmCount')).textContent = pickItems.length + ' picks, ' + rejectItems.length + ' rejects, ' + candidateItems.length + ' unsorted';
-
+  syncBurstComparison();
   grmUpdateApplyLabel();
 
   // Re-apply offset indicators and the per-card transforms — cover-fit
@@ -106,73 +98,21 @@ export function _grmEnsureSelectedIds() {
   return grmState.selectedIds;
 }
 
-function grmSyncSelectionClasses() {
-  var selectedIds = grmState && grmState.selectedIds ? grmState.selectedIds : new Set();
-  document.querySelectorAll(/** @type {'div'} */ ('#grmOverlay .grm-card[data-photo-id]')).forEach(function(card) {
-    var id = card.getAttribute('data-photo-id') || '';
-    card.classList.toggle(
-      'selected',
-      selectedIds.has(parseInt(id, 10)) || selectedIds.has(id)
-    );
-  });
-}
-
-/** @param {string} text */ function grmZonePlaceholder(text) {
-  var span = document.createElement('span');
-  span.style.cssText = 'font-size:12px;color:var(--text-ghost,#555);';
-  span.textContent = text;
-  return span;
-}
-
 export function grmSyncZoneCards() {
-  if (!grmState) return;
-  /** @type {Record<'picks'|'candidates'|'rejects',string[]>} */ var zones = { picks: [], candidates: [], rejects: [] };
-  /** @type {Record<string,boolean>} */ var visible = {};
-  _grmVisibleItems().forEach(function(it) {
-    var id = String(it.photo_id);
-    visible[id] = true;
-    if (grmState.picks.has(it.photo_id)) zones.picks.push(id);
-    else if (grmState.rejects.has(it.photo_id)) zones.rejects.push(id);
-    else zones.candidates.push(id);
+  const visible = new Set(_grmVisibleItems().map(it => it.photo_id));
+  document.querySelectorAll('#grmCandidates .grm-card').forEach(card => {
+    if (!visible.has(Number(card.getAttribute('data-photo-id')))) card.remove();
   });
-
-  /** @type {Record<string,HTMLElement>} */ var cardById = {};
-  document.querySelectorAll(/** @type {'div'} */ ('#grmOverlay .grm-card[data-photo-id]')).forEach(function(card) {
-    var id = card.getAttribute('data-photo-id') || '';
-    if (visible[id]) cardById[id] = card;
-    else card.remove();
-  });
-
-  /** @param {string} stripId @param {string[]} ids @param {string} emptyText */ function syncStrip(stripId, ids, emptyText) {
-    const strip = document.getElementById(stripId);
-    if (!strip) return;
-    Array.from(strip.children).forEach(function(child) {
-      if (!child.classList || !child.classList.contains('grm-card')) child.remove();
-    });
-    ids.forEach(function(id) {
-      var card = cardById[id];
-      if (card) strip.appendChild(card);
-    });
-    if (!ids.length) strip.appendChild(grmZonePlaceholder(emptyText));
-  }
-
-  syncStrip('grmPicks', zones.picks, 'Drag or press ↑ to add picks');
-  syncStrip('grmCandidates', zones.candidates, 'All sorted');
-  syncStrip('grmRejects', zones.rejects, 'Drag or press ↓ to reject');
-
-  /** @type {HTMLElement} */ (document.getElementById('grmCount')).textContent =
-    zones.picks.length + ' picks, ' + zones.rejects.length + ' rejects, ' +
-    zones.candidates.length + ' unsorted';
-  grmSyncSelectionClasses();
+  syncBurstComparison();
   grmRefreshResetAllVisibility();
   grmUpdateApplyLabel();
 }
 
 /** @param {number|string} anchorId @param {number|string} photoId */ function _grmSelectRange(anchorId, photoId) {
   var selectedIds = _grmEnsureSelectedIds();
-  var items = _grmVisibleItems();
-  var a = items.findIndex(function(it) { return it.photo_id === anchorId; });
-  var b = items.findIndex(function(it) { return it.photo_id === photoId; });
+  var items = comparisonItems();
+  var a = items.findIndex(function(it) { return it.id === anchorId; });
+  var b = items.findIndex(function(it) { return it.id === photoId; });
   if (a < 0 || b < 0) {
     selectedIds.add(photoId);
     return;
@@ -180,7 +120,7 @@ export function grmSyncZoneCards() {
   var start = Math.min(a, b);
   var end = Math.max(a, b);
   for (var i = start; i <= end; i++) {
-    var item = items[i]; if (item) selectedIds.add(item.photo_id);
+    var item = items[i]; if (item) selectedIds.add(item.id);
   }
 }
 
@@ -203,7 +143,7 @@ export function grmSyncZoneCards() {
     _grmSelectRange(grmState.selectionAnchor, photoId);
     grmState.selected = photoId;
   } else {
-    if (grmState.selected === photoId && selectedIds.size === 1 && selectedIds.has(photoId)) {
+    if (mode !== 'focus' && grmState.selected === photoId && selectedIds.size === 1 && selectedIds.has(photoId)) {
       selectedIds.clear();
       grmState.selected = null;
       grmState.selectionAnchor = null;
@@ -214,7 +154,7 @@ export function grmSyncZoneCards() {
       grmState.selectionAnchor = photoId;
     }
   }
-  grmSyncSelectionClasses();
+  syncBurstComparison();
   grmRefreshSelectedLoupe();
 }
 

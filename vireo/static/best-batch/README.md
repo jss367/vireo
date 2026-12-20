@@ -18,7 +18,7 @@ page ranks the batch and lets the user flag the best frame.
 | `shared.js` | The boundary with shared code: `showToast`, the preview and thumbnail URL builders, the lightbox, and the escape helpers |
 | `helpers.js` | `fetchJson`, image URLs, role and score labels, the eye-crop placement, and reading the batch Browse handed over |
 | `render.js` | The status line, the focus-check crops, the ranked list, the inspected-frame preview, and the delegated card clicks |
-| `actions.js` | Loading the batch, the lightbox, Review Burst, Flag Best, and Flag Best + Reject Rest |
+| `actions.js` | Loading the batch, the lightbox, Review as a burst, Flag Inspected Photo, and Apply Validated Suggestions |
 | `subjects.js` | Comparison-local subject selection, evidence details, and background analysis progress |
 | `boot.js` | The entry module: binds the toolbar buttons and the preview image that used to carry inline handlers, then loads the batch |
 
@@ -33,7 +33,7 @@ subject context. Ambiguous birds remain review items until chosen in the subject
 selector. **Analyze selected subjects** computes isolated per-detection mask and
 eye evidence in a background job. Full-frame context and the chosen subject's
 crop remain side by side; focus tiles use native, generation-pinned crop URLs.
-The ordinary Review Burst handoff is disabled during these comparisons because
+The Review as a burst action is disabled during these comparisons because
 it cannot preserve this subject context. Editing the species invalidates action
 buttons until the comparison is refreshed. Saved primary choices are unchanged.
 

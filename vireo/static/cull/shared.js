@@ -1,3 +1,11 @@
+// Shared burst controls, with page-local selection and save semantics.
+export {
+  focusBurstFrame, pairReference, showBurstLayout, stageFrameDecision, stepBurstFrame,
+} from '../burst-review/comparison.js';
+export {
+  bindBurstPreviews, renderBurstPreviews, resetPan, toggleEyes, updateInspectorCrop,
+} from '../burst-review/previews.js';
+
 // The Cull page's boundary with the shared navbar, the lightbox and the
 // shared classic scripts (vireo-utils.js, vireo-browse-compare.js,
 // vireo-time.js, keymap.js). Page modules import these names from here
@@ -7,12 +15,12 @@
 // The forwarders look the global up at call time, so a shared function that
 // is absent keeps its `typeof` guard here and one replaced at runtime (tests
 // stub showToast and safeFetch) is still the one called. The escape helpers
-// and VireoPipelineConfig come from vireo-utils.js, which _navbar.html loads
-// first and nobody replaces, so they are bound once.
+// and shared utilities from vireo-utils.js are bound once at page load.
 
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const VireoPipelineConfig = window.VireoPipelineConfig;
+export const VireoTextSearch = window.VireoTextSearch;
 
 /**
  * @template T

@@ -7,4 +7,5 @@ export const LEVEL_ORDER = { 'DEBUG': 0, 'INFO': 1, 'WARNING': 2, 'ERROR': 3, 'C
 export const state = {
   /** Lines appended since the page loaded or was last cleared. */
   lineCount: 0,
+  matchCount: 0,
 };

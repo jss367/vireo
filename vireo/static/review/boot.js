@@ -24,7 +24,8 @@ import {
   grmLoupeMouseDown, grmLoupeMove, grmLoupeReset, grmLoupeToggleLock, grmLoupeZoom,
   grmUpdateSelectedEyeCrosshair,
 } from './group-loupe.js';
-import { grmLoupeImgLoaded, grmSetLoupeZoom, grmSetResolution, grmSetThumbSize } from './group-resolution.js';
+import { bindIdentifyComparison } from './comparison.js';
+import { grmLoupeImgLoaded, grmSetLoupeZoom, grmSetResolution } from './group-resolution.js';
 import { closeGroupReview, grmNativeMenuSelection, groupHasPendingDecisions } from './group-session.js';
 import { bindIdentityAlternatives } from './identity-alternatives.js';
 import { bindReviewKeyboard, setReviewShortcuts } from './keyboard.js';
@@ -73,7 +74,6 @@ var REVIEW_HANDLERS = {
   calculateBoxSharpness: function() { return grmCalculateBoxSharpness(); },
   updateApplyLabel: function() { grmUpdateApplyLabel(); },
   removeFromGroup: function() { grmRemoveFromGroup(); },
-  setGroupThumbSize: function(_event, el) { grmSetThumbSize(/** @type {HTMLInputElement} */ (el).value); },
   setGroupResolution: function(_event, el) { grmSetResolution(/** @type {HTMLInputElement} */ (el).value); },
   setLoupeZoom: function(_event, el) { grmSetLoupeZoom(/** @type {HTMLInputElement} */ (el).value); },
   applyGroup: function() { return grmApply(); },
@@ -209,6 +209,7 @@ bindReviewGridMore();
 bindReviewEvidence();
 bindReviewKeyboard();
 bindReviewCardContextMenu();
+bindIdentifyComparison();
 bindBurstGroupContextMenu();
 window.addEventListener('resize', grmUpdateSelectedEyeCrosshair);
 bindBurstGroupKeyboard();

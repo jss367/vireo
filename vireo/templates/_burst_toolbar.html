@@ -1,0 +1,24 @@
+  <div class="grm-toolbar" id="grmToolbar">
+    <div class="grm-options" role="group" aria-label="Comparison layout">
+      <button type="button" data-layout="grid" aria-pressed="true" title="All frames (G)">Grid</button>
+      <button type="button" data-layout="pair" aria-pressed="false" title="Compare two frames (C)">Pair</button>
+      <button type="button" data-layout="single" aria-pressed="false" title="One frame (V)">Single</button>
+    </div>
+    <button type="button" id="grmShortlist" disabled>Compare picks</button>
+    <div class="grm-options" role="group" aria-label="Crop all frames">
+      <button type="button" id="grmFitFrames" aria-pressed="true">Full frames</button>
+      <button type="button" id="grmEyeAlignBtn" aria-pressed="false">Center on eyes</button>
+    </div>
+    <div class="grm-options" role="group" aria-label="Linked zoom">
+      <button type="button" data-zoom="out" aria-label="Zoom out on all frames">−</button>
+      <button type="button" data-zoom="reset" title="Reset linked zoom to one pixel per preview pixel">100%</button>
+      <button type="button" data-zoom="in" aria-label="Zoom in on all frames">+</button>
+    </div>
+    <div class="grm-thumb-control" title="Thumbnail size">
+      <label for="grmThumbSizeSlider">Tile size</label>
+      <input type="range" id="grmThumbSizeSlider" min="100" max="480" step="1" value="180">
+      <span id="grmThumbSizeVal">180px</span>
+      <button type="button" id="grmAutoSize" title="Fit as many frames as possible" aria-pressed="true">Auto</button>
+    </div>
+    <button type="button" id="grmExpand" aria-pressed="false">Hide inspector</button>
+  </div>

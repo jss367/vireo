@@ -3,7 +3,7 @@
 // ES module.
 
 import { renderApplyState } from './apply-diff.js';
-import { clearCurrent, decideCurrent, selectPhoto, undoLast } from './decisions.js';
+import { decideFrame, undoLast } from './decisions.js';
 import { rebuildFilteredSessions } from './queue-filters.js';
 import {
   findInitialSession, findSessionIndexByKey, findSessionIndexByKeyIn, hasStagedChanges,
@@ -83,9 +83,7 @@ export function registerRapidHistoryHooks() {
     }),
     setFlagFor: async (id, flag) => {
       if (rapid.applying || !rapid.seeded || !rapid.items.some(photo => photo.id === id)) return false;
-      selectPhoto(id);
-      if (flag === 'none') clearCurrent();
-      else decideCurrent(flag === 'flagged' ? 'pick' : 'reject');
+      decideFrame(id, flag === 'none' ? 'clear' : flag === 'flagged' ? 'keep' : 'reject');
       return {provisional: true};
     },
     localHistoryStatus: function(operation) {
@@ -122,6 +120,7 @@ export async function initRapidReview() {
     rapid.results = await safeFetch('/api/pipeline/results', reviewReadiness.readOptions(), {toast: false});
     if (!rapid.results || !Array.isArray(rapid.results.photos)) throw new Error('Invalid results response.');
   } catch (e) {
+    renderApplyState();
     const layout = /** @type {HTMLElement} */ (document.querySelector('.rapid-layout'));
     layout.style.display = 'none';
     const notice = document.createElement('div');
@@ -158,7 +157,10 @@ export async function initRapidReview() {
   }
 }
 
-export function showEmptyQueue() {
+export function showEmptyQueue(finished = false) {
+  rapid.openToken++;
+  rapid.loadError = false;
+  resetRapidZoom();
   rapid.sessionIndex = -1;
   clearProvisionalFlags(rapid.items.map(photo => photo.id));
   rapid.items = [];
@@ -173,37 +175,16 @@ export function showEmptyQueue() {
   rapid.history = [];
   rapid.currentIndex = -1;
   rapid.seeded = false;
-  var queue = QUEUE_FILTERS[rapid.queue.filter] || QUEUE_FILTERS.all;
-  /** @type {HTMLElement} */ (document.getElementById('burstTitle')).textContent = queue.label;
-  /** @type {HTMLElement} */ (document.getElementById('burstSubtitle')).textContent = '0 matching bursts';
-  var img = /** @type {HTMLImageElement} */ (document.getElementById('currentPhoto'));
-  var empty = /** @type {HTMLElement} */ (document.getElementById('stageEmpty'));
-  var pill = /** @type {HTMLElement} */ (document.getElementById('statusPill'));
-  if (img) {
-    img.removeAttribute('src');
-    img.style.display = 'none';
-  }
-  if (empty) {
-    empty.style.display = '';
-    empty.textContent = queue.empty;
-  }
-  if (pill) pill.style.display = 'none';
+  const queue = QUEUE_FILTERS[rapid.queue.filter] || QUEUE_FILTERS.all;
   /** @type {HTMLInputElement} */ (document.getElementById('speciesInput')).value = '';
-  /** @type {HTMLElement} */ (document.getElementById('filename')).textContent = '-';
-  /** @type {HTMLElement} */ (document.getElementById('metricQuality')).textContent = '-';
-  /** @type {HTMLElement} */ (document.getElementById('metricSharpness')).textContent = '-';
-  /** @type {HTMLElement} */ (document.getElementById('metricLabel')).textContent = '-';
-  /** @type {HTMLElement} */ (document.getElementById('metricReviewed')).textContent = '0/0';
-  /** @type {HTMLElement} */ (document.getElementById('filmstrip')).innerHTML = '';
-  /** @type {HTMLElement} */ (document.getElementById('pickLane')).innerHTML = '';
-  /** @type {HTMLElement} */ (document.getElementById('reviewLane')).innerHTML = '';
-  /** @type {HTMLElement} */ (document.getElementById('rejectLane')).innerHTML = '';
-  /** @type {HTMLElement} */ (document.getElementById('pickCount')).textContent = '0';
-  /** @type {HTMLElement} */ (document.getElementById('reviewCount')).textContent = '0';
-  /** @type {HTMLElement} */ (document.getElementById('rejectCount')).textContent = '0';
   renderBurstList();
-  renderQueueControls();
-  renderApplyState();
+  renderAll();
+  const message = finished ? 'End of queue' : queue.empty;
+  /** @type {HTMLElement} */ (document.getElementById('burstTitle')).textContent = finished ? message : queue.label;
+  /** @type {HTMLElement} */ (document.getElementById('burstSubtitle')).textContent = finished
+    ? 'Choose a burst or switch queues to keep reviewing.' : '0 matching bursts';
+  /** @type {HTMLElement} */ (document.getElementById('stageEmpty')).textContent = message;
+  /** @type {HTMLElement} */ (document.getElementById('grmCandidates')).dataset.empty = message;
 }
 
 /** @param {number} index @returns {Promise<void>} */
@@ -232,6 +213,7 @@ export async function openSession(index) {
   // openSession lands as stale and gets ignored when it resolves.
   var token = (rapid.openToken || 0) + 1;
   rapid.openToken = token;
+  renderBurstList();
   /** @type {HTMLInputElement} */ (document.getElementById('speciesInput')).value = session.species || '';
   renderAll();
 
@@ -260,10 +242,12 @@ export async function openSession(index) {
       p.label = confirmedPick ? 'KEEP' : confirmed && flag === 'rejected' ? 'REJECT' : 'REVIEW';
       rapid.initialFlags[p.id] = flag;
       rapid.initialSpeciesKeywords[p.id] = rapidKeywordStateFor(st, sessionSpeciesList);
+      if (confirmed && (confirmedPick || flag === 'rejected')) rapid.reviewed.add(p.id);
       if (confirmedPick) rapid.picks.add(p.id);
       else if (confirmed && flag === 'rejected') rapid.rejects.add(p.id);
     });
     rapid.seeded = true;
+    renderBurstList();
     renderAll();
   } catch (e) {
     if (rapid.openToken !== token) return;

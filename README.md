@@ -64,6 +64,14 @@ AI models are downloaded automatically on first use.
 [the Windows support guide](docs/WINDOWS_SUPPORT.md) for optional integrations,
 storage coverage, and troubleshooting.
 
+## Preparing photos for publication
+
+**Website** automatically compares candidates before writing the site. Chosen Highlights and your cover take priority, followed by Picks. For other choices Vireo considers the full eligible list, including photos beyond the first page. It uses existing quality scores and checks unscored frames against the originals. Install MegaDetector or run Process first for photos without a located animal. Large unprocessed collections can take time. You can pause the comparison in Jobs.
+
+Vireo compares rendered finalists for subject detail, exposure, framing, and background distractions. It can try a crop, Auto Tone, noise reduction, sharpening, and shadow recovery. It keeps saved edits and leaves originals and catalog decisions alone. Check the results for changed selections, automatic edits, and photos skipped for review. Turn off automatic preparation to publish the current order with only saved edits.
+
+On the **iNaturalist** species list, choose **Prepare best photo** to compare multiple photos within the current trip filters. The dialog uses the winner’s date and location. **Send this photo** keeps the frame you’re looking at. Inspect the preview and uncheck **Use automatic edit for this photo** to leave the proposed edit out. You still decide when to submit.
+
 ## Working with videos
 
 Open **Browse → Videos** and scan a folder in place to index MP4 and MOV files in the active workspace. To copy clips alongside photos from a card, select **Also copy all MP4 and MOV clips to Videos** in Import. Choose a direct destination on a local or mounted drive. Vireo preserves the source folder structure under `Videos/`, verifies the copies by hash, and leaves the card alone. Check your backups before formatting a card. Video files are outside Vireo’s photo cleanup workflow.

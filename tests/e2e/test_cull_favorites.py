@@ -144,6 +144,23 @@ def test_species_dates_scope_analysis_and_apply_without_touching_other_photos(li
     expect(_card(page, 1)).to_contain_text('Picked by you')
 
 
+def test_species_picker_matches_all_search_terms_in_one_name(live_server, page):
+    results = _results()
+    results['photos'][0]['confirmed_species'] = 'Black-crowned night heron'
+    results['photos'][1]['confirmed_species'] = 'Black skimmer'
+    _open(page, live_server, results)
+    page.locator('#cullSpeciesSummary').click()
+    search = page.locator('#cullSpeciesSearch')
+    options = page.locator('#cullSpeciesOptions label')
+    for query in ['black heron', '  HERON   Black ', 'black-crowned']:
+        search.fill(query)
+        expect(options).to_have_text(['Black-crowned night heron (1)'])
+    search.fill('skimmer heron')
+    expect(options).to_have_count(0)
+    search.clear()
+    expect(options).to_have_count(4)
+
+
 def test_species_picker_sorts_by_count_or_name(live_server, page):
     _open(page, live_server)
     page.locator('#cullSpeciesSummary').click()
@@ -484,6 +501,24 @@ def test_inspect_pair_sequence_manual_center_and_flip(live_server, page):
     expect(page.locator('#browseCompareImgB')).to_have_attribute('data-photo-id', '8')
 
 
+def test_cull_focus_crops_follow_the_swapped_pair_reference(live_server, page):
+    _open(page, live_server)
+    _card(page, 2).get_by_role('button', name='Select reference:', exact=False).click()
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    page.get_by_role('button', name='Inspect pair').click()
+    panes = page.locator('#cullInspectPair article')
+    page.locator('#grmFilmstrip [data-frame="2"]').click()
+    expect(panes.first).to_contain_text('heron-8.jpg')
+    expect(panes.last).to_contain_text('heron-2.jpg')
+    page.locator('#grmFilmstrip [data-frame="7"]').click()
+    expect(panes.first).to_contain_text('heron-8.jpg')
+    expect(panes.last).to_contain_text('heron-7.jpg')
+    page.locator('#cullFilm button').last.click()
+    expect(panes.first).to_contain_text('heron-8.jpg')
+    expect(panes.last).to_contain_text('heron-9.jpg')
+    expect(page.locator('#grmFilmstrip .reference')).to_have_attribute('data-frame', '8')
+
+
 def test_view_species_header_and_inspect_burst_run_from_card_data(live_server, page):
     """Rendered cards and species headers carry data attributes, not inline
     handlers: View opens the lightbox on the card's scene group, the header
@@ -506,3 +541,35 @@ def test_view_species_header_and_inspect_burst_run_from_card_data(live_server, p
     _card(page, 8).get_by_role('button', name='Inspect burst', exact=True).click()
     expect(page.locator('#cullInspection')).to_be_visible()
     expect(page.locator('#cullInspectPair article').last).to_contain_text('heron-8.jpg')
+
+
+def test_cull_burst_grid_pins_without_writing_and_keeps_the_compared_favorite(live_server, page):
+    results = _results()
+    for photo in results['photos']:
+        photo.update(eye_x=.4, eye_y=.3)
+    writes = []
+    page.on('request', lambda request: writes.append(request.url) if '/api/culling/apply' in request.url else None)
+    _open(page, live_server, results)
+    _card(page, 8).get_by_role('button', name='Inspect burst', exact=True).click()
+    cards = page.locator('#grmCandidates .grm-card')
+    expect(cards).to_have_count(7)
+    expect(page.locator('#grmEyeAlignBtn')).to_have_attribute('aria-pressed', 'true')
+    eighth = cards.locator('xpath=self::*[@data-photo-id="8"]')
+    eighth.locator('[data-vote="keep"]').click()
+    expect(eighth).to_have_attribute('data-flag', 'keep')
+    expect(page.locator('#cullPinStatus')).to_contain_text('Pinned')
+    page.locator('#cullReleasePin').click()
+    expect(eighth).to_have_attribute('data-flag', '')
+    page.keyboard.press('v')
+    expect(page.locator('#grmCandidates .grm-card:visible')).to_have_count(1)
+    page.keyboard.press('Escape')
+    _card(page, 2).get_by_role('button', name='Select reference:', exact=False).click()
+    _card(page, 8).get_by_role('button', name='Compare:', exact=False).click()
+    page.get_by_role('button', name='Inspect pair').click()
+    expect(page.locator('#grmOverlay')).to_have_attribute('data-layout', 'pair')
+    expect(cards.first).to_have_attribute('data-photo-id', '2')
+    eighth.locator('[data-vote="reject"]').click()
+    expect(eighth).to_have_attribute('data-flag', 'reject')
+    assert page.evaluate("cullState.cullRejectKeepers[8]") == 2
+    assert page.evaluate("cullState.cullManualDecisions[8]") == 'reject'
+    assert writes == []

@@ -10,6 +10,7 @@ import { _lbRefreshEditRecipeCache, lightboxNav, openLightbox } from './lightbox
 import { _lbRenderKeywords } from './lightbox/open-image.js';
 import { closeLightbox } from './lightbox/controls.js';
 import { lightboxDelete } from './lightbox/delete.js';
+import { copyPaths, openDialog } from './navbar-photo-menu.js';
 import { findSimilar } from './navbar-similar-photos.js';
 import { openRescanModal } from './navbar-folder-banners.js';
 
@@ -434,9 +435,7 @@ async function nativeMenuPhotoCommand(command) {
     case 'photo_copy_paths': {
       var copyIds = nativeMenuRequirePhotos('Copy Path');
       if (!copyIds) break;
-      var copyPhotoPaths = Vireo.pageHook('copyPhotoPaths');
-      if (copyPhotoPaths) await copyPhotoPaths(copyIds);
-      else nativeMenuError('Copy Path is available from Browse.');
+      await copyPaths(copyIds);
       break;
     }
     case 'photo_find_similar': {
@@ -453,29 +452,12 @@ async function nativeMenuPhotoCommand(command) {
       else nativeMenuError('Compare Selected is available from Browse after selecting photos.');
       break;
     case 'photo_add_keyword':
-      var batchAddKeyword = Vireo.pageHook('batchAddKeyword');
-      if (batchAddKeyword) {
-        var keywordIds = nativeMenuRequirePhotos('Add Keyword');
-        if (!keywordIds) break;
-        nativeMenuSetPhotoIdsOverride(keywordIds);
-        nativeMenuCloseLightboxForModal();
-        batchAddKeyword();
-      } else {
-        nativeMenuError('Add Keyword is available from Browse after selecting photos.');
-      }
+    case 'photo_add_collection': {
+      const keyword = command === 'photo_add_keyword';
+      const ids = nativeMenuRequirePhotos(keyword ? 'Add Keyword' : 'Add to Collection');
+      if (ids) await openDialog(ids, keyword ? 'keyword' : 'collection');
       break;
-    case 'photo_add_collection':
-      var addToCollection = Vireo.pageHook('addToCollection');
-      if (addToCollection) {
-        var collectionIds = nativeMenuRequirePhotos('Add to Collection');
-        if (!collectionIds) break;
-        nativeMenuSetPhotoIdsOverride(collectionIds);
-        nativeMenuCloseLightboxForModal();
-        addToCollection();
-      } else {
-        nativeMenuError('Add to Collection is available from Browse after selecting photos.');
-      }
-      break;
+    }
     case 'photo_adjust_capture_time':
       var openCaptureTimeModal = Vireo.pageHook('openCaptureTimeModal');
       if (openCaptureTimeModal) {
@@ -547,8 +529,7 @@ async function nativeMenuReviewOrToolCommand(command) {
       else navigateToPage('/pipeline');
       break;
     case 'tools_scan_library':
-      navigateToPage('/workspace');
-      nativeMenuInfo('Choose a folder or workspace root to scan.');
+      navigateToPage('/import?mode=in_place&pick=source');
       break;
     case 'tools_rescan':
       if (typeof openRescanModal === 'function') openRescanModal();
@@ -606,6 +587,11 @@ async function nativeMenuReviewOrToolCommand(command) {
       nativeMenuError('Close the current dialog or use its photo controls first.');
       return;
     }
+    if (nativeMenuLightboxOpen() && lbState.readOnly &&
+        (command === 'photo_add_keyword' || command === 'photo_add_collection' || command === 'export_selected')) {
+      nativeMenuError(lbState.readOnlyMessage || 'This photo is read-only');
+      return;
+    }
     if (decision && (nativeMenuLightboxOpen() || document.querySelector('.grm-overlay.open'))) {
       nativeMenuError('Return to the prediction grid to decide a prediction.');
       return;
@@ -636,15 +622,13 @@ async function nativeMenuReviewOrToolCommand(command) {
         navigateToPage('/import?mode=copy&pick=source');
         break;
       case 'export_selected': {
-        const exportPhotos = Vireo.pageHook('openPhotoExportModal');
-        if (exportPhotos) {
-          const ids = nativeMenuRequirePhotos('Export');
-          if (ids) await exportPhotos(ids);
-        } else if (!nativeMenuLightboxOpen() && /^\/edit(?:\/|$)/.test(location.pathname)) {
-          // The editor owns its recipe and virtual copy. Other pages may
-          // use openExportModal for a report unrelated to the current photo.
+        if (!nativeMenuLightboxOpen() && /^\/edit(?:\/|$)/.test(location.pathname)) {
+          // The editor owns its recipe and virtual copy. A report is never a photo export.
           await Vireo.pageHook('openExportModal')?.();
-        } else nativeMenuError('Export is available from Browse after selecting photos.');
+        } else {
+          const ids = nativeMenuRequirePhotos('Export');
+          if (ids) await openDialog(ids, 'export');
+        }
         break;
       }
       case 'photo_rate_0': await nativeMenuSetRating(0); break;
@@ -767,10 +751,7 @@ export async function openInEditor(photoIds, editorIndex) {
   }
 }
 
-// Build the "Open in Editor" entries for a context menu. With 0 or 1 editors
-// configured, this is a single "Open in Editor" item (backend picks default).
-// With 2+, it returns one "Open in <name>" item per editor so the user picks
-// inline without a nested submenu.
+// Name the configured editor when known. Otherwise the system chooses one.
 /** @type {NavbarApi['buildOpenInEditorMenuItems']} */
 export function buildOpenInEditorMenuItems(photoIds) {
   var editors = getExternalEditorsSync();
@@ -786,7 +767,7 @@ export function buildOpenInEditorMenuItems(photoIds) {
     });
   }
   return [{
-    label: 'Open in Editor',
+    label: editors[0]?.name && editors[0].name !== 'Editor' ? 'Open in ' + editors[0].name : 'Open in external editor',
     disabled: !!disabledHint,
     disabledHint: disabledHint || undefined,
     onClick: function() { openInEditor(photoIds); },
@@ -909,6 +890,7 @@ export function formatDuration(seconds) {
 
 /** @type {Record<string,number>} */ var LEVEL_ORDER = { 'DEBUG': 0, 'INFO': 1, 'WARNING': 2, 'ERROR': 3, 'CRITICAL': 4 };
 /** @type {NavLogRecord[]} */ var lpLines = [];
+var lpVisible = 0;
 /** @type {EventSource | null} */ var lpSource = null;
 var lpMaxLines = 200;
 /** @type {NavJob[]} */ var activeJobs = [];
@@ -1304,11 +1286,11 @@ function refreshHistoryControls() {
 window.addEventListener('focus', refreshHistoryControls);
 export function vireoHistoryBusy() { return historyBusy; }
 
-/** @param {VireoHistoryOperation} operation @param {HTMLButtonElement} [btn] */
-async function changeHistory(operation, btn) {
+/** @param {VireoHistoryOperation} operation @param {HTMLButtonElement} [btn] @param {number} [editId] */
+async function changeHistory(operation, btn, editId) {
   if (historyBusy || historyPendingWrites) return false;
   var changeLocalHistory = Vireo.pageHook('changeLocalHistory');
-  if (changeLocalHistory) {
+  if (changeLocalHistory && editId == null) {
     var localResult = changeLocalHistory(operation);
     if (localResult !== null) return localResult;
   }
@@ -1319,7 +1301,10 @@ async function changeHistory(operation, btn) {
   if (btn) btn.disabled = true;
   renderHistoryControls();
   try {
-    /** @type {NavHistoryChange} */ var data = await safeFetch('/api/' + operation, {method: 'POST'});
+    /** @type {NavHistoryChange} */ var data = await safeFetch('/api/' + operation, {
+      method: 'POST',
+      ...(editId == null ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify({edit_id: editId})}),
+    });
     if (!data || !data.ok) return false;
     _lbRefreshEditRecipeCache(data.edit_recipes);
     // Invalidate older in-flight lightbox flag reads before refreshing it.
@@ -1380,6 +1365,8 @@ async function refreshHistoryLightbox() {
 
 /** @param {HTMLButtonElement} [btn] */
 export function doUndo(btn) { return changeHistory('undo', btn); }
+/** @param {number} editId */
+export function undoIdentification(editId) { return changeHistory('undo', undefined, editId); }
 /** @param {HTMLButtonElement} [btn] */
 export function doRedo(btn) { return changeHistory('redo', btn); }
 
@@ -1414,7 +1401,7 @@ function _bumpHistoryBadge() {
   var url = input instanceof Request ? input.url : String(input);
   var method = (opts && opts.method) || (input instanceof Request ? input.method : 'GET');
   var mutation = /^(POST|PUT|PATCH|DELETE)$/i.test(method);
-  var historyWrite = mutation && /\/(rating|flag|color_label|keywords|edit-recipe|batch\/|predictions\/|culling\/|misses\/reject|highlights\/(confirm|relabel)|species\/label-cluster|encounters\/species|sync\/discard|pipeline\/(detach-|group\/apply|save-cache)|photos\/\d+\/(wildlife_excluded|location)|detections\/\d+\/subject-verdict)/.test(url);
+  var historyWrite = mutation && /\/(rating|flag|color_label|keywords|edit-recipe|batch\/|predictions\/|culling\/|misses\/reject|highlights\/(confirm|relabel)|species\/label-cluster|encounters\/species|sync\/discard|pipeline\/(detach-|group\/apply|save-cache)|photos\/\d+\/(wildlife_excluded|location|subject-identifications)|detections\/\d+\/subject-verdict)/.test(url);
   if (historyWrite && historyBusy) {
     /** @type {Error & {code?: string}} */ var error = new Error('Undo or redo is still finishing — try again in a moment');
     error.code = 'history_busy';
@@ -1985,7 +1972,21 @@ function _lpMakeLineEl(record, minOrder) {
   // Apply the active level filter to just this node — cheap, and avoids
   // re-scanning every existing line on each new line.
   if ((LEVEL_ORDER[record.level] || 0) < minOrder) div.style.display = 'none';
+  else lpVisible++;
   return div;
+}
+
+function updateLogPanelCount() {
+  var count = String(lpLines.length);
+  var prefix = _lpMinOrder() ? lpVisible + ' of ' : '';
+  /** @type {HTMLElement} */ (document.getElementById('lpCount')).textContent = prefix + count;
+  /** @type {HTMLElement} */ (document.getElementById('logsBadge')).textContent = count;
+}
+
+/** @param {ChildNode} node */
+function removeLogPanelLine(node) {
+  if (node instanceof HTMLElement && node.style.display !== 'none') lpVisible--;
+  node.remove();
 }
 
 function _lpFlush() {
@@ -2010,15 +2011,14 @@ function _lpFlush() {
   }
   container.appendChild(frag);
   while (container.childNodes.length > lpMaxLines && container.firstChild) {
-    container.firstChild.remove();
+    removeLogPanelLine(container.firstChild);
   }
 
   var autoScroll = /** @type {HTMLInputElement} */ (document.getElementById('lpAutoScroll'));
   if (autoScroll && autoScroll.checked) {
     container.scrollTop = container.scrollHeight;
   }
-  /** @type {HTMLElement} */ (document.getElementById('lpCount')).textContent = String(lpLines.length);
-  /** @type {HTMLElement} */ (document.getElementById('logsBadge')).textContent = String(lpLines.length);
+  updateLogPanelCount();
 }
 
 /** @param {NavLogRecord} record @param {boolean} [bulk] */
@@ -2030,14 +2030,13 @@ export function addLpLine(record, bulk) {
     if (lpLines.length >= lpMaxLines) {
       lpLines.shift();
       var firstB = /** @type {HTMLElement} */ (document.getElementById('lpContent')).firstChild;
-      if (firstB) firstB.remove();
+      if (firstB) removeLogPanelLine(firstB);
     }
     lpLines.push(record);
     /** @type {HTMLElement} */ (document.getElementById('lpContent')).appendChild(
       _lpMakeLineEl(record, _lpMinOrder())
     );
-    /** @type {HTMLElement} */ (document.getElementById('lpCount')).textContent = String(lpLines.length);
-    /** @type {HTMLElement} */ (document.getElementById('logsBadge')).textContent = String(lpLines.length);
+    updateLogPanelCount();
     return;
   }
   _lpPending.push(record);
@@ -2058,12 +2057,15 @@ export function addLpLine(record, bulk) {
 }
 
 export function lpApplyFilter() {
+  lpVisible = 0;
   var minLevel = /** @type {HTMLSelectElement} */ (document.getElementById('lpLevelFilter')).value;
   var minOrder = LEVEL_ORDER[minLevel] || 0;
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#lpContent .lp-line')).forEach(function(el) {
     var ok = (LEVEL_ORDER[el.dataset.level || ''] || 0) >= minOrder;
+    if (ok) lpVisible++;
     el.style.display = ok ? '' : 'none';
   });
+  updateLogPanelCount();
 }
 
 /** @param {unknown} str */

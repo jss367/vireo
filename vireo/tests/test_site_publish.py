@@ -181,6 +181,7 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
         "highlight_buckets": 0,
         "unidentified_photos": 0,
         "image_count": 2,
+        "gps_count": 0,
         "data_file_count": 3,
         # Home, Life List and one page per species.
         "page_count": 4,
@@ -196,6 +197,7 @@ def test_publish_site_preflight_reports_exact_unique_photo_count(
         "highlight_buckets": 2,
         "unidentified_photos": 1,
         "image_count": 3,
+        "gps_count": 0,
         "data_file_count": 3,
         # Home, Life List, Highlights and one page per species; the
         # unidentified photo has no species page.
@@ -1148,7 +1150,7 @@ def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
     dest = tmp_path / "site"
     options = {"destination": str(dest), "include_map": True, "include_highlights": True}
     preview = client.post("/api/jobs/publish-site/preflight", json={**options, "cover_choices": True}).get_json()
-    assert preview["mapped_photos"] == 1
+    assert preview["mapped_photos"] == preview["gps_count"] == 1
     assert len(preview["covers"]) == 3
     assert preview["page_count"] == 8
 
@@ -1176,4 +1178,177 @@ def test_website_lineage_cover_and_map_privacy(tmp_path, monkeypatch):
     (dest / "map.html").write_text("my custom map", encoding="utf-8")
     publish(include_map=False)
     assert (dest / "map.html").read_text(encoding="utf-8") == "my custom map"
+    db.close()
+
+
+def _competing_frames(tmp_path, monkeypatch):
+    import numpy as np
+    import publication
+
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    # The current leader is a solid red frame. The last photo has the bird in
+    # the center but no stored quality features or prior edit.
+    pixels = np.full((2400, 3600, 3), 65, dtype=np.uint8)
+    block = (np.indices((720, 1080)).sum(axis=0) // 8 % 2) * 75 + 55
+    pixels[840:1560, 1260:2340, :] = block[..., None]
+    original = meta["photos_dir"] / "alternate.jpg"
+    Image.fromarray(pixels).save(original)
+    pid = photo_ingest.add_photo(
+        db, folder_id=db.photos.get(meta["p1"])["folder_id"], filename=original.name, extension=".jpg",
+        file_size=original.stat().st_size, file_mtime=2., timestamp="2024-01-16T10:00:00", width=3600, height=2400,
+    )
+    taxon = db.conn.execute(
+        "INSERT INTO taxa (rank,name,common_name,inat_id) VALUES ('species','Cardinalis cardinalis','Northern Cardinal',9083)"
+    ).lastrowid
+    keyword = db.conn.execute("SELECT id FROM keywords WHERE name='Northern Cardinal'").fetchone()[0]
+    db.conn.execute("UPDATE keywords SET taxon_id=? WHERE id=?", (taxon, keyword))
+    keyword_tagging.tag_photo(db, pid, keyword)
+    db.commit()
+    monkeypatch.setattr(publication.detector, "MEGADETECTOR_ONNX_PATH", str(original))
+    monkeypatch.setattr(publication.detector, "preview_animals", lambda image, floor: [
+        {"confidence": .95, "box": dict(x=.35, y=.35, w=.3, h=.3)},
+    ])
+    return app.test_client(), db, pid, taxon, original
+
+
+def test_automatic_site_compares_unscored_original_and_publishes_transient_crop(tmp_path, monkeypatch):
+    client, db, pid, _, source = _competing_frames(tmp_path, monkeypatch)
+    before = source.read_bytes()
+    dest = tmp_path / "site"
+    options = {"destination": str(dest), "auto_prepare": True, "max_size": 3600}
+    preflight = client.post("/api/jobs/publish-site/preflight", json=options).get_json()
+    assert preflight["preparation"]["candidates"] == 3
+    resp = client.post("/api/jobs/publish-site", json=options)
+    job = wait_for_job_via_client(client, resp.get_json()["job_id"])
+    assert job["status"] == "completed", job
+    prep = job["result"]["preparation"]
+    assert prep["compared"] == 3 and prep["inspected"] == 1
+    assert prep["automatic_crops"] == prep["automatic_edits"] == 1, prep
+    assert prep["review"] and prep["changed"]
+    life = json.loads((dest / "data" / "life-list.json").read_text())
+    assert len(life["species"]) == 1
+    entry = life["species"][0]
+    best = entry["best"]
+    assert best["id"] == entry["photos"][0]["id"] == pid
+    assert len(entry["photos"]) == 1
+    assert "preparation" not in life
+    with Image.open(dest / best["image"]) as image, Image.open(dest / best["thumb"]) as thumb:
+        assert 640 < image.width < 3600 and thumb.width == 640
+        assert abs(image.width / image.height - 1.5) < .01
+        assert abs(thumb.width / thumb.height - 1.5) < .01
+    assert source.read_bytes() == before
+    assert db.get_photo_edit_recipe(pid) is None
+    assert db.edit_suggestions.get(pid) is None
+    assert db.photos.get(pid)["quality_score"] is None
+    db.close()
+
+
+def test_automatic_site_never_replaces_site_if_every_choice_is_held(tmp_path, monkeypatch):
+    app, db, _ = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    dest = tmp_path / "site"
+    dest.mkdir()
+    (dest / "index.html").write_text("Last good site")
+    resp = client.post("/api/jobs/publish-site", json={"destination": str(dest), "auto_prepare": True})
+    job = wait_for_job_via_client(client, resp.get_json()["job_id"])
+    assert not job["result"]["ok"]
+    assert len(job["result"]["preparation"]["review"]) == 2
+    assert (dest / "index.html").read_text() == "Last good site"
+    db.close()
+
+
+def test_inat_preparation_stays_in_trip_and_reuses_exact_thumbnail_edit(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    import config as cfg
+
+    client, db, pid, taxon, _ = _competing_frames(tmp_path, monkeypatch)
+    request = {"species": "Northern Cardinal", "taxon_id": taxon, "photo_id": 1}
+    url = "/api/jobs/prepare-inat?trip=1"
+    resp = client.post(url + "&date_to=2024-01-15", json=request)
+    held = wait_for_job_via_client(client, resp.get_json()["job_id"])
+    assert not held["result"]["ok"]
+    resp = client.post(url, json=request)
+    job = wait_for_job_via_client(client, resp.get_json()["job_id"])
+    assert job["status"] == "completed", job
+    selected = job["result"]
+    assert selected["photo_id"] == pid and selected["preparation"]["compared"] == 2
+    proof = selected["publication_token"]
+    headers = {"X-Vireo-Publication": proof}
+    prepared = client.get(f"/api/inat/prepare/{pid}", headers=headers).get_json()
+    assert prepared["timestamp"] == "2024-01-16T10:00:00"
+    assert client.get("/api/inat/prepare/1", headers=headers).status_code == 409
+    assert client.get(f"/api/inat/prepare/{pid}", headers={"X-Vireo-Publication": proof + "x"}).status_code == 409
+    width = round(prepared["publication_recipe"]["crop"]["w"] * 3600)
+    item = {"photo_id": pid, "publication_token": proof}
+    with patch("inat_export.write_inat_metadata"):
+        resp = client.post("/api/inat/export", json={"submissions": [item], "destination": str(tmp_path / "out")})
+        exported = wait_for_job_via_client(client, resp.get_json()["job_id"])
+        assert exported["status"] == "completed", exported
+        with Image.open(exported["result"]["exported"][0]["path"]) as image:
+            assert abs(image.width - width) <= 1
+    cfg.save({"inat_token": "test"})
+
+    def upload(**kwargs):
+        with Image.open(kwargs["photo_path"]) as image:
+            assert abs(image.width - width) <= 1
+        return 12345, "url"
+
+    with patch("inat.submit_observation", side_effect=upload) as send:
+        resp = client.post("/api/inat/submit", json=item)
+        assert resp.status_code == 200, resp.get_json()
+        assert not os.path.exists(send.call_args.kwargs["photo_path"])
+        assert db.get_photo_edit_recipe(pid) is None
+        db.set_photo_edit_recipe(pid, {"rotation": 90})
+        db.commit()
+        assert client.post("/api/inat/submit", json=item).status_code == 409
+        send.assert_called_once()
+    db.close()
+
+
+def test_auto_prepare_honors_a_saved_edit_and_explicit_cover_across_sections(tmp_path, monkeypatch):
+    client, db, pid, _, _ = _competing_frames(tmp_path, monkeypatch)
+    db.conn.execute("UPDATE photos SET quality_score=.6 WHERE id=?", (pid,))
+    db.set_photo_edit_recipe(pid, {"crop": {"x": .25, "y": .25, "w": .5, "h": .5}})
+    db.commit()
+    dest = tmp_path / "site"
+    resp = client.post("/api/jobs/publish-site", json={
+        "destination": str(dest), "auto_prepare": True, "max_size": 3600,
+        "include_highlights": True, "limit_per_bucket": 2, "cover_id": pid,
+    })
+    job = wait_for_job_via_client(client, resp.get_json()["job_id"])
+    assert job["status"] == "completed", job
+    assert job["result"]["preparation"]["automatic_edits"] == 0
+    assert job["result"]["exported_images"] == 1
+    life = json.loads((dest / "data" / "life-list.json").read_text())
+    highlights = json.loads((dest / "data" / "highlights.json").read_text())
+    best = life["species"][0]["best"]
+    assert best["id"] == pid and best["image_width"] == 1800
+    assert highlights["buckets"][0]["photos"][0]["image"] == best["image"]
+    assert best["image"] in (dest / "index.html").read_text()
+    assert db.get_photo_edit_recipe(pid)["crop"]["w"] == .5
+    db.close()
+
+
+def test_changed_source_stops_commit_and_preserves_published_site(tmp_path, monkeypatch):
+    import site_publish
+
+    client, db, _, _, source = _competing_frames(tmp_path, monkeypatch)
+    original = site_publish._write_site_data
+
+    def replace_source(*args, **kwargs):
+        result = original(*args, **kwargs)
+        Image.new("RGB", (80, 60)).save(source)
+        return result
+
+    monkeypatch.setattr(site_publish, "_write_site_data", replace_source)
+    dest = tmp_path / "site"
+    dest.mkdir()
+    (dest / "old.html").write_text("Previous publication")
+    response = client.post("/api/jobs/publish-site", json={"destination": str(dest), "auto_prepare": True})
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["status"] == "failed"
+    assert "changed" in str(job.get("error"))
+    assert [p for p in dest.rglob("*") if p.is_file()] == [dest / "old.html"]
+    assert (dest / "old.html").read_text() == "Previous publication"
     db.close()

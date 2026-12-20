@@ -300,6 +300,7 @@ body { padding-bottom: 36px; }
   color: var(--accent);
 }
 </style>
+<link rel="stylesheet" href="/static/burst-review/burst.css">
 <link rel="stylesheet" href="/static/cull.css">
 </head>
 <body>
@@ -531,17 +532,36 @@ body { padding-bottom: 36px; }
 </dialog>
 {% include '_photo_compare.html' %}
 <dialog data-photo-preview id="cullInspection" aria-labelledby="cullInspectionTitle">
-  <header><h2 id="cullInspectionTitle">Inspect focus and framing</h2>
-    <form method="dialog"><button autofocus>Close</button></form></header>
-  <p>Click an eye or wingtip in either full frame to inspect that location.</p>
-  <label><input id="cullShowMeasures" type="checkbox"> Show sharpness measurements</label>
-  <p id="cullDetailComparison"></p>
-  <div id="cullInspectPair"></div>
-  <button id="cullBlink" type="button" disabled>Flip crops (F)</button>
-  <div id="cullBlinkView" hidden></div>
-  <h3>Burst sequence</h3>
-  <p>Choose a frame to compare it with its neighbor for changes in pose or behavior.</p>
-  <div id="cullFilm"></div>
+  <div id="grmOverlay" class="cull-workspace">
+    <header class="grm-header">
+      <h2 id="cullInspectionTitle">Compare burst</h2>
+      <span id="grmCount" role="status"></span>
+      <span id="grmShortlistInfo" hidden>Comparing picks</span>
+      <form method="dialog"><button id="cullInspectionClose" autofocus>Close</button></form>
+    </header>
+    {% include "_burst_toolbar.html" %}
+    <div class="cull-frames">
+      {% include "_burst_frames.html" %}
+      <aside id="grmLoupe" aria-label="Inspect focus and framing">
+        <h3>Focus and framing</h3>
+        <p>Click an eye or wingtip in either full frame to inspect that location.</p>
+        <label><input id="cullShowMeasures" type="checkbox"> Show sharpness measurements</label>
+        <p id="cullDetailComparison"></p>
+        <div id="cullInspectPair"></div>
+        <button id="cullBlink" type="button" disabled>Flip crops (F)</button>
+        <div id="cullBlinkView" hidden></div>
+        <h3>Burst sequence</h3>
+        <p>Choose a frame to compare it with its neighbor for changes in pose or behavior.</p>
+        <div id="cullFilm"></div>
+      </aside>
+    </div>
+    <footer>
+      <span id="cullPinStatus" role="status"></span>
+      <button type="button" id="cullReleasePin">Release pin</button>
+      <button type="button" id="resetPan" hidden>Reset pan</button>
+      <span>Votes pin photos. Close and apply from the species overview to save.</span>
+    </footer>
+  </div>
 </dialog>
 <script defer src="/static/vireo-browse-compare.js"></script>
 <script type="module" src="/static/cull/boot.js"></script>

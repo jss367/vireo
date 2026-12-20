@@ -48,10 +48,10 @@ def test_right_click_photo_opens_menu(live_server, page):
     expect(menu.locator(".vireo-ctx-item", has_text="Reveal in")).to_be_visible()
     expect(menu.locator(".vireo-ctx-item", has_text="Copy Path")).to_be_visible()
     expect(menu.locator(".vireo-ctx-item", has_text="Delete")).to_be_visible()
-    expect(menu.get_by_text("View on Map", exact=True)).to_have_count(0)
-    expect(menu.get_by_text("Copy Development Settings", exact=True)).to_be_visible()
+    expect(menu.get_by_text("Show on map", exact=True)).to_have_count(1)
+    expect(menu.get_by_text("Copy edit settings", exact=True)).to_be_visible()
     for label in (
-        "Paste Development Settings", "Compare", "Review Burst", "Create Panorama…",
+        "Paste edit settings", "Compare frames", "Review as a burst", "Composite images",
         "Filter to This Burst", "Filter to This Duplicate Group",
     ):
         expect(menu.get_by_text(label, exact=True)).to_have_count(0)
@@ -113,7 +113,7 @@ def test_right_click_copies_and_pastes_development_settings(
     cards.nth(1).click(modifiers=["Meta"])
     cards.nth(1).click(button="right")
     menu = page.locator(".vireo-ctx-menu")
-    copy_item = menu.get_by_text("Copy Development Settings", exact=True)
+    copy_item = menu.get_by_text("Copy edit settings", exact=True)
     expect(copy_item).not_to_have_class(re.compile(r"vireo-ctx-disabled"))
     copy_item.click()
     page.wait_for_function(
@@ -130,10 +130,11 @@ def test_right_click_copies_and_pastes_development_settings(
     cards.nth(2).click(modifiers=["Meta"])
     cards.nth(0).click(button="right")
     paste_item = page.locator(".vireo-ctx-menu").get_by_text(
-        "Paste Development Settings", exact=True
+        "Paste edit settings", exact=True
     )
     expect(paste_item).not_to_have_class(re.compile(r"vireo-ctx-disabled"))
     paste_item.click()
+    expect(page.get_by_role('dialog')).to_contain_text('(saved edits)')
     page.get_by_role('dialog').get_by_role('button', name='Apply selected settings').click()
 
     for target_id in target_ids:
@@ -271,7 +272,7 @@ def test_development_settings_paste_blocks_overlapping_requests(
           window.__pastePromise = pageModules.selectionPanel.pasteEditSettingsToSelection();
           pageModules.selectionPanel.pasteEditSettingsToSelection();
           const pasteItem = pageModules.contextMenus.buildPhotoContextMenu([photoId], photoId)
-            .find(item => item.label === 'Paste Development Settings');
+            .find(item => item.label === 'Paste edit settings');
           return {
             requestCount: window.__pasteRequestCount,
             inFlight: pageModules.selectionPanel._browseDevelopmentPasteInFlight,
@@ -299,7 +300,7 @@ def test_development_settings_paste_blocks_overlapping_requests(
 
 
 def test_view_on_map_context_action_targets_right_clicked_photo(live_server, page):
-    """Browse's right-click View on Map action targets the context photo."""
+    """Browse's right-click Show on map action targets the context photo."""
     live_server["db"].conn.execute(
         "UPDATE photos SET latitude=?, longitude=?",
         (37.7749, -122.4194),
@@ -317,12 +318,13 @@ def test_view_on_map_context_action_targets_right_clicked_photo(live_server, pag
     menu = page.locator(".vireo-ctx-menu")
     expect(menu).to_be_visible()
 
-    menu.get_by_text("View on Map", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
+    menu.get_by_text("Show on map", exact=True).click()
     page.wait_for_url(f"**/map?photo_id={pid}")
 
 
 def test_view_on_map_with_several_selected_photos_maps_just_those(live_server, page):
-    """View on Map on a multi-selection opens a map of only the selected photos."""
+    """Show on map on a multi-selection opens a map of only the selected photos."""
     url = live_server["url"]
     for pid in live_server["data"]["photos"]:
         live_server["db"].conn.execute(
@@ -344,11 +346,12 @@ def test_view_on_map_with_several_selected_photos_maps_just_those(live_server, p
 
     for label in ("Edit Photo", "Create Virtual Copy", "View Versions", "Find Similar"):
         expect(menu.get_by_text(label, exact=True)).to_have_count(0)
-    for label in ("Compare", "Review Burst", "Create Panorama…"):
+    for label in ("Compare frames", "Review as a burst", "Composite images"):
         expect(menu.get_by_text(label, exact=True)).to_be_visible()
     expect(menu.locator(".vireo-ctx-disabled")).to_have_count(0)
 
-    menu.get_by_text("View on Map", exact=True).click()
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
+    menu.get_by_text("Show on map", exact=True).click()
     page.wait_for_url("**/map?source=selection")
     expect(page.locator("#mapStatus")).to_contain_text("Showing 2 of 2 selected photos")
     shown = sorted(
@@ -358,14 +361,16 @@ def test_view_on_map_with_several_selected_photos_maps_just_those(live_server, p
     assert shown == sorted(selected)
 
 
-def test_view_on_map_context_action_hides_photo_without_coordinates(live_server, page):
-    """A loaded photo without coordinates omits the map action."""
+def test_show_on_map_explains_missing_coordinates(live_server, page):
+    page.route("https://unpkg.com/**", stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    card = page.locator(".grid-card").first
-    card.wait_for(state="visible")
-    card.click(button="right")
-    item = page.locator(".vireo-ctx-menu").get_by_text("View on Map", exact=True)
-    expect(item).to_have_count(0)
+    page.locator(".grid-card").first.click(button="right")
+    menu = page.locator(".vireo-ctx-menu")
+    menu.get_by_role("menuitem", name="Locations", exact=True).click()
+    menu.get_by_text("Show on map", exact=True).click()
+    notice = page.locator("#mapFocusNotice")
+    expect(notice).to_contain_text("has no map location")
+    expect(notice.get_by_role("link", name="Assign a location in Browse")).to_be_visible()
 
 
 @pytest.mark.parametrize("has_coordinates", [False, True])
@@ -387,13 +392,12 @@ def test_expanded_stack_member_map_action_uses_loaded_location(live_server, page
     expect(member).to_be_visible()
     assert page.evaluate("id => !browseState.photos.some(photo => photo.id === id)", member_id)
     member.click(button="right")
-    item = page.locator(".vireo-ctx-menu").get_by_text("View on Map", exact=True)
-    if has_coordinates:
-        expect(item).not_to_have_class(re.compile(r".*disabled.*"))
-        item.click()
-        page.wait_for_url(f"**/map?photo_id={member_id}")
-    else:
-        expect(item).to_have_count(0)
+    item = page.locator(".vireo-ctx-menu").get_by_text("Show on map", exact=True)
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
+    item.click()
+    page.wait_for_url(f"**/map?photo_id={member_id}")
+    if not has_coordinates:
+        expect(page.locator("#mapFocusNotice")).to_contain_text("has no map location")
 
 
 def test_browse_selection_opens_burst_review(live_server, page):
@@ -857,3 +861,32 @@ def test_copy_path_menu_item_tolerates_missing_paths(live_server, page):
     # Give any async handler time to settle.
     page.wait_for_timeout(200)
     assert errors == [], f"copyPhotoPaths raised: {errors}"
+
+
+def test_more_menu_keyboard_reaches_sections_and_restores_focus(live_server, page):
+    page.set_viewport_size({"width": 800, "height": 600})
+    page.goto(live_server["url"] + "/browse")
+    page.locator(".grid-card").first.click()
+    more = page.locator("#batchMoreBtn")
+    more.press("Enter")
+    menu = page.locator(".vireo-ctx-menu")
+    expect(menu).to_be_focused()
+    files = menu.get_by_role("menuitem", name="Local storage", exact=True)
+    expect(files).to_have_attribute("aria-expanded", "false")
+    page.keyboard.press("End")
+    expect(menu.get_by_text("Delete", exact=True)).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(files).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(menu.get_by_text("Cache originals for offline use", exact=True)).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(menu.get_by_text("Prepare full-resolution previews and originals", exact=True)).to_be_focused()
+    page.keyboard.press("ArrowLeft")
+    expect(files).to_be_focused()
+    expect(files).to_have_attribute("aria-expanded", "false")
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Enter")
+    expect(menu.get_by_role("group", name="Locations")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(menu).to_have_count(0)
+    expect(more).to_be_focused()

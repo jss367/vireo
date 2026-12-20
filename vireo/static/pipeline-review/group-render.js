@@ -1,7 +1,6 @@
 // Group Review cards, subject selection, and loupe selection.
 // ES module.
 
-import { comparisonItems, syncBurstComparison } from './group-comparison.js';
 import {
   grmComputeDiff, grmResolveChecks, grmSpeciesMemberItems, grmUpdateApplyLabel,
 } from './group-changes.js';
@@ -12,7 +11,7 @@ import {
   grmRefreshResetAllVisibility, _grmUpdateIndicator, grmUpdateSelectedEyeCrosshair,
 } from './group-viewport.js';
 import { buildPipelineMetadataHtml } from './metadata.js';
-import { escapeAttr, escapeHtml } from './shared.js';
+import { comparisonItems, decisionButtons, escapeAttr, escapeHtml, syncBurstComparison } from './shared.js';
 import { currentReviewResults, requireReviewValue } from './state.js';
 
 /** @param {number} photoId @param {string} species */
@@ -129,15 +128,6 @@ export function grmSelectSubject(photoId, detectionId) {
   grmState.selectedSubjectByPhoto[photoId] = subject.detection_id;
   grmState.selected = photoId ?? null;
   grmRefreshSelectedLoupe();
-}
-
-/** @param {number} number */
-function decisionButtons(number) {
-  return '<div class="grm-votes">' +
-    '<button type="button" data-vote="keep" title="Keep (P)" aria-label="Keep frame ' + number + '"><b>✓</b> <span>Keep</span></button>' +
-    '<button type="button" data-vote="clear" title="Clear flag (Space)" aria-label="Clear flag on frame ' + number + '">—</button>' +
-    '<button type="button" data-vote="reject" title="Reject (X)" aria-label="Reject frame ' + number + '"><b>×</b> <span>Reject</span></button>' +
-    '</div>';
 }
 
 export function renderGroupModal() {

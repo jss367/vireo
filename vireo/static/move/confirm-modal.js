@@ -62,9 +62,15 @@ export function appendConfirmNote(container, icon, title, detail, warning) {
   container.appendChild(note);
 }
 
+/** @param {HTMLElement} message */
+function explainFolderMove(message) {
+  appendConfirmNote(message, '↗', 'This changes the path on disk.',
+    'Subfolders and companion files move too. Other workspaces that share these folders will use the new paths.', false);
+}
+
 /** @param {MoveFolderDetails} details @param {() => unknown} callback */
 export function showMoveConfirm(details, callback) {
-  showConfirm('Move Folder', '', callback);
+  showConfirm('Move folder on disk', '', callback);
   var message = /** @type {HTMLElement} */ (document.getElementById('confirmMessage'));
   var photos = details.photoCount;
   var lead = document.createElement('p');
@@ -85,6 +91,7 @@ export function showMoveConfirm(details, callback) {
   var verifyDetail = details.remote
     ? 'Transferred over SSH and verified by checksum before originals are removed.'
     : 'Files will be copied and verified before originals are removed.';
+  explainFolderMove(message);
   message.appendChild(document.createTextNode(verifyDetail));
 }
 
@@ -128,6 +135,7 @@ export function showMergeConfirm(details, callback) {
       ' already at destination');
   }
   message.appendChild(stats);
+  explainFolderMove(message);
 
   if (details.skipCount || details.copyCount === null) {
     appendConfirmNote(message, '↔', 'Existing files stay untouched.',

@@ -221,3 +221,99 @@ def test_new_places_reviews_two_views_as_one_observation(live_server, page):
     page.locator("#inatSubmitBtn").click()
     expect(page.locator("#receipt a")).to_have_text("View observation on iNaturalist")
     assert [(s["photo_id"], s["additional_photo_ids"], s["taxon_id"]) for s in submissions] == [(1, [2], 20)]
+
+
+def test_inat_species_preparation_reviews_the_actual_winner_before_upload(live_server, page):
+    entry = {"species": "House Finch", "scientific_name": "Haemorhous mexicanus", "taxon_rank": "species",
+             "taxon_id": 99, "inat_id": 100, "photo_count": 50, "best": {"id": 1, "filename": "first.jpg"}}
+    page.route("**/api/life-list?*", lambda r: r.fulfill(json={"species": [entry]}))
+    page.route("**/api/inat/account-species?*", lambda r: r.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    page.route("**/api/jobs/prepare-inat?*", lambda r: r.fulfill(json={"job_id": "choose"}))
+    result = {"photo_id": 2, "publication_token": "choice", "preparation": {"compared": 50, "unmeasured": 2}}
+    page.goto(f"{live_server['url']}/inaturalist")
+    page.evaluate("""result => {window.safeEventSource = (url, callbacks) =>
+        callbacks.onComplete({status:'completed', result})}""", result)
+    prepared = {**_prepared("direct", []), "filename": "winner.jpg",
+                "publication_token": "choice", "publication_recipe": {"adjustments": {"exposure": 0.3}}}
+    page.route("**/photos/2/edit-preview?*", lambda r: r.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg"/>'))
+    page.route("**/api/inat/prepare/2", lambda r: r.fulfill(json=prepared))
+    posted = []
+
+    def submit(route):
+        posted.append(route.request.post_data_json)
+        route.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"})
+
+    page.route("**/api/inat/submit", submit)
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh").click()
+    with page.expect_request("**/api/inat/prepare/2") as request:
+        page.get_by_role("button", name="Prepare best photo").click()
+    assert request.value.headers["x-vireo-publication"] == "choice"
+    expect(page.locator("#inatModal")).to_contain_text("winner.jpg")
+    expect(page.locator("#inatModal")).to_contain_text("50 candidates checked")
+    expect(page.locator("#inatTaxon0")).to_have_value("Haemorhous mexicanus")
+    choice = page.get_by_label("Use automatic edit")
+    expect(choice).to_be_checked()
+    choice.uncheck()
+    original = page.get_by_alt_text("Original photo", exact=True)
+    expect(original).to_have_attribute("src", live_server["url"] + "/photos/2/edit-preview?size=720&recipe=%7B%7D")
+    choice.check()
+    assert posted == []
+    page.locator("#inatSubmitBtn").click()
+    expect(page.locator("article")).to_have_count(0)
+    assert posted[0]["publication_token"] == "choice"
+    assert posted[0]["photo_id"] == 2
+
+
+def test_quick_dialog_keeps_edit_opt_out_when_switching_to_direct(live_server, page):
+    prepared = {**_prepared("quick", []), "publication_token": "edit",
+                "publication_recipe": {"adjustments": {"exposure": 0.3}}}
+    page.route("**/api/inat/prepare/1", lambda r: r.fulfill(json=prepared))
+    page.route("**/photos/1/edit-preview?*", lambda r: r.fulfill(
+        content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg"/>',
+    ))
+    page.route("**/api/inat/token", lambda r: r.fulfill(json={"ok": True, "login": "birder"}))
+    page.route("**/api/inat/submit", lambda r: r.fulfill(json={"observation_url": "https://www.inaturalist.org/observations/1"}))
+    page.goto(f"{live_server['url']}/browse")
+    with page.expect_request("**/api/inat/prepare/1") as request:
+        page.evaluate("submitToInat(1)")
+    assert request.value.headers["x-vireo-publication"] == "auto"
+    page.get_by_label("Use automatic edit").uncheck()
+    page.locator("#inatQuickToken").fill("valid-token")
+    page.locator("#inatQuickTokenBtn").click()
+    expect(page.locator("#inatTaxon0")).to_be_visible()
+    expect(page.locator("#inatAuto0")).to_have_count(0)
+    with page.expect_request("**/api/inat/submit") as submit:
+        page.locator("#inatSubmitBtn").click()
+    assert "publication_token" not in submit.value.post_data_json
+    assert submit.value.post_data_json["photo_id"] == 1
+
+
+def test_location_summary_distinguishes_obscuring_from_omission(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    summary = page.locator("#inatLocationSummary")
+    expect(summary).to_contain_text("This photo has GPS")
+    page.locator("#inatLat0").fill("12oops")
+    expect(summary).to_contain_text("full coordinates for 0")
+    expect(summary).to_contain_text("Enter a valid latitude")
+    page.locator("#inatLat0").fill("91")
+    expect(summary).to_contain_text("Enter a valid latitude")
+    page.locator("#inatLat0").fill("0")
+    expect(summary).to_contain_text("full coordinates for 1")
+    page.locator("#inatGeo0").select_option("obscured")
+    expect(summary).to_contain_text("0 set to Open")
+    expect(summary).to_contain_text("still send coordinates")
+    page.get_by_role("button", name="Omit all coordinates").click()
+    expect(page.locator("#inatLat0")).to_have_value("")
+    expect(page.locator("#inatLng0")).to_have_value("")
+    expect(summary).to_contain_text("full coordinates for 0")
+
+
+def test_quick_location_omission_updates_summary_and_checkbox(live_server, page):
+    _open(live_server, page, "quick", OPTIONS)
+    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 1")
+    page.get_by_role("button", name="Omit all coordinates").click()
+    expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
+    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 0")

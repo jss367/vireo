@@ -6,5 +6,11 @@ interface Window {
   openLightbox(id: number, filename: string, photos: CandidatePhoto[]): void;
   openExternalLink(event: MouseEvent, url: string): void;
   safeFetch<T>(url: string, options?: RequestInit): Promise<T>;
-  submitToInat(id: number, comparison: {login: string; name: string; id: number; additionalPhotoIds?: number[]}): Promise<unknown>;
+  safeEventSource(url:string, callbacks: {
+    onProgress(progress:{current:number;total:number}):void;
+    onComplete(done:{status:string;error?:string;result?:{photo_id?:number;publication_token?:string;errors?:string[];
+      preparation?:{compared:number;unmeasured:number}}}):void;
+    onError():void; quietError:boolean;
+  }):unknown;
+  submitToInat(id: number, comparison: {login: string; name: string; id: number; additionalPhotoIds?: number[]; preparation?:string; note?:string}): Promise<unknown>;
 }

@@ -49,7 +49,7 @@ class Journal:
             where += " AND status=?"
             args.append(status)
         if search:
-            where += " AND (instr(lower(source),lower(?)) OR instr(lower(target),lower(?)))"
+            where += " AND (vireo_keyword_text_match(source, ?, 0, 0) OR vireo_keyword_text_match(target, ?, 0, 0))"
             args += [search, search]
         if directory:
             where += " AND instr(target,?)=1"

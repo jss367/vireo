@@ -1,5 +1,6 @@
 // Website publishing: options, the preflight summary, the folder browser, and the job.
 
+import { renderWorkspaceSummary } from './site-export.js';
 import { publishFolderBrowser, state } from './state.js';
 import {
   createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, photoThumbnailUrl, pickDirectory, safeEventSource,
@@ -11,6 +12,7 @@ import {
   var locations = /** @type {HTMLInputElement} */ (document.getElementById('publishLocations'));
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
   return {
+    auto_prepare: /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked,
     include_map: pages && /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).checked,
     cover_id: pages && cover.value ? Number(cover.value) : null,
     include_life_list: /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked,
@@ -49,6 +51,22 @@ function updateCovers(photos) {
   previewCover();
 }
 
+let availableGps = 0;
+function renderPublishPrivacy() {
+  const privacy = /** @type {HTMLElement} */ (document.getElementById('publishPrivacy'));
+  if (!state.publishPreflightReady) {
+    privacy.textContent = '';
+    return;
+  }
+  const options = publishRequestOptions();
+  const destination = /** @type {HTMLInputElement} */ (document.getElementById('publishDest')).value.trim();
+  privacy.textContent = 'Website folder: ' + (destination || 'Choose a folder') + '. ' +
+    availableGps + (availableGps === 1 ? ' photo has GPS. ' : ' photos have GPS. ') +
+    (options.include_locations ? 'Includes place keywords. ' : 'Place keywords omitted. ') +
+    (options.include_map && availableGps ? 'Map coordinates rounded to 0.1°. ' : 'GPS omitted. ') +
+    'Anyone with the site files can read this data.';
+}
+
 /** @param {WebsitePublishPreflight} data */ export function renderPublishPreflight(data) {
   var options = publishRequestOptions();
   if (data.covers) updateCovers(data.covers);
@@ -74,7 +92,17 @@ function updateCovers(photos) {
     : 'no map (no coordinates available)');
   if (options.include_pages) parts.push(pluralizePublishCount(data.page_count || 0, 'page', 'pages'));
   parts.push(pluralizePublishCount(data.data_file_count, 'data file', 'data files'));
-  /** @type {HTMLElement} */ (document.getElementById('publishPreflight')).textContent = 'Will publish ' + parts.join(' · ') + '.';
+  const summary = /** @type {HTMLElement} */ (document.getElementById('publishPreflight'));
+  const prep = data.preparation;
+  summary.textContent = (prep ? 'Before automatic preparation · ' : 'Will publish ') + parts.join(' · ') + '.';
+  if (prep) {
+    const note = document.createElement('div');
+    note.textContent = pluralizePublishCount(prep.without_edits, 'photo', 'photos') + ' without saved edits. '
+      + (options.include_life_list ? prep.candidates.toLocaleString() + ' Life List candidates. '
+        + prep.unresolved.toLocaleString() + ' species tied or missing a quality score. ' : '')
+      + 'Photos and counts can change during preparation.';
+    summary.append(note);
+  }
 }
 
 export async function refreshPublishPreflight() {
@@ -98,6 +126,8 @@ export async function refreshPublishPreflight() {
     if (sequence !== state.publishPreflightSequence) return;
     renderPublishPreflight(data);
     state.publishPreflightReady = true;
+    availableGps = data.gps_count ?? 0;
+    renderPublishPrivacy();
     btn.disabled = false;
   } catch (error) {
     if (sequence !== state.publishPreflightSequence) return;
@@ -109,6 +139,8 @@ export function publishSettingsChanged() {
   var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
   /** @type {HTMLInputElement} */ (document.getElementById('publishMap')).disabled = !pages;
   /** @type {HTMLSelectElement} */ (document.getElementById('publishCover')).disabled = !pages;
+  const auto = /** @type {HTMLInputElement} */ (document.getElementById('publishPrepare')).checked;
+  /** @type {HTMLElement} */ (document.getElementById('publishPrepareHint')).hidden = !auto;
   previewCover();
   var includeLifeList = /** @type {HTMLInputElement} */ (document.getElementById('publishLifeList')).checked;
   var includeHighlights = /** @type {HTMLInputElement} */ (document.getElementById('publishHighlights')).checked;
@@ -117,12 +149,14 @@ export function publishSettingsChanged() {
   /** @type {HTMLSelectElement} */ (document.getElementById('publishHighlightPhotos')).disabled = !includeHighlights;
   state.publishPreflightReady = false;
   state.publishPreflightSequence++;
+  renderPublishPrivacy();
   /** @type {HTMLButtonElement} */ (document.getElementById('publishSubmitBtn')).disabled = true;
   clearTimeout(state.publishPreflightTimer ?? undefined);
   state.publishPreflightTimer = setTimeout(refreshPublishPreflight, 250);
 }
 
 export function createPublishFolderBrowser() {
+  document.getElementById('publishDest')?.addEventListener('input', renderPublishPrivacy);
   return createFolderBrowser({
     overlayId: 'folderBrowser',
     defaultMode: 'destination',
@@ -132,7 +166,7 @@ export function createPublishFolderBrowser() {
         multiple: false,
         showCounts: false,
         startPath: function() { return /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).value.trim(); },
-        onSelect: function(path) { /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).value = path; },
+        onSelect: function(path) { /** @type {HTMLInputElement} */ (document.getElementById('siteExportDest')).value = path; renderWorkspaceSummary(); },
       },
       destination: {
         title: 'Select Website Publish Folder',
@@ -143,6 +177,7 @@ export function createPublishFolderBrowser() {
         },
         onSelect: function(path) {
           /** @type {HTMLInputElement} */ (document.getElementById('publishDest')).value = path;
+          renderPublishPrivacy();
         },
       },
     },
@@ -159,6 +194,7 @@ export async function browsePublishDest() {
       });
       if (selected) {
         destination.value = Array.isArray(selected) ? selected[0] || '' : selected;
+        renderPublishPrivacy();
         return;
       }
       if (isTauriApp()) return;
@@ -242,6 +278,34 @@ function showRemainingPublishErrors(errors) {
   document.getElementById('publishStatus')?.append(details);
 }
 
+/** @param {WebsitePreparation} prep */
+function showPreparation(prep) {
+  const status = /** @type {HTMLElement} */ (document.getElementById('publishStatus'));
+  const line = document.createElement('div');
+  line.textContent = prep.compared.toLocaleString() + ' candidates checked · ' + prep.inspected.toLocaleString()
+    + ' original checks · ' + prep.unmeasured.toLocaleString() + ' could not be measured · '
+    + (prep.eyes ? prep.eyes + ' eye focus checks · ' : '')
+    + prep.automatic_edits + ' automatic edits prepared, including ' + prep.automatic_crops + ' crops.';
+  status.append(line);
+  /** @param {string} label @param {string[]} items */
+  function explain(label, items) {
+    if (!items.length) return;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = label + ' (' + items.length + ')';
+    details.append(summary);
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.textContent = item;
+      details.append(row);
+    }
+    status.append(details);
+  }
+  explain('Review before republishing', prep.review);
+  explain('Changed selections', prep.changed);
+  explain('Automatic edits', prep.edits);
+}
+
 /** @param {{id:string, done:boolean}} job */
 function followPublishJob(job) {
   if (!hasEventSource()) {
@@ -251,7 +315,11 @@ function followPublishJob(job) {
   safeEventSource('/api/jobs/' + encodeURIComponent(job.id) + '/stream', {
     onProgress: function(raw) {
       var progress = /** @type {WebsitePublishProgress} */ (raw);
-      if (state.publishJob !== job || !progress.total) return;
+      if (state.publishJob !== job) return;
+      if (!progress.total) {
+        if (progress.phase) setPublishStatus(progress.phase + ' · ' + (progress.current || 0).toLocaleString() + ' checked…');
+        return;
+      }
       setPublishStatus('Publishing photo ' + (progress.current || 0).toLocaleString() + ' of '
         + progress.total.toLocaleString() + '…');
     },
@@ -262,6 +330,7 @@ function followPublishJob(job) {
       var outcome = publishOutcome(done);
       setPublishStatus(outcome.message, outcome.hasSite);
       if (done.status !== 'cancelled') showRemainingPublishErrors(done.result?.errors || []);
+      if (done.status !== 'cancelled' && done.result?.preparation) showPreparation(done.result.preparation);
       showToast(outcome.message, outcome.kind);
     },
     quietError: true,
@@ -307,7 +376,9 @@ export function publishOutcome(done) {
   if (errors.length) {
     message += ' ' + pluralizePublishCount(errors.length, 'photo', 'photos') + ' could not be published: ' + errors[0];
   }
-  return {message: message, kind: errors.length ? 'warning' : 'success', hasSite: hasSite};
+  const review = result.preparation?.review?.length;
+  if (review) message += ' Review ' + pluralizePublishCount(review, 'issue', 'issues') + ' below.';
+  return {message: message, kind: errors.length || review ? 'warning' : 'success', hasSite: hasSite};
 }
 
 /** @param {'open'|'reveal'} action */

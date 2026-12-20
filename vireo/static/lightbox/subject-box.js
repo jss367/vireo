@@ -118,14 +118,15 @@ export function openSubjectBox(photoId, saved, subject, review) {
   });
 }
 
-/** @param {number} photoId @param {string} [expected] @returns {Promise<{blob: Blob; token: string}>} */
-async function loadSubjectFrame(photoId, expected) {
+/** @param {number} photoId @param {string} [expected] @returns {Promise<{blob: Blob; token: string; frameId: string | null}>} */
+export async function loadSubjectFrame(photoId, expected) {
   const response = await fetchResponse('/photos/' + photoId + '/preview?view=subject&size=1920', {cache: 'no-store'});
   if (!response.ok) throw new Error(await response.text() || 'Original subject frame unavailable.');
   const token = response.headers.get('X-Vireo-Subject-Frame');
   if (!token) throw new Error('Original frame could not be verified. Reload it before drawing.');
-  if (expected && response.headers.get('X-Vireo-Subject-Frame-Id') !== expected) {
+  const frameId = response.headers.get('X-Vireo-Subject-Frame-Id');
+  if (expected && frameId !== expected) {
     throw new Error('The original changed. Search again to update the suggestion.');
   }
-  return {blob: await response.blob(), token};
+  return {blob: await response.blob(), token, frameId};
 }

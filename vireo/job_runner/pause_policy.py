@@ -10,7 +10,7 @@ PAUSABLE_JOBS = frozenset({
     "precompute-embeddings", "fetch-labels", "metadata-repair", "previews",
     "ingest", "archive-analysis", "move-photos", "offline-cache", "release-local-originals",
     "prepare-full-resolution", "classify", "develop", "extract-masks",
-    "inat-export", "export", "publish-site", "export-site", "import",
+    "prepare-inat", "inat-export", "export", "publish-site", "export-site", "import",
     "import-full", "import-in-place", "staging-verify", "staging-delete",
     "new_images_walk", "missing_originals_scan", "thumb_path_backfill",
     "thumbnail-camera-rendering", "preview-cache-maintenance", "catalog-backups",

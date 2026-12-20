@@ -12,6 +12,9 @@ the SSE handler calls it verbatim: ``addLpLine(JSON.parse(e.data))``.
 """
 
 
+from playwright.sync_api import expect
+
+
 def _drive_log_burst(page, live_server, n):
     """Load /browse, wrap lpApplyFilter to count, fire N live log lines."""
     page.goto(f"{live_server['url']}/browse")
@@ -63,7 +66,7 @@ def test_live_log_burst_does_not_refilter_per_line(live_server, page):
             const els = Array.from(
                 document.querySelectorAll('#lpContent .lp-line'));
             const countText = document.getElementById('lpCount').textContent;
-            if (countText !== '200') return null;
+            if (countText !== els.filter(el => el.style.display !== 'none').length + ' of 200') return null;
             if (!els.some(el => el.textContent.includes('burst line 299'))) {
                 return null;
             }
@@ -143,10 +146,53 @@ def test_backgrounded_tab_burst_stays_bounded(live_server, page):
     assert result["lineCount"] == 200, (
         f"DOM not capped after resume: {result['lineCount']}"
     )
-    assert result["countText"] == "200", f"lpCount wrong: {result['countText']!r}"
+    assert result["countText"] == "200 of 200", f"lpCount wrong: {result['countText']!r}"
     assert "bg line 999" in result["newest"], (
         f"newest line missing after resume: {result['newest']!r}"
     )
     assert "bg line 0" not in result["oldest"], (
         f"oldest line should have been dropped: {result['oldest']!r}"
     )
+
+
+def test_log_filters_live_lines_clear_view_and_reload(live_server, page):
+    page.route("**/api/logs/recent?count=500", lambda route: route.fulfill(json=[
+        {"level": "DEBUG", "message": "hidden", "time": 1},
+        {"level": "INFO", "message": "photo", "time": 2},
+        {"level": "ERROR", "message": "photo", "time": 3},
+    ]))
+    page.add_init_script("""
+        window.streams = [];
+        window.EventSource = class extends EventTarget {
+            constructor(url) {
+                super();
+                if (url === '/api/logs/stream') window.streams.push(this);
+            }
+            close() {}
+        };
+    """)
+    page.goto(live_server["url"] + "/logs")
+    count = page.locator("#logCount")
+    expect(count).to_have_text("2 of 3 lines")
+    page.locator("#levelFilter").select_option("ERROR")
+    expect(count).to_have_text("1 of 3 lines")
+    page.locator("#searchFilter").fill("transfer")
+    expect(count).to_have_text("0 of 3 lines")
+    page.evaluate("""() => {
+        for (const stream of window.streams) {
+            for (const level of ['INFO', 'ERROR']) {
+                stream.dispatchEvent(new MessageEvent('log', {
+                    data: JSON.stringify({level, message: 'transfer', time: 4})
+                }));
+            }
+        }
+    }""")
+    expect(count).to_have_text("1 of 5 lines")
+    expect(page.locator("#logContainer .log-line:visible")).to_have_count(1)
+    page.get_by_role("button", name="Clear view", exact=True).click()
+    expect(count).to_have_text("0 of 0 lines")
+    expect(page.locator("#logContainer .log-line")).to_have_count(0)
+    page.reload()
+    expect(count).to_have_text("2 of 3 lines")
+    page.locator("#levelFilter").select_option("DEBUG")
+    expect(count).to_have_text("3 lines")

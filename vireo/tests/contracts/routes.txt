@@ -109,7 +109,6 @@ GET          /api/life-list
 GET          /api/life-list/explorer
 GET          /api/life-list/explorer/rank
 GET          /api/life-list/explorer/species
-GET          /api/life-list/export
 GET          /api/life-list/species
 GET          /api/location-review/saved-suggestions
 GET          /api/logs/recent
@@ -270,6 +269,7 @@ GET          /welcome
 GET          /workspace
 GET,POST     /api/edit-presets
 GET,POST     /api/jobs/<job_id>/source-cleanup
+GET,POST     /api/life-list/export
 GET,POST     /api/misses
 GET,POST     /api/photos/<int:photo_id>/versions
 GET,POST     /api/photos/geo
@@ -375,6 +375,7 @@ POST         /api/jobs/download-model
 POST         /api/jobs/download-taxonomy
 POST         /api/jobs/export
 POST         /api/jobs/export-site
+POST         /api/jobs/export-site/preflight
 POST         /api/jobs/export/preflight
 POST         /api/jobs/extract-masks
 POST         /api/jobs/fetch-labels
@@ -393,6 +394,7 @@ POST         /api/jobs/panorama
 POST         /api/jobs/pipeline
 POST         /api/jobs/precompute-embeddings
 POST         /api/jobs/prepare-full-resolution
+POST         /api/jobs/prepare-inat
 POST         /api/jobs/previews
 POST         /api/jobs/publish-site
 POST         /api/jobs/publish-site/preflight
@@ -510,6 +512,7 @@ POST         /api/storage/masks/delete-inactive
 POST         /api/storage/masks/delete-stale
 POST         /api/storage/masks/delete-variant
 POST         /api/storage/open-folder
+POST         /api/storage/release-preview
 POST         /api/storage/retained/clear
 POST         /api/storage/retention
 POST         /api/storage/review-cleanup

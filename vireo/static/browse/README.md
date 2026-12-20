@@ -42,7 +42,7 @@ is involved.
 | `pin-map.js` | On-demand Leaflet street and satellite maps, click placement, and dragging. Closing the dialog discards pending map loads. |
 | `batch-bar.js` | The floating batch bar (`batchBarTiming`) |
 | `batch-actions.js` | Batch edits over the selection |
-| `best-batch.js` | Opening the selection in Best Batch or burst review |
+| `best-batch.js` | Opening the selection in Best Batch |
 | `selection-panel.js` | The multi-selection panel: paste edits, compare, keyword and wildlife state |
 | `selection-panel-state.js` | The selection panel's row snapshots (`selectionPanel`) |
 | `selection-panel-events.js` | The panel's delegated action listener (`bindSelectionPanelActions`) |
@@ -205,15 +205,15 @@ checks. The selection response fields are typed; nested detail prediction payloa
 remain opaque at the legacy renderer boundary. Browser recovery tests in
 `tests/e2e/test_browse_panel_retry.py` run in Chromium and Mac WebKit CI.
 
-## Releasing local originals
+## Releasing cached originals
 
-The photo selection menu and folder context menu offer **Release Local
-Originals…**. The folder action includes visible subfolders. Storage offers
-the same action for all cached originals across every workspace; these copies
-are shared rather than owned by one workspace.
+**Local storage** in the photo menu shows how many selected photos a release
+covers. The folder menu includes visible subfolders. Storage offers a release
+across all workspaces because they share the same cache.
 
-`/static/vireo-release-originals.js` owns the confirmation and job stream on
-both pages. The `release-local-originals` background job checks readable source
+`/static/vireo-release-originals.js` requests a count and size estimate from
+`/api/storage/release-preview` before confirmation. The estimate uses catalog
+records. The `release-local-originals` background job checks readable source
 files before removing managed original, companion, and XMP copies. Source
 images must match the cached size and modification time. Missing or changed
 source images retain their copies, with reasons in the job details. A newer
@@ -222,8 +222,9 @@ Other generated assets, photo metadata, and processing results remain intact.
 
 Release and preparation share the per-photo preparation guard. Release checks
 the selected source identity again under a catalog writer transaction before
-removal, and pauses or cancels between photos. Results report released, kept,
-already released, failed, and unchecked counts plus the removed file bytes.
+removal, and pauses or cancels between photos. Results show how much space
+was freed and how many copies were released or kept. They also count photos
+without cached copies, failed checks and photos still unchecked.
 
 ## Selection-panel state and actions
 

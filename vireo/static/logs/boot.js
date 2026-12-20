@@ -20,13 +20,16 @@ byId('logSearchMatchCaseBtn').addEventListener('click', function() {
 byId('logSearchWholeWordBtn').addEventListener('click', function() {
   VireoTextSearch.toggle('logSearch', 'whole_word', applyFilter);
 });
-byId('logClearBtn').addEventListener('click', clearLogs);
+var cleared = false;
+byId('logClearBtn').addEventListener('click', function() {
+  cleared = true;
+  clearLogs();
+});
 
 /* ---------- Recent lines, then the live stream ---------- */
 /** @type {Promise<LogRecord[]>} */ (safeFetch('/api/logs/recent?count=500', {}, { toast: false }))
   .then(function(logs) {
-    logs.forEach(function(l) { addLogLine(l); });
-    applyFilter();
+    if (!cleared) logs.forEach(function(l) { addLogLine(l); });
   })
   .catch(function() {});
 
@@ -35,7 +38,6 @@ source.addEventListener('log', function(e) {
   try {
     var record = /** @type {LogRecord} */ (JSON.parse(/** @type {MessageEvent<string>} */ (e).data));
     addLogLine(record);
-    applyFilter();
   } catch(ex) { /* ignore malformed SSE data */ }
 });
 source.addEventListener('error', function() {

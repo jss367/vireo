@@ -181,6 +181,7 @@ def _cuts_through(crop: Box, box: Box) -> bool:
 def propose_crop(
     plan: SubjectPlan, regions: tuple[dict[str, Any], ...], frame: tuple[int, int],
     mask_bounds: tuple[float, float, float, float] | None = None,
+    *, publication: bool = False,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """``(framing, None)`` for a crop worth suggesting, else ``(None, reason)``.
 
@@ -198,13 +199,25 @@ def propose_crop(
         if _reaches_past(mask_box, box):
             box, margin = union([box, mask_box]), WIDE_MARGIN
     try:
-        framing = frame_subject(box, frame, margin)
+        # An unattended crop keeps the original orientation and extra room
+        # on both axes. A tall detection can miss a long diagonal tail.
+        if publication:
+            # Widen a tight proposal on a distant animal to retain enough
+            # source pixels. At the original aspect, the larger fractional
+            # span determines the crop's fraction on both axes.
+            span = max(box["w"], box["h"])
+            if span <= 0 or max(frame) <= 0:
+                return None, NOTE_NO_FIT
+            minimum = MIN_CROP_LONG_EDGE / max(frame)
+            padding = .75 if margin == WIDE_MARGIN else .55
+            margin = max(margin, padding, (minimum / span - 1) / 2)
+        framing = frame_subject(box, frame, margin, aspect=frame if publication else None)
     except ValueError:
         return None, NOTE_NO_FIT
     if framing["subject_cut"]:
         return None, NOTE_NO_FIT
     crop = framing["crop"]
-    if margin == WIDE_MARGIN and framing["margin_reduced"]:
+    if (publication or margin == WIDE_MARGIN) and framing["margin_reduced"]:
         return None, NOTE_ROOM
     if any(_cuts_through(crop, box_of(region)) for region in regions):
         return None, NOTE_ROOM

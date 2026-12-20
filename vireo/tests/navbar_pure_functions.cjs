@@ -234,11 +234,12 @@ test('context-menu rows and chips activate from the keyboard but disabled action
 test('context-menu arrows wrap and dismissal restores the keyboard opener', () => {
   const document = {activeElement: null, removeEventListener() {}};
   const opener = {isConnected: true, focus: () => { document.activeElement = opener; }};
-  const items = [0, 1, 2].map(() => ({focus() { document.activeElement = this; }}));
+  const items = [0, 1, 2].map(() => ({closest: () => null, focus() { document.activeElement = this; }}));
+  const hidden = {closest: selector => selector === '[hidden]', focus() { assert.fail('focused a collapsed item'); }};
   let removed = false;
   const popped = [];
   const menu = {
-    querySelectorAll: selector => { assert.match(selector, /aria-disabled/); return items; },
+    querySelectorAll: selector => { assert.match(selector, /aria-disabled/); return [...items, hidden]; },
     contains: target => items.includes(target),
     closest: () => null,
     remove: () => { removed = true; },

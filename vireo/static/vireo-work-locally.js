@@ -1252,6 +1252,7 @@
   window.vireoLocalFolders = {
     load: load,
     statusFor: statusFor,
+    busy: function() { return !!activeJob || !!data?.legacy_workspace_session; },
     jobFor: jobFor,
     blockingJob: function() { return data && data.blocking_job; },
     blockingJobFor: blockingJobForFolder,

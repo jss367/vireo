@@ -37,14 +37,18 @@ interface BrowseFolder {id: number; path: string; name?: string; parent_id?: num
 interface BrowseFolderResponse {folders: BrowseFolder[]; workspace_id?: number | null}
 interface BrowseAnalysisCoverage {with_detection_run?: number; with_detection: number; with_quality: number; with_eye: number; with_misses: number}
 interface BrowseSummary {total: number; filtered_total: number; classified: number; unclassified: number; top_species?: {species: string, count: number}[]; analysis?: BrowseAnalysisCoverage}
-interface BrowseBestBatchCard {id: number; filename?: string; role?: string; rank?: number; reasons?: string[]; quality_pct?: number; focus?: number; sharpness?: number}
-interface BrowseBestBatch {photo_ids: number[]; best_photo_id?: number; suggested_reject_ids?: number[]; count: number; cards: BrowseBestBatchCard[]; sequence_range?: number[]; best_reasons?: string[]}
 interface BrowseTotals {total?: number; underlying_total?: number; stack_count?: number}
 interface BrowsePage extends BrowseTotals {total: number; photos: BrowsePhoto[]; page?: number; total_pages?: number; resolved_focus_photo_id?: number | null; focus_photo_id?: number | null}
 interface BrowseSearchLane {key: string | null; seq: number}
 interface BrowsePrediction {id: number; photo_id: number; species: string; status: string; confidence?: number; model?: string; detection_id?: number; consensus_species?: string; species_key?: string; consensus_species_key?: string; alternatives?: unknown[]; effective_category?: string; category?: string; existing_species?: string[]}
 interface BrowsePredictionGroup {species: string; status: string; decided: boolean; ids: number[]; models: Record<string, boolean>; ambiguous: BrowsePrediction[]; confidence: number | null; count: number; unlisted: BrowseMatchRun[]; detections: Record<string, boolean>; unlistedDetections: Record<string, boolean>}
 interface BrowseConfig {keyboard_shortcuts?: Record<string, Record<string, string>>; google_maps_api_key?: string; google_maps_prefer_english?: boolean; photos_per_page?: number; browse_thumb_default?: number; browse_card_fields?: string[]}
+interface Window {
+  VireoTextSearch: {
+    matchesFields(fields: unknown, query: string): boolean;
+    bindSpeciesSuggestions(input: HTMLInputElement, remote?: boolean): (names: string[]) => void;
+  };
+}
 interface Window {GOOGLE_MAPS_API_KEY: string; GOOGLE_MAPS_PREFER_ENGLISH: boolean; _vireoShortcuts?: Record<string, Record<string, string>>; _cfgPromise?: Promise<BrowseConfig | null>}
 declare function showToast(message: string, type?: string): void;
 declare function escapeHtml(value: string | number): string;
@@ -85,7 +89,7 @@ interface Window {
   _lightboxPhotoList: BrowsePhoto[];
   _lbEscToken?: number | null;
   _locationMutationEpoch?: number;
-  vireoThumbnailUrl(photo: BrowsePhoto | BrowseBestBatchCard | number): string;
+  vireoThumbnailUrl(photo: BrowsePhoto | number): string;
   vireoRememberPhotoPair(photo: BrowsePhoto): void;
   vireoRememberPhotoEditRecipe(id: number, recipe: Record<string, unknown> | null | undefined, options?: {skipIfLocallyWritten?: boolean}): void;
   vireoPhotoHasOrientationEdit(id: number): boolean;
@@ -132,15 +136,15 @@ interface BrowseAnchor {viewportOnly?: boolean}
 // browse.html loads request/state/loader owners before any page action runs.
 
 interface BrowsePhoto {is_species_representative?: boolean}
-interface BrowseEditClipboard {recipe: Record<string, unknown>; source?: string | null; at?: number}
+interface BrowseEditClipboard {recipe: Record<string, unknown>; source?: string | null; unsaved?: boolean; at?: number}
 interface BrowseEditNavigation {
   setList(photos: BrowsePhoto[], id: number): void; setLastPhoto(id: number): void;
   getCopiedRecipe(): BrowseEditClipboard | null;
   beginCopiedRecipe(): Promise<string>;
   isCopiedRecipeCurrent(token: string): boolean;
   cancelCopiedRecipe(token: string | null): Promise<boolean>;
-  setCopiedRecipeIfCurrent(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number}, token: string): Promise<boolean>;
-  setCopiedRecipe(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number}): Promise<void>;
+  setCopiedRecipeIfCurrent(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number, unsaved?: boolean}, token: string): Promise<boolean>;
+  setCopiedRecipe(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number, unsaved?: boolean}): Promise<void>;
 }
 declare var VireoBatchEdits: {open(ids: number[]): Promise<void>; paste(ids: number[]): Promise<{count: number, skipped: number[]} | null>; resultMessage(data: {count: number, skipped: number[]}): string};
 interface BrowseCompareController {refreshMetadata(id: number): Promise<void>; open(ids: number[]): Promise<void> | void; isOpen(): boolean; close(event?: Event): void; step(delta: number): void; resetViews(): void}
@@ -169,7 +173,9 @@ interface DocumentEventMap {
 }
 declare var _missingFoldersSnapshotVersion: number;
 declare function _reconcileMissingFoldersInitSnapshot(ids: number[], snapshot: number | null, source: string, serverVersion?: number | null): boolean;
-interface Window {markMissingFoldersReconciliationPending?: () => void; vireoLocalFolders?: {load(): Promise<unknown>; stage(id: number): Promise<void>}}
+interface Window {markMissingFoldersReconciliationPending?: () => void; vireoLocalFolders?: {load(): Promise<unknown>; stage(id: number): Promise<boolean>;
+  statusFor(id: number): BrowseLocalFolder | null; busy(): boolean;
+  blockingJobFor(id: number): BrowseLocalBlocker | null; blockingMessage(job: BrowseLocalBlocker): string}}
 interface BrowseQueryBody {rules: BrowseRuleGroup | BrowseRule[]; sort: string; page?: number; per_page?: number; stacks?: boolean; ids_only?: boolean; include_availability?: boolean; include_offline?: boolean; visual?: BrowseVisual; folder_id?: number; collection_id?: number; focus_photo_id?: number; focus_photo_ids?: number[]}
 interface BrowseIdsResponse {photo_ids?: number[]; ids?: number[]}
 interface BrowsePage {visual?: unknown; focus_index?: number; focus_page?: number}
@@ -205,8 +211,8 @@ declare var VireoExportCollisions: {reset(): void; schedule(): void; cancelPendi
 declare var VireoExportPresets: {migrateExportCaptureDateTimePreference(): void; modalOpened(): void; markCustom(): void; subfolderName(): string};
 declare var VireoExportJob: {watch(id: string): void};
 declare var VireoFolderBrowser: new(options: {overlayId: string; defaultMode: string; modes: Record<string, {title: string; multiple: boolean; showCounts: boolean; startPath(): string; onSelect(path: string): void}>}) => {sequence: number; open(mode: string, options?: {skipInitialBrowse: boolean}): void};
-interface BrowseMenuItem {label?: string; title?: string; disabled?: boolean; disabledHint?: string; separator?: boolean; chips?: BrowseMenuItem[]; onClick?: () => void; color?: string | null; colorBaseTitle?: string}
-declare function openContextMenu(event: {clientX: number; clientY: number}, items: BrowseMenuItem[], options?: {onDismiss?: () => void}): void;
+interface BrowseMenuItem {heading?: string; label?: string; title?: string; disabled?: boolean; disabledHint?: string; separator?: boolean; children?: BrowseMenuItem[]; chips?: BrowseMenuItem[]; onClick?: () => void; color?: string | null; colorBaseTitle?: string}
+declare function openContextMenu(event: {clientX: number; clientY: number}, items: BrowseMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): void;
 declare function closeContextMenu(): void;
 declare function buildOpenInEditorMenuItems(ids: number[]): BrowseMenuItem[];
 declare function coerceSelectionOnContext(selected: Set<number>, id: number): number[];
@@ -214,11 +220,12 @@ declare var VireoReleaseOriginals: {isRunning(): boolean; release(scope: {photo_
 interface Window {buildSpeciesHighlightMenuItems(ids: number[], options: {showFetchFallback: boolean}): BrowseMenuItem[]; buildSpeciesRepresentativeMenuItems(ids: number[], options: {getPhoto(id: number): BrowsePhoto | null}): BrowseMenuItem[]}
 interface BrowseFolder {is_workspace_root?: boolean; is_staged?: boolean; archived_from?: string[]; __synthetic_missing_local?: boolean}
 interface BrowsePhoto {path?: string}
-interface BrowseFolderStatus {kind: string; label: string; description: string; fallback?: boolean}
+interface BrowseFolderStatus {jobId?: string; kind: string; label: string; description: string; fallback?: boolean}
+interface BrowseLocalBlocker {type: string; status: string}
 interface BrowseLocalFolder {requested_folder_id?: number; root_folder_id: number; visible_ancestor_folder_id?: number; state: string; folder_name?: string; workspace_photo_count?: number; changes?: {created?: number; modified?: number; deleted?: number}; changes_error?: string; recovery_kind?: string}
-interface BrowseFolderJob {type: string; folder_ids?: number[]}
+interface BrowseFolderJob {id?: string; type: string; folder_ids?: number[]}
 interface BrowseLocalFolderData {legacy_workspace_session?: boolean; folders?: BrowseLocalFolder[]; jobs?: BrowseFolderJob[]}
-interface Window {vireoLocalFolderData?: BrowseLocalFolderData; vireoPendingArchives?: {folder_ids: number[]; state: string; destination?: string}[]}
+interface Window {vireoLocalFolderData?: BrowseLocalFolderData; vireoPendingArchives?: {folder_ids: number[]; state: string; destination?: string; source_available?: boolean; error?: string}[]}
 interface BrowseFolderStatusResult {statuses: Record<string, BrowseFolderStatus>; synthetic: BrowseFolder[]}
 
 interface BrowseSpeciesNames {

@@ -29,6 +29,47 @@ def _change(page, species):
     form.get_by_role('button', name='Save').click()
 
 
+def test_species_lookup_keeps_the_highlighted_prediction(live_server, page):
+    held = []
+    page.route("**/api/species/search?*", lambda route: held.append(route))
+    page.goto(live_server["url"] + "/browse")
+    _open(page, live_server["data"]["photos"][1:2])
+    page.locator("#lightboxChangeSpecies").click()
+    field = page.locator("#lightboxSpeciesInput")
+    with page.expect_request("**/api/species/search?*"):
+        field.fill("hawk red")
+    field.press("ArrowDown")
+    selected = page.get_by_role("option", name="Red-tailed Hawk", selected=True)
+    expect(selected).to_be_visible()
+    held[0].fulfill(json=["Red-tailed Hawk", "Red-shouldered Hawk"])
+    expect(page.get_by_role("option", name="Red-shouldered Hawk")).to_be_visible()
+    expect(selected).to_be_visible()
+    field.press("Enter")
+    expect(field).to_have_value("Red-tailed Hawk")
+
+
+def test_search_for_a_species_with_separate_words(live_server, page):
+    db = live_server["db"]
+    name = "Black-crowned Night Heron"
+    db.keywords.add(name, is_species=True)
+    db.commit()
+    page.goto(live_server["url"] + "/browse")
+    _open(page, live_server["data"]["photos"][1:2])
+    page.locator("#lightboxChangeSpecies").click()
+    field = page.locator("#lightboxSpeciesForm").get_by_label("Species name")
+    field.fill("heron BLACK")
+    choice = page.get_by_role("option", name=name, exact=True)
+    expect(choice).to_be_visible()
+    field.press("ArrowDown")
+    field.press("Enter")
+    expect(field).to_have_value(name)
+    expect(choice).to_be_hidden()
+    expect(page.locator("#lightboxSpeciesForm")).to_be_visible()
+    field.fill("black heron")
+    choice.click()
+    expect(field).to_have_value(name)
+
+
 def test_confirm_uses_the_displayed_consensus_on_one_frame_then_change_and_undo(live_server, page):
     db = live_server['db']
     first, other = live_server['data']['photos'][1:3]

@@ -23,14 +23,15 @@ EXPECTED_HOOKS = {
         "openBrowseShortcutPhoto", "moveBrowseSelection", "batchSetRating",
         "batchSetFlag", "setRatingFor", "setFlagFor", "setColorLabelFor",
         "setWildlifeExcludedFor", "openExportModal", "openPhotoExportModal",
-        "revealPhoto", "copyPhotoPaths", "openBrowseCompare", "batchAddKeyword",
+        "revealPhoto", "copyPhotoPaths", "openBrowseCompare", "openBestBatchForIds",
+        "openSelectedInBurstReview", "batchAddKeyword",
         "addToCollection", "openCaptureTimeModal", "batchDelete",
         "removeDeletedLightboxPhoto", "getLightboxListPosition",
         "afterHistoryChange", "runSync",
     } | _EXPORT_MODAL,
     "/misses": {
         "getActiveSelection", "openBrowseShortcutPhoto", "afterHistoryChange",
-        "loadMisses",
+        "batchDelete", "loadMisses",
     },
     "/review": {
         "getPhotoMenuOptions", "getLightboxBrowseDisabledHint",

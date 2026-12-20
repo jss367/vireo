@@ -4,19 +4,37 @@
 // ES module.
 
 import { state, CATEGORY_ORDER, CATEGORY_LABELS } from './state.js';
-import { browseShortcuts, escapeAttr, escapeHtml, photoThumbnailUrl } from './shared.js';
-import { parseDetectionBox } from './helpers.js';
+import { VireoFilter, browseShortcuts, escapeAttr, escapeHtml, photoThumbnailUrl } from './shared.js';
+import { getSinceParam, parseDetectionBox } from './helpers.js';
 import { updateSelectionBar } from './selection.js';
+
+function missStatus() {
+  if (state.legacyScopeError) return 'This scope could not be loaded. See the filter warning above.';
+  if (state.previewActive) return 'No matches for these preview thresholds. Saved results are unchanged.';
+  var coverage = state.coverage;
+  if (!coverage) return 'No misses to show.';
+  if (coverage.empty_workspace) return 'No photos in this workspace. <a href="/import">Import photos</a>.';
+  if (!coverage.total) {
+    var rules = VireoFilter.getUserRules();
+    if ((Array.isArray(rules) ? rules : rules.rules).length || state.appliedMissFilters.visual) {
+      return 'No eligible photos match these filters. <button type="button" id="missClearFilters">Clear filters</button>';
+    }
+    return getSinceParam() ? 'No eligible photos were checked during this run.'
+      : 'No photos to check. Misses excludes rejected photos.';
+  }
+  var count = coverage.checked.toLocaleString() + ' of ' + coverage.total.toLocaleString() +
+    (coverage.total === 1 ? ' photo checked.' : ' photos checked.');
+  if (coverage.checked === coverage.total) return count + ' No misses found.';
+  return count + (coverage.checked ? ' Analysis is incomplete.' : ' Miss detection has not run on these photos.') +
+    ' <a href="/pipeline">Open Process</a> to run miss detection.';
+}
 
 export function render() {
   var root = /** @type {HTMLElement} */ (document.getElementById('missesRoot'));
   var total = state.missesData.no_subject.length + state.missesData.clipped.length + state.missesData.oof.length;
   if (total === 0) {
-    root.innerHTML =
-      '<div class="misses-empty-page">' +
-      '<p>No misses detected — either you nailed every shot, or detection hasn\'t run yet.</p>' +
-      '<p><a href="/pipeline">Go to Process</a> to run miss detection on your folders.</p>' +
-      '</div>';
+    root.innerHTML = '<div class="misses-empty-page"><p>' + missStatus() + '</p></div>';
+    document.getElementById('missClearFilters')?.addEventListener('click', () => VireoFilter.clearAll());
     state.focusedCategory = null;
     state.focusedIndex = -1;
     state.selection.clear();
@@ -24,7 +42,8 @@ export function render() {
     return;
   }
 
-  var html = '';
+  var html = state.coverage && state.coverage.checked < state.coverage.total
+    ? '<div class="misses-hint">' + missStatus() + '</div>' : '';
   CATEGORY_ORDER.forEach(function(cat) {
     html += renderSection(cat, state.missesData[cat]);
   });
@@ -129,7 +148,8 @@ export function render() {
         '</span>' +
         (p.is_species_representative ? '<span class="miss-card-representative">Top highlight</span>' : '') +
         '<button class="miss-card-unflag" ' +
-          'title="Unmark missed" ' +
+          'title="Remove this photo from ' + escapeAttr(CATEGORY_LABELS[cat]) + '" ' +
+          'aria-label="Remove this photo from ' + escapeAttr(CATEGORY_LABELS[cat]) + '" ' +
           'data-testid="miss-unflag-' + cat + '-' + p.id + '" ' +
           (state.previewActive ? 'disabled' : '') + '>&times;</button>' +
       '</div>' +

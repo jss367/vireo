@@ -11,6 +11,7 @@ var _inatSubmitting = false;  // true while inatDoSubmit's loop is running
 var _inatCancelled = false;   // set by closeInatModal to stop the loop gracefully
 /** @type {InatPreparationFailure[]} */ var _inatQuickFailures = [];
 var _inatModalGeneration = 0;
+let preparationRequest = 0;
 /** @type {EventSource | null} */ export var _inatExportStream = null;
 
 function _closeInatExportStream() {
@@ -44,6 +45,9 @@ function _inatQueueItem(/** @type {number} */ photoId, /** @type {InatPreparedPh
     geoprivacy: 'open',
     filename: data.filename,
     edit_recipe: data.edit_recipe,
+    publication_recipe: data.publication_recipe,
+    publication_token: data.publication_token,
+    publication_warning: data.publication_warning,
     already_submitted: data.already_submitted,
     existing_url: data.existing_observation_url,
     upload_url: data.upload_url,
@@ -146,11 +150,17 @@ function _inatDirectSpeciesChanged(idx, taxon) {
   if (input) input.value = taxon;
 }
 
+/** @param {{latitude: string|number|null, longitude: string|number|null}} location */
+function usableInatCoordinates({latitude, longitude}) {
+  return latitude != null && longitude != null && String(latitude).trim() !== '' && String(longitude).trim() !== '' &&
+    Math.abs(Number(latitude)) <= 90 && Math.abs(Number(longitude)) <= 180;
+}
+
 /** The quick dialog's "Include with this photo" choices. @param {InatQueueItem} item @param {number} idx */
 function _inatQuickOptions(item, idx) {
   var hasTaxon = !!item.taxon_name;
   var hasDate = !!item.observed_on;
-  var hasLocation = item.latitude !== '' && item.longitude !== '';
+  var hasLocation = usableInatCoordinates(item);
   var taxonText = hasTaxon ? item.taxon_name : 'No detected taxon';
   var dateText = hasDate ? item.observed_on : 'No observation date';
   var locationText = hasLocation
@@ -199,7 +209,7 @@ function _inatQuickUploadUrl(/** @type {number} */ idx) {
   if (date && date.checked && item.observed_on) {
     params.push('observed_on=' + encodeURIComponent(item.observed_on));
   }
-  if (location && location.checked && item.latitude !== '' && item.longitude !== '') {
+  if (location && location.checked && usableInatCoordinates(item)) {
     params.push('lat=' + encodeURIComponent(String(item.latitude)));
     params.push('lng=' + encodeURIComponent(String(item.longitude)));
   }
@@ -243,11 +253,46 @@ function copyInatQuickUploadUrl(/** @type {number} */ idx) {
   return copyExternalUrl(_inatQuickUploadUrl(idx));
 }
 
+/** @param {InatQueueItem} item @param {number} idx */
+function publicationPreview(item, idx) {
+  const note = item.publication_warning || item.comparison?.note;
+  const summary = note ? '<div class="inat-card-status">' + escapeHtml(note) + '</div>' : '';
+  if (!item.publication_recipe) return summary;
+  const params = new URLSearchParams({size: '720', apply_crop: '1', recipe: JSON.stringify(item.publication_recipe)});
+  const url = '/photos/' + item.photo_id + '/edit-preview?' + params;
+  return summary + '<label><input type="checkbox" checked data-publication id="inatAuto' + idx +
+    '"> Use automatic edit for this photo</label>' +
+    '<img style="width:100%;max-height:270px;object-fit:contain" src="' + escapeAttr(url) +
+    '" alt="Automatic edit preview">';
+}
+
+/** @param {HTMLElement} cards */
+function bindPublicationPreviews(cards) {
+  cards.querySelectorAll('input[data-publication]').forEach(input => {
+    const choice = /** @type {HTMLInputElement} */ (input);
+    const image = /** @type {HTMLImageElement} */ (choice.parentElement?.nextElementSibling);
+    const edited = image.src;
+    choice.addEventListener('change', () => {
+      image.src = choice.checked ? edited : edited.split('?')[0] + '?size=720&recipe=%7B%7D';
+      image.alt = choice.checked ? 'Automatic edit preview' : 'Original photo';
+    });
+  });
+}
+
+/** @param {InatQueueItem} item @param {number} idx */
+function previewToken(item, idx) {
+  const choice = /** @type {HTMLInputElement | null} */ (document.getElementById('inatAuto' + idx));
+  return choice && !choice.checked ? undefined : item.publication_token;
+}
+
 /** @param {number} photoId @param {InatQueueItem['comparison']} [comparison] */
 export async function submitToInat(photoId, comparison) {
   if (_lbGuardReadOnly()) return false;
+  const current = ++preparationRequest;
   try {
-    var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId, {}, { toast: false }));
+    var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId,
+      {headers: {'X-Vireo-Publication': comparison?.preparation || 'auto'}}, { toast: false }));
+    if (current !== preparationRequest) return;
     if (data.error) { showToast(data.error, 'error'); return; }
 
     const item = _inatQueueItem(photoId, data);
@@ -270,25 +315,29 @@ export async function submitToInat(photoId, comparison) {
 
 export async function submitToInatBatch(/** @type {number[]} */ photoIds) {
   if (_lbGuardReadOnly()) return false;
-  // Prepare all photos
-  inatQueue = [];
+  const current = ++preparationRequest;
+  /** @type {InatQueueItem[]} */ const direct = [];
   /** @type {InatQueueItem[]} */ var quickQueue = [];
   /** @type {InatPreparationFailure[]} */ var failures = [];
   for (var i = 0; i < photoIds.length; i++) {
     const photoId = photoIds[i]; if (photoId == null) continue;
     try {
-      var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId, {}, { toast: false }));
+      var data = await /** @type {Promise<InatPreparedPhoto>} */ (safeFetch('/api/inat/prepare/' + photoId,
+        {headers: {'X-Vireo-Publication': 'auto'}}, { toast: false }));
+      if (current !== preparationRequest) return;
       if (data.error) {
         failures.push({photo_id: photoId, error: data.error});
         continue;
       }
       var item = _inatQueueItem(photoId, data);
       if (data.mode === 'quick') quickQueue.push(item);
-      else inatQueue.push(item);
+      else direct.push(item);
     } catch(e) { const failure = /** @type {Error & {body?: {partial?: boolean, observation_url?: string}}} */ (e instanceof Error ? e : new Error(String(e)));
       failures.push({photo_id: photoId, error: failure.message || 'Could not prepare iNaturalist upload'});
     }
   }
+  if (current !== preparationRequest) return;
+  inatQueue = direct;
   if (quickQueue.length) {
     await openInatQuickModal(quickQueue, failures);
     return;
@@ -360,7 +409,7 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
       '<div style="font-size:13px;line-height:1.5;color:var(--text-secondary);">' +
         'Choose which details Vireo should add to the exported JPEG and upload link.' +
       '</div>' +
-      _inatQuickOptions(items[0], 0) +
+      publicationPreview(items[0], 0) + _inatQuickOptions(items[0], 0) +
       '<div style="margin-top:12px;">' +
         '<a class="modal-btn modal-btn-primary" href="' + escapeAttr(items[0].upload_url || 'https://www.inaturalist.org/observations/upload') + '" target="_blank" rel="noopener" data-inat-upload="0" style="display:inline-block;text-decoration:none;">Open Upload Page</a>' +
         '<button type="button" class="modal-btn" data-inat-copy-url="0" style="margin-left:8px;">Copy URL</button>' +
@@ -380,7 +429,7 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
             '<button type="button" data-inat-copy-url="' + idx + '" style="border:0;background:none;color:var(--text-secondary);font-size:12px;cursor:pointer;padding:0;">Copy URL</button>' +
           '</span>' +
         '</div>' +
-        _inatQuickOptions(item, idx) +
+        publicationPreview(item, idx) + _inatQuickOptions(item, idx) +
         _inatAlreadySubmittedWarning(item) +
       '</div>';
     });
@@ -407,12 +456,66 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
   /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.add('open');
 }
 
+/** @param {HTMLElement} cards @param {boolean} quick */
+function bindInatLocationSummary(cards, quick) {
+  if (quick && !cards.querySelector('[id^="inatIncludeLocation"]')) return;
+  const panel = document.createElement('div');
+  panel.className = 'inat-location-summary';
+  const summary = document.createElement('p');
+  summary.id = 'inatLocationSummary';
+  summary.setAttribute('aria-live', 'polite');
+  const omit = document.createElement('button');
+  omit.type = 'button';
+  omit.className = 'modal-btn modal-btn-cancel';
+  omit.textContent = 'Omit all coordinates';
+  panel.append(summary, omit);
+  cards.prepend(panel);
+
+  function refresh() {
+    let available = 0;
+    let included = 0;
+    let open = 0;
+    let incomplete = false;
+    inatQueue.forEach((item, idx) => {
+      if (usableInatCoordinates(item)) available++;
+      if (quick) {
+        if (/** @type {HTMLInputElement} */ (document.getElementById('inatIncludeLocation' + idx)).checked) included++;
+      } else {
+        const observation = readInatSubmission(item, idx);
+        if (usableInatCoordinates(observation)) {
+          included++;
+          if (observation.geoprivacy === 'open') open++;
+        } else if (observation.latitude !== null || observation.longitude !== null) incomplete = true;
+      }
+    });
+    omit.disabled = !included && !incomplete;
+    const counts = (inatQueue.length === 1
+      ? (available ? 'This photo has GPS. ' : 'This photo has no GPS. ')
+      : available + ' of ' + inatQueue.length + ' photos have GPS. ') + 'No place keywords. ';
+    summary.textContent = counts + (quick
+      ? 'Full coordinates included for ' + included + '. Anyone with the JPEGs or upload links can read them. Opening a link shares its details with iNaturalist.'
+      : 'iNaturalist receives full coordinates for ' + included + (included === 1 ? ' observation. ' : ' observations. ') + open +
+        ' set to Open. Obscured and Private limit public display but still send coordinates.') +
+      (incomplete ? ' Enter a valid latitude and longitude or clear both.' : '');
+  }
+  omit.addEventListener('click', () => {
+    cards.querySelectorAll(/** @type {'input'} */ ('input[id^="inatIncludeLocation"]')).forEach(box => { box.checked = false; });
+    cards.querySelectorAll(/** @type {'input'} */ ('input[id^="inatLat"], input[id^="inatLng"]')).forEach(field => { field.value = ''; });
+    refresh();
+  });
+  cards.querySelectorAll('input[id^="inatIncludeLocation"], input[id^="inatLat"], input[id^="inatLng"], select[id^="inatGeo"]')
+    .forEach(control => control.addEventListener('input', refresh));
+  refresh();
+}
+
 /** Show the quick modal's cards and bind their upload, copy, token and export controls. @param {string} html */
 function _inatRenderQuickCards(html) {
   var cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.innerHTML = html;
   bindExternalLinks(cards);
+  bindPublicationPreviews(cards);
   _inatBindSpeciesChoices(cards, _inatQuickSpeciesChanged);
+  bindInatLocationSummary(cards, true);
   cards.querySelectorAll('[data-inat-upload]').forEach(function(link) {
     var idx = Number(link.getAttribute('data-inat-upload'));
     link.addEventListener('click', function(event) { openInatQuickUpload(/** @type {MouseEvent} */ (event), idx); });
@@ -471,6 +574,7 @@ function _inatQuickExportSubmissions() {
     var description = /** @type {HTMLTextAreaElement} */ (document.getElementById('inatQuickDescription' + idx));
     return {
       photo_id: item.photo_id,
+      publication_token: previewToken(item, idx),
       taxon_name: item.taxon_name || '',
       observed_on: item.observed_on || '',
       latitude: item.latitude,
@@ -489,6 +593,10 @@ function _inatApplyQuickChoicesToQueue() {
   choices.forEach(function(choice, idx) {
     var item = inatQueue[idx];
     if (!item) return;
+    if (!choice.publication_token) {
+      item.publication_token = undefined;
+      item.publication_recipe = undefined;
+    }
     if (!choice.include_taxon) item.taxon_name = '';
     if (!choice.include_date) item.observed_on = '';
     if (!choice.include_location) {
@@ -661,7 +769,7 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
           warn +
         '</div>' +
       '</div>' +
-      _inatSpeciesChoiceHtml(item, idx) +
+      publicationPreview(item, idx) + _inatSpeciesChoiceHtml(item, idx) +
       _inatLocationPickHtml(item, idx) +
       '<div class="inat-card-fields">' +
         '<div><label>Species / Taxon</label><input id="inatTaxon' + idx + '" value="' + escapeAttr(item.taxon_name) + '"></div>' +
@@ -683,11 +791,14 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
   var cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.innerHTML = html;
   bindExternalLinks(cards);
+  bindPublicationPreviews(cards);
   _inatBindSpeciesChoices(cards, _inatDirectSpeciesChanged);
+  bindInatLocationSummary(cards, false);
   /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.add('open');
 }
 
 export function closeInatModal() {
+  preparationRequest++;
   _inatModalGeneration++;
   _closeInatExportStream();
   if (_inatEscToken) { Keymap.popEsc(_inatEscToken); _inatEscToken = null; }
@@ -712,13 +823,14 @@ function readInatSubmission(item, i) {
   const lng = field('inatLng').trim();
   return {
     photo_id: item.photo_id,
+    publication_token: previewToken(item, i),
     taxon_name: taxon,
     taxon_id: item.comparison?.name === taxon ? item.comparison.id : undefined,
     expected_login: item.comparison?.login,
     additional_photo_ids: item.comparison?.additionalPhotoIds,
     observed_on: field('inatDate'),
-    latitude: lat === '' ? null : parseFloat(lat),
-    longitude: lng === '' ? null : parseFloat(lng),
+    latitude: lat === '' ? null : Number(lat),
+    longitude: lng === '' ? null : Number(lng),
     description: field('inatDesc').trim(),
     geoprivacy: field('inatGeo'),
   };
@@ -726,9 +838,16 @@ function readInatSubmission(item, i) {
 
 export async function inatDoSubmit() {
   if (_lbGuardReadOnly()) return false;
+  const submissions = inatQueue.map(readInatSubmission);
+  if (submissions.some(s => (s.latitude !== null || s.longitude !== null) && !usableInatCoordinates(s))) {
+    showToast('Enter a valid latitude and longitude or clear both before sending.', 'error');
+    return false;
+  }
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('inatSubmitBtn'));
   btn.disabled = true;
   btn.textContent = 'Submitting...';
+  document.querySelectorAll(/** @type {'input'} */ ('#inatCards input, #inatCards select, #inatCards textarea, #inatCards button'))
+    .forEach(control => { control.disabled = true; });
 
   var progress = /** @type {HTMLElement} */ (document.getElementById('inatProgress'));
   var fill = /** @type {HTMLElement} */ (document.getElementById('inatProgressFill'));
@@ -748,7 +867,7 @@ export async function inatDoSubmit() {
     if (_inatCancelled || generation !== _inatModalGeneration) break;
     var item = queue[i]; if (!item) continue;
     var statusEl = /** @type {HTMLElement} */ (document.getElementById('inatStatus' + i));
-    const submission = readInatSubmission(item, i);
+    const submission = submissions[i]; if (!submission) continue;
     statusEl.className = 'inat-card-status';
     statusEl.textContent = 'Submitting...';
 

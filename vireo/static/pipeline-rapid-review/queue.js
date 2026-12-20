@@ -4,7 +4,7 @@
 // ES module.
 
 import { rapidApplyButtonText, rapidApplyTitle, rapidComputeApplyDiff } from './apply-diff.js';
-import { applyCurrent } from './apply.js';
+import { applyCurrent, openClassic } from './apply.js';
 import { openSession, showEmptyQueue } from './loading.js';
 import { rebuildFilteredSessions } from './queue-filters.js';
 import { sessionKey } from './sessions.js';
@@ -36,21 +36,10 @@ export function requestedSessionKey() {
 }
 
 /** @param {number} rawIndex */
-export function findNextFilteredIndexAfterRaw(rawIndex) {
-  for (var i = 0; i < rapid.sessions.length; i++) {
-    if (/** @type {RapidSession} */ (rapid.sessions[i]).rawIndex > rawIndex) return i;
-  }
-  return -1;
-}
-
-/** @param {number} rawIndex */
 export function findNearestFilteredIndex(rawIndex) {
-  var next = findNextFilteredIndexAfterRaw(rawIndex);
-  if (next >= 0) return next;
-  for (var i = rapid.sessions.length - 1; i >= 0; i--) {
-    if (/** @type {RapidSession} */ (rapid.sessions[i]).rawIndex < rawIndex) return i;
-  }
-  return -1;
+  // A detach can shift the next burst into the slot that just disappeared.
+  const next = rapid.sessions.findIndex(session => session.rawIndex >= rawIndex);
+  return next >= 0 ? next : rapid.sessions.length - 1;
 }
 
 export function hasStagedChanges() {
@@ -66,9 +55,6 @@ export function findInitialSession() {
     var requestedIdx = findSessionIndexByKey(key);
     if (requestedIdx >= 0) return requestedIdx;
   }
-  for (var j = 0; j < rapid.sessions.length; j++) {
-    if (/** @type {RapidSession} */ (rapid.sessions[j]).ids.length > 1) return j;
-  }
   return rapid.sessions.length ? 0 : -1;
 }
 
@@ -82,6 +68,9 @@ export function renderQueueControls() {
   var queue = QUEUE_FILTERS[rapid.queue.filter] || QUEUE_FILTERS.all;
   var count = rapid.sessions.length;
   var total = rapid.allSessions.length;
+  const progress = /** @type {HTMLProgressElement} */ (document.getElementById('queueProgress'));
+  progress.max = count || 1;
+  progress.value = count ? (rapid.sessionIndex < 0 ? count : rapid.sessionIndex + 1) : 0;
   var text = queue.label + ': ' + count + ' of ' + total + (total === 1 ? ' burst' : ' bursts');
   if (rapid.sessionIndex >= 0 && count) {
     text += ' - ' + (rapid.sessionIndex + 1) + ' of ' + count;
@@ -98,7 +87,9 @@ function promptStagedQueueChange() {
     applyBtn.textContent = rapidApplyButtonText('Apply', diff);
     applyBtn.title = rapidApplyTitle(diff, false);
   }
-  const previousFocus = document.activeElement;
+  const previous = document.activeElement;
+  const workspace = /** @type {HTMLElement} */ (document.querySelector('.rapid-layout'));
+  workspace.inert = true;
   prompt.hidden = false;
   prompt.querySelector('button')?.focus();
   return new Promise(function(resolve) {
@@ -107,7 +98,8 @@ function promptStagedQueueChange() {
       popEsc(token);
       rapid.queuePromptResolve = null;
       prompt.hidden = true;
-      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+      workspace.inert = false;
+      if (previous instanceof HTMLElement) previous.focus({preventScroll: true});
       resolve(choice);
     };
   });
@@ -126,6 +118,9 @@ export function bindQueuePromptChoices() {
   });
 }
 
+// Set while the page navigates away, so no other request can open a burst.
+let leaving = false;
+
 async function canLeaveBurst() {
   if (leaving || rapid.applying || isQueuePromptOpen()) return false;
   if (!hasStagedChanges()) return true;
@@ -140,26 +135,49 @@ export async function changeQueue(patch) {
     renderQueueControls();
     return;
   }
-  Object.assign(rapid.queue, patch || {});
-  var key = sessionKey(rapid.sessions[rapid.sessionIndex]);
+  Object.assign(rapid.queue, patch);
+  const current = rapid.sessions[rapid.sessionIndex];
   rebuildFilteredSessions();
-  renderQueueControls();
-  var idx = findSessionIndexByKey(key);
-  if (idx < 0 && rapid.sessions.length) idx = 0;
-  if (idx >= 0) openSession(idx);
+  const index = findSessionIndexByKey(sessionKey(current));
+  if (rapid.sessions.length) await openSession(Math.max(index, 0));
   else showEmptyQueue();
+}
+
+/** @param {boolean} [show] */
+export function toggleSidebar(show) {
+  const sidebar = /** @type {HTMLElement} */ (document.getElementById('rapidSidebar'));
+  const visible = show ?? !sidebar.classList.contains('expanded');
+  sidebar.classList.toggle('expanded', visible);
+  document.getElementById('queueToggle')?.setAttribute('aria-expanded', String(visible));
 }
 
 /** @param {number} index */
 export async function requestOpenSession(index) {
   const target = rapid.sessions[index];
-  if (!target || index === rapid.sessionIndex || !await canLeaveBurst()) return;
-  // Applying can filter out the old burst and renumber the remaining rows.
-  const next = rapid.sessions.findIndex(row => row.ids.includes(/** @type {number} */ (target.ids[0])));
+  if (!target || rapid.applying || isQueuePromptOpen()) return;
+  toggleSidebar(false);
+  if (index === rapid.sessionIndex || !await canLeaveBurst()) return;
+  // Applying a staged species change can detach a burst or remove it from
+  // the queue. Follow its photo IDs through the rebuild, never the old index.
+  const ids = new Set(target.ids);
+  const next = rapid.sessions.findIndex(session => session.ids.some(id => ids.has(id)));
   if (next >= 0 && next !== rapid.sessionIndex) await openSession(next);
 }
 
-let leaving = false;
+/** @param {number} delta */
+export function stepBurst(delta) {
+  if (rapid.sessionIndex >= 0) return requestOpenSession(rapid.sessionIndex + delta);
+}
+
+/** @param {boolean} [overview] */
+export function requestClassic(overview = false) {
+  const current = rapid.sessions[rapid.sessionIndex];
+  // Saving can detach the burst, so openClassic finds it again by photo ID.
+  return leaveReview(() => {
+    if (overview || !current) window.location.assign('/pipeline/review');
+    else openClassic(current.ids);
+  });
+}
 
 // A workspace switch changes server state before navigating, so it also
 // waits for permission here, while the old burst can still be saved.

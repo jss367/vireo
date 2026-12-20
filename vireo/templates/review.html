@@ -450,59 +450,6 @@
     font-size: 20px; cursor: pointer;
   }
 
-  .grm-zone {
-    padding: 10px 20px;
-    min-height: 80px;
-    border-bottom: 1px solid var(--border-primary, #14374E);
-    flex-shrink: 0;
-  }
-  .grm-zone-label {
-    font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em;
-    margin-bottom: 6px; font-weight: 600;
-  }
-  .grm-picks .grm-zone-label { color: var(--accent, #24E5CA); }
-  .grm-candidates { flex: 0 0 auto; overflow: visible; }
-  .grm-candidates .grm-zone-label { color: var(--text-dim, #888); }
-  .grm-rejects .grm-zone-label { color: var(--danger, #e74c3c); }
-
-  .grm-strip {
-    display: flex;
-    gap: 10px;
-    padding: 4px 0;
-    min-height: 60px;
-    flex-wrap: wrap;
-    align-items: flex-start;
-  }
-
-  .grm-card {
-    flex-shrink: 0;
-    width: var(--grm-card-w);
-    background: var(--bg-tertiary, #14374E);
-    border-radius: 6px;
-    overflow: hidden;
-    cursor: grab;
-    border: 2px solid transparent;
-    transition: border-color 0.15s;
-    position: relative;
-  }
-  .grm-card:hover { border-color: var(--text-ghost, #555); }
-  .grm-card.selected { border-color: var(--accent, #24E5CA); }
-  .grm-card.ai-best { border-color: var(--warning, #f0c040); }
-  .grm-card.dragging { cursor: grabbing; }
-  .grm-card.dragging img { pointer-events: none; }
-  .grm-card.has-offset::after {
-    content: '';
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent, #24E5CA);
-    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55);
-    pointer-events: none;
-    z-index: 3;
-  }
   .grm-reset-offsets-btn {
     display: none;
     margin: 6px 12px 0;
@@ -522,30 +469,6 @@
    * size forces the browser to rasterize the layer at full source resolution,
    * so detail survives the transform — instead of being bilinearly upsampled
    * from a tiny pre-scale bitmap (the WKWebView burst-loupe quality bug). */
-  .grm-card-img-box {
-    width: var(--grm-card-w);
-    height: var(--grm-card-h);
-    position: relative;
-    overflow: hidden;
-  }
-  .grm-card-img-box img {
-    position: absolute;
-    top: 0;
-    left: 0;
-    display: block;
-    transform-origin: 0 0;
-    /* Inline style.width / style.height set per-card in JS to natural size. */
-  }
-  .grm-card-info {
-    padding: 6px 8px;
-    font-size: 11px;
-    line-height: 1.5;
-  }
-  .grm-card-species { color: var(--text-primary, #E0F0F0); font-weight: 600; }
-  .grm-card-scores { color: var(--text-dim, #888); }
-  .grm-card-scores .score-val { color: var(--text-secondary, #B0CCCC); }
-  .grm-card-ai { color: var(--warning, #f0c040); font-size: 10px; font-weight: 600; }
-
   .grm-footer {
     padding: 12px 20px;
     display: flex;
@@ -662,13 +585,6 @@
     display: flex;
     flex: 1;
     overflow: hidden;
-  }
-  .grm-strips {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-    min-width: 0;
   }
   .grm-loupe {
     width: 45%;
@@ -836,6 +752,26 @@
     line-height: 1.4;
   }
 </style>
+<link rel="stylesheet" href="/static/burst-review/burst.css">
+<style>
+#grmOverlay { background: var(--bg-primary); }
+#grmOverlay .grm-loupe { width: clamp(300px, 32vw, 540px); overflow-y: auto; }
+#grmOverlay .grm-loupe-img { min-height: 160px; }
+#grmOverlay .grm-footer { gap: 10px; padding: 8px 14px; }
+#grmOverlay .grm-key { font-size: 11px; }
+#grmOverlay .grm-card-species { flex: 1; }
+#grmOverlay .grm-card-scores { max-width: 55%; }
+#grmOverlay .grm-header { gap: 10px; }
+#grmOverlay .grm-commit-group { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+#grmOverlay .grm-commit-group input { accent-color: var(--accent); }
+#grmOverlay .grm-commit-group input:disabled { opacity: .55; }
+@media (max-width: 750px) {
+  #grmOverlay .grm-keys-bar { display: none; }
+  #grmOverlay .grm-footer { max-height: 29vh; overflow: auto; }
+  #grmOverlay .grm-loupe { position: absolute; right: 0; height: 100%; z-index: 3; }
+  #grmOverlay .grm-body { position: relative; }
+}
+</style>
 </head>
 <body>
 
@@ -944,25 +880,14 @@
 <!-- Group Review Modal -->
 <div class="grm-overlay" id="grmOverlay">
   <div class="grm-header">
-    <h3>Review Burst Group</h3>
+    <h3>Identify burst</h3>
     <span id="grmCount" style="font-size:12px;color:var(--text-dim,#888);"></span>
-    <button class="grm-close" data-review-on="click:closeGroupReview">&times;</button>
+    <span id="grmShortlistInfo" hidden>Comparing picks · Apply includes all frames</span>
+    <button class="grm-close" aria-label="Close burst" data-review-on="click:closeGroupReview">&times;</button>
   </div>
+  {% include "_burst_toolbar.html" %}
   <div class="grm-body">
-    <div class="grm-strips">
-      <div class="grm-zone grm-picks">
-        <div class="grm-zone-label">PICKS ↑</div>
-        <div class="grm-strip" id="grmPicks"></div>
-      </div>
-      <div class="grm-zone grm-candidates">
-        <div class="grm-zone-label">CANDIDATES ↑↓</div>
-        <div class="grm-strip" id="grmCandidates"></div>
-      </div>
-      <div class="grm-zone grm-rejects">
-        <div class="grm-zone-label">REJECTS ↓</div>
-        <div class="grm-strip" id="grmRejects"></div>
-      </div>
-    </div>
+    {% include "_burst_frames.html" %}
     <div class="grm-loupe" id="grmLoupe">
       <div class="grm-loupe-img" id="grmLoupeImg" data-review-on="mousedown:loupeMouseDown mousemove:loupeMove mouseleave:loupeReset click:loupeToggleLock wheel:loupeZoom">
         <img id="grmLoupePhoto" src="" alt="" data-review-on="load:loupeImageLoaded" draggable="false">
@@ -979,14 +904,11 @@
     </div>
   </div>
   <div class="grm-footer">
-    <label style="font-size:12px;color:var(--text-muted,#888);">Consensus species:</label>
-    <input type="text" id="grmSpecies" data-review-on="input:updateApplyLabel" style="background:var(--bg-input,#14374E);color:var(--text-primary,#E0F0F0);border:1px solid var(--border-secondary,#1A4560);border-radius:4px;padding:6px 10px;font-size:13px;width:200px;">
-    <button data-review-on="click:removeFromGroup" style="background:var(--bg-tertiary,#14374E);color:var(--text-muted,#888);border:none;border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">Remove from group</button>
-    <div class="grm-thumb-control" title="Thumbnail size">
-      <label for="grmThumbSizeSlider">Thumbs</label>
-      <input type="range" id="grmThumbSizeSlider" min="100" max="320" step="20" value="180" data-review-on="input:setGroupThumbSize">
-      <span id="grmThumbSizeVal">180px</span>
+    <div class="grm-commit-group">
+      <label><input type="checkbox" id="grmPredictions" checked data-review-on="change:updateApplyLabel"> Also decide predictions and tag kept photos</label>
+      <input type="text" id="grmSpecies" aria-label="Species for kept photos" data-review-on="input:updateApplyLabel" style="background:var(--bg-input,#14374E);color:var(--text-primary,#E0F0F0);border:1px solid var(--border-secondary,#1A4560);border-radius:4px;padding:6px 10px;font-size:13px;width:200px;">
     </div>
+    <button data-review-on="click:removeFromGroup" style="background:var(--bg-tertiary,#14374E);color:var(--text-muted,#888);border:none;border-radius:4px;padding:6px 12px;font-size:12px;cursor:pointer;">Remove from group</button>
     <div class="grm-res-control" title="Image source resolution">
       <label for="grmResSlider">Res</label>
       <input type="range" id="grmResSlider" min="0" max="3" step="1" value="1" data-review-on="input:setGroupResolution">
@@ -1000,9 +922,9 @@
     <button id="grmApplyBtn" data-review-on="click:applyGroup" class="btn-batch-accept" style="margin-left:auto;padding:8px 20px;border:none;border-radius:4px;font-size:13px;font-weight:600;cursor:pointer;">Apply & Close</button>
   </div>
   <div class="grm-keys-bar">
-    <span class="grm-key"><kbd>↑↓</kbd> move zone</span>
+    <span class="grm-key"><kbd>P / X</kbd> keep / reject photo</span>
     <span class="grm-key"><kbd>←→</kbd> navigate</span>
-    <span class="grm-key"><kbd>Space</kbd> unsort</span>
+    <span class="grm-key"><kbd>Space</kbd> clear decision</span>
     <span class="grm-key"><kbd>Del</kbd> remove</span>
     <span class="grm-key"><kbd>Z</kbd> right 1:1</span>
     <span class="grm-key"><kbd>1</kbd> strip 1:1</span>

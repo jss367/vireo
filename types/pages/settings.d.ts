@@ -41,6 +41,7 @@ interface SettingsPipelineConfig {pipelineFromConfig(config: SettingsConfig): Re
 // The shared globals the page's shared.js reads, and the page-hook registry
 // from vireo-page-hooks.js (types/page-hooks.d.ts).
 interface UninstallPlan {sizes: Record<string,number>; blocked: Record<string,string>; stamp: string; catalog: string}
+interface Window {VireoTextSearch: {matchesFields(fields: unknown, query: string): boolean}}
 interface Window {
   __TAURI_INTERNALS__?: {invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>};
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;

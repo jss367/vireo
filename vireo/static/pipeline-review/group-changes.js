@@ -1,7 +1,6 @@
 // Group Review staged decisions, zone moves, keyboard actions, and apply.
 // ES module.
 
-import { showBurstLayout, stepBurstFrame } from './group-comparison.js';
 import { grmToggleEyeAlign } from './group-viewport.js';
 import {
   confirmedReviewLabel, pipelineReviewGroupFlagInFlightPhotoIds, updatePipelineReviewPhotoFlag,
@@ -19,7 +18,7 @@ import { renderResults } from './results.js';
 import {
   isScopedReviewView, notifyReadOnlyScopedView, refreshLatestScopeSnapshotIfCurrent, scopedViewEditHint,
 } from './scope.js';
-import { safeFetch, showToast } from './shared.js';
+import { safeFetch, showBurstLayout, showToast, stepBurstFrame } from './shared.js';
 import { applySpeciesResponse, encounterStructureSignature } from './species-editor.js';
 import { reviewEncounterSpecies } from './species-preview.js';
 import { currentReviewResults, requireReviewValue } from './state.js';
@@ -702,7 +701,7 @@ export function bindGroupReviewKeyboard() {
         if (grmState.allowRemove !== false) grmRemoveFromGroup();
         e.preventDefault(); return;
       }
-      if (e.key === ' ') { grmMoveCandidate(); e.preventDefault(); return; }
+      if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) { grmMoveCandidate(); e.preventDefault(); return; }
       if (e.key && e.key.toLowerCase() === 'z') { grmToggleLoupeOneToOne(); e.preventDefault(); return; }
       if (pipelineReviewBareKey(e, 'p')) { grmMovePick(); e.preventDefault(); return; }
       if (pipelineReviewBareKey(e, 'x')) { grmMoveReject(); e.preventDefault(); return; }

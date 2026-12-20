@@ -297,6 +297,13 @@ DEFAULTS = {
             "leave": "s",
             "undo": "ctrl+z",
             "apply": "ctrl+enter",
+            "applyNext": "ctrl+shift+enter",
+            "previousBurst": "arrowup",
+            "nextBurst": "arrowdown",
+            "grid": "g",
+            "pair": "c",
+            "single": "v",
+            "eyes": "e",
             "exit": "escape",
         },
         "browse": {

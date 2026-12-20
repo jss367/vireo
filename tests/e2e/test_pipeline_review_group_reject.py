@@ -698,7 +698,7 @@ def test_photo_context_menu_exposes_review_and_organization_actions(
         "Find Similar",
         "Copy Path",
         "Edit Photo",
-        "Open in Editor",
+        "Open in external editor",
         "Develop in darktable",
     ):
         assert label in menu_text
@@ -2034,7 +2034,7 @@ def test_read_only_scope_blocks_collection_and_keyword_writes(live_server, page)
         "Add to Collection",
         "Add Keyword",
         "Edit Photo",
-        "Open in Editor",
+        "Open in external editor",
         "Develop in darktable",
     ):
         item = menu.locator(".vireo-ctx-item", has_text=label)
@@ -2170,7 +2170,7 @@ def test_read_only_scope_disables_lightbox_and_native_mutations(live_server, pag
         ".vireo-ctx-item", has_text="Wildlife classification"
     )
     expect(wildlife_item).to_have_class(re.compile(r"\bvireo-ctx-disabled\b"))
-    expect(menu.locator(".vireo-ctx-item", has_text="Open in Editor")).to_have_class(
+    expect(menu.locator(".vireo-ctx-item", has_text="Open in external editor")).to_have_class(
         re.compile(r"\bvireo-ctx-disabled\b")
     )
 

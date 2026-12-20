@@ -4,7 +4,6 @@
 // inline handlers, so one listener on each container survives every re-render.
 // ES module.
 
-import { stageFrameDecision } from './group-comparison.js';
 import { actionNumber, actionText } from './action-markup.js';
 import { openAnalysisRetry } from './analysis-retry.js';
 import { toggleBurstRejected, toggleEncounterRejected } from './flags.js';
@@ -14,6 +13,7 @@ import { grmCardClick, grmCardDblClick, grmCardImgLoaded, grmCardMouseDown } fro
 import { closeInspect, openInspect, toggleMask } from './inspection.js';
 import { computeReviewNow } from './loading.js';
 import { pickPipelineCollection } from './organization.js';
+import { stageFrameDecision } from './shared.js';
 import {
   clearBurstOverride, confirmSpecies, searchSpecies, speciesInputKey, toggleSpeciesDropdown,
   toggleSpeciesDropdownSearchOption,

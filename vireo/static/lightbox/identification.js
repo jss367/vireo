@@ -3,6 +3,7 @@
 import { safeFetch, showToast } from '../navbar-shared-helpers.js';
 import { _lbGuardReadOnly, _lbPhotoDataByPhoto, vireoLightboxSession } from './state.js';
 import { lbState } from './shared-state.js';
+import { SubjectInspector } from './inspector.js';
 import { updateLightboxTags } from './open-detail.js';
 
 /** @template [T={ok: boolean}] @param {string} url @param {object} body @returns {Promise<T>} */
@@ -47,28 +48,6 @@ async function refreshPage(photoId) {
   if (['/browse', '/life-list', '/highlights', '/pipeline/review'].includes(location.pathname)) {
     await Vireo.pageHook('afterHistoryChange')?.({photo_ids: [photoId]});
   }
-}
-
-/** @param {HTMLInputElement} input @param {HTMLDataListElement} options @param {string[]} suggestions */
-function bindSpeciesSearch(input, options, suggestions) {
-  let timer = 0;
-  /** @param {string[]} names */
-  function offer(names) {
-    options.replaceChildren(...Array.from(new Set(names), name => new Option(name, name)));
-  }
-  offer(suggestions);
-  input.oninput = () => {
-    clearTimeout(timer);
-    const query = input.value.trim();
-    if (query.length < 2) return offer(suggestions);
-    timer = window.setTimeout(async () => {
-      if (!input.isConnected) return;
-      try {
-        /** @type {string[]} */ const names = await safeFetch('/api/species/search?q=' + encodeURIComponent(query), {}, {toast: false});
-        if (input.isConnected && input.value.trim() === query) offer([...suggestions, ...names]);
-      } catch { /* The user can still type a species. */ }
-    }, 180);
-  };
 }
 
 /** @param {NavReviewPrediction} row @param {NavSpeciesAssignment} tag */
@@ -151,6 +130,7 @@ export class LightboxIdentification {
   constructor(setBusy, reload) {
     this.setBusy = setBusy;
     this.reload = reload;
+    this.inspector = new SubjectInspector(this);
     this.thumb.onerror = () => { this.thumb.hidden = true; };
     document.addEventListener('lightbox:detailfailed', () => {
       this.photo ??= null;
@@ -172,6 +152,7 @@ export class LightboxIdentification {
 
   reset(clearPhoto = true) {
     this.data = null;
+    this.inspector.reset();
     if (clearPhoto) this.photo = undefined;
     this.closeForm();
     this.label.textContent = 'Subject';
@@ -199,6 +180,7 @@ export class LightboxIdentification {
       this.data = data;
       this.reviews = null;
       this.failed = false;
+      this.inspector.load(data);
       this.thumb.hidden = !thumb;
       if (thumb) this.thumb.src = thumb;
       else this.thumb.removeAttribute('src');
@@ -230,19 +212,23 @@ export class LightboxIdentification {
     const hasDetail = this.photo?.id === data.photo_id && this.photo.review_workspace_id === data.workspace_id;
     this.confirm.disabled = this.change.disabled = !hasDetail || !this.reviews || this.busy || lbState.readOnly;
     this.confirm.title = this.change.title = lbState.readOnly ? lbState.readOnlyMessage : '';
-    if (!hasDetail || !this.reviews) {
+    const inspected = this.inspector.paint(data, hasDetail);
+    if (!this.inspector.loaded || !hasDetail || !this.reviews) {
+      this.change.disabled = this.confirm.disabled = true;
       this.confirm.hidden = true;
       this.change.textContent = 'Change';
-      const unavailable = this.failed || (this.photo !== undefined && !hasDetail);
+      const unavailable = this.failed || this.inspector.error || (this.photo !== undefined && !hasDetail);
       this.name.textContent = unavailable ? 'Identification unavailable' : 'Loading identification…';
       this.label.textContent = 'Subject';
       this.status.textContent = this.notes.textContent = '';
       return;
     }
+    if (inspected) return;
     const state = identification(data, this.reviews, this.photo?.species_assignments || []);
     this.name.textContent = this.label.textContent = state.name;
     this.status.textContent = state.status;
-    this.notes.textContent = this.saving ? 'Saving identification…' : state.notes;
+    this.notes.textContent = this.saving ? 'Saving identification…' : state.notes +
+      (data.subjects.length ? ' · Photo-level review' : '');
     this.confirm.hidden = !state.suggested || state.deferred;
     this.change.textContent = state.deferred ? 'Revisit' : 'Change';
     this.change.disabled ||= state.conflict && !state.deferred;
@@ -273,18 +259,18 @@ export class LightboxIdentification {
 
   /** @param {NavSubjectData} data @param {ReturnType<typeof identification>} state */
   openForm(data, state) {
-    this.form.innerHTML = '<input aria-label="Species name" list="lightboxSpeciesOptions" placeholder="Species name" autocomplete="off">' +
-      '<datalist id="lightboxSpeciesOptions"></datalist><button type="button" data-save>Save</button>' +
+    this.form.innerHTML = '<div class="vireo-species-field"><input id="lightboxSpeciesInput" aria-label="Species name" placeholder="Species name" autocomplete="off"></div>' +
+      '<button type="button" data-save>Save</button>' +
       '<button type="button" data-unknown>Mark unknown</button><button type="button" data-cancel>Cancel</button><small></small>';
     const input = /** @type {HTMLInputElement} */ (this.form.querySelector('input'));
-    const options = /** @type {HTMLDataListElement} */ (this.form.querySelector('datalist'));
     const unknown = /** @type {HTMLButtonElement} */ (this.form.querySelector('[data-unknown]'));
     const save = /** @type {HTMLButtonElement} */ (this.form.querySelector('[data-save]'));
     const hint = /** @type {HTMLElement} */ (this.form.querySelector('small'));
     hint.textContent = (state.previous ? 'Replace “' + state.previous.species + '”' : 'Add a species tag') + ' on this photo only.' +
       (state.assessment ? ' “Mark unknown” defers identification and leaves tags unchanged.' : '');
     input.value = state.previous?.species || '';
-    bindSpeciesSearch(input, options, state.predictions.map(p => p.species));
+    const offerSpecies = VireoTextSearch.bindSpeciesSuggestions(input);
+    offerSpecies(state.predictions.map(p => p.species));
     unknown.hidden = !state.assessment;
     unknown.onclick = () => this.assess(data, state);
     save.onclick = () => {
@@ -305,7 +291,7 @@ export class LightboxIdentification {
     input.select();
   }
 
-  /** @param {NavSubjectData} data @param {() => Promise<{ok: boolean} | undefined>} write */
+  /** @param {NavSubjectData} data @param {() => Promise<{ok: boolean; warning?: string} | undefined>} write */
   async save(data, write) {
     if (!this.current(data) || this.busy || _lbGuardReadOnly()) return;
     this.saving = true;
@@ -316,6 +302,7 @@ export class LightboxIdentification {
       if (!result) return;
       if (!result.ok) throw new Error('Could not save identification.');
       saved = true;
+      if (result.warning) showToast(result.warning, 'warning');
       refreshPage(data.photo_id).catch(() => {
         if (this.current(data)) showToast('Identification saved. Reload the page to refresh the list.', 'warning');
       });
