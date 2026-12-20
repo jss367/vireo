@@ -169,7 +169,8 @@ class Publication:
         if pid not in self.samples:
             self.probed += 1
             # A rejected region must never come back through a fresh detection.
-            detect = not boxes and not self.db.detections.get(pid, 0, None, include_rejected=True)
+            detect = not boxes and not detection_store.get_detections(
+                self.db, pid, min_conf=0, include_rejected=True)
             try:
                 sample = _probe(row, boxes, detect=detect, floor=self.floor, identification=self.identification)
             except (OSError, ValueError):
