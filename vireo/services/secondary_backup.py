@@ -68,6 +68,7 @@ def publish(source: Path, directory: Path, cancelled: Callable[[], bool],
     if source.is_symlink() or source.is_junction() or not source.is_dir():
         raise OSError("The local backup folder is unavailable.")
     staging = Path(tempfile.mkdtemp(dir=directory, prefix=".partial-"))
+    published = False
     try:
         for entry in _entries(source):
             target = staging / entry.relative_to(source)
@@ -84,7 +85,9 @@ def publish(source: Path, directory: Path, cancelled: Callable[[], bool],
         if os.path.lexists(destination):
             raise OSError("A copy with this name already exists. Make a fresh backup.")
         staging.rename(destination)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
+        published = True
+    finally:
+        # Remove the partial copy on any failure or interruption.
+        if not published:
+            shutil.rmtree(staging, ignore_errors=True)
     return {"verified": source.name, "verified_at": datetime.now(UTC).isoformat(), "error": None}

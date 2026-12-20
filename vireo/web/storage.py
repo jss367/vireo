@@ -125,6 +125,42 @@ def _assemble_storage_locations(
     return locations
 
 
+def _volume_for_path(path: str) -> JsonDict:
+    """Mounted volume (name, mount path, free and total bytes) holding ``path``."""
+    usage_path = os.path.realpath(path)
+    while not os.path.exists(usage_path):
+        parent = os.path.dirname(usage_path)
+        if parent == usage_path:
+            break
+        usage_path = parent
+    try:
+        usage = shutil.disk_usage(usage_path)
+        free_bytes = usage.free
+        capacity_bytes = usage.total
+    except OSError:
+        free_bytes = None
+        capacity_bytes = None
+
+    mount_path = usage_path
+    while not os.path.ismount(mount_path):
+        parent = os.path.dirname(mount_path)
+        if parent == mount_path:
+            break
+        mount_path = parent
+    if sys.platform.startswith("win"):
+        name = os.path.splitdrive(mount_path)[0] or mount_path
+    elif mount_path == os.path.sep:
+        name = "System volume"
+    else:
+        name = os.path.basename(mount_path.rstrip(os.path.sep)) or mount_path
+    return {
+        "name": name,
+        "mount_path": mount_path,
+        "free": free_bytes,
+        "capacity": capacity_bytes,
+    }
+
+
 def create_storage_blueprint(
     get_db: GetDb, json_error: JsonError, db_path: str, config: AppConfig, *,
     get_runner: GetRunner, trash: TrashService,
@@ -380,40 +416,6 @@ def create_storage_blueprint(
         other_size = sum(category["size"] for category in other_categories)
         total = sum(size for _name, _path, size in named_storage) + other_size
         reclaimable = thumb["size"] + preview["size"] + emb["size"]
-
-        def _volume_for_path(path: str) -> JsonDict:
-            usage_path = os.path.realpath(path)
-            while not os.path.exists(usage_path):
-                parent = os.path.dirname(usage_path)
-                if parent == usage_path:
-                    break
-                usage_path = parent
-            try:
-                usage = shutil.disk_usage(usage_path)
-                free_bytes = usage.free
-                capacity_bytes = usage.total
-            except OSError:
-                free_bytes = None
-                capacity_bytes = None
-
-            mount_path = usage_path
-            while not os.path.ismount(mount_path):
-                parent = os.path.dirname(mount_path)
-                if parent == mount_path:
-                    break
-                mount_path = parent
-            if sys.platform.startswith("win"):
-                name = os.path.splitdrive(mount_path)[0] or mount_path
-            elif mount_path == os.path.sep:
-                name = "System volume"
-            else:
-                name = os.path.basename(mount_path.rstrip(os.path.sep)) or mount_path
-            return {
-                "name": name,
-                "mount_path": mount_path,
-                "free": free_bytes,
-                "capacity": capacity_bytes,
-            }
 
         raw_locations = _assemble_storage_locations(
             db_path=db_path, storage_root=storage_root,
