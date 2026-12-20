@@ -802,6 +802,159 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 #lightboxSidebar #lightboxSubjectTools > summary { padding: 10px 1px 0; gap: 4px; font-size: 12px; color: var(--lb-muted); font-weight: normal; }
 #lightboxSidebar #lightboxSubjectTools .lb-subject-card { display: block; padding: 4px; }
 #lightboxSidebar .lb-subject-card[aria-pressed=true] { border-color: var(--lb-gold); }
+/* The inspector shares the viewer's sidebar track and image transform. */
+#lightboxModes {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 11px 0;
+  background: #1c1e21;
+  border-bottom: 1px solid var(--lb-line);
+}
+#lightboxModes button { flex: 1; border-color: transparent; font-weight: 600; color: var(--lb-muted); }
+#lightboxModes button[aria-pressed=true] { color: var(--lb-gold); background: #38332a; }
+#lightboxInspector:not([hidden]) ~ :is(details, #lightboxCuration) { display: none; }
+#lightboxInspector { color: var(--lb-muted); padding-top: 14px; }
+#lightboxInspector h2 {
+  font-weight: 650;
+  font-family: inherit;
+  font-size: clamp(21px, 1.8vw, 26px);
+  line-height: 1.13;
+  letter-spacing: -.035em;
+  color: #fafafa;
+  margin: 6px 0;
+}
+#lightboxInspector .id-tags { border-top: 1px solid var(--lb-line); padding-top: 12px; }
+#lightboxInspector p { margin: 6px 0 12px; line-height: 1.45; font-size: 12px; white-space: pre-line; }
+#lightboxInspector em { font: italic 16px Georgia, serif; display: block; margin: 4px 0 12px; }
+#lightboxInspector button { font-size: 13px; color: #f6f6f6; font-weight: 500; min-height: 34px; }
+#lightboxInspector :is(.id-link, .id-alternative, .id-search), #lightboxInspector .id-tools button {
+  border: none;
+  color: var(--lb-muted);
+  padding: 6px 2px;
+}
+.id-header, .id-tools, .id-actions, .id-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+}
+.id-header { font-size: 12px; }
+.id-header strong { font-size: 14px; color: white; }
+.id-rail { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: thin; padding: 5px 3px; margin: 5px -3px 0; }
+#lightboxInspector .id-subject {
+  flex: 0 0 calc((100% - 14px) / 3);
+  aspect-ratio: 10 / 7;
+  overflow: hidden;
+  position: relative;
+  padding: 0;
+  background: #111315;
+  border: 0;
+}
+#lightboxInspector details canvas { display: block; width: 100%; max-height: 42vh; object-fit: contain; }
+.id-subject canvas { object-fit: cover; object-position: center 8%; position: absolute; width: 100%; height: 100%; inset: 0; }
+.id-subject span, .id-subject b {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  color: white;
+  background: #111c;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 5px;
+  line-height: 18px;
+  width: 18px;
+}
+.id-subject b { left: auto; right: 4px; top: 4px; bottom: auto; border-radius: 50%; color: #191a1b; background: #c4c7c9; }
+.id-subject b.id-confirmed { background: #86e3b6; }
+.id-subject[aria-pressed=true] { outline: 2px solid var(--lb-gold); outline-offset: 1px; }
+.id-subject[aria-pressed=true] span, .id-subject b.id-tentative { color: #191a1b; background: var(--lb-gold); }
+#lightboxInspector .id-tools, #lightboxInspector .id-tools button { font-size: 12px; }
+.id-decision { border-top: 1px solid var(--lb-line); margin-top: 7px; padding-top: 16px; }
+.id-status { display: flex; align-items: center; gap: 7px; font-weight: 650; color: var(--lb-gold); }
+.id-status[data-status=confirmed] { color: #86e3b6; }
+.id-status[data-status=unknown] { color: var(--lb-muted); }
+#lightboxInspector summary { font-weight: 500; min-height: 20px; padding: 8px 2px; }
+#lightboxInspector details + p { margin-top: 0; }
+#lightboxInspector .id-warning, #lightboxInspector .id-warning summary { color: #ffbf85; }
+.id-choices { margin: 12px 0; border-top: 1px solid var(--lb-line); padding-top: 12px; }
+.id-choices strong { display: block; font-size: 12px; padding-bottom: 4px; }
+#lightboxInspector .id-choices button { width: 100%; text-align: left; justify-content: flex-start; }
+#lightboxInspector .id-alternative { color: #f2f3f4; }
+.id-alternative::after {
+  content: "";
+  margin: 0 4px 0 auto;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border: solid var(--lb-muted);
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+#lightboxInspector :is(.id-primary, .id-wide) { width: 100%; margin-top: 9px; min-height: 40px; font-weight: 650; }
+#lightboxInspector .id-primary { background: var(--lb-gold); color: #201b11; font-size: 14px; }
+#lightboxInspector .id-primary:hover { background: #ffdc81; }
+.id-actions { margin-top: 8px; align-items: stretch; }
+#lightboxInspector .id-actions button { padding: 7px 3px; flex: 1; font-size: 12px; }
+#lightboxInspector form label { display: block; margin: 10px 0; }
+#lightboxInspector input, #lightboxInspector textarea { box-sizing: border-box; }
+#lightboxInspector textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  margin-top: 5px;
+  font: inherit;
+  font-size: 13px;
+  color: white;
+  padding: 8px;
+  border: 1px solid var(--lb-line);
+  border-radius: 6px;
+  background: #111315;
+}
+#lightboxInspector .id-field { margin: 7px 0; }
+#lightboxInspector[aria-busy=true] .id-decision { opacity: .55; }
+#lightboxPins { position: absolute; inset: 0; pointer-events: none; }
+#lightboxPins.unavailable, .lb-hide-chrome #lightboxPins,
+.lightbox-overlay:has(:is(#lightboxSidebar, #lightboxInspector)[hidden]) #lightboxPins { display: none; }
+#lightboxPins button {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(var(--lb-inverse-scale, 1)) translateY(-34px);
+  pointer-events: auto;
+  cursor: pointer;
+  border: 1.5px solid white;
+  box-shadow: 0 1px 5px #0007;
+  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font: 650 13px system-ui;
+  color: white;
+  background: #171717ca;
+}
+#lightboxPins button::after {
+  content: "";
+  position: absolute;
+  width: 1px;
+  height: 20px;
+  left: 50%;
+  top: 100%;
+  background: white;
+  pointer-events: none;
+}
+#lightboxPins button.below { transform: translate(-50%, -50%) scale(var(--lb-inverse-scale, 1)) translateY(34px); }
+#lightboxPins button.below::after { top: auto; bottom: 100%; }
+#lightboxPins button.inside { transform: translate(-50%, -50%) scale(var(--lb-inverse-scale, 1)) translateY(17px); }
+#lightboxPins button.inside::after { display: none; }
+#lightboxPins button[aria-pressed=true], #lightboxPins button:hover {
+  color: #191a1b;
+  border-color: var(--lb-gold);
+  background: var(--lb-gold);
+  box-shadow: 0 0 0 3px #201b1140;
+  z-index: 1;
+}
+#lightboxPins button[aria-pressed=true]::after { background: var(--lb-gold); }
+
 #lightboxExposure { margin-top: 5px; font-variant-numeric: tabular-nums; }
 #lightboxSourceControl, #lightboxCuration:not(:empty) { margin-top: 10px; }
 .lightbox-keywords, .lifelist-lb-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -822,6 +975,9 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
   #lightboxRating { margin-left: 0; }
   #lightboxRating button { width: 17px; font-size: 17px; }
   .lightbox-overlay { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  #lightboxModes { padding: 6px 0; }
+  #lightboxInspector { padding-top: 8px; }
+  #lightboxInspector .id-subject { flex-basis: min(90px, (100% - 14px) / 3); }
   #lightboxSidebar { grid-area: 3 / 1; width: 100%; max-height: 40vh; border-left: none; border-top: 1px solid var(--lb-line); }
   .lightbox-bottom-bar { grid-row: 4; }
 }

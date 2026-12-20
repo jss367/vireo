@@ -173,7 +173,32 @@ interface NavLightboxToken {
   readonly photoId: number | null;
   readonly generation: number;
 }
+interface InspectorSubject {
+  detection_id: number | null;
+  observation_id: string | null;
+  frame_id: string | null;
+  box: NavBox;
+  review_version: string;
+  blocked_reason: string | null;
+  status: 'unreviewed' | 'confirmed' | 'tentative' | 'unknown';
+  species: string | null;
+  details: {candidates?: string[]; missing_evidence?: string; provenance?: {reason?: string; reviewer?: string}};
+}
+interface InspectorDecision {
+  status: InspectorSubject['status'];
+  species?: string;
+  candidates?: string[];
+  missing_evidence?: string;
+  reason?: string;
+}
+interface InspectorPacket {
+  photo_id: number;
+  workspace_id: number;
+  subjects: InspectorSubject[];
+}
 interface NavSubjectPrediction {
+  scientific_name?: string | null;
+  classifier_model: string;
   id: number;
   detection_id: number;
   species: string;
@@ -185,7 +210,14 @@ interface NavReviewPrediction extends NavSubjectPrediction {
   consensus_species: string;
   species_key: string;
   consensus_species_key: string;
-  evidence: {subject: {decision: string; revision: number}};
+  evidence: {
+    subject: {decision: string; revision: number};
+    disagreement: boolean;
+    background?: {state: string; explanation: string};
+    geography: {state: string; explanation: string};
+    location_comparison?: {sentence: string};
+    model_candidates: {model: string; species: string; relative_score: number; geography?: {summary?: string}}[];
+  };
 }
 interface NavSpeciesAssignment {
   species: string;
@@ -198,6 +230,7 @@ interface NavSpeciesAssignment {
   review?: {resolution?: object | null} | null;
 }
 interface NavSubject {
+  frame_id?: string | null;
   revision?: string;
   box_w: number;
   box_h: number;

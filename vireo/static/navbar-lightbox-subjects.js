@@ -301,7 +301,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
       // The previous photo's subject tools must stay out of this frame.
       tools.hidden = true;
       panel.hidden = false;
-      identity.name.textContent = 'Could not load subjects';
+      identity.name.textContent = identity.inspector.panel.textContent = 'Could not load subjects';
     }
   }
   /** @param {number | null} detectionId */
