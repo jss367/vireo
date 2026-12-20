@@ -42,7 +42,7 @@ is involved.
 | `pin-map.js` | On-demand Leaflet street and satellite maps, click placement, and dragging. Closing the dialog discards pending map loads. |
 | `batch-bar.js` | The floating batch bar (`batchBarTiming`) |
 | `batch-actions.js` | Batch edits over the selection |
-| `best-batch.js` | Opening the selection in Best Batch or burst review |
+| `best-batch.js` | Opening the selection in Best Batch |
 | `selection-panel.js` | The multi-selection panel: paste edits, compare, keyword and wildlife state |
 | `selection-panel-state.js` | The selection panel's row snapshots (`selectionPanel`) |
 | `selection-panel-events.js` | The panel's delegated action listener (`bindSelectionPanelActions`) |

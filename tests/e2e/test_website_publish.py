@@ -18,6 +18,7 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
                 "life_list_species": 2,
                 "highlight_buckets": 2 if include_highlights else 0,
                 "unidentified_photos": 1 if include_highlights else 0,
+                "gps_count": 1,
                 "image_count": 5 if include_highlights else 2,
                 "data_file_count": 3,
                 "page_count": 5 if include_highlights else 4,
@@ -51,7 +52,16 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     assert requests[-1]["limit_per_bucket"] == 3
     assert requests[-1]["include_pages"] is True
 
+    privacy = page.locator("#publishPrivacy")
+    expect(privacy).to_contain_text("1 photo has GPS")
+    expect(privacy).to_contain_text("GPS omitted")
+    page.locator("#publishMap").check()
+    expect(privacy).to_contain_text("rounded to 0.1°")
+    expect(privacy).to_contain_text("Place keywords omitted")
+    page.locator("#publishLocations").check()
+    expect(privacy).to_contain_text("Includes place keywords")
     page.locator("#publishPages").uncheck()
+    expect(privacy).to_contain_text("GPS omitted")
     expect(page.locator("#publishPreflight")).not_to_contain_text("pages")
     assert requests[-1]["include_pages"] is False
 

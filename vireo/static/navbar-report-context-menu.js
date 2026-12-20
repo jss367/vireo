@@ -190,9 +190,19 @@ function navigateContextMenu(e) {
     closeContextMenu();
     return;
   }
+  if (e.key === 'ArrowLeft' && e.target instanceof Element) {
+    const section = e.target.closest('.vireo-ctx-section');
+    const toggle = section?.firstElementChild;
+    if (toggle instanceof HTMLElement && toggle.getAttribute('aria-expanded') === 'true') {
+      e.preventDefault();
+      e.stopPropagation();
+      toggle.click();
+    }
+    return;
+  }
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
   const items = Array.from(/** @type {NodeListOf<HTMLElement>} */ (
-    _ctxEl.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])')));
+    _ctxEl.querySelectorAll('[role="menuitem"]:not([aria-disabled="true"])'))).filter(item => !item.closest('[hidden]'));
   if (!items.length) return;
   const current = items.findIndex(item => item === document.activeElement);
   let next = e.key === 'ArrowUp' ? (current < 0 ? items.length - 1 : current - 1)
@@ -204,8 +214,48 @@ function navigateContextMenu(e) {
   items[(next + items.length) % items.length]?.focus();
 }
 
-/** @param {NavMenuItem} item */
+// Keep secondary commands in the same scrollable menu and arrow-key order.
+/** @param {string} label @param {NavMenuItem[]} children */
+function renderSection(label, children) {
+  const section = document.createElement('div');
+  section.className = 'vireo-ctx-section';
+  const toggle = document.createElement('div');
+  toggle.className = 'vireo-ctx-item';
+  toggle.textContent = label;
+  prepareContextMenuItem(toggle, false);
+  toggle.setAttribute('aria-expanded', 'false');
+  const group = document.createElement('div');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', label);
+  group.hidden = true;
+  children.forEach(child => group.appendChild(_renderItem(child)));
+  section.append(toggle, group);
+  toggle.addEventListener('click', () => {
+    group.hidden = !group.hidden;
+    toggle.setAttribute('aria-expanded', String(!group.hidden));
+    toggle.focus({preventScroll: true});
+    section.scrollIntoView({block: 'nearest'});
+  });
+  toggle.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (group.hidden) toggle.click();
+    const first = group.querySelector('[role="menuitem"]:not([aria-disabled="true"])');
+    if (first instanceof HTMLElement) first.focus();
+  });
+  return section;
+}
+
+/** @param {NavMenuItem} item @returns {HTMLElement} */
 function _renderItem(item){
+  if (item.heading) {
+    const heading = document.createElement('div');
+    heading.className = 'vireo-ctx-heading';
+    heading.textContent = item.heading;
+    return heading;
+  }
+  if (item.children) return renderSection(item.label || '', item.children);
   if (item.separator) {
     const s = document.createElement('div');
     s.className = 'vireo-ctx-sep';
@@ -290,9 +340,18 @@ function _renderItem(item){
   if (y + rect.height > vh) y = Math.max(0, vh - rect.height - 4);
   menu.style.left = x + 'px';
   menu.style.top  = y + 'px';
+  // Leave room for sections expanded after measuring the closed menu.
+  if (items.some(item => item.children)) {
+    menu.style.maxHeight = 'calc(100vh - ' + (y + 4) + 'px)';
+    menu.style.maxWidth = 'calc(100vw - ' + (x + 4) + 'px)';
+  }
   menu.style.visibility = 'visible';
   _ctxEl = menu;
-  _ctxReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  _ctxReturnFocus = opts?.returnFocus || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  if (opts?.returnFocus) {
+    menu.tabIndex = -1;
+    menu.focus({preventScroll: true});
+  }
   _ctxDismiss = (opts && opts.onDismiss) || null;
   document.addEventListener('mousedown', _outside, true);
   // Esc handling: push onto the Keymap stack so a single Esc closes only the

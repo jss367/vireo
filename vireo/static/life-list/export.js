@@ -1,5 +1,6 @@
 // The Export Life List dialog: formats, CSV columns, and the download.
 
+import { filteredLifeList } from './cards.js';
 import { state } from './state.js';
 
 /** @type {Record<'species'|'photos',[string,string][]>} */ export const LIFE_LIST_EXPORT_COLUMNS = {
@@ -29,7 +30,26 @@ import { state } from './state.js';
   ],
 };
 
+/** @type {{species:string,taxon_id:number|null}[]} */
+let matchingSpecies = [];
+let downloadGeneration = 0;
+
 export function openExportModal() {
+  const {list, filtersActive} = filteredLifeList();
+  matchingSpecies = list.map(entry => ({species: entry.species, taxon_id: entry.taxon_id ?? null}));
+  const scope = /** @type {HTMLSelectElement} */ (document.getElementById('exportScope'));
+  const count = state.currentData?.species.length || 0;
+  scope.replaceChildren(new Option('Entire Life List (' + count + ' species)', 'all'));
+  if (filtersActive) {
+    const option = new Option('Matching species (' + list.length + ')', 'matching');
+    option.disabled = !list.length;
+    scope.add(option);
+  }
+  scope.disabled = !filtersActive;
+  const note = /** @type {HTMLElement} */ (document.getElementById('exportScopeNote'));
+  note.textContent = !filtersActive ? '' : list.length
+    ? 'Entire Life List ignores the current filters. Both options keep life-list numbering.'
+    : 'No species match. Only the entire Life List is available.';
   var modal = /** @type {HTMLElement} */ (document.getElementById('exportModal'));
   var status = /** @type {HTMLElement} */ (document.getElementById('exportStatus'));
   if (status) status.textContent = '';
@@ -42,6 +62,8 @@ export function openExportModal() {
 }
 
 export function closeExportModal() {
+  downloadGeneration++;
+  /** @type {HTMLButtonElement} */ (document.getElementById('exportSubmitBtn')).disabled = false;
   /** @type {HTMLElement} */ (document.getElementById('exportModal')).classList.remove('open');
 }
 
@@ -70,6 +92,10 @@ export function updateExportLocationsVisibility() {
   if (format === 'csv') {
     showLocations = selectedExportColumns(detail).indexOf('locations') !== -1;
   }
+  const include = showLocations && /** @type {HTMLInputElement} */ (document.getElementById('exportLocations')).checked;
+  const summary = /** @type {HTMLElement} */ (document.getElementById('exportPrivacy'));
+  summary.textContent = 'Downloaded file · ' + (include ? 'Includes place keywords' : 'Omits place keywords') +
+    ' · No GPS coordinates. Anyone with the file can read it.';
   /** @type {HTMLElement} */ (document.getElementById('exportLocationsWrap')).style.display = showLocations ? '' : 'none';
 }
 
@@ -112,11 +138,13 @@ export function updateExportControls() {
   updateExportLocationsVisibility();
 }
 
-export function downloadLifeListExport() {
+export async function downloadLifeListExport() {
   var format = /** @type {HTMLSelectElement} */ (document.getElementById('exportFormat')).value;
   var detail = /** @type {HTMLSelectElement & {value:'species'|'photos'}} */ (document.getElementById('exportDetail')).value;
   var photos = /** @type {HTMLSelectElement} */ (document.getElementById('exportPhotos')).value;
-  var includeLocations = /** @type {HTMLInputElement} */ (document.getElementById('exportLocations')).checked ? '1' : '0';
+  const locationsVisible = /** @type {HTMLElement} */ (document.getElementById('exportLocationsWrap')).style.display !== 'none';
+  const includeLocations = locationsVisible &&
+    /** @type {HTMLInputElement} */ (document.getElementById('exportLocations')).checked ? '1' : '0';
   var columns = format === 'csv' ? selectedExportColumns(detail) : [];
   if (format === 'csv' && !columns.length) {
     /** @type {HTMLElement} */ (document.getElementById('exportStatus')).textContent = 'Select at least one column.';
@@ -132,11 +160,41 @@ export function downloadLifeListExport() {
     params.set('photos', photos);
   }
   var link = document.createElement('a');
-  link.href = '/api/life-list/export?' + params.toString();
+  const url = '/api/life-list/export?' + params.toString();
+  const scope = /** @type {HTMLSelectElement} */ (document.getElementById('exportScope'));
+  link.href = url;
+  link.download = '';
+  if (scope.value === 'matching') {
+    const generation = ++downloadGeneration;
+    const button = /** @type {HTMLButtonElement} */ (document.getElementById('exportSubmitBtn'));
+    button.disabled = true;
+    try {
+      // POST the actual card identities, which can be too long for a query string.
+      const response = await fetch(url, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({entries: matchingSpecies}),
+      });
+      if (!response.ok) throw new Error('Download failed');
+      const blob = await response.blob();
+      if (generation !== downloadGeneration) return;
+      const objectUrl = URL.createObjectURL(blob);
+      link.href = objectUrl;
+      link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ||
+        'vireo-life-list.' + (format === 'files' ? 'txt' : format);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+    } catch {
+      if (generation === downloadGeneration) {
+        /** @type {HTMLElement} */ (document.getElementById('exportStatus')).textContent =
+          'Could not export matching species. Refresh the Life List and try again.';
+      }
+      return;
+    } finally {
+      if (generation === downloadGeneration) button.disabled = false;
+    }
+  }
   // Explicitly mark this as a download. WKWebView otherwise treats showable
   // formats such as CSV as a normal page navigation even when the response
   // carries Content-Disposition: attachment.
-  link.download = '';
   document.body.appendChild(link);
   link.click();
   link.remove();

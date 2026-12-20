@@ -36,9 +36,10 @@
     <section id="videoMoments" aria-label="Wildlife suggestions"></section>
     <section id="videoSightings" aria-label="Confirmed sightings">
       <form id="confirmSighting">
-        <input id="sightingSpecies" list="sightingChoices" aria-label="Species at current time"
-               placeholder="Species at current time" autocomplete="off" maxlength="200" required>
-        <datalist id="sightingChoices"></datalist>
+        <div class="vireo-species-field">
+          <input id="sightingSpecies" aria-label="Species at current time"
+                 placeholder="Species at current time" autocomplete="off" maxlength="200" required>
+        </div>
         <button type="submit">Confirm sighting</button>
       </form>
       <div id="sightingList"></div>

@@ -144,6 +144,23 @@ def test_species_dates_scope_analysis_and_apply_without_touching_other_photos(li
     expect(_card(page, 1)).to_contain_text('Picked by you')
 
 
+def test_species_picker_matches_all_search_terms_in_one_name(live_server, page):
+    results = _results()
+    results['photos'][0]['confirmed_species'] = 'Black-crowned night heron'
+    results['photos'][1]['confirmed_species'] = 'Black skimmer'
+    _open(page, live_server, results)
+    page.locator('#cullSpeciesSummary').click()
+    search = page.locator('#cullSpeciesSearch')
+    options = page.locator('#cullSpeciesOptions label')
+    for query in ['black heron', '  HERON   Black ', 'black-crowned']:
+        search.fill(query)
+        expect(options).to_have_text(['Black-crowned night heron (1)'])
+    search.fill('skimmer heron')
+    expect(options).to_have_count(0)
+    search.clear()
+    expect(options).to_have_count(4)
+
+
 def test_species_picker_sorts_by_count_or_name(live_server, page):
     _open(page, live_server)
     page.locator('#cullSpeciesSummary').click()

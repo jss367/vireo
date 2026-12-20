@@ -30,7 +30,7 @@ one-burst-at-a-time view that `openClassic()` hands back to it.
 | `queue.js` | Session lookup by key and raw index, the `?enc=&burst=` deep link, `hasStagedChanges()`, the queue controls, the staged-decisions prompt (`bindQueuePromptChoices`), `changeQueue()` |
 | `loading.js` | The undo/redo hooks (`registerRapidHistoryHooks`), `initRapidReview()`, `showEmptyQueue()`, `openSession()`, `retryRapidReview()` |
 | `render.js` | The burst sidebar, `renderAll()`, the current photo, and review progress |
-| `comparison.js` | The Rapid Review adapter for `../burst-review/`, preview tiles, eye crops, panning, and the inspector outline |
+| `comparison.js` | The Rapid Review adapter for `../burst-review/previews.js`, which draws the preview tiles, eye crops, panning and inspector outline |
 | `workspace.css` | Layout of the queue, comparison area, inspector, and footer |
 | `events.js` | Delegated clicks on burst rows and Retry |
 | `zoom.js` | 1:1 zoom: layout, toggle, and pointer drag panning of the stage |
@@ -156,7 +156,7 @@ changing this code:
   `openToken` or session index is stale, so a slow keyword lookup cannot
   overwrite a newer burst's snapshot.
 - Reselecting the current burst does nothing. Queue changes, burst
-  navigation, Classic, Escape and in-app navigation use the same Apply,
+  navigation, Process Review, Escape and in-app navigation use the same Apply,
   Discard or Stay prompt. They wait for a successful Apply before leaving
   and refuse to switch during a save. Apply stays on the current burst if
   saving fails and keeps a species edit made while leaving. Apply & Next

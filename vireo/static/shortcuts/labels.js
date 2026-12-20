@@ -24,7 +24,7 @@ export const SHORTCUT_LABELS = {
     lightroom: 'Go to Lightroom',
   },
   review: {
-    _title: 'Review (Classify page)',
+    _title: 'Review',
     accept: 'Accept prediction',
     reject: 'Reject prediction',
     skip_pending: 'Skip for now (keep pending)',
@@ -40,7 +40,7 @@ export const SHORTCUT_LABELS = {
     applyNext: 'Apply and open the next burst',
     previousBurst: 'Previous burst', nextBurst: 'Next burst',
     grid: 'Show grid', pair: 'Compare two frames', single: 'Show one frame', eyes: 'Toggle eye alignment',
-    exit: 'Exit to classic review',
+    exit: 'Return to Process Review',
     zoom: 'Toggle zoom',
   },
   browse: {

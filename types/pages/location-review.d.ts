@@ -39,6 +39,7 @@ interface LocationPlaceSubmit {place_id?:string;name:string;types:string[];lat?:
 interface LocationAssignmentBody {photo_ids:number[];keyword_id?:number;name?:string;latitude?:number;longitude?:number;place_id?:string;place?:LocationPlaceSubmit}
 // The shared globals the page's shared.js reads, and the Maps callback name
 // it sets for the Google Maps script.
+interface Window {VireoTextSearch: {matchesFields(fields: unknown, query: string): boolean}}
 interface Window {
   Vireo:VireoPageHookRegistry;
   google?:typeof google;

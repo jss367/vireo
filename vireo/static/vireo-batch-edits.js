@@ -42,7 +42,8 @@ window.VireoBatchEdits = (function() {
   async function selectFields(options) {
     var defs = await fields();
     return new Promise(function(resolve) {
-      var modal = dialog(options.title || 'Choose development settings');
+      var modal = dialog(options.title || 'Choose edit settings');
+      if (options.source) element('p', options.source, modal);
       element('p', options.hint || 'Only checked settings change. Unchecked settings keep each photo’s existing values. Checked settings that are neutral in the source reset that setting. Painted ranges stay with their original photo.', modal);
       var chosen = new Set(options.fields || defs.filter(function(f) {
         return f.group !== 'Geometry' && f.path !== 'local';
@@ -133,10 +134,14 @@ window.VireoBatchEdits = (function() {
   /** @param {number[]} ids */
   async function paste(ids) {
     var copied = window.vireoEditNav && window.vireoEditNav.getCopiedRecipe();
-    if (!copied || !copied.recipe) throw new Error('Copy development settings from a photo first.');
-    var selectedFields = await selectFields({title: 'Paste development settings to ' + ids.length + ' photos'});
+    if (!copied || !copied.recipe) throw new Error('Copy edit settings from a photo first.');
+    const source = copied.source ? 'Copied from ' + copied.source +
+      (copied.unsaved == null ? '' : copied.unsaved ? ' (unsaved changes)' : ' (saved edits)') : '';
+    var selectedFields = await selectFields({
+      title: 'Paste edit settings to ' + ids.length + (ids.length === 1 ? ' photo' : ' photos'), source,
+    });
     if (!selectedFields) return null;
-    return apply(ids.slice(), copied.recipe, selectedFields, 'merge', 'Pasted selected development settings');
+    return apply(ids.slice(), copied.recipe, selectedFields, 'merge', 'Pasted selected edit settings');
   }
   /** @param {BatchRecipe} recipe @param {string} path @param {number} value */
   function put(recipe, path, value) {
@@ -223,7 +228,7 @@ window.VireoBatchEdits = (function() {
     }).catch(function() {
       if (!modal.isConnected) return;
       ui.placeholder.textContent = 'Presets unavailable';
-      ui.note.textContent = 'Presets could not load. You can still adjust photos or paste settings.';
+      ui.note.textContent = 'Presets could not load. You can still adjust photos or paste edit settings.';
     });
   }
 
@@ -253,7 +258,7 @@ window.VireoBatchEdits = (function() {
     var presetUi = presetControls(modal);
     var more = presetUi.more, presetSelect = presetUi.select;
     var presetButton = button('Apply preset…', more, applyPreset); presetButton.disabled = true;
-    button('Paste settings…', more, function() { perform(function() { return paste(ids); }); });
+    button('Paste edit settings…', more, function() { perform(function() { return paste(ids); }); });
     var status = element('div', null, modal); status.className = 'development-status'; status.setAttribute('role', 'status');
     var actions = element('div', null, modal); actions.className = 'development-actions';
     var done = button('Done', actions, function() { modal.close(); });

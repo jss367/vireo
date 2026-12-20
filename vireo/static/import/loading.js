@@ -36,14 +36,14 @@ export async function initImportPage() {
   // eventual form-gate update.  Do not hold snapshot deep links (or the rest
   // of the wizard) behind a catalog-wide repair count that can take minutes.
   loadImportReadiness();
-  // Native menu deep link: File > Import Folder... routes here as
-  // /import?mode=copy&pick=source so it lands in Copy-to-archive with the
-  // source picker open, while File > Import Photos... gets the page
-  // default (Add in place).
+  // File > Import Folder copies to the archive. Tools > Add Folders in Place
+  // opens the same picker without copying. Set the radio before loading the
+  // configuration so the user can still change modes while it loads.
   const menuParams = new URLSearchParams(window.location.search);
-  if (menuParams.get('mode') === 'copy') {
-    const copyRadio = /** @type {HTMLInputElement} */ (document.getElementById('modeCopy'));
-    if (copyRadio) copyRadio.checked = true;
+  const mode = menuParams.get('mode');
+  if (mode === 'copy' || mode === 'in_place') {
+    const radio = /** @type {HTMLInputElement} */ (document.getElementById(mode === 'copy' ? 'modeCopy' : 'modeInPlace'));
+    if (radio) radio.checked = true;
   }
   // Volume suggestions for the source input.
   try {

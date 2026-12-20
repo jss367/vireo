@@ -1973,6 +1973,7 @@ def test_browse_review_on_map_opens_the_selected_photos(live_server, page):
     # Review on Map moved off the slimmed batch bar into the unified More
     # menu (same builder as right-click on a card).
     page.locator("#batchMoreBtn").click()
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
     item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text="Review on Map")
     expect(item).to_be_visible()
     item.click()
@@ -2087,6 +2088,7 @@ def test_time_review_assigns_outings_without_inventing_gps(live_server, page):
         page.locator("#locationReviewAssign").click()
     assert saved.value.ok
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
+    page.locator("#locationReviewSearch").fill("park MORNING")
     expect(page.locator(".location-review-candidate", has_text="Morning at the park")).to_be_visible()
     db = live_server["db"]
     rows = db.conn.execute(
@@ -2219,6 +2221,7 @@ def test_browse_opens_time_review_for_selected_photos(live_server, page):
     page.locator(f'.grid-card[data-id="{photo_ids[0]}"]').click()
     page.locator(f'.grid-card[data-id="{photo_ids[1]}"]').click(modifiers=["Meta"])
     page.locator(f'.grid-card[data-id="{photo_ids[1]}"]').click(button="right")
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Locations", exact=True).click()
     page.get_by_text("Add Locations by Capture Time", exact=True).click()
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     expect(page.locator("#locationReviewCollection")).to_have_value("__selection__")
@@ -2406,3 +2409,50 @@ def test_gpx_reference_clock_uses_signed_wall_time_and_resets(live_server, page)
     page.locator("#gpxFile").set_input_files(dict(name="other.gpx", mimeType="application/gpx+xml", buffer=b"<gpx/>"))
     expect(page.locator("#gpxClockValue")).to_have_text("Off")
     expect(page.locator("#gpxTrackInfo")).to_be_empty()
+
+
+def test_location_review_can_use_a_collection_when_storage_is_full(live_server, page):
+    db = live_server["db"]
+    photo_id = live_server["data"]["photos"][0]
+    with db.conn:
+        db.conn.execute("UPDATE photos SET latitude=33, longitude=-116 WHERE id=?", (photo_id,))
+    cid = db.collections.add("Field notes", json.dumps([{"field": "photo_ids", "value": [photo_id]}]))
+    db.commit()
+    page.route("https://unpkg.com/**", _stub_leaflet)
+    page.goto(live_server["url"] + "/browse")
+    page.locator(f'.grid-card[data-id="{photo_id}"]').click(button="right")
+    page.evaluate("""() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (this === sessionStorage) throw new DOMException('Full', 'QuotaExceededError');
+          set.call(this, key, value);
+        };
+    }""")
+    menu = page.locator(".vireo-ctx-menu")
+    menu.get_by_role("menuitem", name="Locations", exact=True).click()
+    menu.get_by_text("Review on Map", exact=True).click()
+    expect(page.locator("#toastContainer")).to_contain_text("Review Photo Locations under Photos")
+    page.locator(f'.tree-item[data-collection-id="{cid}"]').click(button="right")
+    expect(menu.get_by_text("Add Locations by Capture Time")).to_be_visible()
+    menu.get_by_text("Review Photo Locations", exact=True).click()
+    page.wait_for_url(f"**/locations/review?collection_id={cid}")
+    expect(page.locator("#locationReviewCollection")).to_have_value(str(cid))
+    expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
+
+
+def test_location_review_omits_unusable_collections(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    page.locator(".grid-card").first.wait_for()
+    page.evaluate("""() => pageModules.sidebarCollections.renderCollectionList([
+        {id: 991, name: 'GPS Without Location Keyword', has_visual: true},
+        {id: 992, name: 'Needs repair', count_error: 'Invalid rules'},
+    ])""")
+    for cid in (991, 992):
+        row = page.locator(f'.tree-item[data-collection-id="{cid}"]')
+        expect(row.locator(".collection-resolve-btn")).to_have_count(0)
+        row.click(button="right")
+        menu = page.locator(".vireo-ctx-menu")
+        expect(menu.get_by_text("Edit Rules", exact=True)).to_be_visible()
+        expect(menu.get_by_text("Review Photo Locations", exact=True)).to_have_count(0)
+        expect(menu.get_by_text("Add Locations by Capture Time")).to_have_count(0)
+        page.keyboard.press("Escape")

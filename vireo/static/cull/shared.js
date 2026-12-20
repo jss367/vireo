@@ -15,12 +15,12 @@ export {
 // The forwarders look the global up at call time, so a shared function that
 // is absent keeps its `typeof` guard here and one replaced at runtime (tests
 // stub showToast and safeFetch) is still the one called. The escape helpers
-// and VireoPipelineConfig come from vireo-utils.js, which _navbar.html loads
-// first and nobody replaces, so they are bound once.
+// and shared utilities from vireo-utils.js are bound once at page load.
 
 export const escapeHtml = window.escapeHtml;
 export const escapeAttr = window.escapeAttr;
 export const VireoPipelineConfig = window.VireoPipelineConfig;
+export const VireoTextSearch = window.VireoTextSearch;
 
 /**
  * @template T

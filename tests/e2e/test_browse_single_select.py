@@ -19,6 +19,7 @@ def click_more_menu_item(page, label):
     right-click on a card).
     """
     page.locator("#batchMoreBtn").click()
+    page.locator(".vireo-ctx-menu").get_by_role("menuitem", name="Local files", exact=True).click()
     item = page.locator(".vireo-ctx-menu .vireo-ctx-item", has_text=label)
     expect(item).to_be_visible()
     item.click()
@@ -169,7 +170,7 @@ def test_single_click_reveals_batch_bar(live_server, page):
     # reachable for a single-photo selection.
     page.locator("#batchMoreBtn").click()
     expect(page.locator(".vireo-ctx-menu").get_by_text(
-        "Develop", exact=True
+        "Develop in darktable…", exact=True
     )).to_be_visible()
     page.keyboard.press("Escape")
 
@@ -1211,7 +1212,8 @@ def test_export_checkboxes_remember_the_previous_choices(live_server, page):
         "exportSubfolder": True,
         "exportRevealAfter": True,
         "exportMetadataSpecies": True,
-        "exportMetadataCaptureDateTime": True,
+        "exportMetadataCaptureDate": True,
+        "exportMetadataCaptureTime": False,
         "exportMetadataRating": False,
         "exportMetadataLocation": True,
         "exportMetadataCamera": False,
@@ -1233,8 +1235,7 @@ def test_export_checkboxes_remember_the_previous_choices(live_server, page):
         expect(page.locator(f"#{control_id}")).to_be_checked(checked=checked)
 
 
-def test_export_capture_preference_migrates_to_combined_checkbox(live_server, page):
-    """Either legacy capture choice keeps capture metadata enabled on upgrade."""
+def test_export_capture_preference_keeps_time_only(live_server, page):
     page.goto(f"{live_server['url']}/browse")
     page.evaluate(
         """() => {
@@ -1248,10 +1249,8 @@ def test_export_capture_preference_migrates_to_combined_checkbox(live_server, pa
     first.click()
     page.get_by_role("button", name="Export", exact=True).click()
 
-    expect(page.locator("#exportMetadataCaptureDateTime")).to_be_checked()
-    assert page.evaluate(
-        "localStorage.getItem('vireo.browse.export.metadata.captureDateTime')"
-    ) == "1"
+    expect(page.locator("#exportMetadataCaptureTime")).to_be_checked()
+    expect(page.locator("#exportMetadataCaptureDate")).not_to_be_checked()
 
 
 def test_more_menu_scrolls_within_short_viewport(live_server, page):
@@ -1539,6 +1538,23 @@ def test_clear_button_closes_detail_panel(live_server, page):
     )
 
 
+def test_metadata_search_matches_words_within_one_row(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][0]
+    metadata = {"EXIF": {"Model": "Nikon D850", "Lens": "Nikon 500mm"}}
+    db.conn.execute("UPDATE photos SET exif_data=? WHERE id=?", (json.dumps(metadata), pid))
+    db.commit()
+    page.goto(f"{live_server['url']}/browse")
+    page.locator(f'.grid-card[data-id="{pid}"]').click()
+    search = page.locator("#metadataSearch")
+    search.fill("D850 exif model")
+    rows = page.locator("#metadataGroups .meta-tag-row:visible")
+    expect(rows).to_have_count(1)
+    expect(rows).to_contain_text("Nikon D850")
+    search.fill("lens D850")
+    expect(rows).to_have_count(0)
+
+
 def test_add_keyword_input_suggests_existing_keyword(live_server, page):
     """Typing in the add-keyword field should offer matching existing keywords."""
     db = live_server["db"]
@@ -1558,6 +1574,8 @@ def test_add_keyword_input_suggests_existing_keyword(live_server, page):
         "#addKeywordSuggestions .keyword-suggestion-option",
         has_text="Alan's Hummingbird",
     )
+    expect(suggestion).to_be_visible()
+    keyword_input.fill("hummingbird alan")
     expect(suggestion).to_be_visible()
 
     with page.expect_response(

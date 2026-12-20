@@ -123,6 +123,8 @@ def test_encounter_header_runs_the_clicked_action_before_its_own(live_server, pa
     # Typing in the menu filters it (input), and its option buttons keep the
     # menu open while toggling their own flag (click).
     search = dropdown.locator(".species-dropdown-search input")
+    search.fill("hawk red")
+    expect(dropdown.locator(".species-dropdown-item .sp-name", has_text="Red-tailed Hawk")).to_be_visible()
     search.fill("Binding Bird")
     expect(dropdown.locator(".species-dropdown-item")).to_contain_text(["Binding Bird"])
     dropdown.locator(".species-dropdown-whole-word").click()

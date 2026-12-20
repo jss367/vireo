@@ -1,9 +1,8 @@
 """The rows under Highlights' species rows.
 
-A photo no species row takes is not just "unidentified". When its
-classifier's top two guesses together reach the page's confidence, the photo
-is between those two species and joins that pair's row, where one click
-labels the whole row. A photo whose guess is under that confidence joins the
+A photo no species row takes joins a pair's row when the second guess
+scores at least 10% and the two guesses together reach the page's confidence.
+One click labels the whole row. Other guesses below the threshold join the
 low-confidence row, a photo whose guess comes from a region that opens no
 species row at any confidence joins the set-aside row, and only a photo with
 no guess stays unidentified.
@@ -125,6 +124,15 @@ def _split(*subjects, threshold=0.7):
 
 def test_a_guess_only_its_confidence_keeps_out_is_low_confidence():
     assert _split(_subject(SOCIAL, 0.5, subject_rank=1)) == ([("low_confidence", None)], [])
+
+
+def test_a_pair_requires_at_least_ten_percent_for_the_second_guess():
+    # All three sums clear 70%, even the one with a negligible alternative.
+    assert _split(_subject(SOCIAL, 0.61, RUSTY, 0.10)) == ([("pair", None)], [])
+    assert _split(_subject(SOCIAL, 0.61, RUSTY, 0.0999)) == ([("low_confidence", None)], [])
+    assert _split(_subject("Palm Tanager", 0.699, "Pink-necked Green-Pigeon", 0.0022)) == (
+        [("low_confidence", None)], []
+    )
 
 
 def test_a_background_like_guess_is_set_aside_however_sure_it_is():
@@ -257,6 +265,23 @@ def test_the_confidence_slider_decides_what_counts_as_a_pair(app_and_db):
     data = _highlights(client, fid, "&confidence_threshold=0.5")
     assert [b["species"] for b in data["buckets"]] == [SOCIAL]
     assert data["undecided"] == []
+
+
+@pytest.mark.parametrize("workspace", [False, True])
+def test_species_search_matches_words_in_one_name(app_and_db, workspace):
+    app, db = app_and_db
+    fid = _folder(db)
+    name = "Black-crowned Night Heron"
+    _photo(db, fid, "a.jpg", [(name, 0.9)])
+    _photo(db, fid, "b.jpg", [(name, 0.5), ("Limpkin", 0.3)])
+    _photo(db, fid, "c.jpg", [("Blackbird", 0.5), ("Great Blue Heron", 0.3)])
+    scope = {"scope": "workspace", "view": "cards"} if workspace else {"folder_id": fid}
+    data = app.test_client().get("/api/highlights", query_string={
+        **scope, "species": "heron black", "species_whole_word": 1,
+    }).get_json()
+    assert [b["species"] for b in data["buckets"]] == [name]
+    assert len(data["undecided"]) == 1
+    assert name in data["undecided"][0]["options"]
 
 
 def test_species_filter_keeps_the_pairs_naming_the_species(app_and_db):

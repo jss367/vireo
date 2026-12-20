@@ -27406,6 +27406,12 @@ def test_get_filter_field_values_counts_respect_rules(tmp_path):
     db.commit()
     assert db.collections.get_filter_field_values("species") == [
         {"value": "Great Blue Heron", "count": 1}]
+    for field in ("keyword", "species"):
+        assert db.collections.get_filter_field_values(field, q="HERON  great") == [
+            {"value": "Great Blue Heron", "count": 1}]
+        assert db.collections.get_filter_field_values(field, q="heron %") == []
+    assert db.collections.get_filter_field_values("camera_model", q="a1 son") == [
+        {"value": "Sony A1", "count": 2}]
     # Non-suggest fields are rejected.
     with pytest.raises(ValueError):
         db.collections.get_filter_field_values("rating")
@@ -27505,6 +27511,8 @@ def test_get_filter_field_values_folder_counts_over_subtree(tmp_path):
         assert rule_count == count, f"mismatch for {path!r}: rule={rule_count} suggest={count}"
 
     # Typeahead narrows to matching folder paths.
+    assert db.collections.get_filter_field_values("folder", q="01 PHOTOS") == [
+        {"value": "/photos/2024/01", "count": 2}]
     values = {v["value"]: v["count"]
               for v in db.collections.get_filter_field_values("folder", q="2024")}
     assert set(values) == {'/photos/2024', '/photos/2024/01'}

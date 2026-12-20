@@ -71,6 +71,30 @@ def _caption_fields(exif_data):
     return fields
 
 
+def preview_workspace_export(db):
+    """Estimate JPEG space from catalog dimensions without opening originals."""
+    photo_ids = sorted(db.collections.query_photo_ids([], include_offline_folders=True))
+    gps_count = estimated_bytes = unknown_dimensions = 0
+    for offset in range(0, len(photo_ids), 500):
+        batch = photo_ids[offset:offset + 500]
+        gps_count += len(db.locations.get_effective(batch, verify_workspace=False))
+        for photo in db.photos.get_by_ids(batch).values():
+            # Quality 95 JPEG size depends on detail and cropping. Budget
+            # half a byte per pixel, assuming 24 MP for missing dimensions.
+            pixels = (photo["width"] or 0) * (photo["height"] or 0)
+            if pixels <= 0:
+                unknown_dimensions += 1
+                pixels = 24_000_000
+            estimated_bytes += pixels // 2
+    return {
+        "photo_count": len(photo_ids),
+        "album_count": len(db.collections.list_all()),
+        "gps_count": gps_count,
+        "estimated_jpeg_bytes": estimated_bytes,
+        "unknown_dimensions": unknown_dimensions,
+    }
+
+
 def _capture_metadata(db, build_life_list, resolve_visual, include_locations,
                       snapshot, progress):
     """Materialize all database reads while the caller holds one read snapshot."""

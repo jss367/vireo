@@ -1,7 +1,7 @@
 /* Browse: keyword autocomplete for the keyword inputs. ES module (see
    browse/README.md). */
 import { state } from './state.js';
-import { escapeHtml, safeFetch } from './shared.js';
+import { escapeHtml, safeFetch, VireoTextSearch } from './shared.js';
 
 export function invalidateKeywordAutocompleteCache() {
   state.keywordAutocompleteCache = null;
@@ -57,7 +57,9 @@ export function keywordMatchScore(/** @type {string} */ search, /** @type {strin
   if (search.indexOf(query) === 0) return 1;
   if (search.split(/[\s\-_/]+/).some(function(part) { return part.indexOf(query) === 0; })) return 2;
   var idx = search.indexOf(query);
-  return idx === -1 ? 99 : 3 + idx / 1000;
+  if (idx !== -1) return 3 + idx / 1000;
+  // Keep contiguous suggestions ahead of names with intervening words.
+  return /\s/.test(query) && VireoTextSearch.matchesFields(search, query) ? 98 : 99;
 }
 
 export function hideKeywordSuggestions(/** @type {string} */ inputId) {

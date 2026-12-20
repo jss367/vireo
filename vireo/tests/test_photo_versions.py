@@ -239,7 +239,7 @@ def test_export_api_passes_selected_version_to_preflight_and_worker(app_and_db, 
 
     def preview(**kwargs):
         captured["preview"] = kwargs["options"]["recipe_overrides"]
-        return {"renames": [], "destination_folders": []}
+        return {"renames": [], "destination_folders": [], "files": [{"photo_id": pid}]}
 
     def run(**kwargs):
         captured["worker"] = kwargs["options"]["recipe_overrides"]

@@ -35,7 +35,7 @@ export function updateStartButton() {
   // "state.pipelineRunning disables Start" guard: a click while *any*
   // pipeline (this tab's or another's) is running now enqueues a new
   // run instead of being blocked. The label flips between
-  // "Start Pipeline" and "Queue Pipeline" based on slot occupancy
+  // "Start Process" and "Queue Process" based on slot occupancy
   // polled from /api/pipeline/slots (see refreshSlotInfo).
   if (state.pipelineRunning) {
     if (actionStatus) {

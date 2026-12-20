@@ -33,10 +33,9 @@ def test_custom_export_settings_survive_navigation(live_server, page, source, tm
     page.locator("#exportFormat").select_option("tiff")
     page.locator("#exportMetadataLocation").check()
     page.locator("#exportMetadataSpecies").check()
-    if source == "editor":
-        page.locator("#exportMetadataCaptureDate").check()
-    else:
-        page.locator("#exportMetadataCaptureDateTime").check()
+    page.locator("#exportMetadataCaptureDate").check()
+    if source == "browse":
+        page.locator("#exportMetadataCaptureTime").check()
     page.locator("#exportOverlay [data-export-cancel]").click()
 
     for view in [source, "editor" if source == "browse" else "browse", source]:
@@ -53,12 +52,8 @@ def test_custom_export_settings_survive_navigation(live_server, page, source, tm
         expect(page.locator("#exportQuality")).to_have_value("81")
         expect(page.locator("#exportMetadataLocation")).to_be_checked()
         expect(page.locator("#exportMetadataSpecies")).to_be_checked()
-        if view == "editor":
-            expect(page.locator("#exportMetadataCaptureDate")).to_be_checked()
-            if source == "editor":
-                expect(page.locator("#exportMetadataCaptureTime")).not_to_be_checked()
-            else:
-                expect(page.locator("#exportMetadataCaptureTime")).to_be_checked()
+        expect(page.locator("#exportMetadataCaptureDate")).to_be_checked()
+        expect(page.locator("#exportMetadataCaptureTime")).to_be_checked(checked=source == "browse")
         page.locator("#exportTemplate").fill("{original}_share")
         page.locator("#exportOverlay [data-export-cancel]").click()
 
@@ -156,10 +151,11 @@ def test_snapshot_write_failure_does_not_change_last_preset(
 
 
 @pytest.mark.parametrize("legacy_date,legacy_time,combined,expected", [
-    ("1", "0", None, True),
-    ("0", "1", None, True),
-    ("0", "0", None, False),
-    ("1", "1", "0", False),
+    ("1", "0", None, ["capture_date"]),
+    ("0", "1", None, ["capture_time"]),
+    ("0", "0", None, []),
+    ("1", "1", "0", []),
+    ("0", "0", "1", ["capture_date", "capture_time"]),
 ])
 def test_editor_migrates_old_capture_keys_before_snapshot(
     live_server, page, legacy_date, legacy_time, combined, expected,
@@ -173,10 +169,20 @@ def test_editor_migrates_old_capture_keys_before_snapshot(
             localStorage.setItem('vireo.browse.export.metadata.captureDateTime', combined);
         }
     }""", [legacy_date, legacy_time, combined])
-    open_export(page, live_server, "editor")
-    expect(page.locator("#exportMetadataCaptureDate")).to_be_checked(checked=expected)
-    expect(page.locator("#exportMetadataCaptureTime")).to_be_checked(checked=expected)
-    snapshot = page.evaluate("JSON.parse(localStorage.getItem('vireo.export.customSettings'))")
-    assert snapshot["metadata_fields"] == (["capture_date", "capture_time"] if expected else [])
+    for view in ("editor", "browse"):
+        open_export(page, live_server, view)
+        expect(page.locator("#exportMetadataCaptureDate")).to_be_checked(checked="capture_date" in expected)
+        expect(page.locator("#exportMetadataCaptureTime")).to_be_checked(checked="capture_time" in expected)
+        snapshot = page.evaluate("JSON.parse(localStorage.getItem('vireo.export.customSettings'))")
+        assert snapshot["metadata_fields"] == expected
+
+
+@pytest.mark.parametrize("fields", [[], ["capture_date"], ["capture_time"], ["capture_date", "capture_time"]])
+def test_capture_selection_round_trips_across_both_dialogs(live_server, page, fields):
     open_export(page, live_server, "browse")
-    expect(page.locator("#exportMetadataCaptureDateTime")).to_be_checked(checked=expected)
+    page.locator("#exportMetadataLocation").check()
+    page.locator("#exportMetadataCaptureDate").set_checked("capture_date" in fields)
+    page.locator("#exportMetadataCaptureTime").set_checked("capture_time" in fields)
+    for view in ("editor", "browse"):
+        open_export(page, live_server, view)
+        assert page.evaluate("Vireo.pageHook('selectedExportMetadataFields')()") == [*fields, "location"]

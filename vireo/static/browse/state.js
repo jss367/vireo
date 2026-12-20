@@ -155,8 +155,6 @@ export const state = {
   selectedDay: null,
   /** @type {BrowseCalendar | null} */
   calendarData: null,
-  /** @type {BrowseBestBatch | null} */
-  bestBatchData: null,
   /** @type {BrowseKeywordOption[] | null} */
   keywordAutocompleteCache: null,
   /** @type {Promise<BrowseKeywordOption[]> | null} */

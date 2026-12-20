@@ -1035,6 +1035,8 @@ def test_category_search_navigation_and_workspace_link(live_server, page):
     search.fill("thumbnail")
     result = page.locator("#settingsResults button").filter(has_text="Default browse thumbnail")
     expect(result).to_have_count(1)
+    search.fill("thumbnail default")
+    expect(result).to_have_count(1)
     result.click()
     expect(page.locator("#cfgBrowseThumbDefault")).to_be_focused()
 

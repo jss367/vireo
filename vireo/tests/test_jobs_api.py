@@ -1469,6 +1469,7 @@ def test_job_export_preflight_reports_numbered_collision_name(
 
     assert resp.status_code == 200
     assert resp.get_json() == {
+        "location_summary": {"photo_count": 1, "gps_count": 0, "place_count": 0},
         "metadata": {"requested_fields": [], "metadata_free": True,
                      "description": "None selected — metadata-free export"},
         "rename_count": 1,
@@ -1506,6 +1507,7 @@ def test_job_export_preflight_reports_destination_folders(
             (str(folder), row["folder_id"]),
         )
         folders.append(folder)
+    db.conn.execute("UPDATE photos SET latitude = 0, longitude = 10 WHERE id = ?", (rows[0]["id"],))
     db.conn.commit()
     ids = [row["id"] for row in rows]
 
@@ -1518,6 +1520,7 @@ def test_job_export_preflight_reports_destination_folders(
 
     assert resp.status_code == 200
     data = resp.get_json()
+    assert data["location_summary"] == {"photo_count": 2, "gps_count": 1, "place_count": 0}
     assert data["destination_folder_count"] == 2
     assert data["destination_folders"] == [str(folders[0]), str(folders[1])]
 

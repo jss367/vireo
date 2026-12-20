@@ -101,22 +101,7 @@ export const LIFE_LIST_PAGE_SIZE = 100;
   return promise;
 }
 
-export function render() {
-  var content = /** @type {HTMLElement} */ (document.getElementById('content'));
-  var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
-  var meta = /** @type {HTMLElement} */ (document.getElementById('meta'));
-  var controls = /** @type {HTMLElement} */ (document.getElementById('controlsBar'));
-
-  if (!state.currentData || !state.currentData.species.length) {
-    content.innerHTML = '';
-    meta.textContent = '';
-    controls.style.display = 'none';
-    empty.style.display = 'block';
-    return;
-  }
-  empty.style.display = 'none';
-  controls.style.display = '';
-
+export function filteredLifeList() {
   var search = /** @type {HTMLInputElement} */ (document.getElementById('speciesSearch')).value.trim();
   var taxonomicGroup = /** @type {HTMLSelectElement} */ (document.getElementById('taxonomicGroupSelect')).value;
   var identificationRank = /** @type {HTMLSelectElement} */ (document.getElementById('identificationRankSelect')).value;
@@ -149,6 +134,26 @@ export function render() {
   var filtersActive = Boolean(search)
     || taxonomicGroup !== 'all'
     || identificationRank !== 'all';
+  return {list, filtersActive, useEbird};
+}
+
+export function render() {
+  var content = /** @type {HTMLElement} */ (document.getElementById('content'));
+  var empty = /** @type {HTMLElement} */ (document.getElementById('emptyState'));
+  var meta = /** @type {HTMLElement} */ (document.getElementById('meta'));
+  var controls = /** @type {HTMLElement} */ (document.getElementById('controlsBar'));
+
+  if (!state.currentData || !state.currentData.species.length) {
+    content.innerHTML = '';
+    meta.textContent = '';
+    controls.style.display = 'none';
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+  controls.style.display = '';
+
+  const {list, filtersActive, useEbird} = filteredLifeList();
   var entryCount = state.currentData.meta.species_count;
   var photoCount = state.currentData.meta.photo_count;
   meta.textContent = entryCount + ' distinct confirmed identification' + (entryCount === 1 ? '' : 's')
