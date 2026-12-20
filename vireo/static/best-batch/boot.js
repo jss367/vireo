@@ -16,6 +16,7 @@ function onClick(id, action) {
 }
 
 onClick('backToBrowseBtn', function() { window.location.href = '/browse'; });
+onClick('wholeBurstBtn', function() { return loadBatch(true); });
 onClick('reviewBtn', openReviewBurst);
 onClick('flagBtn', flagBest);
 onClick('rejectBtn', flagBestRejectRest);
@@ -27,7 +28,7 @@ byId('requestedSpecies').addEventListener('input', function() {
   state.requestSequence++;
   state.subjectOverrides = {};
   state.bestBatchData = null;
-  ['flagBtn', 'rejectBtn', 'reviewBtn'].forEach(function(id) {
+  ['flagBtn', 'rejectBtn', 'reviewBtn', 'wholeBurstBtn'].forEach(function(id) {
     /** @type {HTMLButtonElement} */ (byId(id)).disabled = true;
   });
   byId('comparisonStatus').textContent = 'Species changed. Compare subjects to refresh the ranking.';

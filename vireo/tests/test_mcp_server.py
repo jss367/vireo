@@ -771,7 +771,8 @@ def test_burst_reaches_every_frame_of_a_long_burst(mcp):
     listed = call(server, "list_bursts", folder_id=_folder_id(db))["bursts"][0]
     assert (listed["frames"], listed["ranked_frames"]) == (130, 120)
 
-    assert call(server, "burst", photo_id=pids[0])["count"] == 120
+    default = call(server, "burst", photo_id=pids[0])
+    assert default["count"] == 120 and default["burst_photo_count"] == 130
     seen, offset = [], 0
     while offset is not None:
         page = call(server, "burst", photo_id=pids[0], max_photos=listed["frames"], offset=offset)

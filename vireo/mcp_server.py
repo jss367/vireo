@@ -191,7 +191,7 @@ _BURST_CARD_KEYS = (
     "automatic_keep_eligible", "keep_status", "keep_reasons",
 )
 _BURST_KEYS = (
-    "seed_photo_id", "scope_method", "count", "coverage", "scored", "unscored_reason",
+    "seed_photo_id", "scope_method", "count", "burst_photo_count", "coverage", "scored", "unscored_reason",
     "best_photo_id", "best_filename", "best_reasons", "suggested_reject_ids", "alternate_ids",
     "ranked_candidate_id", "ranking_status", "keep_review_message",
 )
@@ -1038,8 +1038,8 @@ def _register_burst_tools(server, client):
 
         The ranking, ``coverage`` and ``review_reasons`` cover up to
         ``max_photos`` frames around the photo (default 120), and ``count``
-        says how many. Frames past that are not considered, so for a burst
-        list_bursts reports with more ``frames``, pass that number.
+        says how many. To compare every frame, pass ``burst_photo_count``
+        as ``max_photos`` if it exceeds ``count``.
         Set order="sequence" to inspect adjacent full frames for changes in
         pose, prey or interaction. Identify the two frames showing the change.
         The default order is rank, unranked last; ``next_offset`` continues."""

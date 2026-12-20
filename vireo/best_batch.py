@@ -94,9 +94,9 @@ def _filename_sequence_batch(
     return None
 
 
-def limit_batch_rows(rows, seed_photo_id, max_photos=DEFAULT_BEST_BATCH_MAX_PHOTOS):
+def limit_batch_rows(rows, seed_photo_id, max_photos: int | None = DEFAULT_BEST_BATCH_MAX_PHOTOS):
     """The exact seed-centered evidence window shared by folder and photo APIs."""
-    if len(rows) <= max_photos:
+    if max_photos is None or len(rows) <= max_photos:
         return rows
     seed_idx = next(
         (i for i, row in enumerate(rows) if row["id"] == seed_photo_id),
@@ -110,13 +110,14 @@ def limit_batch_rows(rows, seed_photo_id, max_photos=DEFAULT_BEST_BATCH_MAX_PHOT
 
 
 def best_batch_scope(db, seed_photo_id, max_gap_seconds=8.0, max_sequence_gap=2,
-                     max_photos=DEFAULT_BEST_BATCH_MAX_PHOTOS):
+                     max_photos: int | None = DEFAULT_BEST_BATCH_MAX_PHOTOS):
     """Find a likely burst/batch around one seed photo.
 
     The first pass follows same-folder filename sequence numbers, which matches
     camera batches such as DSC_3069...DSC_3133. Capture time is used as a
     boundary when available. If a filename has no trailing number, fall back to
-    neighboring capture-time rows in the folder.
+    neighboring capture-time rows in the folder. Set max_photos=None to
+    get the entire chain before choosing a comparison window.
     """
     seed = db.photos.get(seed_photo_id, verify_workspace=True)
     if not seed:

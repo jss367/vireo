@@ -26,7 +26,7 @@ interface BestBatchResponse {
   scored?: boolean; unscored_reason?: string | null;
   comparison?: {requested_species: string | null; subject_overrides: Record<string, number>};
   sequence_range?: [number, number] | null; photo_ids?: number[];
-  suggested_reject_ids?: number[]; scope_method?: string;
+  suggested_reject_ids?: number[]; scope_method?: string; burst_photo_count?: number;
 }
 interface Window {
   openVireoSubjectBox: (id: number, saved: (result: {primary_detection_id?: number | null}) => void) => void;

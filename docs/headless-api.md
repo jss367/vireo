@@ -563,8 +563,10 @@ and so does a source file that changes before its pixels are written. A map that
 
 Numeric query values must be finite and within their documented ranges; malformed
 values return 400. `gap_seconds` accepts 0–120. The optional `max_photos`
-is an integer of at least 2 and defaults to 120. To rank a whole burst, pass
-its `burst_photo_count`. A larger value stops at the ends of the burst.
+is an integer of at least 2 and defaults to 120. Both seed endpoints return
+`count` for the comparison and `burst_photo_count` for the full chain. To
+rank the entire burst, pass `burst_photo_count` as `max_photos`. A larger
+value stops at the ends of the burst.
 Each pack's `scoring.weights` and `scoring.rejection_thresholds` include the
 scorer defaults with effective workspace overrides and nested pipeline precedence.
 Each card's `focus_crop_scale` describes decoded-raster pixels; the response's

@@ -548,7 +548,7 @@ def test_large_burst_ranks_as_one_comparison_across_sql_chunks(app_and_db):
     for endpoint in ("burst-evidence", "best-batch"):
         path = f"/api/photos/{ids[0]}/{endpoint}"
         default = client.get(path).get_json()
-        assert default["count"] == 120
+        assert default["count"] == 120 and default["burst_photo_count"] == len(ids)
         full = client.get(path + "?max_photos=1001").get_json()
         assert full["photo_ids"] == ids
         assert full["ranked_candidate_id"] == ids[-1]
