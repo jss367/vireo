@@ -95,9 +95,11 @@ def test_unreadable_or_cancelled_regions_stay_pending(db):
 
 
 @pytest.mark.parametrize("fresh", [True, False])
-def test_process_classifies_the_kept_region_on_fresh_and_filtered_detector_caches(db, fresh):
+def test_process_classifies_the_kept_region_on_fresh_and_filtered_detector_caches(db, fresh, tmp_path):
+    from PIL import Image
     from pipeline_job import _cached_classify_detections
 
+    Image.new("RGB", (64, 48), "green").save(tmp_path / "duck.jpg")
     photo = _photo(db, "duck.jpg")
     pid = photo["id"]
     (rid,) = _detect(db, photo, [_region("animal", .14)])
@@ -110,6 +112,10 @@ def test_process_classifies_the_kept_region_on_fresh_and_filtered_detector_cache
     assert not stage._keep_recognized_candidates(spec).examined
     stage.pipeline_cfg = {}
     assert stage._keep_recognized_candidates(spec).kept_photo_ids == {pid}
+    score = db.subjects.analysis(rid)["quality_score"]
+    assert score > 0
+    assert db.photos.get(pid)["quality_score"] == score
+    assert db.subjects.primary_state(pid)["detection_id"] == rid
     targets, fallback = stage._detections_to_classify(spec, photo)
     assert not fallback and [r["id"] for r in targets] == [rid]
     stage.run.result = {"stages": {"classify": {}}}

@@ -555,8 +555,10 @@ def crop_subject(image, mask, margin=0.15):
     if len(ys) == 0:
         return None
 
-    y_min, y_max = int(ys.min()), int(ys.max())
-    x_min, x_max = int(xs.min()), int(xs.max())
+    # Pixel indices are inclusive. PIL excludes the right and bottom edges,
+    # so a one-pixel subject needs a stop one past its last pixel.
+    y_min, y_max = int(ys.min()), int(ys.max()) + 1
+    x_min, x_max = int(xs.min()), int(xs.max()) + 1
 
     box_h = y_max - y_min
     box_w = x_max - x_min

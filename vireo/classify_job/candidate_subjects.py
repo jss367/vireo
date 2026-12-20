@@ -274,6 +274,29 @@ def _candidate_evidence(predictions: Sequence[Prediction], model_type: str, fain
     return stats, kept
 
 
+def _score_kept_region(
+    db: Database, photo_id: int, detection_id: int, min_conf: float,
+    should_stop: Callable[[], object] | None,
+) -> None:
+    """Measure the new animal box that detection-time analysis could not see."""
+    from subjects import analyze_photo
+
+    def checkpoint() -> None:
+        if should_stop is not None and should_stop():
+            raise ResourceWaitCancelled("Cancelled during subject analysis")
+
+    checkpoint()
+    try:
+        # analyze_photo resolves the original from the catalog and rechecks
+        # the retained box under the photo lock before publishing its score.
+        analyze_photo(db, photo_id, image_path=None, min_conf=min_conf,
+                      detection_id=detection_id, checkpoint=checkpoint)
+    except (OSError, ValueError) as exc:
+        # A source can go offline or a reviewer can withdraw the region.
+        # The next detection pass retries missing analyses.
+        log.warning("Subject analysis unavailable for photo %s: %s", photo_id, exc)
+
+
 def examine_candidates(
     db: Database,
     photos: Sequence[PhotoRecord],
@@ -365,6 +388,11 @@ def examine_candidates(
         outcome.examined += 1
         if kept:
             outcome.kept_photo_ids.add(row["photo_id"])
+            # Read the original only after committing the promotion.
+            try:
+                _score_kept_region(db, row["photo_id"], row["id"], min_conf, should_stop)
+            except ResourceWaitCancelled:
+                break
     if outcome.examined or outcome.unread:
         log.info(
             "%s regions examined: %d, kept as subjects: %d, unreadable: %d",
