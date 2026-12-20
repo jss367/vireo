@@ -1279,6 +1279,34 @@ def test_life_list_export_json_attachment(life_app):
     assert cardinal["locations"] == []
 
 
+@pytest.mark.parametrize("fmt", ["json", "csv", "csv&detail=photos&photos=all", "txt", "files"])
+def test_life_list_export_matching_only(life_app, fmt):
+    app, _, _ = life_app
+    client = app.test_client()
+    entry = _entry(client.get("/api/life-list").get_json(), "Northern Cardinal")
+    scope = {"entries": [{"species": entry["species"], "taxon_id": entry["taxon_id"]}]}
+    resp = client.post(f"/api/life-list/export?format={fmt}", json=scope)
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "House Sparrow" not in body
+    assert "Backyard" not in body
+    if fmt == "files":
+        assert body.splitlines() == ["card2.jpg"]
+    else:
+        assert "Northern Cardinal" in body
+    if fmt == "json":
+        data = resp.get_json()
+        assert data["meta"]["species_count"] == 1
+        assert data["meta"]["photo_count"] == 2
+        assert data["species"][0]["number"] == entry["number"]
+
+
+def test_life_list_export_never_falls_back_to_all_for_bad_scope(life_app):
+    client = life_app[0].test_client()
+    for body in [{}, {"entries": []}, {"entries": [None]}, {"entries": [{"species": "Unknown"}]}]:
+        assert client.post("/api/life-list/export", json=body).status_code in {400, 409}
+
+
 def test_life_list_export_species_csv_with_locations(life_app):
     app, _, _ = life_app
     resp = app.test_client().get(

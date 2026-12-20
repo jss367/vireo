@@ -31,7 +31,7 @@ EXPECTED_HOOKS = {
     } | _EXPORT_MODAL,
     "/misses": {
         "getActiveSelection", "openBrowseShortcutPhoto", "afterHistoryChange",
-        "loadMisses",
+        "batchDelete", "loadMisses",
     },
     "/review": {
         "getPhotoMenuOptions", "getLightboxBrowseDisabledHint",

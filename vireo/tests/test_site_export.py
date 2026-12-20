@@ -26,6 +26,18 @@ def _read(root, path):
     return json.loads((root / path).read_text())
 
 
+def test_workspace_export_preview_includes_unpublished_photos(tmp_path, monkeypatch):
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    db.conn.execute("UPDATE photos SET latitude = 0, longitude = 0 WHERE id = ?", (meta["p1"],))
+    db.conn.commit()
+    preview = app.test_client().post("/api/jobs/export-site/preflight").get_json()
+    assert preview["photo_count"] == 3
+    assert preview["gps_count"] == 1
+    assert preview["album_count"] == len(db.collections.list_all())
+    assert preview["estimated_jpeg_bytes"] > 0
+    db.close()
+
+
 def test_complete_export_preserves_albums_metadata_and_workspace_scope(tmp_path, monkeypatch):
     app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
     pids = db.photos.get_ids()

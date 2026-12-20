@@ -175,6 +175,8 @@ def test_export_review_shows_metadata_selection(live_server, page, export_photos
     assert response.value.request.post_data_json['metadata_fields'] == ['location']
     assert response.value.json()['metadata']['requested_fields'] == ['location']
     expect(summary).to_have_text('Metadata: Location (GPS)')
+    expect(page.locator('#exportPrivacy')).to_contain_text('with GPS')
+    expect(page.locator('#exportPrivacy')).to_contain_text('full GPS coordinates')
     page.locator('#exportMetadataSpecies').check()
     expect(summary).to_contain_text('Species keywords')
     expect(summary).to_contain_text('Location (GPS)')

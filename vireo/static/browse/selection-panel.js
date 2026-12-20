@@ -117,8 +117,9 @@ function updatePasteEditSection(/** @type {number[]} */ ids) {
   if (hint) {
     var n = ids.length.toLocaleString();
     hint.textContent = copied.source
-      ? 'Copied from ' + copied.source + ' — applies to ' + n + ' selected photos.'
-      : 'Applies the copied development settings to ' + n + ' selected photos.';
+      ? 'Copied from ' + copied.source +
+        (copied.unsaved == null ? '' : copied.unsaved ? ' (unsaved changes)' : ' (saved edits)') + ' — applies to ' + n + ' selected photos.'
+      : 'Applies the copied edit settings to ' + n + ' selected photos.';
   }
 }
 
@@ -153,11 +154,12 @@ export async function copyDevelopmentSettingsFromPhoto(/** @type {number} */ pho
       if (typeof nav.cancelCopiedRecipe === 'function') {
         if (!await nav.cancelCopiedRecipe(copyToken)) return;
       }
-      showToast('This photo has no development settings to copy', 'error');
+      showToast('This photo has no edit settings to copy', 'error');
       return;
     }
     var meta = {
       source: (photo && photo.filename) || null,
+      unsaved: false,
       at: Date.now(),
     };
     if (
@@ -168,7 +170,7 @@ export async function copyDevelopmentSettingsFromPhoto(/** @type {number} */ pho
     } else {
       await nav.setCopiedRecipe(recipe, meta);
     }
-    showToast('Development settings copied', 'success');
+    showToast('Copied saved edits from ' + (meta.source || 'this photo'), 'success');
     updatePasteEditSection(getActiveSelection());
   } catch (e) {
     if (copySeq !== _browseDevelopmentCopySeq) return;
@@ -180,7 +182,7 @@ export async function copyDevelopmentSettingsFromPhoto(/** @type {number} */ pho
     if (typeof nav.cancelCopiedRecipe === 'function') {
       if (!await nav.cancelCopiedRecipe(copyToken)) return;
     }
-    showToast((e instanceof Error && e.message) || 'Could not copy development settings', 'error');
+    showToast((e instanceof Error && e.message) || 'Could not copy edit settings', 'error');
   }
 }
 
@@ -193,7 +195,7 @@ export var _browseDevelopmentPasteInFlight = false;
 
 export async function pasteEditSettingsToSelection() {
   if (_browseDevelopmentPasteInFlight) {
-    showToast('A development settings paste is already running.', 'warning');
+    showToast('Already pasting edit settings.', 'warning');
     return;
   }
   var ids = getActiveSelection();
@@ -201,7 +203,7 @@ export async function pasteEditSettingsToSelection() {
   var nav = editNav();
   var copied = nav ? nav.getCopiedRecipe() : null;
   if (!copied || !copied.recipe) {
-    showToast('Copy development settings from a photo first.', 'error');
+    showToast('Copy edit settings from a photo first.', 'error');
     return;
   }
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('pasteEditBtn'));
@@ -211,7 +213,7 @@ export async function pasteEditSettingsToSelection() {
     var data = await VireoBatchEdits.paste(ids.slice());
     if (data) showToast(VireoBatchEdits.resultMessage(data), data.skipped.length ? 'warning' : 'success');
   } catch (e) {
-    showToast((e instanceof Error && e.message) || 'Could not paste development settings', 'error');
+    showToast((e instanceof Error && e.message) || 'Could not paste edit settings', 'error');
   } finally {
     _browseDevelopmentPasteInFlight = false;
     if (btn) btn.disabled = false;

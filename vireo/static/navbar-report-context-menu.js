@@ -249,6 +249,12 @@ function renderSection(label, children) {
 
 /** @param {NavMenuItem} item @returns {HTMLElement} */
 function _renderItem(item){
+  if (item.heading) {
+    const heading = document.createElement('div');
+    heading.className = 'vireo-ctx-heading';
+    heading.textContent = item.heading;
+    return heading;
+  }
   if (item.children) return renderSection(item.label || '', item.children);
   if (item.separator) {
     const s = document.createElement('div');

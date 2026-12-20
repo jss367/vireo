@@ -212,6 +212,9 @@
 <div class="modal-overlay" id="exportModal" data-life-on="click:exportBackdrop">
   <div class="modal">
     <h3>Export Life List</h3>
+    <label class="modal-label" for="exportScope">Species to export</label>
+    <select class="modal-input" id="exportScope"></select>
+    <p id="exportScopeNote"></p>
     <div class="export-grid">
       <div>
         <label class="modal-label" for="exportFormat">Format</label>
@@ -241,10 +244,11 @@
         <div id="exportColumns" class="export-columns"></div>
       </div>
       <label id="exportLocationsWrap" class="publish-option" style="margin-top:22px;">
-        <input id="exportLocations" type="checkbox">
+        <input id="exportLocations" type="checkbox" data-life-on="change:updateExportControls">
         <span>Include location keywords.</span>
       </label>
     </div>
+    <p id="exportPrivacy" aria-live="polite"></p>
     <div class="publish-status" id="exportStatus"></div>
     <div class="modal-actions">
       <button id="exportSubmitBtn" class="modal-btn modal-btn-primary" data-life-on="click:downloadLifeListExport">Export</button>

@@ -58,7 +58,7 @@ async function reveal(id) {
 }
 
 /** @param {number[]} ids */
-async function copyPaths(ids) {
+export async function copyPaths(ids) {
   const hook = Vireo.pageHook('copyPhotoPaths');
   if (hook) return hook(ids);
   try {
@@ -90,7 +90,9 @@ function editPhoto(id, options) {
 }
 
 /** @param {number[]} ids @param {PhotoDialog} action @param {PhotoMenuOptions} options */
-function openDialog(ids, action, options) {
+export function openDialog(ids, action, options = {}) {
+  const reason = writeHint(ids, options);
+  if (reason) return showToast(reason, 'warning');
   if (action === 'export') {
     const open = Vireo.pageHook('openPhotoExportModal');
     if (open) {
@@ -215,7 +217,9 @@ export function buildPhotoMenu(photoIds, options = {}) {
     add('Open in Browse', single || navigation, options.browse || action(pid => openInBrowse(pid)));
   }
   if (options.here !== 'lightbox') {
-    add('Open in Lightbox', single || options.lightboxHint, overlay(options.lightbox || action(pid => viewPhoto(pid, options.filename))));
+    const clicked = single && options.previewClickedPhoto && options.lightbox;
+    add(clicked ? 'Open this photo in Lightbox' : 'Open in Lightbox', (clicked ? undefined : single) || options.lightboxHint,
+      overlay(options.lightbox || action(pid => viewPhoto(pid, options.filename))));
   }
   if (ids.length > 1 && options.editBatch) {
     add('Edit Selected Photos…', readOnly || options.editHint, action(options.editBatch, true));
@@ -234,7 +238,7 @@ export function buildPhotoMenu(photoIds, options = {}) {
     action(options.keyword || ((_, photos) => openDialog(photos, 'keyword', options)), true));
   add('Add to Collection…', dialogHint(options.collection || Vireo.pageHook('addToCollection')),
     action(options.collection || ((_, photos) => openDialog(photos, 'collection', options)), true));
-  add('Export…', options.exportHint || dialogHint(options.exportPhotos || Vireo.pageHook('openPhotoExportModal')),
+  add(options.exportLabel || 'Export…', options.exportHint || dialogHint(options.exportPhotos || Vireo.pageHook('openPhotoExportModal')),
     action(options.exportPhotos || ((_, photos) => openDialog(photos, 'export', options)), true));
   add('Send to iNaturalist', readOnly || options.sendHint, overlay(action(options.send || ((pid, photos) =>
     photos.length === 1 ? submitToInat(pid) : submitToInatBatch(photos)), true)));

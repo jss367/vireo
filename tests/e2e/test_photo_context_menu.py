@@ -106,15 +106,24 @@ def test_photo_and_lightbox_actions_without_local_writers(live_server, page, pat
     ("Add to Collection…", "#batchCollectionModal"),
     ("Export…", "#exportOverlay"),
 ])
-def test_review_opens_browse_dialog_for_clicked_photo(live_server, page, label, dialog):
+@pytest.mark.parametrize("desktop", [False, True])
+def test_review_opens_browse_dialog_for_clicked_photo(live_server, page, label, dialog, desktop):
     url = live_server["url"]
     page.goto(f"{url}/review")
     card = page.locator(".card[data-pred-id]").first
     menu = _menu(page, card)
     _assert_shared(menu)
     pid = int(card.locator("img[data-photo-id]").first.get_attribute("data-photo-id"))
+    if desktop:
+        menu.get_by_text("Open in Lightbox", exact=True).click()
+        page.wait_for_function("nativeMenuActivePhotoIds().length === 1")
     with page.expect_popup() as popup:
-        menu.get_by_text(label, exact=True).click()
+        if desktop:
+            command = {"Add Keyword…": "photo_add_keyword", "Add to Collection…": "photo_add_collection",
+                       "Export…": "export_selected"}[label]
+            page.evaluate("cmd => handleNativeMenuCommand(cmd)", command)
+        else:
+            menu.get_by_text(label, exact=True).click()
     browse = popup.value
     try:
         expect(browse.locator(dialog)).to_be_visible()

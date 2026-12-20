@@ -112,8 +112,8 @@ export function refreshAppliedFlagFilter() {
   if (_clearMissRepresentativeStateIfIneligible([photoId], flag)) {
     render();
   }
-  var label = flag === 'flagged' ? 'Flagged' : flag === 'rejected' ? 'Rejected' : 'Cleared';
-  showToast(label + ' photo', 'success');
+  var label = flag === 'flagged' ? 'Flagged' : flag === 'rejected' ? 'Rejected' : 'Cleared the flag on';
+  showToast(label + ' this photo', 'success');
   refreshAppliedFlagFilter();
 }
 
@@ -123,9 +123,8 @@ export function refreshAppliedFlagFilter() {
  * place for the same reason as flagFocusedMiss — list_misses excludes
  * flag='rejected' on the next refetch.
  */
-/** @param {string} flag */ export async function bulkFlagSelection(flag) {
-  if (state.selection.size === 0) return;
-  var ids = Array.from(state.selection);
+/** @param {string} flag */ export async function bulkFlagSelection(flag, ids = Array.from(state.selection)) {
+  if (!ids.length) return;
   try {
     var r = await fetch('/api/batch/flag', {
       method: 'POST',
@@ -138,7 +137,7 @@ export function refreshAppliedFlagFilter() {
     return;
   }
   var repChanged = _clearMissRepresentativeStateIfIneligible(ids, flag);
-  var verb = flag === 'flagged' ? 'Flagged' : flag === 'rejected' ? 'Rejected' : 'Cleared';
+  var verb = flag === 'flagged' ? 'Flagged' : flag === 'rejected' ? 'Rejected' : 'Cleared the flag on';
   showToast(verb + ' ' + ids.length + ' photo' + (ids.length === 1 ? '' : 's'), 'success');
   clearSelection();
   if (repChanged) render();
@@ -150,20 +149,20 @@ export function refreshAppliedFlagFilter() {
  * photo for every category it belongs to — same primitive the per-card X
  * button uses. The selection is cleared before refetch so stale ids don't
  * linger if loadMisses takes a moment. */
-export async function bulkUnflagSelection() {
-  if (state.selection.size === 0) return;
+export async function bulkUnflagSelection(ids = Array.from(state.selection)) {
+  if (!ids.length) return;
   if (state.previewActive) {
-    showToast('Save or reset the preview before unmarking misses', 'error');
+    showToast('Save or reset the preview before removing miss categories', 'error');
     return;
   }
-  var ids = Array.from(state.selection);
+  const selected = new Set(ids);
   // Build the (id, category) work list from the current in-memory data so
   // we don't need an extra round-trip to discover which categories each
   // photo lives in.
   /** @type {{id:number;cat:MissCategory}[]} */ var pairs = [];
   CATEGORY_ORDER.forEach(function(cat) {
     (state.missesData[cat] || []).forEach(function(p) {
-      if (state.selection.has(p.id)) pairs.push({ id: p.id, cat: cat });
+      if (selected.has(p.id)) pairs.push({ id: p.id, cat: cat });
     });
   });
   var failures = 0;
@@ -174,8 +173,8 @@ export async function bulkUnflagSelection() {
       body: JSON.stringify({ category: pair.cat }),
     }).then(function(r) { if (!r.ok) failures++; }).catch(function() { failures++; });
   }));
-  if (failures === 0) showToast('Unflagged ' + ids.length + ' photo' + (ids.length === 1 ? '' : 's'), 'success');
-  else showToast('Bulk unflag: ' + failures + ' of ' + pairs.length + ' calls failed', 'error');
+  if (failures === 0) showToast('Removed ' + ids.length + ' photo' + (ids.length === 1 ? '' : 's') + ' from all miss categories.', 'success');
+  else showToast('Could not remove ' + failures + ' of ' + pairs.length + ' miss categories. Check the remaining photos.', 'error');
   clearSelection();
   loadMisses();
 }
@@ -184,18 +183,21 @@ export async function bulkUnflagSelection() {
 /** @param {MissCategory} cat @param {number} photoId @param {Event=} e */ export async function unflagMiss(cat, photoId, e) {
   if (e) e.stopPropagation();
   if (state.previewActive) {
-    showToast('Save or reset the preview before unmarking misses', 'error');
+    showToast('Save or reset the preview before removing miss categories', 'error');
     return;
   }
-  var r = await fetch('/api/misses/' + photoId + '/unflag', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ category: cat }),
-  });
-  if (!r.ok) {
-    showToast('Unflag failed', 'error');
+  try {
+    const response = await fetch('/api/misses/' + photoId + '/unflag', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: cat }),
+    });
+    if (!response.ok) throw new Error('Could not remove miss');
+  } catch {
+    showToast('Could not remove this photo from ' + CATEGORY_LABELS[cat] + '.', 'error');
     return;
   }
+  showToast('Removed this photo from ' + CATEGORY_LABELS[cat] + '.', 'success');
   // Remove from in-memory list and re-render. pruneSelectionToVisible()
   // covers the case where this card was in the multi-selection — a photo
   // can sit in multiple miss categories at once, so the id only drops out

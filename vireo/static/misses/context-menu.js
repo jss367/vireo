@@ -1,24 +1,30 @@
 // The right-click menu for miss cards.
 // ES module.
 
-import { state, CATEGORY_ORDER } from './state.js';
+import { state, CATEGORY_ORDER, CATEGORY_LABELS } from './state.js';
 import { buildPhotoMenu, hasContextMenu, openContextMenu, speciesMenuItems } from './shared.js';
 import { openMiss, openPhotoInBrowse } from './photo-open.js';
-import { flagFocusedMiss, unflagMiss } from './flagging.js';
+import { bulkFlagSelection, bulkUnflagSelection, flagFocusedMiss, unflagMiss } from './flagging.js';
 import { clearSelection, setSelected } from './selection.js';
 import { setFocused } from './keyboard.js';
 
 /** @param {number} photoId @param {MissCategory} cat @param {number} idx */ function buildMissContextMenu(photoId, cat, idx) {
-  return buildPhotoMenu([photoId], {
+  const ids = Array.from(state.selection);
+  const single = ids.length === 1;
+  const items = buildPhotoMenu(ids, {
     browse: () => openPhotoInBrowse(photoId),
     lightbox: () => openMiss(cat, idx),
-    flag: flag => flagFocusedMiss(photoId, flag),
-  }).concat(speciesMenuItems(photoId), [
-    { separator: true },
-    { label: 'Unmark Missed', disabled: state.previewActive,
-      disabledHint: 'Save or reset the preview first',
-      onClick: function() { unflagMiss(cat, photoId); } },
-  ]);
+    previewClickedPhoto: true,
+    flag: flag => single ? flagFocusedMiss(photoId, flag) : bulkFlagSelection(flag, ids),
+  });
+  if (single) items.push(...speciesMenuItems(photoId));
+  const guard = {disabled: state.previewActive, disabledHint: 'Save or reset the preview first'};
+  items.push({separator: true},
+    {label: 'Remove this photo from ' + CATEGORY_LABELS[cat], ...guard,
+      onClick: () => unflagMiss(cat, photoId)},
+    {label: 'Remove ' + (single ? 'photo' : 'selection') + ' from all miss categories', ...guard,
+      onClick: () => bulkUnflagSelection(ids)});
+  return [{heading: ids.length.toLocaleString() + (single ? ' photo' : ' photos selected')}, ...items];
 }
 
 export function bindMissContextMenu() {

@@ -81,10 +81,17 @@ def test_photo_editor_export_saves_current_edits_and_exports_current_photo(
     _set_range(page, "#exposureRange", 1.2)
     expect(page.locator("#saveBtn")).to_be_enabled()
 
+    expect(page.locator("#exportBtn")).to_have_text("Save and export…")
+    page.locator("#exportBtn").click()
+    page.locator("#vireoConfirmDialog [data-vireo-confirm=cancel]").click()
+    expect(page.locator("#saveBtn")).to_be_enabled()
+    expect(page.locator("#exportOverlay")).to_be_hidden()
+
     with page.expect_response(
         f"**/api/photos/{photo_id}/edit-recipe"
     ) as save_response:
         page.locator("#exportBtn").click()
+        page.get_by_role("button", name="Save and export", exact=True).click()
     assert save_response.value.status == 200
     expect(page.locator("#saveBtn")).to_be_disabled()
     expect(page.locator("#exportOverlay")).to_have_class("modal-overlay open")

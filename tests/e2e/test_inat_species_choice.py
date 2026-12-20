@@ -221,3 +221,24 @@ def test_new_places_reviews_two_views_as_one_observation(live_server, page):
     page.locator("#inatSubmitBtn").click()
     expect(page.locator("#receipt a")).to_have_text("View observation on iNaturalist")
     assert [(s["photo_id"], s["additional_photo_ids"], s["taxon_id"]) for s in submissions] == [(1, [2], 20)]
+
+
+def test_location_summary_distinguishes_obscuring_from_omission(live_server, page):
+    _open(live_server, page, "direct", OPTIONS)
+    summary = page.locator("#inatLocationSummary")
+    expect(summary).to_contain_text("This photo has GPS")
+    page.locator("#inatGeo0").select_option("obscured")
+    expect(summary).to_contain_text("0 set to Open")
+    expect(summary).to_contain_text("still send coordinates")
+    page.get_by_role("button", name="Omit all coordinates").click()
+    expect(page.locator("#inatLat0")).to_have_value("")
+    expect(page.locator("#inatLng0")).to_have_value("")
+    expect(summary).to_contain_text("full coordinates for 0")
+
+
+def test_quick_location_omission_updates_summary_and_checkbox(live_server, page):
+    _open(live_server, page, "quick", OPTIONS)
+    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 1")
+    page.get_by_role("button", name="Omit all coordinates").click()
+    expect(page.locator("#inatIncludeLocation0")).not_to_be_checked()
+    expect(page.locator("#inatLocationSummary")).to_contain_text("coordinates included for 0")

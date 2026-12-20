@@ -173,6 +173,7 @@
     "template": "misses.html",
     "pageHooks": [
       "afterHistoryChange",
+      "batchDelete",
       "getActiveSelection",
       "loadMisses",
       "openBrowseShortcutPhoto"

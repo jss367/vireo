@@ -143,6 +143,8 @@ def test_saving_the_page_takes_the_cards_it_shows(live_server, page):
     )
     assert best in shown and later in shown
     assert same_burst not in shown
+    page.locator("#saveBtn").click()
+    expect(page.locator("#saveScope")).to_contain_text(f"{len(set(shown))} distinct photos")
 
 
 def test_rejecting_a_photo_refetches_a_burst_row_it_is_not_loaded_in(live_server, page):

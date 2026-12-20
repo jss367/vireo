@@ -39,7 +39,7 @@ interface EditorMenuItem {label?:string;separator?:boolean;disabled?:boolean;dis
 // The shared globals the page's shared.js reads: the navbar's bridge
 // (navbar-globals.js), vireo-utils.js, tauri-bridge.js and the classic helper
 // scripts the template loads before the page.
-interface EditorEditNav {getList():number[];getLastPhoto():number|null;setList(ids:number[],current:number|null|undefined):void;setLastPhoto(id:number):void;setCopiedRecipe(recipe:EditorRecipe,metadata:{source:string|null;at:number}):Promise<void>}
+interface EditorEditNav {getList():number[];getLastPhoto():number|null;setList(ids:number[],current:number|null|undefined):void;setLastPhoto(id:number):void;setCopiedRecipe(recipe:EditorRecipe,metadata:{source:string|null;at:number;unsaved?:boolean}):Promise<void>}
 interface EditorFolderBrowser {sequence:number;open(mode:string,options?:{skipInitialBrowse:boolean}):void}
 interface EditorFolderBrowserOptions {overlayId:string;defaultMode:string;modes:Record<string,{title:string;multiple:boolean;showCounts:boolean;startPath:()=>string;onSelect:(path:string)=>void}>}
 interface Window {

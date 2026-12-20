@@ -346,15 +346,16 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
       onClick: function() { openSelectedInBurstReview(); } },
     { separator: true },
     ...photoVersionMenuItems(photoIds, one, hint),
-    { label: 'Copy Development Settings',
+    ...(developmentSourceId == null ? [{heading: 'Right-click a photo to copy its saved edits.'}] : []),
+    { label: 'Copy edit settings',
       disabled: developmentSourceId == null,
-      disabledHint: 'Right-click a photo to choose the settings to copy',
+      disabledHint: 'Right-click a photo to copy its saved edits',
       onClick: function() { if (developmentSourceId != null) copyDevelopmentSettingsFromPhoto(developmentSourceId); } },
-    { label: 'Paste Development Settings',
+    { label: 'Paste edit settings',
       disabled: _browseDevelopmentPasteInFlight || !(copiedDevelopment && copiedDevelopment.recipe),
       disabledHint: _browseDevelopmentPasteInFlight
-        ? 'A development settings paste is already running'
-        : 'Copy development settings from a photo first',
+        ? 'Already pasting edit settings'
+        : 'Copy edit settings from a photo first',
       onClick: function() { pasteEditSettingsToSelection(); } },
     { label: 'Develop in darktable…',
       onClick: function() { developPhotos(photoIds); } },

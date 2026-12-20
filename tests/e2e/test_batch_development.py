@@ -80,8 +80,8 @@ def test_selective_paste_only_changes_checked_white_balance(live_server, page, b
     before = [db.get_photo_edit_recipe(pid) for pid in batch_photos]
     dialog = _open_batch(page, live_server, batch_photos)
     page.evaluate("vireoEditNav.setCopiedRecipe({rotation:90, adjustments:{exposure:3, white_balance:{temperature:40}}})")
-    dialog.get_by_role('button', name='Paste settings…').click()
-    picker = page.get_by_role('dialog', name='Paste development settings to 2 photos')
+    dialog.get_by_role('button', name='Paste edit settings…').click()
+    picker = page.get_by_role('dialog', name='Paste edit settings to 2 photos')
     expect(picker).to_be_visible()
     expect(dialog.get_by_role('status')).to_be_empty()
     category = picker.get_by_role('checkbox', name='White balance', exact=True)
@@ -201,7 +201,7 @@ def test_batch_adjustments_work_when_optional_presets_fail(live_server, page, ba
     number.fill('0.7')
     number.press('Enter')
     expect(dialog.get_by_role('status')).to_have_text('Updated 2 photos.')
-    expect(dialog.get_by_role('button', name='Paste settings…')).to_be_enabled()
+    expect(dialog.get_by_role('button', name='Paste edit settings…')).to_be_enabled()
     for pid in batch_photos:
         assert live_server['db'].get_photo_edit_recipe(pid)['adjustments']['exposure'] == .7
 

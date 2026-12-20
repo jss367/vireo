@@ -1212,7 +1212,8 @@ def test_export_checkboxes_remember_the_previous_choices(live_server, page):
         "exportSubfolder": True,
         "exportRevealAfter": True,
         "exportMetadataSpecies": True,
-        "exportMetadataCaptureDateTime": True,
+        "exportMetadataCaptureDate": True,
+        "exportMetadataCaptureTime": False,
         "exportMetadataRating": False,
         "exportMetadataLocation": True,
         "exportMetadataCamera": False,
@@ -1234,8 +1235,7 @@ def test_export_checkboxes_remember_the_previous_choices(live_server, page):
         expect(page.locator(f"#{control_id}")).to_be_checked(checked=checked)
 
 
-def test_export_capture_preference_migrates_to_combined_checkbox(live_server, page):
-    """Either legacy capture choice keeps capture metadata enabled on upgrade."""
+def test_export_capture_preference_keeps_time_only(live_server, page):
     page.goto(f"{live_server['url']}/browse")
     page.evaluate(
         """() => {
@@ -1249,10 +1249,8 @@ def test_export_capture_preference_migrates_to_combined_checkbox(live_server, pa
     first.click()
     page.get_by_role("button", name="Export", exact=True).click()
 
-    expect(page.locator("#exportMetadataCaptureDateTime")).to_be_checked()
-    assert page.evaluate(
-        "localStorage.getItem('vireo.browse.export.metadata.captureDateTime')"
-    ) == "1"
+    expect(page.locator("#exportMetadataCaptureTime")).to_be_checked()
+    expect(page.locator("#exportMetadataCaptureDate")).not_to_be_checked()
 
 
 def test_more_menu_scrolls_within_short_viewport(live_server, page):

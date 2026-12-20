@@ -138,30 +138,6 @@ var VireoExportPresets = (function() {
     if (input && checkbox) input.disabled = !checkbox.checked;
   }
 
-  function captureSplitControl() {
-    return /** @type {HTMLInputElement | null} */ (document.getElementById('exportMetadataCaptureDateTime'));
-  }
-
-  function persistCaptureSplitHint() {
-    var combined = captureSplitControl();
-    if (!combined) return;
-    VireoViewPreferences.write(
-      CAPTURE_SPLIT_KEY, combined.dataset.presetFields || ''
-    );
-  }
-
-  function restoreCaptureSplitHint() {
-    var combined = captureSplitControl();
-    if (!combined) return;
-    var split = VireoViewPreferences.read(CAPTURE_SPLIT_KEY);
-    if (combined.checked &&
-        (split === 'capture_date' || split === 'capture_time')) {
-      combined.dataset.presetFields = split;
-    } else {
-      delete combined.dataset.presetFields;
-    }
-  }
-
   function captureBuiltins() {
     if (builtinOptions) return;
     builtinOptions = Array.from(presetSelect().options, function(option) {
@@ -273,27 +249,7 @@ var VireoExportPresets = (function() {
     $('exportTemplate').value = settings.naming_template || '{original}';
     var fields = Array.isArray(settings.metadata_fields) ? settings.metadata_fields : [];
     /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('#exportOverlay .export-metadata-option input')).forEach(function(input) {
-      if (input.value !== 'capture_date_time') {
-        input.checked = fields.indexOf(input.value) !== -1;
-        return;
-      }
-      // Browse renders capture date+time as one combined checkbox, but a
-      // preset saved in Photo Editor may specify just one of the two. Check
-      // the combined box when either is present, and stash the exact split
-      // on the checkbox so selectedExportMetadataFields() can honor it
-      // instead of silently sending both. Any user edit clears the stash
-      // (see the modal-scoped input/change handler) so it reverts to the
-      // Browse default of "both".
-      var hasDate = fields.indexOf('capture_date') !== -1;
-      var hasTime = fields.indexOf('capture_time') !== -1;
-      input.checked = hasDate || hasTime;
-      if (hasDate && !hasTime) {
-        input.dataset.presetFields = 'capture_date';
-      } else if (hasTime && !hasDate) {
-        input.dataset.presetFields = 'capture_time';
-      } else {
-        delete input.dataset.presetFields;
-      }
+      input.checked = fields.includes(input.value);
     });
     syncSubfolderNameState();
     persistPresetAffectedPreferences();
@@ -320,7 +276,6 @@ var VireoExportPresets = (function() {
     overlayEl.querySelectorAll('[data-view-preference]').forEach(function(el) {
       VireoViewPreferences.persist(el);
     });
-    persistCaptureSplitHint();
   }
 
   function onPresetChange() {
@@ -330,14 +285,6 @@ var VireoExportPresets = (function() {
       var preset = findPreset(value.slice(SAVED_PREFIX.length));
       if (preset) applySettings(preset.settings);
     } else {
-      // Built-in presets don't touch metadata_fields, so a preserved
-      // date-only / time-only hint from a previously-applied saved preset
-      // would silently carry over. Drop it when switching away.
-      var combined = document.getElementById('exportMetadataCaptureDateTime');
-      if (combined) {
-        delete combined.dataset.presetFields;
-        persistCaptureSplitHint();
-      }
       var applyPreset = Vireo.pageHook('applyExportPreset');
       if (applyPreset) applyPreset(value);
     }
@@ -669,17 +616,20 @@ var VireoExportPresets = (function() {
   }
 
   function migrateExportCaptureDateTimePreference() {
-    var combinedKey = 'vireo.browse.export.metadata.captureDateTime';
-    if (VireoViewPreferences.read(combinedKey) !== null) return;
-
-    var legacyDate = VireoViewPreferences.read('vireo.browse.export.metadata.captureDate');
-    var legacyTime = VireoViewPreferences.read('vireo.browse.export.metadata.captureTime');
-    if (legacyDate === null && legacyTime === null) return;
-
-    VireoViewPreferences.write(
-      combinedKey,
-      legacyDate === '1' || legacyTime === '1' ? '1' : '0'
-    );
+    // Older Browse versions wrote one checkbox plus an optional single-field
+    // override. Preserve older separate choices if there is no combined key.
+    const prefix = 'vireo.browse.export.metadata.';
+    const combined = VireoViewPreferences.read(prefix + 'captureDateTime');
+    if (combined !== '1' && combined !== '0') return;
+    const split = VireoViewPreferences.read(CAPTURE_SPLIT_KEY);
+    const date = combined === '1' && split !== 'capture_time' ? '1' : '0';
+    const time = combined === '1' && split !== 'capture_date' ? '1' : '0';
+    VireoViewPreferences.write(prefix + 'captureDate', date);
+    VireoViewPreferences.write(prefix + 'captureTime', time);
+    if (VireoViewPreferences.read(prefix + 'captureDate') === date &&
+        VireoViewPreferences.read(prefix + 'captureTime') === time) {
+      VireoViewPreferences.write(prefix + 'captureDateTime', 'migrated');
+    }
   }
 
   function migrateLegacyCustomSettings() {
@@ -694,9 +644,8 @@ var VireoExportPresets = (function() {
       ['exportMetadataRating', 'metadata.rating'],
       ['exportMetadataLocation', 'metadata.location'],
       ['exportMetadataCamera', 'metadata.camera'],
-      ['exportMetadataCaptureDateTime', 'metadata.captureDateTime'],
-      ['exportMetadataCaptureDate', 'metadata.captureDateTime'],
-      ['exportMetadataCaptureTime', 'metadata.captureDateTime'],
+      ['exportMetadataCaptureDate', 'metadata.captureDate'],
+      ['exportMetadataCaptureTime', 'metadata.captureTime'],
     ].forEach(function(entry) {
       var control = document.getElementById(entry[0] || '');
       var value = VireoViewPreferences.read('vireo.browse.export.' + entry[1]);
@@ -707,13 +656,6 @@ var VireoExportPresets = (function() {
         control.value = value;
       }
     });
-    var split = VireoViewPreferences.read(CAPTURE_SPLIT_KEY);
-    if (split === 'capture_date' || split === 'capture_time') {
-      var other = document.getElementById(split === 'capture_date'
-        ? 'exportMetadataCaptureTime' : 'exportMetadataCaptureDate');
-      if (other instanceof HTMLInputElement) other.checked = false;
-    }
-    restoreCaptureSplitHint();
     applySettings(collectSettings());
     rememberCustomSettings();
   }
@@ -780,13 +722,6 @@ var VireoExportPresets = (function() {
       }
       var last = VireoViewPreferences.read(LAST_USED_KEY);
       if (!last || last === 'custom') {
-        // A date-only or time-only preset applied earlier this session may
-        // have left a presetFields hint on the combined capture-date+time
-        // checkbox (see applySettings). The host has just reset the modal
-        // to the "both" default; drop the stale split so
-        // selectedExportMetadataFields() reflects that default instead of
-        // silently exporting only one half.
-        restoreCaptureSplitHint();
         // Host reset the selector to a built-in default before opening, but
         // VireoViewPreferences.restoreAll has since restored persisted
         // fields (subfolder, metadata boxes, reveal-after) that mark the
@@ -810,7 +745,6 @@ var VireoExportPresets = (function() {
           if (refreshResult.ok) {
             rememberCustomSettings();
             sel.value = 'custom';
-            restoreCaptureSplitHint();
             restorationComplete = true;
             updateButtons();
           }
@@ -846,14 +780,7 @@ var VireoExportPresets = (function() {
    * preset. Same effect as the listener; kept as a public method so callers
    * are explicit rather than dispatching synthetic events.
    *
-   * Note: the combined "capture date & time" checkbox's ``presetFields``
-   * hint (see applySettings) is *not* cleared here. It only reflects the
-   * split the user selected via the preset, so tweaks to unrelated fields
-   * (quality, destination, template) must not silently promote a
-   * date-only or time-only preset to both. The hint is dropped only when
-   * the combined checkbox itself is edited (see the delegated listener
-   * below) or when a different preset is applied (see onPresetChange /
-   * applySettings). */
+   */
   function markCustom() {
     modalEditGeneration++;
     var markPageCustom = Vireo.pageHook('markExportCustom');
@@ -888,15 +815,6 @@ var VireoExportPresets = (function() {
         var target = event.target;
         if (!(target instanceof HTMLElement) || target.id === 'exportPreset') return;
         if (!target.matches || !target.matches('input, select, textarea')) return;
-        // The combined "capture date & time" checkbox may carry a preset's
-        // exact date/time split (see applySettings). Only drop that hint
-        // when the box itself is edited so unrelated tweaks (quality,
-        // destination, template, other metadata boxes) don't silently
-        // promote a date-only or time-only preset to sending both.
-        if (target.id === 'exportMetadataCaptureDateTime') {
-          delete target.dataset.presetFields;
-          persistCaptureSplitHint();
-        }
         markCustom();
         if (target.id === 'exportSubfolder') syncSubfolderNameState();
         var updateNamePreview = Vireo.pageHook('updateExportPreview');

@@ -407,12 +407,66 @@ export async function openInatQuickModal(/** @type {InatQueueItem[]} */ items, /
   /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.add('open');
 }
 
+/** @param {HTMLElement} cards @param {boolean} quick */
+function bindInatLocationSummary(cards, quick) {
+  if (quick && !cards.querySelector('[id^="inatIncludeLocation"]')) return;
+  const panel = document.createElement('div');
+  panel.className = 'inat-location-summary';
+  const summary = document.createElement('p');
+  summary.id = 'inatLocationSummary';
+  summary.setAttribute('aria-live', 'polite');
+  const omit = document.createElement('button');
+  omit.type = 'button';
+  omit.className = 'modal-btn modal-btn-cancel';
+  omit.textContent = 'Omit all coordinates';
+  panel.append(summary, omit);
+  cards.prepend(panel);
+
+  function refresh() {
+    let available = 0;
+    let included = 0;
+    let open = 0;
+    let incomplete = false;
+    inatQueue.forEach((item, idx) => {
+      if (item.latitude !== '' && item.longitude !== '') available++;
+      if (quick) {
+        if (/** @type {HTMLInputElement} */ (document.getElementById('inatIncludeLocation' + idx)).checked) included++;
+      } else {
+        const observation = readInatSubmission(item, idx);
+        if ((observation.latitude === null) !== (observation.longitude === null)) incomplete = true;
+        if (observation.latitude !== null && observation.longitude !== null) {
+          included++;
+          if (observation.geoprivacy === 'open') open++;
+        }
+      }
+    });
+    omit.disabled = !included && !incomplete;
+    const counts = (inatQueue.length === 1
+      ? (available ? 'This photo has GPS. ' : 'This photo has no GPS. ')
+      : available + ' of ' + inatQueue.length + ' photos have GPS. ') + 'No place keywords. ';
+    summary.textContent = counts + (quick
+      ? 'Full coordinates included for ' + included + '. Anyone with the JPEGs or upload links can read them. Opening a link shares its details with iNaturalist.'
+      : 'iNaturalist receives full coordinates for ' + included + (included === 1 ? ' observation. ' : ' observations. ') + open +
+        ' set to Open. Obscured and Private limit public display but still send coordinates.') +
+      (incomplete ? ' Enter both coordinates or clear both.' : '');
+  }
+  omit.addEventListener('click', () => {
+    cards.querySelectorAll(/** @type {'input'} */ ('input[id^="inatIncludeLocation"]')).forEach(box => { box.checked = false; });
+    cards.querySelectorAll(/** @type {'input'} */ ('input[id^="inatLat"], input[id^="inatLng"]')).forEach(field => { field.value = ''; });
+    refresh();
+  });
+  cards.querySelectorAll('input[id^="inatIncludeLocation"], input[id^="inatLat"], input[id^="inatLng"], select[id^="inatGeo"]')
+    .forEach(control => control.addEventListener('input', refresh));
+  refresh();
+}
+
 /** Show the quick modal's cards and bind their upload, copy, token and export controls. @param {string} html */
 function _inatRenderQuickCards(html) {
   var cards = /** @type {HTMLElement} */ (document.getElementById('inatCards'));
   cards.innerHTML = html;
   bindExternalLinks(cards);
   _inatBindSpeciesChoices(cards, _inatQuickSpeciesChanged);
+  bindInatLocationSummary(cards, true);
   cards.querySelectorAll('[data-inat-upload]').forEach(function(link) {
     var idx = Number(link.getAttribute('data-inat-upload'));
     link.addEventListener('click', function(event) { openInatQuickUpload(/** @type {MouseEvent} */ (event), idx); });
@@ -684,6 +738,7 @@ function openInatModal(/** @type {InatPreparationFailure[]} */ failures) {
   cards.innerHTML = html;
   bindExternalLinks(cards);
   _inatBindSpeciesChoices(cards, _inatDirectSpeciesChanged);
+  bindInatLocationSummary(cards, false);
   /** @type {HTMLElement} */ (document.getElementById('inatModal')).classList.add('open');
 }
 

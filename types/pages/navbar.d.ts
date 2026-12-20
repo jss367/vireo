@@ -30,6 +30,7 @@ interface NavPhoto extends LightboxPhoto {
 }
 type NavRecipe = LightboxRecipe;
 interface NavRecipeClipboard {
+  unsaved?: boolean;
   recipe: NavRecipe;
   source?: string | null;
   at?: number | string | null;
@@ -39,15 +40,16 @@ interface NavEditorNavigation {
   getLastPhoto(): number | null;
   setList(photos: (NavPhoto | number)[], currentId?: number | null): void;
   getList(): number[] | null;
-  setCopiedRecipe(recipe: NavRecipe | null, meta?: {source?: string; at?: number | string}): Promise<void>;
+  setCopiedRecipe(recipe: NavRecipe | null, meta?: {source?: string; unsaved?: boolean; at?: number | string}): Promise<void>;
   beginCopiedRecipe(): Promise<string>;
   isCopiedRecipeCurrent(token: string): boolean;
-  setCopiedRecipeIfCurrent(recipe: NavRecipe | null, meta: {source?: string; at?: number | string} | null | undefined, token: string): Promise<boolean>;
+  setCopiedRecipeIfCurrent(recipe: NavRecipe | null, meta: {source?: string; unsaved?: boolean; at?: number | string} | null | undefined, token: string): Promise<boolean>;
   cancelCopiedRecipe(token: string): Promise<boolean>;
   getCopiedRecipe(): NavRecipeClipboard | null;
   clearWorkspaceScopedCursors(): void;
 }
 interface NavMenuItem {
+  heading?: string;
   label?: string;
   title?: string;
   separator?: boolean;
