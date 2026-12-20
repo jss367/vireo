@@ -143,13 +143,20 @@ def test_page_renders(life_app):
     assert 'id="exportColumns"' in html
     assert "Top photo filename" in html
     assert "Quality score" in html
+    assert "link.download = ''" in html
+    assert 'id="publishLifeList"' not in html
+    assert 'id="siteExportModal"' not in html
+
+
+def test_website_page_renders(life_app):
+    app, _, _ = life_app
+    html = page_with_scripts(app.test_client(), "/website")
     assert 'id="publishLifeList" type="checkbox" checked' in html
     assert "Top photo only" in html
     assert 'id="publishHighlights" type="checkbox"' in html
     assert "Include Highlights" in html
     assert "/api/jobs/publish-site/preflight" in html
     assert "Calculating what will be published" in html
-    assert "link.download = ''" in html
     assert 'id="folderBrowser"' in html
     assert "publishFolderBrowser().open('destination')" in html
 

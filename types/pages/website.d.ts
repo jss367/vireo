@@ -1,0 +1,18 @@
+// Website publishing and shared browser APIs.
+interface WebsitePhoto {id:number;filename:string;flag?:string;is_species_representative?:boolean}
+interface WebsitePublishOptions {include_map:boolean;cover_id:number|null;cover_choices?:boolean;include_life_list:boolean;photos_per_species:number;include_highlights:boolean;limit_per_bucket:number;include_locations:boolean;include_pages:boolean;site_title:string;max_size:string;destination?:string}
+interface WebsitePublishPreflight {mapped_photos?:number;covers?:(WebsitePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
+interface WebsitePublishResult {destination?:string;data_files?:string[];exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
+interface WebsitePublishDone {status:string;error?:string|null;result?:WebsitePublishResult|null}
+interface WebsitePublishProgress {current?:number;total?:number}
+interface WebsiteJobStreamCallbacks {onComplete:(done:unknown)=>void;onProgress?:(progress:unknown)=>void;onError?:()=>void;quietError?:boolean}
+declare class VireoFolderBrowser {constructor(options:{overlayId:string;defaultMode:string;modes:Record<string,{title:string;multiple:boolean;showCounts:boolean;startPath:()=>string;onSelect:(path:string)=>void}>});sequence:number;open(mode:string,options?:{skipInitialBrowse:boolean}):void}
+interface Window {
+  photoThumbnailUrl(photo:WebsitePhoto|null|undefined):string;
+  showToast?(message:string,kind?:string):void;
+  safeFetch<T>(url:string,options?:RequestInit,feedback?:{toast?:boolean}):Promise<T>;
+  safeEventSource?(url:string,callbacks:WebsiteJobStreamCallbacks):unknown;
+  isTauri?():boolean;
+  pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
+  VireoFolderBrowser:typeof VireoFolderBrowser;
+}

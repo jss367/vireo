@@ -25,10 +25,11 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
         )
 
     page.route("**/api/jobs/publish-site/preflight", preflight)
+    page.set_viewport_size({"width": 1600, "height": 900})
     page.goto(f"{live_server['url']}/life-list")
-    page.get_by_role("button", name="Publish Website").click()
+    page.get_by_test_id("nav-website").click()
+    expect(page.get_by_role("heading", name="Website", exact=True)).to_be_visible()
 
-    expect(page.locator("#publishModal")).to_have_class("modal-overlay open")
     expect(page.locator("#publishLifeList")).to_be_checked()
     expect(page.locator("#publishLifeListPhotos")).to_have_value("1")
     expect(page.locator("#publishHighlights")).not_to_be_checked()
@@ -56,8 +57,7 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
 
 
 def test_publish_site_requires_some_content(live_server, page):
-    page.goto(f"{live_server['url']}/life-list")
-    page.get_by_role("button", name="Publish Website").click()
+    page.goto(f"{live_server['url']}/website")
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
 
     page.locator("#publishLifeList").uncheck()
@@ -71,7 +71,7 @@ def test_publish_site_requires_some_content(live_server, page):
 
 
 def test_publish_website_end_to_end(live_server, page, tmp_path):
-    """Publish for real, follow the job in the dialog, then open the site."""
+    """Publish for real, follow the job on the page, then open the site."""
     opened = []
 
     def site_action(route):
@@ -82,8 +82,7 @@ def test_publish_website_end_to_end(live_server, page, tmp_path):
     # Opening a browser or Finder is the OS's job; record the request instead.
     page.route("**/published-site", site_action)
     destination = tmp_path / "site"
-    page.goto(f"{live_server['url']}/life-list")
-    page.get_by_role("button", name="Publish Website").click()
+    page.goto(f"{live_server['url']}/website")
     page.locator("#publishTitle").fill("Test Birds")
     page.locator("#publishDest").fill(str(destination))
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()
@@ -92,7 +91,6 @@ def test_publish_website_end_to_end(live_server, page, tmp_path):
     expect(page.locator("#publishStatus")).to_contain_text("Published", timeout=60_000)
     expect(page.locator("#publishStatus")).to_contain_text(str(destination))
     expect(page.locator("#publishDone")).to_be_visible()
-    expect(page.locator("#publishCloseBtn")).to_have_text("Close")
     with page.expect_request("**/published-site"):
         page.get_by_role("button", name="Open website").click()
     with page.expect_request("**/published-site"):
@@ -133,8 +131,7 @@ def test_published_field_guide_from_disk(live_server, page, tmp_path):
     db.conn.execute("UPDATE photos SET latitude=10, longitude=20")
     db.conn.commit()
     destination = tmp_path / "guide"
-    page.goto(f"{live_server['url']}/life-list")
-    page.get_by_role("button", name="Publish Website").click()
+    page.goto(f"{live_server['url']}/website")
     page.locator("#publishDest").fill(str(destination))
     expect(page.locator("#publishMap")).not_to_be_checked()
     page.locator("#publishMap").check()
@@ -167,3 +164,21 @@ def test_published_field_guide_from_disk(live_server, page, tmp_path):
     page.get_by_role("button", name="Zoom out").click()
     page.locator(".pin").first.click()
     expect(page.locator(".place:visible")).to_have_count(1)
+
+
+def test_publish_site_offers_folder_browser(live_server, page):
+    """Publish destination remains browsable outside the native webview."""
+    page.goto(f"{live_server['url']}/website")
+
+    page.get_by_role("button", name="Browse", exact=True).click()
+    expect(page.locator("#folderBrowser")).to_have_class(
+        "folder-browser-overlay open"
+    )
+    expect(page.locator("#folderBrowserTitle")).to_have_text(
+        "Select Website Publish Folder"
+    )
+
+    page.keyboard.press("Escape")
+    expect(page.locator("#folderBrowser")).not_to_have_class(
+        "folder-browser-overlay open"
+    )

@@ -6,7 +6,7 @@ import {
   safeFetch, showToast,
 } from './shared.js';
 
-/** @returns {LifePublishOptions} */ export function publishRequestOptions() {
+/** @returns {WebsitePublishOptions} */ export function publishRequestOptions() {
   var pages = /** @type {HTMLInputElement} */ (document.getElementById('publishPages')).checked;
   var locations = /** @type {HTMLInputElement} */ (document.getElementById('publishLocations'));
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
@@ -35,7 +35,7 @@ export function previewCover() {
   if (!preview.hidden) preview.src = photoThumbnailUrl({id:Number(cover.value), filename:''});
 }
 
-/** @param {NonNullable<LifePublishPreflight['covers']>} photos */
+/** @param {NonNullable<WebsitePublishPreflight['covers']>} photos */
 function updateCovers(photos) {
   var cover = /** @type {HTMLSelectElement} */ (document.getElementById('publishCover'));
   var current = cover.value;
@@ -49,7 +49,7 @@ function updateCovers(photos) {
   previewCover();
 }
 
-/** @param {LifePublishPreflight} data */ export function renderPublishPreflight(data) {
+/** @param {WebsitePublishPreflight} data */ export function renderPublishPreflight(data) {
   var options = publishRequestOptions();
   if (data.covers) updateCovers(data.covers);
   var parts = [];
@@ -79,7 +79,6 @@ function updateCovers(photos) {
 
 export async function refreshPublishPreflight() {
   var sequence = ++state.publishPreflightSequence;
-  var modal = /** @type {HTMLElement} */ (document.getElementById('publishModal'));
   var preview = /** @type {HTMLElement} */ (document.getElementById('publishPreflight'));
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('publishSubmitBtn'));
   var options = publishRequestOptions();
@@ -91,17 +90,17 @@ export async function refreshPublishPreflight() {
   }
   preview.textContent = 'Calculating what will be published…';
   try {
-    /** @type {LifePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', {
+    /** @type {WebsitePublishPreflight} */ var data = await safeFetch('/api/jobs/publish-site/preflight', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({...options, cover_choices: options.include_pages}),
     }, { toast: false });
-    if (sequence !== state.publishPreflightSequence || !modal.classList.contains('open')) return;
+    if (sequence !== state.publishPreflightSequence) return;
     renderPublishPreflight(data);
     state.publishPreflightReady = true;
     btn.disabled = false;
   } catch (error) {
-    if (sequence !== state.publishPreflightSequence || !modal.classList.contains('open')) return;
+    if (sequence !== state.publishPreflightSequence) return;
     preview.textContent = 'Could not calculate the publish size: ' + (error instanceof Error ? error.message : String(error));
   }
 }
@@ -121,25 +120,6 @@ export function publishSettingsChanged() {
   /** @type {HTMLButtonElement} */ (document.getElementById('publishSubmitBtn')).disabled = true;
   clearTimeout(state.publishPreflightTimer ?? undefined);
   state.publishPreflightTimer = setTimeout(refreshPublishPreflight, 250);
-}
-
-export function openPublishModal() {
-  var modal = /** @type {HTMLElement} */ (document.getElementById('publishModal'));
-  // A publish still running keeps its progress line; a finished one keeps its
-  // summary and buttons until the next Publish starts.
-  if (!state.publishJob) setPublishStatus('');
-  modal.classList.add('open');
-  publishSettingsChanged();
-  setTimeout(function() {
-    var input = /** @type {HTMLInputElement} */ (document.getElementById('publishDest'));
-    if (input) input.focus();
-  }, 0);
-}
-
-export function closePublishModal() {
-  clearTimeout(state.publishPreflightTimer ?? undefined);
-  state.publishPreflightSequence++;
-  /** @type {HTMLElement} */ (document.getElementById('publishModal')).classList.remove('open');
 }
 
 export function createPublishFolderBrowser() {
@@ -222,8 +202,7 @@ export async function startPublishSite() {
     });
     var job = {id: data.job_id, done: false};
     state.publishJob = job;
-    /** @type {HTMLElement} */ (document.getElementById('publishCloseBtn')).textContent = 'Close';
-    setPublishStatus('Publishing… Closing this dialog does not stop it.');
+    setPublishStatus('Publishing…');
     followPublishJob(job);
   } catch (error) {
     setPublishStatus('Could not start publishing: ' + (error instanceof Error ? error.message : String(error)));
@@ -246,15 +225,15 @@ function followPublishJob(job) {
   }
   safeEventSource('/api/jobs/' + encodeURIComponent(job.id) + '/stream', {
     onProgress: function(raw) {
-      var progress = /** @type {LifePublishProgress} */ (raw);
+      var progress = /** @type {WebsitePublishProgress} */ (raw);
       if (state.publishJob !== job || !progress.total) return;
       setPublishStatus('Publishing photo ' + (progress.current || 0).toLocaleString() + ' of '
-        + progress.total.toLocaleString() + '… Closing this dialog does not stop it.');
+        + progress.total.toLocaleString() + '…');
     },
     onComplete: function(raw) {
       if (state.publishJob !== job) return;
       job.done = true;
-      var outcome = publishOutcome(/** @type {LifePublishDone} */ (raw));
+      var outcome = publishOutcome(/** @type {WebsitePublishDone} */ (raw));
       setPublishStatus(outcome.message, outcome.hasSite);
       showToast(outcome.message, outcome.kind);
     },
@@ -268,10 +247,10 @@ function followPublishJob(job) {
 }
 
 /**
- * What a finished publish did, in the words the dialog and the toast show.
+ * What a finished publish did, in the words the page and the toast show.
  * Counts come from the job's result, not from what was asked for.
  *
- * @param {LifePublishDone} done
+ * @param {WebsitePublishDone} done
  * @returns {{message:string, kind:string, hasSite:boolean}}
  */
 export function publishOutcome(done) {

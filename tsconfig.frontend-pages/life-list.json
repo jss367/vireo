@@ -13,10 +13,8 @@
     "../vireo/static/life-list/filters.js",
     "../vireo/static/life-list/lightbox.js",
     "../vireo/static/life-list/list.js",
-    "../vireo/static/life-list/publish.js",
     "../vireo/static/life-list/rank-view.js",
     "../vireo/static/life-list/shared.js",
-    "../vireo/static/life-list/site-export.js",
     "../vireo/static/life-list/state.js",
     "../vireo/static/life-list/sunburst.js",
     "../vireo/static/life-list/tabs.js"

@@ -5,6 +5,9 @@ All notable changes to Vireo are documented in this file.
 ## Unreleased
 
 ### Changed
+- **Website publishing has its own page.** Open **Website** to choose photos,
+  configure the site, publish it to a folder, or export the entire site.
+  **Life List** still offers its list and spreadsheet exports.
 - **Vireo keeps three catalog backups, and can keep them on another drive.**
   The copy of the catalog saved before an update changes its structure is no
   longer deleted at the next such update: Vireo keeps the last three. A new
