@@ -1175,7 +1175,14 @@ def create_inat_blueprint(
 
         with db.transaction():
             db.inat.record_submission(photo_id, obs_id, obs_url)
-        for pid, path in uploads[1:]:
+        return attach_extra_views(db, inat, token, obs_id, obs_url, uploads[1:])
+
+    def attach_extra_views(
+        db: Database, inat: ModuleType, token: str, obs_id: Any, obs_url: Any,
+        uploads: list[tuple[int, str]],
+    ) -> ResponseReturnValue:
+        """Attach the remaining views to the created observation."""
+        for pid, path in uploads:
             try:
                 inat.upload_photo(token, obs_id, path)
             except (inat.InatApiError, inat.InatAuthError, OSError, ValueError) as exc:
