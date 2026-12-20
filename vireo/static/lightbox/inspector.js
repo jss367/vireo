@@ -40,6 +40,8 @@ export class SubjectInspector {
   frameError = '';
   showPins = true;
   readOnly = false;
+  /** Source-overlay availability the current tools were rendered for. */
+  /** @type {boolean | null} */ sourceOverlays = null;
 
   /** @param {import('./identification.js').LightboxIdentification} host */
   constructor(host) {
@@ -53,6 +55,10 @@ export class SubjectInspector {
     });
     document.addEventListener('vireo:edit-history-changed', event => {
       if (/** @type {CustomEvent} */ (event).detail?.operation) this.undo = null;
+    });
+    // A RAW/JPEG switch or edit changes which subject tools are valid.
+    document.addEventListener('lightbox:renderchanged', () => {
+      if (!this.panel.hidden) this.host.paint();
     });
   }
 
@@ -151,7 +157,8 @@ export class SubjectInspector {
       } else if (!this.frame && !this.frameError && this.rows.some(r => r.frame_id)) {
         panel.textContent = 'Checking the original photo…';
         if (!this.loadingFrame) this.loadFrame(data);
-      } else if (this.readOnly !== lbState.readOnly || !panel.querySelector('.id-rail')) {
+      } else if (this.readOnly !== lbState.readOnly || this.sourceOverlays !== _lbSourceOverlaysAvailable() ||
+        !panel.querySelector('.id-rail')) {
         this.render(data, active);
       }
     }
@@ -172,6 +179,7 @@ export class SubjectInspector {
     const {panel, pins, rows, frame, host} = this;
     if (this.readOnly !== lbState.readOnly) this.drafts.clear();
     this.readOnly = lbState.readOnly;
+    this.sourceOverlays = _lbSourceOverlaysAvailable();
     const index = rows.indexOf(active);
     const count = element('strong', 'Subject ' + (index + 1) + ' of ' + rows.length);
     const reviewed = rows.filter(r => r.status !== 'unreviewed').length;
