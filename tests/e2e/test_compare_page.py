@@ -866,7 +866,7 @@ def test_compare_control_query_waits_for_an_in_flight_decision_refresh(
 
 
 @pytest.mark.parametrize("batch", [False, True])
-def test_replace_previews_species_and_the_unrelated_undo_target(live_server, page, batch):
+def test_replacement_undo_restores_species_before_the_earlier_rating(live_server, page, batch):
     from services import keyword_tagging
 
     from e2e.in_page_dialogs import ACCEPT, CANCEL, DIALOG
@@ -889,7 +889,7 @@ def test_replace_previews_species_and_the_unrelated_undo_target(live_server, pag
     else:
         replace = row.get_by_role("button", name="Replace keyword").first
     replace.click()
-    for text in ["cannot be undone", undo, "Blue Jay", "Green Jay", "→ Red-tailed Hawk"]:
+    for text in ["Undo restores", "Blue Jay", "Green Jay", "→ Red-tailed Hawk"]:
         expect(page.locator(DIALOG)).to_contain_text(text)
     page.locator(CANCEL).click()
     expect(row).to_contain_text("Green Jay")
@@ -898,4 +898,11 @@ def test_replace_previews_species_and_the_unrelated_undo_target(live_server, pag
         page.locator(ACCEPT).click()
     assert response.value.ok
     expect(row).not_to_contain_text("Green Jay")
+    page.locator("#historyUndoBtn").click()
+    expect(row).to_contain_text("Blue Jay")
+    expect(row).to_contain_text("Green Jay")
+    assert db.photos.get(pid)["rating"] == 4
     assert page.request.get(live_server["url"] + "/api/undo/status").json()["description"] == undo
+    page.locator("#historyRedoBtn").click()
+    expect(row).not_to_contain_text("Green Jay")
+    assert db.photos.get(pid)["rating"] == 4

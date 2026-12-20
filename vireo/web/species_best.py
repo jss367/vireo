@@ -22,6 +22,7 @@ import json
 from typing import TYPE_CHECKING, TypeGuard
 
 from flask import Blueprint, jsonify, request
+from services import decision_history
 from services.species_choices import MAX_CHOICE_OVER, PhotoScope, choose_best
 from services.visual_scope import VisualScope, coerce_collection_id, inject_active_visual_model, validate_visual_arg
 from species_best import SpeciesBestQuery, build_species_best_payload
@@ -207,7 +208,7 @@ def create_species_best_blueprint(
             )
         source, reason = provenance
         try:
-            with db.transaction():
+            with decision_history.highlight(db, species, "Chose best photo", source=source, reason=reason):
                 choice = choose_best(
                     db, species, photo_id, over=over, scope=scope,
                     source=source, reason=reason,

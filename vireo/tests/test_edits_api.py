@@ -1866,7 +1866,7 @@ def test_reject_prediction_records_history(app_and_db):
 
 
 def test_prediction_group_apply_records_history(app_and_db):
-    """Group apply records separate flag and keyword_add history entries."""
+    """One group Apply records its decisions and tags together."""
     app, db = app_and_db
     client = app.test_client()
     photos = db.photos.list_page()
@@ -1879,10 +1879,13 @@ def test_prediction_group_apply_records_history(app_and_db):
     assert resp.status_code == 200
 
     history = db.edit_history.list_recent()
-    action_types = {h['action_type'] for h in history}
-    assert 'keyword_add' in action_types
-    assert 'flag' in action_types
-    assert len(history) == 2
+    assert [(h["action_type"], h["item_count"]) for h in history] == [("prediction_group", 3)]
+    assert client.post("/api/undo").json["flags_changed"] is True
+    for pid in pids:
+        assert db.photos.get(pid)["flag"] == "none"
+        assert "Northern Cardinal" not in {k["name"] for k in db.photo_keywords.get_for_photo(pid)}
+    assert client.post("/api/redo").json["flags_changed"] is True
+    assert [db.photos.get(pid)["flag"] for pid in pids] == ["flagged", "flagged", "rejected"]
 
 
 def test_culling_apply_records_history(app_and_db):

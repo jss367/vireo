@@ -2824,13 +2824,13 @@ class Database:
     _NON_UNDOABLE = (
         'audit_remove_orphans', 'audit_resolve', 'keyword_clean',
         'identity_alternatives_superseded', 'assignment_review_superseded', 'subject_identification_superseded',
-        'prediction_reject', 'discard',
+        'prediction_reject', 'discard', 'decision_superseded',
         # Legacy rows lack the before-state required for a lossless replay.
         # New assignments use photo_location; new reject/review decisions
         # use prediction_status. Linking/merging vocabulary is still audited.
         'location_set', 'location_clear', 'location_link', 'location_gps_review',
-        # Legacy reviewed rows omit prediction IDs; replace-species rows
-        # still omit the removed keyword IDs and migrated curation state.
+        # Legacy reviews lack prediction IDs. Legacy replacements lack
+        # the removed keyword IDs and migrated curation state.
         'prediction_reviewed', 'prediction_replace_species',
     )
 

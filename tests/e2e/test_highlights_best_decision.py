@@ -148,6 +148,15 @@ def test_making_a_top_highlight_settles_a_tie_within_the_folder(live_server, pag
     comparisons = [(c.better, c.worse) for c in db.species_choices.comparisons("Red-tailed Hawk")]
     assert comparisons == [(hawks[0], hawks[1])]
 
+    page.locator("#historyUndoBtn").click()
+    expect(line).to_contain_text("never compared")
+    expect(first).to_have_attribute("data-photo-id", str(hawks[1]))
+    expect(page.locator("#folderSelect")).to_have_value(str(park_id))
+    page.locator("#historyRedoBtn").click()
+    expect(line).not_to_have_class(re.compile(r"\btie\b"))
+    expect(first).to_have_attribute("data-photo-id", str(hawks[0]))
+    expect(page.locator("#folderSelect")).to_have_value(str(park_id))
+
 
 def test_decision_is_below_title_and_metadata(live_server, page):
     _seed_hawks(live_server["db"], live_server["data"])

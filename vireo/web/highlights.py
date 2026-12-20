@@ -41,7 +41,14 @@ from highlights_payload import (
 )
 from keyword_normalization import keyword_match_key, normalize_keyword_display
 from photo_payload import attach_edit_recipes
-from services import highlight_rankings, keyword_tagging, prediction_decisions, review_decisions, species_choices
+from services import (
+    decision_history,
+    highlight_rankings,
+    keyword_tagging,
+    prediction_decisions,
+    review_decisions,
+    species_choices,
+)
 from services.pending_changes import queue_keyword_add, queue_keyword_remove
 from services.species_choices import PhotoScope
 from services.visual_scope import VisualScope, collection_rules_state
@@ -836,7 +843,7 @@ def create_highlights_blueprint(
                 "photo_id is not eligible as a highlight for that species", 400,
             )
         try:
-            with db.transaction():
+            with decision_history.highlight(db, parsed["species"], "Added highlight", source=source, reason=reason):
                 result = species_choices.add_highlight(
                     db, parsed["species"], parsed["photo_id"], scope=scope,
                     source=source, reason=reason,
@@ -869,7 +876,7 @@ def create_highlights_blueprint(
                 "photo_id is not eligible for that purpose/species", 400,
             )
         try:
-            with db.transaction():
+            with decision_history.highlight(db, parsed["species"], "Chose best photo", source=source, reason=reason):
                 choice = species_choices.choose_best(
                     db, parsed["species"], parsed["photo_id"], scope=scope,
                     source=source, reason=reason,
@@ -896,7 +903,7 @@ def create_highlights_blueprint(
         if error:
             return json_error(error)
         if parsed["purpose"] == "highlights":
-            with db.transaction():
+            with decision_history.highlight(db, parsed["species"], "Removed highlight"):
                 removed = species_choices.remove_highlight(
                     db, parsed["species"], parsed["photo_id"],
                 )
@@ -907,7 +914,7 @@ def create_highlights_blueprint(
                 "photo_id": parsed["photo_id"],
                 "removed": removed,
             })
-        with db.transaction():
+        with decision_history.highlight(db, parsed["species"], "Cleared highlights"):
             db.species_curation.clear_representative(parsed["species"])
         return jsonify({
             "ok": True,
@@ -965,7 +972,7 @@ def create_highlights_blueprint(
         invalid = _validate_highlight_photo_ids(db, [parsed["photo_id"]])
         if invalid:
             return json_error(*invalid)
-        with db.transaction():
+        with decision_history.highlight(db, parsed["species"], "Removed highlight"):
             removed = species_choices.remove_highlight(
                 db, parsed["species"], parsed["photo_id"],
             )
@@ -984,7 +991,7 @@ def create_highlights_blueprint(
             return request_parts
         scope, source, reason = request_parts.scope, request_parts.source, request_parts.reason
         try:
-            with db.transaction():
+            with decision_history.highlight(db, parsed["species"], "Reordered highlights", source=source, reason=reason):
                 result = species_choices.move_highlight(
                     db, parsed["species"], parsed["photo_id"], parsed["direction"],
                     neighbor_id=parsed["neighbor_id"], scope=scope,

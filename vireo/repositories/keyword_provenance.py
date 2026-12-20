@@ -2788,12 +2788,8 @@ def _affected_entry(photo_id, this_pred_id, old_species, changed_tag, replace_sp
         status-only so ``_apply_undo`` / ``_apply_redo``
         skip tag mutations while still reversing the review
         state.
-    For ``replace_species=True``, a total no-op (photo
-    already has the target and nothing to remove) is left
-    out — the replace endpoint records
-    ``prediction_replace_species``, which is not undoable,
-    so a status-only aggregate would only produce a
-    misleading audit entry with an empty ``old_value``.
+    Replacement omits unchanged tags from this list. Its history captures
+    every targeted photo independently so status-only changes still replay.
     """
     if changed_tag or old_species:
         return {

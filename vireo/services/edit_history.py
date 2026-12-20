@@ -11,7 +11,7 @@ import json
 from functools import wraps
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
-from services import assignment_reviews, subject_identifications, subject_selections, subject_verdicts
+from services import assignment_reviews, decision_history, subject_identifications, subject_selections, subject_verdicts
 from services.pending_changes import queue_location_sync_if_enabled
 
 if TYPE_CHECKING:
@@ -136,7 +136,7 @@ _CACHE_LINKED = frozenset({'pipeline_grouping', 'species_confirm_cache'})
 # Actions this module replays itself rather than through ``Database``'s
 # setter and handler tables.
 SERVICE_REPLAYED_ACTIONS = frozenset({
-    *_CACHE_LINKED, 'identity_alternatives', assignment_reviews.ACTION, subject_identifications.ACTION,
+    *decision_history.ACTIONS, *_CACHE_LINKED, 'identity_alternatives', assignment_reviews.ACTION, subject_identifications.ACTION,
     'photo_location', subject_verdicts.ACTION_TYPE, subject_selections.ACTION_TYPE,
 })
 
@@ -222,6 +222,11 @@ def _replay_or_retire(
     history = db.edit_history
     try:
         _replay_entry(db, entry, items, undo=undo, cache_restore=cache_restore)
+    except decision_history.Superseded:
+        history.retire_decision(entry["id"])
+        return decision_history.Superseded(
+            "This decision has changed elsewhere. History was refreshed. Review the next action before trying again."
+        )
     except GroupingHistoryStale:
         if action not in _CACHE_LINKED:
             raise
@@ -279,6 +284,9 @@ def _replay_entry(
             _flip_cursor(history, entry, undo=undo)
         elif action == subject_selections.ACTION_TYPE:
             subject_selections.replay_history(db, items, undo=undo)
+            _flip_cursor(history, entry, undo=undo)
+        elif action in decision_history.ACTIONS:
+            decision_history.replay(db, entry, items, undo=undo)
             _flip_cursor(history, entry, undo=undo)
         elif action == 'photo_location':
             _replay_photo_locations(db, items, undo=undo)

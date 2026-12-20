@@ -28,7 +28,7 @@ from photo_payload import (
     attach_species_representatives,
     render_key_for_recipe,
 )
-from services import keyword_tagging, prediction_decisions, review_decisions
+from services import decision_history, keyword_tagging, prediction_decisions, review_decisions
 from services.edit_history import prediction_status_item
 from services.pending_changes import queue_keyword_add
 from services.prediction_ambiguity import ambiguous_prediction_ids, effective_category_resolver, prediction_is_ambiguous
@@ -697,7 +697,7 @@ def create_predictions_blueprint(
         Takes the prediction-decision lock: a concurrent batch-reject of the
         same row could otherwise mark it ``rejected`` while this strips the
         old species keywords, leaving the photo tagged with a rejected
-        species and the old species gone beyond undo.
+        species and an inconsistent history entry.
         """
         db = get_db()
         def _decide_replace_species_keywords_with_prediction() -> ResponseReturnValue:
@@ -710,37 +710,22 @@ def create_predictions_blueprint(
                     409,
                 )
             body = request.get_json(silent=True) or {}
-            if isinstance(body, dict) and "preview" in body and body["preview"] != _replacement_preview(db, pred_id):
+            preview = _replacement_preview(db, pred_id)
+            if not preview:
+                return json_error("prediction not found", 404)
+            if isinstance(body, dict) and "preview" in body and body["preview"] != preview:
                 return json_error("Species or burst members changed. Review the replacement again.", 409)
-            # accept_prediction(replace_species=True) strips existing
-            # species/taxonomy keywords from *every* photo it tags (the whole
-            # group, not just this photo) inside one transaction, so grouped
-            # photos are replaced consistently.
-            result = review_decisions.accept_prediction(
-                db, pred_id, replace_species=True,
-                species_taxonomy=_species_replacement_taxonomy(),
-            )
+            ids = [photo["id"] for photo in preview["photos"]]
+            desc = f'Replaced species keyword with "{preview["species"]}"'
+            if len(ids) > 1:
+                desc += f" across {len(ids)} photos"
+            with decision_history.prediction(db, decision_history.REPLACE, ids, desc):
+                result = review_decisions.accept_prediction(
+                    db, pred_id, replace_species=True,
+                    species_taxonomy=_species_replacement_taxonomy(),
+                )
             if result is None:
                 return json_error("prediction not found", 404)
-            items = [
-                {
-                    "photo_id": a["photo_id"],
-                    "old_value": ", ".join(a.get("old_species", [])),
-                    "new_value": result["species"],
-                }
-                for a in result["affected"]
-            ]
-            is_batch = len(items) > 1
-            desc = f'Replaced species keyword with "{result["species"]}"'
-            if is_batch:
-                desc += f" across {len(items)} photos"
-            db.record_edit(
-                "prediction_replace_species",
-                desc,
-                result["species"],
-                items,
-                is_batch=is_batch,
-            )
             # Same reason as ``api_accept_prediction``: replace goes through
             # the same grouped expansion, so a looping caller needs the rows
             # this transaction decided rather than the one it asked about.
@@ -761,16 +746,8 @@ def create_predictions_blueprint(
         Returns ``(pred_ids, expected_species, all_photo_ids, error)``;
         ``pred_ids`` is ``[]`` when ``error`` is set.
         """
-        # ``replace_species=True`` strips conflicting species keywords from
-        # every tagged photo, but the batch endpoint records one
-        # ``prediction_accept`` edit whose ``old_value`` carries only the
-        # prediction id — no room for the removed keyword names. Undoing
-        # that entry would restore prediction status but leave the
-        # replaced species permanently gone. The single-photo replace
-        # route (``/api/predictions/<id>/replace-keywords``) sidesteps this
-        # by recording ``prediction_replace_species``, which is explicitly
-        # non-undoable. Refuse the flag here rather than silently drop it
-        # so a mis-wired caller learns immediately.
+        # Only the replacement route captures removed species and curation.
+        # Ordinary batch-accept history cannot replay a replacement.
         if bool(body.get("replace_species")):
             return [], None, None, json_error(
                 "replace_species is not supported on batch-accept because "
@@ -1342,33 +1319,6 @@ def create_predictions_blueprint(
             by_photo.update(grouped)
         return by_photo
 
-    def _snapshot_pick_prior_statuses(db: Database, pick_pred_ids: dict[int, list[int]]) -> dict[int, dict[int, str]]:
-        """Prior review status of every row a group pick can rewrite, by photo.
-
-        Returns ``{photo_id: {pred_id: status}}`` covering each pick row and
-        every sibling in its (detection, classifier model, label set) scope
-        that has an explicit ``prediction_review`` entry in the active
-        workspace — exactly the rows ``_accept_group_pick_rows`` may write.
-        A row with no entry is omitted: the generic reset in
-        ``Database._undo_prediction_accept_statuses`` lands it at
-        ``alternative`` / ``pending`` on undo, which matches "no row".
-
-        Two re-open cases need this. A pick can promote a member the user
-        rejected, and a pick can settle a sibling the user had accepted (an
-        accepted alternative, whose grouped primary was rejected). The
-        generic scope reset would restore neither decision.
-        """
-        pick_to_photo = {pred_id: pid
-                         for pid, ids in pick_pred_ids.items()
-                         for pred_id in ids}
-        if not pick_to_photo:
-            return {}
-        out = {}
-        for row in db.predictions.scope_review_statuses(sorted(pick_to_photo)):
-            photo_id = pick_to_photo[row["pick_id"]]
-            out.setdefault(photo_id, {})[row["prediction_id"]] = row["status"]
-        return out
-
     def _accept_group_pick_rows(db: Database, pick_pred_ids: dict[int, list[int]]) -> None:
         """Accept each pick's rows and settle their siblings, in-transaction.
 
@@ -1378,9 +1328,7 @@ def create_predictions_blueprint(
         sibling is rejected too: the burst modal re-opens decided bursts, so
         a pick can promote a grouped primary whose alternative the user had
         accepted earlier, and leaving that alternative accepted would leave
-        two accepted rows in one scope. ``_snapshot_pick_prior_statuses``
-        records the sibling's prior ``accepted`` so undo restores it, and
-        ``Database._redo_prediction_accept_statuses`` re-rejects it on redo.
+        two accepted rows in one scope. The group history captures both.
         """
         accepted_by_scope: dict[tuple[int, str, str], set[int]] = {}
         for ids in pick_pred_ids.values():
@@ -1895,186 +1843,25 @@ def create_predictions_blueprint(
         return jsonify(rows)
 
     def _write_group_flags_and_species(
-        db: Database, actionable_picks: list[int], actionable_rejects: list[int],
-        species: str, description: str, actionable_clears: list[int] | None = None,
-    ) -> tuple[int | None, str, list[int], ErrorResponse | None]:
-        """Group apply's flag and species-keyword writes, under its lock.
-
-        Returns ``(kid, local_species, added_picks, error)``: the species
-        keyword (or None), its stored spelling, the picks that newly gained
-        it, and a 403 response when a write refused. The flag writes'
-        current attribution is republished per zone so Cull sees the
-        photographer's prediction-group decisions as confirmed.
-        """
-        local_species = species
-        # Flag picks and add species keyword. None of these writes commits:
-        # the enclosing decision unit owns the transaction, and an
-        # intermediate commit would release the writer lock mid-decision.
-        try:
-            if local_species:
-                kid = db.keywords.add(
-                    local_species, is_species=True,
-                )
-                # Queue/record the stored spelling (see api_add_keyword).
-                stored_name = db.keywords.name_of(kid)
-                if stored_name:
-                    local_species = stored_name
-                already_has_species = db.photo_species.get_photos_with_equivalent_species(
-                    actionable_picks, kid
-                )
-                added_picks = []
-                for pid in actionable_picks:
-                    db.photo_review.set_flag(pid, "flagged")
-                    if pid in already_has_species:
-                        continue
-                    keyword_tagging.tag_photo(db, pid, kid, source="manual")
-                    db.pending_changes.queue(
-                        pid, "keyword_add", local_species,
-                    )
-                    added_picks.append(pid)
-
-            else:
-                # No species — still flag picks
-                kid = None
-                already_has_species = set()
-                added_picks = []
-                for pid in actionable_picks:
-                    db.photo_review.set_flag(pid, "flagged")
-
-            # Reject rejects
-            for pid in actionable_rejects:
-                db.photo_review.set_flag(pid, "rejected")
-
-            # Explicit "Clear flag" choices remove the saved flag; untouched
-            # candidates are never listed here and keep theirs.
-            for pid in actionable_clears or []:
-                db.photo_review.set_flag(pid, "none")
-
-            # Republish current attribution for every explicit zone decision.
-            # The flag UPDATE trigger wiped prior attribution; without this,
-            # Cull would show these photographer picks/rejects as unverified.
-            if actionable_picks:
-                db.photo_review.set_current_flag_note(
-                    actionable_picks, "flagged", description,
-                )
-            if actionable_rejects:
-                db.photo_review.set_current_flag_note(
-                    actionable_rejects, "rejected", description,
-                )
-            if actionable_clears:
-                db.photo_review.set_current_flag_note(
-                    actionable_clears, "none", description,
-                )
-        except ValueError as e:
-            # ``prediction_decisions.under_prediction_decision_lock``'s
-            # finally will roll back the still-open transaction; returning
-            # here just short-circuits the rest of the writes.
-            return None, species, [], json_error(str(e), 403)
-        return kid, local_species, added_picks, None
-
-    def _record_group_flag_history(
-        db: Database, actionable_picks: list[int], actionable_rejects: list[int],
-        old_flags: dict[int, str], desc: str, actionable_clears: list[int] | None = None,
-    ) -> int | None:
-        """Queue group apply's flag sidecar changes and record their undo entry.
-
-        Returns the ``edit_id`` of the recorded flag edit (or ``None`` when
-        there was nothing to record) so the caller can attach replay
-        attribution to the same transaction.
-        """
-        # Record flag history for all picks + rejects
-        flag_items = []
-        for pid in actionable_picks:
-            if pid in old_flags:
-                flag_items.append({'photo_id': pid, 'old_value': old_flags[pid], 'new_value': 'flagged'})
-        for pid in actionable_rejects:
-            if pid in old_flags:
-                flag_items.append({'photo_id': pid, 'old_value': old_flags[pid], 'new_value': 'rejected'})
-        for pid in actionable_clears or []:
-            if pid in old_flags:
-                flag_items.append({'photo_id': pid, 'old_value': old_flags[pid], 'new_value': 'none'})
-        if not flag_items:
-            return None
-        for item in flag_items:
-            db.queue_flag_change_if_enabled(
-                item["photo_id"], item["new_value"]
-            )
-        return db.record_edit(
-            'flag', desc, 'group_apply', flag_items,
-            is_batch=True,
-        )
-
-    def _record_group_pick_accepts(
-        db: Database, actionable_picks: list[int], observed: dict[int, str], kid: int | None, local_species: str,
-        added_picks: list[int],
+        db: Database, picks: list[int], rejects: list[int], clears: list[int],
+        species: str, description: str,
     ) -> None:
-        """Accept each group pick's member rows and record one undo entry."""
-        # A pick accepts its burst member, the way a single Accept does:
-        # the member row becomes ``accepted`` and the open siblings in its
-        # (detection, model, label set) scope become ``rejected``. Writing
-        # ``accepted`` over every prediction on the photo also accepted
-        # the alternative species the modal only listed as runners-up.
-        pick_pred_ids = _group_pick_prediction_ids(
-            db, actionable_picks, observed,
-        )
-        # Snapshot the pre-apply status of every row the accept can
-        # rewrite (the picks and their scope siblings) so undo restores
-        # it. Without this, a re-open of an already-applied burst would
-        # undo a previously rejected pick back to ``pending``, and a
-        # previously accepted sibling back to ``alternative``; the
-        # generic scope reset in
-        # ``Database._undo_prediction_accept_statuses`` cannot tell that
-        # a row wasn't at the default state before the accept.
-        prior_pick_statuses = _snapshot_pick_prior_statuses(
-            db, pick_pred_ids,
-        )
-        _accept_group_pick_rows(db, pick_pred_ids)
-
-        # One history entry covers the keyword and the statuses, so undo
-        # restores both together. An undo that removed only the keyword would
-        # leave the rows accepted, and a later single Accept of the photo
-        # would answer 409.
-        accept_items = []
-        for pid in actionable_picks:
-            ids = pick_pred_ids.get(pid) or []
-            tagged = pid in added_picks
-            if not ids and not tagged:
+        """Write explicit decisions and republish notes cleared by the flag trigger."""
+        for ids, value in ((picks, "flagged"), (rejects, "rejected"), (clears, "none")):
+            if not ids:
                 continue
-            if ids:
-                meta = {"prediction_id": ids[0], "prediction_ids": ids}
-                if not tagged:
-                    meta["no_tag"] = True
-                photo_priors = prior_pick_statuses.get(pid) or {}
-                if photo_priors:
-                    # JSON object keys are strings; keep the encoded form
-                    # so ``_undo_prediction_accept_statuses`` sees the
-                    # same shape after ``json.loads`` on undo.
-                    meta["prior_statuses"] = {
-                        str(pred_id): status
-                        for pred_id, status in photo_priors.items()
-                    }
-                old_value = json.dumps(meta)
-            else:
-                old_value = ''
-            accept_items.append({
-                'photo_id': pid,
-                'old_value': old_value,
-                'new_value': str(kid) if kid is not None else '',
-            })
-        if accept_items:
-            has_rows = any(pick_pred_ids.get(pid) for pid in actionable_picks)
-            n = len(accept_items)
-            if kid is not None:
-                desc = f'Added "{local_species}" to {n} photos (group prediction)'
-            else:
-                desc = f'Accepted group prediction on {n} photos'
-            db.record_edit(
-                'prediction_accept' if has_rows else 'keyword_add',
-                desc,
-                str(kid) if kid is not None else '',
-                accept_items,
-                is_batch=n > 1,
-            )
+            for pid in ids:
+                db.photo_review.set_flag(pid, value)
+                db.queue_flag_change_if_enabled(pid, value)
+            db.photo_review.set_current_flag_note(ids, value, description)
+        if species and picks:
+            kid = db.keywords.add(species, is_species=True)
+            stored = db.keywords.name_of(kid) or species
+            already_tagged = db.photo_species.get_photos_with_equivalent_species(picks, kid)
+            for pid in picks:
+                if pid not in already_tagged:
+                    keyword_tagging.tag_photo(db, pid, kid, source="manual")
+                    queue_keyword_add(db, pid, stored)
 
     def _normalize_group_apply_zones(
         picks: object, rejects: object, clears: object,
@@ -2137,6 +1924,7 @@ def create_predictions_blueprint(
         actionable_picks = [pid for pid in picks if pid not in stale_photos]
         actionable_rejects = [pid for pid in rejects if pid not in stale_photos]
         actionable_clears = [pid for pid in (clears or []) if pid not in stale_photos]
+        target_ids: dict[int, list[int]] = {}
         if flags_only:
             # Flags-only saves accept no species and leave prediction rows
             # untouched, so a deferred subject assessment does not block them.
@@ -2147,59 +1935,39 @@ def create_predictions_blueprint(
                 pred_id for ids in target_ids.values() for pred_id in ids
             ])
 
-        old_flags = {}
-        for pid in actionable_picks + actionable_rejects + actionable_clears:
-            old = db.photos.get(pid)
-            if old:
-                old_flags[pid] = old["flag"] or "none"
-        # An explicit clear only writes where a saved flag exists; clearing an
-        # already-unflagged photo changes nothing and records no history.
+        # Clearing an already-unflagged photo must preserve Redo.
+        saved = db.photos.flags_ratings_and_eyes(actionable_clears)
         actionable_clears = [
-            pid for pid in actionable_clears if old_flags.get(pid, "none") != "none"
+            pid for pid in actionable_clears if pid in saved and saved[pid]["flag"] not in (None, "none")
         ]
         all_flag_pids = actionable_picks + actionable_rejects + actionable_clears
-
-        # Capture attribution BEFORE the flag UPDATEs so Undo can restore the
-        # exact prior note (or lack of one). The invalidation trigger fires on
-        # every set_flag — _write_group_flags_and_species republishes a current
-        # note per zone and the snapshot below keeps Undo lossless.
-        before_attributions = db.photo_review.flag_attributions(all_flag_pids)
-
-        flag_desc = (
-            f"Group prediction: flagged {len(actionable_picks)}, "
-            f"rejected {len(actionable_rejects)}"
-        )
-        if actionable_clears:
-            flag_desc += f", cleared {len(actionable_clears)}"
-        kid, local_species, added_picks, err = _write_group_flags_and_species(
-            db, actionable_picks, actionable_rejects, species, flag_desc,
-            actionable_clears,
-        )
-        if err is not None:
-            return err
-
-        flag_edit_id = _record_group_flag_history(
-            db, actionable_picks, actionable_rejects, old_flags, flag_desc,
-            actionable_clears,
-        )
-        if flag_edit_id is not None and all_flag_pids:
-            db.photo_review.record_flag_attribution_history(
-                flag_edit_id, all_flag_pids, before_attributions,
-                db.photo_review.flag_attributions(all_flag_pids),
-            )
-
-        if not flags_only:
-            _record_group_pick_accepts(
-                db, actionable_picks, observed, kid, local_species, added_picks,
-            )
-            for pid in actionable_rejects:
-                review_decisions.update_predictions_status_by_photo(db, pid, 'rejected')
-
-        # Ungrouping is not a decision — it changes which rows the burst modal
-        # shows together, not what any of them means — so it is not gated on
-        # the baseline.
-        for pred_id in removed:
-            review_decisions.ungroup_prediction(db, pred_id)
+        ungrouped = db.predictions.photo_ids_by_prediction(removed)
+        photo_ids = list(dict.fromkeys([*all_flag_pids, *ungrouped.values()]))
+        changes = [
+            f"{verb} {len(ids)}"
+            for verb, ids in (("picked", actionable_picks), ("rejected", actionable_rejects), ("cleared", actionable_clears))
+            if ids
+        ]
+        flag_desc = "Prediction group · " + ", ".join(changes)
+        if ungrouped:
+            changes.append(f"ungrouped {len(ungrouped)}")
+        desc = "Prediction group · " + ", ".join(changes)
+        if species and actionable_picks:
+            desc += f' · {species}'
+        with decision_history.prediction(db, decision_history.GROUP, photo_ids, desc, flags=all_flag_pids):
+            try:
+                _write_group_flags_and_species(
+                    db, actionable_picks, actionable_rejects, actionable_clears, species, flag_desc,
+                )
+            except ValueError as exc:
+                return json_error(str(exc), 403)
+            if not flags_only:
+                _accept_group_pick_rows(db, target_ids)
+                for pid in actionable_rejects:
+                    review_decisions.update_predictions_status_by_photo(db, pid, "rejected")
+            # Removal is independent of deciding the member's species.
+            for pred_id in ungrouped:
+                review_decisions.ungroup_prediction(db, pred_id)
         # Reported even when zero so the client can tell "nothing was stale"
         # from an older server that never checked.
         return jsonify({"ok": True, "already_decided": len(stale_photos)})
@@ -2212,6 +1980,11 @@ def create_predictions_blueprint(
         picks = body.get("picks", [])  # list of photo_ids
         rejects = body.get("rejects", [])  # list of photo_ids
         removed = body.get("removed", [])  # list of prediction_ids to ungroup
+        if not isinstance(removed, list) or any(
+            type(pid) is not int or not 0 < pid < 2**63 for pid in removed
+        ):
+            return json_error("removed must be a list of valid integer prediction ids")
+        removed = list(dict.fromkeys(removed))
         species = body.get("species", "")
         flags_only = body.get("flags_only", False)
         if not isinstance(flags_only, bool):
@@ -2237,7 +2010,7 @@ def create_predictions_blueprint(
                 db, picks, rejects, removed, species, observed, flags_only=flags_only,
                 clears=clears,
             ),
-            json_error=json_error,
+            json_error=json_error, prediction_ids=removed,
         )
 
     return blueprint
