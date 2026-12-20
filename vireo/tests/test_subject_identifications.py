@@ -131,6 +131,37 @@ def test_later_manual_tag_is_independent_and_generic_removal_is_guarded(scene):
     assert tags(db) == {SPECIES}
 
 
+def test_keyword_merge_preserves_independent_tags_only_on_the_photos_that_had_them(scene):
+    client, db = scene
+    decide(scene, 0)
+    destination = read(client)[0]["keyword_id"]
+    db.detections.save(2, [LEFT], "detector")
+    db.commit()
+    other, = subject_identifications.subjects(db, 2)
+    subject_identifications.decide(db, 2, {
+        "observed_workspace_id": db.require_workspace_id(), "detection_id": other["detection_id"],
+        "review_version": other["review_version"], "status": "confirmed", "species": SPECIES,
+    })
+
+    source = db.keywords.add("Bee-eater", is_species=True)
+    keyword_tagging.tag_photo(db, 3, source)
+    db.keyword_provenance.merge_keyword_into(source, destination)
+    db.commit()
+    decide(scene, 0, "unknown")
+    assert tags(db) == {SPECIES}
+    assert ("keyword_remove", SPECIES, db.require_workspace_id()) not in pending(db)
+    assert client.post("/api/undo").status_code == 200
+    assert client.post("/api/redo").status_code == 200
+    assert tags(db) == {SPECIES}
+
+    other, = subject_identifications.subjects(db, 2)
+    subject_identifications.decide(db, 2, {
+        "observed_workspace_id": db.require_workspace_id(), "observation_id": other["observation_id"],
+        "review_version": other["review_version"], "status": "unknown",
+    })
+    assert db.species_provenance.state(2, destination) is None
+
+
 def test_replacing_photo_keywords_cannot_remove_a_subject_confirmation(scene):
     client, db = scene
     decide(scene, 0)

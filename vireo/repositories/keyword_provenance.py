@@ -1263,6 +1263,16 @@ class KeywordProvenanceRepository:
                  )""",
             {"dst_id": dst_id, "src_id": src_id},
         )
+        # Source confirmations were ruled out above. On photos that carried
+        # both tags the source is an independent reason to keep the destination
+        # even after the last subject confirmation is withdrawn.
+        self.conn.execute(
+            """DELETE FROM subject_keyword_projections
+               WHERE keyword_id = ? AND photo_id IN (
+                   SELECT photo_id FROM photo_keywords WHERE keyword_id = ?
+               )""",
+            (dst_id, src_id),
+        )
         # Move photo associations (ignore if already exists for dst_id),
         # then drop the leftovers. Non-conflicting rows carry their source
         # column through the UPDATE unchanged.
