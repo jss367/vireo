@@ -7,14 +7,14 @@ import {
 import { distanceBetween } from './format.js';
 import { renderCandidateMarkers } from './map.js';
 import { locationGroupCenter } from './queue.js';
-import { googleMaps, safeFetch } from './shared.js';
+import { googleMaps, safeFetch, VireoTextSearch } from './shared.js';
 import { state } from './state.js';
 
 export function renderSavedTimeLocations() {
   if (state.isAssigning || hasPartialAssignmentProgress()) return;
-  var query = /** @type {HTMLInputElement} */ (document.getElementById('locationReviewSearch')).value.trim().toLocaleLowerCase();
+  var query = /** @type {HTMLInputElement} */ (document.getElementById('locationReviewSearch')).value.trim();
   state.savedCandidates = state.savedLocations.filter(function(keyword) {
-    return !query || keyword.name.toLocaleLowerCase().includes(query);
+    return !query || VireoTextSearch.matchesFields(keyword.name, query);
   }).slice(0, 20).map(function(keyword) {
     return normalizeCandidate(Object.assign({}, keyword, {kind: 'keyword', keyword_id: keyword.id}));
   });

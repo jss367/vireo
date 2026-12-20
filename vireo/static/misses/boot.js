@@ -29,6 +29,7 @@ import { bindMissLifeListEvents, bindMissLightboxFlagEvents } from './badges.js'
 registerPageHooks({
   afterHistoryChange: afterHistoryChange,
   loadMisses: loadMisses,
+  batchDelete: deleteSelectedMisses,
   getActiveSelection: getActiveSelection,
   openBrowseShortcutPhoto: openBrowseShortcutPhoto,
 });
@@ -43,7 +44,7 @@ function onButtonClick(id, action) {
 function bindMissPageButtons() {
   onButtonClick('missesSelectionCompareBtn', compareSelectedMisses);
   onButtonClick('missesSelectionBrowseBtn', openSelectionInBrowse);
-  onButtonClick('missesSelectionUnflagBtn', bulkUnflagSelection);
+  onButtonClick('missesSelectionUnflagBtn', () => bulkUnflagSelection());
   onButtonClick('missesSelectionDeleteBtn', deleteSelectedMisses);
   onButtonClick('missesSelectionClearBtn', clearSelection);
   onButtonClick('missRecomputeBtn', recomputeMisses);

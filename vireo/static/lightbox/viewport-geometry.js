@@ -31,6 +31,7 @@ export function applyTransform(/** @type {LightboxViewportContext} */ vp) {
   var renderedH = metrics.h * metrics.scale;
   var tx = (metrics.wrapW - renderedW) / 2 + vp.panX;
   var ty = (metrics.wrapH - renderedH) / 2 + vp.panY;
+  t.style.setProperty?.('--lb-inverse-scale', String(1 / metrics.scale));
   t.style.transform = 'translate(' + tx + 'px, ' + ty + 'px) scale(' + metrics.scale + ')';
   updateZoomControl(vp);
 }

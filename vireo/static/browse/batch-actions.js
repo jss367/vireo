@@ -5,7 +5,7 @@ import { selection } from './selection-state.js';
 import { _noteColorLabelEdits, state } from './state.js';
 import {
   VireoDialog, closeCommandPalette, closeHelpModal, closeLightbox, closeReportModal,
-  developPhotos, escapeAttr, escapeHtml, estimateSuffix, lightboxEscToken, safeEventSource, safeFetch,
+  escapeAttr, escapeHtml, estimateSuffix, lightboxEscToken, safeEventSource, safeFetch,
   setNativeMenuPhotoIdsOverride, showDeleteDialog, showToast, submitToInatBatch,
 } from './shared.js';
 import { updateBatchBar } from './batch-bar.js';
@@ -23,7 +23,7 @@ import { refreshPredictionPanels } from './prediction-panels.js';
 import { findBrowsePhoto, loadSelectionKeywordSuggestions } from './selection-panel.js';
 import { clearSelection, getActiveSelection, selectionIdsKey } from './selection.js';
 import {
-  MUTATION_KEYWORD, loadCollections, refreshActiveCollectionAfterMembershipChange,
+  MUTATION_KEYWORD, canReviewCollectionLocations, loadCollections, refreshActiveCollectionAfterMembershipChange,
   refreshBrowseSidebarCounts, scheduleCollectionCountsRefresh,
 } from './sidebar-collections.js';
 import { loadKeywords } from './sidebar-keywords.js';
@@ -713,13 +713,16 @@ export function reviewLocationsForCollection(/** @type {number} */ collectionId,
     );
     return;
   }
+  if (!canReviewCollectionLocations(collectionMeta)) {
+    showToast('Choose an available collection without a visual search to review photo locations.', 'error');
+    return;
+  }
   // Collection membership is resolved from the URL even if storage is full.
   try { sessionStorage.setItem('vireoLocationReviewReturn', window.location.href); } catch {}
   window.location.href = '/locations/review?collection_id=' + encodeURIComponent(collectionId) + (mode === 'time' ? '&mode=time' : '');
 }
 
-export function reviewLocationsForSelection(/** @type {string} */ mode = '') {
-  var ids = getActiveSelection();
+export function reviewLocationsForSelection(/** @type {string} */ mode, /** @type {number[]} */ ids) {
   if (!ids.length) return;
   if (state.browseWorkspaceId == null) {
     showToast('Wait for the workspace to load before starting location review.', 'error');
@@ -919,10 +922,4 @@ export async function startCaptureTimeJob() {
   } catch(e) {
     applyBtn.disabled = false;
   }
-}
-
-export function developSelected() {
-  var ids = getActiveSelection();
-  if (!ids.length) return;
-  developPhotos(ids);
 }

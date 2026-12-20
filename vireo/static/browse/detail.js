@@ -4,7 +4,7 @@ import { selection } from './selection-state.js';
 import {renderSpeciesProvenance, speciesDisplayLabel} from './species-provenance.js';
 import { searchLaneSeq, state } from './state.js';
 import {
-  VireoFilter, VireoTime, doRedo, doUndo, escapeHtml, exposureSummaryParts, safeFetch,
+  VireoFilter, VireoTextSearch, VireoTime, doRedo, doUndo, escapeHtml, exposureSummaryParts, safeFetch,
   searchLaneHeaders, showToast,
   vireoRememberPhotoEditRecipe, vireoRememberPhotoPair, vireoThumbnailUrl,
   vireoUpdatePairSourceControls,
@@ -361,7 +361,7 @@ function renderMetadataGroups(/** @type {BrowseMetadata | undefined} */ metadata
 }
 
 export function filterMetadata(/** @type {string} */ query) {
-  var q = query.toLowerCase().trim();
+  var q = query.trim();
   var groups = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#metadataGroups .meta-group'));
 
   groups.forEach(function(group) {
@@ -377,21 +377,15 @@ export function filterMetadata(/** @type {string} */ query) {
 
     var rows = /** @type {NodeListOf<HTMLElement>} */ (group.querySelectorAll('.meta-tag-row'));
     var hasMatch = false;
+    var groupName = group.getAttribute('data-group');
 
     rows.forEach(function(row) {
       var tag = row.getAttribute('data-tag') || '';
       var val = row.getAttribute('data-value') || '';
-      var matches = tag.indexOf(q) !== -1 || val.indexOf(q) !== -1;
+      var matches = VireoTextSearch.matchesFields([groupName, tag, val], q);
       row.style.display = matches ? '' : 'none';
       if (matches) hasMatch = true;
     });
-
-    // Also check if group name matches
-    var groupName = (group.getAttribute('data-group') || '').toLowerCase();
-    if (groupName.indexOf(q) !== -1) {
-      hasMatch = true;
-      rows.forEach(function(row) { row.style.display = ''; });
-    }
 
     group.style.display = hasMatch ? '' : 'none';
     if (hasMatch && q) {

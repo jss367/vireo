@@ -4,6 +4,8 @@
    the page (bootstrap, folder-health subscription, infinite scroll, photo deep
    link). Every module it imports has been evaluated by the time its body
    runs. ES module (see browse/README.md). */
+import { openBestBatchForIds } from './best-batch.js';
+import { openSelectedInBurstReview } from './batch-bar.js';
 import { loadBrowseVideos } from './videos.js';
 import { videoSpecies } from './media-grid.js';
 import { pagination } from './pagination.js';
@@ -98,6 +100,8 @@ registerPageHooks({
   revealPhoto: revealPhoto,
   copyPhotoPaths: copyPhotoPaths,
   openBrowseCompare: openBrowseCompare,
+  openBestBatchForIds: openBestBatchForIds,
+  openSelectedInBurstReview: openSelectedInBurstReview,
   batchAddKeyword: batchAddKeyword,
   addToCollection: addToCollection,
   openCaptureTimeModal: openCaptureTimeModal,
@@ -755,3 +759,14 @@ function startDeepLinkFilterBar() {
     await waitForFolderHealthRefreshesToSettle();
   }
 })();
+
+// Palette links from another page should open a panel only on arrival.
+const panel = new URLSearchParams(location.search).get('panel');
+if (panel === 'videos' || panel === 'sync') {
+  window.addEventListener('load', () => {
+    const url = new URL(location.href);
+    url.searchParams.delete('panel');
+    history.replaceState(history.state, '', url);
+    document.getElementById(panel === 'videos' ? 'openVideos' : 'syncBannerReviewButton')?.click();
+  }, {once: true});
+}

@@ -976,7 +976,7 @@ def test_selection_bar_unmarks_selected_misses(live_server, page):
     _ctrl_click(page, second)
     assert page.evaluate("missState.selection.size") == 2
 
-    page.get_by_role("button", name="Unmark missed").click()
+    page.get_by_role("button", name="Remove from all miss categories").click()
 
     page.wait_for_function(
         f"!document.querySelector('[data-testid=\"miss-card-no_subject-{a}\"]')"
@@ -1121,3 +1121,48 @@ def test_toolbar_history_restores_rejected_miss_membership(live_server, page):
     page.locator('#historyRedoBtn').click()
     expect(page.locator('#historyUndoBtn')).to_be_enabled()
     expect(cards).to_have_count(0)
+
+
+def test_miss_menu_respects_selected_photos_and_separate_categories(live_server, page):
+    db = live_server["db"]
+    first, second, third = live_server["data"]["photos"][:3]
+    _seed_misses(db, [first, second, third], "clipped")
+    _seed_misses(db, [first], "oof")
+    db.conn.execute("UPDATE photos SET flag='flagged' WHERE id=?", (first,))
+    db.conn.commit()
+    page.goto(live_server["url"] + "/misses")
+    cards = [page.get_by_test_id(f"miss-card-clipped-{pid}") for pid in (first, second, third)]
+    cards[0].click()
+    _ctrl_click(page, cards[1])
+    cards[0].click(button="right")
+    menu = page.locator(".vireo-ctx-menu")
+    expect(menu).to_contain_text("2 photos selected")
+    expect(menu.get_by_text("Open this photo in Lightbox")).to_have_attribute("aria-disabled", "false")
+    with page.expect_request("**/api/batch/rating") as request:
+        menu.get_by_role("menuitem", name="Rate 3").click()
+    assert sorted(request.value.post_data_json["photo_ids"]) == sorted([first, second])
+    cards[0].click(button="right")
+    menu.get_by_text("Remove this photo from", exact=False).click()
+    expect(cards[0]).to_have_count(0)
+    expect(page.get_by_test_id(f"miss-card-oof-{first}")).to_be_visible()
+    assert db.photos.get(first)["flag"] == "flagged"
+    cards[2].click(button="right")
+    expect(menu.locator(".vireo-ctx-heading")).to_have_text("1 photo")
+    page.keyboard.press("Escape")
+    page.evaluate("handleNativeMenuCommand('photo_delete')")
+    expect(page.locator("#deleteModal")).to_be_visible()
+
+
+def test_remove_all_miss_categories_keeps_menu_targets_across_reload(live_server, page):
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][0]
+    _seed_misses(db, [pid], "clipped")
+    _seed_misses(db, [pid], "oof")
+    page.goto(live_server["url"] + "/misses")
+    _expose_miss_modules(page)
+    page.get_by_test_id(f"miss-card-clipped-{pid}").click(button="right")
+    page.evaluate("missState.missesData = {no_subject: [], clipped: [], oof: []}")
+    page.get_by_text("Remove photo from all miss categories", exact=True).click()
+    expect(page.locator("#toastContainer")).to_contain_text("Removed 1 photo from all miss categories")
+    photo = db.photos.get(pid)
+    assert not photo["miss_clipped"] and not photo["miss_oof"]

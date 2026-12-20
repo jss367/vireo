@@ -2,7 +2,7 @@
    selection, stack membership, or the server's photo pagination. */
 import { pagination } from './pagination.js';
 import { state } from './state.js';
-import { VireoFilter } from './shared.js';
+import { VireoFilter, VireoTextSearch } from './shared.js';
 
 /** @typedef {import('./videos.js').Clip} Clip */
 /** @type {Clip[]} */
@@ -111,14 +111,14 @@ export function videoSpecies(rules, query) {
   const mode = VireoFilter.getMediaType();
   const only = mode === 'videos';
   const clips = mode === 'photos' ? [] : filteredClips(rules) || [];
-  const term = query.toLowerCase();
+  const term = query.trim();
   /** @type {Map<string, {value: string, count: number}>} */
   const names = new Map();
   for (const clip of clips) {
     const seen = new Set();
     for (const {species} of clip.sightings || []) {
       const key = species.toLowerCase();
-      if (seen.has(key) || !key.includes(term)) continue;
+      if (seen.has(key) || (term && !VireoTextSearch.matchesFields(species, term))) continue;
       seen.add(key);
       const entry = names.get(key) || {value: species, count: 0};
       entry.count++;

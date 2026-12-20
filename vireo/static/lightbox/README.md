@@ -23,7 +23,10 @@ The viewport controller owns zoom, pan, saved views and interaction lifecycle.
 | `curation.js` | Species representatives and highlights |
 | `edits.js` | Render URLs, RAW/JPEG source selection, saved edit recipes, and render refreshes |
 | `details.js` | Persistent sidebar and section visibility, camera, location, keyword entry, analysis and eye inspection |
-| `identification.js` | Subject suggestions, evidence, confirmed species and corrections |
+| `identification.js` | Photo summary, legacy photo-level review and refreshing the viewer after a save |
+| `inspector.js` | Subject selection, identification requests, write guards and targeted undo |
+| `inspector-frame.js` | Verified original crops, numbered markers and subject zoom |
+| `inspector-view.js` | Evidence, species search and per-subject decision forms |
 | `ratings.js` | Visible star rating, pending writes and confirmed per-photo values |
 | `flags.js` | Confirmed, pending, and provisional review flags |
 | `overlays.js` | View-menu preferences (`lbOverlays`), detections, eye markers, and masks |
@@ -46,6 +49,26 @@ The photo viewport owns the remaining space, including the detection overlays.
 **Eye** uses the existing eye tracking and actual-size zoom. **Edit** takes
 the current image and navigation order to the full editor. **More** shares
 the photo context menu, including export, sharing and deletion.
+
+## Identifying animals
+
+Open **Identify** in the sidebar or click the species in the bottom bar.
+The tab stays open across photos. Select a numbered marker or crop to inspect
+one animal. **Photo → Manage subjects** controls the primary subject separately.
+A crop or paired JPEG can have different geometry, so the inspector shows the
+original crop there and hides the markers.
+
+**Confirm ID** records a species for the selected animal. **Save possibilities**
+records tentative names and notes. **Leave unknown** records a review without
+assigning a species. These decisions leave the prediction queue and photo flags
+alone. The inspector keeps draft forms while switching subjects on the same
+photo. Saving, reloading or leaving the photo discards unsaved forms.
+
+The decision request carries the version and workspace from the read, plus
+either the saved observation ID or the current detection ID. A conflict
+requires a fresh review. Detached observations keep their own original box.
+Only the matching verified frame can supply a crop, marker or editable form.
+**Undo last ID** supplies the edit ID so a later unrelated change stays safe.
 
 ## State
 

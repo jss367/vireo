@@ -42,8 +42,10 @@ function grmMoveUp() {
     if (zone === 'rejects') {
       // rejects → candidates
       grmState.rejects.delete(photoId);
+      grmState.cleared.add(photoId);
     } else if (zone === 'candidates') {
       // candidates → picks
+      grmState.cleared.delete(photoId);
       grmState.picks.add(photoId);
     }
     // already in picks — do nothing
@@ -59,8 +61,10 @@ function grmMoveDown() {
     if (zone === 'picks') {
       // picks → candidates
       grmState.picks.delete(photoId);
+      grmState.cleared.add(photoId);
     } else if (zone === 'candidates') {
       // candidates → rejects
+      grmState.cleared.delete(photoId);
       grmState.rejects.add(photoId);
     }
     // already in rejects — do nothing
@@ -73,6 +77,7 @@ export function grmMovePick() {
   if (!ids.length) return;
   ids.forEach(function(photoId) {
     grmState.rejects.delete(photoId);
+    grmState.cleared.delete(photoId);
     grmState.picks.add(photoId);
   });
   grmSyncZoneCards();
@@ -83,17 +88,21 @@ export function grmMoveReject() {
   if (!ids.length) return;
   ids.forEach(function(photoId) {
     grmState.picks.delete(photoId);
+    grmState.cleared.delete(photoId);
     grmState.rejects.add(photoId);
   });
   grmSyncZoneCards();
 }
 
+// An explicit clear is sent as `clears` so Apply removes a saved flag; an
+// untouched candidate is omitted and keeps whatever flag it already has.
 export function grmMoveCandidate() {
   var ids = _grmActionTargetIds();
   if (!ids.length) return;
   ids.forEach(function(photoId) {
     grmState.picks.delete(photoId);
     grmState.rejects.delete(photoId);
+    grmState.cleared.add(photoId);
   });
   grmSyncZoneCards();
 }
@@ -107,6 +116,7 @@ export function grmRemoveFromGroup() {
     if (item) grmState.removed.add(item.id);
     grmState.picks.delete(photoId);
     grmState.rejects.delete(photoId);
+    grmState.cleared.delete(photoId);
   });
   grmState.selected = _grmVisibleItems()[0]?.photo_id ?? null;
   if (grmState.selectedIds) grmState.selectedIds.clear();
@@ -164,6 +174,7 @@ export async function grmApply() {
       body: JSON.stringify({
         picks: Array.from(grmState.picks),
         rejects: Array.from(grmState.rejects),
+        clears: Array.from(grmState.cleared),
         removed: Array.from(grmState.removed),
         species: species,
         observed: observed,
@@ -195,9 +206,11 @@ export async function grmApply() {
     var model = grmState.model;
     var picks = grmState.picks;
     var rejects = grmState.rejects;
+    var cleared = grmState.cleared;
     /** @param {ReviewPrediction} p */ function applyLocalStatus(p) {
       if (picks.has(p.photo_id)) p.flag = 'flagged';
       if (rejects.has(p.photo_id)) p.flag = 'rejected';
+      if (cleared.has(p.photo_id)) p.flag = 'none';
       if (!include || p.group_id !== groupId || p.model !== model) return;
       if (picks.has(p.photo_id)) {
         p.status = 'accepted';

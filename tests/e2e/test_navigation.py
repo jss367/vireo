@@ -796,3 +796,81 @@ def test_mouse_drag_reorder_commits_when_released_in_tab_strip(live_server, page
         const t = window._navTabs.getTabs();
         return t.indexOf('browse') > t.indexOf('review');
     }""", timeout=3000)
+
+
+def test_command_palette_prioritizes_tasks_and_exact_page_names(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    page.keyboard.press("ControlOrMeta+K")
+    selected = page.locator(".cmd-palette-result.selected")
+    for query, result in {
+        "compare": "compare", "compare species predictions": "id_conflicts",
+        "export": "export", "video": "videos", "backup": "backups", "sync": "sync",
+        "geotag": "location_review", "folders": "workspace", "classify": "pipeline",
+        "Review": "review", "Process Review": "pipeline_review", "Rapid Review": "pipeline_rapid_review",
+        "Best Batch": "rank", "Website": "website", "ID Conflicts": "id_conflicts",
+    }.items():
+        page.fill("#cmdPaletteInput", query)
+        expect(selected).to_have_attribute("data-nav-id", result)
+        if query == "compare":
+            expect(selected).to_contain_text("Select at least two photos in Browse")
+            expect(page.locator('[data-nav-id="id_conflicts"].cmd-palette-result')).to_contain_text(
+                "Compare species predictions"
+            )
+
+
+def _choose_task(page, query):
+    page.keyboard.press("ControlOrMeta+K")
+    page.fill("#cmdPaletteInput", query)
+    page.keyboard.press("Enter")
+
+
+def test_palette_uses_current_photo_selection(live_server, page):
+    page.goto(live_server["url"] + "/browse")
+    cards = page.locator(".grid-card")
+    cards.nth(0).click()
+    cards.nth(1).click(modifiers=["Shift"])
+    _choose_task(page, "compare")
+    expect(page.locator("#browseCompareCount")).to_have_text("1-2 of 2")
+    page.keyboard.press("Escape")
+    _choose_task(page, "export")
+    expect(page.locator("#exportSubmitBtn")).to_have_text("Export 2 photos")
+
+
+def test_palette_opens_specific_tools_without_starting_a_job(live_server, page):
+    url = live_server["url"]
+    jobs = []
+    page.on("request", lambda r: jobs.append(r.url) if r.method == "POST" and "/api/jobs/" in r.url else None)
+    page.goto(url + "/dashboard")
+    _choose_task(page, "backup")
+    expect(page.locator("#catalogBackupsSection")).to_be_in_viewport()
+    _choose_task(page, "video")
+    expect(page.locator("#videoLibrary")).to_be_visible()
+    page.goto(url + "/dashboard")
+    _choose_task(page, "sync")
+    expect(page.locator("#syncPreviewOverlay")).to_be_visible()
+    assert jobs == []
+
+
+def test_best_batch_direct_visit_explains_how_to_start(live_server, page):
+    page.goto(live_server["url"] + "/best-batch")
+    expect(page.locator("#bestStatus")).to_contain_text("Rank this batch")
+    expect(page.locator("#bestSubtitle")).to_contain_text("Rank similar frames")
+
+
+def test_ranking_and_burst_tasks_keep_the_selected_frames(live_server, page):
+    for query in ("Best Batch", "review burst"):
+        page.goto(live_server["url"] + "/browse")
+        cards = page.locator(".grid-card")
+        cards.nth(1).click()
+        cards.nth(2).click(modifiers=["Shift"])
+        ids = page.evaluate("Vireo.pageHook('getActiveSelection')()")
+        assert len(ids) == 2
+        if query == "Best Batch":
+            with page.expect_request("**/api/photos/best-batch") as ranking:
+                _choose_task(page, query)
+            assert ranking.value.post_data_json["photo_ids"] == ids
+        else:
+            _choose_task(page, query)
+            page.wait_for_url("**/pipeline/review?browse_burst=1")
+            expect(page.locator("#grmTitle")).to_have_text("Review Selected Photos")
+            expect(page.locator("#grmCount")).to_contain_text("2")

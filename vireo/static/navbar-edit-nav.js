@@ -55,7 +55,7 @@ export var vireoEditNav = (function() {
       return withClipboardLock(function() {
         write(COPY_PENDING_KEY, null);
         if (!recipe || typeof recipe !== 'object') { write(COPY_KEY, null); return; }
-        write(COPY_KEY, {recipe: recipe, source: (meta && meta.source) || null, at: (meta && meta.at) || null});
+        write(COPY_KEY, {recipe: recipe, unsaved: meta?.unsaved, source: (meta && meta.source) || null, at: (meta && meta.at) || null});
       });
     },
     beginCopiedRecipe: function() {
@@ -76,7 +76,7 @@ export var vireoEditNav = (function() {
           write(COPY_KEY, null);
           return true;
         }
-        write(COPY_KEY, {recipe: recipe, source: (meta && meta.source) || null, at: (meta && meta.at) || null});
+        write(COPY_KEY, {recipe: recipe, unsaved: meta?.unsaved, source: (meta && meta.source) || null, at: (meta && meta.at) || null});
         return true;
       });
     },

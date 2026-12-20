@@ -32,11 +32,13 @@
       "getSelectedPhotoId",
       "markExportCustom",
       "moveBrowseSelection",
+      "openBestBatchForIds",
       "openBrowseCompare",
       "openBrowseShortcutPhoto",
       "openCaptureTimeModal",
       "openExportModal",
       "openPhotoExportModal",
+      "openSelectedInBurstReview",
       "removeDeletedLightboxPhoto",
       "revealPhoto",
       "selectedExportMetadataFields",
@@ -171,6 +173,7 @@
     "template": "misses.html",
     "pageHooks": [
       "afterHistoryChange",
+      "batchDelete",
       "getActiveSelection",
       "loadMisses",
       "openBrowseShortcutPhoto"

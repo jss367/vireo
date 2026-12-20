@@ -139,7 +139,9 @@ def test_reopened_location_review_keeps_its_own_selection(live_server, page):
         cards.nth(start + 1).click(modifiers=["Shift"])
         ids = page.evaluate("Vireo.pageHook('getActiveSelection')()")
         with page.expect_request("**/api/location-review/preview") as preview:
-            _menu(page, cards.nth(start)).get_by_text("Review on Map", exact=True).click()
+            menu = _menu(page, cards.nth(start))
+            menu.get_by_role("menuitem", name="Locations", exact=True).click()
+            menu.get_by_text("Review on Map", exact=True).click()
         assert preview.value.post_data_json["photo_ids"] == ids
         return page.url, ids
 
@@ -187,7 +189,7 @@ def _stage_reject(page, live_server):
     expect(page.locator("#rejectCount")).to_have_text("1")
 
 
-@pytest.mark.parametrize("exit_action", ["Classic", "All bursts", "Escape", "sidebar", "desktop", "tab"])
+@pytest.mark.parametrize("exit_action", ["See in encounter", "All bursts", "Escape", "sidebar", "desktop", "tab"])
 def test_rapid_review_protects_pending_changes(live_server, page, exit_action):
     _stage_reject(page, live_server)
     rows = page.locator("#burstList .burst-row")
@@ -207,6 +209,8 @@ def test_rapid_review_protects_pending_changes(live_server, page, exit_action):
             page.get_by_test_id("nav-browse").click()
         elif exit_action == "sidebar":
             rows.nth(1).click()
+        elif exit_action == "See in encounter":
+            page.get_by_role("button", name=exit_action, exact=True).click()
         else:
             page.get_by_text(exit_action, exact=True).click()
         expect(prompt).to_be_visible()
@@ -220,7 +224,7 @@ def test_rapid_review_protects_pending_changes(live_server, page, exit_action):
         expect(page.locator("#filename")).to_have_text("3.jpg")
     elif exit_action in ("desktop", "tab"):
         page.wait_for_url("**/browse")
-    elif exit_action == "Classic":
+    elif exit_action == "See in encounter":
         page.wait_for_url("**/pipeline/review?enc=0&burst=0")
     else:
         page.wait_for_url("**/pipeline/review")

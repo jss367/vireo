@@ -1878,6 +1878,37 @@ def test_prediction_group_flags_only_preserves_predictions_and_keywords(app_and_
     assert [tuple(row) for row in db.conn.execute("SELECT * FROM photo_keywords")] == keywords
 
 
+def test_prediction_group_apply_persists_explicit_flag_clears(app_and_db):
+    """A burst's "Clear flag" removes a saved flag; untouched frames keep theirs."""
+    app, db = app_and_db
+    photos = _seed_predictions(db)
+    cleared, untouched = photos[0]['id'], photos[1]['id']
+    db.photo_review.set_flag(cleared, 'flagged')
+    db.photo_review.set_flag(untouched, 'rejected')
+    db.commit()
+    before = [(row['id'], row['status']) for row in db.predictions.get_rows()]
+    client = app.test_client()
+
+    overlap = client.post('/api/predictions/group/apply', json={
+        'picks': [cleared], 'rejects': [], 'clears': [cleared], 'flags_only': True,
+    })
+    assert overlap.status_code == 400
+    assert client.post('/api/predictions/group/apply', json={
+        'picks': [], 'rejects': [], 'clears': 'x',
+    }).status_code == 400
+
+    response = client.post('/api/predictions/group/apply', json={
+        'picks': [], 'rejects': [], 'clears': [cleared], 'flags_only': True,
+    })
+    assert response.status_code == 200
+    assert db.photos.get(cleared)['flag'] == 'none'
+    assert db.photos.get(untouched)['flag'] == 'rejected'
+    assert [(row['id'], row['status']) for row in db.predictions.get_rows()] == before
+
+    undo_last_edit(db)
+    assert db.photos.get(cleared)['flag'] == 'flagged'
+
+
 def test_replacement_preview_includes_unselected_group_members_and_refuses_stale_scope(app_and_db):
     app, db = app_and_db
     photos, (pred_a, pred_b) = _burst_pair(db, "preview", "Scrub Jay")

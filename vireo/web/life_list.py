@@ -533,7 +533,7 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
                 lines.append(filename)
         return "\n".join(lines) + ("\n" if lines else "")
 
-    @blueprint.route("/api/life-list/export")
+    @blueprint.route("/api/life-list/export", methods=["GET", "POST"])
     def api_life_list_export() -> ResponseReturnValue:
         fmt = (request.args.get("format") or "json").strip().lower()
         fmt = _LIFE_LIST_EXPORT_FORMATS.get(fmt)
@@ -575,6 +575,19 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
             ]
 
         db = get_db()
+        selected_entries = None
+        if request.method == "POST":
+            body = request.get_json(silent=True)
+            entries = body.get("entries") if isinstance(body, dict) else None
+            if not isinstance(entries, list) or not entries:
+                return json_error("select at least one Life List entry")
+            selected_entries = set()
+            for entry in entries:
+                if (not isinstance(entry, dict) or not isinstance(entry.get("species"), str)
+                        or (entry.get("taxon_id") is not None and type(entry["taxon_id"]) is not int)):
+                    return json_error("invalid Life List entry")
+                selected_entries.add((entry["species"], entry.get("taxon_id")))
+
         uses_photo_scope = fmt == "files" or (fmt == "csv" and detail == "photos")
         payload_photos_per_species = (
             None if uses_photo_scope and photo_mode == "all"
@@ -583,7 +596,10 @@ def create_life_list_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprin
         payload = build_life_list_payload(
             db,
             photos_per_species=payload_photos_per_species, include_videos=True,
+            selected_entries=selected_entries,
         )
+        if selected_entries is not None and len(payload["species"]) != len(selected_entries):
+            return json_error("Life List changed. Refresh and try again.", 409)
         if not _life_list_export_bool_arg("include_locations"):
             _strip_life_list_locations(payload)
 

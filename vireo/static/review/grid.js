@@ -12,7 +12,7 @@ import {
 } from './evidence.js';
 import { openGroupReview } from './group-session.js';
 import {
-  escapeAttr, escapeHtml, openLightbox, photoHasOrientationEdit, rememberPhotoEditRecipe, thumbnailUrl,
+  VireoFilter, escapeAttr, escapeHtml, openLightbox, photoHasOrientationEdit, rememberPhotoEditRecipe, thumbnailUrl,
 } from './shared.js';
 import { state } from './state.js';
 
@@ -197,7 +197,16 @@ export function renderGrid() {
   if (items.length === 0) {
     grid.innerHTML = '';
     if (state.predictions.length === 0) {
-      empty.textContent = 'No predictions to review. Run classification on the Classify page first.';
+      if (state.currentPhotoIdFilter != null) {
+        empty.textContent = 'This photo has no species predictions to review.';
+      } else if (state.currentCollection !== 'all' || VireoFilter.hasFilters() || VireoFilter.getVisual()) {
+        empty.textContent = 'No species predictions match this view. Try another collection or clear the filters.';
+      } else {
+        empty.innerHTML = 'No species predictions to review. <a href="/import">Import photos</a> or run '
+          + 'classification in <a href="/pipeline?dashboard_stage=classify">Process</a>.';
+      }
+    } else if (state.currentTab === 'pending' && !state.predictions.some(p => p.status === 'pending')) {
+      empty.textContent = 'No pending species predictions. Choose All to see your decisions.';
     } else {
       empty.textContent = 'No predictions in this category.';
     }

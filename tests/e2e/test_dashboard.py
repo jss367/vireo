@@ -229,3 +229,21 @@ def test_process_blocks_unavailable_dashboard_collection(live_server, page):
     expect(page.locator("#pipelineActionStatus")).to_contain_text(
         "Dashboard collection is unavailable"
     )
+
+
+def test_species_chart_points_to_the_next_step(live_server, page):
+    stats = {"total_photos": 0, "top_keywords": []}
+    page.route(re.compile(r"/api/stats$"), lambda route: route.fulfill(json=stats))
+    page.goto(live_server["url"] + "/dashboard")
+    chart = page.locator("#speciesChart")
+    expect(chart.locator('a[href="/import"]')).to_be_visible()
+    expect(chart.locator('a[href="/workspace"]')).to_be_visible()
+    stats["total_photos"] = 12
+    page.reload()
+    expect(chart.locator('a[href="/pipeline?dashboard_stage=classify"]')).to_be_visible()
+    stats.update(classified_count=12, prediction_status=[{"status": "pending", "count": 12}])
+    page.reload()
+    expect(chart.locator('a[href="/review"]')).to_be_visible()
+    stats["prediction_status"] = [{"status": "rejected", "count": 12}]
+    page.reload()
+    expect(chart).to_have_text("No species keywords yet.")

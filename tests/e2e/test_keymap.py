@@ -854,3 +854,33 @@ def test_pick_binding_is_edited_once_and_used_in_rapid_review(live_server, page)
     page.goto(f"{url}/pipeline/rapid-review")
     page.wait_for_function("""() => Keymap.shortcutsForScope('pipeline_rapid_review')
         .some(binding => binding.name === 'pick' && binding.key === 'alt+p')""")
+
+
+def test_import_shortcut_survives_save_and_navigates(live_server, page):
+    url = live_server["url"]
+    page.goto(f"{url}/shortcuts")
+    button = page.locator('.shortcut-key-btn[data-ctx="navigation"][data-action="import"]')
+    button.click()
+    with page.expect_response(lambda r: r.url.endswith("/api/config") and r.request.method == "POST"):
+        page.keyboard.press("d")
+    page.goto(f"{url}/dashboard")
+    _wait_for_nav_shortcuts(page)
+    page.keyboard.press("d")
+    page.wait_for_url(f"{url}/import")
+
+
+def test_all_editable_navigation_destinations_register(live_server, page):
+    url = live_server["url"]
+    page.goto(f"{url}/shortcuts")
+    keys = page.locator('.shortcut-key-btn[data-ctx="navigation"]')
+    keys.first.wait_for()
+    names = keys.evaluate_all("buttons => buttons.map(button => button.dataset.action)")
+    config = page.request.get(f"{url}/api/config").json()["keyboard_shortcuts"]["navigation"]
+    assert set(names) == set(config)
+    bindings = {name: f"alt+shift+{chr(97 + i)}" for i, name in enumerate(names)}
+    page.route("**/api/config", lambda r: r.fulfill(json={"keyboard_shortcuts": {"navigation": bindings}}))
+    page.goto(f"{url}/dashboard")
+    _wait_for_nav_shortcuts(page)
+    registered = page.evaluate("""() => Keymap.shortcutsForScope('global')
+        .filter(binding => binding.category === 'Navigation').map(binding => binding.name)""")
+    assert set(names) <= set(registered)

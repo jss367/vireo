@@ -1652,7 +1652,7 @@
     const byId = new Map(/** @type {[number | null, FilterFolder][]} */ (folders.map((f) => [f.id, f])));
     const children = new Map(/** @type {[number | null, FilterFolder[]][]} */ ([]));
     const visible = new Set();
-    const q = picker.query.toLowerCase().trim();
+    const q = picker.query.trim();
     folders.forEach((f) => {
       const parent = byId.has(f.parent_id) ? f.parent_id : null;
       if (!children.has(parent)) children.set(parent, []);
@@ -1661,7 +1661,7 @@
     folders.forEach((f) => {
       const inScope = !scopedPaths || scopedPaths.has(f.path);
       if (!inScope && !selectedPaths.has(f.path)) return;
-      if (!q || f.path.toLowerCase().includes(q)) {
+      if (!q || window.VireoTextSearch.matchesFields(f.path, q)) {
         let current = /** @type {FilterFolder | undefined} */ (f);
         while (current && !visible.has(current.id)) {
           visible.add(current.id);
@@ -1700,13 +1700,13 @@
     if (picker.error) return 'Could not load choices.';
     if (!picker.values?.length) return picker.query ? 'No matching choices.' : 'No choices in this workspace.';
     if (node.field === 'folder') {
-      const q = picker.query.trim().toLowerCase();
+      const q = picker.query.trim();
       const scoped = picker.scopedPaths;
       const inScope = scoped
         ? (/** @type {FilterFolder[]} */ (picker.values)).filter((f) => scoped.has(f.path))
         : /** @type {FilterFolder[]} */ (picker.values);
       if (!inScope.length) return 'No folders in the current scope.';
-      if (q && !inScope.some((f) => f.path.toLowerCase().includes(q))) return 'No matching folders.';
+      if (q && !inScope.some((f) => window.VireoTextSearch.matchesFields(f.path, q))) return 'No matching folders.';
       return 'Includes the selected folder and its subfolders.';
     }
     return picker.values.length >= 50 ? 'Showing up to 50 choices. Search to narrow the list.' : '';
@@ -2014,12 +2014,12 @@
   }
 
   function renderFieldPicker(/** @type {string | undefined} */ query = undefined) {
-    const needle = String(query || '').trim().toLowerCase();
+    const needle = String(query || '').trim();
     const byCategory = new Map(/** @type {[string, [string, FilterField][]][]} */ ([]));
     state.fieldOrder.forEach((key) => {
       const spec = fieldSpec(key);
       if (!spec || !fieldAvailable(key) || spec.picker_hidden) return;
-      if (needle && !`${spec.label} ${spec.category}`.toLowerCase().includes(needle)) return;
+      if (needle && !window.VireoTextSearch.matchesFields([spec.label, spec.category], needle)) return;
       if (!byCategory.has(spec.category || 'Other')) byCategory.set(spec.category || 'Other', []);
       byCategory.get(spec.category || 'Other')?.push([key, spec]);
     });

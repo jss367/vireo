@@ -436,3 +436,19 @@ def test_a_second_subject_says_the_photo_was_scored_on_the_other_bird(live_serve
     )
     expect(hawk.locator(f'.highlights-card[data-photo-id="{pid}"]')).to_be_visible()
     expect(hawk.locator(".scored-elsewhere-divider")).to_have_count(0)
+
+
+def test_save_visible_count_matches_distinct_collection_members(live_server, page):
+    pid = _seed_two_species_photo(live_server["db"], live_server["data"])
+    _goto_highlights(page, live_server["url"])
+    expect(page.locator(f'.highlights-card[data-photo-id="{pid}"]')).to_have_count(2)
+    visible = page.locator(".highlights-card[data-photo-id]").evaluate_all(
+        "cards => [...new Set(cards.map(card => Number(card.dataset.photoId)))]"
+    )
+    page.locator("#saveBtn").click()
+    expect(page.locator("#saveScope")).to_contain_text(f"{len(visible)} distinct photo")
+    page.locator("#saveNameInput").fill("Visible highlights")
+    with page.expect_response("**/api/highlights/save") as saved:
+        page.locator('[data-highlights-on="click:saveNew"]').click()
+    assert saved.value.ok
+    assert sorted(saved.value.request.post_data_json["photo_ids"]) == sorted(visible)

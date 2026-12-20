@@ -129,7 +129,8 @@ export function render() {
         '</span>' +
         (p.is_species_representative ? '<span class="miss-card-representative">Top highlight</span>' : '') +
         '<button class="miss-card-unflag" ' +
-          'title="Unmark missed" ' +
+          'title="Remove this photo from ' + escapeAttr(CATEGORY_LABELS[cat]) + '" ' +
+          'aria-label="Remove this photo from ' + escapeAttr(CATEGORY_LABELS[cat]) + '" ' +
           'data-testid="miss-unflag-' + cat + '-' + p.id + '" ' +
           (state.previewActive ? 'disabled' : '') + '>&times;</button>' +
       '</div>' +

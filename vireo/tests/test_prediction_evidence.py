@@ -307,6 +307,23 @@ def test_group_apply_cannot_tag_or_flag_deferred_subject(app_and_db):
     assert db.predictions.get_rows()[0]['status'] == 'pending'
 
 
+def test_group_apply_flags_only_saves_flags_for_deferred_subject(app_and_db):
+    app, db = app_and_db
+    photo = db.photos.list_page()[0]
+    det = detection(db, photo['id'])
+    add(db, det, 'Common Poorwill', .99)
+    assert save(app, db, det).status_code == 200
+    before = [tuple(row) for row in db.conn.execute('SELECT * FROM photo_keywords')]
+    response = app.test_client().post('/api/predictions/group/apply', json={
+        'picks': [photo['id']], 'rejects': [], 'removed': [], 'species': 'Common Poorwill',
+        'flags_only': True,
+    })
+    assert response.status_code == 200
+    assert db.photos.get(photo['id'])['flag'] == 'flagged'
+    assert [tuple(row) for row in db.conn.execute('SELECT * FROM photo_keywords')] == before
+    assert db.predictions.get_rows()[0]['status'] == 'pending'
+
+
 def test_background_like_region_is_named_in_the_evidence(app_and_db):
     """A box the classifier scored like bark carries a background verdict
     and a review reason; a clean subject carries the opposite verdict; a

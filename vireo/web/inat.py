@@ -421,6 +421,27 @@ def _inat_companion_fallback(
     return img
 
 
+def _plain_upload_copy(source: str, directory: str, photo_id: int) -> tuple[str, None] | tuple[None, str]:
+    """Send only pixels. Location is an explicit field on the observation.
+
+    Even an unedited additional view can contain its own EXIF or XMP GPS.
+    Decode before creating the observation and never fall back to the original.
+    """
+    from image_loader import load_image
+
+    path = os.path.join(directory, f"{photo_id}.jpg")
+    try:
+        image = load_image(source, max_size=None)
+        if image is None:
+            return None, "Could not read the photo for upload."
+        with image, image.convert("RGB") as pixels:
+            pixels.info.clear()
+            pixels.save(path, format="JPEG", quality=95, subsampling=0)
+    except (OSError, ValueError):
+        return None, "Could not prepare a metadata-free photo for upload."
+    return path, None
+
+
 def _write_inat_upload_render(
     img: Image.Image | FloatImage, recipe: JsonDict, photo: Row, vireo_dir: str, out_dir: str, out_path: str,
     meta_path: str, expected_meta: JsonDict, primary_path: str,
@@ -451,8 +472,10 @@ def _write_inat_upload_render(
         )
         os.close(fd)
         fd = None
-        rendered.save(tmp_path, format="JPEG", quality=quality,
-                      **_render_cache_save_options(photo, recipe, primary_path, image=rendered))
+        options = _render_cache_save_options(photo, recipe, primary_path, image=rendered)
+        # Pillow can inherit a source JPEG comment. Keep only our cache marker.
+        rendered.info.pop("comment", None)
+        rendered.save(tmp_path, format="JPEG", quality=quality, **options)
         replace_file(tmp_path, out_path)
         expected_meta.update(_camera_render_cache_fields(photo, recipe, image=rendered))
         with open(meta_path, "w", encoding="utf-8") as f:
@@ -810,11 +833,13 @@ def create_inat_blueprint(
             return recipe
         return {}
 
-    def _inat_upload_photo_path(db: Database, photo: Row, fallback_path: str) -> tuple[str, None] | tuple[None, str]:
+    def _inat_upload_photo_path(
+        db: Database, photo: Row, fallback_path: str, directory: str,
+    ) -> tuple[str, None] | tuple[None, str]:
         vireo_dir = media_root(config["THUMB_CACHE_DIR"])
         recipe = upload_recipe(db, photo)
         if recipe is None:
-            return fallback_path, None
+            return _plain_upload_copy(fallback_path, directory, photo["id"])
 
         from edit_recipe import recipe_to_json
         from image_edits import EDIT_MATH_VERSION
@@ -871,6 +896,7 @@ def create_inat_blueprint(
                 "source_path": source_path,
                 "source_mtime": source_mtime,
                 "edit_math_version": EDIT_MATH_VERSION,
+                "strip_source_metadata": True,
                 **_camera_render_cache_fields(photo, recipe, source_path),
             }
             try:
@@ -888,14 +914,8 @@ def create_inat_blueprint(
             # than source_path so a future change to source_path resolution
             # (working copy, companion JPEG fallback, etc.) cannot silently
             # bypass RAW_DECODE_LINEAR for a RAW primary.
-            primary_is_raw = (
-                os.path.splitext(photo["filename"])[1].lower()
-                in RAW_EXTENSIONS
-            )
-            raw_decode = (
-                RAW_DECODE_LINEAR if primary_is_raw else None
-            )
-            load_kwargs = {"raw_decode": raw_decode} if raw_decode else {}
+            primary_is_raw = os.path.splitext(photo["filename"])[1].lower() in RAW_EXTENSIONS
+            load_kwargs = {"raw_decode": RAW_DECODE_LINEAR} if primary_is_raw else {}
             img = load_image(source_path, max_size=None, **load_kwargs)
             img, source_path, using_working_copy = _inat_retry_load_from_original(
                 img, source_path, using_working_copy, fallback_path,
@@ -934,7 +954,7 @@ def create_inat_blueprint(
         )
 
     def prepare_views(
-        db: Database, photo: Row, extra_ids: Any,
+        db: Database, photo: Row, extra_ids: Any, directory: str,
     ) -> tuple[list[tuple[int, str]], ResponseReturnValue | None]:
         """Resolve every selected view before creating the remote observation."""
         if (not isinstance(extra_ids, list) or len(extra_ids) > 19
@@ -952,7 +972,7 @@ def create_inat_blueprint(
             source = os.path.join(view["folder_path"], view["filename"])
             if not os.path.isfile(source) and not _offline_original_has_render_source(db, view):
                 return [], json_error("Photo file not found on disk", 404)
-            path, error = _inat_upload_photo_path(db, view, source)
+            path, error = _inat_upload_photo_path(db, view, source, directory)
             if path is None:
                 return [], json_error(error or "Photo could not be prepared", 500)
             uploads.append((view["id"], path))
@@ -992,7 +1012,16 @@ def create_inat_blueprint(
                 f"Photo {photo_id} does not belong to the active workspace", 403,
             )
 
-        uploads, error = prepare_views(db, photo, data.get("additional_photo_ids", []))
+        with tempfile.TemporaryDirectory(prefix="vireo-inat-") as directory:
+            return submit_views(db, photo, data, token, directory, user_cfg)
+
+    def submit_views(
+        db: Database, photo: Row, data: JsonDict, token: str, directory: str, user_cfg: JsonDict,
+    ) -> ResponseReturnValue:
+        import inat
+
+        photo_id = photo["id"]
+        uploads, error = prepare_views(db, photo, data.get("additional_photo_ids", []), directory)
         if error:
             return error
 
@@ -1061,7 +1090,9 @@ def create_inat_blueprint(
                 db.inat.record_submission(pid, obs_id, obs_url)
         return jsonify({"observation_id": obs_id, "observation_url": obs_url})
 
-    def _submit_batch_item(db: Database, inat: ModuleType, token: str, min_conf: float, sub: JsonDict) -> JsonDict:
+    def _submit_batch_item(
+        db: Database, inat: ModuleType, token: str, min_conf: float, sub: JsonDict, directory: str,
+    ) -> JsonDict:
         """Submit one batch entry; the entry's result row."""
         # The entry's raw value: the photo lookup below rejects any non-id.
         photo_id: Any = sub.get("photo_id")
@@ -1088,7 +1119,7 @@ def create_inat_blueprint(
             return {"photo_id": photo_id, "error": "Photo file not found on disk"}
 
         upload_path, upload_error = _inat_upload_photo_path(
-            db, photo, photo_path,
+            db, photo, photo_path, directory,
         )
         if upload_error:
             return {"photo_id": photo_id, "error": upload_error}
@@ -1157,10 +1188,10 @@ def create_inat_blueprint(
         # the whole batch — read-time thresholding means below-threshold
         # detections should never seed an iNat submission.
         min_conf = config_value(db.get_effective_config(user_cfg), "detector_confidence")
-        results = [
-            _submit_batch_item(db, inat, token, min_conf, sub)
-            for sub in submissions
-        ]
+        results = []
+        for sub in submissions:
+            with tempfile.TemporaryDirectory(prefix="vireo-inat-") as directory:
+                results.append(_submit_batch_item(db, inat, token, min_conf, sub, directory))
 
         return jsonify({"results": results})
 

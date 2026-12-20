@@ -47,5 +47,5 @@ export var QUEUE_FILTERS = {
   'unreviewed': { label: 'Unreviewed', empty: 'No unreviewed bursts.' },
   later: { label: 'For later', empty: 'No bursts set aside. Choose For later on a frame and apply your decisions.' },
   'review-picks': { label: 'Review picks', empty: 'No reviewed picks yet.' },
-  'all': { label: 'All', empty: 'No cached pipeline bursts.' },
+  'all': { label: 'All', empty: 'No bursts to review. Group photos in Process Review to stage picks and rejects here.' },
 };

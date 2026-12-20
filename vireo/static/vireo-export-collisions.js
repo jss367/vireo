@@ -65,6 +65,17 @@ var VireoExportCollisions = (function() {
       : fields.length ? fields.map(function(field) { return labels[field] || field; }).join(', ')
       : 'None selected — metadata-free export') : '';
     el.hidden = !body;
+    const privacy = $('exportPrivacy');
+    if (!privacy) return;
+    const counts = preflight?.location_summary;
+    const included = fields.includes('location');
+    privacy.hidden = !body;
+    privacy.textContent = !body ? '' : (counts
+      ? counts.gps_count + ' of ' + counts.photo_count + ' with GPS · ' + counts.place_count + ' with place names. '
+      : '') + (included
+      ? 'Anyone with the files can read available place names and full GPS coordinates. Uncheck Location to omit both.'
+      : 'Place names and GPS omitted.');
+
   }
 
   /** @param {ExportPreflightRequest | null} body */
@@ -203,9 +214,9 @@ var VireoExportCollisions = (function() {
   function schedule() {
     if (!isOpen()) return;
     const body = currentRequest();
-    renderMetadata(body);
     var key = body ? JSON.stringify(body) : null;
     if (key === checkedKey) return;
+    renderMetadata(body);
     checkedKey = key;
     var generation = ++checkGeneration;
     hide();
