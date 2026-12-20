@@ -46,8 +46,8 @@ detector found the right animal. You look at those and decide.
    `frames` than `ranked_frames`, call `burst(photo_id=..., max_photos=...)` with
    that larger number, so the ranking covers the whole burst. Check that `count`
    matches it and read `review_reasons` again, because `unanalyzed_frames` can
-   appear only now. Leave a burst of more than 500 frames undecided and report
-   it: the tool cannot rank all of it.
+   appear only now. Follow `next_offset` through this larger ranking too.
+   If the count differs, leave the burst undecided and report the discrepancy.
 6. **Compare the frames at 1:1.** Call `focus_crop(photo_id=...)` on every
    frame that is not labeled `REJECT`. Read `notes` before the image. To see
    how pose and framing differ across a long burst first, call

@@ -15,7 +15,7 @@ export function setStatus(message) {
   var status = byId('bestStatus');
   var content = byId('bestContent');
   state.bestBatchData = null;
-  ['flagBtn', 'rejectBtn', 'reviewBtn', 'analyzeSubjectsBtn'].forEach(function(id) {
+  ['flagBtn', 'rejectBtn', 'reviewBtn', 'analyzeSubjectsBtn', 'wholeBurstBtn'].forEach(function(id) {
     /** @type {HTMLButtonElement} */ (byId(id)).disabled = true;
   });
   status.textContent = message;
@@ -113,8 +113,12 @@ export function renderBatch(data) {
     !data.ranked_candidate_id && !data.best_photo_id && data.scored ? 'No frame is available as a ranked candidate.' : 'Inspect the selected subject and full-frame context before deciding.');
   byId('bestStatus').style.display = 'none';
   byId('bestContent').style.display = '';
+  var expand = /** @type {HTMLButtonElement} */ (byId('wholeBurstBtn'));
+  expand.hidden = state.burstPhotoCount <= data.count;
+  expand.disabled = state.analyzing;
+  var count = expand.hidden ? data.count + ' photos' : data.count + ' of ' + state.burstPhotoCount + ' burst frames';
   byId('bestSubtitle').textContent =
-    data.count + ' photos' + (data.comparison ? ' · Comparing ' + (data.comparison.requested_species || 'chosen subjects') + ' · ' + cards.filter(function(c) { return c.rank != null; }).length + ' ranked' : '') + (data.sequence_range ? ' · #' + data.sequence_range[0] + '-' + data.sequence_range[1] : '');
+    count + (data.comparison ? ' · Comparing ' + (data.comparison.requested_species || 'chosen subjects') + ' · ' + cards.filter(function(c) { return c.rank != null; }).length + ' ranked' : '') + (data.sequence_range ? ' · #' + data.sequence_range[0] + '-' + data.sequence_range[1] : '');
 
   byId('focusNote').textContent = (data.keep_review_message ? data.keep_review_message + ' ' : '') + 'Default crops can show the body, background, or another animal. Verify the model box in the full frame and use Inspect head / eye. Do not reject a whole photo from its default crop alone.';
 

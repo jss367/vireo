@@ -22,6 +22,8 @@ import json
 import sqlite3
 from collections.abc import Collection, Iterable, Iterator
 
+from repositories.photo_visibility import photo_visible_in_workspace_sql
+
 
 def remap_flag_attribution_keepers(conn: sqlite3.Connection, mapping: dict[int, int | None]) -> None:
     """Point rejects at the photo that absorbed their keeper when catalog photos merge.
@@ -327,13 +329,12 @@ class PhotoReviewRepository:
                               AND a.source IS NULL AND a.reason IS NULL
                          THEN p.flag END AS confirmed_flag,
                     a.keeper_photo_id, k.filename AS keeper_filename, a.comparison,
-                    kv.photo_id IS NOT NULL AS keeper_visible
+                    {photo_visible_in_workspace_sql("k.id")} AS keeper_visible
                     FROM photos p
-                    JOIN photo_workspace_visibility v ON v.photo_id=p.id AND v.workspace_id=?
                     LEFT JOIN current_flag_attribution a ON a.photo_id=p.id AND a.flag IS p.flag
                     LEFT JOIN photos k ON k.id=a.keeper_photo_id AND a.keeper_deleted_at IS NULL
-                    LEFT JOIN photo_workspace_visibility kv ON kv.photo_id=k.id AND kv.workspace_id=?
-                    WHERE p.id IN ({placeholders})""", [self.workspace_id, self.workspace_id, *chunk],
+                    WHERE {photo_visible_in_workspace_sql("p.id")} AND p.id IN ({placeholders})""",
+                [self.workspace_id, self.workspace_id, self.workspace_id, self.workspace_id, *chunk],
             )
             result.update({row["id"]: self._decode_comparison(self._keeper_visible(dict(row))) for row in rows})
         return result

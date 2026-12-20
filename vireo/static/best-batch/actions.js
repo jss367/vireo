@@ -7,7 +7,7 @@ import { hasLightbox, openLightbox, showToast } from './shared.js';
 import { fetchJson, seedIdFromRequest, selectedIdsFromStorage } from './helpers.js';
 import { renderBatch, setStatus } from './render.js';
 
-export async function loadBatch() {
+export async function loadBatch(wholeBurst = false) {
   var sequence = ++state.requestSequence;
   var ids = state.photoIds.length ? state.photoIds : selectedIdsFromStorage();
   var seedId = seedIdFromRequest(ids);
@@ -29,7 +29,7 @@ export async function loadBatch() {
   try {
     /** @type {BestBatchResponse} */
     var data;
-    if (ids.length >= 2) {
+    if (!wholeBurst && ids.length >= 2) {
       data = await fetchJson(state.comparisonActive ? '/api/photos/burst-evidence' : '/api/photos/best-batch', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -38,14 +38,17 @@ export async function loadBatch() {
       data.scope_method = data.scope_method || 'selected_photos';
     } else {
       var params = new URLSearchParams();
+      if (wholeBurst) params.set('max_photos', String(state.burstPhotoCount));
       if (state.comparisonActive) {
         params.set('compare_subjects', 'true');
         if (species) params.set('requested_species', species);
         params.set('subject_overrides', JSON.stringify(state.subjectOverrides));
       }
-      data = await fetchJson('/api/photos/' + seedId + (state.comparisonActive ? '/burst-evidence?' + params : '/best-batch'));
+      var path = '/api/photos/' + seedId + (state.comparisonActive ? '/burst-evidence' : '/best-batch');
+      data = await fetchJson(path + (params.size ? '?' + params : ''));
     }
     if (sequence !== state.requestSequence) return;
+    if (data.burst_photo_count != null) state.burstPhotoCount = data.burst_photo_count;
     state.photoIds = data.photo_ids || [];
     renderBatch(data);
   } catch (e) {

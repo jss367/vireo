@@ -7,6 +7,7 @@
  * @property {boolean} comparisonActive
  * @property {Record<string, number>} subjectOverrides
  * @property {number} requestSequence
+ * @property {number} burstPhotoCount Full size of a burst opened from one photo.
  * @property {number[]} photoIds
  * @property {boolean} analyzing
  * @property {number | null} inspectedId The frame shown in the large preview.
@@ -20,6 +21,7 @@ export const state = {
   comparisonActive: false,
   subjectOverrides: {},
   requestSequence: 0,
+  burstPhotoCount: 0,
   photoIds: [],
   analyzing: false,
   inspectedId: null,

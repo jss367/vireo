@@ -46,11 +46,8 @@ from best_batch import (
 from config import config_value
 from scoring import DEFAULTS as SCORING_DEFAULTS
 from scoring import _normalize_scoring_config
-
-#: Folders with more workspace-visible photos than this are refused by the
-#: bursts listing: every burst is scored from its feature rows, and a listing
-#: that size would be a job, not a request.
-MAX_FOLDER_BURST_PHOTOS = 5000
+from sql_chunks import chunked
+from weak_detections import RescueSequences
 
 #: Relative gap in the raw focus measurement (Tenengrad of the eye window or
 #: of the subject mask) below which the top two frames are a close call: with
@@ -171,16 +168,18 @@ def group_folder_bursts(rows, max_gap_seconds=8.0, max_sequence_gap=2):
     return [scope["rows"] for scope in folder_burst_scopes(rows, max_gap_seconds, max_sequence_gap)]
 
 
-def numeric_query_arg(args, name, default, convert, minimum, maximum):
+def numeric_query_arg(args, name, default, convert, minimum, maximum=None):
     """Parse a finite bounded query value without silently replacing bad input."""
     if name not in args:
         return default
     try:
         value = convert(args.get(name))
-        valid = math.isfinite(value) and minimum <= value <= maximum
+        valid = value >= minimum and (maximum is None or value <= maximum) and math.isfinite(value)
     except (TypeError, ValueError, OverflowError):
         valid = False
     if not valid:
+        if maximum is None:
+            raise ValueError(f"{name} must be at least {minimum}")
         raise ValueError(f"{name} must be between {minimum} and {maximum}")
     return value
 
@@ -375,7 +374,7 @@ def _evidence_ambiguity(pack, scoring, margin):
 
 def build_evidence_pack(
     db, seed_photo_id, rows, *, effective_cfg, margin=DEFAULT_CLOSE_CALL_MARGIN,
-    focus_size=DEFAULT_FOCUS_CROP_SIZE, evidence_rows=None, comparison=None,
+    focus_size=DEFAULT_FOCUS_CROP_SIZE, evidence_rows=None, comparison=None, rescue_sequences=None,
 ) -> dict[str, Any]:
     """The evidence pack for the burst ``rows`` (Best Batch scope rows).
 
@@ -397,7 +396,9 @@ def build_evidence_pack(
     if evidence_rows is None:
         evidence_rows = db.photos.analysis_evidence_rows(photo_ids, scoring["detector_confidence"])
 
-    result, error = build_best_batch_response(db, seed_photo_id, rows)
+    result, error = build_best_batch_response(
+        db, seed_photo_id, rows, effective_cfg=effective_cfg, rescue_sequences=rescue_sequences,
+    )
     if error:
         cards = []
         for row in rows:
@@ -472,37 +473,47 @@ def _flag_counts(rows):
     return counts
 
 
+def _folder_evidence(db, rows, windows, min_conf):
+    """Count every frame, retaining measurement rows only for this page's scoring windows."""
+    needed = {row["id"] for window in windows for row in window}
+    evidence = {}
+    coverage = coverage_counts([])
+    for batch in chunked(rows):
+        measurements = db.photos.analysis_evidence_rows([r["id"] for r in batch], min_conf)
+        for key, count in coverage_counts(measurements.values()).items():
+            coverage[key] += count
+        evidence.update((pid, row) for pid, row in measurements.items() if pid in needed)
+    coverage["photos"] = len(rows)
+    return coverage, evidence
+
+
 def build_folder_bursts(
     db, folder_id, *, effective_cfg, margin=DEFAULT_CLOSE_CALL_MARGIN,
-    max_gap_seconds=8.0, max_sequence_gap=2,
+    max_gap_seconds=8.0, max_sequence_gap=2, offset=0, limit=None,
 ):
-    """Every burst in one folder, each scored and assessed, plus folder coverage.
+    """Group the whole folder before paging so no boundary can split a burst.
 
-    Raises ``ValueError`` when the folder holds more than
-    ``MAX_FOLDER_BURST_PHOTOS`` workspace-visible photos.
+    Ranking uses a separate feature load per seed to preserve the context of
+    the single-burst endpoint. Only the camera sequence index is shared.
     """
-    rows = db.photos.best_batch_folder_rows(folder_id, limit=MAX_FOLDER_BURST_PHOTOS + 1)
-    if len(rows) > MAX_FOLDER_BURST_PHOTOS:
-        raise ValueError(
-            f"folder has more than {MAX_FOLDER_BURST_PHOTOS} photos; the bursts listing covers folders "
-            f"of up to {MAX_FOLDER_BURST_PHOTOS}"
-        )
+    rows = db.photos.best_batch_folder_rows(folder_id)
+    scopes = folder_burst_scopes(rows, max_gap_seconds, max_sequence_gap)
+    photos_in_bursts = len({r["id"] for scope in scopes for r in scope["rows"]})
+    page = scopes[offset:offset + limit] if limit is not None else scopes
+    windows = [limit_batch_rows(scope["rows"], scope["seed_photo_id"]) for scope in page]
     scoring = _scoring_settings(effective_cfg, margin)
-    evidence_rows = db.photos.analysis_evidence_rows(
-        [row["id"] for row in rows], scoring["detector_confidence"],
-    )
-    folder_coverage = coverage_counts(evidence_rows.values())
-    folder_coverage["photos"] = len(rows)
+    folder_coverage, evidence_rows = _folder_evidence(db, rows, windows, scoring["detector_confidence"])
+    pipeline_cfg = effective_cfg.get("pipeline", {})
+    sequences = RescueSequences(
+        rows, max_gap=config_value(pipeline_cfg, "burst_time_gap", section="pipeline"),
+    ) if page and pipeline_cfg.get("weak_detection_rescue_enabled", True) else None
 
     bursts = []
-    photos_in_bursts = set()
-    for scope in folder_burst_scopes(rows, max_gap_seconds, max_sequence_gap):
-        burst_rows = limit_batch_rows(scope["rows"], scope["seed_photo_id"])
+    for scope, burst_rows in zip(page, windows, strict=True):
         pack = build_evidence_pack(
-            db, scope["seed_photo_id"], burst_rows,
-            effective_cfg=effective_cfg, margin=margin, evidence_rows=evidence_rows,
+            db, scope["seed_photo_id"], burst_rows, effective_cfg=effective_cfg,
+            margin=margin, evidence_rows=evidence_rows, rescue_sequences=sequences,
         )
-        photos_in_bursts.update(r["id"] for r in scope["rows"])
         bursts.append({
             "seed_photo_id": scope["seed_photo_id"],
             "scope_method": scope["scope_method"],
@@ -520,13 +531,20 @@ def build_folder_bursts(
             "ranking_status": pack.get("ranking_status"),
             "ambiguity": pack["ambiguity"],
         })
-    return {
+    result = {
         "folder_id": folder_id,
         "photo_count": len(rows),
         "coverage": folder_coverage,
-        "burst_count": len(bursts),
-        "photos_in_bursts": len(photos_in_bursts),
-        "ambiguous_burst_count": sum(1 for b in bursts if b["ambiguity"]["needs_review"]),
+        "burst_count": len(scopes),
+        "photos_in_bursts": photos_in_bursts,
         "bursts": bursts,
         "scoring": scoring,
     }
+    ambiguous = sum(1 for b in bursts if b["ambiguity"]["needs_review"])
+    if limit is None:
+        result["ambiguous_burst_count"] = ambiguous
+    else:
+        end = offset + len(bursts)
+        result.update(offset=offset, next_offset=end if end < len(scopes) else None,
+                      page_ambiguous_burst_count=ambiguous)
+    return result

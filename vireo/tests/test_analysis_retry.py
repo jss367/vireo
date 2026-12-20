@@ -223,15 +223,47 @@ def test_concurrent_flag_and_rating_survive_inference_and_refresh(retry_library,
 
 
 @pytest.mark.parametrize("endpoint", ["analysis-readiness", "analysis-retry"])
-def test_api_rejects_unbounded_malformed_and_foreign_selection(retry_library, endpoint):
+def test_api_rejects_malformed_and_foreign_selection(retry_library, endpoint):
     app, db, ids, _ = retry_library
     client = app.test_client()
-    for values in ([], [True], ["1"], ids * 70, [10**12], [2**64]):
+    for values in ([], [True], ["1"], [10**12], [2**64]):
         assert client.post(f"/api/photos/{endpoint}", json={"photo_ids": values}).status_code == 400
     other = db.create_workspace("Foreign")
     db.commit()
     assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
     assert client.post(f"/api/photos/{endpoint}", json={"photo_ids": ids}).status_code == 400
+
+
+def test_large_selection_retries_as_one_job_with_batched_readiness(retry_library, monkeypatch):
+    from services import analysis_retry
+    from wait import wait_for_job_via_client
+
+    app, db, ids, _ = retry_library
+    folder = db.photos.get(ids[0])["folder_id"]
+    ids = [photo_ingest.add_photo(db, folder, f"bird-{i}.jpg", ".jpg", 1, 1)
+           for i in range(analysis_retry.MAX_READINESS_IDS + 1)]
+    db.commit()
+    client = app.test_client()
+    assert client.post("/api/photos/analysis-readiness", json={"photo_ids": ids}).status_code == 400
+
+    # Avoid model work while exercising the job, visibility checks and final report.
+    monkeypatch.setattr(analysis_retry, "required_stages", lambda photo: [])
+    calls = []
+    current = analysis_retry._current
+
+    def load(db, batch, effective):
+        if len(batch) > 1:
+            calls.append(batch)
+        return current(db, batch, effective)
+
+    monkeypatch.setattr(analysis_retry, "_current", load)
+    launch = client.post("/api/photos/analysis-retry", json={"photo_ids": ids + ids[:1]})
+    assert launch.status_code == 200 and launch.json["photo_ids"] == ids
+    job = wait_for_job_via_client(client, launch.json["job_id"], wait_for_history=True)
+    assert job["status"] == "completed"
+    assert [row["photo_id"] for row in job["result"]["photos"]] == ids
+    assert {row["photo_id"] for row in job["result"]["readiness"]["photos"]} == set(ids)
+    assert calls == [ids[:-1]]
 
 
 def test_cancel_before_publication_leaves_no_new_active_generation(retry_library, tmp_path, monkeypatch):

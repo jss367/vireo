@@ -9,6 +9,7 @@ All weights and thresholds are configurable with defaults from the design doc.
 
 import logging
 import math
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping
 from typing import Any
 
@@ -47,6 +48,16 @@ def _sigmoid(x):
     return 1.0 / (1.0 + math.exp(-x))
 
 
+class _Percentiles:
+    """Sort a cohort once for all the frames scored against it."""
+
+    def __init__(self, measurements):
+        self.values = sorted(v for v in measurements if v is not None)
+
+    def __len__(self):
+        return len(self.values)
+
+
 def _percentile_rank(value, values):
     """Compute percentile rank of a value within a list of values.
 
@@ -54,8 +65,12 @@ def _percentile_rank(value, values):
     """
     if len(values) <= 1:
         return 0.5
-    below = sum(1 for v in values if v < value)
-    equal = sum(1 for v in values if v == value)
+    if isinstance(values, _Percentiles):
+        below = bisect_left(values.values, value)
+        equal = bisect_right(values.values, value) - below
+    else:
+        below = sum(1 for v in values if v < value)
+        equal = sum(1 for v in values if v == value)
     return (below + 0.5 * equal) / len(values)
 
 
@@ -216,7 +231,9 @@ def noise_score(bg_tenengrad, encounter_bg_tenegrads, noise_estimate=None, encou
     """
     # Prefer dedicated noise estimate if available
     if noise_estimate is not None and encounter_noise_estimates:
-        valid = [v for v in encounter_noise_estimates if v is not None]
+        valid = encounter_noise_estimates
+        if not isinstance(valid, _Percentiles):
+            valid = [v for v in valid if v is not None]
         if valid:
             rank = _percentile_rank(noise_estimate, valid)
             return 1.0 - rank
@@ -421,9 +438,10 @@ def score_encounter(encounter, config=None):
     photos = [p for p in encounter["photos"] if mark_analysis_readiness(p)]
 
     # Compute per-encounter normalization data
-    enc_bg_tenegrads = [p.get("bg_tenengrad", 0) or 0 for p in photos]
-    enc_bg_seps = [p.get("bg_separation", 0) or 0 for p in photos]
-    enc_noise = [p.get("noise_estimate") for p in photos]
+    enc_bg_tenegrads = _Percentiles(p.get("bg_tenengrad", 0) or 0 for p in photos)
+    # Composition only reads the maximum, shared by every frame.
+    enc_bg_seps = [max((p.get("bg_separation") or 0 for p in photos), default=0)]
+    enc_noise = _Percentiles(p.get("noise_estimate") for p in photos)
     eye_enabled = cfg.get("eye_detect_enabled", False)
     cohorts = {basis: [] for basis in FOCUS_BASES}
     for photo in photos:
@@ -434,7 +452,10 @@ def score_encounter(encounter, config=None):
                 "unidentified_count": sum(p.get("id") is None for p in peers)}
         for basis, peers in cohorts.items()
     }
-    cohort_values = {basis: [_focus_measurement(p, basis) for p in peers] for basis, peers in cohorts.items()}
+    cohort_values = {
+        basis: _Percentiles(_focus_measurement(p, basis) for p in peers)
+        for basis, peers in cohorts.items()
+    }
 
     for photo in photos:
         basis = focus_basis(photo, eye_enabled)

@@ -94,9 +94,9 @@ def _filename_sequence_batch(
     return None
 
 
-def limit_batch_rows(rows, seed_photo_id, max_photos=DEFAULT_BEST_BATCH_MAX_PHOTOS):
+def limit_batch_rows(rows, seed_photo_id, max_photos: int | None = DEFAULT_BEST_BATCH_MAX_PHOTOS):
     """The exact seed-centered evidence window shared by folder and photo APIs."""
-    if len(rows) <= max_photos:
+    if max_photos is None or len(rows) <= max_photos:
         return rows
     seed_idx = next(
         (i for i, row in enumerate(rows) if row["id"] == seed_photo_id),
@@ -110,13 +110,14 @@ def limit_batch_rows(rows, seed_photo_id, max_photos=DEFAULT_BEST_BATCH_MAX_PHOT
 
 
 def best_batch_scope(db, seed_photo_id, max_gap_seconds=8.0, max_sequence_gap=2,
-                     max_photos=DEFAULT_BEST_BATCH_MAX_PHOTOS):
+                     max_photos: int | None = DEFAULT_BEST_BATCH_MAX_PHOTOS):
     """Find a likely burst/batch around one seed photo.
 
     The first pass follows same-folder filename sequence numbers, which matches
     camera batches such as DSC_3069...DSC_3133. Capture time is used as a
     boundary when available. If a filename has no trailing number, fall back to
-    neighboring capture-time rows in the folder.
+    neighboring capture-time rows in the folder. Set max_photos=None to
+    get the entire chain before choosing a comparison window.
     """
     seed = db.photos.get(seed_photo_id, verify_workspace=True)
     if not seed:
@@ -163,22 +164,18 @@ def best_batch_scope(db, seed_photo_id, max_gap_seconds=8.0, max_sequence_gap=2,
     return limit_batch_rows(batch, seed_photo_id, max_photos), "capture_time"
 
 
-def _quality_rank(photos, key, photo_id):
-    values = [
-        (p["id"], p.get(key))
-        for p in photos
-        if p.get(key) is not None
-    ]
-    if not values:
-        return None
-    values.sort(key=lambda item: item[1], reverse=True)
-    for idx, (pid, _) in enumerate(values, start=1):
-        if pid == photo_id:
-            return idx
-    return None
+def _quality_ranks(photos):
+    """Rank each measure once per comparison, preserving input order for ties."""
+    ranks = {}
+    for key in ("quality_composite", "eye_focus_score", "focus_score", "exposure_score"):
+        measured = [p for p in photos if p.get(key) is not None]
+        measured.sort(key=lambda p: p[key], reverse=True)
+        # Only the top three can contribute to a card's reasons.
+        ranks[key] = {photo["id"]: rank for rank, photo in enumerate(measured[:3], start=1)}
+    return ranks
 
 
-def _best_batch_reasons(photo, photos, is_best=False):
+def _best_batch_reasons(photo, ranks, is_best=False):
     reasons = []
     if photo.get("selection_eligible") is False:
         return [analysis_reason_text(reason, photo) for reason in photo.get("analysis_reasons", [])]
@@ -186,10 +183,10 @@ def _best_batch_reasons(photo, photos, is_best=False):
     if reject_reasons:
         return [str(r).replace("_", " ") for r in reject_reasons[:3]]
 
-    q_rank = _quality_rank(photos, "quality_composite", photo["id"])
+    q_rank = ranks["quality_composite"].get(photo["id"])
     focus_key = "eye_focus_score" if photo.get("eye_focus_score") is not None else "focus_score"
-    focus_rank = _quality_rank(photos, focus_key, photo["id"])
-    exposure_rank = _quality_rank(photos, "exposure_score", photo["id"])
+    focus_rank = ranks[focus_key].get(photo["id"])
+    exposure_rank = ranks["exposure_score"].get(photo["id"])
 
     if q_rank == 1:
         reasons.append("highest overall quality")
@@ -211,7 +208,8 @@ def _best_batch_reasons(photo, photos, is_best=False):
 
 
 @review_ranked_response
-def build_best_batch_response(db, seed_photo_id, rows, *, comparison=None):
+def build_best_batch_response(db, seed_photo_id, rows, *, comparison=None,
+                              effective_cfg=None, rescue_sequences=None):
     import config as cfg
     from pipeline import (
         load_photo_features,
@@ -219,9 +217,11 @@ def build_best_batch_response(db, seed_photo_id, rows, *, comparison=None):
         serialize_results,
     )
 
-    effective_cfg = db.get_effective_config(cfg.load())
+    if effective_cfg is None:
+        effective_cfg = db.get_effective_config(cfg.load())
     photo_ids = [row["id"] for row in rows]
-    loaded = load_photo_features(db, config=effective_cfg, photo_ids=photo_ids)
+    loaded = load_photo_features(db, config=effective_cfg, photo_ids=photo_ids,
+                                 effective_config=effective_cfg, rescue_sequences=rescue_sequences)
     by_id = {p["id"]: p for p in loaded}
     photos = [by_id[pid] for pid in photo_ids if pid in by_id]
     if comparison is not None:
@@ -260,9 +260,10 @@ def build_best_batch_response(db, seed_photo_id, rows, *, comparison=None):
     sequence_keys = [_filename_sequence_key(p.get("filename")) for p in result_photos]
     sequence_nums = [key[1] for key in sequence_keys if key]
 
-    cards = [_best_batch_card(photo, result_photos, best["id"], alternate_ids, idx)
+    ranks = _quality_ranks(result_photos)
+    cards = [_best_batch_card(photo, ranks, best["id"], alternate_ids, idx)
              for idx, photo in enumerate(ranked, start=1)]
-    cards.extend(_best_batch_card(photo, result_photos, best["id"], alternate_ids, None)
+    cards.extend(_best_batch_card(photo, ranks, best["id"], alternate_ids, None)
                  for photo in result_photos if not photo.get("selection_eligible"))
 
     from primary_comparison import primary_owner
@@ -273,7 +274,7 @@ def build_best_batch_response(db, seed_photo_id, rows, *, comparison=None):
         card["evidence_owner"] = (primary_owner(mask, source.get("subjects", []))
                                   if mask and mask["path"] == source.get("mask_path") else None)
 
-    best_reasons = _best_batch_reasons(best, result_photos, is_best=True)
+    best_reasons = _best_batch_reasons(best, ranks, is_best=True)
     return {
         "seed_photo_id": seed_photo_id,
         "photo_ids": photo_ids,
@@ -292,7 +293,7 @@ def build_best_batch_response(db, seed_photo_id, rows, *, comparison=None):
     }, None
 
 
-def _best_batch_card(photo, photos, best_id, alternate_ids, rank):
+def _best_batch_card(photo, ranks, best_id, alternate_ids, rank):
     """Keep unavailable frames visible as unranked manual-review cards."""
     if not photo.get("selection_eligible"):
         role = "review"
@@ -334,5 +335,5 @@ def _best_batch_card(photo, photos, best_id, alternate_ids, rank):
         "flag": photo.get("flag") or "none",
         "flag_confirmation_status": photo.get("flag_confirmation_status", "unverified"),
         "rating": photo.get("rating"),
-        "reasons": _best_batch_reasons(photo, photos, is_best=photo["id"] == best_id),
+        "reasons": _best_batch_reasons(photo, ranks, is_best=photo["id"] == best_id),
     }

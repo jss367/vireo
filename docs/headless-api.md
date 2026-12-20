@@ -238,13 +238,13 @@ Current stable set:
 | POST | `/api/v1/photos/<id>/flag` | Set one photo's flag (requires a JSON object and an explicit `flag`; malformed input returns 400): `{"flag": "none"\|"flagged"\|"rejected", "source"?: str, "reason"?: str}`. `observed_flag` optionally compares the displayed flag under the flag-write lock; drift returns 409 `flag_conflict` without writing. `observed_workspace_id` optionally guards the displayed workspace (409 `workspace_changed` on drift). `source` (≤ 60 chars) is who decided, `reason` (≤ 300) why; both land in edit history and a durable current note. The Undo panel retains the audit text; `flag_note` describes only the current attributed write. Any later flag write, including Undo/Redo, conservatively clears the current note. |
 | POST | `/api/v1/batch/flag` | The same for `{"photo_ids": [...], "flag": ..., "source"?, "reason"?}`; one undoable edit. IDs must be positive integers below `2**63`. |
 | GET  | `/api/v1/photos/<id>/burst-evidence` | The burst around a photo as an evidence pack: ranked frames, feature coverage, ambiguity reasons, 1:1 crop URLs. `margin`, `focus_size`, `gap_seconds`, `max_photos`. |
-| POST | `/api/v1/photos/burst-evidence` | The same pack for an explicit `{"photo_ids": [...]}` selection (2–500 ids). |
+| POST | `/api/v1/photos/burst-evidence` | The same pack for an explicit `{"photo_ids": [...]}` selection. Supply at least two distinct visible photos, or one for selected-subject evidence. |
 | POST | `/api/v1/photos/species-evidence` | Read-only identification evidence for 1–100 exact unique `photo_ids`: subjects, model candidates, score meanings, uncertainty, list provenance and bound crop URLs. No automatic continuity or assignment claim. |
 | GET  | `/api/v1/photos/<id>/focus-crop` | Unresampled JPEG inspection window. Unmasked crops default to head inspection for the active subject or a pinned subject generation. `size` (128–1024, default 512); `basis` (`auto`, `head`, `eye`, `subject`, `frame`); `basis=head` inspects current head landmarks or the measured eye for `detection_id` (defaults to the active subject) on the matching original rendition, falling back to the photo's own eye keypoint when it lies on that subject's current mask (`photo_eye`, only without `detection_id`) and then to the subject center. Add `anchor=eye` to prefer a measured eye before head landmarks. An eye-centered response includes the stored `X-Vireo-Focus-Eye-Detail` when available. New subject analyses also supply `X-Vireo-Focus-Eye-Box` as normalized x, y, width and height in the upright source frame. Pass `analysis_key` to pin the generation. `X-Vireo-Focus-Source-Edges` lists the source boundaries reached by the window. `center=x,y` uses normalized coordinates in the unedited upright source raster, before any crop/rotation recipe; `source` (`auto` default, `working`, `original`): working requires a usable working copy and returns 404 without decoding an original when absent; auto prefers the aligned original for RAW photos, selected subjects, and masks. For other crops it prefers the working copy unless it is downsized; `mask=1` shades pixels outside the SAM mask at the default or manual center. An unavailable, stale, or geometry-incompatible mask returns a JSON error (404). An empty valid mask shades the entire window. Headers: `X-Vireo-Focus-Basis` (`head`, `eye`, `photo_eye`, `subject`, `frame`, `point`), `X-Vireo-Focus-Eye-Status` (`located`, `photo_level`, `unbound`, `disabled`, `model_unavailable`, `identity_unavailable`, `not_located`), `X-Vireo-Focus-Center`, `X-Vireo-Focus-Window`, `X-Vireo-Focus-Source` (`working_copy`, `original`), `X-Vireo-Focus-Raster-Size`, `X-Vireo-Focus-Original-Scale` (decoded pixels per original pixel, `unknown` without catalog dimensions), `X-Vireo-Focus-Mask`. |
 | GET  | `/api/v1/photos/contact-sheet` | One JPEG holding up to 12 photos, each in a numbered, labeled cell, with per-cell status in the `X-Vireo-Contact-Sheet` header. `photo_ids` (comma-separated), `view` (`subject` or `frame`), `columns`, `labels`. See [contact sheets](#contact-sheets). |
 | GET  | `/api/v1/species-best` | The best photos of each species within a scope, each with the decision behind its first photo. See [the best photo of each species](#the-best-photo-of-each-species). |
 | POST | `/api/v1/species-best/choose` | Record that one photo is the best of a species among others: `{"species": str, "photo_id": int, "over"?: [int], "folder_id"?, "collection_id"?, "rules"?, "source"?: str, "reason"?: str}`. |
-| GET  | `/api/v1/folders/<id>/bursts` | Every burst in one folder with coverage, the scorer's pick and ambiguity; folder-level coverage too. `margin` (relative sharpness gap for a close call, default 0.10). Folders over 5000 photos answer 400. |
+| GET  | `/api/v1/folders/<id>/bursts` | List a folder’s bursts with coverage, provisional rankings and review reasons. Use `limit` and `offset` to page through bursts. `margin` sets the relative sharpness gap for a close call (default 0.10). |
 
 ### Automated photo review
 
@@ -381,9 +381,11 @@ the required retry stages and the last persisted retry failure when available.
 A completed detector run without a qualifying animal remains REVIEW; it does
 not establish a failed detector run.
 
-`POST /api/v1/photos/analysis-retry` accepts the same selection plus optional
-`expected_workspace_id` from the readiness response; a workspace mismatch
-returns 409. It returns `job_id`, exact `photo_ids` and captured `workspace_id`.
+Check larger selections in batches of up to 200 IDs. Send the full selection
+to `POST /api/v1/photos/analysis-retry` as a single cancellable job. The
+optional `expected_workspace_id` from the readiness response guards against
+a workspace switch (409). The response includes `job_id`, exact `photo_ids`
+and captured `workspace_id`.
 The background job runs only required stages on those photos, bypasses incomplete
 analysis caches, and reports per-photo stages, failures and final readiness in
 its result. Existing job progress and cancellation routes apply. This derived
@@ -560,7 +562,11 @@ and so does a source file that changes before its pixels are written. A map that
 ### Burst adjudication
 
 Numeric query values must be finite and within their documented ranges; malformed
-values return 400. `gap_seconds` accepts 0–120 and `max_photos` accepts 2–500.
+values return 400. `gap_seconds` accepts 0–120. The optional `max_photos`
+is an integer of at least 2 and defaults to 120. Both seed endpoints return
+`count` for the comparison and `burst_photo_count` for the full chain. To
+rank the entire burst, pass `burst_photo_count` as `max_photos`. A larger
+value stops at the ends of the burst.
 Each pack's `scoring.weights` and `scoring.rejection_thresholds` include the
 scorer defaults with effective workspace overrides and nested pipeline precedence.
 Each card's `focus_crop_scale` describes decoded-raster pixels; the response's
@@ -596,6 +602,14 @@ upright frame without the recipe.
 Subject crops first use the exact detection prompt of the current active mask,
 including a validated weak detection below the normal threshold; other weak
 boxes do not lower the workspace threshold.
+
+The folder endpoint groups all visible photos in the folder before paging.
+With no parameters it returns all bursts and `ambiguous_burst_count`.
+For a page, pass a positive `limit` in bursts and an optional zero-based
+`offset`. Only that page is scored. Continue with `next_offset` until it is
+null. The response includes `workspace_id` and `page_ambiguous_burst_count`.
+The top-level `coverage`, `photo_count`, `burst_count` and `photos_in_bursts`
+always describe the entire folder. Restart paging if the folder changes.
 
 Folder entries include `scope_method` and a representative `seed_photo_id`.
 Capture-time fallback scopes can overlap filename runs, matching Best Batch's

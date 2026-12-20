@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import config as cfg
 from app_paths import media_root
-from best_batch import best_batch_scope, build_best_batch_response
+from best_batch import DEFAULT_BEST_BATCH_MAX_PHOTOS, best_batch_scope, build_best_batch_response, limit_batch_rows
 from burst_evidence import (
     DEFAULT_CLOSE_CALL_MARGIN,
     DEFAULT_FOCUS_CROP_SIZE,
@@ -1201,18 +1201,14 @@ def create_photos_blueprint(
         """Find neighboring burst frames and rank the best photo in that batch."""
         db = get_db()
         max_gap = request.args.get("gap_seconds", 8.0, type=float)
-        max_photos = request.args.get("max_photos", 120, type=int)
+        max_photos = request.args.get("max_photos", DEFAULT_BEST_BATCH_MAX_PHOTOS, type=int)
         max_gap = max(0.0, min(max_gap, 120.0))
-        max_photos = max(2, min(max_photos, 500))
+        max_photos = max(2, max_photos)
 
-        rows, method_or_error = best_batch_scope(
-            db,
-            photo_id,
-            max_gap_seconds=max_gap,
-            max_photos=max_photos,
-        )
-        if rows is None:
+        burst, method_or_error = best_batch_scope(db, photo_id, max_gap_seconds=max_gap, max_photos=None)
+        if burst is None:
             return json_error(method_or_error, 404)
+        rows = limit_batch_rows(burst, photo_id, max_photos)
 
         comparison, err = _comparison_args(db, request.args, rows)
         if err is not None:
@@ -1223,6 +1219,7 @@ def create_photos_blueprint(
         # build_best_batch_response returns a result whenever error is empty.
         result = cast("JsonDict", result)
         result["scope_method"] = method_or_error
+        result["burst_photo_count"] = len(burst)
         attach_nested_edit_recipes(db, result)
         return jsonify(result)
 
@@ -1233,17 +1230,14 @@ def create_photos_blueprint(
         ``([], [], error_response)``.
 
         Shared by the Best Batch and burst-evidence POST routes so both
-        accept exactly the same selection: at most 500 integer ids, at least
-        two of which the workspace can see in an online folder. A subject
-        evidence request may also select one available photo.
+        accept integer ids in caller order. At least two must be visible
+        in an online folder. Subject evidence can use one available photo.
         """
         if not isinstance(body, dict):
             return [], [], json_error("request body must be a JSON object")
         raw_ids = body.get("photo_ids", [])
         if not isinstance(raw_ids, list) or not raw_ids:
             return [], [], json_error("photo_ids required")
-        if len(raw_ids) > 500:
-            return [], [], json_error(too_many_photo_ids(len(raw_ids), 500), 400)
 
         photo_ids: list[int] = []
         seen: set[int] = set()
@@ -1317,14 +1311,13 @@ def create_photos_blueprint(
             return err
         try:
             max_gap = numeric_query_arg(request.args, "gap_seconds", 8.0, float, 0, 120)
-            max_photos = numeric_query_arg(request.args, "max_photos", 120, int, 2, 500)
+            max_photos = numeric_query_arg(request.args, "max_photos", DEFAULT_BEST_BATCH_MAX_PHOTOS, int, 2)
         except ValueError as exc:
             return json_error(str(exc))
-        rows, method_or_error = best_batch_scope(
-            db, photo_id, max_gap_seconds=max_gap, max_photos=max_photos,
-        )
-        if rows is None:
+        burst, method_or_error = best_batch_scope(db, photo_id, max_gap_seconds=max_gap, max_photos=None)
+        if burst is None:
             return json_error(method_or_error, 404)
+        rows = limit_batch_rows(burst, photo_id, max_photos)
         comparison, err = _comparison_args(db, request.args, rows)
         if err is not None:
             return err
@@ -1334,6 +1327,7 @@ def create_photos_blueprint(
             margin=margin, focus_size=focus_size, comparison=comparison,
         )
         pack["scope_method"] = method_or_error
+        pack["burst_photo_count"] = len(burst)
         return jsonify(pack)
 
     @blueprint.route("/api/photos/burst-evidence", methods=["POST"])
@@ -1554,13 +1548,15 @@ def create_photos_blueprint(
 
     @blueprint.route("/api/photos/analysis-readiness", methods=["POST"])
     def api_selected_analysis_readiness() -> ResponseReturnValue:
-        from services.analysis_retry import explain_selected, selected_ids
+        from services.analysis_retry import MAX_READINESS_IDS, explain_selected
         db = get_db()
         body = request.get_json(silent=True)
         if not isinstance(body, dict):
             body = {}
+        ids = body.get("photo_ids")
+        if isinstance(ids, list) and len(ids) > MAX_READINESS_IDS:
+            return json_error(too_many_photo_ids(len(ids), MAX_READINESS_IDS), 400)
         try:
-            ids = selected_ids(db, body.get("photo_ids"))
             return jsonify(explain_selected(db, ids, db.get_effective_config(cfg.load())))
         except ValueError as exc:
             return json_error(str(exc), 400)

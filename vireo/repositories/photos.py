@@ -403,20 +403,22 @@ class PhotoRepository:
         Rows carry ``id``, ``folder_id``, ``filename``, ``extension``,
         ``timestamp``, ``flag``, ``rating``, ``quality_score`` and
         ``sharpness``, in no particular order. Photos in folders that are not
-        ``'ok'``/``'partial'`` are absent. One statement, unchunked: the
-        caller bounds the list (``POST /api/photos/best-batch`` takes at
-        most 500 ids).
+        ``'ok'``/``'partial'`` are absent. The caller restores selection order
+        after collecting all chunks, before scoring the group together.
         """
-        placeholders = ",".join("?" for _ in photo_ids)
-        return self.conn.execute(
-            f"""SELECT p.id, p.folder_id, p.filename, p.extension, p.timestamp,
-                      p.flag, p.rating, p.quality_score, p.sharpness
-               FROM photos p
-               JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-               JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
-               WHERE wf.workspace_id = ? AND p.id IN ({placeholders})""",
-            (self.workspace_id, *photo_ids),
-        ).fetchall()
+        result = []
+        for chunk in self._chunks(photo_ids):
+            placeholders = ",".join("?" for _ in chunk)
+            result.extend(self.conn.execute(
+                f"""SELECT p.id, p.folder_id, p.filename, p.extension, p.timestamp,
+                          p.flag, p.rating, p.quality_score, p.sharpness
+                   FROM photos p
+                   JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
+                   JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
+                   WHERE wf.workspace_id = ? AND p.id IN ({placeholders})""",
+                (self.workspace_id, *chunk),
+            ))
+        return result
 
     def best_batch_sequence_rows(self, folder_id, filename_prefix):
         """Best Batch rows of one folder whose filename starts with ``filename_prefix``.
@@ -436,7 +438,7 @@ class PhotoRepository:
             (self.workspace_id, folder_id, f"{filename_prefix}%"),
         ).fetchall()
 
-    def best_batch_folder_rows(self, folder_id, *, limit=None):
+    def best_batch_folder_rows(self, folder_id):
         """Best Batch rows of one folder in capture-time order (untimed last).
 
         Same columns and scope as ``best_batch_rows_by_ids``. Serves the
@@ -450,11 +452,7 @@ class PhotoRepository:
                  JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')
                  WHERE wf.workspace_id = ? AND p.folder_id = ?
                  ORDER BY p.timestamp IS NULL, p.timestamp ASC, p.filename ASC, p.id ASC"""
-        params = [self.workspace_id, folder_id]
-        if limit is not None:
-            sql += " LIMIT ?"
-            params.append(limit)
-        return self.conn.execute(sql, params).fetchall()
+        return self.conn.execute(sql, (self.workspace_id, folder_id)).fetchall()
 
     def count_folder_photos(self, folder_id):
         """How many photos of one folder the workspace sees in an online folder."""

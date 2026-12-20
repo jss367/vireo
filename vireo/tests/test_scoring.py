@@ -6,6 +6,21 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
+def test_precomputed_percentiles_preserve_ties_and_missing_noise_estimates():
+    from scoring import _percentile_rank, _Percentiles, noise_score
+
+    values = [7, 3, 7, 0, 5, 5, 5]
+    for sample in ([], [3], values):
+        indexed = _Percentiles(sample)
+        for value in range(10):
+            assert _percentile_rank(value, indexed) == _percentile_rank(value, sample)
+    noise = [None, 0.3, None, 0.8, 0.3]
+    for estimate in noise:
+        assert noise_score(7, _Percentiles(values), estimate, _Percentiles(noise)) == (
+            noise_score(7, values, estimate, noise)
+        )
+
+
 # -- subject_focus_score --
 
 

@@ -141,11 +141,11 @@ class PipelineFeaturesRepository:
     def selected_folder_context(self, workspace_id: int) -> list[sqlite3.Row]:
         """Lightweight visible neighbors for contextual weak runs of staged photos."""
         return self.conn.execute(
-            """SELECT p.id, p.folder_id, p.timestamp FROM photos p
-               JOIN photo_workspace_visibility wf ON wf.photo_id=p.id
-               WHERE wf.workspace_id=? AND p.folder_id IN (
-                   SELECT folder_id FROM photos WHERE id IN (SELECT id FROM pipeline_scope_ids))""",
-            (workspace_id,),
+            f"""SELECT p.id, p.folder_id, p.timestamp FROM photos p
+                WHERE p.folder_id IN (
+                    SELECT folder_id FROM photos WHERE id IN (SELECT id FROM pipeline_scope_ids))
+                  AND {photo_visible_in_workspace_sql("p.id")}""",
+            (workspace_id, workspace_id),
         ).fetchall()
 
     @staticmethod
@@ -160,6 +160,13 @@ class PipelineFeaturesRepository:
             return f"AND {retained_region_sql('d')}", (min_conf,)
         return _WEAK_DETECTION_FLOOR_SQL, (min_conf, weak_confidence)
 
+    @staticmethod
+    def _photo_scope(workspace_id: int, scoped: bool) -> tuple[str, str, tuple[int, ...]]:
+        """Probe membership for staged photos instead of rebuilding the workspace for each burst."""
+        if scoped:
+            return "", photo_visible_in_workspace_sql("p.id") + _SCOPE_SQL, (workspace_id, workspace_id)
+        return "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id", "wf.workspace_id = ?", (workspace_id,)
+
     def subject_detection_rows(
         self, workspace_id: int, *, min_conf: float, weak_confidence: float | None,
         scoped: bool,
@@ -170,7 +177,7 @@ class PipelineFeaturesRepository:
         """
         from repositories.subject_order import primary_order_sql
         floor_sql, floor_params = self._detection_floor(min_conf, weak_confidence)
-        scope_sql = _SCOPE_SQL if scoped else ""
+        visible_join, visible_sql, visible_params = self._photo_scope(workspace_id, scoped)
         return self.conn.execute(
             f"""SELECT d.id AS detection_id, d.photo_id,
                        d.box_x, d.box_y, d.box_w, d.box_h,
@@ -180,14 +187,13 @@ class PipelineFeaturesRepository:
                 FROM detections d
                 LEFT JOIN detection_subjects ds ON ds.detection_id=d.id
                 JOIN photos p ON p.id = d.photo_id
-                JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
-                WHERE wf.workspace_id = ?
+                {visible_join}
+                WHERE {visible_sql}
                   {floor_sql}
                   AND d.detector_model != 'full-image'
                   AND d.category = 'animal'
-                  {scope_sql}
                 ORDER BY d.photo_id, {primary_order_sql("d")}""",
-            (workspace_id, *floor_params),
+            (*visible_params, *floor_params),
         ).fetchall()
 
     def prediction_rows(
@@ -281,7 +287,7 @@ class PipelineFeaturesRepository:
         ``subject_size`` can hold the detector box's area, so only this value
         says whether the mask covers any pixels.
         """
-        scope_sql = _SCOPE_SQL if scoped else ""
+        visible_join, visible_sql, visible_params = self._photo_scope(workspace_id, scoped)
         return self.conn.execute(
             f"""SELECT p.id, p.file_hash, p.companion_path, p.active_mask_variant,
                        CASE WHEN dr.detector_model='megadetector-v6' AND dr.input_fingerprint IS NOT NULL
@@ -294,13 +300,13 @@ class PipelineFeaturesRepository:
                        CASE WHEN {CURRENT_SEGMENTATION_MISS_SQL}
                             THEN p.segmentation_miss END AS segmentation_miss
                   FROM photos p
-                  JOIN photo_workspace_visibility wf ON wf.photo_id = p.id
+                  {visible_join}
                   LEFT JOIN detector_runs dr ON dr.photo_id = p.id
                        AND dr.detector_model != 'full-image'
                   LEFT JOIN photo_masks pm ON pm.photo_id = p.id
                        AND pm.variant = p.active_mask_variant
-                 WHERE wf.workspace_id = ? {scope_sql}""",
-            (workspace_id,),
+                 WHERE {visible_sql}""",
+            visible_params,
         ).fetchall()
 
     # -- workspace membership -----------------------------------------------------

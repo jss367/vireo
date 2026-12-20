@@ -1,4 +1,4 @@
-"""Bounded selected-photo analysis recovery; never writes photographer decisions."""
+"""Selected-photo analysis recovery; never writes photographer decisions."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from blank_frame import BLANK_FRAME_EXPLANATION, BLANK_FRAME_REASON, BlankFrameD
 from config import config_value
 from retained_regions import clears_floor
 from services.service_types import JobDict, JsonDict
+from sql_chunks import chunked
 from subject_readiness import (
     EMPTY_SUBJECT_MASK,
     EMPTY_SUBJECT_MASK_TEXT,
@@ -30,7 +31,8 @@ if TYPE_CHECKING:
     from db import Database
 
 log = logging.getLogger(__name__)
-MAX_SELECTED_PHOTOS = 200
+# Bound synchronous readiness reports, including feature loads for the final job report.
+MAX_READINESS_IDS = 200
 # What ``empty_subject_mask`` means, for the retry dialog and MCP clients.
 EMPTY_SUBJECT_MASK_EXPLANATION = (
     EMPTY_SUBJECT_MASK_TEXT + " Retry will run segmentation again; it may find no subject "
@@ -46,9 +48,9 @@ class RetryContext(Protocol):
 
 
 def selected_ids(db: Database, values: object) -> list[int]:
-    if (not isinstance(values, list) or not 1 <= len(values) <= MAX_SELECTED_PHOTOS
+    if (not isinstance(values, list) or not values
             or any(type(pid) is not int or not 0 < pid <= 2**63 - 1 for pid in values)):
-        raise ValueError(f"Choose 1–{MAX_SELECTED_PHOTOS} positive integer photo IDs")
+        raise ValueError("Choose one or more positive integer photo IDs")
     ids = list(dict.fromkeys(values))
     if db.active_workspace_id is None:
         raise ValueError("Choose an active workspace before retrying analysis")
@@ -87,11 +89,16 @@ def required_stages(photo: JsonDict) -> list[str]:
     return (["detection"] if detection else []) + ["segmentation", "quality"]
 
 
-def explain_selected(db: Database, photo_ids: list[int], effective: JsonDict) -> JsonDict:
+def _selected_features(db: Database, ids: list[int], effective: JsonDict) -> Iterator[JsonDict]:
+    for batch in chunked(ids, MAX_READINESS_IDS):
+        yield from _current(db, batch, effective)
+
+
+def explain_selected(db: Database, photo_ids: object, effective: JsonDict) -> JsonDict:
     ids = selected_ids(db, photo_ids)
     previous = _last_attempts(db, ids)
     photos = []
-    for photo in _current(db, ids, effective):
+    for photo in _selected_features(db, ids, effective):
         readiness = subject_analysis_readiness(photo)
         reasons = readiness["reasons"]
         if readiness["eligible"]:
@@ -119,10 +126,11 @@ def explain_selected(db: Database, photo_ids: list[int], effective: JsonDict) ->
                        "explanation": explanation, "required_stages": required_stages(photo),
                        "last_attempt": attempt, "provenance": photo.get("analysis_provenance", {})})
     return {"workspace_id": db.require_workspace_id(), "photos": photos,
-            "count": len(photos), "max_selected_photos": MAX_SELECTED_PHOTOS}
+            "count": len(photos), "max_selected_photos": MAX_READINESS_IDS}
 
 
 def _last_attempts(db: Database, ids: list[int]) -> dict[int, JsonDict]:
+    requested = set(ids)
     attempts = {}
     for row in db.job_history.analysis_retry_results(db.require_workspace_id()):
         try:
@@ -131,7 +139,7 @@ def _last_attempts(db: Database, ids: list[int]) -> dict[int, JsonDict]:
             continue
         for outcome in result.get("photos", []):
             pid = outcome.get("photo_id")
-            if pid in ids and pid not in attempts:
+            if pid in requested and pid not in attempts:
                 attempts[pid] = {**outcome, "job_id": row["id"]}
     return attempts
 
@@ -472,7 +480,8 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
             raise
         refreshed = True
         result["review_refresh"] = {"status": "complete", "photo_ids": photo_ids}
-        remaining = [pid for pid in photo_ids if db.photos.get(pid, verify_workspace=True)]
+        visible = db.pipeline_features.present_workspace_photo_ids(db.require_workspace_id(), photo_ids)
+        remaining = [pid for pid in photo_ids if pid in visible]
         result["readiness"] = explain_selected(db, remaining, effective) if remaining else {"photos": [], "count": 0}
         return result
     finally:

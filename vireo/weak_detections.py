@@ -311,7 +311,32 @@ def partly_scoped_sequences(photos, scope_ids, *, max_gap=_BURST_TIME_GAP):
     capture order within each folder), and photos without a timestamp, which
     no run can include, are left out.
     """
-    scope = set(scope_ids)
+    return RescueSequences(photos, max_gap=max_gap).partial(scope_ids)
+
+
+class RescueSequences:
+    """Index visible camera sequences once when ranking many bursts from the same folder."""
+
+    def __init__(self, photos, *, max_gap):
+        self.sequences = list(_camera_sequences(photos, max_gap))
+        self.by_photo = {
+            photo["id"]: index
+            for index, sequence in enumerate(self.sequences)
+            for photo in sequence
+        }
+
+    def partial(self, scope_ids):
+        scope = set(scope_ids)
+        touched = {self.by_photo[pid] for pid in scope if pid in self.by_photo}
+        return [
+            photo
+            for index in sorted(touched)
+            if any(p["id"] not in scope for p in self.sequences[index])
+            for photo in self.sequences[index]
+        ]
+
+
+def _camera_sequences(photos, max_gap):
     by_folder = {}
     for photo in photos or []:
         timestamp = _parse_timestamp(_get(photo, "timestamp"))
@@ -320,7 +345,6 @@ def partly_scoped_sequences(photos, scope_ids, *, max_gap=_BURST_TIME_GAP):
             continue
         by_folder.setdefault(folder_id, []).append((timestamp, _get(photo, "id") or 0, photo))
 
-    selected = []
     for ordered in by_folder.values():
         ordered.sort(key=lambda item: item[:2])
         sequence = []
@@ -329,11 +353,9 @@ def partly_scoped_sequences(photos, scope_ids, *, max_gap=_BURST_TIME_GAP):
             following = ordered[index + 1] if index + 1 < len(ordered) else None
             if following is not None and (following[0] - item[0]).total_seconds() <= max_gap:
                 continue
-            inside = sum(1 for _, photo_id, _ in sequence if photo_id in scope)
-            if 0 < inside < len(sequence):
-                selected.extend(photo for _, _, photo in sequence)
+            if len(sequence) > 1:
+                yield [photo for _, _, photo in sequence]
             sequence = []
-    return selected
 
 
 def rescue_scope_photo_ids(runs):

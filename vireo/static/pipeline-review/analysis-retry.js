@@ -1,4 +1,4 @@
-// Selected-photo analysis details, bounded retry, and background progress.
+// Selected-photo analysis details, retry, and background progress.
 // ES module; no staged Group Review decisions are submitted here.
 
 import { confirmedReviewLabel, updatePipelineReviewPhotoFlag } from './flags.js';
@@ -34,7 +34,6 @@ export async function openAnalysisRetry(photoIds) {
   if (grmState && grmState.applying) { showToast('Wait for Group Review to finish applying.', 'warning'); return; }
   var ids = photoIdsInReviewScope(pipelineReviewUniquePhotoIds(photoIds));
   if (!ids.length) { showToast('Select photos to inspect their analysis.', 'warning'); return; }
-  if (ids.length > 200) { showToast('Select at most 200 photos for analysis retry.', 'warning'); return; }
   reviewAnalysisRetry.ids = ids.slice();
   reviewAnalysisRetry.readiness = null;
   var workspaceId = state.pipelineReviewWorkspaceId;
@@ -46,13 +45,10 @@ export async function openAnalysisRetry(photoIds) {
   setAnalysisRetryStatus('Checking current analysis for ' + ids.length + ' selected photos…');
   if (!dialog.open) dialog.showModal();
   try {
-    var data = await safeFetch('/api/photos/analysis-readiness', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({photo_ids: ids}),
-    }, {toast: false});
+    var data = await fetchAnalysisReadiness(ids, workspaceId, function() {
+      return sequence === reviewAnalysisRetry.sequence && dialog.open;
+    });
     if (sequence !== reviewAnalysisRetry.sequence || !dialog.open) return;
-    if (workspaceId === null || data.workspace_id !== workspaceId || state.pipelineReviewWorkspaceId !== workspaceId) {
-      throw new Error('The active workspace changed. Reload the intended workspace before retrying analysis.');
-    }
     renderAnalysisReadiness(data);
     setAnalysisRetryStatus(isScopedReviewView() ?
       'This regrouped view is read-only. Switch the scope to Saved review results, or open these photos from Browse, to retry analysis.' :
@@ -62,6 +58,39 @@ export async function openAnalysisRetry(photoIds) {
   } catch (error) {
     if (sequence === reviewAnalysisRetry.sequence) setAnalysisRetryStatus('Could not check analysis: ' + analysisRetryError(error));
   }
+}
+
+/**
+ * Check each batch before enabling one job for the exact selection.
+ * @param {number[]} ids
+ * @param {number | null} workspaceId
+ * @param {() => boolean} [previewOpen]
+ * @returns {Promise<ReviewAnalysisReadiness>}
+ */
+async function fetchAnalysisReadiness(ids, workspaceId, previewOpen) {
+  if (workspaceId === null) throw new Error('Select a workspace before checking analysis.');
+  var batchSize = 200;
+  /** @type {ReviewAnalysisPhoto[]} */ var photos = [];
+  for (var start = 0; start < ids.length; start += batchSize) {
+    var batch = ids.slice(start, start + batchSize);
+    var data = await /** @type {Promise<ReviewAnalysisReadiness>} */ (safeFetch('/api/photos/analysis-readiness', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({photo_ids: batch}),
+    }, {toast: false}));
+    if (previewOpen && !previewOpen()) throw new Error('Analysis preview closed.');
+    if (data.workspace_id !== workspaceId || state.pipelineReviewWorkspaceId !== workspaceId) {
+      throw new Error('The active workspace changed. Reload the intended workspace before retrying analysis.');
+    }
+    var byId = new Map(data.photos.map(function(photo) { return [photo.photo_id, photo]; }));
+    for (var id of batch) {
+      var photo = byId.get(id);
+      if (!photo) throw new Error('The selection changed. Select the photos again.');
+      photos.push(photo);
+    }
+    if (previewOpen && photos.length < ids.length) {
+      setAnalysisRetryStatus('Checked analysis for ' + photos.length + ' of ' + ids.length + ' selected photos…');
+    }
+  }
+  return {workspace_id: workspaceId, count: photos.length, max_selected_photos: batchSize, photos: photos};
 }
 
 /** @param {unknown} error */
@@ -156,11 +185,7 @@ async function finishAnalysisRetry(job) {
       (refresh && refresh.error ? ' Last refresh attempt: ' + refresh.error : '') : ' Reloading current analysis…'));
   try {
     if (!await refreshAnalysisRetryView()) message += ' The view changed during analysis; reload it to see the updated measurements.';
-    var readiness = await safeFetch('/api/photos/analysis-readiness', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({photo_ids: reviewAnalysisRetry.ids}),
-    }, {toast: false});
-    if (readiness.workspace_id !== reviewAnalysisRetry.workspaceId) throw new Error('The active workspace changed. Reopen analysis details in the intended workspace.');
-    reviewAnalysisRetry.readiness = readiness;
+    var readiness = await fetchAnalysisReadiness(reviewAnalysisRetry.ids, reviewAnalysisRetry.workspaceId);
     reviewAnalysisRetry.jobId = null;
     renderAnalysisReadiness(readiness);
   } catch (error) {

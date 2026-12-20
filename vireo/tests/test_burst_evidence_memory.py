@@ -14,6 +14,8 @@ from datetime import datetime
 from pathlib import Path
 
 from decoded_frame import DecodedFrame
+from sql_chunks import chunked
+from weak_detections import RescueSequences
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -90,7 +92,7 @@ def config_value(values, key, section=None):
 
 pure = {
     "math": math, "os": types.SimpleNamespace(path=posixpath), "re": re, "datetime": datetime,
-    "config_value": config_value,
+    "config_value": config_value, "chunked": chunked, "RescueSequences": RescueSequences,
 }
 load(
     "best_batch.py",
@@ -117,7 +119,7 @@ pure["SCORING_DEFAULTS"] = ast.literal_eval(
 )
 load("burst_evidence.py", pure, assignments=True)
 # The builder must never import or invoke the real pipeline.
-pure["build_best_batch_response"] = lambda *a: (None, "invented unscored")
+pure["build_best_batch_response"] = lambda *a, **kw: (None, "invented unscored")
 
 
 def pure_existing_tests():
@@ -465,7 +467,6 @@ def rows_checks():
         "segmentation_miss,file_hash,file_size,file_mtime,companion_path FROM photos WHERE id=1"
     )
     c.execute("INSERT INTO photo_workspace_visibility VALUES(5,1)")
-    assert len(r.best_batch_folder_rows(1, limit=1)) == 1
     assert len(r.best_batch_folder_rows(1)) == 2
     c.close()
     print("PASS invented SQLite workspace/online/chunked evidence/confidence/category/fallback controls")
@@ -478,11 +479,12 @@ def malformed_and_bound():
         ("focus_size", int, 128, 1024, ["abc", "", "128.0", "127", "1025"]),
         ("size", int, 128, 1024, ["abc", "", "128.0", "127", "1025"]),
         ("gap_seconds", float, 0, 120, ["abc", "", "nan", "inf", "-1", "121"]),
-        ("max_photos", int, 2, 500, ["abc", "", "2.0", "1", "501"]),
+        ("max_photos", int, 2, None, ["abc", "", "2.0", "1"]),
     ]
     for name, convert, lo, hi, invalid in cases:
         assert numeric(Args(), name, lo, convert, lo, hi) == lo
-        assert numeric(Args({name: str(hi)}), name, lo, convert, lo, hi) == hi
+        valid = hi if hi is not None else 5001
+        assert numeric(Args({name: str(valid)}), name, lo, convert, lo, hi) == valid
         for value in invalid:
             try:
                 numeric(Args({name: value}), name, lo, convert, lo, hi)
@@ -517,17 +519,37 @@ def malformed_and_bound():
     )
     nested("web/folders.py", folder_ns, {"api_folder_bursts"})
     assert folder_ns["api_folder_bursts"](1)[1] == 400
-    events = []
+    print("PASS strict finite numeric query parsing and route refusal before scope/image work")
 
-    def bounded_rows(fid, **kwargs):
-        events.append(kwargs)
-        return [None] * 5001
 
-    db = types.SimpleNamespace(photos=types.SimpleNamespace(best_batch_folder_rows=bounded_rows))
-    with contextlib.suppress(ValueError):
-        pure["build_folder_bursts"](db, 1, effective_cfg={})
-    assert events == [{"limit": 5001}]
-    print("PASS strict finite numeric query parsing, route refusal before scope/image work and bounded folder read")
+def test_folder_pages_score_only_requested_bursts_and_bound_evidence_reads():
+    rows = [dict(invented_row(i, f"DSC_{i:05d}.jpg", 0), timestamp=None)
+            for i in range(1, 5003) if i % 5 in (1, 2)]
+    reads = []
+    scored = []
+
+    def measurements(ids, floor):
+        reads.append(len(ids))
+        return {pid: dict(id=pid, has_mask=0, has_quality=0, has_eye=0, detection_count=0,
+                          crop_complete=None, subject_size=None) for pid in ids}
+
+    def unscored(db, seed, selected, **kwargs):
+        scored.append(seed)
+        return None, "unscored"
+
+    db = types.SimpleNamespace(photos=types.SimpleNamespace(
+        best_batch_folder_rows=lambda fid: rows, analysis_evidence_rows=measurements,
+    ))
+    previous = pure["build_best_batch_response"]
+    pure["build_best_batch_response"] = unscored
+    try:
+        page = pure["build_folder_bursts"](db, 1, effective_cfg={}, offset=999, limit=1)
+    finally:
+        pure["build_best_batch_response"] = previous
+    assert sum(reads) == len(rows) and max(reads) <= 900
+    assert scored == [4996]
+    assert page["burst_count"] == 1001 and page["next_offset"] == 1000
+    assert page["photos_in_bursts"] == page["coverage"]["photos"] == len(rows)
 
 
 def alias_and_hooks():
@@ -630,7 +652,7 @@ def pack_checks():
     assert unscored["coverage"]["photos"] == 2 and unscored["coverage"]["with_quality"] == 0
     assert not any(card["has_quality"] for card in unscored["cards"])
     assert any(r["code"] == "unanalyzed_frames" for r in unscored["ambiguity"]["reasons"])
-    pure["build_best_batch_response"] = lambda *a: (
+    pure["build_best_batch_response"] = lambda *a, **kw: (
         dict(
             cards=[dict(id=1, label="KEEP", filename="invented", sharpness=80, focus_basis="subject")], best_photo_id=1
         ),
@@ -723,7 +745,7 @@ def test_long_folder_scope_matches_default_seed_evidence_window():
     )
     previous = pure["build_best_batch_response"]
 
-    def ranked(db, seed, selected):
+    def ranked(db, seed, selected, **kwargs):
         return dict(
             photo_ids=[r["id"] for r in selected], count=len(selected), cards=[], best_photo_id=selected[-1]["id"]
         ), None
@@ -755,7 +777,7 @@ def test_focus_geometry_masks_and_scoring():
     focus_checks()
 
 
-def test_repository_scoping_and_limit():
+def test_repository_scoping_and_chunking():
     rows_checks()
 
 

@@ -128,7 +128,7 @@ export async function analyzeSubjects(photoId) {
     : Object.fromEntries(pending.map(card => [String(card.id), card.subject?.detection_id]));
   var sequence = ++state.requestSequence;
   state.analyzing = true;
-  ['analyzeSubjectsBtn', 'compareSubjectsBtn', 'flagBtn', 'rejectBtn', 'subjectChoices', 'requestedSpecies'].forEach(function(id) {
+  ['analyzeSubjectsBtn', 'compareSubjectsBtn', 'wholeBurstBtn', 'flagBtn', 'rejectBtn', 'subjectChoices', 'requestedSpecies'].forEach(function(id) {
     /** @type {HTMLButtonElement} */ (byId(id)).disabled = true;
   });
   try {

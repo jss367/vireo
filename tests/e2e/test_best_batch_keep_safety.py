@@ -24,6 +24,28 @@ def _open_provisional_batch(live_server, page):
     return ids
 
 
+def test_compare_entire_burst_expands_the_seed_window(live_server, page):
+    ids = live_server["data"]["photos"][:3]
+    seed = ids[0]
+
+    def batch(route):
+        selected = ids if route.request.url.endswith("?max_photos=3") else ids[:2]
+        cards = [{"id": pid, "filename": f"frame{i}.jpg", "rank": i, "role": "review"}
+                 for i, pid in enumerate(selected, 1)]
+        route.fulfill(json={"photo_ids": selected, "count": len(selected), "burst_photo_count": len(ids),
+                            "cards": cards, "ranked_candidate_id": selected[-1]})
+
+    page.route(f"**/api/photos/{seed}/best-batch*", batch)
+    page.goto(f"{live_server['url']}/best-batch?photo_id={seed}")
+    expect(page.locator("#bestSubtitle")).to_contain_text("2 of 3 burst frames")
+    button = page.get_by_role("button", name="Compare entire burst")
+    button.click()
+    expect(page.locator("#bestSubtitle")).to_contain_text("3 photos")
+    expect(page.locator("#rankList .rank-card")).to_have_count(3)
+    expect(page.locator("#inspectName")).to_have_text("frame2.jpg")
+    expect(button).to_be_hidden()
+
+
 def test_best_batch_provisional_ranking_allows_only_deliberate_inspected_flag(live_server, page):
     ids = _open_provisional_batch(live_server, page)
     page.locator(f'#rankList [data-photo-id="{ids[1]}"]').click()

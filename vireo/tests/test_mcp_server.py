@@ -572,8 +572,8 @@ def test_readiness_failure_never_claims_analyzed(mcp, monkeypatch):
 
 
 def test_readiness_is_batched_at_the_endpoints_limit():
-    from services.analysis_retry import MAX_SELECTED_PHOTOS
-    assert mcp_server.MAX_READINESS_IDS == MAX_SELECTED_PHOTOS
+    from services.analysis_retry import MAX_READINESS_IDS
+    assert mcp_server.MAX_READINESS_IDS == MAX_READINESS_IDS
     assert mcp_server.MAX_PAGE_SIZE <= mcp_server.MAX_READINESS_IDS
 
     class Client:
@@ -585,9 +585,9 @@ def test_readiness_is_batched_at_the_endpoints_limit():
                                 "reasons": [], "explanation": "done"}
                                for pid in body["photo_ids"] if pid != 3]}
 
-    ids = list(range(1, 2 * MAX_SELECTED_PHOTOS + 2))
+    ids = list(range(1, 2 * MAX_READINESS_IDS + 2))
     rows = mcp_server.fetch_readiness(Client(), ids + ids[:5] + ["7", None])
-    assert [len(chunk) for chunk in Client.calls] == [MAX_SELECTED_PHOTOS, MAX_SELECTED_PHOTOS, 1]
+    assert [len(chunk) for chunk in Client.calls] == [MAX_READINESS_IDS, MAX_READINESS_IDS, 1]
     assert rows[1]["eligible"] is True and len(rows) == len(ids)
     # A photo the app left out of its answer is not silently analyzed.
     assert "error" in rows[3] and mcp_server.analysis_fields({}, rows[3])["analysis_status"] == "unknown"
@@ -771,7 +771,8 @@ def test_burst_reaches_every_frame_of_a_long_burst(mcp):
     listed = call(server, "list_bursts", folder_id=_folder_id(db))["bursts"][0]
     assert (listed["frames"], listed["ranked_frames"]) == (130, 120)
 
-    assert call(server, "burst", photo_id=pids[0])["count"] == 120
+    default = call(server, "burst", photo_id=pids[0])
+    assert default["count"] == 120 and default["burst_photo_count"] == 130
     seen, offset = [], 0
     while offset is not None:
         page = call(server, "burst", photo_id=pids[0], max_photos=listed["frames"], offset=offset)
@@ -781,9 +782,26 @@ def test_burst_reaches_every_frame_of_a_long_burst(mcp):
         offset = page["next_offset"]
     assert sorted(seen) == sorted(pids) and len(seen) == 130
     assert transport.calls[-1][2] == {"max_photos": 130}
-    assert "between 2 and 500" in call_error(
-        server, "burst", photo_id=pids[0], max_photos=mcp_server.MAX_RANKED_FRAMES + 1)
-    call(server, "burst", photo_id=pids[0], max_photos=mcp_server.MAX_RANKED_FRAMES)
+    assert "at least 2" in call_error(server, "burst", photo_id=pids[0], max_photos=1)
+    assert call(server, "burst", photo_id=pids[0], max_photos=1001)["count"] == 130
+
+
+def test_list_bursts_and_rank_past_both_old_cutoffs(mcp):
+    from services import workspace_folders
+    from test_burst_evidence import _insert_frames, _mark_quality
+
+    server, db, _ = mcp
+    folder = workspace_folders.add_folder(db, "/long-day", name="long-day")
+    ids = _insert_frames(db, folder, [f"A{i:05d}_single.jpg" for i in range(5000)]
+                         + [f"DSC_{i:04d}.jpg" for i in range(501)])
+    _mark_quality(db, ids[-501], 10)
+    _mark_quality(db, ids[-1], 80)
+    listing = call(server, "list_bursts", folder_id=folder)
+    assert listing["photo_count"] == 5501 and listing["photos_in_bursts"] == 501
+    (burst,) = listing["bursts"]
+    assert burst["frames"] == 501 and burst["ranked_frames"] == 120
+    ranked = call(server, "burst", photo_id=burst["seed_photo_id"], max_photos=burst["frames"])
+    assert ranked["count"] == 501 and ranked["ranked_candidate_id"] == ids[-1]
 
 
 def test_burst_default_matches_the_scorers_window():
@@ -798,7 +816,7 @@ def test_burst_reasons_match_the_scorers_codes():
     assert mcp_server.BURST_REASONS == AMBIGUITY_CODES
 
 
-def test_list_bursts_filters_counts_and_pages(mcp):
+def test_list_bursts_filters_counts_and_pages(mcp, monkeypatch):
     from test_burst_evidence import _folder_id, _seed_burst
 
     server, db, transport = mcp
@@ -833,6 +851,12 @@ def test_list_bursts_filters_counts_and_pages(mcp):
     assert seeds(reasons=["close_call", "unanalyzed_frames"]) == [close[0], partial[0]]
     assert seeds(unflagged_only=True) == [close[0], partial[0]]
     assert seeds(reasons=["all_rejected"]) == []
+    # Walk multiple server pages even when only one filtered entry is requested.
+    monkeypatch.setattr(mcp_server, "MAX_BURST_PAGE", 2)
+    filtered = call(server, "list_bursts", folder_id=folder_id, unflagged_only=True, offset=1, limit=1)
+    assert [b["seed_photo_id"] for b in filtered["bursts"]] == [partial[0]]
+    assert filtered["matching"] == 2 and filtered["reason_counts"] == data["reason_counts"]
+    assert [c[2]["offset"] for c in transport.calls[-2:]] == [0, 2]
     first = call(server, "list_bursts", folder_id=folder_id, limit=2)
     assert first["next_offset"] == 2 and len(first["bursts"]) == 2
     rest = call(server, "list_bursts", folder_id=folder_id, limit=2, offset=2)
@@ -841,6 +865,26 @@ def test_list_bursts_filters_counts_and_pages(mcp):
     assert rest["reason_counts"] == data["reason_counts"]
     assert "unknown reasons ['close']" in call_error(server, "list_bursts", folder_id=folder_id, reasons=["close"])
     assert "Vireo answered 404" in call_error(server, "list_bursts", folder_id=999_999)
+
+
+def test_list_bursts_refuses_to_mix_workspaces_across_pages(mcp, monkeypatch):
+    from test_burst_evidence import _folder_id, _seed_burst
+
+    server, db, transport = mcp
+    folder = _folder_id(db)
+    _seed_burst(db, folder, 1000, [None, None])
+    _seed_burst(db, folder, 1010, [None, None])
+    monkeypatch.setattr(mcp_server, "MAX_BURST_PAGE", 1)
+    original = transport.get_json
+
+    def switch_workspace(path, params):
+        data = original(path, params)
+        if params["offset"]:
+            data["workspace_id"] += 1
+        return data
+
+    monkeypatch.setattr(transport, "get_json", switch_workspace)
+    assert "workspace or folder changed" in call_error(server, "list_bursts", folder_id=folder)
 
 
 def _focus_photo(app, db):

@@ -22,6 +22,7 @@ if __name__ == "__main__":
 
 from canonical_schema import SCHEMA_VERSION, create_current_flag_attribution
 from keep_safety import review_culling_suggestions
+from photo_visibility_schema import create_photo_visibility_schema
 from repositories.edit_history import EditHistoryRepository
 from repositories.photo_review import PhotoReviewRepository
 from services.photo_review import PhotoReviewService, flag_note
@@ -47,8 +48,8 @@ class Catalog:
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript("""
             CREATE TABLE workspaces(id INTEGER PRIMARY KEY);
-            CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT);
-            CREATE TABLE photo_workspace_visibility(photo_id INTEGER, workspace_id INTEGER);
+            CREATE TABLE photos(id INTEGER PRIMARY KEY, flag TEXT, filename TEXT, folder_id INTEGER);
+            CREATE TABLE workspace_folders(folder_id INTEGER, workspace_id INTEGER, is_root INTEGER);
             CREATE TABLE edit_history(id INTEGER PRIMARY KEY, workspace_id INTEGER,
                 action_type TEXT, description TEXT, new_value TEXT, source TEXT, reason TEXT,
                 is_batch INTEGER DEFAULT 0, undone INTEGER DEFAULT 0,
@@ -58,9 +59,11 @@ class Catalog:
                 species_provenance TEXT);
             CREATE TABLE queued_flags(photo_id INTEGER, flag TEXT);
             INSERT INTO workspaces VALUES(1),(2);
-            INSERT INTO photos VALUES(7,'none','p7.jpg'),(8,'none','p8.jpg');
-            INSERT INTO photo_workspace_visibility VALUES(7,1),(7,2),(8,1);
+            INSERT INTO photos VALUES(7,'none','p7.jpg',1),(8,'none','p8.jpg',1);
+            INSERT INTO workspace_folders VALUES(1,1,1);
         """)
+        create_photo_visibility_schema(self.conn)
+        self.conn.execute("INSERT INTO workspace_photos VALUES(2,7)")
         create_current_flag_attribution(self.conn)
         self.active_workspace_id = 1
         self.fail_history = False

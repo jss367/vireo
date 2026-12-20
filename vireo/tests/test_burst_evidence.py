@@ -1,6 +1,7 @@
 """Burst evidence packs: chaining, coverage, ambiguity, and the routes that serve them."""
 
 import os
+import sqlite3
 import threading
 
 import pytest
@@ -483,7 +484,7 @@ def test_folder_bursts_lists_every_burst_with_folder_coverage(app_and_db):
     assert [r["code"] for r in half["ambiguity"]["reasons"]] == ["unanalyzed_frames", "positive_keep_not_validated"]
 
 
-def test_folder_bursts_rejects_hidden_folders_bad_margin_and_oversized_folders(app_and_db, monkeypatch):
+def test_folder_bursts_rejects_hidden_folders_and_invalid_arguments(app_and_db):
     app, db = app_and_db
     folder_id = _folder_id(db)
     client = app.test_client()
@@ -493,11 +494,69 @@ def test_folder_bursts_rejects_hidden_folders_bad_margin_and_oversized_folders(a
     hidden = workspace_folders.add_folder(db, "/elsewhere", name="elsewhere", link_to_workspace=False)
     assert client.get(f"/api/folders/{hidden}/bursts").status_code == 404
 
-    import burst_evidence
-    monkeypatch.setattr(burst_evidence, "MAX_FOLDER_BURST_PHOTOS", 1)
-    resp = client.get(f"/api/folders/{folder_id}/bursts")
-    assert resp.status_code == 400
-    assert "up to 1" in resp.get_json()["error"]
+    for query in ("limit=0", "limit=abc", "offset=1", "limit=10&offset=-1"):
+        assert client.get(f"/api/folders/{folder_id}/bursts?{query}").status_code == 400
+
+
+def _insert_frames(db, folder_id, names):
+    db.conn.executemany(
+        "INSERT INTO photos (folder_id, filename, extension, file_size, file_mtime) VALUES (?, ?, '.jpg', 1, 1)",
+        [(folder_id, name) for name in names],
+    )
+    db.commit()
+    return [r["id"] for r in db.photos.best_batch_folder_rows(folder_id)]
+
+
+def test_large_folder_pages_keep_whole_bursts_and_full_coverage(app_and_db):
+    app, db = app_and_db
+    folder = workspace_folders.add_folder(db, "/long-day", name="long-day")
+    # Singletons put the first burst across the old cutoff, the second entirely beyond it.
+    ids = _insert_frames(db, folder, [f"A{i:05d}_single.jpg" for i in range(4999)]
+                         + ["DSC_0001.jpg", "DSC_0002.jpg", "DSC_0010.jpg", "DSC_0011.jpg"])
+    _mark_quality(db, ids[-2], 10)
+    _mark_quality(db, ids[-1], 80)
+    client = app.test_client()
+    path = f"/api/folders/{folder}/bursts"
+    full = client.get(path).get_json()
+    first = client.get(path + "?limit=1").get_json()
+    second = client.get(path + f"?limit=1&offset={first['next_offset']}").get_json()
+    assert first["next_offset"] == 1 and second["next_offset"] is None
+    assert first["bursts"] + second["bursts"] == full["bursts"]
+    assert [b["photo_ids"] for b in full["bursts"]] == [ids[-4:-2], ids[-2:]]
+    assert second["bursts"][0]["ranked_candidate_id"] == ids[-1]
+    assert first["page_ambiguous_burst_count"] + second["page_ambiguous_burst_count"] == full["ambiguous_burst_count"]
+    for result in (first, second, full):
+        assert result["coverage"]["photos"] == result["photo_count"] == 5003
+        assert result["coverage"]["with_quality"] == 2
+        assert result["burst_count"] == 2 and result["photos_in_bursts"] == 4
+
+
+def test_large_burst_ranks_as_one_comparison_across_sql_chunks(app_and_db):
+    app, db = app_and_db
+    folder = workspace_folders.add_folder(db, "/long-burst", name="long-burst")
+    ids = _insert_frames(db, folder, [f"DSC_{i:04d}.jpg" for i in range(1001)])
+    _mark_quality(db, ids[0], 10)
+    _mark_quality(db, ids[-1], 80)
+    # Exercise every reader with the SQLite variable budget of older builds.
+    from web.app_hooks import get_request_db
+
+    @app.before_request
+    def legacy_variable_limit():
+        get_request_db(db._db_path).conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+
+    client = app.test_client()
+    for endpoint in ("burst-evidence", "best-batch"):
+        path = f"/api/photos/{ids[0]}/{endpoint}"
+        default = client.get(path).get_json()
+        assert default["count"] == 120 and default["burst_photo_count"] == len(ids)
+        full = client.get(path + "?max_photos=1001").get_json()
+        assert full["photo_ids"] == ids
+        assert full["ranked_candidate_id"] == ids[-1]
+        selected = client.post(f"/api/photos/{endpoint}", json={"photo_ids": ids[::-1]}).get_json()
+        assert selected["photo_ids"] == ids[::-1]
+        assert selected["ranked_candidate_id"] == ids[-1]
+    review = client.post("/api/pipeline/selection-results", json={"photo_ids": ids}).get_json()
+    assert review["encounters"][0]["bursts"][0]["photo_ids"] == ids
 
 
 def _working_copy(app, db, pid, size=(3000, 2000), color=(40, 90, 160)):

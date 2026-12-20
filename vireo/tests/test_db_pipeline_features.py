@@ -137,6 +137,23 @@ def test_staged_prediction_rows_cover_exactly_the_workspace_photos(db, catalog):
         assert _staged_species(db, other, min_conf=0, labels_fingerprint="fp", **staged) == ["Robin"]
 
 
+def test_burst_features_follow_photo_only_grants_without_loading_other_photos(db, catalog):
+    ws, photos, _ = catalog
+    other = db.create_workspace("Other")
+    db.photo_visibility.grant(other, [photos[0]])
+    db.commit()
+    features = db.pipeline_features
+    with db.transaction(join=True):
+        features.stage_scope_photo_ids(photos[:2])
+    for workspace, visible in ((ws, photos[:2]), (other, photos[:1])):
+        subjects = features.subject_detection_rows(workspace, min_conf=0, weak_confidence=None, scoped=True)
+        assert {row["photo_id"] for row in subjects} == set(visible)
+        provenance = features.analysis_provenance_rows(workspace, scoped=True)
+        assert {row["id"] for row in provenance} == set(visible)
+        neighbors = features.selected_folder_context(workspace)
+        assert {row["id"] for row in neighbors} == set(photos if workspace == ws else visible)
+
+
 def test_staged_prediction_rows_order_equal_confidences(db, catalog):
     """Which species lead a photo's list must not depend on the query plan.
 
