@@ -92,6 +92,10 @@ def test_known_shapes_from_history():
             "1 duplicate group found, 1 resolved; 2 possible same-shot groups",
         ("duplicate-scan", '{"proposals": [], "same_shot_groups": [{}]}'):
             "No exact duplicates found; 1 possible same-shot group",
+        ("publish-site", '{"data_files": ["site.json"], "exported_images": 328, "photo_count": 329, "errors": ["x: missing"]}'):
+            "328 of 329 photos published, 1 error",
+        ("publish-site", '{"data_files": [], "exported_images": 0, "photo_count": 1, "errors": ["x: missing"]}'):
+            "0 of 1 photo published, 1 error",
         ("publish-site", '{"destination": "/Volumes/Lexar/Pictures", "data_files": ["a"], "exported_images": 5656, "errors": ["x: missing"]}'):
             "5,656 images published to /Volumes/Lexar/Pictures, 1 error",
         ("publish-site", '{"destination": "/sites/birds", "data_files": ["a"], "pages": ["index.html", "life-list.html", "assets/site.css"], "exported_images": 12, "errors": []}'):
