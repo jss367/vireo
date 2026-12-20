@@ -1037,6 +1037,8 @@ def create_inat_blueprint(
             recipe=recipe, exif_data=photo["exif_data"], developed_dir=settings.get("darktable_output_dir") or "",
         )
         with contextlib.closing(image):
+            # The source JPEG's comment or XMP can carry a withheld location.
+            image.info.clear()
             image.save(path, format="JPEG", quality=config_value(settings, "working_copy_quality"))
         return path
 
