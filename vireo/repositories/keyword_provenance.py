@@ -2046,14 +2046,11 @@ class KeywordProvenanceRepository:
         species = _stored_keyword_name(self.conn, kid, species)
         # list of {"photo_id", "prediction_id", "old_species"}
         affected = []
-        # Every row this call flips to accepted, including ones that
-        # produced no ``affected`` entry (a status-only accept under
-        # replace_species). Callers batching over a submitted id list use
-        # it to avoid re-entering rows a grouped accept already covered.
+        # Every row flipped to accepted, even status-only accepts with no
+        # ``affected`` entry, so batch callers can skip rows already covered.
         accepted_pred_ids = []
-        # {old species name: [(photo_id, ws), ...]} gathered over every
-        # target, so a comparison between two group members moves with
-        # them instead of being dropped as a pair split across calls.
+        # {old species name: [(photo_id, ws), ...]} over every target, so a
+        # comparison between two group members moves with them together.
         curation_moves = {}
 
         for target_photo_id, target_pred_id in targets:
@@ -2065,12 +2062,10 @@ class KeywordProvenanceRepository:
             if entry is not None:
                 affected.append(entry)
 
-        rename_photo_preferences = self._species_curation().rename_photo_preferences
-        for source_name, pairs in curation_moves.items():
-            rename_photo_preferences(
-                source_name, species, list(dict.fromkeys(pairs)),
-            )
-
+        _move_curation_preferences(
+            self._species_curation().rename_photo_preferences,
+            curation_moves, species,
+        )
         return _accepted_result(
             species, identity, kid, affected, accepted_pred_ids, targets,
         )
@@ -2081,6 +2076,14 @@ class KeywordProvenanceRepository:
 # through ``self`` would work too; what the structural tests forbid is a
 # ``self.<name>`` call to a method ``Database`` delegates to, and handing the
 # repository's bare ``self`` to a helper.)
+
+
+def _move_curation_preferences(rename_photo_preferences, curation_moves, species):
+    """Move each replaced species' photo preferences onto ``species``."""
+    for source_name, pairs in curation_moves.items():
+        rename_photo_preferences(
+            source_name, species, list(dict.fromkeys(pairs)),
+        )
 
 
 def _accepted_result(species, identity, kid, affected, accepted_pred_ids, targets):
