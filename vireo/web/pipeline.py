@@ -51,7 +51,6 @@ from web.request_args import (
     coerce_collection_id,
     parse_selection_photo_ids,
     reject_visual_collection,
-    too_many_photo_ids,
 )
 
 if TYPE_CHECKING:
@@ -804,8 +803,6 @@ def create_pipeline_blueprint(
             return json_error("photo_ids must be a list", 400)
         if not raw_ids:
             return json_error("photo_ids required", 400)
-        if len(raw_ids) > 500:
-            return json_error(too_many_photo_ids(len(raw_ids), 500), 400)
 
         photo_ids = []
         seen = set()
@@ -825,7 +822,7 @@ def create_pipeline_blueprint(
         )
 
         effective_cfg = db.get_effective_config(cfg.load())
-        loaded = load_photo_features(db, config=effective_cfg, photo_ids=photo_ids)
+        loaded = load_photo_features(db, config=effective_cfg, photo_ids=photo_ids, effective_config=effective_cfg)
         by_id = {p["id"]: p for p in loaded}
         photos = [by_id[pid] for pid in photo_ids if pid in by_id]
         if len(photos) < 2:

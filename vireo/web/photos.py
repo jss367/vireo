@@ -1203,7 +1203,7 @@ def create_photos_blueprint(
         max_gap = request.args.get("gap_seconds", 8.0, type=float)
         max_photos = request.args.get("max_photos", 120, type=int)
         max_gap = max(0.0, min(max_gap, 120.0))
-        max_photos = max(2, min(max_photos, 500))
+        max_photos = max(2, max_photos)
 
         rows, method_or_error = best_batch_scope(
             db,
@@ -1233,17 +1233,14 @@ def create_photos_blueprint(
         ``([], [], error_response)``.
 
         Shared by the Best Batch and burst-evidence POST routes so both
-        accept exactly the same selection: at most 500 integer ids, at least
-        two of which the workspace can see in an online folder. A subject
-        evidence request may also select one available photo.
+        accept integer ids in caller order. At least two must be visible
+        in an online folder. Subject evidence can use one available photo.
         """
         if not isinstance(body, dict):
             return [], [], json_error("request body must be a JSON object")
         raw_ids = body.get("photo_ids", [])
         if not isinstance(raw_ids, list) or not raw_ids:
             return [], [], json_error("photo_ids required")
-        if len(raw_ids) > 500:
-            return [], [], json_error(too_many_photo_ids(len(raw_ids), 500), 400)
 
         photo_ids: list[int] = []
         seen: set[int] = set()
@@ -1317,7 +1314,7 @@ def create_photos_blueprint(
             return err
         try:
             max_gap = numeric_query_arg(request.args, "gap_seconds", 8.0, float, 0, 120)
-            max_photos = numeric_query_arg(request.args, "max_photos", 120, int, 2, 500)
+            max_photos = numeric_query_arg(request.args, "max_photos", 120, int, 2)
         except ValueError as exc:
             return json_error(str(exc))
         rows, method_or_error = best_batch_scope(

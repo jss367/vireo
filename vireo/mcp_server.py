@@ -205,9 +205,8 @@ BURST_REASONS = (
 )
 DEFAULT_BURST_PAGE = 50
 MAX_BURST_PAGE = 200
-# Frames one ranking covers: the route's default, and the most it accepts.
+# Match the route's default seed window. Pass a longer chain's frame count to rank it all.
 DEFAULT_RANKED_FRAMES = 120
-MAX_RANKED_FRAMES = 500
 DEFAULT_FRAME_PAGE = 50
 # Side of a focus crop in unresized pixels, within the route's 128-1024.
 DEFAULT_FOCUS_SIZE = 768
@@ -943,6 +942,46 @@ def _register_photo_tools(server, client):
         return Image(data=body, format=fmt)
 
 
+def _list_bursts(client, folder_id, reasons, unflagged_only, offset, limit):
+    """Count across the folder while keeping only the requested filtered page."""
+    path = f"/api/v1/folders/{folder_id}/bursts"
+    counts: dict[str, int] = {}
+    matching = 0
+    page = []
+    summary = None
+    start = 0
+    while True:
+        data = client.get_json(path, {"offset": start, "limit": MAX_BURST_PAGE})
+        current = _pick(data, ("workspace_id", "folder", "photo_count", "coverage", "burst_count", "photos_in_bursts"))
+        if summary is not None and summary != current:
+            raise VireoError("The workspace or folder changed during burst listing. List the bursts again.")
+        summary = current
+        for item in data["bursts"]:
+            codes = _burst_reasons(item)
+            for code in codes:
+                counts[code] = counts.get(code, 0) + 1
+            if reasons and reasons.isdisjoint(codes):
+                continue
+            if unflagged_only and not _burst_unflagged(item):
+                continue
+            if offset <= matching < offset + limit:
+                page.append(_burst_entry(item))
+            matching += 1
+        start = data.get("next_offset")
+        if start is None:
+            break
+    summary.pop("workspace_id", None)
+    end = offset + len(page)
+    return {
+        **summary,
+        "reason_counts": counts,
+        "matching": matching,
+        "offset": offset,
+        "next_offset": end if end < matching else None,
+        "bursts": page,
+    }
+
+
 def _register_burst_tools(server, client):
     """Walking a folder's bursts and reading their rankings."""
     read_only = mcp_types.ToolAnnotations(read_only_hint=True)
@@ -971,34 +1010,14 @@ def _register_burst_tools(server, client):
         page first, since a burst that gains a flag moves the offsets.
 
         ``limit`` is at most 200; ``next_offset`` continues the list. Every
-        call ranks the whole folder again, which takes seconds for thousands
-        of photos, so prefer one long page. Folders over 5000 are refused.
+        call walks the whole folder in batches to count review reasons, so
+        prefer a long page.
         """
         unknown = sorted(set(reasons or ()) - set(BURST_REASONS))
         if unknown:
             raise VireoError(f"unknown reasons {unknown}; use any of {list(BURST_REASONS)}")
-        data = client.get_json(f"/api/v1/folders/{folder_id}/bursts")
-        bursts = data.get("bursts") or []
-        counts: dict[str, int] = {}
-        for item in bursts:
-            for code in _burst_reasons(item):
-                counts[code] = counts.get(code, 0) + 1
-        matching = [
-            item for item in bursts
-            if (not reasons or set(reasons) & set(_burst_reasons(item)))
-            and (not unflagged_only or _burst_unflagged(item))
-        ]
-        offset, limit = max(0, offset), max(1, min(limit, MAX_BURST_PAGE))
-        page = matching[offset:offset + limit]
-        more = offset + len(page) < len(matching)
-        return {
-            **_pick(data, ("folder", "photo_count", "coverage", "burst_count", "photos_in_bursts")),
-            "reason_counts": counts,
-            "matching": len(matching),
-            "offset": offset,
-            "next_offset": offset + len(page) if more else None,
-            "bursts": [_burst_entry(item) for item in page],
-        }
+        return _list_bursts(client, folder_id, set(reasons or ()), unflagged_only,
+                            max(0, offset), max(1, min(limit, MAX_BURST_PAGE)))
 
     @server.tool(annotations=read_only)
     def burst(
@@ -1018,7 +1037,7 @@ def _register_burst_tools(server, client):
         possible; the frames are then listed unranked.
 
         The ranking, ``coverage`` and ``review_reasons`` cover up to
-        ``max_photos`` frames around the photo (at most 500), and ``count``
+        ``max_photos`` frames around the photo (default 120), and ``count``
         says how many. Frames past that are not considered, so for a burst
         list_bursts reports with more ``frames``, pass that number.
         Set order="sequence" to inspect adjacent full frames for changes in

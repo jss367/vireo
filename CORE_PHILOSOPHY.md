@@ -39,3 +39,5 @@ Prioritize responsiveness over speed. A job can run overnight, but a button shou
 ## Design for scale
 
 Design for libraries of tens of millions of images. A photographer should be able to find yesterday's shoot and start reviewing it while Vireo is still indexing years of work on a network drive.
+
+Let photographers work with a whole folder, burst, or selection. Use pages, batches, or background jobs to manage the work without making people split it themselves. If a technical constraint prevents completion, explain what was covered and how to continue.

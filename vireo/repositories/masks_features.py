@@ -34,6 +34,7 @@ from typing import Any
 from repositories import UNSET
 from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, SEGMENTATION_INPUTS_SQL
 from repositories.retained_regions import retained_region_sql
+from sql_chunks import chunked
 
 # A migration stopped trusting the mask (``photo_masks.set_aside_by``). Only
 # the mask stage, which checks the mask against the original, may use it again.
@@ -311,14 +312,17 @@ class MasksFeaturesRepository:
         return dict(row) if row else None
 
     def active_measurements(self, photo_ids: Sequence[int]) -> dict[int, dict[str, Any]]:
-        """Read active per-mask measurements for a comparison (at most 500 photos)."""
-        placeholders = ",".join("?" for _ in photo_ids)
-        rows = self.conn.execute(
-            f"""SELECT pm.* FROM photos p JOIN photo_masks pm
-                ON pm.photo_id=p.id AND pm.variant=p.active_mask_variant AND pm.path=p.mask_path
-                WHERE p.id IN ({placeholders})""", photo_ids,
-        )
-        return {row["photo_id"]: dict(row) for row in rows}
+        """Read the current mask measurements for all photos in one comparison."""
+        result = {}
+        for batch in chunked(photo_ids):
+            placeholders = ",".join("?" for _ in batch)
+            rows = self.conn.execute(
+                f"""SELECT pm.* FROM photos p JOIN photo_masks pm
+                    ON pm.photo_id=p.id AND pm.variant=p.active_mask_variant AND pm.path=p.mask_path
+                    WHERE p.id IN ({placeholders})""", batch,
+            )
+            result.update((row["photo_id"], dict(row)) for row in rows)
+        return result
 
     def list_masks_for_photo(self, photo_id: int) -> list[dict[str, Any]]:
         """Every ``photo_masks`` row of one photo as dicts, newest first."""

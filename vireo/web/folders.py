@@ -253,16 +253,22 @@ def create_folders_blueprint(
         try:
             margin = numeric_query_arg(request.args, "margin", DEFAULT_CLOSE_CALL_MARGIN,
                                        float, 0, MAX_CLOSE_CALL_MARGIN)
+            if "offset" in request.args and "limit" not in request.args:
+                return json_error("offset requires limit")
+            limit = numeric_query_arg(request.args, "limit", None, int, 1)
+            offset = numeric_query_arg(request.args, "offset", 0, int, 0)
         except ValueError as exc:
             return json_error(str(exc))
         import config as cfg
         effective_cfg = db.get_effective_config(cfg.load())
         try:
             payload = build_folder_bursts(
-                db, folder_id, effective_cfg=effective_cfg, margin=margin,
+                db, folder_id, effective_cfg=effective_cfg, margin=margin, offset=offset, limit=limit,
             )
         except ValueError as exc:
             return json_error(str(exc), 400)
+        if limit is not None:
+            payload["workspace_id"] = db.active_workspace_id
         payload["folder"] = {
             "id": folder["id"],
             "name": folder["name"],

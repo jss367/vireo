@@ -162,7 +162,7 @@ def collection_covers_workspace(db, workspace_id, collection_id,
     return ws_photo_ids.issubset(covered_ids)
 
 
-def edge_rescue_runs(db, photo_ids, effective_cfg):
+def edge_rescue_runs(db, photo_ids, effective_cfg, *, rescue_sequences=None):
     """Candidate rescue runs that reach outside ``photo_ids``.
 
     A weak frame is rescued by the strong frames on both sides of it in its
@@ -184,12 +184,15 @@ def edge_rescue_runs(db, photo_ids, effective_cfg):
     if not (pipeline_cfg.get("weak_detection_rescue_enabled", True) and scope):
         return []
     max_gap = config_value(pipeline_cfg, "burst_time_gap", section="pipeline")
-    with db.transaction(join=True):
-        db.pipeline_features.stage_scope_photo_ids(sorted(scope))
-    rows = partly_scoped_sequences(
-        db.pipeline_features.selected_folder_context(db.require_workspace_id()),
-        scope, max_gap=max_gap,
-    )
+    if rescue_sequences is None:
+        with db.transaction(join=True):
+            db.pipeline_features.stage_scope_photo_ids(sorted(scope))
+        rows = partly_scoped_sequences(
+            db.pipeline_features.selected_folder_context(db.require_workspace_id()),
+            scope, max_gap=max_gap,
+        )
+    else:
+        rows = rescue_sequences.partial(scope)
     if not rows:
         return []
     weak_confidence = config_value(pipeline_cfg, "weak_detection_confidence", section="pipeline")
@@ -259,7 +262,7 @@ def find_mask_rescue_floors(db, photos, effective_cfg):
 
 def load_photo_features(db, collection_id=None, config=None,
                         labels_fingerprint=None, photo_ids=None, *,
-                        effective_config=None, mask_isfile=os.path.isfile):
+                        effective_config=None, mask_isfile=os.path.isfile, rescue_sequences=None):
     """Load all pipeline-relevant features for workspace photos from the database.
 
     Returns a list of photo dicts ready for the pipeline stages, with:
@@ -279,6 +282,8 @@ def load_photo_features(db, collection_id=None, config=None,
             into the top-k.
         photo_ids: optional iterable of photo IDs to scope results. When used
             with collection_id, the returned rows are the intersection.
+        rescue_sequences: optional camera sequences indexed from the same
+            workspace-visible folder for repeated burst comparisons.
         effective_config: optional already-resolved configuration. Offline
             evaluation uses this to avoid reading mutable user configuration.
 
@@ -296,7 +301,7 @@ def load_photo_features(db, collection_id=None, config=None,
 
     load = _FeatureLoad(db, ws_id, config, labels_fingerprint, mask_isfile)
     load.resolve_thresholds(effective_config)
-    load.load_rows(scoped_photo_ids)
+    load.load_rows(scoped_photo_ids, rescue_sequences)
     load.find_weak_runs()
     load.widen_detection_floor()
     load.load_subjects()
@@ -379,7 +384,7 @@ class _FeatureLoad:
         self.expected_variant = None
         self.variant_mismatches = 0
 
-    def load_rows(self, scoped_photo_ids):
+    def load_rows(self, scoped_photo_ids, rescue_sequences):
         """Read the scope's photos plus the neighbors their rescue reads.
 
         ``requested`` drops those neighbors again once every decision that
@@ -392,7 +397,7 @@ class _FeatureLoad:
             from weak_detections import rescue_scope_photo_ids
 
             context = rescue_scope_photo_ids(
-                edge_rescue_runs(self.db, scoped_photo_ids, self.effective_cfg),
+                edge_rescue_runs(self.db, scoped_photo_ids, self.effective_cfg, rescue_sequences=rescue_sequences),
             ) - set(scoped_photo_ids)
             if context:
                 self.requested_ids = set(scoped_photo_ids)

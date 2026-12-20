@@ -119,8 +119,9 @@ that the per-photo endpoint scores, so the two views agree), `flags` (how many
 are already flagged/rejected), `coverage`, `best_photo_id` and `ambiguity`.
 Each burst is scored with `run_selected_batch_review` (DB rows only, no image
 decode).
-Folders over `MAX_FOLDER_BURST_PHOTOS` (5000) answer 400 with the count; the
-import staging folder is the only one near that today.
+The folder listing accepts any photo count. Clients can request pages of
+whole bursts with `limit` and `offset`. Each page reports coverage for the
+entire folder and scores only the requested bursts.
 
 The Best Batch scope SQL moves out of `best_batch.py` into `PhotoRepository`
 (`best_batch_sequence_rows`, `best_batch_folder_rows`, `count_folder_photos`,

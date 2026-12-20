@@ -41,7 +41,7 @@ def parse_comparison(values):
         raise ValueError("requested_species must be a non-empty species name or identity key")
     if isinstance(species, str) and species.strip().startswith("taxon:"):
         _requested_taxon_id(species.strip())
-    if not isinstance(overrides, dict) or len(overrides) > 500:
+    if not isinstance(overrides, dict):
         raise ValueError("subject_overrides must be a photo-id to detection-id object")
     parsed = {}
     for photo_id, detection_id in overrides.items():
@@ -378,7 +378,7 @@ def build_subject_comparison(db, seed_photo_id, photos, comparison, effective_cf
 
 
 def score_subject_comparison(seed_photo_id, photo_ids, comparison, effective_cfg, cards, eligible):
-    from best_batch import _best_batch_reasons
+    from best_batch import _best_batch_reasons, _quality_ranks
     from scoring import score_encounter, scored_focus_basis
     by_id = {c["id"]: c for c in cards}
     encounter = {"photos": eligible}
@@ -390,6 +390,7 @@ def score_subject_comparison(seed_photo_id, photo_ids, comparison, effective_cfg
     else:
         eligible = []
     best = next((p for p in eligible if p.get("label") != "REJECT"), None)
+    ranks = _quality_ranks(eligible)
     for rank, photo in enumerate(eligible, 1):
         card = by_id[photo["id"]]
         role = "best" if photo is best else ("reject" if photo.get("label") == "REJECT" else "alternate")
@@ -399,7 +400,7 @@ def score_subject_comparison(seed_photo_id, photo_ids, comparison, effective_cfg
                     focus_evidence=photo.get("focus_evidence"),
                     comparable_quality=photo.get("comparable_quality"),
                     reject_reasons=photo.get("reject_reasons", []),
-                    reasons=_best_batch_reasons(photo, eligible, is_best=photo is best))
+                    reasons=_best_batch_reasons(photo, ranks, is_best=photo is best))
     cards.sort(key=lambda c: (c["rank"] is None, c["rank"] or 0))
     return {"seed_photo_id": seed_photo_id, "photo_ids": photo_ids, "count": len(photo_ids),
             "cards": cards, "sequence_range": None, "best_photo_id": best["id"] if best else None,
