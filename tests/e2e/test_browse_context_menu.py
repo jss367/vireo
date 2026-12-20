@@ -49,9 +49,9 @@ def test_right_click_photo_opens_menu(live_server, page):
     expect(menu.locator(".vireo-ctx-item", has_text="Copy Path")).to_be_visible()
     expect(menu.locator(".vireo-ctx-item", has_text="Delete")).to_be_visible()
     expect(menu.get_by_text("View on Map", exact=True)).to_have_count(0)
-    expect(menu.get_by_text("Copy Development Settings", exact=True)).to_be_visible()
+    expect(menu.get_by_text("Copy edit settings", exact=True)).to_be_visible()
     for label in (
-        "Paste Development Settings", "Compare frames", "Review as a burst", "Composite images",
+        "Paste edit settings", "Compare frames", "Review as a burst", "Composite images",
         "Filter to This Burst", "Filter to This Duplicate Group",
     ):
         expect(menu.get_by_text(label, exact=True)).to_have_count(0)
@@ -113,7 +113,7 @@ def test_right_click_copies_and_pastes_development_settings(
     cards.nth(1).click(modifiers=["Meta"])
     cards.nth(1).click(button="right")
     menu = page.locator(".vireo-ctx-menu")
-    copy_item = menu.get_by_text("Copy Development Settings", exact=True)
+    copy_item = menu.get_by_text("Copy edit settings", exact=True)
     expect(copy_item).not_to_have_class(re.compile(r"vireo-ctx-disabled"))
     copy_item.click()
     page.wait_for_function(
@@ -130,10 +130,11 @@ def test_right_click_copies_and_pastes_development_settings(
     cards.nth(2).click(modifiers=["Meta"])
     cards.nth(0).click(button="right")
     paste_item = page.locator(".vireo-ctx-menu").get_by_text(
-        "Paste Development Settings", exact=True
+        "Paste edit settings", exact=True
     )
     expect(paste_item).not_to_have_class(re.compile(r"vireo-ctx-disabled"))
     paste_item.click()
+    expect(page.get_by_role('dialog')).to_contain_text('(saved edits)')
     page.get_by_role('dialog').get_by_role('button', name='Apply selected settings').click()
 
     for target_id in target_ids:
@@ -271,7 +272,7 @@ def test_development_settings_paste_blocks_overlapping_requests(
           window.__pastePromise = pageModules.selectionPanel.pasteEditSettingsToSelection();
           pageModules.selectionPanel.pasteEditSettingsToSelection();
           const pasteItem = pageModules.contextMenus.buildPhotoContextMenu([photoId], photoId)
-            .find(item => item.label === 'Paste Development Settings');
+            .find(item => item.label === 'Paste edit settings');
           return {
             requestCount: window.__pasteRequestCount,
             inFlight: pageModules.selectionPanel._browseDevelopmentPasteInFlight,

@@ -26,12 +26,15 @@ interface PhotoMenuOptions {
   lightboxHint?: string;
   sendHint?: string;
   exportHint?: string;
+  exportLabel?: string;
   currentId?: () => number | null;
   rate?: (rating: number) => unknown;
   flag?: (flag: 'flagged' | 'rejected' | 'none') => unknown;
   color?: (color: string | null) => unknown;
   browse?: () => unknown;
   lightbox?: () => unknown;
+  /** A grid can explicitly offer a preview of the clicked frame in a selection. */
+  previewClickedPhoto?: boolean;
   edit?: () => unknown;
   editBatch?: () => unknown;
   editList?: () => number[];

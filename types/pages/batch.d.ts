@@ -3,7 +3,7 @@ interface BatchEditField {
   min?: number; max?: number; step?: number; default?: number;
 }
 interface NumericBatchEditField extends BatchEditField {min: number; max: number; step: number; default: number;}
-interface BatchEditSelectionOptions {title?: string; hint?: string; fields?: string[]; available?: string[]; action?: string;}
+interface BatchEditSelectionOptions {title?: string; source?: string; hint?: string; fields?: string[]; available?: string[]; action?: string;}
 type BatchRecipe = Record<string, unknown>;
 interface BatchEditResult {
   count: number; skipped?: number[]; local_errors?: Record<string, string>;
@@ -21,6 +21,6 @@ interface BatchEditController {
 interface Window {
   VireoBatchEdits: BatchEditController;
   vireoRefreshEditRecipeCache?(recipes: Record<string, BatchRecipe>): void;
-  vireoEditNav?: {getCopiedRecipe(): {recipe: BatchRecipe} | null};
+  vireoEditNav?: {getCopiedRecipe(): {recipe: BatchRecipe; source?: string | null; unsaved?: boolean} | null};
 }
 declare function safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;

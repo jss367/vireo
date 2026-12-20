@@ -8,7 +8,7 @@ interface MissRule {field?:string;op?:string;value?:unknown;mode?:string;rules?:
 interface MissRuleRoot {mode:string;rules:MissRule[]}
 interface MissFilters {rules:MissRuleRoot|MissRule[];visual:unknown}
 interface MissBody extends MissConfig {rules?:MissRuleRoot|MissRule[];visual?:unknown;since?:string;save_defaults?:boolean;category?:MissCategory}
-interface MissMenuItem {label?:string;onClick?:()=>unknown;separator?:boolean;disabled?:boolean}
+interface MissMenuItem {heading?:string;label?:string;onClick?:()=>unknown;separator?:boolean;disabled?:boolean}
 interface MissFilterController {getRules():MissFilters['rules'];getUserRules():MissFilters['rules'];getVisual():unknown;setResultTotal(total:number):void;setVisualInfo(info:unknown):void;loadExpression(rules:MissRuleRoot,visual:unknown,options:{reason:string}):void;init(options:{page:string;root:HTMLElement|null;scopeLabel:string;excludedValues:{flag:string[]};onChange:()=>void}):Promise<void>}
 declare const VireoFilter:MissFilterController;
 declare function escapeHtml(value:unknown):string;

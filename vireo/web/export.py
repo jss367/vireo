@@ -82,6 +82,31 @@ def _photo_export_work(
 MAX_LISTED_FILES = 500
 
 
+def _preflight_location_summary(db: Database, preview: JsonDict) -> JsonDict:
+    """Count only unique planned outputs, excluding hidden and skipped photos."""
+    ids = list(dict.fromkeys(item["photo_id"] for item in preview["files"]))
+    return {
+        "photo_count": len(ids),
+        "gps_count": len(db.locations.get_effective(ids, verify_workspace=False)),
+        "place_count": len(db.locations.get_photo_leaves(ids)),
+    }
+
+
+def _preflight_summary(db: Database, preview: JsonDict, metadata: JsonDict, listing: JsonDict) -> JsonDict:
+    renames = preview["renames"]
+    folders = preview["destination_folders"]
+    return {
+        "rename_count": len(renames),
+        "renames": renames[:20],
+        "truncated": len(renames) > 20,
+        "destination_folder_count": len(folders),
+        "destination_folders": folders[:20],
+        "metadata": metadata,
+        "location_summary": _preflight_location_summary(db, preview),
+        **listing,
+    }
+
+
 def _preflight_listing(
     db: Database, preview: JsonDict, hidden: list[int], fields: list[str], version_options: JsonDict,
 ) -> JsonDict:
@@ -352,17 +377,7 @@ def create_export_blueprint(
             return json_error(str(exc), status=409)
         listing = (_preflight_listing(db, preview, hidden, metadata["requested_fields"], version_options)
                    if list_files else {})
-        renames = preview["renames"]
-        destination_folders = preview["destination_folders"]
-        return jsonify({
-            "rename_count": len(renames),
-            "renames": renames[:20],
-            "truncated": len(renames) > 20,
-            "destination_folder_count": len(destination_folders),
-            "destination_folders": destination_folders[:20],
-            "metadata": metadata,
-            **listing,
-        })
+        return jsonify(_preflight_summary(db, preview, metadata, listing))
 
     @blueprint.route("/api/jobs/export", methods=["POST"])
     @background_job
@@ -658,7 +673,8 @@ def create_export_blueprint(
         db = get_db()
         life_list, highlights = _build_publish_site_payloads(db, options)
         photo_ids = _publish_site_photo_ids(life_list, highlights)
-        points = map_points(db, photo_ids) if options["include_map"] else {}
+        available = map_points(db, photo_ids)
+        points = available if options["include_map"] else {}
         extra = {}
         if options["include_map"]:
             extra["mapped_photos"] = len(points)
@@ -674,6 +690,7 @@ def create_export_blueprint(
                 (highlights.get("unidentified") or {}).get("photos") or []
             ),
             "image_count": len(photo_ids),
+            "gps_count": len(available),
             "data_file_count": 3,
             "page_count": _publish_site_page_count(life_list, highlights, options, points),
         })
@@ -804,6 +821,12 @@ def create_export_blueprint(
         elif not reveal_exported_files([index_file]):
             return jsonify({"ok": False, "reason": "could not show the folder", "path": index_file})
         return jsonify({"ok": True, "path": index_file})
+
+    @blueprint.route("/api/jobs/export-site/preflight", methods=["POST"])
+    def api_job_export_site_preflight() -> ResponseReturnValue:
+        from site_export import preview_workspace_export
+
+        return jsonify(preview_workspace_export(get_db()))
 
     @blueprint.route("/api/jobs/export-site", methods=["POST"])
     @background_job

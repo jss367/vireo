@@ -4,6 +4,7 @@ Seed (from conftest.seed_e2e_data): photos[0]=hawk1 tagged "Red-tailed Hawk",
 photos[3]=robin1 tagged "American Robin"; the other three carry predictions but
 no accepted species keyword, so they are the zero-species cases.
 """
+import json
 import re
 
 import pytest
@@ -359,6 +360,8 @@ def test_taxonomic_group_and_identification_level_filters(live_server, page):
     expect(page.locator(".species-name")).to_have_count(1)
     expect(page.locator(".species-name")).to_have_text(["Red-tailed Hawk"])
     expect(page.locator("#meta")).to_contain_text("1 shown")
+    page.locator('[data-life-on="click:openExportModal"]').click()
+    assert _download_matching_species(page) == ["Red-tailed Hawk"]
 
     group.select_option(str(mammalia))
     expect(page.locator(".species-name")).to_have_text(["Red Fox"])
@@ -529,3 +532,31 @@ def test_ebird_names_keep_the_confirmed_photo_and_split_identification(live_serv
     starling.click()
     expect(page.locator("#lightboxOverlay")).to_be_visible()
     assert page.evaluate("vireoLightboxSession.requestedPhotoId()") == photos[1]
+
+
+def _download_matching_species(page):
+    page.locator("#exportScope").select_option("matching")
+    with page.expect_download() as download:
+        page.locator("#exportSubmitBtn").click()
+    payload = json.loads(download.value.path().read_text())
+    return [entry["species"] for entry in payload["species"]]
+
+
+def test_life_list_filtered_download_and_empty_scope(live_server, page):
+    page.goto(live_server["url"] + "/life-list")
+    expect(page.locator(".species-card")).to_have_count(2)
+    page.locator("#speciesSearch").fill("Robin")
+    expect(page.locator(".species-card")).to_have_count(1)
+    button = page.locator('[data-life-on="click:openExportModal"]')
+    button.click()
+    expect(page.locator("#exportScope option:checked")).to_have_text("Entire Life List (2 species)")
+    expect(page.locator("#exportPrivacy")).to_contain_text("Omits place keywords")
+    page.locator("#exportLocations").check()
+    expect(page.locator("#exportPrivacy")).to_contain_text("Includes place keywords")
+    expect(page.locator("#exportPrivacy")).to_contain_text("No GPS")
+    assert _download_matching_species(page) == ["American Robin"]
+    page.locator("#speciesSearch").fill("No matching species")
+    expect(page.locator(".species-card")).to_have_count(0)
+    button.click()
+    expect(page.locator("#exportScope option[value=matching]")).to_be_disabled()
+    expect(page.locator("#exportScopeNote")).to_contain_text("No species match")

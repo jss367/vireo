@@ -956,6 +956,79 @@ def test_api_inat_never_offers_a_neighbours_guessed_binomial(app_and_db):
     assert submit.call_args.kwargs["taxon_name"] == "Northern Cardinal"
 
 
+@pytest.mark.parametrize("batch,include", [(False, False), (False, True), (True, False)])
+def test_inat_attachments_do_not_leak_source_locations(app_and_db, tmp_path, batch, include):
+    """Inspect the actual multipart files locally, including an additional view."""
+    import io
+
+    import config as cfg
+
+    app, db, pid = app_and_db
+    cfg.save({"inat_token": "fake"})
+    folder = tmp_path / "photos"
+    other = photo_ingest.add_photo(db, folder_id=db.photos.get(pid)["folder_id"], filename="other.jpg",
+                                   extension=".jpg", file_size=1000, file_mtime=1.0)
+    db.commit()
+    originals = {}
+    for name in ("bird.jpg", "other.jpg"):
+        image = Image.new("RGB", (60, 40), "green")
+        exif = Image.Exif()
+        exif[274] = 6
+        exif[34853] = {1: "N", 2: (32, 20, 5), 3: "W", 4: (117, 10, 1)}
+        image.save(folder / name, exif=exif, comment=b"secret location", xmp=b"GPSLatitude secret location")
+        with Image.open(folder / name) as source:
+            assert 34853 in source.getexif()
+        originals[name] = (folder / name).read_bytes()
+
+    paths, files, observations = [], [], []
+
+    def capture(url, **kwargs):
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"id": 12345}
+        if "files" in kwargs:
+            attachment = kwargs["files"]["file"]
+            paths.append(attachment.name)
+            files.append(attachment.read())
+        else:
+            observations.append(kwargs["json"]["observation"])
+        return response
+
+    data = {"photo_id": pid, "latitude": 0 if include else None, "longitude": 12 if include else None}
+    if not batch:
+        data["additional_photo_ids"] = [other]
+    with patch("inat.requests.post", side_effect=capture):
+        client = app.test_client()
+        result = (client.post("/api/inat/submit-batch", json={"submissions": [data]})
+                  if batch else client.post("/api/inat/submit", json=data))
+    assert result.status_code == 200
+    assert len(files) == (1 if batch else 2)
+    assert len(observations) == 1
+    for field in ("latitude", "longitude"):
+        if include:
+            assert observations[0][field] == data[field]
+        else:
+            assert field not in observations[0]
+    for blob in files:
+        assert b"secret location" not in blob
+        with Image.open(io.BytesIO(blob)) as image:
+            assert not image.getexif()
+            assert image.size == (40, 60)
+    assert all(not os.path.exists(path) for path in paths)
+    assert all((folder / name).read_bytes() == original for name, original in originals.items())
+
+
+def test_inat_unreadable_attachment_stops_before_upload(app_and_db, tmp_path):
+    import config as cfg
+
+    app, _, pid = app_and_db
+    cfg.save({"inat_token": "fake"})
+    (tmp_path / "photos" / "bird.jpg").write_bytes(b"invalid photo")
+    with patch("inat.requests.post") as post:
+        result = app.test_client().post("/api/inat/submit", json={"photo_id": pid})
+    assert result.status_code >= 400
+    post.assert_not_called()
+
+
 def test_api_inat_submit_preserves_explicit_metadata_omissions(app_and_db):
     app, _db, pid = app_and_db
     import config as cfg

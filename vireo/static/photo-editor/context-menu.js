@@ -26,12 +26,16 @@ export async function copyEditSettings() {
     else setStatus('No edits to copy', true);
     return;
   }
+  const filename = state.photo?.filename;
+  const source = filename && state.version ? filename + ' (' + state.version.name + ')' : filename || null;
+  const unsaved = isEditorDirty();
   await nav.setCopiedRecipe(recipe, {
-    source: (state.photo && state.photo.filename) || null,
+    source, unsaved,
     at: Date.now(),
   });
-  if (hasToast()) showToast('Edit settings copied — paste onto a selection in Browse', 'success');
-  else setStatus('Settings copied');
+  const message = 'Copied ' + (unsaved ? 'unsaved changes' : 'saved edits') + ' from ' + (source || 'this photo');
+  if (hasToast()) showToast(message + '. Paste edit settings in Browse.', 'success');
+  else setStatus(message);
 }
 
 function revertBlocked() {
@@ -86,6 +90,7 @@ function editorPhotoActions(unavailable, dirty, savePending) {
     lightboxHint: dirty || savePending ? 'Save changes before opening the lightbox' : undefined,
     exportPhotos: exportCurrentEditedPhoto,
     exportHint: pendingHint,
+    exportLabel: dirty ? 'Save and export…' : 'Export…',
     send: sendCurrentEditedPhotoToInat,
     sendHint: pendingHint || (dirty ? 'Save changes before sending to iNaturalist' :
       state.versionId ? 'Export this virtual copy to upload it to iNaturalist' : undefined),
@@ -170,7 +175,7 @@ export function buildPhotoEditorContextMenu() {
     editAction('Flip Vertical', () => flipRecipe('vertical')),
     { separator: true },
     {
-      label: 'Copy Edit Settings',
+      label: 'Copy edit settings',
       disabled: unavailable || !hasEdits,
       disabledHint: unavailable ? 'No photo is ready to edit' : 'There are no edit settings to copy',
       onClick: copyEditSettings,

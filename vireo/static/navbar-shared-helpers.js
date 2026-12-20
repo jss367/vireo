@@ -10,6 +10,7 @@ import { _lbRefreshEditRecipeCache, lightboxNav, openLightbox } from './lightbox
 import { _lbRenderKeywords } from './lightbox/open-image.js';
 import { closeLightbox } from './lightbox/controls.js';
 import { lightboxDelete } from './lightbox/delete.js';
+import { copyPaths, openDialog } from './navbar-photo-menu.js';
 import { findSimilar } from './navbar-similar-photos.js';
 import { openRescanModal } from './navbar-folder-banners.js';
 
@@ -434,9 +435,7 @@ async function nativeMenuPhotoCommand(command) {
     case 'photo_copy_paths': {
       var copyIds = nativeMenuRequirePhotos('Copy Path');
       if (!copyIds) break;
-      var copyPhotoPaths = Vireo.pageHook('copyPhotoPaths');
-      if (copyPhotoPaths) await copyPhotoPaths(copyIds);
-      else nativeMenuError('Copy Path is available from Browse.');
+      await copyPaths(copyIds);
       break;
     }
     case 'photo_find_similar': {
@@ -453,29 +452,12 @@ async function nativeMenuPhotoCommand(command) {
       else nativeMenuError('Compare Selected is available from Browse after selecting photos.');
       break;
     case 'photo_add_keyword':
-      var batchAddKeyword = Vireo.pageHook('batchAddKeyword');
-      if (batchAddKeyword) {
-        var keywordIds = nativeMenuRequirePhotos('Add Keyword');
-        if (!keywordIds) break;
-        nativeMenuSetPhotoIdsOverride(keywordIds);
-        nativeMenuCloseLightboxForModal();
-        batchAddKeyword();
-      } else {
-        nativeMenuError('Add Keyword is available from Browse after selecting photos.');
-      }
+    case 'photo_add_collection': {
+      const keyword = command === 'photo_add_keyword';
+      const ids = nativeMenuRequirePhotos(keyword ? 'Add Keyword' : 'Add to Collection');
+      if (ids) await openDialog(ids, keyword ? 'keyword' : 'collection');
       break;
-    case 'photo_add_collection':
-      var addToCollection = Vireo.pageHook('addToCollection');
-      if (addToCollection) {
-        var collectionIds = nativeMenuRequirePhotos('Add to Collection');
-        if (!collectionIds) break;
-        nativeMenuSetPhotoIdsOverride(collectionIds);
-        nativeMenuCloseLightboxForModal();
-        addToCollection();
-      } else {
-        nativeMenuError('Add to Collection is available from Browse after selecting photos.');
-      }
-      break;
+    }
     case 'photo_adjust_capture_time':
       var openCaptureTimeModal = Vireo.pageHook('openCaptureTimeModal');
       if (openCaptureTimeModal) {
@@ -605,6 +587,11 @@ async function nativeMenuReviewOrToolCommand(command) {
       nativeMenuError('Close the current dialog or use its photo controls first.');
       return;
     }
+    if (nativeMenuLightboxOpen() && lbState.readOnly &&
+        (command === 'photo_add_keyword' || command === 'photo_add_collection' || command === 'export_selected')) {
+      nativeMenuError(lbState.readOnlyMessage || 'This photo is read-only');
+      return;
+    }
     if (decision && (nativeMenuLightboxOpen() || document.querySelector('.grm-overlay.open'))) {
       nativeMenuError('Return to the prediction grid to decide a prediction.');
       return;
@@ -635,15 +622,13 @@ async function nativeMenuReviewOrToolCommand(command) {
         navigateToPage('/import?mode=copy&pick=source');
         break;
       case 'export_selected': {
-        const exportPhotos = Vireo.pageHook('openPhotoExportModal');
-        if (exportPhotos) {
-          const ids = nativeMenuRequirePhotos('Export');
-          if (ids) await exportPhotos(ids);
-        } else if (!nativeMenuLightboxOpen() && /^\/edit(?:\/|$)/.test(location.pathname)) {
-          // The editor owns its recipe and virtual copy. Other pages may
-          // use openExportModal for a report unrelated to the current photo.
+        if (!nativeMenuLightboxOpen() && /^\/edit(?:\/|$)/.test(location.pathname)) {
+          // The editor owns its recipe and virtual copy. A report is never a photo export.
           await Vireo.pageHook('openExportModal')?.();
-        } else nativeMenuError('Export is available from Browse after selecting photos.');
+        } else {
+          const ids = nativeMenuRequirePhotos('Export');
+          if (ids) await openDialog(ids, 'export');
+        }
         break;
       }
       case 'photo_rate_0': await nativeMenuSetRating(0); break;

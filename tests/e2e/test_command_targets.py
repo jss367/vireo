@@ -186,3 +186,21 @@ def test_add_folders_in_place_opens_import_source_picker(live_server, page):
     expect(page.locator("#modeCopy")).not_to_be_checked()
     expect(page.locator("#folderBrowserTitle")).to_have_text("Select Source Folders")
     expect(page.locator("#folderBrowserTitle")).to_be_visible()
+
+
+def test_native_review_commands_require_a_target_and_honor_read_only(live_server, page):
+    _serve_photos(page)
+    page.goto(live_server["url"] + "/review")
+    card = page.locator(".card[data-pred-id]").first
+    expect(card).to_be_visible()
+    _command(page, "photo_add_collection")
+    expect(page.locator("#toastContainer")).to_contain_text("needs a selected photo")
+    card.click(button="right")
+    page.locator(".vireo-ctx-item", has_text="Open in Lightbox").click()
+    page.wait_for_function("nativeMenuActivePhotoIds().length === 1")
+    page.evaluate("setLightboxReadOnlyMode(true, 'Review is read-only')")
+    for cmd in ("photo_add_collection", "photo_add_keyword", "export_selected"):
+        page.evaluate("document.getElementById('toastContainer').replaceChildren()")
+        _command(page, cmd)
+        expect(page.locator("#toastContainer")).to_contain_text("Review is read-only")
+    assert len(page.context.pages) == 1

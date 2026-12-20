@@ -3,7 +3,7 @@
 
 import { saveRecipe } from './save.js';
 import {
-  hasDirectoryPicker, hasToast, isTauri, pickDirectory, safeFetch, showToast, VireoExportCollisions,
+  confirmInPage, hasDirectoryPicker, hasToast, isTauri, pickDirectory, safeFetch, showToast, VireoExportCollisions,
   VireoExportJob, VireoExportPresets, VireoFolderBrowser,
 } from './shared.js';
 import { editorErrorMessage, isEditorDirty, setStatus, state } from './state.js';
@@ -58,21 +58,31 @@ export function createExportFolderBrowser() {
 
 export async function openExportModal() {
   if (!state.photoId || !state.photo || state.loading) return;
-  var loadSeq = state.loadSeq;
-  var exportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('exportBtn'));
-  exportBtn.disabled = true;
+  const loadSeq = state.loadSeq;
+  const versionId = state.versionId;
+  const exportBtn = /** @type {HTMLButtonElement} */ (document.getElementById('exportBtn'));
+  if (exportBtn.disabled || state.savingPhotoIds[String(state.photoId)]) return;
 
-  // The export worker renders the persisted recipe. Save first so clicking
-  // Export always produces the edit currently visible on the canvas.
+  // The worker renders the persisted recipe, including for a virtual copy.
   if (isEditorDirty()) {
-    var saved = await saveRecipe('Saved before export');
-    if (!saved || state.loadSeq !== loadSeq) {
+    exportBtn.disabled = true;
+    let proceed = false;
+    try {
+      if (!await confirmInPage({
+        title: 'Save edits before exporting?',
+        message: 'Export uses saved edits. Canceling the export afterward keeps these edits. Your original file stays unchanged.',
+        confirmLabel: 'Save and export',
+      })) return;
+      if (state.loadSeq !== loadSeq || state.versionId !== versionId) return;
+      if (isEditorDirty() && !await saveRecipe('Saved before export')) return;
+      if (state.loadSeq !== loadSeq || state.versionId !== versionId || isEditorDirty()) return;
+      proceed = true;
+    } finally {
       exportBtn.disabled = !state.photoId || state.loading;
-      return;
+      if (!proceed && !exportBtn.disabled && state.loadSeq === loadSeq) exportBtn.focus();
     }
   }
 
-  exportBtn.disabled = false;
   /** @type {HTMLSelectElement} */ (document.getElementById('exportPreset')).value = 'original-jpg';
   applyExportPreset('original-jpg');
   /** @type {HTMLInputElement} */ (document.getElementById('exportTemplate')).value = '{original}';

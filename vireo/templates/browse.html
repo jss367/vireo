@@ -2010,6 +2010,7 @@ body.sidebar-resizing {
             <div id="exportPreview" style="font-size:11px;color:var(--text-muted);margin-bottom:4px;font-family:monospace;"></div>
             <div id="exportLocation" class="export-location" hidden></div>
             <div id="exportMetadataSummary" class="export-location" hidden></div>
+            <div id="exportPrivacy" class="export-location" aria-live="polite" hidden></div>
             <div id="exportCollisionNotice" class="export-collision-notice" role="status" aria-live="polite" hidden></div>
           </aside>
           <section class="export-settings" aria-label="Export settings">
@@ -2097,13 +2098,7 @@ body.sidebar-resizing {
                   <span id="exportQualityVal" style="font-size:13px;color:var(--text-secondary);min-width:32px;">92</span>
                 </div>
                 <label style="font-size:12px;color:var(--text-secondary);display:block;margin-bottom:7px;">Include metadata in exported files</label>
-                <div class="export-metadata-options">
-                  <label class="export-metadata-option"><input id="exportMetadataSpecies" type="checkbox" value="species" data-view-preference="vireo.browse.export.metadata.species"> Species</label>
-                  <label class="export-metadata-option"><input id="exportMetadataCaptureDateTime" type="checkbox" value="capture_date_time" data-view-preference="vireo.browse.export.metadata.captureDateTime"> Capture date &amp; time</label>
-                  <label class="export-metadata-option"><input id="exportMetadataRating" type="checkbox" value="rating" data-view-preference="vireo.browse.export.metadata.rating"> Rating</label>
-                  <label class="export-metadata-option"><input id="exportMetadataLocation" type="checkbox" value="location" data-view-preference="vireo.browse.export.metadata.location"> Location</label>
-                  <label class="export-metadata-option"><input id="exportMetadataCamera" type="checkbox" value="camera" data-view-preference="vireo.browse.export.metadata.camera"> Camera &amp; exposure</label>
-                </div>
+                {% include "_export_metadata.html" %}
                 <p class="export-metadata-help">Unchecked details are left out.</p>
               </div>
             </div>
@@ -2186,8 +2181,8 @@ body.sidebar-resizing {
         <div class="selection-action-hint">Adjust the selection together or apply a saved preset.</div>
       </div>
       <div class="detail-section" id="pasteEditSection" hidden>
-        <div class="detail-section-title">Development Settings</div>
-        <button class="selection-action-btn" id="pasteEditBtn" type="button" data-selection-action="paste">Paste Development Settings</button>
+        <div class="detail-section-title">edit settings</div>
+        <button class="selection-action-btn" id="pasteEditBtn" type="button" data-selection-action="paste">Paste edit settings</button>
         <div class="selection-action-hint" id="pasteEditHint"></div>
       </div>
       <div class="detail-section">

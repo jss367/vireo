@@ -136,15 +136,15 @@ interface BrowseAnchor {viewportOnly?: boolean}
 // browse.html loads request/state/loader owners before any page action runs.
 
 interface BrowsePhoto {is_species_representative?: boolean}
-interface BrowseEditClipboard {recipe: Record<string, unknown>; source?: string | null; at?: number}
+interface BrowseEditClipboard {recipe: Record<string, unknown>; source?: string | null; unsaved?: boolean; at?: number}
 interface BrowseEditNavigation {
   setList(photos: BrowsePhoto[], id: number): void; setLastPhoto(id: number): void;
   getCopiedRecipe(): BrowseEditClipboard | null;
   beginCopiedRecipe(): Promise<string>;
   isCopiedRecipeCurrent(token: string): boolean;
   cancelCopiedRecipe(token: string | null): Promise<boolean>;
-  setCopiedRecipeIfCurrent(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number}, token: string): Promise<boolean>;
-  setCopiedRecipe(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number}): Promise<void>;
+  setCopiedRecipeIfCurrent(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number, unsaved?: boolean}, token: string): Promise<boolean>;
+  setCopiedRecipe(recipe: Record<string, unknown> | null | undefined, meta: {source: string | null, at: number, unsaved?: boolean}): Promise<void>;
 }
 declare var VireoBatchEdits: {open(ids: number[]): Promise<void>; paste(ids: number[]): Promise<{count: number, skipped: number[]} | null>; resultMessage(data: {count: number, skipped: number[]}): string};
 interface BrowseCompareController {refreshMetadata(id: number): Promise<void>; open(ids: number[]): Promise<void> | void; isOpen(): boolean; close(event?: Event): void; step(delta: number): void; resetViews(): void}
@@ -209,7 +209,7 @@ declare var VireoExportCollisions: {reset(): void; schedule(): void; cancelPendi
 declare var VireoExportPresets: {migrateExportCaptureDateTimePreference(): void; modalOpened(): void; markCustom(): void; subfolderName(): string};
 declare var VireoExportJob: {watch(id: string): void};
 declare var VireoFolderBrowser: new(options: {overlayId: string; defaultMode: string; modes: Record<string, {title: string; multiple: boolean; showCounts: boolean; startPath(): string; onSelect(path: string): void}>}) => {sequence: number; open(mode: string, options?: {skipInitialBrowse: boolean}): void};
-interface BrowseMenuItem {label?: string; title?: string; disabled?: boolean; disabledHint?: string; separator?: boolean; children?: BrowseMenuItem[]; chips?: BrowseMenuItem[]; onClick?: () => void; color?: string | null; colorBaseTitle?: string}
+interface BrowseMenuItem {heading?: string; label?: string; title?: string; disabled?: boolean; disabledHint?: string; separator?: boolean; children?: BrowseMenuItem[]; chips?: BrowseMenuItem[]; onClick?: () => void; color?: string | null; colorBaseTitle?: string}
 declare function openContextMenu(event: {clientX: number; clientY: number}, items: BrowseMenuItem[], options?: {onDismiss?: () => void; returnFocus?: HTMLElement}): void;
 declare function closeContextMenu(): void;
 declare function buildOpenInEditorMenuItems(ids: number[]): BrowseMenuItem[];

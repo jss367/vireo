@@ -1,7 +1,10 @@
 // Website publishing and shared browser APIs.
 interface WebsitePhoto {id:number;filename:string;flag?:string;is_species_representative?:boolean}
 interface WebsitePublishOptions {include_map:boolean;cover_id:number|null;cover_choices?:boolean;include_life_list:boolean;photos_per_species:number;include_highlights:boolean;limit_per_bucket:number;include_locations:boolean;include_pages:boolean;site_title:string;max_size:string;destination?:string}
-interface WebsitePublishPreflight {mapped_photos?:number;covers?:(WebsitePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
+interface WorkspaceExportPreview {
+  photo_count: number; album_count: number; gps_count: number; estimated_jpeg_bytes: number; unknown_dimensions: number;
+}
+interface WebsitePublishPreflight {gps_count:number;mapped_photos?:number;covers?:(WebsitePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
 interface WebsitePublishResult {destination?:string;data_files?:string[];photo_count?:number;exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
 interface WebsitePublishDone {status:string;errors?:string[];error?:string|null;result?:WebsitePublishResult|null}
 interface WebsitePublishProgress {current?:number;total?:number}

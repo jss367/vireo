@@ -98,7 +98,7 @@ def test_browse_slim_batch_bar_and_unified_menu(app_and_db):
     # The five former bar-only actions now exist as menu items
     for label in ("label: 'Review on Map'", "label: 'Develop in darktable…'",
                   "add('Send to iNaturalist'", "label: 'Make Offline'",
-                  "add('Export…"):
+                  "add(options.exportLabel || 'Export…'"):
         assert label in html
     # Purple joins the menu's color chip row
     assert "colorChip('purple'" in html
@@ -115,14 +115,15 @@ def test_browse_export_offers_embedded_metadata_checkboxes(app_and_db):
     assert "Include metadata in exported files" in html
     for control in (
         'id="exportMetadataSpecies"',
-        'id="exportMetadataCaptureDateTime"',
+        'id="exportMetadataCaptureDate"',
+        'id="exportMetadataCaptureTime"',
         'id="exportMetadataRating"',
         'id="exportMetadataLocation"',
         'id="exportMetadataCamera"',
     ):
         assert control in html
-    assert "Capture date &amp; time" in html
-    assert "fields.push('capture_date', 'capture_time')" in html
+    assert 'value="capture_date"' in html
+    assert 'value="capture_time"' in html
     assert "metadata_fields: selectedExportMetadataFields()," in html
     assert 'id="exportMetadataSummary"' in html
     assert "Unchecked details are left out." in html
