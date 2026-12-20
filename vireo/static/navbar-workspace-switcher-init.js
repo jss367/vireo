@@ -11,6 +11,7 @@ export var vireoWorkspaceSwitcher = VireoWorkspaceSwitcher.create({
   },
   navigate: function(path) { window.location.href = path; },
   clearWorkspaceCursors: function() {
+    sessionStorage.removeItem('vireo.library.active');
     if (vireoEditNav) vireoEditNav.clearWorkspaceScopedCursors();
   }
 });

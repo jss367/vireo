@@ -130,6 +130,12 @@
     "pageHooks": [],
     "sharedWrites": []
   },
+  "library": {
+    "route": "/library",
+    "template": "library.html",
+    "pageHooks": [],
+    "sharedWrites": []
+  },
   "life-list": {
     "route": "/life-list",
     "template": "life_list.html",

@@ -1,0 +1,68 @@
+#library { height:calc(100dvh - 80px); display:grid; grid-template-columns:clamp(225px,22vw,330px) 1fr;
+  grid-template-rows:auto minmax(0,1fr); color:var(--text-primary); font-size:13px; line-height:1.45; }
+#library [hidden] { display:none !important; }
+#library :is(main,aside) { min-width:0; overflow:auto; padding:16px 20px 48px; }
+#library header { grid-column:1/-1; padding:12px 20px 0; border-bottom:1px solid var(--border-secondary); }
+#library aside { border-right:1px solid var(--border-secondary); padding:18px 14px 44px; background:var(--bg-secondary); }
+#library :is(select,button,input:not([type=checkbox])) { border:1px solid var(--border-secondary); color:inherit;
+  background:var(--bg-tertiary); border-radius:6px; font:inherit; padding:5px 9px; min-width:0; max-width:100%; }
+#library :is(button,select,summary) { cursor:pointer; }
+#library button:hover { background:color-mix(in srgb,var(--accent) 14%,var(--bg-secondary)); border-color:var(--accent); }
+#library button:disabled { opacity:.5; cursor:default; }
+#library :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+#library :is(button.lv-primary,button[aria-pressed=true]) { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 12%,transparent); }
+#library :is(.lv-title,nav,.lv-search,form,#refinements,#viewPager,.lv-row,.lv-tools) { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+#viewName { font-size:19px; overflow-wrap:anywhere; }
+#library :is(#coverage,p,#toolSummary,small,.lv-kicker) { color:var(--text-secondary); }
+#library .lv-kicker { display:block; text-transform:uppercase; letter-spacing:.08em; font-size:11px; margin-bottom:6px; }
+#coverage { margin-right:auto; }
+#library nav { margin-top:8px; gap:3px; }
+#library nav button { padding:8px; background:none; border:0; border-radius:0; border-bottom:2px solid transparent; }
+#library nav button[aria-pressed=true] { border-bottom-color:var(--accent); }
+#library summary { padding:11px 0; font-weight:600; }
+#library details { border-bottom:1px solid var(--border-secondary); padding-bottom:4px; }
+#library aside :is(input[type=search],select) { flex:1; min-width:78px; }
+#viewSource, #findViews { width:100%; }
+#library .lv-list { max-height:38vh; overflow:auto; margin:5px 0; }
+#library .lv-row { flex-wrap:nowrap; gap:3px; }
+#library .lv-row button { border-color:transparent; text-align:left; background:transparent; padding:4px; overflow-wrap:anywhere; }
+#library .lv-grow small { display:block; }
+#library .lv-grow { flex:1; }
+#library .lv-row small { flex:none; font-variant-numeric:tabular-nums; }
+#library #viewSearch { flex:1; }
+#findPhotos { flex:1; }
+#refinements { margin-top:9px; }
+#library #refinements button { border-radius:16px; color:var(--accent); }
+#toolSummary { margin:10px 0; }
+#library :is(#viewError,#dialogError):not(:empty) { margin:12px 0; padding:10px; border-left:3px solid var(--warning); background:var(--bg-tertiary); }
+#viewResults.lv-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr)); gap:12px; }
+#library .lv-card { position:relative; min-width:0; background:var(--bg-secondary); border-radius:9px; overflow:hidden; }
+#library .lv-card button { width:100%; padding:0; border:0; background:none; text-align:left; }
+#library .lv-card img { display:block; aspect-ratio:1.4; width:100%; object-fit:contain; background:#111; }
+#library .lv-card :is(strong,small) { display:block; padding:5px 10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#library .lv-card small { padding-top:0; }
+#library .lv-card input { position:absolute; top:7px; left:7px; width:17px; height:17px; accent-color:var(--accent); }
+#library h3 { grid-column:1/-1; margin:12px 0 3px; overflow-wrap:anywhere; }
+#viewPager { justify-content:center; margin:16px 0; }
+#library dialog { color:inherit; margin:auto; width:min(520px,94vw); max-height:89dvh; overflow:auto; background:var(--bg-secondary);
+  border-radius:12px; border:1px solid var(--border-secondary); padding:22px; box-shadow:0 20px 80px #0006; }
+#library dialog:has(.lv-large) { width:min(1150px,94vw); }
+#library dialog::backdrop { background:#0009; }
+#library dialog h2 { font-size:18px; margin:0 32px 12px 0; overflow-wrap:anywhere; }
+#library dialog :is(input:not([type=checkbox]),select) { width:100%; margin:6px 0 10px; }
+#library dialog .lv-tools { margin:10px 0; }
+#library dialog p { overflow-wrap:anywhere; margin:9px 0; }
+#closeViewDialog { float:right; font-size:17px; }
+.lv-large { width:100%; height:56vh; object-fit:contain; background:#111; }
+#library table { width:100%; text-align:left; border-collapse:collapse; }
+#library :is(td,th) { padding:9px; border-bottom:1px solid var(--border-secondary); }
+#library .lv-example { width:22%; aspect-ratio:1.3; object-fit:contain; background:#111; }
+#library .lv-map { height:52vh; width:100%; margin:10px 0; z-index:0; }
+#library .lv-cluster { background:var(--accent); color:var(--bg-primary); border:2px solid white; border-radius:50%; text-align:center; line-height:28px; font-weight:bold; }
+#library .lv-tools { margin-bottom:6px; }
+@media(max-width:760px) {
+  #library { display:block; overflow:auto; }
+  #library aside { max-height:35vh; padding-bottom:6px; }
+  #library header { padding:10px; }
+  #library :is(aside,main) { padding-inline:10px; }
+}

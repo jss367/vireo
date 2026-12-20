@@ -509,6 +509,11 @@
     // The grid can paint while the filter registry is loading. Wait to
     // accept clicks until every section can read the restored scope.
     element('browseAxes').inert = false;
+    element('saveLibraryView').addEventListener('click', () => {
+      if (!source.workspace_id) return;
+      sessionStorage.setItem('vireo.library.transfer', JSON.stringify({...source, ...active, base: scope()}));
+      location.assign('/library?source=workspace&save=1');
+    });
     window.addEventListener('popstate', event => {
       if (event.state && typeof event.state === 'object' && key in event.state) location.reload();
     });

@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.frontend.base.json",
+  "files": ["../vireo/static/library/boot.js", "../vireo/static/library/shared.js", "../vireo/static/vireo-library-links.js"]
+}

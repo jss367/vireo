@@ -8,6 +8,12 @@ import { state } from './state.js';
 
 export function applyReviewQueryParams() {
   var qs = new URLSearchParams(window.location.search);
+  const collection = qs.get('collection_id');
+  if (collection) {
+    if (!/^[1-9][0-9]*$/.test(collection)) throw new Error('Invalid review collection');
+    state.currentCollection = collection;
+    state.currentPhotoIdFilter = null;
+  }
   var qsModel = qs.get('model');
   var qsFp = qs.get('labels_fingerprint');
   if (qsModel) state.currentModel = qsModel;

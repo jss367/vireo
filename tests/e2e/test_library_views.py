@@ -1,0 +1,68 @@
+"""Saved views follow one browser tab and never change workspace membership."""
+
+from playwright.sync_api import expect
+
+
+def test_library_view_across_tools(live_server, page):
+    url = live_server["url"]
+    page.set_default_timeout(4000)
+    page.goto(url + "/browse")
+    page.get_by_role("link", name="Entire library").click()
+    cards = page.locator(".lv-card")
+    expect(cards).to_have_count(5)
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    page.select_option('select[aria-label="Dates display"]', "list")
+    page.locator('#viewAxes [data-row="2024-03-10"]').click()
+    expect(cards).to_have_count(3)
+    page.locator("#saveView").click()
+    page.get_by_label("View name").fill("March trip")
+    page.get_by_text("Save new live view").click()
+    expect(page.locator("#viewName")).to_contain_text("March trip")
+    link = page.url
+    assert "?view=" in link
+    page.locator("#viewTools").get_by_text("Dashboard").click()
+    expect(page.locator("#viewResults tbody tr td").nth(1)).to_have_text("3")
+    page.go_back()
+    expect(cards).to_have_count(3)
+    page.go_forward()
+    expect(page.locator("#viewResults tbody tr td").nth(1)).to_have_text("3")
+    page.goto(url + "/highlights")
+    expect(page.locator("#toolSummary")).to_contain_text("confirmed")
+    expect(page.locator("#coverage")).to_contain_text("3 photos")
+    page.reload()
+    expect(page.locator("#coverage")).to_contain_text("3 photos")
+    page.goto(link)
+    expect(cards).to_have_count(3)
+    cards.first.locator("button").first.click()
+    expect(page.locator("#dialogBody")).to_contain_text("Folder")
+    page.keyboard.press("Escape")
+    cards.first.locator("input").check()
+    page.locator("#actionMenu").click()
+    page.locator("#dialogBody").get_by_text("Workspace collection").click()
+    expect(page.locator("#dialogBody")).to_contain_text("1 photo ·")
+    page.get_by_label("Collection name").fill("My frames")
+    page.locator("#dialogBody").get_by_text("Create collection").click()
+    page.locator("#dialogBody").get_by_text("Open collection in Browse").click()
+    expect(page.locator("#grid .grid-card")).to_have_count(1)
+    page.goto(url + "/library?view=987654")
+    expect(page.locator("#viewError")).to_be_visible()
+    expect(cards).to_have_count(0)
+
+
+def test_save_current_workspace_view(live_server, page):
+    page.set_default_timeout(4000)
+    page.goto(live_server["url"] + "/browse")
+    page.locator("#datesNavigation summary").click()
+    page.locator("#datesList").click()
+    page.locator("#datesRows .species-target").last.click()
+    expect(page.locator("#grid .grid-card")).to_have_count(3)
+    page.locator("#saveLibraryView").click()
+    expect(page.locator("#dialogBody")).to_contain_text("3 photos")
+    page.get_by_label("View name").fill("Current trip")
+    page.get_by_text("Save snapshot").click()
+    expect(page.locator("#viewName")).to_contain_text("Current trip")
+    page.get_by_label("Manage Current trip").click()
+    page.locator("#dialogBody").get_by_text("Pin", exact=True).click()
+    expect(page.locator("#savedViews")).to_contain_text("★ Current trip")
+    page.locator("#leaveLibrary").click()
+    expect(page.locator("#grid .grid-card")).to_have_count(3)

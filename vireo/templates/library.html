@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vireo · Library</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/static/vireo-base.css">
+<link rel="stylesheet" href="/static/vireo-library.css">
+</head>
+<body>
+{% include '_navbar.html' %}
+<div id="library">
+  <header>
+    <div class="lv-title">
+      <strong id="viewName">Library</strong>
+      <span id="coverage" role="status"></span>
+      <button id="refreshView">Refresh</button>
+      <button id="leaveLibrary">Return to workspace</button>
+      <button id="saveView" class="lv-primary">Save view…</button>
+    </div>
+    <nav id="viewTools" aria-label="Explore this view"></nav>
+  </header>
+  <aside>
+    <label for="viewSource" class="lv-kicker">Photo source</label>
+    <select id="viewSource"></select>
+    <details open>
+      <summary>Saved views</summary>
+      <input type="search" id="findViews" aria-label="Find saved views" placeholder="Find saved views…">
+      <div id="savedViews"></div>
+    </details>
+    <div id="viewAxes"></div>
+    <details>
+      <summary>About library views</summary>
+      <p>Choose a photo source and combine dates, places, folders and species. Trips suggests periods with several capture days, allowing one day off. Choose one and save it to name your trip. Search inside a section to find a hidden parent. Save a live view to include future matches, or a snapshot to keep today’s membership.</p>
+      <p>Entire library includes photos from every workspace, including offline originals. Imports shows recorded, fixed import collections. Cameras and Lenses use recorded equipment names. Grouping and sorting only affect this grid. Choose a workspace for actions. Returning restores your regular workspace tools.</p>
+    </details>
+  </aside>
+  <main>
+    <div class="lv-search">
+      <form id="viewSearch">
+        <input id="findPhotos" aria-label="Search photos" type="search" placeholder="Search photos…">
+        <select id="matchMode" aria-label="Search mode"><option value="metadata">Metadata</option><option value="visual">Visual</option></select>
+        <button>Search</button>
+      </form>
+      <select id="viewSort" aria-label="Photo order"><option value="date_desc">Newest</option><option value="date">Oldest</option><option value="rating">Rating</option><option value="quality">Quality</option><option value="name">Filename</option></select>
+      <select id="viewGroup" aria-label="Group by"><option value="">Group by…</option><option value="day">Day</option><option value="place">Place</option><option value="species">Species</option><option value="folder">Folder</option></select>
+      <label id="stackLabel"><input id="viewStacks" type="checkbox"> Stacks</label>
+      <button id="actionMenu">Actions…</button>
+    </div>
+    <div id="refinements"></div>
+    <div id="toolSummary"></div>
+    <div id="viewError" role="alert" hidden></div>
+    <div id="viewResults" aria-live="polite"></div>
+    <div id="viewPager"></div>
+  </main>
+  <dialog id="viewDialog" aria-label="Library view">
+    <button id="closeViewDialog" aria-label="Close">×</button>
+    <div id="dialogBody"></div>
+    <div id="dialogError" role="alert"></div>
+  </dialog>
+</div>
+<script type="module" src="/static/library/boot.js"></script>
+</body>
+</html>
