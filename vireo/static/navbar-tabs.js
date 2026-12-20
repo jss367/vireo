@@ -51,7 +51,7 @@ export var NAV_ALL_PAGES = [
   {id: 'audit',           label: 'Audit',           href: '/audit'},
   {id: 'card_cleanup',    label: 'Card cleanup',    href: '/card-cleanup',
    keywords: 'card cleanup free space delete verified memory card format sd'},
-  {id: 'move',            label: 'Move',            href: '/move'},
+  {id: 'move',            label: 'Organize',        href: '/move'},
   {id: 'id_conflicts',    label: 'ID Conflicts',    href: '/id-conflicts',
    keywords: 'compare conflict prediction model disagreement species keyword classify review'},
   {id: 'settings',        label: 'Settings',        href: '/settings'},

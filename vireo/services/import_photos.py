@@ -1908,11 +1908,11 @@ class _ImportPhotosJob:
                     prefix + " landed directly in the archive "
                     "root — moving the root would sweep "
                     "unrelated shoots into the transfer, so "
-                    "they stay local; move them from the Move "
+                    "they stay local. Move them from the Organize "
                     "page")
             else:
                 after_move["skip_note"] = (
                     prefix + " landed outside the archive "
-                    "root, so they stay local; move them from "
-                    "the Move page")
+                    "root, so they stay local. Move them from "
+                    "the Organize page")
         return after_move

@@ -11,7 +11,7 @@ import posixpath
 import sys
 from datetime import datetime
 
-from .paths import _case_insensitive_root, _path_equal_or_descends
+from .paths import _case_insensitive_root, _path_equal_or_descends, _samefile_or_false
 from .photos import move_photos
 
 
@@ -171,6 +171,7 @@ def plan_folder_date_moves_with_capture_dates(
     photos = _folder_subtree_photos(db, folder_id)
 
     groups = {}
+    sources = {}
     capture_dts = []
     template = folder_template.strip()
     for photo in photos:
@@ -188,6 +189,7 @@ def plan_folder_date_moves_with_capture_dates(
         if relative == ".":
             raise ValueError("folder template produced an empty path")
         groups.setdefault(relative, []).append(int(photo["id"]))
+        sources.setdefault(relative, {}).setdefault(photo["source_path"], []).append(photo["id"])
 
     # Defense-in-depth: ``build_destination_path`` already rejects unsafe
     # templates and unsafe rendered results (see ``ingest._is_unsafe_path``),
@@ -200,8 +202,14 @@ def plan_folder_date_moves_with_capture_dates(
     _refuse_non_directory_date_destination(destination)
     plans = []
     for relative in sorted(groups):
-        plans.append(_date_move_plan_item(
-            destination, destination_root, relative, groups[relative]))
+        item = _date_move_plan_item(destination, destination_root, relative, groups[relative])
+        item["changing_ids"] = [
+            pid for path, ids in sources[relative].items()
+            if path != item["destination"] and not _samefile_or_false(path, item["destination"])
+            for pid in ids
+        ]
+        item["already_in_place"] = item["photo_count"] - len(item["changing_ids"])
+        plans.append(item)
     return plans, capture_dts
 
 

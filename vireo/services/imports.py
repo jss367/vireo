@@ -1895,7 +1895,7 @@ class ImportService:
             return None, ImportFailure(
                 "after_process_move requires after_import — the move chains "
                 "off the processing run; for a move without processing use "
-                "the Move page")
+                "the Organize page")
         import config as cfg
         target = cfg.get_remote_target(target_id)
         if target is None:

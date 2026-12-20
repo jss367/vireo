@@ -58,6 +58,8 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from canonical_schema import CanonicalSchema
+    from repositories.archive import ArchiveRepository
+    from repositories.archive_plans import Journal
     from repositories.audit import AuditRepository
     from repositories.caches import CachesRepository
     from repositories.candidate_subjects import CandidateSubjectRepository
@@ -1357,6 +1359,16 @@ class Database:
             relink_parents_by_path=lambda folder_ids: (
                 self.folders.relink_parents_by_path(folder_ids)),
         )
+
+    @property
+    def archive_plans(self) -> Journal:
+        from repositories.archive_plans import Journal
+        return Journal(self.conn, self.require_workspace_id(), self.transaction)
+
+    @property
+    def archive(self) -> ArchiveRepository:
+        from repositories.archive import ArchiveRepository
+        return ArchiveRepository(self.conn)
 
     @property
     def moves_merge(self) -> MovesMergeRepository:

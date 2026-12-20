@@ -1175,7 +1175,7 @@ def test_folder_subtree_photos_reads_only_date_columns(tmp_path):
     rows = _folder_subtree_photos(db, fid)
 
     assert len(rows) == 1
-    assert set(rows[0].keys()) == {"id", "filename", "exif_data", "timestamp", "file_mtime"}
+    assert set(rows[0].keys()) == {"id", "filename", "exif_data", "timestamp", "file_mtime", "source_path"}
 
 
 def test_plan_folder_date_moves_normalizes_dot_components(tmp_path):
