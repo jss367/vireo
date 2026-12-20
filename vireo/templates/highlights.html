@@ -282,8 +282,8 @@
 <div class="save-modal-overlay" id="saveModal">
   <div class="save-modal">
     <h3>Save as Collection</h3>
-    <input type="text" id="saveNameInput" placeholder="Collection name">
-    <div id="saveDuplicateWarning" style="display:none; color:var(--warning); font-size:13px; margin-bottom:12px;"></div>
+    <input type="text" id="saveNameInput" data-highlights-on="input:refreshSaveTarget" placeholder="Collection name">
+    <div id="saveDuplicateWarning" role="status" style="display:none; color:var(--warning); font-size:13px; margin-bottom:12px;"></div>
     <div class="save-modal-actions">
       <button style="background:var(--bg-secondary); color:var(--text-primary);" data-highlights-on="click:closeSaveModal">Cancel</button>
       <button id="replaceBtn" style="display:none; background:var(--warning); color:#fff;" data-highlights-on="click:saveReplace">Replace</button>

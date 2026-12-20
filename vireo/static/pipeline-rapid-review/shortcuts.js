@@ -4,7 +4,7 @@
 
 import { applyCurrent } from './apply.js';
 import { clearCurrent, decideCurrent, moveRapidPhoto, undoLast } from './decisions.js';
-import { isQueuePromptOpen } from './queue.js';
+import { isQueuePromptOpen, leaveReview } from './queue.js';
 import {
   formatShortcut, loadShortcutLabels, publishKeyboardShortcuts, registerScopedShortcut, safeFetch,
 } from './shared.js';
@@ -31,7 +31,7 @@ function handleRapidShortcutAction(action) {
       undoLast();
       break;
     case 'apply': applyCurrent(false); break;
-    case 'exit': window.location.href = '/pipeline/review'; break;
+    case 'exit': leaveReview(() => window.location.assign('/pipeline/review')); break;
     case 'zoom': toggleRapidZoom(); break;
     default: return false;
   }

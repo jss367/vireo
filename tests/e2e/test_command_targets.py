@@ -1,0 +1,179 @@
+"""Desktop commands must honor the object the photographer is working on."""
+
+import json
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+from e2e.in_page_dialogs import ACCEPT, CANCEL, DIALOG, INPUT
+from e2e.test_jobs_page import _move_folder_job
+from e2e.test_photo_context_menu import _serve_photos
+from e2e.test_sync_panel import _make_photo_folders_accessible
+
+
+def _command(page, name):
+    page.evaluate("name => window.handleNativeMenuCommand(name)", name)
+
+
+def _ask_to_cancel(page):
+    # The native command awaits the in-page confirmation.
+    page.evaluate("() => { window.handleNativeMenuCommand('tools_cancel_job'); }")
+    expect(page.locator(DIALOG)).to_be_visible()
+
+
+@pytest.mark.parametrize("decision", ["accept", "reject"])
+def test_prediction_follows_sorted_visible_order(live_server, page, decision):
+    page.goto(live_server["url"] + "/review")
+    cards = page.locator("[data-pred-id]:visible")
+    expect(cards).to_have_count(5)
+    page.locator("#sortSelect").select_option("date_desc")
+    expect(cards.first).to_have_attribute("data-pred-id", "5")
+    command = "review_" + decision
+    writes = []
+    page.on("request", lambda req: writes.append(req.url) if "/api/predictions/" in req.url else None)
+    page.locator("#grmOverlay").evaluate("el => el.classList.add('open')")
+    _command(page, command)
+    page.locator("#grmOverlay").evaluate("el => el.classList.remove('open')")
+    page.keyboard.press("s")
+    expect(cards.first).to_have_attribute("data-pred-id", "4")
+    with page.expect_response(re.compile(r"/api/predictions/4/" + decision)) as response:
+        _command(page, command)
+    assert response.value.ok
+    assert writes == [response.value.url]
+
+
+def test_no_prediction_request_for_an_empty_filter(live_server, page):
+    page.goto(live_server["url"] + "/review")
+    cards = page.locator("[data-pred-id]:visible")
+    expect(cards).to_have_count(5)
+    page.locator("#reviewEvidenceFilter").select_option("deferred")
+    expect(cards).to_have_count(0)
+    writes = []
+    page.on("request", lambda req: writes.append(req.url) if "/api/predictions/" in req.url else None)
+    for command in ("review_accept", "review_reject", "review_accept_all"):
+        _command(page, command)
+    assert not writes
+
+
+@pytest.mark.parametrize("overlay", ["compare", "videos", "sync"])
+def test_no_grid_writes_behind_another_view(live_server, page, overlay):
+    _serve_photos(page)
+    page.goto(live_server["url"] + "/browse")
+    cards = page.locator(".grid-card")
+    cards.first.click()
+    cards.nth(2).click(modifiers=["Shift"])
+    if overlay == "compare":
+        page.locator("#compareBtn").click()
+        expect(page.locator("#browseCompareImgB")).to_be_visible()
+    elif overlay == "videos":
+        page.locator("#openVideos").click()
+        expect(page.locator("#videoLibrary")).to_be_visible()
+    else:
+        page.evaluate("openSyncPreview()")
+        expect(page.locator("#syncPreviewOverlay")).to_be_visible()
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')().length") == 3
+    assert page.evaluate("nativeMenuActivePhotoIds()") == []
+    writes = []
+    page.on("request", lambda req: writes.append(req.url) if "/api/batch/" in req.url else None)
+    page.evaluate("""() => {
+        window.deleteCalled = false;
+        Vireo.registerPageHooks({batchDelete: () => {window.deleteCalled = true;}});
+    }""")
+    for cmd in ("photo_rate_3", "photo_flag_reject", "photo_delete", "export_selected"):
+        _command(page, cmd)
+    assert not writes
+    assert not page.evaluate("window.deleteCalled")
+    expect(page.locator("#exportOverlay")).to_be_hidden()
+
+
+def test_export_uses_viewed_photo_then_original_grid_selection(live_server, page):
+    _serve_photos(page)
+    page.goto(live_server["url"] + "/browse")
+    cards = page.locator(".grid-card")
+    cards.first.click()
+    cards.nth(1).click(modifiers=["Shift"])
+    selection = page.evaluate("Vireo.pageHook('getActiveSelection')()")
+    assert len(selection) == 2
+    page.keyboard.press("Enter")
+    expect(page.locator("#lightboxOverlay")).to_be_visible()
+    page.wait_for_function("nativeMenuActivePhotoIds().length === 1")
+    current = page.evaluate("vireoLightboxSession.requestedPhotoId()")
+    _command(page, "export_selected")
+    expect(page.locator("#lightboxOverlay")).to_be_hidden()
+    expect(page.locator("#exportSubmitBtn")).to_have_text("Export 1 photo")
+    assert page.evaluate("pageModules.export._exportPhotoIds") == [current]
+    page.evaluate("pageModules.export.closeExportModal()")
+    _command(page, "export_selected")
+    assert page.evaluate("pageModules.export._exportPhotoIds") == selection
+
+
+def test_native_sync_honors_checked_changes_and_empty_set(live_server, page, tmp_path):
+    db = live_server["db"]
+    _make_photo_folders_accessible(live_server, tmp_path, [1])
+    db.pending_changes.queue(1, "rating", "5")
+    db.pending_changes.queue(1, "keyword_add", "Raptor")
+    db.commit()
+    requests = []
+
+    def block(route):
+        requests.append(route.request.post_data)
+        route.fulfill(status=409, json={"error": "Intercepted"})
+
+    page.route("**/api/jobs/sync", block)
+    page.goto(live_server["url"] + "/browse")
+    page.evaluate("openSyncPreview()")
+    overlay = page.locator("#syncPreviewOverlay")
+    overlay.get_by_text("Keyword additions").locator("input").uncheck()
+    expect(overlay.get_by_text("XMP rating unchanged")).to_be_visible()
+    ids = page.evaluate("getVisibleSyncChangeIds()")
+    assert len(ids) == 1
+    page.evaluate("() => { _syncPreviewComplete = false; }")
+    _command(page, "tools_sync_metadata")
+    page.evaluate("() => { _syncPreviewComplete = true; }")
+    rating = overlay.get_by_text("Ratings").locator("input")
+    rating.click()
+    assert page.evaluate("getVisibleSyncChangeIds()") == []
+    _command(page, "tools_sync_metadata")
+    assert requests == []
+    expect(overlay).to_be_visible()
+    rating.click()
+    _command(page, "tools_sync_metadata")
+    assert [json.loads(body) for body in requests] == [{"change_ids": ids}]
+    page.evaluate("() => { window.handleNativeMenuCommand('tools_sync_metadata'); }")
+    expect(page.locator(DIALOG)).to_contain_text("all pending metadata in this workspace")
+    page.locator(CANCEL).click()
+    assert len(requests) == 1
+
+
+def test_cancel_uses_selected_job_and_never_substitutes(live_server, page):
+    first = dict(_move_folder_job(live_server, {}), id="selected", origin="user")
+    second = dict(first, id="newer", type="pipeline", started_at="2026-08-16T22:34:53")
+    snapshot = {"active": [first, second], "active_workspace_id": first["workspace_id"]}
+    snapshot["workspace_names"] = {str(first["workspace_id"]): "Field trips"}
+    page.route("**/api/jobs", lambda route: route.fulfill(json=snapshot))
+    page.route("**/api/jobs/history?*", lambda route: route.fulfill(json=[]))
+    canceled = []
+
+    def intercept(route):
+        canceled.append(route.request.url.split("jobs/")[-1])
+        route.fulfill(json={"ok": True})
+
+    page.route("**/api/jobs/*/cancel", intercept)
+    page.goto(live_server["url"] + "/jobs")
+    row = page.locator('.job-list-item[data-job-id="selected"]')
+    expect(row).to_be_visible()
+    _ask_to_cancel(page)
+    expect(page.locator(INPUT)).to_be_visible()
+    page.locator(CANCEL).click()
+    row.click()
+    _ask_to_cancel(page)
+    expect(page.locator(DIALOG)).to_contain_text("selected")
+    expect(page.locator(DIALOG)).to_contain_text("Field trips")
+    expect(page.locator(DIALOG)).to_contain_text(first["config"]["source_path"])
+    with page.expect_response("**/api/jobs/selected/cancel"):
+        page.locator(ACCEPT).click()
+    first["cancellable"] = False
+    _command(page, "tools_cancel_job")
+    expect(page.locator(DIALOG)).to_have_count(0)
+    assert canceled == ["selected/cancel"]

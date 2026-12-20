@@ -98,13 +98,16 @@ function promptStagedQueueChange() {
     applyBtn.textContent = rapidApplyButtonText('Apply', diff);
     applyBtn.title = rapidApplyTitle(diff, false);
   }
+  const previousFocus = document.activeElement;
   prompt.hidden = false;
+  prompt.querySelector('button')?.focus();
   return new Promise(function(resolve) {
     const token = pushEsc(() => rapid.queuePromptResolve?.('stay'));
     rapid.queuePromptResolve = function(choice) {
       popEsc(token);
       rapid.queuePromptResolve = null;
       prompt.hidden = true;
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
       resolve(choice);
     };
   });
@@ -123,25 +126,19 @@ export function bindQueuePromptChoices() {
   });
 }
 
+async function canLeaveBurst() {
+  if (leaving || rapid.applying || isQueuePromptOpen()) return false;
+  if (!hasStagedChanges()) return true;
+  const choice = await promptStagedQueueChange();
+  if (choice === 'discard') return true;
+  return choice === 'apply' && await applyCurrent(false, true);
+}
+
 /** @param {Partial<RapidQueue>} patch */
 export async function changeQueue(patch) {
-  if (rapid.applying || isQueuePromptOpen()) {
+  if (!await canLeaveBurst()) {
     renderQueueControls();
     return;
-  }
-  if (hasStagedChanges()) {
-    var choice = await promptStagedQueueChange();
-    if (choice === 'stay') {
-      renderQueueControls();
-      return;
-    }
-    if (choice === 'apply') {
-      var applied = await applyCurrent(false);
-      if (!applied) {
-        renderQueueControls();
-        return;
-      }
-    }
   }
   Object.assign(rapid.queue, patch || {});
   var key = sessionKey(rapid.sessions[rapid.sessionIndex]);
@@ -154,6 +151,50 @@ export async function changeQueue(patch) {
 }
 
 /** @param {number} index */
-export function requestOpenSession(index) {
-  openSession(index);
+export async function requestOpenSession(index) {
+  const target = rapid.sessions[index];
+  if (!target || index === rapid.sessionIndex || !await canLeaveBurst()) return;
+  // Applying can filter out the old burst and renumber the remaining rows.
+  const next = rapid.sessions.findIndex(row => row.ids.includes(/** @type {number} */ (target.ids[0])));
+  if (next >= 0 && next !== rapid.sessionIndex) await openSession(next);
+}
+
+let leaving = false;
+
+// A workspace switch changes server state before navigating, so it also
+// waits for permission here, while the old burst can still be saved.
+/** @param {() => void | Promise<void>} navigate */
+export async function leaveReview(navigate) {
+  if (!await canLeaveBurst()) return;
+  leaving = true;
+  const layout = /** @type {HTMLElement} */ (document.querySelector('.rapid-layout'));
+  layout.inert = true;
+  try {
+    await navigate();
+  } finally {
+    // A failed switch or a canceled close must leave the old page usable.
+    setTimeout(() => {
+      leaving = false;
+      layout.inert = false;
+    }, 0);
+  }
+}
+
+export function bindReviewNavigation() {
+  // Let pin, close and drag handlers consume their own clicks first.
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download') ||
+        link.getAttribute('href')?.startsWith('#') || (!rapid.applying && !hasStagedChanges())) return;
+    event.preventDefault();
+    const href = link.href;
+    leaveReview(() => window.location.assign(href));
+  });
+  // Back, reload, tab close and direct location assignments bypass link clicks.
+  window.addEventListener('beforeunload', event => {
+    if (leaving || (!rapid.applying && !hasStagedChanges())) return;
+    event.preventDefault();
+    event.returnValue = '';
+  });
 }

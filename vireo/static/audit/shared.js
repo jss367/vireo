@@ -34,3 +34,8 @@ export function estimateSuffix(data) {
 export function requestRemoval(url, init) {
   return window.requestRemoval(url, init);
 }
+
+/** @param {VireoConfirmOptions} options */
+export function confirmAction(options) {
+  return window.Vireo.confirm(options);
+}

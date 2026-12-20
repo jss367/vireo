@@ -6,6 +6,18 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
+
+def _selection_key(live_server):
+    return f"vireoLocationReview:{live_server['db'].active_workspace_id}:test"
+
+
+def _store_selection(page, live_server, ids):
+    page.evaluate(
+        "([key, ids]) => sessionStorage.setItem(key, JSON.stringify({photo_ids: ids}))",
+        [_selection_key(live_server), ids],
+    )
+
+
 LEAFLET_STUB = """
 window.__locationReviewLeafletMarkers = [];
 window.L = {
@@ -311,12 +323,8 @@ def test_location_review_assigns_a_custom_name_to_coordinate_group(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "ids => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: ids}))",
-        photo_ids,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, photo_ids)
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     expect(page.locator("#locationReviewScope")).to_contain_text(
@@ -396,16 +404,12 @@ def test_location_review_reports_and_resumes_batch_assignment_progress(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
+    _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
         lambda route: route.fulfill(json=preview),
     )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text(
         "2,501 photos"
     )
@@ -517,12 +521,8 @@ def test_location_review_locks_suggestion_mode_controls_during_assignment(
         ),
     )
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
 
     recommended_button = page.locator('[data-suggestion-mode="recommended"]')
@@ -633,16 +633,12 @@ def test_location_review_partial_assignment_locks_navigation_and_choice(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
+    _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
         lambda route: route.fulfill(json=preview),
     )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1,500 photos")
 
     # First, assign a keyword-like custom choice so we have something selected.
@@ -752,16 +748,12 @@ def test_location_review_partial_assignment_blocks_photo_preview(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
+    _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
         lambda route: route.fulfill(json=preview),
     )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1,500 photos")
 
     page.locator("#locationReviewSearch").fill("Partial location")
@@ -875,16 +867,12 @@ def test_location_review_assignment_closes_lightbox_already_open(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
+    _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
         lambda route: route.fulfill(json=preview),
     )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1,500 photos")
 
     page.locator("#locationReviewSearch").fill("Pre-open lightbox")
@@ -1001,16 +989,12 @@ def test_location_review_partial_assignment_survives_photodeleted_event(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
+    _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
         lambda route: route.fulfill(json=preview),
     )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1,500 photos")
 
     page.locator("#locationReviewSearch").fill("Defensive location")
@@ -1141,16 +1125,12 @@ def test_location_review_partial_assignment_survives_completed_prefix_delete(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
+    _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
         lambda route: route.fulfill(json=preview),
     )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1,500 photos")
 
     page.locator("#locationReviewSearch").fill("Prefix delete location")
@@ -1269,16 +1249,12 @@ def test_location_review_partial_assignment_drops_deleted_pending_ids(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
+    _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
         lambda route: route.fulfill(json=preview),
     )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1,500 photos")
 
     page.locator("#locationReviewSearch").fill("Suffix delete location")
@@ -1406,16 +1382,12 @@ def test_location_review_partial_assignment_advances_when_deletion_drains_suffix
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
+    _store_selection(page, live_server, [photo_id])
     page.route(
         "**/api/location-review/preview",
         lambda route: route.fulfill(json=preview),
     )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1,001 photos")
 
     page.locator("#locationReviewSearch").fill("Drained suffix location")
@@ -1489,12 +1461,8 @@ def test_location_review_missing_google_key_links_to_settings(live_server, page)
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
     prompt = page.locator(".location-review-setup-prompt")
     expect(prompt).to_contain_text("Enable nearby place suggestions")
@@ -1543,12 +1511,8 @@ def test_location_review_ranks_saved_and_google_places_by_distance(
         ),
     )
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        target_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [target_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
     candidates = page.locator(".location-review-candidate")
     expect(candidates).to_have_count(3)
@@ -1605,12 +1569,8 @@ def test_location_review_filters_nature_and_places_strictly(
         ),
     )
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
     recommended_button = page.locator('[data-suggestion-mode="recommended"]')
     nature_button = page.locator('[data-suggestion-mode="nature"]')
@@ -1674,12 +1634,8 @@ def test_location_review_groups_hamlets_and_keeps_a_selection_across_filters(
         ),
     )
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
     at_photos = page.locator('[data-candidate-group="at"]')
     expect(at_photos.locator(".location-review-candidate-group-title")).to_have_text(
@@ -1738,12 +1694,8 @@ def test_location_review_color_codes_place_types(live_server, page):
         ),
     )
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
     expected_types = {
         "Nearby Park": ("Park", "nature"),
@@ -1795,12 +1747,8 @@ def test_location_review_photo_marker_opens_the_photo_preview(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoIds => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: photoIds}))",
-        photo_ids,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, photo_ids)
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
 
     page.evaluate("window.__locationReviewLeafletMarkers[0].fire('click')")
@@ -1871,12 +1819,8 @@ def test_location_review_lightbox_delete_keeps_selection_source_in_sync(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoIds => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: photoIds}))",
-        photo_ids,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, photo_ids)
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
 
     page.evaluate("window.__locationReviewLeafletMarkers[0].fire('click')")
@@ -1897,9 +1841,9 @@ def test_location_review_lightbox_delete_keeps_selection_source_in_sync(
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
 
     stored = page.evaluate(
-        "() => JSON.parse(sessionStorage.getItem('vireoLocationReviewSource'))"
+        "key => JSON.parse(sessionStorage.getItem(key))", _selection_key(live_server)
     )
-    assert stored == {"photo_ids": [photo_ids[1]]}
+    assert stored["photo_ids"] == [photo_ids[1]]
     selection_label = page.evaluate(
         """() => {
           var option = document.querySelector(
@@ -1910,7 +1854,7 @@ def test_location_review_lightbox_delete_keeps_selection_source_in_sync(
     )
     assert selection_label == "Selected photos (1)"
 
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
     expect(page.locator(".location-review-thumb")).to_have_count(1)
     expect(
@@ -1934,12 +1878,8 @@ def test_location_review_lightbox_retains_photo_after_trash_failure(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoIds => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: photoIds}))",
-        photo_ids,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, photo_ids)
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     page.evaluate("window.__locationReviewLeafletMarkers[0].fire('click')")
 
@@ -1959,7 +1899,7 @@ def test_location_review_lightbox_retains_photo_after_trash_failure(
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     expect(page.locator(".location-review-thumb")).to_have_count(2)
     stored = page.evaluate(
-        "() => JSON.parse(sessionStorage.getItem('vireoLocationReviewSource'))"
+        "key => JSON.parse(sessionStorage.getItem(key))", _selection_key(live_server)
     )
     assert stored == {"photo_ids": photo_ids}
 
@@ -1977,12 +1917,8 @@ def test_location_review_thumbnail_opens_the_photo_preview(
 
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
     page.locator(f'.location-review-thumb[data-photo-id="{photo_id}"]').click()
 
@@ -2010,12 +1946,8 @@ def test_location_review_hides_a_thumbnail_that_fails_to_load(live_server, page)
         lambda route: route.fulfill(status=404, body=""),
     )
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
 
     thumb = page.locator(f'.location-review-thumb[data-photo-id="{photo_id}"]')
     expect(thumb.locator("img")).to_have_css("visibility", "hidden")
@@ -2045,7 +1977,7 @@ def test_browse_review_on_map_opens_the_selected_photos(live_server, page):
     expect(item).to_be_visible()
     item.click()
 
-    page.wait_for_url("**/locations/review?source=selection")
+    page.wait_for_url("**/locations/review?source=selection&selection=*")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
     page.locator("#locationReviewSkip").click()
     expect(page.locator("#locationReviewEmptyTitle")).to_have_text(
@@ -2068,12 +2000,8 @@ def test_location_review_actions_stay_above_open_bottom_panel(live_server, page)
     page.set_viewport_size({"width": 890, "height": 600})
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
 
     page.locator("#bpArrow").click()
@@ -2113,12 +2041,8 @@ def test_location_review_keeps_its_height_when_a_notice_appears(live_server, pag
     page.set_viewport_size({"width": 890, "height": 600})
     page.route("https://unpkg.com/**", _stub_leaflet)
     page.goto(f"{live_server['url']}/browse")
-    page.evaluate(
-        "photoId => sessionStorage.setItem('vireoLocationReviewSource', "
-        "JSON.stringify({photo_ids: [photoId]}))",
-        photo_id,
-    )
-    page.goto(f"{live_server['url']}/locations/review?source=selection")
+    _store_selection(page, live_server, [photo_id])
+    page.goto(f"{live_server['url']}/locations/review?source=selection&selection=test")
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("1 photo")
 
     review_top = "document.querySelector('.location-review-page').getBoundingClientRect().top"
@@ -2298,8 +2222,12 @@ def test_browse_opens_time_review_for_selected_photos(live_server, page):
     page.get_by_text("Add Locations by Capture Time", exact=True).click()
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     expect(page.locator("#locationReviewCollection")).to_have_value("__selection__")
-    assert parse_qs(urlparse(page.url).query) == {"source": ["selection"], "mode": ["time"]}
+    params = parse_qs(urlparse(page.url).query)
+    token = params.pop("selection")
+    assert params == {"source": ["selection"], "mode": ["time"]}
     page.locator("#locationReviewGap").select_option("15")
+    page.wait_for_url("**/locations/review?*gap_minutes=15")
+    assert parse_qs(urlparse(page.url).query)["selection"] == token
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
     expect(page.locator("#locationReviewCollection")).to_have_value("__selection__")
 

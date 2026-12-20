@@ -65,11 +65,12 @@ The page writes one `window` value, from `shared.js`:
 `_vireoShortcuts` (its `?` sheet and hotkeys read them). It is the page's only
 `sharedWrites` entry in `frontend-module-pages.json`.
 
-The other direction: the navbar's undo/redo calls four page functions.
+The navbar asks Rapid Review to handle navigation, lightbox actions and history changes.
 `registerRapidHistoryHooks()` hands them to `registerPageHooks()` in
 `shared.js`, which registers them with `Vireo.registerPageHooks`
 (`vireo-page-hooks.js`):
 
+- `navigateFromPage` protects staged decisions on tab shortcuts, command palette and desktop navigation.
 - `localHistoryStatus` and `changeLocalHistory`: undo of a staged decision
   ahead of the catalog history
 - `beforeHistoryChange`: refuses undo/redo while loading, applying, staged or
@@ -138,8 +139,8 @@ changing this code:
   that reads it for the buttons.
 - `applyCurrent()` snapshots the session, items, picks and rejects before its
   first `await`, and reads the already-confirmed species from `rapid.results`
-  (not live `rapid.*`), because the sidebar still allows `openSession()`
-  during the request. The species POST is gated on an actual set change or
+  so species edits that regroup bursts cannot change the target mid-save.
+  The species POST is gated on an actual set change or
   frames missing a keyword: a no-op `keyword_add` would be undoable and undo
   would strip the existing keywords.
 - Species requests go to `/api/encounters/species` one at a time, unpaired
@@ -150,9 +151,12 @@ changing this code:
 - `rapidRefreshSpeciesKeywordState()` ignores a response whose refetch token,
   `openToken` or session index is stale, so a slow keyword lookup cannot
   overwrite a newer burst's snapshot.
-- `changeQueue()` prompts when `hasStagedChanges()`; "apply" runs
-  `applyCurrent(false)` and stays put if it fails. `beforeHistoryChange`
-  refuses undo/redo while loading, applying, staged or prompting.
+- Reselecting the current burst does nothing. Queue changes, other sidebar
+  rows, Classic, All bursts, Escape and in-app navigation use the same
+  Apply, Discard or Stay prompt. They wait for a successful Apply before
+  leaving and refuse to switch during a save. Back, reload and close use
+  the browser's unsaved-work warning. `beforeHistoryChange` refuses undo
+  and redo while loading, applying, staged or prompting.
 - The scoped shortcuts yield to overlays, suppress decisions during the queue prompt, and the dispatcher
   ignores `INPUT`, `SELECT`, `TEXTAREA` and contenteditable targets (the
   `#queueFilter` select needs its arrows and Enter).

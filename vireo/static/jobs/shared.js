@@ -73,3 +73,8 @@ export function canRetryImportDirectToNas(job, rows) {
 export function directNasImportRetryBody(job, body, rows) {
   return window.directNasImportRetryBody(job, body, rows);
 }
+
+/** @param {VireoPageHooks} hooks */
+export function registerPageHooks(hooks) {
+  window.Vireo.registerPageHooks(hooks);
+}

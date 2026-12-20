@@ -23,6 +23,7 @@ function harness(invoke, platform = 'MacIntel') {
     document: {addEventListener: (type, callback) => { if (type === 'keydown') keydown = callback; }},
     _navTabs: {getTabs: () => tabs, getAllPages: () => pages},
     vireoResolveNavigationHref: path => path === '/browse' ? '/browse?photo_id=42' : path,
+    navigateToPage: path => { window.location.href = context.vireoResolveNavigationHref(path); },
     openCommandPalette() {}, renderCommandPalette() {},
   });
   vm.runInContext(source, context);

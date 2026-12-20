@@ -488,7 +488,7 @@
 .queue-prompt {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 10005;
   background: rgba(0,0,0,0.48);
   display: flex;
   align-items: center;
@@ -539,7 +539,7 @@
   <aside class="rapid-sidebar">
     <div class="rapid-title">
       <h1>Rapid Review</h1>
-      <a href="/pipeline/review">Classic</a>
+      <a href="/pipeline/review">All bursts</a>
     </div>
     <div class="rapid-filter-bar">
       <label for="queueFilter">Queue</label>
@@ -646,7 +646,7 @@
 <div class="queue-prompt" id="queuePrompt" hidden>
   <div class="queue-prompt-card" role="dialog" aria-modal="true" aria-labelledby="queuePromptTitle">
     <div class="queue-prompt-title" id="queuePromptTitle">Staged decisions</div>
-    <div class="queue-prompt-text">Apply or discard the current staged decisions before changing the queue.</div>
+    <div class="queue-prompt-text">Apply or discard your decisions before leaving this burst.</div>
     <div class="queue-prompt-actions">
       <button class="rapid-btn" type="button" data-queue-choice="stay">Stay</button>
       <button class="rapid-btn" type="button" data-queue-choice="discard">Discard</button>

@@ -370,7 +370,16 @@ def create_collections_blueprint(
                 return json_error(str(e), 400)
             updates["visual_json"] = json.dumps(visual) if visual else None
         if updates:
-            with db.transaction():
+            # Only the expected-definition check reads before it writes, so only
+            # it needs the writer lock from the start; a plain update stays a
+            # deferred unit and reports a concurrent deletion as not found.
+            with db.transaction(immediate="expected" in body):
+                # Highlights confirms a specific saved definition. A rename or
+                # rule change since that dialog opened invalidates the choice.
+                if "expected" in body:
+                    current = db.collections.get(collection_id)
+                    if current is None or dict(current) != body["expected"]:
+                        return json_error("Collection changed. Review it again before replacing it.", 409)
                 updated = db.collections.update(collection_id, **updates)
             if not updated:
                 return json_error("collection not found", 404)

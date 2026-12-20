@@ -8,11 +8,10 @@ import {
 import { zoneFor } from './decisions.js';
 import { openSession, refreshRapidReviewFromServer, showEmptyQueue } from './loading.js';
 import { rebuildFilteredSessions } from './queue-filters.js';
-import { findNearestFilteredIndex, findNextFilteredIndexAfterRaw, findSessionIndexByKey } from './queue.js';
-import { renderAll } from './render.js';
-import { buildSessions, photoSpeciesList, sessionKey } from './sessions.js';
+import { findNearestFilteredIndex, findNextFilteredIndexAfterRaw, leaveReview } from './queue.js';
+import { buildSessions, photoSpeciesList } from './sessions.js';
 import { safeFetch, showToast } from './shared.js';
-import { rapidFrameHasKeyword } from './species-keywords.js';
+import { rapidFrameHasKeyword, rapidOnSpeciesInput } from './species-keywords.js';
 import {
   encounterConfirmedList, joinSpecies, locateBurstByPhotoIds, overrideSpeciesList, parseSpeciesList,
   speciesKey,
@@ -49,18 +48,36 @@ async function verifyAppliedRapidResults() {
   }
 }
 
-/** @param {boolean} openNext */
-export async function applyCurrent(openNext) {
+/** @param {boolean} openNext @param {boolean} [leaving] */
+export async function applyCurrent(openNext, leaving = false) {
   if (!rapid.seeded || rapid.applying || rapid.sessionIndex < 0) return false;
   if (!rapidApplyLabelParts(rapidComputeApplyDiff()).length) {
     if (openNext && rapid.sessionIndex + 1 < rapid.sessions.length) await openSession(rapid.sessionIndex + 1);
     return true;
   }
-  return applyBurstChanges(openNext);
+  return applyBurstChanges(openNext, leaving || openNext);
 }
 
-/** @param {boolean} openNext */
-async function applyBurstChanges(openNext) {
+// A successful flag or species write may have filtered the original burst
+// out of the queue. Keep it open for a failed species edit, even then.
+/** @param {RapidSession} session @param {string | null} draft */
+async function reopenAfterSpeciesFailure(session, draft) {
+  const current = rapid.allSessions.find(row => row.ids.some(id => session.ids.includes(id)));
+  if (!current) return;
+  if (!rapid.sessions.includes(current)) {
+    rapid.sessions.push(current);
+    rapid.sessions.sort((a, b) => a.rawIndex - b.rawIndex);
+  }
+  const opened = openSession(rapid.sessions.indexOf(current));
+  if (draft !== null) {
+    /** @type {HTMLInputElement} */ (document.getElementById('speciesInput')).value = draft;
+    rapidOnSpeciesInput();
+  }
+  await opened;
+}
+
+/** @param {boolean} openNext @param {boolean} preserveDraft */
+async function applyBurstChanges(openNext, preserveDraft) {
   rapid.applying = true;
   renderApplyState();
   var targetList = parseSpeciesList(/** @type {HTMLInputElement} */ (document.getElementById('speciesInput')).value);
@@ -68,10 +85,7 @@ async function applyBurstChanges(openNext) {
   var picks = Array.from(rapid.picks).filter(id => rapid.touched.has(id));
   var rejects = Array.from(rapid.rejects).filter(id => rapid.touched.has(id));
   var candidates = Array.from(rapid.touched).filter(id => zoneFor(id) === 'review');
-  // Snapshot session context up front. The sidebar still allows openSession()
-  // during the request, so reading rapid.sessionIndex / rapid.items /
-  // rapid.picks / rapid.rejects after the await could splice burst A's
-  // response into burst B's labels, confirmed species/subtitle, and cache.
+  // Keep the original burst identity when species edits rebuild the queue.
   var sessionIndex = rapid.sessionIndex;
   var session = /** @type {RapidSession} */ (rapid.sessions[sessionIndex]);
   var items = rapid.items.slice();
@@ -87,8 +101,7 @@ async function applyBurstChanges(openNext) {
   // NOT re-post X, because /api/encounters/species records a keyword_add
   // edit-history entry per submitted frame even when tag_photo is an
   // INSERT-OR-IGNORE no-op, and undoing that no-op add would strip the
-  // existing species keywords. Snapshot off rapid.results (not live rapid.*)
-  // since openSession() can run during the awaits below.
+  // existing species keywords.
   var alreadyConfirmedList = /** @type {string[]} */ ([]);
   var snapEnc = (/** @type {RapidResults} */ (rapid.results).encounters || [])[session.encIdx];
   if (snapEnc) {
@@ -325,40 +338,25 @@ async function applyBurstChanges(openNext) {
         var applied = appliedRequests.length;
         var msg = 'Species change failed while ' + failedWhat + '. '
           + (applied ? applied + ' earlier ' + rapidPlural(applied, 'change') + ' stayed applied; ' : '')
-          + remaining + ' ' + rapidPlural(remaining, 'change') + ' not applied. The field now shows what the server holds.';
+          + remaining + ' ' + rapidPlural(remaining, 'change') + ' not applied. '
+          + (preserveDraft ? 'Review your species edit and retry.' : 'The field now shows what the server holds.');
         showToast(msg, 'error');
       }
     }
     updateSummaryFromPhotos();
     if (!await verifyAppliedRapidResults()) return false;
     rapid.applying = false;
-    var currentKey = sessionKey(session);
-    var activeKey = sessionKey(rapid.sessions[rapid.sessionIndex]);
     rebuildFilteredSessions();
-    if (openNext) {
-      var nextIdx = findNextFilteredIndexAfterRaw(session.rawIndex);
-      if (nextIdx < 0) nextIdx = findNearestFilteredIndex(session.rawIndex);
-      if (nextIdx >= 0) openSession(nextIdx);
-      else showEmptyQueue();
-    } else if (rapid.sessionIndex === sessionIndex) {
-      var refreshedIdx = findSessionIndexByKey(currentKey);
-      if (refreshedIdx < 0) refreshedIdx = findNearestFilteredIndex(session.rawIndex);
-      if (refreshedIdx >= 0) openSession(refreshedIdx);
-      else showEmptyQueue();
-    } else {
-      // User navigated to a different burst during apply; don't disrupt their
-      // view. Rebase the old filtered index onto the rebuilt queue first:
-      // the applied burst may have dropped out and shifted every later index.
-      var activeIdx = findSessionIndexByKey(activeKey);
-      if (activeIdx >= 0) {
-        rapid.sessionIndex = activeIdx;
-        renderAll();
-      } else {
-        activeIdx = findNearestFilteredIndex(session.rawIndex);
-        if (activeIdx >= 0) openSession(activeIdx);
-        else showEmptyQueue();
-      }
+    if (speciesFailure) {
+      await reopenAfterSpeciesFailure(session, preserveDraft ? species : null);
+      return false;
     }
+    // A species change can detach this burst and change encounter indexes.
+    var nextIdx = openNext ? findNextFilteredIndexAfterRaw(session.rawIndex)
+      : rapid.sessions.findIndex(row => row.ids.includes(/** @type {number} */ (session.ids[0])));
+    if (nextIdx < 0) nextIdx = findNearestFilteredIndex(session.rawIndex);
+    if (nextIdx >= 0) openSession(nextIdx);
+    else showEmptyQueue();
     return true;
   } catch (e) {
     rapid.applying = false;
@@ -368,10 +366,9 @@ async function applyBurstChanges(openNext) {
 }
 
 export function openClassic() {
-  var session = rapid.sessions[rapid.sessionIndex];
-  if (!session) {
-    window.location.href = '/pipeline/review';
-    return;
-  }
-  window.location.href = '/pipeline/review?enc=' + session.encIdx + '&burst=' + session.burstIdx;
+  const photoId = rapid.sessions[rapid.sessionIndex]?.ids[0];
+  return leaveReview(() => {
+    const session = photoId == null ? null : rapid.allSessions.find(row => row.ids.includes(photoId));
+    window.location.assign(session ? '/pipeline/review?enc=' + session.encIdx + '&burst=' + session.burstIdx : '/pipeline/review');
+  });
 }

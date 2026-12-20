@@ -6,7 +6,9 @@
 // including page's own scripts, which call checkPendingSync and runSync.
 
 // The native menu's Sync Metadata command (vireo-page-hooks.js).
-Vireo.registerPageHooks({runSync: runSync});
+Vireo.registerPageHooks({
+  runSync: function() { return _syncModalOpen ? runVisibleSync() : runSync(); },
+});
 
 /** @param {string} id @param {() => unknown} action */
 function _syncOnClick(id, action) {
