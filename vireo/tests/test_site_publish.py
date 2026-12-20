@@ -347,6 +347,115 @@ def test_publish_float_image_records_both_jpeg_sizes(tmp_path, monkeypatch):
     db.close()
 
 
+@pytest.mark.parametrize("stage", ["load", "encode", "resize", "thumbnail"])
+def test_publish_skips_one_bad_photo_across_sections(tmp_path, monkeypatch, stage):
+    import site_publish
+
+    app, db, meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    dest = tmp_path / "published"
+    load = site_publish.load_export_image
+
+    def fail_one(photo, *args, **kwargs):
+        if photo["id"] != meta["p1"]:
+            return load(photo, *args, **kwargs)
+        if stage == "load":
+            raise ValueError("bad pixels")
+        img = load(photo, *args, **kwargs)
+        save = img.save
+
+        def encode(*args, **kwargs):
+            if stage == "encode" or max(img.size) <= site_publish.THUMB_LONG_EDGE:
+                raise OSError("bad pixels")
+            save(*args, **kwargs)
+
+        def resize(*args):
+            raise AttributeError("bad pixels")
+
+        if stage == "resize":
+            img.thumbnail = resize
+        else:
+            img.save = encode
+        return img
+
+    monkeypatch.setattr(site_publish, "load_export_image", fail_one)
+    response = client.post("/api/jobs/publish-site", json={
+        "destination": str(dest), "include_highlights": True, "cover_id": meta["p1"],
+    })
+    job = wait_for_job_via_client(client, response.get_json()["job_id"])
+    assert job["status"] == "completed"
+    result = job["result"]
+    assert result["photo_count"] == 3
+    assert result["exported_images"] == 2
+    assert job["errors"] == result["errors"] == ["cardinal.jpg: bad pixels"]
+    assert "2 of 3 photos" in job["summary"]
+    assert len(list(dest.rglob("*.jpg"))) == 4
+    for page in dest.rglob("*.html"):
+        assert all(path.is_file() for path in _site_links(page, dest))
+    assert "cardinal.jpg" not in (dest / "index.html").read_text(encoding="utf-8")
+    assert not list(dest.glob(".vireo-publish-*"))
+    db.close()
+
+
+@pytest.mark.parametrize("failure", ["all_photos", "no_space", "write", "memory"])
+def test_publish_preserves_previous_site_on_total_or_system_failure(tmp_path, monkeypatch, failure):
+    import errno
+    from pathlib import Path
+
+    import site_publish
+
+    app, db, _meta = _seed_publish_app(tmp_path, monkeypatch)
+    client = app.test_client()
+    dest = tmp_path / "site"
+    options = {"destination": str(dest), "include_highlights": True}
+
+    def publish():
+        response = client.post("/api/jobs/publish-site", json=options)
+        return wait_for_job_via_client(client, response.get_json()["job_id"])
+
+    def snapshot():
+        return {p: p.read_bytes() for p in dest.rglob("*") if p.is_file()}
+
+    assert publish()["status"] == "completed"
+    previous = snapshot()
+    load = site_publish.load_export_image
+    write = Path.write_bytes
+    attempted = []
+
+    def failing_load(photo, *args, **kwargs):
+        attempted.append(photo["filename"])
+        if failure == "all_photos":
+            raise ValueError("bad pixels")
+        if len(attempted) == 2:
+            if failure == "no_space":
+                raise OSError(errno.ENOSPC, "disk full")
+            if failure == "memory":
+                raise MemoryError()
+        return load(photo, *args, **kwargs)
+
+    def failing_write(path, data):
+        if path.parent.name == "thumbs" and len(attempted) == 2:
+            raise PermissionError("write denied")
+        return write(path, data)
+
+    monkeypatch.setattr(site_publish, "load_export_image", failing_load)
+    if failure == "write":
+        monkeypatch.setattr(Path, "write_bytes", failing_write)
+    job = publish()
+    assert job["status"] == "failed"
+    if failure == "all_photos":
+        assert len(attempted) == 3
+        assert job["result"]["data_files"] == []
+        assert job["result"]["errors"] == [f"{name}: bad pixels" for name in attempted]
+    else:
+        assert len(attempted) == 2
+        reason = {"write": "write denied", "no_space": "disk full", "memory": "Not enough memory"}
+        assert reason[failure] in job["error"]
+    assert snapshot() == previous
+    assert not list(dest.glob(".vireo-publish-*"))
+    db.close()
+
+
 @pytest.mark.parametrize("source", ["original", "default_developed", "custom_developed"])
 @pytest.mark.parametrize("cropped", [False, True])
 def test_publish_renders_saved_edits_and_developed_images(tmp_path, monkeypatch, source, cropped):

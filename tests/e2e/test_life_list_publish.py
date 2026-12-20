@@ -86,8 +86,46 @@ def test_publish_shows_job_error_without_result(live_server, page, tmp_path, mon
     expect(page.locator("#publishDone")).to_be_hidden()
 
 
+def _write_publish_sources(live_server, tmp_path):
+    db = live_server["db"]
+    paths = {}
+    for folder_id in live_server["data"]["folders"]:
+        source = tmp_path / str(folder_id)
+        source.mkdir()
+        db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(source), folder_id))
+        for row in db.conn.execute("SELECT filename FROM photos WHERE folder_id=?", (folder_id,)):
+            paths[row["filename"]] = source / row["filename"]
+            Image.new("RGB", (300, 200), "green").save(paths[row["filename"]])
+    db.conn.commit()
+    return paths
+
+
+def test_publish_reports_skipped_photos_and_keeps_previous_site(live_server, page, tmp_path):
+    sources = _write_publish_sources(live_server, tmp_path)
+    sources["hawk1.jpg"].unlink()
+    destination = tmp_path / "site"
+    page.goto(f"{live_server['url']}/life-list")
+    page.get_by_role("button", name="Publish Website").click()
+    page.locator("#publishDest").fill(str(destination))
+    page.locator("#publishSubmitBtn").click()
+    status = page.locator("#publishStatus")
+    expect(status).to_contain_text("Published 1 of 2 photos")
+    expect(status).to_contain_text("hawk1.jpg: source file missing")
+    expect(page.locator("#publishDone")).to_be_visible()
+    previous = (destination / "index.html").read_bytes()
+
+    sources["robin1.jpg"].unlink()
+    page.locator("#publishSubmitBtn").click()
+    expect(status).to_contain_text("Published 0 of 2 photos. The folder was left unchanged.")
+    expect(page.locator("#publishDone")).to_be_hidden()
+    status.locator("summary").click()
+    expect(status).to_contain_text("robin1.jpg: source file missing")
+    assert (destination / "index.html").read_bytes() == previous
+
+
 def test_publish_website_end_to_end(live_server, page, tmp_path):
     """Publish for real, follow the job in the dialog, then open the site."""
+    _write_publish_sources(live_server, tmp_path)
     opened = []
 
     def site_action(route):
@@ -129,12 +167,7 @@ def test_publish_website_end_to_end(live_server, page, tmp_path):
 
 def test_published_field_guide_from_disk(live_server, page, tmp_path):
     db = live_server["db"]
-    for folder_id in live_server["data"]["folders"]:
-        source = tmp_path / str(folder_id)
-        source.mkdir()
-        db.conn.execute("UPDATE folders SET path=? WHERE id=?", (str(source), folder_id))
-        for row in db.conn.execute("SELECT filename FROM photos WHERE folder_id=?", (folder_id,)):
-            Image.new("RGB", (300, 200), "green").save(source / row["filename"])
+    _write_publish_sources(live_server, tmp_path)
     parent = None
     for rank, name, common in [
         ("class", "Aves", "Birds"), ("order", "Accipitriformes", "Hawks and Allies"),

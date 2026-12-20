@@ -1053,16 +1053,17 @@ def _sync(result: dict, config: dict) -> tuple[str, list[str]]:
 
 def _publish_site(result: dict, config: dict) -> tuple[str, list[str]]:
     images = _int(result, "exported_images")
+    total = _int(result, "photo_count")
     errors = result.get("errors") or []
     if not result.get("data_files"):
         # The folder's files are replaced only at the very end, so without
         # data files nothing in it changed, whatever was exported to staging.
-        summary = "Nothing published"
+        summary = f"0 of {_n(total, 'photo')} published" if total else "Nothing published"
         if isinstance(errors, list) and errors:
             summary += f", {_n(len(errors), 'error')}"
         return summary, _error_details(result)
     pages = [p for p in result.get("pages") or [] if str(p).endswith(".html")]
-    summary = _n(images, "image")
+    summary = f"{images:,} of {_n(total, 'photo')}" if total > images else _n(images, "image")
     if pages:
         summary += f" and {_n(len(pages), 'page')}"
     summary += " published"

@@ -238,6 +238,21 @@ function setPublishStatus(message, showActions) {
   /** @type {HTMLElement} */ (document.getElementById('publishDone')).hidden = !showActions;
 }
 
+/** @param {string[]} errors */
+function showRemainingPublishErrors(errors) {
+  if (errors.length < 2) return;
+  var details = document.createElement('details');
+  var summary = document.createElement('summary');
+  summary.textContent = 'Show ' + pluralizePublishCount(errors.length - 1, 'more error', 'more errors');
+  details.append(summary);
+  errors.slice(1).forEach(function(error) {
+    var line = document.createElement('div');
+    line.textContent = error;
+    details.append(line);
+  });
+  document.getElementById('publishStatus')?.append(details);
+}
+
 /** @param {{id:string, done:boolean}} job */
 function followPublishJob(job) {
   if (!hasEventSource()) {
@@ -254,8 +269,10 @@ function followPublishJob(job) {
     onComplete: function(raw) {
       if (state.publishJob !== job) return;
       job.done = true;
-      var outcome = publishOutcome(/** @type {LifePublishDone} */ (raw));
+      var done = /** @type {LifePublishDone} */ (raw);
+      var outcome = publishOutcome(done);
       setPublishStatus(outcome.message, outcome.hasSite);
+      if (done.status !== 'cancelled') showRemainingPublishErrors(done.result?.errors || []);
       showToast(outcome.message, outcome.kind);
     },
     quietError: true,
@@ -277,7 +294,11 @@ function followPublishJob(job) {
 export function publishOutcome(done) {
   var result = done.result || {};
   var errors = result.errors || [];
-  var photos = pluralizePublishCount(result.exported_images || 0, 'photo', 'photos');
+  var exported = result.exported_images || 0;
+  var total = result.photo_count || 0;
+  var photos = total > exported
+    ? exported.toLocaleString() + ' of ' + pluralizePublishCount(total, 'photo', 'photos')
+    : pluralizePublishCount(exported, 'photo', 'photos');
   var pageCount = (result.pages || []).filter(function(path) { return path.endsWith('.html'); }).length;
   var hasSite = !!result.index_file;
   if (done.status === 'cancelled') {
@@ -287,7 +308,8 @@ export function publishOutcome(done) {
   // without data files means nothing in the folder changed.
   if (!(result.data_files || []).length) {
     var reason = errors[0] || done.errors?.[0] || done.error || 'nothing was written';
-    return {message: 'Publishing failed: ' + reason, kind: 'error', hasSite: false};
+    var prefix = total && !exported ? 'Published ' + photos + '. The folder was left unchanged. ' : 'Publishing failed: ';
+    return {message: prefix + reason, kind: 'error', hasSite: false};
   }
   var message = 'Published ' + photos
     + (pageCount ? ' and ' + pluralizePublishCount(pageCount, 'page', 'pages') : '')

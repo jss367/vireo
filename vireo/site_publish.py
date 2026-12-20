@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import errno
 import json
 import logging
 import os
@@ -11,6 +12,7 @@ import re
 import shutil
 import threading
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryFile, mkdtemp
 from weakref import WeakValueDictionary
@@ -33,6 +35,10 @@ _PRIVATE_PHOTO_FIELDS = {"mask_path", "folder_path", "folder_name"}
 # a few hundred species stays quick to open.
 THUMB_LONG_EDGE = 640
 THUMB_QUALITY = 82
+_RESOURCE_ERRORS = {
+    errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC), errno.EROFS,
+    errno.ENOMEM, errno.EMFILE, errno.ENFILE,
+}
 _PUBLISH_LOCKS = WeakValueDictionary()
 _PUBLISH_LOCKS_GUARD = threading.Lock()
 
@@ -118,22 +124,30 @@ def _export_image(vireo_dir, photo, rel_path, destination, options, folders, ind
             max_size=max_size, wc_max=int(config_value(options, "working_copy_max_size")),
             developed_dir=options.get("developed_dir") or "", developed_index=index,
         )
-    except Exception as exc:  # broad: decoders raise a wide set; the photo is reported as not published
-        log.warning("Could not load photo %s for publishing", photo.get("id"), exc_info=True)
-        return None, f"{photo.get('filename') or photo.get('id')}: {exc}"
+        # Encode both JPEGs before touching staging. A codec can raise OSError
+        # for one bad image. A write error affects the whole destination.
+        with contextlib.closing(img):
+            image = BytesIO()
+            img.save(image, "JPEG", quality=int(options.get("quality", 88)))
+            image_width, image_height = img.size
+            img.thumbnail((THUMB_LONG_EDGE, THUMB_LONG_EDGE))
+            thumb = BytesIO()
+            img.save(thumb, "JPEG", quality=THUMB_QUALITY)
+            thumb_width, thumb_height = img.size
+    except MemoryError as exc:
+        raise MemoryError("Not enough memory to publish. Try a smaller image size.") from exc
+    except Exception as exc:  # broad: image libraries raise varied exceptions for individual photos
+        if isinstance(exc, OSError) and exc.errno in _RESOURCE_ERRORS:
+            raise
+        log.warning("Could not publish photo %s", photo.get("id"), exc_info=True)
+        reason = str(exc) or type(exc).__name__
+        return None, f"{photo.get('filename') or photo.get('id')}: {reason}"
+
     thumb_rel = _rel_thumb_path(rel_path)
-    try:
-        out_path = Path(destination) / rel_path
+    for relative, jpeg in ((rel_path, image), (thumb_rel, thumb)):
+        out_path = Path(destination) / relative
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        img.save(out_path, "JPEG", quality=int(options.get("quality", 88)))
-        image_width, image_height = img.size
-        img.thumbnail((THUMB_LONG_EDGE, THUMB_LONG_EDGE))
-        thumb_path = Path(destination) / thumb_rel
-        thumb_path.parent.mkdir(parents=True, exist_ok=True)
-        img.save(thumb_path, "JPEG", quality=THUMB_QUALITY)
-        thumb_width, thumb_height = img.size
-    finally:
-        img.close()
+        out_path.write_bytes(jpeg.getbuffer())
     return {
         "image": rel_path, "image_width": image_width, "image_height": image_height,
         "thumb": thumb_rel, "thumb_width": thumb_width, "thumb_height": thumb_height,
@@ -279,7 +293,8 @@ def _export_photos(db, vireo_dir, staging, refs, options, progress_cb, cancel_ch
             break
         db_photo_row = photos_map.get(photo_id)
         if not db_photo_row:
-            errors.append(f"Photo {photo_id} not found in database")
+            name = refs[photo_id][0][0].get("filename") or f"Photo {photo_id}"
+            errors.append(f"{name}: photo not found in database")
             if progress_cb:
                 progress_cb(i, total, "")
             continue
@@ -358,6 +373,9 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
     if cancel_check and cancel_check():
         return unpublished
 
+    if refs and not exported:
+        return {**unpublished, "photo_count": len(refs)}
+
     generated_at = datetime.now(UTC).isoformat()
     page_paths = []
     if include_pages:
@@ -383,6 +401,7 @@ def _publish_site(db, vireo_dir, destination, staging, life_list, highlights,
         "pages": page_paths,
         "index_file": str(destination_path / "index.html") if page_paths else None,
         "exported_images": exported,
+        "photo_count": len(refs),
         "errors": errors,
     }
 

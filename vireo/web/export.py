@@ -750,8 +750,11 @@ def create_export_blueprint(
                 cancel_check=lambda: ctx.runner.is_cancelled(job["id"]),
                 begin_commit=lambda: ctx.runner.begin_uncancellable(job["id"]),
             )
-            # Per-image publish failures fail the job (the runner folds them in).
-            result["ok"] = not result.get("errors")
+            # A committed site can have skipped photos. Keep their errors in
+            # job history without reporting the entire publish as failed.
+            result["ok"] = bool(result["data_files"])
+            # The runner deduplicates identical messages from same-named files.
+            result["errors_total"] = len(result["errors"])
             return result
 
         return ctx.start(
