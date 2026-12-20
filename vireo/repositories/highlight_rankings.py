@@ -156,14 +156,6 @@ class HighlightRankingRepository:
             (self.workspace_id,),
         )]
 
-    def dirty_comparison_photo_ids(self) -> list[int]:
-        """The photos named by a comparison recorded or removed since the
-        ranking was stored."""
-        return [row[0] for row in self.conn.execute(
-            "SELECT photo_id FROM highlight_ranking_dirty_comparisons WHERE workspace_id = ? ORDER BY photo_id",
-            (self.workspace_id,),
-        )]
-
     def clear_dirty(self) -> None:
         ws = self.workspace_id
         self.conn.execute("DELETE FROM highlight_ranking_dirty_photos WHERE workspace_id = ?", (ws,))

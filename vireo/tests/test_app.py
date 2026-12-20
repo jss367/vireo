@@ -7247,7 +7247,7 @@ def test_rename_keyword_highlights_merge_into_existing_target(app_and_db):
     assert db.species_curation.get_highlights("OldBird") == {}
     merged = db.species_curation.get_highlights("NewBird")["NewBird"]
     assert set(merged) == {p_target, p_moving_a, p_moving_b}
-    ranking = Preferences(db.species_choices.comparisons()).rank(merged, merged)
+    ranking = Preferences(db.species_choices.comparisons("NewBird")).rank(merged, merged)
     assert ranking.order.index(p_moving_a) < ranking.order.index(p_moving_b)
     assert set(ranking.leaders) == {p_target, p_moving_a}
 
@@ -7299,8 +7299,8 @@ class _HighlightReads:
     def get_globally_eligible_representatives(self, *, names=None):
         return {}
 
-    def comparisons(self):
-        return self._comparisons
+    def comparisons_by_species(self):
+        return {"Robin": self._comparisons}
 
     def notes(self):
         return {}
@@ -12389,7 +12389,7 @@ def test_highlights_relabel_merges_into_existing_new_species_bucket(app_and_db):
     assert db.species_curation.get_highlights("Bald Eagle") == {}
     merged = db.species_curation.get_highlights("Golden Eagle")["Golden Eagle"]
     assert set(merged) == {p_dest, p_moving}
-    ranking = Preferences(db.species_choices.comparisons()).rank(merged, merged)
+    ranking = Preferences(db.species_choices.comparisons("Golden Eagle")).rank(merged, merged)
     assert set(ranking.leaders) == {p_dest, p_moving}
 
 

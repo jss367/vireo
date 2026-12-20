@@ -31,6 +31,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 from repositories.prediction_review import prediction_review_join, prediction_review_status
+from repositories.species_choices import SpeciesChoiceRepository
 
 
 def edit_prediction_ids(meta, fallback):
@@ -550,6 +551,9 @@ class EditHistoryRepository:
         restore_species_representative = self.restore_species_representative
         if not curation:
             return
+        SpeciesChoiceRepository(self.conn).apply_relabel(
+            photo_id, new_species, curation.get("choice_moves") or (), undo=True,
+        )
         pref_prev = curation.get("pref_prev") or []
         rep_prev = curation.get("rep_prev") or []
         for pref in pref_prev:
@@ -639,6 +643,9 @@ class EditHistoryRepository:
         restore_species_representative = self.restore_species_representative
         if not curation:
             return
+        SpeciesChoiceRepository(self.conn).apply_relabel(
+            photo_id, new_species, curation.get("choice_moves") or (), undo=False,
+        )
         pref_prev = curation.get("pref_prev") or []
         rep_prev = curation.get("rep_prev") or []
         for pref in pref_prev:

@@ -171,7 +171,7 @@ def test_a_scoped_choice_refuses_a_photo_outside_the_scope(trips):
     assert response.status_code == 400
     assert "not in the supplied scope" in response.get_json()["error"]
     # The first trip's choice stands; b1 recorded no out-of-scope comparison.
-    comparisons = [(c.better, c.worse) for c in db.species_choices.comparisons()]
+    comparisons = [(c.better, c.worse) for c in db.species_choices.comparisons("Bald Eagle")]
     assert comparisons == []
     assert db.get_species_representatives(eligible_only=True)["Bald Eagle"] == photos["a1"]
 
@@ -186,7 +186,7 @@ def test_a_newer_choice_supersedes_the_comparison_it_contradicts(trips):
     assert response.get_json()["superseded"] == [
         {"better_photo_id": photos["a1"], "worse_photo_id": photos["b1"]},
     ]
-    comparisons = db.species_choices.comparisons()
+    comparisons = db.species_choices.comparisons("Bald Eagle")
     assert [(c.better, c.worse) for c in comparisons] == [(photos["b1"], photos["a1"])]
     _data, species = _best(client)
     assert species["Bald Eagle"]["decision"]["photo_id"] == photos["b1"]
@@ -439,7 +439,7 @@ def test_clearing_a_species_representatives_forgets_its_choices(trips):
     })
 
     assert response.status_code == 200
-    assert db.species_choices.comparisons() == []
+    assert db.species_choices.comparisons("Bald Eagle") == []
     assert db.species_choices.notes() == {}
 
 
@@ -449,7 +449,7 @@ def test_deleting_a_photo_removes_its_comparisons(trips):
 
     catalog_deletion.delete_photos(db, [photos["b1"]])
 
-    assert db.species_choices.comparisons() == []
+    assert db.species_choices.comparisons("Bald Eagle") == []
     assert list(db.species_choices.notes()) == [photos["a1"]]
 
 
@@ -538,7 +538,7 @@ def test_clearing_one_species_keeps_another_species_choices(trips):
         "purpose": "species_representative", "species": "Bald Eagle",
     })
 
-    assert db.species_choices.comparisons() == []
+    assert db.species_choices.comparisons("Bald Eagle") == []
     assert list(db.species_choices.notes()) == [osprey]
 
 
@@ -588,7 +588,7 @@ def test_set_representative_refuses_a_winner_outside_the_folder(trips):
 
     assert response.status_code == 400
     assert "not in the supplied scope" in response.get_json()["error"]
-    comparisons = [(c.better, c.worse) for c in db.species_choices.comparisons()]
+    comparisons = [(c.better, c.worse) for c in db.species_choices.comparisons("Bald Eagle")]
     assert comparisons == []
     assert db.get_species_representatives(eligible_only=True)["Bald Eagle"] == photos["a1"]
 
@@ -955,3 +955,70 @@ def test_invalid_or_wrong_year_cannot_promote_a_photo(trips, year):
     })
     assert response.status_code == 400
     assert db.species_curation.get_highlights() == {}
+
+
+def test_favorites_can_prefer_opposite_photos_for_two_species(trips):
+    app, db, _folders, photos = trips
+    client = app.test_client()
+    first, second = photos["a1"], photos["a2"]
+    heron, egret = "Great Blue Heron", "Snowy Egret"
+    with db.transaction():
+        for name in (heron, egret):
+            keyword = db.keywords.add(name, is_species=True)
+            for pid in (first, second):
+                keyword_tagging.tag_photo(db, pid, keyword)
+                db.set_species_representative(name, pid)
+
+    response = client.post("/api/photo-preferences", json={
+        "purpose": "species_representative", "species": heron, "photo_id": first,
+        "rules": [{"field": "photo_ids", "value": [first, second]}],
+    })
+    assert response.get_json()["over"] == [second]
+    assert _best(client)[1][egret]["decision"]["kind"] == "tie"
+    response = _choose(client, species=egret, photo_id=second, over=[first])
+    assert response.get_json()["superseded"] == []
+
+    _, best = _best(client)
+    life_list = {e["species"]: e for e in build_life_list_payload(db)["species"]}
+    detail = client.get(f"/api/photos/{first}").get_json()
+    ranks = {e["species"]: e["highlight_rank"] for e in detail["highlight_list"]}
+    for name, winner, runner_up in ((heron, first, second), (egret, second, first)):
+        assert best[name]["decision"]["kind"] == "highlight"
+        assert best[name]["decision"]["contender_ids"] == [winner, runner_up]
+        assert life_list[name]["best"]["id"] == winner
+        assert life_list[name]["best_decision"]["kind"] == "highlight"
+        assert db.get_species_representatives(eligible_only=True)[name] == winner
+        assert ranks[name] == (1 if winner == first else 2)
+
+    # Reversing one order twice must not supersede the other species' choice.
+    egret_order = db.species_choices.comparisons(egret)
+    for pid in (second, first):
+        response = client.patch("/api/species-highlights/order", json={
+            "species": heron, "photo_id": pid, "direction": "up",
+        })
+        assert response.get_json()["moved"] is True
+        assert db.species_choices.comparisons(egret) == egret_order
+    client.delete("/api/photo-preferences", json={"purpose": "species_representative", "species": heron})
+    assert db.species_choices.comparisons(heron) == []
+    assert db.species_choices.comparisons(egret) == egret_order
+
+
+def test_shared_middle_photo_cannot_join_comparisons_across_species(trips):
+    app, db, folders, photos = trips
+    first, middle, last = photos["a1"], photos["b1"], photos["a2"]
+    with db.transaction():
+        other = db.keywords.add("Golden Eagle", is_species=True)
+        for pid in (first, middle, last):
+            keyword_tagging.tag_photo(db, pid, other)
+            for species in ("Bald Eagle", "Golden Eagle"):
+                db.set_species_representative(species, pid)
+        choose_best(db, "Bald Eagle", first, over=[middle])
+        choose_best(db, "Golden Eagle", middle, over=[last])
+
+    _, best = _best(app.test_client(), folder_id=folders["first"])
+    for name in ("Bald Eagle", "Golden Eagle"):
+        assert set(best[name]["decision"]["tied_photo_ids"]) == {first, last}
+    result = choose_best(db, "Bald Eagle", last, over=[first])
+    assert result["superseded"] == []
+    assert len(db.species_choices.comparisons("Bald Eagle")) == 2
+    assert len(db.species_choices.comparisons("Golden Eagle")) == 1

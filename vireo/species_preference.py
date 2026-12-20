@@ -10,10 +10,8 @@ Two chosen photos nobody has compared are tied. A tie is reported as a tie
 the caller's order, which every caller passes newest choice first, so the
 photo shown for a scope is the same on every surface that asks.
 
-A comparison is between two photos, whatever species it was made for: it
-counts for any species both photos are chosen for. Renaming a species or
-relabeling photos therefore needs no bookkeeping here; a comparison whose
-photos no longer share a species is inert until they do again.
+Each Preferences instance ranks one species. Callers group comparisons by
+species before resolving contradictions or following transitive chains.
 
 Pure: no database, config or I/O. ``repositories.species_choices`` stores the
 comparisons and ``services.species_choices`` records them.
@@ -64,8 +62,8 @@ def _reaches(
     species pass the species' chosen photos there, so a comparison through
     a photo no longer chosen for the species is inert (``repositories.
     species_choices`` module docstring). ``None`` keeps every photo
-    reachable, which is what ``split_contradictions`` needs: a cycle across
-    species stays a cycle.
+    reachable, which lets ``split_contradictions`` check the entire
+    order of this species.
     """
     seen = {start}
     stack = [start]
@@ -104,7 +102,7 @@ def split_contradictions(
 
 
 class Preferences:
-    """Every recorded comparison, ready to rank any set of chosen photos."""
+    """One species' comparisons, ready to rank any subset of its highlights."""
 
     def __init__(self, comparisons: Iterable[Comparison] = ()) -> None:
         kept, _contradicted = split_contradictions(comparisons)

@@ -259,7 +259,7 @@ def scoped_highlights(trips, request):
 @pytest.mark.parametrize("direction", ["up", "down"])
 def test_neighbor_outside_requested_scope_is_refused_without_changes(scoped_highlights, direction):
     client, db, folders, photos, scope = scoped_highlights
-    before = db.species_choices.comparisons()
+    before = db.species_choices.comparisons("Bald Eagle")
     before_orders = [_highlights(_row(db, folder)) for folder in folders.values()]
 
     response = _move(
@@ -267,7 +267,7 @@ def test_neighbor_outside_requested_scope_is_refused_without_changes(scoped_high
     )
 
     assert response.status_code == 400
-    assert db.species_choices.comparisons() == before
+    assert db.species_choices.comparisons("Bald Eagle") == before
     assert [_highlights(_row(db, folder)) for folder in folders.values()] == before_orders
 
 
@@ -318,7 +318,7 @@ def test_addition_inside_requested_scope_takes_next_place(scoped_highlights):
 
 
 @pytest.mark.parametrize("edge_kind", ["losers", "winners"])
-def test_removal_bridges_other_species_choices_without_deleting_them(trips, edge_kind):
+def test_removal_neither_bridges_nor_deletes_other_species_choices(trips, edge_kind):
     app, db, folders, photos = trips
     first, middle, last = [photos[key] for key in ("a1", "a2", "a3")]
     for pid in (first, middle, last):
@@ -334,28 +334,22 @@ def test_removal_bridges_other_species_choices_without_deleting_them(trips, edge
     # This other-species edge is inapplicable to Bald Eagle's highlights.
     db.set_species_representative("Golden Eagle", photos["b1"])
     db.species_choices.record("Golden Eagle", middle, [photos["b1"]])
-    before = db.species_choices.comparisons()
+    before = db.species_choices.comparisons("Golden Eagle")
     foreign_choices = [tuple(row) for row in db.conn.execute(
         "SELECT * FROM species_choices WHERE species = 'Golden Eagle' ORDER BY id",
     )]
     db.commit()
-    assert _highlights(_row(db, folders["first"])) == [(first, 1), (middle, 2), (last, 3)]
+    assert _highlights(_row(db, folders["first"])) == [(last, 1), (middle, 2), (first, 3)]
 
     response = app.test_client().delete("/api/species-highlights", json={
         "species": "Bald Eagle", "photo_id": middle,
     })
 
     assert response.status_code == 200
-    assert _highlights(_row(db, folders["first"])) == [(first, 1), (last, 2)]
-    assert _row(db, folders["first"])["best_decision"]["kind"] == "highlight"
-    assert set(before).issubset(db.species_choices.comparisons())
-    owned_ids = {row[0] for row in db.conn.execute(
-        "SELECT id FROM species_choices WHERE species = 'Bald Eagle'",
-    )}
-    assert all(
-        c.better in {first, last} and c.worse in {first, last}
-        for c in db.species_choices.comparisons() if c.choice_id in owned_ids
-    )
+    assert _highlights(_row(db, folders["first"])) == [(last, 1), (first, 2)]
+    assert _row(db, folders["first"])["best_decision"]["kind"] == "tie"
+    assert db.species_choices.comparisons("Golden Eagle") == before
+    assert db.species_choices.comparisons("Bald Eagle") == []
     assert [tuple(row) for row in db.conn.execute(
         "SELECT * FROM species_choices WHERE species = 'Golden Eagle' ORDER BY id",
     )] == foreign_choices
@@ -638,16 +632,14 @@ def _legacy_catalog():
 
 def _migrated_order(conn, species):
     """The species' highlights after the merge, best first."""
-    from species_preference import Comparison, rank_contenders
+    from repositories.species_choices import SpeciesChoiceRepository
+    from species_preference import rank_contenders
 
     newest_first = [row[0] for row in conn.execute(
         "SELECT photo_id FROM species_representatives WHERE species = ? "
         "ORDER BY selected_order DESC, id DESC", (species,),
     )]
-    comparisons = [Comparison(*row) for row in conn.execute(
-        "SELECT c.id, c.photo_id, l.photo_id FROM species_choices c "
-        "JOIN species_choice_losers l ON l.choice_id = c.id"
-    )]
+    comparisons = SpeciesChoiceRepository(conn).comparisons(species)
     return rank_contenders(newest_first, comparisons, newest_first)
 
 
@@ -778,3 +770,61 @@ def test_the_merge_keeps_a_transitive_rep_chain_against_a_reversed_legacy_rank()
     # The chain 10 > 11 > 12 must still beat the ranked list's 12 > 10.
     assert ranking.order[0] == 10
     assert ranking.order[-1] == 12
+
+
+@pytest.mark.parametrize("side", ["winners", "losers"])
+def test_relabel_carries_only_comparisons_between_moving_highlights_and_undo_restores_them(trips, side):
+    from services.edit_history import redo_last_undo, undo_last_edit
+
+    app, db, _folders, photos = trips
+    first, second, staying = [photos[key] for key in ("a1", "a2", "a3")]
+    source, target = "Bald Eagle", "Golden Eagle"
+    with db.transaction():
+        for pid in (first, second, staying):
+            db.set_species_representative(source, pid)
+        keyword_tagging.tag_photo(db, staying, db.keywords.add(target, is_species=True))
+        db.set_species_representative(target, staying)
+        if side == "winners":
+            db.species_choices.record(source, second, winner_ids=[first, staying], reason="portrait")
+        else:
+            db.species_choices.record(source, first, [second, staying], reason="portrait")
+    before = db.species_choices.comparisons(source)
+
+    response = app.test_client().post("/api/highlights/relabel", json={
+        "photo_ids": [first, second], "species": target, "from_species": source,
+    })
+    assert response.status_code == 200
+    after = db.species_choices.comparisons(target)
+    assert [(c.better, c.worse) for c in after] == [(first, second)]
+    assert db.species_choices.comparisons(source) == []
+    assert undo_last_edit(db)
+    assert db.species_choices.comparisons(source) == before
+    assert db.species_choices.comparisons(target) == []
+    assert redo_last_undo(db)
+    assert db.species_choices.comparisons(target) == after
+    assert db.species_choices.comparisons(source) == []
+
+
+def test_relabel_onto_existing_highlights_keeps_both_orders_for_undo(trips):
+    from services.edit_history import undo_last_edit
+    from services.species_choices import add_highlight, ranked_in_scope
+
+    app, db, _folders, photos = trips
+    first, second = photos["a1"], photos["a2"]
+    source, target = "Bald Eagle", "Golden Eagle"
+    with db.transaction():
+        for pid in (first, second):
+            keyword_tagging.tag_photo(db, pid, db.keywords.add(target, is_species=True))
+        for pid in (second, first):
+            add_highlight(db, target, pid)
+        for pid in (first, second):
+            add_highlight(db, source, pid)
+
+    response = app.test_client().post("/api/highlights/relabel", json={
+        "photo_ids": [first, second], "species": target, "from_species": source,
+    })
+    assert response.status_code == 200
+    assert ranked_in_scope(db, target) == [second, first]
+    assert undo_last_edit(db)
+    assert ranked_in_scope(db, source) == [first, second]
+    assert ranked_in_scope(db, target) == [second, first]

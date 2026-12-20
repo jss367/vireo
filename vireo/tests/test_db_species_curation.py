@@ -1099,7 +1099,7 @@ def test_remove_highlight_keeps_the_order_of_the_rest(db, cur):
     ) == [(0,)]
     # card1 is the newer selection, so only the bridged comparison keeps
     # robin1 ahead of it.
-    ranking = Preferences(db.species_choices.comparisons()).rank(
+    ranking = Preferences(db.species_choices.comparisons("American Robin")).rank(
         [p["card1"], p["robin1"]],
     )
     assert ranking.order == (p["robin1"], p["card1"])

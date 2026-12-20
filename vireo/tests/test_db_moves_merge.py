@@ -1056,7 +1056,7 @@ def test_duplicate_archive_merge_preserves_representative_choice(db, tmp_path):
     assert db.species_curation.get_photo_preferences("species_representative")[species] == survivor
     assert db.species_choices.notes()[survivor][-1]["reason"] == "Sharper eye"
     assert db.species_choices.notes()[survivor][-1]["source"] == "reviewer"
-    assert [(edge.choice_id, edge.better, edge.worse) for edge in db.species_choices.comparisons()] == [
+    assert [(edge.choice_id, edge.better, edge.worse) for edge in db.species_choices.comparisons(species)] == [
         (choice["choice_id"], survivor, other),
     ]
 
@@ -1073,7 +1073,7 @@ def test_duplicate_archive_merge_preserves_comparison_against_staged_photo(db, t
 
     moves_merge.merge_staged_tree_into_archive(db, tree["stage_root"], tree["arch"])
 
-    assert [(edge.better, edge.worse) for edge in db.species_choices.comparisons()] == [(other, survivor)]
+    assert [(edge.better, edge.worse) for edge in db.species_choices.comparisons(species)] == [(other, survivor)]
 
 
 @pytest.mark.parametrize('same_hash', [True, False])

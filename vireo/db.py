@@ -1125,7 +1125,7 @@ class Database:
 
     @property
     def species_choices(self) -> SpeciesChoiceRepository:
-        """Species choices: ``db.species_choices.comparisons([species])`` and friends.
+        """Species choices: ``db.species_choices.comparisons(species)`` and friends.
 
         Which chosen photo of a species was picked over which, by whom and
         why. Catalog-wide, so it needs no active workspace; every access

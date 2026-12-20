@@ -139,15 +139,15 @@ def ranked_in_scope(
     contenders = contenders_in_scope(db, canonical, scope)
     if len(contenders) < 2:
         return contenders
-    preferences = Preferences(db.species_choices.comparisons())
+    preferences = Preferences(db.species_choices.comparisons(canonical))
     return list(
         preferences.rank(contenders, _traversal_set(db, canonical)).order
     )
 
 
-def _remove_contradicted(db: Database) -> list[JsonDict]:
+def _remove_contradicted(db: Database, canonical: str) -> list[JsonDict]:
     """Delete the older comparisons the newest choice contradicts."""
-    _kept, contradicted = split_contradictions(db.species_choices.comparisons())
+    _kept, contradicted = split_contradictions(db.species_choices.comparisons(canonical))
     db.species_choices.delete_comparisons(contradicted)
     return [
         {"better_photo_id": c.better, "worse_photo_id": c.worse}
@@ -201,7 +201,7 @@ def choose_best(
         "over": losers,
         "source": source,
         "reason": reason,
-        "superseded": _remove_contradicted(db),
+        "superseded": _remove_contradicted(db, canonical),
     }
 
 
@@ -236,7 +236,7 @@ def add_highlight(
     db.species_choices.record(
         canonical, photo_id, source=source, reason=reason, winner_ids=present,
     )
-    result.update(added=True, after=present, superseded=_remove_contradicted(db))
+    result.update(added=True, after=present, superseded=_remove_contradicted(db, canonical))
     return result
 
 
@@ -271,7 +271,7 @@ def move_highlight(
         "species": canonical, "photo_id": photo_id, "direction": direction,
         "moved": False, "over": [], "after": [], "superseded": [],
     }
-    preferences = Preferences(db.species_choices.comparisons())
+    preferences = Preferences(db.species_choices.comparisons(canonical))
     through = _traversal_set(db, canonical)
     if neighbor_id is not None:
         if neighbor_id == photo_id or neighbor_id not in ranked:
@@ -316,8 +316,8 @@ def move_highlight(
             source=source, reason=reason, winner_ids=[*others, *ahead],
         )
         result["after"] = others
-    superseded = _remove_contradicted(db)
-    preferences = Preferences(db.species_choices.comparisons())
+    superseded = _remove_contradicted(db, canonical)
+    preferences = Preferences(db.species_choices.comparisons(canonical))
     for other, (above, below) in standing.items():
         lost_above = [p for p in above if not preferences.beats(p, other, through)]
         lost_below = [p for p in below if not preferences.beats(other, p, through)]

@@ -283,9 +283,7 @@ def _highlights_of(db, fid, rng, members):
     return photos
 
 
-def test_a_comparison_orders_every_species_that_shows_both_photos(ranked_db):
-    """A comparison is between two photos, whatever species it was made
-    for, so it orders them in every species they are both highlights of."""
+def test_shared_highlights_keep_independent_orders_in_stored_sections(ranked_db):
     db, fid, _ids, rng = ranked_db
     with db.transaction():
         photos = _highlights_of(db, fid, rng, {
@@ -294,22 +292,20 @@ def test_a_comparison_orders_every_species_that_shows_both_photos(ranked_db):
     highlight_rankings.refresh(db)
     _assert_current(db)
 
-    # Uncompared highlights are shown newest first, so the first comparison
-    # reverses both species' rows.
-    for better, worse in (("pair_a", "pair_b"), ("pair_b", "pair_a")):
+    a, b = photos.values()
+    for species, better, worse in (("Mallard", a, b), ("Snowy Egret", b, a)):
         with db.transaction():
-            species_choices.choose_best(db, "Mallard", photos[better], over=[photos[worse]], reason="sharper")
-        assert highlight_rankings.refresh(db)["mode"] == "sections"
+            result = species_choices.choose_best(db, species, better, over=[worse], reason="sharper")
+        assert result["superseded"] == []
+        assert highlight_rankings.refresh(db)["sections"] == 1
         _assert_current(db)
-        for species in ("Mallard", "Snowy Egret"):
-            order = [row[0] for row in db.highlight_rankings.rows(species)]
-            assert order.index(photos[better]) < order.index(photos[worse]), species
+        for name, first, second in (("Mallard", a, b), ("Snowy Egret", b, a)):
+            order = [row[0] for row in db.highlight_rankings.rows(name)]
+            assert order.index(first) < order.index(second)
 
 
-def test_a_comparison_reaches_species_through_other_comparisons(ranked_db):
-    """Willet shows neither photo of the new comparison and is reordered by
-    it: s over p closes a circle (q over r, r over s, s over p, p over q), and
-    the newest decisions win, so the oldest, q over r, stops counting."""
+def test_cross_species_cycle_cannot_suppress_a_comparison(ranked_db):
+    """Four species each order one pair, forming a circle only if combined."""
     db, fid, _ids, rng = ranked_db
     with db.transaction():
         photos = _highlights_of(db, fid, rng, {
@@ -331,10 +327,8 @@ def test_a_comparison_reaches_species_through_other_comparisons(ranked_db):
         closing = db.species_choices.record("Mallard", photos["s"], [photos["p"]])
     assert highlight_rankings.refresh(db)["mode"] == "sections"
     _assert_current(db)
-    # Uncompared again, so the newer highlight is shown first.
-    assert willet() == [photos["r"], photos["q"]]
+    assert willet() == [photos["q"], photos["r"]]
 
-    # Taking the comparison back lets q over r count again.
     with db.transaction():
         db.conn.execute("DELETE FROM species_choices WHERE id = ?", (closing,))
     assert highlight_rankings.refresh(db)["mode"] == "sections"
@@ -683,7 +677,7 @@ def _random_write(db, rng, fid, ids):  # noqa: C901 - one branch per kind of wri
             keyword_tagging.tag_photo(db, row[0]["photo_id"], db.keywords.add(species, is_species=True))
             species_choices.add_highlight(db, species, row[0]["photo_id"], scope=species_choices.PhotoScope())
     elif kind == 18:
-        # A comparison between two highlights, whatever species each is in.
+        # An explicit choice can name a photo not yet highlighted for this species.
         rows = _some_highlights(conn, rng, 2)
         if len(rows) == 2 and rows[0]["photo_id"] != rows[1]["photo_id"]:
             species_choices.choose_best(

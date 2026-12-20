@@ -52,6 +52,7 @@ from canonical_schema import (
     job_history_columns,
 )
 from db import Database, IncompatibleDatabaseError
+from repositories.species_choices import SpeciesChoiceRepository
 from species_preference import Comparison, Preferences, split_contradictions
 
 log = logging.getLogger(__name__)
@@ -698,19 +699,15 @@ def _merge_species_highlights(conn):
     # A pre-existing choice already settles the pair it covers; the legacy
     # ranked list must not reverse it because a workspace ranked those same
     # photos the other way.
-    prior = Preferences(
-        Comparison(row[0], row[1], row[2])
-        for row in conn.execute(
-            """SELECT c.id, c.photo_id, l.photo_id
-               FROM species_choices c
-               JOIN species_choice_losers l ON l.choice_id = c.id"""
-        ).fetchall()
-    )
+    prior = {
+        name: Preferences(edges)
+        for name, edges in SpeciesChoiceRepository(conn).comparisons_by_species().items()
+    }
 
     def record(species, better, worse):
         losers = [
             photo_id for photo_id in worse
-            if photo_id != better and not prior.beats(photo_id, better)
+            if photo_id != better and (species not in prior or not prior[species].beats(photo_id, better))
         ]
         if not losers:
             return
@@ -809,15 +806,11 @@ def _reconcile_highlights_and_detail(conn):
 
 def _discard_migrated_highlight_contradictions(conn, curated_through):
     """Resolve synthesized edges below existing choices without rewriting them."""
-    comparisons = [Comparison(*row) for row in conn.execute(
-        """SELECT c.id, c.photo_id, l.photo_id
-           FROM species_choices c
-           JOIN species_choice_losers l ON l.choice_id = c.id
-           UNION ALL
-           SELECT c.id, w.photo_id, c.photo_id
-           FROM species_choices c
-           JOIN species_choice_winners w ON w.choice_id = c.id"""
-    )]
+    for comparisons in SpeciesChoiceRepository(conn).comparisons_by_species().values():
+        _discard_species_contradictions(conn, comparisons, curated_through)
+
+
+def _discard_species_contradictions(conn, comparisons, curated_through):
     # Virtual choice ids express migration priority only during resolution.
     # Existing decisions retain newest-first precedence among themselves.
     choices = sorted({c.choice_id for c in comparisons},
