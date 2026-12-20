@@ -4,7 +4,7 @@
    "table",
    "folders",
    "folders",
-   "CREATE TABLE folders (\n                id          INTEGER PRIMARY KEY,\n                path        TEXT UNIQUE,\n                parent_id   INTEGER REFERENCES folders(id),\n                name        TEXT,\n                photo_count INTEGER DEFAULT 0,\n                status      TEXT NOT NULL DEFAULT 'ok'\n            )"
+   "CREATE TABLE folders (\n                id          INTEGER PRIMARY KEY,\n                path        TEXT UNIQUE,\n                parent_id   INTEGER REFERENCES folders(id),\n                name        TEXT,\n                photo_count INTEGER DEFAULT 0,\n                status      TEXT NOT NULL DEFAULT 'ok',\n                partial_scan TEXT\n            )"
   ],
   [
    "index",

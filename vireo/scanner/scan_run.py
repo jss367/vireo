@@ -483,11 +483,11 @@ class _ScanRun:
                     checkpoint=self.signals.check_cancelled,
                 ))
                 missing = [path for path in missing if path not in metadata_map]
-        except ScanVolumeOffline:
+        except ScanVolumeOffline as exc:
             # The pre-pass may already have committed work in this scope;
             # flag it partial so the folders do not read as fully scanned.
             try:
-                self.folders.update_folder_status("partial", only_from_partial=False)
+                self.folders.update_folder_status("partial", only_from_partial=False, error=exc)
             except sqlite3.Error:
                 log.exception("Failed to flag folders partial after the share stayed away")
             raise
@@ -551,7 +551,7 @@ class _ScanRun:
         try:
             self._hash_and_index(files_to_process, paths_to_extract, indexer, groups)
             groups.resolve_remaining_groups()
-        except BaseException:
+        except BaseException as exc:
             # broad: any interruption, cancel included, marks the folders partial and re-raises.
             # Waiting JPEGs have not been indexed or reported yet. Leave
             # them untouched if their group is interrupted: the partial
@@ -566,7 +566,7 @@ class _ScanRun:
             except Exception:  # broad: must not replace the scan failure re-raised below
                 log.exception("Rollback after scan failure also failed")
             try:
-                self.folders.update_folder_status("partial", only_from_partial=False)
+                self.folders.update_folder_status("partial", only_from_partial=False, error=exc)
             except Exception:  # broad: must not replace the scan failure re-raised below
                 log.exception("Failed to flag folders partial after scan failure")
             raise

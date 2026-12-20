@@ -108,6 +108,21 @@ class JobHistoryRepository:
             (*params, limit),
         ).fetchall()
 
+    def last_folder_scan(self, workspace_id: int, path: str) -> sqlite3.Row | None:
+        """Latest single-root scan of this exact folder, for older partial flags.
+
+        A job covering several roots may have stopped in a different folder.
+        Include successes in the lookup so they supersede old failures.
+        """
+        return self.conn.execute(
+            """SELECT status, finished_at,
+                      CASE WHEN json_valid(result) THEN json_extract(result, '$.error') END AS error
+               FROM job_history WHERE workspace_id = ? AND type = 'scan'
+                 AND CASE WHEN json_valid(config) THEN json_extract(config, '$.root') END = ?
+               ORDER BY started_at DESC, rowid DESC LIMIT 1""",
+            (workspace_id, path),
+        ).fetchone()
+
     def scan_timings(self, workspace_id: int | None) -> list[sqlite3.Row]:
         """Recent per-file timings for completed scans in this workspace."""
         return self.conn.execute(

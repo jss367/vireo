@@ -214,7 +214,13 @@ body.sidebar-resizing {
   flex-shrink: 0;
 }
 .collection-resolve-btn:hover { border-color: var(--accent); }
+.tree-item .folder-status-partial:hover { text-decoration: underline; }
+.tree-item .folder-status-partial:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tree-item .folder-status-partial {
+  cursor: pointer;
+  border: 0;
+  font-family: inherit;
+  flex-shrink: 0;
   margin-left: 6px;
   font-size: 10px;
   padding: 1px 6px;

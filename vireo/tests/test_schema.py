@@ -1186,3 +1186,16 @@ def test_version_68_adds_segmentation_outcome_and_preserves_measurements(tmp_pat
         assert conn.execute("SELECT subject_size FROM photo_masks").fetchone() == (.25,)
         trigger = conn.execute("SELECT sql FROM sqlite_master WHERE name='trg_highlight_ranking_photos_update'").fetchone()
         assert "segmentation_miss" in trigger[0]
+
+
+def test_version_69_keeps_partial_folders_without_inventing_a_cause(tmp_path):
+    path = str(tmp_path / "catalog.db")
+    schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE folders DROP COLUMN partial_scan")
+        conn.execute("INSERT INTO folders(path, status) VALUES ('/photos', 'partial')")
+        conn.execute("PRAGMA user_version = 69")
+
+    schema.ensure_schema(path)
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT status, partial_scan FROM folders").fetchall() == [("partial", None)]

@@ -100,6 +100,18 @@ class FolderRepository:
             (folder_id,),
         ).fetchone()
 
+    def partial_scan(self, folder_id: int) -> dict[str, str] | None:
+        """Only the scanning workspace may see the failure's file paths."""
+        row = self.conn.execute(
+            """SELECT json_extract(partial_scan, '$.reason') AS reason,
+                      json_extract(partial_scan, '$.stopped_at') AS stopped_at
+               FROM folders WHERE id = ? AND status = 'partial'
+               AND CASE WHEN json_valid(partial_scan)
+                        THEN json_extract(partial_scan, '$.workspace_id') END = ?""",
+            (folder_id, self.workspace_id),
+        ).fetchone()
+        return dict(row) if row else None
+
     def paths_by_id(self, folder_ids):
         """``{folder_id: stored path}`` for the ids that exist (any workspace)."""
         paths = {}

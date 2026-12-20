@@ -246,7 +246,10 @@ export function renderFolderTree(
       const parentLabel = parentLabels.get(f.id);
       var activeClass = state.activeFolderId === f.id ? ' active' : '';
       var partialBadge = f.status === 'partial'
-        ? '<span class="folder-status-partial" title="Scan did not complete — re-scan to finish">partial</span>'
+        ? '<button type="button" class="folder-status-partial" aria-haspopup="dialog" ' +
+          'aria-label="Partial scan of ' + escapeAttr(f.name || f.path) + '" ' +
+          'title="View scan details and rescan this folder" data-browse-arg="' + f.id + '" ' +
+          'data-browse-on="click:showPartialScan keydown:partialScanKey">partial</button>'
         : '';
       html += '<div class="tree-item' + activeClass + '" data-browse-on="click:filterByFolder" data-folder-id="' + f.id + '" data-workspace-root="' + (f.is_workspace_root ? '1' : '0') + '">' +
         indent + toggle +

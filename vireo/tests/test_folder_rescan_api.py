@@ -9,6 +9,7 @@ read the folder id through `job["config"]["folder_id"]` to match the actual
 schema produced by `JobRunner.start()`.
 """
 
+import json
 import time
 
 from services import workspace_folders
@@ -143,3 +144,39 @@ def test_folder_rescan_job_config_includes_folder_path(app_and_db, tmp_path):
     cfg = job.get("config") or {}
     assert cfg.get("folder_id") == folder_id
     assert cfg.get("root") == folder_path
+
+
+def test_partial_scan_details_filter_private_errors_and_distinguish_job_history(app_and_db):
+    app, db = app_and_db
+    path = "/photos/2026"
+    fid = workspace_folders.add_folder(db, path)
+    ws = db.active_workspace_id
+    other = db.create_workspace("Other")
+    db.scanning.set_folder_status("partial", folder_ids=[fid], partial_scan=json.dumps({
+        "workspace_id": other, "stopped_at": "2026-05-04T12:00:00Z", "reason": "private file",
+    }))
+    for i, (workspace, root, error) in enumerate([
+        (ws, path, "drive disconnected"),
+        (ws, path + "-other", "unrelated folder"),
+        (other, path, "other workspace"),
+    ]):
+        db.conn.execute(
+            """INSERT INTO job_history(id, type, status, started_at, config, result, workspace_id)
+               VALUES (?, 'scan', 'failed', ?, ?, ?, ?)""",
+            (f"scan-{i}", f"2026-05-0{i + 1}", json.dumps({"root": root}),
+             json.dumps({"error": error}), workspace),
+        )
+    db.commit()
+    with app.test_client() as c:
+        url = f"/api/folders/{fid}?scan_details=1"
+        data = c.get(url).get_json()
+        assert "partial_scan" not in data
+        assert data["last_scan"]["error"] == "drive disconnected"
+        db.scanning.set_folder_status("partial", folder_ids=[fid], partial_scan=json.dumps({
+            "workspace_id": ws, "stopped_at": "2026-05-04T12:00:00Z", "reason": "read error",
+        }))
+        db.commit()
+        data = c.get(url).get_json()
+        assert data["partial_scan"] == {"reason": "read error", "stopped_at": "2026-05-04T12:00:00Z"}
+        assert "last_scan" not in data
+        assert "partial_scan" not in c.get(f"/api/folders/{fid}").get_json()
