@@ -143,7 +143,7 @@ def test_publish_website_end_to_end(live_server, page, tmp_path):
     page.locator("#publishSubmitBtn").click()
 
     expect(page.locator("#publishStatus")).to_contain_text("Published", timeout=60_000)
-    expect(page.locator("#publishStatus")).to_contain_text(str(destination))
+    expect(page.locator("#publishStatus")).to_contain_text(str(destination / "index.html"))
     expect(page.locator("#publishDone")).to_be_visible()
     with page.expect_request("**/published-site"):
         page.get_by_role("button", name="Open website").click()
