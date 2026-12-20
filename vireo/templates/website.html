@@ -47,6 +47,7 @@
     <h1>Website</h1>
     <button class="modal-btn modal-btn-cancel" data-site-on="click:openSiteExportModal">Export Entire Site</button>
   </header>
+  <a id="siteExportJobLink" hidden></a>
   <section aria-label="Publish website">
     <label class="modal-label" for="publishTitle">Site title</label>
     <input id="publishTitle" class="modal-input" type="text" maxlength="120" placeholder="Wildlife Photos">
@@ -120,6 +121,7 @@
       Calculating what will be published…
     </div>
     <div class="publish-status" id="publishStatus" role="status"></div>
+    <a id="publishCheckJob" hidden></a>
     <div class="publish-done" id="publishDone" hidden>
       <button class="modal-btn modal-btn-primary" id="publishOpenSiteBtn" data-site-on="click:openPublishedSite">Open website</button>
       <button class="modal-btn modal-btn-cancel" data-site-on="click:revealPublishedSite">Show folder</button>
@@ -146,6 +148,7 @@
     </label>
     <p class="modal-hint">Follow progress in Jobs. Unreadable photos or unresolved albums are reported as an incomplete export with details in the export folder.</p>
     <div id="siteExportStatus" class="publish-status" role="status"></div>
+    <a id="siteExportCheckJob" hidden></a>
     <div class="modal-actions">
       <button id="siteExportSubmit" class="modal-btn modal-btn-primary" data-site-on="click:startSiteExport">Export Entire Site</button>
       <button class="modal-btn modal-btn-cancel" data-site-on="click:closeSiteExportModal">Cancel</button>

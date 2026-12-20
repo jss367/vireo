@@ -64,7 +64,7 @@ Some currently supported setters still record an unchanged rating, flag, or labe
 | Action | Current boundary |
 | --- | --- |
 | Delete/trash originals, sidecars, models, caches, or staging files | No guarantee of restoration from the shared buttons. OS Trash or a separate recovery workflow may help. Catalog-only deletion is listed above as a reversible gap. |
-| Import, move, stage, archive, sync, export, publish, or submit to iNaturalist | Original disk/remote effects have no general replay. User-chosen import keywords and newly recorded import GPS assignments can be undone independently of the imported files. Moving files may be reversible, but needs destination-conflict and availability checks rather than a simple database replay. |
+| Import, move, stage, archive, sync, export, publish, or submit to iNaturalist | Original disk/remote effects have no general replay. User-chosen import keywords and newly recorded import GPS assignments can be undone independently of the imported files. [Archive plans](organize-archive.md) provide a separate reviewed reverse move for unchanged files with available original paths. |
 | Video scans, playback copies and clip reviews | Scanning rebuilds the clip index. Playback copies are cached files. Reviews write the clip's XMP sidecar directly. Global Undo cannot restore a previous sidecar or reverse these jobs. |
 | Save a video frame | Saving a frame writes a JPEG and adds it to the catalog. Undo does not delete the file or remove its catalog entry. |
 | Confirm or remove a video sighting | Use Remove beside the sighting or confirm the species at that time again. These catalog changes are outside Undo. |

@@ -16,6 +16,7 @@
  *   confirmation on a stale zero.
  * @property {number | null} pendingWorkingCopyQuotaMb
  *   The lower quota the confirmation dialog is asking about.
+ * @property {boolean} reviewRunning
  * @property {StorageMasks | null} masksData
  * @property {string} modalType
  *   The cache type the Manage dialog lists ('' when closed).
@@ -34,6 +35,7 @@ export const state = {
   committedWorkingCopyQuotaMb: 20480,
   workingCopySizeBytes: null,
   pendingWorkingCopyQuotaMb: null,
+  reviewRunning: false,
   masksData: null,
   modalType: '',
   modalFiles: [],

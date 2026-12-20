@@ -1860,3 +1860,26 @@ def test_undo_replay_is_one_transaction(app_and_db, monkeypatch):
         raise AssertionError('the injected failure did not fire')
     assert db.predictions.get_review_status(pred_a, ws) == 'accepted'
     assert db.predictions.get_review_status(pred_b, ws) == 'accepted'
+
+
+def test_replacement_preview_includes_unselected_group_members_and_refuses_stale_scope(app_and_db):
+    app, db = app_and_db
+    photos, (pred_a, pred_b) = _burst_pair(db, "preview", "Scrub Jay")
+    for name in ("Blue Jay", "Green Jay"):
+        keyword_tagging.tag_photo(db, photos[1], db.keywords.add(name, is_species=True))
+    db.commit()
+    client = app.test_client()
+    response = client.get(f"/api/predictions/replacement-preview?prediction_id={pred_a}&prediction_id={pred_b}")
+    assert response.status_code == 200
+    assert list(response.json) == [str(pred_a)]
+    preview = response.json[str(pred_a)]
+    assert preview["prediction_ids"] == sorted([pred_a, pred_b])
+    assert preview["species"] == "Scrub Jay"
+    before = {row["id"]: row["before"] for row in preview["photos"]}
+    assert {"Blue Jay", "Green Jay"}.issubset(before[photos[1]])
+    assert db.predictions.current_status(pred_a) == "pending"
+    keyword_tagging.tag_photo(db, photos[1], db.keywords.add("Other Jay", is_species=True))
+    db.commit()
+    response = client.post(f"/api/predictions/{pred_a}/replace-keywords", json={"preview": preview})
+    assert response.status_code == 409
+    assert db.predictions.current_status(pred_b) == "pending"

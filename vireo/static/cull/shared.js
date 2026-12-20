@@ -108,3 +108,5 @@ export function bindBrowseCompareControls(getCompare) {
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
 }
+
+export const reviewReadiness = window.VireoReviewReadiness;

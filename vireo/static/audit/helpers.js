@@ -22,7 +22,7 @@ export function paintFirst() {
 /** POST JSON to an audit action, ignoring failures (safeFetch already toasts them). @param {string} url @param {unknown} body */
 export async function postAuditAction(url, body) {
   try {
-    return /** @type {{warning?: string} | null} */ (await safeFetch(url, {
+    return /** @type {{warning?: string, resolved?: number} | null} */ (await safeFetch(url, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(body),

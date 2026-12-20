@@ -1,7 +1,7 @@
 import {effectiveRapidBindings, SHORTCUT_LABELS} from './shortcuts/labels.js';
 import { navbarState } from './navbar-state.js';
 import { vireoSetNumberedNavigationMode } from './navbar-command-palette-open.js';
-import { _navTabs, vireoResolveNavigationHref } from './navbar-tabs.js';
+import { _navTabs, navigateToPage } from './navbar-tabs.js';
 import { formatShortcut, parseShortcut } from './lightbox/keyboard.js';
 
 /* ---------- Pointer drag-reorder over the unified strip ---------- */
@@ -228,6 +228,12 @@ function applyHotkeyHints(navShortcuts) {
     var href = link.getAttribute('href');
     var action = hrefToAction[href || ''];
     if (!action) continue;
+    link.querySelector('.hk-suffix')?.remove();
+    const highlighted = link.querySelector('.hk');
+    if (highlighted) {
+      highlighted.replaceWith(highlighted.textContent || '');
+      link.normalize();
+    }
     var keyStr = navShortcuts[action];
     if (!keyStr) continue;
 
@@ -296,16 +302,20 @@ function applyHotkeyHints(navShortcuts) {
 // navigation chord while the lightbox is open would close it AND navigate.
 export var OVERLAY_SELECTOR = '.lightbox-overlay.active, .pipeline-overlay.active, .similar-overlay.active, .modal-overlay.open, .grm-overlay.open, .inspect-overlay.open, .shortcuts-overlay.open, .help-overlay.active, .report-overlay.active, #queuePrompt:not([hidden])';
 
+/** @type {Map<string, KeymapShortcut>} */
+const navBindings = new Map();
 /** @param {Record<string,string>} navShortcuts */
 function setupNavKeydown(navShortcuts) {
   if (!window.Keymap || !window.Keymap.register) return;
 
   Object.keys(NAV_ROUTES).forEach(function (action) {
     var key = navShortcuts[action];
+    const existing = navBindings.get(action);
+    if (existing) { existing.key = key || ''; return; }
     if (!key) return;
     var route = NAV_ROUTES[action];
     if (!route) return;
-    window.Keymap.register('global', {
+    /** @type {KeymapShortcut} */ const binding = {
       key: key,
       name: action,
       description: 'Go to ' + action.replace(/_/g, ' '),
@@ -325,14 +335,16 @@ function setupNavKeydown(navShortcuts) {
         if (_pageCtx && navbarState.shortcuts && navbarState.shortcuts[_pageCtx]) {
           var pageShortcuts = navbarState.shortcuts[_pageCtx];
           for (var a in pageShortcuts) {
-            if (pageShortcuts[a] === key) return false;
+            if (pageShortcuts[a] === binding.key) return false;
           }
         }
         // Don't navigate if we're already on this page.
         if (window.location.pathname === route) return false;
-        window.location.href = vireoResolveNavigationHref(route || '/browse');
+        navigateToPage(route || '/browse');
       }
-    });
+    };
+    navBindings.set(action, binding);
+    window.Keymap.register('global', binding);
   });
 }
 
@@ -362,27 +374,39 @@ fetch('/api/config')
   .then(function(/** @type {{numbered_navigation_mode: string; keyboard_shortcuts?: Record<string,Record<string,string>>} | null} */ cfg) {
     if (!cfg) return;
     vireoSetNumberedNavigationMode(cfg.numbered_navigation_mode);
-    var shortcuts = cfg.keyboard_shortcuts || {};
-    /** @type {Record<string,string>} */ var navShortcuts = {};
-    // Merge defaults with user overrides
-    for (var key in NAV_DEFAULTS) navShortcuts[key] = NAV_DEFAULTS[key] || '';
-    if (shortcuts.navigation) {
-      for (key in shortcuts.navigation) navShortcuts[key] = shortcuts.navigation[key] || '';
-    }
-    for (key in navShortcuts) {
-      navShortcuts[key] = navigationShortcutOrEmpty(navShortcuts[key], shortcuts);
-    }
-    // Store for other scripts to access
-    navbarState.shortcuts = navbarState.shortcuts || shortcuts;
-    navbarState.shortcuts.navigation = navShortcuts;
-
-    // Expose so renderStrip() (in another IIFE) can re-apply hints
-    // after dynamic tab anchors are inserted.
-    _applyNavHotkeyHints = function() { applyHotkeyHints(navShortcuts); };
-    applyHotkeyHints(navShortcuts);
-    setupNavKeydown(navShortcuts);
+    if (!savedInEditor) applyBindings(cfg.keyboard_shortcuts || {});
   })
   .catch(function() {});
+
+let savedInEditor = false;
+document.addEventListener('vireo:shortcuts-saved', event => {
+  savedInEditor = true;
+  const shortcuts = /** @type {CustomEvent<Record<string,Record<string,string>>>} */ (event).detail;
+  navbarState.shortcuts = shortcuts;
+  applyBindings(shortcuts);
+});
+
+/** @param {Record<string,Record<string,string>>} shortcuts */
+function applyBindings(shortcuts) {
+  /** @type {Record<string,string>} */ var navShortcuts = {};
+  // Merge defaults with user overrides
+  for (var key in NAV_DEFAULTS) navShortcuts[key] = NAV_DEFAULTS[key] || '';
+  if (shortcuts.navigation) {
+    for (key in shortcuts.navigation) navShortcuts[key] = shortcuts.navigation[key] || '';
+  }
+  for (key in navShortcuts) {
+    navShortcuts[key] = navigationShortcutOrEmpty(navShortcuts[key], shortcuts);
+  }
+  // Store for other scripts to access
+  navbarState.shortcuts = navbarState.shortcuts || shortcuts;
+  navbarState.shortcuts.navigation = navShortcuts;
+
+  // Expose so renderStrip() (in another IIFE) can re-apply hints
+  // after dynamic tab anchors are inserted.
+  _applyNavHotkeyHints = function() { applyHotkeyHints(navShortcuts); };
+  applyHotkeyHints(navShortcuts);
+  setupNavKeydown(navShortcuts);
+}
 
 /* ---------- Shortcuts Cheat Sheet (?) ---------- */
 /** @type {Record<string,Record<string,string>>} */ var SC_LABELS = {

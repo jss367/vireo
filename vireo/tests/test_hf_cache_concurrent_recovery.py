@@ -104,6 +104,7 @@ def storage_inventory_routes(fs, service_ns):
     fake_path.isdir = fake_path.isfile = fake_path.islink = lambda _p: False
     fake_path.exists = fake_path.ismount = lambda _p: True
     fake_path.getsize = lambda _p: 0
+    fake_path.realpath = posixpath.normpath
     ns = {"__builtins__": {**vars(builtins), "__import__": lambda name, *_a, **_k: modules[name]},
           "os": S(path=fake_path, listdir=forbidden), "jsonify": lambda value: value,
           "config": {"THUMB_CACHE_DIR": "/invented/generated/thumbs"}, "db_path": "/invented/catalog/db",
@@ -113,7 +114,7 @@ def storage_inventory_routes(fs, service_ns):
           "_storage_masks_data": lambda _db: {"total_bytes": 0, "path": "/invented/catalog/masks"},
           "shutil": S(disk_usage=lambda _p: S(free=100, total=200)), "sys": S(platform="invented")}
     selected(Path("web/storage.py"),
-             {"_assemble_storage_locations", "measure_storage", "api_storage_hf_cache"}, ns)
+             {"_assemble_storage_locations", "_volume_for_path", "measure_storage", "api_storage_hf_cache"}, ns)
     return ns
 
 

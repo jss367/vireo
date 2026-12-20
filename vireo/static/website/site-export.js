@@ -1,7 +1,7 @@
 // The Export Entire Site dialog, its folder picker, and the job.
 
 import { publishFolderBrowser, state } from './state.js';
-import { hasPickDirectory, isTauriApp, pickDirectory, safeFetch, showToast } from './shared.js';
+import { jobLink, hasPickDirectory, isTauriApp, pickDirectory, safeFetch, showToast } from './shared.js';
 
 export function openSiteExportModal() {
   /** @type {HTMLElement} */ (document.getElementById('siteExportStatus')).textContent = '';
@@ -50,16 +50,27 @@ export async function startSiteExport() {
   var controls = document.querySelectorAll(/** @type {'input'} */ ('#siteExportModal input, #siteExportModal button'));
   controls.forEach(function(control) { control.disabled = true; });
   status.textContent = 'Starting site export…';
+  const started = Date.now();
+  jobLink('siteExportCheckJob', 'export-site');
   try {
-    await safeFetch('/api/jobs/export-site', {
+    /** @type {{job_id: string}} */ const receipt = await safeFetch('/api/jobs/export-site', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({destination: destination, include_locations: includeLocations}),
     });
+    if (!receipt?.job_id) throw new Error('Missing job id.');
+    jobLink('siteExportJobLink', 'export-site', receipt.job_id);
     state.siteExportStarting = false;
     closeSiteExportModal();
     if (typeof showToast === 'function') showToast('Site export started. Follow progress in Jobs.', 'info');
   } catch (error) {
-    status.textContent = 'Could not start site export: ' + (error instanceof Error ? error.message : String(error));
+    const code = Number(/** @type {{status?: number}} */ (error)?.status);
+    if (code >= 400 && code < 500 && code !== 408) {
+      status.textContent = 'Could not start site export: ' + (error instanceof Error ? error.message : String(error));
+    } else {
+      status.textContent = 'Could not confirm the export started. Check Jobs before trying again.';
+      jobLink('siteExportCheckJob', 'export-site', null, started);
+      jobLink('siteExportJobLink', 'export-site', null, started);
+    }
   } finally {
     state.siteExportStarting = false;
     controls.forEach(function(control) { control.disabled = false; });

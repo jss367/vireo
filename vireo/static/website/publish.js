@@ -3,7 +3,7 @@
 import { publishFolderBrowser, state } from './state.js';
 import {
   createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, photoThumbnailUrl, pickDirectory, safeEventSource,
-  safeFetch, showToast,
+  jobLink, safeFetch, showToast,
 } from './shared.js';
 
 /** @returns {WebsitePublishOptions} */ export function publishRequestOptions() {
@@ -192,6 +192,8 @@ export async function startPublishSite() {
   btn.disabled = true;
   state.publishJob = null;
   setPublishStatus('Starting publish…');
+  const started = Date.now();
+  jobLink('publishCheckJob', 'publish-site');
   try {
     var publishOptions = publishRequestOptions();
     publishOptions.destination = dest;
@@ -200,12 +202,20 @@ export async function startPublishSite() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(publishOptions),
     });
+    if (!data?.job_id) throw new Error('Missing job id.');
+    jobLink('publishCheckJob', 'publish-site', data.job_id);
     var job = {id: data.job_id, done: false};
     state.publishJob = job;
     setPublishStatus('Publishing…');
     followPublishJob(job);
   } catch (error) {
-    setPublishStatus('Could not start publishing: ' + (error instanceof Error ? error.message : String(error)));
+    const code = Number(/** @type {{status?: number}} */ (error)?.status);
+    if (code >= 400 && code < 500 && code !== 408) {
+      setPublishStatus('Could not start publishing: ' + (error instanceof Error ? error.message : String(error)));
+    } else {
+      jobLink('publishCheckJob', 'publish-site', state.publishJob?.id, started);
+      setPublishStatus('Could not confirm publish status. Check Jobs before trying again.');
+    }
   } finally {
     btn.disabled = !state.publishPreflightReady;
   }

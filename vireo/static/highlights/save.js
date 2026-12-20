@@ -2,24 +2,40 @@
 // ES module.
 
 import { collapsedRowPhotos } from './cards.js';
-import { safeFetch } from './shared.js';
+import { confirmAction, safeFetch } from './shared.js';
 import { loadHighlights, sortedBuckets } from './loading.js';
 import { state } from './state.js';
 
-// Save modal
+function saveName() {
+  return /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value.trim();
+}
+
+function matchingCollections() {
+  const name = saveName();
+  return state.existingCollections.filter(c => c.name === name);
+}
+
+export function refreshSaveTarget() {
+  const matches = matchingCollections();
+  const warning = /** @type {HTMLElement} */ (document.getElementById('saveDuplicateWarning'));
+  const replace = /** @type {HTMLButtonElement} */ (document.getElementById('replaceBtn'));
+  const save = /** @type {HTMLButtonElement} */ (document.querySelector('[data-highlights-on="click:saveNew"]'));
+  const target = matches.length === 1 ? matches[0] : null;
+  warning.textContent = matches.length > 1
+    ? 'Several collections have this name. Save a copy or choose a different name.'
+    : 'A collection named “' + saveName() + '” already exists.';
+  warning.style.display = matches.length ? 'block' : 'none';
+  replace.style.display = target ? '' : 'none';
+  replace.dataset.collectionId = target ? String(target.id) : '';
+  replace.textContent = target && !target.can_add_photos ? 'Convert to fixed photos…' : 'Replace…';
+  save.textContent = matches.length ? 'Save a copy' : 'Save';
+  save.disabled = !saveName();
+}
+
 export async function showSaveModal() {
+  try { state.existingCollections = await safeFetch('/api/collections'); } catch { return; }
   /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value = 'Highlights - ' + state.currentScopeName;
-  /** @type {HTMLElement} */ (document.getElementById('saveDuplicateWarning')).style.display = 'none';
-  /** @type {HTMLButtonElement} */ (document.getElementById('replaceBtn')).style.display = 'none';
-  state.existingCollections = await safeFetch('/api/collections');
-  var proposed = /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value;
-  var existing = state.existingCollections.find(function(c) { return c.name === proposed; });
-  if (existing) {
-    /** @type {HTMLElement} */ (document.getElementById('saveDuplicateWarning')).textContent =
-      'A collection named "' + proposed + '" already exists.';
-    /** @type {HTMLElement} */ (document.getElementById('saveDuplicateWarning')).style.display = 'block';
-    /** @type {HTMLButtonElement} */ (document.getElementById('replaceBtn')).style.display = '';
-  }
+  refreshSaveTarget();
   /** @type {HTMLElement} */ (document.getElementById('saveModal')).classList.add('open');
 }
 
@@ -49,12 +65,11 @@ export function collectVisiblePhotoIds() {
 
 /** @param {'replace' | 'new'} mode */
 export async function doSave(mode) {
-  var name = /** @type {HTMLInputElement} */ (document.getElementById('saveNameInput')).value.trim();
+  var name = saveName();
   if (!name) return;
-  var photoIds = collectVisiblePhotoIds();
+  const photoIds = Array.from(new Set(collectVisiblePhotoIds()));
 
   if (!photoIds.length) return;
-  var existing = state.existingCollections.find(function(c) { return c.name === name; });
   if (mode === 'new') {
     var baseName = name;
     var counter = 2;
@@ -65,19 +80,45 @@ export async function doSave(mode) {
     }
   }
 
-  if (mode === 'replace' && existing) {
-    // Keep the scope's collection ID when replacing its photos.
-    await safeFetch('/api/collections/' + existing.id, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rules: [{ field: 'photo_ids', value: Array.from(new Set(photoIds)) }], visual: null }),
+  let endpoint = '/api/highlights/save';
+  /** @type {object} */
+  let payload = {photo_ids: photoIds, name};
+  if (mode === 'replace') {
+    const matches = matchingCollections();
+    const existing = matches.length === 1 ? matches[0] : null;
+    if (!existing || document.getElementById('replaceBtn')?.dataset.collectionId !== String(existing.id)) {
+      refreshSaveTarget();
+      return;
+    }
+    const kind = existing.has_visual ? 'visual collection' : existing.can_add_photos ? 'collection' : 'smart collection';
+    if (!await confirmAction({
+      title: 'Replace the ' + kind + ' “' + name + '”?',
+      message: 'This will replace its contents and rules with a fixed list of ' + photoIds.length +
+        (photoIds.length === 1 ? ' visible photo.' : ' visible photos.') + ' This cannot be undone.',
+      confirmLabel: existing.can_add_photos ? 'Replace' : 'Convert to fixed photos',
+      danger: true,
+    })) return;
+    if (name !== saveName() || matchingCollections()[0] !== existing) return;
+    endpoint = '/api/collections/' + existing.id;
+    payload = {
+      rules: [{field: 'photo_ids', value: photoIds}], visual: null,
+      expected: {id: existing.id, name, rules: existing.rules, visual_json: existing.visual_json},
+    };
+  }
+  try {
+    await safeFetch(endpoint, {
+      method: mode === 'replace' ? 'PUT' : 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
     });
-  } else {
-    await safeFetch('/api/highlights/save', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ photo_ids: photoIds, name: name }),
-    });
+  } catch {
+    // safeFetch already showed the error. Keep the typed name and make
+    // the next attempt confirm the current definition after a conflict.
+    try {
+      state.existingCollections = await safeFetch('/api/collections', {}, {toast: false});
+      refreshSaveTarget();
+    } catch { /* The server still checks the previous definition on retry. */ }
+    return;
   }
   closeSaveModal();
   await loadHighlights(true);

@@ -2,6 +2,8 @@
   "extends": "../tsconfig.frontend.base.json",
   "files": [
     "../types/pages/move.d.ts",
+    "../vireo/static/move/archive.js",
+    "../vireo/static/move/archive-review.js",
     "../vireo/static/move/boot.js",
     "../vireo/static/move/confirm-modal.js",
     "../vireo/static/move/events.js",

@@ -109,7 +109,9 @@
   "jobs": {
     "route": "/jobs",
     "template": "jobs.html",
-    "pageHooks": [],
+    "pageHooks": [
+      "getSelectedJobId"
+    ],
     "sharedWrites": []
   },
   "keywords": {
@@ -210,6 +212,7 @@
       "getLightboxBrowseDisabledHint",
       "getLightboxOpenOptions",
       "localHistoryStatus",
+      "navigateFromPage",
       "setFlagFor"
     ],
     "sharedWrites": [

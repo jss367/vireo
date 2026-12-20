@@ -259,7 +259,7 @@ def create_moves_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
 
         if folder_template:
             return _date_organized_preflight_response(
-                get_db, json_error, folder_id, destination, folder_template)
+                get_db, json_error, folder_id, destination, folder_template, mode)
 
         return _local_preflight_response(
             folder, destination, destination_name, mode)
@@ -316,7 +316,7 @@ def _remote_preflight_response(get_db: GetDb, json_error: JsonError, folder: Row
 
 
 def _date_organized_preflight_response(get_db: GetDb, json_error: JsonError, folder_id: int,
-                                       destination: str, folder_template: str) -> ErrorResponse | Response:
+                                       destination: str, folder_template: str, mode: str) -> ErrorResponse | Response:
     """Answer the move-folder preflight for a capture-date organized move."""
     import move as move_mod
     from ingest import folder_template_samples
@@ -336,9 +336,16 @@ def _date_organized_preflight_response(get_db: GetDb, json_error: JsonError, fol
         }
         for item in plan
     ]
+    affected = []
+    if mode == "preview":
+        db = get_db()
+        affected = db.archive.affected(
+            [pid for item in plan for pid in item["changing_ids"]], db.require_workspace_id())
     return jsonify({
         "resolved_dest": destination,
         "date_organized": True,
+        "workspaces": affected,
+        "already_in_place": sum(item["already_in_place"] for item in plan),
         "folder_template": folder_template,
         "destinations": destinations,
         "destination_count": len(destinations),

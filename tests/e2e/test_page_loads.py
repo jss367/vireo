@@ -59,7 +59,7 @@ def test_storage_page_reports_health_and_safety(live_server, page):
     expect(
         page.locator("#storageGrid .stat-label", has_text=re.compile(r"^Database$"))
     ).to_have_count(1)
-    expect(page.get_by_text("Safe to clear", exact=True).first).to_be_visible()
+    expect(page.get_by_text("Caches to review", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Open folder").first).to_be_visible()
     assert separate_mask_requests == []
 

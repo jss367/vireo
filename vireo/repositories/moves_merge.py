@@ -106,7 +106,7 @@ class MovesMergeRepository:
                         losing_id, match_key):
                     source = keyword_source_max(
                         self.photo_keyword_source(losing_id, kw_id))
-                    KeywordProvenanceRepository(self.conn).tag(surviving_id, kw_id, source=source)
+                    KeywordProvenanceRepository(self.conn).tag(surviving_id, kw_id, source=source, carrying=True)
                     SpeciesProvenanceRepository(self.conn).carry(losing_id, surviving_id, keyword_id=kw_id)
             elif newest_loser["change_type"] == "keyword_remove":
                 for kw_id in self.photo_keyword_ids_matching(
@@ -950,7 +950,7 @@ class MovesMergeRepository:
         for name, narg, func in sql_functions:
             self.conn.create_function(name, narg, func)
         return self.conn.execute(
-            f"""SELECT p.id, p.filename, p.exif_data, p.timestamp, p.file_mtime
+            f"""SELECT p.id, p.filename, p.exif_data, p.timestamp, p.file_mtime, f.path AS source_path
            FROM photos p
            JOIN folders f ON f.id = p.folder_id
            WHERE f.id = ?

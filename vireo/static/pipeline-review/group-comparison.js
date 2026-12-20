@@ -1,4 +1,6 @@
 // Connect the shared comparison controls to the Process Review session.
+// Browse selections and Process Review share the same burst session. Layout
+// and shortlist are only views of that session. Apply still sees every member.
 import { grmMoveCandidate, grmMovePick, grmMoveReject } from './group-changes.js';
 import { _grmVisibleItems, grmSelect } from './group-render.js';
 import { grmState } from './group-session.js';

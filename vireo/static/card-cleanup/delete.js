@@ -2,7 +2,7 @@
 // cancelling a job.
 // ES module.
 
-import { formatBytes } from './shared.js';
+import { formatBytes, jobLink } from './shared.js';
 import { cardCleanupWatchJob } from './jobs.js';
 import { cardCleanupLoadManifest } from './manifest.js';
 import { cardCleanupErrorText, cardCleanupFileCount, cardCleanupSetBusy, cardCleanupSetError, state } from './state.js';
@@ -205,6 +205,7 @@ export async function cardCleanupConfirmDelete() {
   // revision: default to INITIAL_MANIFEST_REVISION (1).
   const confirmedRevision =
     (state.manifest && state.manifest.revision) || 1;
+  const started = Date.now();
   try {
     const resp = await fetch('/api/card-cleanup/delete', {
       method: 'POST',
@@ -216,6 +217,9 @@ export async function cardCleanupConfirmDelete() {
     });
     const data = await resp.json();
     cardCleanupCloseConfirm();
+    if (resp.status >= 500 || resp.status === 408 || (resp.ok && !data?.job_id)) {
+      throw new Error(data?.error || 'Missing deletion receipt.');
+    }
     if (!resp.ok) {
       await cardCleanupDeleteRefused(resp, data);
       return;
@@ -225,7 +229,7 @@ export async function cardCleanupConfirmDelete() {
     cardCleanupWatchJob(data.job_id, 'delete', 'Starting deletion…');
   } catch (e) {
     cardCleanupCloseConfirm();
-    // The POST failed at the network layer, so the server may have
+    // Without a definitive launch response the server may have
     // accepted the delete and queued the destructive job before the
     // connection dropped — we simply don't know.
     // Unlocking here would let a second job start and hijack the page's
@@ -233,8 +237,9 @@ export async function cardCleanupConfirmDelete() {
     // Delete disabled and send the user to the Jobs page for the actual
     // outcome. A page reload rebuilds the busy state from a fresh
     // manifest once they've confirmed what happened.
+    jobLink('cleanupJobLink', 'card-cleanup-delete', null, started);
     cardCleanupSetError(
-      'The delete request never got a response, so we cannot tell whether ' +
+      'The delete request has no confirmed receipt. We cannot tell whether ' +
       'the server queued the deletion. Check the Jobs page for a delete ' +
       'that started around now, then reload this page to work with the ' +
       'card again. (' + cardCleanupErrorText(e) + ')');

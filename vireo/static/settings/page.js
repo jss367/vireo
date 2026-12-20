@@ -1,7 +1,7 @@
 // Category routing, cross-category search, workspace override links, and theme selection.
 // ES module.
 
-import { setSettingsScope } from './all-settings.js';
+import { filterSettings, setSettingsScope } from './all-settings.js';
 import { escapeAttr, isTauri, themeList } from './shared.js';
 import { state } from './state.js';
 
@@ -88,6 +88,7 @@ export function applySettingsAddress() {
     else link.removeAttribute('aria-current');
   }
   /** @type {HTMLSelectElement} */ (settingsElement('settingsCategoryPicker')).value = key;
+  filterSettings(id ? 'all' : url.searchParams.get('filter') || 'all');
   if (id.startsWith('setting-')) setSettingsScope(url.searchParams.get('scope') || 'global');
   if (target && id !== 'nas-setup') {
     revealSettingsTarget(document.getElementById(id) || target);
@@ -98,6 +99,7 @@ export function applySettingsAddress() {
 export function goToSettings(category, id = '', scope = '') {
   const url = new URL(location.href);
   url.searchParams.set('category',category);
+  url.searchParams.delete('filter');
   if (scope) url.searchParams.set('scope',scope);
   else url.searchParams.delete('scope');
   url.hash = id;
@@ -126,7 +128,8 @@ export function settingsMatches(query) {
     const panel = target.closest('section[data-settings-category]');
     if (!panel || !title || seen.has(target)) return;
     for (let node = target; node && node !== panel; node = /** @type {HTMLElement} */ (node.parentElement)) {
-      if (node.id !== 'advancedContent' && (node.hidden || node.style.display === 'none')) return;
+      if (node.id !== 'advancedContent' && !node.matches('.setting-row-card,.setting-category') &&
+          (node.hidden || node.style.display === 'none')) return;
     }
     if (!(title+' '+terms).toLowerCase().includes(query)) return;
     seen.add(target);
@@ -186,6 +189,10 @@ function showSettingsResults() {
     button.addEventListener('click', () => {
       box.hidden = true;
       settingsSearchInput().value = '';
+      if (result.target instanceof HTMLAnchorElement) {
+        window.location.assign(result.target.href);
+        return;
+      }
       const key = result.target.dataset.key;
       const scope = key && state.allSettings.schema?.[key]?.scope === 'workspace' ? 'workspace' : '';
       goToSettings(result.category,result.target.id,scope);
@@ -227,6 +234,15 @@ export function setupSettingsFind() {
       event.preventDefault(); goToSettings(link.dataset.categoryLink || 'browsing');
     });
   });
+  settingsElement('settingFilter').addEventListener('change', event=>{
+    const mode = /** @type {HTMLSelectElement} */ (event.target).value;
+    const url = new URL(location.href);
+    url.hash = '';
+    url.searchParams.set('category','advanced');
+    url.searchParams.set('filter',mode);
+    history.replaceState(null,'',url);
+    filterSettings(mode);
+  });
   const picker = /** @type {HTMLSelectElement} */ (settingsElement('settingsCategoryPicker'));
   picker.addEventListener('change', () => goToSettings(picker.value));
   const updates = new MutationObserver(() => {
@@ -249,7 +265,18 @@ export function renderOverrideLinks() {
     links.dataset.overridesFor = el.id;
     for (const key of (el.dataset.settingKeys || '').split(' ')) {
       const spec = cache.schema[key];
-      if (spec?.scope !== 'both' || document.getElementById('wsOverride_'+key)) continue;
+      if (!spec) continue;
+      if (spec.scope === 'global' || document.getElementById('wsOverride_'+key)) {
+        const note = document.createElement('span');
+        const override = cache.values.workspace[key];
+        const formatted = typeof override === 'number' && key !== 'grouping_window_seconds'
+          ? Number((override*100).toFixed(2))+'%' : String(override)+' seconds';
+        note.textContent = override !== undefined ? state.workspaceName+' uses '+formatted+' · The control above sets the app default.'
+          : spec.scope === 'global' ? 'Applies to all workspaces' : state.workspaceName+' uses the app default';
+        links.append(note);
+        continue;
+      }
+      if (spec.scope !== 'both') continue;
       const link = document.createElement('a');
       link.href = '?category=advanced&scope=workspace#setting-'+key;
       if (Object.hasOwn(cache.values.workspace,key)) {

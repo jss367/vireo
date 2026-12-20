@@ -38,3 +38,5 @@ export function pauseKeymapDispatch(handler) {
 export function resumeKeymapDispatch() {
   if (window.Keymap && window.Keymap.resumeDispatch) window.Keymap.resumeDispatch();
 }
+
+export const escapeHtml = window.escapeHtml;

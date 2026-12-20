@@ -1,7 +1,7 @@
 import { createPageSearch } from './navbar-page-search.js';
 import { closeCommandPalette, revealCommandPalette } from './navbar-command-palette-open.js';
 import {
-  NAV_ALL_PAGES, NAV_DEFAULT_TABS, _navTabs, vireoResolveNavigationHref,
+  NAV_ALL_PAGES, NAV_DEFAULT_TABS, _navTabs, navigateToPage,
 } from './navbar-tabs.js';
 
 // Seed from the same hardcoded globals the navbar strip uses so the
@@ -82,7 +82,7 @@ function render(query) {
 /** @param {NavPage} page */
 function navigateTo(page) {
   closeCommandPalette();
-  window.location.href = vireoResolveNavigationHref(page.href);
+  navigateToPage(page.href);
 }
 
 // Wire input handlers

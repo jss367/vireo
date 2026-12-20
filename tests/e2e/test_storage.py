@@ -358,3 +358,88 @@ def test_storage_reviews_unused_species_files_and_protects_unknowns(live_server,
     expect(card).to_have_count(0)
     assert not list(folder.iterdir())
     assert unknown.read_text() == "private notes"
+
+
+def test_review_cleanup_and_apply_policy(live_server, page):
+    url = live_server["url"]
+    page.goto(url + "/storage")
+    expect(page.locator("#driveUsage h2").first).to_contain_text("in Vireo")
+    expect(page.locator("#policyChoice")).to_have_value("balanced")
+    page.locator("#policyChoice").select_option("small")
+    answer_dialogs(page, accept=False, times=1)
+    page.locator("#applyPolicy").click()
+    expect(page.locator("#applyPolicy")).to_be_enabled()
+    assert page.request.get(url + "/api/config").json()["working_copy_cache_max_mb"] == 20480
+    answer_dialogs(page, times=1)
+    page.locator("#applyPolicy").click()
+    expect(page.locator("#cfgWorkingCopyCacheMaxGb")).to_have_value("4")
+    config = page.request.get(url + "/api/config").json()
+    expect(page.locator("#retainedCacheLimit")).to_have_value("2048")
+    expect(page.locator("#retainedCacheAge")).to_have_value("7")
+    assert config["retained_cache_max_age_days"] == 7
+    assert config["preview_cache_max_mb"] == 4096
+    page.locator("#clearSafeCachesBtn").click()
+    expect(page.locator("#cleanupPlan")).to_be_visible()
+    expect(page.locator("#cleanupChoices")).to_contain_text("Thumbnails")
+    expect(page.locator("#reviewDownloads")).to_be_hidden()
+    page.locator("#cleanupMode").select_option("more")
+    expect(page.locator("#reviewDownloads")).to_be_visible()
+    page.locator("#cleanupMode").select_option("custom")
+    expect(page.locator("#applyCleanup")).to_be_disabled()
+    page.locator("#cancelCleanup").click()
+    expect(page.locator("#cleanupReview")).to_be_hidden()
+    if screenshot := os.environ.get("VIREO_REVIEW_SCREENSHOT"):
+        page.screenshot(path=screenshot)
+
+
+def test_backup_controls_and_settings_filters(live_server, page, tmp_path):
+    url = live_server["url"]
+    assert page.request.patch(url + "/api/settings/workspace", data={"key":"classification_threshold", "value":0.6}).ok
+    page.goto(url + "/settings#catalogBackupsSection")
+    expect(page.locator("#cfgBackupKeep")).to_have_value("3")
+    expect(page.locator("#secondaryStatus")).to_contain_text("off")
+    page.locator("#cfgBackupKeep").fill("6")
+    with page.expect_response(lambda r: r.url.endswith("/api/config") and r.request.method == "POST"):
+        page.locator("#cfgBackupKeep").blur()
+    expect(page.locator("#catalogBackupsSummary")).to_contain_text("newest 6")
+    page.locator("#secondaryFolder").fill(str(tmp_path))
+    answer_dialogs(page, times=1)
+    page.locator("#saveSecondary").click()
+    expect(page.locator("#secondaryStatus")).to_contain_text("Vireo backups")
+    if screenshot := os.environ.get("VIREO_REVIEW_SCREENSHOT"):
+        page.screenshot(path=screenshot + ".settings.png")
+    page.get_by_role("link",name="Workspace overrides",exact=True).click()
+    expect(page.locator("#setting-classification_threshold")).to_be_visible()
+    expect(page.locator("#setting-catalog_backup_keep")).to_be_hidden()
+    page.locator('.scope-tab[data-scope="global"]').click()
+    expect(page.locator("#settingFilter")).to_have_value("all")
+    assert "filter=overrides" not in page.url
+    page.locator("#settingFilter").select_option("changed")
+    expect(page.locator("#setting-catalog_backup_keep")).to_be_visible()
+    page.get_by_role("searchbox",name="Search settings").fill("thumbnail")
+    page.locator("#settingsResults button").filter(has_text="Saved thumbnail resolution").click()
+    page.wait_for_url("**/storage#cfgThumbSize")
+    expect(page.locator("#cfgThumbSize")).to_be_in_viewport()
+
+
+def test_custom_cleanup_only_clears_reviewed_files(live_server, page, tmp_path, monkeypatch):
+    import classifier
+
+    labels = tmp_path / "species_labels"
+    labels.mkdir()
+    monkeypatch.setattr(classifier, "CACHE_DIR", str(labels))
+    generated = labels / ("a" * 64 + ".npy")
+    generated.write_bytes(b"label" * 1024)
+    unknown = labels / "notes.npy"
+    unknown.write_bytes(b"keep this")
+    page.goto(live_server["url"] + "/storage")
+    page.locator("#clearSafeCachesBtn").click()
+    page.locator("#cleanupMode").select_option("custom")
+    expect(page.locator("#applyCleanup")).to_be_disabled()
+    page.locator('#cleanupChoices input[value="embeddings"]').check()
+    expect(page.locator("#applyCleanup")).to_contain_text("5 KB")
+    assert generated.exists()
+    page.locator("#applyCleanup").click()
+    expect(page.locator("#reviewProgress")).to_contain_text("Removed 1 file")
+    assert not generated.exists()
+    assert unknown.read_bytes() == b"keep this"

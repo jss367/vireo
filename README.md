@@ -78,7 +78,12 @@ Install FFmpeg and FFprobe on your PATH for metadata, previews, frame extraction
 
 ## Backup and restore
 
-Vireo backs up the catalog daily. Keep a separate backup of your photos,
+Open **Storage** to see what Vireo keeps on each drive, review cleanup
+and choose how much space to use for previews and editing. See the
+[storage guide](docs/managing-storage.md) for offline use and cleanup options.
+
+Vireo backs up the catalog daily by default. In **Settings → Storage & Backups**
+you can also choose a second drive for verified copies. Keep a separate backup of your photos,
 sidecars, and Vireo data folder in case the drive fails. The
 [backup and restore guide](docs/backup-and-restore.md) covers restoring a
 catalog backup or upgrade snapshot and moving Vireo to a new Mac or Windows PC.
@@ -109,7 +114,7 @@ review the report before sending it.
 ## Uninstalling
 
 To reclaim disk space before uninstalling, choose **Vireo → Uninstall Vireo…**
-on Mac or **Settings → Storage & Maintenance → Uninstall Vireo…** in the desktop
+on Mac or **Settings → Storage & Backups → Uninstall Vireo…** in the desktop
 app. You can remove downloads and caches while keeping your catalog and photos.
 If you already removed the app, see the [manual cleanup guide](docs/uninstalling.md).
 

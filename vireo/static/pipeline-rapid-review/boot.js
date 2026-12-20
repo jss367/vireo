@@ -9,7 +9,9 @@ import { bindRapidComparison, resetPan, updateInspectorCrop } from './comparison
 import { decideCurrent, nextUnmarked, undoLast } from './decisions.js';
 import { bindRapidRenderedMarkup } from './events.js';
 import { initRapidReview, registerRapidHistoryHooks } from './loading.js';
-import { bindQueuePromptChoices, changeQueue, requestClassic, stepBurst, toggleSidebar } from './queue.js';
+import {
+  bindQueuePromptChoices, bindReviewNavigation, changeQueue, requestClassic, stepBurst, toggleSidebar,
+} from './queue.js';
 import { setKeymapScope } from './shared.js';
 import { RAPID_SCOPE, loadRapidShortcuts } from './shortcuts.js';
 import { rapidOnSpeciesInput } from './species-keywords.js';
@@ -71,6 +73,7 @@ bindRapidComparison();
 bindRapidMarkup();
 bindRapidRenderedMarkup();
 bindQueuePromptChoices();
+bindReviewNavigation();
 registerRapidHistoryHooks();
 
 loadRapidShortcuts().catch(error => {

@@ -7,6 +7,17 @@ import { hasLightbox, openLightbox, showToast } from './shared.js';
 import { fetchJson, seedIdFromRequest, selectedIdsFromStorage } from './helpers.js';
 import { renderBatch, setStatus } from './render.js';
 
+// A second history change can arrive while the first refresh is loading.
+// Keep the original scope and let the usual request sequence discard stale replies.
+let refreshSequence = -1;
+export async function refreshDecisions() {
+  if (!state.bestBatchData && refreshSequence !== state.requestSequence) return;
+  const request = loadBatch();
+  const sequence = refreshSequence = state.requestSequence;
+  await request;
+  if (refreshSequence === sequence) refreshSequence = -1;
+}
+
 export async function loadBatch(wholeBurst = false) {
   var sequence = ++state.requestSequence;
   var ids = state.photoIds.length ? state.photoIds : selectedIdsFromStorage();
@@ -129,6 +140,7 @@ export async function flagBestRejectRest() {
         reject_photo_ids: data.suggested_reject_ids || [],
       }),
     });
+    await refreshDecisions();
     showToast('Applied best-batch flags.', 'success');
   } catch (e) {
     showToast(errorMessage(e, 'Could not apply best-batch flags.'), 'error');

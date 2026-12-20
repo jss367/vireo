@@ -5,6 +5,10 @@ export var vireoWorkspaceSwitcher = VireoWorkspaceSwitcher.create({
   // safeFetch is declared in the later shared-helpers script.
   /** @template T @param {string} url @param {RequestInit} [init] @param {{toast?: boolean}} [options] @returns {Promise<T>} */
   fetch: function(url, init, options) { return safeFetch(url, init, options); },
+  guardNavigation: function(navigate) {
+    const guard = Vireo.pageHook('navigateFromPage');
+    return guard ? guard(navigate) : navigate();
+  },
   navigate: function(path) { window.location.href = path; },
   clearWorkspaceCursors: function() {
     if (vireoEditNav) vireoEditNav.clearWorkspaceScopedCursors();

@@ -7,7 +7,7 @@ import { byId, state } from './state.js';
 import { analyzeSubjects, changeSubject, startComparison } from './subjects.js';
 import { bindCardClicks } from './render.js';
 import {
-  flagBest, flagBestRejectRest, loadBatch, openReviewBurst, reflectSavedFlag,
+  flagBest, flagBestRejectRest, loadBatch, openReviewBurst, reflectSavedFlag, refreshDecisions,
 } from './actions.js';
 
 /** @param {string} id @param {() => unknown} action */
@@ -37,6 +37,11 @@ bindCardClicks();
 document.addEventListener('lightbox:flagchanged', event => {
   const {photoId, flag} = /** @type {CustomEvent<{photoId: number, flag?: string}>} */ (event).detail;
   if (flag) reflectSavedFlag(photoId, flag);
+});
+
+document.addEventListener('vireo:edit-history-changed', event => {
+  const {result} = /** @type {CustomEvent<{result: {flags_changed?: boolean}}>} */ (event).detail;
+  if (result.flags_changed) refreshDecisions();
 });
 
 loadBatch();

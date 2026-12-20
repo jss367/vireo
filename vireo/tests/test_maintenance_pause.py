@@ -199,10 +199,12 @@ def test_lightroom_import_pauses_during_catalog_read(client_with_photo, monkeypa
     client = app.test_client()
     runner = app._job_runner
     job_id = client.post("/api/jobs/import", json={
-        "catalogs": [str(catalog_path)],
+        "catalogs": [str(catalog_path)], "launch_id": "original-import",
     }).get_json()["job_id"]
     try:
         _wait_for_boundary(entered, runner, job_id)
+        active = client.get("/api/jobs").get_json()["active"]
+        assert next(row for row in active if row["id"] == job_id)["config"]["launch_id"] == "original-import"
         assert runner.pause_job(job_id)
         release.set()
         _wait_status(runner, job_id, "paused")
@@ -213,6 +215,8 @@ def test_lightroom_import_pauses_during_catalog_read(client_with_photo, monkeypa
         assert client.post(f"/api/jobs/{job_id}/{action}").status_code == 200
         job = wait_for_job_via_client(client, job_id)
         assert job["status"] == ("completed" if action == "resume" else "cancelled")
+        history = client.get("/api/jobs/history").get_json()
+        assert next(row for row in history if row["id"] == job_id)["config"]["launch_id"] == "original-import"
         if action == "resume":
             assert len(processed) == 257
             assert job["result"]["imported"] == 1

@@ -2,7 +2,7 @@
   "name": "vireo",
   "private": true,
   "license": "MIT",
-  "version": "0.83.1",
+  "version": "0.84.0",
   "scripts": {
     "tauri": "tauri",
     "lint:frontend": "eslint vireo/static",

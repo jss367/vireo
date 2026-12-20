@@ -43,7 +43,7 @@ This script:
 4. Runs E2E tests, four at a time, then runs any that failed again one at a time
 5. **Without `--publish`**: builds the Python sidecar via PyInstaller, builds the Tauri app (`.dmg` on Mac)
 6. Commits the version bump
-7. **With `--publish`**: tags, pushes — CI then runs the browser suite and builds all platforms at the same time, and creates a public GitHub Release once both pass and the photo review is approved (no local build)
+7. **With `--publish`**: tags, pushes — CI then runs the browser suite and builds all platforms at the same time, and publishes a GitHub prerelease to Alpha after both pass and the photo review is approved (no local build)
 
 ### Manual steps (if you prefer)
 
@@ -125,9 +125,73 @@ Without signing, macOS Gatekeeper blocks the app. Users can bypass by right-clic
 
 ## Auto-Updates
 
-The updater checks GitHub Releases for new versions. To enable:
+### Choosing a channel
+
+In the desktop app, open **Settings → Browsing & Appearance → Update channel**.
+Stable is the default. The choice applies across catalogs on this computer.
+If you use Vireo in your browser, turn off **Open in default browser on launch**
+and restart the desktop app to change channels.
+
+Switching cancels any pending restart and checks the new channel. If you switch
+from Alpha to Stable while ahead of Stable, you keep your installed version
+until Stable offers a newer one. This protects catalogs that have already
+been migrated. The desktop app checks on launch and every 24 hours. Use
+**Help → Check for Updates** to check sooner.
+
+### Publishing and stopping a release
+
+Keep using `./scripts/release.sh patch --publish`. Use a numeric tag like
+`v0.84.0` for all channels. After the existing build, test and photo approval
+steps, the workflow publishes the signed installers once. The first channel
+run seeds all feeds with GitHub’s existing Latest release.
+
+| Channel | When a version enters |
+| --- | --- |
+| Alpha | As soon as the reviewed prerelease is published and the website deploys |
+| Beta | At least 24 hours after the workflow first sees that version on the live Alpha feed |
+| Stable | At least 72 hours after it first sees that version on the live Beta feed |
+
+The hourly check selects the newest eligible version for each channel. It can
+skip intermediate versions. A build that never appeared on a live feed cannot
+advance automatically. Set the repository Actions variables `ALPHA_HOURS` and
+`BETA_HOURS` to positive whole hours to change the delays, including for
+pending builds.
+
+Open [Actions → Release channels](https://github.com/jss367/vireo/actions/workflows/release-channels.yml),
+choose **Run workflow** on `main`, select an action and enter the tag with
+the leading `v`. Check the run summary for the version on each channel and
+any active holds. For example, if Beta finds a problem in `v0.84.0`, run
+`block` for that tag and publish `v0.84.1` normally. Stable can skip directly
+to the fix.
+
+| Action | Effect |
+| --- | --- |
+| `block`, `unblock` | Prevent or allow further promotion of this version. Existing offers remain. |
+| `withdraw` | Permanently remove this version from every feed. Each falls back to its newest remaining release. Keep at least one Stable release. |
+| `require-approval`, `approve` | Hold this build at Beta or clear the hold. Normal delays still apply. Use for risky changes such as catalog migrations. |
+| `promote-beta`, `promote-stable` | Skip the delay for an urgent fix. Clear any applicable hold first. Promoting directly to Stable also offers the fix to Beta. |
+| `pause`, `resume` | Stop or resume automatic promotions globally. Omit the tag. New Alpha builds and manual actions remain available. Elapsed time still counts. |
+| `tick` | Run the hourly check immediately. Omit the tag. |
+
+Decisions apply to one version. If later builds contain the same problem,
+block them too or pause promotions. Withdrawal takes effect as feeds deploy
+and caches refresh. It cannot undo an installation. Older clients can also
+install a previously downloaded update. Publish a higher version with a fix.
+
+### How the feeds stay in sync
+
+The `release-channels` branch stores decisions, timestamps and the original
+manifests. The website deploys all three feeds from one commit under
+`https://vireo.photo/updates/` and uses Stable for the download buttons and
+footer. Only Stable becomes GitHub Latest, which preserves the update path
+for older clients. The [live channel list](https://vireo.photo/updates/channels.json)
+shows what the site is serving. The next hourly run retries interrupted
+publication. If initial registration fails, rerun the failed Alpha job in
+**Build & Release**. Never replace a published installer under the same tag.
+
+### Signing the desktop updater
 
 1. Generate signing keys: `cargo tauri signer generate -w ~/.tauri/vireo.key`
 2. Put the public key in `src-tauri/tauri.conf.json` → `plugins.updater.pubkey`
 3. Set `TAURI_SIGNING_PRIVATE_KEY` when building releases
-4. Publish releases to GitHub — the updater checks automatically (24h cooldown)
+4. Publish through **Build & Release** to register the signed manifest.

@@ -30,6 +30,30 @@ from sql_chunks import chunked
 log = logging.getLogger(__name__)
 
 
+def _remap_observations(conn, losing, survivor):
+    """Carry the original frame even when a RAW absorbs a differently cropped JPEG."""
+    if not conn.execute("SELECT 1 FROM subject_observations WHERE photo_id=?", (losing,)).fetchone():
+        return
+    conflict = conn.execute("""
+        SELECT 1 FROM subject_observations a JOIN subject_observations b
+          ON a.frame_id=b.frame_id AND a.box=b.box
+        WHERE a.photo_id=? AND b.photo_id=?""", (losing, survivor)).fetchone()
+    missing = conn.execute("""
+        SELECT 1 FROM subject_observations o JOIN subject_identifications i ON i.observation_id=o.id
+        WHERE o.photo_id=? AND i.keyword_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM photo_keywords pk WHERE pk.photo_id=? AND pk.keyword_id=i.keyword_id)
+        """, (losing, survivor)).fetchone()
+    if conflict or missing:
+        raise IdentityMergeConflict(
+            f"Photos {losing} and {survivor} have overlapping subject decisions or conflicting species. "
+            "Keep both photos until the identifications have been reconciled."
+        )
+    conn.execute("UPDATE subject_observations SET photo_id=? WHERE photo_id=?", (survivor, losing))
+    conn.execute("""UPDATE edit_history_items SET photo_id=? WHERE photo_id=? AND edit_id IN (
+        SELECT id FROM edit_history WHERE action_type IN
+        ('subject_identification','subject_identification_superseded'))""", (survivor, losing))
+
+
 def _remap_reviewed_gps(conn, mapping):
     """Carry reviewed coordinates; distinct decisions require reconciliation.
 
@@ -79,6 +103,7 @@ class PhotoRowDeletion:
         remap_photo_identities(self.conn, mapping)
         for losing, survivor in mapping.items():
             if survivor is not None and survivor != losing:
+                _remap_observations(self.conn, losing, survivor)
                 self.conn.execute('UPDATE assignment_reviews SET photo_id=? WHERE photo_id=?', (survivor, losing))
                 self.conn.execute("UPDATE edit_history_items SET photo_id=? WHERE photo_id=? AND edit_id IN "
                                   "(SELECT id FROM edit_history WHERE action_type='assignment_review')", (survivor, losing))

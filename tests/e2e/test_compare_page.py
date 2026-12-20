@@ -863,3 +863,39 @@ def test_compare_control_query_waits_for_an_in_flight_decision_refresh(
         "afterRelease": ["refresh", "control"],
         "needsReview": 3,
     }
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_replace_previews_species_and_the_unrelated_undo_target(live_server, page, batch):
+    from services import keyword_tagging
+
+    from e2e.in_page_dialogs import ACCEPT, CANCEL, DIALOG
+
+    db = live_server["db"]
+    pid = live_server["data"]["photos"][1]
+    for name in ("Blue Jay", "Green Jay"):
+        keyword_tagging.tag_photo(db, pid, db.keywords.add(name, is_species=True))
+    db.commit()
+    page.goto(f"{live_server['url']}/id-conflicts")
+    rating = page.request.post(live_server["url"] + "/api/batch/rating", data={"photo_ids": [pid], "rating": 4})
+    assert rating.ok
+    undo = page.request.get(live_server["url"] + "/api/undo/status").json()["description"]
+    assert undo
+    page.locator("#filterRow button", has_text="All").click()
+    row = page.locator(f'tr[data-photo-id="{pid}"]')
+    if batch:
+        row.get_by_role("checkbox").check()
+        replace = page.locator("#batchReplace")
+    else:
+        replace = row.get_by_role("button", name="Replace keyword").first
+    replace.click()
+    for text in ["cannot be undone", undo, "Blue Jay", "Green Jay", "→ Red-tailed Hawk"]:
+        expect(page.locator(DIALOG)).to_contain_text(text)
+    page.locator(CANCEL).click()
+    expect(row).to_contain_text("Green Jay")
+    replace.click()
+    with page.expect_response("**/replace-keywords") as response:
+        page.locator(ACCEPT).click()
+    assert response.value.ok
+    expect(row).not_to_contain_text("Green Jay")
+    assert page.request.get(live_server["url"] + "/api/undo/status").json()["description"] == undo

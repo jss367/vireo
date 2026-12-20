@@ -159,7 +159,7 @@ interface Window {
   vireoLightboxSession?: {requestedPhotoId(): number | null};
   _lightboxPhotoList?: HighlightsLightboxPhoto[];
   isAdvancedMode?(): boolean;
-  Vireo: VireoPageHookRegistry;
+  Vireo: VireoPageHookRegistry & VireoInPageDialogs;
 }
 
 interface HighlightComparison {

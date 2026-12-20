@@ -13,6 +13,15 @@ import { _applyNavHotkeyHints } from './navbar-tab-reorder-hotkeys.js';
   return match ? '/browse?photo_id=' + encodeURIComponent(match[1] || '') : path;
 }
 
+/** Route in-app navigation through the current page's unsaved-work prompt.
+ * @param {string} path */
+export function navigateToPage(path) {
+  const href = vireoResolveNavigationHref(path);
+  const navigate = Vireo.pageHook('navigateFromPage');
+  if (navigate) return navigate(() => window.location.assign(href));
+  window.location.href = href;
+}
+
 // Hardcoded fallbacks so the strip has something to render even when
 // /api/workspace/tabs fails (network error, 5xx, invalid JSON). Without
 // these, a transient fetch failure on first load leaves the navbar
@@ -52,7 +61,8 @@ export var NAV_ALL_PAGES = [
   {id: 'audit',           label: 'Audit',           href: '/audit'},
   {id: 'card_cleanup',    label: 'Card cleanup',    href: '/card-cleanup',
    keywords: 'card cleanup free space delete verified memory card format sd'},
-  {id: 'move',            label: 'Move',            href: '/move'},
+  {id: 'move',            label: 'Organize',        href: '/move',
+   keywords: 'move photos folders archive organize originals date location rules'},
   {id: 'id_conflicts',    label: 'ID Conflicts',    href: '/id-conflicts',
    keywords: 'compare conflict prediction model disagreement species keyword classify review'},
   {id: 'settings',        label: 'Settings',        href: '/settings'},
@@ -289,7 +299,7 @@ function renderPageResults() {
       item.appendChild(pin);
     }
     item.addEventListener('click', () => {
-      window.location.href = vireoResolveNavigationHref(page.href);
+      navigateToPage(page.href);
     });
     pageResults.appendChild(item);
   });
@@ -361,7 +371,7 @@ function unpinTab(navId) {
   const nextId = isOnTab ? adjacentTabId(navId) : null;
   postJSON('/api/workspace/tabs/unpin', {nav_id: navId}).then(() => {
     if (isOnTab) {
-      window.location.href = vireoResolveNavigationHref(
+      navigateToPage(
         (nextId && pageById[nextId]?.href) || '/browse'
       );
     } else {
@@ -374,7 +384,7 @@ function clearEphemeral() {
   // The temporary tab follows the last pinned tab in the scrollable strip.
   const adjId = TABS[TABS.length - 1];
   const next = adjId ? pageById[adjId] : null;
-  window.location.href = vireoResolveNavigationHref(
+  navigateToPage(
     next ? next.href : '/browse'
   );
 }

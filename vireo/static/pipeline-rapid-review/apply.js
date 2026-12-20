@@ -12,7 +12,7 @@ import { findNearestFilteredIndex } from './queue.js';
 import { renderAll, renderBurstList } from './render.js';
 import { buildSessions, photoSpeciesList } from './sessions.js';
 import { safeFetch, showToast } from './shared.js';
-import { rapidFrameHasKeyword } from './species-keywords.js';
+import { rapidFrameHasKeyword, rapidOnSpeciesInput } from './species-keywords.js';
 import {
   encounterConfirmedList, joinSpecies, locateBurstByPhotoIds, overrideSpeciesList,
   speciesKey,
@@ -49,19 +49,19 @@ async function verifyAppliedRapidResults() {
   }
 }
 
-/** @param {boolean} openNext */
-export async function applyCurrent(openNext) {
+/** @param {boolean} openNext @param {boolean} [leaving] */
+export async function applyCurrent(openNext, leaving = false) {
   if (!rapid.seeded || rapid.applying || rapid.sessionIndex < 0) return false;
   if (!rapidApplyLabelParts(rapidComputeApplyDiff()).length) {
     if (openNext && rapid.sessionIndex + 1 < rapid.sessions.length) await openSession(rapid.sessionIndex + 1);
     else if (openNext) showEmptyQueue(true);
     return true;
   }
-  return applyBurstChanges(openNext);
+  return applyBurstChanges(openNext, leaving || openNext);
 }
 
-/** @param {boolean} openNext */
-async function applyBurstChanges(openNext) {
+/** @param {boolean} openNext @param {boolean} preserveDraft */
+async function applyBurstChanges(openNext, preserveDraft) {
   rapid.applying = true;
   renderApplyState();
   var targetList = speciesToApply();
@@ -322,14 +322,15 @@ async function applyBurstChanges(openNext) {
         var applied = appliedRequests.length;
         var msg = 'Species change failed while ' + failedWhat + '. '
           + (applied ? applied + ' earlier ' + rapidPlural(applied, 'change') + ' stayed applied; ' : '')
-          + remaining + ' ' + rapidPlural(remaining, 'change') + ' not applied. The field now shows what the server holds.';
+          + remaining + ' ' + rapidPlural(remaining, 'change') + ' not applied. '
+          + (preserveDraft ? 'Review your species edit and retry.' : 'The field now shows what the server holds.');
         showToast(msg, 'error');
       }
     }
     updateSummaryFromPhotos();
     if (!await verifyAppliedRapidResults()) return false;
     rapid.applying = false;
-    return finishApply(session, sessionIndex, openNext, !!speciesFailure);
+    return finishApply(session, sessionIndex, openNext, !!speciesFailure, preserveDraft ? species : null);
   } catch (e) {
     rapid.applying = false;
     renderApplyState();
@@ -340,8 +341,9 @@ async function applyBurstChanges(openNext) {
 /**
  * @param {RapidSession} session @param {number} sessionIndex
  * @param {boolean} openNext @param {boolean} failed
+ * @param {string | null} draft Species text to restore after a failed edit.
  */
-async function finishApply(session, sessionIndex, openNext, failed) {
+async function finishApply(session, sessionIndex, openNext, failed, draft) {
   const active = rapid.sessions[rapid.sessionIndex];
   const later = rapid.sessions.slice(sessionIndex + 1);
   rebuildFilteredSessions();
@@ -358,8 +360,17 @@ async function finishApply(session, sessionIndex, openNext, failed) {
       rebuildFilteredSessions();
     }
     const retry = rapid.sessions.findIndex(row => row.ids.some(id => ids.has(id)));
-    if (retry >= 0) await openSession(retry);
-    else showEmptyQueue();
+    if (retry < 0) {
+      showEmptyQueue();
+      return false;
+    }
+    const opened = openSession(retry);
+    // Keep the photographer's species edit when they were trying to leave.
+    if (draft !== null && !moved) {
+      /** @type {HTMLInputElement} */ (document.getElementById('speciesInput')).value = draft;
+      rapidOnSpeciesInput();
+    }
+    await opened;
     return false;
   }
   if (moved && index >= 0) {

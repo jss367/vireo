@@ -907,7 +907,8 @@ def test_storage_page_has_health_cleanup_and_location_controls(app_and_db):
     html = _page_with_scripts(client, '/storage')
     for marker in (
         'storageFreeSize', 'storageReclaimableSize', 'clearSafeCaches',
-        'openStorageFolder', 'refreshStoragePage', 'Safe to clear',
+        'openStorageFolder', 'refreshStoragePage', 'Requires source',
+        'Review cleanup', 'cleanupChoices', 'driveUsage', 'policyChoice',
         'Download again', 'cannot currently be reclaimed separately',
         'loadMasksCard(s && s.masks)', 'cfgWorkingCopyCacheMaxGb',
         "{name: 'Working Copies'", 'Oldest files are removed first',
@@ -16870,12 +16871,12 @@ def test_native_import_commands_route_to_import_page():
     # browser mode, but route_for_id opens the URL in the user's browser.
     assert "ids::FILE_IMPORT_LIGHTROOM => Some(\"/lightroom\")" in menu
     assert "FILE_IMPORT_LIGHTROOM => Some(\"import_lightroom\")" not in menu
-    assert "case 'import_photos':\n        nativeMenuRoute('/import');" in navbar
+    assert "case 'import_photos':\n        navigateToPage('/import');" in navbar
     assert '"Import Lightroom Catalog..."' in menu
     # Import Folder... must stay a distinct action from Import Photos...:
     # it deep-links into Copy-to-archive with the source picker open.
     assert (
-        "nativeMenuRoute('/import?mode=copy&pick=source');" in navbar
+        "navigateToPage('/import?mode=copy&pick=source');" in navbar
     )
 
 

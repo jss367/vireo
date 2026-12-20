@@ -299,6 +299,18 @@
 
   /** @param {number} wsId @param {string} wsName */
   async function switchWorkspace(/** @type {WorkspaceSwitcherContext} */ switcher, wsId, wsName) {
+    // Guard the activation itself. By the time navigate() runs the server
+    // already points at another workspace, too late to apply pending edits.
+    const guard = switcher.options.guardNavigation;
+    if (guard) {
+      closeMenu(switcher);
+      return guard(() => activateWorkspace(switcher, wsId, wsName));
+    }
+    return activateWorkspace(switcher, wsId, wsName);
+  }
+
+  /** @param {WorkspaceSwitcherContext} switcher @param {number} wsId @param {string} wsName */
+  async function activateWorkspace(switcher, wsId, wsName) {
     try {
       var data = await /** @type {Promise<{restore_path?: string}>} */ (switcher.options.fetch('/api/workspaces/' + wsId + '/activate', {
         method: 'POST',
@@ -336,6 +348,13 @@
       return;
     }
 
+    const guard = switcher.options.guardNavigation;
+    if (guard) return guard(() => createAndActivateWorkspace(switcher, name));
+    return createAndActivateWorkspace(switcher, name);
+  }
+
+  /** @param {WorkspaceSwitcherContext} switcher @param {string} name */
+  async function createAndActivateWorkspace(switcher, name) {
     try {
       var data = await /** @type {Promise<{id: number}>} */ (switcher.options.fetch('/api/workspaces', {
         method: 'POST',

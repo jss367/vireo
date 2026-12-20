@@ -1,7 +1,7 @@
-// Inline type change: the badge-click dropdown, closeDropdown, and updateType.
+// Inline type change: the badge-click dropdown and closeDropdown.
 
 import { state, TYPE_ICONS, TYPES } from './state.js';
-import { loadKeywords } from './loading.js';
+import { applyKeywordType } from './bulk.js';
 
 // -- Inline type change via badge click --
 export function bindKeywordTypeBadges() {
@@ -28,7 +28,7 @@ export function bindKeywordTypeBadges() {
       item.addEventListener('click', function(ev) {
         ev.stopPropagation();
         closeDropdown();
-        if (t !== currentType) { updateType(kwId, t); }
+        if (t !== currentType) { applyKeywordType([kwId], t); }
       });
       dd.appendChild(item);
     });
@@ -40,25 +40,4 @@ export function bindKeywordTypeBadges() {
 
 export function closeDropdown() {
   if (state.activeDropdown) { state.activeDropdown.remove(); state.activeDropdown = null; }
-}
-
-/** @param {number} kwId @param {string} newType */ export async function updateType(kwId, newType) {
-  try {
-    const resp = await fetch('/api/keywords/' + kwId, {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({type: newType})
-    });
-    // Retyping to a slot that already has a normalized-equal peer
-    // deletes this keyword row and merges it into the peer's id. Refetch
-    // instead of the local optimistic update, or allKeywords keeps a
-    // phantom entry pointing at a deleted id.
-    /** @type {KeywordMutation} */ const data = await resp.json().catch(() => ({}));
-    if (data && data.merged) {
-      await loadKeywords();
-      return;
-    }
-    if (!resp.ok) throw new Error(data.error || 'Could not update keyword');
-    await loadKeywords();
-  } catch(e) { console.error('Failed to update type', e); }
 }
