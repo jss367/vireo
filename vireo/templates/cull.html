@@ -520,7 +520,7 @@ body { padding-bottom: 36px; }
     <button class="btn btn-secondary" data-cull-on="click:closeCullOrphans">Back to culling</button>
   </div>
 </dialog>
-<dialog id="cullRejectedDialog">
+<dialog data-photo-preview id="cullRejectedDialog">
   <h3>Review rejected photos</h3>
   <p id="cullRejectedCount" class="cull-hint"></p>
   <div id="cullRejectedPhotos"></div>
@@ -530,7 +530,7 @@ body { padding-bottom: 36px; }
   </div>
 </dialog>
 {% include '_photo_compare.html' %}
-<dialog id="cullInspection" aria-labelledby="cullInspectionTitle">
+<dialog data-photo-preview id="cullInspection" aria-labelledby="cullInspectionTitle">
   <header><h2 id="cullInspectionTitle">Inspect focus and framing</h2>
     <form method="dialog"><button autofocus>Close</button></form></header>
   <p>Click an eye or wingtip in either full frame to inspect that location.</p>

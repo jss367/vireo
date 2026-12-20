@@ -11,7 +11,7 @@ import { confirmDiscardEdits } from './navigation.js';
 import { updatePreview } from './preview.js';
 import { recipeForSave, syncControls } from './recipe.js';
 import { resetAllEdits, saveRecipe } from './save.js';
-import { editNav, hasContextMenu, hasToast, openContextMenu, showToast, submitToInat } from './shared.js';
+import { buildPhotoMenu, editNav, hasContextMenu, hasToast, openContextMenu, showToast, submitToInat } from './shared.js';
 import { cloneRecipe, isEditorDirty, setStatus, state } from './state.js';
 import {
   editorIsActualZoom, setEditorZoomToActual, setEditorZoomToFit, toggleBeforePreview,
@@ -75,6 +75,23 @@ function sendCurrentEditedPhotoToInat() {
   submitToInat(state.photoId);
 }
 
+/** @param {boolean} unavailable @param {boolean} dirty @param {boolean} savePending */
+function editorPhotoActions(unavailable, dirty, savePending) {
+  const id = state.photoId;
+  const pendingHint = savePending ? 'Saving changes' : undefined;
+  return id ? buildPhotoMenu([id], {
+    here: 'editor',
+    currentId: () => !state.loading && state.photoId === id ? id : null,
+    unavailableHint: unavailable ? 'No photo is ready to edit' : undefined,
+    lightboxHint: dirty || savePending ? 'Save changes before opening the lightbox' : undefined,
+    exportPhotos: exportCurrentEditedPhoto,
+    exportHint: pendingHint,
+    send: sendCurrentEditedPhotoToInat,
+    sendHint: pendingHint || (dirty ? 'Save changes before sending to iNaturalist' :
+      state.versionId ? 'Export this virtual copy to upload it to iNaturalist' : undefined),
+  }) : [];
+}
+
 export function buildPhotoEditorContextMenu() {
   var unavailable = !state.photoId || state.loading;
   var dirty = !unavailable && isEditorDirty();
@@ -84,6 +101,11 @@ export function buildPhotoEditorContextMenu() {
   var hasEdits = Object.keys(recipe || {}).length > 0;
   var beforeLabel = state.showBefore ? 'Show Current Edits' : 'Show Saved Version';
 
+  /** @param {string} label @param {() => unknown} onClick */
+  function editAction(label, onClick) {
+    const reason = unavailable ? 'No photo is ready to edit' : savePending ? 'Saving changes' : undefined;
+    return {label, onClick, disabled: !!reason, disabledHint: reason};
+  }
   return [
     {
       label: 'Save Changes',
@@ -121,30 +143,9 @@ export function buildPhotoEditorContextMenu() {
       onClick: setEditorZoomToActual,
     },
     { separator: true },
-    {
-      label: 'Auto Tone',
-      disabled: unavailable || savePending,
-      disabledHint: unavailable
-        ? 'No photo is ready to edit'
-        : (savePending ? 'Saving changes' : undefined),
-      onClick: function() { autoTone('balanced'); },
-    },
-    {
-      label: 'Auto Tone: Subject',
-      disabled: unavailable || savePending,
-      disabledHint: unavailable
-        ? 'No photo is ready to edit'
-        : (savePending ? 'Saving changes' : undefined),
-      onClick: function() { autoTone('subject'); },
-    },
-    {
-      label: 'Auto Tone: Gentle',
-      disabled: unavailable || savePending,
-      disabledHint: unavailable
-        ? 'No photo is ready to edit'
-        : (savePending ? 'Saving changes' : undefined),
-      onClick: function() { autoTone('gentle'); },
-    },
+    editAction('Auto Tone', () => autoTone('balanced')),
+    editAction('Auto Tone: Subject', () => autoTone('subject')),
+    editAction('Auto Tone: Gentle', () => autoTone('gentle')),
     {
       label: 'Edit Crop',
       disabled: unavailable || savePending || state.cropEditing || state.showBefore,
@@ -163,38 +164,10 @@ export function buildPhotoEditorContextMenu() {
         : (savePending ? 'Saving changes' : 'The full frame is already selected'),
       onClick: resetCrop,
     },
-    {
-      label: 'Rotate Left',
-      disabled: unavailable || savePending,
-      disabledHint: unavailable
-        ? 'No photo is ready to edit'
-        : (savePending ? 'Saving changes' : undefined),
-      onClick: function() { rotateRecipe(-90); },
-    },
-    {
-      label: 'Rotate Right',
-      disabled: unavailable || savePending,
-      disabledHint: unavailable
-        ? 'No photo is ready to edit'
-        : (savePending ? 'Saving changes' : undefined),
-      onClick: function() { rotateRecipe(90); },
-    },
-    {
-      label: 'Flip Horizontal',
-      disabled: unavailable || savePending,
-      disabledHint: unavailable
-        ? 'No photo is ready to edit'
-        : (savePending ? 'Saving changes' : undefined),
-      onClick: function() { flipRecipe('horizontal'); },
-    },
-    {
-      label: 'Flip Vertical',
-      disabled: unavailable || savePending,
-      disabledHint: unavailable
-        ? 'No photo is ready to edit'
-        : (savePending ? 'Saving changes' : undefined),
-      onClick: function() { flipRecipe('vertical'); },
-    },
+    editAction('Rotate Left', () => rotateRecipe(-90)),
+    editAction('Rotate Right', () => rotateRecipe(90)),
+    editAction('Flip Horizontal', () => flipRecipe('horizontal')),
+    editAction('Flip Vertical', () => flipRecipe('vertical')),
     { separator: true },
     {
       label: 'Copy Edit Settings',
@@ -211,23 +184,7 @@ export function buildPhotoEditorContextMenu() {
       onClick: resetAllEdits,
     },
     { separator: true },
-    {
-      label: 'Export\u2026',
-      disabled: unavailable || savePending,
-      disabledHint: unavailable
-        ? 'No photo is ready to export'
-        : (savePending ? 'Saving changes' : undefined),
-      onClick: exportCurrentEditedPhoto,
-    },
-    {
-      label: 'Send to iNaturalist',
-      disabled: unavailable || dirty || savePending || !!state.versionId,
-      disabledHint: unavailable
-        ? 'No photo is ready to send'
-        : (savePending ? 'Saving changes' :
-          (dirty ? 'Save changes before sending to iNaturalist' : (state.versionId ? 'Export this virtual copy to upload it to iNaturalist' : undefined))),
-      onClick: sendCurrentEditedPhotoToInat,
-    },
+    ...editorPhotoActions(unavailable, dirty, savePending),
   ];
 }
 

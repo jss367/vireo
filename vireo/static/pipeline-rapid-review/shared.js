@@ -98,3 +98,13 @@ export function loadShortcutLabels() {
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
 }
+
+/** @param {number[]} ids */
+export function clearProvisionalFlags(ids) {
+  window.clearLightboxProvisionalFlags(ids);
+}
+
+/** @param {number} id @param {RapidZone} zone */
+export function syncProvisionalFlag(id, zone) {
+  window.setLightboxProvisionalFlag(id, zone === 'pick' ? 'flagged' : zone === 'reject' ? 'rejected' : 'none');
+}

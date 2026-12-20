@@ -96,8 +96,8 @@ def test_browse_slim_batch_bar_and_unified_menu(app_and_db):
         assert removed not in html
     # The five former bar-only actions now exist as menu items
     for label in ("label: 'Review on Map'", "label: 'Develop'",
-                  "label: 'Send to iNaturalist'", "label: 'Make Offline'",
-                  "label: 'Export\\u2026'"):
+                  "add('Send to iNaturalist'", "label: 'Make Offline'",
+                  "add('Export…"):
         assert label in html
     # Purple joins the menu's color chip row
     assert "colorChip('purple'" in html

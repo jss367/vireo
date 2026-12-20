@@ -44,9 +44,9 @@ export function showRevealFeedback(data) {
   window.showRevealFeedback(data);
 }
 
-/** @param {MouseEvent} event @param {Array<{label: string; onClick: () => void}>} items */
-export function openContextMenu(event, items) {
-  window.openContextMenu(event, items);
+/** @type {Window['openContextMenu']} */
+export function openContextMenu(event, items, options) {
+  window.openContextMenu(event, items, options);
 }
 
 /**
@@ -93,4 +93,9 @@ export function registerPageHooks(hooks) {
 /** Ask a yes/no question in the page (Vireo.confirm, vireo-utils.js). @param {VireoConfirmOptions} options */
 export function confirmInPage(options) {
   return window.Vireo.confirm(options);
+}
+
+/** @type {Window['buildPhotoMenu']} */
+export function buildPhotoMenu(ids, options) {
+  return window.buildPhotoMenu(ids, options);
 }

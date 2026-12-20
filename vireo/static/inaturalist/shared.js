@@ -16,10 +16,12 @@ export function openLightbox(id, filename, photos) {
   window.openLightbox(id, filename, photos);
 }
 
-/** @param {MouseEvent} event @param {CandidatePhoto} photo */
-export function showPhotoMenu(event, photo) {
+/** @param {MouseEvent} event @param {CandidatePhoto} photo @param {CandidatePhoto[]} photos
+ * @param {((ids: number[]) => void) | undefined} send */
+export function showPhotoMenu(event, photo, photos, send) {
   event.preventDefault();
-  window.openContextMenu(event, [
-    {label: 'Open in Browse Mode', onClick: () => window.openInBrowse(photo.id)},
-  ]);
+  window.openContextMenu(event, window.buildPhotoMenu([photo.id], {
+    lightbox: () => openLightbox(photo.id, photo.filename, photos),
+    send: send ? () => send([photo.id]) : undefined,
+  }));
 }

@@ -1,0 +1,46 @@
+// The shared photo menu runs in the navbar. Page adapters supply only the
+// actions that need their own selection, dialog or staged decision model.
+interface PhotoMenuItem {
+  label?: string;
+  title?: string;
+  separator?: boolean;
+  disabled?: boolean;
+  disabledHint?: string;
+  chips?: PhotoMenuItem[];
+  color?: string | null;
+  colorBaseTitle?: string;
+  onClick?: () => unknown;
+}
+
+type PhotoDialog = 'keyword' | 'collection' | 'export';
+
+interface PhotoMenuOptions {
+  here?: 'browse' | 'lightbox' | 'editor';
+  filename?: string;
+  previewDialog?: HTMLDialogElement;
+  readOnlyHint?: string | (() => string | undefined);
+  unavailableHint?: string;
+  editHint?: string;
+  lightboxHint?: string;
+  sendHint?: string;
+  exportHint?: string;
+  currentId?: () => number | null;
+  rate?: (rating: number) => unknown;
+  flag?: (flag: 'flagged' | 'rejected' | 'none') => unknown;
+  color?: (color: string | null) => unknown;
+  browse?: () => unknown;
+  lightbox?: () => unknown;
+  edit?: () => unknown;
+  editList?: () => number[];
+  similar?: () => unknown;
+  reveal?: () => unknown;
+  copy?: () => unknown;
+  keyword?: () => unknown;
+  collection?: () => unknown;
+  exportPhotos?: () => unknown;
+  send?: () => unknown;
+}
+
+interface Window {
+  buildPhotoMenu(ids: number[], options?: PhotoMenuOptions): PhotoMenuItem[];
+}

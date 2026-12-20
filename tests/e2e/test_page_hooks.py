@@ -33,6 +33,7 @@ EXPECTED_HOOKS = {
         "loadMisses",
     },
     "/review": {
+        "getPhotoMenuOptions", "getLightboxBrowseDisabledHint",
         "getGroupModalSelection", "getPredictions", "setReviewRating",
         "setReviewFlag", "revealReviewPhoto", "acceptPrediction",
         "rejectPrediction", "acceptAllPending", "runSync",
@@ -47,9 +48,14 @@ EXPECTED_HOOKS = {
     } | _HISTORY,
     "/locations/review": _HISTORY | {"runSync"},
     "/life-list": {"afterHistoryChange", "openExportModal"},
-    "/edit": _HISTORY | _EXPORT_MODAL | {"openExportModal", "localHistoryStatus", "changeLocalHistory"},
-    "/pipeline/rapid-review": _HISTORY | {"changeLocalHistory", "localHistoryStatus"},
-    "/cull": _HISTORY,
+    "/edit": _HISTORY | _EXPORT_MODAL | {
+        "openExportModal", "localHistoryStatus", "changeLocalHistory", "getLightboxBrowseDisabledHint",
+    },
+    "/pipeline/rapid-review": _HISTORY | {
+        "changeLocalHistory", "localHistoryStatus", "getLightboxBrowseDisabledHint",
+        "getLightboxOpenOptions", "setFlagFor",
+    },
+    "/cull": _HISTORY | {"getPhotoMenuOptions", "getLightboxBrowseDisabledHint"},
     "/highlights": {"afterHistoryChange", "loadHighlights", "updateHighlightsLightboxControls"},
     "/pipeline": {"startPipeline"},
     "/duplicates": {"startScan"},

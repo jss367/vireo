@@ -12,6 +12,7 @@ export function rqClearCrop() {
   image.hidden = true;
   image.removeAttribute('src');
   delete image.dataset.objectUrl;
+  delete image.dataset.photoId;
   if (old) URL.revokeObjectURL(old);
   rqElement('rqCenter').hidden = true;
 }
@@ -64,6 +65,7 @@ export async function rqLoadCrop() {
     if (sequence !== reviewQueue.cropSequence) return;
     var image = /** @type {HTMLImageElement} */ (rqElement('rqCrop'));
     image.dataset.objectUrl = URL.createObjectURL(blob);
+    image.dataset.photoId = String(photoId);
     image.src = image.dataset.objectUrl;
     image.hidden = false;
     var h = response.headers;

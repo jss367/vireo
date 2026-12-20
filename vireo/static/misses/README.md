@@ -108,6 +108,24 @@ all button, card, section header, which is what the inline handlers did: a
 button's handler stopped propagation, the card and header handlers ignored
 clicks inside a button, and a disabled button ran nothing.
 
+## Right-clicking a photo
+
+The navbar supplies the default photo menu through `navbar-photo-menu.js`.
+Give the image or its card a `data-photo-id` with the catalog ID. Use this
+for blobs and custom crops too. Standard same-origin thumbnail and photo
+URLs also work. Add `data-photo-lightbox` to the element with the ID when
+its click already opens the right sequence in the lightbox. Use
+`data-photo-menu="off"` on a region that needs the browser's own menu.
+On a native `<dialog>`, opt in with `data-photo-preview` only for a
+preview that can close when a second overlay opens.
+
+For staged decisions or a custom dialog, register `getPhotoMenuOptions`
+and override the relevant actions. Pages that manage a selection can
+handle `contextmenu` directly, call `preventDefault()`, and pass the
+selected IDs to `buildPhotoMenu` through `shared.js`. Add page-specific
+commands around the returned items. The shared handler skips handled
+events. See `types/photo-menu.d.ts` and `tests/e2e/test_photo_context_menu.py`.
+
 ## Tests
 
 Browser tests cannot read `selection` or call `previewMisses()` as globals.

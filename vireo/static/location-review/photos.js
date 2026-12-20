@@ -35,7 +35,7 @@ import { state } from './state.js';
   if (state.mode === 'time') { renderTimeThumbnails(group); return; }
   var visible = group.photos.slice(0, 24);
   container.innerHTML = visible.filter(function(photo) { return photo !== undefined; }).map(function(photo) {
-    return '<button class="location-review-thumb" type="button" data-photo-id="' + photo.id + '" title="Open ' + escapeAttr(photo.filename) + '">' +
+    return '<button class="location-review-thumb" type="button" data-photo-lightbox data-photo-id="' + photo.id + '" title="Open ' + escapeAttr(photo.filename) + '">' +
       '<img src="/thumbnails/' + photo.id + '.jpg" alt="" loading="lazy" data-hide-on-error>' +
       '<span>' + escapeHtml(photo.filename) + '</span></button>';
   }).join('') + (group.photos.length > visible.length
@@ -63,7 +63,7 @@ import { state } from './state.js';
   var container = /** @type {HTMLElement} */ (document.getElementById('locationReviewThumbnails'));
   container.innerHTML = visible.filter(function(photo) { return photo !== undefined; }).map(function(photo) {
     var index = group.photo_ids.indexOf(photo.id);
-    return '<div class="location-review-photo-card"><button class="location-review-thumb" type="button" data-photo-id="' + photo.id + '" title="Open ' + escapeAttr(photo.filename) + '">' +
+    return '<div class="location-review-photo-card"><button class="location-review-thumb" type="button" data-photo-lightbox data-photo-id="' + photo.id + '" title="Open ' + escapeAttr(photo.filename) + '">' +
       '<img src="/thumbnails/' + photo.id + '.jpg" alt="Preview of ' + escapeAttr(photo.filename) + '" loading="lazy">' +
       '<span>' + escapeHtml(photo.filename) + '</span><span>' + escapeHtml(formatDateTime(photo.timestamp)) + '</span></button>' +
       (group.count > 1 ? '<div class="location-review-photo-actions">' +

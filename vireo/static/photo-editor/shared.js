@@ -131,3 +131,8 @@ export const VireoExportPresets = window.VireoExportPresets;
 export const VireoExportCollisions = window.VireoExportCollisions;
 export const VireoExportJob = window.VireoExportJob;
 export const VireoBatchEdits = window.VireoBatchEdits;
+
+/** @type {Window['buildPhotoMenu']} */
+export function buildPhotoMenu(ids, options) {
+  return window.buildPhotoMenu(ids, options);
+}

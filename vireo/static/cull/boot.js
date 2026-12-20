@@ -2,18 +2,18 @@
 // hooks, binds the template's data-cull-on controls, the delegated listeners
 // on rendered markup and the group-focus arrow keys, and loads the page.
 
-import { applyCulling } from './actions.js';
-import { loadCullingResults, runCulling, toggleCullSettings } from './analysis.js';
+import { applyCulling, setCullAction } from './actions.js';
+import { cullOperationPending, loadCullingResults, runCulling, toggleCullSettings } from './analysis.js';
 import { loadCollections, loadPipelineSliderDefaults } from './collections.js';
 import { bindCullRenderedMarkup } from './events.js';
 import {
   clearCullFilters, clearCullSpecies, closeCullRejected, deleteCullRejected, initializeCullFavorites,
-  onCullScopeChange, renderCullSpeciesOptions,
+  onCullScopeChange, renderCullSpeciesOptions, reviewCullRejected,
 } from './favorites.js';
 import { cullKeyTargetIsEditable, moveFocusedCullGroup } from './focus.js';
 import { cullAfterHistoryChange, cullBeforeHistoryChange } from './history.js';
 import { bindCullInspection } from './inspection.js';
-import { closeCullOrphans, loadCullOrphans, reviewCullOrphans } from './keepers.js';
+import { closeCullOrphans, cullSourcePhoto, loadCullOrphans, reviewCullOrphans } from './keepers.js';
 import {
   onGroupingChange, onScoringChange, resetGroupingDefaults, resetScoringDefaults, saveGroupingDefaults,
 } from './settings.js';
@@ -21,6 +21,22 @@ import { bindBrowseCompareControls, registerPageHooks } from './shared.js';
 import { state } from './state.js';
 
 registerPageHooks({
+  getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && (state.cullDirty || cullOperationPending())
+    ? 'Finish applying or clear your decisions before leaving Cull' : null,
+  getPhotoMenuOptions: (id, target) => {
+    const card = target.closest('.cull-card');
+    if (!card && !target.closest('#cullInspection, #cullRejectedDialog, #browseCompareOverlay')) return;
+    const view = card && Number(card.getAttribute('data-photo-id')) === id
+      ? card.querySelector('button[data-cull-action="view"]') : null;
+    return {
+      readOnlyHint: () => cullOperationPending() || !cullSourcePhoto(id) ? 'Wait for Cull to finish' : undefined,
+      lightbox: view instanceof HTMLButtonElement ? () => view.click() : undefined,
+      flag: flag => {
+        setCullAction(id, flag === 'flagged' ? 'keep' : flag === 'rejected' ? 'reject' : 'review');
+        if (target.closest('#cullRejectedDialog')) reviewCullRejected();
+      },
+    };
+  },
   beforeHistoryChange: cullBeforeHistoryChange,
   afterHistoryChange: cullAfterHistoryChange,
 });

@@ -75,6 +75,7 @@
     'runSync',
     'verifyAllModels',
     // Lightbox integration.
+    'getPhotoMenuOptions',
     'getLightboxOpenOptions',
     'getLightboxBrowseDisabledHint',
     'getPhotoExternalEditDisabledHint',

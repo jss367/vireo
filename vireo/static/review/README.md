@@ -96,7 +96,7 @@ type-check project stays its own.
 
 The forwarders there look the global up at call time, so a shared function
 that may be absent keeps its `typeof` guard there (`hasContextMenu()`,
-`isTauri()`, `photoHasOrientationEdit()`, the menu-item builders that return
+`photoHasOrientationEdit()`, the menu-item builders that return
 an empty list, and `showToast` that no-ops) and one replaced at runtime is
 still the one called. The escape helpers, `VireoViewPreferences`,
 `VireoLoadingStatus` and `loadingPhotos`, which `_navbar.html` loads first and

@@ -46,6 +46,7 @@
     "../vireo/static/navbar-globals.js",
     "../vireo/static/navbar-lightbox-subjects.js",
     "../vireo/static/navbar-markup.js",
+    "../vireo/static/navbar-photo-menu.js",
     "../vireo/static/navbar-pipeline-inspector.js",
     "../vireo/static/navbar-report-context-menu.js",
     "../vireo/static/navbar-shared-helpers.js",

@@ -56,6 +56,20 @@ export function grmNativeMenuSelection() {
   loadGroupData(groupId);
 }
 
+// Compare with the initial suggestions so opening the group alone never
+// blocks navigation. Include the species field and removed predictions.
+let initialDecisions = '';
+function groupDecisions() {
+  const species = /** @type {HTMLInputElement} */ (document.getElementById('grmSpecies'));
+  return JSON.stringify([species.value.trim(), [...grmState.picks].sort(),
+    [...grmState.rejects].sort(), [...grmState.removed].sort()]);
+}
+
+export function groupHasPendingDecisions() {
+  return document.getElementById('grmOverlay')?.classList.contains('open') &&
+    initialDecisions !== groupDecisions();
+}
+
 export function closeGroupReview() {
   /** @type {HTMLElement} */ (document.getElementById('grmOverlay')).classList.remove('open');
   grmView.offsets = {};
@@ -95,6 +109,7 @@ export function closeGroupReview() {
     } else {
       renderGroupModal();
     }
+    initialDecisions = groupDecisions();
   } catch(e) {
     console.error('Failed to load group:', e);
   }

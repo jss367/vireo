@@ -174,6 +174,18 @@ async function rqSetFlag(flag) {
   } finally { reviewQueue.busy = false; rqRenderProgress(); }
 }
 
+// Preserve the queue's observed workspace and flag on right-click as well.
+/** @param {number} id @param {Element} target @returns {PhotoMenuOptions | undefined} */
+export function queuePhotoMenuOptions(id, target) {
+  if (!target.matches('#rqFull, #rqCrop')) return;
+  return {
+    readOnlyHint: () => reviewQueue.current?.id !== id || reviewQueue.busy ? 'Wait for the current catalog flag' : undefined,
+    flag: flag => {
+      if (reviewQueue.current?.id === id) return rqSetFlag(flag);
+    },
+  };
+}
+
 export function bindReviewQueue() {
   rqBindCoverage();
   rqElement('rqEnabled').addEventListener('change', function(event) {

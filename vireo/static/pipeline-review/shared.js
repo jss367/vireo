@@ -117,11 +117,6 @@ export function openContextMenu(event, items) {
   /** @type {NonNullable<Window['openContextMenu']>} */ (window.openContextMenu)(event, items);
 }
 
-/** The reveal command's label for this platform ("Reveal in Finder", ...). */
-export function revealLabel() {
-  return window.VIREO_REVEAL_LABEL;
-}
-
 /** @param {number[]} ids @returns {ReviewMenuItem[]} */
 export function speciesHighlightMenuItems(ids) {
   return typeof window.buildSpeciesHighlightMenuItems === 'function'
@@ -141,15 +136,6 @@ export function openInEditorMenuItems(ids) {
   return typeof window.buildOpenInEditorMenuItems === 'function'
     ? window.buildOpenInEditorMenuItems(ids)
     : [];
-}
-
-export function canFindSimilar() {
-  return typeof window.findSimilar === 'function';
-}
-
-/** @param {number} id */
-export function findSimilar(id) {
-  window.findSimilar?.(id);
 }
 
 export function canDevelopPhotos() {
@@ -216,4 +202,9 @@ export function checkPendingSync() {
  */
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
+}
+
+/** @type {Window['buildPhotoMenu']} */
+export function buildPhotoMenu(ids, options) {
+  return window.buildPhotoMenu(ids, options);
 }

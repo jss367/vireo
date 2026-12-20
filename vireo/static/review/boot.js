@@ -25,7 +25,7 @@ import {
   grmUpdateSelectedEyeCrosshair,
 } from './group-loupe.js';
 import { grmLoupeImgLoaded, grmSetLoupeZoom, grmSetResolution, grmSetThumbSize } from './group-resolution.js';
-import { closeGroupReview, grmNativeMenuSelection } from './group-session.js';
+import { closeGroupReview, grmNativeMenuSelection, groupHasPendingDecisions } from './group-session.js';
 import { bindIdentityAlternatives } from './identity-alternatives.js';
 import { bindReviewKeyboard, setReviewShortcuts } from './keyboard.js';
 import { loadPredictions, reviewLoadStatus } from './loading.js';
@@ -35,7 +35,7 @@ import {
 import {
   initializeReviewQueue, reviewQueue, reviewQueueSelectCollection, rqRestoreFilters,
 } from './queue-state.js';
-import { bindReviewQueue } from './queue.js';
+import { bindReviewQueue, queuePhotoMenuOptions } from './queue.js';
 import {
   VireoFilter, VireoViewPreferences, formatShortcut, publishKeyboardShortcuts, registerPageHooks, safeFetch,
   showToast,
@@ -96,6 +96,9 @@ function bindReviewMarkup() {
 // Vireo.pageHook (see vireo-page-hooks.js).
 registerPageHooks({
   getGroupModalSelection: grmNativeMenuSelection,
+  getPhotoMenuOptions: queuePhotoMenuOptions,
+  getLightboxBrowseDisabledHint: (_id, inPlace) => inPlace && groupHasPendingDecisions()
+    ? 'Apply or close Group Review before leaving this page' : null,
   getPredictions: function() { return state.predictions; },
   setReviewRating: setReviewRating,
   setReviewFlag: setReviewFlag,

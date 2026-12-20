@@ -78,7 +78,7 @@ function page(){
         assert(key in rows,sel);
         return rows[key];
       }
-    },URLSearchParams,
+    },URL,URLSearchParams,location:{href:'https://example.org/browse?photo_id=999'},
     activeFolderId:null,activeKeyword:null,activeCollectionId:null,openedCollectionId:null,dashboardCollectionScope:false,browseScopeGen:0,browseFilterInitPromise:null,timelineMode:false,collectionsById:{
     },collectionEditId:null,
     clearOfflineCollectionState:no,loadCalendarData:no,loadSummary:no,browseFilterReloadOptions:()=>({
@@ -289,7 +289,7 @@ test('photo deep-link executes with invented init data and repaints all trees',a
       };
     }
   });
-  functions(c,'boot.js',['_runPhotoDeepLink','deepLinkStop','loadDeepLinkedPhoto','enterDeepLinkFolder','loadDeepLinkFolderPage','paintDeepLinkPage','revealDeepLinkedPhoto','flashDeepLinkedCard','startDeepLinkFilterBar','browseFilterScope','missingSnapshotVersionNow','renderInitSidebars']);
+  functions(c,'boot.js',['_runPhotoDeepLink','deepLinkStop','loadDeepLinkedPhoto','enterDeepLinkFolder','loadDeepLinkFolderPage','paintDeepLinkPage','revealDeepLinkedPhoto','openLinkedPhotoDialog','flashDeepLinkedCard','startDeepLinkFilterBar','browseFilterScope','missingSnapshotVersionNow','renderInitSidebars']);
   await c._runPhotoDeepLink(999);
   assert.equal(reads,2);
   assert.equal(c.activeFolderId,2);
@@ -329,7 +329,7 @@ test('deep-link-installed callback drops opened collection after chip edits and 
     };
     c.VireoFilter.setResultTotal=no;
     c.VireoFilter.hasFilters=()=>false;
-    functions(c,'boot.js',['_runPhotoDeepLink','deepLinkStop','loadDeepLinkedPhoto','enterDeepLinkFolder','loadDeepLinkFolderPage','paintDeepLinkPage','revealDeepLinkedPhoto','flashDeepLinkedCard','startDeepLinkFilterBar','browseFilterScope','missingSnapshotVersionNow','renderInitSidebars']);
+    functions(c,'boot.js',['_runPhotoDeepLink','deepLinkStop','loadDeepLinkedPhoto','enterDeepLinkFolder','loadDeepLinkFolderPage','paintDeepLinkPage','revealDeepLinkedPhoto','openLinkedPhotoDialog','flashDeepLinkedCard','startDeepLinkFilterBar','browseFilterScope','missingSnapshotVersionNow','renderInitSidebars']);
     await c._runPhotoDeepLink(999);
     assert.equal(typeof installed,'function');
     c.testOnChange=installed;

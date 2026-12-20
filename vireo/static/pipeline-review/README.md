@@ -99,7 +99,7 @@ own.
 
 The forwarders there look the global up at call time, so a shared function
 that may be absent keeps its `typeof` guard there (`hasLightbox()`,
-`hasContextMenu()`, `isTauri()`, `canFindSimilar()`, the menu-item builders
+`hasContextMenu()`, `isTauri()`, the menu-item builders
 that return an empty list) and one replaced at runtime is still the one called
 (tests replace `window.safeFetch`). The escape helpers, `VireoTextSearch`,
 `VireoPipelineConfig` and `loadingPhotos`, which `_navbar.html` loads first

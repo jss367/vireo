@@ -45,7 +45,7 @@ export const LIFE_LIST_PAGE_SIZE = 100;
     + escapeAttr((entry.locations || []).join(', ')) + '">'
     + '<div class="lifer-number">#' + displayNumber + '</div>'
     + badges
-    + (best ? '<img src="' + escapeAttr(thumb) + '" data-photo-id="' + escapeAttr(best.id) + '" alt="' + escapeAttr(best.filename) + '" loading="lazy">' : videoCover(entry))
+    + (best ? '<img src="' + escapeAttr(thumb) + '" data-photo-lightbox data-photo-id="' + escapeAttr(best.id) + '" alt="' + escapeAttr(best.filename) + '" loading="lazy">' : videoCover(entry))
     + '<div class="species-info">'
     + '<div class="species-name">' + escapeAttr(displayName) + '</div>'
     + sci

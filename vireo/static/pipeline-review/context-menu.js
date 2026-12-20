@@ -8,15 +8,15 @@ import {
 } from './group-changes.js';
 import { grmRefreshSelectedLoupe } from './group-render.js';
 import { grmState, grmSyncSelectionClasses } from './group-session.js';
-import { grmHasPendingUserEdits, openPipelineLightbox } from './lightbox-integration.js';
+import { openPipelineLightbox } from './lightbox-integration.js';
 import { addToCollection, batchAddKeyword, pipelineReviewUniquePhotoIds } from './organization.js';
 import {
   copyPhotoPaths, openPipelinePhotoEditor, revealPhoto, setPipelineReviewRating,
 } from './photo-actions.js';
 import { isScopedReviewView, photoIdsInReviewScope, scopedViewEditHint } from './scope.js';
 import {
-  canDevelopPhotos, canFindSimilar, developPhotos, findSimilar, hasContextMenu, isTauri, nativeMenuPhotoIdsOverride,
-  openContextMenu, openInBrowse, openInEditorMenuItems, revealLabel, setNativeMenuPhotoIdsOverride,
+  buildPhotoMenu, canDevelopPhotos, developPhotos, hasContextMenu, nativeMenuPhotoIdsOverride,
+  openContextMenu, openInBrowse, openInEditorMenuItems, setNativeMenuPhotoIdsOverride,
   speciesHighlightMenuItems, speciesRepresentativeMenuItems,
 } from './shared.js';
 import { state } from './state.js';
@@ -56,38 +56,6 @@ export function filterPipelineReviewContextSelectionToScope() {
   }
 }
 
-/** @param {number[]} photoIds @param {boolean} inGroupReview @returns {ReviewMenuItem[]} */
-function pipelineReviewDecisionChips(photoIds, inGroupReview) {
-  var rateChip = function(/** @type {number} */ n) {
-    return {
-      label: n === 0 ? '\u2606' : String(n),
-      title: n === 0 ? 'No rating' : 'Rate ' + n,
-      onClick: function() { setPipelineReviewRating(photoIds, n); },
-    };
-  };
-  var flagChip = function(/** @type {string} */ flag, /** @type {string} */ icon, /** @type {string} */ title) {
-    return {
-      label: icon,
-      title: title,
-      onClick: function() {
-        if (inGroupReview) {
-          if (flag === 'flagged') grmMovePick(photoIds);
-          else if (flag === 'rejected') grmMoveReject(photoIds);
-          else grmMoveCandidate(photoIds);
-        } else {
-          photoIds.forEach(function(id) { setPipelineReviewFlag(id, flag); });
-        }
-      },
-    };
-  };
-
-  return [{chips: [0, 1, 2, 3, 4, 5].map(rateChip)}, {chips: [
-    flagChip('flagged', '\u2691', 'Flag as pick'),
-    flagChip('rejected', '\u2715', 'Reject'),
-    flagChip('none', '\u25CB', 'Clear flag'),
-  ]}];
-}
-
 /** @param {number[]} ids @param {string | undefined} disabledHint @returns {ReviewMenuItem} */
 function analysisRetryMenuItem(ids, disabledHint) {
   return {label: 'Analysis details and retry…', title: disabledHint,
@@ -99,19 +67,8 @@ export function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupR
   // Scope guard: the menu's actions close over these ids, so drop any the
   // Folder/Collection scope hides (Group Review members stay allowed).
   photoIds = photoIdsInReviewScope(pipelineReviewUniquePhotoIds(photoIds));
-  var one = photoIds.length === 1;
-  var singleHint = one ? undefined : 'Select a single photo';
-  var scopedWriteHint = isScopedReviewView()
-    ? scopedViewEditHint()
-    : undefined;
-  var tauriNavigationBlocked = !!(
-    inGroupReview &&
-    isTauri() &&
-    grmHasPendingUserEdits()
-  );
-  var navigationHint = tauriNavigationBlocked
-    ? 'Apply or close Group Review before leaving this page'
-    : singleHint;
+  if (!photoIds.includes(clickedPhotoId)) return [];
+  const scopedWriteHint = isScopedReviewView() ? scopedViewEditHint() : undefined;
   /** @type {ReviewMenuItem[]} */ var items = [];
   if (inGroupReview) {
     items = items.concat([
@@ -121,39 +78,26 @@ export function buildPipelinePhotoContextMenu(photoIds, clickedPhotoId, inGroupR
       {separator: true},
     ]);
   }
-  items = items.concat(pipelineReviewDecisionChips(photoIds, inGroupReview));
-  items.push({separator: true});
-  items.push(analysisRetryMenuItem(photoIds, scopedWriteHint));
-  items.push({label: 'Add to Collection\u2026', disabled: !!scopedWriteHint,
-    disabledHint: scopedWriteHint,
-    onClick: function() { addToCollection(photoIds); }});
-  items.push({label: 'Add Keyword\u2026', disabled: !!scopedWriteHint,
-    disabledHint: scopedWriteHint,
-    onClick: function() { batchAddKeyword(photoIds); }});
-  items.push({separator: true});
-  items.push({label: 'Open in Lightbox', disabled: !one, disabledHint: singleHint,
-    onClick: function() { openPipelineLightbox(clickedPhotoId); }});
-  items.push({label: 'Open in Browse', disabled: !one || tauriNavigationBlocked, disabledHint: navigationHint,
-    onClick: function() { openInBrowse(clickedPhotoId); }});
-  if (canFindSimilar()) {
-    items.push({label: 'Find Similar', disabled: !one, disabledHint: singleHint,
-      onClick: function() { findSimilar(clickedPhotoId); }});
-  }
-  items.push({label: revealLabel(), disabled: !one, disabledHint: singleHint,
-    onClick: function() { revealPhoto(clickedPhotoId); }});
-  items.push({label: one ? 'Copy Path' : 'Copy Paths',
-    onClick: function() { copyPhotoPaths(photoIds); }});
-  items.push({separator: true});
+  items = items.concat(buildPhotoMenu(photoIds, {
+    readOnlyHint: scopedWriteHint,
+    rate: value => setPipelineReviewRating(photoIds, value),
+    flag: flag => {
+      if (!inGroupReview) photoIds.forEach(id => setPipelineReviewFlag(id, flag));
+      else if (flag === 'flagged') grmMovePick(photoIds);
+      else if (flag === 'rejected') grmMoveReject(photoIds);
+      else grmMoveCandidate(photoIds);
+    },
+    keyword: () => batchAddKeyword(photoIds),
+    collection: () => addToCollection(photoIds),
+    lightbox: () => openPipelineLightbox(clickedPhotoId),
+    edit: () => openPipelinePhotoEditor(clickedPhotoId),
+    reveal: () => revealPhoto(clickedPhotoId),
+    copy: () => copyPhotoPaths(photoIds),
+  }));
+  items.push({separator: true}, analysisRetryMenuItem(photoIds, scopedWriteHint));
   if (!scopedWriteHint) {
-    items = items.concat(speciesHighlightMenuItems(photoIds));
+    items = items.concat(speciesHighlightMenuItems(photoIds), speciesRepresentativeMenuItems(photoIds));
   }
-  if (!scopedWriteHint) {
-    items = items.concat(speciesRepresentativeMenuItems(photoIds));
-  }
-  items.push({separator: true});
-  items.push({label: 'Edit Photo', disabled: !one || !!scopedWriteHint || tauriNavigationBlocked,
-    disabledHint: scopedWriteHint || navigationHint,
-    onClick: function() { openPipelinePhotoEditor(clickedPhotoId); }});
   items = items.concat(openInEditorMenuItems(photoIds));
   if (canDevelopPhotos()) {
     items.push({label: 'Develop in darktable', disabled: !!scopedWriteHint,

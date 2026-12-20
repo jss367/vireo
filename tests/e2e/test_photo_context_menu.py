@@ -1,0 +1,234 @@
+"""Common commands on real photo surfaces, including pages without local writers."""
+
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+from e2e.test_best_batch_keep_safety import _open_provisional_batch
+from e2e.test_burst_group_context_menu import _open_burst_modal, _seed_burst_group
+from e2e.test_cull_relational_rejects import _open_cull, _results
+from e2e.test_duplicates_bulk_decide import _seed_scan_with_buckets
+from e2e.test_highlights_best_decision import _seed_hawks
+from e2e.test_misses_multi_select import _seed_misses
+from e2e.test_pipeline_review_group_reject import _write_grouped_pipeline_cache
+
+
+def _serve_photos(page):
+    page.route(re.compile(r"/photos/\d+/(full|preview|original)"), lambda route: route.fulfill(
+        content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="650" height="430"/>'))
+
+
+def _menu(page, locator):
+    locator.first.evaluate("""el => el.dispatchEvent(new MouseEvent("contextmenu", {
+        button: 2, clientX: 100, clientY: 100, bubbles: true, cancelable: true
+    }))""")
+    menu = page.locator(".vireo-ctx-menu")
+    expect(menu).to_be_visible()
+    return menu
+
+
+def _assert_shared(menu, here=None):
+    expect(menu.locator(".vireo-ctx-chip")).to_have_count(15)
+    labels = menu.locator(".vireo-ctx-item").all_text_contents()
+    for name in ("Open in Browse", "Open in Lightbox", "Edit Photo", "Find Similar", "Copy Path",
+                 "Add Keyword…", "Add to Collection…", "Export…", "Send to iNaturalist"):
+        assert labels.count(name) == (0 if name == here else 1), labels
+    assert sum(label.startswith("Reveal in ") for label in labels) == 1
+
+
+def _open_inat(page, url, pid):
+    entry = {"species": "House Finch", "scientific_name": "Haemorhous mexicanus",
+             "taxon_rank": "species", "taxon_id": 99, "inat_id": 100, "photo_count": 1,
+             "best": {"id": pid, "filename": "chosen.jpg"}}
+    page.route("**/api/life-list?*", lambda route: route.fulfill(json={"species": [entry]}))
+    page.route("**/api/inat/account-species?*", lambda route: route.fulfill(json={
+        "login": "birder", "taxon_ids": [], "refreshed_at": "2026-10-01T10:00:00Z",
+    }))
+    page.goto(f"{url}/inaturalist")
+    page.get_by_label("iNaturalist username").fill("birder")
+    page.get_by_role("button", name="Refresh").click()
+
+
+@pytest.mark.parametrize(("path", "selector"), [
+    ("highlights", '.highlights-card[data-photo-id="{id}"] img'),
+    ("life-list", '.species-card img[data-photo-id="{id}"]'),
+    ("misses", '.miss-card[data-photo-id="{id}"] img'),
+    ("cull", '.cull-card[data-photo-id="{id}"] img'),
+    ("inaturalist", ".preview img"),
+])
+def test_photo_and_lightbox_actions_without_local_writers(live_server, page, path, selector):
+    db, data, url = live_server["db"], live_server["data"], live_server["url"]
+    pid = data["photos"][0]
+    _serve_photos(page)
+    if path == "cull":
+        _open_cull(page, live_server, _results())
+    elif path == "inaturalist":
+        _open_inat(page, url, pid)
+    else:
+        if path == "misses":
+            _seed_misses(db, [pid], "oof")
+        else:
+            _seed_hawks(db, data)
+        page.goto(f"{url}/{path}")
+    photo = page.locator(selector.format(id=pid))
+    menu = _menu(page, photo)
+    _assert_shared(menu)
+    with page.expect_response("**/api/batch/color_label") as color:
+        menu.locator('[data-color="red"]').click()
+    assert color.value.request.post_data_json == {"photo_ids": [pid], "color": "red"}
+    assert color.value.json() == {"ok": True, "updated": 1}
+    _menu(page, photo).get_by_text("Open in Lightbox", exact=True).click()
+    img = page.locator("#lightboxImg")
+    expect(img).to_be_visible()
+    menu = _menu(page, img)
+    _assert_shared(menu, here="Open in Lightbox")
+    with page.expect_response("**/api/batch/rating") as rating:
+        menu.get_by_role("menuitem", name="Rate 2").click()
+    assert rating.value.request.post_data_json == {"photo_ids": [pid], "rating": 2}
+    assert db.photos.get(pid)["rating"] == 2
+
+
+@pytest.mark.parametrize(("label", "dialog"), [
+    ("Add Keyword…", "#batchKeywordModal"),
+    ("Add to Collection…", "#batchCollectionModal"),
+    ("Export…", "#exportOverlay"),
+])
+def test_review_opens_browse_dialog_for_clicked_photo(live_server, page, label, dialog):
+    url = live_server["url"]
+    page.goto(f"{url}/review")
+    card = page.locator(".card[data-pred-id]").first
+    menu = _menu(page, card)
+    _assert_shared(menu)
+    pid = int(card.locator("img[data-photo-id]").first.get_attribute("data-photo-id"))
+    with page.expect_popup() as popup:
+        menu.get_by_text(label, exact=True).click()
+    browse = popup.value
+    try:
+        expect(browse.locator(dialog)).to_be_visible()
+        expect(browse).to_have_url(f"{url}/browse?photo_id={pid}")
+        if label == "Export…":
+            assert browse.evaluate("async () => (await import('/static/browse/export.js'))._exportPhotoIds") == [pid]
+        else:
+            assert browse.evaluate("Vireo.pageHook('getActiveSelection')()") == [pid]
+        browse.reload()
+        expect(browse.locator(".grid-card").first).to_be_visible()
+        expect(browse.locator(dialog)).to_be_hidden()
+    finally:
+        browse.close()
+
+
+def test_new_cards_inherit_menu_and_unrelated_targets_keep_native_menu(live_server, page):
+    page.goto(f"{live_server['url']}/jobs")
+    page.evaluate("""document.body.insertAdjacentHTML('beforeend', `
+        <section data-photo-id="1"><img id="blob"><button id="other">Help</button>
+          <img id="nested" src="/thumbnails/2.jpg">
+          <img id="off" data-photo-menu="off" src="/thumbnails/2.jpg">
+        </section>
+        <img id="remote" src="https://example.invalid/thumbnails/2.jpg">
+        <img id="video" src="/api/videos/1/frame">
+        <img id="logo" src="/static/favicon.ico">`)""")
+    for selector in ("#off", "#remote", "#video", "#logo", "#other"):
+        page.locator(selector).dispatch_event("contextmenu")
+        expect(page.locator(".vireo-ctx-menu")).to_have_count(0)
+    _assert_shared(_menu(page, page.locator("#blob")))
+    page.keyboard.press("Escape")
+    with page.expect_response("**/api/batch/rating") as rating:
+        _menu(page, page.locator("#nested")).get_by_role("menuitem", name="Rate 3").click()
+    assert rating.value.request.post_data_json["photo_ids"] == [2]
+
+
+def test_cull_reject_stays_pending_and_blocks_desktop_navigation(live_server, page):
+    _open_cull(page, live_server, _results())
+    page.evaluate("window.isTauri = () => true")
+    card = page.locator('.cull-card[data-photo-id="2"]')
+    _menu(page, card).get_by_role("menuitem", name="Reject", exact=True).click()
+    expect(card.locator(".cull-keeper")).to_contain_text("Will be rejected")
+    menu = _menu(page, card)
+    for label in ("Open in Browse", "Edit Photo", "Export…"):
+        expect(menu.get_by_text(label, exact=True)).to_have_attribute("aria-disabled", "true")
+    assert live_server["db"].photos.get(2)["flag"] == "none"
+
+
+def test_rapid_review_stages_the_clicked_frame(live_server, page, saved_pipeline_suggestions):
+    _serve_photos(page)
+    _write_grouped_pipeline_cache(live_server, live_server["data"]["photos"][:4])
+    page.goto(f"{live_server['url']}/pipeline/rapid-review?enc=0&burst=0")
+    expect(page.locator("#currentPhoto")).to_be_visible()
+    expect(page.locator("#statusPill")).to_be_visible()
+    _assert_shared(_menu(page, page.locator("#currentPhoto")))
+    page.keyboard.press("Escape")
+    frame = page.locator("#filmstrip [data-rapid-photo]").last
+    pid = int(frame.get_attribute("data-rapid-photo"))
+    _menu(page, frame).get_by_role("menuitem", name="Reject", exact=True).click()
+    expect(frame).to_have_class(re.compile("reject"))
+    expect(page.locator("#applyBtn")).to_be_enabled()
+    assert live_server["db"].photos.get(pid)["flag"] == "none"
+
+
+def test_large_group_preview_retains_group_commands(live_server, page):
+    _seed_burst_group(live_server["db"])
+    page.goto(f"{live_server['url']}/review")
+    _open_burst_modal(page)
+    menu = _menu(page, page.locator("#grmLoupeImg"))
+    _assert_shared(menu)
+    expect(menu.get_by_text("Move to Picks")).to_be_visible()
+
+
+def test_best_batch_rank_and_inspection_share_actions(live_server, page):
+    _serve_photos(page)
+    _open_provisional_batch(live_server, page)
+    for selector in ("#rankList .rank-card img", "#inspectImg"):
+        _assert_shared(_menu(page, page.locator(selector)))
+        page.keyboard.press("Escape")
+
+
+def test_duplicate_outside_workspace_only_allows_scoped_reveal(live_server, page, tmp_path):
+    _, winners, losers = _seed_scan_with_buckets(
+        live_server["db"], str(tmp_path / "originals"), str(tmp_path / "copies"), n_groups=1,
+    )
+    page.route(f"**/api/photos/{losers[0]}", lambda route: route.fulfill(status=404, json={"error": "not found"}))
+    page.goto(f"{live_server['url']}/duplicates")
+    menu = _menu(page, page.locator(f'.dup-card[data-photo-id="{losers[0]}"]'))
+    expect(menu.get_by_text("Open in Browse")).to_have_attribute("title", re.compile("active workspace"))
+    enabled = menu.locator('[aria-disabled="false"]')
+    expect(enabled).to_have_count(1)
+    expect(enabled).to_contain_text("Reveal in")
+    page.keyboard.press("Escape")
+    menu = _menu(page, page.locator(f'.dup-card[data-photo-id="{winners[0]}"]'))
+    expect(menu.get_by_text("Open in Browse")).to_have_attribute("aria-disabled", "false")
+    _assert_shared(menu)
+
+
+def test_compare_menu_targets_one_side_without_changing_the_grid_selection(live_server, page):
+    _serve_photos(page)
+    page.goto(f"{live_server['url']}/browse")
+    cards = page.locator(".grid-card")
+    _assert_shared(_menu(page, cards.first), here="Open in Browse")
+    page.keyboard.press("Escape")
+    cards.nth(1).click(modifiers=["Meta"])
+    selection = page.evaluate("Vireo.pageHook('getActiveSelection')()")
+    assert len(selection) == 2
+    page.locator("#compareBtn").click()
+    right = page.locator("#browseCompareImgB")
+    pid = int(right.get_attribute("data-photo-id"))
+    menu = _menu(page, right)
+    _assert_shared(menu)
+    with page.expect_response("**/api/batch/rating") as rating:
+        menu.get_by_role("menuitem", name="Rate 3").click()
+    assert rating.value.request.post_data_json == {"photo_ids": [pid], "rating": 3}
+    assert page.evaluate("Vireo.pageHook('getActiveSelection')()") == selection
+
+
+def test_cull_inspection_menu_is_clickable_above_the_modal(live_server, page):
+    _serve_photos(page)
+    _open_cull(page, live_server, _results())
+    page.locator('.cull-card[data-photo-id="2"] [data-cull-action="inspect"]').click()
+    dialog = page.locator("#cullInspection")
+    expect(dialog).to_be_visible()
+    image = dialog.locator('.inspect-frame img[src*="/photos/2/"]')
+    menu = _menu(page, image)
+    _assert_shared(menu)
+    menu.get_by_text("Open in Lightbox", exact=True).click()
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#lightboxImg")).to_be_visible()

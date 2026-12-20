@@ -156,8 +156,7 @@ def test_review_lightbox_rating_chip_posts_batch(live_server, page):
     """Regression guard: rating chips in the lightbox context menu on /review
     must POST to /api/batch/rating via setReviewRating. Previously the menu
     called setRatingFor (browse-only) and silently no-oped on /review.
-    The color row is also omitted on /review since there is no
-    setColorLabelFor equivalent.
+    Color labels use the shared writer when there is no page hook.
     """
     url = live_server["url"]
     page.goto(f"{url}/review")
@@ -191,8 +190,8 @@ def test_review_lightbox_rating_chip_posts_batch(live_server, page):
     lb_menu = page.locator(".vireo-ctx-menu")
     expect(lb_menu).to_be_visible()
 
-    # With no setColorLabelFor on /review, only ratings (6) + flags (3) = 9.
-    assert lb_menu.locator(".vireo-ctx-chip").count() == 9
+    # Six ratings, six color controls and three flag controls.
+    assert lb_menu.locator(".vireo-ctx-chip").count() == 15
 
     with page.expect_response(
         lambda r: "/api/batch/rating" in r.url and r.status == 200

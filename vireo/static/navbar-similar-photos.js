@@ -50,6 +50,8 @@ export function findSimilar(photoId) {
           var pct = Math.round(item.similarity * 100);
           var card = document.createElement('div');
           card.className = 'similar-card';
+          card.dataset.photoId = String(p.id);
+          card.dataset.photoLightbox = '';
           card.addEventListener('click', function() {
             closeSimilar();
             var getLightboxOpenOptions = Vireo.pageHook('getLightboxOpenOptions');

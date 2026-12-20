@@ -2157,7 +2157,7 @@ def test_read_only_scope_disables_lightbox_and_native_mutations(live_server, pag
         "contextmenu", {"button": 2, "clientX": 400, "clientY": 300}
     )
     menu = page.locator(".vireo-ctx-menu")
-    expect(menu.locator(".vireo-ctx-chip.vireo-ctx-disabled")).to_have_count(9)
+    expect(menu.locator(".vireo-ctx-chip.vireo-ctx-disabled")).to_have_count(15)
     wildlife_item = menu.locator(
         ".vireo-ctx-item", has_text="Wildlife classification"
     )

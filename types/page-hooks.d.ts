@@ -1,3 +1,4 @@
+/// <reference path="photo-menu.d.ts" />
 /// <reference path="time.d.ts" />
 /// <reference path="eta.d.ts" />
 // The page hooks a page registers with Vireo.registerPageHooks (see
@@ -77,6 +78,8 @@ interface VireoPageHooks {
   verifyAllModels?(): unknown;
 
   // ---- Lightbox integration ----
+  /** Override the default thumbnail menu for staged or guarded actions. */
+  getPhotoMenuOptions?(photoId: number, target: Element): PhotoMenuOptions | undefined;
   /** The read-only state the lightbox should open the photo in. */
   getLightboxOpenOptions?(photoId: number): {readOnly?: boolean; readOnlyMessage?: string} | null;
   /** Why Open in Browse / Edit must stay disabled for the photo, or null. */

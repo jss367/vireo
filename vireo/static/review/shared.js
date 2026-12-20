@@ -64,11 +64,6 @@ export function openContextMenu(event, items) {
   /** @type {NonNullable<Window['openContextMenu']>} */ (window.openContextMenu)(event, items);
 }
 
-/** Whether the page runs in the desktop app, which has no browser tabs. */
-export function isTauri() {
-  return typeof window.isTauri === 'function' && window.isTauri();
-}
-
 /** @param {KeyboardEvent} event @param {string} shortcut */
 export function matchesShortcut(event, shortcut) {
   return window.matchesShortcut(event, shortcut);
@@ -131,11 +126,6 @@ export function _lbRecipeHasGeometricEdit(recipe) {
 
 // ---- context-menu items and send-elsewhere actions the navbar builds ----
 
-/** The reveal command's label for this platform ("Reveal in Finder", ...). */
-export function revealLabel() {
-  return window.VIREO_REVEAL_LABEL;
-}
-
 /** @param {number[]} ids @returns {ReviewMenuItem[]} */
 export function speciesHighlightMenuItems(ids) {
   return typeof window.buildSpeciesHighlightMenuItems === 'function'
@@ -157,30 +147,9 @@ export function openInEditorMenuItems(ids) {
     : [];
 }
 
-/** @param {number} id */
-export function submitToInat(id) {
-  if (typeof window.submitToInat === 'function') window.submitToInat(id);
-}
-
 /** @param {number[]} ids */
 export function developPhotos(ids) {
   if (typeof window.developPhotos === 'function') window.developPhotos(ids);
-}
-
-/** @param {number} id */
-export function openInBrowse(id) {
-  window.openInBrowse(id);
-}
-
-/**
- * Hand the photo editor the list its Prev/Next walks and the photo it opens on.
- * @param {number[]} ids @param {number} current
- */
-export function setEditNavList(ids, current) {
-  if (window.vireoEditNav) {
-    window.vireoEditNav.setList(ids, current);
-    window.vireoEditNav.setLastPhoto(current);
-  }
 }
 
 // ---- grouped decisions (vireo-predictions.js) ----
@@ -212,4 +181,9 @@ export function checkPendingSync() {
  */
 export function registerPageHooks(hooks) {
   window.Vireo.registerPageHooks(hooks);
+}
+
+/** @type {Window['buildPhotoMenu']} */
+export function buildPhotoMenu(ids, options) {
+  return window.buildPhotoMenu(ids, options);
 }

@@ -3,15 +3,15 @@
 import { selection } from './selection-state.js';
 import { _noteColorLabelEdits, state } from './state.js';
 import {
-  VireoColorLabels, VireoFilter, VireoReleaseOriginals, buildOpenInEditorMenuItems,
+  buildPhotoMenu, VireoFilter, VireoReleaseOriginals, buildOpenInEditorMenuItems,
   buildSpeciesHighlightMenuItems, buildSpeciesRepresentativeMenuItems, closeContextMenu, coerceSelectionOnContext,
-  confirmInPage, editNav, findSimilar, localFolders, openContextMenu, openPanoramaModal, pendingArchives, promptInPage,
+  confirmInPage, editNav, openLightbox, localFolders, openContextMenu, openPanoramaModal, pendingArchives, promptInPage,
   revealLabel,
   safeFetch, showPendingArchiveForFolder, showRevealFeedback, showToast,
 } from './shared.js';
 import {
   _clearRepresentativeStateIfIneligible, addToCollection, batchAddKeyword, batchDelete,
-  batchSetColorLabel, batchSetFlag, batchSetRating, batchSubmitInat, developSelected,
+  batchSetColorLabel, batchSetFlag, batchSetRating, developSelected,
   openCaptureTimeModal, reviewLocationsForCollection, reviewLocationsForSelection,
 } from './batch-actions.js';
 import { openSelectedInBurstReview, updateBatchBar } from './batch-bar.js';
@@ -228,8 +228,6 @@ function openPhotoEditor(/** @type {number} */ photoId) {
 /** @param {number[]} photoIds @param {boolean} one @param {string|undefined} hint */
 function photoVersionMenuItems(photoIds, one, hint) {
   return /** @type {BrowseMenuItem[]} */ ([
-    { label: 'Edit Photo', disabled: !one, disabledHint: hint,
-      onClick: function() { if (photoIds[0] != null) openPhotoEditor(photoIds[0]); } },
     { label: 'Create Virtual Copy', disabled: !one, disabledHint: hint,
       onClick: async function() {
         var photoId = photoIds[0]; if (photoId == null) return;
@@ -299,7 +297,20 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
   var copiedDevelopment = nav ? nav.getCopiedRecipe() : null;
 
   return availablePhotoMenuItems(/** @type {BrowseMenuItem[]} */ ([
-    ...photoMenuChipRows(photoIds),
+    ...buildPhotoMenu(photoIds, {
+      here: 'browse',
+      rate: n => batchSetRating(n, photoIds),
+      color: c => batchSetColorLabel(c, photoIds),
+      flag: f => batchSetFlag(f, photoIds),
+      lightbox: () => {
+        const photo = photoIds[0];
+        if (photo) openLightbox(photo, oneLoaded?.filename || '', browsePhotoNavigationList(photo));
+      },
+      edit: () => { if (photoIds[0]) openPhotoEditor(photoIds[0]); },
+      keyword: () => batchAddKeyword(opener),
+      collection: () => addToCollection(opener),
+      exportPhotos: () => openExportModal(photoIds),
+    }),
     { separator: true },
     { label: 'Filter to This Burst',
       disabled: !groupStack || groupStack.kind !== 'burst',
@@ -309,8 +320,6 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
       disabled: !groupStack || groupStack.kind !== 'duplicate',
       disabledHint: 'Enable Stacks and choose a duplicate group',
       onClick: function() { if (developmentSourceId != null) filterToBrowseGroup(developmentSourceId); } },
-    { label: 'Find Similar', disabled: !one, disabledHint: hint,
-      onClick: function() { if (photoIds[0] != null) findSimilar(photoIds[0]); } },
     { label: 'View on Map', disabled: noMapLocation,
       disabledHint: 'No map coordinates: no EXIF GPS and no location linked to a place',
       onClick: function() { viewPhotosOnMap(photoIds); } },
@@ -339,15 +348,7 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
       onClick: function() { pasteEditSettingsToSelection(); } },
     { label: 'Develop',
       onClick: function() { developSelected(); } },
-  ]).concat(buildOpenInEditorMenuItems(photoIds)).concat([
-    { label: revealLabel(), disabled: !one, disabledHint: hint,
-      onClick: function() { if (photoIds[0] != null) revealPhoto(photoIds[0]); } },
-    { label: 'Copy Path',
-      onClick: function() { copyPhotoPaths(photoIds); } },
-    { separator: true },
-    { label: 'Add Keyword\u2026', onClick: function() { batchAddKeyword(opener); } },
-    { label: 'Add to Collection\u2026', onClick: function() { addToCollection(opener); } },
-  ]).concat(buildSpeciesHighlightMenuItems(photoIds, {
+  ]).concat(buildOpenInEditorMenuItems(photoIds)).concat(buildSpeciesHighlightMenuItems(photoIds, {
     showFetchFallback: true,
   })).concat(buildSpeciesRepresentativeMenuItems(photoIds, {
     getPhoto: function(id) {
@@ -356,61 +357,10 @@ export function buildPhotoContextMenu(/** @type {number[]} */ photoIds, /** @typ
   })).concat(photoOutputMenuItems(photoIds)));
 }
 
-function photoMenuChipRows(/** @type {number[]} */ photoIds) {
-  var rateChip = function(/** @type {number} */ n) {
-    return {
-      label: n === 0 ? '\u2606' : String(n),
-      title: n === 0 ? 'No rating' : 'Rate ' + n,
-      onClick: function() {
-        batchSetRating(n, photoIds);
-      },
-    };
-  };
-  var colorChip = function(/** @type {string | null} */ c, /** @type {string} */ icon, /** @type {string} */ title) {
-    return {
-      label: icon,
-      title: c && VireoColorLabels
-        ? VireoColorLabels.title(c, title)
-        : title,
-      color: c,
-      colorBaseTitle: title,
-      onClick: function() {
-        batchSetColorLabel(c, photoIds);
-      },
-    };
-  };
-  var flagChip = function(/** @type {NonNullable<BrowsePhoto['flag']>} */ f, /** @type {string} */ icon, /** @type {string} */ title) {
-    return {
-      label: icon, title: title,
-      onClick: function() {
-        batchSetFlag(f, photoIds);
-      },
-    };
-  };
-
-  return /** @type {BrowseMenuItem[]} */ ([
-    { chips: [0, 1, 2, 3, 4, 5].map(rateChip) },
-    { chips: [
-      colorChip(null, '\u25CB', 'No color'),
-      colorChip('red', '\u25CF', 'Red'),
-      colorChip('yellow', '\u25CF', 'Yellow'),
-      colorChip('green', '\u25CF', 'Green'),
-      colorChip('blue', '\u25CF', 'Blue'),
-      colorChip('purple', '\u25CF', 'Purple'),
-    ] },
-    { chips: [
-      flagChip('flagged', '\u2691', 'Flag as pick'),
-      flagChip('rejected', '\u2715', 'Reject'),
-      flagChip('none', '\u25CB', 'Unflag'),
-    ] },
-  ]);
-}
-
 function photoOutputMenuItems(/** @type {number[]} */ photoIds) {
   return /** @type {BrowseMenuItem[]} */ ([
     { label: 'Adjust Capture Time\u2026', onClick: function() { openCaptureTimeModal(); } },
     { separator: true },
-    { label: 'Send to iNaturalist', onClick: function() { batchSubmitInat(); } },
     { label: 'Make Offline', onClick: function() { makeAvailableOffline(); } },
     { label: 'Prepare Full Resolution',
       onClick: function() { prepareFullResolutionSelection(photoIds); } },
@@ -418,7 +368,6 @@ function photoOutputMenuItems(/** @type {number[]} */ photoIds) {
       onClick: function() {
         VireoReleaseOriginals.release({photo_ids: photoIds}, photoIds.length.toLocaleString() + ' selected photos');
       } },
-    { label: 'Export\u2026', onClick: function() { openExportModal(); } },
     { label: 'Merge to HDR…', disabled: photoIds.length < 2 || photoIds.length > 12,
       disabledHint: 'Select 2–12 bracketed exposures',
       onClick: function() { openPanoramaModal(photoIds, 'hdr'); } },

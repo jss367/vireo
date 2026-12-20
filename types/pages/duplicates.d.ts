@@ -30,7 +30,7 @@ interface Window {
   safeEventSource(url:string,callbacks:{onProgress?(progress:DuplicateScanProgress):void;onComplete?(event:DuplicateScanComplete):void;onError?():void}):EventSource;
   showToast?(message:string,kind?:string):void;
   showRevealFeedback(data:unknown):void;
-  openContextMenu(event:MouseEvent,items:Array<{label:string;onClick:()=>void}>):void;
+  openContextMenu(event:MouseEvent,items:PhotoMenuItem[],options?:{onDismiss:()=>void}):void;
   vireoThumbnailUrl?(photo:DuplicatePhoto):string;
   VIREO_REVEAL_LABEL:string;
   VIREO_FILE_MANAGER_NAME?:string;

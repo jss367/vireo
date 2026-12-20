@@ -30,6 +30,8 @@ interface RapidSafeFetch {
 // The shared globals the page's shared.js reads, and the page-hook registry
 // from vireo-page-hooks.js (types/page-hooks.d.ts).
 interface Window {
+  clearLightboxProvisionalFlags(ids: number[]): void;
+  setLightboxProvisionalFlag(id: number, flag: string): void;
   renderHistoryControls?():void;
   Keymap:RapidKeymap;
   _vireoShortcuts?:Record<string,Record<string,string>>;

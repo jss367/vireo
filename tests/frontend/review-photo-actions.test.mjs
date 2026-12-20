@@ -220,12 +220,21 @@ for (const [method, values, field] of [
   });
 }
 
+const photoMenu = readFileSync('vireo/static/navbar-photo-menu.js', 'utf8');
 const lightboxControls = readFileSync('vireo/static/lightbox/controls.js', 'utf8');
 
 function lightboxHookHarness() {
   const calls = [], photo = {displayed: 11, requested: 11};
   const noop = () => {};
+  const spy = name => (...args) => calls.push({name, args: JSON.parse(JSON.stringify(args))});
   const ctx = vm.createContext({
+    addEventListener: noop, showToast: noop, findSimilar: noop, _lbPhotoDataByPhoto: {},
+    buildOpenInEditorMenuItems: () => [], buildSpeciesHighlightMenuItems: () => [],
+    buildSpeciesRepresentativeMenuItems: () => [], openInBrowse: spy('browse'),
+    safeFetch: async (url, opts) => {
+      spy('fetch')(url, JSON.parse(opts.body));
+      return {ok: true, updated: 1};
+    },
     document: {getElementById: () => null},
     // controls.js's imports from the other lightbox modules.
     lbState: {readOnly: false, readOnlyMessage: 'Read only', currentWildlifeExcluded: false},
@@ -240,8 +249,7 @@ function lightboxHookHarness() {
     },
   });
   ctx.window = ctx;
-  vm.runInContext(pageHooks + '\n' + moduleAsScript(lightboxControls), ctx);
-  const spy = name => (...args) => calls.push({name, args: JSON.parse(JSON.stringify(args))});
+  vm.runInContext([pageHooks, moduleAsScript(photoMenu), moduleAsScript(lightboxControls)].join('\n'), ctx);
   const register = hooks => ctx.Vireo.registerPageHooks(hooks);
   const build = () => ctx.buildLightboxContextMenu(11);
   const actions = items => ({
@@ -253,7 +261,7 @@ function lightboxHookHarness() {
   return {ctx, calls, photo, spy, register, build, actions};
 }
 
-test('open lightbox menu uses replacement hooks and current export photo', () => {
+test('open lightbox menu uses replacement hooks and the displayed photo', () => {
   const h = lightboxHookHarness();
   const names = ['setRatingFor', 'setColorLabelFor', 'openPhotoExportModal', 'copyPhotoPaths'];
   h.register(Object.fromEntries(names.map(name => [name, h.spy('old:' + name)])));
@@ -263,10 +271,10 @@ test('open lightbox menu uses replacement hooks and current export photo', () =>
   h.photo.requested = 33;
   saved.rating(); saved.color(); saved.export(); saved.copy();
   assert.deepEqual(h.calls, [
-    {name: 'new:setRatingFor', args: [11, 3]},
-    {name: 'new:setColorLabelFor', args: [11, 'red']},
+    {name: 'new:setRatingFor', args: [22, 3]},
+    {name: 'new:setColorLabelFor', args: [22, 'red']},
     {name: 'new:openPhotoExportModal', args: [[22]]},
-    {name: 'new:copyPhotoPaths', args: [[11]]},
+    {name: 'new:copyPhotoPaths', args: [[22]]},
   ]);
 });
 
@@ -288,7 +296,7 @@ test('rating chip built before registration uses hooks registered later', () => 
   const h = lightboxHookHarness();
   const saved = h.actions(h.build()).rating;
   saved();
-  assert.equal(h.calls.length, 0);
+  assert.deepEqual(h.calls.pop(), {name: 'fetch', args: ['/api/batch/rating', {photo_ids: [11], rating: 3}]});
   h.register({setReviewRating: h.spy('late fallback')});
   saved();
   h.register({setRatingFor: h.spy('late primary')});
@@ -296,22 +304,20 @@ test('rating chip built before registration uses hooks registered later', () => 
   assert.deepEqual(h.calls.map(call => call.name), ['late fallback', 'late primary']);
 });
 
-test('color/export/copy visibility stays build-time and saved callbacks guard missing hooks', () => {
+test('color, export, and copy use late page hooks or shared actions', () => {
   const h = lightboxHookHarness();
-  const absent = h.actions(h.build());
-  assert.equal(absent.color, undefined);
-  assert.equal(absent.export, undefined);
-  assert.equal(absent.copy, undefined);
+  const saved = h.actions(h.build());
+  saved.color(); saved.export();
   h.register({setColorLabelFor: h.spy('color'), openPhotoExportModal: h.spy('export'),
     copyPhotoPaths: h.spy('copy')});
-  assert.equal(absent.color, undefined);
-  const present = h.actions(h.build());
-  assert.equal(typeof present.color, 'function');
-  assert.equal(typeof present.export, 'function');
-  assert.equal(typeof present.copy, 'function');
-  h.ctx.Vireo.pageHook = () => null;
-  present.rating(); present.color(); present.export(); present.copy();
-  assert.deepEqual(h.calls, []);
+  saved.color(); saved.export(); saved.copy();
+  assert.deepEqual(h.calls, [
+    {name: 'fetch', args: ['/api/batch/color_label', {photo_ids: [11], color: 'red'}]},
+    {name: 'browse', args: [11, 'export']},
+    {name: 'color', args: [11, 'red']},
+    {name: 'export', args: [[11]]},
+    {name: 'copy', args: [[11]]},
+  ]);
 });
 
 test('saved export callback falls back to requested photo and skips absent identity', () => {
@@ -324,4 +330,15 @@ test('saved export callback falls back to requested photo and skips absent ident
   h.photo.requested = null;
   saved();
   assert.deepEqual(h.calls, [{name: 'export', args: [[44]]}]);
+});
+
+test('open menu rechecks read-only state for every target before writing', () => {
+  const h = lightboxHookHarness();
+  const saved = h.actions(h.build());
+  const multi = h.actions(h.ctx.buildPhotoMenu([11, 22]));
+  h.ctx.lbState.readOnly = true;
+  saved.rating(); saved.color(); saved.export();
+  h.register({getLightboxOpenOptions: id => ({readOnly: id === 22})});
+  multi.rating(); multi.color();
+  assert.deepEqual(h.calls, []);
 });

@@ -3,7 +3,7 @@ import {
   _lbConfirmedFlags, _lbFlagPendingByPhoto, _lbProvisionalFlagSeq, _lbProvisionalFlags,
   vireoLightboxSession,
 } from './state.js';
-import { safeFetch } from '../navbar-shared-helpers.js';
+import { safeFetch, showToast } from '../navbar-shared-helpers.js';
 
 /** @returns {LightboxFlag | null} */ export function _lbNormalizeFlag(/** @type {unknown} */ flag) {
   if (flag === 'flagged' || flag === 'rejected' || flag === 'none') return flag;
@@ -146,7 +146,8 @@ export function _lbApplyFlag(/** @type {number | null} */ photoId, /** @type {un
   lbState.flagEditSeq = seq;
   lbState.flagPendingWrites += 1;
   _lbFlagPendingByPhoto[photoId] = (_lbFlagPendingByPhoto[photoId] || 0) + 1;
-  _lbSetPendingFlagStatus(normalized);
+  const inLightbox = vireoLightboxSession.requestedPhotoId() === photoId;
+  if (inLightbox) _lbSetPendingFlagStatus(normalized);
   var write;
 
   var setFlagFor = Vireo.pageHook('setFlagFor') || Vireo.pageHook('setReviewFlag');
@@ -156,7 +157,10 @@ export function _lbApplyFlag(/** @type {number | null} */ photoId, /** @type {un
     write = safeFetch('/api/photos/' + photoId + '/flag', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({flag: normalized}),
-    }, { toast: false }).then(function() { return true; }).catch(function() { return false; });
+    }).then(function() {
+      if (!inLightbox) showToast('Flag updated', 'success');
+      return true;
+    }).catch(function() { return false; });
   } else {
     _lbSetFlagStatus(_lbConfirmedFlagFor(photoId));
     return false;

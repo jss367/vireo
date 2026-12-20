@@ -65,6 +65,7 @@ export function renderComparisonImages() {
       '<p class="path">' + escapeHtml(photo.path || '') + '</p>' +
       '<button type="button" class="btn-secondary" data-same-shot-reveal="' + photo.id + '">' + escapeHtml(revealLabel()) + '</button>';
     var image = /** @type {HTMLImageElement} */ (duplicatesEl('sameShotSide' + side).querySelector('img'));
+    image.dataset.photoId = String(photo.id);
     var status = /** @type {HTMLElement} */ (image.nextElementSibling);
     image.addEventListener('load', function() { status.textContent = 'Cached thumbnail'; });
     image.addEventListener('error', function() { status.textContent = 'Thumbnail unavailable. Reveal the original to inspect it.'; image.hidden = true; });
