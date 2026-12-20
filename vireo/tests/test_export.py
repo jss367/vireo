@@ -1299,6 +1299,41 @@ def test_export_does_not_retry_when_working_copy_still_present(
     assert len(load_calls) == 1
 
 
+@pytest.mark.parametrize(("online", "size"), [(True, 400), (True, None), (False, 400)])
+def test_unedited_raw_preview_and_export_agree_on_source(export_env, monkeypatch, online, size):
+    import image_loader
+
+    env = export_env
+    raw = env["src"] / "source.NEF"
+    if online:
+        raw.touch()
+    working = Path(env["vireo_dir"]) / "working"
+    working.mkdir(exist_ok=True)
+    cached = working / "source.jpg"
+    Image.new("RGB", (800, 600), "black").save(cached)
+    db = env["db"]
+    db.conn.execute(
+        """UPDATE photos SET filename='source.NEF', extension='.nef',
+           working_copy_path='working/source.jpg', width=800, height=600 WHERE id=?""",
+        (env["p1"],),
+    )
+    db.conn.commit()
+
+    def decode_raw(path, max_size, raw_decode):
+        assert raw_decode == image_loader.RAW_DECODE_CAMERA_RENDERED
+        return Image.new("RGB", (800, 600), "white")
+
+    monkeypatch.setattr(image_loader, "_load_raw", decode_raw)
+    options = {"max_size": size, "vireo_dir": env["vireo_dir"]}
+    preview = export_mod.preview_export(db, [env["p1"]], env["dest"], options)
+    assert Path(preview["files"][0]["source_path"]) == (raw if online else cached)
+    result = export_photos(db, env["vireo_dir"], [env["p1"]], env["dest"], options)
+    assert result["errors"] == []
+    with Image.open(preview["files"][0]["path"]) as jpeg:
+        assert jpeg.size == ((400, 300) if size else (800, 600))
+        assert jpeg.getpixel((0, 0))[0] == (255 if online else 0)
+
+
 def test_export_edited_raw_skips_companion_jpeg_substitution(
     export_env, monkeypatch,
 ):
