@@ -528,9 +528,8 @@ def test_subject_analysis_compatibility_keeps_library_unchanged(library, has_sub
             conn.executescript("""
                 CREATE TABLE detection_subjects(detection_id INTEGER, crop TEXT,
                     quality_score REAL, exposure_ev REAL);
-                CREATE TABLE subject_candidates(detection_id INTEGER, classifier_model TEXT,
-                    detector_category TEXT, promoted INTEGER);
-                INSERT INTO subject_candidates VALUES(100, 'reviewer', 'person', 1);
+                INSERT INTO subject_candidates(detection_id, classifier_model, labels_fingerprint,
+                    detector_category, promoted) VALUES(100, 'reviewer', 'labels-1', 'person', 1);
                 CREATE TABLE photo_subject_choices(photo_id INTEGER, detection_id INTEGER);
                 INSERT INTO detections VALUES(100, 1, 'megadetector-v6', 'runtime',
                     .6, .1, .2, .2, .7, 'animal', NULL);
