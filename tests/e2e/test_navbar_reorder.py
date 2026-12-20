@@ -108,6 +108,37 @@ def test_reorder_uses_pointer_release_without_html_drop(live_server, page):
     )
 
 
+def test_drag_release_click_never_reaches_document_capture(live_server, page):
+    """The drag's click is consumed before document capture listeners.
+
+    Rapid Review guards tab navigation with a document capture listener; if
+    the drag's click reaches it, a reorder opens the departure prompt.
+    """
+    url = live_server["url"]
+    _open_browse(page, url)
+
+    page.evaluate("""() => {
+        window.__docCaptureTabClicks = 0;
+        document.addEventListener('click', event => {
+            if (event.target instanceof Element && event.target.closest('a.nav-tab')) {
+                window.__docCaptureTabClicks += 1;
+            }
+        }, true);
+    }""")
+
+    src = page.query_selector(".nav-tab[data-nav-id='review']")
+    dst = page.query_selector(".nav-tab[data-nav-id='import']")
+    sb, db = src.bounding_box(), dst.bounding_box()
+    page.mouse.move(sb["x"] + sb["width"] / 2, sb["y"] + sb["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(db["x"] + 1, db["y"] + db["height"] / 2, steps=10)
+    page.mouse.up()
+
+    page.wait_for_timeout(300)
+    assert page.url.endswith("/browse")
+    assert page.evaluate("window.__docCaptureTabClicks") == 0
+
+
 def test_aborted_drag_outside_strip_does_not_reorder(live_server, page):
     """Releasing outside the navbar must not persist the last inside position."""
     url = live_server["url"]
