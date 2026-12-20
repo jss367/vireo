@@ -101,9 +101,9 @@ A photo no species row takes is in one of three kinds of row, all under the
   whose guess is under the Auto-ID confidence, and one `set_aside` row for
   the photos whose guess comes from a region that opens no species row at
   any confidence (background-like, a whole-frame guess beside a detected
-  region, a weak or frame-wide second region). A photo is in a pair's row
-  when its classifier's top two guesses together reach the Auto-ID
-  confidence the payload was built with (`meta.confidence_threshold`). The
+  region, a weak or frame-wide second region). A pair requires a second
+  guess scoring at least 10%. The top two guesses together must also reach
+  the Auto-ID confidence threshold (`meta.confidence_threshold`). The
   `low_confidence` line may say "under N%" only because the server puts
   every guess the slider cannot admit in `set_aside` (the photo's
   `guess_set_aside` reason, which its card's chip spells out).

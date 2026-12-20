@@ -1,9 +1,8 @@
 """The rows under Highlights' species rows.
 
-A photo no species row takes is not just "unidentified". When its
-classifier's top two guesses together reach the page's confidence, the photo
-is between those two species and joins that pair's row, where one click
-labels the whole row. A photo whose guess is under that confidence joins the
+A photo no species row takes joins a pair's row when the second guess
+scores at least 10% and the two guesses together reach the page's confidence.
+One click labels the whole row. Other guesses below the threshold join the
 low-confidence row, a photo whose guess comes from a region that opens no
 species row at any confidence joins the set-aside row, and only a photo with
 no guess stays unidentified.
@@ -125,6 +124,15 @@ def _split(*subjects, threshold=0.7):
 
 def test_a_guess_only_its_confidence_keeps_out_is_low_confidence():
     assert _split(_subject(SOCIAL, 0.5, subject_rank=1)) == ([("low_confidence", None)], [])
+
+
+def test_a_pair_requires_at_least_ten_percent_for_the_second_guess():
+    # All three sums clear 70%, even the one with a negligible alternative.
+    assert _split(_subject(SOCIAL, 0.61, RUSTY, 0.10)) == ([("pair", None)], [])
+    assert _split(_subject(SOCIAL, 0.61, RUSTY, 0.0999)) == ([("low_confidence", None)], [])
+    assert _split(_subject("Palm Tanager", 0.699, "Pink-necked Green-Pigeon", 0.0022)) == (
+        [("low_confidence", None)], []
+    )
 
 
 def test_a_background_like_guess_is_set_aside_however_sure_it_is():
