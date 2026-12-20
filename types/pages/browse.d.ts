@@ -56,9 +56,9 @@ interface BrowseRule {mode?: string; rules?: BrowseRule[]; field?: string; op?: 
 interface BrowseRuleGroup extends BrowseRule {mode: string; rules: BrowseRule[]}
 interface BrowseVisual {type?: string; query?: string; photo_id?: number; threshold?: number; text?: string; min_similarity?: number}
 interface BrowseFilterChange {reason?: string; transient?: boolean}
-interface BrowseFilterOptions {videoSpecies?: (rules: BrowseRuleGroup, query: string) => {only: boolean; values: {value: string; count: number}[]}; page: string; root: HTMLElement | null; scopeLabel?: string; onChange?: (change: BrowseFilterChange) => void; getScope?: () => {folder_id: number | null; collection_id: number | null}; onCollectionSaved?: () => void}
+interface BrowseFilterOptions {getContextRules?: () => BrowseRule[]; videoSpecies?: (rules: BrowseRuleGroup, query: string) => {only: boolean; values: {value: string; count: number}[]}; page: string; root: HTMLElement | null; scopeLabel?: string; onChange?: (change: BrowseFilterChange) => void; getScope?: () => {folder_id: number | null; collection_id: number | null}; onCollectionSaved?: () => void}
 interface BrowseFilterController {
-  isReady(): boolean; hasFilters(): boolean;
+  isReady(): boolean; isMuted(): boolean; hasFilters(): boolean;
   refresh(): void;
   getMediaType(): string;
   setVideoTotal(total: number): void;

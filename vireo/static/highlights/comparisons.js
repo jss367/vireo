@@ -120,11 +120,12 @@ async function prefer(bucket, pair, index) {
   for (var id of ['chooseA', 'chooseB', 'skipSpecies', 'compareFavorites']) button(id).disabled = true;
   status('Saving choice…');
   try {
+    const scope = selectedScope();
     await safeFetch('/api/photo-preferences', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        ...selectedScope(), purpose: 'species_representative', species: bucket.species,
-        photo_id: pair[index], rules: [{field: 'photo_ids', value: pair}],
+        ...scope, purpose: 'species_representative', species: bucket.species,
+        photo_id: pair[index], rules: [...(scope.rules || []), {field: 'photo_ids', value: pair}],
       }),
     });
     status('Choice saved. Updating highlights…');

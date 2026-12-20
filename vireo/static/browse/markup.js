@@ -92,7 +92,7 @@ const HANDLERS = {
   },
   openPendingArchiveMenu: function(event, element) { openPendingArchiveMenu(event, element); },
   filterByKeyword: function(event, element) { filterByKeyword(element.dataset.keyword || ''); },
-  filterByCollection: function(event, element) { filterByCollection(Number(element.dataset.collectionId)); },
+  filterByCollection: function(event, element) { filterByCollection(Number(element.dataset.collectionId), {replaceView: true}); },
   reviewCollectionLocations: function(event, element) {
     event.stopPropagation();
     reviewLocationsForCollection(Number(element.dataset.collectionId));

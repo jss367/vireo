@@ -157,6 +157,7 @@
     "description": "Queries, previews, validation, or transient analysis requests need no catalog undo.",
     "routes": [
       "POST /api/browse/photo-counts",
+      "POST /api/browse/species",
       "POST /api/capture-time/preview",
       "POST /api/card-cleanup/scan",
       "POST /api/card-cleanup/verify",

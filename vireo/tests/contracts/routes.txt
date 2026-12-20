@@ -302,6 +302,7 @@ POST         /api/batch/save-offline
 POST         /api/batch/wildlife-excluded
 POST         /api/browse/mkdir
 POST         /api/browse/photo-counts
+POST         /api/browse/species
 POST         /api/capture-time/preview
 POST         /api/card-cleanup/delete
 POST         /api/card-cleanup/scan

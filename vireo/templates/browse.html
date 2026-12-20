@@ -6,6 +6,7 @@
 <link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
+<link rel="stylesheet" href="/static/vireo-species-navigation.css">
 <link rel="stylesheet" href="/static/vireo-folder-browser.css">
 <title>Vireo - Browse</title>
 <style>
@@ -2019,6 +2020,9 @@ body.sidebar-resizing {
       </div>
     </div>
     <div class="sidebar-section">
+      {% include '_species_navigation.html' %}
+    </div>
+    <div class="sidebar-section">
       <div class="sidebar-title">Folders</div>
       <div id="folderTree"></div>
     </div>
@@ -2040,6 +2044,7 @@ body.sidebar-resizing {
   <!-- Content -->
   <div class="content-area">
     {% include '_pending_archives.html' %}
+    {% include '_species_view.html' %}
 
     <!-- Universal filter bar (shared module) + Browse view controls -->
     <div class="filter-bar browse-filter-shell">
@@ -2639,6 +2644,7 @@ body.sidebar-resizing {
    imports, binds the markup's data-browse-on handlers, registers the page
    hooks and starts the page. Module scripts run after the document is parsed,
    after the deferred classic scripts above. #}
+<script src="/static/vireo-species-navigation.js"></script>
 <script type="module" src="/static/browse/boot.js"></script>
 
 

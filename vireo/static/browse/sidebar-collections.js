@@ -2,7 +2,7 @@
    browse/README.md). */
 import { selection } from './selection-state.js';
 import { state } from './state.js';
-import { VireoFilter, escapeHtml, safeFetch, showToast } from './shared.js';
+import { VireoFilter, speciesNavigation, escapeHtml, safeFetch, showToast } from './shared.js';
 import { collectionAcceptsManualPhotos } from './batch-actions.js';
 import { resetAndLoad } from './loading.js';
 import { loadFolders } from './sidebar-folders.js';
@@ -327,6 +327,8 @@ export function sortSelectRanksOnPredictionConfidence() {
 }
 
 export function refreshActiveCollectionAfterMembershipChange(/** @type {string[]} */ mutations) {
+  const labelsChanged = !mutations || mutations.includes(MUTATION_KEYWORD);
+  if (labelsChanged) speciesNavigation.refresh(true);
   if (state.activeCollectionId) {
     filterByCollection(state.activeCollectionId, { preserveAnchor: false });
     return;
@@ -396,11 +398,10 @@ export function refreshActiveCollectionAfterMembershipChange(/** @type {string[]
   // re-evaluate it so photos that no longer match leave the grid — but only
   // when the expression reads something this edit can actually move. A
   // caller that doesn't say what it changed is treated as "anything".
-  if (!VireoFilter || !VireoFilter.hasFilters()) return;
-  if (mutations && VireoFilter.dependsOnMutation &&
-      !VireoFilter.dependsOnMutation(mutations)) {
-    return;
-  }
+  const speciesChanged = labelsChanged && speciesNavigation.rule();
+  if (!speciesChanged && (!VireoFilter || !VireoFilter.hasFilters())) return;
+  if (!speciesChanged && mutations && VireoFilter.dependsOnMutation &&
+      !VireoFilter.dependsOnMutation(mutations)) return;
   resetAndLoad({ preserveAnchor: false, preserveScroll: true });
 }
 
@@ -410,7 +411,7 @@ export function refreshBrowseSidebarCounts() {
   loadCollectionCounts();
 }
 
-export async function filterByCollection(/** @type {number} */ id, /** @type {{preserveAnchor?: boolean} | undefined} */ options = undefined) {
+export async function filterByCollection(/** @type {number} */ id, /** @type {{preserveAnchor?: boolean, replaceView?: boolean} | undefined} */ options = undefined) {
   // The sidebar collection list is rendered from the initial /photos payload,
   // so a slow /api/filters/fields (or workspace) round-trip leaves clickable
   // collections in the DOM before VireoFilter.init resolves. Without this
@@ -451,6 +452,7 @@ export async function filterByCollection(/** @type {number} */ id, /** @type {{p
     return;
   }
   if (!collectionMeta) return;
+  if (options?.replaceView) speciesNavigation.leaveView();
   // Opening a collection loads its saved expression into the filter bar as
   // editable chips (rules + visual clause round-trip). The expression IS
   // the filter; loadExpression's onChange reload refreshes the grid with

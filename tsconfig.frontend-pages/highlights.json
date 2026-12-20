@@ -2,6 +2,8 @@
   "extends": "../tsconfig.frontend.base.json",
   "files": [
     "../types/in-page-dialogs.d.ts",
+    "../types/species-navigation.d.ts",
+    "../vireo/static/vireo-species-navigation.js",
     "../types/pages/highlights.d.ts",
     "../types/page-hooks.d.ts",
     "../types/loading-status.d.ts",

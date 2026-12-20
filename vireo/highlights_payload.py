@@ -1631,7 +1631,7 @@ def ranked_highlights(db, query, *, include_score_parts=True):
     buckets, unidentified_photos = filter_highlight_curation_state(
         buckets,
         unidentified_photos,
-        highlight_filter, within_view=bool(query.year),
+        highlight_filter, within_view=bool(query.rules),
     )
 
     return {

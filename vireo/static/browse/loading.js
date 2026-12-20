@@ -4,7 +4,7 @@ import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { browseLimits, state } from './state.js';
 import { browseWindowSequence, claimBrowseWindow, observeBrowseWindow } from './window-requests.js';
-import { VireoFilter, safeFetch, searchLaneHeaders } from './shared.js';
+import { VireoFilter, speciesNavigation, safeFetch, searchLaneHeaders } from './shared.js';
 import {
   anchorRestoreIsPending, anchorSelectionIsCurrent, captureBrowseViewportAnchor,
   captureSelectedPhotoAnchor, clearActiveSelectionAndDetail, loadUntilPhotoRendered,
@@ -386,6 +386,7 @@ export async function resetAndLoad(/** @type {BrowseReloadOptions} */ options = 
     return refreshBrowseWindowInPlace();
   }
   var reload = beginBrowseReload(options);
+  speciesNavigation.refresh();
   if (reload.anchor || reload.scrollAnchor) state.anchorScanDepth++;
   try {
     var status = await loadReloadWindow(reload);

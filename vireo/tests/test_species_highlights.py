@@ -237,7 +237,7 @@ def test_a_neighbor_that_is_not_a_highlight_is_refused(trips):
     assert response.status_code == 400
 
 
-@pytest.fixture(params=["folder", "collection", "rules"])
+@pytest.fixture(params=["folder", "collection", "rules", "species"])
 def scoped_highlights(trips, request):
     app, db, folders, photos = trips
     client = app.test_client()
@@ -251,6 +251,13 @@ def scoped_highlights(trips, request):
         collection = db.collections.add("Synthetic trip", json.dumps(rules))
         db.commit()
         scope = {"collection_id": collection}
+    elif request.param == "species":
+        kid = db.keywords.add("Second bird", is_species=True)
+        for key in ("a1", "a2"):
+            keyword_tagging.tag_photo(db, photos[key], kid)
+        db.commit()
+        scope = {"rules": [{"field": "species_branch", "op": "exact", "value": f"keyword:{kid}",
+                            "workspace_id": db.require_workspace_id()}]}
     else:
         scope = {"rules": rules}
     return client, db, folders, photos, scope
