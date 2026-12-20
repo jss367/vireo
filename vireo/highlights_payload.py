@@ -726,7 +726,7 @@ def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=Tr
     names = [bucket["species"] for bucket in buckets] if only_these else None
     highlights = db.species_curation.get_highlights(eligible_only=True, names=names)
     any_chosen = any(highlights.get(bucket["species"]) for bucket in buckets)
-    choices = Preferences(db.species_choices.comparisons() if any_chosen else ())
+    comparisons = db.species_choices.comparisons_by_species() if any_chosen else {}
     notes = db.species_choices.notes() if any_chosen else {}
     # A highlight visible only in another workspace is still chosen for the
     # species, so comparisons chained through it settle a pair shown here.
@@ -736,6 +736,7 @@ def apply_highlight_preferences(db, buckets, *, only_these=False, lead_bursts=Tr
     )
     for bucket in buckets:
         species = bucket["species"]
+        choices = Preferences(comparisons.get(species, ()))
         chosen_ids = highlights.get(species) or []
         through = {*chosen_ids, *(globally_chosen.get(species) or ())}
         photos = bucket.get("photos") or []
@@ -789,7 +790,7 @@ def _workspace_highlight_rank(db, species, photo_id):
         return 1
     globally_chosen = db.species_curation.get_globally_eligible_representatives(species)
     through = {*photo_ids, *globally_chosen.get(species, [])}
-    order = Preferences(db.species_choices.comparisons()).rank(
+    order = Preferences(db.species_choices.comparisons(species)).rank(
         photo_ids, through,
     ).order
     return order.index(photo_id) + 1
@@ -1865,6 +1866,30 @@ def _life_list_selection_maps(db, identities, buckets, scoped):
     return highlights
 
 
+def _life_list_orders(db, identities, buckets):
+    """Group comparisons and eligible intermediates like the selections.
+
+    Linked aliases can have different spellings. For a name shared by
+    different taxa, only use photos known to belong to this entry.
+    """
+    comparisons, through = {}, {}
+    eligible = db.species_curation.get_globally_eligible_representatives()
+    edges = db.species_choices.comparisons_by_species()
+    for name, keys in identities.aliases.items():
+        for key in keys.intersection(buckets):
+            ids = eligible.get(name, ())
+            pairs = edges.get(name, ())
+            if len(keys) > 1:
+                seen = buckets[key]["seen_ids"]
+                ids = [pid for pid in ids if pid in seen]
+                pairs = [c for c in pairs if c.better in seen and c.worse in seen]
+            if ids:
+                through.setdefault(key, set()).update(ids)
+            if pairs:
+                comparisons.setdefault(key, []).extend(pairs)
+    return comparisons, through
+
+
 def _life_list_buckets(rows, identities, class_by_taxon):
     """Group linked names by taxon and unlinked names by stored spelling."""
     buckets = {}
@@ -1977,7 +2002,7 @@ def _life_list_species_entry(
 
     ``choices`` is ``(preferences, notes, globally_chosen)``: the recorded
     comparisons, each chosen photo's choices, and the catalog-wide eligible
-    representatives per species used as the ranking's traversal set.
+    representatives of this species used as the ranking's traversal set.
     """
     preferences, notes, globally_chosen = choices
     from video_sightings import observed_at, video_encounters
@@ -1988,7 +2013,7 @@ def _life_list_species_entry(
     _highlight_score_bucket(photos)
     ranking, representative_ids = _rank_listed_representatives(
         preferences, representative_ids, photos,
-        chosen_for_species=globally_chosen.get(species),
+        chosen_for_species=globally_chosen,
     )
     representative_order = {
         photo_id: idx for idx, photo_id in enumerate(representative_ids)
@@ -2120,13 +2145,10 @@ def build_life_list_payload(
     representatives = _life_list_selection_maps(
         db, identities, buckets, scoped=species_filter is not None,
     )
-    choices = (Preferences(), {}, {})
+    comparisons, notes, globally_chosen = {}, {}, {}
     if representatives:
-        choices = (
-            Preferences(db.species_choices.comparisons()),
-            db.species_choices.notes(),
-            db.species_curation.get_globally_eligible_representatives(),
-        )
+        comparisons, globally_chosen = _life_list_orders(db, identities, buckets)
+        notes = db.species_choices.notes()
 
     species_entries = []
     distinct_photo_ids = set()
@@ -2137,7 +2159,8 @@ def build_life_list_payload(
         distinct_video_ids.update(s["video_id"] for s in entry.get("sightings", []))
         species_entries.append(_life_list_species_entry(
             entry["species"], entry, photos, representatives.get(identity, []),
-            locations.get(identity, []), photo_offset, photo_limit, choices,
+            locations.get(identity, []), photo_offset, photo_limit,
+            (Preferences(comparisons.get(identity, ())), notes, globally_chosen.get(identity)),
         ))
 
     _number_life_list(species_entries, lineages)

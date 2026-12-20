@@ -8,9 +8,8 @@ the stored ranking whenever a table it was computed from is written
 to date before it is read:
 
 * nothing marked: the ranking is current and nothing is computed;
-* a few photos, species or comparisons marked: only the sections they are in,
-  would now be in, or reach through other comparisons are ranked again,
-  inside one writer transaction;
+* a few photos, species or comparisons marked: rank the affected sections
+  again inside one writer transaction;
 * the ranking marked stale, ranked for other filters or under other rules, or
   too much marked: the whole workspace is ranked again from a read snapshot
   and stored if no newer full ranking began meanwhile.
@@ -72,7 +71,7 @@ log = logging.getLogger(__name__)
 #: Bump when the ranking of the same catalog values changes: how a photo is
 #: scored or ordered, which species it is put under, or what a stored section
 #: or card row holds. Every stored ranking is then computed again.
-RANKING_VERSION = 4
+RANKING_VERSION = 5
 #: More marked photos than this are ranked as a whole workspace.
 MAX_DIRTY_PHOTOS = 500
 #: Sections holding more photos than this, together, likewise.
@@ -310,11 +309,9 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
         others = others or bool(unidentified)
     # A species' highlights and comparisons order its section, and whether a
     # highlight still counts depends on its photo, here or in another workspace.
-    # A comparison orders every species that shows photos it reaches.
-    reached = _reached_by_comparisons(db, repo.dirty_comparison_photo_ids())
     affected.update(_sections_named(
         repo.section_names(),
-        {*repo.dirty_species(), *repo.highlight_species_of({*dirty, *reached})}, canonicalize,
+        {*repo.dirty_species(), *repo.highlight_species_of(dirty)}, canonicalize,
     ))
     members = repo.photo_ids_in(affected, others) | set(dirty)
     if len(members) > MAX_SECTION_PHOTOS:
@@ -328,33 +325,6 @@ def _update_sections(db: Database, params: RankingParams) -> int | None:
     repo.store_summary({**_scope_summary(db, query), "eligible": repo.photo_count()}, _now())
     repo.clear_dirty()
     return len(affected) + int(others)
-
-
-def _reached_by_comparisons(db: Database, photo_ids: Iterable[int]) -> set[int]:
-    """``photo_ids`` and every photo joined to one of them by comparisons.
-
-    A comparison counts for every species both of its photos are highlights
-    of, and it can stop an older one from counting: the newest decisions
-    win, so a comparison that closes a circle retires the oldest one in it,
-    which may be between two other photos. Whatever a recorded or removed
-    comparison changes is therefore among the photos joined to its own. The
-    photos of a removed comparison are in ``photo_ids`` themselves, so what
-    it joined is reached from both of its ends.
-    """
-    reached = set(photo_ids)
-    if not reached:
-        return reached
-    joined: dict[int, set[int]] = {}
-    for comparison in db.species_choices.comparisons():
-        joined.setdefault(comparison.better, set()).add(comparison.worse)
-        joined.setdefault(comparison.worse, set()).add(comparison.better)
-    pending_ids = list(reached)
-    while pending_ids:
-        for other in joined.get(pending_ids.pop(), ()):
-            if other not in reached:
-                reached.add(other)
-                pending_ids.append(other)
-    return reached
 
 
 def _sections_named(

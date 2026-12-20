@@ -48,9 +48,9 @@ class SpeciesChoiceRemapTests(unittest.TestCase):
 
         self.repo.remap_photos({2: 4, 3: None})
 
-        self.assertIn(Comparison(older, 1, 4), self.repo.comparisons())
+        self.assertIn(Comparison(older, 1, 4), self.repo.comparisons("Synthetic species"))
         self.conn.execute("DELETE FROM photos WHERE id IN (2, 3)")
-        self.assertEqual(self.repo.comparisons(), [Comparison(older, 1, 4)])
+        self.assertEqual(self.repo.comparisons("Synthetic species"), [Comparison(older, 1, 4)])
 
     def test_surviving_cycle_still_keeps_the_newest_choice(self):
         self.repo.record("Synthetic species", 1, [2])
@@ -60,7 +60,7 @@ class SpeciesChoiceRemapTests(unittest.TestCase):
         self.repo.remap_photos({2: 4})
         self.conn.execute("DELETE FROM photos WHERE id = 2")
 
-        self.assertEqual(self.repo.comparisons(), [
+        self.assertEqual(self.repo.comparisons("Synthetic species"), [
             Comparison(middle, 3, 1), Comparison(newest, 4, 3),
         ])
 
@@ -71,7 +71,7 @@ class SpeciesChoiceRemapTests(unittest.TestCase):
         self.repo.remap_photos({3: None})
         self.conn.execute("DELETE FROM photos WHERE id = 3")
 
-        self.assertEqual(self.repo.comparisons(), [Comparison(older, 1, 2)])
+        self.assertEqual(self.repo.comparisons("Synthetic species"), [Comparison(older, 1, 2)])
 
     def test_a_photo_recorded_behind_a_folded_photo_stays_behind_the_survivor(self):
         # Photo 1 was placed behind photo 2 (an added highlight); 2 folds into 4.
@@ -80,4 +80,11 @@ class SpeciesChoiceRemapTests(unittest.TestCase):
         self.repo.remap_photos({2: 4})
         self.conn.execute("DELETE FROM photos WHERE id = 2")
 
-        self.assertEqual(self.repo.comparisons(), [Comparison(added, 4, 1)])
+        self.assertEqual(self.repo.comparisons("Synthetic species"), [Comparison(added, 4, 1)])
+
+    def test_opposite_preferences_survive_folding_shared_photos(self):
+        first = self.repo.record("Heron", 1, [2])
+        second = self.repo.record("Egret", 1, winner_ids=[4])
+        self.repo.remap_photos({2: 4})
+        self.assertEqual(self.repo.comparisons("Heron"), [Comparison(first, 1, 4)])
+        self.assertEqual(self.repo.comparisons("Egret"), [Comparison(second, 4, 1)])

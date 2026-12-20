@@ -806,6 +806,47 @@ def test_accept_prediction_replace_species_queues_removals_through_the_facade(
     ])
 
 
+def test_accept_prediction_replace_species_keeps_comparisons_within_the_group(
+    db, lib, monkeypatch,
+):
+    """A grouped replace moves the whole group's curation at once, so a
+    comparison between two group members survives; one to a highlight
+    outside the group still cannot move and is dropped."""
+    import taxonomy
+
+    monkeypatch.setattr(taxonomy, "load_local_taxonomy", lambda *a, **k: None)
+    a, b, c = lib["p"][:3]
+    jay = db.keywords.add("Jay", is_species=True)
+    for pid in (a, b, c):
+        keyword_tagging.tag_photo(db, pid, jay)
+    db.commit()
+    for order, pid in enumerate((a, b, c), start=1):
+        db.conn.execute(
+            "INSERT INTO species_representatives (species, photo_id, selected_order) "
+            "VALUES ('Jay', ?, ?)", (pid, order),
+        )
+    db.species_choices.record("Jay", a, [b])
+    db.species_choices.record("Jay", a, [c])
+    dets = [_det(db, a), _det(db, b)]
+    for det in dets:
+        db.predictions.add(det, "Robin", 0.9, "m1", group_id="burst")
+        db.commit()
+    entry = db.conn.execute(
+        "SELECT id FROM predictions WHERE detection_id = ?", (dets[0],),
+    ).fetchone()[0]
+    db.conn.commit()
+
+    with db.transaction():
+        result = review_decisions.accept_prediction(
+            db, entry, replace_species=True, species_taxonomy=None,
+        )
+
+    assert {e["photo_id"] for e in result["affected"]} == {a, b}
+    assert [(cmp.better, cmp.worse)
+            for cmp in db.species_choices.comparisons("Robin")] == [(a, b)]
+    assert db.species_choices.comparisons("Jay") == []
+
+
 def test_accept_prediction_hands_species_resolver_a_taxon_catalog(db, lib, monkeypatch):
     import species_identity
 

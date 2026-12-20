@@ -66,7 +66,7 @@ class _HighlightsRelabel:
     prediction-decision lock by ``_highlights_relabel_under_lock``.
 
     ``snapshot_curation()`` reads the curation the relabel moves before any
-    write; ``retag_photos()``, ``rename_curation()`` and ``record_relabel_edit()``
+    write; ``rename_curation()``, ``retag_photos()`` and ``record_relabel_edit()``
     then write inside the caller's transaction.
     """
 
@@ -97,6 +97,7 @@ class _HighlightsRelabel:
         self.pref_covered_by_pid_species = set()
         self.representative_renames = {}
         self.rep_prev_by_pid = {}
+        self.choice_moves = {}
         self.items = []
         self.rejected_prediction_ids = []
         self.has_old_species = False
@@ -295,9 +296,8 @@ class _HighlightsRelabel:
             pid = row["photo_id"]
             if old_species_name == species:
                 continue
-            # rename_photo_preferences_species already migrates
-            # species_representatives for pids in preference_renames,
-            # so skip anything the preference pass will cover.
+            # The preference pass already queued this representative
+            # for the same move and captured its state for undo.
             if (pid, old_species_name) in self.pref_covered_by_pid_species:
                 continue
             if not self._accept_curation_source(pid, old_species_name):
@@ -394,6 +394,8 @@ class _HighlightsRelabel:
                 curation = {"pref_prev": pref_prev}
                 if rep_prev:
                     curation["rep_prev"] = rep_prev
+                if pid in self.choice_moves:
+                    curation["choice_moves"] = self.choice_moves[pid]
                 old_payload["curation"] = curation
             old_value = json.dumps(old_payload, sort_keys=True)
         return old_value
@@ -403,18 +405,18 @@ class _HighlightsRelabel:
         species = self.species
         ws_id = self.ws_id
         assert ws_id is not None  # Set by preflight before any relabel writes.
-        for old_species_name, pids in self.preference_renames.items():
-            db.species_curation.rename_photo_preferences(
-                old_species_name,
-                species,
-                [(pid, ws_id) for pid in pids],
-            )
-        for old_species_name, pids in self.representative_renames.items():
-            db.species_curation.rename_representatives(
-                old_species_name,
-                species,
-                photo_ids=pids,
-            )
+        # A comparison can span a legacy preference and a standalone
+        # representative. Move the whole group together before recording undo.
+        for name in sorted(self.preference_renames.keys() | self.representative_renames.keys()):
+            prefs = self.preference_renames.get(name, [])
+            ids = [*prefs, *self.representative_renames.get(name, [])]
+            _, moves = db.species_curation.relabel_representatives(name, species, ids)
+            for pid, plan in moves.items():
+                self.choice_moves.setdefault(pid, []).extend(plan)
+            if prefs:
+                db.species_curation.rename_workspace_preferences(
+                    name, species, [(pid, ws_id) for pid in prefs],
+                )
 
     def record_relabel_edit(self, kid: int) -> None:
         species = self.species
@@ -1216,8 +1218,8 @@ def create_highlights_blueprint(
         relabel.snapshot_curation()
         kid = db.keywords.add(species, is_species=True)
         relabel.adopt_stored_spelling(kid)
-        relabel.retag_photos(kid)
         relabel.rename_curation()
+        relabel.retag_photos(kid)
         relabel.record_relabel_edit(kid)
         return jsonify({
             "ok": True,

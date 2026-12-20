@@ -732,8 +732,9 @@ side in the source gets no strong focus claim. The [low-detail limit](comparable
 can replace any focus label with "low subject detail". Check the 1:1 crop
 to judge absolute sharpness.
 
-Highlights are ordered by comparisons, not by stored numbers or by when they
-were added. A choice made for a trip says that photo beats the other
+Highlights are ordered by comparisons within a species. If two photos both
+show a heron and an egret, you can choose one for the heron and the other
+for the egret. A choice made for a trip says that photo beats the other
 highlights of that trip and nothing more, so the best eagle of 2024 and the
 best eagle of 2025 stay tied in a lifetime list until they are compared.
 `POST /api/v1/species-best/choose` records a choice and makes the photo a
@@ -742,9 +743,11 @@ highlights yet; the comparison counts once both are); without `over`, it beats
 every other highlight of the species within the scope sent (all of them when
 no scope is sent). `over` and a scope together answer 400. The photo must be a
 confirmed, unrejected photo of the species. The response lists `over` and
-`superseded`, the older comparisons this choice reversed: the newest decision
-wins a contradiction and the older comparison is removed. A comparison counts
-through other highlights (A over B and B over C puts A over C).
+`superseded`, the older comparisons this choice reversed for this species.
+The newest decision wins a contradiction and the older comparison is removed.
+Choosing A over B and B over C puts A over C only when both choices are for
+the same species. Removing B preserves that order and leaves every other
+species' choices intact.
 
 In a choice's `reason`, use a photo ID in brackets, as in
 `Sharper eye than [photo:123]`. Highlights shows the current filename as

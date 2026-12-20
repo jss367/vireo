@@ -10,6 +10,7 @@ import re
 
 import pytest
 from playwright.sync_api import expect
+from services import keyword_tagging
 from services.species_choices import choose_best
 
 from e2e.module_pages import expose_page_modules
@@ -144,7 +145,7 @@ def test_making_a_top_highlight_settles_a_tie_within_the_folder(live_server, pag
     )
     first = _hawk_row(page).locator(".highlights-card").first
     assert int(first.get_attribute("data-photo-id")) == hawks[0]
-    comparisons = [(c.better, c.worse) for c in db.species_choices.comparisons()]
+    comparisons = [(c.better, c.worse) for c in db.species_choices.comparisons("Red-tailed Hawk")]
     assert comparisons == [(hawks[0], hawks[1])]
 
 
@@ -320,7 +321,37 @@ def test_comparing_three_tied_highlights_advances_one_pair_at_a_time(live_server
     expect(status).to_contain_text("2 tied photos")
     next_pair = {int(image.get_attribute("data-photo-id")) for image in [left, right]}
     assert first_pair | next_pair == set(hawks)
-    assert len(db.species_choices.comparisons()) == 1
+    assert len(db.species_choices.comparisons("Red-tailed Hawk")) == 1
     page.locator("#chooseA").click()
     expect(page.locator("#browseCompareOverlay")).to_be_hidden()
     expect(page.locator("#compareFavorites")).to_be_disabled()
+
+
+def test_compare_favorites_shows_the_same_pair_for_each_species(live_server, page):
+    db = live_server["db"]
+    pair = _seed_hawks(db, live_server["data"])[:2]
+    names = {"Great Blue Heron", "Snowy Egret"}
+    with db.transaction():
+        for name in names:
+            keyword = db.keywords.add(name, is_species=True)
+            for pid in pair:
+                keyword_tagging.tag_photo(db, pid, keyword)
+                choose_best(db, name, pid, over=[])
+    page.route("**/photos/*/full**", lambda route: route.fulfill(
+        body='<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>',
+        content_type="image/svg+xml",
+    ))
+    _goto_highlights(page, live_server["url"])
+    page.locator("#compareFavorites").click()
+    title = page.locator(".browse-compare-title")
+    expect(page.locator("#browseCompareCount")).to_contain_text("2 species left")
+    first = title.inner_text()
+    assert first in names
+    second, = names - {first}
+    page.locator("#chooseA").click()
+    expect(title).to_have_text(second)
+    expect(page.locator("#browseCompareCount")).to_contain_text("1 species left")
+    page.locator("#chooseB").click()
+    expect(page.locator("#browseCompareOverlay")).to_be_hidden()
+    expect(page.locator("#compareFavorites")).to_be_disabled()
+    assert db.get_species_representatives(eligible_only=True) == {first: pair[1], second: pair[0]}

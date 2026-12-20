@@ -1472,9 +1472,9 @@ class SpeciesCurationRepository:
         """Reorder each species' newest-first list by the comparisons."""
         if not any(len(ids) > 1 for ids in lists.values()):
             return
-        preferences = Preferences(SpeciesChoiceRepository(self.conn).comparisons())
+        comparisons = SpeciesChoiceRepository(self.conn).comparisons_by_species()
         for name, ids in lists.items():
-            lists[name] = list(preferences.rank(ids, ids).order)
+            lists[name] = list(Preferences(comparisons.get(name, ())).rank(ids, ids).order)
 
     def set_global_representative(self, species, photo_id):
         order = self.next_representative_order()
@@ -1715,34 +1715,7 @@ class SpeciesCurationRepository:
             old_species, new_species, photo_ids=global_photo_ids
         )
         if photo_workspace_pairs is not None:
-            moved = 0
-            seen = set()
-            for photo_id, workspace_id in photo_workspace_pairs:
-                key = (photo_id, workspace_id)
-                if key in seen:
-                    continue
-                seen.add(key)
-                cur = self.conn.execute(
-                    """INSERT OR IGNORE INTO photo_preferences
-                          (workspace_id, purpose, species, photo_id,
-                           created_at, updated_at)
-                       SELECT workspace_id, purpose, ?, photo_id,
-                              created_at, datetime('now')
-                       FROM photo_preferences
-                       WHERE workspace_id = ?
-                         AND species = ?
-                         AND photo_id = ?""",
-                    (new_species, workspace_id, old_species, photo_id),
-                )
-                moved += cur.rowcount
-                self.conn.execute(
-                    """DELETE FROM photo_preferences
-                       WHERE workspace_id = ?
-                         AND species = ?
-                         AND photo_id = ?""",
-                    (workspace_id, old_species, photo_id),
-                )
-            return moved
+            return self.rename_workspace_preferences(old_species, new_species, photo_workspace_pairs)
 
         cur = self.conn.execute(
             """INSERT OR IGNORE INTO photo_preferences
@@ -1760,6 +1733,39 @@ class SpeciesCurationRepository:
         )
         return cur.rowcount
 
+    def rename_workspace_preferences(self, old_species, new_species, photo_workspace_pairs):
+        """Move legacy preference rows separately from the global highlights."""
+        if not old_species or not new_species or old_species == new_species:
+            return 0
+        moved = 0
+        seen = set()
+        for photo_id, workspace_id in photo_workspace_pairs:
+            key = (photo_id, workspace_id)
+            if key in seen:
+                continue
+            seen.add(key)
+            cur = self.conn.execute(
+                """INSERT OR IGNORE INTO photo_preferences
+                      (workspace_id, purpose, species, photo_id,
+                       created_at, updated_at)
+                   SELECT workspace_id, purpose, ?, photo_id,
+                          created_at, datetime('now')
+                   FROM photo_preferences
+                   WHERE workspace_id = ?
+                     AND species = ?
+                     AND photo_id = ?""",
+                (new_species, workspace_id, old_species, photo_id),
+            )
+            moved += cur.rowcount
+            self.conn.execute(
+                """DELETE FROM photo_preferences
+                   WHERE workspace_id = ?
+                     AND species = ?
+                     AND photo_id = ?""",
+                (workspace_id, old_species, photo_id),
+            )
+        return moved
+
     def rename_representatives(
         self, old_species, new_species, photo_ids=None,
     ):
@@ -1771,6 +1777,7 @@ class SpeciesCurationRepository:
         if not old_species or not new_species or old_species == new_species:
             return 0
         if photo_ids is None:
+            SpeciesChoiceRepository(self.conn).rename(old_species, new_species)
             cur = self.conn.execute(
                 """INSERT OR IGNORE INTO species_representatives
                        (species, photo_id, selected_order, created_at, updated_at)
@@ -1785,9 +1792,23 @@ class SpeciesCurationRepository:
                 (old_species,),
             )
             return moved
+        moved, _choices = self.relabel_representatives(old_species, new_species, photo_ids)
+        return moved
+
+    def relabel_representatives(self, old_species, new_species, photo_ids):
+        """Move highlights as one group and return their choice history for undo.
+
+        A highlight already in the destination keeps its own position and
+        notes. Plan before chunking so comparisons across chunks survive.
+        """
         ids = [int(pid) for pid in photo_ids]
-        if not ids:
-            return 0
+        if not ids or not old_species or not new_species or old_species == new_species:
+            return 0, {}
+        choices = SpeciesChoiceRepository(self.conn)
+        moving = set(ids) - self.representative_photo_ids_for_species(new_species, ids)
+        plan = choices.relabel_plan(old_species, moving)
+        for pid, moves in plan.items():
+            choices.apply_relabel(pid, new_species, moves)
         # Chunk to stay under SQLite's SQLITE_MAX_VARIABLE_NUMBER (default
         # 999 on legacy builds). A species can be tagged on tens of
         # thousands of photos, so a bulk relabel or keyword-rename that
@@ -1812,7 +1833,7 @@ class SpeciesCurationRepository:
                       AND photo_id IN ({placeholders})""",
                 [old_species, *chunk],
             )
-        return moved
+        return moved, plan
 
     def preference_purposes_for_species(self, species):
         """The representative-style purposes the active workspace has a

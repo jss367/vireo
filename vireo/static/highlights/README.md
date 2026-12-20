@@ -205,8 +205,9 @@ from.
 ## What a highlight write claims
 
 A species has one list of highlights, numbered in the row from the server's
-`highlight_rank`. The numbers are not stored: every write records a comparison
-and the server ranks the highlights it can show. Add, Up, Down and Make Top
+`highlight_rank`. Compare favorites and the ordering controls record choices
+for the displayed species only. The same two photos can have opposite orders
+in different species rows. The server ranks the highlights it can show. Add, Up, Down and Make Top
 Highlight send the selected capture year and folder or collection (`selectedScope`), so with
 one shown they order its highlights only; with the whole workspace shown they
 cover all of them. A write is skipped while the loaded rows are for another

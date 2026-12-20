@@ -1783,6 +1783,12 @@ def test_life_list_groups_taxon_aliases_with_paging_and_curation(
     # Rendering never renames keywords or rewrites the saved selections.
     assert set(db.species_curation.get_representative_lists()) == set(stored_names)
 
+    # An order saved under the second spelling still ranks the shared entry.
+    db.species_choices.record(stored_names[1], photos[2], [photos[1]])
+    db.commit()
+    updated = next(row for row in _get_life_list(app)["species"] if row["taxon_id"] == taxon_id)
+    assert updated["preferred_photo_id"] == photos[2]
+
 
 def test_life_list_keeps_different_taxa_with_the_same_name_separate(life_app):
     app, db, ids = life_app

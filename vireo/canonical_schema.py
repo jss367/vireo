@@ -496,12 +496,8 @@ def create_edit_suggestions(conn):
 # ``all`` marks every ranking stale. ``columns`` limits the UPDATE trigger to
 # the columns the ranking reads (None: any column); ``key`` is the SQL for
 # the photo id or species name, with ``{row}`` standing for NEW or OLD.
-# ``comparison`` is a row of a recorded choice between highlights. A
-# comparison is between two photos whatever species it was recorded for, and
-# the ranking follows it through other comparisons, so it can reorder a
-# species that shows neither photo. Its ``key`` is ``(species, photos)``: the
-# species is marked, and each photo is listed so the refresh can find every
-# species the comparison reaches.
+# A comparison marks its species, which is enough to refresh its whole
+# order. The triggers also keep the compared photo IDs for compatibility.
 # ``test_highlight_rankings.py`` fails when the ranking reads a table or
 # column this list does not cover.
 _DETECTION_PHOTO = "(SELECT d.photo_id FROM detections d WHERE d.id = {row}.detection_id)"

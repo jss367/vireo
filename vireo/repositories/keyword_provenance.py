@@ -1925,11 +1925,16 @@ class KeywordProvenanceRepository:
 
     def _accept_target_row(
         self, ws, photo_id, this_pred_id, kid, species, replace_species,
-        replace_taxonomy,
+        replace_taxonomy, curation_moves,
     ):
         """Accept one target row and tag its photo; return its
         ``affected`` entry, or ``None`` when there is nothing to
-        record (see ``_affected_entry``)."""
+        record (see ``_affected_entry``).
+
+        Curation moves for replaced species are gathered into
+        ``curation_moves`` (``{source_name: [(photo_id, ws), ...]}``)
+        rather than applied here, so ``accept_prediction`` can move the
+        whole group at once and keep comparisons between its members."""
         # Every accepted row resolves its own detection's losers,
         # including the entry row. Doing it here rather than up front
         # is what keeps an out-of-scope entry row untouched.
@@ -1949,7 +1954,10 @@ class KeywordProvenanceRepository:
                 remove_pending_changes=self._pending_changes().cancel,
                 queue_change=self._pending_changes().queue,
                 species_root_name_for_taxon=KeywordTaxonRepository(self.conn).species_root_name_for_taxon,
-                rename_photo_preferences_species=self._species_curation().rename_photo_preferences,
+                rename_photo_preferences_species=(
+                    lambda source_name, _species, pairs:
+                    curation_moves.setdefault(source_name, []).extend(pairs)
+                ),
             )
         changed_tag = not already_has_species
         if changed_tag:
@@ -2038,21 +2046,26 @@ class KeywordProvenanceRepository:
         species = _stored_keyword_name(self.conn, kid, species)
         # list of {"photo_id", "prediction_id", "old_species"}
         affected = []
-        # Every row this call flips to accepted, including ones that
-        # produced no ``affected`` entry (a status-only accept under
-        # replace_species). Callers batching over a submitted id list use
-        # it to avoid re-entering rows a grouped accept already covered.
+        # Every row flipped to accepted, even status-only accepts with no
+        # ``affected`` entry, so batch callers can skip rows already covered.
         accepted_pred_ids = []
+        # {old species name: [(photo_id, ws), ...]} over every target, so a
+        # comparison between two group members moves with them together.
+        curation_moves = {}
 
         for target_photo_id, target_pred_id in targets:
             accepted_pred_ids.append(target_pred_id)
             entry = self._accept_target_row(
                 ws, target_photo_id, target_pred_id, kid, species,
-                replace_species, replace_taxonomy,
+                replace_species, replace_taxonomy, curation_moves,
             )
             if entry is not None:
                 affected.append(entry)
 
+        _move_curation_preferences(
+            self._species_curation().rename_photo_preferences,
+            curation_moves, species,
+        )
         return _accepted_result(
             species, identity, kid, affected, accepted_pred_ids, targets,
         )
@@ -2063,6 +2076,14 @@ class KeywordProvenanceRepository:
 # through ``self`` would work too; what the structural tests forbid is a
 # ``self.<name>`` call to a method ``Database`` delegates to, and handing the
 # repository's bare ``self`` to a helper.)
+
+
+def _move_curation_preferences(rename_photo_preferences, curation_moves, species):
+    """Move each replaced species' photo preferences onto ``species``."""
+    for source_name, pairs in curation_moves.items():
+        rename_photo_preferences(
+            source_name, species, list(dict.fromkeys(pairs)),
+        )
 
 
 def _accepted_result(species, identity, kid, affected, accepted_pred_ids, targets):

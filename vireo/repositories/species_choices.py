@@ -13,11 +13,8 @@ a choice is about the photos, not about the workspace it was made in.
 (``KeywordTaxonRepository.resolve_species_display``), which the caller
 resolves before writing.
 
-A comparison is between two photos and counts for any species both are
-highlights of; ``species`` on a choice records what was being chosen. So a
-relabel and its undo need no bookkeeping here: the rows of photos that no
-longer share a species are inert until they share one again. Deleting a
-photo cascades.
+A comparison belongs to its choice's species. The same photos can have
+opposite orders for different species. Deleting a photo cascades.
 
 What stays elsewhere: which photos are highlights at all
 (``species_representatives``, in ``repositories.species_curation``), the
@@ -67,27 +64,30 @@ class SpeciesChoiceRepository:
         )
         return choice_id
 
-    def comparisons(self) -> list[Comparison]:
-        """Every recorded comparison, oldest choice first.
+    def comparisons(self, species: str) -> list[Comparison]:
+        """One species' comparisons, oldest choice first."""
+        return self.comparisons_by_species(species).get(species, [])
 
-        All of them, whatever species each was made for: a comparison is
-        between two photos, and the ranking follows it through photos outside
-        the set being ranked.
-        """
-        return [
-            Comparison(row["choice_id"], row["better"], row["worse"])
-            for row in self.conn.execute(
-                """SELECT c.id AS choice_id, c.photo_id AS better,
-                          l.photo_id AS worse
-                   FROM species_choices c
-                   JOIN species_choice_losers l ON l.choice_id = c.id
-                   UNION ALL
-                   SELECT c.id, w.photo_id, c.photo_id
-                   FROM species_choices c
-                   JOIN species_choice_winners w ON w.choice_id = c.id
-                   ORDER BY 1, 2, 3"""
-            )
-        ]
+    def comparisons_by_species(self, species: str | None = None) -> dict[str, list[Comparison]]:
+        """Read both sides of each choice in one query, keeping orders independent."""
+        where = "WHERE c.species = ?" if species is not None else ""
+        rows = self.conn.execute(
+            f"""SELECT c.species, c.id, c.photo_id, l.photo_id
+                FROM species_choices c
+                JOIN species_choice_losers l ON l.choice_id = c.id
+                {where}
+                UNION ALL
+                SELECT c.species, c.id, w.photo_id, c.photo_id
+                FROM species_choices c
+                JOIN species_choice_winners w ON w.choice_id = c.id
+                {where}
+                ORDER BY 2, 3, 4""",
+            (species, species) if species is not None else (),
+        )
+        result: dict[str, list[Comparison]] = {}
+        for name, choice_id, better, worse in rows:
+            result.setdefault(name, []).append(Comparison(choice_id, better, worse))
+        return result
 
     def notes(self) -> dict[int, list[dict[str, Any]]]:
         """``{photo_id: [note, ...]}``: each highlight's choices, oldest
@@ -126,8 +126,7 @@ class SpeciesChoiceRepository:
     def forget_photo(self, species: str, photo_id: int) -> None:
         """Drop ``photo_id`` from the comparisons made for ``species``.
 
-        Comparisons between this species' current highlights count whatever
-        species they were recorded for. Every photo recorded ahead of it is
+        Within this species' highlights, every photo recorded ahead of it is
         first recorded ahead of the photos it was itself ahead of, so removing
         the middle of a chain (first over second over third) leaves first over
         third instead of an unsettled pair. Then its own choices for the species
@@ -142,7 +141,8 @@ class SpeciesChoiceRepository:
                 (species,),
             )
         }
-        for comparison in self.comparisons():
+        kept, _ = split_contradictions(self.comparisons(species))
+        for comparison in kept:
             better, worse = comparison.better, comparison.worse
             if better not in highlights or worse not in highlights:
                 continue
@@ -150,8 +150,9 @@ class SpeciesChoiceRepository:
                 ahead.add(better)
             elif better == photo_id:
                 behind.add(worse)
-        for better in sorted(ahead - behind):
-            self.record(species, better, sorted(behind - ahead - {better}))
+        if behind:
+            for better in sorted(ahead):
+                self.record(species, better, behind)
         for table in ("species_choice_losers", "species_choice_winners"):
             self.conn.execute(
                 f"""DELETE FROM {table}
@@ -204,23 +205,72 @@ class SpeciesChoiceRepository:
             # Folding two photo IDs can create self-comparisons and cycles.
             # Resolve them by the same newest-choice rule as a new decision.
             dropped = {pid for pid, target in mapping.items() if target is None}
-            surviving = [
-                c for c in self.comparisons()
-                if c.better not in dropped and c.worse not in dropped
-            ]
-            _, contradicted = split_contradictions(surviving)
-            self.delete_comparisons(contradicted)
+            for comparisons in self.comparisons_by_species().values():
+                surviving = (
+                    c for c in comparisons if c.better not in dropped and c.worse not in dropped
+                )
+                _, contradicted = split_contradictions(surviving)
+                self.delete_comparisons(contradicted)
+
+    def relabel_plan(
+        self, species: str, moving: set[int],
+    ) -> dict[int, list[dict[str, Any]]]:
+        """Capture just the choices that move and the comparisons that cannot.
+
+        A choice can name several photos. Only comparisons within the group
+        being relabeled travel with its notes. Save the other endpoints for
+        undo, keyed by the original choice ID so replay cannot move a later
+        choice or one that already belonged to the destination.
+        """
+        by_photo: dict[int, list[dict[str, Any]]] = {}
+        by_id = {}
+        for choice_id, pid in self.conn.execute(
+            """SELECT c.id, c.photo_id FROM species_choices c
+               JOIN species_representatives r ON r.species = c.species AND r.photo_id = c.photo_id
+               WHERE c.species = ?""", (species,),
+        ):
+            if pid in moving:
+                choice = {"id": choice_id, "species": species}
+                by_photo.setdefault(pid, []).append(choice)
+                by_id[choice_id] = choice
+        if by_id:
+            for edge in self.comparisons(species):
+                choice = by_id.get(edge.choice_id)
+                if choice is None:
+                    continue
+                if edge.better not in moving:
+                    choice.setdefault("winners", []).append(edge.better)
+                if edge.worse not in moving:
+                    choice.setdefault("losers", []).append(edge.worse)
+        return by_photo
+
+    def apply_relabel(
+        self, photo_id: int, species: str, choices: Iterable[dict[str, Any]], *, undo: bool = False,
+    ) -> None:
+        """Move the captured choices, restoring detached comparisons on undo."""
+        for choice in choices:
+            old, new = choice["species"], species
+            if undo:
+                old, new = new, old
+            changed = self.conn.execute(
+                "UPDATE species_choices SET species = ? WHERE id = ? AND species = ? AND photo_id = ?",
+                (new, choice["id"], old, photo_id),
+            )
+            if not changed.rowcount:
+                continue
+            for side in ("winners", "losers"):
+                if side not in choice:
+                    continue
+                # A photo compared before the edit may since have been deleted.
+                sql = (
+                    f"INSERT OR IGNORE INTO species_choice_{side} (choice_id, photo_id) "
+                    "SELECT ?, id FROM photos WHERE id = ?" if undo else
+                    f"DELETE FROM species_choice_{side} WHERE choice_id = ? AND photo_id = ?"
+                )
+                self.conn.executemany(sql, [(choice["id"], pid) for pid in choice[side]])
 
     def rename(self, old_species: str, new_species: str) -> int:
-        """Carry a keyword rename through stored choices.
-
-        A choice stores the species name that was current when the choice
-        was made. When the keyword is renamed, the stored name must follow,
-        so ``species_preference.choice_note`` keeps finding the note for
-        that species without having to fall back to another species' note
-        (two species can share a chosen photo). The rename is catalog-wide,
-        matching the choice's own scope.
-        """
+        """Carry a full species rename through its order and choice notes."""
         if not old_species or not new_species or old_species == new_species:
             return 0
         cur = self.conn.execute(
@@ -230,29 +280,7 @@ class SpeciesChoiceRepository:
         return cur.rowcount
 
     def clear_for_representatives_of(self, species: str) -> int:
-        """Forget the choices behind ``species``' representatives.
-
-        Removes, for each photo chosen for ``species``, its choices made for
-        that species and its choices made under a name it is no longer
-        chosen for (a since-renamed species), so clearing a species leaves
-        no comparison to revive when its photos are chosen again. A photo
-        also chosen for another species keeps that species' choices. Call it
-        before the representative rows are deleted.
-        """
-        cur = self.conn.execute(
-            """DELETE FROM species_choices
-               WHERE photo_id IN (
-                       SELECT photo_id FROM species_representatives
-                       WHERE species = ?
-                   )
-                 AND (
-                       species = ?
-                       OR NOT EXISTS (
-                           SELECT 1 FROM species_representatives sr
-                           WHERE sr.photo_id = species_choices.photo_id
-                             AND sr.species = species_choices.species
-                       )
-                 )""",
-            (species, species),
-        )
-        return cur.rowcount
+        """Forget only this species' choices, including comparisons to future highlights."""
+        return self.conn.execute(
+            "DELETE FROM species_choices WHERE species = ?", (species,),
+        ).rowcount

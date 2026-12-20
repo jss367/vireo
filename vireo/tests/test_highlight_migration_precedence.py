@@ -35,10 +35,9 @@ def _legacy(conn, ids, workspace=1):
 
 
 def _curated(repo, better, worse, edge_kind):
-    # A relabel may leave the comparison owned by another species.
     if edge_kind == "losers":
-        return repo.record("Prior species", better, [worse], source="reviewer", reason="Synthetic curated choice")
-    return repo.record("Prior species", worse, winner_ids=[better], source="reviewer", reason="Synthetic curated choice")
+        return repo.record("Verdin", better, [worse], source="reviewer", reason="Synthetic curated choice")
+    return repo.record("Verdin", worse, winner_ids=[better], source="reviewer", reason="Synthetic curated choice")
 
 
 def _snapshot(conn):
@@ -56,7 +55,7 @@ def _migrate_preserving_choices(conn, repo):
     migrated = list(conn.iterdump())
     _merge_species_highlights(conn)
     assert list(conn.iterdump()) == migrated
-    return Preferences(repo.comparisons())
+    return Preferences(repo.comparisons("Verdin"))
 
 
 @pytest.mark.parametrize("edge_kind", ["losers", "winners"])
@@ -138,5 +137,17 @@ def test_only_conflicting_edges_of_a_legacy_choice_are_discarded(catalog, edge_k
     preferences = _migrate_preserving_choices(conn, repo)
 
     assert preferences.rank([12, 11, 10]).order == (10, 11, 12)
-    assert any(c.better == 11 and c.worse == 12 for c in repo.comparisons())
-    assert not any(c.better == 11 and c.worse == 10 for c in repo.comparisons())
+    assert any(c.better == 11 and c.worse == 12 for c in repo.comparisons("Verdin"))
+    assert not any(c.better == 11 and c.worse == 10 for c in repo.comparisons("Verdin"))
+
+
+def test_other_species_cannot_override_a_legacy_rank(catalog):
+    conn, repo = catalog
+    _representatives(conn, [10, 11])
+    repo.record("Bushtit", 11, [10])
+    _legacy(conn, [10, 11])
+
+    preferences = _migrate_preserving_choices(conn, repo)
+
+    assert preferences.beats(10, 11)
+    assert Preferences(repo.comparisons("Bushtit")).beats(11, 10)
