@@ -2,7 +2,7 @@
 // ES module.
 
 import { filterSettings, setSettingsScope } from './all-settings.js';
-import { escapeAttr, isTauri, themeList } from './shared.js';
+import { escapeAttr, isTauri, themeList, VireoTextSearch } from './shared.js';
 import { state } from './state.js';
 
 /** @param {HTMLElement} header */ export function toggleSection(header) {
@@ -131,7 +131,7 @@ export function settingsMatches(query) {
       if (node.id !== 'advancedContent' && !node.matches('.setting-row-card,.setting-category') &&
           (node.hidden || node.style.display === 'none')) return;
     }
-    if (!(title+' '+terms).toLowerCase().includes(query)) return;
+    if (!VireoTextSearch.matchesFields([title, terms], query)) return;
     seen.add(target);
     matches.push({title,terms,target,category:panel.getAttribute('data-settings-category') || 'advanced'});
   }

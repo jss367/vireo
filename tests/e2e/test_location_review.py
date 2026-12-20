@@ -2088,6 +2088,7 @@ def test_time_review_assigns_outings_without_inventing_gps(live_server, page):
         page.locator("#locationReviewAssign").click()
     assert saved.value.ok
     expect(page.locator("#locationReviewGroupTitle")).to_have_text("2 photos")
+    page.locator("#locationReviewSearch").fill("park MORNING")
     expect(page.locator(".location-review-candidate", has_text="Morning at the park")).to_be_visible()
     db = live_server["db"]
     rows = db.conn.execute(

@@ -351,7 +351,7 @@ declare var Keymap: VireoKeymap;
 declare var VireoWorkspaceSwitcher: Window['VireoWorkspaceSwitcher'];
 declare var vireoWorkspaceSwitcher: WorkspaceSwitcher;
 declare var VireoViewPreferences: {restoreAll(root?: ParentNode): void; set(name: string, value: string | number): void; get(name: string, fallback?: string | number): string | number;};
-declare var VireoTextSearch: {readOptions(namespace: string): TextSearchOptions; matchesFields(fields: unknown, query: string, options?: TextSearchOptions): boolean; toggle(namespace: string, option: string, callback?: (options: TextSearchOptions) => void): void;};
+declare var VireoTextSearch: {bindSpeciesSuggestions(input: HTMLInputElement, remote?: boolean): (names: string[]) => void; readOptions(namespace: string): TextSearchOptions; matchesFields(fields: unknown, query: string, options?: TextSearchOptions): boolean; toggle(namespace: string, option: string, callback?: (options: TextSearchOptions) => void): void;};
 
 declare function escapeHtml(value: unknown): string;
 declare function escapeAttr(value: unknown): string;

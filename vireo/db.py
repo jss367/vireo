@@ -199,25 +199,26 @@ def _contains_whole_keyword_token(value, token):
         start = idx + 1
 
 
-def _sqlite_keyword_text_match(value, token, match_case=0, whole_word=0):
-    if value is None or token is None:
+def _sqlite_keyword_text_match(value, query, match_case=0, whole_word=0):
+    """Match every whitespace-separated term in one value, in any order."""
+    if value is None or query is None:
         return 0
-    value = str(value)
-    token = str(token)
-    if not token:
-        return 1
+    value, query = str(value), str(query)
     if not match_case:
-        value = value.casefold()
-        token = token.casefold()
-    if whole_word:
-        return 1 if _contains_whole_keyword_token(value, token) else 0
-    return 1 if token in value else 0
+        value, query = value.casefold(), query.casefold()
+    for token in query.split():
+        if whole_word:
+            if not _contains_whole_keyword_token(value, token):
+                return 0
+        elif token not in value:
+            return 0
+    return 1
 
 
 def text_search_match(
-    value: str | None, token: str | None, match_case: bool = False, whole_word: bool = False
+    value: str | None, query: str | None, match_case: bool = False, whole_word: bool = False
 ) -> bool:
-    return bool(_sqlite_keyword_text_match(value, token, match_case, whole_word))
+    return bool(_sqlite_keyword_text_match(value, query, match_case, whole_word))
 
 
 def _keyword_token_clause(keyword, match_case=False, whole_word=False):

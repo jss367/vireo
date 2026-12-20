@@ -297,8 +297,9 @@
   <div class="species-modal">
     <h3 id="speciesModalTitle">Set species</h3>
     <p id="speciesModalSummary"></p>
-    <input type="text" id="speciesModalInput" list="highlightSpeciesList" placeholder="Species name" autocomplete="off">
-    <datalist id="highlightSpeciesList"></datalist>
+    <div class="vireo-species-field">
+      <input type="text" id="speciesModalInput" aria-label="Species name" placeholder="Species name" autocomplete="off">
+    </div>
     <div class="species-modal-actions">
       <button data-highlights-on="click:closeSpeciesModal">Cancel</button>
       <button class="primary" id="speciesModalSubmit" data-highlights-on="click:submitSpeciesModal">Apply</button>

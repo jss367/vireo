@@ -1792,20 +1792,11 @@ class CollectionRepository:
         conditions, extra_joins, extra_params, display_expr, group_expr = (
             self._suggest_field_sql(field)
         )
-        # IS NOT NULL and the typeahead LIKE compare against ``group_expr``
-        # so a facet grouped case-insensitively (camera fields, extension)
-        # also matches case-insensitively — otherwise ``camera_model``
-        # would list a single ``Sony A1`` bucket but drop it as soon as the
-        # user typed ``sony``.
         conditions.append(f"{group_expr} IS NOT NULL")
         if q:
-            conditions.append(f"{group_expr} LIKE ? ESCAPE '\\'")
-            q_norm = (
-                str(q).lower()
-                if group_expr.startswith("LOWER(") or field == "extension"
-                else str(q)
-            )
-            extra_params.append(f"%{escape_like(q_norm)}%")
+            # Match the canonical choice before limiting the ranked results.
+            conditions.append(f"vireo_keyword_text_match({group_expr}, ?, 0, 0)")
+            extra_params.append(q)
         joined = " AND ".join(conditions)
         # ``where`` from ``build_query_from_rules`` is ``WHERE (A) OR (B)``
         # for a top-level ``any`` group. Appending ``AND {joined}`` without
@@ -1932,8 +1923,8 @@ class CollectionRepository:
         q_condition = ""
         q_params = []
         if q:
-            q_condition = " AND ff.path LIKE ? ESCAPE '\\'"
-            q_params.append(f"%{escape_like(str(q))}%")
+            q_condition = " AND vireo_keyword_text_match(ff.path, ?, 0, 0)"
+            q_params.append(q)
         # Inner select: photos matching sibling rules with their folder
         # path. Reused verbatim so every rule-engine feature (workspace
         # scope, status filter, sibling predicates) applies unchanged.

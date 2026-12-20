@@ -260,18 +260,18 @@ export class LightboxIdentification {
 
   /** @param {NavSubjectData} data @param {ReturnType<typeof identification>} state */
   openForm(data, state) {
-    this.form.innerHTML = '<input aria-label="Species name" list="lightboxSpeciesOptions" placeholder="Species name" autocomplete="off">' +
-      '<datalist id="lightboxSpeciesOptions"></datalist><button type="button" data-save>Save</button>' +
+    this.form.innerHTML = '<div class="vireo-species-field"><input id="lightboxSpeciesInput" aria-label="Species name" placeholder="Species name" autocomplete="off"></div>' +
+      '<button type="button" data-save>Save</button>' +
       '<button type="button" data-unknown>Mark unknown</button><button type="button" data-cancel>Cancel</button><small></small>';
     const input = /** @type {HTMLInputElement} */ (this.form.querySelector('input'));
-    const options = /** @type {HTMLDataListElement} */ (this.form.querySelector('datalist'));
     const unknown = /** @type {HTMLButtonElement} */ (this.form.querySelector('[data-unknown]'));
     const save = /** @type {HTMLButtonElement} */ (this.form.querySelector('[data-save]'));
     const hint = /** @type {HTMLElement} */ (this.form.querySelector('small'));
     hint.textContent = (state.previous ? 'Replace “' + state.previous.species + '”' : 'Add a species tag') + ' on this photo only.' +
       (state.assessment ? ' “Mark unknown” defers identification and leaves tags unchanged.' : '');
     input.value = state.previous?.species || '';
-    bindSpeciesSearch(input, options, state.predictions.map(p => p.species));
+    const offerSpecies = VireoTextSearch.bindSpeciesSuggestions(input);
+    offerSpecies(state.predictions.map(p => p.species));
     unknown.hidden = !state.assessment;
     unknown.onclick = () => this.assess(data, state);
     save.onclick = () => {

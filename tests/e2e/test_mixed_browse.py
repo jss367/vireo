@@ -234,6 +234,34 @@ def test_paging_preserves_clip_order_without_duplicates(live_server, page):
     expect(page.locator("#grid > .grid-card.selected")).to_have_attribute("data-idx", "5")
 
 
+def test_multiword_search_in_clip_library_and_filter(live_server, page):
+    from e2e.test_browse_filterbar import _open_browse
+    from e2e.test_filter_value_pickers import _add_picker
+
+    name = "Black-crowned Night Heron"
+    clips = [{"id": i, "path": f"/{i}.mov", "name": f"{i}.mov", "flag": "none", "version": "abc",
+              "rating": 0, "keywords": [], "warning": "No preview",
+              "sightings": [{"id": i, "species": species, "seconds": 1}]}
+             for i, species in enumerate([name, "Great Blue Heron"], 1)]
+    page.route("**/api/videos", lambda route: route.fulfill(json={"clips": clips}))
+    _open_browse(page, live_server)
+    expect(page.locator("#grid > .browse-video-card")).to_have_count(2)
+    page.locator("#openVideos").click()
+    page.locator("#videoSearch").fill("black heron")
+    expect(page.locator("#videoGrid button")).to_have_count(1)
+    expect(page.locator("#videoGrid button")).to_contain_text("1.mov")
+    page.locator("#videoGrid button").click()
+    sighting = page.locator("#sightingSpecies")
+    sighting.fill("hawk red")
+    page.get_by_role("option", name="Red-tailed Hawk", exact=True).click()
+    expect(sighting).to_have_value("Red-tailed Hawk")
+    page.locator("#videoClose").click()
+    picker = _add_picker(page, "species")
+    picker.get_by_role("searchbox").fill("heron black")
+    expect(picker.get_by_role("checkbox", name=name)).to_be_visible()
+    expect(picker.get_by_role("checkbox", name="Great Blue Heron")).to_have_count(0)
+
+
 def test_species_picker_and_missing_species_use_confirmed_sightings(live_server, page):
     from e2e.test_browse_filterbar import _open_browse
     from e2e.test_filter_value_pickers import _add_picker

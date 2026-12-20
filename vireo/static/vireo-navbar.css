@@ -784,6 +784,19 @@ input[type=text], input[type=date], select, .path-input, .text-input, .model-sel
 #lightboxIdentityActions, #lightboxSpeciesForm, #lightboxAddKeyword { margin-top: 10px; }
 #lightboxIdentityActions button { flex: 1; }
 #lightboxSidebar #lightboxConfirmSpecies:enabled { background: var(--lb-gold); color: #201b11; font-weight: 600; }
+.vireo-species-field { position: relative; flex: 1 1 180px; min-width: 0; }
+.vireo-species-field input { width: 100%; box-sizing: border-box; }
+.vireo-species-choices {
+  position: absolute; z-index: 10; inset: 100% 0 auto; max-height: 180px; overflow-y: auto;
+  background: var(--bg-primary); color: var(--text-primary); font-size: 13px;
+  border: 1px solid var(--border-secondary); border-radius: 5px;
+  box-shadow: 0 4px 12px #0003;
+}
+.vireo-species-choices.above { inset: auto 0 100%; }
+.vireo-species-choices [role=option] { padding: 7px 10px; cursor: pointer; overflow-wrap: anywhere; }
+.vireo-species-choices [role=option]:is(:hover, [aria-selected=true]) {
+  background: var(--accent); color: var(--accent-text);
+}
 #lightboxSpeciesForm { flex-wrap: wrap; }
 #lightboxSpeciesForm small { white-space: normal; margin-left: 0; }
 #lightboxSidebar input:not([type=checkbox]) {

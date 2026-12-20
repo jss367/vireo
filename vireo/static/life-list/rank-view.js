@@ -4,7 +4,7 @@ import { state } from './state.js';
 import { rankPlural, renderRing } from './explorer-cards.js';
 import { loadExplorerSpecies, renderSpeciesTile } from './explorer-species.js';
 import { renderExplorer } from './explorer.js';
-import { escapeAttr, escapeHtml, safeFetch } from './shared.js';
+import { escapeAttr, escapeHtml, safeFetch, VireoTextSearch } from './shared.js';
 
 // ---------------- Explorer: flat rank breakdown (clickable summary chips) ----------------
 //
@@ -130,16 +130,11 @@ export function renderRankGrid() {
   var data = rv.data || {};
   var items = data.items || [];
   var rank = rv.rank;
-  var term = (rv.search || '').trim().toLowerCase();
+  var term = rv.search.trim();
 
   var shown = items.filter(function(i) {
     if (rv.missingOnly && i.found) return false;
-    if (term) {
-      var n = (i.name || '').toLowerCase();
-      var c = (i.common_name || '').toLowerCase();
-      if (n.indexOf(term) === -1 && c.indexOf(term) === -1) return false;
-    }
-    return true;
+    return !term || VireoTextSearch.matchesFields([i.name, i.common_name || ''], term);
   });
 
   // Cap based purely on the size of the final filtered list about to render, no

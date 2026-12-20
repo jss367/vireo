@@ -142,6 +142,7 @@ interface Window {
   escapeAttr(value: unknown): string;
   photoThumbnailUrl(photo: HighlightsPhoto | null | undefined): string;
   VireoTextSearch: {
+    bindSpeciesSuggestions(input: HTMLInputElement, remote?: boolean): (names: string[]) => void;
     readOptions(namespace: string): Record<string, boolean | undefined>;
     appendParams(params: URLSearchParams, options: Record<string, boolean | undefined>, matchCaseKey?: string, wholeWordKey?: string): void;
     toggle(namespace: string, option: string, callback: () => unknown): void;
