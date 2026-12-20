@@ -103,6 +103,33 @@ refusals. A failed read can be retried. A kept box uses the same
 `detections.kept_subject` flag as other candidate subjects, so mask,
 quality and Highlights readers can use it at its original confidence.
 
+## Choosing and scoring a recovered subject
+
+A person or vehicle region can also qualify for a check when it has stronger
+autofocus evidence than every retained animal. For example, a boat can
+contain the focus point while a bird sits on its canopy. The classifier can
+recognize the bird in the larger crop even though masking that box would
+outline the boat.
+
+Vireo prefers a tighter animal detection in this situation when all of
+these conditions hold.
+
+- The classifier kept a person or vehicle box that contains the focus point
+  and covers at least a quarter of the frame.
+- MegaDetector found an animal with confidence at least 0.50. Its box covers
+  at most a third of the larger box's area, and at least half of the animal
+  box overlaps the larger one.
+- The animal box is near the autofocus area or has a species prediction
+  with confidence at least 0.50.
+
+Your explicit choice of primary subject still takes precedence. If no box
+isolates the animal, draw one in the Subjects panel.
+
+During classification, Vireo measures each newly kept region on the original
+photo as soon as it records the decision. This includes faint animal regions.
+If the original goes offline, the decision is preserved and a later detection
+pass can fill in the missing score.
+
 ## A run with only timm classifiers
 
 A run that selects only timm classifiers loads one installed BioCLIP model for
