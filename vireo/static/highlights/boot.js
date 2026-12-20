@@ -4,11 +4,12 @@
 // DOMContentLoaded.
 // ES module.
 
-import { VireoTextSearch, VireoViewPreferences, registerPageHooks } from './shared.js';
+import { speciesNavigation, VireoTextSearch, VireoViewPreferences, registerPageHooks } from './shared.js';
 import { bindComparisons } from './comparisons.js';
 import { onHighlightFlagChanged } from './flag-changes.js';
 import { hideHighlightUndo, undoLastHighlightReject, updateHighlightsLightboxControls } from './lightbox.js';
 import { debounceLoad, highlightsAfterHistoryChange, loadHighlights, updateAdvancedHighlightsOptions } from './loading.js';
+import { highlightSpeciesScope } from './scope.js';
 import { render } from './render.js';
 import { closeSaveModal, doSave, refreshSaveTarget, showSaveModal } from './save.js';
 import { closeSpeciesModal, submitSpeciesModal } from './species.js';
@@ -94,6 +95,7 @@ function controlValue(event) {
 
 /** A filter that changes which buckets exist: collapse every row, then reload. */
 function resetExpansionAndReload() {
+  speciesNavigation.refresh();
   state.expandedBuckets.clear();
   state.unidentifiedExpanded = false;
   loadHighlights();
@@ -119,7 +121,8 @@ function bindHighlightsControls() {
   highlightsEl('highlightSearch').addEventListener('input', function() { debounceLoad(); });
   highlightsEl('speciesSearch').addEventListener('input', function() { debounceLoad(); });
   var year = /** @type {HTMLSelectElement} */ (highlightsEl('yearSelect'));
-  var saved = VireoViewPreferences.read('vireo.highlights.year');
+  const view = speciesNavigation.selection();
+  var saved = view ? view.base.year : VireoViewPreferences.read('vireo.highlights.year');
   if (typeof saved === 'string' && /^[1-9][0-9]{3}$/.test(saved)) {
     year.add(new Option(saved, saved, true, true));
   }
@@ -164,4 +167,12 @@ VireoViewPreferences.restoreAll(highlightsEl('controlsBar'));
 highlightsEl('perRowValue').textContent =
   /** @type {HTMLInputElement} */ (highlightsEl('perRowSlider')).value;
 document.addEventListener('DOMContentLoaded', function() { updateAdvancedHighlightsOptions(); });
-document.addEventListener('DOMContentLoaded', function() { loadHighlights(); });
+document.addEventListener('DOMContentLoaded', async function() {
+  if (speciesNavigation.selection()) await speciesNavigation.verify();
+  speciesNavigation.mount(highlightSpeciesScope, () => {
+    state.currentData = null;
+    highlightsEl('content').replaceChildren();
+    resetExpansionAndReload();
+  });
+  loadHighlights();
+});

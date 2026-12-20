@@ -72,6 +72,7 @@ function page(){
   const no=()=>{
   };
   const c=vm.createContext({
+    speciesNavigation:{mount:no,rule:()=>null,refresh:no},MUTATION_KEYWORD:'keyword',
     document:{
       getElementById:get,querySelectorAll:sel=>{
         const key=sel.split(' ')[0].slice(1);
@@ -289,7 +290,7 @@ test('photo deep-link executes with invented init data and repaints all trees',a
       };
     }
   });
-  functions(c,'boot.js',['_runPhotoDeepLink','deepLinkStop','loadDeepLinkedPhoto','enterDeepLinkFolder','loadDeepLinkFolderPage','paintDeepLinkPage','revealDeepLinkedPhoto','openLinkedPhotoDialog','flashDeepLinkedCard','startDeepLinkFilterBar','browseFilterScope','missingSnapshotVersionNow','renderInitSidebars']);
+  functions(c,'boot.js',['_runPhotoDeepLink','deepLinkStop','loadDeepLinkedPhoto','enterDeepLinkFolder','loadDeepLinkFolderPage','paintDeepLinkPage','revealDeepLinkedPhoto','openLinkedPhotoDialog','flashDeepLinkedCard','startDeepLinkFilterBar','speciesContext','mountSpeciesNavigation','browseSpeciesScope','browseFilterScope','missingSnapshotVersionNow','renderInitSidebars']);
   await c._runPhotoDeepLink(999);
   assert.equal(reads,2);
   assert.equal(c.activeFolderId,2);
@@ -329,7 +330,7 @@ test('deep-link-installed callback drops opened collection after chip edits and 
     };
     c.VireoFilter.setResultTotal=no;
     c.VireoFilter.hasFilters=()=>false;
-    functions(c,'boot.js',['_runPhotoDeepLink','deepLinkStop','loadDeepLinkedPhoto','enterDeepLinkFolder','loadDeepLinkFolderPage','paintDeepLinkPage','revealDeepLinkedPhoto','openLinkedPhotoDialog','flashDeepLinkedCard','startDeepLinkFilterBar','browseFilterScope','missingSnapshotVersionNow','renderInitSidebars']);
+    functions(c,'boot.js',['_runPhotoDeepLink','deepLinkStop','loadDeepLinkedPhoto','enterDeepLinkFolder','loadDeepLinkFolderPage','paintDeepLinkPage','revealDeepLinkedPhoto','openLinkedPhotoDialog','flashDeepLinkedCard','startDeepLinkFilterBar','speciesContext','mountSpeciesNavigation','browseSpeciesScope','browseFilterScope','missingSnapshotVersionNow','renderInitSidebars']);
     await c._runPhotoDeepLink(999);
     assert.equal(typeof installed,'function');
     c.testOnChange=installed;

@@ -7,6 +7,7 @@ photo has a pending prediction.
 """
 
 import pytest
+from playwright.sync_api import expect
 
 from e2e.leaflet_stub import stub_leaflet
 from e2e.module_pages import import_page_modules
@@ -282,6 +283,25 @@ def test_handoff_hides_misses_when_source_has_folder_scope(live_server, page):
         '.vf-handoff-menu [data-handoff-path="/misses"]'
     ).count() == 0
     # Non-destructive targets remain — this is a Misses-specific guard.
+    assert page.locator(
+        '.vf-handoff-menu [data-handoff-path="/map"]'
+    ).count() == 1
+
+
+def test_handoff_hides_misses_when_source_has_species_refinement(live_server, page):
+    """The Browse species choice is a context rule outside ``state.root``,
+    so the handoff payload would drop it and widen Misses to every species."""
+    page.goto(live_server["url"] + "/browse")
+    _wait_bar(page)
+    page.locator("#speciesRows .species-target", has_text="Red-tailed Hawk").click()
+    expect(page.locator("#speciesView")).to_contain_text("Red-tailed Hawk")
+    page.evaluate("VireoFilter.addRule('rating', '>=', 0)")
+
+    page.click(".vf-handoff")
+    page.wait_for_selector(".vf-handoff-menu button", timeout=8000)
+    assert page.locator(
+        '.vf-handoff-menu [data-handoff-path="/misses"]'
+    ).count() == 0
     assert page.locator(
         '.vf-handoff-menu [data-handoff-path="/map"]'
     ).count() == 1

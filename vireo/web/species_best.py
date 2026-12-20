@@ -57,6 +57,8 @@ def scope_from(
             folder_id = int(raw_folder)
         except ValueError:
             return json_error("folder_id must be an integer", 400)
+    if folder_id is not None and not 0 < folder_id < 2**63:
+        return json_error("Invalid folder", 400)
     collection_id = coerce_collection_id(values.get("collection_id"))
     if collection_id is False or (collection_id is not None and not 0 < collection_id < 2**63):
         return json_error("collection_id must be a positive integer", 400)
@@ -89,6 +91,17 @@ def scope_from(
                 return json_error(str(exc), 400)
             if not info or info["status"] != "ok":
                 return json_error("Visual search is unavailable for this collection", 400)
+    if visual_scope is not None and values.get("visual") is not None:
+        raw = values.get("visual")
+        try:
+            visual = validate_visual_arg(json.loads(raw) if isinstance(raw, str) else raw)
+            rules, info = visual_scope.apply_to_rules(
+                db, rules, visual, collection_id=collection_id, folder_id=folder_id,
+            )
+        except ValueError as exc:
+            return json_error(str(exc), 400)
+        if not info or info["status"] != "ok":
+            return json_error("Visual search is unavailable for this view", 400)
     return PhotoScope(
         folder_id=folder_id,
         collection_id=collection_id if isinstance(collection_id, int) else None,

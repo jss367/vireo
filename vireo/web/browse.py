@@ -26,6 +26,8 @@ from flask import Blueprint, current_app, jsonify, request
 from photo_payload import prepare_browse_photo_dicts
 from services import archive_changes, browse_queries, missing_originals, workspace_config
 from services.prediction_ambiguity import ambiguous_prediction_ids
+from services.species_choices import PhotoScope
+from services.species_navigation import species_navigation
 from services.visual_scope import collection_rules_state, inject_active_visual_model
 from web.app_hooks import claim_search_lane
 from web.collections import _collection_accepts_manual_photos
@@ -37,6 +39,7 @@ from web.request_args import (
     request_rules_arg,
     request_visual_arg,
 )
+from web.species_best import scope_from
 
 if TYPE_CHECKING:
     from sqlite3 import Row
@@ -473,7 +476,7 @@ def create_browse_blueprint(
         # filter deep links compile into the filter bar client-side, which
         # reloads through /api/photos/query once initialized (Phase 5 —
         # legacy per-field params removed from this endpoint).
-        if visual_first_paint:
+        if visual_first_paint or request_bool_arg("defer_photos"):
             photos, total, underlying_total, stack_count = [], 0, 0, 0
             focus_index, focus_page = None, page
         else:
@@ -585,6 +588,25 @@ def create_browse_blueprint(
             "groups": filter_shortcuts.grouped(shortcuts),
             "defaults": filter_shortcuts.DEFAULT_SHORTCUTS,
         })
+
+    @blueprint.post("/api/browse/species")
+    def api_species_navigation() -> ResponseReturnValue:
+        """Available species under the other constraints, including visual search."""
+        db = get_db()
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected a navigation scope", 400)
+        scope = scope_from(db, body, json_error=json_error, visual_scope=visual_scope)
+        if not isinstance(scope, PhotoScope):
+            return scope
+        try:
+            rows = db.collections.species_navigation(scope)
+        except ValueError as exc:
+            return json_error(str(exc), 400)
+        workspace_id = db.require_workspace_id()
+        workspace = db.workspaces.get(workspace_id)
+        return jsonify(**species_navigation(rows), workspace_id=workspace_id,
+                       workspace=workspace["name"] if workspace else "")
 
     @blueprint.route("/api/filters/values")
     def api_filter_values() -> ResponseReturnValue:

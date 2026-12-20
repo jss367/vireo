@@ -3,7 +3,7 @@
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
-import { VireoFilter } from './shared.js';
+import { VireoFilter, speciesNavigation } from './shared.js';
 import { loadCalendarData } from './calendar.js';
 import { renderGrid, updateGridTail } from './grid.js';
 import { resetAndLoad } from './loading.js';
@@ -11,6 +11,7 @@ import { browseStacksEnabled } from './stacks.js';
 
 export function hasActiveBrowseFilter() {
   return !!(
+    speciesNavigation.selection() ||
     state.activeFolderId ||
     state.activeKeyword ||
     state.activeCollectionId ||

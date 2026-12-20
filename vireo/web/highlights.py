@@ -784,14 +784,18 @@ def create_highlights_blueprint(
         if year is not None and not re.fullmatch(r"[1-9][0-9]{3}", str(year)):
             return json_error("year must be a four-digit capture year", 400)
         scope = scope_from(db, values, json_error=json_error, visual_scope=visual_scope)
-        if year is None or not isinstance(scope, PhotoScope):
+        if not isinstance(scope, PhotoScope):
+            return scope
+        if scope.rules is not None and not (
+            isinstance(scope.rules, list) or isinstance(scope.rules, dict) and "rules" in scope.rules
+        ):
+            return json_error("Invalid highlight rules", 400)
+        if year is None:
             return scope
         # Resolve visual collection membership before narrowing it to the year.
         rules = scope.rules or []
         if isinstance(rules, dict):
             rules = [rules]
-        if not isinstance(rules, list):
-            return json_error("Invalid highlight rules", 400)
         return replace(scope, rules=[*rules, {
             "field": "timestamp", "op": "between", "value": [f"{year}-01-01", f"{year}-12-31"],
         }])
@@ -995,15 +999,22 @@ def create_highlights_blueprint(
     def highlights_query(db: Database) -> HighlightsQuery | ErrorResponse:
         scope = highlight_scope(db, {
             "collection_id": request.args.get("collection_id"), "year": request.args.get("year"),
+            "rules": request.args.get("rules"), "folder_id": request.args.get("folder_id"),
+            "visual": request.args.get("visual"),
         })
         if not isinstance(scope, PhotoScope):
             return scope
+        if scope.rules and scope.folder_id and scope.collection_id:
+            return json_error("Choose one folder or collection", 400)
+        source = request.args.get("scope", "folder")
+        if scope.rules:
+            source = "folder" if scope.folder_id is not None else "workspace"
         return HighlightsQuery(
             collection_id=scope.collection_id,
             rules=scope.rules,
             year=request.args.get("year"),
-            scope=request.args.get("scope", "workspace" if request.args.get("year") and not request.args.get("folder_id") else "folder"),
-            folder_id=request.args.get("folder_id", type=int),
+            scope=source,
+            folder_id=scope.folder_id,
             min_quality=request.args.get("min_quality", 0.0, type=float),
             confidence_threshold=request.args.get(
                 "confidence_threshold", 0.70, type=float
@@ -1279,7 +1290,7 @@ def create_highlights_blueprint(
         buckets, unidentified_photos = filter_highlight_curation_state(
             buckets,
             unidentified_photos,
-            query.highlight_filter, within_view=bool(query.year),
+            query.highlight_filter, within_view=bool(query.rules),
         )
         # The rows under the species rows, as the page's first load splits them.
         undecided, no_guess = split_undecided(unidentified_photos)

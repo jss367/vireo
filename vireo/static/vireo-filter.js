@@ -2648,7 +2648,11 @@
     // every ``hawk`` miss in the workspace and expose them to bulk
     // actions the user never asked for. Hide Misses whenever the source
     // exposes an external scope; the user can navigate manually if they
-    // really want the workspace-wide view.
+    // really want the workspace-wide view. Page context rules (the Browse
+    // species refinement) are dropped by the handoff the same way.
+    if (page === 'misses' && state.getContextRules && state.getContextRules().length) {
+      return false;
+    }
     if (page === 'misses' && state.getScope) {
       const scope = state.getScope();
       if (scope && (scope.folder_id != null || scope.collection_id != null)) {

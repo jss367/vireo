@@ -2,7 +2,7 @@
    browse/README.md). */
 import { selection } from './selection-state.js';
 import { PREDICTION_COLLAPSE_AT, state } from './state.js';
-import { escapeAttr, escapeHtml, openLightbox, safeFetch, showToast } from './shared.js';
+import { escapeAttr, escapeHtml, openLightbox, safeFetch, showToast, speciesNavigation } from './shared.js';
 import { _refreshBrowseKeywordState } from './batch-actions.js';
 import { updateBatchBar } from './batch-bar.js';
 import { loadDetail, showUndoToast } from './detail.js';
@@ -616,6 +616,10 @@ export async function afterHistoryChange() {
   // The ids this function restores below all belong
   // to the anchored card — ``captureSelectedPhotoAnchor`` only anchors a
   // single photo or a single stack — so the focused window holds them.
+  // Undo/redo can restore or remove species keywords without changing the
+  // scope, so force the species facet to refetch; resetAndLoad's unforced
+  // refresh then matches the new request key and only re-renders.
+  speciesNavigation.refresh(true);
   var loaded = await resetAndLoad({
     preserveAnchor: true, focusAnchor: true, preserveCollection: true,
   });

@@ -13,7 +13,7 @@ import { selection } from './selection-state.js';
 import { state } from './state.js';
 import { claimBrowseWindow } from './window-requests.js';
 import {
-  VireoBrowseCompare, VireoFilter, VireoViewPreferences, _reconcileMissingFoldersInitSnapshot,
+  speciesNavigation, VireoBrowseCompare, VireoFilter, VireoViewPreferences, _reconcileMissingFoldersInitSnapshot,
   missingFoldersSnapshotVersion, preferredScrollBehavior, registerPageHooks, safeFetch,
   setNativeMenuPhotoIdsOverride, showToast,
 } from './shared.js';
@@ -27,6 +27,7 @@ import { _cfgPromise, applyBrowseConfig } from './config.js';
 import {
   copyPhotoPaths, revealPhoto, setColorLabelFor, setFlagFor, setRatingFor,
 } from './context-menus.js';
+import { loadCalendarData } from './calendar.js';
 import { closeDetail, loadSummary, showGridSummaryCount } from './detail.js';
 import { refreshPendingSyncBanner, setWildlifeExcludedFor } from './edit-actions.js';
 import {
@@ -182,9 +183,21 @@ async function bootstrapBrowse() {
   var bootstrapWindowIsCurrent = claimBrowseWindow();
   adoptUrlScope();
   try {
+    if (speciesNavigation.selection()) {
+      await speciesNavigation.verify();
+      const base = speciesNavigation.selection()?.base;
+      if (base) {
+        state.activeFolderId = base.folder_id || null;
+        state.activeCollectionId = base.collection_id || null;
+        state.dashboardCollectionScope = !!base.collection_id;
+      }
+    }
     healthChangedDuringInit = await loadBootstrapPage(bootstrapHealthSeq, bootstrapWindowIsCurrent);
     bootstrapSucceeded = true;
     startBrowseFilterBar();
+    // The scroll observer must not fetch a page before the saved expression
+    // has joined the species predicate.
+    if (speciesNavigation.selection()) await state.browseFilterInitPromise;
   } catch(e) {
     // /api/browse/init rejected — recompute healthChangedDuringInit so the
     // finally-region guard below correctly defers to a concurrent health
@@ -246,6 +259,7 @@ function browseInitQuery() {
   // reloads through /api/photos/query — the bootstrap endpoint is
   // scope-only (Phase 5 removed its legacy filter params).
   var initParams = new URLSearchParams();
+  if (speciesNavigation.selection()) initParams.set('defer_photos', '1');
   initParams.set('sort', /** @type {HTMLSelectElement} */ (document.getElementById('sortSelect')).value);
   if (browseStacksEnabled()) initParams.set('stacks', '1');
   if (state.activeFolderId) initParams.set('folder_id', String(state.activeFolderId));
@@ -298,8 +312,10 @@ async function loadBootstrapPage(/** @type {number} */ healthSeq, /** @type {() 
     // newer load owns the grid — otherwise a sort change during init would
     // leave Browse with no folder/keyword/collection lists at all.
     renderInitSidebars(data);
-    if (windowIsCurrent()) paintBootstrapGrid(data, windowIsCurrent);
-    loadSummary();
+    if (!speciesNavigation.selection()) {
+      if (windowIsCurrent()) paintBootstrapGrid(data, windowIsCurrent);
+      loadSummary();
+    }
   }
   refreshPendingSyncBanner();
 
@@ -328,6 +344,38 @@ function paintBootstrapGrid(/** @type {any} */ data, /** @type {() => boolean} *
 // Universal filter bar: registry + persisted/deep-linked state load
 // async; when it comes up with active filters the unfiltered first
 // paint above is stale, so reload through the rules path.
+function speciesContext() {
+  const rule = speciesNavigation.rule();
+  return rule ? [rule] : [];
+}
+
+function browseSpeciesScope() {
+  const rules = VireoFilter.isMuted() ? null : VireoFilter.getUserRules();
+  const folder = state.browseFolderRows.find(f => f.id === state.activeFolderId);
+  const visual = VireoFilter.getVisual();
+  const collectionId = state.openedCollectionId || state.activeCollectionId;
+  const collection = collectionId && state.collectionsById[collectionId];
+  // Keep a handle to an unedited collection. Its membership stays live,
+  // including manual collections with thousands of photo IDs.
+  if (state.openedCollectionId && collection && !VireoFilter.isMuted()) {
+    return {collection_id: state.openedCollectionId, label: collection.name};
+  }
+  const filters = rules?.rules.length ? rules : null;
+  const description = filters ? VireoFilter.describeRule(filters).slice(0, 120) : '';
+  const label = [folder?.name, collection && collection.name, description,
+    visual ? 'Visual search' : ''].filter(Boolean).join(' · ');
+  return {...browseFilterScope(), rules: filters, visual, label, description};
+}
+
+function mountSpeciesNavigation() {
+  speciesNavigation.mount(browseSpeciesScope, () => {
+    VireoFilter.refresh();
+    if (state.timelineMode) loadCalendarData();
+    resetAndLoad({preserveCollection: true, preserveAnchor: true, focusAnchor: true});
+    loadSummary();
+  });
+}
+
 function startBrowseFilterBar() {
   state.browseFilterInitPromise = VireoFilter.init({
     page: 'browse',
@@ -335,6 +383,7 @@ function startBrowseFilterBar() {
     scopeLabel: 'Workspace \u00b7 All available media',
     onChange: onBrowseFilterChange,
     getScope: browseFilterScope,
+    getContextRules: speciesContext,
     videoSpecies,
     onCollectionSaved: function() { loadCollections(); },
   });
@@ -354,7 +403,22 @@ function startBrowseFilterBar() {
     // filter chips: returning early here would leave them rendered in the
     // bar without ever running through resetAndLoad, so the grid wouldn't
     // match the visible chips until the user edited them.
-    replayStartupScope(state.browseScopeGen !== bootstrapScopeGen);
+    const base = speciesNavigation.selection()?.base;
+    if (base && state.browseScopeGen === bootstrapScopeGen) {
+      if (base.collection_id && !base.rules && !base.year && !base.visual &&
+          state.collectionsById[base.collection_id] && !state.collectionsById[base.collection_id]?.count_error) {
+        filterByCollection(base.collection_id);
+        mountSpeciesNavigation();
+        return;
+      }
+      let rules = base.rules || {mode: 'all', rules: []};
+      if (base.year) {
+        rules = {mode: 'all', rules: [rules, {field: 'timestamp', op: 'between',
+          value: [base.year + '-01-01', base.year + '-12-31']}]};
+      }
+      VireoFilter.loadExpression(rules, base.visual);
+    } else replayStartupScope(state.browseScopeGen !== bootstrapScopeGen);
+    mountSpeciesNavigation();
   }).catch(function() {});
 }
 
@@ -729,10 +793,12 @@ function startDeepLinkFilterBar() {
       scopeLabel: 'Workspace · All available media',
       onChange: onBrowseFilterChange,
       getScope: browseFilterScope,
+      getContextRules: speciesContext,
       videoSpecies,
     }).then(function() {
       VireoFilter.setResultTotal(pagination.underlyingTotal);
       if (VireoFilter.hasFilters()) VireoFilter.clearAll(true);
+      mountSpeciesNavigation();
     }).catch(function() {});
   }
 }

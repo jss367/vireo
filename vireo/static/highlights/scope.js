@@ -2,7 +2,7 @@
 // and the filter controls.
 // ES module.
 
-import { VireoTextSearch, VireoViewPreferences } from './shared.js';
+import { speciesNavigation, VireoTextSearch, VireoViewPreferences } from './shared.js';
 import { WORKSPACE_SCOPE } from './state.js';
 
 /** @param {number | null | undefined} v */
@@ -16,11 +16,11 @@ export function formatPercent(v) {
 }
 
 /** @returns {{folder_id?: number, collection_id?: number, year?: string}} */
-export function selectedScope() {
+function pickerScope() {
   var picker = /** @type {HTMLSelectElement} */ (document.getElementById('folderSelect'));
   var value = picker.value;
   if (!picker.options.length) {
-    var saved = VireoViewPreferences.read('vireo.highlights.folder');
+    var saved = initialFolder();
     if (typeof saved === 'string' && /^(?:collection:)?[1-9]\d*$/.test(saved)) value = saved;
   }
   var year = /** @type {HTMLSelectElement} */ (document.getElementById('yearSelect')).value;
@@ -30,11 +30,35 @@ export function selectedScope() {
   return { ...dates, folder_id: Number(value) };
 }
 
+export function initialFolder() {
+  const base = speciesNavigation.selection()?.base;
+  if (!base) return VireoViewPreferences.read('vireo.highlights.folder');
+  return base.collection_id ? 'collection:' + base.collection_id : String(base.folder_id || WORKSPACE_SCOPE);
+}
+
+export function highlightSpeciesScope() {
+  const picker = pickerScope();
+  const {rules, visual, description} = speciesNavigation.selection()?.base || {};
+  const label = [picker.year, description || (rules ? 'Browse filters' : ''),
+    visual ? 'Visual search' : ''].filter(Boolean).join(' · ');
+  return {...picker, rules, visual, label, description};
+}
+
+export function selectedScope() {
+  const picker = pickerScope();
+  const {rules, visual} = speciesNavigation.selection()?.base || {};
+  const species = speciesNavigation.rule();
+  const filters = rules ? [rules] : [];
+  if (species) filters.push({mode: 'all', rules: [species]});
+  return {...picker, rules: filters.length ? filters : undefined, visual: visual || undefined};
+}
+
 // Describe the set of photos the user just ordered.
 export function selectedScopeName(scope = selectedScope()) {
   var name = scope.collection_id ? 'collection' : scope.folder_id ? 'folder' : '';
   var place = name ? 'this ' + name : '';
-  return scope.year ? (place ? place + ' in ' : '') + scope.year : place;
+  const period = scope.year ? (place ? place + ' in ' : '') + scope.year : place;
+  return [period, speciesNavigation.selection()?.choice?.label].filter(Boolean).join(' · ');
 }
 
 // What a "make top highlight" click just claimed: how many other highlights
@@ -59,6 +83,8 @@ export function addedHighlightToast(result, scopeName) {
 export function requestScopeParams() {
   var params = new URLSearchParams();
   var scope = selectedScope();
+  if (scope.rules) params.set('rules', JSON.stringify(scope.rules));
+  if (scope.visual) params.set('visual', JSON.stringify(scope.visual));
   if (scope.year) params.set('year', scope.year);
   if (scope.collection_id != null) params.set('collection_id', String(scope.collection_id));
   else if (scope.folder_id != null) params.set('folder_id', String(scope.folder_id));

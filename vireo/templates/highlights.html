@@ -6,6 +6,7 @@
 <link rel="icon" type="image/png" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/vireo-base.css">
+<link rel="stylesheet" href="/static/vireo-species-navigation.css">
 <title>Vireo - Highlights</title>
 <style>
   /* Leave the last row's expand button above the fixed status bar. */
@@ -162,7 +163,9 @@
 <body>
 {% include '_navbar.html' %}
 
+{% include '_species_view.html' %}
 <div class="highlights-controls" id="controlsBar">
+  {% include '_species_navigation.html' %}
   <div class="control-group">
     <label for="folderSelect">Show highlights from</label>
     <select id="folderSelect"></select>
@@ -180,7 +183,7 @@
     </div>
   </div>
   <div class="control-group">
-    <label for="speciesSearch">Species</label>
+    <label for="speciesSearch">Filter sections</label>
     <div class="search-control">
       <input type="search" id="speciesSearch" placeholder="Search species…">
       <button id="highlightSpeciesMatchCaseBtn" class="search-option-btn" type="button" aria-pressed="false" title="Match case" data-highlights-on="click:speciesMatchCase">Aa</button>
@@ -356,6 +359,7 @@
 {% include "_photo_compare.html" %}
 <link rel="stylesheet" href="/static/vireo-browse-compare.css">
 <script defer src="/static/vireo-browse-compare.js"></script>
+<script defer src="/static/vireo-species-navigation.js"></script>
 <script type="module" src="/static/highlights/boot.js"></script>
 </body>
 </html>

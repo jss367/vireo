@@ -15,6 +15,7 @@ export const VireoBrowseCompare = window.VireoBrowseCompare;
 export const escapeAttr = window.escapeAttr;
 export const photoThumbnailUrl = window.photoThumbnailUrl;
 export const VireoTextSearch = window.VireoTextSearch;
+export const speciesNavigation = window.VireoSpeciesNavigation;
 export const VireoViewPreferences = window.VireoViewPreferences;
 export const VireoLoadingStatus = window.VireoLoadingStatus;
 

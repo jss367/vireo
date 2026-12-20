@@ -7,14 +7,14 @@ import { hideHighlightUndo, updateHighlightsLightboxControls } from './lightbox.
 import { otherSections } from './ordering.js';
 import { removeRejectedPhotoFromModel } from './rejects.js';
 import { render } from './render.js';
-import { highlightsScopeParams } from './scope.js';
+import { highlightsScopeParams, initialFolder } from './scope.js';
 import { WORKSPACE_SCOPE, state } from './state.js';
 
 /** @param {HTMLSelectElement} folderSelect @param {HighlightsData['folders']} folderRows
- * @param {NonNullable<HighlightsData['collections']>} collectionRows */
-function populateScopePicker(folderSelect, folderRows, collectionRows) {
+ * @param {NonNullable<HighlightsData['collections']>} collectionRows @param {boolean} keepScope */
+function populateScopePicker(folderSelect, folderRows, collectionRows, keepScope) {
   var firstLoad = !folderSelect.options.length;
-  var saved = firstLoad ? VireoViewPreferences.read('vireo.highlights.folder') : folderSelect.value;
+  var saved = firstLoad ? initialFolder() : folderSelect.value;
   folderSelect.replaceChildren(new Option('All folders in this workspace', WORKSPACE_SCOPE));
   var folders = document.createElement('optgroup');
   folders.label = 'Folders';
@@ -34,6 +34,10 @@ function populateScopePicker(folderSelect, folderRows, collectionRows) {
   folderSelect.appendChild(collections);
   if (saved && Array.from(folderSelect.options).some(o => o.value === saved && !o.disabled)) {
     folderSelect.value = saved;
+  } else if (keepScope && typeof saved === 'string' && /^[1-9]\d*$/.test(saved)) {
+    // Browse can select a parent with no scored photos of its own. Keep
+    // the subtree selected even when the quality picker omits that parent.
+    folderSelect.add(new Option('Selected folder', saved, true, true));
   }
 }
 
@@ -106,7 +110,7 @@ export async function loadHighlights(refreshCollections = false) {
     // The page reports the failure itself, so safeFetch does not also toast it.
     data = await safeFetch('/api/highlights?' + params, undefined, { toast: false });
   } catch (error) {
-    if (loadSeq === state.highlightsLoadSeq && params.has('collection_id')) {
+    if (loadSeq === state.highlightsLoadSeq && params.has('collection_id') && !params.has('rules')) {
       // Say why the selection changes, then return the selector and grid to a usable scope.
       showToast('Could not load that collection' + failureReason(error) + '. Showing all folders.', 'error');
       folderSelect.value = WORKSPACE_SCOPE;
@@ -155,10 +159,15 @@ export async function loadHighlights(refreshCollections = false) {
     var selected = year.value;
     year.replaceChildren(new Option('All Time', ''), ...data.years.map(y => new Option(y, y)));
     if (data.years.includes(selected)) year.value = selected;
+    else if (selected && params.has('rules')) year.add(new Option(selected, selected, true, true));
     else if (selected) VireoViewPreferences.write('vireo.highlights.year', '');
   }
   if (data.collections) {
-    populateScopePicker(folderSelect, data.folders, data.collections);
+    populateScopePicker(folderSelect, data.folders, data.collections, params.has('rules'));
+    if (params.has('rules') && highlightsScopeParams().toString() !== scope) {
+      showLoadFailure(new Error('The selected scope is unavailable'), true);
+      return;
+    }
     if (highlightsScopeParams().toString() !== scope) return loadHighlights();
   }
   var selectedOption = folderSelect.options[folderSelect.selectedIndex];

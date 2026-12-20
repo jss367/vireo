@@ -1,6 +1,8 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/species-navigation.d.ts",
+    "../vireo/static/vireo-species-navigation.js",
     "../types/in-page-dialogs.d.ts",
     "../types/pages/browse.d.ts",
     "../types/pages/browse-pins.d.ts",

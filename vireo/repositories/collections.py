@@ -60,6 +60,7 @@ from repositories.photo_sql import (
 from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.prediction_review import prediction_review_join, prediction_review_status
 from repositories.retained_regions import retained_region_sql
+from repositories.species_navigation import species_condition, species_counts
 from repositories.top_species import TOP_SPECIES_RANKING_SQL
 from settings_source import config_value
 from sql_chunks import chunked
@@ -1757,6 +1758,15 @@ class CollectionRepository:
             return None
         return int(row["id"]), int(row["position"])
 
+    def species_navigation(self, scope):
+        folders, joins, where, params = self.build_query_from_rules(
+            [] if scope.rules is None else scope.rules
+        )
+        where, params = self._append_collection_restriction(scope.collection_id, where, params)
+        where, params = self._append_folder_restriction(scope.folder_id, where, params)
+        query = f"SELECT DISTINCT p.id FROM photos p {folders} {joins} {where}"
+        return species_counts(self.conn, query, params)
+
     def get_filter_field_values(self, field, rules=None, q=None, limit=20,
                                  folder_id=None, collection_id=None):
         """Distinct values (with photo counts) for a suggest-capable field.
@@ -2826,6 +2836,11 @@ class _RuleQueryBuilder:
         condition = "(" + " OR ".join(parts) + ")"
         return (f"NOT {condition}" if op == "not_contains" else condition), params
 
+    def _species_branch_rule(self, field, op, value, rule):
+        if type(rule.get("workspace_id")) is not int or rule["workspace_id"] != self._repo.workspace_id:
+            raise ValueError("Species selection belongs to a different workspace")
+        return species_condition(op, value)
+
     def _keyword_identity_rule(self, field, op, value, rule):
         if op != 'equals' or not isinstance(value, str) or not value:
             raise ValueError('keyword_identity requires an equals rule with a nonempty identity')
@@ -3520,6 +3535,7 @@ class _RuleQueryBuilder:
 # Every leaf field the rules engine compiles, mapped to its builder.
 _LEAF_RULE_BUILDERS = {
     "metadata": _RuleQueryBuilder._metadata_rule,
+    "species_branch": _RuleQueryBuilder._species_branch_rule,
     "keyword_identity": _RuleQueryBuilder._keyword_identity_rule,
     "all": _RuleQueryBuilder._all_rule,
     "photo_ids": _RuleQueryBuilder._photo_ids_rule,
