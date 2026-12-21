@@ -11,6 +11,8 @@ An upgrade leaves the active workspace, folder links, custom tabs and review his
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
 4. Use **Compare workspaces** to check a proposed rule against a workspace you already use. Choose its name to see examples of matches, additions, exclusions and photos with unknown dates. Saving a separate view leaves the workspace untouched.
 
+In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates first. Click **↑ Oldest** to switch back. Browse, Highlights and Entire library remember the same choice on this device. Unknown dates stay last. The photo grid keeps its own sort order.
+
 The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. If someone changes or deletes a view in another window, refresh to read the latest definition or restore the deleted view from the sidebar.
 
 ## What each choice includes

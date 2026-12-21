@@ -215,6 +215,15 @@
       this.rows = element(axis + 'Rows');
       this.rows.setAttribute('aria-label', 'Browse ' + axis);
       this.status = element(axis + 'Status');
+      if (axis === 'dates') {
+        this.dateOrder = window.createDateOrder(() => {
+          if (!this.data) return;
+          this.indexRows(this.data.nodes);
+          this.rows.scrollTop = 0;
+          this.render();
+        });
+        this.search.parentElement?.append(this.dateOrder.button);
+      }
     }
 
     get choice() { return active?.[keys[this.axis]]; }
@@ -375,20 +384,25 @@
       }
     }
 
-    /** @param {SpeciesFacet} result */
-    update(result) {
-      this.data = result;
-      result.nodes.sort((a, b) => this.axis === 'dates'
-        ? (a.id === 'none' ? 1 : b.id === 'none' ? -1 : b.id.localeCompare(a.id))
+    /** @param {SpeciesNode[]} rows */
+    indexRows(rows) {
+      rows.sort((a, b) => this.dateOrder
+        ? this.dateOrder.compare(a.id, b.id)
         : a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
-      this.nodes = new Map(result.nodes.map(n => [n.id, n]));
+      this.nodes = new Map(rows.map(n => [n.id, n]));
       this.children = new Map();
-      for (const n of result.nodes) {
+      for (const n of rows) {
         if (!n.visible) continue;
         const siblings = this.children.get(n.tree_parent) || [];
         siblings.push(n);
         this.children.set(n.tree_parent, siblings);
       }
+    }
+
+    /** @param {SpeciesFacet} result */
+    update(result) {
+      this.data = result;
+      this.indexRows(result.nodes);
       const selected = this.choice && this.nodes.get(this.choice.id);
       if (selected) this.reveal(selected);
       this.render();

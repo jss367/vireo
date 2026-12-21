@@ -1,6 +1,8 @@
 {
   "extends": "../tsconfig.frontend.base.json",
   "files": [
+    "../types/pages/library.d.ts",
+    "../vireo/static/vireo-date-order.js",
     "../vireo/static/library/boot.js",
     "../vireo/static/library/controls.js",
     "../vireo/static/library/filters.js",
