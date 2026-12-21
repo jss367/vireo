@@ -27,6 +27,7 @@ from publication_quality import Appearance, measure, native_focus, projected, pr
 from resource_ledger import ResourceWaitCancelled
 from services import detection_store, edit_suggestions
 from services.subject_masks import load_active_mask
+from site_selections import SiteSelections, selection_key
 
 log = logging.getLogger(__name__)
 _PROBE_SIZE = 960
@@ -160,7 +161,8 @@ def _tiers(photos, decision, cover):
 class Publication:
     """One cancellable run. Retain recipes and measurements, never decoded images."""
 
-    def __init__(self, db, media_dir, settings, *, identification=False, checkpoint=lambda: None, progress=None):
+    def __init__(self, db, media_dir, settings, *, identification=False, checkpoint=lambda: None,
+                 progress=None, selections: SiteSelections | None = None):
         self.db = db
         self.media_dir = media_dir
         self.identification = identification
@@ -174,7 +176,12 @@ class Publication:
         self.progress = progress
         self.candidate_total = self.skipped = self.placements = 0
         self.interval = ProgressInterval()
+        self.reported = None
         self.filenames = {}
+        self.selections = selections
+        self.reused = 0
+        self.reused_edits = {}
+        self.unreliable = set()
         self.samples = {}
         self.versions = {}
         self.revisions = {}
@@ -219,9 +226,11 @@ class Publication:
             except (ResourceWaitCancelled, InterruptedError):
                 raise
             except (OSError, ValueError):
+                self.unreliable.add(pid)
                 reason = "Could not read or measure the original"
             except RuntimeError:
                 log.warning("Detection failed for photo %d", pid, exc_info=True)
+                self.unreliable.add(pid)
                 reason = "Animal detection failed"
         self.samples[pid] = sample
         if sample is None:
@@ -229,7 +238,9 @@ class Publication:
         return sample
 
     def _report(self, filename):
-        if self.progress and self.interval.due(self.checked + self.skipped, self.candidate_total):
+        current = self.checked + self.skipped
+        if self.progress and self.reported != current and self.interval.due(current, self.candidate_total):
+            self.reported = current
             self.progress(self.checked, self.skipped, self.candidate_total, filename)
 
     def _candidates(self, photos, chosen):
@@ -281,7 +292,7 @@ class Publication:
         if not photo or photo["flag"] == "rejected":
             return None
         self.filenames[pid] = photo["filename"]
-        self.revisions[pid] = _revision(self.db, pid)
+        self.revisions.setdefault(pid, _revision(self.db, pid))
         folder = self.db.folders.get(photo["folder_id"])
         saved = self.db.get_photo_edit_recipe(pid)
         with ExitStack() as stack:
@@ -341,12 +352,14 @@ class Publication:
         try:
             image = load_image(candidate.source, max_size=None, raw_decode=RAW_DECODE_ALIGNED)
             if image is None:
+                self.unreliable.add(candidate.pid)
                 return None
             with image:
                 detail, eye = native_focus(image, candidate.box, taxon_class, self.pipeline)
                 self.eyes += int(eye)
                 return detail / (detail + 12000)
         except (OSError, ValueError):
+            self.unreliable.add(candidate.pid)
             return None
 
     def _rank(self, photos, limit, chosen, taxon_class):
@@ -386,19 +399,59 @@ class Publication:
             return ready[:end], True
         return ready[:limit], False
 
-    def choose(self, entry, limit=1, cover=None):
-        """Return the prepared selection in order, or hold the entry for review."""
+    def _select(self, entry, limit, cover):
         selected = []
-        photos = entry["photos"]
-        before = self.checked
-        if not self.candidate_total:
-            self.candidate_total = len(photos)
-        for tier, chosen in _tiers(photos, entry.get("best_decision"), cover):
+        for tier, chosen in _tiers(entry["photos"], entry.get("best_decision"), cover):
             taxon_class = (entry.get("taxonomic_class") or {}).get("name")
             ranked, tied = self._rank(tier, limit - len(selected), chosen, taxon_class)
             selected.extend(c.photo for c in ranked)
             if tied or len(selected) == limit or (chosen and not ranked):
                 break
+        return selected
+
+    def _site_selection(self, entry, limit, cover, life):
+        photos = entry["photos"]
+        candidates = photos
+        if limit == 1:
+            first, chosen = next(_tiers(photos, entry.get("best_decision"), cover))
+            # A user choice ends a single-photo search even when unusable.
+            if chosen:
+                candidates = first
+        self._report(photos[0]["filename"])
+        key = selection_key(self, entry, candidates, limit, cover, life)
+        if key is None:
+            return self._select(entry, limit, cover)
+        choices = self.selections.lookup(key, candidates, limit)
+        if choices and all(_revision(self.db, pid) == rev for pid, rev, _ in choices):
+            by_id = {p["id"]: p for p in candidates}
+            for pid, revision, recipe in choices:
+                self.revisions.setdefault(pid, revision)
+                self.filenames[pid] = by_id[pid]["filename"]
+                if recipe:
+                    self.reused_edits[pid] = recipe
+            self.reused += len(choices)
+            self.selections.remember(key, choices)
+            return [by_id[pid] for pid, _, _ in choices]
+
+        before = len(self.review)
+        selected = self._select(entry, limit, cover)
+        # A failed decode or detector can temporarily hide the real winner.
+        if selected and len(self.review) == before and not any(p["id"] in self.unreliable for p in candidates):
+            ids = [photo["id"] for photo in selected]
+            edits = self.overrides(ids)
+            self.selections.remember(key, [(pid, self.revisions[pid], edits.get(pid)) for pid in ids])
+        return selected
+
+    def choose(self, entry, limit=1, cover=None, *, life=False):
+        """Return the prepared selection in order, or hold the entry for review."""
+        photos = entry["photos"]
+        before = self.checked
+        if not self.candidate_total:
+            self.candidate_total = len(photos)
+        if self.selections and photos:
+            selected = self._site_selection(entry, limit, cover, life)
+        else:
+            selected = self._select(entry, limit, cover)
         # A settled choice can bypass whole tiers. Advance those slots only
         # after ranking finishes, without inflating the actual checks.
         self.skipped += len(photos) - (self.checked - before)
@@ -434,7 +487,14 @@ class Publication:
                 raise ValueError(_STALE)
 
     def overrides(self, ids):
-        return {pid: self.versions[pid].recipe for pid in ids if self.versions[pid].automatic}
+        edits = {}
+        for pid in ids:
+            version = self.versions.get(pid)
+            if version and version.automatic:
+                edits[pid] = version.recipe
+            elif not version and pid in self.reused_edits:
+                edits[pid] = self.reused_edits[pid]
+        return edits
 
     def _measurement_note(self):
         """Describe incomplete comparisons in the private preparation result."""
@@ -457,7 +517,8 @@ class Publication:
             if adjustments.get("sharpen"):
                 steps.append("Sharpened")
             details.append(f"{self.filenames[pid]} — {' · '.join(steps)}")
-        return {"edits": details, "compared": self.checked, "inspected": self.probed, "eyes": self.eyes, "unmeasured": self.unavailable,
+        return {"edits": details, "reused": self.reused, "compared": self.checked, "inspected": self.probed,
+                "eyes": self.eyes, "unmeasured": self.unavailable,
                 "measurement_note": self._measurement_note(),
                 "retried": self.retried, "recovered": self.recovered, "unmeasured_reasons": dict(self.unmeasured),
                 "automatic_edits": len(edits), "automatic_crops": sum(bool(r.get("crop")) for r in edits.values()),
@@ -487,7 +548,8 @@ def prepare_site(run, life_list, highlights, options):
         photos = entry["photos"]
         if not photos:
             continue
-        selected = run.choose(entry, count, cover if cover in {p["id"] for p in photos[:count]} else None)
+        pinned = cover if cover in {p["id"] for p in photos[:count]} else None
+        selected = run.choose(entry, count, pinned, life=life)
         entry.update(photos=selected, loaded_count=len(selected), has_more=len(photos) > len(selected))
         if not selected:
             continue
