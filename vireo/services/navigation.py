@@ -1,10 +1,56 @@
 """Project populated paths into selectable trees without redundant levels."""
 
-from collections import defaultdict
-from datetime import date
-from sqlite3 import Row
+from __future__ import annotations
 
+from collections import defaultdict
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+from sqlite3 import Row
+from typing import TYPE_CHECKING, Any
+
+from library_view import digest
 from services.service_types import JsonDict
+
+if TYPE_CHECKING:
+    from db import Database
+    from repositories.catalog_read_cache import CatalogReadCache
+
+
+def _catalog_rules(node: Any) -> bool:
+    """Only reuse predicates determined entirely by a catalog snapshot."""
+    if isinstance(node, list):
+        return all(_catalog_rules(child) for child in node)
+    if not isinstance(node, dict):
+        return False
+    if "field" not in node:
+        return _catalog_rules(node.get("rules"))
+    return node.get("field") in (
+        "species_branch", "place_branch", "direct_folder", "capture_period", "photo_ids",
+        "rating", "flag", "camera_model", "camera_make", "lens", "has_gps", "has_location_keyword",
+    ) or (node.get("field") == "timestamp" and node.get("op") not in ("recent", "recent_days"))
+
+
+def read_navigation(
+    db: Database, cache: CatalogReadCache, section: str, source: str, scope: JsonDict,
+    compute: Callable[[], JsonDict],
+) -> JsonDict:
+    """Bracket a new read snapshot with the observer's commit checks.
+
+    A collection reference can hide a clock-dependent or visual rule. Don't
+    share results from those or from a caller's private transaction.
+    """
+    def read() -> JsonDict:
+        with db.transaction(join=True):
+            db.hold_read_snapshot()
+            return compute()
+
+    view = scope.get("view", scope)
+    if (db.in_transaction or db._db_path == ":memory:" or scope.get("collection_id") is not None
+            or "visual" in view or not _catalog_rules(view.get("rules") or [])):
+        return read()
+    key = ("navigation", source, section, digest(scope))
+    return cache.read(Path(db._db_path), key, read)
 
 
 def compact(nodes: dict[str, JsonDict], children: dict[str | None, list[str]],

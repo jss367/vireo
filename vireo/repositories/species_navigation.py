@@ -7,6 +7,7 @@ taxonomy. A source ID takes precedence even when its local row is missing.
 import re
 
 from repositories.keyword_identity_sql import identity_sql
+from repositories.navigation import tag_combinations
 
 _TAGS = f"""
     tags AS (
@@ -61,18 +62,12 @@ def species_counts(conn, query, params):
 
     A burst of 500 identically tagged photos walks each ancestor once with
     weight 500. Multiple paths to that ancestor still contribute only 500.
-    The empty tag array accounts for photos with no identification.
+    Count untagged photos by subtraction, without building an empty JSON
+    array per photo or walking taxonomy for missing tags.
     """
+    combinations = tag_combinations(query, "k.type = 'taxonomy' OR k.is_species = 1")
     rows = conn.execute(f"""
-        WITH RECURSIVE scoped AS ({query}), {_TAGS},
-        combinations AS MATERIALIZED (
-            SELECT (
-                SELECT json_group_array(pk.keyword_id)
-                FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id
-                WHERE pk.photo_id = s.id AND (k.type = 'taxonomy' OR k.is_species = 1)
-            ) AS ids, COUNT(*) AS weight
-            FROM scoped s GROUP BY ids
-        ),
+        WITH RECURSIVE {combinations}, {_TAGS},
         members AS MATERIALIZED (
             SELECT c.ids, c.weight, k.kid, k.identity, k.spelling
             FROM combinations c JOIN json_each(c.ids) j JOIN tags k ON k.kid = j.value
@@ -100,10 +95,8 @@ def species_counts(conn, query, params):
         LEFT JOIN labels USING (identity)
         LEFT JOIN taxa t ON t.id = c.taxon_id
         UNION ALL
-        SELECT 'none', NULL, weight, 0, 0, '[]', NULL, NULL, NULL, NULL
-        FROM combinations WHERE ids = '[]'
+        SELECT 'none', NULL, untagged, 0, 0, '[]', NULL, NULL, NULL, NULL FROM coverage
         UNION ALL
-        SELECT 'total', NULL, COALESCE(SUM(weight), 0), 0, 0, '[]', NULL, NULL, NULL, NULL
-        FROM combinations
+        SELECT 'total', NULL, n, 0, 0, '[]', NULL, NULL, NULL, NULL FROM coverage
     """, params)
     return [dict(row) for row in rows]

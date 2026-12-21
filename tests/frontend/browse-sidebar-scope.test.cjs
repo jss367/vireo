@@ -167,6 +167,22 @@ function page(){
     c,rows,get,requests,rules,render,folders,keywords,collections,active:()=>Object.entries(rows).flatMap(([tree,rs])=>rs.filter(r=>r.classList.contains('active')).map(r=>[tree,r.dataset]))
   };
 }
+test('cached navigation revalidates when an unchanged filter can gain or lose photos',()=>{
+  const {c,requests}=page();
+  const refreshes=[];
+  c.MUTATION_PREDICTION='prediction';
+  c.sortSelectRanksOnPredictionConfidence=()=>false;
+  c.speciesNavigation.refresh=force=>refreshes.push(force);
+  c.VireoFilter.hasFilters=()=>true;
+  c.VireoFilter.dependsOnMutation=changes=>changes.includes('prediction');
+  c.refreshActiveCollectionAfterMembershipChange(['wildlife_excluded']);
+  assert.deepEqual(refreshes,[]);
+  assert.deepEqual(requests,[]);
+  c.refreshActiveCollectionAfterMembershipChange(['prediction']);
+  assert.deepEqual(refreshes,[true]);
+  assert.deepEqual(requests,['reload']);
+});
+
 test('same-name siblings show only the shortest unique parent paths',()=>{
   const {c,get}=page();
   c.renderFolderTree([
