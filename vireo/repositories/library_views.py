@@ -27,6 +27,11 @@ class _EntireLibrary(CollectionRepository):
         where = _VISIBLE + (f" AND ({condition})" if condition else "")
         return folder_join, "", "WHERE " + where, params
 
+    def _navigation_visibility(self, scope, root):
+        # Evaluate membership on the scan or narrower filter's index. SQLite's
+        # multi-index OR otherwise constructs both full grant lists first.
+        return _VISIBLE + " IS TRUE", []
+
     def get_folder_subtree_ids(self, folder_id):
         return [
             row[0]

@@ -5,14 +5,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, jsonify, request
-from library_view import positive
+from library_view import LibraryView, positive
 from services import library_actions
 from services.library_views import ResolvedView, edit_saved
+from services.navigation import read_navigation
 from web.media_originals import OriginalRoutes
 from web.media_thumbnails import _serve_photo_thumbnail
 
 if TYPE_CHECKING:
     from flask.typing import ResponseReturnValue
+    from repositories.catalog_read_cache import CatalogReadCache
     from services.service_types import JsonDict
     from services.visual_scope import VisualScope
     from web.web_types import AppConfig, GetDb
@@ -25,7 +27,9 @@ def _body() -> JsonDict:
     return data
 
 
-def create_library_blueprint(get_db: GetDb, config: AppConfig, visual: VisualScope) -> Blueprint:
+def create_library_blueprint(
+    get_db: GetDb, config: AppConfig, visual: VisualScope, cache: CatalogReadCache,
+) -> Blueprint:
     bp = Blueprint("library", __name__)
     originals = OriginalRoutes(get_db, config, library=True)
 
@@ -74,9 +78,21 @@ def create_library_blueprint(get_db: GetDb, config: AppConfig, visual: VisualSco
         section = body.get("section")
         if not isinstance(section, str):
             raise ValueError("Choose a section")
-        with db.transaction():
-            db.hold_read_snapshot()
-            return jsonify(ResolvedView(db, body, visual, section).navigation(section))
+
+        def compute() -> JsonDict:
+            return ResolvedView(db, body, visual, section).navigation(section)
+
+        if body.get("view") is None or "collection_id" in body:
+            with db.transaction():
+                db.hold_read_snapshot()
+                return jsonify(compute())
+
+        # A section lists alternatives under every constraint except its own.
+        # Validate before omitting that choice from the cache key. Retain the
+        # catalog, source, saved ID and revision, including for snapshots.
+        view = LibraryView.parse(body["view"]).data
+        view.get("choices", {}).pop(section, None)
+        return jsonify(read_navigation(db, cache, section, "library", {**body, "view": view}, compute))
 
     @bp.get("/api/library/media/<catalog>/<int:photo_id>/<kind>")
     def media(catalog: str, photo_id: int, kind: str) -> ResponseReturnValue:

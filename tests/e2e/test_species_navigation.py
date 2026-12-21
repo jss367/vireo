@@ -119,6 +119,21 @@ def test_old_species_response_cannot_replace_filtered_choices(live_server, page)
     expect(page.locator("#speciesRows")).not_to_contain_text("Robin")
 
 
+def test_rejecting_prediction_refreshes_counts_under_unchanged_filter(live_server, page):
+    db = live_server["db"]
+    page.goto(live_server["url"] + "/browse")
+    expect(page.locator("#speciesStatus")).to_contain_text("5 photos")
+    with page.expect_response("**/api/browse/species"):
+        page.evaluate("VireoFilter.addRule('prediction_status', 'is', 'pending')")
+    expect(page.locator("#speciesStatus")).to_contain_text("5 photos")
+    prediction = db.conn.execute("SELECT min(id) FROM predictions").fetchone()[0]
+    with db.transaction():
+        db.predictions.update_status(prediction, "rejected")
+    page.evaluate("pageModules.sidebarCollections.refreshActiveCollectionAfterMembershipChange(['prediction'])")
+    expect(page.locator("#grid .grid-card")).to_have_count(4)
+    expect(page.locator("#speciesStatus")).to_contain_text("4 photos")
+
+
 def test_last_tag_removed_keeps_empty_view_until_replaced(live_server, page):
     db = live_server["db"]
     page.goto(live_server["url"] + "/browse")

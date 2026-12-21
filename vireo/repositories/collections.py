@@ -618,6 +618,15 @@ class CollectionRepository:
 
             {"mode": "all"|"any"|"none", "rules": [rule_or_group, ...]}
         """
+        root, folder_join, condition, params = self._compile_rules(rules, include_offline_folders, row_scoped)
+        # Scope through photo-level visibility, not just workspace_folders, so
+        # a photo preserved for this workspace via ``workspace_photos`` after a
+        # move still participates in /api/photos/query, saved collections,
+        # select-all, and site export even though its new folder is not linked
+        # to the workspace.
+        return self._scope_rules(root, folder_join, condition, params)
+
+    def _compile_rules(self, rules, include_offline_folders, row_scoped=False):
         if isinstance(rules, list):
             root = {"mode": "all", "rules": rules}
         elif isinstance(rules, dict) and "rules" in rules:
@@ -637,12 +646,7 @@ class CollectionRepository:
             folder_join = " JOIN folders f ON f.id = p.folder_id"
         else:
             folder_join = " JOIN folders f ON f.id = p.folder_id AND f.status IN ('ok', 'partial')"
-        # Scope through photo-level visibility, not just workspace_folders, so
-        # a photo preserved for this workspace via ``workspace_photos`` after a
-        # move still participates in /api/photos/query, saved collections,
-        # select-all, and site export even though its new folder is not linked
-        # to the workspace.
-        return self._scope_rules(root, folder_join, condition, params)
+        return root, folder_join, condition, params
 
     def _scope_rules(self, root, folder_join, condition, params):
         if _names_photos_by_id(root):
@@ -1788,17 +1792,39 @@ class CollectionRepository:
     def species_navigation(self, scope):
         return self.navigation_counts("species", scope)
 
+    def _navigation_visibility(self, scope, root):
+        # Both arms of photo_workspace_visibility as membership tests. Neither
+        # arm multiplies rows, so facets can aggregate without DISTINCT or
+        # materializing the workspace's full union first.
+        ws = self.workspace_id
+        membership = """(p.folder_id IN (SELECT folder_id FROM workspace_folders WHERE workspace_id=?)
+                OR p.id IN (SELECT photo_id FROM workspace_photos WHERE workspace_id=?))"""
+        # For small workspaces the OR can seek directly to the granted rows.
+        # For broad ones, constructing both ID lists costs more than walking
+        # the tag or capture index. Estimate with covering indexes only. The
+        # estimate affects the query plan, never the membership test.
+        restricted = scope.folder_id is not None or scope.collection_id is not None or _names_photos_by_id(root)
+        if restricted or self.conn.execute("""
+            SELECT 2 * COUNT(*) >= (SELECT COUNT(*) FROM photos)
+            FROM photos WHERE folder_id IN (SELECT folder_id FROM workspace_folders WHERE workspace_id=?)
+        """, (ws,)).fetchone()[0]:
+            membership += " IS TRUE"
+        return membership, [ws, ws]
+
     def navigation_counts(self, section, scope):
         # Physical storage remains navigable when a drive is disconnected.
         offline = section == "folders" or getattr(scope, "include_offline", False)
-        folders, joins, where, params = self.build_query_from_rules(
+        root, folders, condition, params = self._compile_rules(
             [] if scope.rules is None else scope.rules, include_offline_folders=offline,
         )
+        membership, grants = self._navigation_visibility(scope, root)
+        where = "WHERE " + membership + (f" AND ({condition})" if condition else "")
+        params = [*grants, *params]
         where, params = self._append_collection_restriction(
             scope.collection_id, where, params, include_offline_folders=offline,
         )
         where, params = self._append_folder_restriction(scope.folder_id, where, params)
-        query = f"SELECT DISTINCT p.id FROM photos p {folders} {joins} {where}"
+        query = f"SELECT p.id, p.folder_id, p.timestamp FROM photos p {folders} {where}"
         aggregate = {"species": species_counts, "dates": date_counts,
                      "places": place_counts, "folders": folder_counts}[section]
         return aggregate(self.conn, query, params)

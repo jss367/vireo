@@ -25,7 +25,7 @@ from filter_fields import SUGGEST_FIELDS, fields_for_api
 from flask import Blueprint, current_app, jsonify, request
 from photo_payload import prepare_browse_photo_dicts
 from services import archive_changes, browse_queries, missing_originals, workspace_config
-from services.navigation import date_navigation, place_navigation
+from services.navigation import date_navigation, place_navigation, read_navigation
 from services.prediction_ambiguity import ambiguous_prediction_ids
 from services.species_choices import PhotoScope
 from services.species_navigation import species_navigation
@@ -604,17 +604,23 @@ def create_browse_blueprint(
         scope = scope_from(db, body, json_error=json_error, visual_scope=visual_scope)
         if not isinstance(scope, PhotoScope):
             return scope
-        try:
+        workspace_id = db.require_workspace_id()
+
+        def compute() -> dict[str, object]:
             rows = db.collections.navigation_counts(section, scope)
+            if section == "folders":
+                return dict(folders=[dict(row) for row in rows], workspace_id=workspace_id)
+            workspace = db.workspaces.get(workspace_id)
+            build = {"species": species_navigation, "places": place_navigation, "dates": date_navigation}[section]
+            return dict(**build(rows), workspace_id=workspace_id, workspace=workspace["name"] if workspace else "")
+
+        try:
+            key = dict(scope.as_json(), workspace_id=workspace_id)
+            if body.get("visual") is not None:
+                key["visual"] = body["visual"]
+            return jsonify(read_navigation(db, summary_cache, section, "browse", key, compute))
         except ValueError as exc:
             return json_error(str(exc), 400)
-        workspace_id = db.require_workspace_id()
-        workspace = db.workspaces.get(workspace_id)
-        if section == "folders":
-            return jsonify(folders=[dict(row) for row in rows], workspace_id=workspace_id)
-        build = {"species": species_navigation, "places": place_navigation, "dates": date_navigation}[section]
-        return jsonify(**build(rows), workspace_id=workspace_id,
-                       workspace=workspace["name"] if workspace else "")
 
     @blueprint.route("/api/filters/values")
     def api_filter_values() -> ResponseReturnValue:

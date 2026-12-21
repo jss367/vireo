@@ -10,7 +10,8 @@ _DAY = """CASE WHEN date(substr(p.timestamp, 1, 10), '+0 days') = substr(p.times
 
 # Resolve a place by its assigned identity, never a folder or a GPS guess.
 # Place IDs are unique. Unlinked location keywords keep their local identity.
-# UNION terminates malformed cycles.
+# Follow parent_id by primary key. Joining on a constructed identity would
+# scan the location tags at every step. UNION terminates malformed cycles.
 _PLACES = """
     tags AS (
         SELECT id, name, parent_id,
@@ -21,11 +22,10 @@ _PLACES = """
         SELECT t.identity, t.name, parent.identity AS parent
         FROM tags t LEFT JOIN tags parent ON parent.id = t.parent_id
     ),
-    lineage(kid, identity) AS (
-        SELECT id, identity FROM tags
+    lineage(kid, identity, parent_id) AS (
+        SELECT id, identity, parent_id FROM tags
         UNION
-        SELECT l.kid, p.parent FROM lineage l JOIN places p USING (identity)
-        WHERE p.parent IS NOT NULL
+        SELECT l.kid, p.identity, p.parent_id FROM lineage l JOIN tags p ON p.id = l.parent_id
     )"""
 
 
@@ -54,7 +54,9 @@ def date_condition(op, value):
     if op != "under" or not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}){0,2}", value):
         raise ValueError("Invalid capture date")
     start = date.fromisoformat(value + {4: "-01-01", 7: "-01", 10: ""}[len(value)])
-    return f"substr(({_DAY}), 1, ?) = ?", [len(value), start.isoformat()[:len(value)]]
+    # The validated ISO prefix is a literal. GLOB can seek directly to its
+    # timestamp range while the calendar check still rejects invalid dates.
+    return f"(p.timestamp GLOB ? AND ({_DAY}) IS NOT NULL)", [start.isoformat()[:len(value)] + "*"]
 
 
 def folder_condition(op, value):
@@ -64,39 +66,71 @@ def folder_condition(op, value):
 
 
 def date_counts(conn, query, params):
+    # Validate each distinct local day once. The outer grouping also merges
+    # missing and malformed prefixes into the single Unknown date bucket.
     return conn.execute(f"""
-        SELECT {_DAY} AS day, COUNT(*) AS total
-        FROM ({query}) s JOIN photos p ON p.id = s.id GROUP BY day
+        SELECT {_DAY} AS day, SUM(n) AS total
+        FROM (
+            SELECT substr(timestamp, 1, 10) AS timestamp, COUNT(*) AS n
+            FROM ({query}) GROUP BY 1
+        ) p GROUP BY day
     """, params).fetchall()
 
 
 def folder_counts(conn, query, params):
     return conn.execute(f"""
         SELECT p.folder_id AS id, COUNT(*) AS total, MAX({_DAY}) AS latest
-        FROM ({query}) s JOIN photos p ON p.id = s.id GROUP BY p.folder_id
+        FROM ({query}) p GROUP BY p.folder_id
     """, params).fetchall()
 
 
+def tag_combinations(query, predicate):
+    """Group photos before expanding ancestry, including photos with several tags.
+
+    The navigation query returns each eligible ID once. Count that set once
+    for the denominator, then let SQLite start from the keyword index for
+    sparse tags or the filtered photos for narrow views. Each group carries
+    its photo count only once to each distinct ancestor.
+    """
+    return f"""
+        scoped AS NOT MATERIALIZED ({query}),
+        totals AS MATERIALIZED (SELECT COUNT(*) AS n FROM scoped),
+        tagged AS (
+            SELECT json_group_array(pk.keyword_id) AS ids
+            FROM photo_keywords pk JOIN keywords k ON k.id = pk.keyword_id
+            JOIN scoped s ON s.id = pk.photo_id
+            WHERE {predicate}
+            GROUP BY pk.photo_id
+        ),
+        combinations AS MATERIALIZED (
+            SELECT ids, COUNT(*) AS weight FROM tagged GROUP BY ids
+        ),
+        coverage AS (
+            SELECT n, n - (SELECT COALESCE(SUM(weight), 0) FROM combinations) AS untagged
+            FROM totals
+        )"""
+
+
 def place_counts(conn, query, params):
+    combinations = tag_combinations(query, "k.type = 'location'")
     return conn.execute(f"""
-        WITH RECURSIVE scoped AS ({query}), {_PLACES},
-        members AS (
-            SELECT s.id, t.id AS kid, t.identity
-            FROM scoped s JOIN photo_keywords pk ON pk.photo_id = s.id
-            JOIN tags t ON t.id = pk.keyword_id
+        WITH RECURSIVE {combinations}, {_PLACES},
+        paths AS (
+            SELECT l.identity, c.weight, MAX(t.identity != l.identity) AS below
+            FROM combinations c JOIN json_each(c.ids) j
+            JOIN tags t ON t.id = j.value JOIN lineage l ON l.kid = t.id
+            GROUP BY c.ids, l.identity
         ),
         counts AS (
-            SELECT l.identity, COUNT(DISTINCT m.id) AS total,
-                   COUNT(DISTINCT CASE WHEN m.identity != l.identity THEN m.id END) AS below
-            FROM members m JOIN lineage l ON l.kid = m.kid GROUP BY l.identity
+            SELECT identity, SUM(weight) AS total, SUM(weight * below) AS below
+            FROM paths GROUP BY identity
         )
         SELECT c.identity, p.name, p.parent, c.total, c.below
         FROM counts c JOIN places p USING (identity)
         UNION ALL
-        SELECT 'none', 'No place tag', NULL, COUNT(*), 0
-        FROM scoped WHERE id NOT IN (SELECT id FROM members)
+        SELECT 'none', 'No place tag', NULL, untagged, 0 FROM coverage
         UNION ALL
-        SELECT 'total', NULL, NULL, COUNT(*), 0 FROM scoped
+        SELECT 'total', NULL, NULL, n, 0 FROM coverage
     """, params).fetchall()
 
 

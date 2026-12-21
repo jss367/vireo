@@ -332,7 +332,13 @@ export function sortSelectRanksOnPredictionConfidence() {
 
 export function refreshActiveCollectionAfterMembershipChange(/** @type {string[]} */ mutations) {
   const labelsChanged = !mutations || mutations.includes(MUTATION_KEYWORD);
-  if (labelsChanged) speciesNavigation.refresh(true);
+  // The browser keys navigation by the filter expression. A change to
+  // matching photos can leave that expression unchanged. Revalidate the
+  // counts only for edits that can affect the labels or the current set.
+  const membershipChanged = state.activeCollectionId || state.openedCollectionId ||
+    (VireoFilter && VireoFilter.hasFilters() &&
+      (!mutations || !VireoFilter.dependsOnMutation || VireoFilter.dependsOnMutation(mutations)));
+  if (labelsChanged || membershipChanged) speciesNavigation.refresh(true);
   if (state.activeCollectionId) {
     filterByCollection(state.activeCollectionId, { preserveAnchor: false });
     return;
@@ -405,9 +411,7 @@ export function refreshActiveCollectionAfterMembershipChange(/** @type {string[]
   // when the expression reads something this edit can actually move. A
   // caller that doesn't say what it changed is treated as "anything".
   const speciesChanged = labelsChanged && speciesNavigation.rule();
-  if (!speciesChanged && (!VireoFilter || !VireoFilter.hasFilters())) return;
-  if (!speciesChanged && mutations && VireoFilter.dependsOnMutation &&
-      !VireoFilter.dependsOnMutation(mutations)) return;
+  if (!speciesChanged && !membershipChanged) return;
   resetAndLoad({ preserveAnchor: false, preserveScroll: true });
 }
 
