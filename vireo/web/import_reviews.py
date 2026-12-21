@@ -35,7 +35,9 @@ def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
 
     args = request.args
     required = {"expected_workspace_id", "run_key", "task"}
-    optional = {"group_key"} if "group_key" in args else {"show", "limit", "cursor"}
+    optional = {"group_key", "proposals"} if "group_key" in args else {"show", "limit", "cursor"}
+    if args.get("proposals", "0") not in ("0", "1"):
+        raise ValueError("Use proposals=1 to compare originals")
     if (not required.issubset(args) or set(args) - required - optional
             or any(len(args.getlist(k)) != 1 for k in args)):
         raise ValueError("Supply workspace, run and task plus either a group key or queue filters")
@@ -47,7 +49,7 @@ def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
         data = import_review_queue.queue(
             db, run, args["task"], jobs, show=args.get("show", "open"),
             limit=(args.get("limit", type=int) or 0) if "limit" in args else 10,
-            cursor=args.get("cursor"), group_key=args.get("group_key"),
+            cursor=args.get("cursor"), group_key=args.get("group_key"), proposals=args.get("proposals") == "1",
         )
     data["recovery"]["storage"] = disk_health(db._db_path, current_app.config["THUMB_CACHE_DIR"], DEFAULT_MODELS_DIR)
     return data
