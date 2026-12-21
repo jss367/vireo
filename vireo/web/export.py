@@ -55,9 +55,10 @@ def _site_output_cost(db: Database, options: JsonDict) -> float | None:
 
 def _prepare_publication(
     ctx: JobLaunch, job: JobDict, db: Database, media_dir: str, options: JsonDict,
-    life_list: JsonDict, highlights: JsonDict,
+    life_list: JsonDict, highlights: JsonDict, cache_dir: str,
 ) -> Publication:
     from publication import Publication, prepare_site
+    from site_selections import SiteSelections
 
     cost = _site_output_cost(db, options)
 
@@ -66,12 +67,13 @@ def _prepare_publication(
             "phase": "Comparing publication candidates", "current_file": filename,
             "phase_label": "Candidates checked or skipped",
             "phase_current": checked + skipped, "phase_total": total,
-            "checked": checked, "skipped": skipped,
+            "checked": checked, "skipped": skipped, "reused": run.reused,
             "later_seconds": cost * run.placements if cost else None,
         })
 
     run = Publication(db, media_dir, db.effective_config(), progress=comparing,
-                      checkpoint=lambda: ctx.checkpoint(job))
+                      checkpoint=lambda: ctx.checkpoint(job),
+                      selections=SiteSelections(cache_dir, ctx.db_path, db.require_workspace_id()))
     prepare_site(run, life_list, highlights, options)
     return run
 
@@ -858,7 +860,8 @@ def create_export_blueprint(
             )
             run = None
             if options["auto_prepare"]:
-                run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights)
+                run = _prepare_publication(ctx, job, thread_db, vireo_dir, options, life_list, highlights,
+                                           config["THUMB_CACHE_DIR"])
             photo_ids = _publish_site_photo_ids(life_list, highlights)
             if run and (not photo_ids or (options["cover_id"] and options["cover_id"] not in photo_ids)):
                 reason = ("The selected cover is unavailable." if photo_ids else
@@ -902,6 +905,8 @@ def create_export_blueprint(
             # A committed site can have skipped photos. Keep their errors in
             # job history without reporting the entire publish as failed.
             if run:
+                if run.selections and result["data_files"] and not result["errors"]:
+                    run.selections.save()
                 result["preparation"] = run.summary(photo_ids)
                 result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": active_seconds()}
             result["ok"] = bool(result["data_files"])

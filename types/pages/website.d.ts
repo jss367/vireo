@@ -6,12 +6,12 @@ interface WorkspaceExportPreview {
   photo_count: number; album_count: number; gps_count: number; estimated_jpeg_bytes: number; unknown_dimensions: number;
 }
 interface WebsitePublishPreflight {preparation?:{without_edits:number;unresolved:number;candidates:number};gps_count:number;mapped_photos?:number;covers?:(WebsitePhoto & {species:string})[];life_list_species:number;highlight_buckets:number;unidentified_photos?:number;image_count:number;data_file_count:number;page_count?:number}
-interface WebsitePreparation {edits:string[];compared:number;eyes:number;inspected:number;unmeasured:number;measurement_note?:string;automatic_edits:number;automatic_crops:number;changed:string[];review:string[]}
+interface WebsitePreparation {reused?:number;edits:string[];compared:number;eyes:number;inspected:number;unmeasured:number;measurement_note?:string;automatic_edits:number;automatic_crops:number;changed:string[];review:string[]}
 interface WebsitePublishResult {preparation?:WebsitePreparation;destination?:string;data_files?:string[];photo_count?:number;exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
 interface WebsitePublishDone {status:string;errors?:string[];error?:string|null;result?:WebsitePublishResult|null}
 interface WebsitePublishProgress extends VireoEtaProgress {
   phase?: string; current?: number; total?: number;
-  checked?: number; skipped?: number; phase_total?: number;
+  checked?: number; reused?: number; skipped?: number; phase_total?: number;
 }
 interface WebsiteJobStreamCallbacks {onComplete:(done:unknown)=>void;onProgress?:(progress:unknown)=>void;onError?:()=>void;quietError?:boolean}
 declare class VireoFolderBrowser {constructor(options:{overlayId:string;defaultMode:string;modes:Record<string,{title:string;multiple:boolean;showCounts:boolean;startPath:()=>string;onSelect:(path:string)=>void}>});sequence:number;open(mode:string,options?:{skipInitialBrowse:boolean}):void}
