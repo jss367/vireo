@@ -151,6 +151,7 @@
       "PUT /api/photos/<int:photo_id>/primary-subject",
       "PUT /api/photos/<int:photo_id>/subjects/reviewer-box",
       "PUT /api/processes/<int:process_id>",
+      "PUT /api/website/destination",
       "PUT /api/workspaces/<int:ws_id>",
       "PUT /api/workspaces/<int:ws_id>/subject-types"
     ]

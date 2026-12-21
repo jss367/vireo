@@ -210,6 +210,7 @@ GET          /api/videos/<int:clip_id>/poster
 GET          /api/videos/<int:clip_id>/proxy
 GET          /api/videos/<int:clip_id>/stream
 GET          /api/volumes
+GET          /api/website/destination
 GET          /api/workspace/classification-inventory
 GET          /api/workspace/tabs
 GET          /api/workspaces
@@ -578,5 +579,6 @@ PUT          /api/photos/<int:photo_id>/primary-subject
 PUT          /api/photos/<int:photo_id>/subjects/reviewer-box
 PUT          /api/processes/<int:process_id>
 PUT          /api/v1/photos/<int:photo_id>/mask-review
+PUT          /api/website/destination
 PUT          /api/workspaces/<int:ws_id>
 PUT          /api/workspaces/<int:ws_id>/subject-types

@@ -140,6 +140,19 @@ class WorkspaceRepository:
             "SELECT * FROM workspaces WHERE id = ?", (workspace_id,)
         ).fetchone()
 
+    def get_ui_state(self, workspace_id: int) -> dict[str, Any]:
+        """Decode saved page settings, including older double-encoded filter state."""
+        row = self.get(workspace_id)
+        if not row or not row["ui_state"]:
+            return {}
+        try:
+            state = json.loads(row["ui_state"])
+            if isinstance(state, str):
+                state = json.loads(state)
+        except (ValueError, TypeError):
+            return {}
+        return state if isinstance(state, dict) else {}
+
     def list_all(self) -> list[sqlite3.Row]:
         """Return all workspaces, pinned first then alphabetical."""
         return self.conn.execute(

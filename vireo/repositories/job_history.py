@@ -7,10 +7,8 @@ the final record, the startup reconciliation and the history listing). This repo
 routes do through the request's ``Database``: the newest completed result of
 a job type (the Duplicates page restoring its last scan), the lookup of one
 record by id, and the result rewrite that records a follow-up action on a
-finished job. Job ids are globally unique and the restore reads are
-catalog-wide on purpose (a duplicate scan covers every photo), so nothing here
-is scoped to a workspace; callers that care compare the row's
-``workspace_id`` themselves.
+finished job. Job ids are globally unique and the duplicate scan covers the
+whole catalog. Workspace-specific lookups take the workspace id explicitly.
 
 Callers reach it as ``db.job_history`` (a fresh repository per access, see
 ``Database.job_history``); there are no forwarding wrappers on ``Database``.
@@ -107,6 +105,17 @@ class JobHistoryRepository:
             f"ORDER BY started_at DESC, rowid DESC LIMIT ?",
             (*params, limit),
         ).fetchall()
+
+    def last_publish_destination(self, workspace_id: int) -> str | None:
+        """Recover the folder chosen before Website saved a workspace preference."""
+        row = self.conn.execute(
+            """SELECT json_extract(config, '$.destination') AS destination
+               FROM job_history WHERE workspace_id = ? AND type = 'publish-site'
+                 AND CASE WHEN json_valid(config) THEN json_type(config, '$.destination') END = 'text'
+               ORDER BY started_at DESC, rowid DESC LIMIT 1""",
+            (workspace_id,),
+        ).fetchone()
+        return row[0] if row else None
 
     def last_folder_scan(self, workspace_id: int, path: str) -> sqlite3.Row | None:
         """Latest single-root scan of this exact folder, for older partial flags.

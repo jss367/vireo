@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import {
-  browsePublishDest, createPublishFolderBrowser, openPublishedSite, previewCover,
+  bindPublishFields, browsePublishDest, createPublishFolderBrowser, openPublishedSite, previewCover,
   publishSettingsChanged, revealPublishedSite, startPublishSite,
 } from './publish.js';
 import {
@@ -18,6 +18,7 @@ const handlers = {
 };
 
 state.publishFolderBrowser = createPublishFolderBrowser();
+bindPublishFields();
 bindSiteExportEscape();
 document.querySelectorAll('[data-site-on]').forEach(function(node) {
   const [event, name] = (node.getAttribute('data-site-on') || '').split(':');

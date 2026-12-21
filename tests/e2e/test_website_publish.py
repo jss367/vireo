@@ -70,6 +70,77 @@ def test_publish_site_defaults_and_preflight_summary(live_server, page):
     assert requests[-1]["include_pages"] is False
 
 
+def test_tab_accepts_only_the_empty_site_title(live_server, page):
+    page.goto(f"{live_server['url']}/website")
+    title = page.get_by_label("Site title")
+    title.click()
+    expect(page.locator("#publishTitleHint")).to_be_visible()
+    title.press("Shift+Tab")
+    expect(title).to_have_value("")
+    title.press("Tab")
+    expect(title).to_have_value("Wildlife Photos")
+    expect(page.locator("#publishDest")).to_be_focused()
+    title.fill("Backyard Birds")
+    expect(page.locator("#publishTitleHint")).to_be_hidden()
+    title.press("Tab")
+    expect(title).to_have_value("Backyard Birds")
+    expect(page.locator("#publishDest")).to_be_focused()
+
+
+def test_publish_remembers_typed_and_picked_folders(live_server, page, tmp_path):
+    site = tmp_path / "My website"
+    site.mkdir()
+    page.goto(f"{live_server['url']}/website")
+    folder = page.locator("#publishDest")
+    browse = page.get_by_role("button", name="Browse", exact=True)
+
+    def saved(response):
+        return response.url.endswith("/api/website/destination") and response.request.method == "PUT"
+
+    folder.fill(str(tmp_path))
+    with page.expect_response(saved):
+        folder.press("Tab")
+    page.reload()
+    expect(folder).to_have_value(str(tmp_path))
+    expect(page.locator("#publishPrivacy")).to_contain_text(str(tmp_path))
+    expect(page.locator("#siteExportDest")).to_have_value("")
+
+    browse.click()
+    expect(page.locator("#folderBrowserPath")).to_have_text(str(tmp_path))
+    page.locator("#folderBrowserList").get_by_text(site.name).click()
+    expect(page.locator("#folderBrowserPath")).to_have_text(str(site))
+    with page.expect_response(saved):
+        page.locator("#folderBrowserSelectBtn").click()
+    page.reload()
+    expect(folder).to_have_value(str(site))
+
+    native = str(tmp_path / "Another site")
+    page.evaluate("""path => {
+      window.pickDirectory = async (_, options) => {
+        window.startPath = options.defaultPath;
+        return [path];
+      };
+    }""", native)
+    with page.expect_response(saved):
+        browse.click()
+    assert page.evaluate("window.startPath") == str(site)
+    page.reload()
+    expect(folder).to_have_value(native)
+
+
+def test_publish_late_destination_does_not_undo_a_clear(live_server, page, tmp_path):
+    pending = []
+    page.route("**/api/website/destination", lambda route: pending.append(route), times=1)
+    page.goto(f"{live_server['url']}/website")
+    folder = page.locator("#publishDest")
+    folder.fill(str(tmp_path))
+    folder.clear()
+    with page.expect_response("**/api/website/destination"):
+        pending[0].fulfill(json={"workspace_id": 1, "destination": str(tmp_path)})
+    expect(page.locator("#publishPrivacy")).to_contain_text("Choose a folder")
+    expect(folder).to_have_value("")
+
+
 def test_publish_site_requires_some_content(live_server, page):
     page.goto(f"{live_server['url']}/website")
     expect(page.locator("#publishSubmitBtn")).to_be_enabled()

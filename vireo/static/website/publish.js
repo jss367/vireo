@@ -155,8 +155,62 @@ export function publishSettingsChanged() {
   state.publishPreflightTimer = setTimeout(refreshPublishPreflight, 250);
 }
 
+export function bindPublishFields() {
+  const title = /** @type {HTMLInputElement} */ (document.getElementById('publishTitle'));
+  title.addEventListener('keydown', event => {
+    if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+        && !event.isComposing && !title.value) {
+      title.value = title.placeholder;
+    }
+  });
+
+  const folder = /** @type {HTMLInputElement} */ (document.getElementById('publishDest'));
+  let edited = false;
+  let needsSave = false;
+  folder.addEventListener('input', () => {
+    edited = needsSave = true;
+    renderPublishPrivacy();
+  });
+  const url = '/api/website/destination';
+  /** @type {Promise<{workspace_id:number, destination:string}>} */
+  const saved = safeFetch(url, undefined, {toast: false});
+  let pending = saved.then(data => {
+    if (!edited && !folder.value) {
+      folder.value = data.destination;
+      renderPublishPrivacy();
+    }
+    return data.workspace_id;
+  }).catch(() => null);
+
+  // Serialize changes so a slow save cannot undo a later choice or clear.
+  function rememberFolder() {
+    edited = true;
+    needsSave = false;
+    renderPublishPrivacy();
+    const destination = folder.value.trim();
+    pending = pending.then(async workspaceId => {
+      if (workspaceId === null) return null;
+      await safeFetch(url, {
+        method: 'PUT', keepalive: true, headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({workspace_id: workspaceId, destination}),
+      }, {toast: false}).catch(() => {});
+      return workspaceId;
+    });
+  }
+  folder.addEventListener('change', rememberFolder);
+  window.addEventListener('pagehide', () => {
+    if (needsSave) rememberFolder();
+  });
+}
+
+/** @param {string} path */
+function selectPublishFolder(path) {
+  const folder = /** @type {HTMLInputElement} */ (document.getElementById('publishDest'));
+  folder.value = path;
+  folder.dispatchEvent(new Event('change'));
+}
+
 export function createPublishFolderBrowser() {
-  document.getElementById('publishDest')?.addEventListener('input', renderPublishPrivacy);
   return createFolderBrowser({
     overlayId: 'folderBrowser',
     defaultMode: 'destination',
@@ -175,10 +229,7 @@ export function createPublishFolderBrowser() {
         startPath: function() {
           return /** @type {HTMLInputElement} */ (document.getElementById('publishDest')).value.trim();
         },
-        onSelect: function(path) {
-          /** @type {HTMLInputElement} */ (document.getElementById('publishDest')).value = path;
-          renderPublishPrivacy();
-        },
+        onSelect: selectPublishFolder,
       },
     },
   });
@@ -192,9 +243,9 @@ export async function browsePublishDest() {
       var selected = await pickDirectory('Select website publish folder', {
         defaultPath: destination.value.trim() || undefined,
       });
-      if (selected) {
-        destination.value = Array.isArray(selected) ? selected[0] || '' : selected;
-        renderPublishPrivacy();
+      const path = Array.isArray(selected) ? selected[0] : selected;
+      if (path) {
+        selectPublishFolder(path);
         return;
       }
       if (isTauriApp()) return;
