@@ -2,6 +2,14 @@
 
 Vireo opens in **All photos** after setup. Use **Browse by** to explore Dates, Places, Species or Folders. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**.
 
+## Switch tools without losing your place
+
+The photo view picker beside the Vireo logo shows **All photos**, a saved view, or **Filtered photos**. Pick a saved view to open it in the current tool. If you refine a saved view, **Modified** appears beside its name. Choose that view again to discard the temporary changes. Use the sidebar to search, organize and pin saved views.
+
+Choose a tab to switch tools. Open **Pages** to see every tool that works with the current photo view, including Map, Dashboard, Keywords and Life List. Selecting an unpinned tool opens a temporary tab. Use its pin to keep it in the strip. Drag pinned tabs to reorder them. Numbered shortcuts and the command palette use the same view.
+
+Pages such as Import and Jobs have their own scope. Choose **Library** to return to Browse with your photo view intact. Links to a specific photo or collection open their own selection.
+
 ## Where previous workspaces went
 
 After the first grid loads, Vireo checks the photo sets you already had. Open **Previous organization** to see each result or choose an original photo set. The check resumes if you close the window. You can keep browsing while it runs.
@@ -16,7 +24,7 @@ After the first grid loads, Vireo checks the photo sets you already had. Open **
 
 A name only suggests a rule to check. Vireo compares the actual photo identities, including offline photos, before using a year or place. For example, a folder called “2026” that covers only part of the year keeps its own selection. An existing live view with the same name, rule and compatible pin is reused. If a different saved view already uses the name, the imported one gets a numbered suffix.
 
-**Classic Browse** and the other classic tool buttons open the original interface and its own selection. **Library tools** includes folder rescans, video management and access to the previous workspace controls. The upgrade keeps original folders, settings, custom tabs, permissions and review history. Import adds folders to the original photo set shown under **Import settings and history**. Choosing a saved view leaves that setting unchanged.
+In the sidebar, expand **Library tools** and choose **Classic Browse** or the classic version of your current tool to open its original interface and selection. The same section includes folder rescans, video management and access to the previous workspace controls. The upgrade keeps original folders, settings, custom tabs, permissions and review history. Import adds folders to the original photo set shown under **Import settings and history**. Choosing a saved view leaves that setting unchanged.
 
 ## Try a trip view
 
@@ -52,8 +60,8 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 Highlights in All photos groups confirmed tags and picks by rating, then quality. A workspace view uses that workspace's Highlights scoring and decisions. Open Classic Highlights to compare candidates and change rankings. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the regular workspace tools for catalog-wide keyword management.
 
-Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count and owner. Ratings and flags change shared photo metadata and record undo in the owning workspace. For Cull or Review, prepare a fixed workspace collection and open it in that tool. This does not change previous review runs.
+Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count and owner. Ratings and flags change shared photo metadata and record undo in the owning workspace. For **By species** or **Identify**, choose **Prepare collection** to open a fixed selection in the full tool. The separate **Review** tab opens encounter review with its own history.
 
-Export and Process identify offline skips. Review the export preset and destination or the saved process and stage plan. To export a named edit, open one photo and choose its version. A change in the targets, settings, version or source content can require a new preview. Follow progress and cancellation in Jobs.
+Choose **Actions → Export** to preview the files before exporting. Export and Process identify offline skips. Review the export preset and destination or the saved process and stage plan. To export a named edit, open one photo and choose its version. A change in the targets, settings, version or source content can require a new preview. Follow progress and cancellation in Jobs.
 
 If no workspace covers the targets, narrow your selection or create a working set. Switching the active workspace affects other windows too. Local work and pending archive transfers must finish before the library viewer can start an action on those files. Import, backup, storage and recovery continue to use their own destinations and scope.

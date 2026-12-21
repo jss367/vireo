@@ -133,7 +133,10 @@
   "library": {
     "route": "/library",
     "template": "library.html",
-    "pageHooks": [],
+    "pageHooks": [
+      "openExportModal",
+      "openLibraryTool"
+    ],
     "sharedWrites": []
   },
   "life-list": {

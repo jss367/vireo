@@ -66,6 +66,7 @@ def test_date_order_follows_browse_highlights_and_library(live_server, page):
     page.locator("#viewAxes summary", has_text="Dates").click()
     expect(page.locator("#datesOrder")).to_have_accessible_name("Newest first")
     expect(days.first).to_have_attribute("data-row", "2024-06-15")
+    page.locator("#libraryMaintenance summary").click()
     page.locator("#leaveLibrary").click()
     page.locator("#datesNavigation summary").click()
     expect(page.locator("#datesRows .species-target").first).to_contain_text("June 15, 2024")
