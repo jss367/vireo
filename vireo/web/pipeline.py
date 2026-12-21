@@ -184,6 +184,8 @@ def create_pipeline_blueprint(
             expanded = saved_processes.resolve_process(get_db(), pid)
         except ValueError as e:
             return {}, json_error(str(e), 404)
+        if body.get("model_id"):
+            expanded.pop("model_ids", None)
         body = {**expanded, **body}
         # Mirror the job path: a process with Eye Keypoints on opts into
         # eye scoring, so the plan reflects the eye stage running rather
@@ -411,13 +413,15 @@ def create_pipeline_blueprint(
             if rm is not None and rm != "species":
                 return {}, "review_mode must be 'species' or null"
             kwargs["review_mode"] = rm
+        if "model_ids" in body:
+            kwargs["model_ids"] = body["model_ids"]
         return kwargs, None
 
     @blueprint.route("/api/processes")
     def api_list_processes() -> ResponseReturnValue:
         """List all saved processes (global; ordered for the pickers)."""
         db = get_db()
-        return jsonify(db.processes.list_all())
+        return jsonify(saved_processes.for_picker(db))
 
     @blueprint.route("/api/processes", methods=["POST"])
     def api_create_process() -> ResponseReturnValue:
@@ -2521,6 +2525,8 @@ class _PipelineLaunch:
                 return json_error(str(e), 404)
             # Expansion supplies *defaults*; explicitly-present body keys
             # win, so a caller can pin one flag on top of a process.
+            if body.get("model_id"):
+                expanded.pop("model_ids", None)
             body = {**expanded, **body}
             self.body = body
             # The process's Eye Keypoints toggle is an explicit opt-in (the
@@ -3072,6 +3078,7 @@ class _PipelineLaunch:
     def job_config(self, params: PipelineParams) -> JsonDict:
         """The job's ``config``, which the Jobs page and stage blocker read."""
         job_config = {
+            "model_ids": params.model_ids,
             "raw_subject_analysis": params.raw_subject_analysis,
             "source": self.source,
             "sources": self.sources,

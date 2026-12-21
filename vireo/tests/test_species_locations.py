@@ -1383,11 +1383,13 @@ def test_candidates_and_relatives_add_no_read_per_row(app_and_db):
     for statements in (one_model, one_photo, two_models):
         assert len([s for s in statements if "FROM location_checklists" in s]) == 2
     # Six rows on three photos cost what two rows on one photo cost. The second
-    # model adds two statements to a page: the resolver's lookup of its species'
-    # name, which the cross-model comparison makes with or without the lists,
-    # and one read of the page's model candidates, which says whether the
-    # score floor is what keeps a location pick from applying.
-    assert len(two_models) == len(one_photo) == len(one_model) + 2
+    # model adds a name lookup and one read of the page's model candidates
+    # for the location pick. Combined evidence reads calibration and looks
+    # for adjacent frames once per page, even with no nearby exposures.
+    for statements in (one_photo, two_models):
+        assert sum("species_consensus_v1" in s for s in statements) == 1
+        assert sum("julianday(n.timestamp)" in s for s in statements) == 1
+    assert len(two_models) == len(one_photo) == len(one_model) + 4
 
     # A candidate of another kind is read against its own list, once for the page.
     for photo_id in photos:

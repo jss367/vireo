@@ -12,7 +12,7 @@ import match_confidence
 import nearby_species
 from location_cells import is_coordinate_pair
 from repositories.location_picks import picks_in_force
-from services import location_picks
+from services import location_picks, species_consensus
 from services.service_types import JsonDict
 from services.species_locations import NearbySpecies
 from species_identity import SpeciesResolver
@@ -107,6 +107,8 @@ def _review_reasons(prediction: JsonDict, evidence: JsonDict) -> list[str]:
         reasons.append('Not enough evidence — revisit identification')
     if decision == 'invalid_subject':
         reasons.append('Reviewer marked region as not an identifiable animal')
+    if evidence.get('consensus', {}).get('state') == 'uncertain':
+        reasons.append('Combined evidence is uncertain — check the subject')
     if evidence['disagreement']:
         reasons.append('Models propose different species for this region')
     if prediction.get('effective_category') == 'disagreement':
@@ -299,9 +301,11 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
     siblings = [dict(row) for row in db.predictions.get_rows(
         photo_ids=list({p['photo_id'] for p in predictions}),
     )]
-    contexts = db.predictions.evidence_context([p['id'] for p in predictions])
     resolver = SpeciesResolver(db=db)
     tops = _top_candidates(siblings)
+    ids = {p["id"] for p in predictions}
+    ids.update(row["id"] for candidates in tops.values() for row in candidates.values())
+    contexts = db.predictions.evidence_context(ids)
     shown = {prediction['detection_id'] for prediction in predictions}
     # One read of the photos' positions and stored lists for the whole page.
     # The other models' candidates for the page's regions are on the same
@@ -310,6 +314,7 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
         *predictions, *(row for detection in shown for row in tops.get(detection, {}).values()),
     ], config, resolver)
     picks = _LocationPicks(db, predictions, config, nearby, resolver)
+    combined = species_consensus.suggestions(db, tops, contexts, resolver, nearby, config, _top_candidates)
     # A region's candidates are the same for every row of it, so they are read once.
     regions: dict[int, tuple[list[JsonDict], bool, JsonDict | None]] = {}
     for prediction in predictions:
@@ -346,6 +351,8 @@ def attach_prediction_evidence(db: Database, predictions: list[JsonDict], config
                 nearby.result(prediction),
             ),
         }
+        if detection in combined:
+            evidence['consensus'] = combined[detection]
         if comparison is not None:
             evidence['location_comparison'] = comparison
         if (pick := picks.evidence(prediction)) is not None:

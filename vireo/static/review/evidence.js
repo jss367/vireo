@@ -78,7 +78,9 @@ export function reviewModelEvidenceHtml(pred) {
   }).join('');
   return '<div class="species-evidence"><strong>' +
     (evidence.disagreement ? 'Models disagree on this region' : 'Models propose the same species on this region') +
-    '</strong><ul>' + rows + '</ul>' +
+    '</strong>' +
+    (evidence.consensus ? '<p class="combined-evidence">' + escapeHtml(evidence.consensus.explanation) + '</p>' : '') +
+    '<ul>' + rows + '</ul>' +
     (evidence.location_comparison ? '<p class="location-comparison">' +
       escapeHtml(evidence.location_comparison.sentence) + '</p>'
       // A pick with no comparison to end (the candidates listed above differ

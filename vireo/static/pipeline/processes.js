@@ -1,13 +1,14 @@
 // Saved processes: loading, applying, editing, and the create/rename/delete dialog.
 // ES module.
 
+import { applySavedModels, selectedModelIds } from './models.js';
 import { refreshPipelineUI, schedulePlanRefresh } from './plan.js';
 import { onStageToggle, updateStartButton } from './start-gate.js';
 import { state } from './state.js';
 
 // ---- Saved processes (the process page IS the editor) --------------------
-// A saved process is a named snapshot of the stage toggles below. The picker
-// loads/saves them; Run always uses the CURRENT toggle values (a one-off
+// A saved process stores stage toggles and classifier choices. The picker
+// loads and saves them. Run uses the current choices (a one-off
 // tweak never mutates a saved process until you Save).
 /** @type {Record<string,PipelineProcess>} */ var _processesById = {};        // id -> process dict (from /api/processes)
 /** @type {string | null} */ var _selectedProcessId = null;  // currently-loaded process, or null (Custom)
@@ -51,6 +52,7 @@ export async function loadSavedProcesses(selectId) {
 /** @returns {Partial<PipelineProcess>} */
 function currentProcessFields() {
   return {
+    model_ids: selectedModelIds(),
     skip_classify: !/** @type {HTMLInputElement} */ (document.getElementById('enableClassify')).checked,
     skip_extract_masks: !/** @type {HTMLInputElement} */ (document.getElementById('enableExtract')).checked,
     skip_eye_keypoints: !/** @type {HTMLInputElement} */ (document.getElementById('enableEyeKeypoints')).checked,
@@ -65,6 +67,7 @@ function currentProcessFields() {
 function applyProcessToToggles(proc) {
   state.applyingProcess = true;
   try {
+    applySavedModels(proc.model_ids);
     /** @type {HTMLInputElement} */ (document.getElementById('enableClassify')).checked = !proc.skip_classify;
     /** @type {HTMLInputElement} */ (document.getElementById('enableExtract')).checked = !proc.skip_extract_masks;
     /** @type {HTMLInputElement} */ (document.getElementById('enableEyeKeypoints')).checked = !proc.skip_eye_keypoints;
@@ -182,9 +185,17 @@ async function _postProcessJSON(url, method, body) {
 export async function saveProcess() {
   if (_selectedProcessId == null) return;
   try {
-    var updated = await _postProcessJSON(
-      '/api/processes/' + _selectedProcessId, 'PUT', currentProcessFields());
-    if (!updated) throw new Error('The process was not returned.'); _processesById[updated.id] = updated;
+    const fields = currentProcessFields();
+    const original = _processesById[_selectedProcessId];
+    if (!original) throw new Error('This process is no longer available.');
+    const savedIds = original.model_ids || [];
+    const ids = fields.model_ids || [];
+    if (original.auto_models && ids.length === savedIds.length && ids.every(id => savedIds.includes(id))) {
+      delete fields.model_ids;
+    }
+    const updated = await _postProcessJSON('/api/processes/' + _selectedProcessId, 'PUT', fields);
+    if (!updated) throw new Error('The process was not returned.');
+    _processesById[updated.id] = fields.model_ids === undefined ? { ...original, ...fields } : updated;
     _processDirty = false;
     updateProcessEditorUI();
     showProcessEditorStatus('Saved.', false);
@@ -243,7 +254,7 @@ function openProcessDialog(mode) {
   if (mode === 'create') {
     title.textContent = 'Save process as new';
     description.textContent =
-      'Save the current processing-stage choices as a reusable process.';
+      'Save the selected stages and classifier models as a reusable process.';
     nameField.style.display = '';
     input.value = '';
     submit.textContent = 'Save process';

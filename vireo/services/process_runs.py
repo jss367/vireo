@@ -130,7 +130,7 @@ def _label_files(db: Database, params: PipelinePlanParams) -> list[str]:
     """The species lists a run would read: its own, the workspace's, or the global ones."""
     if params.labels_files:
         return list(params.labels_files)
-    files = workspace_config.get_workspace_active_labels(db)
+    files = workspace_config.classification_labels(db)
     if files is not None:
         return [str(path) for path in files]
     from labels import get_active_labels

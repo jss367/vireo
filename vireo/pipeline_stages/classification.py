@@ -2221,6 +2221,13 @@ class _ClassifyPass:
             "models_skipped": len(self.skipped_model_names),
             "skipped_model_names": self.skipped_model_names,
         }
+        if self.models_succeeded > 1 and not run.control.should_abort(run.abort):
+            from services import species_consensus
+
+            calibration = species_consensus.refresh(self.thread_db, self.detector_confidence)
+            run.result["stages"]["classify"]["calibration"] = calibration
+            if calibration["status"] == "failed":
+                run.note("Species suggestions could not refresh their catalog statistics. Predictions were saved.")
         self._report_faint_regions()
         self._report_person_vehicle_only()
 

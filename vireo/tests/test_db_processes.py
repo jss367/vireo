@@ -23,7 +23,7 @@ from services import saved_processes
 
 _DICT_KEYS = {
     "id", "name", "skip_classify", "skip_extract_masks", "skip_eye_keypoints",
-    "skip_regroup", "miss_enabled", "review_mode", "is_seed", "sort_order",
+    "skip_regroup", "miss_enabled", "review_mode", "is_seed", "sort_order", "model_ids",
 }
 
 
@@ -543,11 +543,12 @@ def test_process_wrapper_signatures_are_unchanged():
         ("skip_regroup", "KEYWORD_ONLY", False),
         ("miss_enabled", "KEYWORD_ONLY", True),
         ("review_mode", "KEYWORD_ONLY", None),
+        ("model_ids", "KEYWORD_ONLY", None),
     ]
     sig = inspect.signature(saved_processes.update_saved_process)
     assert list(sig.parameters) == [
         "db", "process_id", "name", "skip_classify", "skip_extract_masks",
-        "skip_eye_keypoints", "skip_regroup", "miss_enabled", "review_mode",
+        "skip_eye_keypoints", "skip_regroup", "miss_enabled", "review_mode", "model_ids",
     ]
     assert all(
         sig.parameters[k].default is None

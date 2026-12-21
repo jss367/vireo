@@ -2942,8 +2942,9 @@ def test_pipeline_loops_over_multiple_models(tmp_path, monkeypatch):
     runner = FakeRunner()
     job = _make_job()
 
-    run_pipeline_job(job, runner, db_path, ws_id, params)
+    result = run_pipeline_job(job, runner, db_path, ws_id, params)
 
+    assert result["stages"]["classify"]["calibration"]["status"] == "completed"
     assert len(construction_calls) == len(model_ids), (
         f"Expected Classifier() to be constructed {len(model_ids)} times "
         f"(one per model_id), got {len(construction_calls)}"

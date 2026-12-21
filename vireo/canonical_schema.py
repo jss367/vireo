@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 73
+SCHEMA_VERSION = 74
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -1799,7 +1799,8 @@ class CanonicalSchema:
                 miss_enabled      INTEGER NOT NULL DEFAULT 1,
                 review_mode       TEXT,
                 is_seed           INTEGER NOT NULL DEFAULT 0,
-                sort_order        INTEGER NOT NULL DEFAULT 0
+                sort_order        INTEGER NOT NULL DEFAULT 0,
+                model_ids         TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_taxa_parent ON taxa(parent_id);
@@ -1813,6 +1814,7 @@ class CanonicalSchema:
             CREATE INDEX IF NOT EXISTS idx_taxa_common_lower ON taxa(lower(common_name));
 
             CREATE INDEX IF NOT EXISTS idx_photos_timestamp ON photos(timestamp);
+            CREATE INDEX IF NOT EXISTS idx_photos_neighbors ON photos(folder_id, camera_model, timestamp);
             CREATE INDEX IF NOT EXISTS idx_photos_folder ON photos(folder_id);
 
             -- Undo/redo status, undo_last_edit, and _prune_edit_history all
@@ -2095,8 +2097,8 @@ class CanonicalSchema:
                     "INSERT OR IGNORE INTO saved_processes "
                     "(name, skip_classify, skip_extract_masks, "
                     " skip_eye_keypoints, skip_regroup, miss_enabled, "
-                    " review_mode, is_seed, sort_order) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                    " review_mode, is_seed, sort_order, model_ids) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
                     (
                         seed["name"],
                         int(flags["skip_classify"]),
@@ -2106,6 +2108,7 @@ class CanonicalSchema:
                         int(flags["miss_enabled"]),
                         flags["review_mode"],
                         order,
+                        "[]" if seed.get("auto_models") else None,
                     ),
                 )
             self.conn.execute(

@@ -33,7 +33,7 @@ eligibility, refreshes when the tab regains focus, and is checked again on click
 | `destinations.js` | Archive targets, folder templates, recent paths, and destination preview |
 | `sources.js` | Source folders, streamed scan counts, and stalled-scan progress |
 | `folder-browser.js` | Native folder pickers and the page's shared folder-browser instance |
-| `after-import.js` | Process defaults, local processing, and archive transfer options |
+| `after-import.js` | Process defaults and classifier names, local processing, and archive transfer options |
 | `staging.js` | Old staging folders: the byte-for-byte comparison with the archive, the cleanup job and its question, and paused-job polling |
 | `preview.js` | Preview scheduling, cancellation, signatures, and duplicate checks |
 | `preview-grid.js` | Cards, duplicate visibility, capture-day groups, and thumbnails |

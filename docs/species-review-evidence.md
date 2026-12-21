@@ -6,6 +6,69 @@ each detected region, model prediction, species-list source and saved assignment
 distinct. It never establishes same-animal continuity from capture times or model
 agreement, and reading it never runs models or writes labels.
 
+## Classifiers used by Full
+
+Full runs the newest installed BioCLIP that can use the chosen vocabulary,
+then iNat21 when installed. This order lets iNat21 inspect animals recovered
+from person or vehicle regions. If only one classifier is usable, Full can
+run it alone. With neither available it follows the active classifier.
+The import picker shows the selected models. Save a different selection on
+Process to pin specific models. A chained import pauses processing if a
+pinned model disappears. Importing files still succeeds.
+
+An explicit run list takes priority, followed by a workspace selection.
+An explicitly empty workspace selection requests Tree of Life. Otherwise
+Vireo matches the workspace name to a single saved place, ignoring case,
+punctuation, and a leading or trailing year. It also recognizes the place
+name before a comma. Several lists for the same place are merged. A missing
+or ambiguous match prevents inheritance of a global regional list. BioCLIP
+can then use installed Tree of Life files. Global nonregional lists still
+apply. This selection uses local metadata and makes no location request.
+
+## How to read the combined suggestion
+
+`evidence.consensus` compares the current top candidates for the same
+animal region. It includes a species to inspect first or an uncertain
+result, the reasoning, and each model's historical match counts when
+available. Either result requires review. Vireo preserves the source
+predictions, ordering, existing location picks, acceptance rules and tags.
+
+A completed multi-model pass refreshes local match rates by model and
+vocabulary. Fitting requires one explicitly assigned species tag and one
+localized animal. A species outside a classifier's list counts as a miss.
+Frames up to 30 seconds apart from the same folder and camera are thinned
+to one sample per sequence. A model and vocabulary need 30 samples, and
+each score range needs six. Where enough raw scores exist, each relative
+score range is split at the model and vocabulary's median cosine or logit.
+Counts use one added match and one added miss for smoothing. These rates
+describe catalog history. They cannot establish the identity of an animal.
+
+Agreement, configured match thresholds, background evidence, and the
+installed iNat21 class list inform the recommendation. With location checks
+and picks enabled, stored nearby observations can also contribute. Both
+immediate neighboring frames must independently agree, have overlapping
+subject boxes and be within two seconds to supply additional support.
+A missing calibration on one side of a disagreement prevents a model from
+winning on its historical rate alone. A small margin or weak evidence leaves
+the choice open. Review never copies a tag from a neighboring frame.
+
+## Reproduce the comparison
+
+Run `python scripts/benchmark_species_consensus.py --db ~/.vireo/vireo.db`
+against a catalog with saved encounters and predictions from both iNat21
+and BioCLIP 2.5. Supply `--cache` and `--models` for nonstandard directories.
+The script uses SQLite in read-only mode and reads saved predictions and
+checklists. It makes no network requests and writes no calibration.
+
+The benchmark holds out paired, explicitly tagged encounters and excludes
+their capture days from fitting. It reports agreement with saved tags, the
+fraction answered, and the same comparisons restricted to answered photos.
+The equal-weight comparison gives each answered encounter one vote.
+Neighbor support in this replay requires both neighbors in the same held-out
+sample and encounter. Timing comes from completed uncached two-model jobs
+and covers the extra classifier pass only. Tags can reflect previous model
+suggestions, and a different mix of species or label lists can change results.
+
 ## Read a bounded selection
 
 Use the MCP tool `get_species_evidence(photo_ids=[101, 102])`, or:

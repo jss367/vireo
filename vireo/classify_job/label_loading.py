@@ -1,7 +1,7 @@
 """Label selection and loading for a classify run.
 
 Resolves which label files a run classifies against (explicit files, then the
-workspace's active sets, then the global ones), loads and merges them, reuses
+workspace's active sets, a matching region, then nonregional global sets), loads and merges them, reuses
 saved label embeddings, and records the label set's fingerprint row.
 """
 
@@ -104,7 +104,7 @@ def _select_labels(
             log.info("Using %d labels from file: %s", len(labels), labels_file)
     else:
         # Try workspace-scoped active labels first
-        ws_labels = workspace_config.get_workspace_active_labels(db) if db else None
+        ws_labels = workspace_config.classification_labels(db) if db else None
         if ws_labels is not None:
             requested = _saved_label_metas(ws_labels)
             labels, label_metas = load_merged_labels_with_metas(requested)

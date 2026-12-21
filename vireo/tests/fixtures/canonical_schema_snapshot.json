@@ -610,7 +610,7 @@
    "table",
    "saved_processes",
    "saved_processes",
-   "CREATE TABLE saved_processes (\n                id                INTEGER PRIMARY KEY AUTOINCREMENT,\n                name              TEXT NOT NULL UNIQUE,\n                skip_classify     INTEGER NOT NULL DEFAULT 0,\n                skip_extract_masks INTEGER NOT NULL DEFAULT 0,\n                skip_eye_keypoints INTEGER NOT NULL DEFAULT 0,\n                skip_regroup      INTEGER NOT NULL DEFAULT 0,\n                miss_enabled      INTEGER NOT NULL DEFAULT 1,\n                review_mode       TEXT,\n                is_seed           INTEGER NOT NULL DEFAULT 0,\n                sort_order        INTEGER NOT NULL DEFAULT 0\n            )"
+   "CREATE TABLE saved_processes (\n                id                INTEGER PRIMARY KEY AUTOINCREMENT,\n                name              TEXT NOT NULL UNIQUE,\n                skip_classify     INTEGER NOT NULL DEFAULT 0,\n                skip_extract_masks INTEGER NOT NULL DEFAULT 0,\n                skip_eye_keypoints INTEGER NOT NULL DEFAULT 0,\n                skip_regroup      INTEGER NOT NULL DEFAULT 0,\n                miss_enabled      INTEGER NOT NULL DEFAULT 1,\n                review_mode       TEXT,\n                is_seed           INTEGER NOT NULL DEFAULT 0,\n                sort_order        INTEGER NOT NULL DEFAULT 0,\n                model_ids         TEXT\n            )"
   ],
   [
    "index",
@@ -653,6 +653,12 @@
    "idx_photos_timestamp",
    "photos",
    "CREATE INDEX idx_photos_timestamp ON photos(timestamp)"
+  ],
+  [
+   "index",
+   "idx_photos_neighbors",
+   "photos",
+   "CREATE INDEX idx_photos_neighbors ON photos(folder_id, camera_model, timestamp)"
   ],
   [
    "index",

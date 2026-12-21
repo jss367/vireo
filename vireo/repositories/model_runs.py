@@ -144,6 +144,11 @@ class ModelRunsRepository:
         # taxonomy-match reviews, which never pin a run.
         self.auto_match_review_marker = auto_match_review_marker
 
+    def reviewed_examples(self, detector_floor: float) -> sqlite3.Cursor:
+        from repositories.calibration import reviewed_examples
+
+        return reviewed_examples(self.conn, detector_floor)
+
     def record_detector_run(
         self,
         photo_id: int,

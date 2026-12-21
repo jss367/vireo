@@ -42,12 +42,15 @@ def selection_ids(body: object) -> list[int]:
 
 def _label_selection(db: Database) -> JsonDict:
     """Describe workspace defaults separately from the stored prediction run."""
-    paths = workspace_config.get_workspace_active_labels(db)
+    paths = workspace_config.classification_labels(db)
     saved = {meta["labels_file"]: meta for meta in get_saved_labels()}
     metas = ([saved.get(path, {"labels_file": path}) for path in paths]
              if paths is not None else get_active_labels())
+    source = "workspace" if paths is not None else "global"
+    if paths is not None and workspace_config.get_workspace_active_labels(db) is None:
+        source = "automatic"
     result: JsonDict = {
-        "source": "workspace" if paths is not None else "global",
+        "source": source,
         "scope": "Current defaults; an individual classification job can select different lists.",
         "lists": [{"name": meta.get("name") or os.path.basename(meta["labels_file"]),
                    "labels_file": meta["labels_file"],

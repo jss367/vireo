@@ -35,7 +35,7 @@ the group is a separate explicit edit.
 | `controls.js` | `renderAll()`, the toolbar (confidence, model, sort, photo size), the heading's pending count, the status tabs in the sticky header, and Accept All |
 | `cards.js` | Which rows share a card, the card member index, card counts, and the request body a decision sends |
 | `grid.js` | Filtering and sorting the grid, building its cards in batches, prediction cards, burst-group buttons, and grid clicks |
-| `evidence.js` | Relative score explanations, subject-specific disagreement, geographic context, questionable-detection filters and durable subject assessments |
+| `evidence.js` | Combined suggestions, relative scores, subject-specific disagreement, geographic context, questionable-detection filters and durable subject assessments |
 | `decisions.js` | Accept, reject, accept an alternative, and Accept All |
 | `events.js` | The delegated listeners for rendered markup: the status tabs, a card's Tag / Not / alternative Accept buttons, and the Group Review cards |
 | `keyboard.js` | The accept, reject, and skip shortcuts for the first visible pending card |
@@ -372,6 +372,11 @@ A `not_recorded_nearby` explanation also says which species of the same genus
 are on that list (`geography.nearby_relatives`, at most five, most observed
 first). It is a statement about the list. The card offers no action for a
 relative: do not add an accept or tag control for one.
+
+For eligible animal regions the comparison includes a combined suggestion
+or an explanation of uncertainty (`evidence.consensus`). The suggestion uses
+stored geographic evidence only when both checks and picks are enabled.
+It never selects a prediction. See [How to read the combined suggestion](../../../docs/species-review-evidence.md#how-to-read-the-combined-suggestion).
 
 The model comparison box (`reviewModelEvidenceHtml`, shown for two or more
 model candidates) keeps the server's order of `model_candidates` and shows

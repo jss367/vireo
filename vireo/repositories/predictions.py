@@ -972,6 +972,28 @@ class PredictionRepository:
             rows = filter_prediction_rows_by_rules(rows, rules, self._collections())
         return rows
 
+    def adjacent_frames(self, photo_ids):
+        """Immediate neighbors only. Hidden frames break continuity at the scope boundary."""
+        result = {}
+        for group in chunks(photo_ids):
+            marks = ",".join("?" for _ in group)
+            for row in self.conn.execute(
+                f"""SELECT p.id,
+                        (SELECT CASE WHEN ABS(julianday(n.timestamp) - julianday(p.timestamp))
+                                          <= 2.001 / 86400 THEN n.id END
+                         FROM photos n WHERE (n.timestamp, n.id) < (p.timestamp, p.id)
+                         AND n.folder_id=p.folder_id AND n.camera_model IS p.camera_model
+                         ORDER BY n.timestamp DESC, n.id DESC LIMIT 1),
+                        (SELECT CASE WHEN ABS(julianday(n.timestamp) - julianday(p.timestamp))
+                                          <= 2.001 / 86400 THEN n.id END
+                         FROM photos n WHERE (n.timestamp, n.id) > (p.timestamp, p.id)
+                         AND n.folder_id=p.folder_id AND n.camera_model IS p.camera_model
+                         ORDER BY n.timestamp, n.id LIMIT 1)
+                    FROM photos p WHERE p.id IN ({marks}) AND p.timestamp IS NOT NULL""", group,
+            ):
+                result[row[0]] = (row[1], row[2])
+        return result
+
     def require_identifiable_subjects(self, prediction_ids):
         """Prevent stale accepts and hidden burst members from bypassing deferral."""
         for chunk in chunks(list(dict.fromkeys(prediction_ids))):
@@ -1003,7 +1025,7 @@ class PredictionRepository:
             placeholders = ','.join('?' for _ in chunk)
             rows = self.conn.execute(
                 f"""SELECT pr.id, d.category AS subject_category,
-                           p.latitude, p.longitude, cms.score_kind,
+                           p.latitude, p.longitude, cms.score_kind, cms.top_species,
                            cms.max_match_score, cms.match_margin, cms.label_count,
                            cms.background_score, cms.background_prompt,
                            COALESCE(er.decision, 'unreviewed') AS decision,

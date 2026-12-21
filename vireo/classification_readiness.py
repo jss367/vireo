@@ -52,7 +52,7 @@ def classification_readiness(db):
                 load_merged_labels,
             )
 
-            ws_labels = workspace_config.get_workspace_active_labels(db)
+            ws_labels = workspace_config.classification_labels(db)
             if ws_labels is not None:
                 saved_by_file = {
                     s["labels_file"]: s for s in get_saved_labels()
