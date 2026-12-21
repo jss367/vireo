@@ -160,8 +160,9 @@ def test_history_page_and_cursor(batch):
     assert older["next_before"] is None
     assert client.get(PATH, headers=TOKEN, query_string=dict(query, before="-1")).status_code == 400
     html = client.get("/import/reviews")
-    assert b"review-10" in html.data and b"review-0" not in html.data
-    assert b"Download report" in html.data and html.cache_control.no_store
+    assert b"/static/import-reviews.js" in html.data and html.cache_control.no_store
+    history = client.get("/api/review/imports", query_string=query)
+    assert history.json == page and history.cache_control.no_store
 
 
 def test_one_hundred_photo_example_and_rollback(db, tmp_path):

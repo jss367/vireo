@@ -67,7 +67,7 @@ def _import_scope(db: Database, collections: list[int]) -> set[int]:
 
 
 def start(
-    db: Database, body: JsonDict, version: str, commit: str | None,
+    db: Database, body: JsonDict, version: str, build_commit: str | None,
 ) -> JsonDict:
     """Start once per client key. Resuming never re-evaluates mutable collections."""
     if set(body) != {"expected_workspace_id", "run_key", "collection_ids", "tasks"}:
@@ -82,7 +82,7 @@ def start(
     repo = db.import_reviews
     run = repo.find(key)
     if run is None:
-        repo.start(key, scope, _import_scope(db, collections), version, commit)
+        repo.start(key, scope, _import_scope(db, collections), version, build_commit)
         run = repo.find(key)
         assert run is not None
     elif run["scope"] != scope:

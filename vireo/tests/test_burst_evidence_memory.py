@@ -575,7 +575,8 @@ def alias_and_hooks():
     }
     assert targets <= {url for url, _ in rules}
     for url, rule in rules:
-        assert rule["view_func"] is views[next(endpoint for path, endpoint, _ in aliases if path == url)]
+        endpoint = next(name for path, name, methods in aliases if path == url and methods == rule["methods"])
+        assert rule["view_func"] is views[endpoint]
     request = types.SimpleNamespace(path="", method="POST", is_json=True, headers={}, get_json=lambda **kw: [1, 2])
     app.config = {"API_TOKEN": "invented-token"}
     ns = {"app": app, "request": request, "secrets": secrets, "json_error": lambda msg, status=400, **kw: (msg, status)}

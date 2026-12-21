@@ -36,82 +36,16 @@ main caption { font-weight:600; text-align:left; padding:8px 0; }
 <main class="content">
   <a href="/import">← Import photos</a>
   <h1>Review effort by import</h1>
-  <p>Reported work in <b>{{ workspace.name }}</b>. Compare imports with the same tasks and similar completion. Refresh to see new reports.</p>
-  {% if history.runs %}
-  <p>Vireo gets credit when every requested task was approved in bulk without individual judgment.
-     Each photo counts once in the overall rates. Agent inspections include deferred photos and audits.
-     These figures depend on submitted reports. A missing report can understate the work.</p>
-  {% else %}
-  <section class="section">
-    <h2 class="section-title">No review reports yet</h2>
-    <p>Start tracking a recorded import with the agent’s <code>start_import_review</code> tool.
-       A flag or a species label alone cannot tell us which photos someone inspected.</p>
-  </section>
-  {% endif %}
-  {% for run in history.runs %}
-  {% set total = run.photo_count %}
-  {% set all = run.overall %}
-  <section class="section">
-    <div class="measurements">
-      <div>
-        <strong>{{ run.run_key }}</strong>
-        <small>{{ run.started_at[:16] }} UTC · {{ total }} photos</small>
-        <small>{{ run.tasks|join(' + ')|capitalize }} · Vireo {{ run.app_version }}</small>
-      </div>
-      <div><small>Completed</small><span class="number">{{ all.completed }} / {{ total }}</span>
-        <meter aria-label="Completed photos" max="{{ total }}" value="{{ all.completed }}"></meter>
-        <small>{{ total - all.completed }} open or unreported</small></div>
-      <div><small>Handled by Vireo</small><span class="number">{{ all.vireo_percent }}%</span>
-        <meter aria-label="Handled by Vireo" max="{{ total }}" value="{{ all.vireo_handled }}"></meter>
-        <small>{{ all.vireo_handled }} photos</small></div>
-      <div><small>Agent reviews per 1,000</small><span class="number">{{ all.agent_per_1000 }}</span>
-        <meter aria-label="Agent inspections" max="{{ total }}" value="{{ all.inspected.agent }}"></meter>
-        <small>{{ all.inspected.agent }} photos inspected</small></div>
-    </div>
-    <details{% if loop.first %} open{% endif %}>
-      <summary>Decisions and inspections by task</summary>
-      <div class="breakdown">
-        <table>
-          <caption>Progress by task</caption>
-          <thead><tr><th>Task</th><th>Completed</th><th>Handled by Vireo</th><th>Agent reviews per 1,000</th></tr></thead>
-          <tbody>
-          {% for task, row in run.by_task.items() %}
-            <tr><th scope="row">{{ task|capitalize }}</th><td>{{ row.completed }} / {{ total }}</td>
-              <td>{{ row.vireo_percent }}%</td><td>{{ row.agent_per_1000 }}</td></tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        <table>
-          <caption>One outcome per photo</caption>
-          <thead><tr><th>Task</th><th>Vireo batch</th><th>Agent</th><th>Photographer</th><th>Deferred</th><th>Unresolved</th><th>Unknown</th><th>Pending</th></tr></thead>
-          <tbody>
-          {% for task, row in run.by_task.items() %}
-            <tr><th scope="row">{{ task|capitalize }}</th>
-            {% for key in ['approved','agent','photographer','deferred','unresolved','unknown','pending'] %}
-              <td>{{ row.outcomes[key] }}</td>
-            {% endfor %}</tr>
-          {% endfor %}
-          </tbody>
-        </table>
-        <table>
-          <caption>Review effort including repeat visits</caption>
-          <thead><tr><th>Task</th><th>Agent photos</th><th>Agent visits</th><th>Photographer photos</th><th>Photographer visits</th><th>Audits</th><th>Batch approvals</th></tr></thead>
-          <tbody>
-          {% for task, row in run.by_task.items() %}
-            <tr><th scope="row">{{ task|capitalize }}</th>
-              <td>{{ row.inspected.agent }}</td><td>{{ row.report_counts.agent }}</td>
-              <td>{{ row.inspected.photographer }}</td><td>{{ row.report_counts.photographer }}</td>
-              <td>{{ row.audit_inspections }}</td><td>{{ row.batch_approvals }}</td></tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      <small>Import collections {{ run.collection_ids|join(', ') }} · Revision {{ run.revision }}</small>
-      <a href="{{ url_for('import_reviews.import_scorecards', expected_workspace_id=history.workspace_id, run_key=run.run_key) }}" download>Download report (JSON)</a>
-    </details>
-  </section>
-  {% endfor %}
-  {% if history.next_before %}<a href="?before={{ history.next_before }}">Older imports →</a>{% endif %}
+  <p id="review-status" role="status">Loading reported work…</p>
+  <div id="review-history"></div>
+  <template id="empty-history">
+    <section class="section">
+      <h2 class="section-title">No review reports yet</h2>
+      <p>Start tracking a recorded import with the agent’s <code>start_import_review</code> tool.
+         A flag or a species label alone cannot tell us which photos someone inspected.</p>
+    </section>
+  </template>
 </main>
+<script src="/static/import-reviews.js"></script>
 </body>
 </html>

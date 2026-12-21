@@ -29,11 +29,11 @@ class ImportReviewRepository:
         ).fetchall()
 
     def start(
-        self, key: str, scope: str, ids: set[int], version: str, commit: str | None,
+        self, key: str, scope: str, ids: set[int], version: str, build_commit: str | None,
     ) -> None:
         review_id = self.conn.execute(
             "INSERT INTO import_reviews(workspace_id,run_key,scope,photo_count,app_version,build_commit) "
-            "VALUES(?,?,?,?,?,?)", (self.workspace_id, key, scope, len(ids), version, commit),
+            "VALUES(?,?,?,?,?,?)", (self.workspace_id, key, scope, len(ids), version, build_commit),
         ).lastrowid
         self.conn.executemany(
             "INSERT INTO import_review_members(review_id,photo_id) VALUES(?,?)",

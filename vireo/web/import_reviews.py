@@ -91,15 +91,6 @@ def create_import_reviews_blueprint(get_db: GetDb, json_error: JsonError) -> Blu
 
     @blueprint.get("/import/reviews")
     def review_history() -> ResponseReturnValue:
-        db = get_db()
-        with db.transaction():
-            db.hold_read_snapshot()
-            workspace = db.active_workspace_id
-            if workspace is None:
-                return json_error("Open a workspace to see its review history", 409)
-            require_workspace(db, workspace, [])
-            data = _history(db)
-            info = db.workspaces.get(workspace)
-        return make_response(render_template("import_reviews.html", history=data, workspace=info))
+        return make_response(render_template("import_reviews.html"))
 
     return blueprint
