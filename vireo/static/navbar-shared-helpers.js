@@ -1826,6 +1826,7 @@ function renderJobList(jobs) {
   jobs.forEach(function(j) {
     var phase = j.progress && j.progress.phase ? j.progress.phase : '';
     var detail = bpCountText(j, bpActiveProgress(j.progress));
+    if (j.status === 'running' && j.progress) detail += window.VireoEta.estimateSuffix(j.progress);
     // Queued/pending work gets a muted dot so the user can tell it apart
     // from jobs actually consuming the GPU.
     var isWaiting = isWaitingJob(j);
@@ -1913,6 +1914,9 @@ function updateSummary() {
   var progressInfo = bpActiveProgress(j.progress);
   if (progressInfo) {
     text += ' · ' + bpCountText(j, progressInfo);
+    if (j.status === 'running' && (j.progress?.job_eta || j.progress?.scan_eta || j.progress?.eta_state)) {
+      tail += window.VireoEta.estimateSuffix(j.progress);
+    }
     tail += bpRateText(j.progress, bpPhaseCounts(j, progressInfo) !== null);
   } else if (j.progress && j.progress.current_file) {
     text += ' ' + j.progress.current_file;

@@ -1360,3 +1360,33 @@ def test_changed_source_stops_commit_and_preserves_published_site(tmp_path, monk
     assert [p for p in dest.rglob("*") if p.is_file()] == [dest / "old.html"]
     assert (dest / "old.html").read_text() == "Previous publication"
     db.close()
+
+
+def test_publication_comparison_gets_an_eta_before_export_and_resets_it(tmp_path, monkeypatch):
+    from itertools import count
+    from types import SimpleNamespace
+
+    import publication
+    from job_runner import events
+
+    client, db, *_ = _competing_frames(tmp_path, monkeypatch)
+    ticks = count(0, 3)
+    clock = SimpleNamespace(monotonic=lambda: next(ticks), time=events.time.time)
+    monkeypatch.setattr(publication, "time", clock)
+    monkeypatch.setattr(events, "time", clock)
+    response = client.post("/api/jobs/publish-site", json={
+        "destination": str(tmp_path / "site"), "auto_prepare": True, "max_size": 3600,
+    })
+    job_id = response.get_json()["job_id"]
+    job = wait_for_job_via_client(client, job_id)
+    assert job["status"] == "completed", job
+    progress = [e["data"] for e in client.application._job_runner.get_events(job_id) if e["type"] == "progress"]
+    comparing = [p for p in progress if p["phase"] == "Comparing publication candidates"]
+    assert [(p["phase_current"], p["phase_total"]) for p in comparing] == [(i, 3) for i in range(4)]
+    assert comparing[1]["job_eta"]["range"]
+    assert comparing[-1]["job_eta"] is None
+    publishing = [p for p in progress if p["phase"] == "Publishing website"]
+    assert publishing[0]["current"] == 0 and not publishing[0].get("job_eta")
+    assert job["progress"]["phase_current"] is None
+    assert job["progress"]["total"] == 1
+    db.close()

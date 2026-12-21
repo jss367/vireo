@@ -511,7 +511,7 @@ def _scan_progress_callback(runner: JobRunner, job: JobDict) -> Callable[[JsonDi
             "current_file": current_folder,
             "folders_checked": folders_checked,
             "missing_found": missing_found,
-            "phase": phase,
+            "phase": phase, "eta_key": "missing-originals",
         })
 
     return progress

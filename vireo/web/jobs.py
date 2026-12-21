@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, cast
 from app_paths import media_root
 from db import Database
 from flask import Blueprint, Response, jsonify, request
+from job_contract import counted_items, progress_event
 from job_runner.history import JobHistoryUnavailable
 from web.background_jobs import make_background_job
 from web.request_args import reject_visual_collection, too_many_photo_ids
@@ -586,21 +587,12 @@ def create_jobs_blueprint(
         def work(job: JobDict) -> JsonDict:
             import model_verify
 
-            def progress_cb(msg: str) -> None:
-                ctx.runner.push_event(
-                    job["id"],
-                    "progress",
-                    {
-                        "current": 0,
-                        "total": 0,
-                        "current_file": msg,
-                        "rate": 0,
-                        "phase": "Verifying models",
-                    },
-                )
+            def report(current: int, total: int, message: str) -> None:
+                ctx.runner.push_event(job["id"], "progress",
+                                      progress_event("Verifying models", current, total, message))
 
             results = model_verify.verify_all_models(
-                progress_callback=progress_cb, pause_callback=lambda: ctx.checkpoint(job),
+                report=report, pause_callback=lambda: ctx.checkpoint(job),
             )
             failed = [mid for mid, r in results.items() if not r.ok]
             # A model that failed verification fails the job (rollup rule).
@@ -651,22 +643,18 @@ def create_jobs_blueprint(
             from services.taxa_loading import load_taxa_from_file
             from taxonomy import TAXONOMY_JSON_PATH, download_taxonomy
 
-            def progress_cb(msg: str) -> None:
-                ctx.runner.push_event(
-                    job["id"],
-                    "progress",
-                    {
-                        "current": 0,
-                        "total": 0,
-                        "current_file": msg,
-                        "rate": 0,
-                    },
-                )
+            def report(data: JsonDict) -> None:
+                ctx.runner.push_event(job["id"], "progress", data)
 
-            download_taxonomy(TAXONOMY_JSON_PATH, progress_callback=progress_cb)
-            # Keyword creation reads the taxa tables, not the file, so the
-            # download is not done until the file is loaded into them.
-            loaded = load_taxa_from_file(ctx.thread_db(), TAXONOMY_JSON_PATH, progress_cb)
+            def progress_cb(msg: str) -> None:
+                report(progress_event("Preparing taxonomy", 0, 0, msg, unit=None))
+
+            def on_bytes(current: int, total: int | None) -> None:
+                report(progress_event("Downloading taxonomy", current, total or 0, "taxonomy-dwca.zip", unit="bytes"))
+
+            download_taxonomy(TAXONOMY_JSON_PATH, progress_callback=progress_cb, byte_callback=on_bytes)
+            # Keyword creation reads the taxa tables, so include loading in this job.
+            loaded = load_taxa_from_file(ctx.thread_db(), TAXONOMY_JSON_PATH, progress_cb, report=report)
             return {"ok": True, "keywords_retyped": loaded["keywords_retyped"]}
 
         return ctx.start("download-taxonomy", work)
@@ -725,25 +713,18 @@ def create_jobs_blueprint(
 
             # Save scores to database
             ctx.runner.update_step(job["id"], "save", status="running")
-            ctx.runner.push_event(
-                job["id"],
-                "progress",
-                {
-                    "current": 0,
-                    "total": len(result["results"]),
-                    "current_file": "Saving scores to database...",
-                    "rate": 0,
-                    "phase": "Saving results",
-                },
-            )
-            for r in result["results"]:
+
+            def report(data: JsonDict) -> None:
+                ctx.runner.push_event(job["id"], "progress", data)
+
+            for r in counted_items(result["results"], "Saving scores", report):
                 ctx.checkpoint(job)
                 with thread_db.transaction():
                     thread_db.photos.update_sharpness(r["photo_id"], r["sharpness"])
 
             # Auto-flag: flag best in each group, suggest reject for worst
             best_count = 0
-            for r in result["results"]:
+            for r in counted_items(result["results"], "Flagging group favorites", report):
                 ctx.checkpoint(job)
                 if r["group_size"] > 1 and r["is_best"]:
                     # Durable boundary: one flagged candidate per transaction.
@@ -787,21 +768,10 @@ def create_jobs_blueprint(
 
             thread_db = ctx.thread_db()
 
-            def progress_cb(msg: str) -> None:
-                ctx.runner.push_event(
-                    job["id"],
-                    "progress",
-                    {
-                        "current": 0,
-                        "total": 0,
-                        "current_file": msg,
-                        "rate": 0,
-                        "phase": "Culling analysis",
-                    },
-                )
+            def report(data: JsonDict) -> None:
+                ctx.runner.push_event(job["id"], "progress", data)
 
-            progress_cb("Analyzing photos for culling...")
-
+            report(progress_event("Analyzing photos for culling", 0, 0))
             result = analyze_for_culling(
                 thread_db,
                 collection_id=collection_id,
@@ -809,7 +779,7 @@ def create_jobs_blueprint(
                 time_window=time_window,
                 phash_threshold=phash_threshold,
                 cross_bucket_merge=cross_bucket_merge,
-                progress_callback=progress_cb,
+                report=report,
                 vireo_dir=vireo_dir(),
                 pause_callback=lambda: ctx.checkpoint(job),
             )

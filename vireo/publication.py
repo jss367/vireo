@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import secrets
+import time
 from collections import Counter
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -171,6 +172,8 @@ class Publication:
         self.index = _DevelopedDirIndex()
         self.checkpoint = checkpoint
         self.progress = progress
+        self.candidate_total = self.skipped = 0
+        self.last_report = None
         self.filenames = {}
         self.samples = {}
         self.versions = {}
@@ -225,6 +228,15 @@ class Publication:
             self.unmeasured[reason] += 1
         return sample
 
+    def _report(self, filename):
+        if not self.progress:
+            return
+        now = time.monotonic()
+        if filename and self.last_report is not None and now - self.last_report < .25:
+            return
+        self.last_report = now
+        self.progress(self.checked, self.skipped, self.candidate_total, filename)
+
     def _candidates(self, photos, chosen):
         ids = [p["id"] for p in photos]
         rows = self.db.photos.review_rows(ids)
@@ -232,9 +244,8 @@ class Publication:
         result = []
         for photo in photos:
             self.checkpoint()
+            self._report(photo["filename"])
             self.checked += 1
-            if self.progress and (self.checked == 1 or self.checked % 10 == 0):
-                self.progress(self.checked, photo["filename"])
             pid = photo["id"]
             row = rows.get(pid)
             if not row or row["flag"] == "rejected":
@@ -384,12 +395,20 @@ class Publication:
         """Return the prepared selection in order, or hold the entry for review."""
         selected = []
         photos = entry["photos"]
+        before = self.checked
+        if not self.candidate_total:
+            self.candidate_total = len(photos)
         for tier, chosen in _tiers(photos, entry.get("best_decision"), cover):
             taxon_class = (entry.get("taxonomic_class") or {}).get("name")
             ranked, tied = self._rank(tier, limit - len(selected), chosen, taxon_class)
             selected.extend(c.photo for c in ranked)
             if tied or len(selected) == limit or (chosen and not ranked):
                 break
+        # A settled choice can bypass whole tiers. Advance those slots only
+        # after ranking finishes, without inflating the actual checks.
+        self.skipped += len(photos) - (self.checked - before)
+        if self.checked + self.skipped == self.candidate_total:
+            self._report("")
         if cover and len(selected) > 1 and selected[0]["id"] == cover and photos[0]["id"] != cover:
             selected.append(selected.pop(0))
         name = entry.get("species") or "Unidentified"
@@ -463,6 +482,9 @@ def prepare_site(run, life_list, highlights, options):
     buckets = highlights["buckets"]
     other = highlights["unidentified"]
     groups = [(e, limit, True) for e in entries] + [(b, per_bucket, False) for b in [*buckets, other]]
+    # Each appearance is a separate selection decision, even when the
+    # Life List and Highlights share a photo and reuse its measurements.
+    run.candidate_total = sum(len(entry["photos"]) for entry, _, _ in groups)
     for entry, count, life in groups:
         photos = entry["photos"]
         if not photos:

@@ -247,7 +247,10 @@ def analyze_comparison(ctx, job, photo_ids, comparison, effective_cfg):
         for index, photo_id in enumerate(photo_ids):
             ctx.checkpoint(job)
             photo = db.photos.get(photo_id, verify_workspace=True)
-            job["progress"]["current_file"] = photo["filename"] if photo else str(photo_id)
+            ctx.runner.push_event(job["id"], "progress", {
+                "current": index, "total": len(photo_ids), "phase": "Analyzing selected subjects",
+                "current_file": photo["filename"] if photo else str(photo_id),
+            })
             try:
                 outcome = (analyze_selected_subject(db, photo, comparison, effective_cfg, lambda: ctx.checkpoint(job),
                                                     stats=result["verification"], evidence=evidence)

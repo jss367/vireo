@@ -1,5 +1,5 @@
 import {button, caption, contactSheet, matchControls} from './review.js';
-import {openExternalLink, openLightbox, safeFetch, showPhotoMenu, submitToInat, thumbnail} from './shared.js';
+import {estimateSuffix, openExternalLink, openLightbox, safeFetch, showPhotoMenu, submitToInat, thumbnail} from './shared.js';
 
 /** @typedef {{login: string, taxon_ids: number[], refreshed_at: string}} Observer */
 /** @typedef {{species: string, scientific_name: string, common_name: string, inat_id: number,
@@ -81,7 +81,7 @@ function prepareBest(entry, login, scope) {
         body: JSON.stringify({species: entry.species, taxon_id: entry.taxon_id, photo_id: entry.best.id}),
       });
       window.safeEventSource('/api/jobs/' + encodeURIComponent(job.job_id) + '/stream', {
-        onProgress: p => { prepare.textContent = 'Comparing ' + p.current + ' of ' + p.total + '…'; },
+        onProgress: p => { prepare.textContent = 'Comparing photos · ' + p.current + ' of ' + p.total + estimateSuffix(p); },
         onComplete: done => {
           finish();
           if (!active()) return;

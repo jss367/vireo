@@ -400,7 +400,7 @@ def create_models_blueprint(
             # anything else that can stall the transfer.
             def on_bytes(done: int, total: int) -> None:
                 ctx.runner.push_event(job["id"], "progress", progress_event(
-                    phase="Downloading darktable",
+                    phase="Downloading darktable", unit="bytes",
                     current=done,
                     total=total or asset.get("size") or 0,
                     current_file=asset["name"],
@@ -418,7 +418,7 @@ def create_models_blueprint(
             # it is the only thing that distinguishes "the digest matched"
             # from "GitHub published no digest to check against".
             ctx.runner.push_event(job["id"], "progress", progress_event(
-                phase="Verifying", current=0, total=0, current_file=verify_detail,
+                phase="Verifying", current=0, total=0, current_file=verify_detail, unit=None,
             ))
 
             # A Stop press after verification and before hand_off would open

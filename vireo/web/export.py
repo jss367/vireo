@@ -32,16 +32,32 @@ def _prepare_publication(
 ) -> Publication:
     from publication import Publication, prepare_site
 
-    def comparing(current: int, filename: str) -> None:
-        progress = {"current": current, "total": 0, "current_file": filename,
-                    "phase": "Comparing publication candidates"}
-        job["progress"].update(progress)
-        ctx.runner.push_event(job["id"], "progress", progress)
+    def comparing(checked: int, skipped: int, total: int, filename: str) -> None:
+        ctx.runner.push_event(job["id"], "progress", {
+            "phase": "Comparing publication candidates", "current_file": filename,
+            "phase_label": "Candidates checked or skipped",
+            "phase_current": checked + skipped, "phase_total": total,
+            "checked": checked, "skipped": skipped,
+        })
 
     run = Publication(db, media_dir, db.effective_config(), progress=comparing,
                       checkpoint=lambda: ctx.checkpoint(job))
     prepare_site(run, life_list, highlights, options)
     return run
+
+
+def _composite_progress(kind: str, count: int, current: int, total: int, phase: str) -> JsonDict:
+    """Separate per-frame passes from the one-off stitching and encoding steps."""
+    event: JsonDict = {"current": current, "total": total, "phase": phase, "current_file": phase,
+                       "phase_current": None, "phase_total": None, "phase_label": None}
+    if current < count:
+        label = {"hdr": "Merging exposures", "panorama": "Loading photos", "focus-stack": "Aligning photos"}
+        event.update(phase_current=current, phase_total=count, phase_label=label[kind])
+    elif kind != "hdr":
+        offset = count + int(kind == "panorama")
+        if offset <= current < offset + count:
+            event.update(phase_current=current - offset, phase_total=count, phase_label="Blending photos")
+    return event
 
 
 def _photo_export_work(
@@ -213,8 +229,7 @@ def create_export_blueprint(
             from export import reveal_exported_files
 
             def progress(current: int, total: int, phase: str) -> None:
-                event = {"current": current, "total": total, "phase": phase, "current_file": phase}
-                job["progress"].update(event)
+                event = _composite_progress(kind, len(ids), current, total, phase)
                 ctx.runner.push_event(job["id"], "progress", event)
 
             thread_db = ctx.thread_db()
@@ -780,8 +795,6 @@ def create_export_blueprint(
             from site_publish import publish_site
 
             thread_db = ctx.thread_db()
-            job["_start_time"] = time.time()
-
             life_list, highlights = _build_publish_site_payloads(
                 thread_db, options, full=options["auto_prepare"],
             )
@@ -793,21 +806,18 @@ def create_export_blueprint(
                 reason = ("The selected cover is unavailable." if photo_ids else
                           "No photos ready. Review the selection in Highlights.")
                 return {"ok": False, "preparation": run.summary(photo_ids), "errors": [reason]}
-            job["progress"].update(total=len(photo_ids), current=0, phase="Publishing website")
+            started = time.monotonic()
+            paused = job.get("paused_seconds", 0)
 
             def progress_cb(current: int, total: int, filename: str) -> None:
-                job["progress"]["current"] = current
-                job["progress"]["total"] = total
-                job["progress"]["current_file"] = filename
+                active = time.monotonic() - started - (job.get("paused_seconds", 0) - paused)
                 ctx.runner.push_event(job["id"], "progress", {
-                    "current": current,
-                    "total": total,
-                    "current_file": filename,
-                    "rate": round(
-                        current / max(time.time() - job["_start_time"], 0.01), 1
-                    ),
-                    "phase": "Publishing website",
+                    "current": current, "total": total, "current_file": filename,
+                    "rate": round(current / max(active, .01), 1), "phase": "Publishing website",
+                    "phase_current": None, "phase_total": None, "phase_label": None,
                 })
+
+            progress_cb(0, len(photo_ids), "")
 
             def commit() -> bool:
                 if run:

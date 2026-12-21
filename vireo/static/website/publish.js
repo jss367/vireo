@@ -4,7 +4,7 @@ import { renderWorkspaceSummary } from './site-export.js';
 import { publishFolderBrowser, state } from './state.js';
 import {
   createFolderBrowser, hasEventSource, hasPickDirectory, isTauriApp, photoThumbnailUrl, pickDirectory, safeEventSource,
-  jobLink, safeFetch, showToast,
+  estimateSuffix, jobLink, safeFetch, showToast,
 } from './shared.js';
 
 /** @returns {WebsitePublishOptions} */ export function publishRequestOptions() {
@@ -306,6 +306,18 @@ function showPreparation(prep) {
   explain('Automatic edits', prep.edits);
 }
 
+/** @param {WebsitePublishProgress} progress */
+export function publishProgressText(progress) {
+  if (progress.phase_total) {
+    return progress.phase + ' · ' + (progress.checked || 0).toLocaleString() + ' checked, '
+      + (progress.skipped || 0).toLocaleString() + ' skipped out of ' + progress.phase_total.toLocaleString()
+      + estimateSuffix(progress);
+  }
+  if (!progress.total) return progress.phase || 'Publishing…';
+  return 'Publishing photos · ' + (progress.current || 0).toLocaleString() + ' of '
+    + progress.total.toLocaleString() + estimateSuffix(progress);
+}
+
 /** @param {{id:string, done:boolean}} job */
 function followPublishJob(job) {
   if (!hasEventSource()) {
@@ -316,12 +328,7 @@ function followPublishJob(job) {
     onProgress: function(raw) {
       var progress = /** @type {WebsitePublishProgress} */ (raw);
       if (state.publishJob !== job) return;
-      if (!progress.total) {
-        if (progress.phase) setPublishStatus(progress.phase + ' · ' + (progress.current || 0).toLocaleString() + ' checked…');
-        return;
-      }
-      setPublishStatus('Publishing photo ' + (progress.current || 0).toLocaleString() + ' of '
-        + progress.total.toLocaleString() + '…');
+      setPublishStatus(publishProgressText(progress));
     },
     onComplete: function(raw) {
       if (state.publishJob !== job) return;

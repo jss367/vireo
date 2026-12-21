@@ -47,4 +47,9 @@ export function createFolderBrowser(options) {
   return new window.VireoFolderBrowser(options);
 }
 
+/** @param {WebsitePublishProgress} progress */
+export function estimateSuffix(progress) {
+  return window.VireoEta.estimateSuffix(progress);
+}
+
 export const jobLink = window.vireoJobLink;

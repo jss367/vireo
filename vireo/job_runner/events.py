@@ -74,6 +74,8 @@ class EventStreams:
         with self._lock:
             if is_critical:
                 self._estimates.pop(job_id, None)
+                if job_id in self._jobs:
+                    self._jobs[job_id].get("progress", {}).pop("job_eta", None)
             if event_type == "progress":
                 job = self._jobs.get(job_id)
                 if job is not None:
@@ -87,7 +89,7 @@ class EventStreams:
                     if job_id not in self._estimates:
                         self._estimates[job_id] = JobEta()
                     eta = self._estimates[job_id].estimate(job, data, time.monotonic())
-                    if eta or prog.get("job_eta"):
+                    if eta or prog.get("job_eta") or "job_eta" in data:
                         data = {**data, "job_eta": eta}
                     for key, value in data.items():
                         if key == "steps":

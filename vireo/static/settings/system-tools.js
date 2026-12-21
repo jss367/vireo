@@ -4,7 +4,7 @@
 import { loadPipelineModels } from './models.js';
 import { settingsErrorMessage } from './page.js';
 import {
-  appendRsyncInstallCommands, checkPendingSync, confirmInPage, escapeHtml, safeEventSource, safeFetch, showToast,
+  appendRsyncInstallCommands, checkPendingSync, confirmInPage, escapeHtml, estimateSuffix, safeEventSource, safeFetch, showToast,
 } from './shared.js';
 
 // Platform must describe the Flask host (which will run the installer), not
@@ -268,7 +268,7 @@ export async function downloadDarktable() {
       if (p.total) {
         fill.style.width = Math.round(((p.current || 0) / (p.total || 1)) * 100) + '%';
         text.textContent = String(p.phase + ': ' +
-          Math.round((p.current || 0) / 1048576) + ' of ' + Math.round(p.total / 1048576) + ' MB');
+          Math.round((p.current || 0) / 1048576) + ' of ' + Math.round(p.total / 1048576) + ' MB') + estimateSuffix(p);
       } else {
         text.textContent = String(p.phase + (p.current_file ? ': ' + p.current_file : ''));
       }

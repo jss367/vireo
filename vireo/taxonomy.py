@@ -42,6 +42,7 @@ from app_paths import default_path
 from bundled_data import load_bundled_json
 from catalog_stamps import COMMON_NAME_IDENTITY_VERSION
 from file_replace import replace_file
+from job_contract import counted_items
 from keyword_normalization import keyword_match_key
 
 log = logging.getLogger(__name__)
@@ -1632,11 +1633,11 @@ def _prune_stale_taxa(db, entries_by_inat_id, status):
     return pruned
 
 
-def _upsert_taxa_entries(db, entries_by_inat_id, status):
+def _upsert_taxa_entries(db, entries_by_inat_id, status, report=None):
     """Insert or overwrite one taxa row per payload entry."""
     status(f"Inserting {len(entries_by_inat_id):,} taxa...")
     taxa = db.taxa
-    for inat_id, entry in entries_by_inat_id.items():
+    for inat_id, entry in counted_items(entries_by_inat_id.items(), "Inserting taxa", report):
         lineage_names = entry.get("lineage_names") or []
         lineage_ranks = entry.get("lineage_ranks") or []
         kingdom = None
@@ -1654,7 +1655,7 @@ def _upsert_taxa_entries(db, entries_by_inat_id, status):
         )
 
 
-def _resolve_taxa_parents(db, entries_by_inat_id, status):
+def _resolve_taxa_parents(db, entries_by_inat_id, status, report=None):
     """Point each taxa row's ``parent_id`` at its lineage parent."""
     # Resolve parent_id using the full lineage path as the key, not just
     # the parent's scientific name. Scientific names aren't globally unique
@@ -1667,7 +1668,7 @@ def _resolve_taxa_parents(db, entries_by_inat_id, status):
     taxa = db.taxa
     inat_id_by_lineage = {}
     local_id_by_inat_id = {}
-    for inat_id, entry in entries_by_inat_id.items():
+    for inat_id, entry in counted_items(entries_by_inat_id.items(), "Looking up taxon identities", report):
         lineage = tuple(entry.get("lineage_names") or [])
         if lineage:
             # First winner by iteration order; conflicts would mean two
@@ -1678,7 +1679,7 @@ def _resolve_taxa_parents(db, entries_by_inat_id, status):
         if local_id is not None:
             local_id_by_inat_id[inat_id] = local_id
 
-    for inat_id, entry in entries_by_inat_id.items():
+    for inat_id, entry in counted_items(entries_by_inat_id.items(), "Linking parent taxa", report):
         lineage = tuple(entry.get("lineage_names") or [])
         if len(lineage) < 2:
             continue
@@ -1692,7 +1693,7 @@ def _resolve_taxa_parents(db, entries_by_inat_id, status):
         taxa.set_parent(own_local, parent_local)
 
 
-def _index_taxa_common_names(db, taxa_by_common, status):
+def _index_taxa_common_names(db, taxa_by_common, status, report=None):
     """Rebuild the English ``taxa_common_names`` index; returns rows indexed."""
     # Populate taxa_common_names — index every English common name (including
     # alternates) under its taxon so add_keyword's auto-detect can match
@@ -1707,7 +1708,7 @@ def _index_taxa_common_names(db, taxa_by_common, status):
     taxa = db.taxa
     taxa.clear_english_common_names()
     cn_loaded = 0
-    for name_lower, entry in taxa_by_common.items():
+    for name_lower, entry in counted_items(taxa_by_common.items(), "Indexing common names", report):
         inat_id = entry.get("taxon_id")
         if inat_id is None:
             continue
@@ -1719,7 +1720,7 @@ def _index_taxa_common_names(db, taxa_by_common, status):
     return cn_loaded
 
 
-def populate_taxa_db_from_json(db, taxonomy_json_path, progress_callback=None):
+def populate_taxa_db_from_json(db, taxonomy_json_path, progress_callback=None, *, report=None):
     """Populate the taxa + taxa_common_names tables from a DWCA taxonomy.json.
 
     Lets a DWCA download (which already has scientific + common names +
@@ -1752,9 +1753,9 @@ def populate_taxa_db_from_json(db, taxonomy_json_path, progress_callback=None):
     entries_by_inat_id = _taxa_entries_by_inat_id(data, taxa_by_common)
     _refuse_suspicious_taxa_payload(db, entries_by_inat_id)
     _prune_stale_taxa(db, entries_by_inat_id, _status)
-    _upsert_taxa_entries(db, entries_by_inat_id, _status)
-    _resolve_taxa_parents(db, entries_by_inat_id, _status)
-    cn_loaded = _index_taxa_common_names(db, taxa_by_common, _status)
+    _upsert_taxa_entries(db, entries_by_inat_id, _status, report)
+    _resolve_taxa_parents(db, entries_by_inat_id, _status, report)
+    cn_loaded = _index_taxa_common_names(db, taxa_by_common, _status, report)
 
     db.keyword_taxa.relink_source_species()
     db.meta.set("common_name_identity_version", str(COMMON_NAME_IDENTITY_VERSION))
@@ -2048,7 +2049,7 @@ def _build_taxonomy_lookup(taxa_by_id, common_names, alt_names, status):
     return result
 
 
-def download_taxonomy(output_path, progress_callback=None):
+def download_taxonomy(output_path, progress_callback=None, *, byte_callback=None):
     """Download iNaturalist DWCA taxonomy and build taxonomy.json.
 
     Downloads the zip, parses taxa.csv and VernacularNames.csv,
@@ -2081,7 +2082,7 @@ def download_taxonomy(output_path, progress_callback=None):
     os.makedirs(zip_dir, exist_ok=True)
     zip_path = os.path.join(zip_dir, "taxonomy-dwca.zip")
     try:
-        _download_with_resume(DWCA_URL, zip_path, progress_callback=_status)
+        _download_with_resume(DWCA_URL, zip_path, progress_callback=_status, byte_callback=byte_callback)
         _status("Download complete — parsing...")
 
         # Parse the DWCA zip

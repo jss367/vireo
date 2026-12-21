@@ -627,10 +627,11 @@ def create_inat_blueprint(
                     return {"ok": False, "errors": ["The trip list changed. Refresh it and try again."]}
                 entry = entries[0]
 
-                def progress(n: int, filename: str) -> None:
-                    job["progress"].update(current=n, total=len(entry["photos"]), current_file=filename,
-                                           phase="Comparing photos for iNaturalist")
-                    ctx.runner.push_event(job["id"], "progress", job["progress"].copy())
+                def progress(checked: int, skipped: int, total: int, filename: str) -> None:
+                    ctx.runner.push_event(job["id"], "progress", {
+                        "phase": "Comparing photos for iNaturalist", "current_file": filename,
+                        "current": checked + skipped, "total": total,
+                    })
 
                 run = Publication(db, media_dir, db.effective_config(), identification=True,
                                   checkpoint=lambda: ctx.checkpoint(job), progress=progress)

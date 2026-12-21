@@ -1,3 +1,8 @@
+/** @param {VireoEtaProgress} progress */
+export function estimateSuffix(progress) {
+  return window.VireoEta.estimateSuffix(progress);
+}
+
 export const thumbnail = window.photoThumbnailUrl;
 export const openExternalLink = window.openExternalLink;
 

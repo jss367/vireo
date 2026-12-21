@@ -1,3 +1,4 @@
+/// <reference path="../eta.d.ts" />
 // Data consumed by the navbar's classic scripts. Page action functions are
 // external: each page's independent project checks its own implementations.
 interface NavPage {
@@ -75,7 +76,7 @@ interface NavFuseResult<T> {
   score?: number;
 }
 declare class Fuse<T> {constructor(items: T[], options: {keys: {name: string; weight: number}[]; threshold: number; includeMatches?: boolean; ignoreLocation?: boolean}); search(query: string): NavFuseResult<T>[];}
-interface NavProgress {
+interface NavProgress extends VireoEtaProgress {
   current?: number;
   total?: number;
   phase?: string;

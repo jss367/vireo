@@ -1,3 +1,4 @@
+/// <reference path="../eta.d.ts" />
 // Website publishing and shared browser APIs.
 interface WebsitePhoto {id:number;filename:string;flag?:string;is_species_representative?:boolean}
 interface WebsitePublishOptions {auto_prepare:boolean;include_map:boolean;cover_id:number|null;cover_choices?:boolean;include_life_list:boolean;photos_per_species:number;include_highlights:boolean;limit_per_bucket:number;include_locations:boolean;include_pages:boolean;site_title:string;max_size:string;destination?:string}
@@ -8,7 +9,10 @@ interface WebsitePublishPreflight {preparation?:{without_edits:number;unresolved
 interface WebsitePreparation {edits:string[];compared:number;eyes:number;inspected:number;unmeasured:number;measurement_note?:string;automatic_edits:number;automatic_crops:number;changed:string[];review:string[]}
 interface WebsitePublishResult {preparation?:WebsitePreparation;destination?:string;data_files?:string[];photo_count?:number;exported_images?:number;pages?:string[];index_file?:string|null;errors?:string[]}
 interface WebsitePublishDone {status:string;errors?:string[];error?:string|null;result?:WebsitePublishResult|null}
-interface WebsitePublishProgress {phase?:string;current?:number;total?:number}
+interface WebsitePublishProgress extends VireoEtaProgress {
+  phase?: string; current?: number; total?: number;
+  checked?: number; skipped?: number; phase_total?: number;
+}
 interface WebsiteJobStreamCallbacks {onComplete:(done:unknown)=>void;onProgress?:(progress:unknown)=>void;onError?:()=>void;quietError?:boolean}
 declare class VireoFolderBrowser {constructor(options:{overlayId:string;defaultMode:string;modes:Record<string,{title:string;multiple:boolean;showCounts:boolean;startPath:()=>string;onSelect:(path:string)=>void}>});sequence:number;open(mode:string,options?:{skipInitialBrowse:boolean}):void}
 interface Window {

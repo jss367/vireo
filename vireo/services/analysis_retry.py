@@ -395,7 +395,7 @@ def _publish_features(db: Database, pid: int, detection: JsonDict, analysis: Jso
 
 
 def run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective: JsonDict, cache_dir: str,
-              *, results_dir: str | None = None,
+              *, results_dir: str | None = None, progress: Callable[[JsonDict], None] | None = None,
               expected_primary_detection_id: int | None = None, expected_reviewer_revision: str | None = None) -> JsonDict:
     """Execute only the immutable selection; partial failures stay visible and retryable."""
     from resource_ledger import bind_resource_cancel_check
@@ -407,13 +407,14 @@ def run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective: 
     with bind_resource_cancel_check(cancellation_probe):
         return _run_retry(ctx, job, photo_ids, effective, cache_dir,
                           results_dir if results_dir is not None else cache_dir,
-                          expected_primary_detection_id=expected_primary_detection_id,
+                          expected_primary_detection_id=expected_primary_detection_id, progress=progress,
                           expected_reviewer_revision=expected_reviewer_revision)
 
 
 def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective: JsonDict, cache_dir: str,
                results_dir: str, *, expected_primary_detection_id: int | None = None,
-               expected_reviewer_revision: str | None = None) -> JsonDict:
+               expected_reviewer_revision: str | None = None,
+               progress: Callable[[JsonDict], None] | None = None) -> JsonDict:
     db = ctx.thread_db()
     result: JsonDict = {"ok": True, "photos": [], "errors": [], "requested_photo_ids": photo_ids,
                        "review_refresh": {"status": "not_needed", "photo_ids": []}}
@@ -428,6 +429,8 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
         selected_ids(db, photo_ids)
         for index, pid in enumerate(photo_ids):
             ctx.checkpoint(job)
+            if progress:
+                progress({"phase": "Checking analysis", "current": index, "total": len(photo_ids)})
             stage = "readiness"
             try:
                 selected_ids(db, [pid])
@@ -471,6 +474,8 @@ def _run_retry(ctx: RetryContext, job: JobDict, photo_ids: list[int], effective:
                 result["ok"] = False
             job["progress"]["current"] = index + 1
         job["progress"]["phase"] = "Refreshing affected review suggestions"
+        if progress:
+            progress({"phase": job["progress"]["phase"], "current": len(photo_ids), "total": len(photo_ids)})
         try:
             ctx.checkpoint(job)
             _refresh_review(db, effective, results_dir, photo_ids, check_cancelled)

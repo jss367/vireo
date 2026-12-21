@@ -533,6 +533,7 @@
         detail += ' · ' + formatBytes(p.bytes_current || 0) + ' of ' +
           formatBytes(p.bytes_total);
       }
+      if (p.job_eta) detail += window.VireoEta.estimateSuffix(p);
     }
     return '<div style="font-size:13px;color:var(--text-secondary);">' +
       '<span class="btn-spinner" style="display:inline-block;margin-right:7px;"></span>' +

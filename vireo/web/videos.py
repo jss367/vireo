@@ -88,7 +88,15 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
                 ctx.checkpoint(job)
                 checked_path(row)
 
-            make_proxy(path, cache, checkpoint)
+            duration = round(json.loads(row["metadata"]).get("duration") or 0)
+
+            def progress(seconds: int) -> None:
+                ctx.runner.push_event(job["id"], "progress", {
+                    "phase": "Preparing playback copy", "current": min(seconds, duration) if duration else seconds,
+                    "total": duration, "current_file": f"{seconds:,} seconds encoded",
+                })
+
+            make_proxy(path, cache, checkpoint, progress=progress)
             return {"ready": True}
 
         job_id, _, _ = ctx.runner.start_singleton(
@@ -112,7 +120,9 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
         def work(job: JobDict) -> JsonDict:
             def progress(current: int, total: int, name: str) -> None:
                 ctx.checkpoint(job)
-                job["progress"].update(current=current, total=total, current_file=name, phase="Indexing clips")
+                ctx.runner.push_event(job["id"], "progress", {
+                    "current": current, "total": total, "current_file": name, "phase": "Indexing clips",
+                })
 
             with ctx.thread_db() as db:
                 return import_videos(db, [source], progress=progress)
@@ -230,8 +240,10 @@ def create_videos_blueprint(get_db: GetDb, get_runner: GetRunner, db_path: str) 
         def work(job: JobDict) -> JsonDict:
             def progress(i: int, total: int, seconds: float) -> None:
                 ctx.checkpoint(job)
-                job["progress"].update(current=i, total=total, phase="Looking for animals",
-                                       current_file=f"Sample {i + 1}/{total} at {seconds:.1f}s")
+                ctx.runner.push_event(job["id"], "progress", {
+                    "current": i, "total": total, "phase": "Looking for animals",
+                    "current_file": f"Sample {i + 1}/{total} at {seconds:.1f}s",
+                })
 
             result = analyze_clip(row, threshold, progress)
             ctx.checkpoint(job)
