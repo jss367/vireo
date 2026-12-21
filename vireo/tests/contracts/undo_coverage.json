@@ -371,6 +371,15 @@
       "PUT /api/v1/photos/<int:photo_id>/mask-review"
     ]
   },
+  "review_measurement": {
+    "description": "Append-only activity reports. Corrections are new reports. No photo edits.",
+    "routes": [
+      "POST /api/review/imports",
+      "POST /api/review/imports/activity",
+      "POST /api/v1/review/imports",
+      "POST /api/v1/review/imports/activity"
+    ]
+  },
   "local_history": {
     "description": "Mask snapshots are artifacts for the unsaved editor recipe; the editor gesture and saved recipe have history.",
     "routes": [

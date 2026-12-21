@@ -725,6 +725,7 @@ def build_server(client: VireoClient):
     _register_focus_tools(server, client)
     _register_sheet_tools(server, client)
     _register_species_tools(server, client)
+    _register_import_review_tools(server, client)
     _register_region_tools(server, client)
     _register_best_tools(server, client)
     _register_edit_tools(server, client)
@@ -1180,6 +1181,53 @@ def _species_assignment_payload(photo_ids, species, provenance):
             "species": species, "provenance": provenance, "add": True,
             "preserve_existing_provenance": True, "preserve_keyword_metadata": True,
             "response_mode": "compact"}
+
+
+def _register_import_review_tools(server, client):
+    """Report work separately from photo edits and image delivery."""
+    path = "/api/v1/review/imports"
+
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    def start_import_review(expected_workspace_id: int, run_key: str, collection_ids: list[int],
+                            tasks: list[str]) -> dict:
+        """Start or resume local effort tracking for recorded imports, without editing photos.
+
+        Choose a stable run_key, e.g. import-123, and tasks quality, species or both.
+        Include all recovery collection IDs on the first call. The union is frozen.
+        Reuse this key and scope after interruption. Save the returned revision.
+        """
+        return client.post_json(path, dict(expected_workspace_id=expected_workspace_id, run_key=run_key,
+                                           collection_ids=collection_ids, tasks=tasks))
+
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    def report_import_review(expected_workspace_id: int, run_key: str, expected_revision: int,
+                             request_id: str, task: str, activity: str, photo_ids: list[int]) -> dict:
+        """Report agent work on 1–500 photos for quality or species. No photo edits.
+
+        Use decide for judgments including unchanged, defer or unresolved for open cases,
+        inspect for a look without a decision, audit for a post-decision check. Each
+        counts one look per photo. Use assist for dependent decisions without a look,
+        approve_batch only for unchanged Vireo proposals without individual judgment,
+        reopen for withdrawn decisions and unknown for missing attribution. Include
+        all assessed frames of sheets. Reuse request_id only to retry the same report.
+        Save the returned revision. On a conflict read the latest report and reconcile.
+        """
+        return client.post_json(path + "/activity", dict(
+            expected_workspace_id=expected_workspace_id, run_key=run_key, expected_revision=expected_revision,
+            request_id=request_id, task=task, actor="agent", activity=activity, photo_ids=photo_ids,
+        ))
+
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
+    def get_import_review(expected_workspace_id: int, run_key: str | None = None,
+                          before: int | None = None) -> dict:
+        """Read reported review effort for one run or recent runs in this workspace.
+
+        Omit run_key for history. Pass next_before as before for older runs.
+        Counts are explicit reports, including no-change judgments. Missing work
+        remains pending. Compare rates only at similar coverage and task scope.
+        """
+        return client.get_json(path, dict(expected_workspace_id=expected_workspace_id,
+                                          run_key=run_key, before=before))
 
 
 def _register_species_tools(server, client):

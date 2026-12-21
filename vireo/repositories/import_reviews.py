@@ -1,0 +1,91 @@
+"""Local, workspace-scoped review measurements. Writers own the transaction."""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import TYPE_CHECKING
+
+from repositories.photo_visibility import photo_visible_in_workspace_sql
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator, Sequence
+
+
+class ImportReviewRepository:
+    def __init__(self, conn: sqlite3.Connection, workspace_id: int) -> None:
+        self.conn = conn
+        self.workspace_id = workspace_id
+
+    def find(self, key: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM import_reviews WHERE workspace_id=? AND run_key=?",
+            (self.workspace_id, key),
+        ).fetchone()
+
+    def recent(self, before: int, limit: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM import_reviews WHERE workspace_id=? AND id<? ORDER BY id DESC LIMIT ?",
+            (self.workspace_id, before, limit),
+        ).fetchall()
+
+    def start(
+        self, key: str, scope: str, ids: set[int], version: str, build_commit: str | None,
+    ) -> None:
+        review_id = self.conn.execute(
+            "INSERT INTO import_reviews(workspace_id,run_key,scope,photo_count,app_version,build_commit) "
+            "VALUES(?,?,?,?,?,?)", (self.workspace_id, key, scope, len(ids), version, build_commit),
+        ).lastrowid
+        self.conn.executemany(
+            "INSERT INTO import_review_members(review_id,photo_id) VALUES(?,?)",
+            ((review_id, pid) for pid in ids),
+        )
+
+    def visible(self, review_id: int, ids: Sequence[int]) -> set[int]:
+        """Deleted members cannot be reported against a new photo reusing the ID."""
+        visible = photo_visible_in_workspace_sql("m.photo_id")
+        slots = ",".join("?" for _ in ids)
+        return {r[0] for r in self.conn.execute(
+            f"SELECT m.photo_id FROM import_review_members m JOIN import_reviews r ON m.review_id=r.id "
+            f"WHERE r.workspace_id=? AND r.id=? AND m.photo_id IN ({slots}) AND {visible}",
+            (self.workspace_id, review_id, *ids, self.workspace_id, self.workspace_id),
+        )}
+
+    def receipt(self, review_id: int, request_id: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT b.revision,b.digest FROM import_review_reports b JOIN import_reviews r ON b.review_id=r.id "
+            "WHERE r.workspace_id=? AND r.id=? AND b.request_id=?",
+            (self.workspace_id, review_id, request_id),
+        ).fetchone()
+
+    def revision(self, review_id: int) -> int:
+        return self.conn.execute(
+            "SELECT COALESCE(MAX(revision),0) FROM import_review_reports WHERE review_id=? "
+            "AND review_id IN (SELECT id FROM import_reviews WHERE workspace_id=? AND id=?)",
+            (review_id, self.workspace_id, review_id),
+        ).fetchone()[0]
+
+    def append(
+        self, review_id: int, revision: int, request_id: str, digest: str,
+        task: str, actor: str, activity: str, ids: Iterable[int],
+    ) -> None:
+        result = self.conn.execute(
+            "INSERT INTO import_review_reports(review_id,revision,request_id,digest,task,actor,activity) "
+            "SELECT id,?,?,?,?,?,? FROM import_reviews WHERE workspace_id=? AND id=?",
+            (revision, request_id, digest, task, actor, activity, self.workspace_id, review_id),
+        )
+        if result.rowcount != 1:
+            raise LookupError("Review run not found in this workspace")
+        self.conn.executemany(
+            "INSERT INTO import_review_events(review_id,revision,photo_id) VALUES(?,?,?)",
+            ((review_id, revision, pid) for pid in ids),
+        )
+
+    def events(self, review_id: int) -> Iterator[sqlite3.Row]:
+        """Retain effort even after photo removal. Historical IDs stay internal."""
+        yield from self.conn.execute(
+            "SELECT b.revision,b.task,b.actor,b.activity,e.photo_id FROM import_reviews r "
+            "JOIN import_review_reports b ON b.review_id=r.id "
+            "JOIN import_review_events e ON e.review_id=r.id AND e.revision=b.revision "
+            "WHERE r.workspace_id=? AND r.id=? ORDER BY b.revision",
+            (self.workspace_id, review_id),
+        )

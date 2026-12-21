@@ -65,6 +65,7 @@ from web.folders import create_folders_blueprint
 from web.highlights import create_highlights_blueprint
 from web.history import create_history_blueprint
 from web.identity_alternatives import create_identity_alternatives_blueprint
+from web.import_reviews import create_import_reviews_blueprint
 from web.imports import create_imports_blueprint
 from web.inat import InatTokenGeneration, create_inat_blueprint
 from web.job_launchers import create_job_launchers_blueprint
@@ -1169,6 +1170,7 @@ def _register_library_blueprints(app, w):
     app.register_blueprint(create_photo_review_blueprint(
         _get_db, json_error, suggest_edits=w.suggestion_jobs.start_for_new_choice,
     ))
+    app.register_blueprint(create_import_reviews_blueprint(_get_db, json_error))
     app.register_blueprint(create_review_snapshots_blueprint(_get_db, lambda: app._job_runner, json_error))
     app.register_blueprint(create_life_list_blueprint(_get_db, json_error))
     app.register_blueprint(
@@ -1479,6 +1481,9 @@ def _register_photo_blueprints(app, w, serve_original_photo, serve_photo_preview
 # Keep this list tight — expanding it locks the surface.
 _V1_ALIASES = [
     # (v1 path, existing endpoint name, methods)
+    ("/api/v1/review/imports", "import_reviews.start_import_review", ["POST"]),
+    ("/api/v1/review/imports", "import_reviews.import_scorecards", ["GET"]),
+    ("/api/v1/review/imports/activity", "import_reviews.report_import_review", ["POST"]),
     ("/api/v1/review/photos", "review_snapshots.review_photos", ["POST"]),
     ("/api/v1/review/groups", "review_snapshots.review_groups", ["GET"]),
     ("/api/v1/photos", "photos.api_photos", ["GET"]),

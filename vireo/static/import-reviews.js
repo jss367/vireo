@@ -1,0 +1,109 @@
+// Import review history. Only explicit reports contribute to these measures.
+(function () {
+  'use strict';
+
+  /**
+   * @typedef {{completed:number, vireo_percent:number, vireo_handled:number,
+   *   agent_per_1000:number, inspected:{agent:number, photographer:number}}} Rates
+   * @typedef {Rates & {report_counts:{agent:number, photographer:number}, batch_approvals:number,
+   *   audit_inspections:number, outcomes:Record<string,number>}} Task
+   * @typedef {{run_key:string, started_at:string, photo_count:number, tasks:string[],
+   *   app_version:string, collection_ids:number[], revision:number, workspace_id:number,
+   *   overall:Rates, by_task:Record<string,Task>}} Run
+   */
+
+  /** @template {keyof HTMLElementTagNameMap} K @param {ParentNode} parent @param {K} tag @param {string} [text] */
+  function add(parent, tag, text = '') {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.append(element);
+    return element;
+  }
+
+  /** @param {HTMLElement} row @param {string} title @param {number} value @param {number} total
+   *  @param {string} label @param {string} detail */
+  function measure(row, title, value, total, label, detail) {
+    const box = add(row, 'div');
+    add(box, 'small', title);
+    add(box, 'span', label).className = 'number';
+    const bar = add(box, 'meter');
+    bar.setAttribute('aria-label', title);
+    bar.max = total;
+    bar.value = value;
+    add(box, 'small', detail);
+  }
+
+  /** @param {HTMLElement} parent @param {string} title @param {string[]} columns
+   *  @param {Run} run @param {(t:Task) => (number|string)[]} cells */
+  function table(parent, title, columns, run, cells) {
+    const grid = add(parent, 'table');
+    add(grid, 'caption', title);
+    const header = add(add(grid, 'thead'), 'tr');
+    for (const label of ['Task', ...columns]) add(header, 'th', label).scope = 'col';
+    const body = add(grid, 'tbody');
+    for (const [task, values] of Object.entries(run.by_task)) {
+      const row = add(body, 'tr');
+      add(row, 'th', task).scope = 'row';
+      for (const cell of cells(values)) add(row, 'td', String(cell));
+    }
+  }
+
+  /** @param {HTMLElement} parent @param {Run} run @param {boolean} open */
+  function renderRun(parent, run, open) {
+    const section = add(parent, 'section');
+    section.className = 'section';
+    const row = add(section, 'div');
+    row.className = 'measurements';
+    const title = add(row, 'div');
+    const n = run.photo_count;
+    const all = run.overall;
+    add(title, 'strong', run.run_key);
+    add(title, 'small', run.started_at.slice(0, 16) + ' UTC · ' + n + ' photos');
+    add(title, 'small', run.tasks.join(' + ') + ' · Vireo ' + run.app_version);
+    measure(row, 'Completed', all.completed, n, all.completed + ' / ' + n, (n - all.completed) + ' open or unreported');
+    measure(row, 'Handled by Vireo', all.vireo_handled, n, all.vireo_percent + '%', all.vireo_handled + ' photos');
+    measure(row, 'Agent reviews per 1,000', all.inspected.agent, n, String(all.agent_per_1000), all.inspected.agent + ' photos inspected');
+    const details = add(section, 'details');
+    details.open = open;
+    add(details, 'summary', 'Decisions and inspections by task');
+    const grid = add(details, 'div');
+    grid.className = 'breakdown';
+    table(grid, 'Progress by task', ['Completed', 'Handled by Vireo', 'Agent reviews per 1,000'], run,
+      t => [t.completed + ' / ' + n, t.vireo_percent + '%', t.agent_per_1000]);
+    table(grid, 'One outcome per photo', ['Vireo batch', 'Agent', 'Photographer', 'Deferred', 'Unresolved', 'Unknown', 'Pending'], run,
+      t => ['approved', 'agent', 'photographer', 'deferred', 'unresolved', 'unknown', 'pending'].map(k => t.outcomes[k] ?? 0));
+    table(grid, 'Review effort including repeat visits', ['Agent photos', 'Agent visits', 'Photographer photos', 'Photographer visits', 'Batch approvals', 'Audits'], run,
+      t => [t.inspected.agent, t.report_counts.agent, t.inspected.photographer, t.report_counts.photographer, t.batch_approvals, t.audit_inspections]);
+    add(details, 'small', 'Import collections ' + run.collection_ids.join(', ') + ' · Revision ' + run.revision);
+    const params = new URLSearchParams({expected_workspace_id: String(run.workspace_id), run_key: run.run_key});
+    const link = add(details, 'a', 'Download report (JSON)');
+    link.href = '/api/review/imports?' + params;
+    link.download = run.run_key + '.json';
+  }
+
+  /** @param {HTMLElement} status @param {HTMLElement} parent */
+  async function load(status, parent) {
+    const api = window.Vireo?.api;
+    if (!api) throw new Error('Vireo is unavailable.');
+    /** @type {{id:number, name:string}} */
+    const workspace = await api.json('/api/workspaces/active?include_folders=0');
+    const params = new URLSearchParams({expected_workspace_id: String(workspace.id)});
+    const before = new URLSearchParams(location.search).get('before');
+    if (before) params.set('before', before);
+    /** @type {{runs:Run[], next_before:number|null}} */
+    const data = await api.json('/api/review/imports?' + params);
+    status.textContent = 'Reported work in ' + workspace.name + '. Compare imports with the same tasks and similar completion. Refresh to see new reports.';
+    if (!data.runs.length) {
+      const empty = document.getElementById('empty-history');
+      if (empty instanceof HTMLTemplateElement) parent.append(empty.content.cloneNode(true));
+      return;
+    }
+    add(parent, 'p', 'Vireo gets credit when every requested task was approved in bulk without individual judgment. Each photo counts once overall. Agent inspections include deferred photos and audits. Missing reports can understate the work.');
+    data.runs.forEach((run, index) => renderRun(parent, run, index === 0));
+    if (data.next_before) add(parent, 'a', 'Older imports →').href = '?before=' + data.next_before;
+  }
+
+  const status = document.getElementById('review-status');
+  const parent = document.getElementById('review-history');
+  if (status && parent) load(status, parent).catch(error => { status.textContent = error.message; });
+})();

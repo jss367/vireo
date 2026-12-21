@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from repositories.folders import FolderRepository
     from repositories.highlight_rankings import HighlightRankingRepository
     from repositories.identity_alternatives import IdentityAlternativesRepository
+    from repositories.import_reviews import ImportReviewRepository
     from repositories.imports import ImportRepository
     from repositories.inat import InatRepository
     from repositories.job_history import JobHistoryRepository
@@ -3315,6 +3316,11 @@ class Database:
         from repositories.library_views import LibraryRepository
 
         return LibraryRepository(self.conn)
+
+    @property
+    def import_reviews(self) -> ImportReviewRepository:
+        from repositories.import_reviews import ImportReviewRepository
+        return ImportReviewRepository(self.conn, self.require_workspace_id())
 
     @property
     def collections(self) -> CollectionRepository:

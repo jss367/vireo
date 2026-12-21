@@ -1484,6 +1484,78 @@
   ],
   [
    "table",
+   "import_reviews",
+   "import_reviews",
+   "CREATE TABLE import_reviews (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,\n        run_key TEXT NOT NULL, scope TEXT NOT NULL, photo_count INTEGER NOT NULL,\n        app_version TEXT NOT NULL, build_commit TEXT, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n        UNIQUE(workspace_id, run_key)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_import_reviews_1",
+   "import_reviews",
+   null
+  ],
+  [
+   "index",
+   "import_review_recent",
+   "import_reviews",
+   "CREATE INDEX import_review_recent ON import_reviews(workspace_id, id)"
+  ],
+  [
+   "table",
+   "import_review_members",
+   "import_review_members",
+   "CREATE TABLE import_review_members (\n        review_id INTEGER NOT NULL REFERENCES import_reviews(id) ON DELETE CASCADE,\n        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,\n        PRIMARY KEY(review_id, photo_id)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_import_review_members_1",
+   "import_review_members",
+   null
+  ],
+  [
+   "index",
+   "import_review_photo",
+   "import_review_members",
+   "CREATE INDEX import_review_photo ON import_review_members(photo_id)"
+  ],
+  [
+   "table",
+   "import_review_reports",
+   "import_review_reports",
+   "CREATE TABLE import_review_reports (\n        review_id INTEGER NOT NULL REFERENCES import_reviews(id) ON DELETE CASCADE,\n        revision INTEGER NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL,\n        task TEXT NOT NULL, actor TEXT NOT NULL, activity TEXT NOT NULL,\n        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n        PRIMARY KEY(review_id, revision), UNIQUE(review_id, request_id)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_import_review_reports_1",
+   "import_review_reports",
+   null
+  ],
+  [
+   "index",
+   "sqlite_autoindex_import_review_reports_2",
+   "import_review_reports",
+   null
+  ],
+  [
+   "table",
+   "import_review_events",
+   "import_review_events",
+   "CREATE TABLE import_review_events (\n        review_id INTEGER NOT NULL, revision INTEGER NOT NULL, photo_id INTEGER NOT NULL,\n        PRIMARY KEY(review_id, revision, photo_id),\n        FOREIGN KEY(review_id, revision) REFERENCES import_review_reports(review_id, revision) ON DELETE CASCADE\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_import_review_events_1",
+   "import_review_events",
+   null
+  ],
+  [
+   "index",
+   "import_review_by_photo",
+   "import_review_events",
+   "CREATE INDEX import_review_by_photo\n                    ON import_review_events(review_id, photo_id, revision)"
+  ],
+  [
+   "table",
    "library_transition",
    "library_transition",
    "CREATE TABLE library_transition (\n        workspace_id INTEGER PRIMARY KEY,\n        outcome TEXT NOT NULL DEFAULT 'pending',\n        definition TEXT,\n        view_id INTEGER\n    )"

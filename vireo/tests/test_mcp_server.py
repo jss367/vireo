@@ -104,6 +104,7 @@ def test_tools_are_the_documented_set(mcp):
         "find_photos_by_text", "get_photo", "view_photo", "burst", "list_bursts", "focus_crop",
         "contact_sheet",
         "set_flag", "set_rating", "add_keyword", "remove_keyword",
+        "start_import_review", "report_import_review", "get_import_review",
         "get_species_evidence", "preview_species_assignment", "apply_species_assignment",
         "list_assignment_conflicts", "review_species_assignment", "reject_region", "restore_region",
         "best_of_each_species", "choose_best_photo",
@@ -2219,3 +2220,20 @@ def test_preview_frame_repair_runs_only_the_unreviewed_scope(mcp, process_model)
     assert job["status"] == "completed", job
     params, = process_model
     assert params.skip_regroup and params.repair.frames == {str(second): "a" * 64}
+
+
+def test_import_review_tools_count_agent_work_without_edits(mcp):
+    server, db, _ = mcp
+    ids = [p["id"] for p in db.photos.list_page()]
+    collection = db.collections.add_import("Batch", ids)
+    db.commit()
+    scope = {"expected_workspace_id": db.active_workspace_id, "run_key": "import-3"}
+    result = call(server, "start_import_review", **scope, tasks=["quality"], collection_ids=[collection])
+    assert result["revision"] == 0
+    receipt = call(server, "report_import_review", **scope, expected_revision=0, request_id="inspection",
+                   task="quality", activity="defer", photo_ids=ids)
+    assert receipt["revision"] == 1
+    report = call(server, "get_import_review", **scope)
+    assert report["overall"]["agent_per_1000"] == 1000
+    assert report["by_task"]["quality"]["outcomes"]["deferred"] == len(ids)
+    assert call(server, "get_import_review", expected_workspace_id=db.active_workspace_id)["runs"] == [report]

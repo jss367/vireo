@@ -34,6 +34,9 @@ Desktop, paste the JSON from the same Settings section into
 `GET /api/system/mcp-config` returns the command, the Claude Code one-liner
 and the Claude Desktop JSON for the running install.
 
+Import measurement tools include `start_import_review`, `report_import_review` and
+`get_import_review`. See [Review effort by import](#review-effort-by-import).
+
 Tools: `vireo_status`, `list_workspaces`, `activate_workspace`,
 `list_folders`, `list_collections`, `search_keywords`, `search_photos`,
 `find_photos_by_text`, `get_photo`, `view_photo` (the preview, the
@@ -228,6 +231,9 @@ Current stable set:
 | POST | `/api/v1/shutdown` | Gracefully stop the sidecar. |
 | GET  | `/api/v1/photos` | List/search photos in the active workspace. |
 | GET  | `/api/v1/photos/<id>` | One photo's metadata. |
+| POST | `/api/v1/review/imports` | Start or resume [review measurement](#review-effort-by-import) for one or more import collections. |
+| POST | `/api/v1/review/imports/activity` | Record a batch of inspections or outcomes without editing photos. |
+| GET  | `/api/v1/review/imports` | Read a report or page through the active workspace’s review history. |
 | POST | `/api/v1/review/photos` | Read catalog fields and save conditions for up to 200 photos. See [Automated photo review](#automated-photo-review). |
 | GET  | `/api/v1/review/groups` | Read saved group membership and pending grouping jobs for one collection. |
 | GET  | `/api/v1/collections` | Collections in the active workspace. |
@@ -245,6 +251,82 @@ Current stable set:
 | GET  | `/api/v1/species-best` | The best photos of each species within a scope, each with the decision behind its first photo. See [the best photo of each species](#the-best-photo-of-each-species). |
 | POST | `/api/v1/species-best/choose` | Record that one photo is the best of a species among others: `{"species": str, "photo_id": int, "over"?: [int], "folder_id"?, "collection_id"?, "rules"?, "source"?: str, "reason"?: str}`. |
 | GET  | `/api/v1/folders/<id>/bursts` | List a folder’s bursts with coverage, provisional rankings and review reasons. Use `limit` and `offset` to page through bursts. `margin` sets the relative sharpness gap for a close call (default 0.10). |
+
+### Review effort by import
+
+Open **Import photos → Review effort by import** for the current workspace’s
+history and downloadable reports. Measurement is opt-in. The report counts
+work explicitly recorded by a review client. Image requests, model predictions,
+catalog edits and their undo history do not establish who inspected a photo.
+An unreported decision stays pending. Corrections and withdrawals must be
+reported separately. Reporting never changes labels, flags or originals.
+
+Start with `POST /api/v1/review/imports` or `start_import_review`.
+
+```json
+{"expected_workspace_id":2,"run_key":"import-47","collection_ids":[47,48],"tasks":["species","quality"]}
+```
+
+Use the requested tasks and the recorded import collections for the shoot,
+including any recovery attempts. The denominator is the union of their unique
+photo IDs **at tracking start**, including offline photos. Check membership
+against the import manifest before starting. A changed collection size or an
+unavailable photo blocks enrollment. Later collection changes do not revise
+the denominator. Reuse the same key and scope to resume. The response includes
+`photo_count` and `revision`. Keys and request IDs are 1–96 characters long,
+start with an ASCII letter or digit and may also contain dots, hyphens or
+underscores. Use opaque identifiers without private locations or paths.
+
+For each group of 1–500 distinct photos with the same outcome, send
+`POST /api/v1/review/imports/activity`. The `report_import_review` tool
+supplies `actor` as `agent`. Other clients can explicitly report
+`photographer` activity. Keep these observations alongside the decision journal.
+
+```json
+{"expected_workspace_id":2,"run_key":"import-47","request_id":"quality-1","expected_revision":0,
+ "actor":"agent","task":"quality","activity":"decide","photo_ids":[71,72,73]}
+```
+
+| Activity | Meaning | Counts an inspection |
+|---|---|---|
+| `decide` | Completed an individual judgment, including deliberately leaving a flag unchanged | Yes |
+| `inspect` | Looked at a photo, decision pending | Yes |
+| `defer` | Examined the photo and put the comparison on hold | Yes |
+| `unresolved` | Reviewed but unable to resolve the case, including a second unidentified subject | Yes |
+| `audit` | Checked the result without changing the decision | Yes |
+| `assist` | A decision depended on this reviewer’s judgment without a new inspection of this photo | No |
+| `approve_batch` | Approved unchanged Vireo proposals in bulk | No |
+| `reopen` | Withdrew a decision, including after Undo | No |
+| `unknown` | Attribution unavailable | No |
+
+Count one inspection per assessed photo in a contact sheet. Send one activity
+for that visit. A decision on a later visit counts again. Record one species
+outcome per photo, covering every subject. Use `assist` for labels that
+depend on a reviewer choosing an anchor without inspecting the target.
+Never report manual group edits as Vireo proposals. Each accepted
+`approve_batch` request counts as one batch. It cannot erase the need for
+individual judgment or settle a deferred, unresolved or unknown case.
+
+Persist each request before delivery and use the returned `revision` for the
+next write. An identical retry returns `duplicate: true`, its original
+`recorded_revision` and the current `revision`. Reusing a request ID for
+different content, a stale revision, a workspace switch or leaving the scope
+returns 409. Reconcile with the journal before continuing. Never repeat a photo
+edit to retry a measurement.
+
+Read `GET /api/v1/review/imports?expected_workspace_id=2&run_key=import-47`
+or call `get_import_review`. Omit `run_key` for ten recent runs and use
+`next_before` as `before` for older pages. Each task reports mutually exclusive
+outcomes and separate inspection totals. The overall agent rate is 1,000 times
+unique photos inspected in either task divided by the frozen count. The Vireo
+share counts photos with reported batch approval on every requested task,
+without individual judgment. Post-decision audits count toward effort.
+Pending, deferred and unresolved photos stay in the denominator.
+
+These are client-reported measurements. They cannot independently verify
+proposal origin, infer missing work or establish photographic quality. Compare
+runs with similar subject mix, requested tasks and completion, and check
+missed keepers and incorrect identifications separately.
 
 ### Automated photo review
 

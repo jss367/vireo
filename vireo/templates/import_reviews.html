@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="/favicon.ico">
+<link rel="stylesheet" href="/static/vireo-base.css">
+<title>Review effort by import · Vireo</title>
+<style>
+main.content { max-width:1080px; line-height:1.5; font-size:14px; }
+main a { color:var(--accent); }
+main h1 { margin:18px 0 4px; font-size:24px; }
+main p { color:var(--text-secondary); max-width:85ch; margin:6px 0 12px; }
+main section { margin-top:20px; }
+main summary { cursor:pointer; }
+main small { display:block; color:var(--text-secondary); font-size:12px; }
+main .measurements { display:grid; grid-template-columns:minmax(155px,1.5fr) repeat(3,1fr); gap:16px; margin:8px 0; }
+main strong { display:block; overflow-wrap:anywhere; }
+main .number { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+main meter { display:block; width:100%; max-width:155px; height:11px; }
+main .breakdown { overflow:auto; margin:12px 0; }
+main table { width:100%; text-align:right; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+main th, main td { padding:6px 10px; border-bottom:1px solid var(--border-primary); }
+main th { font-weight:500; }
+main tr > :first-child { text-align:left; }
+main caption { font-weight:600; text-align:left; padding:8px 0; }
+@media (max-width:720px) {
+  main.content { padding:18px 12px; }
+  main .measurements { grid-template-columns:1fr 1fr; }
+  main .section { padding:14px; }
+}
+</style>
+</head>
+<body>
+{% include '_navbar.html' %}
+<main class="content">
+  <a href="/import">← Import photos</a>
+  <h1>Review effort by import</h1>
+  <p id="review-status" role="status">Loading reported work…</p>
+  <div id="review-history"></div>
+  <template id="empty-history">
+    <section class="section">
+      <h2 class="section-title">No review reports yet</h2>
+      <p>Start tracking a recorded import with the agent’s <code>start_import_review</code> tool.
+         A flag or a species label alone cannot tell us which photos someone inspected.</p>
+    </section>
+  </template>
+</main>
+<script defer src="/static/import-reviews.js"></script>
+</body>
+</html>
