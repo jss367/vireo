@@ -78,7 +78,7 @@ def test_import_originals_are_opt_in_and_versioned(app_and_db, tmp_path):
     client = app.test_client()
     path = "/api/review/imports"
     scope = {"expected_workspace_id": db.active_workspace_id, "run_key": "originals"}
-    client.post(path, json={**scope, "collection_ids": [cid], "tasks": ["quality"]})
+    client.post(path, json={**scope, "collection_ids": [cid], "tasks": ["quality", "species"]})
     params = {**scope, "task": "quality"}
     group, = client.get(path + "/queue", query_string=params).json["groups"]
     params["group_key"] = group["key"]
@@ -86,6 +86,10 @@ def test_import_originals_are_opt_in_and_versioned(app_and_db, tmp_path):
     params["proposals"] = 1
     before = client.get(path + "/queue", query_string=params).json["proposals"]
     assert before["tracking"]["links"] == 2
+    species = client.get(path + "/queue", query_string={**scope, "task": "species"}).json
+    detail = client.get(path + "/queue", query_string={**scope, "task": "species", "proposals": 1,
+                                                       "group_key": species["groups"][0]["key"]}).json
+    assert detail["proposals"]["species"]["unresolved"] == 3
     (tmp_path / "2.png").unlink()
     after = client.get(path + "/queue", query_string=params).json["proposals"]
     assert after["tracking"]["links"] == 0

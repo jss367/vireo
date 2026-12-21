@@ -1219,3 +1219,26 @@ and compatible masks when available. Every extension must also match the
 original reference. A gap, ambiguous match or competing animal can end a
 track. The limit is 12 frames. Recompute after a correction and compare track
 keys to identify affected evidence. No box or label is changed.
+
+### Inspect proposed species sets
+
+In species review, the same original comparison returns `proposals.species`.
+Each subject records its identity or a reason for abstaining, prediction IDs,
+model scores, available calibration history and geographic context. A model's
+candidate score measures relative support within its label set. It does not
+estimate the probability of a correct identification.
+
+An agreeing pair must also pass Review's consensus check. A single-model
+candidate with a score of at least 0.85 is a separate inspection suggestion.
+This exploratory cutoff has no authority to label photos. A weak matching
+guess may borrow support from one clear, corroborated reference on a short
+track of single animals. The target retains the supporting detection,
+predictions and track key. Conflicting identities produce one track exception.
+Missing, superseded, ambiguous and rejected guesses cannot establish identity.
+
+`all_subjects_supported` describes coverage of the retained animals. Verify
+the whole composition for missed animals. A supported set still requires
+review. Existing labels are preserved. Evaluate frozen sets separately using
+`services.import_species.evaluate` with one independent reference set per
+photo, including empty sets for confirmed negatives. A species match alone
+cannot prove which individual animal was followed.
