@@ -1,5 +1,6 @@
 {
   "bundle": {
+    "licenseFile": null,
     "macOS": {
       "files": {
         "Frameworks": "../dist/macos-sidecar/vireo-server.app/Contents/Frameworks",
