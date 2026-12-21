@@ -7,6 +7,7 @@ import { VireoFilter, VireoTextSearch } from './shared.js';
 /** @typedef {import('./videos.js').Clip} Clip */
 /** @type {Clip[]} */
 let library = [];
+let libraryStatus = 'Loading videos…';
 /** @type {Clip[]} */
 let ordered = [];
 /** @type {WeakMap<Clip, HTMLButtonElement>} */
@@ -19,6 +20,7 @@ const grid = /** @type {HTMLElement} */ (document.getElementById('grid'));
 /** @param {Clip[]} clips @param {typeof play} open */
 export function setGridVideos(clips, open) {
   library = clips;
+  libraryStatus = '';
   buttons = new WeakMap();
   play = open;
   renderVideoCards();
@@ -195,6 +197,25 @@ function videoCard(clip) {
   return card;
 }
 
+export function videoLibraryUnavailable() {
+  if (!libraryStatus) return;
+  libraryStatus = 'Videos unavailable. Open Manage videos to try again.';
+  renderVideoCards();
+}
+
+function renderVideoActions(/** @type {boolean} */ only, /** @type {Clip[] | null} */ scoped) {
+  const manage = /** @type {HTMLElement} */ (document.getElementById('openVideos'));
+  manage.hidden = !only;
+  const empty = /** @type {HTMLElement} */ (document.getElementById('noVideos'));
+  empty.hidden = !only || !!scoped?.length;
+  if (empty.hidden) return;
+  const message = /** @type {HTMLElement} */ (document.getElementById('noVideosMessage'));
+  const scan = /** @type {HTMLElement} */ (document.getElementById('scanVideos'));
+  scan.hidden = !!libraryStatus || library.length > 0;
+  message.textContent = libraryStatus || (!library.length ? 'No videos in this workspace yet.' :
+    !scoped ? 'Clear photo-only filters or collections to see videos.' : 'No videos match this view.');
+}
+
 export function renderVideoCards() {
   const mode = VireoFilter.getMediaType();
   const only = mode === 'videos';
@@ -205,13 +226,7 @@ export function renderVideoCards() {
   clips.sort((a, b) => order(a, b, sort));
   container.dataset.media = mode;
   container.classList.toggle('has-videos', clips.length > 0);
-  const summary = /** @type {HTMLElement} */ (document.getElementById('browseVideoCount'));
-  summary.textContent = !scoped && library.length ? 'Photo-only filter' :
-    clips.length ? clips.length.toLocaleString() + (clips.length === 1 ? ' video' : ' videos') : '';
-  const empty = /** @type {HTMLElement} */ (document.getElementById('noVideos'));
-  empty.hidden = !only || !!clips.length;
-  empty.textContent = !scoped ? 'Clear photo-only filters or collections to see videos.' :
-    library.length ? 'No videos match this view.' : 'Use Manage videos to scan a folder of MP4 or MOV files.';
+  renderVideoActions(only, scoped);
   ordered = clips;
   const unused = new Set(grid.querySelectorAll('.browse-video-card'));
   grid.querySelector('.video-group')?.remove();

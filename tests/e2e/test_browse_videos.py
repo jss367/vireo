@@ -17,8 +17,7 @@ def test_scan_seek_review_and_save(page, live_server, tmp_path):
     clip = clips / "bird.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=3",
                     "-c:v", "libx264", "-threads", "2", str(clip)], check=True)
-    page.goto(live_server["url"] + "/browse")
-    page.locator("#openVideos").click()
+    page.goto(live_server["url"] + "/browse?panel=videos")
     page.locator("#videoSource").fill(str(clips))
     page.locator("#videoScan button").click()
     page.locator("#videoGrid button").click(timeout=12000)
@@ -45,8 +44,7 @@ def test_linked_moment_survives_fallback_to_playback_copy(page, live_server, tmp
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=3",
                     "-c:v", "libx264", "-threads", "2", str(clip)], check=True)
     root = live_server["url"]
-    page.goto(root + "/browse")
-    page.locator("#openVideos").click()
+    page.goto(root + "/browse?panel=videos")
     page.locator("#videoSource").fill(str(tmp_path))
     page.locator("#videoScan button").click()
     expect(page.locator("#videoGrid button")).to_have_count(1, timeout=12000)
@@ -89,8 +87,7 @@ def test_confirm_find_revisit_and_remove_video_sighting(page, live_server, tmp_p
         "samples": 3, "model": "test", "picks": [1.5],
         "moments": [{"seconds": 1.5, "subjects": [{"species": "Osprey"}]}],
     }))
-    page.goto(root + "/browse")
-    page.locator("#openVideos").click()
+    page.goto(root + "/browse?panel=videos")
     page.locator("#videoSource").fill(str(tmp_path))
     page.locator("#videoScan button").click()
     page.locator("#videoGrid button").click(timeout=12000)
@@ -106,7 +103,10 @@ def test_confirm_find_revisit_and_remove_video_sighting(page, live_server, tmp_p
     expect(page.locator("#videoGrid button")).to_have_count(1)
 
     page.goto(root + "/life-list")
+    expect(page.locator("#meta")).to_contain_text("confirmed identification")
     page.locator("#speciesSearch").fill("Osprey")
+    # The debounced search replaces the cards, closing any open encounters.
+    expect(page.locator("#meta")).to_contain_text("1 shown")
     card = page.locator('.species-card[data-species="Osprey"]')
     expect(card).to_contain_text("1 video encounter")
     card.locator("summary").click()

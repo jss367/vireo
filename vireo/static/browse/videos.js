@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { clipDuration, setGridVideos } from './media-grid.js';
+import { clipDuration, setGridVideos, videoLibraryUnavailable } from './media-grid.js';
 import { safeFetch, VireoTextSearch } from './shared.js';
 
 /** @typedef {{id: number, name: string, path: string, version: string, duration?: number, captured?: string, location?: string, width?: number, height?: number, codec?: string, fps?: number, flag: string, rating: number, keywords: string[], sightings?: Sighting[], warning?: string}} Clip */
@@ -222,12 +222,21 @@ function playFromBrowse(clip, ordered) {
 }
 
 export function loadBrowseVideos() {
-  refresh().catch(() => { element('browseVideoCount').textContent = 'Videos unavailable'; });
+  refresh().catch(videoLibraryUnavailable);
 }
 
-element('openVideos').addEventListener('click', () => {
+function manageVideos() {
   showLibrary();
-  refresh().catch(error => { status.textContent = String(error); });
+  refresh().catch(error => {
+    videoLibraryUnavailable();
+    status.textContent = String(error);
+  });
+}
+
+element('openVideos').addEventListener('click', manageVideos);
+element('scanVideos').addEventListener('click', () => {
+  manageVideos();
+  field('videoSource').focus();
 });
 dialog.addEventListener('keydown', event => event.stopPropagation());
 dialog.addEventListener('close', stop);

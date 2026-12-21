@@ -70,6 +70,7 @@ import { bindBrowseHistogram } from './histogram.js';
   /** @type {HTMLElement} */ (document.querySelector('.browse-view-controls'))
 );
 
+document.querySelector('#vireoFilterBar .vf-total')?.after(/** @type {HTMLElement} */ (document.getElementById('openVideos')));
 const filters = /** @type {HTMLElement} */ (document.getElementById('vireoFilterPopover'));
 filters.querySelector('.vf-quick-grid')?.prepend(/** @type {HTMLElement} */ (document.getElementById('browseMediaFilter')));
 filters.setAttribute('aria-label', 'Edit media filters');

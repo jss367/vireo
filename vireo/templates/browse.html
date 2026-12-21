@@ -1865,12 +1865,6 @@ body.sidebar-resizing {
   <!-- Sidebar -->
   <aside class="sidebar" id="browseSidebar">
     <div class="sidebar-section">
-      <div class="video-library-actions">
-        <button type="button" id="openVideos">Manage videos</button>
-        <span id="browseVideoCount" aria-live="polite"></span>
-      </div>
-    </div>
-    <div class="sidebar-section">
       {% include '_species_navigation.html' %}
     </div>
     <div class="sidebar-section">
@@ -1911,6 +1905,7 @@ body.sidebar-resizing {
     <!-- Universal filter bar (shared module) + Browse view controls -->
     <div class="filter-bar browse-filter-shell">
       {% include '_filterbar.html' %}
+      <button type="button" id="openVideos" hidden>Manage videos</button>
       <label class="vf-quick-group" id="browseMediaFilter">
         <span>Media type</span>
         <span class="vf-quick-control">
@@ -2136,7 +2131,10 @@ body.sidebar-resizing {
         <button data-browse-on="click:loadPreviousPhotos" id="loadPreviousPhotosButton" style="margin-left:10px;padding:5px 12px;border:1px solid var(--border-subtle);border-radius:3px;background:var(--bg-tertiary);color:var(--text-primary);font-size:12px;font-weight:600;cursor:pointer;">Browse from beginning</button>
       </div>
       <div class="grid" id="grid" tabindex="-1"></div>
-      <div class="empty-state" id="noVideos" hidden></div>
+      <div class="empty-state" id="noVideos" hidden>
+        <p id="noVideosMessage" role="status"></p>
+        <button type="button" class="modal-btn modal-btn-primary" id="scanVideos" hidden>Scan for videos</button>
+      </div>
       <div class="scroll-sentinel" id="scrollSentinel"></div>
       <div class="empty-state" id="emptyState" style="display:none;">No photos match the current filters.</div>
       <div class="empty-state" id="welcomeState" style="display:none;">
