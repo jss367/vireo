@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 76
+SCHEMA_VERSION = 77
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -251,6 +251,17 @@ def create_import_reviews(conn):
     )""")
     conn.execute("""CREATE INDEX IF NOT EXISTS import_review_by_photo
                     ON import_review_events(review_id, photo_id, revision)""")
+
+
+def create_import_review_checks(conn):
+    """Fingerprints of the catalog when a decision was reported."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS import_review_checks (
+        review_id INTEGER NOT NULL, revision INTEGER NOT NULL, photo_id INTEGER NOT NULL,
+        decision TEXT NOT NULL, location TEXT NOT NULL,
+        PRIMARY KEY(review_id, revision, photo_id),
+        FOREIGN KEY(review_id, revision, photo_id)
+            REFERENCES import_review_events(review_id, revision, photo_id) ON DELETE CASCADE
+    )""")
 
 
 def create_library_transition(conn):
@@ -2163,6 +2174,7 @@ class CanonicalSchema:
         create_photo_visibility_schema(self.conn)
         create_library_views(self.conn)
         create_import_reviews(self.conn)
+        create_import_review_checks(self.conn)
         create_library_transition(self.conn)
         # After the tables its triggers watch, and before the stored ranking,
         # which watches it.

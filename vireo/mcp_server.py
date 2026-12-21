@@ -1229,6 +1229,41 @@ def _register_import_review_tools(server, client):
         return client.get_json(path, dict(expected_workspace_id=expected_workspace_id,
                                           run_key=run_key, before=before))
 
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
+    def get_import_review_queue(expected_workspace_id: int, run_key: str, task: str,
+                                show: str = "open", limit: int = 10, cursor: str | None = None,
+                                group_key: str | None = None) -> dict:
+        """Resume quality or species review without reimporting or reporting inspections.
+
+        Choose open, ready, blocked or all. Pages contain 1–50 whole groups.
+        Use next_cursor for more. Refresh from the start after reports or changes.
+        Pass one group's key as group_key for every frame, comparison evidence,
+        uncertainty, retryable IDs and the saved catalog state. Completed frames
+        are context only. Check changed fields before reporting a new decision.
+        Suggestions always require review. Never infer absence from a missing subject.
+        """
+        params = dict(expected_workspace_id=expected_workspace_id, run_key=run_key, task=task)
+        if group_key is not None:
+            params.update(group_key=group_key)
+        else:
+            params.update(show=show, limit=limit, cursor=cursor)
+        return client.get_json(path + "/queue", params)
+
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    def retry_import_review_analysis(expected_workspace_id: int, run_key: str, task: str, group_key: str,
+                                      evidence_version: str, photo_ids: list[int]) -> dict:
+        """With authorization, retry missing analysis on 1–200 selected retryable IDs.
+
+        Use the group's evidence.version. Runs detection, segmentation or quality
+        only as needed. Never retries imports or changes flags or labels. Wait
+        with get_job and refresh the queue. Inspect persistent failures before
+        another attempt.
+        """
+        return client.post_json("/api/v1/photos/analysis-retry", dict(
+            expected_workspace_id=expected_workspace_id, photo_ids=photo_ids,
+            import_review=dict(run_key=run_key, task=task, group_key=group_key, evidence_version=evidence_version),
+        ))
+
 
 def _register_species_tools(server, client):
     """Identification evidence and deliberate, token-guarded additive edits."""

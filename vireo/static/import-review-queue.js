@@ -1,0 +1,180 @@
+// The queue is advisory. Opening evidence never records an inspection.
+(function () {
+  'use strict';
+
+  /**
+   * @typedef {{number:number, key:string, status:string, photo_ids:number[], pending_ids:number[],
+   *   changed:Record<string,string[]>, missing_subject_ids:number[], offline_ids:number[],
+   *   next_action:string, sidecar_pending_ids:number[], multiple_subject_ids:number[], grouped:boolean}} Group
+   * @typedef {{id:number, filename:string, pending:boolean, preview_url:string, original_focus_url:string,
+   *   focus_crop_url:string, focus_crop_mask_url:string|null, mask_url:string|null, flag:string, rating:number,
+   *   sidecar_pending:boolean, location_path:string[], quality_pct?:number, reasons?:string[], analysis:{explanation:string}|null,
+   *   regions:{id:number,crop_url:string}[], species_assignments:{species:string}[],
+   *   species:{review_reasons:string[],subjects:{detection_id:number,predictions:{candidate:boolean,species:string}[]}[]}|null}} Frame
+   * @typedef {{frames:Frame[], retryable_ids:number[], incomplete_ids:number[], version:string,
+   *   comparison:{ranking_status:string, ranked_candidate_id:number|null, reason:string|null}|null}} Evidence
+   * @typedef {{workspace_id:number, run_key:string, task:string, revision:number, unavailable:number,
+   *   show:string, grouping_error:string|null, grouping_jobs:{id:string}[], groups:Group[], next_cursor:string|null,
+   *   group?:Group, evidence?:Evidence, matching_groups:number,
+   *   counts:{groups:number, open_groups:number, pending:number, unchecked:number, sidecar_pending:number,
+   *     missing_subjects:number, affected_frames:number, deferred_missing_subjects:number, deferred_affected_frames:number,
+   *     by_status:{completed:number, deferred:number, changed:number, unstarted:number}},
+   *   recovery:{storage:Record<string,{free:number}|null>, active_jobs:{type:string,status:string}[],
+   *     import_attempts:{retry_of:string|null, status:string, verified:number|null, failed:number|null, copied:number|null, unverified_duplicate:number|null}[],
+   *     archives:{collection_id:number, state:string, has_error:number}[]}}} Queue
+   */
+
+  /** @template {keyof HTMLElementTagNameMap} K @param {ParentNode} parent @param {K} tag @param {string} [text] */
+  function add(parent, tag, text = '') {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.append(element);
+    return element;
+  }
+
+  /** @param {Queue} queue @param {Record<string,string>} [filter] */
+  function url(queue, filter = {}) {
+    return '/import/reviews/queue?' + new URLSearchParams({
+      expected_workspace_id: String(queue.workspace_id), run_key: queue.run_key, task: queue.task, ...filter,
+    });
+  }
+
+  /** @param {HTMLElement} parent @param {Queue} queue */
+  function summary(parent, queue) {
+    const c = queue.counts;
+    const s = c.by_status;
+    add(parent, 'h2', s.completed + ' of ' + c.groups + ' groups completed · ' + c.pending + ' photos to review');
+    add(parent, 'p', s.unstarted + ' unstarted · ' + s.deferred + ' deferred · ' + s.changed + ' with later changes · ' + c.sidecar_pending + ' pending sidecar writes');
+    if (c.missing_subjects) add(parent, 'p', c.missing_subjects + ' photos lack an animal region in open comparisons covering ' + c.affected_frames + ' frames.');
+    if (c.deferred_missing_subjects) add(parent, 'p', 'Deferred groups contain ' + c.deferred_missing_subjects + ' missing subjects across ' + c.deferred_affected_frames + ' frames.');
+    if (queue.unavailable) add(parent, 'p', queue.unavailable + ' imported photos are unavailable and excluded from the groups.').className = 'marked';
+    if (c.unchecked) add(parent, 'p', c.unchecked + ' earlier decisions have no catalog snapshot to compare.');
+    if (queue.grouping_error) add(parent, 'p', queue.grouping_error + '. Unassigned frames appear individually.').className = 'marked';
+    if (queue.grouping_jobs.length) add(parent, 'p', 'Grouping is in progress. Refresh before deciding.').className = 'marked';
+    const details = add(parent, 'details');
+    const r = queue.recovery;
+    add(details, 'summary', 'Storage, verification and recovery · ' + r.active_jobs.length + ' active jobs');
+    for (const job of r.active_jobs) add(details, 'p', job.type + ' · ' + job.status);
+    for (const [name, data] of Object.entries(r.storage)) {
+      add(details, 'small', name + (data ? ' · ' + window.formatBytes(data.free) + ' free' : ' · free space unknown'));
+    }
+    for (const job of r.import_attempts) {
+      add(details, 'p', (job.retry_of ? 'Retry' : 'Import') + ' · ' + job.status + ' · ' + (job.verified ?? 'unknown') +
+        ' verified · ' + (job.copied ?? 'unknown') + ' copied · ' + (job.failed ?? 'unknown') + ' failed · ' +
+        (job.unverified_duplicate ?? 'unknown') + ' unverified duplicates');
+    }
+    if (!r.import_attempts.length) add(details, 'p', 'No saved copy verification report for this selection.');
+    for (const a of r.archives) add(details, 'p', 'Archive for import ' + a.collection_id + ' · ' + a.state + (a.has_error ? ' · check transfer error' : ''));
+    add(details, 'a', 'View jobs and recovery options').href = '/jobs';
+  }
+
+  /** @param {HTMLElement} parent @param {Queue} queue */
+  function list(parent, queue) {
+    const nav = add(parent, 'nav');
+    for (const [show, label] of Object.entries({open:'Open', ready:'With subjects', blocked:'Needs attention', all:'All groups'})) {
+      const link = add(nav, 'a', label);
+      link.href = url(queue, {show});
+      if (show === queue.show) link.setAttribute('aria-current', 'page');
+    }
+    if (!queue.groups.length) add(parent, 'p', 'No groups match this filter.');
+    for (const group of queue.groups) {
+      const section = add(parent, 'section');
+      section.className = 'section group';
+      const thumb = add(section, 'img');
+      thumb.alt = '';
+      thumb.loading = 'lazy';
+      thumb.src = '/thumbnails/' + group.photo_ids[0] + '.jpg';
+      const text = add(section, 'div');
+      add(text, 'h3', 'Group ' + group.number + ' · ' + group.status.replace('_', ' '));
+      add(text, 'small', group.pending_ids.length + ' open of ' + group.photo_ids.length + ' · ' +
+        group.missing_subject_ids.length + ' missing subjects · ' + group.multiple_subject_ids.length + ' with multiple subjects');
+      add(text, 'p', group.next_action);
+      add(section, 'a', 'View all frames →').href = url(queue, {group_key:group.key});
+    }
+    if (queue.next_cursor) add(parent, 'a', 'More groups →').href = url(queue, {show:queue.show, cursor:queue.next_cursor});
+  }
+
+  /** @param {HTMLElement} parent @param {string} src @param {string} label */
+  function image(parent, src, label) {
+    const link = add(parent, 'a');
+    link.href = src;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    const img = add(link, 'img');
+    img.loading = 'lazy';
+    img.alt = label;
+    img.addEventListener('error', () => { img.alt = 'Image unavailable'; });
+    img.src = src;
+    link.append(label);
+  }
+
+  /** @param {HTMLElement} parent @param {Frame} frame @param {Group} group */
+  function card(parent, frame, group) {
+    const box = add(parent, 'section');
+    box.className = 'section';
+    add(box, 'h3', frame.filename + (frame.pending ? '' : ' · completed context'));
+    const changed = group.changed[frame.id];
+    if (changed) add(box, 'p', 'Changed since review · ' + changed.join(', ')).className = 'marked';
+    add(box, 'small', 'Flag ' + frame.flag + ' · Rating ' + frame.rating + (frame.sidecar_pending ? ' · Sidecar pending' : ''));
+    const media = add(box, 'div');
+    media.className = 'photos';
+    image(media, frame.preview_url, 'Composition');
+    image(media, frame.focus_crop_url, 'Focus detail');
+    const links = add(box, 'p');
+    add(links, 'a', 'Original detail').href = frame.original_focus_url;
+    const mask = frame.focus_crop_mask_url || frame.mask_url;
+    if (mask) add(links, 'a', ' · Mask').href = mask;
+    frame.regions.forEach((region, i) => { add(links, 'a', ' · Subject ' + (i + 1)).href = region.crop_url; });
+    if (frame.quality_pct != null) add(box, 'p', 'Quality score ' + frame.quality_pct + ' / 100');
+    if (frame.reasons?.length) add(box, 'small', frame.reasons.join(' · '));
+    add(box, 'small', frame.analysis?.explanation || 'Analysis unavailable');
+    if (frame.location_path.length) add(box, 'small', frame.location_path.join(' › '));
+    if (frame.species_assignments.length) add(box, 'p', 'Saved · ' + frame.species_assignments.map(s => s.species).join(', '));
+    if (frame.species) {
+      frame.species.subjects.forEach(s => {
+        const i = frame.regions.findIndex(region => region.id === s.detection_id);
+        const names = new Set(s.predictions.filter(p => p.candidate).map(p => p.species));
+        if (names.size && i >= 0) add(box, 'p', 'Subject ' + (i + 1) + ' suggestions · ' + Array.from(names).join(', '));
+      });
+      for (const message of frame.species.review_reasons) add(box, 'small', message);
+    }
+  }
+
+  /** @param {HTMLElement} parent @param {Queue} queue @param {Group} group @param {Evidence} evidence */
+  function detail(parent, queue, group, evidence) {
+    add(parent, 'a', '← Open groups').href = url(queue);
+    add(parent, 'h2', 'Group ' + group.number + ' · ' + group.photo_ids.length + ' frames');
+    add(parent, 'p', group.next_action);
+    const result = evidence.comparison;
+    if (result?.reason) add(parent, 'p', result.reason);
+    if (result?.ranked_candidate_id) {
+      const best = evidence.frames.find(f => f.id === result.ranked_candidate_id);
+      if (best) add(parent, 'p', 'Provisional leader · ' + best.filename + '. Check every frame before deciding.').className = 'marked';
+    }
+    if (queue.task === 'species') add(parent, 'p', 'Check each subject. Matching suggestions do not establish that two frames show the same animal.');
+    if (evidence.retryable_ids.length) add(parent, 'p', evidence.retryable_ids.length + ' open frames can retry analysis.');
+    const grid = add(parent, 'div');
+    grid.className = 'frames';
+    for (const frame of evidence.frames) card(grid, frame, group);
+  }
+
+  /** @param {HTMLElement} title @param {HTMLElement} status @param {HTMLElement} parent */
+  async function load(title, status, parent) {
+    const api = window.Vireo?.api;
+    if (!api) throw new Error('Vireo is unavailable.');
+    /** @type {Queue} */
+    const queue = await api.json('/api/review/imports/queue' + location.search);
+    title.textContent = (queue.task === 'quality' ? 'Quality' : 'Species') + ' review · ' + queue.run_key;
+    status.textContent = 'Revision ' + queue.revision + ' · Opening evidence leaves decisions and inspection counts unchanged.';
+    if (queue.group && queue.evidence) detail(parent, queue, queue.group, queue.evidence);
+    else {
+      summary(parent, queue);
+      list(parent, queue);
+    }
+  }
+
+  const title = document.getElementById('queue-title');
+  const status = document.getElementById('queue-status');
+  const parent = document.getElementById('queue-results');
+  if (title && status && parent) load(title, status, parent).catch(error => { status.textContent = error.message; });
+})();

@@ -1,0 +1,56 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {test} = require('node:test');
+const vm = require('node:vm');
+
+class Element {
+  constructor(tag) { this.tag = tag; this.children = []; }
+  append(child) { this.children.push(child); }
+  setAttribute(key, value) { this[key] = value; }
+  addEventListener() {}
+  tree() { return [this, ...this.children.flatMap(child => child instanceof Element ? child.tree() : [])]; }
+}
+
+async function render(file, ids, search, payloads) {
+  const elements = Object.fromEntries(ids.map(id => [id, new Element('div')]));
+  const requests = [];
+  const window = {formatBytes: String, Vireo: {api: {
+    async json(url) { requests.push(url); return payloads.shift(); },
+  }}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../vireo/static/', file), 'utf8'), {
+    window, location: {search}, URLSearchParams,
+    document: {getElementById: id => elements[id], createElement: tag => new Element(tag)},
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  return {requests, nodes: Object.values(elements).flatMap(e => e.tree())};
+}
+
+test('review history links to the frozen run and a queue page links the entire burst', async () => {
+  const query = '?expected_workspace_id=9&run_key=shoot&task=quality';
+  const base = {run_key: 'shoot', workspace_id: 9, revision: 4};
+  const history = await render('import-reviews.js', ['review-status', 'review-history'], '', [
+    {id: 9, name: 'Birds'}, {runs: [{...base, tasks: ['quality'], photo_count: 2,
+      collection_ids: [1], started_at: 'today', by_task: {}, overall: {inspected: {agent: 1}}}]},
+  ]);
+  assert.ok(history.nodes.find(n => n.href === '/import/reviews/queue' + query));
+  const queue = {...base, task: 'quality', show: 'open', grouping_jobs: [],
+    counts: {groups: 1, pending: 1, by_status: {completed: 0}},
+    recovery: {active_jobs: [], archives: [], import_attempts: [], storage: {media: {free: 500}}}};
+  const group = {key: 'burst', status: 'in_progress', photo_ids: [12, 17], pending_ids: [17],
+    missing_subject_ids: [], multiple_subject_ids: [], changed: {}, next_action: 'Inspect'};
+  const page = ['queue-title', 'queue-status', 'queue-results'];
+  const list = await render('import-review-queue.js', page, query, [{...queue, groups: [group]}]);
+  assert.deepEqual(list.requests, ['/api/review/imports/queue' + query]);
+  const target = query + '&group_key=burst';
+  assert.ok(list.nodes.find(n => n.href === '/import/reviews/queue' + target));
+  const frames = group.photo_ids.map(id => ({id, filename: id + '.jpg', regions: [], pending: id === 17,
+    preview_url: '/frame/' + id, focus_crop_url: '/focus/' + id, location_path: [], species_assignments: []}));
+  const detail = await render('import-review-queue.js', page, target,
+    [{...queue, group, evidence: {frames, retryable_ids: [], comparison: {incomplete: true, reason: 'Comparison incomplete.'}}}]);
+  assert.deepEqual(detail.requests, ['/api/review/imports/queue' + target]);
+  assert.deepEqual(detail.nodes.filter(n => n.tag === 'img').map(n => n.src),
+    ['/frame/12', '/focus/12', '/frame/17', '/focus/17']);
+  assert.ok(detail.nodes.find(n => n.textContent === '12.jpg · completed context'));
+  assert.ok(detail.nodes.find(n => n.textContent === '17.jpg'));
+});

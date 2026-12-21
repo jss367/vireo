@@ -241,7 +241,7 @@ def test_upgrade_adds_empty_review_history_without_inferring_decisions(tmp_path)
     db.commit()
     db.close()
     with sqlite3.connect(catalog) as conn:
-        for table in ("events", "reports", "members"):
+        for table in ("checks", "events", "reports", "members"):
             conn.execute(f"DROP TABLE import_review_{table}")
         conn.execute("DROP TABLE import_reviews")
         conn.execute("PRAGMA user_version=75")
@@ -253,3 +253,236 @@ def test_upgrade_adds_empty_review_history_without_inferring_decisions(tmp_path)
         assert any(c["name"] == "Old import" for c in db.collections.list_all())
     finally:
         db.close()
+
+
+QUEUE = PATH + "/queue"
+
+
+def queue(client, scope, task="quality", *, status=200, **more):
+    query = {k: scope[k] for k in ("expected_workspace_id", "run_key")}
+    response = client.get(QUEUE, headers=TOKEN, query_string={**query, "task": task, **more})
+    assert response.status_code == status, response.data
+    if status == 200:
+        assert response.cache_control.no_store
+    return response.get_json()
+
+
+def save_bursts(db, ids, bursts):
+    from pathlib import Path
+
+    import pipeline
+
+    pipeline.save_results_raw({"encounters": [{"photo_ids": ids, "bursts": bursts}]},
+                              str(Path(db._db_path).parent), db.active_workspace_id)
+
+
+def add_subject(db, pid):
+    db.conn.execute(
+        "INSERT INTO detections(photo_id, detector_model, detector_confidence, category, box_x, box_y, box_w, box_h) "
+        "VALUES (?, 'animal-detector', .95, 'animal', .1, .2, .4, .6)", (pid,))
+
+
+def test_resume_whole_bursts_and_scope_changes(batch):
+    client, db, ids, scope = batch
+    a, b, c = ids
+    save_bursts(db, ids, [[a, b], [c]])
+    add_subject(db, b)
+    add_subject(db, c)
+    db.commit()
+    post(client, PATH, scope)
+    first = queue(client, scope, limit=1)
+    assert first["counts"]["by_status"]["unstarted"] == 2
+    assert first["counts"]["affected_frames"] == 2
+    group, = first["groups"]
+    assert group["missing_subject_ids"] == [a]
+    assert group["inspectable_subject_ids"] == [b]
+    assert group["photo_ids"] == [a, b]
+    assert queue(client, scope, cursor=first["next_cursor"])["groups"][0]["photo_ids"] == [c]
+    assert queue(client, scope, show="blocked")["groups"] == [group]
+    assert queue(client, scope, show="ready")["groups"][0]["photo_ids"] == [c]
+    queue(client, scope, "species", cursor=first["next_cursor"], status=409)
+    queue(client, scope, show="all", cursor=first["next_cursor"], status=409)
+    post(client, ACTIVITY, event(scope, [a, b], 0, "defer"))
+    post(client, ACTIVITY, event(scope, [c], 1))
+    queue(client, scope, group_key=group["key"], status=409)
+    queue(client, scope, cursor=first["next_cursor"], status=409)
+    resumed = queue(client, scope)
+    assert resumed["counts"]["by_status"]["completed"] == 1
+    assert resumed["counts"]["by_status"]["deferred"] == 1
+    assert len(resumed["groups"]) == 1
+    post(client, ACTIVITY, event(scope, [b], 2))
+    group, = queue(client, scope)["groups"]
+    assert group["pending_ids"] == [a] and group["photo_ids"] == [a, b]
+    save_bursts(db, ids, [ids])
+    queue(client, scope, group_key=group["key"], status=409)
+    assert queue(client, scope)["groups"][0]["photo_ids"] == ids
+
+
+def test_queue_never_includes_neighbors_or_reused_ids(batch):
+    client, db, ids, scope = batch
+    scope["collection_ids"] = scope["collection_ids"][1:]
+    post(client, PATH, scope)
+    save_bursts(db, ids, [ids])
+    group, = queue(client, scope)["groups"]
+    assert group["partial"] and group["photo_ids"] == ids[1:]
+    assert queue(client, scope, show="ready")["groups"] == []
+    assert queue(client, scope, group_key=group["key"])["evidence"]["comparison"]["ranked_candidate_id"] is None
+    db.conn.execute("DELETE FROM photos WHERE id=?", (ids[-1],))
+    db.conn.execute("INSERT INTO photos(id,folder_id,filename,extension) SELECT ?,folder_id,'new.jpg','.jpg' "
+                    "FROM photos LIMIT 1", (ids[-1],))
+    db.commit()
+    result = queue(client, scope)
+    assert result["unavailable"] == 1
+    assert result["groups"][0]["photo_ids"] == ids[1:2]
+    queue(client, scope, group_key=group["key"], status=409)
+    queue(client, scope, expected_workspace_id=99999, status=409)
+    assert client.get(QUEUE).status_code == 401
+
+
+def test_queue_reports_corrections_and_pending_sidecars(batch):
+    client, db, ids, scope = batch
+    a, b, c = ids
+    save_bursts(db, ids, [ids])
+    post(client, PATH, scope)
+    first = event(scope, ids, 0)
+    post(client, ACTIVITY, first)
+    post(client, ACTIVITY, event(scope, ids, 1, task="species"))
+    assert not queue(client, scope)["groups"]
+    db.conn.execute("UPDATE photos SET flag='picked' WHERE id=?", (a,))
+    db.conn.execute("UPDATE photos SET latitude=42.12345,longitude=-50.54321 WHERE id=?", (b,))
+    species = db.conn.execute("INSERT INTO keywords(name,is_species) VALUES('Kestrel',1)").lastrowid
+    db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES(?,?)", (c, species))
+    db.conn.execute("INSERT INTO pending_changes(photo_id,change_type,workspace_id) VALUES(?,'flag',?)",
+                    (a, db.active_workspace_id))
+    db.commit()
+    post(client, ACTIVITY, first)
+    post(client, ACTIVITY, event(scope, ids, 2, "approve_batch"))
+    quality = queue(client, scope)
+    changed, = quality["groups"]
+    assert changed["changed"] == {str(a): ["quality"], str(b): ["location"]}
+    assert changed["sidecar_pending_ids"] == [a]
+    assert changed["status"] == "changed"
+    assert "42.12345" not in str(quality)
+    assert queue(client, scope, "species")["groups"][0]["changed"] == {str(b): ["location"], str(c): ["species"]}
+    post(client, ACTIVITY, event(scope, [a, b], 3, actor="photographer"))
+    assert queue(client, scope)["groups"] == []
+    assert summary(client, scope)["by_task"]["quality"]["outcomes"]["photographer"] == 2
+
+
+def test_location_baseline_follows_assigned_place_coordinates(batch):
+    client, db, ids, scope = batch
+    place = db.conn.execute("INSERT INTO keywords(name,type,latitude,longitude) "
+                            "VALUES('Marsh','location',10.5,20.5)").lastrowid
+    db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES(?,?)", (ids[0], place))
+    db.commit()
+    post(client, PATH, scope)
+    rid = db.import_reviews.find(scope["run_key"])["id"]
+    before = import_reviews.catalog(db, rid, ids[:1])[ids[0]]["location"]
+    db.conn.execute("UPDATE keywords SET latitude=11.5,longitude=21.5 WHERE id=?", (place,))
+    db.commit()
+    assert import_reviews.catalog(db, rid, ids[:1])[ids[0]]["location"] != before
+
+
+@pytest.mark.parametrize("task", ["quality", "species"])
+def test_queue_evidence_read_only_and_retry_guards(batch, task):
+    client, db, ids, scope = batch
+    save_bursts(db, ids, [ids])
+    add_subject(db, ids[1])
+    db.commit()
+    post(client, PATH, scope)
+    post(client, ACTIVITY, event(scope, ids[:1], 0, task=task))
+    old = summary(client, scope)
+    group, = queue(client, scope, task)["groups"]
+    detail = queue(client, scope, task, group_key=group["key"])
+    data = detail["evidence"]
+    frames = data["frames"]
+    assert [row["id"] for row in frames] == ids
+    assert not frames[0]["pending"] and frames[1]["pending"]
+    region = frames[1]["regions"][0]
+    assert region["crop_url"] == f"/photos/{ids[1]}/crop?detection_id={region['id']}"
+    assert all(row["preview_url"] and row["focus_crop_url"] for row in frames)
+    if task == "quality":
+        assert data["comparison"]["incomplete"] and not data["comparison"]["ranked_candidate_id"]
+    else:
+        assert frames[0]["species"]["review_reasons"]
+    assert ids[0] not in data["retryable_ids"] and ids[2] in data["retryable_ids"]
+    retry = dict(expected_workspace_id=db.active_workspace_id, photo_ids=[ids[0]], import_review=dict(
+        task=task, run_key=scope["run_key"], group_key=group["key"], evidence_version=data["version"]))
+    path = "/api/v1/photos/analysis-retry"
+    post(client, path, retry, 409)
+    retry["import_review"]["evidence_version"] = "expired"
+    post(client, path, {**retry, "photo_ids": ids[2:]}, 409)
+    assert summary(client, scope) == old
+
+
+def test_queue_missing_grouping_offline_and_invalid_requests(batch):
+    client, db, ids, scope = batch
+    db.conn.execute("UPDATE folders SET status='missing'")
+    db.commit()
+    post(client, PATH, scope)
+    data = queue(client, scope)
+    assert data["grouping_error"] and data["counts"]["ungrouped"] == 3
+    assert data["groups"][0]["offline_ids"] == ids[:1]
+    detail = queue(client, scope, group_key=data["groups"][0]["key"])
+    assert detail["evidence"]["frames"][0]["analysis"] is None
+    assert not detail["evidence"]["retryable_ids"]
+    for invalid in ({"limit": 0}, {"limit": "bad"}, {"limit": 51}, {"limit": 1, "group_key": "x"},
+                    {"n": 1}, {"show": "x"}, {"task": "location"}):
+        queue(client, scope, status=400, **invalid)
+
+
+def test_queue_reports_only_scoped_import_attempts_and_transfers(batch):
+    import json
+
+    client, db, ids, scope = batch
+    first, second = scope["collection_ids"]
+    other = db.collections.add_import("Unrelated", ids)
+    for name, cid, parent in [("original", first, None), ("retry", second, "original"), ("unrelated", other, None)]:
+        result = {"collection_id": cid, "verified": 1, "copied": 2, "failed": 1, "unsafe_files": ["private"]}
+        db.conn.execute(
+            "INSERT INTO job_history(id,type,workspace_id,status,result,config) VALUES(?, 'import', ?, 'failed', ?, ?)",
+            (name, db.active_workspace_id, json.dumps(result), json.dumps({"parent_import_job_id": parent})))
+        db.pending_archives.register(name, "private", "private", {})
+        db.pending_archives.attach_collection(cid, name)
+    db.commit()
+    post(client, PATH, scope)
+    data = queue(client, scope)["recovery"]
+    reports = {j["id"]: j for j in data["import_attempts"]}
+    assert set(reports) == {"original", "retry"} and reports["retry"]["retry_of"] == "original"
+    assert reports["retry"]["verified"] == 1 and reports["original"]["failed"] == 1
+    assert {a["collection_id"] for a in data["archives"]} == {first, second}
+    assert "private" not in str(data)
+    assert set(data["storage"]) >= {"catalog", "media", "models"}
+    desktop = client.get("/import/reviews/queue")
+    assert desktop.cache_control.no_store and b"/static/import-review-queue.js" in desktop.data
+
+
+def test_pre_queue_decisions_lack_a_catalog_baseline(batch):
+    client, db, ids, scope = batch
+    post(client, PATH, scope)
+    post(client, ACTIVITY, event(scope, ids, 0))
+    db.conn.execute("DELETE FROM import_review_checks")
+    db.commit()
+    assert queue(client, scope)["counts"]["unchecked"] == len(ids)
+    post(client, ACTIVITY, event(scope, ids[:1], 1))
+    assert queue(client, scope)["counts"]["unchecked"] == len(ids) - 1
+
+
+def test_species_comparison_keeps_whole_burst_across_evidence_batches(batch, monkeypatch):
+    from services import species_review_evidence
+
+    client, db, ids, scope = batch
+    save_bursts(db, ids, [ids])
+    monkeypatch.setattr(species_review_evidence, "MAX_REVIEW_PHOTOS", 2)
+    add_subject(db, ids[-1])
+    detection = db.conn.execute("SELECT max(id) FROM detections WHERE photo_id=?", (ids[-1],)).fetchone()[0]
+    db.predictions.add(detection, "Robin", .9, "classifier")
+    db.commit()
+    post(client, PATH, scope)
+    group, = queue(client, scope, "species", limit=1)["groups"]
+    result = queue(client, scope, "species", group_key=group["key"])
+    frames = result["evidence"]["frames"]
+    assert [f["id"] for f in frames] == ids
+    subject = frames[-1]["species"]["subjects"][0]
+    assert subject["predictions"][0]["species"] == "Robin"
+    assert not subject["propagation_verified"]

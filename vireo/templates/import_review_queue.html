@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="/favicon.ico">
+<link rel="stylesheet" href="/static/vireo-base.css">
+<title>Import review queue · Vireo</title>
+<style>
+main.content { max-width:1120px; font-size:14px; line-height:1.55; overflow-wrap:anywhere; }
+main a { color:var(--accent); }
+main a[aria-current] { color:var(--text-primary); font-weight:600; text-decoration:none; }
+main h1 { font-size:24px; margin:14px 0 0; }
+main h2 { font-size:16px; }
+main h3 { font-size:15px; }
+main p, main small { color:var(--text-secondary); margin:4px 0; }
+main small { font-size:13px; display:block; }
+main details, main nav { margin:16px 0; }
+main nav { display:flex; flex-wrap:wrap; gap:18px; }
+main summary { cursor:pointer; }
+main .section { padding:16px; margin-bottom:12px; }
+main .group { display:grid; grid-template-columns:116px 1fr auto; gap:16px; align-items:center; }
+main .group img { width:116px; height:86px; object-fit:contain; background:var(--bg-primary); border-radius:5px; }
+main .frames { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr)); gap:14px; }
+main .photos { display:grid; grid-template-columns:1.5fr 1fr; gap:8px; margin:12px 0; }
+main .photos img { width:100%; height:185px; background:var(--bg-primary); object-fit:contain; border-radius:5px; display:block; }
+main .photos a { font-size:12px; }
+main .marked { font-weight:600; color:var(--text-primary); }
+main .section p { max-width:85ch; }
+@media(max-width:610px) {
+  main.content { padding:18px 12px; }
+  main .group { grid-template-columns:78px 1fr; gap:10px; }
+  main .group img { width:78px; height:68px; }
+  main .group > a { grid-column:2; }
+}
+</style>
+</head>
+<body>
+{% include '_navbar.html' %}
+<main class="content">
+  <a href="/import/reviews">← Review effort by import</a>
+  <h1 id="queue-title">Import review queue</h1>
+  <p id="queue-status" role="status">Checking saved comparisons and catalog changes…</p>
+  <div id="queue-results"></div>
+</main>
+<script defer src="/static/import-review-queue.js"></script>
+</body>
+</html>

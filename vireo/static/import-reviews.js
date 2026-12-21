@@ -63,6 +63,12 @@
     measure(row, 'Completed', all.completed, n, all.completed + ' / ' + n, (n - all.completed) + ' open or unreported');
     measure(row, 'Handled by Vireo', all.vireo_handled, n, all.vireo_percent + '%', all.vireo_handled + ' photos');
     measure(row, 'Agent reviews per 1,000', all.inspected.agent, n, String(all.agent_per_1000), all.inspected.agent + ' photos inspected');
+    const links = add(section, 'p');
+    for (const task of run.tasks) {
+      const query = new URLSearchParams({expected_workspace_id: String(run.workspace_id), run_key: run.run_key, task});
+      if (links.firstChild) links.append(' · ');
+      add(links, 'a', 'Open ' + task + ' queue →').href = '/import/reviews/queue?' + query;
+    }
     const details = add(section, 'details');
     details.open = open;
     add(details, 'summary', 'Decisions and inspections by task');

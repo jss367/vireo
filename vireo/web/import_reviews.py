@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from flask import Blueprint, make_response, render_template, request
-from services import import_reviews
+from flask import Blueprint, current_app, make_response, render_template, request
+from services import import_review_queue, import_reviews
 from web.review_snapshots import ReviewConflict, _response, require_workspace, valid_id
 from web.system import _application_build_commit, _application_version
 
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from flask import Response
     from flask.typing import ResponseReturnValue
     from services.service_types import JsonDict, JsonError
-    from web.web_types import GetDb
+    from web.web_types import GetDb, GetRunner
 
 
 def _history(db: Database) -> JsonDict:
@@ -29,7 +29,52 @@ def _history(db: Database) -> JsonDict:
     }
 
 
-def create_import_reviews_blueprint(get_db: GetDb, json_error: JsonError) -> Blueprint:
+def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
+    from models import DEFAULT_MODELS_DIR
+    from services.system_health import disk_health
+
+    args = request.args
+    required = {"expected_workspace_id", "run_key", "task"}
+    optional = {"group_key"} if "group_key" in args else {"show", "limit", "cursor"}
+    if (not required.issubset(args) or set(args) - required - optional
+            or any(len(args.getlist(k)) != 1 for k in args)):
+        raise ValueError("Supply workspace, run and task plus either a group key or queue filters")
+    jobs = get_runner().list_jobs()
+    with db.transaction():
+        db.hold_read_snapshot()
+        require_workspace(db, args.get("expected_workspace_id", 0, type=int), [])
+        run = import_reviews.lookup(db, args["run_key"])
+        data = import_review_queue.queue(
+            db, run, args["task"], jobs, show=args.get("show", "open"),
+            limit=(args.get("limit", type=int) or 0) if "limit" in args else 10,
+            cursor=args.get("cursor"), group_key=args.get("group_key"),
+        )
+    data["recovery"]["storage"] = disk_health(db._db_path, current_app.config["THUMB_CACHE_DIR"], DEFAULT_MODELS_DIR)
+    return data
+
+
+def validate_retry(db: Database, get_runner: GetRunner, body: JsonDict, ids: list[int]) -> None:
+    """Only submit a bounded, explicitly selected subset of a current evidence packet."""
+    from services.analysis_retry import MAX_READINESS_IDS
+
+    guard = body["import_review"]
+    if (not isinstance(guard, dict) or set(guard) != {"run_key", "task", "group_key", "evidence_version"}
+            or not all(isinstance(value, str) and value for value in guard.values())
+            or len(ids) > MAX_READINESS_IDS or len(ids) != len(body["photo_ids"])):
+        raise ValueError("Supply an import comparison and up to 200 distinct retry IDs")
+    jobs = get_runner().list_jobs()
+    with db.transaction():
+        db.hold_read_snapshot()
+        require_workspace(db, body.get("expected_workspace_id", 0), [])
+        run = import_reviews.lookup(db, guard["run_key"])
+        data = import_review_queue.queue(db, run, guard["task"], jobs, group_key=guard["group_key"])
+    evidence = data["evidence"]
+    if (evidence["version"] != guard["evidence_version"] or not set(ids) <= set(evidence["retryable_ids"])
+            or data["grouping_jobs"] or any(j["type"] == "analysis-retry" for j in data["recovery"]["active_jobs"])):
+        raise import_reviews.Conflict("Analysis changed or is already running. Refresh the comparison.")
+
+
+def create_import_reviews_blueprint(get_db: GetDb, get_runner: GetRunner, json_error: JsonError) -> Blueprint:
     blueprint = Blueprint("import_reviews", __name__)
 
     @blueprint.after_request
@@ -88,6 +133,19 @@ def create_import_reviews_blueprint(get_db: GetDb, json_error: JsonError) -> Blu
                 return json_error(str(exc))
             except LookupError as exc:
                 return json_error(str(exc), 404)
+
+    @blueprint.get("/api/review/imports/queue")
+    def import_queue() -> ResponseReturnValue:
+        try:
+            return _response(_queue(get_db(), get_runner))
+        except ValueError as exc:
+            return json_error(str(exc))
+        except LookupError as exc:
+            return json_error(str(exc), 404)
+
+    @blueprint.get("/import/reviews/queue")
+    def desktop_queue() -> ResponseReturnValue:
+        return make_response(render_template("import_review_queue.html"))
 
     @blueprint.get("/import/reviews")
     def review_history() -> ResponseReturnValue:

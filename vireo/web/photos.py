@@ -1571,6 +1571,11 @@ def create_photos_blueprint(
             body = {}
         try:
             ids = selected_ids(db, body.get("photo_ids"))
+            if "import_review" in body:
+                from web.import_reviews import validate_retry
+                validate_retry(db, get_runner, body, ids)
+        except LookupError as exc:
+            return json_error(str(exc), 404)
         except ValueError as exc:
             return json_error(str(exc), 400)
         expected = body.get("expected_workspace_id")

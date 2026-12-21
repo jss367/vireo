@@ -17,6 +17,7 @@
     "../vireo/static/vireo-api.js",
     "../vireo/static/vireo-utils.js",
     "../vireo/static/import-reviews.js",
+    "../vireo/static/import-review-queue.js",
     "../vireo/static/vireo-time.js",
     "../types/eta.d.ts",
     "../vireo/static/vireo-eta.js",

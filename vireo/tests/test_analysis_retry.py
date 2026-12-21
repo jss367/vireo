@@ -1424,3 +1424,72 @@ def test_explicit_retry_replaces_a_saved_no_subject_result(retry_library, tmp_pa
     assert calls == {"detection": [], "segmentation": ["sam2-small"]}
     assert result["readiness"]["photos"][0]["eligible"]
     assert db.masks_features.segmentation_miss(pid, did, "sam2-small") is None
+
+
+def test_retry_from_import_queue_only_processes_the_selected_missing_frame(retry_library):
+    import pipeline
+    from wait import wait_for_job_via_client
+
+    app, db, ids, calls = retry_library
+    client = app.test_client()
+    ws = db.require_workspace_id()
+    collection = db.collections.add_import("Queue", ids)
+    db.commit()
+    pipeline.save_results_raw({"photos": [{"id": pid, "label": "REVIEW"} for pid in ids],
+                               "encounters": [{"photo_ids": ids, "bursts": [{"photo_ids": ids}]}], "summary": {}},
+                              str(Path(db._db_path).parent), ws)
+    scope = {"expected_workspace_id": ws, "run_key": "queue"}
+    endpoint = "/api/review/imports"
+    assert client.post(endpoint, json={**scope, "collection_ids": [collection], "tasks": ["quality"]}).status_code == 200
+    query = {**scope, "task": "quality"}
+    group, = client.get(endpoint + "/queue", query_string=query).json["groups"]
+    evidence = client.get(endpoint + "/queue", query_string={**query, "group_key": group["key"]}).json["evidence"]
+    assert set(evidence["retryable_ids"]) == set(ids)
+    request = {"photo_ids": ids[1:2], "expected_workspace_id": ws, "import_review": {
+        "run_key": "queue", "task": "quality", "group_key": group["key"], "evidence_version": evidence["version"]}}
+    response = client.post("/api/photos/analysis-retry", json=request)
+    assert response.status_code == 200, response.data
+    job = wait_for_job_via_client(client, response.json["job_id"], wait_for_history=True)
+    assert job["status"] == "completed", job["result"]
+    assert calls["detection"] == ["duck-1.jpg"]
+    assert client.post("/api/photos/analysis-retry", json=request).status_code == 409
+    current = client.get(endpoint + "/queue", query_string=query).json
+    assert current["counts"]["missing_subjects"] == 2 and current["revision"] == 0
+    assert all(db.photos.get(pid)["flag"] == "none" for pid in ids)
+
+
+def test_queue_reports_a_provisional_leader_only_for_a_complete_comparison(retry_library, tmp_path):
+    import pipeline
+
+    app, db, ids, _ = retry_library
+    client = app.test_client()
+    ws = db.require_workspace_id()
+    selected = ids[:2]
+    collection = db.collections.add_import("Selection", selected)
+    db.commit()
+    result, _ = execute(db, selected, tmp_path)
+    assert result["ok"]
+    scope = {"expected_workspace_id": ws, "run_key": "compare"}
+    endpoint = "/api/review/imports"
+    response = client.post(endpoint, json={**scope, "collection_ids": [collection], "tasks": ["quality", "species"]})
+    assert response.status_code == 200
+
+    def compare(members, task="quality"):
+        pipeline.save_results_raw({"encounters": [{"photo_ids": ids, "bursts": [{"photo_ids": members}]}]},
+                                  str(Path(db._db_path).parent), ws)
+        query = {**scope, "task": task}
+        group, = client.get(endpoint + "/queue", query_string=query).json["groups"]
+        data = client.get(endpoint + "/queue", query_string={**query, "group_key": group["key"]})
+        assert data.status_code == 200, data.data
+        assert [frame["id"] for frame in data.json["evidence"]["frames"]] == selected
+        return data.json["evidence"]
+
+    whole = compare(selected)
+    assert whole["incomplete_ids"] == []
+    assert whole["comparison"]["ranking_status"] == "provisional"
+    assert whole["comparison"]["ranked_candidate_id"] in selected
+    assert all(f["focus_crop_mask_url"] for f in compare(selected, "species")["frames"])
+    part = compare(ids)
+    assert part["comparison"]["incomplete"]
+    assert part["comparison"]["ranked_candidate_id"] is None
+    assert all(db.photos.get(pid)["flag"] == "none" for pid in ids)

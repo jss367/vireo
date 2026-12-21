@@ -105,6 +105,7 @@ def test_tools_are_the_documented_set(mcp):
         "contact_sheet",
         "set_flag", "set_rating", "add_keyword", "remove_keyword",
         "start_import_review", "report_import_review", "get_import_review",
+        "get_import_review_queue", "retry_import_review_analysis",
         "get_species_evidence", "preview_species_assignment", "apply_species_assignment",
         "list_assignment_conflicts", "review_species_assignment", "reject_region", "restore_region",
         "best_of_each_species", "choose_best_photo",
@@ -2237,3 +2238,7 @@ def test_import_review_tools_count_agent_work_without_edits(mcp):
     assert report["overall"]["agent_per_1000"] == 1000
     assert report["by_task"]["quality"]["outcomes"]["deferred"] == len(ids)
     assert call(server, "get_import_review", expected_workspace_id=db.active_workspace_id)["runs"] == [report]
+    page = call(server, "get_import_review_queue", **scope, task="quality", limit=1)
+    assert page["counts"]["pending"] == len(ids)
+    detail = call(server, "get_import_review_queue", **scope, task="quality", group_key=page["groups"][0]["key"])
+    assert detail["evidence"]["frames"][0]["id"] in ids

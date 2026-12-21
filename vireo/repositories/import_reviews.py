@@ -83,9 +83,59 @@ class ImportReviewRepository:
     def events(self, review_id: int) -> Iterator[sqlite3.Row]:
         """Retain effort even after photo removal. Historical IDs stay internal."""
         yield from self.conn.execute(
-            "SELECT b.revision,b.task,b.actor,b.activity,e.photo_id FROM import_reviews r "
+            "SELECT b.revision,b.task,b.actor,b.activity,e.photo_id,c.decision,c.location FROM import_reviews r "
             "JOIN import_review_reports b ON b.review_id=r.id "
             "JOIN import_review_events e ON e.review_id=r.id AND e.revision=b.revision "
-            "WHERE r.workspace_id=? AND r.id=? ORDER BY b.revision",
+            "LEFT JOIN import_review_checks c ON c.review_id=e.review_id AND c.revision=e.revision "
+            "AND c.photo_id=e.photo_id WHERE r.workspace_id=? AND r.id=? ORDER BY b.revision",
             (self.workspace_id, review_id),
         )
+
+    def checks(self, review_id: int, revision: int, rows: Iterable[tuple[int, str, str]]) -> None:
+        self.conn.executemany(
+            "INSERT INTO import_review_checks(review_id,revision,photo_id,decision,location) VALUES(?,?,?,?,?)",
+            ((review_id, revision, *row) for row in rows),
+        )
+
+    def catalog(self, review_id: int, ids: Sequence[int] | None = None) -> Iterator[sqlite3.Row]:
+        """One row per linked label, or a single row for an unlabeled photo."""
+        selected = f" AND m.photo_id IN ({','.join('?' for _ in ids)})" if ids else ""
+        visible = photo_visible_in_workspace_sql("m.photo_id")
+        yield from self.conn.execute(
+            "SELECT p.id,p.flag,p.rating,p.latitude,p.longitude,g.latitude AS lat,g.longitude AS lon,"
+            "l.fingerprint,k.id AS keyword_id,k.type,k.is_species,k.name,k.source_taxon_id,k.taxon_id,k.parent_id,"
+            "k.latitude AS place_lat,k.longitude AS place_lon,"
+            "a.source AS flag_source,a.reason AS flag_reason,a.keeper_photo_id,"
+            "pk.source,pk.species_provenance,f.status AS folder_status,"
+            "p.id IN (SELECT photo_id FROM pending_changes) AS pending "
+            "FROM import_review_members m JOIN import_reviews r ON m.review_id=r.id "
+            "JOIN photos p ON p.id=m.photo_id JOIN folders f ON f.id=p.folder_id "
+            "LEFT JOIN reviewed_gps g ON g.photo_id=p.id LEFT JOIN location_gps_reviews l ON l.photo_id=p.id "
+            "LEFT JOIN current_flag_attribution a ON a.photo_id=p.id "
+            "LEFT JOIN photo_keywords pk ON pk.photo_id=p.id LEFT JOIN keywords k ON k.id=pk.keyword_id "
+            f"WHERE r.workspace_id=? AND r.id=? AND {visible}{selected} ORDER BY m.photo_id,k.id",
+            (self.workspace_id, review_id, self.workspace_id, self.workspace_id, *(ids or [])),
+        )
+
+    def archives(self, collections: Sequence[int]) -> list[sqlite3.Row]:
+        slots = ",".join("?" for _ in collections)
+        return self.conn.execute(
+            "SELECT a.id,a.collection_id,a.state, a.error != '' AS has_error FROM pending_archives a "
+            "JOIN collections c ON c.id=a.collection_id AND c.workspace_id=a.workspace_id "
+            f"WHERE a.workspace_id=? AND c.id IN ({slots}) ORDER BY a.created_at",
+            (self.workspace_id, *collections),
+        ).fetchall()
+
+    def imports(self, collections: Sequence[int]) -> list[sqlite3.Row]:
+        """Return copy and verification counts without loading job paths or manifests."""
+        slots = ",".join("?" for _ in collections)
+        return self.conn.execute(
+            "SELECT j.id,j.status,c.id AS collection_id,json_extract(j.result,'$.verified') AS verified,"
+            "json_extract(j.result,'$.copied') AS copied,json_extract(j.result,'$.failed') AS failed,"
+            "json_extract(j.result,'$.unverified_duplicate') AS unverified_duplicate,"
+            "CASE WHEN json_valid(j.config) THEN json_extract(j.config,'$.parent_import_job_id') END AS retry_of "
+            "FROM job_history j JOIN collections c ON c.workspace_id=j.workspace_id "
+            "AND c.id=CASE WHEN json_valid(j.result) THEN json_extract(j.result,'$.collection_id') END "
+            f"WHERE j.workspace_id=? AND j.type='import' AND c.id IN ({slots}) ORDER BY j.started_at",
+            (self.workspace_id, *collections),
+        ).fetchall()

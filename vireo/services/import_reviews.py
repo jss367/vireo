@@ -7,6 +7,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -102,6 +103,33 @@ def lookup(db: Database, key: str) -> Row:
     return run
 
 
+def fingerprint(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
+
+
+def catalog(db: Database, rid: int, ids: list[int] | None = None) -> dict[int, JsonDict]:
+    """Compare the catalog without copying coordinates or attribution text into history."""
+    result = {}
+    for pid, rows in groupby(db.import_reviews.catalog(rid, ids), key=lambda row: row["id"]):
+        labels = list(rows)
+        row = labels[0]
+        species = [(r["keyword_id"], r["name"], r["taxon_id"], r["source_taxon_id"], r["source"], r["species_provenance"])
+                   for r in labels if r["is_species"] or r["type"] == "taxonomy"]
+        # A place's coordinates are the effective location of photos without GPS.
+        places = [(r["keyword_id"], r["name"], r["parent_id"], r["source"], r["place_lat"], r["place_lon"])
+                  for r in labels if r["type"] == "location"]
+        result[pid] = {
+            "quality": fingerprint([row["flag"], row["rating"], row["flag_source"], row["flag_reason"],
+                                    row["keeper_photo_id"]]),
+            "species": fingerprint(species),
+            "location": fingerprint([places, row["latitude"], row["longitude"], row["lat"], row["lon"],
+                                     row["fingerprint"]]),
+            "sidecar_pending": bool(row["pending"]),
+            "online": row["folder_status"] in ("ok", "partial"),
+        }
+    return result
+
+
 def record(db: Database, body: JsonDict) -> JsonDict:
     """Append one homogeneous report under the writer lock without changing any photo."""
     if set(body) != {"expected_workspace_id", "run_key", "request_id", "expected_revision",
@@ -130,11 +158,14 @@ def record(db: Database, body: JsonDict) -> JsonDict:
     if repo.visible(rid, ids) != set(ids):
         raise Conflict("Some photos are outside this review or no longer available")
     repo.append(rid, current + 1, request_id, digest, task, actor, activity, ids)
+    if activity in ("decide", "assist", "approve_batch"):
+        observed = catalog(db, rid, ids)
+        repo.checks(rid, current + 1, ((pid, observed[pid][task], observed[pid]["location"]) for pid in ids))
     return {"revision": current + 1, "recorded_revision": current + 1, "duplicate": False}
 
 
 @dataclass
-class _Task:
+class TaskState:
     # Outcomes are exclusive. Effort can involve both reviewers and many visits.
     outcomes: dict[int, str] = field(default_factory=dict)
     judgment: dict[int, str] = field(default_factory=dict)
@@ -142,6 +173,7 @@ class _Task:
     visits: Counter[str] = field(default_factory=Counter)
     approvals: set[int] = field(default_factory=set)
     audits: int = 0
+    checks: dict[int, tuple[str, str]] = field(default_factory=dict)
 
     def apply(self, event: Row) -> None:
         pid, actor, activity = event["photo_id"], event["actor"], event["activity"]
@@ -156,9 +188,12 @@ class _Task:
             # A broad approval cannot silently settle an outstanding exception
             # or fill gaps in attribution, even when the report covers it.
             if self.outcomes.get(pid) not in ("deferred", "unresolved", "unknown"):
+                if self.outcomes.get(pid) not in DONE:
+                    self.checks[pid] = (event["decision"], event["location"])
                 self.outcomes[pid] = self.judgment.get(pid, "approved")
             return
         if activity in ("decide", "assist"):
+            self.checks[pid] = (event["decision"], event["location"])
             self.judgment[pid] = actor
             self.outcomes[pid] = actor
         elif activity in ("unresolved", "defer", "inspect"):
@@ -187,14 +222,19 @@ def _rates(count: int, completed: int, approved: int, inspected: dict[str, set[i
     }
 
 
-def scorecard(db: Database, run: Row) -> JsonDict:
-    """Rebuild from local reports. Missing reports are never evidence of automation."""
-    meta = _metadata(run)
-    tasks = {name: _Task() for name in meta["tasks"]}
+def replay(db: Database, run: Row) -> tuple[dict[str, TaskState], int]:
+    tasks = {name: TaskState() for name in json.loads(run["scope"])["tasks"]}
     revision = 0
     for event in db.import_reviews.events(run["id"]):
         tasks[event["task"]].apply(event)
         revision = event["revision"]
+    return tasks, revision
+
+
+def scorecard(db: Database, run: Row) -> JsonDict:
+    """Rebuild from local reports. Missing reports are never evidence of automation."""
+    meta = _metadata(run)
+    tasks, revision = replay(db, run)
     count = run["photo_count"]
     reviewed = {actor: set().union(*(task.inspected[actor] for task in tasks.values())) for actor in ACTORS}
     completed = set.intersection(*(

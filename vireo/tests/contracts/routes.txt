@@ -164,6 +164,7 @@ GET          /api/remote-setup/mounts
 GET          /api/remote-targets
 GET          /api/review/groups
 GET          /api/review/imports
+GET          /api/review/imports/queue
 GET          /api/scan/status
 GET          /api/settings/export
 GET          /api/settings/schema
@@ -200,6 +201,7 @@ GET          /api/v1/photos/<int:photo_id>/focus-crop
 GET          /api/v1/photos/contact-sheet
 GET          /api/v1/review/groups
 GET          /api/v1/review/imports
+GET          /api/v1/review/imports/queue
 GET          /api/v1/species-best
 GET          /api/v1/update-readiness
 GET          /api/v1/version
@@ -241,6 +243,7 @@ GET          /highlights
 GET          /id-conflicts
 GET          /import
 GET          /import/reviews
+GET          /import/reviews/queue
 GET          /inaturalist
 GET          /jobs
 GET          /keywords
