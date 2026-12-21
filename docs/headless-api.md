@@ -35,7 +35,9 @@ Desktop, paste the JSON from the same Settings section into
 and the Claude Desktop JSON for the running install.
 
 Import measurement tools include `start_import_review`, `report_import_review` and
-`get_import_review`. See [Review effort by import](#review-effort-by-import).
+`get_import_review`. Use `get_import_review_queue` to resume a task and
+`retry_import_review_analysis` for explicitly selected recovery.
+See [Review effort by import](#review-effort-by-import).
 
 Tools: `vireo_status`, `list_workspaces`, `activate_workspace`,
 `list_folders`, `list_collections`, `search_keywords`, `search_photos`,
@@ -234,6 +236,7 @@ Current stable set:
 | POST | `/api/v1/review/imports` | Start or resume [review measurement](#review-effort-by-import) for one or more import collections. |
 | POST | `/api/v1/review/imports/activity` | Record a batch of inspections or outcomes without editing photos. |
 | GET  | `/api/v1/review/imports` | Read a report or page through the active workspace’s review history. |
+| GET  | `/api/v1/review/imports/queue` | [Resume a task or inspect a whole group](#resume-an-import-review). |
 | POST | `/api/v1/review/photos` | Read catalog fields and save conditions for up to 200 photos. See [Automated photo review](#automated-photo-review). |
 | GET  | `/api/v1/review/groups` | Read saved group membership and pending grouping jobs for one collection. |
 | GET  | `/api/v1/collections` | Collections in the active workspace. |
@@ -327,6 +330,63 @@ These are client-reported measurements. They cannot independently verify
 proposal origin, infer missing work or establish photographic quality. Compare
 runs with similar subject mix, requested tasks and completion, and check
 missed keepers and incorrect identifications separately.
+
+### Resume an import review
+
+Open **Import → Review effort by import** and select a task, or call
+`get_import_review_queue`. The desktop and connector use the same read.
+An example request for quality review is
+`GET /api/v1/review/imports/queue?expected_workspace_id=2&run_key=import-47&task=quality`.
+
+The default `show=open` skips completed groups. Use `show=all` for an audit.
+`show=blocked` includes deferred and unresolved decisions, later changes,
+missing or partial groups, offline folders and frames without a retained animal
+region. `show=ready` selects other open groups. Open a group to check detailed
+analysis readiness. A detected subject alone cannot establish focus or identity.
+
+Pages hold 1–50 groups (`limit`, default 10). Pass `next_cursor` as `cursor`
+with the same filter. Group keys and cursors cover the run, revision, task,
+visible catalog state, detected regions and grouping. Refresh from the first
+page on a 409 or after a report. Saved bursts stay whole within the frozen
+import. Check `unavailable` for lost access or removed photos. Frames outside
+saved bursts appear individually with `grouped=false`. Check `grouping_jobs`
+before treating comparisons as final.
+
+Send `group_key` from a group's `key` instead of pagination arguments to get
+every frame in capture group order. Use `pending_ids` for unfinished decisions.
+Completed neighbors remain visible for comparison. Quality results include
+rankings, uncertainty and detail links. A complete comparison may expose a provisional
+`ranked_candidate_id` for inspection. Incomplete groups withhold the leader.
+A relative rank cannot authorize a keep or rejection. For species, `candidate` marks a model suggestion for a particular
+animal. Confirm subject continuity and identity visually. Reads never apply
+edits, run inference or claim review credit.
+
+After verifying a decision, report it. Vireo stores local fingerprints of the
+task's catalog fields and location at report time. Changes bring the photo back
+as `changed` without rewriting historical effort. Compare against the journal,
+preserve corrections and report the new judgment. Older decisions without
+fingerprints appear in `unchecked_ids`. A match only checks for later changes.
+It cannot prove that an earlier edit saved the intended values. Pending sidecar
+writes, original GPS presence and reviewed GPS presence are separate.
+
+The `recovery` section shows local free space, retained copy and verification
+counts, archive state and active recovery jobs for linked imports. Missing history
+leaves verification unknown. Check the destination and required space before
+importing. No queue operation submits an import or sends an archive.
+
+With authorization, call `retry_import_review_analysis` on up to 200 distinct
+`evidence.retryable_ids` using the selected group and `evidence.version`. The
+equivalent `POST /api/v1/photos/analysis-retry` body is
+
+```json
+{"expected_workspace_id":2,"photo_ids":[71],"import_review":{
+  "run_key":"import-47","task":"quality","group_key":"<group.key>","evidence_version":"<evidence.version>"}}
+```
+
+Wait for the returned job with `get_job`, refresh the queue and check any
+remaining gaps. Changed evidence, an active retry or IDs outside the eligible
+selection return 409. A repeated failure needs inspection. Keep comparisons
+that depend on missing evidence open.
 
 ### Automated photo review
 

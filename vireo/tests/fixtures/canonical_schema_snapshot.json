@@ -1556,6 +1556,18 @@
   ],
   [
    "table",
+   "import_review_checks",
+   "import_review_checks",
+   "CREATE TABLE import_review_checks (\n        review_id INTEGER NOT NULL, revision INTEGER NOT NULL, photo_id INTEGER NOT NULL,\n        decision TEXT NOT NULL, location TEXT NOT NULL,\n        PRIMARY KEY(review_id, revision, photo_id),\n        FOREIGN KEY(review_id, revision, photo_id)\n            REFERENCES import_review_events(review_id, revision, photo_id) ON DELETE CASCADE\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_import_review_checks_1",
+   "import_review_checks",
+   null
+  ],
+  [
+   "table",
    "library_transition",
    "library_transition",
    "CREATE TABLE library_transition (\n        workspace_id INTEGER PRIMARY KEY,\n        outcome TEXT NOT NULL DEFAULT 'pending',\n        definition TEXT,\n        view_id INTEGER\n    )"

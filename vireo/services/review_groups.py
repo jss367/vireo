@@ -60,7 +60,8 @@ def _digest(kind: str, ids: list[int], bursts: list[list[int]] | None = None) ->
     return "v1:" + hashlib.sha256(payload.encode()).hexdigest()
 
 
-def saved_groups(db: Database, scope: list[int]) -> JsonDict:
+def saved_groups(db: Database, scope: list[int], *, exact: bool = False) -> JsonDict:
+    """Optionally clip to an exact review and mark bursts whose neighbors were omitted."""
     from pipeline import load_results_raw
 
     def unavailable(reason: str) -> JsonDict:
@@ -79,14 +80,23 @@ def saved_groups(db: Database, scope: list[int]) -> JsonDict:
     if not relevant:
         return unavailable("No collection photos in saved grouping")
     visible = set(db.photo_visibility.visible_photo_ids(pid for ids, _ in relevant for pid in ids))
+    if exact:
+        visible.intersection_update(selected)
     encounters = []
     for ids, bursts in relevant:
         members = [pid for pid in ids if pid in visible]
-        boundaries = [[pid for pid in burst if pid in visible] for burst in bursts]
-        boundaries = [burst for burst in boundaries if burst]
+        retained = []
+        for burst in bursts:
+            subset = [pid for pid in burst if pid in visible]
+            if subset:
+                item = {"photo_ids": subset, "digest": _digest("burst", subset)}
+                if exact:
+                    item["partial"] = len(subset) != len(burst)
+                retained.append(item)
+        boundaries = [item["photo_ids"] for item in retained]
         encounters.append({
             "photo_ids": members,
             "digest": _digest("encounter", members, boundaries),
-            "bursts": [{"photo_ids": b, "digest": _digest("burst", b)} for b in boundaries],
+            "bursts": retained,
         })
     return {"encounters": encounters, "ungrouped": [pid for pid in scope if pid not in visible]}
