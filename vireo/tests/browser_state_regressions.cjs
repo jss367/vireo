@@ -563,7 +563,9 @@ async function testDeepLinkFailureReleasesLoading() {
   const source = ['_runPhotoDeepLink', 'deepLinkStop', 'loadDeepLinkedPhoto']
     .map(name => fn('vireo/static/browse/boot.js', name)).join('\n');
   for (const failure of ['config', 'photo', 'superseded']) {
+    const errors = [];
     const context = vm.createContext({
+      showBrowseStartupError: error => errors.push(error.message),
       document: {getElementById: () => ({checked: true})},
       folderHealthRefreshSeq: 1,
       _cfgPromise: failure === 'config' ? Promise.reject(new Error('offline')) : Promise.resolve({}),
@@ -580,6 +582,7 @@ async function testDeepLinkFailureReleasesLoading() {
     // An early failure releases the grid; a newer health refresh retains
     // ownership so cleanup cannot allow competing page requests.
     assert.equal(context.pagination.loading, failure === 'superseded', failure);
+    assert.deepEqual(errors, failure === 'superseded' ? [] : ['offline']);
   }
 }
 

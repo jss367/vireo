@@ -22,7 +22,10 @@ export const infiniteScroll = {
   ),
 };
 export var observer = new IntersectionObserver(function(entries) {
-  if (gridContainer.dataset.media !== 'videos' && entries[0]?.isIntersecting) loadPhotos({ silent: state.photos.length > 0 });
+  // Never substitute an unscoped page request for a failed initialization.
+  if (pagination.ready && gridContainer.dataset.media !== 'videos' && entries[0]?.isIntersecting) {
+    loadPhotos({ silent: state.photos.length > 0 });
+  }
 }, { root: gridContainer, rootMargin: '3200px 0px' });
 
 var _observerObserve = observer.observe.bind(observer);

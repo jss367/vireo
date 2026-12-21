@@ -1692,6 +1692,16 @@ body.sidebar-resizing {
 }
 
 /* ---------- Empty / Loading ---------- */
+#browseStartupError {
+  margin: 12px 0;
+  padding: 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+  border-radius: 6px;
+  color: var(--text-primary);
+}
+#browseStartupError a { color: var(--accent); text-decoration: underline; }
+#browseStartupError:not([hidden]) ~ #loadingState { display: none !important; }
 .empty-state {
   text-align: center;
   padding: 80px 24px;
@@ -2121,6 +2131,9 @@ body.sidebar-resizing {
 
     <!-- Grid -->
     <div class="grid-container" id="gridContainer">
+      <div id="browseStartupError" role="alert" data-startup-fallback hidden>
+        <span>Browse couldn’t finish loading.</span> <a href="">Reload Browse</a>. If this keeps happening, restart Vireo.
+      </div>
       <!-- A photo deep link paints the page holding the target, not the pages
            before it. A bare button would leave the truncated grid reading as
            the whole folder, so the banner states how many photos are missing
