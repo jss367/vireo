@@ -464,9 +464,10 @@ function unpinTab(navId) {
       navigateToPage(
         (nextId && pageById[nextId]?.href) || '/browse'
       );
-    } else {
-      return fetchAndRender();
     }
+    // Library tools switch in place without a page load, so the strip
+    // must reload the pinned tabs itself.
+    return fetchAndRender();
   });
 }
 

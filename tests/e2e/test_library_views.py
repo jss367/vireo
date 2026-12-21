@@ -359,6 +359,23 @@ def test_slow_open_keeps_the_new_view_when_switching_tools(live_server, page):
     held[0].abort()
 
 
+def test_closing_the_active_library_tool_tab_refreshes_the_strip(live_server, page):
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library?tool=browse")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.wait_for_function(
+        "() => { const t = window._navTabs.getTabs();"
+        " return t.indexOf('pipeline') === t.indexOf('browse') + 1; }"
+    )
+    page.evaluate("window.__noReload = true")
+    page.locator(".nav-tab[data-nav-id='browse'] .nav-tab-close").click()
+    expect(page).to_have_url(live_server["url"] + "/library?tool=process")
+    expect(page.locator(".nav-tab[data-nav-id='browse']")).to_have_count(0)
+    expect(page.locator(".nav-tab[data-nav-id='pipeline']")).to_have_attribute("aria-current", "page")
+    assert page.evaluate("window.__noReload === true")
+    assert "browse" not in page.evaluate("window._navTabs.getTabs()")
+
+
 def test_pin_a_library_tool_and_return_from_jobs_in_a_narrow_window(live_server, page):
     page.set_default_timeout(6000)
     page.set_viewport_size({"width": 900, "height": 720})
