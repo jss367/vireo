@@ -197,21 +197,29 @@ function videoCard(clip) {
   return card;
 }
 
-export function videoLibraryUnavailable() {
+export function videoLibraryUnavailable(message = 'Videos unavailable. Open Manage videos to try again.') {
   if (!libraryStatus) return;
-  libraryStatus = 'Videos unavailable. Open Manage videos to try again.';
+  libraryStatus = message;
   renderVideoCards();
 }
 
 function renderVideoActions(/** @type {boolean} */ only, /** @type {Clip[] | null} */ scoped) {
-  const manage = /** @type {HTMLElement} */ (document.getElementById('openVideos'));
-  manage.hidden = !only;
-  const empty = /** @type {HTMLElement} */ (document.getElementById('noVideos'));
+  const manage = document.getElementById('openVideos');
+  if (manage) manage.hidden = !only;
+  const empty = document.getElementById('noVideos');
+  if (!empty) return;
   empty.hidden = !only || !!scoped?.length;
   if (empty.hidden) return;
-  const message = /** @type {HTMLElement} */ (document.getElementById('noVideosMessage'));
-  const scan = /** @type {HTMLElement} */ (document.getElementById('scanVideos'));
-  scan.hidden = !!libraryStatus || library.length > 0;
+  // Older templates have just the empty-state container.
+  let message = document.getElementById('noVideosMessage');
+  if (!message) {
+    message = document.createElement('p');
+    message.id = 'noVideosMessage';
+    message.setAttribute('role', 'status');
+    empty.prepend(message);
+  }
+  const scan = document.getElementById('scanVideos');
+  if (scan) scan.hidden = !!libraryStatus || library.length > 0;
   message.textContent = libraryStatus || (!library.length ? 'No videos in this workspace yet.' :
     !scoped ? 'Clear photo-only filters or collections to see videos.' : 'No videos match this view.');
 }

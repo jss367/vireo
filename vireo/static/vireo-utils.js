@@ -3,6 +3,15 @@
   photoThumbnailUrl, timeAgo, VireoLoadingStatus, VireoTextInputs, VireoTextSearch,
   VireoPipelineConfig */
 
+// A failed module import can prevent the page's own error handler from
+// running. Deferred entry scripts clear this marker once they start their
+// requests, before DOMContentLoaded, regardless of how long the requests take.
+document.addEventListener('DOMContentLoaded', function() {
+  document.querySelectorAll('[data-startup-fallback]').forEach(function(notice) {
+    notice.removeAttribute('hidden');
+  });
+});
+
 window.Vireo = window.Vireo || /** @type {VireoNamespace} */ ({});
 window.Vireo.dom = window.Vireo.dom || {
   /** @param {Element | null | undefined} element @param {string} state @param {string} [message] */

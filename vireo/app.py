@@ -789,6 +789,10 @@ def _new_configured_app(db_path, thumb_cache_dir, api_token):
     app = Flask(
         __name__, template_folder=os.path.join(os.path.dirname(__file__), "templates")
     )
+    # Source checkouts can change while the server is running. Static scripts
+    # already follow disk changes, so recheck the matching templates as well.
+    if not getattr(sys, "frozen", False):
+        app.config["TEMPLATES_AUTO_RELOAD"] = True
     app.config["DB_PATH"] = db_path
     app.config["COMPUTATION_CACHE_DIR"] = default_path("computation_cache")
     app.config["THUMB_CACHE_DIR"] = thumb_cache_dir or default_path("thumbnails")

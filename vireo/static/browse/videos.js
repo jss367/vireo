@@ -222,22 +222,19 @@ function playFromBrowse(clip, ordered) {
 }
 
 export function loadBrowseVideos() {
-  refresh().catch(videoLibraryUnavailable);
+  if (linkedVideo) manageVideos();
+  else refresh().catch(() => videoLibraryUnavailable());
 }
 
-function manageVideos() {
+export function manageVideos(scan = false) {
   showLibrary();
+  if (scan) field('videoSource').focus();
   refresh().catch(error => {
     videoLibraryUnavailable();
     status.textContent = String(error);
   });
 }
 
-element('openVideos').addEventListener('click', manageVideos);
-element('scanVideos').addEventListener('click', () => {
-  manageVideos();
-  field('videoSource').focus();
-});
 dialog.addEventListener('keydown', event => event.stopPropagation());
 dialog.addEventListener('close', stop);
 element('videoClose').addEventListener('click', () => dialog.close());
@@ -414,7 +411,6 @@ element('confirmSighting').addEventListener('submit', event => {
 
 const params = new URLSearchParams(location.search);
 let linkedVideo = Number(params.get('video_id'));
-if (linkedVideo) window.addEventListener('load', () => element('openVideos').click(), {once: true});
 
 function openLinkedVideo() {
   const clip = clips.find(c => c.id === linkedVideo && c.version === params.get('version'));

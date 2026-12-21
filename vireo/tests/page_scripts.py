@@ -22,11 +22,12 @@ MODULE_PAGES_PATH = STATIC_DIR.parents[1] / "frontend-module-pages.json"
 _STATIC_SCRIPT_RE = re.compile(
     r'<script( type="module")?(?: defer)? src="/static/([\w./-]+\.js)"></script>'
 )
-# Static imports and re-exports. Module pages import only relative paths
-# (``./state.js``), which test_module_pages.py checks.
+# Static imports, re-exports and literal dynamic imports of sibling modules.
+# test_module_pages.py checks the relative paths.
 _IMPORT_RE = re.compile(
     r"^\s*(?:import|export)\b[^'\";]*?\bfrom\s*['\"]([^'\"]+)['\"]"
-    r"|^\s*import\s*['\"]([^'\"]+)['\"]",
+    r"|^\s*import\s*['\"]([^'\"]+)['\"]"
+    r"|^\s*(?:const\s+\w+\s*=\s*)?import\(\s*['\"](\./[^'\"]+)['\"]\s*\)",
     re.M,
 )
 
@@ -39,14 +40,13 @@ def module_pages():
 def module_imports(path):
     """The specifiers ``path`` imports or re-exports from, in source order."""
     return [
-        m.group(1) or m.group(2)
+        m.group(1) or m.group(2) or m.group(3)
         for m in _IMPORT_RE.finditer(path.read_text(encoding="utf-8"))
     ]
 
 
 def module_graph(entry):
-    """Every module ``entry`` reaches through relative imports, the entry
-    included, in the order the browser evaluates them (dependencies first)."""
+    """Every module ``entry`` reaches through relative imports, dependencies first."""
     ordered, seen = [], set()
 
     def visit(path):

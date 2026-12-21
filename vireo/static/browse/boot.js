@@ -1,13 +1,9 @@
-/* Browse: page startup, the entry module browse.html loads. Importing it
-   loads the rest of the page's modules; this file then composes the filter
-   bar row, binds the markup's handlers, registers the page hooks and starts
-   the page (bootstrap, folder-health subscription, infinite scroll, photo deep
-   link). Every module it imports has been evaluated by the time its body
-   runs. ES module (see browse/README.md). */
+/* Browse entry point. Compose the filter bar, bind the markup, register page
+   hooks and start the grid, folder-health subscription and photo deep link.
+   The video dialog loads separately. See browse/README.md. */
 import { openBestBatchForIds } from './best-batch.js';
 import { openSelectedInBurstReview } from './batch-bar.js';
-import { loadBrowseVideos } from './videos.js';
-import { videoSpecies } from './media-grid.js';
+import { videoLibraryUnavailable, videoSpecies } from './media-grid.js';
 import { pagination } from './pagination.js';
 import { selection } from './selection-state.js';
 import { state } from './state.js';
@@ -70,9 +66,11 @@ import { bindBrowseHistogram } from './histogram.js';
   /** @type {HTMLElement} */ (document.querySelector('.browse-view-controls'))
 );
 
-document.querySelector('#vireoFilterBar .vf-total')?.after(/** @type {HTMLElement} */ (document.getElementById('openVideos')));
+const openVideos = document.getElementById('openVideos');
+if (openVideos) document.querySelector('#vireoFilterBar .vf-total')?.after(openVideos);
 const filters = /** @type {HTMLElement} */ (document.getElementById('vireoFilterPopover'));
-filters.querySelector('.vf-quick-grid')?.prepend(/** @type {HTMLElement} */ (document.getElementById('browseMediaFilter')));
+const mediaFilter = document.getElementById('browseMediaFilter');
+if (mediaFilter) filters.querySelector('.vf-quick-grid')?.prepend(mediaFilter);
 filters.setAttribute('aria-label', 'Edit media filters');
 /** @type {HTMLElement} */ (filters.querySelector('h2')).textContent = 'Filter media';
 
@@ -134,8 +132,30 @@ bindBrowseHistogram();
 VireoViewPreferences.restoreAll(/** @type {HTMLElement | null} */ (document.querySelector('.browse-view-controls')));
 updateThumbSize(/** @type {HTMLInputElement} */ (document.getElementById('thumbSizeSlider')).value);
 bindFolderPresentation();
-bootstrapBrowse();
-loadBrowseVideos();
+bootstrapBrowse().catch(showBrowseStartupError);
+startBrowseVideos();
+
+// Video controls are optional. Bind the entry points immediately so a
+// command issued while the dialog module loads still reaches it.
+function startBrowseVideos() {
+  const unavailable = 'Video controls couldn’t load. Reload Browse to try again.';
+  const videos = import('./videos.js').then(module => {
+    module.loadBrowseVideos();
+    return module;
+  }).catch(error => {
+    console.error('Could not start Browse video controls', error);
+    videoLibraryUnavailable(unavailable);
+    if (new URLSearchParams(location.search).has('video_id')) showToast(unavailable, 'error');
+    return null;
+  });
+  async function open(scan = false) {
+    const controls = await videos;
+    if (controls) controls.manageVideos(scan);
+    else showToast(unavailable, 'error');
+  }
+  openVideos?.addEventListener('click', () => open());
+  document.getElementById('scanVideos')?.addEventListener('click', () => open(true));
+}
 
 // Subscribe to folder-health changes (dispatched from the navbar's polling)
 // here rather than beside refreshBrowseAfterFolderHealthChange in
@@ -151,6 +171,18 @@ document.addEventListener('vireo:folder-health-changed', function(event) {
 // competing page load ahead of bootstrap (the observer itself is built in
 // scroll.js).
 observer.observe(/** @type {HTMLElement} */ (document.getElementById('scrollSentinel')));
+
+function showBrowseStartupError(/** @type {unknown} */ error, message = 'Browse couldn’t finish loading.') {
+  console.error('Browse startup failed', error);
+  const notice = document.getElementById('browseStartupError');
+  if (!notice) {
+    showToast(message + ' Reload Browse to try again.', 'error');
+    return;
+  }
+  const summary = notice.querySelector('span');
+  if (summary) summary.textContent = message;
+  notice.hidden = false;
+}
 
 async function bootstrapBrowse() {
   // If deep-linking to a specific photo, skip normal bootstrap — the deep-link handler takes over
@@ -195,11 +227,12 @@ async function bootstrapBrowse() {
       }
     }
     healthChangedDuringInit = await loadBootstrapPage(bootstrapHealthSeq, bootstrapWindowIsCurrent);
-    bootstrapSucceeded = true;
-    startBrowseFilterBar();
+    const filtersReady = startBrowseFilterBar();
     // The scroll observer must not fetch a page before the saved expression
     // has joined the species predicate.
-    if (speciesNavigation.selection()) await state.browseFilterInitPromise;
+    if (speciesNavigation.selection()) await filtersReady;
+    else filtersReady.catch(error => showBrowseStartupError(error, 'Browse filters couldn’t load.'));
+    bootstrapSucceeded = true;
   } catch(e) {
     // /api/browse/init rejected — recompute healthChangedDuringInit so the
     // finally-region guard below correctly defers to a concurrent health
@@ -209,7 +242,7 @@ async function bootstrapBrowse() {
     // holds the mutex, letting the intersection observer fire a duplicate
     // page-1 request against the same ``loadEpoch``.
     healthChangedDuringInit = state.folderHealthRefreshSeq !== bootstrapHealthSeq;
-    /** @type {HTMLElement} */ (document.getElementById('loadingState')).textContent = 'Error loading.';
+    if (!healthChangedDuringInit && bootstrapWindowIsCurrent()) showBrowseStartupError(e);
   }
   // If a folder-health event fired while /api/browse/init was in flight,
   // refreshBrowseAfterFolderHealthChange() has already taken over the load
@@ -400,7 +433,7 @@ function startBrowseFilterBar() {
   // resume as stale \u2014 reopening the URL's collection A over the user's
   // later selection.
   var bootstrapScopeGen = state.browseScopeGen;
-  state.browseFilterInitPromise.then(function() {
+  return state.browseFilterInitPromise.then(function() {
     // A user sidebar click (folder/keyword/collection) may have changed
     // scope while init was pending. Their newer selection is authoritative
     // for the collection deep-link replay below, which must not reopen the
@@ -424,7 +457,7 @@ function startBrowseFilterBar() {
       VireoFilter.loadExpression(rules, base.visual);
     } else replayStartupScope(state.browseScopeGen !== bootstrapScopeGen);
     mountSpeciesNavigation();
-  }).catch(function() {});
+  });
 }
 
 function replayStartupScope(/** @type {boolean} */ scopeChanged) {
@@ -586,10 +619,15 @@ export async function _runPhotoDeepLink(/** @type {number} */ photoId) {
     finishLoad: pagination.beginLoad(),
     datasetIsCurrent: null,
   };
-  var stop = '';
+  var stop;
   try {
     stop = await loadDeepLinkedPhoto(link);
-  } catch(e) { /* ignore deep-link errors silently */ }
+  } catch(e) {
+    if (!deepLinkStop(link) && link.finishLoad()) {
+      showBrowseStartupError(e, 'Browse couldn’t open the linked photo.');
+    }
+    return false;
+  }
   // A link that stopped early leaves ``loading`` to whoever took over. Only a
   // folder-health refresh is worth a retry: any other stop is terminal.
   if (stop) return stop === 'superseded';
@@ -625,11 +663,7 @@ async function loadDeepLinkedPhoto(/** @type {BrowsePhotoDeepLink} */ link) {
   stop = deepLinkStop(link);
   if (stop) return stop;
   if (!photo || !photo.folder_id) {
-    // A concurrent health refresh that owns ``loading`` was caught by the
-    // stop check above, so releasing it here cannot race that refresh's
-    // loadPhotos against the intersection observer.
-    link.finishLoad();
-    return 'missing';
+    throw new Error('The linked photo is unavailable in this workspace.');
   }
   enterDeepLinkFolder(link, photo.folder_id);
   stop = await loadDeepLinkFolderPage(link, photo.folder_id);
@@ -690,7 +724,7 @@ async function loadDeepLinkFolderPage(/** @type {BrowsePhotoDeepLink} */ link, /
   var initData = await safeFetch('/api/browse/init?' + initParams.toString(), {}, { toast: false });
   var stop = deepLinkStop(link);
   if (stop) return stop;
-  if (!initData) return '';
+  if (!initData) throw new Error('The linked folder could not be loaded.');
   // Seed the navbar's missing-folder snapshot from init's workspace-scoped
   // view so the first /api/folders/missing observation has a baseline to
   // compare against. bootstrapBrowse() does the same seed but returns
@@ -805,7 +839,7 @@ function startDeepLinkFilterBar() {
       VireoFilter.setResultTotal(pagination.underlyingTotal);
       if (VireoFilter.hasFilters()) VireoFilter.clearAll(true);
       mountSpeciesNavigation();
-    }).catch(function() {});
+    }).catch(error => showBrowseStartupError(error, 'Browse filters couldn’t load.'));
   }
 }
 
@@ -814,7 +848,7 @@ function startDeepLinkFilterBar() {
   var rawPhotoId = params.get('photo_id');
   if (!rawPhotoId) return;
   var photoId = parseInt(rawPhotoId, 10);
-  if (isNaN(photoId)) return;
+  if (isNaN(photoId)) throw new Error('Invalid photo link.');
 
   // If a folder-health refresh interrupts us, wait for it to finish and
   // retry — otherwise the deep-link is silently abandoned and Browse is
@@ -830,7 +864,7 @@ function startDeepLinkFilterBar() {
     // during the retry, which the loop handles).
     await waitForFolderHealthRefreshesToSettle();
   }
-})();
+})().catch(showBrowseStartupError);
 
 // Palette links from another page should open a panel only on arrival.
 const panel = new URLSearchParams(location.search).get('panel');
@@ -842,3 +876,6 @@ if (panel === 'videos' || panel === 'sync') {
     document.getElementById(panel === 'videos' ? 'openVideos' : 'syncBannerReviewButton')?.click();
   }, {once: true});
 }
+
+// The module graph loaded and both startup paths have error handlers.
+document.getElementById('browseStartupError')?.removeAttribute('data-startup-fallback');
