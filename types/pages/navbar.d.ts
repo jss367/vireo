@@ -538,6 +538,7 @@ interface NavShortcutDefaults extends Record<string,Record<string,string>> {
 
 interface NavNewImagesPayload {
   ssh_unchecked?: string[];
+  ssh_timed_out?: string[];
   ssh_new_count?: number;
   pending?: boolean;
   deferred_reason?: string;

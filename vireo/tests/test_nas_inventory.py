@@ -88,7 +88,54 @@ def test_unmounted_discovery_and_missing_checks_use_one_connection_each(db, tmp_
     assert len(calls) == 2
 
 
-def test_timeout_backs_off_across_checks_and_manual_retry_recovers(db, tmp_path, target, monkeypatch):
+@pytest.mark.skipif(os.name == "nt", reason="Runs the NAS's POSIX program locally")
+def test_recursive_inventory_builds_paths_without_per_file_relpath(tmp_path, target, monkeypatch):
+    import io
+    from unittest.mock import patch
+
+    root = tmp_path.resolve() / "photos"
+    expected = set()
+    for folder in (root, root / "a" / "nested", root / "b" / "nested"):
+        folder.mkdir(parents=True)
+        for i in range(10):
+            photo = folder / f"photo {i}.jpg"
+            photo.touch()
+            expected.add(str(photo.relative_to(root)))
+
+    def run_local(argv, **kwargs):
+        # Count expensive calls instead of comparing wall times on CI.
+        with (
+            patch("sys.stdin", io.StringIO(kwargs["input"].decode())),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+            patch("os.path.relpath", wraps=os.path.relpath) as relpath,
+        ):
+            exec(shlex.split(argv[-1])[-1], {})
+        assert relpath.call_count <= 5  # five directories, thirty files
+        return subprocess.CompletedProcess(argv, 0, output.getvalue().encode())
+
+    monkeypatch.setattr(nas.subprocess, "run", run_local)
+    listing = nas._read(target, {"local": str(root)}, True, [])["local"]
+    assert listing.folders == 5
+    assert set(listing.files) == expected
+
+
+def test_large_recursive_inventory_has_time_to_finish_without_extending_connect(target, monkeypatch):
+    path = target["mount_path"]
+
+    def ssh(argv, **kwargs):
+        assert "ConnectTimeout=5" in argv
+        # A large NAS walk can take 23 seconds including connection setup.
+        if kwargs["timeout"] < 23:
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        assert kwargs["timeout"] <= 60
+        return subprocess.CompletedProcess(argv, 0, b'[2, ["shoot/a.jpg"]]\n{"end":true}\n')
+
+    monkeypatch.setattr(nas.subprocess, "run", ssh)
+    result = nas.Inventory().read([path], recursive=True, manual=False, checkpoint=lambda: None)
+    assert result[path] == nas.Listing(2, [os.path.join("shoot", "a.jpg")])
+
+
+def test_timeout_backs_off_across_checks_and_manual_retry_recovers(db, tmp_path, target, monkeypatch, caplog):
     ws = db.ensure_default_workspace()
     db.set_active_workspace(ws)
     path = target["mount_path"]
@@ -102,12 +149,15 @@ def test_timeout_backs_off_across_checks_and_manual_retry_recovers(db, tmp_path,
     def read(target, roots, recursive, exclude):
         calls.append(roots)
         if len(calls) == 1:
-            raise subprocess.TimeoutExpired("ssh", 15)
+            raise subprocess.TimeoutExpired(["ssh", nas._PROGRAM], 60)
         return {path: nas.Listing(1, ["known.NEF", "new.NEF"])}
 
     monkeypatch.setattr(nas, "_read", read)
     first = new_images.count_new_images_for_workspace(db, ws)
     assert first["unreachable_roots"] == first["ssh_unchecked"] == [path]
+    assert first["ssh_timed_out"] == [path]
+    assert "timed out after 60 seconds" in caplog.text
+    assert "def inventory" not in caplog.text
     assert first["sample"] == [str(local / "new.jpg")]
     scan = ListingPass(DirListingCache())
     missing = missing_originals.get_missing_photos(db, listing_pass=scan)
@@ -115,6 +165,7 @@ def test_timeout_backs_off_across_checks_and_manual_retry_recovers(db, tmp_path,
     assert scan.unchecked == [path] and len(calls) == 1
     recovered = new_images.count_new_images_for_workspace(db, ws, manual=True)
     assert not recovered["unreachable_roots"]
+    assert not recovered["ssh_timed_out"]
     assert recovered["new_count"] == 2 and len(calls) == 2
     assert not nas._retry_at
 
@@ -280,3 +331,15 @@ def test_failed_new_images_check_is_visible_in_jobs():
     summary = describe_result("new_images_walk", payload)
     assert "incomplete" in summary["summary"]
     assert "/share" in summary["details"]
+
+
+def test_job_distinguishes_a_timeout_from_other_unchecked_folders():
+    from web.workspaces import _new_images_walk_job_payload
+
+    payload = _new_images_walk_job_payload(
+        {"checked": 10, "found": 1},
+        {"ssh_unchecked": ["/slow", "/other"], "ssh_timed_out": ["/slow"],
+         "unreachable_roots": ["/slow", "/other"]},
+    )
+    summary = describe_result("new_images_walk", payload)
+    assert summary["details"] == ["NAS check timed out:", "/slow", "Unchecked folders:", "/other"]

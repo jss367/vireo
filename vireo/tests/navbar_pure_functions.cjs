@@ -793,6 +793,28 @@ test('pollWhileVisible stop cancels the poll and its visibility listener', () =>
 });
 
 
+test('a timed-out NAS check explains both a zero and a partial new-image count', () => {
+  const msg = {};
+  const cta = {style: {}};
+  const banner = {dataset: {}, style: {}, querySelector: () => cta};
+  const ctx = load([fn(banners, '_renderNewImagesBanner'), fn(banners, '_offlineRootsPhrase')], {
+    document: {getElementById: id => id === 'newImagesBanner' ? banner : msg},
+    _isNewImagesDismissed: () => false, _offlineRootsKey: roots => roots.join('\n'),
+    _applyOfflineBannerDetail: () => {}, _appendBannerTitlePaths: () => {},
+    _localCopiesSentence: () => '',
+  });
+  for (const count of [0, 2]) {
+    ctx._renderNewImagesBanner({
+      workspace_id: 1, new_count: count, unreachable_roots: ['/nas/photos'],
+      ssh_unchecked: ['/nas/photos'], ssh_timed_out: ['/nas/photos'],
+    });
+    assert.equal(banner.style.display, 'flex');
+    assert.match(msg.textContent, /\/nas\/photos is unchecked\. A NAS check timed out\./);
+    assert.doesNotMatch(msg.textContent, /offline|Check the NAS connection/);
+    assert.equal(cta.style.display, count ? '' : 'none');
+  }
+});
+
 test('checkNewImages shows zero-count local-copy exclusions and allows dismissal', async () => {
   const msg = {textContent: '', title: ''};
   const cta = {style: {}};

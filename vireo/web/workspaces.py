@@ -362,6 +362,8 @@ def _new_images_walk_job_payload(progress_state: JsonDict, result: JsonDict) -> 
         payload["ssh_folders"] = result["ssh_folders"]
     if result.get("ssh_unchecked"):
         payload["ssh_unchecked"] = result["ssh_unchecked"]
+    if result.get("ssh_timed_out"):
+        payload["ssh_timed_out"] = result["ssh_timed_out"]
     # An offline volume is a completed walk with a caveat, not
     # a failure: name the roots that were skipped so the Jobs
     # panel tells the same story as the banner.
