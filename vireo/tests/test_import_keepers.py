@@ -38,6 +38,15 @@ def test_weak_eye_reverts_to_subject(change):
     assert rank([f])[0]["basis"] == "subject_detail"
 
 
+def test_current_analysis_cannot_reset_neighbor_exclusions_or_explicit_clears():
+    fragment = dict(frame(1, 1000), selection_eligible=False, analysis_reasons=["small_mask"])
+    displaced = dict(frame(2, 999), selection_eligible=False, analysis_reasons=["displaced"])
+    cleared = dict(frame(3, 995), flag_confirmation_status="confirmed")
+    result = propose_keepers([fragment, displaced, cleared, frame(4)], {"ranked_candidate_id": 4})
+    assert [item["photo_id"] for item in result["alternatives"]] == [4]
+    assert result["protected_ids"] == [1, 2, 3]
+
+
 def test_unmatched_lapsed_or_protected_evidence():
     frames = [frame(i) for i in range(1, 8)]
     frames[0]["evidence_owner"]["detection_id"] = 100

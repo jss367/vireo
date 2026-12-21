@@ -136,12 +136,13 @@ def propose_keepers(frames: list[JsonDict], comparison: JsonDict) -> JsonDict:
         visual = box.get("visual") or {}
         if (not visual.get("generation") or not visual.get("mask_shape") or len(frame["regions"]) != 1
                 or box is not frame["regions"][0] or not box.get("id")
+                or frame.get("selection_eligible") is not True or frame.get("flag_confirmation_status") == "confirmed"
                 or frame["flag"] not in ("none", None) or frame["rating"] or not frame["pending"]):
             protected.append(pid)
             continue
         values = visual["values"]
         # Do not mix a saved primary score with this detection's selected analysis.
-        valid.append({**frame, "selection_eligible": True, "subject_detail": values["subject_detail"],
+        valid.append({**frame, "subject_detail": values["subject_detail"],
                       "focus_evidence": {"separation_measurement": values["subject_tenengrad"],
                                          "background_measurement": values["bg_tenengrad"]},
                       "exposure": exposure_score(values["subject_clip_high"], values["subject_clip_low"],
