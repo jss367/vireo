@@ -1,3 +1,5 @@
+export const createDateOrder = window.createDateOrder;
+
 /** @typedef {Record<string, any>} Data */
 /** @param {string} path @param {Data} [body] @param {AbortSignal} [signal] */
 export async function request(path, body, signal) {

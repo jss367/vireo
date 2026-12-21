@@ -4,6 +4,73 @@ from playwright.sync_api import expect
 from services import photo_ingest, workspace_folders
 
 
+def test_date_order_reverses_each_level_without_changing_the_view(live_server, page):
+    db = live_server["db"]
+    ids = live_server["data"]["photos"]
+    days = ["2024-03-10", "2024-03-12", "2024-06-15", "2025-12-20", None]
+    db.conn.executemany("UPDATE photos SET timestamp=? WHERE id=?", zip(days, ids, strict=True))
+    db.commit()
+    page.goto(live_server["url"] + "/browse")
+    page.locator("#datesNavigation summary").click()
+    page.get_by_role("button", name="Expand 2024", exact=True).click()
+    rows = page.locator("#datesRows .species-target")
+    expect(rows).to_have_count(7)
+    assert rows.evaluate_all("els => els.map(el => el.dataset.identity)") == [
+        "2025-12-20", "2024", "2024-06-15", "2024-03", "2024-03-12", "2024-03-10", "none",
+    ]
+    page.locator('#datesRows [data-identity="2024"]').click()
+    grid = page.locator("#grid .grid-card")
+    expect(grid).to_have_count(3)
+    before = grid.evaluate_all("els => els.map(el => el.dataset.id)")
+    order = page.locator("#datesOrder")
+    expect(order).to_have_accessible_name("Newest first")
+    order.press("Space")
+    expect(order).to_have_accessible_name("Oldest first")
+    expect(order).to_be_focused()
+    assert rows.evaluate_all("els => els.map(el => el.dataset.identity)") == [
+        "2024", "2024-03", "2024-03-10", "2024-03-12", "2024-06-15", "2025-12-20", "none",
+    ]
+    expect(rows.first).to_have_attribute("aria-pressed", "true")
+    assert grid.evaluate_all("els => els.map(el => el.dataset.id)") == before
+    page.locator("#datesList").click()
+    expect(rows.first).to_have_attribute("data-identity", "2024-03-10")
+    expect(rows.last).to_contain_text("Unknown date")
+    page.locator("#datesFind").fill("March 1")
+    expect(rows).to_have_count(2)
+    order.click()
+    expect(rows.first).to_have_attribute("data-identity", "2024-03-12")
+    expect(page.locator("#datesFind")).to_have_value("March 1")
+
+
+def test_date_order_follows_browse_highlights_and_library(live_server, page):
+    url = live_server["url"]
+    page.goto(url + "/browse")
+    page.locator("#datesNavigation summary").click()
+    page.locator("#datesList").click()
+    page.get_by_role("button", name="Newest first", exact=True).click()
+    page.goto(url + "/highlights")
+    page.locator("#datesNavigation summary").click()
+    expect(page.locator("#datesOrder")).to_have_accessible_name("Oldest first")
+    expect(page.locator("#datesRows .species-target").first).to_contain_text("March 10, 2024")
+
+    page.goto(url + "/library?source=library")
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    days = page.locator('#viewAxes .lv-grow[data-row^="2024-"]')
+    expect(days.first).to_have_attribute("data-row", "2024-03-10")
+    expect(page.locator("#viewSort")).to_have_value("date_desc")
+    page.locator(".lv-card input").first.check()
+    page.get_by_role("button", name="Oldest first", exact=True).click()
+    expect(days.first).to_have_attribute("data-row", "2024-06-15")
+    expect(page.locator(".lv-card input").first).to_be_checked()
+    page.reload()
+    page.locator("#viewAxes summary", has_text="Dates").click()
+    expect(page.locator("#datesOrder")).to_have_accessible_name("Newest first")
+    expect(days.first).to_have_attribute("data-row", "2024-06-15")
+    page.locator("#leaveLibrary").click()
+    page.locator("#datesNavigation summary").click()
+    expect(page.locator("#datesRows .species-target").first).to_contain_text("June 15, 2024")
+
+
 def test_dates_places_and_highlights(live_server, page):
     url, db = live_server["url"], live_server["db"]
     ids = live_server["data"]["photos"]

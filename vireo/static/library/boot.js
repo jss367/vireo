@@ -2,7 +2,7 @@ import {mapView} from './map.js';
 import {drawRows,moveFocus,folders} from './tree.js';
 import {el,input,node,button,select,entry,dialog,modal,results,errorBox,source,failure,panel,dialogGeneration} from './controls.js';
 // Shared, window-local photo viewer. Each request carries its complete source.
-import {request} from './shared.js';
+import {createDateOrder,request} from './shared.js';
 import {initFilters,describe} from './filters.js';
 /** @typedef {Record<string, any>} Data */
 /** @typedef {{id: string|number, op: string}} Choice */
@@ -199,6 +199,16 @@ for (const key of ['viewSort','viewGroup','viewStacks']) {
 }
 
 
+/** @param {string} axis @param {string} title */
+function displayMode(axis, title) {
+  const mode = select(title + ' display', [['tree','Tree'], ['list','List']]);
+  if (axis === 'folders') mode.add(new Option('Full paths','full'));
+  mode.hidden = ['lenses','trips'].includes(axis);
+  mode.value = localStorage.getItem('vireo.' + axis + '.mode') || (['cameras','imports'].includes(axis) ? 'list' : 'tree');
+  if (!mode.value) mode.value = 'tree';
+  return mode;
+}
+
 /** @param {string} axis */
 function section(axis) {
   const title = axis.charAt(0).toUpperCase() + axis.slice(1);
@@ -206,11 +216,7 @@ function section(axis) {
   const tools = node('div', '', 'lv-tools');
   const find = entry('Find ' + axis);
   find.type = 'search';
-  const mode = select(title + ' display', [['tree','Tree'], ['list','List']]);
-  if (axis === 'folders') mode.add(new Option('Full paths','full'));
-  mode.hidden = ['lenses','trips'].includes(axis);
-  mode.value = localStorage.getItem('vireo.' + axis + '.mode') || (['cameras','imports'].includes(axis) ? 'list' : 'tree');
-  if (!mode.value) mode.value = 'tree';
+  const mode = displayMode(axis, title);
   const list = node('div', '', 'lv-list');
   const direct = node('input');
   direct.type = 'checkbox';
@@ -230,6 +236,16 @@ function section(axis) {
     if (!ready || !details.open) return;
     drawRows(axis,rows,opened,expandKey(),find,mode,list,direct,scope.view.choices[axis],choose);
   };
+  const order = axis === 'dates' ? createDateOrder(() => {
+    list.scrollTop = 0;
+    sortRows();
+    render();
+  }) : null;
+  if (order) tools.append(order.button);
+  function sortRows() {
+    if (order) rows.sort((a,b) => order.compare(a.id,b.id));
+    else if (!['imports','trips'].includes(axis)) rows.sort((a,b) => a.label.localeCompare(b.label));
+  }
   const refresh = async () => {
     const choice = scope.view.choices[axis];
     if (!details.open && !choice) return;
@@ -249,7 +265,7 @@ function section(axis) {
         if (row.op === 'only') row.context = byId.get(row.parent)?.label || row.context;
         if (!byId.has(row.tree_parent)) row.tree_parent = null;
       }
-      if (!['imports','trips'].includes(axis)) rows.sort((a,b) => axis === 'dates' ? b.id.localeCompare(a.id) : a.label.localeCompare(b.label));
+      sortRows();
       if (last !== expandKey()) {
         last = expandKey();
         opened = new Set(JSON.parse(localStorage.getItem(last) || '[]'));
