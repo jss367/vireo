@@ -71,9 +71,9 @@ async function startPanorama() {
     }, {toast: false});
     status.textContent = 'Loading photos… You can close this dialog and follow progress or cancel in Jobs. Cancellation waits for the current processing stage.';
     safeEventSource('/api/jobs/' + data.job_id + '/stream', {
-      /** @param {{phase?: string}} progress */
+      /** @param {{phase?: string} & VireoEtaProgress} progress */
       onProgress: function(progress) {
-        status.textContent = (progress.phase || 'Processing photos') + '… Follow progress or cancel in Jobs.';
+        status.textContent = (progress.phase || 'Processing photos') + window.VireoEta.estimateSuffix(progress) + '… Follow progress or cancel in Jobs.';
       },
       /** @param {PanoramaDone} done */
       onComplete: function(done) {

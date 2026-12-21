@@ -271,3 +271,16 @@ def test_distant_bird_can_compete_but_cannot_trigger_a_crop(monkeypatch):
     ]
     [bird] = run._candidates(_entry(1)["photos"], False)
     assert bird.box == BOX and not bird.detected
+
+
+def test_publication_progress_includes_skipped_tiers_and_shared_photos(monkeypatch):
+    run = _fake_run(monkeypatch, scores={1: .8, 2: .4, 3: .6})
+    monkeypatch.setattr(run, "_version", lambda candidate: _render(candidate.priority))
+    progress = []
+    run.progress = lambda *args: progress.append(args)
+    life = {"species": [_entry(1, 2, 3)], "meta": {}}
+    highlights = {"buckets": [_entry(1, 2)], "unidentified": _entry(), "meta": {}}
+    publication.prepare_site(run, life, highlights, {"photos_per_species": 1, "limit_per_bucket": 1, "cover_id": 1})
+    assert progress[0] == (0, 0, 5, "1.jpg")
+    assert progress[-1] == (2, 3, 5, "")
+    assert run.checked == 2

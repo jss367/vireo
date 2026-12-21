@@ -81,11 +81,12 @@ def _selected(db: Database, photo_id: int, options: JsonDict) -> JsonDict:
     return subjects[0]
 
 
-def _burst(db: Database, photo_id: int, options: JsonDict, progress: JsonDict,
+def _burst(db: Database, photo_id: int, options: JsonDict, report: Callable[[str, int, int], None],
            checkpoint: Callable[[], None]) -> JsonDict:
     seed = _selected(db, photo_id, options)
     neighbors = [pid for following in (False, True) for pid in _neighbors(db, photo_id, following)]
-    progress.update(phase="Matching the selected animal in nearby photos", total=len(neighbors), current=0)
+    phase = "Matching the selected animal in nearby photos"
+    report(phase, 0, len(neighbors))
     if not neighbors:
         return _result([], 0, [])
     source, box = _source(db, photo_id, seed)
@@ -100,7 +101,7 @@ def _burst(db: Database, photo_id: int, options: JsonDict, progress: JsonDict,
                 proposals.extend(_proposals(db, pid, identity, [("burst", match)]))
         except (ValueError, OSError) as error:
             skipped.append({"photo_id": pid, "reason": str(error)})
-        progress["current"] = index + 1
+        report(phase, index + 1, len(neighbors))
     _selected(db, photo_id, options)
     return _result(proposals, len(neighbors) - len(skipped), skipped)
 
@@ -130,19 +131,23 @@ def _nearby(db: Database, photo_id: int, target: np.ndarray,
 
 
 def search(db: Database, options: JsonDict, job: JobDict,
-           checkpoint: Callable[[], None], cancelled: Callable[[], bool]) -> JsonDict:
+           checkpoint: Callable[[], None], cancelled: Callable[[], bool],
+           on_progress: Callable[[JsonDict], None] | None = None) -> JsonDict:
     photo_id = options["photo_id"]
     checkpoint()
     if db.photos.get(photo_id, verify_workspace=True) is None:
         raise ValueError("Photo is no longer visible in this workspace.")
     progress = job["progress"]
-    if options["mode"] == "burst":
-        return _burst(db, photo_id, options, progress, checkpoint)
-    from classify_job.label_loading import _select_labels
-    from subject_discovery import DiscoveryUnavailable, discover
 
     def report(phase: str, current: int, total: int) -> None:
         progress.update(phase=phase, current=current, total=total)
+        if on_progress:
+            on_progress({"phase": phase, "current": current, "total": total})
+
+    if options["mode"] == "burst":
+        return _burst(db, photo_id, options, report, checkpoint)
+    from classify_job.label_loading import _select_labels
+    from subject_discovery import DiscoveryUnavailable, discover
 
     report("Checking nearby subjects", 0, 1)
     warning = None

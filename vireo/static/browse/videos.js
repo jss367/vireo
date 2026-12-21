@@ -1,6 +1,6 @@
 import { state } from './state.js';
 import { clipDuration, setGridVideos, videoLibraryUnavailable } from './media-grid.js';
-import { safeFetch, VireoTextSearch } from './shared.js';
+import { estimateSuffix, safeFetch, VireoTextSearch } from './shared.js';
 
 /** @typedef {{id: number, name: string, path: string, version: string, duration?: number, captured?: string, location?: string, width?: number, height?: number, codec?: string, fps?: number, flag: string, rating: number, keywords: string[], sightings?: Sighting[], warning?: string}} Clip */
 const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('videoLibrary'));
@@ -143,7 +143,8 @@ async function waitForJob(id, token) {
     if (['failed', 'cancelled'].includes(job.status)) throw new Error(job.errors?.join(' ') || job.status);
     status.textContent = ['paused', 'pausing'].includes(job.status)
       ? 'Job is ' + job.status + '. Resume in Jobs.'
-      : [job.progress?.phase || 'Working', job.progress?.current_file].filter(Boolean).join(' · ');
+      : [job.progress?.phase || 'Working', job.progress?.current_file].filter(Boolean).join(' · ')
+        + (job.progress ? estimateSuffix(job.progress) : '');
     await new Promise(resolve => setTimeout(resolve, 700));
   }
 }

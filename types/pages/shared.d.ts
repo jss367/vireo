@@ -1,3 +1,4 @@
+/// <reference path="../eta.d.ts" />
 interface TextSearchOptions { matchCase?: boolean; wholeWord?: boolean; }
 type PipelineDefaults = Record<string, string | number | boolean | null | undefined>;
 

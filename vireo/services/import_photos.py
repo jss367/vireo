@@ -1562,7 +1562,8 @@ class _ImportPhotosJob:
                 return True
             runner.push_event(job["id"], "progress", {
                 "current": current, "total": total, "current_file": name,
-                "phase": "Verifying videos",
+                "phase": "Verifying videos", "eta_state": None, "eta_seconds": None,
+                "phase_current": None, "phase_total": None, "phase_label": None,
             })
             return False
 

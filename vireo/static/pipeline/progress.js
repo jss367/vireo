@@ -2,7 +2,7 @@
 // ES module.
 
 import { _isUserDisabledStage, _setPill } from './plan.js';
-import { estimatedDuration, estimateRange, preferredScrollBehavior } from './shared.js';
+import { phaseEstimate, estimateRange, preferredScrollBehavior } from './shared.js';
 import { state } from './state.js';
 
 // Map pipeline stage names to UI card element suffixes. Stages with no
@@ -239,8 +239,8 @@ export function _updatePipelineStageUI(p) {
   }
 
   if (p.rate) parts.push(Math.round(p.rate) + ' files/min');
-  var seconds = p.job_eta?.seconds;
-  if (seconds) parts.push('~' + estimatedDuration(seconds) + ' left in this phase');
+  var remaining = phaseEstimate(p);
+  if (remaining) parts.push(remaining);
   else if (stageTotal > 0 && stageCurrent > 0 && stageCurrent < 10) {
     parts.push('Estimating...');
   }

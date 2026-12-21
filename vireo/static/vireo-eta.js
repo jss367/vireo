@@ -22,16 +22,23 @@
 
   /** @param {VireoEtaProgress} data */
   function phaseEstimate(data) {
-    if (data.eta_state === 'ready' && data.eta_seconds && data.eta_seconds > 0) {
+    if (data.eta_phase && data.eta_state === 'ready' && data.eta_seconds && data.eta_seconds > 0) {
       var what = data.eta_phase === 'working_copies' ? 'Working copies' : 'Copy and index';
       return what + ' · ~' + estimatedDuration(data.eta_seconds) + ' left';
     }
-    return data.job_eta ? '~' + estimatedDuration(data.job_eta.seconds) + ' left in this phase' : '';
+    if (data.scan_eta) {
+      return '~' + estimatedDuration(data.scan_eta.seconds) + (data.scan_eta.final_phase ? ' left overall' : ' left in this phase');
+    }
+    var eta = data.job_eta;
+    if (!eta) return '';
+    var duration = eta.range ? estimateRange(eta.range) : '~' + estimatedDuration(eta.seconds);
+    return duration + ' left in this phase';
   }
 
   /** @param {VireoEtaProgress} data */
   function estimateSuffix(data) {
-    return data.job_eta ? ' · ' + phaseEstimate(data) : '';
+    var estimate = phaseEstimate(data);
+    return estimate ? ' · ' + estimate : '';
   }
 
   window.VireoEta = {estimatedDuration, estimateRange, phaseEstimate, estimateSuffix};

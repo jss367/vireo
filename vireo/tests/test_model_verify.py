@@ -763,9 +763,12 @@ def test_verify_all_models_reports_per_model_results(tmp_path, monkeypatch):
     )
 
     progress_messages: list[str] = []
+    counts = []
     result = model_verify.verify_all_models(
-        progress_callback=lambda msg: progress_messages.append(msg)
+        progress_callback=progress_messages.append,
+        report=lambda current, total, _msg: counts.append((current, total)),
     )
+    assert counts == [(0, 2), (1, 2), (2, 2)]
 
     # good-model and bad-model get verified; incomplete-model and custom-model are skipped.
     assert set(result.keys()) == {"good-model", "bad-model"}

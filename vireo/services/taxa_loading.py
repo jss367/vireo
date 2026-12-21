@@ -39,7 +39,8 @@ def taxonomy_file_to_load(db: Database) -> str | None:
     return info["path"]
 
 
-def load_taxa_from_file(db: Database, path: str, progress: Callable[[str], None]) -> JsonDict:
+def load_taxa_from_file(db: Database, path: str, progress: Callable[[str], None], *,
+                        report: Callable[[JsonDict], None] | None = None) -> JsonDict:
     """Fill the ``taxa`` tables from the taxonomy file at ``path`` and retype keywords.
 
     Returns ``taxa_loaded``, ``common_names_loaded`` and ``keywords_retyped``.
@@ -62,7 +63,7 @@ def load_taxa_from_file(db: Database, path: str, progress: Callable[[str], None]
     # would write a partial table to disk.
     populated = False
     try:
-        loaded = populate_taxa_db_from_json(db, path, progress_callback=progress)
+        loaded = populate_taxa_db_from_json(db, path, progress_callback=progress, report=report)
         seed_informal_groups(db)
         populated = True
     finally:

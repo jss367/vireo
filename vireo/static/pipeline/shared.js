@@ -37,9 +37,9 @@ export function preferredScrollBehavior() {
   return window.preferredScrollBehavior();
 }
 
-/** A compact duration, e.g. "4m" (vireo-eta.js). @param {number} seconds */
-export function estimatedDuration(seconds) {
-  return window.VireoEta.estimatedDuration(seconds);
+/** @param {VireoEtaProgress} progress */
+export function phaseEstimate(progress) {
+  return window.VireoEta.phaseEstimate(progress);
 }
 
 /** A compact duration range (vireo-eta.js). @param {[number, number]} bounds */

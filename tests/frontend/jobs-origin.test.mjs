@@ -170,3 +170,26 @@ test('import timing follows the active worker estimate and clears at phase compl
   assert.equal(context.phaseEstimate(data), '');
   assert.equal(context.phaseEstimate({eta_state: 'ready', eta_seconds: 0}), '');
 });
+
+test('publishing distinguishes candidate progress from photo export and shares the range across views', () => {
+  const {context} = harness();
+  vm.runInContext(functionSource('vireo/static/website/shared.js', 'estimateSuffix'), context);
+  vm.runInContext(functionSource('vireo/static/website/publish.js', 'publishProgressText'), context);
+  const progress = {
+    phase: 'Comparing publication candidates', phase_current: 23, phase_total: 100,
+    phase_label: 'Candidates checked or skipped', checked: 20, skipped: 3,
+    job_eta: {seconds: 180, range: [60, 540]},
+  };
+  const job = row({type: 'publish-site', status: 'running', progress});
+  const meta = context.renderProgressMeta(job);
+  assert.match(meta, /Candidates checked or skipped.*23%.*1m–9m left in this phase/);
+  assert.doesNotMatch(meta, /Overall/);
+  assert.match(context.renderJobList([job]), /1m–9m left in this phase/);
+  assert.equal(context.publishProgressText(progress),
+    'Comparing publication candidates · 20 checked, 3 skipped out of 100 · 1m–9m left in this phase');
+  progress.job_eta.overall = [120, 840];
+  assert.match(context.publishProgressText(progress), /Rough overall ETA 2m–14m/);
+  assert.equal(context.publishProgressText({current: 1, total: 9}), 'Publishing photos · 1 of 9');
+  job.status = 'paused';
+  assert.doesNotMatch(context.renderJobList([job]) + context.renderProgressMeta(job), /left in this phase/);
+});

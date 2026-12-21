@@ -15,6 +15,7 @@ import card_cleanup
 import path_guard
 from db import Database
 from flask import Blueprint, jsonify, request
+from job_contract import ProgressInterval
 from web.background_jobs import make_background_job
 
 if TYPE_CHECKING:
@@ -154,11 +155,10 @@ def create_card_cleanup_blueprint(
         def work(job: JobDict) -> JsonDict:
             thread_db = ctx.thread_db()
             try:
+                interval = ProgressInterval()
 
                 def progress_cb(current: int, total: int, filename: str) -> None:
-                    # Throttle SSE events; hashing is per-file fast on
-                    # small files and the stream doesn't need every one.
-                    if current % 10 != 0 and current not in (1, total):
+                    if not interval.due(current, total):
                         return
                     ctx.runner.push_event(job["id"], "progress", {
                         "current": current, "total": total,

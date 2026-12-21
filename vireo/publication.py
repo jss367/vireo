@@ -21,6 +21,7 @@ from edit_suggestion_rules import describe_adjustments
 from export import _DevelopedDirIndex, _find_developed_output, load_export_image
 from image_loader import RAW_DECODE_ALIGNED, load_image
 from itsdangerous import BadData, URLSafeTimedSerializer
+from job_contract import ProgressInterval
 from PIL import Image
 from publication_quality import Appearance, measure, native_focus, projected, projected_mask
 from resource_ledger import ResourceWaitCancelled
@@ -171,6 +172,8 @@ class Publication:
         self.index = _DevelopedDirIndex()
         self.checkpoint = checkpoint
         self.progress = progress
+        self.candidate_total = self.skipped = self.placements = 0
+        self.interval = ProgressInterval()
         self.filenames = {}
         self.samples = {}
         self.versions = {}
@@ -225,6 +228,10 @@ class Publication:
             self.unmeasured[reason] += 1
         return sample
 
+    def _report(self, filename):
+        if self.progress and self.interval.due(self.checked + self.skipped, self.candidate_total):
+            self.progress(self.checked, self.skipped, self.candidate_total, filename)
+
     def _candidates(self, photos, chosen):
         ids = [p["id"] for p in photos]
         rows = self.db.photos.review_rows(ids)
@@ -232,9 +239,8 @@ class Publication:
         result = []
         for photo in photos:
             self.checkpoint()
+            self._report(photo["filename"])
             self.checked += 1
-            if self.progress and (self.checked == 1 or self.checked % 10 == 0):
-                self.progress(self.checked, photo["filename"])
             pid = photo["id"]
             row = rows.get(pid)
             if not row or row["flag"] == "rejected":
@@ -384,12 +390,20 @@ class Publication:
         """Return the prepared selection in order, or hold the entry for review."""
         selected = []
         photos = entry["photos"]
+        before = self.checked
+        if not self.candidate_total:
+            self.candidate_total = len(photos)
         for tier, chosen in _tiers(photos, entry.get("best_decision"), cover):
             taxon_class = (entry.get("taxonomic_class") or {}).get("name")
             ranked, tied = self._rank(tier, limit - len(selected), chosen, taxon_class)
             selected.extend(c.photo for c in ranked)
             if tied or len(selected) == limit or (chosen and not ranked):
                 break
+        # A settled choice can bypass whole tiers. Advance those slots only
+        # after ranking finishes, without inflating the actual checks.
+        self.skipped += len(photos) - (self.checked - before)
+        if self.checked + self.skipped == self.candidate_total:
+            self._report("")
         if cover and len(selected) > 1 and selected[0]["id"] == cover and photos[0]["id"] != cover:
             selected.append(selected.pop(0))
         name = entry.get("species") or "Unidentified"
@@ -463,6 +477,12 @@ def prepare_site(run, life_list, highlights, options):
     buckets = highlights["buckets"]
     other = highlights["unidentified"]
     groups = [(e, limit, True) for e in entries] + [(b, per_bucket, False) for b in [*buckets, other]]
+    # Each appearance is a separate selection decision, even when the
+    # Life List and Highlights share a photo and reuse its measurements.
+    run.candidate_total = sum(len(entry["photos"]) for entry, _, _ in groups)
+    # The number of requested placements is known before ranking. The
+    # unique output count is not: sections can share photos or omit a tie.
+    run.placements = sum(min(count, len(entry["photos"])) for entry, count, _ in groups)
     for entry, count, life in groups:
         photos = entry["photos"]
         if not photos:

@@ -164,11 +164,12 @@ function renderProgressMeta(job) {
     html += '<span>Overall: ' + overallText(job) + '</span>';
   }
   html += '<span>' + escapeHtml(visibleProgress.label) + ': ' + progressPct(visibleProgress) + '%</span>';
-  if (job.status === 'running' && job.progress?.job_eta) {
+  if (job.status === 'running' && job.progress) {
     var eta = job.progress.job_eta;
-    var label = eta.step && job.progress.phase ? escapeHtml(job.progress.phase) + ' · ' : '';
-    html += '<span>' + label + phaseEstimate(job.progress) + '</span>';
-    if (eta.overall) html += '<span>Rough overall ETA ' + estimateRange(eta.overall) + '</span>';
+    var label = eta?.step && job.progress.phase ? escapeHtml(job.progress.phase) + ' · ' : '';
+    var remaining = phaseEstimate(job.progress);
+    if (remaining) html += '<span>' + label + remaining + '</span>';
+    if (eta?.overall) html += '<span>Rough overall ETA ' + estimateRange(eta.overall) + '</span>';
   }
   return html;
 }

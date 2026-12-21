@@ -142,6 +142,17 @@ class JobHistoryRepository:
             (workspace_id,),
         ).fetchall()
 
+    def publication_timings(self, workspace_id: int | None) -> list[sqlite3.Row]:
+        """Output times from recent error-free site publishes, without the photo lists."""
+        return self.conn.execute(
+            """SELECT config, CASE WHEN json_valid(result)
+                      THEN json_extract(result, '$.preparation.output_timing') END
+               FROM job_history WHERE workspace_id IS ? AND type='publish-site'
+                 AND status='completed' AND COALESCE(error_count, 0)=0
+               ORDER BY started_at DESC LIMIT 8""",
+            (workspace_id,),
+        ).fetchall()
+
     def pipeline_status(self, job_id: str, workspace_id: int | None) -> str | None:
         """Read the status for Process polling without loading the job result or tree."""
         row = self.conn.execute(

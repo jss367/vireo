@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import os
+import sqlite3
 import time
 from collections.abc import Callable
 from contextlib import ExitStack
+from statistics import median
 from typing import TYPE_CHECKING
 
 import config as cfg
@@ -26,22 +30,64 @@ if TYPE_CHECKING:
     from web.web_types import AppConfig, GetDb, GetRunner, ResolveVisual
 
 
+def _site_output_cost(db: Database, options: JsonDict) -> float | None:
+    """Typical active seconds per requested placement, including site assembly."""
+    try:
+        rows = db.job_history.publication_timings(db.active_workspace_id)
+    except sqlite3.Error:
+        logging.getLogger(__name__).warning("Site timing history unavailable", exc_info=True)
+        return None
+    samples = []
+    for config, timing in rows:
+        try:
+            previous = json.loads(config)
+            if previous != options:
+                continue
+            sample = json.loads(timing)
+            placements, seconds = sample["placements"], sample["seconds"]
+        except (TypeError, ValueError, KeyError):
+            continue
+        if (isinstance(placements, int) and 0 < placements < 2**63 and isinstance(seconds, (int, float))
+                and 0 < seconds < 365 * 86400):
+            samples.append(seconds / placements)
+    return median(samples) if samples else None
+
+
 def _prepare_publication(
     ctx: JobLaunch, job: JobDict, db: Database, media_dir: str, options: JsonDict,
     life_list: JsonDict, highlights: JsonDict,
 ) -> Publication:
     from publication import Publication, prepare_site
 
-    def comparing(current: int, filename: str) -> None:
-        progress = {"current": current, "total": 0, "current_file": filename,
-                    "phase": "Comparing publication candidates"}
-        job["progress"].update(progress)
-        ctx.runner.push_event(job["id"], "progress", progress)
+    cost = _site_output_cost(db, options)
+
+    def comparing(checked: int, skipped: int, total: int, filename: str) -> None:
+        ctx.runner.push_event(job["id"], "progress", {
+            "phase": "Comparing publication candidates", "current_file": filename,
+            "phase_label": "Candidates checked or skipped",
+            "phase_current": checked + skipped, "phase_total": total,
+            "checked": checked, "skipped": skipped,
+            "later_seconds": cost * run.placements if cost else None,
+        })
 
     run = Publication(db, media_dir, db.effective_config(), progress=comparing,
                       checkpoint=lambda: ctx.checkpoint(job))
     prepare_site(run, life_list, highlights, options)
     return run
+
+
+def _composite_progress(kind: str, count: int, current: int, total: int, phase: str) -> JsonDict:
+    """Separate per-frame passes from the one-off stitching and encoding steps."""
+    event: JsonDict = {"current": current, "total": total, "phase": phase, "current_file": phase,
+                       "phase_current": None, "phase_total": None, "phase_label": None}
+    if current < count:
+        label = {"hdr": "Merging exposures", "panorama": "Loading photos", "focus-stack": "Aligning photos"}
+        event.update(phase_current=current, phase_total=count, phase_label=label[kind])
+    elif kind != "hdr":
+        offset = count + int(kind == "panorama")
+        if offset <= current < offset + count:
+            event.update(phase_current=current - offset, phase_total=count, phase_label="Blending photos")
+    return event
 
 
 def _photo_export_work(
@@ -213,8 +259,7 @@ def create_export_blueprint(
             from export import reveal_exported_files
 
             def progress(current: int, total: int, phase: str) -> None:
-                event = {"current": current, "total": total, "phase": phase, "current_file": phase}
-                job["progress"].update(event)
+                event = _composite_progress(kind, len(ids), current, total, phase)
                 ctx.runner.push_event(job["id"], "progress", event)
 
             thread_db = ctx.thread_db()
@@ -808,8 +853,6 @@ def create_export_blueprint(
             from site_publish import publish_site
 
             thread_db = ctx.thread_db()
-            job["_start_time"] = time.time()
-
             life_list, highlights = _build_publish_site_payloads(
                 thread_db, options, full=options["auto_prepare"],
             )
@@ -821,21 +864,21 @@ def create_export_blueprint(
                 reason = ("The selected cover is unavailable." if photo_ids else
                           "No photos ready. Review the selection in Highlights.")
                 return {"ok": False, "preparation": run.summary(photo_ids), "errors": [reason]}
-            job["progress"].update(total=len(photo_ids), current=0, phase="Publishing website")
+            started = time.monotonic()
+            paused = job.get("paused_seconds", 0)
+
+            def active_seconds() -> float:
+                return time.monotonic() - started - (job.get("paused_seconds", 0) - paused)
 
             def progress_cb(current: int, total: int, filename: str) -> None:
-                job["progress"]["current"] = current
-                job["progress"]["total"] = total
-                job["progress"]["current_file"] = filename
                 ctx.runner.push_event(job["id"], "progress", {
-                    "current": current,
-                    "total": total,
-                    "current_file": filename,
-                    "rate": round(
-                        current / max(time.time() - job["_start_time"], 0.01), 1
-                    ),
-                    "phase": "Publishing website",
+                    "current": current, "total": total, "current_file": filename,
+                    "rate": round(current / max(active_seconds(), .01), 1), "phase": "Publishing website",
+                    "later_seconds": None,
+                    "phase_current": None, "phase_total": None, "phase_label": None,
                 })
+
+            progress_cb(0, len(photo_ids), "")
 
             def commit() -> bool:
                 if run:
@@ -860,6 +903,7 @@ def create_export_blueprint(
             # job history without reporting the entire publish as failed.
             if run:
                 result["preparation"] = run.summary(photo_ids)
+                result["preparation"]["output_timing"] = {"placements": run.placements, "seconds": active_seconds()}
             result["ok"] = bool(result["data_files"])
             # The runner deduplicates identical messages from same-named files.
             result["errors_total"] = len(result["errors"])

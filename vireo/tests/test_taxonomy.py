@@ -45,7 +45,7 @@ def _isolate_taxonomy_state(tmp_path, monkeypatch):
     tax_mod.clear_taxonomy_cache()
 
 
-def _fake_dwca_download(url, path, progress_callback=None):
+def _fake_dwca_download(url, path, progress_callback=None, *, byte_callback=None):
     """Write a minimal but valid DWCA archive so download_taxonomy() completes."""
     import zipfile as _zf
     with _zf.ZipFile(path, "w") as zf:
@@ -3154,7 +3154,7 @@ def test_download_taxonomy_writes_atomically(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.tmp"))
 
 
-def _fake_homonym_dwca_download(url, path, progress_callback=None):
+def _fake_homonym_dwca_download(url, path, progress_callback=None, *, byte_callback=None):
     """A DWCA where a bird genus and a plant genus are both named Prunella."""
     import zipfile as _zf
     with _zf.ZipFile(path, "w") as zf:
@@ -3406,7 +3406,7 @@ def test_download_taxonomy_evicts_cache_before_rebuilding(tmp_path, monkeypatch)
 
     observed_cache_state = []
 
-    def observing_download(url, path, progress_callback=None):
+    def observing_download(url, path, progress_callback=None, *, byte_callback=None):
         with tax_mod._taxonomy_cache_lock:
             observed_cache_state.append(tax_mod._taxonomy_cache)
         import zipfile as _zf

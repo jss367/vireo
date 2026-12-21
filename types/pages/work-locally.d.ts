@@ -1,3 +1,4 @@
+/// <reference path="../eta.d.ts" />
 interface WorkLocalClientState {id:string;seq:number}
 interface WorkLocalBlocker {id?:string;type:string;status:string}
 interface WorkLocalBlockerData {blocking_job?:WorkLocalBlocker|null;folder_blocking_jobs?:Record<string,WorkLocalBlocker>;residency_fingerprint?:string}
@@ -10,7 +11,7 @@ interface WorkLocalPreflightFolder {folder_id:number;total_bytes?:number;total_f
 interface WorkLocalVolume {can_copy:boolean;copy_bytes?:number;free_bytes?:number;reserve_bytes?:number;after_copy_bytes?:number}
 interface WorkLocalPreflight {can_copy:boolean;total_bytes?:number;folders?:WorkLocalPreflightFolder[];volumes?:WorkLocalVolume[]}
 interface WorkLocalStep {status?:string;id?:string;label?:string;current_file?:string;progress?:WorkLocalProgress}
-interface WorkLocalProgress {steps?:WorkLocalStep[];root_folder_id?:number;current_file?:string;phase?:string;current?:number;total?:number;bytes_current?:number;bytes_total?:number}
+interface WorkLocalProgress extends VireoEtaProgress {steps?:WorkLocalStep[];root_folder_id?:number;current_file?:string;phase?:string;current?:number;total?:number;bytes_current?:number;bytes_total?:number}
 interface WorkLocalWatch {id:string;progress:WorkLocalProgress|null;progressByRoot:Record<string,WorkLocalProgress>;completedRoots:Record<string,boolean>;source:EventSource|null;eventCount:number}
 interface WorkLocalStarted {job_id:string;folder_ids?:number[]}
 interface WorkLocalTrashFailure {path:string;error:string}

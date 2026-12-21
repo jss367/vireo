@@ -402,7 +402,7 @@ class StartupTasks:
                 raise RuntimeError("Catalog backup move cancelled")
             job["progress"].update(current=done, total=total)
             runner.push_event(job["id"], "progress", {
-                "current": done, "total": total,
+                "current": done, "total": total, "unit": "bytes",
                 "phase": f"Copying {name} to {backup_dir}",
             })
 
@@ -460,7 +460,7 @@ class StartupTasks:
             job["progress"].update(current=current, total=total)
             runner.push_event(job["id"], "progress", {
                 "current": current, "total": total,
-                "phase": f"Checked {current:,} of {total:,} thumbnail records",
+                "eta_key": "thumbnails", "phase": f"Checked {current:,} of {total:,} thumbnail records",
             })
 
         def cancel_check() -> bool:
@@ -496,7 +496,7 @@ class StartupTasks:
             job["progress"].update(current=current, total=total)
             runner.push_event(job["id"], "progress", {
                 "current": current, "total": total,
-                "phase": f"Checked {current:,} of {total:,} thumbnails for the "
+                "eta_key": "thumbnails", "phase": f"Checked {current:,} of {total:,} thumbnails for the "
                          f"camera image; re-rendered {replaced:,}",
             })
 
@@ -552,7 +552,7 @@ class StartupTasks:
                 job["progress"].update(current=current, total=total)
                 runner.push_event(job["id"], "progress", {
                     "current": current, "total": total,
-                    "phase": f"Checked {current:,} of {total:,} thumbnails; "
+                    "eta_key": "thumbnails", "phase": f"Checked {current:,} of {total:,} thumbnails; "
                              f"re-rendered {replaced:,} from the camera image",
                 })
 
@@ -678,10 +678,11 @@ class StartupTasks:
             try:
                 def progress(message: str) -> None:
                     runner.push_event(job["id"], "progress", {
-                        "current": 0, "total": 0, "current_file": message, "rate": 0,
+                        "current": 0, "total": 0, "current_file": message, "rate": 0, "phase": "Loading taxonomy",
                     })
 
-                return load_taxa_from_file(thread_db, path, progress)
+                return load_taxa_from_file(thread_db, path, progress,
+                                           report=lambda data: runner.push_event(job["id"], "progress", data))
             finally:
                 thread_db.close()
 
@@ -783,7 +784,7 @@ class StartupTasks:
                     runner.push_event(job["id"], "progress", {
                         "current": job["progress"]["current"],
                         "total": total,
-                        "phase": f"Indexing photo metadata for search: "
+                        "eta_key": "metadata", "phase": f"Indexing photo metadata for search: "
                                  f"{job['progress']['current']:,} / {total:,} photos",
                     })
                 log.info("EXIF search backfill: indexed %d photos", indexed)

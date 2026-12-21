@@ -1,6 +1,7 @@
 """Rolling, pause-adjusted estimates shared by job streams and scan workers."""
 
 from collections import deque
+from math import isfinite
 
 
 class RollingRate:
@@ -12,7 +13,7 @@ class RollingRate:
         self.last = -1
         self.advances = 0
 
-    def rate(self, now: float, current: int, total: int) -> float:
+    def rate(self, now: float, current: int, total: int, *, min_advances: int = 2) -> float:
         if total != self.total or current < self.last:
             self.points.clear()
             self.advances = 0
@@ -26,9 +27,35 @@ class RollingRate:
         if not self.points or now - self.points[-1][0] >= 1:
             self.points.append((now, current))
         start, count = self.points[0]
-        if self.advances < 2 or now - start < 2 or current >= total:
+        if self.advances < min_advances or now - start < 2 or current >= total:
             return 0
         return (current - count) / (now - start)
+
+    def forecast(self, now: float, current: int, total: int) -> dict | None:
+        """A planning range, not a confidence interval.
+
+        Start wide after one timed batch. Count independent time buckets,
+        not callbacks (a single batch can report hundreds of files). Keep
+        the range wide if the two halves of the window disagree, e.g. after
+        switching from cached results to decoding originals.
+        """
+        rate = self.rate(now, current, total, min_advances=1)
+        if not rate:
+            return None
+        seconds = (total - current) / rate
+        intervals = len(self.points) - 1
+        spread = 1 / max(1, intervals)
+        if intervals >= 2:
+            start, first = self.points[0]
+            mid, middle = self.points[intervals // 2]
+            early = (mid - start) / (middle - first)
+            late = (now - mid) / (current - middle)
+            spread = max(spread, abs(late - early) / (late + early))
+        estimate = {"seconds": max(1, round(seconds))}
+        if spread > 0.15:
+            factor = 1 + 2 * spread
+            estimate["range"] = (max(1, round(seconds / factor)), max(1, round(seconds * factor)))
+        return estimate
 
 
 # Later stages run serially. These are the per-item planning costs from
@@ -89,32 +116,34 @@ class JobEta:
         # Keep a separate window for each concurrent pipeline worker.
         # For ordinary jobs there is only one window, even if phase
         # strings contain filenames or other unbounded detail.
-        if not isinstance(current, (int, float)) or not isinstance(total, (int, float)) or not 0 <= current < total:
+        if not (all(isinstance(n, (int, float)) and isfinite(n) for n in (current, total))
+                and 0 <= current < total):
             self.rates.pop(channel, None)
             return None
         if channel not in self.rates or self.rates[channel][0] != phase:
             self.rates[channel] = phase, RollingRate()
-        rate = self.rates[channel][1].rate(now, current, total)
-        if rate > 0:
-            return max(1, round((total - current) / rate))
-        return None
+        return self.rates[channel][1].forecast(now, current, total)
 
     def estimate(self, job, data, now):
         kind = job.get("type")
-        # Scan and copy-import workers own their more specific estimates.
-        if kind in ("scan", "metadata-repair", "import") or job.get("status") != "running":
+        if job.get("status") != "running" or data.get("pause_reason"):
+            return None
+        # Card imports own their batch-aware estimates. Catalog rows,
+        # retry checks and videos share the job type but use plain counts.
+        if kind in ("scan", "metadata-repair") or (kind == "import" and data.get("eta_state")):
             return None
         now -= job.get("paused_seconds", 0)
         if kind == "pipeline":
             return self._pipeline(job, data, now)
-        if job.get("steps") and kind != "import-in-place":
-            return None  # The step tree already estimates these.
         if kind == "download-model" and data.get("unit") != "bytes":
             self.rates.clear()
             return None
         if data.get("phase_current") is not None:
             current, total = data["phase_current"], data.get("phase_total")
-            phase = data.get("phase_label")
+            phase = data.get("phase_label") or data.get("phase")
+        elif data.get("bytes_total") and data.get("bytes_current") is not None:
+            current, total = data["bytes_current"], data["bytes_total"]
+            phase = ("bytes", data.get("phase"))
         elif kind == "import-in-place":
             # Indexing a single source uses a local denominator. The
             # top-level count also includes sources still awaiting metadata.
@@ -123,37 +152,60 @@ class JobEta:
         else:
             current, total = data.get("current"), data.get("total")
             phase = data.get("phase")
-        seconds = self._measure("job", phase, now, current, total)
-        return {"seconds": seconds} if seconds else None
+        step_id = None
+        if job.get("steps") and kind not in ("import-in-place", "import"):
+            running = [s for s in job["steps"] if s.get("status") == "running"]
+            if len(running) != 1:
+                self.rates.clear()
+                return None
+            step = running[0]
+            progress = step.get("progress") or {}
+            if progress.get("eta_kind") or progress.get("unit") == "labels":
+                return None
+            step_id = step["id"]
+        key = (step_id, data.get("unit"), data.get("eta_key", phase))
+        estimate = self._measure("job", key, now, current, total)
+        if estimate and step_id:
+            estimate["step"] = step_id
+        if estimate and data.get("later_seconds"):
+            # A rough forecast for serial follow-up work, e.g. rendering
+            # the selected photos after publication choices settle.
+            low, high = estimate.get("range", (estimate["seconds"], estimate["seconds"]))
+            later = data["later_seconds"]
+            estimate["overall"] = (low + round(later / 2), high + round(later * 2))
+        return estimate
 
     def _pipeline(self, job, data, now):
         steps = job.get("steps", [])
         stages = data.get("stages") or {}
         name = data.get("stage_id")
         stage = stages.get(name)
-        if not stage or stage.get("status") != "running" or data.get("pause_reason"):
+        if not stage or stage.get("status") != "running":
             return None
         step_id = data.get("step_id") or name
         total = stage.get("total")
         if data.get("phase_label") == "Species labels":
             return None  # The embedding worker reports its own estimate.
         if data.get("phase_current") is not None:
-            seconds = self._measure(name, data.get("phase_label"), now,
-                                    data["phase_current"], data.get("phase_total"))
-            return {"seconds": seconds, "step": step_id} if seconds else None
+            result = self._measure(name, data.get("phase_label"), now,
+                                   data["phase_current"], data.get("phase_total"))
+            return {**result, "step": step_id} if result else None
         if name == "classify":
             # Only the classifier knows how many uncached inferences remain.
             step = next((s for s in steps if s["id"] == step_id), None)
             progress = (step or {}).get("progress") or {}
             if progress.get("eta_state") != "ready" or progress.get("eta_kind") != "classification":
                 return None
-            seconds, total = progress.get("eta_seconds"), progress.get("total")
+            result = {"seconds": progress.get("eta_seconds")}
+            total = progress.get("total")
         else:
-            seconds = self._measure(name, data.get("phase"), now, stage.get("count"), total)
-        if not seconds or seconds <= 0 or not total:
+            result = self._measure(name, data.get("phase"), now, stage.get("count"), total)
+        if not result or not result["seconds"] or result["seconds"] <= 0 or not total:
             return None
-        result = {"seconds": seconds, "step": step_id}
+        seconds = result["seconds"]
+        result["step"] = step_id
         overall = _process_range(job, step_id, stages, seconds, total, self.costs)
         if overall:
-            result["overall"] = overall
+            low, high = result.get("range", (seconds, seconds))
+            result["overall"] = (low, high + overall[1] - seconds)
         return result

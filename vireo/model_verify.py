@@ -517,7 +517,7 @@ def _verify_pinned_install(m: dict, weights_path: str, opt_files) -> VerifyResul
     return result
 
 
-def verify_all_models(progress_callback=None, pause_callback=None) -> dict[str, VerifyResult]:
+def verify_all_models(progress_callback=None, pause_callback=None, *, report=None) -> dict[str, VerifyResult]:
     """Verify every installed known-model that's in the 'ok' state.
 
     Used by the "Verify all models" button in Settings. Skips:
@@ -540,19 +540,16 @@ def verify_all_models(progress_callback=None, pause_callback=None) -> dict[str, 
     import models as _models  # avoid circular import at module load
 
     results: dict[str, VerifyResult] = {}
-    for m in _models.get_models():
+    installed = [m for m in _models.get_models()
+                 if m.get("source") != "custom" and m.get("hf_subdir") and m.get("weights_path")
+                 and m.get("state") in ("ok", "unverified")]
+    for index, m in enumerate(installed):
         if pause_callback:
             pause_callback()
-        if m.get("source") == "custom":
-            continue
-        if not m.get("hf_subdir"):
-            continue
-        if m.get("state") not in ("ok", "unverified"):
-            continue
         model_id = m["id"]
-        weights_path = m.get("weights_path")
-        if not weights_path:
-            continue
+        weights_path = m["weights_path"]
+        if report:
+            report(index, len(installed), f"Verifying {model_id}...")
         if progress_callback:
             progress_callback(f"Verifying {model_id}...")
 
@@ -567,4 +564,6 @@ def verify_all_models(progress_callback=None, pause_callback=None) -> dict[str, 
             results[model_id] = _verify_pinned_install(m, weights_path, opt_files)
         else:
             results[model_id] = _verify_legacy_install(m, weights_path, opt_files)
+    if report:
+        report(len(installed), len(installed), "")
     return results

@@ -16,6 +16,7 @@ import imagehash
 import numpy as np
 from config import config_value
 from image_loader import load_image, load_working_image
+from job_contract import counted_items
 from keep_safety import review_culling_suggestions
 
 log = logging.getLogger(__name__)
@@ -61,11 +62,13 @@ def analyze_for_culling(
     progress_callback=None,
     vireo_dir=None,
     pause_callback=None,
+    report=None,
 ):
     """Run full culling analysis on a set of photos.
 
     Args:
         db: Database instance
+        report: optional progress event callback for each measured pass
         collection_id: optional collection to scope to (None = all photos)
         redundancy_threshold: similarity threshold for redundancy (higher = stricter)
         separate_file_types: whether to separate RAW from non-RAW
@@ -97,12 +100,8 @@ def analyze_for_culling(
     if phash_threshold is None:
         phash_threshold = config_value(user_cfg, "cull_phash_threshold")
 
-    # Get photos with predictions and embeddings
-    if collection_id:
-        photos = db.collections.get_photos(collection_id, per_page=999999)
-    else:
-        photos = db.photos.list_page(per_page=999999)
-
+    photos = (db.collections.get_photos(collection_id, per_page=999999) if collection_id
+              else db.photos.list_page(per_page=999999))
     photo_ids = [p["id"] for p in photos]
     if not photo_ids:
         return review_culling_suggestions({
@@ -114,21 +113,25 @@ def analyze_for_culling(
             "unfingerprinted_photos": [],
         }, {})
 
-    predictions = _load_top_predictions(db, photo_ids, pause_callback)
+    predictions = _load_top_predictions(db, counted_items(photo_ids, "Reading predictions", report), pause_callback)
 
-    signals = _load_photo_signals(db, photo_ids, predictions, pause_callback)
+    signals = _load_photo_signals(db, counted_items(photo_ids, "Reading photo scores", report),
+                                  predictions, pause_callback)
     embeddings, quality, extensions, timestamps, phashes, filenames, missing_phash = signals
 
     # Backfill missing pHashes on the fly
     unhashed = _backfill_missing_phashes(
-        db, missing_phash, phashes, vireo_dir, progress_callback, pause_callback,
+        db, counted_items(missing_phash, "Computing scene hashes", report), phashes, vireo_dir,
+        progress_callback, pause_callback,
     ) if missing_phash else {}
 
-    species_map = _group_by_species(photo_ids, predictions, extensions, separate_file_types, pause_callback)
+    species_map = _group_by_species(counted_items(photo_ids, "Grouping by species", report),
+                                    predictions, extensions, separate_file_types, pause_callback)
 
     # Analyze each species group
     species_groups = []
-    for group_key, group_data in sorted(species_map.items(), key=lambda x: -len(x[1]["pids"])):
+    groups = sorted(species_map.items(), key=lambda x: -len(x[1]["pids"]))
+    for group_key, group_data in counted_items(groups, "Comparing species groups", report):
         if pause_callback:
             pause_callback()
         group = _analyze_species_group(

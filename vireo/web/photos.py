@@ -1586,6 +1586,7 @@ def create_photos_blueprint(
             return json_error("A reviewer revision requires the selected detection ID", 400)
         return ctx.start("analysis-retry",
                          lambda job: run_retry(ctx, job, ids, effective, cache_dir,
+                                               progress=lambda data: ctx.runner.push_event(job["id"], "progress", data),
                                                results_dir=os.path.dirname(db_path),
                                                expected_primary_detection_id=expected_primary, expected_reviewer_revision=revision),
                          config={"photo_ids": ids, "workspace_id": db.require_workspace_id()},
@@ -1678,7 +1679,8 @@ def create_photos_blueprint(
         def work(job: JobDict) -> JsonDict:
             with contextlib.closing(ctx.thread_db()) as db:
                 return search(db, options, job, lambda: ctx.checkpoint(job),
-                              lambda: ctx.runner.cancellation_requested(job["id"]))
+                              lambda: ctx.runner.cancellation_requested(job["id"]),
+                              on_progress=lambda data: ctx.runner.push_event(job["id"], "progress", data))
 
         return ctx.start("subject-search", work, config=options)
 
