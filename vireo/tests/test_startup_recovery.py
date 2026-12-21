@@ -26,9 +26,30 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
+# The offline entry point runs in a child process, which the autouse
+# ``_ample_free_disk`` fixture cannot patch. Apply the same ample-space view
+# there so the restore's free-space reserve does not depend on how full the
+# disk of the machine running the tests happens to be.
+_AMPLE_DISK_BOOTSTRAP = """
+import os, runpy, shutil, sys
+real_disk_usage = shutil.disk_usage
+def disk_usage(path):
+    real = real_disk_usage(path)
+    total = max(real.total, 4 * 1024**4)
+    free = max(real.free, total // 2)
+    return type(real)(total, total - free, free)
+shutil.disk_usage = disk_usage
+app = sys.argv[1]
+sys.argv = sys.argv[1:]
+sys.path[0] = os.path.dirname(os.path.abspath(app))
+runpy.run_path(app, run_name="__main__")
+"""
+
+
 def _offline(name=None):
     result = subprocess.run(
-        [sys.executable, str(VIREO / "app.py"), "--startup-recovery", json.dumps(name)],
+        [sys.executable, "-c", _AMPLE_DISK_BOOTSTRAP, str(VIREO / "app.py"),
+         "--startup-recovery", json.dumps(name)],
         capture_output=True, text=True, timeout=30,
     )
     data = json.loads(result.stdout)
