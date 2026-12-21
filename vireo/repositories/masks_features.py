@@ -27,12 +27,13 @@ import os
 import sqlite3
 import stat
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, fields
 from typing import Any
 
 from repositories import UNSET
 from repositories.photo_sql import CURRENT_SEGMENTATION_MISS_SQL, SEGMENTATION_INPUTS_SQL
+from repositories.photo_visibility import photo_visible_in_workspace_sql
 from repositories.retained_regions import retained_region_sql
 from sql_chunks import chunked
 
@@ -1202,6 +1203,13 @@ class MasksFeaturesRepository:
 
         Pass ``photo_ids`` to restrict the result to a subset.
         """
+        return list(self.iter_embeddings(model, variant, photo_ids, include_offline_folders))
+
+    def iter_embeddings(
+        self, model: str, variant: str = '', photo_ids: Sequence[int] | None = None,
+        include_offline_folders: bool = False,
+    ) -> Iterator[tuple[int, bytes]]:
+        """Stream scoped vectors without rebuilding workspace membership for every chunk."""
         ws = self.workspace_id
         folder_join = "JOIN folders f ON f.id = p.folder_id"
         if not include_offline_folders:
@@ -1210,29 +1218,23 @@ class MasksFeaturesRepository:
             "SELECT pe.photo_id, pe.embedding FROM photo_embeddings pe "
             "JOIN photos p ON p.id = pe.photo_id "
             f"{folder_join} "
-            "JOIN photo_workspace_visibility wf "
-            "  ON wf.photo_id = p.id AND wf.workspace_id = ? "
-            "WHERE pe.model = ? AND pe.variant = ?"
         )
-        params = [ws, model, variant]
-        if photo_ids is not None:
-            if not photo_ids:
-                return []
-            # Chunk the id restriction: a broad universal-filter rule tree
-            # passes every photo id in the library here, which would blow
-            # past SQLITE_MAX_VARIABLE_NUMBER (999 on legacy builds) as a
-            # single IN (?,...) clause and fail before scoring runs.
-            results = []
-            for start in range(0, len(photo_ids), 900):
-                chunk = list(photo_ids)[start:start + 900]
-                placeholders = ",".join("?" * len(chunk))
-                rows = self.conn.execute(
-                    sql + f" AND pe.photo_id IN ({placeholders})",
-                    params + chunk,
-                ).fetchall()
-                results.extend(
-                    (row["photo_id"], row["embedding"]) for row in rows
-                )
-            return results
-        rows = self.conn.execute(sql, params).fetchall()
-        return [(row["photo_id"], row["embedding"]) for row in rows]
+        if photo_ids is None:
+            rows = self.conn.execute(
+                sql + "JOIN photo_workspace_visibility wf ON wf.photo_id = p.id AND wf.workspace_id = ? "
+                "WHERE pe.model = ? AND pe.variant = ?",
+                (ws, model, variant),
+            )
+            for row in rows:
+                yield row["photo_id"], row["embedding"]
+            return
+
+        visible = photo_visible_in_workspace_sql("p.id")
+        for ids in chunked(photo_ids):
+            placeholders = ",".join("?" * len(ids))
+            rows = self.conn.execute(
+                sql + f"WHERE pe.model = ? AND pe.variant = ? AND pe.photo_id IN ({placeholders}) AND {visible}",
+                [model, variant, *ids, ws, ws],
+            )
+            for row in rows:
+                yield row["photo_id"], row["embedding"]

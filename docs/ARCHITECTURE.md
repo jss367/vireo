@@ -262,6 +262,24 @@ that file in `classicScriptGlobals`, under the script that defines them. List
 only the names the file uses, so a misspelled call stays an error;
 `tests/frontend/checks.test.mjs` fails on a listed name the file does not use.
 
+### Library views at scale
+
+Use a single library for ordinary browsing. A photographer should be able
+to choose a year or combine a place and a date without having to create a
+workspace for speed. Keep saved views as reusable rules. Changes to which
+photos a workspace can access, or which settings and review history apply,
+require separate decisions.
+
+The weekly run uses [the library view benchmark](../scripts/benchmark_library_views.py)
+to compare Dates with a workspace containing the same year's photos. It
+also measures the newest page, a trip, and both trip and library Highlights.
+Run it locally with `python scripts/benchmark_library_views.py`. It reports
+each request time and checks that the year results agree on counts and
+first-page photos. These measurements guide optimization without a time
+limit for any view. They cover synthetic catalog requests only. Thumbnail
+loading, screen rendering, visual search and remote storage need separate
+checks.
+
 ### Performance budgets
 
 The large-library benchmark enforces these 100,000-photo pull-request budgets:
