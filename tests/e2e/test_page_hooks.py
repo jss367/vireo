@@ -41,7 +41,7 @@ EXPECTED_HOOKS = {
     },
     "/pipeline/review": {
         "getActiveSelection", "getGroupModalSelection", "batchSetRating",
-        "batchSetFlag", "setRatingFor", "setFlagFor", "setWildlifeExcludedFor",
+        "batchSetFlag", "setRatingFor", "stagesPhotoFlags", "setFlagFor", "setWildlifeExcludedFor",
         "revealPhoto", "copyPhotoPaths", "batchAddKeyword", "addToCollection",
         "openPipelineLightbox", "getLightboxOpenOptions",
         "getLightboxBrowseDisabledHint", "getPhotoExternalEditDisabledHint",
@@ -54,7 +54,7 @@ EXPECTED_HOOKS = {
     },
     "/pipeline/rapid-review": _HISTORY | {
         "changeLocalHistory", "localHistoryStatus", "getLightboxBrowseDisabledHint",
-        "getLightboxOpenOptions", "navigateFromPage", "setFlagFor",
+        "getLightboxOpenOptions", "navigateFromPage", "stagesPhotoFlags", "setFlagFor",
     },
     "/cull": _HISTORY | {"getPhotoMenuOptions", "getLightboxBrowseDisabledHint"},
     "/highlights": {"afterHistoryChange", "loadHighlights", "updateHighlightsLightboxControls"},
