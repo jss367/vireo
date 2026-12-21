@@ -8,7 +8,7 @@ import { safeFetch, showToast } from './navbar-shared-helpers.js';
 /** @param {OfflineWarning} warning */
 async function saveOfflineCopies(warning) {
   const title = 'Save offline copies';
-  const destination = typeof pickDirectory === 'function' && typeof isTauri === 'function' && isTauri()
+  const destination = typeof pickDirectory === 'function' && typeof isVireoDesktop === 'function' && isVireoDesktop()
     ? await pickDirectory(title)
     : await Vireo.prompt({title, label: 'Destination folder path', confirmLabel: 'Save'});
   if (!destination) return;

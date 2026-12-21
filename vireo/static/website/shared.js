@@ -36,7 +36,7 @@ export function pickDirectory(title, options) {
 
 /** Whether the page runs in the desktop app (tauri-bridge.js). */
 export function isTauriApp() {
-  return typeof window.isTauri === 'function' && window.isTauri();
+  return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
 /**

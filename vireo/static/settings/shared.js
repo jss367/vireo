@@ -127,7 +127,7 @@ export function checkPendingSync() {
 
 /** Whether the page runs in the desktop app (tauri-bridge.js). */
 export function isTauri() {
-  return typeof window.isTauri === 'function' && window.isTauri();
+  return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
 /** The desktop app's file dialog (tauri-bridge.js). @param {{title: string}} options */

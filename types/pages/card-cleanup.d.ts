@@ -23,7 +23,7 @@ interface Window {
     close(): void; browse(path: string | null): Promise<void>; confirm(): void;
   };
   pickDirectory(title: string): Promise<string | string[] | null>;
-  isTauri?(): boolean;
+  isVireoDesktop?(): boolean;
 }
 interface FolderBrowserOptions {
   overlayId: string; defaultMode?: string; onError?(message: string): void;

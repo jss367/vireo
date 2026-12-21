@@ -2170,7 +2170,7 @@ def test_rank_detail_uses_the_current_batch_and_protects_desktop_edits(live_serv
     expect(page.locator("#grmRankRows button")).to_have_count(6)
     page.evaluate("""() => {
         sessionStorage.setItem('vireo.bestBatchIds', '[1,99]');
-        window.isTauri = () => true;
+        window.isVireoDesktop = () => true;
     }""")
     page.get_by_role("button", name="Keep frame 2").click()
     page.locator("#grmRankSubjects").click()

@@ -16,7 +16,7 @@ interface Window {
   showToast?(message:string,kind?:string):void;
   safeFetch<T>(url:string,options?:RequestInit,feedback?:{toast?:boolean}):Promise<T>;
   safeEventSource?(url:string,callbacks:WebsiteJobStreamCallbacks):unknown;
-  isTauri?():boolean;
+  isVireoDesktop?():boolean;
   pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
   VireoFolderBrowser:typeof VireoFolderBrowser;
 }

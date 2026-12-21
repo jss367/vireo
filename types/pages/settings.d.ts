@@ -62,7 +62,7 @@ interface Window {
   VireoPipelineConfig: SettingsPipelineConfig;
   appendRsyncInstallCommands(container: HTMLElement | null, commands: unknown): void;
   checkPendingSync?(): void;
-  isTauri?(): boolean;
+  isVireoDesktop?(): boolean;
   pickFile(options: {title: string}): Promise<string | null>;
   pickDirectory(title: string, options?: {defaultPath?: string}): Promise<string | null>;
   Vireo: VireoPageHookRegistry & VireoInPageDialogs;

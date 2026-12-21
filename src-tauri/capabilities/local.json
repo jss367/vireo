@@ -1,0 +1,12 @@
+[
+  {
+    "identifier": "local-main",
+    "windows": ["main"],
+    "permissions": ["allow-local-main", "allow-update-channel"]
+  },
+  {
+    "identifier": "local-recovery",
+    "windows": ["recovery"],
+    "permissions": ["allow-startup-recovery"]
+  }
+]

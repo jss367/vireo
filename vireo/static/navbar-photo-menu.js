@@ -193,7 +193,7 @@ export function buildPhotoMenu(photoIds, options = {}) {
   const single = ids.length === 1 ? undefined : 'Select a single photo';
   const unavailable = options.unavailableHint;
   const readOnly = unavailable || writeHint(ids, options);
-  const navigation = Vireo.pageHook('getLightboxBrowseDisabledHint')?.(id, typeof isTauri === 'function' && isTauri()) || undefined;
+  const navigation = Vireo.pageHook('getLightboxBrowseDisabledHint')?.(id, typeof isVireoDesktop === 'function' && isVireoDesktop()) || undefined;
   // A local dialog can handle a selection. A handoff to Browse requires
   // one photo and permission to leave the current view.
   /** @param {unknown} local */

@@ -126,7 +126,7 @@ declare function closePanoramaModal(): void;
 declare function startPanorama(): Promise<void>;
 declare function openPipeline(photoId: number): void;
 declare function vireoTogglePairSource(photoId: number): void;
-declare function isTauri(): boolean;
+declare function isVireoDesktop(): boolean;
 declare function pickDirectory(title: string, options?: {defaultPath?: string}): Promise<string | null>;
 declare function _vireoPairSource(id: number): string | null;
 declare var _vireoPairKnownByPhoto: Record<string, boolean>;

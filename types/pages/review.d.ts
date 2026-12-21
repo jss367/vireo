@@ -28,7 +28,7 @@ interface Window {
   openLightbox(id:number|string,filename:string,photos:ReviewLightboxPhoto[]):void;
   openContextMenu?(event:MouseEvent,items:ReviewMenuItem[]):void;
   openExternalLink?(event:Event,url:string):boolean;
-  isTauri?():boolean;
+  isVireoDesktop?():boolean;
   matchesShortcut(event:KeyboardEvent,shortcut:string):boolean;
   vireoShortcutDefaults(context: 'review'): {accept:string;reject:string;skip_pending:string};
   formatShortcut(shortcut:string):string;

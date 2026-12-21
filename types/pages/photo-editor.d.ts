@@ -53,7 +53,7 @@ interface Window {
   vireoEditNav?:EditorEditNav;
   vireoRefreshEditRecipeCache?(updates:Record<string,EditorRecipe|null>):void;
   vireoRefreshNavigationHrefs?():void;
-  isTauri?():boolean;
+  isVireoDesktop?():boolean;
   pickDirectory?(title:string,options:{defaultPath?:string}):Promise<string|string[]|null>;
   VireoViewPreferences:{read(key:string):string|null;write(key:string,value:string):void};
   VireoBatchEdits:{fields():Promise<{path:string}[]>;selectFields(options:{title:string;fields?:string[];available?:string[];action?:string;hint?:string}):Promise<string[]|null>;copy(photoId:number,recipe:EditorRecipe):Promise<void>};

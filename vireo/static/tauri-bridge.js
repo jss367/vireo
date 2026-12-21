@@ -1,8 +1,9 @@
 /* Tauri Bridge — provides native OS dialogs when running inside Tauri.
-   In the browser, all functions are no-ops and isTauri() returns false. */
+   In the browser, all functions are no-ops and isVireoDesktop() returns false. */
 /* exported pickDirectory, pickFile */
 
-function isTauri() {
+// Tauri reserves window.isTauri as a read-only boolean before this script loads.
+function isVireoDesktop() {
   return !!(window.__TAURI_INTERNALS__);
 }
 
@@ -36,7 +37,7 @@ function tauriLog(level, message) {
   // Mirror to the devtools console regardless of environment.
   var consoleFn = console[level] || console.log;
   try { consoleFn.call(console, msg); } catch (e) {}
-  if (!isTauri()) return;
+  if (!isVireoDesktop()) return;
   try {
     // Fire-and-forget — logging must never throw into its callers. tauri-plugin-log
     // expects a numeric level (Trace=1 … Error=5). Swallow a rejected invoke
@@ -82,7 +83,7 @@ window.addEventListener('unhandledrejection', function(event) {
  *   Returns an array when `opts.multiple` is true, otherwise a string.
  */
 async function pickDirectory(title, opts) {
-  if (!isTauri()) return null;
+  if (!isVireoDesktop()) return null;
   opts = opts || {};
   /** @type {string | string[] | null} */
   var result = await requireTauriBridge().invoke('plugin:dialog|open', {
@@ -102,7 +103,7 @@ async function pickDirectory(title, opts) {
  * @returns {Promise<string|null>} Selected file path, or null if cancelled
  */
 async function pickFile(opts) {
-  if (!isTauri()) return null;
+  if (!isVireoDesktop()) return null;
   opts = opts || {};
   /** @type {string | null} */
   var result = await requireTauriBridge().invoke('plugin:dialog|open', {
@@ -132,7 +133,7 @@ async function openExternal(url) {
   }
   // A GitHub issue draft travels in the query string.
   var destination = url.split(/[?#]/)[0];
-  if (isTauri()) {
+  if (isVireoDesktop()) {
     try {
       await requireTauriBridge().invoke('open_external_url', { url: url });
       logInfo('openExternal: opened ' + destination);
@@ -206,7 +207,7 @@ function closeExternalOpenFailure() {
 /** @param {string} url */
 async function copyExternalUrl(url) {
   var copied = false;
-  if (isTauri()) {
+  if (isVireoDesktop()) {
     try {
       // Use the native system pasteboard in the packaged app. WebKit's
       // navigator.clipboard and execCommand paths can resolve/return true

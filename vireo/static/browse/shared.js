@@ -54,7 +54,7 @@ export const exposureSummaryParts = window.exposureSummaryParts;
 export const speciesNavigation = window.VireoSpeciesNavigation;
 export const VireoViewPreferences = window.VireoViewPreferences;
 export const VireoTime = window.VireoTime;
-export const isTauri = forward('isTauri');
+export const isTauri = forward('isVireoDesktop');
 export const pickDirectory = forward('pickDirectory');
 
 /** ' · ~4m left in this phase' for a running job, or '' (vireo-eta.js). @param {VireoEtaProgress} data */

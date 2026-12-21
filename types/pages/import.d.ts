@@ -27,7 +27,7 @@ interface Window {
   VireoFolderBrowser: typeof VireoFolderBrowser;
   // tauri-bridge.js defines the picker only in the desktop shell.
   pickDirectory(title: string, options?: {multiple?: boolean}): Promise<string | string[] | null>;
-  isTauri?(): boolean;
+  isVireoDesktop?(): boolean;
   rsyncInstallHint(): string;
   preferredScrollBehavior(): ScrollBehavior;
   formatBytes(bytes: number): string;

@@ -385,7 +385,7 @@ export function openInBrowse(photoId, dialog) {
 /** @param {number} photoId @param {string} url */
 export function openPhotoDestination(photoId, url) {
   var browseDisabledHint = Vireo.pageHook('getLightboxBrowseDisabledHint');
-  if (typeof isTauri === 'function' && isTauri()) {
+  if (typeof isVireoDesktop === 'function' && isVireoDesktop()) {
     var tauriBlockedHint = browseDisabledHint ? browseDisabledHint(photoId, true) : null;
     if (tauriBlockedHint) {
       if (typeof showToast === 'function') showToast(tauriBlockedHint, 'warning');

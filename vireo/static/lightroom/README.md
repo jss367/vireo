@@ -14,7 +14,7 @@ The page is a three-phase form: pick catalogs, preview, then import.
 | File | Responsibility |
 | --- | --- |
 | `state.js` | The `state` object (the catalog paths added) and `byId` |
-| `shared.js` | The boundary with shared code: `safeFetch`, `safeEventSource`, `escapeHtml`, and `isTauri` / `pickFile` from `tauri-bridge.js` |
+| `shared.js` | The boundary with shared code: `safeFetch`, `safeEventSource`, `escapeHtml`, and the desktop helpers `isTauri` (wrapping `window.isVireoDesktop`) and `pickFile` |
 | `catalogs.js` | Phase 1: adding and removing catalogs, the delegated remove buttons, the native file picker, and `lrShowPhase` |
 | `preview.js` | Phase 2: `/api/import/preview` and the conflict list |
 | `import-job.js` | Phase 3: starting the `import` job, following its stream, the result summary, and Done |

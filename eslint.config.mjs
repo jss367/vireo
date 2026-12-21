@@ -121,7 +121,7 @@ const classicSharedGlobals = {
   VireoWorkspaceSwitcher: 'readonly',
   openHelpModal: 'readonly',
   // tauri-bridge.js
-  isTauri: 'readonly',
+  isVireoDesktop: 'readonly',
   openExternal: 'readonly',
   openExternalWithRecovery: 'readonly',
   copyExternalUrl: 'readonly',
@@ -218,7 +218,7 @@ const classicScriptGlobals = {
     'navbar-globals.js': ['safeEventSource', 'showToast'],
     'vireo-api.js': ['safeFetch'],
   },
-  'vireo-rsync-help.js': {'tauri-bridge.js': ['isTauri']},
+  'vireo-rsync-help.js': {'tauri-bridge.js': ['isVireoDesktop']},
   // A Node test loads this file with require(), so it also fills in
   // CommonJS's module.exports when there is one.
   'vireo-search.js': {node: ['module']},

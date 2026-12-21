@@ -20,7 +20,7 @@ export function pickDirectory(title) {
 }
 
 export function isTauri() {
-  return typeof window.isTauri === 'function' && window.isTauri();
+  return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
 export const jobLink = window.vireoJobLink;

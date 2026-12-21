@@ -23,6 +23,6 @@ interface Window {
   escapeHtml(value: unknown): string;
   safeFetch<T>(url: string, init?: RequestInit, options?: {toast?: boolean}): Promise<T>;
   safeEventSource(url: string, callbacks: LightroomJobCallbacks): EventSource;
-  isTauri?(): boolean;
+  isVireoDesktop?(): boolean;
   pickFile(options: {title: string; filters: {name: string; extensions: string[]}[]}): Promise<string | null>;
 }

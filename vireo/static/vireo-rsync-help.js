@@ -20,7 +20,7 @@ function appendRsyncInstallCommands(container, commands) {
     copy.setAttribute('aria-label', 'Copy ' + command);
     copy.onclick = async function() {
       try {
-        if (typeof isTauri === 'function' && isTauri() && window.__TAURI_INTERNALS__) {
+        if (typeof isVireoDesktop === 'function' && isVireoDesktop() && window.__TAURI_INTERNALS__) {
           await window.__TAURI_INTERNALS__.invoke('plugin:clipboard-manager|write_text', {text: command});
         } else {
           await navigator.clipboard.writeText(command);

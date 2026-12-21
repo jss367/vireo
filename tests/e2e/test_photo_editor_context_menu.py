@@ -57,7 +57,7 @@ def test_photo_editor_right_click_opens_useful_menu(live_server, page):
 
 def test_editor_protects_unsaved_edits_from_same_window_menu_navigation(live_server, page):
     _open_editor(live_server, page)
-    page.evaluate("() => { window.isTauri = () => true; pageModules.crop.rotateRecipe(90); }")
+    page.evaluate("() => { window.isVireoDesktop = () => true; pageModules.crop.rotateRecipe(90); }")
     page.locator("#editorCanvasWrap").click(button="right", position={"x": 20, "y": 20})
     menu = page.locator(".vireo-ctx-menu")
     expect(menu.get_by_text("Edit Photo", exact=True)).to_have_count(0)

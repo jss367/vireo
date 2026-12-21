@@ -28,7 +28,7 @@ export function safeEventSource(url, callbacks) {
 
 /** Whether the page runs in the desktop app (tauri-bridge.js). */
 export function isTauri() {
-  return typeof window.isTauri === 'function' && window.isTauri();
+  return typeof window.isVireoDesktop === 'function' && window.isVireoDesktop();
 }
 
 /** @param {{title: string, filters: {name: string, extensions: string[]}[]}} options */

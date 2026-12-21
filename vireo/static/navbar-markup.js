@@ -182,7 +182,7 @@ export function bindNavbarMarkup(/** @type {ParentNode} */ root = document) {
   root.querySelectorAll('a[data-photo-destination]').forEach(link => {
     if (!(link instanceof HTMLAnchorElement)) return;
     link.addEventListener('click', event => {
-      if (typeof isTauri !== 'function' || !isTauri()) return;
+      if (typeof isVireoDesktop !== 'function' || !isVireoDesktop()) return;
       event.preventDefault();
       const seed = Number(new URL(link.href).searchParams.get('photo_id'));
       if (seed > 0) openPhotoDestination(seed, link.href);
