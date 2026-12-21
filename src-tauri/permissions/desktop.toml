@@ -4,10 +4,11 @@ description = "Read and change the desktop update channel."
 commands.allow = ["update_channel", "set_update_channel"]
 
 # Defining app permissions makes Tauri require explicit grants for local
-# commands too. Keep these permissions separate from the HTTP backend.
+# commands too. The main window is granted these both locally and on its
+# selected HTTP backend port (see update_channel::backend_capability).
 [[permission]]
 identifier = "allow-local-main"
-description = "Keep the main window's existing local desktop commands available."
+description = "Keep the main window's existing desktop commands available."
 commands.allow = [
   "preview_uninstall", "apply_uninstall", "get_server_port",
   "sync_navigation_shortcuts", "set_job_progress", "open_external_url",

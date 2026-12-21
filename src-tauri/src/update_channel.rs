@@ -49,12 +49,14 @@ fn config_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 /// Tauri treats the packaged app's HTTP backend as a remote origin.
-/// Grant the channel commands only to the main window on its selected port.
+/// Grant the main window's desktop commands, including the channel commands,
+/// only to the main window on its selected port.
 pub fn backend_capability(port: u16) -> tauri::ipc::CapabilityBuilder {
-    tauri::ipc::CapabilityBuilder::new("backend-update-channel")
+    tauri::ipc::CapabilityBuilder::new("backend-main")
         .window("main")
         .local(false)
         .remote(format!("http://127.0.0.1:{port}/*"))
+        .permission("allow-local-main")
         .permission("allow-update-channel")
 }
 
@@ -101,9 +103,26 @@ mod tests {
             assert!(!allowed(command, "main", &backend(54322)));
             assert!(!allowed(command, "recovery", &backend(54321)));
         }
+        // The packaged main window runs on the backend origin, so its existing
+        // desktop commands must stay available there too.
+        for command in [
+            "update_status",
+            "restart_to_update",
+            "respond_update_restart",
+            "preview_uninstall",
+            "apply_uninstall",
+            "get_server_port",
+            "sync_navigation_shortcuts",
+            "set_job_progress",
+            "open_external_url",
+        ] {
+            assert!(allowed(command, "main", &backend(54321)));
+            assert!(allowed(command, "main", &Origin::Local));
+            assert!(!allowed(command, "main", &backend(54322)));
+            assert!(!allowed(command, "recovery", &backend(54321)));
+        }
         assert!(allowed("startup_recovery", "recovery", &Origin::Local));
-        assert!(allowed("update_status", "main", &Origin::Local));
-        assert!(!allowed("apply_uninstall", "main", &backend(54321)));
+        assert!(!allowed("startup_recovery", "main", &backend(54321)));
     }
 
     #[test]
