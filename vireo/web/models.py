@@ -579,7 +579,7 @@ def create_models_blueprint(
         db = get_db()
         saved = [summarize(meta) for meta in get_saved_labels()]
         saved_by_file = {s["labels_file"]: s for s in saved if s.get("labels_file")}
-        ws_labels = workspace_config.get_workspace_active_labels(db)
+        ws_labels = workspace_config.classification_labels(db)
         if ws_labels is not None:
             # Resolve workspace labels to metadata
             active = []
@@ -927,7 +927,7 @@ def create_models_blueprint(
             label_name = ", ".join(names)
         else:
             db = get_db()
-            ws_labels = workspace_config.get_workspace_active_labels(db)
+            ws_labels = workspace_config.classification_labels(db)
             if ws_labels is not None:
                 saved_by_file = {s["labels_file"]: s for s in get_saved_labels()}
                 active_sets = [saved_by_file.get(p, {"labels_file": p}) for p in ws_labels if os.path.exists(p)]

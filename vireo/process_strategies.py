@@ -1,9 +1,9 @@
 """Seed data and flag helpers for user-editable "saved processes".
 
-A saved process is a named snapshot of the process page's stage toggles,
-stored in the ``saved_processes`` table (see ``db.py``). It is pure data: a
-dict of PipelineParams skip-flags plus ``miss_enabled`` (misses are
-config-gated, not param-gated) and ``review_mode`` (species-only review path).
+A saved process holds the Process page's stage toggles and classifier
+selection in ``saved_processes``. The stage flags include ``miss_enabled``
+and ``review_mode``. The separate ``model_ids`` column can pin a list, follow
+the active model (NULL), or choose the available iNat21 and BioCLIP pair ([]).
 The API layer resolves a process **id** into these flags server-side so the
 import page, the process page, and import->process chaining all share one
 vocabulary.
@@ -49,7 +49,7 @@ as species-review and overwrite ``pipeline_results_ws*.json`` with all-REVIEW
 output, silently downgrading the cache for callers who never asked for it.
 """
 
-# The six fields a saved process carries, in addition to its name.
+# The stage flags shared by every saved process.
 FLAG_FIELDS = (
     "skip_classify",
     "skip_extract_masks",
@@ -80,7 +80,7 @@ SEED_PROCESSES = [
         "miss_enabled": False,
         "review_mode": "species",
     },
-    {"name": "Full"},
+    {"name": "Full", "auto_models": True},
     {
         "name": "Cull-ready",
         "skip_extract_masks": True,

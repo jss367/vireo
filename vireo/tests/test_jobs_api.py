@@ -10657,6 +10657,24 @@ def test_import_photos_new_workspace_ignores_old_default_process(
     assert config["after_import"] is None
 
 
+def test_full_import_resolves_classifiers_against_new_workspace(app_and_db, tmp_path, monkeypatch):
+    app, db = app_and_db
+    client = app.test_client()
+    full = next(p for p in db.processes.list_all() if p["name"] == "Full")
+
+    def selected(proc, catalog):
+        return ["target-model"] if catalog.workspaces.get(catalog.require_workspace_id())["name"] == "New" else []
+
+    monkeypatch.setattr(saved_processes, "selected_models", selected)
+    response = client.post("/api/jobs/import-photos", json={
+        "sources": [_import_card(tmp_path)], "destination": str(tmp_path / "archive"),
+        "new_workspace_name": "New", "after_import": full["id"],
+    })
+    assert response.status_code == 200, response.get_json()
+    config = _job_config(client, response.get_json()["job_id"])
+    assert config["after_import_snapshot"]["model_ids"] == ["target-model"]
+
+
 def test_import_photos_carry_photo_ids_persisted(app_and_db, tmp_path):
     """A recovery retry passes ``carry_photo_ids`` so the after-import chain
     covers the complete original scope, not only the newly-recovered files.

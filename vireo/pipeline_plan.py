@@ -228,7 +228,7 @@ def _resolve_labels_for_models(models, labels_files, db):
         ]
         labels = _load(active_sets)
     else:
-        ws_labels = workspace_config.get_workspace_active_labels(db)
+        ws_labels = workspace_config.classification_labels(db)
         if ws_labels is not None:
             active_sets = [
                 saved_by_file.get(p, {"labels_file": p}) for p in ws_labels

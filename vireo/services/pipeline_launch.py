@@ -207,6 +207,7 @@ def _process_pipeline_params(collection_id: int, expanded: JsonDict) -> Pipeline
     return PipelineParams(
         collection_id=collection_id,
         skip_classify=expanded["skip_classify"],
+        model_ids=expanded.get("model_ids"),
         skip_extract_masks=expanded["skip_extract_masks"],
         skip_eye_keypoints=expanded["skip_eye_keypoints"],
         skip_regroup=expanded["skip_regroup"],
@@ -230,34 +231,40 @@ def _chained_classification_blocker(thread_db: Database, params: PipelineParams,
         return None
 
     from classify_job import _load_labels
-    from models import get_active_model
+    from models import get_active_model, get_models
 
-    model = get_active_model()
-    if model is None:
-        return (
-            "Species identification requires a classifier. Download and select "
-            "a classifier in Settings, then run the selected process on this import collection."
-        )
-    try:
-        _load_labels(
-            model.get("model_type", "bioclip"),
-            model.get("model_str", ""),
-            None,
-            None,
-            db=thread_db,
-            model_dir=model.get("weights_path"),
-        )
-    except RuntimeError:
-        saved_process = thread_db.processes.get(process_id)
-        process_name = (
-            saved_process["name"] if saved_process
-            else "the selected process"
-        )
-        return (
-            "paused — Classify needs a species list. Download one "
-            "in Settings › Labels, then run "
-            f"{process_name} on this import collection."
-        )
+    if params.model_ids:
+        installed = {m["id"]: m for m in get_models() if m.get("downloaded")}
+        missing = [mid for mid in params.model_ids if mid not in installed]
+        if missing:
+            return "Download the saved classifiers in Settings and run Process again: " + ", ".join(missing)
+        selected = [installed[mid] for mid in params.model_ids]
+    else:
+        active = get_active_model()
+        if active is None:
+            return (
+                "Species identification requires a classifier. Download and select "
+                "a classifier in Settings, then run the selected process on this import collection."
+            )
+        selected = [active]
+    for model in selected:
+        try:
+            _load_labels(
+                model.get("model_type", "bioclip"),
+                model.get("model_str", ""),
+                None,
+                None,
+                db=thread_db,
+                model_dir=model.get("weights_path"),
+            )
+        except (RuntimeError, ValueError, OSError):
+            saved_process = thread_db.processes.get(process_id)
+            process_name = saved_process["name"] if saved_process else "the selected process"
+            return (
+                "paused — Classify needs a species list. Download one "
+                "in Settings › Labels, then run "
+                f"{process_name} on this import collection."
+            )
     return None
 
 
@@ -281,6 +288,7 @@ def _process_job_config(
         "local_processing": False,
         "process_id": process_id,
         "skip_classify": params.skip_classify,
+        "model_ids": params.model_ids,
         "skip_extract_masks": params.skip_extract_masks,
         "skip_regroup": params.skip_regroup,
         "review_mode": params.review_mode,

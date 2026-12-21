@@ -21,7 +21,7 @@ general; this file covers what is specific to Process.
 | `page-init.js` | `/api/pipeline/page-init`, `state.pageInitPending`, and the classify and dashboard-action deep links |
 | `legacy-detections.js` | Upgrade nudge, affected-folder list, and queued Reclassify using the selected models and species lists |
 | `sources.js` | Source mode, the collection picker, the folder scope list, and the source summary |
-| `processes.js` | Saved processes: loading, applying, editing, and the create/rename/delete dialog |
+| `processes.js` | Saved stages and classifier choices, including the automatic pair in Full and explicitly pinned models |
 | `preview.js` | Collection preview: fetching, rendering, thumbnails, and per-file selection |
 | `start-gate.js` | The Start button gate and stage toggles |
 | `slots.js` | Pipeline slot polling, the queued/running status line, and the link to the run this tab started |

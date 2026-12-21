@@ -19,26 +19,34 @@ export async function loadAfterImportProcesses() {
   try {
     const resp = await fetch('/api/processes');
     if (!resp.ok) return;
-    /** @type {{id: string; name: string; skip_classify: boolean}[]} */ const procs = await resp.json();
+    /** @type {{id: string; name: string; skip_classify: boolean; model_names?: string[]; model_ids?: string[] | null}[]} */ const procs = await resp.json();
     Array.from(/** @type {NodeListOf<HTMLElement>} */ (sel.querySelectorAll('option[data-process]'))).forEach(
       (o) => o.remove());
     (procs || []).forEach((p) => {
       const opt = document.createElement('option');
       opt.value = String(p.id);
-      opt.textContent = p.name;
+      opt.textContent = p.name + (!p.skip_classify && p.model_names?.length ? ' · ' + p.model_names.join(' + ') : '');
       opt.dataset.process = '1';
       opt.dataset.classifies = String(!p.skip_classify);
+      opt.dataset.modelIds = JSON.stringify(p.model_ids || []);
       sel.appendChild(opt);
     });
   } catch (e) { /* leave with just "None — import only" */ }
 }
 
 let importClassifierMissing = false;
+/** @type {Set<string> | null} */
+let installedClassifiers = null;
 
 async function refreshImportClassifier() {
   try {
     const response = await fetch('/api/models');
-    if (response.ok) importClassifierMissing = (await response.json()).active_id === null;
+    if (response.ok) {
+      /** @type {{active_id: string | null; models?: {id: string; downloaded: boolean}[]}} */
+      const data = await response.json();
+      importClassifierMissing = data.active_id === null;
+      installedClassifiers = new Set((data.models || []).filter(m => m.downloaded).map(m => m.id));
+    }
   } catch (e) { /* The import chain checks the model again when it starts. */ }
   updateImportClassifierWarning();
 }
@@ -49,7 +57,10 @@ function updateImportClassifierWarning() {
   const processId = option?.dataset.maskedValue ?? select.value;
   const process = Array.from(select.options).find(o => o.value === processId);
   const warning = /** @type {HTMLElement} */ (document.getElementById('importClassifierWarning'));
-  warning.hidden = !(importClassifierMissing && process?.dataset.classifies === 'true');
+  /** @type {string[]} */
+  const ids = JSON.parse(process?.dataset.modelIds || '[]');
+  const missing = ids.length && installedClassifiers ? ids.some(id => !installedClassifiers?.has(id)) : importClassifierMissing;
+  warning.hidden = !(missing && process?.dataset.classifies === 'true');
 }
 
 export function selectedAfterImport() {

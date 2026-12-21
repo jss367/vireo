@@ -13,6 +13,8 @@ collections factory).
 from __future__ import annotations
 
 import json
+import os
+import re
 from typing import TYPE_CHECKING, Any
 
 from config import _deep_merge, config_value
@@ -102,6 +104,41 @@ def get_workspace_active_labels(db: Database) -> list[Any] | None:
         return labels if isinstance(labels, list) else None
     except (json.JSONDecodeError, TypeError):
         return None
+
+
+def _place_key(name: str) -> str:
+    return " ".join(re.findall(r"[^\W_]+", name.casefold()))
+
+
+def classification_labels(db: Database) -> list[str] | None:
+    """Explicit workspace choice, unambiguous local region, or unrestricted labels.
+
+    A missing workspace choice used to inherit even a different continent's
+    list. Leave only nonregional global lists eligible for inheritance. An
+    empty result lets the loader check for installed Tree of Life files.
+    """
+    explicit = get_workspace_active_labels(db)
+    if explicit is not None:
+        return explicit
+    from labels import get_active_labels, get_saved_labels
+
+    ws = db.workspaces.get(db.require_workspace_id())
+    name = _place_key(str(dict(ws).get("name", ""))) if ws else ""
+    region = re.sub(r"^(?:19|20)\d\d | ?(?:19|20)\d\d$", "", name)
+    matches: dict[str, list[str]] = {}
+    for item in get_saved_labels():
+        place = item.get("place_name") or ""
+        path = item.get("labels_file")
+        if region and place and path and os.path.isfile(path) and region in (
+            _place_key(place), _place_key(place.split(",")[0]),
+        ):
+            matches.setdefault(_place_key(place), []).append(path)
+    if len(matches) == 1:
+        return next(iter(matches.values()))
+    global_sets = get_active_labels() or []
+    if any(meta.get("place_name") or meta.get("place_id") for meta in global_sets):
+        return []
+    return None
 
 
 def set_workspace_active_labels(db: Database, labels_files: list[str]) -> None:

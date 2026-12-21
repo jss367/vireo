@@ -76,6 +76,11 @@ def stand_in_candidates(
         from models import get_models
 
         installed = get_models()
+    return installed_embedding_models(installed)
+
+
+def installed_embedding_models(installed: Iterable[ModelSpec]) -> list[ModelSpec]:
+    """Installed built-in BioCLIP models, newest first, for Full and region checks."""
     on_disk = {spec["id"]: spec for spec in installed if spec.get("downloaded")}
     newest_first = [
         known["id"] for known in reversed(KNOWN_MODELS) if _is_embedding(known)

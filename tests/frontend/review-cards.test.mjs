@@ -263,3 +263,16 @@ test('skipping a prediction moves it behind the other pending cards without reco
   assert.deepEqual(Array.from(ctx.visiblePendingCards(), p => p.id), [...before.slice(1), before[0]]);
   assert.ok(ctx.state.predictions.every(p => p.status === 'pending'));
 });
+
+test('combined suggestion is escaped and preserves both model guesses', () => {
+  const ctx = harness();
+  const html = ctx.reviewModelEvidenceHtml({evidence: {
+    disagreement: true, consensus: {explanation: 'Inspect <Robin> first.'},
+    model_candidates: [{model: 'A', species: 'Robin', relative_score: .9},
+      {model: 'B', species: 'Thrush', relative_score: .8}],
+  }});
+  assert.match(html, /Inspect &lt;Robin> first/);
+  assert.match(html, /A: Robin/);
+  assert.match(html, /B: Thrush/);
+  assert.doesNotMatch(html, /<Robin>/);
+});

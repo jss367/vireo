@@ -17,6 +17,37 @@ if TYPE_CHECKING:
     from db import Database
 
 
+def selected_models(proc: dict[str, Any], db: Database) -> list[str]:
+    """Resolve Full before import copies files. A pinned list never silently loses a model."""
+    ids = proc.get("model_ids")
+    if ids != []:
+        return ids or []
+    from classify_job.candidate_checker import choose_stand_in, installed_embedding_models
+    from models import get_models
+
+    installed = get_models()
+    inat = next((m for m in installed if m["id"] == "timm-inat21-eva02-l" and m.get("downloaded")), None)
+    candidates = installed_embedding_models(installed)
+    bio = choose_stand_in(candidates, db, labels_file=None, labels_files=None)
+    # Check for misdetected animals before iNat classifies the recovered regions.
+    return ([bio.spec["id"]] if bio else []) + ([inat["id"]] if inat else [])
+
+
+def for_picker(db: Database) -> list[dict[str, Any]]:
+    """Include the effective IDs, while keeping the stored default distinct from pins."""
+    from model_manifest import KNOWN_MODELS
+
+    names = {spec["id"]: spec["name"] for spec in KNOWN_MODELS}
+    rows = db.processes.list_all()
+    for row in rows:
+        if row.get("model_ids") == []:
+            row["auto_models"] = True
+            row["model_ids"] = selected_models(row, db)
+        if row.get("model_ids"):
+            row["model_names"] = [names.get(mid, mid) for mid in row["model_ids"]]
+    return rows
+
+
 def resolve_process(db: Database, process_id: int) -> dict[str, Any]:
     """Expand a saved-process id into a full stage-flags dict over _BASE.
 
@@ -26,14 +57,17 @@ def resolve_process(db: Database, process_id: int) -> dict[str, Any]:
     proc = db.processes.get(process_id)
     if proc is None:
         raise ValueError(f"unknown process id: {process_id!r}")
-    return {**ps._BASE, **{k: proc[k] for k in ps.FLAG_FIELDS}}
+    flags = {**ps._BASE, **{k: proc[k] for k in ps.FLAG_FIELDS}}
+    if not flags["skip_classify"] and (ids := selected_models(proc, db)):
+        flags["model_ids"] = ids
+    return flags
 
 
 def update_saved_process(
     db: Database, process_id: int, *, name: str | None = None,
     skip_classify: bool | None = None, skip_extract_masks: bool | None = None,
     skip_eye_keypoints: bool | None = None, skip_regroup: bool | None = None,
-    miss_enabled: bool | None = None, review_mode: Any = UNSET,
+    miss_enabled: bool | None = None, review_mode: Any = UNSET, model_ids: Any = UNSET,
 ) -> bool:
     """Update an existing saved process. Returns True if it existed.
 
@@ -56,7 +90,7 @@ def update_saved_process(
             skip_eye_keypoints=skip_eye_keypoints,
             skip_regroup=skip_regroup,
             miss_enabled=miss_enabled,
-            review_mode=review_mode,
+            review_mode=review_mode, model_ids=model_ids,
         )
 
 

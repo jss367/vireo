@@ -1749,8 +1749,8 @@ def _process_body(client, scope, process_id, skip, reclassify, model_ids):
     # A saved process with the eye stage opts into eye detection, as the app
     # does when it expands one itself.
     body["eye_detect_override"] = not body["skip_eye_keypoints"]
-    if model_ids:
-        body["model_ids"] = list(model_ids)
+    if selected := model_ids or processes[process_id].get("model_ids"):
+        body["model_ids"] = list(selected)
     return body
 
 
@@ -1810,7 +1810,7 @@ def _register_process_tools(server, client):
         default = client.get_json("/api/pipeline/config").get("default_process_id")
         return {
             "default_process_id": default,
-            "processes": [{"id": p["id"], "name": p["name"], "stages": _process_stages(p)}
+            "processes": [{"id": p["id"], "name": p["name"], "stages": _process_stages(p), **_pick(p, ("model_ids",))}
                           for p in client.get_json("/api/processes")],
         }
 

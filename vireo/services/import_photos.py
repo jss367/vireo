@@ -66,7 +66,6 @@ def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> d
         request.validate_carry_photo_ids,
         request.check_retry_source_drift,
         request.check_retry_remote_target,
-        request.snapshot_after_import_process,
         request.plan_after_import_transfer,
         request.check_retry_move_target,
         request.check_pending_archive,
@@ -95,6 +94,10 @@ def enqueue_import_photos(service: ImportService, db: Database, body: dict) -> d
 def _admit_import_job(service: ImportService, db: Database, request: _ImportPhotosRequest) -> str | ImportFailure:
     """The admission steps after the workspace switch; returns a job id or
     an ``ImportFailure``. ``runner.start`` must stay the last step."""
+    # The usable classifiers depend on the target workspace's species lists.
+    failure = request.snapshot_after_import_process()
+    if failure is not None:
+        return failure
     runner = service.get_runner()
     thumb_cache_dir = service.config["THUMB_CACHE_DIR"]
     vireo_dir = media_root(thumb_cache_dir)

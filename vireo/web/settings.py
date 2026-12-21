@@ -361,7 +361,7 @@ def _translate_portable_default_process(pipeline_payload: object, get_db: GetDb)
                     if all(
                         cand.get(k) == flags_val.get(k)
                         for k in ps.FLAG_FIELDS
-                    ):
+                    ) and ("model_ids" not in flags_val or cand["model_ids"] == flags_val["model_ids"]):
                         translated_pid = cand["id"]
                         break
             elif candidates:
@@ -1266,7 +1266,7 @@ def create_settings_blueprint(
 
                     pipeline_raw["default_process_name"] = match["name"]
                     pipeline_raw["default_process_flags"] = {
-                        k: match[k] for k in ps.FLAG_FIELDS
+                        k: match[k] for k in (*ps.FLAG_FIELDS, "model_ids")
                     }
         body = json.dumps(raw, indent=2)
         today = _datetime.date.today().isoformat()

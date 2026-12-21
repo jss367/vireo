@@ -1,9 +1,56 @@
 // Classifier model picker and label-file selection.
 // ES module.
 
+import { markProcessModified } from './processes.js';
 import { schedulePlanRefresh } from './plan.js';
 import { updateReadiness } from './readiness.js';
 import { safeFetch } from './shared.js';
+
+/** @type {string[] | null | undefined} */
+let pendingSelection;
+
+/** @returns {string[] | null} */
+export function selectedModelIds() {
+  const ids = Array.from(/** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll('.model-checkbox:checked')), cb => cb.value);
+  return ids.length ? ids : null;
+}
+
+/** @param {string[] | null | undefined} ids */
+export function applySavedModels(ids) {
+  const picker = document.getElementById('modelPicker');
+  if (!picker || !picker.dataset.loaded) {
+    pendingSelection = ids || null;
+    return;
+  }
+  picker.querySelectorAll('[data-missing-model]').forEach(el => el.remove());
+  const remaining = new Set(ids || []);
+  picker.querySelectorAll('.model-checkbox').forEach(function(input) {
+    const cb = /** @type {HTMLInputElement} */ (input);
+    cb.checked = ids?.length ? remaining.delete(cb.value) : cb.defaultChecked;
+  });
+  for (const id of remaining) {
+    const label = document.createElement('label');
+    label.dataset.missingModel = '1';
+    const cb = document.createElement('input');
+    cb.className = 'model-checkbox';
+    cb.type = 'checkbox';
+    cb.value = id;
+    cb.checked = true;
+    cb.addEventListener('change', modelChanged);
+    label.append(cb, id + ' is unavailable. Install it or uncheck it.');
+    picker.append(label);
+  }
+  updateLabelsPickerState();
+  updateReadiness();
+  schedulePlanRefresh();
+}
+
+function modelChanged() {
+  markProcessModified();
+  updateReadiness();
+  updateLabelsPickerState();
+  schedulePlanRefresh();
+}
 
 // -- Card 2: Classify --
 export async function loadModels() {
@@ -25,8 +72,8 @@ export async function loadModels() {
         cb.dataset.name = m.name;
         cb.dataset.supportsLists = m.supports_label_lists ? '1' : '0';
         cb.style.cssText = 'accent-color:var(--accent);margin-right:4px;';
-        cb.addEventListener('change', function() { updateReadiness(); updateLabelsPickerState(); schedulePlanRefresh(); });
-        if (m.id === data.active_id) cb.checked = true;
+        cb.addEventListener('change', modelChanged);
+        if (m.id === data.active_id) cb.defaultChecked = cb.checked = true;
         label.appendChild(cb);
         label.appendChild(document.createTextNode(m.name + ' (' + m.model_str + ')'));
         if (m.label_list_tag) {
@@ -37,6 +84,11 @@ export async function loadModels() {
         }
         div.appendChild(label);
       });
+    }
+    div.dataset.loaded = '1';
+    if (pendingSelection !== undefined) {
+      applySavedModels(pendingSelection);
+      pendingSelection = undefined;
     }
     updateReadiness();
     updateLabelsPickerState();

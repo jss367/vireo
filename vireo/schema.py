@@ -964,6 +964,20 @@ _HIGHLIGHT_MERGE_DELETES = {
     ),
 }
 
+def _save_process_models(conn):
+    """NULL follows the active model, [] selects the installed pair, a list pins IDs."""
+    photos = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
+    if {"folder_id", "camera_model", "timestamp"} <= photos:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_neighbors ON photos(folder_id, camera_model, timestamp)")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(saved_processes)")}
+    if columns and "model_ids" not in columns:
+        conn.execute("ALTER TABLE saved_processes ADD COLUMN model_ids TEXT")
+        conn.execute(
+            "UPDATE saved_processes SET model_ids='[]' "
+            "WHERE is_seed=1 AND sort_order=1 AND name='Full' AND skip_classify=0"
+        )
+
+
 MIGRATIONS = (
     Migration(
         13, "companion_identities_file_mtime",
@@ -1083,6 +1097,7 @@ MIGRATIONS = (
     Migration(71, "archive_plans", create_archive_plans),
     Migration(72, "subject_observations", create_subject_observations),
     Migration(73, "library_views", create_library_views),
+    Migration(74, "saved_process_models", _save_process_models),
 )
 
 

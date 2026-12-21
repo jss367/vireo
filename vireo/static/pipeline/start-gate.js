@@ -17,6 +17,17 @@ function updateMissingFolderNote() {
   note.hidden = !note.textContent;
 }
 
+function classifierSelectionProblem() {
+  if (document.querySelector('[data-missing-model] input:checked')) {
+    return 'Install missing classifiers or uncheck them.';
+  }
+  if (document.querySelector('#modelPicker[data-loaded] .model-checkbox') &&
+      !document.querySelector('.model-checkbox:checked')) {
+    return 'Select a classifier or turn off Classify.';
+  }
+  return '';
+}
+
 export function updateStartButton() {
   var btn = /** @type {HTMLButtonElement} */ (document.getElementById('btnStartPipeline'));
   var timeHint = document.getElementById('pipelineTimeHint');
@@ -89,7 +100,11 @@ export function updateStartButton() {
   if (!btn.disabled) {
     var classifyEnableCb = /** @type {HTMLInputElement} */ (document.getElementById('enableClassify'));
     var classifyOn = classifyEnableCb && classifyEnableCb.checked;
-    if (classifyOn && (state.pipelinePlan === null || state.planRefreshPending)) {
+    const modelProblem = classifyOn && classifierSelectionProblem();
+    if (modelProblem) {
+      btn.disabled = true;
+      if (actionStatus) actionStatus.textContent = modelProblem;
+    } else if (classifyOn && (state.pipelinePlan === null || state.planRefreshPending)) {
       btn.disabled = true;
       if (actionStatus) {
         actionStatus.textContent = 'Checking pipeline plan…';

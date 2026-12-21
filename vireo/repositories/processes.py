@@ -20,6 +20,15 @@ from typing import Any
 from repositories import UNSET
 
 
+def _encode_models(ids):
+    if ids is None:
+        return None
+    if (not isinstance(ids, list) or not all(isinstance(mid, str) and mid.strip() for mid in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError("model_ids must be a list of distinct, nonempty model IDs")
+    return json.dumps(ids)
+
+
 class ProcessesRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
@@ -37,6 +46,7 @@ class ProcessesRepository:
             "review_mode": row["review_mode"],
             "is_seed": bool(row["is_seed"]),
             "sort_order": row["sort_order"],
+            "model_ids": json.loads(row["model_ids"]) if row["model_ids"] is not None else None,
         }
 
     def list_all(self) -> list[dict[str, Any]]:
@@ -75,7 +85,7 @@ class ProcessesRepository:
     def create(self, name: str, *, skip_classify: bool = False,
                skip_extract_masks: bool = False, skip_eye_keypoints: bool = False,
                skip_regroup: bool = False, miss_enabled: bool = True,
-               review_mode: str | None = None) -> int:
+               review_mode: str | None = None, model_ids: list[str] | None = None) -> int:
         """Insert a saved process, commit, and return its id.
 
         Raises ValueError on a blank/duplicate name or a bad review_mode.
@@ -92,9 +102,9 @@ class ProcessesRepository:
             cur = self.conn.execute(
                 "INSERT INTO saved_processes "
                 "(name, skip_classify, skip_extract_masks, skip_eye_keypoints, "
-                " skip_regroup, miss_enabled, review_mode, is_seed, sort_order) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)",
-                (*fields, next_order),
+                " skip_regroup, miss_enabled, review_mode, is_seed, sort_order, model_ids) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+                (*fields, next_order, _encode_models(model_ids)),
             )
         except sqlite3.IntegrityError as e:
             raise ValueError(
@@ -107,7 +117,7 @@ class ProcessesRepository:
                skip_extract_masks: bool | None = None,
                skip_eye_keypoints: bool | None = None,
                skip_regroup: bool | None = None, miss_enabled: bool | None = None,
-               review_mode: Any = UNSET) -> bool:
+               review_mode: Any = UNSET, model_ids: Any = UNSET) -> bool:
         """Merge the given fields over ``current`` (the existing row as a
         dict), write them (no commit), and return True.
 
@@ -133,8 +143,8 @@ class ProcessesRepository:
             self.conn.execute(
                 "UPDATE saved_processes SET name=?, skip_classify=?, "
                 "skip_extract_masks=?, skip_eye_keypoints=?, skip_regroup=?, "
-                "miss_enabled=?, review_mode=? WHERE id=?",
-                (*fields, process_id),
+                "miss_enabled=?, review_mode=?, model_ids=? WHERE id=?",
+                (*fields, _encode_models(current["model_ids"] if model_ids is UNSET else model_ids), process_id),
             )
         except sqlite3.IntegrityError as e:
             raise ValueError(

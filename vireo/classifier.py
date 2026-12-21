@@ -1045,7 +1045,9 @@ class Classifier:
     def _tol_result(self, idx, score, raw_score):
         """The prediction dict of Tree of Life label ``idx``."""
         entry = self._tol_classes[idx]
-        species = entry.get("common_name") or entry.get("species", "")
+        genus, epithet = entry.get("genus") or "", entry.get("species") or ""
+        binomial = f"{genus} {epithet}" if genus and epithet and " " not in epithet else epithet
+        species = entry.get("common_name") or binomial
         result = {
             "species": species,
             "score": score,
@@ -1065,7 +1067,7 @@ class Classifier:
             if rank in entry and entry[rank]:
                 taxonomy[rank] = entry[rank]
         if entry.get("species"):
-            taxonomy["scientific_name"] = entry["species"]
+            taxonomy["scientific_name"] = binomial
         if taxonomy:
             result["taxonomy"] = taxonomy
         return result

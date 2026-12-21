@@ -63,6 +63,7 @@ interface ReviewQueueState {linkedPhoto?:ReviewQueuePhotoSummary|null;inspection
 interface ReviewPredictionEvidence {
   score:{model:string;kind:string;value:number;label_count:number|null;raw_value:number|null;raw_kind:string|null;calibrated_correctness:boolean;explanation:string};
   subject:{decision:string;revision:number;detector_model:string;detector_score:number|null;category:string|null;explanation:string};
+  consensus?:{state:'uncertain'|'suggestion';species:string|null;explanation:string};
   disagreement:boolean;model_candidates:{model:string;species:string;relative_score:number;geography?:{state:string;reason?:string|null;observation_count?:number;matched_by?:string;summary?:string}}[];
   location_comparison?:{sentence:string;recorded:{species:string;models:string[];observation_count:number}[];not_recorded:{species:string;models:string[]}[];unknown:{species:string;models:string[]}[]};
   location_pick?:{role:'chosen'|'displaced';label:string;explanation:string;chosen:{species:string;model:string;relative_score:number};displaced:{species:string;model:string;relative_score:number}};
