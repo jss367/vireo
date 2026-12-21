@@ -10,7 +10,8 @@ _DAY = """CASE WHEN date(substr(p.timestamp, 1, 10), '+0 days') = substr(p.times
 
 # Resolve a place by its assigned identity, never a folder or a GPS guess.
 # Place IDs are unique. Unlinked location keywords keep their local identity.
-# UNION terminates malformed cycles.
+# Follow parent_id by primary key. Joining on a constructed identity would
+# scan the location tags at every step. UNION terminates malformed cycles.
 _PLACES = """
     tags AS (
         SELECT id, name, parent_id,
@@ -21,11 +22,10 @@ _PLACES = """
         SELECT t.identity, t.name, parent.identity AS parent
         FROM tags t LEFT JOIN tags parent ON parent.id = t.parent_id
     ),
-    lineage(kid, identity) AS (
-        SELECT id, identity FROM tags
+    lineage(kid, identity, parent_id) AS (
+        SELECT id, identity, parent_id FROM tags
         UNION
-        SELECT l.kid, p.parent FROM lineage l JOIN places p USING (identity)
-        WHERE p.parent IS NOT NULL
+        SELECT l.kid, p.identity, p.parent_id FROM lineage l JOIN tags p ON p.id = l.parent_id
     )"""
 
 
@@ -66,6 +66,8 @@ def folder_condition(op, value):
 
 
 def date_counts(conn, query, params):
+    # Validate each distinct local day once. The outer grouping also merges
+    # missing and malformed prefixes into the single Unknown date bucket.
     return conn.execute(f"""
         SELECT {_DAY} AS day, SUM(n) AS total
         FROM (

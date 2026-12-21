@@ -112,3 +112,36 @@ def test_camera_calendar_counts_and_prefix_filter_agree(app_and_db):
         choice = {"dates": {"id": key, "op": "under" if key != "none" else "unassigned"}}
         assert _library(client, "places", choices=choice).get_json()["total"] == n
 
+
+def test_repeated_nested_place_tags_count_each_frame_once(app_and_db):
+    app, db = app_and_db
+    client = app.test_client()
+    with db.transaction():
+        db.conn.executemany(
+            "INSERT INTO keywords(id,name,parent_id,type,place_id) VALUES (?,?,?,'location',?)",
+            [(601, "Brazil", None, "br"), (602, "Park", 601, "park"), (603, "Trail", 602, "trail")],
+        )
+        db.conn.executemany(
+            "INSERT INTO photo_keywords(photo_id,keyword_id) VALUES (?,?)",
+            [(pid, kid) for pid in (1, 2) for kid in (601, 602, 603)] + [(3, 601)],
+        )
+    rows = _library(client, "places").get_json()["nodes"]
+    assert {n["id"]: n["count"] for n in rows} == {
+        "place:br": 3,
+        "place:br:only": 1,
+        "place:park": 2,
+        "place:trail": 2,
+    }
+    for node in rows:
+        choice = {"places": {"id": node["id"].removesuffix(":only"), "op": node["op"]}}
+        assert _library(client, "dates", choices=choice).get_json()["total"] == node["count"]
+
+    # Moving the park changes the hierarchy while the request stays the same.
+    with db.transaction():
+        db.conn.execute("UPDATE keywords SET parent_id=NULL WHERE id=602")
+    rows = _library(client, "places").get_json()["nodes"]
+    assert {n["id"]: n["parent"] for n in rows} == {
+        "place:br": None,
+        "place:park": None,
+        "place:trail": "place:park",
+    }
