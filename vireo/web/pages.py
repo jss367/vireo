@@ -188,7 +188,7 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
         # download but before the labels step: setup_complete stays false yet
         # the model is on disk, so they'd land back in the blocked pipeline.
         if classification_readiness(get_db())["ready"] or cfg.load().get("setup_complete"):
-            return redirect("/browse")
+            return redirect("/library")
         return redirect("/welcome")
 
     @blueprint.route("/welcome")
@@ -196,7 +196,7 @@ def create_pages_blueprint(get_db: GetDb) -> Blueprint:
         if not request.args.get("force") and (
             classification_readiness(get_db())["ready"] or cfg.load().get("setup_complete")
         ):
-            return redirect("/browse")
+            return redirect("/library")
         # The starter model's id, name and size reach the page through
         # ``window.VIREO_WELCOME_STARTER`` in ``/config-defaults.js`` because
         # templates stay Jinja-free (see

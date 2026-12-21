@@ -423,6 +423,7 @@ POST         /api/labels/active
 POST         /api/library/navigation
 POST         /api/library/preview
 POST         /api/library/resolve
+POST         /api/library/transition
 POST         /api/library/views
 POST         /api/library/working-set
 POST         /api/location-review/gpx/<action>

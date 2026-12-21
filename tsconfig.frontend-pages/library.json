@@ -9,6 +9,7 @@
     "../vireo/static/library/map.js",
     "../vireo/static/library/shared.js",
     "../vireo/static/library/tree.js",
+    "../vireo/static/library/transition.js",
     "../vireo/static/vireo-library-links.js"
   ]
 }

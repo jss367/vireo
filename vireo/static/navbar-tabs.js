@@ -104,6 +104,11 @@ function postJSON(url, body) {
 
 function currentPageId() {
   const p = window.location.pathname;
+  if (p === '/library') {
+    const tool = new URLSearchParams(window.location.search).get('tool') || 'browse';
+    const ids = /** @type {Record<string,string>} */ ({'life-list':'life_list', process:'pipeline', export:'browse', compare:'browse'});
+    return ids[tool] || tool;
+  }
   if (p.startsWith('/pipeline/rapid-review')) return 'pipeline_rapid_review';
   if (p.startsWith('/pipeline/review')) return 'pipeline_review';
   if (p.startsWith('/locations/review')) return 'location_review';
@@ -248,8 +253,14 @@ function watchStripOverflow() {
     strip.addEventListener('scroll', updateTabVisibility, {passive: true});
     strip.addEventListener('wheel', scrollStripWithWheel, {passive: false});
     strip.addEventListener('focusin', event => {
-      if (event.target instanceof HTMLAnchorElement && event.target.matches(':focus-visible')) {
-        event.target.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      const tab = event.target;
+      if (!(tab instanceof HTMLAnchorElement)) return;
+      // Restoring focus from Pages can land on a hidden tab while the
+      // strip is still adjusting to the shortcut labels.
+      const clipped = tab.classList.contains('is-clipped');
+      if (clipped || tab.matches(':focus-visible')) {
+        tab.scrollIntoView({block: 'nearest', inline: clipped ? 'center' : 'nearest'});
+        updateTabVisibility();
       }
     });
   }
@@ -450,6 +461,7 @@ function fetchAndRender() {
 }
 
 window.addEventListener('pagehide', saveStripScroll);
+window.addEventListener('vireo:library-tool', () => renderStrip());
 
 // Expose for the palette + drag-reorder code in the next scripts
 /** @type {NavTabs} */

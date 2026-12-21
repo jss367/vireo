@@ -39,7 +39,7 @@ def test_library_view_across_tools(live_server, page):
     page.keyboard.press("Escape")
     cards.first.locator("input").check()
     page.locator("#actionMenu").click()
-    page.locator("#dialogBody").get_by_text("Workspace collection").click()
+    page.locator("#dialogBody").get_by_text("Fixed collection").click()
     expect(page.locator("#dialogBody")).to_contain_text("1 photo ·")
     page.get_by_label("Collection name").fill("My frames")
     page.locator("#dialogBody").get_by_text("Create collection").click()
@@ -87,6 +87,7 @@ def test_save_current_workspace_view(live_server, page):
 
 def test_trip_tree_refinements_and_comparison(live_server, page):
     db = live_server["db"]
+    db.create_workspace("Other")
     ids = live_server["data"]["photos"]
     db.conn.execute("UPDATE photos SET rating=0")
     db.conn.execute("UPDATE photos SET rating=5 WHERE id=?", (ids[0],))
@@ -107,7 +108,8 @@ def test_trip_tree_refinements_and_comparison(live_server, page):
     page.locator("#viewFilter").select_option(label="Five stars")
     expect(cards).to_have_count(1)
     expect(page.locator("#refinements")).to_contain_text("Five stars")
-    page.locator("#viewTools").get_by_text("Compare workspaces").click()
+    page.locator("#previousTools summary").click()
+    page.locator("#comparePrevious").click()
     page.locator("#viewResults tbody button").first.click()
     expect(page.locator("#dialogBody")).to_contain_text("Left out · 4")
     page.keyboard.press("Escape")
@@ -158,3 +160,72 @@ def test_open_fixed_selection_in_native_tool(live_server, page, tool, picker):
     page.locator("#dialogBody").get_by_text("Open collection in " + tool).click()
     expect(page.locator(picker + " option:checked")).to_have_text("Frames to check")
     assert "?collection_id=" in page.url
+
+
+def test_library_home_imports_old_sets_and_restores_classic_tools(live_server, page):
+    import config
+    import schema
+
+    url = live_server["url"]
+    db = live_server["db"]
+    page.set_default_timeout(6000)
+    config.save({**config.load(), "setup_complete": True})
+    owner = db.require_workspace_id()
+    with db.transaction():
+        year = db.create_workspace("2024 Photos")
+        db.conn.execute(
+            "INSERT INTO workspace_folders(workspace_id,folder_id) SELECT ?,folder_id FROM workspace_folders WHERE workspace_id=?",
+            (year, owner),
+        )
+        picked = db.create_workspace("My favorites")
+        db.photo_visibility.grant(picked, live_server["data"]["photos"][:2])
+        schema._queue_library_transition(db.conn)
+
+    page.goto(url + "/")
+    expect(page).to_have_url(url + "/library")
+    expect(page.locator("#wsDropdown")).to_be_hidden()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#transitionNotice button").click()
+    expect(page.locator("#previousViews")).to_contain_text("2024 Photos")
+    expect(page.locator("#savedViews")).not_to_contain_text("2024 Photos")
+    page.locator("#previousViews button", has_text="2024 Photos").click()
+    expect(page.locator("#refinements")).to_contain_text("2024")
+    resolves = []
+    page.on("request", lambda req: resolves.append(req) if req.url.endswith("/api/library/resolve") else None)
+    page.locator("#savedViews .lv-grow", has_text="My favorites").click()
+    expect(page.locator(".lv-card")).to_have_count(2)
+    expect(page.locator("#viewName")).to_have_text("My favorites")
+    assert len([r for r in resolves if r.post_data_json.get("saved_id")]) == 1
+    page.reload()
+    expect(page.locator("#savedViews .lv-grow", has_text="My favorites")).to_have_count(1)
+    expect(page.locator("#transitionNotice")).to_be_hidden()
+    page.goto(url + "/highlights")
+    expect(page.locator("#coverage")).to_contain_text("2 photos")
+    page.goto(url + "/import")
+    expect(page.locator("#workspaceNew")).to_be_hidden()
+    expect(page.locator("#wsDropdown")).to_be_hidden()
+    page.locator("#navLibrary").click()
+    expect(page.locator(".lv-card")).to_have_count(2)
+    page.locator("#allPhotos").click()
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#libraryMaintenance summary").click()
+    page.locator("#libraryMaintenance").get_by_text("Rescan folders…").click()
+    expect(page.locator("#rescanModal")).to_be_visible()
+    page.locator("#rescanModal").get_by_text("Cancel", exact=True).click()
+    page.locator("#leaveLibrary").click()
+    expect(page.locator("#wsDropdown")).to_be_visible()
+    expect(page.locator("#grid .grid-card")).to_have_count(5)
+    assert db.workspaces.most_recently_opened_id() == owner
+
+
+@pytest.mark.parametrize("live_server", ["empty"], indirect=True)
+def test_empty_library_starts_with_import(live_server, page):
+    page.set_default_timeout(5000)
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator("#previousTools")).to_be_hidden()
+    page.get_by_role("link", name="Add photos", exact=True).click()
+    expect(page).to_have_url(live_server["url"] + "/import")
+    expect(page.locator("#importOwnership")).not_to_have_attribute("open", "")
+    expect(page.locator("#workspaceCurrent")).to_be_checked()
+    page.locator("#importOwnership summary").click()
+    expect(page.locator("#workspaceNew")).to_be_visible()

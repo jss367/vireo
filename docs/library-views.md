@@ -1,17 +1,31 @@
-# Browse a library without moving originals
+# Browse one library and save views
 
-Start in Browse or Highlights. Choose **Entire library** to look across workspaces, or **Save view** to bring your current workspace filters into the library viewer. You can close the save dialog to keep exploring. **Return to workspace** takes you back to the regular workspace tools.
+Vireo opens in **All photos** after setup. Use **Browse by** to explore Dates, Places, Species or Folders. The same photo can appear in each of those paths without moving or duplicating the original. Choose **All photos** to clear a view and its filters. An empty library offers **Add photos**.
 
-An upgrade leaves the active workspace, folder links, custom tabs and review history in place. It creates empty tables for saved views and job previews. You can keep using your existing workspaces indefinitely. Returning to the workspace leaves your saved views intact.
+## Where previous workspaces went
+
+After the first grid loads, Vireo checks the photo sets you already had. Open **Previous organization** to see each result or choose an original photo set. The check resumes if you close the window. You can keep browsing while it runs.
+
+| Previous photo set | Where to find it |
+| --- | --- |
+| All photos, a year such as 2026, or a place such as Brazil | Open **All photos**, **Dates** or **Places**. A pinned shortcut stays pinned in Saved views. |
+| A place and year such as Brazil 2026 | Open the live view under **Imported views**. A future import with the same place tag and capture year will join it. |
+| Individually selected photos | Open the snapshot under **Imported views**. New photos stay out. |
+| Other folders, a mix of folders and individual photos, or an uncertain match | Open the linked view under **Imported views**. It follows the original membership, including later changes to the original set. |
+| An empty workspace | Look in **Previous organization**. Vireo skips creating an empty saved view. |
+
+A name only suggests a rule to check. Vireo compares the actual photo identities, including offline photos, before using a year or place. For example, a folder called “2026” that covers only part of the year keeps its own selection. An existing live view with the same name, rule and compatible pin is reused. If a different saved view already uses the name, the imported one gets a numbered suffix.
+
+**Classic Browse** and the other classic tool buttons open the original interface and its own selection. **Library tools** includes folder rescans, video management and access to the previous workspace controls. The upgrade keeps original folders, settings, custom tabs, permissions and review history. Import adds folders to the original photo set shown under **Import settings and history**. Choosing a saved view leaves that setting unchanged.
 
 ## Try a trip view
 
-1. Choose **Entire library**. In Places, choose Brazil. In Dates, choose 2026. If a parent is hidden because it has only one child, type its name in the section search.
+1. Choose **All photos**. In Places, choose Brazil. In Dates, choose 2026. If a parent is hidden because it has only one child, type its name in the section search.
 2. Open **Highlights** or **Map**. Both use this same set of photos. Click a species in the sidebar to narrow it further. Switch between Tree and List, or group Browse by day, without changing the set.
 3. Choose **Save view**, enter **Brazil 2026** and choose **Save new live view**. Reopen it after importing more photos to see new matches. A missing drive leaves its photos in the count.
-4. Use **Compare workspaces** to check a proposed rule against a workspace you already use. Choose its name to see examples of matches, additions, exclusions and photos with unknown dates. Saving a separate view leaves the workspace untouched.
+4. Under **Previous organization**, use **Compare workspaces** to check a proposed rule against a workspace you already use. Choose its name to see examples of matches, additions, exclusions and photos with unknown dates. Saving a separate view leaves the workspace untouched.
 
-In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates first. Click **↑ Oldest** to switch back. Browse, Highlights and Entire library remember the same choice on this device. Unknown dates stay last. The photo grid keeps its own sort order.
+In **Dates**, click **↓ Newest** beside Tree/List to put the oldest dates first. Click **↑ Oldest** to switch back. Browse and Highlights remember the same choice on this device. Unknown dates stay last. The photo grid keeps its own sort order.
 
 The saved link opens the named definition. Extra filters stay in the current tab and its Back and Forward history. Choose **Update** to replace the saved definition. **Reset saved view** removes your temporary refinements. If someone changes or deletes a view in another window, refresh to read the latest definition or restore the deleted view from the sidebar.
 
@@ -19,11 +33,11 @@ The saved link opens the named definition. Extra filters stay in the current tab
 
 | Choice | Membership and behavior |
 | --- | --- |
-| Entire library | Photos available through at least one workspace's folders or individual grants. A shared photo appears once. Individual grants do not reveal siblings. Videos are outside these views. |
-| Workspace | That workspace's photo membership. Choosing it as a read source leaves your active workspace unchanged. |
+| All photos | Photos available through at least one workspace's folders or individual grants. A shared photo appears once. Individual grants do not reveal siblings. Videos are outside these views. |
+| Original photo set | That workspace's photo membership. Choosing it as a read source leaves your active workspace unchanged. |
 | Live view | A source and matching rules. Match by capture date, assigned place, species, folder, equipment, metadata or visual search. An unavailable visual model or index can block a search. |
 | Snapshot | The matching photos at save time. New matches stay out. Photos still have to belong to the source to appear. |
-| Workspace collection | A collection owned by one workspace. A hand-picked set keeps its specific photos. The library action for creating one always captures a fixed set. |
+| Fixed collection | A collection owned by one workspace. A hand-picked set keeps its specific photos. The library action for creating one always captures a fixed set. |
 | Working set | A new workspace with individual grants for the previewed photos. Creating one is explicit. It adds no folders and never moves files. |
 | Tool filters and selection | A section search finds branches without changing membership. Sort, grouping, stacks and selections do not change a saved rule. Changing the view clears your selection. |
 | Job preview | A fixed list of eligible photos with an owner, settings and content checks. Importing more matches cannot expand a queued run. |
@@ -36,7 +50,7 @@ In **Saved views**, use the menu beside a name to pin, duplicate, rename, group,
 
 ## Tool limits and edits
 
-Entire library Highlights groups confirmed tags and picks by rating, then quality. A workspace view uses that workspace's Highlights scoring and decisions. Open regular Highlights to compare candidates and change rankings. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the regular workspace tools for catalog-wide keyword management.
+Highlights in All photos groups confirmed tags and picks by rating, then quality. A workspace view uses that workspace's Highlights scoring and decisions. Open Classic Highlights to compare candidates and change rankings. The scoped Life List counts confirmed species with a species-rank match. The regular Life List keeps its lifetime and checklist tools. Keywords shows usage in this view. Use the regular workspace tools for catalog-wide keyword management.
 
 Use **Actions** on a selection, or on the whole matching set when nothing is selected. A checked stack includes its matching frames. Review the count and owner. Ratings and flags change shared photo metadata and record undo in the owning workspace. For Cull or Review, prepare a fixed workspace collection and open it in that tool. This does not change previous review runs.
 

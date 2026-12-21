@@ -44,8 +44,8 @@ def _run_missing_originals_check(client, folder_id=None):
     return payload
 
 
-def test_index_redirects_to_browse(app_and_db, monkeypatch, tmp_path):
-    """GET / redirects to /browse when classification is usable (a label-free
+def test_index_redirects_to_library(app_and_db, monkeypatch, tmp_path):
+    """GET / redirects to /library when classification is usable (a label-free
     Tree-of-Life model needs no species list). The classification-readiness
     gate is now disk-aware — it checks that the ToL artifacts are actually
     installed — so the mocked model needs a real weights dir with the
@@ -64,7 +64,7 @@ def test_index_redirects_to_browse(app_and_db, monkeypatch, tmp_path):
     client = app.test_client()
     resp = client.get('/')
     assert resp.status_code == 302
-    assert '/browse' in resp.headers['Location']
+    assert '/library' in resp.headers['Location']
 
 
 def test_browse_page(app_and_db):

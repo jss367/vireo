@@ -10,7 +10,8 @@
 <link rel="stylesheet" href="/static/vireo-navbar.css">
 
 <nav class="navbar">
-  <a class="brand" href="/browse"><img src="/static/favicon.png" alt="" style="height:22px;width:22px;vertical-align:middle;margin-right:6px;border-radius:4px;">Vireo</a>
+  <a class="brand" href="/library" title="Photo library"><img src="/static/favicon.png" alt="" style="height:22px;width:22px;vertical-align:middle;margin-right:6px;border-radius:4px;">Vireo</a>
+  <button type="button" id="navLibrary" class="ws-current" data-navbar-on="click:openPhotoLibrary">Library</button>
   <div class="ws-dropdown" id="wsDropdown">
     <button class="ws-current" id="wsCurrentBtn" data-testid="workspace-dropdown" data-navbar-on="click:toggleWorkspaceMenu">
       <span id="wsCurrentName">Workspace</span>

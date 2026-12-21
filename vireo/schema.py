@@ -37,6 +37,7 @@ from canonical_schema import (
     create_highlight_ranking_triggers,
     create_highlight_rankings,
     create_identity_alternatives,
+    create_library_transition,
     create_library_views,
     create_location_checklists,
     create_location_picks,
@@ -964,6 +965,15 @@ _HIGHLIGHT_MERGE_DELETES = {
     ),
 }
 
+
+def _queue_library_transition(conn):
+    # Capture only the upgrade cohort. Walk no photo rows during startup.
+    # A fresh installation has no previous organization to bring across.
+    create_library_transition(conn)
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'").fetchone():
+        conn.execute("INSERT OR IGNORE INTO library_transition(workspace_id) SELECT id FROM workspaces")
+
+
 def _save_process_models(conn):
     """NULL follows the active model, [] selects the installed pair, a list pins IDs."""
     photos = {row[1] for row in conn.execute("PRAGMA table_info(photos)")}
@@ -1098,6 +1108,7 @@ MIGRATIONS = (
     Migration(72, "subject_observations", create_subject_observations),
     Migration(73, "library_views", create_library_views),
     Migration(74, "saved_process_models", _save_process_models),
+    Migration(75, "library_transition", _queue_library_transition),
 )
 
 
