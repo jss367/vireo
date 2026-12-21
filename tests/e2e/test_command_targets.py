@@ -67,7 +67,8 @@ def test_no_grid_writes_behind_another_view(live_server, page, overlay):
         page.locator("#compareBtn").click()
         expect(page.locator("#browseCompareImgB")).to_be_visible()
     elif overlay == "videos":
-        page.locator("#openVideos").click()
+        page.get_by_test_id("workspace-dropdown").click()
+        page.locator("#wsMenu").get_by_role("button", name="Manage videos").click()
         expect(page.locator("#videoLibrary")).to_be_visible()
     else:
         page.evaluate("openSyncPreview()")

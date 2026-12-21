@@ -1,12 +1,4 @@
-.video-library-actions {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 4px;
-  color: var(--text-muted);
-  font-size: 11px;
-}
+#scanVideos { margin-top: 12px; }
 #openVideos {
   color: var(--accent);
   font-size: 12px;

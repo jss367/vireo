@@ -43,7 +43,7 @@ import {
   refreshMissingPhotosNow, removeAllMissingFolders, removeSelectedMissingPhotos,
   reviewNewImagesImport, runRescan, toggleAllMissingPhotos, updateMissingPhotosThumbSize,
 } from './navbar-folder-banners.js';
-import { openCommandPalette, renderCommandPalette } from './navbar-command-palette.js';
+import { manageVideos, openCommandPalette, renderCommandPalette } from './navbar-command-palette.js';
 import { restartToUpdate } from './navbar-update-notice.js';
 
 /** @typedef {(this: HTMLElement, event: Event) => unknown} NavbarHandler */
@@ -67,6 +67,11 @@ const HANDLERS = {
   createWorkspace: function() { vireoWorkspaceSwitcher.createWorkspace(); },
   hideCreateWorkspace: function() { vireoWorkspaceSwitcher.hideCreate(); },
   openRescanModal: function() { openRescanModal(); },
+  manageVideos: function() {
+    vireoWorkspaceSwitcher.close();
+    document.getElementById('wsCurrentBtn')?.focus();
+    manageVideos();
+  },
   openCommandPalette: function() { openCommandPalette(); },
   toggleOverflowMenu: function(event) { toggleOverflowMenu(event); },
   openReportModal: function() { openReportModal(); },

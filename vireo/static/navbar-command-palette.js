@@ -19,9 +19,11 @@ const pageTasks = {
   id_conflicts: {description: 'Compare species predictions with keywords', aliases: ['compare species predictions', 'compare species', 'review disagreements']},
 };
 
+const videoTask = {id: 'videos', label: 'Manage videos', href: '/browse?panel=videos', aliases: ['video', 'videos', 'clips']};
+
 /** @type {NavPage[]} */
 const tasks = [
-  {id: 'videos', label: 'Manage videos', href: '/browse?panel=videos', aliases: ['video', 'videos', 'clips']},
+  videoTask,
   {id: 'backups', label: 'Catalog backups', href: '/settings#catalogBackupsSection', aliases: ['backup', 'backups', 'restore catalog']},
   {id: 'sync', label: 'Review pending changes', href: '/browse?panel=sync', aliases: ['sync', 'sync metadata', 'metadata sync'],
     description: 'Preview changes before syncing metadata'},
@@ -136,6 +138,10 @@ function render(query) {
     list.appendChild(row);
   });
   list.querySelector('.selected')?.scrollIntoView({block: 'nearest'});
+}
+
+export function manageVideos() {
+  navigateTo(videoTask);
 }
 
 /** @param {NavPage} page */
