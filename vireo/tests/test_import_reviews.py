@@ -369,6 +369,20 @@ def test_queue_reports_corrections_and_pending_sidecars(batch):
     assert summary(client, scope)["by_task"]["quality"]["outcomes"]["photographer"] == 2
 
 
+def test_location_baseline_follows_assigned_place_coordinates(batch):
+    client, db, ids, scope = batch
+    place = db.conn.execute("INSERT INTO keywords(name,type,latitude,longitude) "
+                            "VALUES('Marsh','location',10.5,20.5)").lastrowid
+    db.conn.execute("INSERT INTO photo_keywords(photo_id,keyword_id) VALUES(?,?)", (ids[0], place))
+    db.commit()
+    post(client, PATH, scope)
+    rid = db.import_reviews.find(scope["run_key"])["id"]
+    before = import_reviews.catalog(db, rid, ids[:1])[ids[0]]["location"]
+    db.conn.execute("UPDATE keywords SET latitude=11.5,longitude=21.5 WHERE id=?", (place,))
+    db.commit()
+    assert import_reviews.catalog(db, rid, ids[:1])[ids[0]]["location"] != before
+
+
 @pytest.mark.parametrize("task", ["quality", "species"])
 def test_queue_evidence_read_only_and_retry_guards(batch, task):
     client, db, ids, scope = batch

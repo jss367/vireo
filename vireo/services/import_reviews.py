@@ -115,7 +115,9 @@ def catalog(db: Database, rid: int, ids: list[int] | None = None) -> dict[int, J
         row = labels[0]
         species = [(r["keyword_id"], r["name"], r["taxon_id"], r["source_taxon_id"], r["source"], r["species_provenance"])
                    for r in labels if r["is_species"] or r["type"] == "taxonomy"]
-        places = [(r["keyword_id"], r["name"], r["parent_id"], r["source"]) for r in labels if r["type"] == "location"]
+        # A place's coordinates are the effective location of photos without GPS.
+        places = [(r["keyword_id"], r["name"], r["parent_id"], r["source"], r["place_lat"], r["place_lon"])
+                  for r in labels if r["type"] == "location"]
         result[pid] = {
             "quality": fingerprint([row["flag"], row["rating"], row["flag_source"], row["flag_reason"],
                                     row["keeper_photo_id"]]),

@@ -104,6 +104,7 @@ class ImportReviewRepository:
         yield from self.conn.execute(
             "SELECT p.id,p.flag,p.rating,p.latitude,p.longitude,g.latitude AS lat,g.longitude AS lon,"
             "l.fingerprint,k.id AS keyword_id,k.type,k.is_species,k.name,k.source_taxon_id,k.taxon_id,k.parent_id,"
+            "k.latitude AS place_lat,k.longitude AS place_lon,"
             "a.source AS flag_source,a.reason AS flag_reason,a.keeper_photo_id,"
             "pk.source,pk.species_provenance,f.status AS folder_status,"
             "p.id IN (SELECT photo_id FROM pending_changes) AS pending "
