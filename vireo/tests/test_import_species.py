@@ -37,6 +37,10 @@ def test_context_requires_a_good_anchor_same_guess_no_crossing_or_mixed_scene():
     assert not middle["single_animal_agreement"]
     subject, = middle["subjects"]
     assert subject["basis"] == "track_support" and subject["support"]["photo_id"] == 3
+    assert propose(frame(1, strong), frame(2, weak))["unresolved"] == 1
+    tie = frame(1, strong)
+    tie["regions"][0]["visual"]["values"]["subject_tenengrad"] = 2
+    assert propose(tie, frame(2, weak))["unresolved"] == 1
     mixed = propose(frame(1, strong), frame(2, weak, strong))
     assert mixed["unresolved"] == 1 and mixed["photos"][1]["unresolved_ids"] == [20]
     assert propose(*(frame(i, weak) for i in range(1, 41)))["unresolved"] == 40

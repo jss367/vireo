@@ -74,7 +74,7 @@ def _link(
         return None
     anchor = max(anchors, key=lambda r: r["reference_score"])
     for region in members:
-        if region.get("needs_support") and anchor["reference_score"] > 0:
+        if region.get("needs_support") and anchor["reference_score"] > max(0, region["reference_score"]):
             region.update(identity=anchor["identity"], basis="track_support",
                           support={"photo_id": anchor["photo_id"], "detection_id": anchor["detection_id"],
                                    "track": chain["key"], "sources": anchor["sources"]},
