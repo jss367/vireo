@@ -137,7 +137,11 @@ def classification_labels(db: Database) -> list[str] | None:
         return next(iter(matches.values()))
     global_sets = get_active_labels() or []
     if any(meta.get("place_name") or meta.get("place_id") for meta in global_sets):
-        return []
+        return [
+            meta["labels_file"] for meta in global_sets
+            if meta.get("labels_file")
+            and not (meta.get("place_name") or meta.get("place_id"))
+        ]
     return None
 
 
