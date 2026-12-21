@@ -37,6 +37,7 @@ from canonical_schema import (
     create_highlight_ranking_triggers,
     create_highlight_rankings,
     create_identity_alternatives,
+    create_import_reviews,
     create_library_transition,
     create_library_views,
     create_location_checklists,
@@ -1109,6 +1110,7 @@ MIGRATIONS = (
     Migration(73, "library_views", create_library_views),
     Migration(74, "saved_process_models", _save_process_models),
     Migration(75, "library_transition", _queue_library_transition),
+    Migration(76, "import_reviews", create_import_reviews),
 )
 
 

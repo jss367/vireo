@@ -20,7 +20,7 @@ This module must not import ``db``: ``schema.py`` imports ``db``, and
 # database it creates from nothing. It is the newest registry migration in
 # ``schema.MIGRATIONS``: ``create_tables`` builds every migration's end state,
 # so a fresh database has nothing to migrate.
-SCHEMA_VERSION = 75
+SCHEMA_VERSION = 76
 
 # Promoted EXIF summary columns in the ``photos`` table — the canonical
 # list the scanner uses to clear absent fields on rescan (a metadata write
@@ -219,6 +219,38 @@ def create_detection_evidence_reviews(conn):
         updated_at TEXT NOT NULL DEFAULT (datetime('now')),
         PRIMARY KEY (detection_id, workspace_id)
     )""")
+
+
+def create_import_reviews(conn):
+    """Review scope and work reports survive changes to the originating collection."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS import_reviews (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+        run_key TEXT NOT NULL, scope TEXT NOT NULL, photo_count INTEGER NOT NULL,
+        app_version TEXT NOT NULL, build_commit TEXT, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(workspace_id, run_key)
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS import_review_recent ON import_reviews(workspace_id, id)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS import_review_members (
+        review_id INTEGER NOT NULL REFERENCES import_reviews(id) ON DELETE CASCADE,
+        photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+        PRIMARY KEY(review_id, photo_id)
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS import_review_photo ON import_review_members(photo_id)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS import_review_reports (
+        review_id INTEGER NOT NULL REFERENCES import_reviews(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL, request_id TEXT NOT NULL, digest TEXT NOT NULL,
+        task TEXT NOT NULL, actor TEXT NOT NULL, activity TEXT NOT NULL,
+        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(review_id, revision), UNIQUE(review_id, request_id)
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS import_review_events (
+        review_id INTEGER NOT NULL, revision INTEGER NOT NULL, photo_id INTEGER NOT NULL,
+        PRIMARY KEY(review_id, revision, photo_id),
+        FOREIGN KEY(review_id, revision) REFERENCES import_review_reports(review_id, revision) ON DELETE CASCADE
+    )""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS import_review_by_photo
+                    ON import_review_events(review_id, photo_id, revision)""")
 
 
 def create_library_transition(conn):
@@ -2130,6 +2162,7 @@ class CanonicalSchema:
 
         create_photo_visibility_schema(self.conn)
         create_library_views(self.conn)
+        create_import_reviews(self.conn)
         create_library_transition(self.conn)
         # After the tables its triggers watch, and before the stored ranking,
         # which watches it.

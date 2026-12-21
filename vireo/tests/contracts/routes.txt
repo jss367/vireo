@@ -163,6 +163,7 @@ GET          /api/remote-setup/disk-free
 GET          /api/remote-setup/mounts
 GET          /api/remote-targets
 GET          /api/review/groups
+GET          /api/review/imports
 GET          /api/scan/status
 GET          /api/settings/export
 GET          /api/settings/schema
@@ -198,6 +199,7 @@ GET          /api/v1/photos/<int:photo_id>/burst-evidence
 GET          /api/v1/photos/<int:photo_id>/focus-crop
 GET          /api/v1/photos/contact-sheet
 GET          /api/v1/review/groups
+GET          /api/v1/review/imports
 GET          /api/v1/species-best
 GET          /api/v1/update-readiness
 GET          /api/v1/version
@@ -238,6 +240,7 @@ GET          /favicon.ico
 GET          /highlights
 GET          /id-conflicts
 GET          /import
+GET          /import/reviews
 GET          /inaturalist
 GET          /jobs
 GET          /keywords
@@ -505,6 +508,8 @@ POST         /api/remote-setup/locate-share
 POST         /api/remote-setup/ssh-check
 POST         /api/remote-targets/test
 POST         /api/report-issue
+POST         /api/review/imports
+POST         /api/review/imports/activity
 POST         /api/review/photos
 POST         /api/selection/keyword-suggestions
 POST         /api/selection/prediction-suggestions
@@ -541,6 +546,8 @@ POST         /api/v1/photos/analysis-readiness
 POST         /api/v1/photos/analysis-retry
 POST         /api/v1/photos/burst-evidence
 POST         /api/v1/photos/species-evidence
+POST         /api/v1/review/imports
+POST         /api/v1/review/imports/activity
 POST         /api/v1/review/photos
 POST         /api/v1/shutdown
 POST         /api/v1/species-best/choose
