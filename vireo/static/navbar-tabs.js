@@ -21,7 +21,6 @@ function switchLibraryTool(path) {
   const open = Vireo.pageHook('openLibraryTool');
   const tool = open && window.libraryToolForPath(path);
   if (!open || !tool) return false;
-  closePagesMenu();
   open(tool);
   return true;
 }
@@ -263,10 +262,26 @@ function scrollStripWithWheel(event) {
   strip.scrollLeft += step;
 }
 
+// The view picker, shortcut hints and Jobs badge can resize the strip
+// after the first paint. Keep the active tool visible across layout changes
+// unless the user has deliberately scrolled it out of view.
+function fitTabs() {
+  const strip = STRIP();
+  if (window.location.pathname === '/library') {
+    const active = strip.querySelector('a.active:not(.is-clipped)')?.getBoundingClientRect();
+    if (active) {
+      const bounds = strip.getBoundingClientRect();
+      if (active.left < bounds.left) strip.scrollLeft -= Math.ceil(bounds.left - active.left);
+      else if (active.right > bounds.right) strip.scrollLeft += Math.ceil(active.right - bounds.right);
+    }
+  }
+  updateTabVisibility();
+}
+
 function watchStripOverflow() {
   const strip = STRIP();
   if (!tabSizeObserver) {
-    tabSizeObserver = new ResizeObserver(updateTabVisibility);
+    tabSizeObserver = new ResizeObserver(fitTabs);
     strip.addEventListener('scroll', updateTabVisibility, {passive: true});
     strip.addEventListener('wheel', scrollStripWithWheel, {passive: false});
     strip.addEventListener('focusin', event => {
@@ -285,7 +300,7 @@ function watchStripOverflow() {
   observer.disconnect();
   observer.observe(strip);
   strip.querySelectorAll('.nav-tab').forEach(tab => observer.observe(tab));
-  updateTabVisibility();
+  fitTabs();
 }
 
 /** @param {string | null} nextScrollKey */
@@ -310,17 +325,8 @@ function renderStrip(nextScrollKey = scrollKey) {
     strip.appendChild(buildTabAnchor(pageById[cur], {ephemeral: true}));
   }
   strip.scrollLeft = scrollLeft;
-  watchStripOverflow();
   applyActiveClass();
-  if (window.location.pathname === '/library') {
-    // Unpinned tools open at the end of the same strip. Reveal the current
-    // tab without scrolling the photo grid or moving focus away from search.
-    const current = strip.querySelector('a.active');
-    if (current?.classList.contains('is-clipped')) {
-      current.scrollIntoView({block:'nearest', inline:'nearest'});
-      updateTabVisibility();
-    }
-  }
+  watchStripOverflow();
   if (OVERMENU() && !OVERMENU().hidden) rebuildPagesMenu();
   if (vireoSyncNumberedNavigation) vireoSyncNumberedNavigation();
   // Re-apply hotkey hints (underline + (key) suffix) — tabs are

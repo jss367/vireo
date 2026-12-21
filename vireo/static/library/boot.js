@@ -863,6 +863,15 @@ async function reviewJob(action,body) {
   },'lv-primary');
   modal.append(launch);
 }
+// The native command says “Export Selected Photos”. An empty selection
+// must not silently turn into a request to inspect every original.
+function openLibraryExport() {
+  if (!ready || dialog.open) return;
+  if (selected.size) return previewAction('export').catch(failure);
+  panel('Export photos');
+  modal.append(node('p', 'No photos selected. Select photos in Browse or preview the entire view.'));
+  if (result.total) modal.append(button('Preview all ' + photoCount(result.total), () => previewAction('export')));
+}
 el('actionMenu').addEventListener('click', () => {
   if (!ready) return;
   panel(selected.size ? selected.size + ' selected' : 'All ' + photoCount(result.total) + ' in view');
@@ -875,8 +884,8 @@ el('actionMenu').addEventListener('click', () => {
 });
 
 async function start() {
-  await catalogInfo();
   bindPicker(chooseView);
+  await catalogInfo();
   for (const axis of axes) section(axis);
   const stored = sessionStorage.getItem(sessionKey());
   if (history.state?.scope) restore(history.state);
@@ -912,7 +921,7 @@ window.addEventListener('pageshow',event=>{
   if (event.persisted && scope) { remember(); selected.clear(); load(); }
 });
 window.Vireo.registerPageHooks({
-  openExportModal: () => previewAction('export').catch(failure),
+  openExportModal: openLibraryExport,
   openLibraryTool: openLibraryTool,
 });
 start().catch(error => {

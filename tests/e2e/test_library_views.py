@@ -326,6 +326,15 @@ def test_library_export_command_previews_only_selected_photos(live_server, page)
     expect(page.locator("#viewDialog")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator(".lv-card input").first).to_be_checked()
+    page.locator(".lv-card input").first.uncheck()
+    previews = []
+    page.on("request", lambda req: previews.append(req) if req.url.endswith("/api/library/preview") else None)
+    page.evaluate("window.handleNativeMenuCommand('export_selected')")
+    expect(page.locator("#dialogBody")).to_contain_text("No photos selected")
+    assert not previews
+    page.get_by_role("button", name="Preview all 5 photos").click()
+    expect(page.locator("#dialogBody")).to_contain_text("5 photos ·")
+    assert len(previews) == 1
 
 
 def test_slow_open_keeps_the_new_view_when_switching_tools(live_server, page):
@@ -348,3 +357,35 @@ def test_slow_open_keeps_the_new_view_when_switching_tools(live_server, page):
     expect(page.locator("#coverage")).to_contain_text("1 photo ·")
     expect(page.locator("#navPhotoView option:checked")).to_have_text("One photo")
     held[0].abort()
+
+
+def test_pin_a_library_tool_and_return_from_jobs_in_a_narrow_window(live_server, page):
+    page.set_default_timeout(6000)
+    page.set_viewport_size({"width": 900, "height": 720})
+    page.goto(live_server["url"] + "/library")
+    expect(page.locator(".lv-card")).to_have_count(5)
+    page.locator("#findPhotos").fill("hawk1")
+    page.locator("#findPhotos").press("Enter")
+    expect(page.locator(".lv-card")).to_have_count(1)
+    _save_live_view(page, "My favorites")
+    _open_page(page, "Dashboard")
+    tab = page.get_by_test_id("nav-dashboard")
+    expect(tab).to_have_css("opacity", "1")
+    page.get_by_test_id("nav-tab-pin-dashboard").click()
+    pinned = page.locator(".nav-tab[data-nav-id=dashboard]:not(.is-ephemeral)")
+    expect(pinned).to_have_attribute("aria-current", "page")
+    assert page.locator(".navbar").evaluate("nav => nav.scrollWidth <= nav.clientWidth")
+    _open_page(page, "Jobs")
+    expect(page).to_have_url(live_server["url"] + "/jobs")
+    expect(page.locator("#navPhotoView")).to_be_hidden()
+    expect(page.locator("#wsDropdown")).to_be_hidden()
+    expect(pinned).to_have_attribute("href", "/library?tool=dashboard")
+    pinned.scroll_into_view_if_needed()
+    pinned.click()
+    expect(page.locator("#navPhotoView option:checked")).to_have_text("My favorites")
+    expect(page.locator("#viewResults tbody tr td").nth(1)).to_have_text("1")
+    expect(pinned).to_have_attribute("aria-current", "page")
+    expect(pinned).to_have_css("opacity", "1")
+    page.set_viewport_size({"width": 760, "height": 720})
+    expect(pinned).to_be_in_viewport(ratio=0.99)
+    expect(pinned).to_have_css("opacity", "1")

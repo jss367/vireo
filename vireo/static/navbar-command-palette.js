@@ -141,8 +141,8 @@ function navigateTo(page) {
   closeCommandPalette();
   // Resolve targets only after closing the palette. The same overlay guards
   // used by desktop commands protect a selection behind a preview or dialog.
-  if (page.id === 'export' && location.pathname === '/library') return Vireo.pageHook('openExportModal')?.();
-  if (page.id === 'export' && (Vireo.pageHook('openPhotoExportModal') || /^\/edit\//.test(location.pathname))) {
+  if (page.id === 'export' && (location.pathname === '/library' ||
+      Vireo.pageHook('openPhotoExportModal') || /^\/edit\//.test(location.pathname))) {
     return handleNativeMenuCommand('export_selected');
   }
   const compare = Vireo.pageHook('openBrowseCompare');
