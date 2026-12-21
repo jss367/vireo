@@ -1568,6 +1568,18 @@
   ],
   [
    "table",
+   "import_review_journal",
+   "import_review_journal",
+   "CREATE TABLE import_review_journal (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        review_id INTEGER NOT NULL REFERENCES import_reviews(id) ON DELETE CASCADE,\n        action TEXT NOT NULL, event TEXT NOT NULL, token TEXT NOT NULL, payload TEXT NOT NULL,\n        recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n        UNIQUE(review_id, event, token)\n    )"
+  ],
+  [
+   "index",
+   "sqlite_autoindex_import_review_journal_1",
+   "import_review_journal",
+   null
+  ],
+  [
+   "table",
    "library_transition",
    "library_transition",
    "CREATE TABLE library_transition (\n        workspace_id INTEGER PRIMARY KEY,\n        outcome TEXT NOT NULL DEFAULT 'pending',\n        definition TEXT,\n        view_id INTEGER\n    )"

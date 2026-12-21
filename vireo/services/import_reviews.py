@@ -130,7 +130,7 @@ def catalog(db: Database, rid: int, ids: list[int] | None = None) -> dict[int, J
     return result
 
 
-def record(db: Database, body: JsonDict) -> JsonDict:
+def record(db: Database, body: JsonDict, *, automatic: bool = False) -> JsonDict:
     """Append one homogeneous report under the writer lock without changing any photo."""
     if set(body) != {"expected_workspace_id", "run_key", "request_id", "expected_revision",
                      "actor", "activity", "task", "photo_ids"}:
@@ -139,7 +139,8 @@ def record(db: Database, body: JsonDict) -> JsonDict:
     rid = run["id"]
     request_id = _key(body["request_id"])
     actor, activity, task = body["actor"], body["activity"], body["task"]
-    if actor not in ACTORS or activity not in ACTIVITIES or task not in json.loads(run["scope"])["tasks"]:
+    allowed = ("automate",) if automatic else ACTIVITIES
+    if actor not in ACTORS or activity not in allowed or task not in json.loads(run["scope"])["tasks"]:
         raise ValueError("Unknown actor, activity or task outside this review")
     revision = body["expected_revision"]
     if type(revision) is not int or not 0 <= revision < 2**63:
@@ -158,7 +159,7 @@ def record(db: Database, body: JsonDict) -> JsonDict:
     if repo.visible(rid, ids) != set(ids):
         raise Conflict("Some photos are outside this review or no longer available")
     repo.append(rid, current + 1, request_id, digest, task, actor, activity, ids)
-    if activity in ("decide", "assist", "approve_batch"):
+    if activity in ("decide", "assist", "approve_batch", "automate"):
         observed = catalog(db, rid, ids)
         repo.checks(rid, current + 1, ((pid, observed[pid][task], observed[pid]["location"]) for pid in ids))
     return {"revision": current + 1, "recorded_revision": current + 1, "duplicate": False}
@@ -183,8 +184,9 @@ class TaskState:
         if activity == "audit":
             self.audits += 1
             return
-        if activity == "approve_batch":
-            self.approvals.add(event["revision"])
+        if activity in ("approve_batch", "automate"):
+            if activity == "approve_batch":
+                self.approvals.add(event["revision"])
             # A broad approval cannot silently settle an outstanding exception
             # or fill gaps in attribution, even when the report covers it.
             if self.outcomes.get(pid) not in ("deferred", "unresolved", "unknown"):
@@ -231,10 +233,10 @@ def replay(db: Database, run: Row) -> tuple[dict[str, TaskState], int]:
     return tasks, revision
 
 
-def scorecard(db: Database, run: Row) -> JsonDict:
+def scorecard(db: Database, run: Row, *, state: tuple[dict[str, TaskState], int] | None = None) -> JsonDict:
     """Rebuild from local reports. Missing reports are never evidence of automation."""
     meta = _metadata(run)
-    tasks, revision = replay(db, run)
+    tasks, revision = state or replay(db, run)
     count = run["photo_count"]
     reviewed = {actor: set().union(*(task.inspected[actor] for task in tasks.values())) for actor in ACTORS}
     completed = set.intersection(*(

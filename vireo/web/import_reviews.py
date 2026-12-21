@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flask import Blueprint, current_app, make_response, render_template, request
-from services import import_review_queue, import_reviews
+from services import import_policy, import_proposals, import_review_queue, import_reviews
 from web.review_snapshots import ReviewConflict, _response, require_workspace, valid_id
 from web.system import _application_build_commit, _application_version
 
@@ -24,7 +24,7 @@ def _history(db: Database) -> JsonDict:
     runs = db.import_reviews.recent(int(before), 11)
     return {
         "workspace_id": db.active_workspace_id,
-        "runs": [import_reviews.scorecard(db, row) for row in runs[:10]],
+        "runs": [import_proposals.scorecard(db, row) for row in runs[:10]],
         "next_before": runs[9]["id"] if len(runs) > 10 else None,
     }
 
@@ -51,6 +51,8 @@ def _queue(db: Database, get_runner: GetRunner) -> JsonDict:
             limit=(args.get("limit", type=int) or 0) if "limit" in args else 10,
             cursor=args.get("cursor"), group_key=args.get("group_key"), proposals=args.get("proposals") == "1",
         )
+        if "proposals" in data:
+            import_proposals.guard_blind(db, run, args["task"], data["group"]["photo_ids"])
     data["recovery"]["storage"] = disk_health(db._db_path, current_app.config["THUMB_CACHE_DIR"], DEFAULT_MODELS_DIR)
     return data
 
@@ -74,6 +76,35 @@ def validate_retry(db: Database, get_runner: GetRunner, body: JsonDict, ids: lis
     if (evidence["version"] != guard["evidence_version"] or not set(ids) <= set(evidence["retryable_ids"])
             or data["grouping_jobs"] or any(j["type"] == "analysis-retry" for j in data["recovery"]["active_jobs"])):
         raise import_reviews.Conflict("Analysis changed or is already running. Refresh the comparison.")
+
+
+def _proposals(db: Database, get_runner: GetRunner, body: JsonDict) -> JsonDict:
+    op = body.get("operation")
+    fields = {"observe": {"action", "group_key"}, "preview": {"action", "group_key"},
+              "mode": {"action", "mode", "release", "choice_id"}, "reveal": {"token"},
+              "audit": {"token", "actor", "result", "expected_revision", "photo_id"}}
+    if (not isinstance(op, str) or op not in fields
+            or set(body) != {"expected_workspace_id", "run_key", "operation"} | fields[op]):
+        raise ValueError("Supply a review operation and its exact arguments")
+    prepared = None
+    if op in ("preview", "observe"):
+        # Decode original frames without taking the catalog writer lock.
+        jobs = get_runner().list_jobs()
+        with db.transaction():
+            db.hold_read_snapshot()
+            require_workspace(db, body["expected_workspace_id"], [])
+            initial = import_reviews.lookup(db, body["run_key"])
+            prepared = import_proposals.prepare(db, initial, jobs, body)
+    with db.transaction(immediate=True):
+        require_workspace(db, body["expected_workspace_id"], [])
+        run = import_reviews.lookup(db, body["run_key"])
+        if op == "mode":
+            if request.path.startswith("/api/v1/") and body["mode"] == "automatic":
+                raise ValueError("Enable automatic actions in the desktop review")
+            return import_policy.choose(db, run, body)
+        if prepared is not None:
+            return import_proposals.freeze(db, run, prepared)
+        return import_proposals.inspect(db, run, body)
 
 
 def create_import_reviews_blueprint(get_db: GetDb, get_runner: GetRunner, json_error: JsonError) -> Blueprint:
@@ -130,7 +161,7 @@ def create_import_reviews_blueprint(get_db: GetDb, get_runner: GetRunner, json_e
             if "run_key" not in request.args:
                 return _response(_history(db))
             try:
-                return _response(import_reviews.scorecard(db, import_reviews.lookup(db, request.args["run_key"])))
+                return _response(import_proposals.scorecard(db, import_reviews.lookup(db, request.args["run_key"])))
             except ValueError as exc:
                 return json_error(str(exc))
             except LookupError as exc:
@@ -140,6 +171,31 @@ def create_import_reviews_blueprint(get_db: GetDb, get_runner: GetRunner, json_e
     def import_queue() -> ResponseReturnValue:
         try:
             return _response(_queue(get_db(), get_runner))
+        except ValueError as exc:
+            return json_error(str(exc))
+        except LookupError as exc:
+            return json_error(str(exc), 404)
+
+    @blueprint.post("/api/review/imports/proposals")
+    def review_proposals() -> ResponseReturnValue:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected an import proposal operation")
+        try:
+            return _response(_proposals(get_db(), get_runner, body))
+        except ValueError as exc:
+            return json_error(str(exc))
+        except LookupError as exc:
+            return json_error(str(exc), 404)
+
+    @blueprint.post("/api/review/imports/apply")
+    def apply_proposal() -> ResponseReturnValue:
+        from web import import_batches
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return json_error("Expected an import proposal token")
+        try:
+            return import_batches.apply(get_db(), get_runner().list_jobs(), body, json_error)
         except ValueError as exc:
             return json_error(str(exc))
         except LookupError as exc:

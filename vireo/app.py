@@ -1484,6 +1484,8 @@ _V1_ALIASES = [
     ("/api/v1/review/imports", "import_reviews.start_import_review", ["POST"]),
     ("/api/v1/review/imports", "import_reviews.import_scorecards", ["GET"]),
     ("/api/v1/review/imports/queue", "import_reviews.import_queue", ["GET"]),
+    ("/api/v1/review/imports/proposals", "import_reviews.review_proposals", ["POST"]),
+    ("/api/v1/review/imports/apply", "import_reviews.apply_proposal", ["POST"]),
     ("/api/v1/review/imports/activity", "import_reviews.report_import_review", ["POST"]),
     ("/api/v1/review/photos", "review_snapshots.review_photos", ["POST"]),
     ("/api/v1/review/groups", "review_snapshots.review_groups", ["GET"]),

@@ -7,7 +7,11 @@
    *   agent_per_1000:number, inspected:{agent:number, photographer:number}}} Rates
    * @typedef {Rates & {report_counts:{agent:number, photographer:number}, batch_approvals:number,
    *   audit_inspections:number, outcomes:Record<string,number>}} Task
-   * @typedef {{run_key:string, started_at:string, photo_count:number, tasks:string[],
+   * @typedef {{mode:string, choices:string[], validated:boolean, paused:boolean, release:string, choice_id:number|null}} Policy
+   * @typedef {{policies:Record<string,Policy>, proposals:{ready:boolean,sample:Record<string,number[]>|null}[],
+   *   verified_writes:number, audit_count:number, outstanding_audits:number, audit_failures:number, processing_ms:number,
+   *   changed:Record<string,number[]>, sidecar_pending:number, unavailable:number, comparable:boolean}} Review
+   * @typedef {{run_key:string, review?:Review, started_at:string, photo_count:number, tasks:string[],
    *   app_version:string, collection_ids:number[], revision:number, workspace_id:number,
    *   overall:Rates, by_task:Record<string,Task>}} Run
    */
@@ -48,6 +52,55 @@
     }
   }
 
+  /** @param {HTMLElement} parent @param {Run} run @param {Review} review */
+  function controls(parent, run, review) {
+    add(parent, 'h3', 'Review settings for this import');
+    add(parent, 'p', 'Observe saves predictions for later comparison. Assist shows suggestions for review. Automatic changes require separate validation and your choice for this import.');
+    for (const [action, policy] of Object.entries(review.policies)) {
+      const row = add(parent, 'div');
+      add(row, 'strong', action.charAt(0).toUpperCase() + action.slice(1) + ' · ' +
+        (policy.paused ? 'paused after audit' : policy.validated ? 'validated cases only' : 'individual review required'));
+      for (const mode of policy.choices) {
+        const button = add(row, 'button', mode === 'automatic' ? 'Enable automatic changes for this import' : mode);
+        button.type = 'button';
+        button.disabled = mode === policy.mode;
+        button.setAttribute('aria-pressed', String(button.disabled));
+        button.addEventListener('click', async () => {
+          const api = window.Vireo?.api;
+          if (!api) return;
+          button.disabled = true;
+          try {
+            await api.json('/api/review/imports/proposals', {
+              method: 'POST', headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({expected_workspace_id:run.workspace_id, run_key:run.run_key,
+                operation:'mode', action, mode, release:policy.release, choice_id:policy.choice_id}),
+            });
+            location.reload();
+          } catch (error) {
+            button.disabled = false;
+            add(row, 'small', error instanceof Error ? error.message : 'Refresh to check the active policy.');
+          }
+        });
+      }
+    }
+    const changed = new Set(Object.values(review.changed).flat());
+    add(parent, 'h3', 'Verification and follow-up');
+    add(parent, 'p', review.proposals.length + ' saved proposals · ' + review.verified_writes + ' verified species additions · ' +
+      (review.processing_ms / 1000).toFixed(1) + ' seconds preparing proposals');
+    add(parent, 'p', review.audit_count + ' audit inspections · ' + review.outstanding_audits + ' still due · ' + review.audit_failures + ' flagged for review · ' +
+      changed.size + ' photos changed since review · ' + review.sidecar_pending + ' pending sidecars · ' + review.unavailable + ' unavailable');
+    if (!review.comparable) add(parent, 'strong', 'Exclude this run from savings estimates until review, verification and follow-up are complete.');
+    const ids = new Set(review.proposals.flatMap(p => p.ready && p.sample ? Object.values(p.sample).flat() : []));
+    if (ids.size) {
+      const samples = add(parent, 'details');
+      add(samples, 'summary', 'Inspect audit samples · ' + ids.size + ' photos');
+      for (const id of ids) {
+        add(samples, 'a', 'Photo ' + id).href = '/photos/' + id + '/focus-crop?source=original';
+        samples.append(' ');
+      }
+    }
+  }
+
   /** @param {HTMLElement} parent @param {Run} run @param {boolean} open */
   function renderRun(parent, run, open) {
     const section = add(parent, 'section');
@@ -81,6 +134,7 @@
     table(grid, 'Review effort including repeat visits', ['Agent photos', 'Agent visits', 'Photographer photos', 'Photographer visits', 'Batch approvals', 'Audits'], run,
       t => [t.inspected.agent, t.report_counts.agent, t.inspected.photographer, t.report_counts.photographer, t.batch_approvals, t.audit_inspections]);
     add(details, 'small', 'Import collections ' + run.collection_ids.join(', ') + ' · Revision ' + run.revision);
+    if (run.review) controls(details, run, run.review);
     const params = new URLSearchParams({expected_workspace_id: String(run.workspace_id), run_key: run.run_key});
     const link = add(details, 'a', 'Download report (JSON)');
     link.href = '/api/review/imports?' + params;
@@ -104,7 +158,7 @@
       if (empty instanceof HTMLTemplateElement) parent.append(empty.content.cloneNode(true));
       return;
     }
-    add(parent, 'p', 'Vireo gets credit when every requested task was approved in bulk without individual judgment. Each photo counts once overall. Agent inspections include deferred photos and audits. Missing reports can understate the work.');
+    add(parent, 'p', 'Vireo gets credit when every requested task was approved in bulk or applied by policy without individual judgment. Each photo counts once overall. Agent inspections include deferred photos and audits. Missing reports can understate the work.');
     data.runs.forEach((run, index) => renderRun(parent, run, index === 0));
     if (data.next_before) add(parent, 'a', 'Older imports →').href = '?before=' + data.next_before;
   }

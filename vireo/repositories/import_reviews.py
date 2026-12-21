@@ -139,3 +139,29 @@ class ImportReviewRepository:
             f"WHERE j.workspace_id=? AND j.type='import' AND c.id IN ({slots}) ORDER BY j.started_at",
             (self.workspace_id, *collections),
         ).fetchall()
+
+    def journal(self, review_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT j.* FROM import_review_journal j JOIN import_reviews r ON r.id=j.review_id "
+            "WHERE r.workspace_id=? AND j.review_id=? ORDER BY j.id", (self.workspace_id, review_id),
+        ).fetchall()
+
+    def save_event(self, review_id: int, action: str, event: str, token: str, payload: str) -> None:
+        result = self.conn.execute(
+            "INSERT INTO import_review_journal(review_id,action,event,token,payload) "
+            "SELECT id,?,?,?,? FROM import_reviews WHERE workspace_id=? AND id=?",
+            (action, event, token, payload, self.workspace_id, review_id),
+        )
+        if result.rowcount != 1:
+            raise LookupError("Review not found")
+
+    def protected(self, review_id: int) -> set[int]:
+        """Conservatively leave prior edits, including explicit clears and undo, to the reviewer."""
+        return {r[0] for r in self.conn.execute(
+            "SELECT m.photo_id FROM import_review_members m JOIN import_reviews r ON m.review_id=r.id "
+            "WHERE r.workspace_id=? AND r.id=? AND m.photo_id IN ("
+            "SELECT photo_id FROM edit_history_items UNION SELECT photo_id FROM current_flag_attribution "
+            "UNION SELECT photo_id FROM species_choices UNION SELECT photo_id FROM species_choice_winners "
+            "UNION SELECT photo_id FROM species_choice_losers UNION SELECT photo_id FROM photo_keywords)",
+            (self.workspace_id, review_id),
+        )}

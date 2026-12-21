@@ -1251,6 +1251,51 @@ def _register_import_review_tools(server, client):
             params.update(show=show, limit=limit, cursor=cursor)
         return client.get_json(path + "/queue", params)
 
+    _register_import_proposals(server, client, path)
+
+
+def _register_import_proposals(server, client, path):
+    """Import policy, review receipts and targeted analysis recovery."""
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    def prepare_import_proposal(expected_workspace_id: int, run_key: str, action: str, group_key: str,
+                                blind: bool = True) -> dict:
+        """Freeze a species, pick or reject proposal before reviewing a complete group.
+
+        Blind returns a token only. Avoid opening suggestions during blind evaluation.
+        Set blind=false to preview exact changes, remaining review IDs and audit samples.
+        No edits or review credit. Empty changes require individual review.
+        """
+        return client.post_json(path + "/proposals", dict(
+            expected_workspace_id=expected_workspace_id, run_key=run_key, action=action,
+            group_key=group_key, operation="observe" if blind else "preview"))
+
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    def inspect_import_proposal(expected_workspace_id: int, run_key: str, token: str,
+                                photo_id: int | None = None, result: str | None = None,
+                                expected_revision: int | None = None) -> dict:
+        """Reveal a saved proposal after review, or record a real audit inspection.
+
+        For audits include photo_id, expected_revision and one of ok, incorrect,
+        wrong_subject, lost_keeper or uncertain. Problems pause the action and reopen
+        the photo. Use the ordinary guarded undo separately to revert an edit.
+        """
+        body = dict(expected_workspace_id=expected_workspace_id, run_key=run_key, token=token, operation="reveal")
+        if any(v is not None for v in (photo_id, result, expected_revision)):
+            body.update(operation="audit", actor="agent", photo_id=photo_id, result=result,
+                        expected_revision=expected_revision)
+        return client.post_json(path + "/proposals", body)
+
+    @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
+    def apply_import_proposal(expected_workspace_id: int, run_key: str, token: str, mode: str) -> dict:
+        """Apply the exact preview of eligible species additions in assist or automatic mode.
+
+        Requires authorization for the shown batch or an active photographer policy.
+        Retry the same token after interruption. Never submit a second activity report.
+        Verify pending sidecars and inspect audit samples. No flag changes.
+        """
+        return client.post_json(path + "/apply", dict(expected_workspace_id=expected_workspace_id,
+                                run_key=run_key, token=token, mode=mode, actor="agent"))
+
     @server.tool(annotations=mcp_types.ToolAnnotations(read_only_hint=False, destructive_hint=False))
     def retry_import_review_analysis(expected_workspace_id: int, run_key: str, task: str, group_key: str,
                                       evidence_version: str, photo_ids: list[int]) -> dict:

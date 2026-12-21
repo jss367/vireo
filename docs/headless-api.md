@@ -237,6 +237,8 @@ Current stable set:
 | POST | `/api/v1/review/imports/activity` | Record a batch of inspections or outcomes without editing photos. |
 | GET  | `/api/v1/review/imports` | Read a report or page through the active workspace’s review history. |
 | GET  | `/api/v1/review/imports/queue` | [Resume a task or inspect a whole group](#resume-an-import-review). |
+| POST | `/api/v1/review/imports/proposals` | [Save, reveal or audit a proposal](#save-and-check-import-proposals). |
+| POST | `/api/v1/review/imports/apply` | Apply the exact released species additions from a preview. |
 | POST | `/api/v1/review/photos` | Read catalog fields and save conditions for up to 200 photos. See [Automated photo review](#automated-photo-review). |
 | GET  | `/api/v1/review/groups` | Read saved group membership and pending grouping jobs for one collection. |
 | GET  | `/api/v1/collections` | Collections in the active workspace. |
@@ -1267,3 +1269,77 @@ distinct behaviors recovered within each group. Missing behavior labels
 cannot measure behavior coverage. No flags are issued, so false pick and
 reject rates are unavailable. Use the separate keeper evaluation tool for
 absolute usability. Replay on earlier agent decisions is for development only.
+
+### Save and check import proposals
+
+Every operation needs `expected_workspace_id` and `run_key`. Start with the
+run report's `review.policies`. The photographer chooses a separate mode
+for species, picks and rejects in Review effort by import. Observe is the
+default. Assist can display suggestions before any automatic action is
+validated. A fresh installation has no validated release. No client can
+supply its own release or activate automatic changes through the versioned API.
+
+Use `POST /api/v1/review/imports/proposals` with these fields.
+
+| Operation | Additional fields | Result |
+|---|---|---|
+| `observe` | `action` and `group_key` | Save an unseen comparison before individual review. Keep the returned token. |
+| `preview` | `action` and `group_key` | Inspect the frozen prediction, exact additions, exceptions, policy and audit sample. |
+| `reveal` | `token` | Read the saved prediction. A blind comparison requires reported individual inspections and decisions first. |
+| `audit` | `token`, `photo_id`, `actor`, `expected_revision`, `result` | Record a separate inspection. A problem pauses the action in this run and reopens that decision. |
+| `mode` | `action`, `mode`, `release`, `choice_id` | Switch to observe or assist using the current policy's release and choice ID. Changing modes invalidates old approvals. |
+
+Use `species` with a species group or `pick` and `reject` with a quality group.
+Audit results are `ok`, `incorrect`, `uncertain`, `wrong_subject` or `lost_keeper`.
+A short random sample includes all kinds of outcomes. The other lists cover
+proposed additions, no changes and hard cases. Check these separately.
+Targeted samples cannot estimate population error. A blind save hides
+experimental predictions from the response. It cannot establish that the
+reviewer never saw other evidence. Keep independent evaluations separate.
+
+A released policy must have an independently reviewed study with a matching
+recipe, detector, classifier label sets and settings. Compute one-sided exact
+binomial bounds using independent encounters, including the uncovered ones.
+Both the upper error bound among covered encounters and the lower coverage
+bound must clear the predeclared limits. Automatic application additionally
+requires the study's explicit authorization and the photographer's choice.
+Quality decisions have no released writer.
+
+To accept the exact displayed changes, send `token`, `actor` and the matching
+`mode` to `POST /api/v1/review/imports/apply` with the same scope. The action
+can only add an existing, matched taxon for an untouched animal with direct
+model agreement. The server verifies the selection again under the catalog
+and grouping locks. Stale evidence, an empty selection or a changed policy
+blocks the batch. Retry a lost response with the same token. An earlier
+receipt records the original result even after an undo. Check the queue for
+current state. Do not submit a second activity report. Individually review every remaining
+photo in the preview’s `review_ids` list.
+
+Check the receipt's sidecar queue and use the existing guarded undo with its
+`edit_id` while the edit is still the latest. Undo restores the grouping and
+queues sidecar reconciliation. Reopen the queue for changed decisions.
+A failed audit never undoes unrelated work.
+
+The report separates verified writes from reported approvals. It includes
+frozen sample sizes, results, outstanding audits, time spent preparing saved
+proposals, missing photos and subsequent catalog changes. `comparable` is a
+minimum completeness check. Match task scope, shoot difficulty, follow-up
+age, photographer effort and preference recovery before claiming savings.
+A pending review, an offline replay or a silent client cannot show a gain.
+
+### Evaluate a saved species proposal
+
+Save the reveal response and supply a separate array of labels in the same
+capture order. Each reference photo has `photo_id`, `species` (all expected
+identity keys, empty for a negative) and `regions`. Each region gives its
+`detection_id`, a stable individual `animal` identifier or null for background,
+and a boolean `repositioned` for crop corrections.
+
+Run `python vireo/import_replay.py proposal.json labels.json MODEL` with
+the exact stored classifier name. The report measures continuity on adjacent
+annotated regions, wrong transfers even between animals of the same species,
+missed labels, extra labels, negative images and exact sets. The baseline
+sweeps confidence cutoffs on that model's retained candidates for the same
+photos. It cannot reconstruct discarded classifier outputs or independently
+validate a release. Keep encounter membership and evaluation dates with the
+reference labels.
