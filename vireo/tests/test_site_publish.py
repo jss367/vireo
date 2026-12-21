@@ -168,6 +168,40 @@ def test_publish_site_defaults_to_one_life_list_photo_and_no_highlights(
     db.close()
 
 
+def test_website_destination_recovers_history_and_respects_workspace_and_clear(app_and_db, tmp_path):
+    app, db = app_and_db
+    client = app.test_client()
+    url = "/api/website/destination"
+    ws = db.require_workspace_id()
+    other = db.create_workspace("Other")
+    db.workspaces.update(ws, ui_state={"last_path": "/browse"})
+    previous = str(tmp_path / "Previous")
+    for job, workspace, kind, config in [
+        ("old", ws, "publish-site", json.dumps({"destination": previous})),
+        ("export", ws, "export-site", json.dumps({"destination": str(tmp_path / "All")})),
+        ("other", other, "publish-site", json.dumps({"destination": str(tmp_path / "Other")})),
+        ("broken", ws, "publish-site", "{"),
+    ]:
+        db.conn.execute(
+            "INSERT INTO job_history (id, workspace_id, type, status, config) VALUES (?, ?, ?, 'failed', ?)",
+            (job, workspace, kind, config),
+        )
+    db.commit()
+    assert client.get(url).json == {"workspace_id": ws, "destination": previous}
+    assert client.put(url, json={"workspace_id": ws, "destination": "relative"}).status_code == 400
+    new = {"workspace_id": ws, "destination": str(tmp_path / "New")}
+    assert client.put(url, json=new).status_code == 200
+    assert client.get(url).json == new
+    assert json.loads(db.workspaces.get(ws)["ui_state"])["last_path"] == "/browse"
+    assert client.post(f"/api/workspaces/{other}/activate").status_code == 200
+    assert client.put(url, json=new).status_code == 409
+    assert client.get(url).json["destination"] == str(tmp_path / "Other")
+    assert client.post(f"/api/workspaces/{ws}/activate").status_code == 200
+    assert client.get(url).json == new
+    assert client.put(url, json={"workspace_id": ws, "destination": ""}).status_code == 200
+    assert client.get(url).json["destination"] == ""
+
+
 def test_publish_site_preflight_reports_exact_unique_photo_count(
     tmp_path, monkeypatch,
 ):

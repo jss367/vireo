@@ -716,6 +716,34 @@ def create_export_blueprint(
             1 for path in plan_page_paths(life_list, highlights, points=points) if path.endswith(".html")
         )
 
+    @blueprint.get("/api/website/destination")
+    def api_website_destination() -> ResponseReturnValue:
+        db = get_db()
+        workspace_id = db.require_workspace_id()
+        destination = db.workspaces.get_ui_state(workspace_id).get("website_destination")
+        # An empty string is a deliberate clear. Only consult older jobs on first use.
+        if not isinstance(destination, str):
+            destination = db.job_history.last_publish_destination(workspace_id)
+        return jsonify(workspace_id=workspace_id, destination=destination or "")
+
+    @blueprint.put("/api/website/destination")
+    def api_set_website_destination() -> ResponseReturnValue:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or not isinstance(body.get("destination"), str):
+            return json_error("destination must be a string")
+        destination = body["destination"].strip()
+        if destination and not os.path.isabs(destination):
+            return json_error("destination must be an absolute path")
+        db = get_db()
+        workspace_id = db.require_workspace_id()
+        if type(body.get("workspace_id")) is not int or body["workspace_id"] != workspace_id:
+            return json_error("The active workspace changed. Reopen Website.", 409)
+        with db.transaction(immediate=True):
+            state = db.workspaces.get_ui_state(workspace_id)
+            state["website_destination"] = destination
+            db.workspaces.update(workspace_id, ui_state=state)
+        return jsonify(ok=True)
+
     @blueprint.route("/api/jobs/publish-site/preflight", methods=["POST"])
     def api_job_publish_site_preflight() -> ResponseReturnValue:
         """Return exact content and unique-photo counts for a site publish."""

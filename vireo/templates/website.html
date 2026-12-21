@@ -10,6 +10,10 @@
 <title>Vireo - Website</title>
 <style>
   #publishCoverPreview { width:84px; height:56px; object-fit:contain; }
+  .publish-title { position:relative; }
+  .publish-title-hint { display:none; position:absolute; right:10px; top:50%; transform:translateY(-50%); color:var(--text-muted); font-size:12px; pointer-events:none; }
+  .publish-title-hint kbd { font:inherit; padding:1px 4px; border:1px solid var(--border-secondary); border-radius:4px; }
+  #publishTitle:focus:placeholder-shown + .publish-title-hint { display:block; }
   .publish-path-row { display:flex; gap:8px; align-items:center; }
   .publish-path-row .modal-input { flex:1; }
   .publish-option { display:flex; gap:8px; align-items:flex-start; margin-top:12px; font-size:13px; color:var(--text-secondary); }
@@ -50,14 +54,18 @@
   <a id="siteExportJobLink" hidden></a>
   <section aria-label="Publish website">
     <label class="modal-label" for="publishTitle">Site title</label>
-    <input id="publishTitle" class="modal-input" type="text" maxlength="120" placeholder="Wildlife Photos">
+    <div class="publish-title">
+      <input id="publishTitle" class="modal-input" type="text" maxlength="120" placeholder="Wildlife Photos" aria-describedby="publishTitleHint">
+      <span id="publishTitleHint" class="publish-title-hint"><kbd>Tab</kbd> to accept</span>
+    </div>
     <label class="modal-label" for="publishDest" style="margin-top:12px;">Destination folder</label>
     <div class="publish-path-row">
-      <input id="publishDest" class="modal-input" type="text" placeholder="/path/to/my-website">
+      <input id="publishDest" class="modal-input" type="text" placeholder="/path/to/my-website" autocomplete="off">
       <button class="modal-btn modal-btn-cancel" data-site-on="click:browsePublishDest">Browse</button>
     </div>
     <div class="modal-hint" id="publishHint">
-      Choose an empty folder. Open index.html locally or upload the folder to a static host.
+      For a new site, choose an empty folder. Vireo remembers your choice for this workspace.
+      Open index.html locally or upload the folder to a static host.
       Linked Life List species are grouped by family.
     </div>
     <label class="publish-option">
